@@ -6229,6 +6229,18 @@ promoted = true
 cell = "bonito:xfce"
 promoted = true
 
+[[installer_medium.cells]]
+cell = "bonito:tuna"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "albacore:kde"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "gurnard:pantheon"
+promoted = true
+
 # Marlin GDM override from aa9810e9 (tunaOS#3438). The generated -arch
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.

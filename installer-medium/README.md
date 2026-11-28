@@ -22,8 +22,9 @@ generated table.
 Each cell has one status:
 
 - `promoted`: supported, and in the nightly. `promoted = true` in
-  `[[installer_medium.cells]]` sets it. Seven cells have it:
-  `albacore:gnome`, `tromso:kde` and `bonito:{gnome,kde,cosmic,niri,xfce}`.
+  `[[installer_medium.cells]]` sets it. Ten cells have it:
+  `albacore:gnome`, `albacore:kde`, `gurnard:pantheon`, `tromso:kde` and
+  `bonito:{gnome,tuna,kde,cosmic,niri,xfce}`.
 - `supported`: the evidence gives a layout. Dispatch the workflow with the
   cell name to build it.
 - `unverified`: no image, an image that the scan cannot read, or a flavor
