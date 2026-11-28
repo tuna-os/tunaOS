@@ -1180,6 +1180,53 @@ def test_the_ocr_walk_presses_the_screen_reader_on_a_welcome_header_with_the_tit
     assert pressed == [welcome]
 
 
+def test_the_ocr_walk_types_into_niris_passphrase_placeholders(monkeypatch):
+    """No-TPM run 46190708959 (usb-2-ocr-39.png): niri's entries say "Enter
+    passphrase" and "Confirm passphrase" inside them, "Passphrase" is the radio
+    row and the card title, and nothing was typed. The walk clicks on the
+    placeholders and types the passphrase twice, never on the radio row."""
+    row = "5\t1\t1\t1\t1\t{n}\t{x}\t{y}\t60\t20\t90\t{text}"
+
+    def page(*words):
+        return ocr_fallback.parse_tsv(
+            "header\n" + "\n".join(row.format(n=i, x=x, y=y, text=t) for i, (t, x, y) in enumerate(words))
+        )
+
+    # Raw tesseract boxes at twice the screen size, as parse_tsv expects.
+    encryption = page(
+        ("Step", 86, 236), ("5", 166, 236), ("of", 196, 236), ("11", 236, 236), ("-", 276, 244),
+        ("Encryption", 296, 236),
+        ("Passphrase", 118, 450), ("Passphrase", 110, 588),
+        ("Enter", 134, 656), ("passphrase", 254, 656),
+        ("Confirm", 134, 756), ("passphrase", 290, 756),
+    )
+    installing = page(("Step", 86, 236), ("8", 166, 236), ("of", 196, 236), ("11", 236, 236),
+                      ("-", 276, 244), ("Installing", 296, 236))
+    pages = iter([encryption, installing])
+    clicks, keys = [], []
+
+    class FakeQmp:
+        def run(self, *commands):
+            clicks.append(commands)
+
+        def send_keys(self, *k):
+            keys.append(k)
+
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(ocr_fallback, "words", lambda _png: next(pages))
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: b"")
+    monkeypatch.setattr(ocr_fallback, "accent_button", lambda *_a: (1189, 696))
+    run_e2e.walk_ocr(lambda _name: "x.png", FakeQmp(), {})
+    assert keys == [tuple(run_e2e.E2E_PASSWORD)] * 2
+
+    def y_of(commands):
+        return commands[0]["arguments"]["events"][1]["data"]["value"]
+
+    radio_y = y_of(run_e2e.click_at(0, ocr_fallback.label_at(encryption, "Passphrase")[0]))
+    typed_at = [y_of(c) for c in clicks[:2]]
+    assert len(set(typed_at)) == 2 and radio_y not in typed_at
+
+
 def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
     on = (
         "gsettings=true\ndconf-profile=cosmic\nfirst-login-done=yes\natspi=b true\n"

@@ -2511,31 +2511,44 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
                 time.sleep(2)
                 png = shot(f"2-ocr-{steps:02d}-tpm") or png
         rgb = None
+        # niri's passphrase entries have no label beside them: their
+        # placeholders say "Enter passphrase" and "Confirm passphrase", and
+        # "Passphrase" is the radio row and the card title (no-TPM run
+        # 46190708959, usb-2-ocr-39.png: nothing was typed, Continue stayed
+        # on the page 8 times). There the harness clicks the placeholder.
+        placeholders = "enter passphrase" in text
         for label, value in (
             (("Username",), E2E_USER),
             (("Password",), E2E_PASSWORD),
             (("Confirm", "password"), E2E_PASSWORD),
             # niri's account page (run 45828155977, usb-2-ocr-06.png).
             (("Password", "again"), E2E_PASSWORD),
+            (("Enter", "passphrase"), E2E_PASSWORD),
             (("Passphrase",), E2E_PASSWORD),
             (("Confirm", "passphrase"), E2E_PASSWORD),
         ):
             if tpm_chosen and "encryption" in last:
                 # "Passphrase" is now the label of a radio row, not an entry.
                 break
+            if placeholders and label == ("Passphrase",):
+                continue
             at = ocr_fallback.label_at(found, *label)
             if at is None or (last, label) in typed:
                 continue
             typed.add((last, label))
-            # The entry right of the label, found by its color; else left of
-            # the forward button (COSMIC).
-            if rgb is None:
-                try:
-                    rgb = ocr_fallback.raw_rgb(png)
-                except (OSError, subprocess.SubprocessError):
-                    rgb = b""
-            x = ocr_fallback.entry_x(rgb, SCREEN_W, at[0], at[1], button[0] - 40) if rgb else None
-            qmp.run(*click_at(x if x is not None else button[0] - 108, at[0], SCREEN_W, SCREEN_H))
+            if placeholders and label[-1] == "passphrase":
+                x = at[1] + 10
+            else:
+                # The entry right of the label, found by its color; else left
+                # of the forward button (COSMIC).
+                if rgb is None:
+                    try:
+                        rgb = ocr_fallback.raw_rgb(png)
+                    except (OSError, subprocess.SubprocessError):
+                        rgb = b""
+                x = ocr_fallback.entry_x(rgb, SCREEN_W, at[0], at[1], button[0] - 40) if rgb else None
+                x = x if x is not None else button[0] - 108
+            qmp.run(*click_at(x, at[0], SCREEN_W, SCREEN_H))
             time.sleep(1)
             qmp.send_keys(*value)
             png = shot(f"2-ocr-{steps:02d}-{label[-1].lower()}") or png
