@@ -3,11 +3,11 @@
 #
 # Usage: check-ui TREE
 #
-# GtkBuilder before GTK 4.16 rejects <constant translatable="yes">, and
+# GtkBuilder before GTK 4.20 rejects <constant translatable="yes">, and
 # gnome-setup then aborts when it builds the page (gurnard:pantheon run
-# 45931354235). gtk4-rs compiles each .blp template at build time and embeds
+# 45931354235 on GTK 4.14, albacore:tuna run 46196582757 on GTK 4.16). gtk4-rs compiles each .blp template at build time and embeds
 # the XML in the binary, so this reads every file of TREE (the install
-# destdir): the binary and any .ui file. The compat set gtk-4.14 removes
+# destdir): the binary and any .ui file. The compat set translatable-constant removes
 # every translatable constant; this proves it on what ships.
 set -euo pipefail
 tree="${1:?usage: check-ui TREE}"
@@ -17,7 +17,7 @@ mapfile -t files < <(grep -rlaE '<template class=' "${tree}" 2>/dev/null || true
 	exit 1
 }
 if grep -laE '<constant[^>]*translatable=' "${files[@]}"; then
-	echo "check-ui: the files above hold a translatable <constant>; GTK before 4.16 cannot load them" >&2
+	echo "check-ui: the files above hold a translatable <constant>; GTK before 4.20 cannot load them" >&2
 	exit 1
 fi
 templates="$(cat "${files[@]}" | grep -aoE '<template class=' | wc -l)"

@@ -1,8 +1,9 @@
-"""The gnome-setup compat set for GTK before 4.16 (gurnard:pantheon).
+"""The gnome-setup compat set for GTK before 4.20.
 
-GtkBuilder before GTK 4.16 rejects <constant translatable="yes">, and
-gnome-setup aborted on its welcome page on Ubuntu 24.04 (run 45931354235).
-The owner approved one compat patch for that cell only. These tests hold the
+GtkBuilder before GTK 4.20 rejects <constant translatable="yes">, and
+gnome-setup aborted on its welcome page on Ubuntu 24.04 (GTK 4.14, run
+45931354235) and on EL10 (GTK 4.16.7, run 46196582757, albacore:tuna).
+The owner approved one compat patch for the cells on such a base only. These tests hold the
 gate (the cell, not the desktop), the two checks that fail loudly, and the
 msgids that the patch must keep.
 """
@@ -17,7 +18,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPAT = ROOT / "installer-medium/frontends/gnome-setup/compat"
-PATCHES = sorted((COMPAT / "gtk-4.14").glob("*.patch"))
+PATCHES = sorted((COMPAT / "translatable-constant").glob("*.patch"))
 
 
 def run(*args: str | Path) -> subprocess.CompletedProcess[str]:
@@ -27,12 +28,18 @@ def run(*args: str | Path) -> subprocess.CompletedProcess[str]:
 @pytest.mark.parametrize(
     ("cell", "want"),
     [
-        ("gurnard:pantheon", "gtk-4.14"),
+        ("gurnard:pantheon", "translatable-constant"),
+        ("gurnard:tuna", "translatable-constant"),
+        ("albacore:tuna", "translatable-constant"),
+        ("yellowfin:tuna", "translatable-constant"),
+        ("skipjack:tuna", "translatable-constant"),
+        ("flounder:tuna", "translatable-constant"),
         ("bonito:gnome", ""),
+        # The gate is the cell: GNOME on EL10 ships GTK 4.21 from the factory repo.
         ("albacore:gnome", ""),
         ("bonito:tuna", ""),
-        # The gate is the cell: Tuna on the same Ubuntu base is not listed.
-        ("gurnard:tuna", ""),
+        ("grouper:tuna", ""),
+        ("marlin:tuna", ""),
     ],
 )
 def test_the_compat_set_is_chosen_by_cell(cell: str, want: str) -> None:
@@ -59,10 +66,13 @@ def fake_root(tmp_path: Path, gtk: str | None, marker: str | None, setup: bool =
 @pytest.mark.parametrize(
     ("gtk", "marker", "setup", "ok"),
     [
-        ("1400.5", "gtk-4.14", True, True),  # gurnard:pantheon today
-        ("1600.0", "gtk-4.14", True, False),  # retire the compat set
+        ("1400.5", "translatable-constant", True, True),  # gurnard:pantheon today
+        ("1600.7", "translatable-constant", True, True),  # albacore:tuna today
+        ("2000.0", "translatable-constant", True, False),  # retire the compat set
         ("1400.5", None, True, False),  # aborts on the welcome page
-        ("1800.3", None, True, True),  # GNOME and Tuna cells
+        ("1600.7", None, True, False),  # aborts on the welcome page (run 46196582757)
+        ("1800.6", None, True, False),  # flounder:tuna: trixie GTK 4.18 has no translatable constant
+        ("2000.0", None, True, True),  # GNOME and Tuna cells
         ("1400.5", None, False, True),  # no gnome-setup in this image
     ],
 )
