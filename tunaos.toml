@@ -2371,10 +2371,14 @@ build_qcow2 = false
 # ubuntu:resolute with main+universe+restricted+multiverse enabled: gala,
 # wingpanel, pantheon-session and switchboard all ABSENT, only `plank`
 # present). It comes solely from ppa:elementary-os/stable, which publishes
-# for **noble and jammy only** — nothing for resolute. grouper is Ubuntu
-# 26.04, so Pantheon cannot be installed there at any version today.
+# the full set for noble. For resolute it had only seven sources on
+# 2026-11-27 (gala, io.elementary.settings, granite7, elementary-icon-theme,
+# livechart2, pantheon-wayland-1, vala-language-server) and no wingpanel,
+# greeter, dock or files. grouper is Ubuntu 26.04, so the desktop cannot be
+# installed there today.
 #
-# Revisit collapsing this into grouper when elementary publishes for 26.04.
+# Revisit collapsing this into grouper when the PPA publishes the full set
+# for 26.04.
 [variants.gurnard]
 emoji = "🤖"
 schedule = "20 4 * * 3"
@@ -4334,6 +4338,7 @@ versionlock = []
 after_install = [
   "tuna-flatpak-remote",
   "greetd-gtkgreet",
+  "niri-system-config",
   "flatpak-preinstall",
 ]
 
@@ -4411,6 +4416,7 @@ after_install = [
   "tuna-flatpak-remote",
   "greetd-gtkgreet",
   "dms-qml-payload",
+  "niri-system-config",
   "flatpak-preinstall",
 ]
 
@@ -4584,10 +4590,11 @@ required = [
 # pantheon-session and switchboard are all ABSENT; only `plank` exists. The
 # desktop comes exclusively from elementary's own PPA.
 #
-# That PPA publishes for **noble (24.04) and jammy (22.04) only** — there is
-# nothing for resolute (26.04). This is why Pantheon is a variant on a noble
-# base rather than a grouper flavour: grouper is Ubuntu 26.04, where this
-# desktop cannot be installed at all today.
+# That PPA publishes the full set for noble (24.04). For resolute (26.04) it
+# had only seven sources on 2026-11-27, with no wingpanel, greeter, dock or
+# files. This is why Pantheon is a variant on a noble base rather than a
+# grouper flavour: grouper is Ubuntu 26.04, where this desktop cannot be
+# installed today.
 #
 # Every package name below was verified published for noble via the Launchpad
 # API (getPublishedBinaries, exact_match, status=Published) rather than
@@ -4616,6 +4623,56 @@ required = [
   "gala",
   "io.elementary.wingpanel",
   "wingpanel",
+  # The shell and what it shows. The image had gala, wingpanel and the greeter
+  # and nothing else: wingpanel logged "Unable to scan indicators folder
+  # /usr/lib/x86_64-linux-gnu/wingpanel" (no indicator packages), the dock
+  # logged 10x dock_app_system_add_app 'app_info != NULL' (none of its pinned
+  # launchers had a .desktop), and the stage 6 picture of gurnard:pantheon run
+  # 46122173243 was wallpaper plus a lone '+' (tunaOS#5149). elementary's own
+  # `elementary-desktop` meta Recommends all of these plus printers, hplip,
+  # fwupd and ~40 hunspell packages, so the shell-level meta and the named
+  # indicators are installed instead. Every name was read from the Packages
+  # index of ppa:elementary-os/stable for noble (amd64 and arm64, both present)
+  # on 2026-11-28; touchegg comes from noble universe.
+  #   pantheon-shell Depends: gala, io.elementary.dock, io.elementary.notifications,
+  #   io.elementary.wingpanel, pantheon-xsession-settings, touchegg.
+  #   elementary-desktop Recommends exactly these indicators + quick-settings.
+  "pantheon-shell",
+  "wingpanel-indicator-bluetooth",
+  # wingpanel-indicator-bluetooth needs the GSettings schema
+  # io.elementary.desktop.bluetooth, which io.elementary.bluetooth-daemon ships.
+  # Without it wingpanel dies on a fatal GLib-GIO-ERROR ("Settings schema ... is
+  # not installed", SIGTRAP) and is restarted every second: gurnard:pantheon
+  # run 46154695400 (no top bar). Reproduced headless in ubuntu:24.04 (Xvfb +
+  # gala + wingpanel): with the indicator alone it aborts, with the daemon it runs.
+  "io.elementary.bluetooth-daemon",
+  "wingpanel-indicator-datetime",
+  "wingpanel-indicator-keyboard",
+  "wingpanel-indicator-network",
+  "wingpanel-indicator-nightlight",
+  "wingpanel-indicator-notifications",
+  "wingpanel-indicator-power",
+  "wingpanel-indicator-sound",
+  "io.elementary.quick-settings",
+  # Icons, stylesheet, wallpapers, sounds, fonts (Depends/Recommends of
+  # elementary-artwork).
+  "elementary-artwork",
+  "io.elementary.settings",
+  # The dock's default launchers (io.elementary.dock gschema, `launchers`):
+  # files, epiphany, mail, tasks, calendar, music, videos, photos, appcenter
+  # (io.elementary.installer is pinned too and is not installed on purpose).
+  "pantheon-files",
+  "io.elementary.mail",
+  "io.elementary.tasks",
+  "maya-calendar",
+  "pantheon-photos",
+  # NOT installed on purpose: appcenter, org.gnome.epiphany, io.elementary.music
+  # and io.elementary.videos. They are flatpak stubs (no .desktop in the deb);
+  # the PPA's org.gnome.epiphany adds the system flatpak remote `appcenter`, and
+  # tunaos.toml configures only flathub and tuna-os, so verify-flatpak-remotes
+  # stops the build (Build Gurnard 46146029995). Ubuntu's epiphany-browser
+  # cannot be installed next to the PPA (libgranite-7-7, 46141782177). Their
+  # dock launchers stay empty until a flatpak install.
   "io.elementary.greeter",
   # The greeter's only account-creation path: with no user on the installed
   # disk, io.elementary.greeter 8.1.2 (src/MainWindow.vala load_users) runs
@@ -4834,6 +4891,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (bonito:tuna run 45996411588, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.fedora.repos]]
@@ -6167,6 +6227,18 @@ promoted = true
 
 [[installer_medium.cells]]
 cell = "bonito:xfce"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "bonito:tuna"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "albacore:kde"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "gurnard:pantheon"
 promoted = true
 
 # Marlin GDM override from aa9810e9 (tunaOS#3438). The generated -arch

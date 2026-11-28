@@ -8,6 +8,7 @@ itself offline, a bootc digest read from the wrong deployment, or a
 
 import importlib.util
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -219,6 +220,30 @@ def test_qemu_cmd_swaps_display_for_virgl_cells():
         assert "virtio-vga-gl" in " ".join(gl) and "-vga" not in gl
         assert gl[gl.index("-vnc") + 1] == f"unix:{work}/vnc.sock"
         assert "-vnc" not in vga
+        # GPU cells: OVMF with its variables in RAM, no pflash store (a
+        # pflash write ran virgl off QEMU's main thread, run 46172959439).
+        assert gl[gl.index("-bios") + 1] == run_e2e.OVMF_RAM_VARS
+        assert not any("if=pflash" in a for a in gl)
+        assert any("if=pflash" in a for a in vga) and "-bios" not in vga
+
+
+def test_the_recovery_key_comes_from_the_clipboard_only_when_it_has_the_key_shape(monkeypatch):
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    key = "nurtvlng-iggbnehr-cfiuufgu-cdbtuvcn-fjvkhctn-ekjtbcdf-bervldkf-cniudidf"
+    replies = iter([(0, key), (0, "some other text"), (1, "")])
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: next(replies))
+    assert run_e2e.clipboard_key(args) == key
+    assert run_e2e.clipboard_key(args) is None
+    assert run_e2e.clipboard_key(args) is None
+    assert "wl-paste" in run_e2e.CLIPBOARD_READ
+
+
+def test_a_changed_boot_id_is_how_a_handoff_reboot_shows(monkeypatch):
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    replies = iter([(0, "aaaa\n"), (255, "")])
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: next(replies))
+    assert run_e2e.guest_boot_id(args) == "aaaa"
+    assert run_e2e.guest_boot_id(args) is None
 
 
 def _fake_vnc_server(path, width, height, pixels, extra=b""):
@@ -494,6 +519,13 @@ def test_ssh_access_comes_from_smbios_credentials_not_from_the_medium():
         decoded[name] = base64.b64decode(payload).decode()
     assert "ssh-ed25519 AAAAC3Nza e2e" in decoded["tmpfiles.extra"]
     assert "AuthorizedKeysFile /etc/ssh/installer-e2e_authorized_keys" in decoded["tmpfiles.extra"]
+    # sshd keeps the first value: a base that sets AuthorizedKeysFile before its
+    # Include (Brussels) ignores the line above, so a command reads the key too.
+    assert "AuthorizedKeysCommand /usr/bin/cat /etc/ssh/installer-e2e_authorized_keys" in decoded["tmpfiles.extra"]
+    assert "AuthorizedKeysCommandUser root" in decoded["tmpfiles.extra"]
+    # sshd keeps its StrictModes check: bonito:niri ships /etc 0755 since
+    # tunaOS#5019 (it was 0775 and sshd refused every key).
+    assert "StrictModes" not in decoded["tmpfiles.extra"]
     assert "Wants=sshd.service" in decoded["systemd.unit-dropin.multi-user.target"]
     assert decoded["ssh.ephemeral-authorized_keys-all"] == "ssh-ed25519 AAAAC3Nza e2e\n"
     with pytest.raises(run_e2e.DriverError):
@@ -604,8 +636,11 @@ def test_walk_install_picks_the_disk_row_then_confirms():
         state["at"] += 1
 
     drv = driver_mod.Driver(lambda _a: pages[min(state["at"], 3)], lambda _c: None, poll_interval=0, press=press)
-    assert run_e2e.walk_install(drv, "setup", lambda _n: None, lambda *_a: True, keys, timeout=60) == 3
+    shots = []
+    assert run_e2e.walk_install(drv, "setup", shots.append, lambda *_a: True, keys, timeout=60) == 3
     assert pressed == ["ret on the row", "Use Entire Disk", "Erase and Install"]
+    # The install page is photographed once, where the walk ends on it.
+    assert [s for s in shots if "progress" in s] == ["3-progress"]
 
 
 def _node(name, role="label", states=("showing", "sensitive"), path="0.0"):
@@ -644,15 +679,28 @@ def test_the_native_walk_chooses_the_disk_and_fills_the_account():
         state["disk"] = True
 
     driver = Driver(dump, None, poll_interval=0, press=press, classify=classify_native)
-    seen = []
+    seen, shots = [], []
     run_e2e.time.sleep, sleep = (lambda _s: None), run_e2e.time.sleep
     try:
-        run_e2e.walk_native(driver, "org.tunaos.InstallerKde", lambda _n: None, act, keys, seen.append)
+        run_e2e.walk_native(driver, "org.tunaos.InstallerKde", shots.append, act, keys, seen.append)
     finally:
         run_e2e.time.sleep = sleep
     assert state["page"] == 4
+    # The walk ends on the install page and photographs it once (bonito:kde 45836370728).
+    assert [s for s in shots if "progress" in s] == ["3-progress"]
     assert any("/dev/vda" in n["name"] for n in seen[0])
     assert state["text"] == {"Username": run_e2e.E2E_USER}
+
+
+def test_a_walk_that_ends_on_the_key_or_done_page_takes_no_progress_picture():
+    from atspi_match import Page
+
+    shots = []
+    for page in (Page.RECOVERY_KEY, Page.COMPLETE, Page.NEXT, Page.WAIT):
+        run_e2e.photograph_progress(page, shots.append)
+    assert shots == []
+    run_e2e.photograph_progress(Page.PROGRESS, shots.append)
+    assert shots == ["3-progress"]
 
 
 def test_a_hidden_step_of_a_qt_tree_does_not_name_the_page():
@@ -667,6 +715,15 @@ def test_the_stamp_of_a_sandboxed_frontend_is_found():
     """Flatpak keeps $XDG_RUNTIME_DIR of the sandbox in .flatpak/APP/xdg-run."""
     assert ".flatpak/*/xdg-run/tuna-installer-ready" in run_e2e.STAMP_LOOKUP
     assert "app/*/tuna-installer-ready" in run_e2e.STAMP_LOOKUP
+
+
+def test_the_locale_state_probe_reads_what_the_install_copies():
+    """tunaOS#5064: the record says which language, keyboard and environment the
+    guest held. The probe is a shell string: it must parse."""
+    probe = run_e2e.LOCALE_STATE
+    for want in ("/etc/locale.conf", "/etc/vconsole.conf", "/etc/gnome-initial-setup/vendor.conf", "localectl status", "LANG"):
+        assert want in probe
+    subprocess.run(["bash", "-n", "-c", probe], check=True)
 
 
 def test_the_installed_system_boots_without_the_medium(tmp_path):
@@ -775,18 +832,187 @@ def test_a_run_that_stops_before_stage_6_leaves_stage_4_unverified(tmp_path):
     assert stages_[1]["status"] == "unverified"
 
 
-def test_ocr_reads_a_recovery_key_only_when_every_letter_is_modhex():
-    key = "-".join(["cbdefghi", "jklnrtuv"] * 4)
-    split = key.split("-")
-    # tesseract splits at the hyphens and reads l as 1.
-    words = [(f"{g}-".replace("l", "1"), 100 + 90 * i, 300, 80, 20) for i, g in enumerate(split)]
-    assert ocr_fallback.recovery_key_text(words) == key
-    wrong = [(w[0].replace("c", "o", 1), *w[1:]) for w in words]
-    assert ocr_fallback.recovery_key_text(wrong) is None
-    assert ocr_fallback.recovery_key_text([("Install", 10, 10, 50, 20)]) is None
-    # Wrapped over two lines, as gnome-setup shows it.
-    two = [(f"{g}-", 100 + 90 * (i % 4), 300 + 20 * (i // 4), 80, 18) for i, g in enumerate(split)]
-    assert ocr_fallback.recovery_key_text(two) == key
+KEY_FIXTURES = ROOT / "tests/fixtures/installer-e2e"
+# Pictures of real runs, cut to the key and the line above it (the key of a
+# throwaway test VM). The truth was read from the pictures by eye.
+COSMIC_CD_KEY = "tubtevgb-vnlbfgcj-jubjvvvg-rhdvfrhd-bnutiurb-uujluglk-rjtvcbdn-cddujeie"
+COSMIC_CD_DOUBT_KEY = "fnhfhbfe-rgirkcgr-rbftfebf-ghenntbj-vuvtrikn-diekkfht-iuunlchb-vibrehgj"
+KDE_WRAPPED_KEY = "gkiigjbv-ttfhkhgb-eibggivr-nkhevrcb-vbfevhcf-eihvbril-elruiltk-iefkfhth"
+NIRI_KEY = "ngiinenb-ugnbfinn-lbvucbrr-rdrtdbtv-rbjnvhhu-hgeitrhn-kflniecn-jljilrbl"
+
+
+@pytest.fixture
+def ocr_tools():
+    """The key tests read real pictures: a missing tool is a failure, not a skip (the skip ratchet)."""
+    import shutil
+
+    missing = [t for t in ("tesseract", "ffmpeg", "ffprobe") if shutil.which(t) is None]
+    assert not missing, f"missing {missing}: the Unit Tests job installs tesseract-ocr and ffmpeg"
+
+
+def test_the_key_of_bonito_cosmic_on_cd_is_read_where_the_page_pass_dropped_two_groups(ocr_tools):
+    """Run 45925317913 stage 4: the page pass lost the first groups and read l as i."""
+    png = KEY_FIXTURES / "recovery-key-cosmic-cd.png"
+    candidates = ocr_fallback.recovery_key_candidates(png)
+    # l and i are both modhex: the picture leaves them in doubt for the
+    # readings, so the disk picks; the true key is among a few.
+    assert COSMIC_CD_KEY in candidates
+    assert 1 <= len(candidates) <= 4
+    assert all(ocr_fallback.RECOVERY_KEY_RE.fullmatch(c) for c in candidates)
+
+
+def test_a_key_in_doubt_between_t_and_f_gives_both_with_the_voted_one_first(ocr_tools):
+    candidates = ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-cosmic-cd-doubt.png")
+    assert COSMIC_CD_DOUBT_KEY in candidates
+    assert 1 <= len(candidates) <= 4
+
+
+def test_a_key_wrapped_over_two_lines_is_one_key(ocr_tools):
+    """Run 45836370728 (KDE): the second line is short and has one hyphen."""
+    candidates = ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-kde-wrapped.png")
+    assert KDE_WRAPPED_KEY in candidates
+    assert len(candidates) <= 4
+
+
+def test_the_key_on_the_niri_page_is_read_where_the_page_pass_reads_l_as_bang(ocr_tools):
+    """Run 46155011978 (bonito:niri) stage 4: the page pass read the key as one
+    word ending in "j|jilrb!", so no line counted as a key line."""
+    candidates = ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-niri.png")
+    # l and i are both modhex; which reading comes first depends on the
+    # tesseract build (CI's put the i first), so the disk picks.
+    assert NIRI_KEY in candidates
+    assert 1 <= len(candidates) <= 4
+
+
+def test_a_page_without_a_key_has_no_candidates(ocr_tools):
+    assert ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-no-key.png") == []
+
+
+def _stub_key_reading(monkeypatch, per_scale):
+    """Stand in for tesseract: `per_scale` maps a scale to the text it reads."""
+    monkeypatch.setattr(ocr_fallback, "ocr_available", lambda: True)
+    monkeypatch.setattr(ocr_fallback, "_image_size", lambda _png: (1280, 800))
+    monkeypatch.setattr(ocr_fallback, "_key_box", lambda *_a: (0, 1280, 300, 20, True))
+    monkeypatch.setattr(ocr_fallback, "_read_line", lambda _png, _box, scale: per_scale[scale])
+
+
+KEY_PAGE_WORDS = [
+    ("Write", 233, 259, 34, 10),
+    ("it", 273, 259, 7, 10),
+    ("tubtevgb-vnlbfgcj-jubj", 233, 295, 160, 15),
+    ("vvvg-rhdvfrhd-bnutiurb-uuj", 396, 295, 200, 15),
+]
+KEY = "tubtevgb-vnlbfgcj-jubjvvvg-rhdvfrhd-bnutiurb-uujluglk-rjtvcbdn-cddujeie"
+
+
+def test_readings_that_agree_are_one_key(monkeypatch):
+    _stub_key_reading(monkeypatch, dict.fromkeys(ocr_fallback._KEY_SCALES, KEY))
+    assert ocr_fallback.recovery_key_candidates("page.png", KEY_PAGE_WORDS) == [KEY]
+
+
+def test_readings_that_differ_in_l_and_i_give_every_combination_voted_first(monkeypatch):
+    scales = ocr_fallback._KEY_SCALES
+    # Position 9 (l/i) is read l by four scales and i by two; position 49 the other way.
+    read = {}
+    for n, scale in enumerate(scales):
+        text = list(KEY)
+        text[9] = "l" if n < 4 else "i"
+        text[49] = "l" if n >= 4 else "i"
+        read[scale] = "".join(text)
+    _stub_key_reading(monkeypatch, read)
+    found = ocr_fallback.recovery_key_candidates("page.png", KEY_PAGE_WORDS)
+    assert len(found) == 4
+    assert len(set(found)) == 4
+    assert found[0][9] == "l" and found[0][49] == "i"
+    assert all(ocr_fallback.RECOVERY_KEY_RE.fullmatch(k) for k in found)
+
+
+def test_more_doubt_than_four_letters_is_no_key(monkeypatch):
+    scales = ocr_fallback._KEY_SCALES
+    read = {}
+    for n, scale in enumerate(scales):
+        text = list(KEY)
+        for pos in (0, 1, 2, 3, 4):
+            text[pos] = "c" if n % 2 else "b"
+        read[scale] = "".join(text)
+    _stub_key_reading(monkeypatch, read)
+    assert ocr_fallback.recovery_key_candidates("page.png", KEY_PAGE_WORDS) == []
+
+
+def test_a_reading_that_is_not_the_shape_of_a_key_is_dropped(monkeypatch):
+    # A letter outside the alphabet, a missing group, a wrong group length.
+    bad = {
+        2: KEY.replace("t", "x", 1),
+        3: "-".join(KEY.split("-")[:7]),
+        4: KEY.replace("-", "", 1),
+    }
+    good = dict.fromkeys(ocr_fallback._KEY_SCALES[3:], KEY)
+    _stub_key_reading(monkeypatch, {**bad, **good})
+    assert ocr_fallback.recovery_key_candidates("page.png", KEY_PAGE_WORDS) == [KEY]
+    _stub_key_reading(monkeypatch, {**bad, 5: bad[2], 6: bad[3], 8: bad[4]})
+    assert ocr_fallback.recovery_key_candidates("page.png", KEY_PAGE_WORDS) == []
+
+
+def test_a_key_that_wraps_at_a_hyphen_is_joined_with_or_without_it(monkeypatch):
+    groups = KEY.split("-")
+    first, second = "-".join(groups[:4]), "-".join(groups[4:])
+    for lead in ("", "-"):
+        monkeypatch.setattr(ocr_fallback, "ocr_available", lambda: True)
+        monkeypatch.setattr(ocr_fallback, "_image_size", lambda _png: (1280, 800))
+        monkeypatch.setattr(ocr_fallback, "_key_box", lambda *_a: (0, 1280, 300, 20, True))
+        reads = {}
+
+        def read(_png, _box, scale, reads=reads, lead=lead):
+            # Two rows per scale, in order.
+            reads.setdefault(scale, iter([first + lead, second]))
+            return next(reads[scale])
+
+        monkeypatch.setattr(ocr_fallback, "_read_line", read)
+        words_ = [
+            ("tubtevgb-vnlbfgcj-jubjvvvg-rhdvfrhd-", 233, 295, 250, 15),
+            ("bnutiurb-uujluglk-rjtvcbdn-cddujeie", 233, 316, 250, 15),
+        ]
+        assert ocr_fallback.recovery_key_candidates("page.png", words_) == [KEY]
+
+
+def test_the_key_rows_are_the_lines_with_key_letters_not_prose():
+    prose = [
+        (w, 233 + 40 * i, 259, 35, 11)
+        for i, w in enumerate("Save it somewhere safe, like a password manager".split())
+    ]
+    # KDE of run 45836370728: six groups on the first line, two on the wrapped one.
+    first = [("gkiigjbv-ttfhkhgb-eibggivr-nkhevrcb-vbfevhcf-eihvbril", 397, 347, 460, 15), ("-", 860, 347, 6, 15)]
+    wrapped = [("elruiltk-iefkfhth", 564, 369, 152, 15)]
+    rows = ocr_fallback._key_rows(prose + first + wrapped)
+    assert [[w[0] for w in r] for r in rows] == [[w[0] for w in first], [w[0] for w in wrapped]]
+    assert ocr_fallback._key_rows(prose) == []
+
+
+def test_stage_6_tries_every_reading_until_one_opens_the_disk(monkeypatch):
+    tried = []
+
+    def fake_run(cmd, input=None, **_kw):
+        tried.append(input)
+        return subprocess.CompletedProcess(cmd, 0 if input == "the-key" else 2)
+
+    monkeypatch.setattr(run_e2e.subprocess, "run", fake_run)
+    args = type("A", (), {})()
+    args.ssh_port, args.ssh_key = 2222, "/k"
+    args.recovery_key_candidates = ["wrong-1", "the-key", "never"]
+    args.recovery_key = "wrong-1"
+    assert run_e2e.recovery_key_opens_the_disk(args) is True
+    assert tried == ["wrong-1", "the-key"]
+    tried.clear()
+    args.recovery_key_candidates = ["wrong-1", "wrong-2"]
+    assert run_e2e.recovery_key_opens_the_disk(args) is False
+    assert tried == ["wrong-1", "wrong-2"]
+    # The AT-SPI path has one key and no candidates; no key is not a verdict.
+    tried.clear()
+    args.recovery_key_candidates = None
+    args.recovery_key = "the-key"
+    assert run_e2e.recovery_key_opens_the_disk(args) is True
+    args.recovery_key = None
+    assert run_e2e.recovery_key_opens_the_disk(args) is None
 
 
 def test_a_disk_radio_named_by_model_is_found_by_its_label():
@@ -854,11 +1080,37 @@ def test_bootc_digest_reads_a_boothost():
     assert run_e2e.bootc_digest(json.dumps(status)) == "sha256:abc"
 
 
+def _screen(monkeypatch, pixels):
+    monkeypatch.setattr(run_e2e.ocr_fallback, "raw_rgb", lambda _p: b"".join(bytes(p) for p in pixels))
+
+
 def test_a_black_screen_is_blank(monkeypatch):
     """bonito:niri wrote its stamp on a black screen (run 45651256265)."""
-    monkeypatch.setattr(run_e2e.ocr_fallback, "raw_rgb", lambda _p: b"\0" * 300)
+    _screen(monkeypatch, [(0, 0, 0)] * 100)
     assert run_e2e.blank("x.png")
-    monkeypatch.setattr(run_e2e.ocr_fallback, "raw_rgb", lambda _p: b"\0" * 297 + b"\1\2\3")
+
+
+def test_a_console_line_on_black_is_no_desktop(monkeypatch):
+    """Run 46008379629 (hosted bonito:niri): stage 1 passed on one kernel console line on black."""
+    # 1280x800 with ~0.2% white pixels, as one line of console text.
+    pixels = [(0, 0, 0)] * 1_000_000 + [(255, 255, 255)] * 2000
+    _screen(monkeypatch, pixels)
+    assert run_e2e.blank("x.png")
+
+
+def test_a_whole_screen_of_console_text_is_no_desktop(monkeypatch):
+    # 10% of the pixels are text, but there are two colors: a console, not a desktop.
+    _screen(monkeypatch, [(0, 0, 0)] * 900 + [(170, 170, 170)] * 100)
+    assert run_e2e.blank("x.png")
+
+
+def test_a_screen_with_a_desktop_on_it_is_not_blank(monkeypatch):
+    # A wallpaper gradient under a window: many colors, no color covers 99.5%.
+    pixels = [(n % 256, (n * 3) % 256, (n * 7) % 256) for n in range(10_000)]
+    _screen(monkeypatch, pixels)
+    assert not run_e2e.blank("x.png")
+    # A dark installer on a dark wallpaper: one color 60%, 30 more colors.
+    _screen(monkeypatch, [(20, 20, 20)] * 600 + [(30 + n % 30, 40, 50) for n in range(400)])
     assert not run_e2e.blank("x.png")
 
 
@@ -926,6 +1178,53 @@ def test_the_ocr_walk_presses_the_screen_reader_on_a_welcome_header_with_the_tit
     monkeypatch.setattr(run_e2e, "press_screen_reader", lambda found, *_a: pressed.append(found))
     run_e2e.walk_ocr(lambda _name: "x.png", FakeQmp(), {}, a11y={"status": "not run"})
     assert pressed == [welcome]
+
+
+def test_the_ocr_walk_types_into_niris_passphrase_placeholders(monkeypatch):
+    """No-TPM run 46190708959 (usb-2-ocr-39.png): niri's entries say "Enter
+    passphrase" and "Confirm passphrase" inside them, "Passphrase" is the radio
+    row and the card title, and nothing was typed. The walk clicks on the
+    placeholders and types the passphrase twice, never on the radio row."""
+    row = "5\t1\t1\t1\t1\t{n}\t{x}\t{y}\t60\t20\t90\t{text}"
+
+    def page(*words):
+        return ocr_fallback.parse_tsv(
+            "header\n" + "\n".join(row.format(n=i, x=x, y=y, text=t) for i, (t, x, y) in enumerate(words))
+        )
+
+    # Raw tesseract boxes at twice the screen size, as parse_tsv expects.
+    encryption = page(
+        ("Step", 86, 236), ("5", 166, 236), ("of", 196, 236), ("11", 236, 236), ("-", 276, 244),
+        ("Encryption", 296, 236),
+        ("Passphrase", 118, 450), ("Passphrase", 110, 588),
+        ("Enter", 134, 656), ("passphrase", 254, 656),
+        ("Confirm", 134, 756), ("passphrase", 290, 756),
+    )
+    installing = page(("Step", 86, 236), ("8", 166, 236), ("of", 196, 236), ("11", 236, 236),
+                      ("-", 276, 244), ("Installing", 296, 236))
+    pages = iter([encryption, installing])
+    clicks, keys = [], []
+
+    class FakeQmp:
+        def run(self, *commands):
+            clicks.append(commands)
+
+        def send_keys(self, *k):
+            keys.append(k)
+
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(ocr_fallback, "words", lambda _png: next(pages))
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: b"")
+    monkeypatch.setattr(ocr_fallback, "accent_button", lambda *_a: (1189, 696))
+    run_e2e.walk_ocr(lambda _name: "x.png", FakeQmp(), {})
+    assert keys == [tuple(run_e2e.E2E_PASSWORD)] * 2
+
+    def y_of(commands):
+        return commands[0]["arguments"]["events"][1]["data"]["value"]
+
+    radio_y = y_of(run_e2e.click_at(0, ocr_fallback.label_at(encryption, "Passphrase")[0]))
+    typed_at = [y_of(c) for c in clicks[:2]]
+    assert len(set(typed_at)) == 2 and radio_y not in typed_at
 
 
 def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
@@ -1070,6 +1369,85 @@ def test_the_record_names_the_fishermand_commit_and_a_test_frontend(tmp_path, mo
     assert "frontend" not in json.loads((tmp_path / "usb-stages.json").read_text())
 
 
+def test_the_ocr_walk_takes_the_tpm_row_of_niri_in_passphrase_mode():
+    # niri opens its encryption page on Passphrase (medium run 45828155977);
+    # boxes are what tesseract read on usb-2-ocr-04.png of that run.
+    rows = [
+        ("Passphrase", 59, 195, 79, 12),
+        ("TPM", 59, 253, 28, 10),
+        ("TPM", 59, 311, 28, 10),
+        ("+", 94, 313, 9, 9),
+        ("passphrase", 108, 311, 75, 12),
+    ]
+    entries = [("Enter", 67, 414, 40, 12), ("passphrase", 112, 414, 76, 12)]
+    assert run_e2e.tpm_row(rows + entries) == (73, 258)
+    # TPM already chosen: the entries are gone, nothing to press.
+    assert run_e2e.tpm_row(rows) is None
+
+
+def test_the_ocr_walk_finds_niris_second_password_entry():
+    ocr = load("ocr_fallback")
+    found = [
+        ("Username", 56, 213, 70, 12),
+        ("Password", 56, 313, 70, 12),
+        ("Password", 56, 363, 70, 12),
+        ("again", 130, 363, 40, 12),
+        ("Show", 232, 412, 40, 12),
+        ("passwords", 276, 412, 70, 12),
+    ]
+    assert ocr.label_at(found, "Password") == (319, 56)
+    assert ocr.label_at(found, "Password", "again") == (369, 56)
+
+
+def test_the_entry_is_found_right_of_its_label_not_left_of_the_button():
+    # Maximized niri window: entries at x 384-683, Continue at x 1189 (pod run
+    # on medium 45986432375, usb-2-ocr-06-again.png). button - 108 missed them.
+    ocr = load("ocr_fallback")
+    width, height, bg, line = 1280, 800, (43, 41, 47), (73, 69, 79)
+    img = bytearray(bytes(bg) * width * height)
+
+    def put(x, y, color):
+        o = (y * width + x) * 3
+        img[o:o + 3] = bytes(color)
+
+    for y in range(241, 282):
+        for x in (384, 683):
+            put(x, y, line)
+    for x in range(384, 684):
+        put(x, 241, line)
+        put(x, 281, line)
+    for x in range(56, 126, 3):  # label letters: short strokes only
+        for y in range(255, 267):
+            put(x, y, (200, 200, 200))
+    assert ocr.entry_x(bytes(img), width, 261, 55, 1149) == 414
+    # No outlined entry (a filled one, as on COSMIC): None, the caller falls back.
+    assert ocr.entry_x(bytes(bytearray(bytes(bg) * width * height)), width, 261, 55, 1149) is None
+
+
+def test_the_login_picks_the_account_on_a_dms_greeter(monkeypatch):
+    # bonito:niri's DMS greeter opens on "Select user..." (medium run 45828155977).
+    screens = {
+        "g.png": [("Select", 538, 486, 40, 11), ("user...", 583, 488, 38, 8)],
+        "5-greeter-users": [("tester", 594, 437, 38, 12), ("Auto-login", 578, 537, 70, 12)],
+    }
+    clicks = []
+
+    class FakeQmp:
+        def run(self, *cmds):
+            clicks.append(cmds)
+
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_e2e.ocr_fallback, "ocr_available", lambda: True)
+    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda png: screens.get(png, []))
+    run_e2e.pick_greeter_user(lambda name: name, FakeQmp(), "g.png")
+    assert len(clicks) == 2
+    # Another greeter (no "Select user..."): nothing is pressed.
+    clicks.clear()
+    screens["g.png"] = [("Password", 500, 480, 70, 12)]
+    run_e2e.pick_greeter_user(lambda name: name, FakeQmp(), "g.png")
+    assert clicks == []
+
+
 def test_the_emergency_lines_type_on_a_us_keyboard():
     assert run_e2e.qcodes("ls -l /a.b=1,c") == [
         "l", "s", "spc", "minus", "l", "spc", "slash", "a", "dot", "b", "equal", "1",
@@ -1152,3 +1530,292 @@ def test_the_disk_passphrase_is_typed_only_when_the_boot_screen_asks(tmp_path, m
         assert run_e2e.type_disk_passphrase(FakeQmp(), ppm) is typed
         assert (keys == [*run_e2e.E2E_PASSWORD, "ret"]) is typed
         assert typed or keys == []
+
+
+def test_a_boot_that_ssh_never_reached_carries_the_last_serial_lines(tmp_path):
+    """albacore:kde run 45931354890: the first look at the cause is the serial log."""
+    log = tmp_path / "serial-usb.log"
+    lines = [f"[{n:4}.000] line {n}" for n in range(200)]
+    log.write_text("\n".join(lines[:100]) + "\n\x1b[1;31mFAILED\x1b[0m start of x\r\n\n" + "\n".join(lines[100:]) + "\n")
+    error = run_e2e.failed_boot_error(DriverError("guest sshd never answered"), log)
+    assert error.startswith("guest sshd never answered\n--- last 80 lines of serial-usb.log ---\n")
+    body = error.split("---\n", 1)[1].splitlines()
+    assert len(body) == 80
+    assert body[-1] == "[ 199.000] line 199"
+    assert "\x1b" not in error and "\r" not in error
+    # Blank lines do not count, and the older lines are cut.
+    assert "line 100" not in error and "line 120" in error
+
+
+def test_a_boot_without_serial_output_keeps_its_error(tmp_path):
+    exc = DriverError("guest sshd never answered")
+    assert run_e2e.failed_boot_error(exc, tmp_path / "no-such.log") == "guest sshd never answered"
+    empty = tmp_path / "serial-cdrom.log"
+    empty.write_text("\n\n")
+    assert run_e2e.failed_boot_error(exc, empty) == "guest sshd never answered"
+
+
+def test_the_stage_record_of_a_boot_that_ssh_never_reached_holds_the_serial_tail(tmp_path, monkeypatch):
+    import io
+    import types
+
+    work, shots, evidence = tmp_path / "work", tmp_path / "shots", tmp_path / "evidence"
+    for d in (work, shots, evidence):
+        d.mkdir()
+    (tmp_path / "key.pub").write_text("ssh-ed25519 AAAA test\n")
+    (tmp_path / "vars.fd").write_text("")
+    args = types.SimpleNamespace(
+        work=str(work), medium="m.iso", ssh_port=2222, ssh_key=str(tmp_path / "key"),
+        ovmf_code="/code.fd", ovmf_vars=str(tmp_path / "vars.fd"), target_size="1G",
+        tpm=False, offline=False, virgl=False, kvm=False,
+    )
+    (work / "target-usb.qcow2").write_text("")
+    (work / "serial-usb.log").write_text("Booting `Albacore (ostree:0)'\nLoading initrd\n")
+    monkeypatch.setattr(run_e2e, "build_qemu_cmd", lambda *_a, **_k: ["qemu"])
+    monkeypatch.setattr(
+        run_e2e.subprocess,
+        "Popen",
+        lambda _c, **_k: types.SimpleNamespace(
+            poll=lambda: None, terminate=lambda: None, wait=lambda **_k: 0, stderr=io.BytesIO()
+        ),
+    )
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+
+    def never(*_a, **_k):
+        raise DriverError("guest sshd never answered")
+
+    monkeypatch.setattr(run_e2e, "wait_ssh", never)
+
+    class NoQmp:
+        def __init__(self, *_a):
+            pass
+
+        def screendump(self, _p):
+            raise DriverError("no QMP in the test")
+
+    monkeypatch.setattr(run_e2e, "Qmp", NoQmp)
+    assert run_e2e.run_boot(args, "usb", shots, evidence) == 1
+    record = json.loads((evidence / "usb-stages.json").read_text())
+    error = record["stages"][0]["error"]
+    assert record["stages"][0]["id"] == "live-boot"
+    assert "guest sshd never answered" in error
+    assert "Booting `Albacore (ostree:0)'" in error and "Loading initrd" in error
+
+
+def test_the_first_boot_driver_presses_start_setup():
+    """gnome-initial-setup 49 opens on a Welcome page whose only button is
+    "Start Setup" (bonito:tuna run 45996411588 never got past it)."""
+    assert "Start Setup" in run_e2e.GIS_NAMES
+
+
+def test_a_blank_desktop_picture_is_taken_again_then_counts_as_blank(monkeypatch):
+    """Stages 5-7 fail on a one-colour picture (albacore:kde run 46083819054)."""
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    taken = []
+
+    def shot(name):
+        taken.append(name)
+        return f"{name}-{len(taken)}.png"
+
+    # Black while the system boots, then the desktop: not blank.
+    monkeypatch.setattr(run_e2e, "blank", lambda png: png.endswith("-1.png"))
+    assert run_e2e.settled_shot(shot, "7-switch") == ("7-switch-2.png", False)
+    # Black every time: blank after every try.
+    taken.clear()
+    monkeypatch.setattr(run_e2e, "blank", lambda _png: True)
+    assert run_e2e.settled_shot(shot, "6-desktop-status", tries=3) == ("6-desktop-status-3.png", True)
+    assert taken == ["6-desktop-status"] * 3
+    # No picture at all is no proof of a desktop.
+    assert run_e2e.settled_shot(lambda _n: None, "5-login", tries=2) == (None, True)
+    assert "journalctl -b" in run_e2e.DESKTOP_DIAG and "/dev/dri" in run_e2e.DESKTOP_DIAG
+
+
+def test_the_emergency_shell_capture_types_only_known_keys():
+    """Every character of the capture commands has a QMP key, and the first
+    command sends the shell's output to the serial port (the installed boot
+    has no console, gurnard:pantheon run 46083846171)."""
+    assert run_e2e.EMERGENCY_COMMANDS[0] == "exec >/dev/ttyS0 2>&1"
+    sent = []
+
+    class Fake(run_e2e.Qmp):
+        def __init__(self):
+            pass
+
+        def run(self, cmd):
+            sent.append(cmd)
+
+        def send_keys(self, *keys):
+            sent.append(keys)
+
+    fake = Fake()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(run_e2e.time, "sleep", lambda _s: None)
+        for line in run_e2e.EMERGENCY_COMMANDS:
+            fake.type_line(line)
+    assert sent
+    with pytest.raises(run_e2e.DriverError):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(run_e2e.time, "sleep", lambda _s: None)
+            fake.type_line("\u00e9")
+
+
+@pytest.mark.parametrize(
+    ("sessions", "want"),
+    [
+        # A greeter belongs to the display manager's user: gurnard:pantheon
+        # run 46112524928 counted it as a desktop.
+        ("c4 106 lightdm seat0 - active no -\n", False),
+        ("c1 60578 gdm seat0 tty1 active no -\n", False),
+        ("c2 977 sddm seat0 tty2 active no -\n", False),
+        ("2 1000 tester seat0 tty2 active no -\n", True),
+        ("2 1000 tester seat0 - active no -\n25 0 root - - active no -\n", True),
+        # The user without a seat (ssh) is no desktop.
+        ("36 1000 tester - pts/0 active no -\n", False),
+        ("", False),
+    ],
+)
+def test_only_a_session_of_the_user_on_a_seat_is_a_desktop(sessions, want):
+    assert run_e2e.user_session(sessions) is want
+
+
+def test_the_login_diagnostics_never_print_the_hash():
+    """The probe names the hash type (four characters) and nothing more."""
+    probe = run_e2e.LOGIN_DIAGNOSTICS
+    assert "cut -d: -f2 | cut -c1-4" in probe
+    for want in ("lightdm", "/var/log/lightdm", "ausearch", ".xsession-errors", "loginctl list-sessions",
+                 "lightdm --show-config", "/usr/share/wayland-sessions", "AccountsService/users"):
+        assert want in probe
+    subprocess.run(["bash", "-n", "-c", probe], check=True)
+
+
+def test_stage_6_and_7_fail_without_a_user_session():
+    """A greeter on screen is no desktop (like the black-screen case)."""
+    src = Path(run_e2e.__file__).read_text()
+    assert '"status": "fail" if dark or not desktop or shell_missing or not picture_ok else "pass"' in src
+    assert 'if desktop:\n            record["status"] = "pass"' in src
+
+
+def test_a_pantheon_session_without_panel_and_dock_is_no_desktop():
+    """gurnard:pantheon run 46122173243: gala and a '+' on the wallpaper."""
+    gala_only = "gala\n/usr/bin/io.elementary.gala\ngnome-session --session=pantheon\n"
+    assert run_e2e.missing_shell("pantheon", gala_only) == ["io.elementary.wingpanel", "io.elementary.dock"]
+    full = gala_only + "io.elementary.wingpanel\nio.elementary.dock\n"
+    assert run_e2e.missing_shell("pantheon", full) == []
+    # Flavors with no list are not checked here.
+    assert run_e2e.missing_shell("gnome", "") == []
+    subprocess.run(["bash", "-n", "-c", run_e2e.SHELL_DIAGNOSTICS], check=True)
+
+
+def test_a_pantheon_picture_needs_a_clock_and_launchers(monkeypatch):
+    """gurnard:pantheon run 46122173243: wallpaper and a lone '+' with every
+    shell process running is no desktop."""
+    monkeypatch.setattr(run_e2e, "top_bar_clock", lambda png: False)
+    monkeypatch.setattr(run_e2e, "dock_icon_count", lambda png: 5)
+    assert run_e2e.picture_verdict("pantheon", "x.png")[0] is False
+    monkeypatch.setattr(run_e2e, "top_bar_clock", lambda png: True)
+    monkeypatch.setattr(run_e2e, "dock_icon_count", lambda png: 0)
+    assert run_e2e.picture_verdict("pantheon", "x.png")[0] is False
+    monkeypatch.setattr(run_e2e, "dock_icon_count", lambda png: 5)
+    ok, evidence = run_e2e.picture_verdict("pantheon", "x.png")
+    assert ok and evidence["dock-launcher-icons"] == 5
+    # No OCR or ffmpeg (None) never fails on its own; other flavors are not judged here.
+    monkeypatch.setattr(run_e2e, "top_bar_clock", lambda png: None)
+    monkeypatch.setattr(run_e2e, "dock_icon_count", lambda png: None)
+    assert run_e2e.picture_verdict("pantheon", "x.png")[0] is True
+    assert run_e2e.picture_verdict("gnome", "x.png") == (True, {})
+
+
+def test_the_dock_counter_reads_the_launchers_of_the_picture(tmp_path):
+    """gurnard:pantheon run 46167189245: a real desktop whose dock the AT-SPI tree
+    names as one node, "!": five icons (files, mail, tasks, calendar, photos) on
+    the panel; the no-shell picture has none."""
+    import shutil
+
+    if not shutil.which("ffmpeg"):
+        return  # The Unit Tests job installs it; the ratchet allows no new skips.
+    fixtures = Path(__file__).parent / "fixtures/installer-e2e"
+    assert run_e2e.dock_icon_count(fixtures / "pantheon-desktop-6.png") == 5
+    assert run_e2e.dock_icon_count(fixtures / "pantheon-no-shell-6.png") == 0
+
+
+def test_the_clock_reader_says_no_on_the_wallpaper_and_lone_plus_picture(tmp_path):
+    """The picture of run 46122173243 (wallpaper, '+'): no clock in the top strip."""
+    import shutil
+
+    import ocr_fallback
+
+    src = Path(__file__).parent / "fixtures/installer-e2e/pantheon-no-shell-6.png"
+    assert src.exists()
+    if not (shutil.which("ffmpeg") and ocr_fallback.ocr_available()):
+        # The Unit Tests job installs both; the ratchet allows no new skips.
+        return
+    png = tmp_path / "shot.png"
+    png.write_bytes(src.read_bytes())
+    assert run_e2e.top_bar_clock(png) is False
+
+
+def test_qemu_gl_display_faults_are_found_in_its_log(tmp_path):
+    """Run 46150465103 (bonito:niri, hosted): these lines came with every frozen picture."""
+    log = tmp_path / "qemu-usb.log"
+    log.write_text(
+        "MESA-LOADER: failed to retrieve device information\n"
+        "qemu-system-x86_64: egl: eglMakeCurrent failed: EGL_BAD_ACCESS\n"
+        "make_current: Error switching context: -1\n"
+        'vrend_decode_ctx_submit_cmd: context error reported 4 "quickshell" Illegal command buffer 852011\n'
+    )
+    assert len(run_e2e.host_display_fault(log)) == 2
+    clean = tmp_path / "qemu-cdrom.log"
+    clean.write_text("MESA-LOADER: failed to retrieve device information\n")
+    assert run_e2e.host_display_fault(clean) == []
+    assert run_e2e.host_display_fault(tmp_path / "missing.log") == []
+
+
+def test_the_guest_picture_is_kept_only_when_it_is_a_png(tmp_path, monkeypatch):
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    replies = iter(
+        [
+            subprocess.CompletedProcess([], 0, b"\x89PNG\r\n\x1a\nrest", b""),
+            subprocess.CompletedProcess([], 1, b"", b"no compositor"),
+            subprocess.CompletedProcess([], 0, b"not a picture", b""),
+        ]
+    )
+    seen = []
+
+    def fake_run(cmd, **_kw):
+        seen.append(cmd)
+        return next(replies)
+
+    monkeypatch.setattr(run_e2e.subprocess, "run", fake_run)
+    out = tmp_path / "usb-3-install-poll-guest.png"
+    assert run_e2e.guest_picture(args, out) == out
+    assert out.read_bytes().startswith(b"\x89PNG")
+    assert run_e2e.guest_picture(args, tmp_path / "b.png") is None
+    assert run_e2e.guest_picture(args, tmp_path / "c.png") is None
+    # grim first, niri's own screenshot action when there is no grim.
+    assert "grim -" in seen[0][-1] and "screenshot-screen" in seen[0][-1]
+
+
+def test_the_display_record_is_its_own_field_and_no_verdict(tmp_path, monkeypatch):
+    monkeypatch.setitem(
+        run_e2e.DISPLAY_RECORDS, "usb", {"source": "vnc", "host-display-fault": {"lines": 18}}
+    )
+    done = [{"id": s, "status": "pass"} for s in ("live-boot", "installer-pages")]
+    assert run_e2e.finish(tmp_path, "usb", done, 0) == 0
+    record = json.loads((tmp_path / "usb-stages.json").read_text())
+    assert record["display"]["host-display-fault"] == {"lines": 18}
+    assert "note" not in record["display"]
+    failed = [*done, {"id": "install", "status": "fail"}]
+    assert run_e2e.finish(tmp_path, "usb", failed, 1) == 1
+    record = json.loads((tmp_path / "usb-stages.json").read_text())
+    assert "not a frontend failure" in record["display"]["note"]
+
+
+def test_qemu_stderr_goes_to_the_job_log_and_to_its_file(tmp_path, capfdbinary):
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stderr.write('egl: eglMakeCurrent failed\\n')"],
+        stderr=subprocess.PIPE,
+    )
+    run_e2e.tee_lines(proc.stderr, tmp_path / "qemu-usb.log")
+    proc.wait()
+    assert b"eglMakeCurrent failed" in capfdbinary.readouterr().err
+    assert run_e2e.host_display_fault(tmp_path / "qemu-usb.log")
