@@ -74,14 +74,30 @@ def kvm_args(kvm=True):
     return ["-accel", "tcg", "-cpu", "max"]
 
 
-def firmware_args(ovmf_code, ovmf_vars=None):
+# The whole OVMF build (code and variables in one image) for GPU cells: under
+# `-bios` its variables live in RAM, so an EFI variable write is no block
+# write. With a pflash variable store, the install's bootloader step (EFI boot
+# entries) is a synchronous block write in a vCPU thread, whose wait runs
+# QEMU's main-loop work there too, virtio-gpu's virgl GL among it: QEMU then
+# logs "eglMakeCurrent failed: EGL_BAD_ACCESS" and the guest's GL output
+# stops (bonito:niri hosted runs 46172959439 and 46158455238: the first fault
+# in the bootloader step, both lanes). Run 46180862395 with this image: no
+# fault in either lane. The cost: the boot entry does not outlive the
+# restart into the installed system, which boots by the removable path.
+OVMF_RAM_VARS = "/usr/share/ovmf/OVMF.fd"
+
+
+def firmware_args(ovmf_code, ovmf_vars=None, virgl=False):
     """OVMF as two pflash drives: the code read-only, the variables writable.
 
     `-bios OVMF_CODE_4M.fd` does not start: the file is the code half of a
     split build ("qemu: could not load PC BIOS", run 45557106112). The
     variable store is a per-lane copy, so the boot entry that the install
     writes is still there after the reboot into the installed system.
+    GPU cells (virgl) boot OVMF_RAM_VARS instead.
     """
+    if virgl:
+        return ["-bios", OVMF_RAM_VARS]
     out = ["-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf_code}"]
     if ovmf_vars:
         out += ["-drive", f"if=pflash,format=raw,unit=1,file={ovmf_vars}"]
@@ -116,7 +132,7 @@ def build_qemu_cmd(
         "-smp",
         "4",
         *kvm_args(kvm),
-        *firmware_args(ovmf_code, ovmf_vars),
+        *firmware_args(ovmf_code, ovmf_vars, virgl=virgl),
         # q35 has no USB controller of its own: without one QEMU stops with
         # "No 'usb-bus' bus found for device 'usb-tablet'".
         "-device",
@@ -869,6 +885,8 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     # broken, niri's screenshot came out white too (run 46158455238), so the
     # guest's GPU is broken as well, not only the VNC copy.
     display = DISPLAY_RECORDS.setdefault(boot, {"source": "vnc"})
+    if args.virgl:
+        display["firmware"] = f"{OVMF_RAM_VARS}, variables in RAM"
     frame = {"digest": None, "since": time.monotonic()}
 
     def shot(name):
@@ -2627,9 +2645,24 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
     seen = ocr_fallback.shows_recovery_key(found)
     # The keys go only to stage 6, which tries them on the disk; never logged.
     args.recovery_key_candidates = ocr_fallback.recovery_key_candidates(png, found) if png else []
+    args.recovery_key_source = "ocr" if args.recovery_key_candidates else None
+    # "Copy to clipboard", as a user who keeps the key in a password manager
+    # does; the clipboard holds the exact key. OCR cannot tell l from i in
+    # some fonts and all its readings agreed on a wrong key (bonito:niri CD,
+    # run 46180862395: "bervldkf" read as "bervidkf").
+    at = ocr_fallback.label_at(found, "copy", "to", "clipboard")
+    if at is not None:
+        qmp.run(*click_at(at[1] + 20, at[0], SCREEN_W, SCREEN_H))
+        time.sleep(2)
+        clip = clipboard_key(args)
+        if clip:
+            args.recovery_key_candidates = [
+                clip, *(k for k in args.recovery_key_candidates if k != clip)
+            ]
+            args.recovery_key_source = "clipboard"
     args.recovery_key = args.recovery_key_candidates[0] if args.recovery_key_candidates else None
-    args.recovery_key_source = "ocr" if args.recovery_key else None
     done = False
+    done_by = None
     # Leave the page as a user does: the box, then the accent button.
     at = ocr_fallback.label_at(found, "saved", "my")
     if at is not None:
@@ -2639,6 +2672,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
         button = png and ocr_fallback.accent_button(
             ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H
         )
+        boot_before = guest_boot_id(args)
         if button:
             qmp.run(*click_at(*button, SCREEN_W, SCREEN_H))
             time.sleep(20)
@@ -2647,6 +2681,13 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
         done = "could not" not in after and any(
             end in after for end in ("handoff", "is installed", "restart", "switch to the installed")
         )
+        done_by = "page" if done else None
+        # The handoff can be a reboot that the daemon picks (niri's page 14
+        # runs it on entry): then no page is left to read, and the live
+        # session is gone (run 46180862395, usb-4-after-key.png: the
+        # installed system's boot messages).
+        if not done and button and boot_before and guest_boot_id(args) != boot_before:
+            done, done_by = True, "handoff reboot"
     stage_results.append(
         {
             "id": "unlock",
@@ -2655,11 +2696,40 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
             # How many keys the readings left (the disk picks, in stage 6).
             "recovery-key-readings": len(args.recovery_key_candidates),
             "done-page": done,
+            "done-by": done_by,
             "tpm": bool(args.tpm),
             "input": "ocr-fallback",
         }
     )
     return 0
+
+
+def guest_boot_id(args):
+    """The live guest's boot id, or None when SSH does not answer."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, "cat /proc/sys/kernel/random/boot_id", timeout=20)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return out.strip() if rc == 0 and out.strip() else None
+
+
+# The live user's clipboard, read on the compositor's own socket (wl-paste
+# uses the data-control protocol, so no window needs the focus).
+CLIPBOARD_READ = (
+    "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
+    "WAYLAND_DISPLAY=$(basename \"$(ls -d $XDG_RUNTIME_DIR/wayland-[0-9] 2>/dev/null | head -1)\"); "
+    "export WAYLAND_DISPLAY; timeout 10 wl-paste --no-newline 2>/dev/null"
+)
+
+
+def clipboard_key(args):
+    """The recovery key that the page copied to the clipboard, or None; never logged."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, CLIPBOARD_READ, timeout=30)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    key = out.strip()
+    return key if rc == 0 and RECOVERY_KEY_RE.fullmatch(key) else None
 
 
 def unlock_verdict(stage_results, key_opens, source):
