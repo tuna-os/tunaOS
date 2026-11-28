@@ -77,6 +77,15 @@ def test_with_dms_the_shell_is_dms(tmp_path):
     assert link.is_symlink() and str(link.readlink()) == "/usr/lib/systemd/user/dms.service"
 
 
+def test_the_first_login_opens_no_hotkey_overlay(tmp_path):
+    """bonito:niri run 46180862395 (usb-6-desktop-status.png): niri's "Important
+    Hotkeys" overlay covered the DMS welcome window at the first login.
+    Falsification: drop the hotkey-overlay node from the shipped config."""
+    for dms in (True, False):
+        text = (_sysroot(tmp_path / str(dms), dms=dms) / "etc/niri/config.kdl").read_text()
+        assert len(re.findall(r"^hotkey-overlay\s*\{\s*skip-at-startup\s*\}", text, re.M)) == 1
+
+
 def test_the_check_accepts_only_paths_niri_reads():
     text = CHECK.read_text()
     block = text[text.index('echo "== compositor defaults =="'):text.index('echo "== session registration =="')]

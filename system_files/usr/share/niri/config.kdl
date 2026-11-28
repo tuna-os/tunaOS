@@ -26,6 +26,13 @@ output "eDP-1" {
     scale 1.0
 }
 
+// No "Important Hotkeys" overlay at the first login: on an image with DMS it
+// covered the DMS welcome window and the desktop (bonito:niri run
+// 46180862395, usb-6-desktop-status.png). Super+Shift+/ still opens it.
+hotkey-overlay {
+    skip-at-startup
+}
+
 // session-shell begin: the bar, tray, notifications and wallpaper. On an image
 // with DankMaterialShell, niri-system-config.sh drops these lines and starts
 // dms.service instead (DMS draws all four).
