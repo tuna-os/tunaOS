@@ -199,8 +199,8 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
 @test "the workflow matrix is the promoted cells by default and any supported cell by name" {
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py"
 	[ "$status" -eq 0 ]
-	[ "$(jq '.include | length' <<<"${output}")" -eq 7 ]
-	[ "$(jq '[.include[] | select(.promoted)] | length' <<<"${output}")" -eq 7 ]
+	[ "$(jq '.include | length' <<<"${output}")" -eq 10 ]
+	[ "$(jq '[.include[] | select(.promoted)] | length' <<<"${output}")" -eq 10 ]
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell bonito:base
 	[ "$status" -ne 0 ]
 	[[ "${output}" == *"no-medium"* ]]

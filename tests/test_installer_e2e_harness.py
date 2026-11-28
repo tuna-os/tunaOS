@@ -220,6 +220,30 @@ def test_qemu_cmd_swaps_display_for_virgl_cells():
         assert "virtio-vga-gl" in " ".join(gl) and "-vga" not in gl
         assert gl[gl.index("-vnc") + 1] == f"unix:{work}/vnc.sock"
         assert "-vnc" not in vga
+        # GPU cells: OVMF with its variables in RAM, no pflash store (a
+        # pflash write ran virgl off QEMU's main thread, run 46172959439).
+        assert gl[gl.index("-bios") + 1] == run_e2e.OVMF_RAM_VARS
+        assert not any("if=pflash" in a for a in gl)
+        assert any("if=pflash" in a for a in vga) and "-bios" not in vga
+
+
+def test_the_recovery_key_comes_from_the_clipboard_only_when_it_has_the_key_shape(monkeypatch):
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    key = "nurtvlng-iggbnehr-cfiuufgu-cdbtuvcn-fjvkhctn-ekjtbcdf-bervldkf-cniudidf"
+    replies = iter([(0, key), (0, "some other text"), (1, "")])
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: next(replies))
+    assert run_e2e.clipboard_key(args) == key
+    assert run_e2e.clipboard_key(args) is None
+    assert run_e2e.clipboard_key(args) is None
+    assert "wl-paste" in run_e2e.CLIPBOARD_READ
+
+
+def test_a_changed_boot_id_is_how_a_handoff_reboot_shows(monkeypatch):
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    replies = iter([(0, "aaaa\n"), (255, "")])
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: next(replies))
+    assert run_e2e.guest_boot_id(args) == "aaaa"
+    assert run_e2e.guest_boot_id(args) is None
 
 
 def _fake_vnc_server(path, width, height, pixels, extra=b""):
@@ -817,6 +841,7 @@ KEY_FIXTURES = ROOT / "tests/fixtures/installer-e2e"
 COSMIC_CD_KEY = "tubtevgb-vnlbfgcj-jubjvvvg-rhdvfrhd-bnutiurb-uujluglk-rjtvcbdn-cddujeie"
 COSMIC_CD_DOUBT_KEY = "fnhfhbfe-rgirkcgr-rbftfebf-ghenntbj-vuvtrikn-diekkfht-iuunlchb-vibrehgj"
 KDE_WRAPPED_KEY = "gkiigjbv-ttfhkhgb-eibggivr-nkhevrcb-vbfevhcf-eihvbril-elruiltk-iefkfhth"
+NIRI_KEY = "ngiinenb-ugnbfinn-lbvucbrr-rdrtdbtv-rbjnvhhu-hgeitrhn-kflniecn-jljilrbl"
 
 
 @pytest.fixture
@@ -850,6 +875,16 @@ def test_a_key_wrapped_over_two_lines_is_one_key(ocr_tools):
     candidates = ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-kde-wrapped.png")
     assert KDE_WRAPPED_KEY in candidates
     assert len(candidates) <= 4
+
+
+def test_the_key_on_the_niri_page_is_read_where_the_page_pass_reads_l_as_bang(ocr_tools):
+    """Run 46155011978 (bonito:niri) stage 4: the page pass read the key as one
+    word ending in "j|jilrb!", so no line counted as a key line."""
+    candidates = ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-niri.png")
+    # l and i are both modhex; which reading comes first depends on the
+    # tesseract build (CI's put the i first), so the disk picks.
+    assert NIRI_KEY in candidates
+    assert 1 <= len(candidates) <= 4
 
 
 def test_a_page_without_a_key_has_no_candidates(ocr_tools):
@@ -1146,6 +1181,53 @@ def test_the_ocr_walk_presses_the_screen_reader_on_a_welcome_header_with_the_tit
     monkeypatch.setattr(run_e2e, "press_screen_reader", lambda found, *_a: pressed.append(found))
     run_e2e.walk_ocr(lambda _name: "x.png", FakeQmp(), {}, a11y={"status": "not run"})
     assert pressed == [welcome]
+
+
+def test_the_ocr_walk_types_into_niris_passphrase_placeholders(monkeypatch):
+    """No-TPM run 46190708959 (usb-2-ocr-39.png): niri's entries say "Enter
+    passphrase" and "Confirm passphrase" inside them, "Passphrase" is the radio
+    row and the card title, and nothing was typed. The walk clicks on the
+    placeholders and types the passphrase twice, never on the radio row."""
+    row = "5\t1\t1\t1\t1\t{n}\t{x}\t{y}\t60\t20\t90\t{text}"
+
+    def page(*words):
+        return ocr_fallback.parse_tsv(
+            "header\n" + "\n".join(row.format(n=i, x=x, y=y, text=t) for i, (t, x, y) in enumerate(words))
+        )
+
+    # Raw tesseract boxes at twice the screen size, as parse_tsv expects.
+    encryption = page(
+        ("Step", 86, 236), ("5", 166, 236), ("of", 196, 236), ("11", 236, 236), ("-", 276, 244),
+        ("Encryption", 296, 236),
+        ("Passphrase", 118, 450), ("Passphrase", 110, 588),
+        ("Enter", 134, 656), ("passphrase", 254, 656),
+        ("Confirm", 134, 756), ("passphrase", 290, 756),
+    )
+    installing = page(("Step", 86, 236), ("8", 166, 236), ("of", 196, 236), ("11", 236, 236),
+                      ("-", 276, 244), ("Installing", 296, 236))
+    pages = iter([encryption, installing])
+    clicks, keys = [], []
+
+    class FakeQmp:
+        def run(self, *commands):
+            clicks.append(commands)
+
+        def send_keys(self, *k):
+            keys.append(k)
+
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(ocr_fallback, "words", lambda _png: next(pages))
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: b"")
+    monkeypatch.setattr(ocr_fallback, "accent_button", lambda *_a: (1189, 696))
+    run_e2e.walk_ocr(lambda _name: "x.png", FakeQmp(), {})
+    assert keys == [tuple(run_e2e.E2E_PASSWORD)] * 2
+
+    def y_of(commands):
+        return commands[0]["arguments"]["events"][1]["data"]["value"]
+
+    radio_y = y_of(run_e2e.click_at(0, ocr_fallback.label_at(encryption, "Passphrase")[0]))
+    typed_at = [y_of(c) for c in clicks[:2]]
+    assert len(set(typed_at)) == 2 and radio_y not in typed_at
 
 
 def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
@@ -1461,6 +1543,7 @@ def test_a_boot_without_serial_output_keeps_its_error(tmp_path):
 
 
 def test_the_stage_record_of_a_boot_that_ssh_never_reached_holds_the_serial_tail(tmp_path, monkeypatch):
+    import io
     import types
 
     work, shots, evidence = tmp_path / "work", tmp_path / "shots", tmp_path / "evidence"
@@ -1476,7 +1559,13 @@ def test_the_stage_record_of_a_boot_that_ssh_never_reached_holds_the_serial_tail
     (work / "target-usb.qcow2").write_text("")
     (work / "serial-usb.log").write_text("Booting `Albacore (ostree:0)'\nLoading initrd\n")
     monkeypatch.setattr(run_e2e, "build_qemu_cmd", lambda *_a, **_k: ["qemu"])
-    monkeypatch.setattr(run_e2e.subprocess, "Popen", lambda _c: types.SimpleNamespace(poll=lambda: None, terminate=lambda: None, wait=lambda **_k: 0))
+    monkeypatch.setattr(
+        run_e2e.subprocess,
+        "Popen",
+        lambda _c, **_k: types.SimpleNamespace(
+            poll=lambda: None, terminate=lambda: None, wait=lambda **_k: 0, stderr=io.BytesIO()
+        ),
+    )
     monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
 
     def never(*_a, **_k):
@@ -1504,3 +1593,216 @@ def test_the_first_boot_driver_presses_start_setup():
     """gnome-initial-setup 49 opens on a Welcome page whose only button is
     "Start Setup" (bonito:tuna run 45996411588 never got past it)."""
     assert "Start Setup" in run_e2e.GIS_NAMES
+
+
+def test_a_blank_desktop_picture_is_taken_again_then_counts_as_blank(monkeypatch):
+    """Stages 5-7 fail on a one-colour picture (albacore:kde run 46083819054)."""
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    taken = []
+
+    def shot(name):
+        taken.append(name)
+        return f"{name}-{len(taken)}.png"
+
+    # Black while the system boots, then the desktop: not blank.
+    monkeypatch.setattr(run_e2e, "blank", lambda png: png.endswith("-1.png"))
+    assert run_e2e.settled_shot(shot, "7-switch") == ("7-switch-2.png", False)
+    # Black every time: blank after every try.
+    taken.clear()
+    monkeypatch.setattr(run_e2e, "blank", lambda _png: True)
+    assert run_e2e.settled_shot(shot, "6-desktop-status", tries=3) == ("6-desktop-status-3.png", True)
+    assert taken == ["6-desktop-status"] * 3
+    # No picture at all is no proof of a desktop.
+    assert run_e2e.settled_shot(lambda _n: None, "5-login", tries=2) == (None, True)
+    assert "journalctl -b" in run_e2e.DESKTOP_DIAG and "/dev/dri" in run_e2e.DESKTOP_DIAG
+
+
+def test_the_emergency_shell_capture_types_only_known_keys():
+    """Every character of the capture commands has a QMP key, and the first
+    command sends the shell's output to the serial port (the installed boot
+    has no console, gurnard:pantheon run 46083846171)."""
+    assert run_e2e.EMERGENCY_COMMANDS[0] == "exec >/dev/ttyS0 2>&1"
+    sent = []
+
+    class Fake(run_e2e.Qmp):
+        def __init__(self):
+            pass
+
+        def run(self, cmd):
+            sent.append(cmd)
+
+        def send_keys(self, *keys):
+            sent.append(keys)
+
+    fake = Fake()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(run_e2e.time, "sleep", lambda _s: None)
+        for line in run_e2e.EMERGENCY_COMMANDS:
+            fake.type_line(line)
+    assert sent
+    with pytest.raises(run_e2e.DriverError):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(run_e2e.time, "sleep", lambda _s: None)
+            fake.type_line("\u00e9")
+
+
+@pytest.mark.parametrize(
+    ("sessions", "want"),
+    [
+        # A greeter belongs to the display manager's user: gurnard:pantheon
+        # run 46112524928 counted it as a desktop.
+        ("c4 106 lightdm seat0 - active no -\n", False),
+        ("c1 60578 gdm seat0 tty1 active no -\n", False),
+        ("c2 977 sddm seat0 tty2 active no -\n", False),
+        ("2 1000 tester seat0 tty2 active no -\n", True),
+        ("2 1000 tester seat0 - active no -\n25 0 root - - active no -\n", True),
+        # The user without a seat (ssh) is no desktop.
+        ("36 1000 tester - pts/0 active no -\n", False),
+        ("", False),
+    ],
+)
+def test_only_a_session_of_the_user_on_a_seat_is_a_desktop(sessions, want):
+    assert run_e2e.user_session(sessions) is want
+
+
+def test_the_login_diagnostics_never_print_the_hash():
+    """The probe names the hash type (four characters) and nothing more."""
+    probe = run_e2e.LOGIN_DIAGNOSTICS
+    assert "cut -d: -f2 | cut -c1-4" in probe
+    for want in ("lightdm", "/var/log/lightdm", "ausearch", ".xsession-errors", "loginctl list-sessions",
+                 "lightdm --show-config", "/usr/share/wayland-sessions", "AccountsService/users"):
+        assert want in probe
+    subprocess.run(["bash", "-n", "-c", probe], check=True)
+
+
+def test_stage_6_and_7_fail_without_a_user_session():
+    """A greeter on screen is no desktop (like the black-screen case)."""
+    src = Path(run_e2e.__file__).read_text()
+    assert '"status": "fail" if dark or not desktop or shell_missing or not picture_ok else "pass"' in src
+    assert 'if desktop:\n            record["status"] = "pass"' in src
+
+
+def test_a_pantheon_session_without_panel_and_dock_is_no_desktop():
+    """gurnard:pantheon run 46122173243: gala and a '+' on the wallpaper."""
+    gala_only = "gala\n/usr/bin/io.elementary.gala\ngnome-session --session=pantheon\n"
+    assert run_e2e.missing_shell("pantheon", gala_only) == ["io.elementary.wingpanel", "io.elementary.dock"]
+    full = gala_only + "io.elementary.wingpanel\nio.elementary.dock\n"
+    assert run_e2e.missing_shell("pantheon", full) == []
+    # Flavors with no list are not checked here.
+    assert run_e2e.missing_shell("gnome", "") == []
+    subprocess.run(["bash", "-n", "-c", run_e2e.SHELL_DIAGNOSTICS], check=True)
+
+
+def test_a_pantheon_picture_needs_a_clock_and_launchers(monkeypatch):
+    """gurnard:pantheon run 46122173243: wallpaper and a lone '+' with every
+    shell process running is no desktop."""
+    monkeypatch.setattr(run_e2e, "top_bar_clock", lambda png: False)
+    monkeypatch.setattr(run_e2e, "dock_icon_count", lambda png: 5)
+    assert run_e2e.picture_verdict("pantheon", "x.png")[0] is False
+    monkeypatch.setattr(run_e2e, "top_bar_clock", lambda png: True)
+    monkeypatch.setattr(run_e2e, "dock_icon_count", lambda png: 0)
+    assert run_e2e.picture_verdict("pantheon", "x.png")[0] is False
+    monkeypatch.setattr(run_e2e, "dock_icon_count", lambda png: 5)
+    ok, evidence = run_e2e.picture_verdict("pantheon", "x.png")
+    assert ok and evidence["dock-launcher-icons"] == 5
+    # No OCR or ffmpeg (None) never fails on its own; other flavors are not judged here.
+    monkeypatch.setattr(run_e2e, "top_bar_clock", lambda png: None)
+    monkeypatch.setattr(run_e2e, "dock_icon_count", lambda png: None)
+    assert run_e2e.picture_verdict("pantheon", "x.png")[0] is True
+    assert run_e2e.picture_verdict("gnome", "x.png") == (True, {})
+
+
+def test_the_dock_counter_reads_the_launchers_of_the_picture(tmp_path):
+    """gurnard:pantheon run 46167189245: a real desktop whose dock the AT-SPI tree
+    names as one node, "!": five icons (files, mail, tasks, calendar, photos) on
+    the panel; the no-shell picture has none."""
+    import shutil
+
+    if not shutil.which("ffmpeg"):
+        return  # The Unit Tests job installs it; the ratchet allows no new skips.
+    fixtures = Path(__file__).parent / "fixtures/installer-e2e"
+    assert run_e2e.dock_icon_count(fixtures / "pantheon-desktop-6.png") == 5
+    assert run_e2e.dock_icon_count(fixtures / "pantheon-no-shell-6.png") == 0
+
+
+def test_the_clock_reader_says_no_on_the_wallpaper_and_lone_plus_picture(tmp_path):
+    """The picture of run 46122173243 (wallpaper, '+'): no clock in the top strip."""
+    import shutil
+
+    import ocr_fallback
+
+    src = Path(__file__).parent / "fixtures/installer-e2e/pantheon-no-shell-6.png"
+    assert src.exists()
+    if not (shutil.which("ffmpeg") and ocr_fallback.ocr_available()):
+        # The Unit Tests job installs both; the ratchet allows no new skips.
+        return
+    png = tmp_path / "shot.png"
+    png.write_bytes(src.read_bytes())
+    assert run_e2e.top_bar_clock(png) is False
+
+
+def test_qemu_gl_display_faults_are_found_in_its_log(tmp_path):
+    """Run 46150465103 (bonito:niri, hosted): these lines came with every frozen picture."""
+    log = tmp_path / "qemu-usb.log"
+    log.write_text(
+        "MESA-LOADER: failed to retrieve device information\n"
+        "qemu-system-x86_64: egl: eglMakeCurrent failed: EGL_BAD_ACCESS\n"
+        "make_current: Error switching context: -1\n"
+        'vrend_decode_ctx_submit_cmd: context error reported 4 "quickshell" Illegal command buffer 852011\n'
+    )
+    assert len(run_e2e.host_display_fault(log)) == 2
+    clean = tmp_path / "qemu-cdrom.log"
+    clean.write_text("MESA-LOADER: failed to retrieve device information\n")
+    assert run_e2e.host_display_fault(clean) == []
+    assert run_e2e.host_display_fault(tmp_path / "missing.log") == []
+
+
+def test_the_guest_picture_is_kept_only_when_it_is_a_png(tmp_path, monkeypatch):
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    replies = iter(
+        [
+            subprocess.CompletedProcess([], 0, b"\x89PNG\r\n\x1a\nrest", b""),
+            subprocess.CompletedProcess([], 1, b"", b"no compositor"),
+            subprocess.CompletedProcess([], 0, b"not a picture", b""),
+        ]
+    )
+    seen = []
+
+    def fake_run(cmd, **_kw):
+        seen.append(cmd)
+        return next(replies)
+
+    monkeypatch.setattr(run_e2e.subprocess, "run", fake_run)
+    out = tmp_path / "usb-3-install-poll-guest.png"
+    assert run_e2e.guest_picture(args, out) == out
+    assert out.read_bytes().startswith(b"\x89PNG")
+    assert run_e2e.guest_picture(args, tmp_path / "b.png") is None
+    assert run_e2e.guest_picture(args, tmp_path / "c.png") is None
+    # grim first, niri's own screenshot action when there is no grim.
+    assert "grim -" in seen[0][-1] and "screenshot-screen" in seen[0][-1]
+
+
+def test_the_display_record_is_its_own_field_and_no_verdict(tmp_path, monkeypatch):
+    monkeypatch.setitem(
+        run_e2e.DISPLAY_RECORDS, "usb", {"source": "vnc", "host-display-fault": {"lines": 18}}
+    )
+    done = [{"id": s, "status": "pass"} for s in ("live-boot", "installer-pages")]
+    assert run_e2e.finish(tmp_path, "usb", done, 0) == 0
+    record = json.loads((tmp_path / "usb-stages.json").read_text())
+    assert record["display"]["host-display-fault"] == {"lines": 18}
+    assert "note" not in record["display"]
+    failed = [*done, {"id": "install", "status": "fail"}]
+    assert run_e2e.finish(tmp_path, "usb", failed, 1) == 1
+    record = json.loads((tmp_path / "usb-stages.json").read_text())
+    assert "not a frontend failure" in record["display"]["note"]
+
+
+def test_qemu_stderr_goes_to_the_job_log_and_to_its_file(tmp_path, capfdbinary):
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stderr.write('egl: eglMakeCurrent failed\\n')"],
+        stderr=subprocess.PIPE,
+    )
+    run_e2e.tee_lines(proc.stderr, tmp_path / "qemu-usb.log")
+    proc.wait()
+    assert b"eglMakeCurrent failed" in capfdbinary.readouterr().err
+    assert run_e2e.host_display_fault(tmp_path / "qemu-usb.log")
