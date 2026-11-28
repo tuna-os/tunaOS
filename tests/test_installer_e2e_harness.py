@@ -220,6 +220,30 @@ def test_qemu_cmd_swaps_display_for_virgl_cells():
         assert "virtio-vga-gl" in " ".join(gl) and "-vga" not in gl
         assert gl[gl.index("-vnc") + 1] == f"unix:{work}/vnc.sock"
         assert "-vnc" not in vga
+        # GPU cells: OVMF with its variables in RAM, no pflash store (a
+        # pflash write ran virgl off QEMU's main thread, run 46172959439).
+        assert gl[gl.index("-bios") + 1] == run_e2e.OVMF_RAM_VARS
+        assert not any("if=pflash" in a for a in gl)
+        assert any("if=pflash" in a for a in vga) and "-bios" not in vga
+
+
+def test_the_recovery_key_comes_from_the_clipboard_only_when_it_has_the_key_shape(monkeypatch):
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    key = "nurtvlng-iggbnehr-cfiuufgu-cdbtuvcn-fjvkhctn-ekjtbcdf-bervldkf-cniudidf"
+    replies = iter([(0, key), (0, "some other text"), (1, "")])
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: next(replies))
+    assert run_e2e.clipboard_key(args) == key
+    assert run_e2e.clipboard_key(args) is None
+    assert run_e2e.clipboard_key(args) is None
+    assert "wl-paste" in run_e2e.CLIPBOARD_READ
+
+
+def test_a_changed_boot_id_is_how_a_handoff_reboot_shows(monkeypatch):
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    replies = iter([(0, "aaaa\n"), (255, "")])
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: next(replies))
+    assert run_e2e.guest_boot_id(args) == "aaaa"
+    assert run_e2e.guest_boot_id(args) is None
 
 
 def _fake_vnc_server(path, width, height, pixels, extra=b""):
