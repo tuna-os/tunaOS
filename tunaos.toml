@@ -4797,6 +4797,9 @@ required = [
   "noto-fonts-emoji",
   "ttf-dejavu",
   "ttf-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "noto-fonts-cjk",
 ]
 
 [desktops.tuna.packages.el10]
@@ -4838,6 +4841,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.el10.repos]]
@@ -4983,6 +4989,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.eln.repos]]
@@ -5029,6 +5038,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.rawhide.repos]]
@@ -5151,6 +5163,9 @@ required = [
   "fonts-noto-color-emoji",
   "fonts-dejavu-core",
   "fonts-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "fonts-noto-cjk",
 ]
 
 [[desktops.tuna.packages.apt.repos]]
@@ -5230,6 +5245,9 @@ required = [
   "fonts-noto-color-emoji",
   "fonts-dejavu-core",
   "fonts-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "fonts-noto-cjk",
 ]
 
 [[desktops.tuna.packages.noble.repos]]
@@ -5282,6 +5300,9 @@ required = [
   "google-noto-coloremoji-fonts",
   "dejavu-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "google-noto-sans-cjk-fonts",
 ]
 
 [[desktops.tuna.packages.zypper.repos]]
@@ -6286,6 +6307,9 @@ required = [
   "noto-fonts-emoji",
   "ttf-dejavu",
   "ttf-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "noto-fonts-cjk",
 ]
 
 # Optional read-only search sources for reviewed complete targets; these do not
