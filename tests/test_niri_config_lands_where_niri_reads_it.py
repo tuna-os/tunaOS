@@ -77,6 +77,15 @@ def test_with_dms_the_shell_is_dms(tmp_path):
     assert link.is_symlink() and str(link.readlink()) == "/usr/lib/systemd/user/dms.service"
 
 
+def test_a_new_user_gets_no_dms_welcome_window(tmp_path):
+    """bonito:niri run 46185028574 (usb-5-login.png): DMS's welcome window
+    covered the installed desktop at the first login. Falsification: drop the
+    /etc/skel marker from the hook."""
+    marker = "etc/skel/.config/DankMaterialShell/.firstlaunch"
+    assert (_sysroot(tmp_path / "dms", dms=True) / marker).is_file()
+    assert not (_sysroot(tmp_path / "plain", dms=False) / marker).exists()
+
+
 def test_the_first_login_opens_no_hotkey_overlay(tmp_path):
     """bonito:niri run 46180862395 (usb-6-desktop-status.png): niri's "Important
     Hotkeys" overlay covered the DMS welcome window at the first login.
