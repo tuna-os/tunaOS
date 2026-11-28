@@ -43,9 +43,10 @@ COPY hooks/medium-install-post /usr/libexec/medium-install-post
 COPY hooks/medium-install-post@.service /usr/lib/systemd/system/medium-install-post@.service
 COPY hooks/initrd-90medium-install /usr/lib/dracut/modules.d/90medium-install/
 # gnome-setup must fit the GTK of this image: a build without the compat set
-# aborted on GTK 4.14 (gurnard:pantheon run 45931354235), and a compat set on
-# GTK 4.16 or newer is due for retirement. The check stops the build in both
-# cases and passes an image without gnome-setup.
+# aborted on GTK 4.14 and 4.16 (gurnard:pantheon run 45931354235, albacore:tuna
+# run 46196582757), and a compat set on GTK 4.20 or newer is due for
+# retirement. The check stops the build in both cases and passes an image
+# without gnome-setup.
 COPY frontends/gnome-setup/compat/check-target-gtk /tmp/medium-check-target-gtk
 RUN bash /tmp/medium-check-target-gtk / && rm -f /tmp/medium-check-target-gtk
 # The RUN steps on the cell base use its /bin/sh: dash on the apt bases
