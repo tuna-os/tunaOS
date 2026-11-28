@@ -58,7 +58,7 @@ reason behind each group that is not `promoted`.
 | Redfin (RHEL 10) | No row: the variant is not in `tunaos.toml` and its image is local-build only | A matrix entry, then a local `scan-images.py` run or a declared row. xfs by policy. |
 | `hummingbird` | The probe keeps xfs: `ID_LIKE` has `rhel` | Its own btrfs check (#4906). The image ships no desktop packages of its own. |
 | `wahoo` (Fedora ELN) | See `cells.md`: the measured `os-release` decides the filesystem | An owner decision if ELN counts as an EL base. |
-| `bonito`, `bonito-rawhide` | Supported; five `bonito` cells promoted | End-to-end runs for the hardware flavors and for `tuna`. |
+| `bonito`, `bonito-rawhide` | Supported; six `bonito` cells promoted (`gnome`, `tuna`, `kde`, `cosmic`, `niri`, `xfce`) | End-to-end runs for the hardware flavors. |
 | `marlin`, `sailfin`, `guppy` | See `cells.md` | A green end-to-end run. `medium-live-setup` uses `useradd`, `passwd` and a `wheel` group; nobody checked them on these bases. |
 | `grouper`, `gurnard`, `stingray`, `flounder`, `flounder-sid` (apt) | See `cells.md` | A green end-to-end run. `cells.md` names the flavors with no published image and the flavors that are not built. |
 | arm64-only flavors (`gnome-asahi`, `gnome-x13s`) | Evidence read from the arm64 image | An arm64 lane: the workflow boots x86_64 QEMU only, and `matrix.py --cell` refuses these cells. |
