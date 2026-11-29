@@ -5864,8 +5864,8 @@ name = "TunaOS"
 logo_url = "/wordmark.svg"
 favicon_url = "/favicon-32.png"
 homepage_url = "https://tunaos.org"
-documentation_url = "https://tunaos.org/download"
-support_url = "https://github.com/tuna-os"
+documentation_url = "https://tunaos.org/docs/intro"
+support_url = "https://github.com/tuna-os/tunaOS/discussions/categories/q-a"
 
 # Plain display text; accent_color is #RRGGBB, not arbitrary CSS.
 [iso_builder.presentation]
@@ -5881,9 +5881,10 @@ filename_prefix = "tunaos"
 
 # kind="leaf" plus exact variant:flavor:platform ID, or kind="none". A default
 # must be build-enabled in TOML AND admitted by the runtime catalog to select it.
+# The default is the Fedora (bonito) build of the first desktop (GNOME).
 [iso_builder.default_selection]
 kind = "leaf"
-leaf_id = "yellowfin:gnome:linux/amd64"
+leaf_id = "bonito:gnome:linux/amd64"
 
 # Ordered desktop IDs (optional default Flatpaks), not a new build matrix.
 [[iso_builder.desktops]]
@@ -5903,8 +5904,11 @@ id = "xfce"
 
 # default_path references a path ID; paths order questions, facets label allowed
 # values, recommendations suggest exact leaves. None bypass catalog/hardware gates.
+# No recommendations: every system is shown equally and the user picks a desktop
+# first (tuna-os/media-writer#10).
 [iso_builder.selection]
 default_path = "desktop-first"
+recommendations = []
 
 [[iso_builder.selection.paths]]
 id = "desktop-first"
@@ -5945,45 +5949,56 @@ id = "xfce"
 label = "XFCE"
 description = "A lightweight, traditional desktop."
 
+# Base labels name the distribution first; the TunaOS code name is small print
+# in the description (tuna-os/media-writer#9). Fedora is the default base.
 [[iso_builder.selection.facets]]
 id = "base"
 label = "Base"
 
 [[iso_builder.selection.facets.values]]
-id = "yellowfin"
-label = "Yellowfin (AlmaLinux Kitten 10)"
+id = "bonito"
+label = "Fedora 44"
+description = "Code name: Bonito"
 
 [[iso_builder.selection.facets.values]]
-id = "bonito"
-label = "Bonito (Fedora 44)"
+id = "yellowfin"
+label = "AlmaLinux Kitten 10"
+description = "Code name: Yellowfin"
 
 [[iso_builder.selection.facets.values]]
 id = "sailfin"
-label = "Sailfin (openSUSE Tumbleweed)"
+label = "openSUSE Tumbleweed"
+description = "Code name: Sailfin"
 
 [[iso_builder.selection.facets.values]]
 id = "flounder"
-label = "Flounder (Debian 13 Trixie)"
+label = "Debian 13 (Trixie)"
+description = "Code name: Flounder"
 
 [[iso_builder.selection.facets.values]]
 id = "grouper"
-label = "Grouper (Ubuntu 26.04)"
+label = "Ubuntu 26.04"
+description = "Code name: Grouper"
 
 [[iso_builder.selection.facets.values]]
 id = "marlin"
-label = "Marlin (Arch Linux)"
+label = "Arch Linux"
+description = "Code name: Marlin"
 
 [[iso_builder.selection.facets.values]]
 id = "skipjack"
-label = "Skipjack (CentOS Stream 10)"
+label = "CentOS Stream 10"
+description = "Code name: Skipjack"
 
 [[iso_builder.selection.facets.values]]
 id = "albacore"
-label = "Albacore (AlmaLinux 10)"
+label = "AlmaLinux 10"
+description = "Code name: Albacore"
 
 [[iso_builder.selection.facets.values]]
 id = "guppy"
-label = "Guppy (Gentoo, source-based)"
+label = "Gentoo (source-based)"
+description = "Code name: Guppy"
 
 [[iso_builder.selection.facets]]
 id = "edition"
@@ -6057,11 +6072,6 @@ label = "x86-64 v3"
 [[iso_builder.selection.facets.values]]
 id = "linux/arm64"
 label = "ARM64"
-
-[[iso_builder.selection.recommendations]]
-leaf_id = "yellowfin:gnome:linux/amd64"
-label = "Recommended starting point"
-reason = "The flagship base with the GNOME desktop. Check your target computer architecture before continuing."
 
 # Browser-selectable app lists: unique id/label, declared desktop IDs, HTTPS URL
 # and explicit format (brewfile or preinstall). Not native packages or a new
@@ -6334,7 +6344,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "1025c4fe9dfb13ebaa3e431fdd2d62ee27eef81075d1b14ad722864300fb4d9c"
+target_observation_sha256 = "29c5b5f522204a43a87e90354c95fc7ee4054d81ce3eb321c869728a3c43dd3d"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

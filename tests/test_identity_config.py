@@ -174,6 +174,7 @@ def test_kde_about_page_shows_the_configured_project(tmp_path):
     lines = about.read_text(encoding="utf-8").splitlines()
     assert "Website=https://acme.example/os" in lines
     assert "Variant=part of Acme OS" in lines
+    assert "ShowBuild=true" in lines
 
 def test_kde_about_rejects_a_non_file_identity_adapter(tmp_path):
     about = tmp_path / "kcm-about-distrorc"

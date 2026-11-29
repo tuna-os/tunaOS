@@ -208,6 +208,10 @@ def test_pruning_walks_to_a_valid_file_one_named_table_at_a_time():
         facets[facet]["values"] = [v for v in facets[facet]["values"] if v["id"] in used]
     with pytest.raises(config.ConfigError) as error:
         config.validate(document)
+    assert "'bonito:gnome:linux/amd64' (iso_builder default_selection or recommendations) must name a build-enabled" in str(error.value)
+    document["iso_builder"]["default_selection"]["leaf_id"] = "yellowfin:gnome:linux/amd64"
+    with pytest.raises(config.ConfigError) as error:
+        config.validate(document)
     assert "package_catalogs: debian-trixie: catalog refers to unknown variant 'flounder'" in str(error.value)
     document["package_catalogs"] = {}
     config.validate(document)

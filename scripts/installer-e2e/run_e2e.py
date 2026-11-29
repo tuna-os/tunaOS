@@ -1798,7 +1798,12 @@ DESKTOP_DIAG = (
     "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
     "sed 's/\\\\n/\\n/g' | grep -iE -A2 'output|compositing|openglis|renderer|backend|screen' | head -80; "
     "echo '--- user config'; ls -la \"$(getent passwd \"$u\" | cut -d: -f6)/.config\" 2>/dev/null | "
-    "grep -iE 'kwin|kscreen|powerdevil'; fi"
+    "grep -iE 'kwin|kscreen|powerdevil|DankMaterialShell|dms'; "
+    # niri's shell is DMS, a user unit: a grey screen with a pointer and no
+    # bar is niri without DMS (bonito:niri run 46312029758).
+    "echo '--- user shell'; run systemctl --user --no-pager status dms.service | head -15; "
+    "journalctl -b --no-pager -o short-monotonic _UID=$id | "
+    "grep -iE 'dms|quickshell|DankMaterialShell|qml' | tail -40; fi"
 )
 
 
@@ -2435,10 +2440,20 @@ def screen_reader_box(nodes):
 def press_screen_reader(found, qmp, a11y, shot):
     """Press "Turn on" of the screen reader row when the page shows it.
 
-    Records a11y["pressed"]; a page without the button leaves the result
-    "not run". Returns the picture taken after the press, or None.
+    COSMIC keeps the row in a panel behind one "Accessibility" button
+    (owner review of the first page): a page that shows that button and no
+    "Turn on" gets the button pressed first. Records a11y["pressed"]; a page
+    without either leaves the result "not run". Returns the picture taken
+    after the press, or None.
     """
     at = ocr_fallback.label_at(found, "Turn", "on")
+    if at is None:
+        opener = ocr_fallback.label_at(found, "Accessibility")
+        if opener is not None:
+            qmp.run(*click_at(opener[1] + 20, opener[0], SCREEN_W, SCREEN_H))
+            time.sleep(2)
+            png = shot()
+            at = ocr_fallback.label_at(ocr_fallback.words(png), "Turn", "on") if png is not None else None
     if at is None:
         a11y["pressed"] = False
         return None
