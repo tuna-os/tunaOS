@@ -997,6 +997,16 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     # What the live session knows about language and keyboard (tunaOS#5064):
     # recorded before and after the pages, never a verdict.
     live_record["locale-at-start"] = locale_state(args, "liveuser")
+    if args.cell.split(":")[-1] in OVERVIEW_FLAVORS:
+        # The installer's icon shows in the dock and overview, which the live
+        # session hides: open the overview for one picture, then close it.
+        # bonito:tuna showed a blue diamond with a gear there. A picture only,
+        # never a verdict: the icon is judged by reading it.
+        qmp.send_keys("meta_l")
+        time.sleep(4)
+        shot("1-live-overview")
+        qmp.send_keys("meta_l")
+        time.sleep(2)
     stage_results.append(live_record)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
@@ -1303,6 +1313,8 @@ def login_diagnostics(args):
 # brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
 # (tester's installed session was GNOME's, the tour dialog showing): an XFCE
 # cell needs the XFCE panel.
+# Flavors whose Shell hides the dock until the overview opens (stage 1 picture).
+OVERVIEW_FLAVORS = ("gnome", "tuna")
 SHELL_PROCESSES = {
     "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
     "xfce": ("xfce4-panel",),
