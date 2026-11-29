@@ -107,6 +107,34 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 
 <!-- END GENERATED CI LANES -->
 
+## Merge queue and gates
+
+`main` takes changes only through the merge queue. Three checks must pass:
+`Lint`, `Unit Tests` and `gnome-setup series builds`.
+[`BRANCH-PROTECTION.md`](BRANCH-PROTECTION.md) has the ruleset as read on
+2026-11-29. Queue a pull request with `gh pr merge N --auto --merge`.
+
+Four kinds of gate stand between a change and a published image:
+
+- **The boot gate.** Corral installs the candidate image to a disk and boots it
+  under QEMU. The Gate job of `reusable-build-image.yml` runs it before
+  Promote. See [Boot gates](PIPELINE.md#boot-gates). Corral has no virgl
+  display, so the Gate does not schedule COSMIC, niri or `xfwl4` cells.
+- **The desktop contract.** The image prints markers on the serial console, and
+  the gate fails on a `FAIL` marker.
+- **The installer e2e.** `image-installer.yml` builds the hybrid medium. It
+  then runs the seven-stage install from a USB image and from a CD image. It
+  has no nightly schedule. A pull request with the label `run-installer-e2e` runs one
+  cell, and a dispatch runs any cell. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md)
+  describes it, including the hosted GPU path.
+- **The sibling and disk-image gates.** Brussels and Tromsø publish `latest`
+  without a boot gate (#5087). Ubuntu Core Desktop has a CI build and a boot
+  gate in `ubuntu-core-desktop-image.yml`, and nothing publishes it. See
+  [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md).
+
+[WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md) says which cells have passed the
+installer e2e, with run ids.
+
 ## Overview
 This specification defines the target design for the matrix-driven CI/CD pipeline
 for TunaOS, consolidating redundant workflows and optimizing the build process.
