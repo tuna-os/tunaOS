@@ -201,7 +201,9 @@ def accent_button(rgb, width, height, accents=ACCENTS, bottom=715):
 
     `rgb` is the raw screen; `accents` are the accent colors of the
     frontends. The window border and the progress line are accent too, but
-    not 50 to 200 pixels wide on six rows; the dock is below `bottom`.
+    not 50 to 200 pixels wide on six rows; the dock is below `bottom`. A
+    button that starts above `bottom` may end below it: niri's full screen
+    installer has Continue at y 698 to 737 (run 46305569097, usb-2-ocr-09.png).
     """
 
     def is_accent(offset):
@@ -210,7 +212,7 @@ def accent_button(rgb, width, height, accents=ACCENTS, bottom=715):
         )
 
     groups = []
-    for y in range(0, min(bottom, height)):
+    for y in range(0, height):
         x = 0
         while x < width:
             if not is_accent((y * width + x) * 3):
@@ -227,7 +229,8 @@ def accent_button(rgb, width, height, accents=ACCENTS, bottom=715):
                     group["bottom"], group["rows"] = y, group["rows"] + 1
                     break
             else:
-                groups.append({"x": center, "top": y, "bottom": y, "rows": 1})
+                if y < bottom:
+                    groups.append({"x": center, "top": y, "bottom": y, "rows": 1})
     buttons = [g for g in groups if g["rows"] >= 6 and g["bottom"] - g["top"] >= 18]
     if not buttons:
         return None
