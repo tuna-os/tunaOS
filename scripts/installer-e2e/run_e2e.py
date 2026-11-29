@@ -1041,8 +1041,20 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
             ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
             time.sleep(20)
         png = shot("5-greeter")
+        # GDM lists the accounts and starts a user name prompt ("Not listed?")
+        # from typed text: the password typed at the list ended up as the user
+        # name (brussels:xfce run 46274988841: "selecting user
+        # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
+        _, gdm = ssh_run(
+            args.ssh_port,
+            args.ssh_key,
+            "systemctl is-active gdm.service; getent passwd",
+            user="root",
+        )
         try:
-            if stale or greeter_lists_users(png):
+            if gdm.startswith("active"):
+                pick_gdm_user(shot, qmp, gdm_user_rank(gdm))
+            elif stale or greeter_lists_users(png):
                 pick_listed_user(shot, qmp, png)
             else:
                 pick_greeter_user(shot, qmp, png)
@@ -2517,6 +2529,34 @@ def other_seat_sessions(listing):
         if len(fields) > 5 and fields[3] == "seat0" and fields[5] == "user" and fields[2] != E2E_USER:
             out.append(fields[0])
     return out
+
+
+def gdm_user_rank(passwd):
+    """Position of the test user among the accounts GDM lists, by uid.
+
+    `getent passwd` text after the `systemctl is-active` line. GDM lists the
+    people (uid 1000 and up, with a login shell) and puts the one that logged
+    in last first, which on a first boot is nobody: the order is the uid's.
+    """
+    people = []
+    for line in passwd.splitlines():
+        fields = line.split(":")
+        if len(fields) < 7 or not fields[2].isdigit():
+            continue
+        uid = int(fields[2])
+        if 1000 <= uid < 60000 and not fields[6].endswith(("nologin", "false")):
+            people.append((uid, fields[0]))
+    names = [name for _, name in sorted(people)]
+    return names.index(E2E_USER) if E2E_USER in names else 0
+
+
+def pick_gdm_user(shot, qmp, rank):
+    """Select the RANK-th row of GDM's user list with the keys, then show the password entry."""
+    for _ in range(rank):
+        qmp.send_keys("down")
+    qmp.send_keys("ret")
+    time.sleep(3)
+    shot("5-greeter-user")
 
 
 def greeter_lists_users(png):
