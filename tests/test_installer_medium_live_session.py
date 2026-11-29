@@ -272,6 +272,36 @@ def test_the_target_disk_is_no_volume_of_the_live_desktop(tmp_path):
     ],
 )
 def test_the_live_language_is_in_locale_conf(tmp_path, cmdline, existing, want):
+    run_locale_block(tmp_path, cmdline, existing, want)
+
+
+@pytest.mark.parametrize(
+    ("locale_dir", "existing", "want"),
+    [
+        # A composefs medium (Ubuntu, Debian) has no kernel argument, the
+        # image has the locale (grouper:tuna run 46218273140, tunaOS#5177).
+        ("dir", "LANG=C.UTF-8\n", "LANG=en_US.UTF-8\n"),
+        ("dir", None, "LANG=en_US.UTF-8\n"),
+        ("archive", "LANG=C.UTF-8\n", "LANG=en_US.UTF-8\n"),
+        # No such locale in the image: the file stays.
+        (None, "LANG=C.UTF-8\n", "LANG=C.UTF-8\n"),
+        # A language the file already has stays.
+        ("dir", "LANG=fr_FR.UTF-8\n", "LANG=fr_FR.UTF-8\n"),
+    ],
+)
+def test_the_live_language_falls_back_to_the_image_locale(tmp_path, locale_dir, existing, want):
+    """add-live-entry.sh cannot see /usr of a composefs image, so no
+    locale.LANG argument is set; the live root has the locale itself."""
+    locales = tmp_path / "locale"
+    locales.mkdir()
+    if locale_dir == "dir":
+        (locales / "en_US.utf8").mkdir()
+    elif locale_dir == "archive":
+        (locales / "locale-archive").write_bytes(b"\0en_US.utf8\0")
+    run_locale_block(tmp_path, "ro tunaos.live quiet", existing, want, {"MEDIUM_LIVE_LOCALE_DIR": str(locales)})
+
+
+def run_locale_block(tmp_path, cmdline, existing, want, extra_env=None):
     """localed writes no file when the chosen language equals its environment
     (the locale.LANG kernel argument), so systemd-firstboot --copy-locale had
     nothing to carry (albacore:gnome run 45897637330, tunaOS#5064)."""
@@ -289,6 +319,9 @@ def test_the_live_language_is_in_locale_conf(tmp_path, cmdline, existing, want):
         "MEDIUM_LIVE_ROOT": str(tmp_path),
         "MEDIUM_LIVE_CMDLINE": str(tmp_path / "cmdline"),
         "PATH": "/usr/bin:/bin",
+        # The host's locales must not decide a test: an empty directory by default.
+        "MEDIUM_LIVE_LOCALE_DIR": str(tmp_path / "no-locales"),
+        **(extra_env or {}),
     }
     subprocess.run(["bash", "-euo", "pipefail", "-c", block], check=True, env=env)
     assert (conf.read_text() if conf.exists() else None) == want

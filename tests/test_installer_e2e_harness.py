@@ -1135,6 +1135,16 @@ def test_elementary_setup_entries_take_the_label_before_them():
     assert run_e2e.setup_entry_value({**entry, "name": "Full Name"}, "Device name") == "Tester"
 
 
+def test_ubuntus_time_zone_entry_gets_a_city():
+    """Ubuntu's Time Zone page keeps Next off until a city is chosen
+    (grouper:tuna run 46226872513)."""
+    entry = {"role": "text", "name": "Search cities", "states": ["sensitive"], "path": "0.1"}
+    assert run_e2e.setup_entry_value(entry, "") == run_e2e.E2E_CITY
+    assert run_e2e.setup_entry_value({**entry, "name": ""}, "Please search for a nearby city") == run_e2e.E2E_CITY
+    assert run_e2e.setup_entry_value({**entry, "name": "Full Name"}, "") == "Tester"
+    assert run_e2e.setup_entry_value({**entry, "name": "Device name"}, "") is None
+
+
 def test_elementary_setup_row_prefers_english():
     rows = [
         {"role": "list item", "name": "Deutsch", "path": "0.2.0"},

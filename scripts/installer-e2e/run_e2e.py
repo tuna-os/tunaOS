@@ -1919,11 +1919,26 @@ def initial_setup_command(args, verb, *words):
     return session_app_command(args, GIS_PROCESS, verb, GIS, *words)
 
 
+# Ubuntu's gnome-initial-setup (grouper) keeps Next off on its Time Zone page
+# until a city is chosen: no geolocation without Location Services, no network
+# location (grouper:tuna run 46226872513: "Please search for a nearby city",
+# 25 "no button" steps). A person types a city and takes the first match.
+E2E_CITY = "Berlin"
+CITY_RE = re.compile(r"\bcit(y|ies)\b")
+# What takes the first match of the city entry's list, in turn: the list
+# opens under the entry on typing, so Down+Return; Return alone when the
+# first match is already highlighted; Tab+Return for a popover that took the
+# focus.
+CITY_KEYS = (("down", "ret"), ("ret",), ("tab", "ret"))
+
+
 def setup_entry_value(node, label):
     """What stage 5 types into an entry: by its name, else by the label before it."""
     name = (node.get("name") or label or "").lower()
     if "full name" in name:
         return "Tester"
+    if CITY_RE.search(name):
+        return E2E_CITY
     return entry_value({**node, "name": name})
 
 
@@ -1948,6 +1963,7 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             )
 
     log, filled, rows = [], {}, {}
+    city, city_turn = None, 0
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and len(log) < max_steps:
         try:
@@ -1977,6 +1993,12 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             filled[key] = filled.get(key, 0) + 1
             guest("settext", node["path"], value)
             wrote = True
+            if value == E2E_CITY:
+                city = node["path"]
+                guest("focus", city)
+                keys(*CITY_KEYS[0])
+                log.append(f"typed city {value!r}")
+                shot("5-setup-city")
         if wrote:
             time.sleep(2)
             continue
@@ -1996,8 +2018,32 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             time.sleep(2)
             continue
         node = next((n for want in GIS_NAMES for n in buttons if n["name"] == want), None)
+        if node is None and city is not None and city_turn < len(CITY_KEYS) - 1:
+            # The city is typed and Next is still off: take the match another way.
+            city_turn += 1
+            guest("focus", city)
+            keys(*CITY_KEYS[city_turn])
+            log.append(f"city keys {CITY_KEYS[city_turn]!r}")
+            time.sleep(3)
+            continue
+        if node is None and city is None:
+            # A page with no button to go on and one empty entry: the Time Zone
+            # page, whose entry the AT-SPI tree may not name (the placeholder
+            # is no name). Type the city there.
+            blank = [n for n in nodes if n.get("role") in ENTRY_ROLES and is_sensitive(n) and not n.get("text")]
+            if len(blank) == 1 and filled.get(("city", blank[0]["path"]), 0) < 1:
+                city = blank[0]["path"]
+                filled[("city", city)] = 1
+                guest("settext", city, E2E_CITY)
+                guest("focus", city)
+                keys(*CITY_KEYS[0])
+                log.append(f"typed city {E2E_CITY!r} into {blank[0].get('role')!r} {blank[0].get('name')!r}")
+                shot("5-setup-city")
+                time.sleep(3)
+                continue
         if node is None:
-            log.append(f"no button: {[n['name'] for n in nodes if n['name']][:25]!r}")
+            entries = [(n.get("role"), n.get("name"), n.get("text"), n.get("states")) for n in nodes if n.get("role") in ENTRY_ROLES]
+            log.append(f"no button: {[n['name'] for n in nodes if n['name']][:25]!r} entries={entries!r}")
             time.sleep(5)
             continue
         guest("press", node["path"])
