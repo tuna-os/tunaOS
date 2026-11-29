@@ -230,12 +230,66 @@ def test_qemu_cmd_swaps_display_for_virgl_cells():
 def test_the_recovery_key_comes_from_the_clipboard_only_when_it_has_the_key_shape(monkeypatch):
     args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
     key = "nurtvlng-iggbnehr-cfiuufgu-cdbtuvcn-fjvkhctn-ekjtbcdf-bervldkf-cniudidf"
+    monkeypatch.setattr(run_e2e, "guest_wl_paste", lambda _a: "/usr/bin/wl-paste")
     replies = iter([(0, key), (0, "some other text"), (1, "")])
     monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: next(replies))
     assert run_e2e.clipboard_key(args) == key
     assert run_e2e.clipboard_key(args) is None
     assert run_e2e.clipboard_key(args) is None
-    assert "wl-paste" in run_e2e.CLIPBOARD_READ
+    assert "/usr/bin/wl-paste --no-newline" in run_e2e.clipboard_read("/usr/bin/wl-paste")
+    # No wl-paste in the guest and none to copy in: no key, no SSH read.
+    monkeypatch.setattr(run_e2e, "guest_wl_paste", lambda _a: None)
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError))
+    assert run_e2e.clipboard_key(args) is None
+
+
+def test_a_guest_without_wl_paste_gets_the_runners_copy_only_when_it_runs(monkeypatch, tmp_path):
+    """bonito:cosmic has no wl-clipboard (run 46200071843): the runner's
+    wl-paste is copied in, and kept only when its libraries resolve."""
+    args = type("Args", (), {"ssh_port": 2222, "ssh_key": "id"})()
+    binary = tmp_path / "wl-paste"
+    binary.write_bytes(b"\x7fELF fake")
+    monkeypatch.setattr(run_e2e.shutil, "which", lambda _n: str(binary))
+    # The image has its own: no copy.
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, "/usr/bin/wl-paste\n"))
+    monkeypatch.setattr(run_e2e.subprocess, "run", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError))
+    assert run_e2e.guest_wl_paste(args) == "/usr/bin/wl-paste"
+    # None in the image: the copy goes over SSH stdin and is used when it runs.
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (1, ""))
+    sent, result = [], {"rc": 0}
+
+    def fake_run(argv, **kw):
+        sent.append((argv[-1], kw["input"]))
+        return type("P", (), {"returncode": result["rc"]})()
+
+    monkeypatch.setattr(run_e2e.subprocess, "run", fake_run)
+    assert run_e2e.guest_wl_paste(args) == run_e2e.GUEST_WL_PASTE
+    assert sent[-1] == (run_e2e.GUEST_WL_PASTE_INSTALL, b"\x7fELF fake")
+    assert "ldd" in run_e2e.GUEST_WL_PASTE_INSTALL and "rm -f" in run_e2e.GUEST_WL_PASTE_INSTALL
+    # A copy whose libraries do not resolve is removed in the guest: no reader.
+    result["rc"] = 1
+    assert run_e2e.guest_wl_paste(args) is None
+    # No wl-paste on the runner either.
+    monkeypatch.setattr(run_e2e.shutil, "which", lambda _n: None)
+    assert run_e2e.guest_wl_paste(args) is None
+
+
+def test_the_guest_install_line_keeps_only_a_copy_that_runs(tmp_path):
+    """GUEST_WL_PASTE_INSTALL run in a shell with an ldd that reports a
+    missing library: the copy is removed and the line fails."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    target = tmp_path / "wl-paste-copy"
+    line = run_e2e.GUEST_WL_PASTE_INSTALL.replace(run_e2e.GUEST_WL_PASTE, str(target))
+    for missing, want in ((True, 1), (False, 0)):
+        (stubs / "ldd").write_text("#!/bin/sh\n" + ("echo 'libwayland-client.so.0 => not found'\n" if missing else "echo ok\n"))
+        (stubs / "ldd").chmod(0o755)
+        proc = subprocess.run(
+            ["/bin/sh", "-c", line], input=b"#!/bin/sh\nexit 0\n", env={"PATH": f"{stubs}:/usr/bin:/bin"},
+            capture_output=True, check=False,
+        )
+        assert proc.returncode == want
+        assert target.exists() is (not missing)
 
 
 def test_a_changed_boot_id_is_how_a_handoff_reboot_shows(monkeypatch):

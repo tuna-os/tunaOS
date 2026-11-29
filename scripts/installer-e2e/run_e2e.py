@@ -2770,17 +2770,59 @@ def guest_boot_id(args):
 
 # The live user's clipboard, read on the compositor's own socket (wl-paste
 # uses the data-control protocol, so no window needs the focus).
-CLIPBOARD_READ = (
-    "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
-    "WAYLAND_DISPLAY=$(basename \"$(ls -d $XDG_RUNTIME_DIR/wayland-[0-9] 2>/dev/null | head -1)\"); "
-    "export WAYLAND_DISPLAY; timeout 10 wl-paste --no-newline 2>/dev/null"
+def clipboard_read(wl_paste):
+    """The guest command that prints the clipboard with `wl_paste`."""
+    return (
+        "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
+        "WAYLAND_DISPLAY=$(basename \"$(ls -d $XDG_RUNTIME_DIR/wayland-[0-9] 2>/dev/null | head -1)\"); "
+        f"export WAYLAND_DISPLAY; timeout 10 {shlex.quote(wl_paste)} --no-newline 2>/dev/null"
+    )
+
+
+# A live image without wl-clipboard (bonito:cosmic, run 46200071843) gets the
+# runner's wl-paste for the run. It needs only libc and libwayland-client; the
+# copy is used only when ldd finds every library and it runs, else removed.
+GUEST_WL_PASTE = "/tmp/e2e-wl-paste"
+GUEST_WL_PASTE_FIND = f"command -v wl-paste || {{ [ -x {GUEST_WL_PASTE} ] && echo {GUEST_WL_PASTE}; }}"
+GUEST_WL_PASTE_INSTALL = (
+    f"cat > {GUEST_WL_PASTE} && chmod 755 {GUEST_WL_PASTE} "
+    f"&& ! ldd {GUEST_WL_PASTE} 2>&1 | grep -q 'not found' "
+    f"&& {GUEST_WL_PASTE} --version >/dev/null 2>&1 "
+    f"|| {{ rm -f {GUEST_WL_PASTE}; exit 1; }}"
 )
+
+
+def guest_wl_paste(args):
+    """The guest's wl-paste, or the runner's copied in; None when neither runs there."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, GUEST_WL_PASTE_FIND, timeout=20)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if rc == 0 and out.strip():
+        return out.strip().splitlines()[0]
+    local = shutil.which("wl-paste")
+    if local is None:
+        return None
+    try:
+        proc = subprocess.run(
+            [*ssh_base(args.ssh_port, args.ssh_key), "--", GUEST_WL_PASTE_INSTALL],
+            input=Path(local).read_bytes(),
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return GUEST_WL_PASTE if proc.returncode == 0 else None
 
 
 def clipboard_key(args):
     """The recovery key that the page copied to the clipboard, or None; never logged."""
+    wl_paste = guest_wl_paste(args)
+    if wl_paste is None:
+        return None
     try:
-        rc, out = ssh_run(args.ssh_port, args.ssh_key, CLIPBOARD_READ, timeout=30)
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, clipboard_read(wl_paste), timeout=30)
     except (subprocess.TimeoutExpired, OSError):
         return None
     key = out.strip()
