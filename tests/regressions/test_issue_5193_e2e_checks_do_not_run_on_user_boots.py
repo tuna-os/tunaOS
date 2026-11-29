@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -77,10 +76,10 @@ def test_the_unit_is_gated_on_the_harness_marker_alone(installed: Path) -> None:
     ]
 
 
-@pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="needs systemd-analyze")
 def test_the_unit_does_not_start_on_a_boot_without_the_harness(installed: Path) -> None:
-    if "tunaos.e2e" in Path("/proc/cmdline").read_text(encoding="utf-8"):
-        pytest.skip("this host booted with tunaos.e2e")
+    # The test host (a developer machine or CI runner) boots with neither
+    # marker, exactly like a user's machine.
+    assert "tunaos.e2e" not in Path("/proc/cmdline").read_text(encoding="utf-8")
     conditions = _conditions(_unit_text(installed))
     assert conditions, "the unit has no conditions, so it runs on every boot"
     result = subprocess.run(
