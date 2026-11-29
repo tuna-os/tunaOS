@@ -380,6 +380,7 @@ toml_ok() {
 	hook niri
 	[ "$status" -eq 0 ]
 	[ -f "${R}/var/home/liveuser/.config/DankMaterialShell/.firstlaunch" ]
+	[ -f "${R}/var/home/liveuser/.config/dms/.firstlaunch" ]
 }
 
 @test "niri: the installer window opens maximized, one rule" {
