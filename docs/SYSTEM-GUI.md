@@ -5,8 +5,8 @@
 yet.
 
 The owner said this: *a typical user of TunaOS should never have to open their
-terminal.* We start with one section of the updates and undo guide:
-[Look at your system](https://tunaos.org/docs/install-guide/updates-and-undo#look-at-your-system).
+terminal.* We start with one section of the updates and undo guide, called
+[Look at your system][guide].
 
 ## What a person must be able to do
 
@@ -265,7 +265,9 @@ The pull request for changes 2 to 4 is a draft until changes 1 and 3 exist.
 - The helper has unit tests over a fake polkit and a fake `bootc`. A denied call
   never reaches `bootc`. The arguments never change. One call runs at a time.
 - CI draws every page on a virtual display. It keeps the pictures as an artifact.
-- **We did not test on a booted TunaOS system.** The polkit policy, the D-Bus
-  activation and the unit file have not run on one. The real `bootc upgrade`
-  and `bootc rollback` calls have not run either. That test comes first on the
-  roadmap.
+- **We did not test on a booted TunaOS system.**
+  - The polkit policy, the D-Bus activation and the unit file have not run on one.
+  - The real `bootc upgrade` and `bootc rollback` calls have not run on one.
+  - That test comes first on the roadmap.
+
+[guide]: https://tunaos.org/docs/install-guide/updates-and-undo#look-at-your-system
