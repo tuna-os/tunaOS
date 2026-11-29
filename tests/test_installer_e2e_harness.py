@@ -1352,6 +1352,36 @@ def test_the_ocr_walk_types_into_niris_passphrase_placeholders(monkeypatch):
     assert len(set(typed_at)) == 2 and radio_y not in typed_at
 
 
+def test_the_ocr_walk_picks_the_disk_when_ocr_loses_a_slash(monkeypatch):
+    """niri full screen run 46308610826 (usb-2-ocr-04.png): OCR read
+    "/dev/vda" as "/devivda", the walk never picked the disk, and Continue
+    stayed off 36 times."""
+    row = "5\t1\t1\t1\t1\t{n}\t{x}\t{y}\t60\t20\t90\t{text}"
+
+    def page(*words):
+        return ocr_fallback.parse_tsv(
+            "header\n" + "\n".join(row.format(n=i, x=x, y=y, text=t) for i, (t, x, y) in enumerate(words))
+        )
+
+    disk = page(("Step", 48, 52), ("4", 110, 52), ("of", 132, 52), ("11", 166, 52), ("-", 202, 60),
+                ("Disk", 218, 52), ("Virtual", 80, 264), ("disk", 180, 264), ("/devivda", 78, 302))
+    installing = page(("Step", 48, 52), ("8", 110, 52), ("of", 132, 52), ("11", 166, 52),
+                      ("-", 202, 60), ("Installing", 218, 52))
+    pages = iter([disk, disk, installing])
+
+    class FakeQmp:
+        def run(self, *commands):
+            pass
+
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(ocr_fallback, "words", lambda _png: next(pages))
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: b"")
+    monkeypatch.setattr(ocr_fallback, "accent_button", lambda *_a: (1208, 717))
+    disk_page = {}
+    run_e2e.walk_ocr(lambda _name: "x.png", FakeQmp(), disk_page)
+    assert disk_page.get("target") is True
+
+
 def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
     on = (
         "gsettings=true\ndconf-profile=cosmic\nfirst-login-done=yes\natspi=b true\n"

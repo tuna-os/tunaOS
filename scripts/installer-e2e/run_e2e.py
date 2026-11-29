@@ -2640,8 +2640,9 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             after = f"2-ocr-{steps:02d}-a11y"
             png = press_screen_reader(found, qmp, a11y, lambda name=after: shot(name)) or png
         if "disk" in last and "encryption" not in last:
-            # OCR read "/dev/vda" as "/devi/vda" (run 45652764616).
-            row = next((w for w in found if re.search(r"/dev\w?/vda", w[0])), None)
+            # OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as
+            # "/devivda" (niri full screen, run 46308610826).
+            row = next((w for w in found if re.search(r"/dev\w?/?vda", w[0])), None)
             disk_page["text"] = text[:600]
             if row is not None:
                 disk_page["target"] = True
