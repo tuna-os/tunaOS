@@ -1760,6 +1760,14 @@ def test_a_pantheon_session_without_panel_and_dock_is_no_desktop():
     subprocess.run(["bash", "-n", "-c", run_e2e.SHELL_DIAGNOSTICS], check=True)
 
 
+def test_an_xfce_cell_needs_the_xfce_panel():
+    """brussels:xfce run 46211400923: a GNOME Shell session passed stage 6."""
+    gnome = "gnome-shell\n/usr/libexec/gnome-session-binary\n"
+    assert run_e2e.missing_shell("xfce", gnome) == ["xfce4-panel"]
+    assert run_e2e.missing_shell("xfce-nvidia", gnome) == ["xfce4-panel"]
+    assert run_e2e.missing_shell("xfce", gnome + "xfce4-panel --display=:0\n") == []
+
+
 def test_a_pantheon_picture_needs_a_clock_and_launchers(monkeypatch):
     """gurnard:pantheon run 46122173243: wallpaper and a lone '+' with every
     shell process running is no desktop."""
