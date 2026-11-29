@@ -1915,7 +1915,10 @@ run_checkpoint_asserts() {
 # TUNAOS_INSTALL_CHECKS_BEGIN ... TUNAOS_INSTALL_CHECKS_RESULT pass=N fail=M.
 # The checks unit starts right after the contract marker, so wait
 # briefly for the RESULT line; images built before the checks existed emit
-# nothing — tolerate that so old tags can still be gated/promoted.
+# nothing — tolerate that so old tags can still be gated/promoted. An image
+# that has the unit says so on its contract marker (e2e_checks=installed); for
+# it a missing RESULT line means the credential did not reach the guest, and
+# that fails the run rather than skipping the checks (tunaOS#5193).
 harvest_install_checks() {
 	local deadline=$(($(date +%s) + ${INSTALL_CHECKS_WAIT:-90})) found=0
 	while true; do
@@ -1927,7 +1930,12 @@ harvest_install_checks() {
 		sleep 3
 	done
 	if [[ "$found" -ne 1 ]]; then
-		echo "==> No installed-system TAP checks on serial (image predates e2e-runtime-checks, or the guest ignored the tunaos.e2e credential) — skipping"
+		if grep -qE "TUNAOS_DESKTOP_CONTRACT_OK .*e2e_checks=installed" "$SERIAL_LOG" 2>/dev/null; then
+			echo "ERROR: the image has tunaos-e2e-runtime-checks.service (e2e_checks=installed), but no TUNAOS_INSTALL_CHECKS_RESULT reached the serial console." >&2
+			echo "ERROR: the guest did not get the tunaos.e2e credential (E2E_CREDENTIAL_ARGS), or the checks unit did not finish." >&2
+			return 1
+		fi
+		echo "==> No installed-system TAP checks on serial (image predates e2e-runtime-checks) — skipping"
 		return 0
 	fi
 	echo "==> Installed-system TAP checks (from serial console):"

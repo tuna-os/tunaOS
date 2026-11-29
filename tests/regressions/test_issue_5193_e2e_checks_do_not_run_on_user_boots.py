@@ -133,3 +133,15 @@ def test_every_iso_e2e_qemu_boot_carries_the_credential() -> None:
 
 def test_the_corral_gate_passes_the_kernel_argument() -> None:
     assert re.search(r"^\s*--karg tunaos\.e2e$", CORRAL_GATE.read_text(encoding="utf-8"), re.M)
+
+
+def test_the_contract_marker_tells_the_harness_the_unit_is_there() -> None:
+    # The harness fails, not skips, a boot of an image whose contract marker
+    # says e2e_checks=installed and that printed no RESULT line
+    # (tests/bats/test_iso_e2e.bats and test_corral_boot_gate.bats run that).
+    contract = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text(encoding="utf-8")
+    assert f"/usr/lib/systemd/system/{UNIT}" in contract
+    assert re.search(
+        r'echo "TUNAOS_DESKTOP_CONTRACT_OK desktop=\$desktop experience=\$experience e2e_checks=\$e2e_checks"',
+        contract,
+    )
