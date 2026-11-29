@@ -3159,6 +3159,11 @@ optional = [
   "orca",
   "cosmic-edit",
   "cosmic-store",
+  # A command line for the clipboard (wl-copy, wl-paste), as the el10,
+  # zypper and pacman COSMIC lists have. The e2e harness reads the copied
+  # recovery key with wl-paste; without it the key falls back to OCR, which
+  # misread the CD key (runs 45925317913, 46200071843).
+  "wl-clipboard",
 ]
 
 # Desktop profiles -> generated manifests/desktops/<profile>.yaml via config.py
@@ -3383,6 +3388,8 @@ optional = [
   "cosmic-wallpapers",
   "cosmic-edit",
   "cosmic-store",
+  # The clipboard command line (wl-paste); see package_groups.cosmic-fedora.
+  "wl-clipboard",
 ]
 
 [desktops.cosmic.packages.el10]
