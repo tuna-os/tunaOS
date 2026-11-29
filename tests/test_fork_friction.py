@@ -75,8 +75,8 @@ ACME_EDITS = (
      'platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[variants.yellowfin.packages]\nadd = ["tree"]\n\n[[variants.yellowfin.flavors]]'),
     ('platforms = ["linux/amd64", "linux/arm64"]\n\n[[variants.grouper.flavors]]',
      'platforms = ["linux/amd64", "linux/arm64"]\n\n[variants.grouper.packages]\nadd = ["htop"]\n\n[[variants.grouper.flavors]]'),
-    ('  { id = "org.mozilla.firefox", branch = "stable" },\n]',
-     '  { id = "org.mozilla.firefox", branch = "stable" },\n  { id = "org.gnome.Calculator", branch = "stable" },\n]'),
+    ('  { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },\n]',
+     '  { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },\n  { id = "org.gnome.Calculator", branch = "stable" },\n]'),
 )
 
 
@@ -261,11 +261,11 @@ def test_a_variant_package_error_still_blames_the_variant():
 
 @pytest.mark.parametrize("mutate, expected", [
     (lambda p: p["common"].append({"id": "Calculator", "branch": "stable"}),
-     "flatpak_preinstall.common[2] ('Calculator'): invalid Flatpak app ID"),
+     "flatpak_preinstall.common[5] ('Calculator'): invalid Flatpak app ID"),
     (lambda p: p["common"].append({"id": "org.gnome.Calculator", "branch": "beta"}),
-     "flatpak_preinstall.common[2] ('org.gnome.Calculator'): branch 'beta' is not supported"),
+     "flatpak_preinstall.common[5] ('org.gnome.Calculator'): branch 'beta' is not published on remote 'flathub'"),
     (lambda p: p["common"].append({"id": "org.mozilla.firefox", "branch": "stable"}),
-     "flatpak_preinstall.common[2] ('org.mozilla.firefox'): duplicate app declaration"),
+     "flatpak_preinstall.common[5] ('org.mozilla.firefox'): duplicate app declaration"),
     (lambda p: p["desktop_additions"].update(gnomee=[]),
      "flatpak_preinstall.desktop_additions.gnomee: unknown desktop"),
     (lambda p: p["desktop_additions"]["gnome"].append({"id": "org.mozilla.firefox", "branch": "stable"}),

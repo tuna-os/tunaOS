@@ -1373,10 +1373,15 @@ else
 		_fp_policy=/usr/share/flatpak/tunaos-preinstall-policy.tsv
 		require_glob "$_fp_policy"
 		_fp_apps=()
-		while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch; do
+		while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch _fp_remote; do
 			[[ "$_fp_scope" == '#'* || -z "$_fp_scope" ]] && continue
 			if [[ "$_fp_scope" == '*' || "$_fp_scope" == "$desktop" ]]; then
 				_fp_apps+=("${_fp_app}:${_fp_branch}")
+				# An app published on the tuna-os remote installs only if that
+				# remote is registered system-wide (tuna-flatpak-remote.sh).
+				if [[ "$_fp_remote" == tuna-os ]]; then
+					require_glob '/etc/flatpak/remotes.d/tuna-os.flatpakrepo'
+				fi
 			fi
 		done <"$_fp_policy"
 		if [[ ${#_fp_apps[@]} -gt 0 ]]; then

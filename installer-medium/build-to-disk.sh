@@ -64,7 +64,10 @@ BOOT_MIB="${MEDIUM_BOOT_MIB:-2048}"
 # hybrid copies the root partition whole (tunaOS#4974). MEDIUM_RAW_SIZE
 # overrides. Otherwise: image size x1.25 (filesystem and ostree overhead)
 # + MEDIUM_FLATPAK_RESERVE_MB for the deployed Flatpak set (baked after this
-# step) + MEDIUM_BOOT_RESERVE_MB for the ESP, boot and BIOS partitions
+# step; default 6144: Bazaar, Firefox and the GNOME 51 and Freedesktop 25.08
+# runtimes they run on are about 2.2 GB installed, and the GTK Office Suite and
+# Compass add the GNOME 50 and Freedesktop 26.08 runtimes and about 0.35 GB of
+# apps, measured from the remote's published sizes on 2026-11-29) + MEDIUM_BOOT_RESERVE_MB for the ESP, boot and BIOS partitions
 # (default: the /boot partition of a GRUB cell + 1 GiB).
 medium_size() {
 	if [[ -n "${MEDIUM_RAW_SIZE:-}" ]]; then
@@ -77,7 +80,7 @@ medium_size() {
 		echo "build-to-disk: cannot read the size of ${INSTALL_IMAGE}; set MEDIUM_RAW_SIZE" >&2
 		return 1
 	}
-	echo "$(((bytes / 1048576) * 5 / 4 + ${MEDIUM_FLATPAK_RESERVE_MB:-4096} + ${MEDIUM_BOOT_RESERVE_MB:-$((BOOT_MIB + 1024))}))M"
+	echo "$(((bytes / 1048576) * 5 / 4 + ${MEDIUM_FLATPAK_RESERVE_MB:-6144} + ${MEDIUM_BOOT_RESERVE_MB:-$((BOOT_MIB + 1024))}))M"
 }
 
 echo "bootc install ${INSTALL_IMAGE} -> ${OUT} (${MEDIUM_RAW_SIZE:-sized from the image}, ${FILESYSTEM}/${BOOTLOADER}/${BACKEND})"

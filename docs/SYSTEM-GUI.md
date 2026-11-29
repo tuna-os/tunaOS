@@ -118,8 +118,9 @@ desktop, which is the goal.
 - The Flatpak carries the Adwaita icon theme and fonts. The app picks that
   theme itself. A theme from KDE or COSMIC cannot change the icons.
 - A Qt or libcosmic app would need its own runtime on the other desktops. The
-  preinstall list holds Bazaar, Firefox and Extension Manager. No Qt or COSMIC
-  runtime is in every image.
+  preinstall list holds Bazaar, Firefox, Extension Manager, the GTK Office Suite
+  and Compass. The suite needs the GNOME 50 runtime and Compass needs
+  Freedesktop 26.08. No Qt or COSMIC runtime is in every image.
 
 ### Why a Flatpak for the app and a host package for the helper
 

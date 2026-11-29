@@ -128,8 +128,8 @@ Steps in order:
    `verify-cell-layout.sh` then runs the probe inside that image.
 2. `build-to-disk.sh`: `bootc install to-disk` writes the live layer image
    to a blank disk with the cell backend and bootloader. The script sizes the
-   disk from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB` and
-   `MEDIUM_BOOT_RESERVE_MB`); `MEDIUM_RAW_SIZE` overrides.
+   disk from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB`, 6144 by default,
+   and `MEDIUM_BOOT_RESERVE_MB`); `MEDIUM_RAW_SIZE` overrides.
 3. `add-live-entry.sh`: writes the live boot entry. GRUB cells get a BLS
    entry, and copies of the kernel and initrd on the ESP. Systemd-boot cells get a
    Type #1 entry plus the live-only initrd (Dakota pattern).

@@ -6148,23 +6148,45 @@ desktop = "none"
 # Image preinstall declarations, not proof of installed apps or remote identity.
 # config.py generate-flatpak-policy -> build_scripts/desktop/flatpak-preinstall.tsv
 # -> build_scripts/desktop/flatpak-preinstall.sh -> /usr/share/flatpak/preinstall.d.
-# schema_version=1; each app requires id and branch="stable" (only supported branch).
+# schema_version=1; each app requires id and branch, and may name a remote:
+# "flathub" (the default; branch "stable") or "tuna-os" (the project's own remote
+# below; branch "master", or "stable" for an app published that way). `flatpak
+# preinstall` installs a ref from whichever configured remote holds it, so the
+# remote names where the ref is published; the installer medium bakes from it.
 # common applies first, then desktop_additions for the logical desktop; duplicate
 # IDs across those scopes are rejected. No per-variant remove/override semantics.
 # Installation still depends on the image's Flatpak tooling and remote setup;
 # this table neither supplies remote credentials nor configures remote trust.
+# Every tuna-os app must be published for x86_64 and aarch64 on the branch
+# declared here: scripts/check-flatpak-remote-apps.py reads the live index.
 [flatpak_preinstall]
 schema_version = 1
 # .flatpakrepo of the project's own Flatpak remote, registered as `tuna-os` in
 # images that ship Tuna Desktop and in live ISOs. Empty registers no remote.
 remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"
+# The GTK Office Suite (tuna-os/gtk-office-suite): Letters, Tables and Decks,
+# on every desktop. Lifafa, its mail client, joins them once it is published to
+# the tuna-os remote.
 common = [
   { id = "io.github.kolunmi.Bazaar", branch = "stable" },
   { id = "org.mozilla.firefox", branch = "stable" },
+  { id = "org.tunaos.letters", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.tables", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },
 ]
 
+# Compass is Wayland-only ("X11 is not a target", tuna-os/compass README) and
+# its sandbox has no X11 socket, so it is declared for the Wayland desktops and
+# not for xfce and pantheon, whose images start X11 sessions by default.
 [flatpak_preinstall.desktop_additions]
-gnome = [{ id = "com.mattjakeman.ExtensionManager", branch = "stable" }]
+gnome = [
+  { id = "com.mattjakeman.ExtensionManager", branch = "stable" },
+  { id = "org.tunaos.compass", branch = "master", remote = "tuna-os" },
+]
+kde = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
+cosmic = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
+niri = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
+tuna = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 
 # Installer medium (tunaOS#4905, #4907, #4913). Every variant:flavor of the
 # matrix resolves to one medium row by rule in scripts/lib/installer_medium.py:
