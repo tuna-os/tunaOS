@@ -1288,8 +1288,13 @@ def login_diagnostics(args):
 # the user with only the compositor is wallpaper (gurnard:pantheon run
 # 46122173243: gala and a lone '+', no wingpanel, no dock). Matched against the
 # full command lines of the user's processes.
+# brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
+# (tester's installed session was GNOME's, the tour dialog showing): an XFCE
+# cell needs the XFCE panel.
 SHELL_PROCESSES = {
     "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
+    "xfce": ("xfce4-panel",),
+    "xfce-nvidia": ("xfce4-panel",),
 }
 
 # What the user's session says when its shell did not start.
