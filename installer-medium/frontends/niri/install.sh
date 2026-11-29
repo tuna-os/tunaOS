@@ -7,7 +7,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=frontend-common.sh
 . "${HERE}/frontend-common.sh"
 fe_desktop=niri
-fe_extra_env=()
+# Qt draws its own title bar (white, "Bonito Installer", minimize, maximize,
+# close) on a Wayland compositor that offers none; the installer is a full
+# screen window with its own way out (live-setup window rule).
+fe_extra_env=(QT_WAYLAND_DISABLE_WINDOWDECORATION=1)
 
 # The live-session files (autostart entry, boot hook, payload list) come from
 # ../live-session.sh. It is read here, not at the top: --check-pin needs only
