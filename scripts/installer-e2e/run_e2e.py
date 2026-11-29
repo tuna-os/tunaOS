@@ -1798,7 +1798,12 @@ DESKTOP_DIAG = (
     "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
     "sed 's/\\\\n/\\n/g' | grep -iE -A2 'output|compositing|openglis|renderer|backend|screen' | head -80; "
     "echo '--- user config'; ls -la \"$(getent passwd \"$u\" | cut -d: -f6)/.config\" 2>/dev/null | "
-    "grep -iE 'kwin|kscreen|powerdevil'; fi"
+    "grep -iE 'kwin|kscreen|powerdevil|DankMaterialShell|dms'; "
+    # niri's shell is DMS, a user unit: a grey screen with a pointer and no
+    # bar is niri without DMS (bonito:niri run 46312029758).
+    "echo '--- user shell'; run systemctl --user --no-pager status dms.service | head -15; "
+    "journalctl -b --no-pager -o short-monotonic _UID=$id | "
+    "grep -iE 'dms|quickshell|DankMaterialShell|qml' | tail -40; fi"
 )
 
 
