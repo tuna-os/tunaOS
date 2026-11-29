@@ -138,7 +138,7 @@ evidence stays open, and the table above says so.
 ### The same standard for every sibling
 
 A sibling meets the same gates as a matrix desktop. The standard for
-desktops is in `DESKTOP-STANDARD.md` of the installer work. For a sibling, a
+desktops is in [`DESKTOP-STANDARD.md`](../../docs/program/DESKTOP-STANDARD.md). For a sibling, a
 gate with no bootc mechanism has an equivalent. A skipped gate is never
 silent: the table below says `unproven` or names the issue.
 
