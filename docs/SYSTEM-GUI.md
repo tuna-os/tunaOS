@@ -4,8 +4,11 @@
 [tuna-os/tuna-system](https://github.com/tuna-os/tuna-system). No image ships it
 yet.
 
-The owner said this: *a typical user of TunaOS should never have to open their
-terminal.* We start with one section of the updates and undo guide, called
+The owner set the goal:
+
+> A typical user of TunaOS should never have to open their terminal.
+
+We start with one section of the updates and undo guide, called
 [Look at your system][guide].
 
 ## What a person must be able to do
