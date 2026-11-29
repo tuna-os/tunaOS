@@ -228,14 +228,15 @@ jobs:
           fi
 
           if [[ "$TPM_AUTOUNLOCK" == "true" ]]; then
-            # docs/LUKS-TPM.md's support matrix: these three never get the
+            # docs/LUKS-TPM.md's support matrix: guppy never gets the
             # tpm2-tss dracut module built in at all (unconditional omit on
-            # openSUSE/Gentoo, no tpm2-tools package on Arch), so no boot
-            # could ever confirm auto-unlock there — spending a third QEMU
-            # boot on them would only ever reproduce a known, static fact.
+            # Gentoo), so no boot could ever confirm auto-unlock there —
+            # spending a third QEMU boot on it would only ever reproduce a
+            # known, static fact. sailfin and marlin carry the module since
+            # tunaOS#5175.
             # tests/bats/test_luks_tpm2_support_matrix.bats keeps this list
             # honest against the actual Containerfiles.
-            NO_TPM_USERSPACE="sailfin marlin guppy"
+            NO_TPM_USERSPACE="guppy"
             # One flavor per variant, so a 13-variant sweep costs 13 extra
             # boots instead of one per every desktop x variant cell — see the
             # header comment. `gnome` when the variant ships it (the flavor
