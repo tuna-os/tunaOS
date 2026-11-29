@@ -5,8 +5,8 @@
 yet.
 
 The owner said this: *a typical user of TunaOS should never have to open their
-terminal.* We start with the "Look at your system" part of the
-[updates and undo guide](https://tunaos.org/docs/install-guide/updates-and-undo#look-at-your-system).
+terminal.* We start with one section of the updates and undo guide:
+[Look at your system](https://tunaos.org/docs/install-guide/updates-and-undo#look-at-your-system).
 
 ## What a person must be able to do
 
@@ -196,7 +196,7 @@ rollback, polkit, and others).
 
 An answer of "up to date" needs a check. `bootc` does not record a check. The app checks once when it opens. It says
 *Up to date* only after that check succeeds. Before it, the line reads
-*No update is waiting*.
+*No update found yet*.
 
 ### Disk protection page (not built)
 
@@ -265,6 +265,7 @@ The pull request for changes 2 to 4 is a draft until changes 1 and 3 exist.
 - The helper has unit tests over a fake polkit and a fake `bootc`. A denied call
   never reaches `bootc`. The arguments never change. One call runs at a time.
 - CI draws every page on a virtual display. It keeps the pictures as an artifact.
-- **Not tested on a booted TunaOS system.** The polkit policy, the D-Bus
-  activation, the unit file and the real `bootc upgrade` and `bootc rollback`
-  calls have not run together. That test comes first in the roadmap.
+- **We did not test on a booted TunaOS system.** The polkit policy, the D-Bus
+  activation and the unit file have not run on one. The real `bootc upgrade`
+  and `bootc rollback` calls have not run either. That test comes first on the
+  roadmap.
