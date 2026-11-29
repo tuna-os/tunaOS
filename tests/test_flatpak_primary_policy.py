@@ -24,7 +24,7 @@ def module(name):
 primary = module('tunaos_config')
 policy = module('flatpak_preinstall')
 builder = module('iso_builder_config')
-COMMON = [('io.github.kolunmi.Bazaar', 'stable'), ('org.mozilla.firefox', 'stable')]
+COMMON = [('io.github.kolunmi.Bazaar', 'stable'), ('org.mozilla.firefox', 'stable'), ('org.tunaos.System', 'stable')]
 GNOME = COMMON + [('com.mattjakeman.ExtensionManager', 'stable')]
 
 

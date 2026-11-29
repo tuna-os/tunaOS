@@ -6151,6 +6151,9 @@ remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"
 common = [
   { id = "io.github.kolunmi.Bazaar", branch = "stable" },
   { id = "org.mozilla.firefox", branch = "stable" },
+  # TunaOS System: version, updates and go back in one window on every desktop
+  # (docs/SYSTEM-GUI.md). Published on the tuna-os remote with branch stable.
+  { id = "org.tunaos.System", branch = "stable" },
 ]
 
 [flatpak_preinstall.desktop_additions]

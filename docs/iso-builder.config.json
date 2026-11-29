@@ -107,6 +107,7 @@
       "default_flatpaks": [
         "io.github.kolunmi.Bazaar",
         "org.mozilla.firefox",
+        "org.tunaos.System",
         "com.mattjakeman.ExtensionManager"
       ],
       "id": "gnome"
@@ -114,28 +115,32 @@
     {
       "default_flatpaks": [
         "io.github.kolunmi.Bazaar",
-        "org.mozilla.firefox"
+        "org.mozilla.firefox",
+        "org.tunaos.System"
       ],
       "id": "kde"
     },
     {
       "default_flatpaks": [
         "io.github.kolunmi.Bazaar",
-        "org.mozilla.firefox"
+        "org.mozilla.firefox",
+        "org.tunaos.System"
       ],
       "id": "cosmic"
     },
     {
       "default_flatpaks": [
         "io.github.kolunmi.Bazaar",
-        "org.mozilla.firefox"
+        "org.mozilla.firefox",
+        "org.tunaos.System"
       ],
       "id": "niri"
     },
     {
       "default_flatpaks": [
         "io.github.kolunmi.Bazaar",
-        "org.mozilla.firefox"
+        "org.mozilla.firefox",
+        "org.tunaos.System"
       ],
       "id": "xfce"
     }
