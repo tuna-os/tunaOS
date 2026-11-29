@@ -1,0 +1,102 @@
+# What we can prove
+
+TunaOS tries to make the distribution under a desktop matter as little as possible. That is a claim, and a claim needs evidence.
+This page lists what has a run id behind it. It also lists what does not.
+
+Status date: 2026-11-29. AI agents ran and read most of these tests. A person decides what we publish.
+
+## How to read this page
+
+The bar is the seven-stage installer test. It runs on the `image-installer.yml` workflow, with a real install in QEMU.
+
+1. Live boot.
+2. Installer pages.
+3. Install.
+4. Recovery key and TPM unlock. The key must also open the disk without the TPM.
+5. First-boot setup.
+6. Desktop, and `bootc status`.
+7. `bootc switch`, then rollback.
+
+A cell counts as proven only when all of these are true:
+
+- All seven stages pass from a USB image and from a CD image.
+- A person has read the screenshots. The harness verdict alone is not enough. Early versions of the harness reported a pass on a black screen. They also reported a pass when the installer did not save the recovery key.
+- SELinux runs in `Enforcing` mode on the installed system, where the base has SELinux. Run 45751284121 shows the same state in the live session. The run records show it on the installed system.
+- The run has a run id of `tuna-os/tunaOS`.
+
+The pictures and stage records are in the program evidence folder, outside this repository. GitHub keeps run artifacts for a limited time only.
+
+### What the runs used
+
+Read this before you trust a row.
+
+- `main` still builds `fishermand` from `tuna-os/fisherman` at `4968eaae` (`fisherman_ref` in `tunaos.toml`). GitHub marks that repository `archived`. The newer daemon lives in `tuna-os/installer`.
+  The installer pull requests 495, 517 and 518 wait for the owner, and so does tunaOS#5135, the pin move. The owner must merge the installer pull requests as merge commits. A squash drops the pinned commit.
+- Every run after 2026-11-27 in the tables below ran on a temporary branch. The branch held `main`, plus the `fishermand` pin from `tuna-os/installer`, plus the open fixes that the row names.
+  A dispatch from plain `main` does not reproduce those results yet. Run 46053696855 is an example: `main` failed stage 3 for the sector-size bug that the pin fixes.
+- The test branches for KDE, COSMIC and niri also carried a `frontend_ref` change. CI built those frontends from commits that `tuna-os/installer` has not merged. The owner must first unblock its Actions. So no run proves a published frontend for those three.
+- Ten cells carry the status `promoted` in `tunaos.toml`. That means "in the nightly set". It does not mean "proven". `bonito:gnome` and `tromso:kde` carry the status and have no run.
+- The nightly schedule of `image-installer.yml` is off. ADR 0018 asks for 14 green nightlies before it retires the old installer path. We have none.
+
+## Desktops
+
+Each row is one cell. `USB` and `CD` are the two boot lanes.
+
+| Cell | Result | Run ids | What it ran on | Not proven |
+|---|---|---|---|---|
+| `albacore:gnome` (EL10, xfs, GRUB) | 7/7 on USB and CD | 46083821418 (pin `02b22d1a`), 46182189725 (pin `3e5ed00c`, 52 pictures read) | Temporary branch with the installer pin | A run from plain `main`. |
+| `albacore:kde` (EL10) | 7/7 on USB and CD | 46176146745 (rebuilt image), 46185991965 (pin `3e5ed00c`) | Test frontend `7c35490a`. The image needed the wallpaper fix of #5159, or the desktop was black. | A published KDE frontend. The progress bar does not move during the copy (#5167). The other EL10 KDE cells have no run. |
+| `bonito:kde` (Fedora) | 7 stages on USB and CD | 45836370728 | The older daemon pin `4968eaae`. Test frontend `82fe10ae`. | A run on the newer pins. |
+| `bonito:cosmic` | USB 7/7, CD 7/7 | 46200071843 (USB), 46204562342 (CD) | Pin `3e5ed00c`. Test frontend `53b5d0f3`. The screen reader step passed. | A published frontend. The second first-run wizard still shows after the install (#5012, unmerged). |
+| `bonito:xfce` | 7/7 on USB and CD | 46215623415 (rebuilt image, pin `a3b8697b`) | The published frontend. | The stage 7 pictures: nobody opened them. The no-TPM lane passed earlier (45904649718, older pin, unmerged frontend). |
+| `bonito:niri` | TPM: 7/7 on USB and CD. No TPM: 7/7 on USB. | 46185028574 (TPM), 46194175531 (no TPM) | Test frontend `5f57eae4`. Hosted runner with virgl over vgem, and OVMF variables in RAM. | A published frontend. The pinned one fails stage 4 (installer#512). The no-TPM lane has no CD run. |
+| `gurnard:pantheon` (Ubuntu 24.04) | 7/7 on USB and CD | 46170085570 (image of build 46164859591) | Pin `4c1b07b0`, plus tunaOS#5144, which is still open | Plain `main`: without #5144, run 46192996083 leaves stage 5 unverified, and stages 6 and 7 fail. Gala crashed on the disk page in some earlier runs, and not in the last four lanes. |
+
+Cells that this table does not name have no complete run that we can cite.
+
+## The Tuna flavor on each variant
+
+Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-11-28 and 2026-11-29:
+
+| Variant | Result | Run ids | Open problem |
+|---|---|---|---|
+| `bonito:tuna` | 7/7 on USB and CD | 46189487282 (pin `3e5ed00c`), 46098277835 | None known. |
+| `albacore:tuna` | 7/7 on USB and CD | 46202635042 | The language page showed boxes for Chinese and Japanese text. The CJK font fix (#5171) needs a rebuilt image. |
+| `skipjack:tuna` | 7/7 on USB and CD | 46213691137 | Same CJK note. |
+| `grouper:tuna` | 7/7 on USB and CD | 46233709017 | The run used a fix branch. The live-locale fix (#5185) is on `main`. |
+| `marlin:tuna` | Stages 1 to 3 pass. Stage 5 fails on both lanes. | 46211392105 | The installed initramfs had no TPM2 token plugin, so it asked for the passphrase (#5175). The fix (#5180) is on `main`. No rebuilt image and no new run exist. |
+| `sailfin:tuna` | Stage 1 fails on both lanes | 46237406530 | The live session does not start the installer. Two fixes landed on `main` (#5181, #5184). The live session still shows no installer, and that cause is open (#5178). |
+| `hummingbird:tuna` | Stages 1 to 3 pass. Stage 5 fails. | 46235546660 | The installed initramfs has no TPM2 token plugin. The fix (#5187) is open. The image needs a rebuild. |
+| `yellowfin:tuna`, `flounder:tuna` | No run | None | None measured. |
+| `gurnard:tuna`, `stingray:tuna`, `wahoo:tuna`, `flounder:tuna-sid`, `bonito:tuna-rawhide` | No run | None | The published images are older than the fixes. `wahoo:tuna` also does not build: the ELN base and the ELN repository differ. |
+| `guppy:tuna` | No image | None | The `:tuna` tag does not exist. |
+
+A rebuild publishes an image, so the owner approves it.
+
+## The siblings
+
+The standard for Brussels, Tromsø, Athens and Ubuntu Core Desktop is in [`installer-medium/docs/retire-path.md`](../installer-medium/docs/retire-path.md#the-same-standard-for-every-sibling).
+
+| Image | What we can prove | Run ids | Not proven |
+|---|---|---|---|
+| Brussels (`brussels:xfce`, XFCE on GNOME OS) | The image `9e3a69947bac` is public, signed and XFCE only. With a TPM, stages 1 to 6 pass on USB and CD. | brussels run 46258987240 (build and signature), tunaOS run 46285672565 (stages) | Stage 7: one digest exists, and the test needs two. Without a TPM, stage 4 fails (installer#488 is unmerged). The boot gate before `latest` is not in place. |
+| Tromsø (`tromso:kde`, KDE on BuildStream) | The old published image exists. | None | Any run. The build of `main` was red on 2026-11-26 (tromso run 45899365958). We do not know if the image is signed. |
+| Athens (`athens:pantheon`, Pantheon on GNOME OS) | The BuildStream graph checks. | None | An image. Athens is local-only. |
+| Ubuntu Core Desktop | CI builds the image from Canonical's upstream and boots it. GNOME and KDE passed the gate. | 45935173447 (GNOME), 45935184347 (KDE) | An install test: there is no installer medium. A boot of the image that we keep. The first-boot wizard, `snap refresh` and rollback. We do not publish it. |
+
+## Everything else that is open
+
+- The progress bar of the installer stays near its first value during the copy (#5167). The fix is installer#518, and no medium has run it.
+- COSMIC, niri and Brussels need a render node. The runs above used the hosted GPU path. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md) describes it.
+- The test of the screen reader passed only on COSMIC (run 46200071843) and, in an older run, on XFCE (45826184478). GNOME passes in part. KDE has no record. For niri, the cause sits upstream.
+- Images that were built before a fix stay broken until the next build. The EL10 KDE cells and the stale Tuna images are the known cases.
+- The release step of the standard has no evidence yet. It needs a signed installer image from `main`, a verified signature and a nightly run for each cell.
+
+## Check it yourself
+
+```bash
+gh run view 46202635042 -R tuna-os/tunaOS
+```
+
+The artifact `image-installer-<cell>` holds the screenshots and the stage records, until GitHub expires it.
+To start a new run, dispatch `image-installer.yml` with a cell name and `publish=false`. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md) has the inputs.
