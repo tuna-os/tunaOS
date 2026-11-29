@@ -2026,8 +2026,24 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             log.append(f"city keys {CITY_KEYS[city_turn]!r}")
             time.sleep(3)
             continue
+        if node is None and city is None:
+            # A page with no button to go on and one empty entry: the Time Zone
+            # page, whose entry the AT-SPI tree may not name (the placeholder
+            # is no name). Type the city there.
+            blank = [n for n in nodes if n.get("role") in ENTRY_ROLES and is_sensitive(n) and not n.get("text")]
+            if len(blank) == 1 and filled.get(("city", blank[0]["path"]), 0) < 1:
+                city = blank[0]["path"]
+                filled[("city", city)] = 1
+                guest("settext", city, E2E_CITY)
+                guest("focus", city)
+                keys(*CITY_KEYS[0])
+                log.append(f"typed city {E2E_CITY!r} into {blank[0].get('role')!r} {blank[0].get('name')!r}")
+                shot("5-setup-city")
+                time.sleep(3)
+                continue
         if node is None:
-            log.append(f"no button: {[n['name'] for n in nodes if n['name']][:25]!r}")
+            entries = [(n.get("role"), n.get("name"), n.get("text"), n.get("states")) for n in nodes if n.get("role") in ENTRY_ROLES]
+            log.append(f"no button: {[n['name'] for n in nodes if n['name']][:25]!r} entries={entries!r}")
             time.sleep(5)
             continue
         guest("press", node["path"])
