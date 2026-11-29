@@ -122,6 +122,13 @@ def test_the_live_root_overlay_leaves_no_volatile_root_link_for_bootc():
     assert unit.index("ExecStart=/usr/lib/systemd/systemd-volatile-root") < unit.index(drops[0])
 
 
+def test_the_live_root_is_searchable_by_everyone():
+    """sailfin:tuna run 46235468348 (tunaOS#5178): `stat /` read 700 on the live root, so every
+    non-root service failed. The scope unit that runs after the root setup chmods /sysroot 0755."""
+    unit = (ROOT / "installer-medium/live/usr/lib/systemd/system/medium-live-relabel-scope.service").read_text()
+    assert "ExecStart=-/bin/chmod 0755 /sysroot" in unit.splitlines()
+
+
 def test_pid_1_relabels_the_root_without_walking_into_usr_and_var():
     """albacore:kde, runs 45999648789 and 46012410055: relabel_tree("/") stays on one mount, and
     /usr and /var were none yet, so 32050 unlabelled Flatpak files (2.69 GB, under /var) were
