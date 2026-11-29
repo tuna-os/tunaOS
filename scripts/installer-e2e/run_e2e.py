@@ -1042,7 +1042,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
             time.sleep(20)
         png = shot("5-greeter")
         try:
-            if stale:
+            if stale or greeter_lists_users(png):
                 pick_listed_user(shot, qmp, png)
             else:
                 pick_greeter_user(shot, qmp, png)
@@ -2471,6 +2471,18 @@ def other_seat_sessions(listing):
         if len(fields) > 5 and fields[3] == "seat0" and fields[5] == "user" and fields[2] != E2E_USER:
             out.append(fields[0])
     return out
+
+
+def greeter_lists_users(png):
+    """True when the screen is a GDM user list ("Not listed?" under the rows).
+
+    brussels:xfce no-TPM CD lane (run 46229607390, cdrom-5-login.png): nobody
+    was logged in, the list held "XFCE User" and "tester", and the driver typed
+    the password into the first row.
+    """
+    if png is None or not ocr_fallback.ocr_available():
+        return False
+    return ocr_fallback.label_at(ocr_fallback.words(png), "Not", "listed?") is not None
 
 
 def pick_listed_user(shot, qmp, png):
