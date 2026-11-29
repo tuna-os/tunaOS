@@ -111,6 +111,17 @@ def test_the_live_root_overlay_reports_the_room_of_its_upper_layer():
     assert "%%S" in reports[0] and "%S" not in reports[0].replace("%%S", "")
 
 
+def test_the_live_root_overlay_leaves_no_volatile_root_link_for_bootc():
+    """sailfin:tuna run 46226800942 (tunaOS#5178): systemd-volatile-root makes
+    /run/systemd/volatile-root, and bootc 1.15.2 (openSUSE) fails its GPT workaround on an
+    existing link: `initramfs-setup: Error: GPT workaround ... File exists (os error 17)`,
+    then the emergency shell. The overlay unit removes it, after the overlay is made."""
+    unit = (ROOT / "installer-medium/live/usr/lib/systemd/system/medium-live-root.service").read_text()
+    drops = [l for l in unit.splitlines() if l == "ExecStartPost=-/bin/rm -f /run/systemd/volatile-root"]
+    assert len(drops) == 1
+    assert unit.index("ExecStart=/usr/lib/systemd/systemd-volatile-root") < unit.index(drops[0])
+
+
 def test_pid_1_relabels_the_root_without_walking_into_usr_and_var():
     """albacore:kde, runs 45999648789 and 46012410055: relabel_tree("/") stays on one mount, and
     /usr and /var were none yet, so 32050 unlabelled Flatpak files (2.69 GB, under /var) were
