@@ -81,9 +81,23 @@ def test_a_new_user_gets_no_dms_welcome_window(tmp_path):
     """bonito:niri run 46185028574 (usb-5-login.png): DMS's welcome window
     covered the installed desktop at the first login. Falsification: drop the
     /etc/skel marker from the hook."""
-    marker = "etc/skel/.config/DankMaterialShell/.firstlaunch"
-    assert (_sysroot(tmp_path / "dms", dms=True) / marker).is_file()
-    assert not (_sysroot(tmp_path / "plain", dms=False) / marker).exists()
+    # DankMaterialShell's path, and the path of DMS's newer releases.
+    with_dms = _sysroot(tmp_path / "dms", dms=True)
+    plain = _sysroot(tmp_path / "plain", dms=False)
+    for marker in ("etc/skel/.config/DankMaterialShell/.firstlaunch", "etc/skel/.config/dms/.firstlaunch"):
+        assert (with_dms / marker).is_file()
+        assert not (plain / marker).exists()
+
+
+def test_the_launcher_has_a_keyboard_shortcuts_entry(tmp_path):
+    """The keys are easy to find without a modal at login: DMS's cheatsheet,
+    else niri's hotkey overlay. Falsification: drop the entry from the hook."""
+    for dms in (True, False):
+        root = _sysroot(tmp_path / str(dms), dms=dms)
+        text = (root / "usr/share/applications/org.tunaos.NiriShortcuts.desktop").read_text()
+        assert "Name=Keyboard Shortcuts\n" in text
+        assert "dms ipc call keybinds toggle niri" in text
+        assert "niri msg action show-hotkey-overlay" in text
 
 
 def test_the_first_login_opens_no_hotkey_overlay(tmp_path):
