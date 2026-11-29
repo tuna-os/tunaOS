@@ -254,11 +254,11 @@ approval to publish, and a rebuild of the desktop images (the nightly does it).
 |---|---|---|---|
 | 1 | Publish the Flatpak `org.tunaos.System` to the TunaOS remote, branch `stable`. Other apps on the remote use `master`, but `[flatpak_preinstall]` accepts only `stable`. The manifest sets `"branch": "stable"`. Add the app to `static/flatpak/expected-apps.json` in `tuna-os/docs`. | `tuna-os/tuna-system`, `tuna-os/docs` | Owner: publishing |
 | 2 | Add `{ id = "org.tunaos.System", branch = "stable" }` to `[flatpak_preinstall] common` and run `python3 scripts/config.py generate-flatpak-policy`. Every desktop image then preinstalls it. | `tunaos.toml`, `build_scripts/desktop/flatpak-preinstall.tsv` | Change 1 |
-| 3 | Install the helper: add `build_scripts/install-tuna-system.sh` next to `install-uupd.sh` at its three call sites (`10-base-packages.sh` lines 90 and 660, `Containerfile.arch` line 356). Pin the release and its SHA-256 in `image-versions.yaml`, as `uupd` is pinned. The release carries the helper, the D-Bus service and policy files, the polkit policy and the unit. | `build_scripts/`, `image-versions.yaml` | Owner: a tagged release of `tuna-system` |
-| 4 | Make the About pages agree. Set `ShowBuild=true` in `/etc/xdg/kcm-about-distrorc` for KDE. | `system_files/etc/xdg/` | Nothing |
+| 3 | Install the helper. Add `build_scripts/install-tuna-system.sh`, in the style of `install-remora.sh`: a pinned release and a pinned SHA-256 per architecture, checked by `scripts/check-download-checksums.py`. Call it where `install-remora.sh` runs: `26-packages-post.sh` for the dnf bases, and `Containerfile.arch`, `.debian`, `.ubuntu`, `.gentoo` and `.opensuse`. The release tarball comes from `scripts/package-helper.sh` in `tuna-system`. It holds a static helper, the D-Bus service and policy files, the polkit policy and the unit. | `build_scripts/`, the Containerfiles | Owner: a tagged release of `tuna-system` |
+| 4 | Show the build on the KDE About page: `ShowBuild=true` in `/etc/xdg/kcm-about-distrorc`. Pull request [#5202](https://github.com/tuna-os/tunaOS/pull/5202). | `build_scripts/desktop/kde-set-look-and-feel.sh` | Nothing |
 | 5 | Check for a polkit agent on XFCE. | `[desktops.xfce]` package lists | A look at a built XFCE image |
 
-The pull request for changes 2 to 4 is a draft until changes 1 and 3 exist.
+Change 2 is the draft pull request [#5203](https://github.com/tuna-os/tunaOS/pull/5203), until change 1 exists. Change 3 has no pull request yet. Its checksums need a release.
 
 ## Evidence and limits
 
