@@ -4,8 +4,8 @@
 [tuna-os/tuna-system](https://github.com/tuna-os/tuna-system). No image ships it
 yet.
 
-The owner asked for this: *a typical user of TunaOS should never have to open
-their terminal.* The goal is the "Look at your system" part of the
+The owner said this: *a typical user of TunaOS should never have to open their
+terminal.* We start with the "Look at your system" part of the
 [updates and undo guide](https://tunaos.org/docs/install-guide/updates-and-undo#look-at-your-system).
 
 ## What a person must be able to do
@@ -81,7 +81,7 @@ What the table tells us:
   [COSMIC](https://raw.githubusercontent.com/pop-os/cosmic-settings/master/cosmic-settings/src/pages/system/info.rs),
   [Pantheon](https://raw.githubusercontent.com/elementary/settings-system/main/src/Views/OperatingSystemView.vala),
   [DMS](https://raw.githubusercontent.com/AvengeMedia/DankMaterialShell/master/quickshell/Modules/Settings/AboutTab.qml).
-- The XFCE package list names no polkit agent. Without an agent, no password
+- The package list for XFCE has no polkit agent. Without an agent, no password
   dialog can show. Look in an XFCE image for `xfce-polkit` or `polkit-gnome`
   before the app ships there.
 
@@ -128,7 +128,7 @@ desktop, which is the goal.
 ### Why D-Bus and not Varlink
 
 - polkit is a D-Bus service. The caller is a bus name, so polkit finds the
-  right process even when the app runs in a Flatpak sandbox.
+  right process. This holds in a Flatpak sandbox.
 - D-Bus starts the helper when the app first calls it. When the app is shut,
   nothing runs as root.
 - A Flatpak gets one bus name with `--system-talk-name`. A Varlink socket
@@ -166,7 +166,7 @@ Each method returns the text of `bootc status`. The `Operation` property and the
 
 Rules that the code and its tests keep:
 
-- No argument comes from the caller. The arguments above are fixed text.
+- No argument comes from the caller. The arguments above never change.
 - The helper asks polkit first. If it cannot reach polkit, the call fails.
 - One call runs at a time. A second call gets `Error.Busy`.
 - The helper checks that the answer from `bootc` is a status document.
@@ -194,8 +194,9 @@ rollback, polkit, and others).
 | Disk protection | See below | See below | no |
 | Copy system information | A text block with version, update state, kernel, desktop, Secure Boot and TPM. No user name, host name, address or home path. | One button on Overview and in the menu | yes |
 
-An answer of "up to date" needs a check. `bootc` does not record a check. The app checks once when it opens and says *Up to date* only after
-that check succeeds. Before it, the line reads *No update is waiting*.
+An answer of "up to date" needs a check. `bootc` does not record a check. The app checks once when it opens. It says
+*Up to date* only after that check succeeds. Before it, the line reads
+*No update is waiting*.
 
 ### Disk protection page (not built)
 
@@ -215,7 +216,7 @@ Rules for the words:
   key once. TunaOS cannot show it again. A person keeps it on paper, in a
   password manager, or on another device.
 - Say what a missing key means. After a firmware update or a Secure Boot
-  change, the TPM can stop opening the disk. Then the passphrase opens it.
+  change, the TPM can fail to unlock the disk. Then the passphrase unlocks it.
   Without a passphrase or a key, the data is gone. See [LUKS-TPM.md](LUKS-TPM.md).
 - A second helper method, `GetProtection() → s`, returns the four facts as JSON
   with the same polkit pattern. Making a new recovery key is a later change.
@@ -229,7 +230,7 @@ Rules for the words:
    more helper calls that stop and start `uupd.timer`. **Owner decision.**
 2. **The window handles a computer that is not an image system.** `bootc
    status` then reports no booted image, or `bootc` is missing. The app says
-   *Updates are not managed here* and hides the buttons. A unit test reads a
+   *This app cannot update this computer* and hides the buttons. A unit test reads a
    real `bootc 1.17.1` answer from a container.
 3. **A live session is read only.** `bootc` sets `readOnly`. The app says that
    nothing is installed.
@@ -262,8 +263,8 @@ The pull request for changes 2 to 4 is a draft until changes 1 and 3 exist.
   is real output of `bootc 1.17.1` from a container. The other fixtures follow
   bootc's stable JSON schema, and a test checks each one against that schema.
 - The helper has unit tests over a fake polkit and a fake `bootc`. A denied call
-  never reaches `bootc`. The arguments are fixed text. One call runs at a time.
-- CI draws every page on a virtual display and keeps the pictures as an artifact.
+  never reaches `bootc`. The arguments never change. One call runs at a time.
+- CI draws every page on a virtual display. It keeps the pictures as an artifact.
 - **Not tested on a booted TunaOS system.** The polkit policy, the D-Bus
   activation, the unit file and the real `bootc upgrade` and `bootc rollback`
   calls have not run together. That test comes first in the roadmap.
