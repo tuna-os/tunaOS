@@ -8,6 +8,7 @@ daemon so CI needs no Go; set FISHERMAND_BIN to a built fishermand to also
 check each socket answers for exactly its own interface.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -330,10 +331,18 @@ def test_dispatcher_installs_gnome_setup_and_autostart(tmp_path, desktop):
     assert entry.count("\nExec=/usr/libexec/medium-live-installer ") == 1
     assert (root / "usr/libexec/medium-live-installer").stat().st_mode & 0o111
     assert (root / "usr/share/medium-live/stamp.d" / desktop).read_text().strip() == "launcher"
-    # What the medium must not carry: session units, the app-grid entry, gnome-setup's own polkit rule.
+    # What the medium must not carry: session units, gnome-setup's own polkit rule.
     assert not (root / "usr/lib/systemd/user/gnome-setup.service").exists()
-    assert not (root / "usr/share/applications/org.gnome.Setup.desktop").exists()
     assert not (root / "usr/share/polkit-1/rules.d/20-gnome-setup.rules").exists()
+    # The Shell finds the icon of the running installer through the desktop file
+    # of its app id: with none, the dock showed a placeholder (bonito:tuna). The
+    # entry replaces upstream's "Setup" and is on the payload list.
+    app = (root / "usr/share/applications/org.gnome.Setup.desktop").read_text()
+    assert "\nName=Install " in app and "\nIcon=/usr/share/icons/hicolor/scalable/apps/org.gnome.Setup.svg\n" in app
+    assert "\nStartupWMClass=org.gnome.Setup\n" in app
+    assert "\nExec=/usr/libexec/medium-live-gnome-setup\n" in app
+    listed = (root / f"usr/share/medium-live/payload.d/{desktop}.list").read_text().splitlines()
+    assert "/usr/share/applications/org.gnome.Setup.desktop" in listed
     pages = (root / "usr/lib/gnome-setup/pages.conf").read_text()
     assert "post-install-unit=medium-install-post@.service" in pages
     # The group selects the session language, so Next sets it in localed.
@@ -459,3 +468,37 @@ def test_launcher_writes_the_stamp_without_a_bus_name(tmp_path):
     stamp = dict(l.split("=", 1) for l in (run / "tuna-installer-ready").read_text().splitlines())
     assert stamp["app_id"] == "org.x.App" and stamp["window"] == "Win" and stamp["signal"] == "gtk-map"
     assert stamp["page"] == "unknown"
+
+
+@pytest.mark.parametrize("desktop", ["gnome", "tuna", "pantheon"])
+def test_the_live_installer_icon_is_the_fish_emoji(tmp_path, desktop):
+    """bonito:tuna live session: the dock showed gnome-setup's blue diamond with a
+    gear. Owner decision: one application icon, the Noto Emoji fish (U+1F41F)."""
+    root = tmp_path / "root"
+    root.mkdir()
+    subprocess.run(
+        [str(DISPATCH), desktop, str(root)],
+        env={**os.environ, "MEDIUM_PAYLOAD": str(fake_gnome_payload(tmp_path))},
+        check=True,
+        capture_output=True,
+    )
+    theme = root / "usr/share/icons/hicolor"
+    source = MEDIUM / "frontends/gnome/app-icon"
+    assert (theme / "scalable/apps/org.gnome.Setup.svg").read_bytes() == (source / "fish.svg").read_bytes()
+    assert (theme / "symbolic/apps/org.gnome.Setup-symbolic.svg").is_file()
+    for size in (16, 22, 24, 32, 48, 64, 128, 256, 512):
+        png = (theme / f"{size}x{size}/apps/org.gnome.Setup.png").read_bytes()
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert int.from_bytes(png[16:20], "big") == size
+    listed = (root / f"usr/share/medium-live/payload.d/{desktop}.list").read_text().splitlines()
+    assert "/usr/share/icons/hicolor/scalable/apps/org.gnome.Setup.svg" in listed
+    assert "/usr/share/licenses/tunaos-installer-icon/LICENSE-noto-emoji-images-Apache-2.0" in listed
+    # The old marks are gone: no blue diamond and no teal master mark.
+    assert b"TunaOS master mark" not in (theme / "scalable/apps/org.gnome.Setup.svg").read_bytes()
+
+
+def test_the_vendored_icon_matches_its_digests():
+    source = MEDIUM / "frontends/gnome/app-icon"
+    for line in (source / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        assert hashlib.sha256((source / name).read_bytes()).hexdigest() == digest, name
