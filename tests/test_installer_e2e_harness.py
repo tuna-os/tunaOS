@@ -889,6 +889,27 @@ def test_the_ocr_walk_finds_the_niri_accent_button():
     assert ocr.accent_button(bytes(rgb), width, height, accents=(ocr.ACCENT,)) is None
 
 
+def test_a_button_that_runs_below_the_dock_line_is_found_but_no_dock_item():
+    """niri's full screen installer has Continue at y 698 to 737 (run
+    46305569097): with rows only above y 715 it had too few rows, and the walk
+    pressed the old place 40 times. A block that starts below the line is
+    still the dock."""
+    ocr = load("ocr_fallback")
+    width, height = 1280, 800
+    rgb = bytearray(width * height * 3)
+
+    def block(x0, y0, x1, y1):
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                rgb[(y * width + x) * 3 : (y * width + x) * 3 + 3] = bytes(ocr.NIRI_ACCENT)
+
+    block(1162, 698, 1255, 738)
+    assert ocr.accent_button(bytes(rgb), width, height) == (1208, 717)
+    rgb[:] = bytes(width * height * 3)
+    block(600, 740, 680, 790)
+    assert ocr.accent_button(bytes(rgb), width, height) is None
+
+
 def test_a_run_with_an_unverified_stage_is_not_a_success(tmp_path):
     """The exit status is the publish gate: unverified is not pass."""
     done = [{"id": "live-boot", "status": "pass"}]
