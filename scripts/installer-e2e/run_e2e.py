@@ -2435,10 +2435,20 @@ def screen_reader_box(nodes):
 def press_screen_reader(found, qmp, a11y, shot):
     """Press "Turn on" of the screen reader row when the page shows it.
 
-    Records a11y["pressed"]; a page without the button leaves the result
-    "not run". Returns the picture taken after the press, or None.
+    COSMIC keeps the row in a panel behind one "Accessibility" button
+    (owner review of the first page): a page that shows that button and no
+    "Turn on" gets the button pressed first. Records a11y["pressed"]; a page
+    without either leaves the result "not run". Returns the picture taken
+    after the press, or None.
     """
     at = ocr_fallback.label_at(found, "Turn", "on")
+    if at is None:
+        opener = ocr_fallback.label_at(found, "Accessibility")
+        if opener is not None:
+            qmp.run(*click_at(opener[1] + 20, opener[0], SCREEN_W, SCREEN_H))
+            time.sleep(2)
+            png = shot()
+            at = ocr_fallback.label_at(ocr_fallback.words(png), "Turn", "on") if png is not None else None
     if at is None:
         a11y["pressed"] = False
         return None

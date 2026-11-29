@@ -1248,6 +1248,18 @@ def test_the_ocr_walk_presses_the_screen_reader_button_only_when_shown(monkeypat
     assert a11y == {"status": "not run", "pressed": False}
     assert qmp.calls == []
 
+    # COSMIC after the owner review: one "Accessibility" button opens the
+    # panel with "Turn on". Two clicks: the button, then Turn on.
+    panel = page(("Screen", 480, 300), ("reader", 600, 300), ("Turn", 1340, 300), ("on", 1450, 300))
+    after = page(("Turn", 1340, 300), ("off", 1450, 300))
+    readings = iter([panel, after])
+    monkeypatch.setattr(ocr_fallback, "words", lambda _png: next(readings))
+    qmp, a11y = FakeQmp(), {"status": "not run"}
+    closed = page(("Accessibility", 1900, 140), ("Get", 1800, 1230), ("started", 1900, 1230))
+    assert run_e2e.press_screen_reader(closed, qmp, a11y, lambda: "panel.png") == "panel.png"
+    assert a11y["pressed"] is True and a11y["live-button-off"] is True
+    assert len(qmp.calls) == 2
+
 
 def test_the_ocr_walk_presses_the_screen_reader_on_a_welcome_header_with_the_title(monkeypatch):
     """The header line holds the window title too: OCR reads "welcome bonito"
