@@ -338,7 +338,7 @@ def test_dispatcher_installs_gnome_setup_and_autostart(tmp_path, desktop):
     # of its app id: with none, the dock showed a placeholder (bonito:tuna). The
     # entry replaces upstream's "Setup" and is on the payload list.
     app = (root / "usr/share/applications/org.gnome.Setup.desktop").read_text()
-    assert "\nName=Install " in app and "\nIcon=org.gnome.Setup\n" in app
+    assert "\nName=Install " in app and "\nIcon=/usr/share/icons/hicolor/scalable/apps/org.gnome.Setup.svg\n" in app
     assert "\nStartupWMClass=org.gnome.Setup\n" in app
     assert "\nExec=/usr/libexec/medium-live-gnome-setup\n" in app
     listed = (root / f"usr/share/medium-live/payload.d/{desktop}.list").read_text().splitlines()

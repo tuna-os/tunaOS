@@ -45,13 +45,16 @@ fe_install_gnome_setup() {
 	fe_install_tree "${stage}"
 	rm -rf "${stage}"
 	fe_install_app_icon
-	# StartupWMClass is the application id of gnome-setup (src/main.rs).
+	# StartupWMClass is the application id of gnome-setup (src/main.rs). The icon
+	# is a path: bonito:tuna run 46306398311 showed the missing-icon picture for
+	# the name org.gnome.Setup (the icon theme cache of the cell image does not list
+	# files added by the medium), where a path needs no theme lookup.
 	fe_write 0644 /usr/share/applications/org.gnome.Setup.desktop <<DESKTOPEOF
 [Desktop Entry]
 Type=Application
 Name=Install ${TUNAOS_PROJECT_NAME:-TunaOS}
 Exec=/usr/libexec/medium-live-gnome-setup
-Icon=org.gnome.Setup
+Icon=/usr/share/icons/hicolor/scalable/apps/org.gnome.Setup.svg
 Terminal=false
 Categories=System;
 StartupNotify=true
