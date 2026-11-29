@@ -332,6 +332,19 @@ def test_the_live_layer_skips_fsck_so_a_read_only_esp_does_not_fail_boot_mount()
     assert lines == ["[Unit]", "ConditionKernelCommandLine=!tunaos.live"]
 
 
+@pytest.mark.parametrize("name", ["sysinstall", "cryptenroll"])
+def test_the_live_layer_masks_the_native_systemd_socket_that_fishermand_replaces(name):
+    """Arch ships and enables systemd-sysinstall.socket and systemd-cryptenroll.socket on the
+    paths fishermand serves; the native one answered ListCandidateDevices (marlin:tuna run
+    46207260422)."""
+    live = ROOT / "installer-medium/live/usr/lib/systemd/system"
+    dropin = live / f"systemd-{name}.socket.d/50-medium-live.conf"
+    lines = [l for l in dropin.read_text().splitlines() if l and not l.startswith("#")]
+    assert lines == ["[Unit]", "ConditionKernelCommandLine=!tunaos.live"]
+    ours = (live / f"fishermand-{name}.socket").read_text()
+    assert f"ListenStream=/run/systemd/io.systemd.{'SysInstall' if name == 'sysinstall' else 'CryptEnroll'}" in ours
+
+
 FOCUS = ROOT / "installer-medium/live/usr/libexec/medium-live-session-focus"
 
 
