@@ -2829,6 +2829,10 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
                 clip, *(k for k in args.recovery_key_candidates if k != clip)
             ]
             args.recovery_key_source = "clipboard"
+            # The page's own Copy button gave a key of the exact shape, so the
+            # page shows one, even where the page pass dropped the key line
+            # (bonito:niri run 46317100340, usb-4-unlock.png).
+            seen = True
     args.recovery_key = args.recovery_key_candidates[0] if args.recovery_key_candidates else None
     done = False
     done_by = None
