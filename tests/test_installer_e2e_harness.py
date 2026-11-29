@@ -380,6 +380,18 @@ def test_matrix_marks_gpu_cells_for_the_virgl_path():
     assert not matrix_mod.gpu_for("xfce", "bonito:xfce") and not matrix_mod.gpu_for("xfce")
 
 
+def test_a_gdm_user_list_is_told_by_not_listed(monkeypatch):
+    # brussels:xfce no-TPM CD lane (run 46229607390): nobody logged in, two rows.
+    monkeypatch.setattr(run_e2e.ocr_fallback, "ocr_available", lambda: True)
+    rows = [("XFCE", 480, 290, 60, 20), ("User", 545, 290, 40, 20), ("tester", 480, 385, 60, 20),
+            ("Not", 474, 450, 30, 20), ("listed?", 510, 450, 50, 20)]
+    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda _png: rows)
+    assert run_e2e.greeter_lists_users("g.png")
+    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda _png: rows[:3])
+    assert not run_e2e.greeter_lists_users("g.png")
+    assert not run_e2e.greeter_lists_users(None)
+
+
 def test_other_seat_sessions_names_only_the_image_accounts_user_session():
     # brussels:xfce installed (run 46065150653): the image's "xfce" account is
     # logged in on seat0 next to the greeter and the tester account.
