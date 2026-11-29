@@ -456,7 +456,7 @@ branch = "desktop/26"
 desktops = ["GNOME", "KDE"]
 releases = ["gnome-latest", "kde-latest"]
 workflows = ["build-image.yaml", "build-image-kde.yaml"]
-availability = "Developer preview · upstream disk image; booted once by TunaOS, not built or installed by it"
+availability = "Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch, and does not install or publish it"
 
 # ── Tuna Desktop rollout ─────────────────────────────────────────────────────
 # tuna-os/tuna-desktop ADR 0008: every variant gets a `tuna` flavor, or is
@@ -3159,6 +3159,11 @@ optional = [
   "orca",
   "cosmic-edit",
   "cosmic-store",
+  # A command line for the clipboard (wl-copy, wl-paste), as the el10,
+  # zypper and pacman COSMIC lists have. The e2e harness reads the copied
+  # recovery key with wl-paste; without it the key falls back to OCR, which
+  # misread the CD key (runs 45925317913, 46200071843).
+  "wl-clipboard",
 ]
 
 # Desktop profiles -> generated manifests/desktops/<profile>.yaml via config.py
@@ -3383,6 +3388,8 @@ optional = [
   "cosmic-wallpapers",
   "cosmic-edit",
   "cosmic-store",
+  # The clipboard command line (wl-paste); see package_groups.cosmic-fedora.
+  "wl-clipboard",
 ]
 
 [desktops.cosmic.packages.el10]
@@ -4797,6 +4804,9 @@ required = [
   "noto-fonts-emoji",
   "ttf-dejavu",
   "ttf-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "noto-fonts-cjk",
 ]
 
 [desktops.tuna.packages.el10]
@@ -4838,6 +4848,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.el10.repos]]
@@ -4983,6 +4996,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.eln.repos]]
@@ -5029,6 +5045,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.rawhide.repos]]
@@ -5151,6 +5170,9 @@ required = [
   "fonts-noto-color-emoji",
   "fonts-dejavu-core",
   "fonts-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "fonts-noto-cjk",
 ]
 
 [[desktops.tuna.packages.apt.repos]]
@@ -5230,6 +5252,9 @@ required = [
   "fonts-noto-color-emoji",
   "fonts-dejavu-core",
   "fonts-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "fonts-noto-cjk",
 ]
 
 [[desktops.tuna.packages.noble.repos]]
@@ -5282,6 +5307,9 @@ required = [
   "google-noto-coloremoji-fonts",
   "dejavu-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "google-noto-sans-cjk-fonts",
 ]
 
 [[desktops.tuna.packages.zypper.repos]]
@@ -6299,6 +6327,9 @@ required = [
   "noto-fonts-emoji",
   "ttf-dejavu",
   "ttf-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "noto-fonts-cjk",
 ]
 
 # Optional read-only search sources for reviewed complete targets; these do not

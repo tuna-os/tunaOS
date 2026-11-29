@@ -106,14 +106,24 @@ carry known gaps on the harder criteria; the scoreboard tells you which.
 Pick yellowfin/albacore gnome or kde if you want the most-proven cells
 today.
 
+For the installer, [What we can prove](WHAT-WE-CAN-PROVE.md) lists the
+runs that back each cell.
+
 ## 3. Installing
 
 ### Option A — ISO installer
 
 Download an ISO for your variant/desktop (where published), write it to a
-USB stick, boot it, and follow the installer. TunaOS installers run
+USB stick, boot it, and follow the installer. The published ISOs run
 [fisherman](https://github.com/tuna-os/fisherman) under a GUI
 frontend and support encrypted installs (§10).
+
+A new installer medium replaces that path. It has one native installer for
+each desktop, on the `fishermand` daemon
+([source](https://github.com/tuna-os/installer)). CI builds one hybrid image
+for each cell. You can write it to a USB drive or burn it to a CD. We have not
+published it for download yet. [What we can prove](WHAT-WE-CAN-PROVE.md) lists
+the cells that passed the full install test.
 
 ### Option B — from any existing bootc system
 

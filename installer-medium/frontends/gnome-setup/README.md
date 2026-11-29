@@ -38,7 +38,7 @@ applies to the cells in its `cells` file only, after the whole series.
 
 | Set | Cells | Why | Retire when |
 |---|---|---|---|
-| `gtk-4.14` | `gurnard:pantheon` | Ubuntu 24.04 has GTK 4.14. Upstream templates pass `_()` strings into closures, and GtkBuilder accepts a translatable `<constant>` only from GTK 4.16. gnome-setup aborted on its welcome page (run 45931354235). The patch passes plain strings and translates them in `apply_osinfo`. | Pantheon runs on GTK 4.16 or newer |
+| `translatable-constant` | `gurnard:pantheon`, `gurnard:tuna` (GTK 4.14), `albacore:tuna`, `yellowfin:tuna`, `skipjack:tuna` (GTK 4.16), `flounder:tuna` (GTK 4.18) | Upstream templates pass `_()` strings into closures, and GtkBuilder accepts a translatable `<constant>` only from GTK 4.20 (`gtk/gtkbuilderparser.c` has it in 4.20.0, not in 4.18.6). gnome-setup aborted on its welcome page on GTK 4.14 (run 45931354235, gurnard:pantheon) and on GTK 4.16.7 (run 46196582757, albacore:tuna). The patch passes plain strings and translates them in `apply_osinfo`. | The cell's base ships GTK 4.20 or newer |
 
 The gate is the cell, never the desktop name: `compat/for-cell` reads the
 `cells` files, and `build-live-image.sh` passes the set to the medium build.
@@ -47,7 +47,7 @@ Two checks stop the build:
 - `compat/check-ui`: a template of the build still holds a translatable
   `<constant>`.
 - `compat/check-target-gtk` (Containerfile.live, on the cell image): a
-  compat set on GTK 4.16 or newer. Also gnome-setup with no set on an
+  compat set on GTK 4.20 or newer. Also gnome-setup with no set on an
   older GTK.
 
 The msgids stay as they are, so the translations still apply. The upstream

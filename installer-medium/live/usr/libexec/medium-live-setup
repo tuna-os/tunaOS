@@ -128,19 +128,37 @@ fi
 # systemd"), so "no LANG line" never held: #5081 wrote nothing, and the user
 # manager, and gnome-setup with it, saw C.UTF-8 (run 45994792936, the e2e
 # record of /etc/locale.conf). A C, C.UTF-8 or POSIX line is replaced; any
-# other language stays. MEDIUM_LIVE_ROOT and MEDIUM_LIVE_CMDLINE are for the
-# test suite.
+# other language stays. MEDIUM_LIVE_ROOT, MEDIUM_LIVE_CMDLINE and
+# MEDIUM_LIVE_LOCALE_DIR are for the test suite.
+#
+# A composefs medium (every apt cell: Ubuntu, Debian) has no /usr under the
+# mounted sysroot, so add-live-entry.sh cannot see the image's locales and
+# adds no kernel argument: grouper:tuna booted the live session with no
+# locale.LANG and LANG=C.UTF-8 (run 46218273140, tunaOS#5177), and the
+# installed system's first-boot setup showed "Unspecified" and an empty
+# Typing page. The live root is mounted here, so look for the locale
+# itself.
 locale_conf="${MEDIUM_LIVE_ROOT:-}/etc/locale.conf"
 current="$(sed -n 's/^LANG=//p' "${locale_conf}" 2>/dev/null | tail -n 1 | tr -d "\"'" || true)"
 if [[ -z "${current}" || "${current}" == C || "${current}" == C.UTF-8 || "${current}" == POSIX ]]; then
+	live_lang=""
 	read -r -a kargs <"${MEDIUM_LIVE_CMDLINE:-/proc/cmdline}"
 	for arg in "${kargs[@]}"; do
 		if [[ "${arg}" == locale.LANG=?* ]]; then
-			[[ ! -f "${locale_conf}" ]] || sed -i '/^LANG=/d' "${locale_conf}"
-			printf 'LANG=%s\n' "${arg#locale.LANG=}" >>"${locale_conf}"
+			live_lang="${arg#locale.LANG=}"
 			break
 		fi
 	done
+	if [[ -z "${live_lang}" ]]; then
+		locale_dir="${MEDIUM_LIVE_LOCALE_DIR:-/usr/lib/locale}"
+		if [[ -d "${locale_dir}/en_US.utf8" ]] || grep -qsa 'en_US.utf8' "${locale_dir}/locale-archive"; then
+			live_lang=en_US.UTF-8
+		fi
+	fi
+	if [[ -n "${live_lang}" ]]; then
+		[[ ! -f "${locale_conf}" ]] || sed -i '/^LANG=/d' "${locale_conf}"
+		printf 'LANG=%s\n' "${live_lang}" >>"${locale_conf}"
+	fi
 fi
 
 # The live marker gnome-setup checks (patch 0006 builds it in as

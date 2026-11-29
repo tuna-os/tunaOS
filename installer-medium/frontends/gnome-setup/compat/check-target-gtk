@@ -5,10 +5,10 @@
 #
 # Runs in the last stage of Containerfile.live, on the cell image. The build
 # leaves /usr/share/medium-live/gnome-setup-compat when it used a compat set.
-#   - a compat set on GTK 4.16 or newer: stop. The set is no longer needed;
+#   - a compat set on GTK 4.20 or newer: stop. The set is no longer needed;
 #     retire it (remove the cell from compat/<name>/cells).
-#   - gnome-setup without a compat set on GTK older than 4.16: stop. It
-#     aborts on its first templated page; add the cell to compat/gtk-4.14/cells.
+#   - gnome-setup without a compat set on GTK older than 4.20: stop. It
+#     aborts on its first templated page; add the cell to compat/translatable-constant/cells.
 # An image without gnome-setup or without GTK 4 passes.
 set -euo pipefail
 root="${1:-/}"
@@ -25,13 +25,13 @@ minor="${lib##*/libgtk-4.so.1.}"
 minor="${minor%%.*}"
 minor=$((10#${minor} / 100))
 if [[ -f "${marker}" ]]; then
-	if ((minor >= 16)); then
+	if ((minor >= 20)); then
 		echo "check-target-gtk: GTK 4.${minor} with compat set '$(cat "${marker}")': retire it (README.md, Compat exceptions)" >&2
 		exit 1
 	fi
 	echo "check-target-gtk: GTK 4.${minor}, compat set $(cat "${marker}")"
-elif ((minor < 16)); then
-	echo "check-target-gtk: GTK 4.${minor} needs the compat set gtk-4.14 (add the cell to compat/gtk-4.14/cells)" >&2
+elif ((minor < 20)); then
+	echo "check-target-gtk: GTK 4.${minor} needs the compat set translatable-constant (add the cell to compat/translatable-constant/cells)" >&2
 	exit 1
 else
 	echo "check-target-gtk: GTK 4.${minor}, no compat set needed"

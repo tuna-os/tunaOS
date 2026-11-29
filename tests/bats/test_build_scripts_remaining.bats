@@ -653,7 +653,7 @@ STUB
 
   # Requested by name so an in-image rebuild (dev ISO, kernel update) with
   # openSUSE's hostonly default cannot silently drop them either.
-  grep -qF 'add_dracutmodules+=" bootc crypt dm "' "$containerfile"
+  grep -qF 'add_dracutmodules+=" bootc crypt dm tpm2-tss "' "$containerfile"
 
   # And the build fails loudly if the modules are missing from the initramfs.
   # The assertion targets the systemd unlock path (systemd-cryptsetup and the

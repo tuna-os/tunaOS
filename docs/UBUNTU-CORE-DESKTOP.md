@@ -29,6 +29,22 @@ program evidence folder (`evidence/ucd-gnome-latest`).
 The test did not run the wizard, did not run `snap refresh`, and did not
 run a rollback.
 
+## Where it stands (2026-11-29)
+
+- The README has a row for Ubuntu Core Desktop, a disk-image variant with
+  GNOME and KDE. The record is `[[disk_images]]` in `tunaos.toml`.
+- TunaOS CI builds the image from Canonical's upstream at a pinned commit. It
+  boots a throwaway copy twice, and the gate waits for the session process.
+  The workflow is `ubuntu-core-desktop-image.yml`, and a person starts it.
+  GNOME and KDE passed (runs 45935173447 and 45935184347).
+- Nothing publishes the image. The workflow has no release, no registry push
+  and no Snap Store upload. The owner has not named the variant or decided to
+  publish.
+- No installer medium exists for it, and the TunaOS installer does not install
+  it. A TunaOS brand and installer are stage 3, and nobody started them.
+- Not proven: the first-boot wizard of the image that we keep, `snap refresh`
+  and rollback. See [What we can prove](WHAT-WE-CAN-PROVE.md).
+
 ## Why it is not an OCI base
 
 | | TunaOS (`Containerfile.ubuntu`) | Ubuntu Core Desktop |

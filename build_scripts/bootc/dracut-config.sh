@@ -142,10 +142,20 @@ ADD_MODULES="bootc crypt dm bash"
 # tpm2-tss/pcsc are omitted where their userspace is absent, and dracut treats a
 # requested-but-unsatisfiable module as fatal rather than skipping it:
 #   dracut[E]: Module 'tpm2-tss' cannot be installed.
-# Ubuntu installs the TPM2 userspace instead and only omits pcsc, so probe
-# rather than hardcoding either list.
+# Probe rather than hardcoding either list.
+#
+# Where the TPM2 userspace IS installed the module is requested, not left to
+# dracut: its check() returns 255 ("only if another module requires it") and on
+# these bases nothing does, so an initramfs without it holds systemd-cryptsetup
+# but no libtss2 and no libcryptsetup-token-systemd-tpm2.so. A LUKS root the
+# installer enrolled with the TPM is then never opened and the installed system
+# asks for the passphrase (tunaOS#5141 Ubuntu, #5175 marlin).
 OMIT_MODULES=""
-command -v tpm2_pcrread >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} tpm2-tss"
+if command -v tpm2_pcrread >/dev/null 2>&1; then
+	ADD_MODULES="${ADD_MODULES} tpm2-tss"
+else
+	OMIT_MODULES="${OMIT_MODULES} tpm2-tss"
+fi
 command -v pcscd >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} pcsc"
 
 # Built with explicit `if`s rather than `cond && echo`: under `set -e` an

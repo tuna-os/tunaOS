@@ -380,6 +380,30 @@ def test_matrix_marks_gpu_cells_for_the_virgl_path():
     assert not matrix_mod.gpu_for("xfce", "bonito:xfce") and not matrix_mod.gpu_for("xfce")
 
 
+def test_a_gdm_user_list_is_told_by_not_listed(monkeypatch):
+    # brussels:xfce no-TPM CD lane (run 46229607390): nobody logged in, two rows.
+    monkeypatch.setattr(run_e2e.ocr_fallback, "ocr_available", lambda: True)
+    rows = [("XFCE", 480, 290, 60, 20), ("User", 545, 290, 40, 20), ("tester", 480, 385, 60, 20),
+            ("Not", 474, 450, 30, 20), ("listed?", 510, 450, 50, 20)]
+    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda _png: rows)
+    assert run_e2e.greeter_lists_users("g.png")
+    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda _png: rows[:3])
+    assert not run_e2e.greeter_lists_users("g.png")
+    assert not run_e2e.greeter_lists_users(None)
+
+
+def test_gdm_user_rank_follows_the_uid_of_the_listed_accounts():
+    # brussels:xfce run 46274988841: GDM listed only tester; the keys "down"
+    # moved to "Not listed?" and the password became the user name.
+    only = "active\nroot:x:0:0::/root:/bin/bash\ngdm:x:60578:60578::/x:/usr/bin/nologin\ntester:x:1000:1000::/home/tester:/bin/bash\n"
+    assert run_e2e.gdm_user_rank(only) == 0
+    two = only + "xfce:x:999:999::/home/xfce:/bin/bash\nother:x:1000:1000::/h:/bin/bash\n"
+    assert run_e2e.gdm_user_rank(two) == 1  # other (1000) and tester (1000): tester sorts after other
+    image = "active\nxfce:x:1000:1000::/home/xfce:/bin/bash\ntester:x:1001:1001::/home/tester:/bin/bash\n"
+    assert run_e2e.gdm_user_rank(image) == 1
+    assert run_e2e.gdm_user_rank("inactive\n") == 0
+
+
 def test_other_seat_sessions_names_only_the_image_accounts_user_session():
     # brussels:xfce installed (run 46065150653): the image's "xfce" account is
     # logged in on seat0 next to the greeter and the tester account.
@@ -1123,6 +1147,16 @@ def test_elementary_setup_entries_take_the_label_before_them():
     assert run_e2e.setup_entry_value({**entry, "name": "Full Name"}, "Device name") == "Tester"
 
 
+def test_ubuntus_time_zone_entry_gets_a_city():
+    """Ubuntu's Time Zone page keeps Next off until a city is chosen
+    (grouper:tuna run 46226872513)."""
+    entry = {"role": "text", "name": "Search cities", "states": ["sensitive"], "path": "0.1"}
+    assert run_e2e.setup_entry_value(entry, "") == run_e2e.E2E_CITY
+    assert run_e2e.setup_entry_value({**entry, "name": ""}, "Please search for a nearby city") == run_e2e.E2E_CITY
+    assert run_e2e.setup_entry_value({**entry, "name": "Full Name"}, "") == "Tester"
+    assert run_e2e.setup_entry_value({**entry, "name": "Device name"}, "") is None
+
+
 def test_elementary_setup_row_prefers_english():
     rows = [
         {"role": "list item", "name": "Deutsch", "path": "0.2.0"},
@@ -1774,6 +1808,14 @@ def test_a_pantheon_session_without_panel_and_dock_is_no_desktop():
     # Flavors with no list are not checked here.
     assert run_e2e.missing_shell("gnome", "") == []
     subprocess.run(["bash", "-n", "-c", run_e2e.SHELL_DIAGNOSTICS], check=True)
+
+
+def test_an_xfce_cell_needs_the_xfce_panel():
+    """brussels:xfce run 46211400923: a GNOME Shell session passed stage 6."""
+    gnome = "gnome-shell\n/usr/libexec/gnome-session-binary\n"
+    assert run_e2e.missing_shell("xfce", gnome) == ["xfce4-panel"]
+    assert run_e2e.missing_shell("xfce-nvidia", gnome) == ["xfce4-panel"]
+    assert run_e2e.missing_shell("xfce", gnome + "xfce4-panel --display=:0\n") == []
 
 
 def test_a_pantheon_picture_needs_a_clock_and_launchers(monkeypatch):

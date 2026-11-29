@@ -1041,8 +1041,20 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
             ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
             time.sleep(20)
         png = shot("5-greeter")
+        # GDM lists the accounts and starts a user name prompt ("Not listed?")
+        # from typed text: the password typed at the list ended up as the user
+        # name (brussels:xfce run 46274988841: "selecting user
+        # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
+        _, gdm = ssh_run(
+            args.ssh_port,
+            args.ssh_key,
+            "systemctl is-active gdm.service; getent passwd",
+            user="root",
+        )
         try:
-            if stale:
+            if gdm.startswith("active"):
+                pick_gdm_user(shot, qmp, gdm_user_rank(gdm))
+            elif stale or greeter_lists_users(png):
                 pick_listed_user(shot, qmp, png)
             else:
                 pick_greeter_user(shot, qmp, png)
@@ -1288,8 +1300,13 @@ def login_diagnostics(args):
 # the user with only the compositor is wallpaper (gurnard:pantheon run
 # 46122173243: gala and a lone '+', no wingpanel, no dock). Matched against the
 # full command lines of the user's processes.
+# brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
+# (tester's installed session was GNOME's, the tour dialog showing): an XFCE
+# cell needs the XFCE panel.
 SHELL_PROCESSES = {
     "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
+    "xfce": ("xfce4-panel",),
+    "xfce-nvidia": ("xfce4-panel",),
 }
 
 # What the user's session says when its shell did not start.
@@ -1914,11 +1931,26 @@ def initial_setup_command(args, verb, *words):
     return session_app_command(args, GIS_PROCESS, verb, GIS, *words)
 
 
+# Ubuntu's gnome-initial-setup (grouper) keeps Next off on its Time Zone page
+# until a city is chosen: no geolocation without Location Services, no network
+# location (grouper:tuna run 46226872513: "Please search for a nearby city",
+# 25 "no button" steps). A person types a city and takes the first match.
+E2E_CITY = "Berlin"
+CITY_RE = re.compile(r"\bcit(y|ies)\b")
+# What takes the first match of the city entry's list, in turn: the list
+# opens under the entry on typing, so Down+Return; Return alone when the
+# first match is already highlighted; Tab+Return for a popover that took the
+# focus.
+CITY_KEYS = (("down", "ret"), ("ret",), ("tab", "ret"))
+
+
 def setup_entry_value(node, label):
     """What stage 5 types into an entry: by its name, else by the label before it."""
     name = (node.get("name") or label or "").lower()
     if "full name" in name:
         return "Tester"
+    if CITY_RE.search(name):
+        return E2E_CITY
     return entry_value({**node, "name": name})
 
 
@@ -1943,6 +1975,7 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             )
 
     log, filled, rows = [], {}, {}
+    city, city_turn = None, 0
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and len(log) < max_steps:
         try:
@@ -1972,6 +2005,12 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             filled[key] = filled.get(key, 0) + 1
             guest("settext", node["path"], value)
             wrote = True
+            if value == E2E_CITY:
+                city = node["path"]
+                guest("focus", city)
+                keys(*CITY_KEYS[0])
+                log.append(f"typed city {value!r}")
+                shot("5-setup-city")
         if wrote:
             time.sleep(2)
             continue
@@ -1991,8 +2030,32 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             time.sleep(2)
             continue
         node = next((n for want in GIS_NAMES for n in buttons if n["name"] == want), None)
+        if node is None and city is not None and city_turn < len(CITY_KEYS) - 1:
+            # The city is typed and Next is still off: take the match another way.
+            city_turn += 1
+            guest("focus", city)
+            keys(*CITY_KEYS[city_turn])
+            log.append(f"city keys {CITY_KEYS[city_turn]!r}")
+            time.sleep(3)
+            continue
+        if node is None and city is None:
+            # A page with no button to go on and one empty entry: the Time Zone
+            # page, whose entry the AT-SPI tree may not name (the placeholder
+            # is no name). Type the city there.
+            blank = [n for n in nodes if n.get("role") in ENTRY_ROLES and is_sensitive(n) and not n.get("text")]
+            if len(blank) == 1 and filled.get(("city", blank[0]["path"]), 0) < 1:
+                city = blank[0]["path"]
+                filled[("city", city)] = 1
+                guest("settext", city, E2E_CITY)
+                guest("focus", city)
+                keys(*CITY_KEYS[0])
+                log.append(f"typed city {E2E_CITY!r} into {blank[0].get('role')!r} {blank[0].get('name')!r}")
+                shot("5-setup-city")
+                time.sleep(3)
+                continue
         if node is None:
-            log.append(f"no button: {[n['name'] for n in nodes if n['name']][:25]!r}")
+            entries = [(n.get("role"), n.get("name"), n.get("text"), n.get("states")) for n in nodes if n.get("role") in ENTRY_ROLES]
+            log.append(f"no button: {[n['name'] for n in nodes if n['name']][:25]!r} entries={entries!r}")
             time.sleep(5)
             continue
         guest("press", node["path"])
@@ -2466,6 +2529,46 @@ def other_seat_sessions(listing):
         if len(fields) > 5 and fields[3] == "seat0" and fields[5] == "user" and fields[2] != E2E_USER:
             out.append(fields[0])
     return out
+
+
+def gdm_user_rank(passwd):
+    """Position of the test user among the accounts GDM lists, by uid.
+
+    `getent passwd` text after the `systemctl is-active` line. GDM lists the
+    people (uid 1000 and up, with a login shell) and puts the one that logged
+    in last first, which on a first boot is nobody: the order is the uid's.
+    """
+    people = []
+    for line in passwd.splitlines():
+        fields = line.split(":")
+        if len(fields) < 7 or not fields[2].isdigit():
+            continue
+        uid = int(fields[2])
+        if 1000 <= uid < 60000 and not fields[6].endswith(("nologin", "false")):
+            people.append((uid, fields[0]))
+    names = [name for _, name in sorted(people)]
+    return names.index(E2E_USER) if E2E_USER in names else 0
+
+
+def pick_gdm_user(shot, qmp, rank):
+    """Select the RANK-th row of GDM's user list with the keys, then show the password entry."""
+    for _ in range(rank):
+        qmp.send_keys("down")
+    qmp.send_keys("ret")
+    time.sleep(3)
+    shot("5-greeter-user")
+
+
+def greeter_lists_users(png):
+    """True when the screen is a GDM user list ("Not listed?" under the rows).
+
+    brussels:xfce no-TPM CD lane (run 46229607390, cdrom-5-login.png): nobody
+    was logged in, the list held "XFCE User" and "tester", and the driver typed
+    the password into the first row.
+    """
+    if png is None or not ocr_fallback.ocr_available():
+        return False
+    return ocr_fallback.label_at(ocr_fallback.words(png), "Not", "listed?") is not None
 
 
 def pick_listed_user(shot, qmp, png):

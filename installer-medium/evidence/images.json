@@ -1090,8 +1090,8 @@
   {
    "cell": "brussels:xfce",
    "image": "ghcr.io/tuna-os/brussels:latest",
-   "read": "2026-11-26",
-   "digest": "sha256:a2668a1c2e39ee3798f72c589eaeb3d16b3ba24d7ac24265cb1c06af1129dd55",
+   "read": "2026-11-29",
+   "digest": "sha256:9e3a69947bac132a2b244c5567539e18e6ab6bdc56ed434a97ac609e07a467f4",
    "platform": "linux/amd64",
    "facts": {
     "files": [
@@ -1102,7 +1102,7 @@
      "7.0.11"
     ],
     "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
-    "os_release": "VERSION_ID=\"20261126\"\nID=\"org.gnome.os\"\nID_LIKE=\"org.freedesktop.platform\"\n"
+    "os_release": "VERSION_ID=\"20261129\"\nID=\"org.gnome.os\"\nID_LIKE=\"org.freedesktop.platform\"\n"
    },
    "probe": {
     "bootloader": "systemd",
