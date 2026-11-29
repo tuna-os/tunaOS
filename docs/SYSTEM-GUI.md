@@ -2,8 +2,10 @@
 
 **Status**: design, with a first build. The app is
 [tuna-os/tuna-system](https://github.com/tuna-os/tuna-system). No image ships it
-yet. Owner statement: *a typical user of TunaOS should never have to open their
-terminal.* This page covers the "Look at your system" part of the
+yet.
+
+The owner asked for this: *a typical user of TunaOS should never have to open
+their terminal.* The goal is the "Look at your system" part of the
 [updates and undo guide](https://tunaos.org/docs/install-guide/updates-and-undo#look-at-your-system).
 
 ## What a person must be able to do
@@ -11,7 +13,7 @@ terminal.* This page covers the "Look at your system" part of the
 1. See which TunaOS they run: name, version, build date, image fingerprint.
 2. See if an update waits, check for one, and restart to finish it.
 3. Go back to the previous version with one clear button.
-4. See if the disk is encrypted, if a recovery key exists, and where to keep it.
+4. See if the disk has encryption and a recovery key. Learn where to keep the key.
 5. See Secure Boot and TPM status in plain words.
 6. Copy a block of system facts into a request for help.
 
@@ -20,9 +22,9 @@ DankMaterialShell, and Pantheon.
 
 ## What exists today
 
-Dated 2026-11-29. Sources are linked. Nobody has opened these pages on a TunaOS
-image yet, so each cell says what the source code does, not what a screenshot
-shows.
+This is a snapshot of 2026-11-29. Each row has a link to its source. Nobody has
+opened these pages on a TunaOS image yet. Each cell says what the source code
+does. It does not say what a screenshot shows.
 
 ### In upstream projects
 
@@ -65,12 +67,12 @@ shows.
 | Disk encryption and recovery key | No page shows it. GNOME Disks is in the image. | No page shows it | No page | No page | No page | No page |
 | A password dialog for polkit | Built into the shell | `polkit-kde-agent` | `cosmic-osd` | **None named in the package list. Verify.** | Built into DMS (needs a recent Quickshell) | `pantheon-agent-polkit` |
 
-Reading the table:
+What the table tells us:
 
 - No desktop shows the image fingerprint, the build date, an update that waits,
   or a way back. A person with no terminal cannot do needs 2 to 4 today.
-- The fwupd pages cover Secure Boot and TPM on two desktops. They have no row
-  for LUKS. Whether `fwupd` is in every image is unverified.
+- Two desktops show Secure Boot and TPM in pages that read from `fwupd`. They
+  have no row for LUKS. We have not checked that `fwupd` is in every image.
 - The About pages read different `os-release` fields. GNOME shows `IMAGE_VERSION`
   as the build. COSMIC reads only `PRETTY_NAME`. KDE can show `BUILD_ID` with
   one switch (`ShowBuild=true` in `/etc/xdg/kcm-about-distrorc`).
@@ -79,8 +81,8 @@ Reading the table:
   [COSMIC](https://raw.githubusercontent.com/pop-os/cosmic-settings/master/cosmic-settings/src/pages/system/info.rs),
   [Pantheon](https://raw.githubusercontent.com/elementary/settings-system/main/src/Views/OperatingSystemView.vala),
   [DMS](https://raw.githubusercontent.com/AvengeMedia/DankMaterialShell/master/quickshell/Modules/Settings/AboutTab.qml).
-- XFCE has no polkit agent in the package list. Without one, the password
-  dialog cannot appear. Check an XFCE image for `xfce-polkit` or `polkit-gnome`
+- The XFCE package list names no polkit agent. Without an agent, no password
+  dialog can show. Look in an XFCE image for `xfce-polkit` or `polkit-gnome`
   before the app ships there.
 
 ## Decision
@@ -110,8 +112,8 @@ desktop, which is the goal.
 - Bazaar is a GTK 4 and libadwaita app. Every desktop image preinstalls it from
   the `org.gnome.Platform//51` runtime. An app on that runtime costs no second
   runtime download on any desktop.
-- The Flatpak ships the Adwaita icon theme and fonts. The app sets that icon
-  theme itself, so a KDE or COSMIC icon theme cannot change the icons.
+- The Flatpak carries the Adwaita icon theme and fonts. The app picks that
+  theme itself. A theme from KDE or COSMIC cannot change the icons.
 - A Qt or libcosmic app would need its own runtime on the other desktops. The
   preinstall list holds Bazaar, Firefox and Extension Manager. No Qt or COSMIC
   runtime is in every image.
@@ -127,9 +129,9 @@ desktop, which is the goal.
 
 - polkit is a D-Bus service. The caller is a bus name, so polkit finds the
   right process even when the app runs in a Flatpak sandbox.
-- D-Bus starts the helper when the app first calls it. Nothing runs as root
-  while the app is closed.
-- A Flatpak reaches one bus name with `--system-talk-name`. A Varlink socket
+- D-Bus starts the helper when the app first calls it. When the app is shut,
+  nothing runs as root.
+- A Flatpak gets one bus name with `--system-talk-name`. A Varlink socket
   needs a file permission outside the sandbox.
 - `fishermand` uses Varlink because the interfaces it serves (`io.systemd.*`)
   are Varlink and it runs on the live medium. Neither reason applies here. We
@@ -165,7 +167,7 @@ Each method returns the text of `bootc status`. The `Operation` property and the
 Rules that the code and its tests keep:
 
 - No argument comes from the caller. The arguments above are fixed text.
-- polkit is asked first. If polkit cannot be reached, the call fails.
+- The helper asks polkit first. If it cannot reach polkit, the call fails.
 - One call runs at a time. A second call gets `Error.Busy`.
 - The helper checks that the answer from `bootc` is a status document.
 - `bootc` runs from `/usr/bin/bootc` with a cleaned environment.
@@ -174,8 +176,8 @@ Rules that the code and its tests keep:
 - Restart does not use the helper. The app calls `systemd-logind` `Reboot`,
   which has its own polkit check.
 
-`bootc rollback` swaps the boot order. Running it again undoes it, which gives
-the *Undo* button. It also drops an update that waits to install. The Go back
+`bootc rollback` swaps the boot order. A second call undoes it. This gives the
+*Undo* button. It also drops an update that waits to install. The Go back
 page says so before the person confirms.
 
 ## The pages
@@ -192,8 +194,7 @@ rollback, polkit, and others).
 | Disk protection | See below | See below | no |
 | Copy system information | A text block with version, update state, kernel, desktop, Secure Boot and TPM. No user name, host name, address or home path. | One button on Overview and in the menu | yes |
 
-An answer of "up to date" needs a check. `bootc` does not record that a check
-happened. The app checks once when it opens and says *Up to date* only after
+An answer of "up to date" needs a check. `bootc` does not record a check. The app checks once when it opens and says *Up to date* only after
 that check succeeds. Before it, the line reads *No update is waiting*.
 
 ### Disk protection page (not built)
@@ -207,15 +208,15 @@ Plain words for four facts. Which source gives each:
 | Secure Boot is on | EFI variable `SecureBoot` under `/sys/firmware/efi/efivars` | Yes, in a Flatpak (the sandbox hides `/sys/firmware`) |
 | A recovery key exists and the TPM unlocks the disk | LUKS key slots and tokens | Yes. Reading the LUKS header needs root. |
 
-Wording rules:
+Rules for the words:
 
 - Say *recovery key*, not *keyslot* or *token*.
 - Say where the key lives: **not on this computer**. The installer shows the
   key once. TunaOS cannot show it again. A person keeps it on paper, in a
   password manager, or on another device.
-- Say what a missing key means: if the TPM stops unlocking the disk (after a
-  firmware update or a Secure Boot change), the passphrase unlocks it. Without a
-  passphrase or a key, the data is gone. This follows [LUKS-TPM.md](LUKS-TPM.md).
+- Say what a missing key means. After a firmware update or a Secure Boot
+  change, the TPM can stop opening the disk. Then the passphrase opens it.
+  Without a passphrase or a key, the data is gone. See [LUKS-TPM.md](LUKS-TPM.md).
 - A second helper method, `GetProtection() → s`, returns the four facts as JSON
   with the same polkit pattern. Making a new recovery key is a later change.
 
@@ -226,14 +227,14 @@ Wording rules:
    `bootc rollback` manual says the same. The Go back page states that the newer
    version can return. A durable fix is a "pause automatic updates" switch: two
    more helper calls that stop and start `uupd.timer`. **Owner decision.**
-2. **The window must handle a computer that is not an image system.** `bootc
+2. **The window handles a computer that is not an image system.** `bootc
    status` then reports no booted image, or `bootc` is missing. The app says
    *Updates are not managed here* and hides the buttons. A unit test reads a
    real `bootc 1.17.1` answer from a container.
-3. **A live session is read only.** `bootc` sets `readOnly`. The app says nothing
-   is installed.
-4. **A system with local changes** (`incompatible`) is flagged in the copied
-   facts. The Updates page does not yet explain it.
+3. **A live session is read only.** `bootc` sets `readOnly`. The app says that
+   nothing is installed.
+4. **A system with local changes** (`incompatible`) shows in the copied facts.
+   The Updates page does not explain it yet.
 5. **XFCE has no polkit agent in the package list.** See the table above.
 6. **`bootc status` blocks while an upgrade holds the lock**
    ([issue 585](https://github.com/bootc-dev/bootc/issues/585)). The helper
@@ -260,9 +261,9 @@ The pull request for changes 2 to 4 is a draft until changes 1 and 3 exist.
 - The data layer has unit tests over `bootc status` documents. `not-booted.json`
   is real output of `bootc 1.17.1` from a container. The other fixtures follow
   bootc's stable JSON schema, and a test checks each one against that schema.
-- The helper has unit tests over a fake polkit and a fake `bootc`: denied calls
-  never reach `bootc`, arguments are fixed, one call runs at a time.
-- CI draws every page headless and keeps the pictures as an artifact.
-- **Not tested on a real booted TunaOS system.** The polkit policy, the D-Bus
+- The helper has unit tests over a fake polkit and a fake `bootc`. A denied call
+  never reaches `bootc`. The arguments are fixed text. One call runs at a time.
+- CI draws every page on a virtual display and keeps the pictures as an artifact.
+- **Not tested on a booted TunaOS system.** The polkit policy, the D-Bus
   activation, the unit file and the real `bootc upgrade` and `bootc rollback`
   calls have not run together. That test comes first in the roadmap.
