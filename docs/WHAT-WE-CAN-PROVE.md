@@ -50,7 +50,7 @@ Each row is one cell. `USB` and `CD` are the two boot lanes.
 | `bonito:cosmic` | USB 7/7, CD 7/7 | 46200071843 (USB), 46204562342 (CD) | Pin `3e5ed00c`. Test frontend `53b5d0f3`. The screen reader step passed. | A published frontend. The second first-run wizard still shows after the install (#5012, unmerged). |
 | `bonito:xfce` | 7/7 on USB and CD | 46215623415 (rebuilt image, pin `a3b8697b`) | The published frontend. | The stage 7 pictures: nobody opened them. The no-TPM lane passed earlier (45904649718, older pin, unmerged frontend). |
 | `bonito:niri` | TPM: 7/7 on USB and CD. No TPM: 7/7 on USB. | 46185028574 (TPM), 46194175531 (no TPM) | Test frontend `5f57eae4`. Hosted runner with virgl over vgem, and OVMF variables in RAM. | A published frontend. The pinned one fails stage 4 (installer#512). The no-TPM lane has no CD run. |
-| `gurnard:pantheon` (Ubuntu 24.04) | 7/7 on USB and CD | 46170085570 (image of build 46164859591) | Pin `4c1b07b0`, plus tunaOS#5144, which is still open | Plain `main`: without #5144, run 46192996083 stops at stage 5. Gala crashed on the disk page in some earlier runs, and not in the last four lanes. |
+| `gurnard:pantheon` (Ubuntu 24.04) | 7/7 on USB and CD | 46170085570 (image of build 46164859591) | Pin `4c1b07b0`, plus tunaOS#5144, which is still open | Plain `main`: without #5144, run 46192996083 leaves stage 5 unverified, and stages 6 and 7 fail. Gala crashed on the disk page in some earlier runs, and not in the last four lanes. |
 
 Cells that this table does not name have no complete run that we can cite.
 

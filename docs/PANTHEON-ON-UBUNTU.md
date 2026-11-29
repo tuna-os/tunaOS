@@ -12,8 +12,9 @@ The status date is 2026-11-29.
   pictures. They show a top bar with a clock and indicators, and a dock with
   five launchers.
 - That run used a temporary branch with the `tuna-os/installer` pin of `fishermand`.
-  Plain `main` does not pass stage 5 yet, because the first-boot driver of
-  tunaOS#5144 is still open (run 46192996083).
+  Plain `main` does not pass yet, because the first-boot driver of tunaOS#5144
+  is still open. In run 46192996083, stage 5 stayed unverified, and stages 6
+  and 7 failed.
 - Gala, the window manager, crashed on the disk page in some earlier runs. It
   stopped with SIGSEGV after a `clutter-timeline` check failed (run 46083846171).
   The crash happens when the session starts on a software renderer. It did not crash
