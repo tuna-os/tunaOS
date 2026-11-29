@@ -108,7 +108,10 @@ trap '"$CORRAL" delete "$NAME" -f >/dev/null 2>&1 || true' EXIT
 
 # Kernel arguments as in just/qcow2-build.just. Corral puts
 # console=ttyS0,115200n8 first; naming ttyS0 again after tty0 keeps it the
-# primary console, where systemd and the base contract write.
+# primary console, where systemd and the base contract write. tunaos.e2e
+# starts tunaos-e2e-runtime-checks.service, which prints the
+# TUNAOS_INSTALL_CHECKS_* block read below; without it the image skips the
+# checks, as on a user's boot (tunaOS#5193).
 rc=0
 GDM_LOGIN_CHECK="${TUNAOS_GDM_LOGIN_CHECK:-0}"
 case "$GDM_LOGIN_CHECK" in
@@ -127,6 +130,7 @@ VMTEST_ARGS=(vmtest "$NAME"
 	--karg systemd.journald.forward_to_console=1
 	--karg systemd.unit=graphical.target
 	--karg tunaos.countme=0
+	--karg tunaos.e2e
 	--ready-marker "$READY"
 	--fail-marker "$FAIL"
 	--timeout "${TIMEOUT}s"

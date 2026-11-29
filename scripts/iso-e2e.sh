@@ -492,6 +492,14 @@ if [[ -z "${QEMU:-}" ]]; then
 	exit 77
 fi
 
+# Every guest boot carries the system credential tunaos.e2e. The image runs
+# its CI-only units on a boot that has it: tunaos-e2e-runtime-checks.service
+# prints the TUNAOS_INSTALL_CHECKS_* block that harvest_install_checks and
+# wait_for_ready read. A user's boot has no such credential, so the image
+# prints none of it there (tunaOS#5193). Only a hypervisor sets SMBIOS
+# credentials.
+E2E_CREDENTIAL_ARGS=(-smbios "type=11,value=io.systemd.credential:tunaos.e2e=1")
+
 # GPU/display selection. niri (and the other Smithay compositors — xfwl4,
 # cosmic-comp) hard-require EGL_EXT_device_drm, which QEMU's plain virtio-gpu
 # does NOT provide (blank screen, niri #322/#2567). If a DRM render node is
@@ -1288,6 +1296,7 @@ boot_live_iso() {
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-iso-e2e" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
@@ -1901,9 +1910,10 @@ run_checkpoint_asserts() {
 # Harvest the installed-system TAP checks from the serial console. The
 # installed system has no SSH user, so the snosi-derived assertions are baked
 # into the image (build_scripts/checks/e2e-runtime-checks.sh, run by
-# tunaos-desktop-contract.service) and emit grep-able markers on ttyS0:
+# tunaos-e2e-runtime-checks.service when the boot has the tunaos.e2e
+# credential, E2E_CREDENTIAL_ARGS) and emit grep-able markers on ttyS0:
 # TUNAOS_INSTALL_CHECKS_BEGIN ... TUNAOS_INSTALL_CHECKS_RESULT pass=N fail=M.
-# The checks ExecStart fires right after the contract marker, so wait
+# The checks unit starts right after the contract marker, so wait
 # briefly for the RESULT line; images built before the checks existed emit
 # nothing — tolerate that so old tags can still be gated/promoted.
 harvest_install_checks() {
@@ -1917,7 +1927,7 @@ harvest_install_checks() {
 		sleep 3
 	done
 	if [[ "$found" -ne 1 ]]; then
-		echo "==> No installed-system TAP checks on serial (image predates e2e-runtime-checks) — skipping"
+		echo "==> No installed-system TAP checks on serial (image predates e2e-runtime-checks, or the guest ignored the tunaos.e2e credential) — skipping"
 		return 0
 	fi
 	echo "==> Installed-system TAP checks (from serial console):"
@@ -2312,6 +2322,7 @@ run_install_generic() {
 	# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 	reset_qemu_sockets
 	"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 		${TPM_ARGS} \
 		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -3086,6 +3097,7 @@ EOF
 
 		# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 		"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+			"${E2E_CREDENTIAL_ARGS[@]}" \
 			-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 			${TPM_ARGS} \
 			-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -3345,6 +3357,7 @@ EOF
 			reset_qemu_sockets
 			# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 			"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+				"${E2E_CREDENTIAL_ARGS[@]}" \
 				-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 				${TPM_ARGS} \
 				-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -3409,6 +3422,7 @@ EOF
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-iso-e2e-installed" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
@@ -3551,6 +3565,7 @@ boot_disk_image() {
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-disk-e2e" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
