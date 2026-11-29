@@ -60,6 +60,13 @@ RUN set -eux; \
     systemctl enable medium-live-setup.service medium-live-session-focus.service medium-e2e-ssh.service \
         fishermand-sysinstall.socket fishermand-cryptenroll.socket \
         fishermand-shutdown.socket fishermand-fisherman.socket; \
+    for pair in medium-live-setup.service:graphical.target medium-live-session-focus.service:graphical.target \
+        medium-e2e-ssh.service:multi-user.target fishermand-sysinstall.socket:sockets.target \
+        fishermand-cryptenroll.socket:sockets.target fishermand-shutdown.socket:sockets.target \
+        fishermand-fisherman.socket:sockets.target; do \
+        install -d "/usr/lib/systemd/system/${pair##*:}.wants"; \
+        ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"; \
+    done; \
     test -f /etc/xdg/autostart/org.tunaos.installer-live.desktop; \
     test -s /usr/share/medium-live/payload.d/fishermand.list; \
     grep -rq 'ConditionKernelCommandLine=!tunaos.live' /usr/lib/systemd/system/*.d/ && \
