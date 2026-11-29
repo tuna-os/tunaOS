@@ -72,6 +72,10 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   [ "$status" -eq 0 ]
   [[ "$output" == *"org.mozilla.firefox"* ]]
   [[ "$output" == *"com.mattjakeman.ExtensionManager"* ]]
+  # The suite and Compass come from the tuna-os remote, Firefox from Flathub.
+  [[ "$output" == *"flathub org.mozilla.firefox//stable"* ]]
+  [[ "$output" == *"tuna-os org.tunaos.letters//master"* ]]
+  [[ "$output" == *"tuna-os org.tunaos.compass//master"* ]]
   run "${MEDIUM}/flatpak/bake-flatpaks.sh" tromso:kde /tmp/root --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" != *"ExtensionManager"* ]]

@@ -293,6 +293,14 @@ packages. Report results in
 
 ## 7. Apps: Flatpak, Homebrew, containers
 
+- **Apps from the image.** Each desktop image has a list of apps. The list has
+  Bazaar (an app store), Firefox, and Letters, Tables and Decks from the GTK
+  Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri and Tuna
+  Desktop add Compass, a launcher for Wayland. Flathub supplies Bazaar and
+  Firefox. The TunaOS Flatpak remote (`tuna-os`) supplies the suite and Compass.
+  The image registers that remote for the whole system. The first start with a
+  network downloads the apps and their two runtimes, about 850 MB. Remove an app
+  with `flatpak uninstall`. The system does not install it again.
 - **Graphical apps** come from **Flathub**, enabled out of the box — via
   your desktop's software center (GNOME Software / KDE Discover) or
   `flatpak install flathub org.mozilla.firefox`.
