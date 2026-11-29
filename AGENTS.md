@@ -292,21 +292,21 @@ a guide page.
 
 These rules came from the installer and desktop program. They stay in force.
 
-- **Publishing needs the owner's OK.** A `build-*.yml` run, any dispatch that
-  pushes images, and any Flatpak publish each need an explicit OK for that request.
+- **A publish needs the owner's OK.** Ask for each request. This covers a
+  `build-*.yml` run, a dispatch that pushes images, and a Flatpak publish.
 - **Image installer runs.** Dispatch `image-installer.yml` with `publish=false`.
 - **Hosted runners first.** Use a GPU pod only with evidence that a hosted runner
   cannot do the job.
 - **Checks and history.** Never bypass a check. Never force-push. Merge through the
-  merge queue. Update a branch by merging main into it.
+  merge queue. To update a branch, merge main into it.
 - **Off limits.** Do not touch secrets, environments, Secure Boot keys or package
   visibility.
 - **Other organizations.** Never post to one. Write the upstream draft in a drafts
   folder and give it to the owner.
 - **STE.** Run the linter (`ste-lint.mjs`) on your prose. Never raise `.ste-budget`.
-- **Tests.** A test must not pin wording. Test the fact, not the sentence.
+- **Tests.** A test must not pin the text of a sentence. Test the fact.
 - **fishermand.** Its home is [tuna-os/installer](https://github.com/tuna-os/installer).
-  The tuna-os/fisherman repository is archived. Merge a move PR as a merge commit.
+  The old tuna-os/fisherman repository is read-only. Merge a move PR as a merge commit.
   A squash drops the pinned commit, and the pin then points at nothing.
 - **Harness.** The shared installer harness is `scripts/installer-e2e` in this repository.
 
