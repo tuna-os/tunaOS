@@ -19,7 +19,8 @@ spec.loader.exec_module(checker)
 config = importlib.util.module_from_spec(importlib.util.spec_from_file_location('tunaos_config', ROOT / 'scripts/lib/tunaos_config.py'))
 config.__spec__.loader.exec_module(config)
 
-APPS = ['org.tunaos.letters', 'org.tunaos.tables', 'org.tunaos.decks', 'org.tunaos.compass']
+APPS = ['org.tunaos.letters', 'org.tunaos.tables', 'org.tunaos.decks', 'org.tunaos.lifafa', 'org.tunaos.compass']
+BRANCH = {'org.tunaos.lifafa': 'stable'}
 
 
 def index(refs):
@@ -30,7 +31,7 @@ def index(refs):
 
 
 def everything():
-    return [f'app/{app}/{arch}/master' for app in APPS for arch in ('x86_64', 'aarch64')]
+    return [f'app/{app}/{arch}/{BRANCH.get(app, "master")}' for app in APPS for arch in ('x86_64', 'aarch64')]
 
 
 def run(tmp_path, refs, *args):
@@ -41,7 +42,7 @@ def run(tmp_path, refs, *args):
 
 def test_declared_refs_are_the_tuna_os_apps_on_both_architectures():
     refs = checker.declared_refs(config.load())
-    assert set(refs) == {f'app/{app}/{arch}/master' for app in APPS for arch in ('x86_64', 'aarch64')}
+    assert set(refs) == set(everything())
     assert refs['app/org.tunaos.letters/x86_64/master'] == 'common'
     assert refs['app/org.tunaos.compass/aarch64/master'].startswith('desktop_additions.')
     assert not any('firefox' in ref or 'Bazaar' in ref for ref in refs)

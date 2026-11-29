@@ -29,14 +29,14 @@ file. Independent tests assert the declarations from the previous recipe. These 
 catch an error shared by the generator and its consumers.
 
 Every desktop declares Bazaar and Firefox from Flathub. It also declares Letters,
-Tables and Decks of the Office Suite from the `tuna-os` remote
-(`org.tunaos.letters`, `org.tunaos.tables` and `org.tunaos.decks`, branch `master`).
+Tables, Decks and Lifafa of the Office Suite from the `tuna-os` remote
+(`org.tunaos.letters`, `org.tunaos.tables` and `org.tunaos.decks` on branch
+`master`, and `org.tunaos.lifafa` on branch `stable`).
 GNOME also gets Extension Manager.
 
 GNOME, KDE, COSMIC, niri and Tuna Desktop get Compass (`org.tunaos.compass`,
 branch `master`). Compass runs only in a Wayland session, so XFCE and Pantheon,
-which start X11 sessions, do not get it. Lifafa, the mail client of the suite,
-joins the list when the remote publishes it. The KCM script does not write a
+which start X11 sessions, do not get it. The KCM script does not write a
 duplicate Bazaar declaration.
 
 ### Size of the `tuna-os` apps
@@ -50,6 +50,7 @@ Compass uses Freedesktop 26.08, so an image downloads two more runtimes.
 | Letters | 61 MiB | 145 MiB |
 | Tables | 24 MiB | 58 MiB |
 | Decks | 4 MiB | 8 MiB |
+| Lifafa | 29 MiB (bundle) | not measured |
 | Compass | 53 MiB | 144 MiB |
 | GNOME Platform 50 | 421 MB | 1.1 GB |
 | Freedesktop Platform 26.08 | 283 MB | 724 MB |

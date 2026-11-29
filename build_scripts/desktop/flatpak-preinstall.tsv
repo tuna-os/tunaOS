@@ -4,6 +4,7 @@
 *	org.tunaos.letters	master	tuna-os
 *	org.tunaos.tables	master	tuna-os
 *	org.tunaos.decks	master	tuna-os
+*	org.tunaos.lifafa	stable	tuna-os
 cosmic	org.tunaos.compass	master	tuna-os
 gnome	com.mattjakeman.ExtensionManager	stable	flathub
 gnome	org.tunaos.compass	master	tuna-os

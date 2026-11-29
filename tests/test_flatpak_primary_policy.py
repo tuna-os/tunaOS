@@ -25,8 +25,9 @@ primary = module('tunaos_config')
 policy = module('flatpak_preinstall')
 builder = module('iso_builder_config')
 FLATHUB = [('io.github.kolunmi.Bazaar', 'stable'), ('org.mozilla.firefox', 'stable')]
-# The GTK Office Suite is on the tuna-os remote's master branch, on every desktop.
-SUITE = [('org.tunaos.letters', 'master'), ('org.tunaos.tables', 'master'), ('org.tunaos.decks', 'master')]
+# The GTK Office Suite is on the tuna-os remote on every desktop: Lifafa on stable, the rest on master.
+SUITE = [('org.tunaos.letters', 'master'), ('org.tunaos.tables', 'master'), ('org.tunaos.decks', 'master'),
+         ('org.tunaos.lifafa', 'stable')]
 COMPASS = ('org.tunaos.compass', 'master')
 COMMON = FLATHUB + SUITE
 # Compass needs a Wayland session: the desktops whose images start X11 get none.

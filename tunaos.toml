@@ -6164,15 +6164,16 @@ schema_version = 1
 # .flatpakrepo of the project's own Flatpak remote, registered as `tuna-os` in
 # images that ship Tuna Desktop and in live ISOs. Empty registers no remote.
 remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"
-# The GTK Office Suite (tuna-os/gtk-office-suite): Letters, Tables and Decks,
-# on every desktop. Lifafa, its mail client, joins them once it is published to
-# the tuna-os remote.
+# The GTK Office Suite (tuna-os/gtk-office-suite) on every desktop: Letters,
+# Tables, Decks and Lifafa, its mail client. Lifafa is published on the stable
+# branch (lifafa-flatpak.yml builds `--default-branch=stable`), the others on master.
 common = [
   { id = "io.github.kolunmi.Bazaar", branch = "stable" },
   { id = "org.mozilla.firefox", branch = "stable" },
   { id = "org.tunaos.letters", branch = "master", remote = "tuna-os" },
   { id = "org.tunaos.tables", branch = "master", remote = "tuna-os" },
   { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.lifafa", branch = "stable", remote = "tuna-os" },
 ]
 
 # Compass is Wayland-only ("X11 is not a target", tuna-os/compass README) and
