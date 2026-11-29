@@ -268,6 +268,14 @@ Change 2 is the draft pull request [#5203](https://github.com/tuna-os/tunaOS/pul
 - The helper has unit tests over a fake polkit and a fake `bootc`. A denied call
   never reaches `bootc`. The arguments never change. One call runs at a time.
 - CI draws every page on a virtual display. It keeps the pictures as an artifact.
+- CI runs the real helper in a bootc image container. It uses a real system
+  bus, a real polkit daemon and `bootc 1.17.1`.
+  - Root reads the status.
+  - `bootc` refuses an update and a go back, because the container did not boot.
+    The refusal reaches the caller.
+  - polkit refuses a caller with no session.
+  - Evidence: tuna-system CI run 46310539136, job `container-smoke`.
+
 - **We did not test on a booted TunaOS system.**
   - The polkit policy, the D-Bus activation and the unit file have not run on one.
   - The real `bootc upgrade` and `bootc rollback` calls have not run on one.
