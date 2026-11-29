@@ -134,6 +134,8 @@ rows() { grep -v '^#' "$TSV" | grep -v '^$'; }
     "${REPO_ROOT}/build_scripts/desktop/kde-set-look-and-feel.sh" "$f"
   grep -qx 'Variant=part of TunaOS' "$about"
   grep -qx 'LogoPath=/usr/share/pixmaps/tunaos.svg' "$about"
+  # The About page shows BUILD_ID, so a support request names the exact build.
+  grep -qx 'ShowBuild=true' "$about"
 }
 
 @test "gnome-set-branding puts the variant lettermark on the login screen" {
