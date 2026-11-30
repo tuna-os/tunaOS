@@ -1797,8 +1797,13 @@ DESKTOP_DIAG = (
     "echo '--- kscreen'; command -v kscreen-doctor >/dev/null && run kscreen-doctor -o | head -40; "
     "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
     "sed 's/\\\\n/\\n/g' | grep -iE -A2 'output|compositing|openglis|renderer|backend|screen' | head -80; "
+    "echo '--- session-procs'; ps -eo user,comm,args | grep -iE 'niri|quickshell|swaybg|waybar|dms|greetd|tuigreet' | "
+    "grep -v grep | head -25; "
     "echo '--- user config'; ls -la \"$(getent passwd \"$u\" | cut -d: -f6)/.config\" 2>/dev/null | "
-    "grep -iE 'kwin|kscreen|powerdevil'; fi"
+    "grep -iE 'kwin|kscreen|powerdevil|DankMaterialShell|niri'; "
+    "echo '--- user-units'; run systemctl --user is-active dms.service quickshell.service niri.service swaybg.service waybar.service 2>&1 | head; "
+    "run systemctl --user --failed --no-legend 2>&1 | head; "
+    "echo '--- dms-log'; run journalctl --user -b -u dms.service --no-pager -o short-monotonic 2>&1 | tail -40; fi"
 )
 
 
