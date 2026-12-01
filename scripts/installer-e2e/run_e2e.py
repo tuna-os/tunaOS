@@ -1309,6 +1309,8 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         "loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
         "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS; cat /etc/crypttab"
     )
+    _, mac_probe = root(MAC_PROBE)
+    mac = mac_state(mac_probe)
     png, dark = settled_shot(shot, "6-desktop-status")
     key_opens = recovery_key_opens_the_disk(args)
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
@@ -1333,6 +1335,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         "bootc-status": "pass",
         "user-session": desktop,
         "booted": digest,
+        "mac": mac,
         # The medium installs the live layer of the cell image, so the
         # booted digest is not the digest of the published image.
         "published": args.baseline,
@@ -1596,6 +1599,37 @@ def picture_verdict(flavor, png):
 def missing_shell(flavor, processes):
     """The shell processes of the flavor that are not in the process list."""
     return [name for name in SHELL_PROCESSES.get(flavor, ()) if name not in processes]
+
+
+MAC_PROBE = (
+    "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
+    "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
+    "echo APPARMOR_PROFILES=$(cat /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
+    "echo LSM=$(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
+)
+
+
+def mac_state(probe):
+    """The mandatory access control of the installed system, from MAC_PROBE.
+
+    Returns `{"module": "selinux"|"apparmor"|"none", "mode": ...}` plus the
+    kernel's LSM list. SELinux counts by its mode (`Enforcing`, `Permissive`,
+    `Disabled`); AppArmor is `Enforcing` when it is enabled and has profiles
+    loaded. A record, not a verdict: the table in retire-path.md names the
+    module each sibling is expected to run."""
+    fields = {}
+    for line in probe.splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep:
+            fields[key] = value.strip()
+    state = {"module": "none", "mode": "none", "lsm": fields.get("LSM", "unknown")}
+    selinux = fields.get("SELINUX", "absent")
+    if selinux in ("Enforcing", "Permissive", "Disabled"):
+        state.update(module="selinux", mode=selinux)
+    elif fields.get("APPARMOR", "absent").startswith("Y"):
+        loaded = fields.get("APPARMOR_PROFILES", "0").isdigit() and int(fields["APPARMOR_PROFILES"]) > 0
+        state.update(module="apparmor", mode="Enforcing" if loaded else "Permissive")
+    return state
 
 
 def user_session(sessions):
