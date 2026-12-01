@@ -258,8 +258,8 @@ each gate to a disk image and names what the owner must decide.
 | B. Publish a GitHub Release asset | A release holds `.img.zst`, `SHA256SUMS`, `manifest.txt` and a signature. | A 2 GB asset per desktop per release. The image is `grade: dangerous` and gets no store refresh, so the release needs a plain warning. |
 | C. Publish to a registry | An OCI artifact holds the image. | Needs new tooling. Not a bootc image, so no `bootc upgrade`. |
 
-Recommended: A until the first-boot wizard, `snap refresh` and rollback are
-proven on the kept image. Then B, as a pre-release. The image has no security
+Recommended: A until tests prove the first-boot wizard, `snap refresh` and
+rollback on the kept image. Then B, as a pre-release. The image has no security
 updates, so a public release of it without that proof would mislead users.
 Only the owner can choose; the name of the variant is also open (stage 3).
 
@@ -272,14 +272,13 @@ instead, with the same trust root as the OCI images (the workflow identity):
    (keyless, GitHub OIDC). The bundle is a release asset beside it.
 2. A user runs `cosign verify-blob --bundle SHA256SUMS.bundle` with the
    workflow identity and issuer, then `sha256sum -c SHA256SUMS`.
-3. `manifest.txt` is covered by the same `SHA256SUMS`, so the upstream commit
-   and every snap hash are bound to the signature.
+3. The same `SHA256SUMS` lists `manifest.txt`, so the signature binds the
+   upstream commit and every snap hash.
 4. `cosign attest-blob` can add the SBOM later, as the OCI images do.
 
-This signs what CI built. It does not make the snaps trusted: the model is
-still signed by a local test key (see the limits above), and the signature must
-say so. The verify step belongs in a test, like the one that guards the
-workflow permissions, and the workflow needs `id-token: write` plus
+This signs what CI built. It does not make the snaps trusted. A local test key
+still signs the model (see the limits above), and the release text must say so. The verify step belongs in a test, like the one
+that guards the workflow permissions, and the workflow needs `id-token: write` plus
 `contents: write` only for the publish job. The current workflow has neither.
 
 ### Mandatory access control
@@ -289,7 +288,7 @@ module is AppArmor, as `snapd` confines every snap with it.
 
 - Record `aa-status` (or `/sys/kernel/security/apparmor/profiles`) and
   `snap list` in the gate report after the warm boot.
-- Pass when AppArmor is enabled and the `snap.*` profiles are loaded in
+- Pass when AppArmor is enabled and the `snap.*` profiles run in
   enforce mode. Fail on a missing module.
 - Known gap: upstream has open AppArmor backlogs for both desktops (issues
   `20261109` and `20260918`), and KDE needed several `snapd` fork commits. So
