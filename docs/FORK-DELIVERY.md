@@ -40,6 +40,9 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
    packages, image identity and installer inputs. Reuse current contracts.
    Put frontend changes in their own repositories and test the same fixture
    version there. Keep differences in backend capabilities explicit.
+   Fixture families so far: `tests/fixtures/portable-add-plan-v1/` (package
+   plans) and `tests/fixtures/qualification-evidence-v1/` (installer evidence
+   reuse receipts). Each has a README that names its schema and test.
 5. **Fast tests and useful failures.**
    [#3476](https://github.com/tuna-os/tunaOS/issues/3476) tracks how to reuse verified images and invalidate results.
    It also defines bounded reports for the first failure. Separate
