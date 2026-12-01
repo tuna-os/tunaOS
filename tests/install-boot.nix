@@ -1,0 +1,153 @@
+# Install an Icefish image with `bootc install to-disk --composefs-backend`,
+# boot the installed disk, and check the TunaOS contract on it. Modelled on
+# nixos-bootc's nixos/tests/bootc/common.nix.
+{
+  nixos-bootc,
+  flavor,
+  flavorModules,
+  # Process that proves the autologin desktop session started; null for base.
+  session,
+}:
+{ nodes, lib, ... }:
+let
+  inherit (nodes.machine) system;
+  greetdSession = {
+    niri = "niri-session";
+    cosmic = "start-cosmic";
+  };
+in
+{
+  name = "icefish-${flavor}-install-boot";
+
+  nodes.installer = {
+    virtualisation = {
+      emptyDiskImages = [ 24576 ];
+      memorySize = 4096;
+      cores = 4;
+      containers.enable = true;
+    };
+    environment.systemPackages = [ nodes.machine.boot.bootc.package ];
+  };
+
+  nodes.machine =
+    { lib, ... }:
+    {
+      imports = [
+        nixos-bootc.nixosModules.default
+        ../modules/icefish-base.nix
+      ]
+      ++ flavorModules;
+
+      icefish.flavor = flavor;
+
+      users.users.tuna = {
+        isNormalUser = true;
+        initialPassword = "tuna";
+        extraGroups = [ "wheel" ];
+      };
+
+      # greetd-based greeters log in through initial_session; the others
+      # honour services.displayManager.autoLogin.
+      services.greetd.settings.initial_session = lib.mkIf (greetdSession ? ${flavor}) {
+        user = "tuna";
+        command = greetdSession.${flavor};
+      };
+      services.displayManager.autoLogin = lib.mkIf (session != null && !(greetdSession ? ${flavor})) {
+        enable = true;
+        user = "tuna";
+      };
+
+      virtualisation = {
+        directBoot.enable = false;
+        mountHostNixStore = false;
+        useEFIBoot = true;
+        fileSystems = lib.mkForce { };
+        memorySize = 4096;
+        cores = 4;
+        qemu.options = [
+          "-vga none"
+          "-device virtio-gpu-pci"
+        ];
+      };
+    };
+
+  testScript = ''
+    import os, json
+
+    installer.start()
+    installer.wait_for_unit("multi-user.target")
+    installer.succeed(
+      "bootc install to-disk"
+      " --source-imgref oci:${system.build.bootcImage}:latest"
+      " --target-imgref ghcr.io/tuna-os/icefish:${flavor}"
+      " --composefs-backend --filesystem ext4 --bootloader systemd"
+      " --generic-image /dev/vdb >&2",
+      timeout=1800,
+    )
+    installer.shutdown()
+    os.environ["NIX_DISK_IMAGE"] = str(installer.state_dir / "empty0.qcow2")
+
+    machine.start()
+    machine.wait_for_unit("multi-user.target", timeout=900)
+
+    def report(title, cmd):
+      rc, out = machine.execute(cmd + " 2>&1")
+      print(f"=== {title} (rc={rc})\n{out}")
+      return rc, out
+
+    with subtest("Root is the composefs image, bootc sees the install"):
+      digest = open("${system.build.composefsDigest}").read().strip()
+      t.assertIn(f"composefs.digest=v1-sha512-12:{digest}", machine.succeed("cat /proc/cmdline"))
+      booted = json.loads(machine.succeed("bootc status --format json"))["status"]["booted"]
+      print("bootc booted:", json.dumps(booted, indent=1))
+      t.assertEqual(booted["composefs"]["verity"], digest)
+      t.assertEqual(booted["image"]["image"]["image"], "ghcr.io/tuna-os/icefish:${flavor}")
+
+    with subtest("Branding"):
+      osr = machine.succeed("cat /etc/os-release")
+      print(osr)
+      t.assertRegex(osr, r'(?m)^NAME="?Icefish"?$')
+      t.assertRegex(osr, r'(?m)^VARIANT_ID="?icefish"?$')
+      t.assertRegex(osr, r'(?m)^ID="?nixos"?$')
+      machine.succeed("jq -e '.\"image-flavor\" == \"${flavor}\"' /usr/share/ublue-os/image-info.json")
+
+    with subtest("Shared userland"):
+      machine.succeed("remora --help | grep -Fq 'Usage: remora'")
+      machine.succeed("systemctl cat uupd.service uupd.timer >/dev/null")
+      machine.succeed("systemctl is-enabled uupd.timer")
+      machine.succeed("command -v flatpak podman distrobox")
+      machine.succeed("systemctl is-enabled icefish-flathub.service")
+
+    ${lib.optionalString (session != null) ''
+      with subtest("${flavor} reaches an autologin session"):
+        machine.wait_for_unit("display-manager.service")
+        machine.wait_until_succeeds("pgrep -u tuna -x ${session}", timeout=600)
+        machine.sleep(30)
+        machine.screenshot("${flavor}-session")
+
+      with subtest("Shared tunaOS desktop contract, unchanged (measured, not asserted)"):
+        report("verify-desktop-experience ${flavor} --runtime",
+               "bash /etc/tunaos/verify-desktop-experience ${flavor} --runtime")
+    ''}
+
+    with subtest("User data, users and the machine ID survive a reboot"):
+      machine_id = machine.succeed("cat /etc/machine-id").strip()
+      t.assertRegex(machine_id, r"^[0-9a-f]{32}$")
+      machine.succeed("su - tuna -c 'echo keep > ~/persist-check'")
+      machine.succeed("useradd -m added && echo added:pw | chpasswd")
+      machine.succeed("echo marker > /etc/should-not-persist")
+      machine.reboot()
+      machine.wait_for_unit("multi-user.target", timeout=900)
+      t.assertEqual(machine.succeed("cat /etc/machine-id").strip(), machine_id)
+      t.assertEqual(machine.succeed("cat /home/tuna/persist-check").strip(), "keep")
+      machine.succeed("id added && test -d /home/added")
+      machine.fail("test -e /etc/should-not-persist")
+
+    with subtest("No failed units"):
+      rc, failed = report("systemctl --failed", "systemctl --failed --no-legend --plain")
+      t.assertEqual(failed.strip(), "", "failed units")
+
+    report("findmnt /", "findmnt /")
+    report("df", "df -h / /sysroot /var")
+  '';
+}
