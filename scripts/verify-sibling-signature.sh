@@ -19,15 +19,19 @@ issuer="https://token.actions.githubusercontent.com"
 list_only=0
 ids=()
 for arg in "$@"; do
-  case "$arg" in
-    --list) list_only=1 ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) ids+=("$arg") ;;
-  esac
+	case "$arg" in
+	--list) list_only=1 ;;
+	-h | --help)
+		sed -n '2,13p' "${BASH_SOURCE[0]}"
+		exit 0
+		;;
+	*) ids+=("$arg") ;;
+	esac
 done
 
 # id, image:tag, identity regexp: one line per published sibling.
-records="$(python3 -I - "$root/tunaos.toml" "${ids[@]}" <<'PY'
+records="$(
+	python3 -I - "$root/tunaos.toml" "${ids[@]}" <<'PY'
 import re, sys, tomllib
 with open(sys.argv[1], "rb") as f:
     data = tomllib.load(f)
@@ -50,30 +54,33 @@ PY
 )"
 
 if [[ -z "$records" ]]; then
-  echo "no published sibling to verify" >&2
-  exit 1
+	echo "no published sibling to verify" >&2
+	exit 1
 fi
 if [[ $list_only -eq 1 ]]; then
-  echo "$records"
-  exit 0
+	echo "$records"
+	exit 0
 fi
 
-command -v cosign >/dev/null || { echo "cosign is not installed" >&2; exit 2; }
+command -v cosign >/dev/null || {
+	echo "cosign is not installed" >&2
+	exit 2
+}
 
 anon="$(mktemp -d)"
 trap 'rm -rf "$anon"' EXIT
-export DOCKER_CONFIG="$anon"   # no credentials: an anonymous pull
+export DOCKER_CONFIG="$anon" # no credentials: an anonymous pull
 
 fail=0
 while read -r id ref identity; do
-  if out="$(cosign verify "$ref" \
-        --certificate-identity-regexp "$identity" \
-        --certificate-oidc-issuer "$issuer" 2>"$anon/err")"; then
-    digest="$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["critical"]["image"]["docker-manifest-digest"])' <<<"$out")"
-    echo "OK   $id $ref@$digest"
-  else
-    echo "FAIL $id $ref: $(tail -n 3 "$anon/err" | tr '\n' ' ')" >&2
-    fail=1
-  fi
+	if out="$(cosign verify "$ref" \
+		--certificate-identity-regexp "$identity" \
+		--certificate-oidc-issuer "$issuer" 2>"$anon/err")"; then
+		digest="$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["critical"]["image"]["docker-manifest-digest"])' <<<"$out")"
+		echo "OK   $id $ref@$digest"
+	else
+		echo "FAIL $id $ref: $(tail -n 3 "$anon/err" | tr '\n' ' ')" >&2
+		fail=1
+	fi
 done <<<"$records"
 exit $fail
