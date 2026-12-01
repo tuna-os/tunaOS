@@ -466,5 +466,8 @@ ${BUILDER} build \
 	.
 
 ./scripts/verify-image-hostname.sh "${IMAGE_TAG}"
+# Containerfile.final resets the machine-id after every package install; this
+# reads the result from the image (tunaOS#5258).
+./scripts/verify-image-machine-id.sh "${IMAGE_TAG}"
 
 ${BUILDER} rmi "${RECHUNKED_REF}" 2>/dev/null || true
