@@ -40,11 +40,16 @@ in
     nix.enable = false;
     system.switch.enable = false;
 
-    # State that must survive the transient root lives in /var.
-    services.userborn = {
-      enable = true;
-      passwordFilesLocation = "/var/lib/nixos";
-    };
+    # Persistent /etc, as on every other tunaOS base: bootc bind-mounts it
+    # from the deployment's state directory and carries local changes to the
+    # next image with its etc-merge on upgrade. nixos-bootc's default is a
+    # transient /etc with userborn's password files in /var/lib/nixos, but
+    # then /etc/passwd is a symlink and shadow opens it with O_NOFOLLOW
+    # (shadow lib/commonio.c), so useradd, and every user-creation path
+    # built on it (accountsservice, GNOME Initial Setup), fails with
+    # "useradd: cannot open /etc/passwd".
+    boot.bootc.setupRoot.settings.etc.mount = "bind";
+    services.userborn.enable = true;
     services.openssh.hostKeys = [
       {
         path = "/var/lib/ssh/ssh_host_ed25519_key";
@@ -147,14 +152,11 @@ in
       enable = true;
       extraPortals = lib.mkDefault [ pkgs.xdg-desktop-portal-gtk ];
     };
-    systemd.services.icefish-flathub = {
-      description = "Add the Flathub remote";
-      wantedBy = [ "multi-user.target" ];
-      wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
-      path = [ pkgs.flatpak ];
-      serviceConfig.Type = "oneshot";
-      script = "flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo";
+    # Flathub as a static remote, the way tunaOS ships its own remote
+    # (/etc/flatpak/remotes.d). No first-boot download, so it works offline.
+    environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source = pkgs.fetchurl {
+      url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+      sha256 = "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a";
     };
 
     virtualisation.podman.enable = true;

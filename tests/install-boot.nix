@@ -116,12 +116,23 @@ in
       machine.succeed("systemctl cat uupd.service uupd.timer >/dev/null")
       machine.succeed("systemctl is-enabled uupd.timer")
       machine.succeed("command -v flatpak podman distrobox")
-      machine.succeed("systemctl is-enabled icefish-flathub.service")
+      machine.succeed("flatpak remotes --system --columns=name | grep -qx flathub")
 
     ${lib.optionalString (session != null) ''
       with subtest("${flavor} reaches an autologin session"):
         machine.wait_for_unit("display-manager.service")
-        machine.wait_until_succeeds("pgrep -u tuna -x ${session}", timeout=600)
+        # NixOS wraps most binaries, so the process name can be
+        # .<name>-wrapped: match the command line, not the name.
+        machine.wait_until_succeeds(
+          "pgrep -u tuna -f '(^|/)\\.?${session}(-wrapped)?( |$)'", timeout=600)
+        report("logind sessions",
+               "loginctl list-sessions --no-legend; for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do"
+               " loginctl show-session $s -p Name -p Type -p Class -p State -p Remote -p Service; echo; done")
+        # And logind must see an active Wayland session for the user.
+        machine.wait_until_succeeds(
+          "for s in $(loginctl list-sessions --no-legend | awk '$3==\"tuna\"{print $1}'); do"
+          " echo $(loginctl show-session $s -p Type --value)-$(loginctl show-session $s -p State --value); done"
+          " | grep -x 'wayland-active'", timeout=300)
         machine.sleep(30)
         machine.screenshot("${flavor}-session")
 
@@ -130,18 +141,25 @@ in
                "bash /etc/tunaos/verify-desktop-experience ${flavor} --runtime")
     ''}
 
-    with subtest("User data, users and the machine ID survive a reboot"):
+    with subtest("User data, /etc, users and the machine ID survive a reboot"):
       machine_id = machine.succeed("cat /etc/machine-id").strip()
       t.assertRegex(machine_id, r"^[0-9a-f]{32}$")
       machine.succeed("su - tuna -c 'echo keep > ~/persist-check'")
+      # The path accountsservice and GNOME Initial Setup take.
       machine.succeed("useradd -m added && echo added:pw | chpasswd")
-      machine.succeed("echo marker > /etc/should-not-persist")
-      machine.reboot()
+      machine.succeed("echo marker > /etc/icefish-persist-check")
+      # A cold boot. machine.reboot() sends ctrl-alt-delete, which a desktop
+      # session takes as a logout request rather than a reboot.
+      machine.shutdown()
+      machine.start()
       machine.wait_for_unit("multi-user.target", timeout=900)
       t.assertEqual(machine.succeed("cat /etc/machine-id").strip(), machine_id)
       t.assertEqual(machine.succeed("cat /home/tuna/persist-check").strip(), "keep")
       machine.succeed("id added && test -d /home/added")
-      machine.fail("test -e /etc/should-not-persist")
+      machine.succeed("grep -q '^added:' /etc/shadow")
+      t.assertEqual(machine.succeed("cat /etc/icefish-persist-check").strip(), "marker")
+      # Declared users are still applied on top of the persistent /etc.
+      machine.succeed("id tuna")
 
     with subtest("No failed units"):
       rc, failed = report("systemctl --failed", "systemctl --failed --no-legend --plain")
