@@ -108,12 +108,20 @@ if apps | grep -q ' tuna-os$'; then
 	}
 	flatpak remote-add --system --if-not-exists tuna-os "${TUNA_URL}"
 fi
+# The tuna-os remote is oci+https: flatpak asks org.flatpak.Authenticator.Oci
+# for a token on the session bus. The root build of a runner has no session
+# bus, and the install stopped with "Cannot autolaunch D-Bus without X11
+# $DISPLAY" (albacore:gnome run 46686724738). The installs get a bus of their own.
+session=()
+if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dbus-run-session >/dev/null; then
+	session=(dbus-run-session --)
+fi
 while read -r id branch remote; do
 	[[ -n "${id}" ]] || continue
 	# flathub is MEDIUM_FLATPAK_REMOTE (a test medium may name its own).
 	[[ "${remote}" == flathub ]] && remote="${REMOTE}"
-	flatpak install --system --noninteractive --no-related \
-		"${remote}" "${id}"//"${branch}"
+	"${session[@]}" flatpak install --system --noninteractive --no-related \
+		"${remote}" "${id}"//"${branch}" </dev/null
 done < <(apps)
 # The native frontend's Flatpak is in the same store (install-frontend.sh,
 # pinned by its pin.env): not part of the [flatpak_preinstall] set.
