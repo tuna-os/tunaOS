@@ -29,7 +29,21 @@ ROOT = HERE.parents[1]
 OCR_FLAVORS = frozenset({"cosmic", "niri"})
 
 # Cells whose compositor needs a DRM render node (tunaOS#4910): reuse the
-# virgl GPU host path scripts/gpu-drm-preflight.sh proves out.
+# virgl GPU host path scripts/gpu-drm-preflight.sh proves out. niri needs a
+# real GPU in the guest, measured, not assumed:
+# - niri 26.04 src/backend/tty.rs (Tty::device_added) rejects any EGL device
+#   whose extensions hold EGL_MESA_device_software (smithay EGLDevice::
+#   is_software): `ensure!(!egl_device.is_software(), "software EGL renderers
+#   are skipped")`. No config, debug option or environment variable skips it;
+#   debug.render-drm-device only picks the node.
+# - Hosted runner, virtio-vga-gl + egl-headless on vgem: the guest kernel
+#   logs "[drm] features: -virgl" (run 46008379629, serial line 633), so the
+#   guest has kms_swrast only and niri logs "failed to initialize renderer
+#   ... software EGL renderers are skipped" (run 45651256265); the screen is
+#   console text only (usb-1-live-boot.png). Plain virtio-vga: the same
+#   (run 45637943733).
+# - karnataka GPU pod (radeonsi): niri draws the live session (pod run on
+#   medium 45986432375, stages 1-3 and 5-7).
 GPU_FLAVORS = frozenset({"cosmic", "niri"})
 
 
@@ -48,9 +62,19 @@ def input_for(desktop):
     return "ocr-fallback" if desktop in OCR_FLAVORS else "atspi"
 
 
-def gpu_for(desktop):
+# Cells of a flavor that needs no GPU elsewhere. brussels:xfce runs xfwl4
+# (smithay, Wayland) on GNOME OS. Without virgl Mesa renders with llvmpipe,
+# whose EGL device has no DRM render node, and xfwl4 stops with
+# `failed to initialize gpu err=NoRenderNode` (hosted run 46048824774, guest
+# `[drm] features: -virgl`); with virgl on the hosted runner (vgem) it draws
+# its desktop (run 46051990086, stages 1-6 in 46065150653). bonito:xfce runs
+# LightDM/X11 and needs none.
+GPU_CELLS = frozenset({"brussels:xfce"})
+
+
+def gpu_for(desktop, cell=""):
     """True when the cell compositor needs the virgl GPU host path."""
-    return desktop in GPU_FLAVORS
+    return desktop in GPU_FLAVORS or cell in GPU_CELLS
 
 
 def rows(cells, variants=None):
@@ -80,7 +104,7 @@ def rows(cells, variants=None):
                 "secure_boot": cell.get("secure_boot") or "",
                 "secure_boot_enroll": cell.get("secure_boot_enroll") or "",
                 "input": input_for(desktop),
-                "gpu": gpu_for(desktop),
+                "gpu": gpu_for(desktop, name),
             }
         )
     return out

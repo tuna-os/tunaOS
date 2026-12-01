@@ -23,6 +23,11 @@ helper writes there. GDM can save a first choice through AccountsService. The
 helper never changes a choice that a user saved. GDM has no `DefaultSession`
 key.
 
+The installer makes no account. On the first boot, GDM finds no user and
+starts GNOME Initial Setup, which makes the account. All Tuna bases install
+it with a real locale for its language page, but Gentoo does not. Gentoo
+needs a keyword policy for the overlay ebuild first (tunaOS#4426).
+
 
 Upgrades from the `roost` flavor: the `tuna-desktop` package `provides` `roost` and ships a hidden `roost.desktop` (`NoDisplay=true`, `Exec=tuna-session`) so a display manager that remembers the "roost" session still starts Tuna Desktop, and a `roost-lock` PAM service for a session started before the upgrade. The `roost-*` binary links shipped with v1.0.0-beta.1 only and were dropped in v1.0.0-beta.2 (tuna-os/tuna-desktop#775). Nothing in the image installs or requires a package named `roost`.
 
@@ -31,6 +36,8 @@ The desktop contract checks six executable versions (including `tuna-wallpaper-s
 ## Other variants
 
 tuna-os/tuna-desktop ADR 0008 ships Tuna Desktop on every TunaOS variant, or records it as unsupported with a reason. `tuna_rollout` in `tunaos.toml` is that record; `tests/test_tuna_admission.py` keeps it complete and in step with the flavor cells.
+
+The installer status of each Tuna cell is in [What we can prove](../../docs/WHAT-WE-CAN-PROVE.md#the-tuna-flavor-on-each-variant). On 2026-11-29, four cells pass all seven stages. Others fail at a named stage, or have no run.
 
 - EL10 (`yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`) installs `tuna-desktop-1.0.0~beta.3-1.el10` and its dependencies from the factory's el10 index (`repo.tunaos.org/repo/10/x86_64`). GDM and the other desktop packages come from EL10.
 - Fedora 44 (`bonito:tuna`) installs `tuna-desktop-1.0.0~beta.3-1.fc44` from the factory's fedora index (`repo.tunaos.org/xfce/44-x86_64`); GDM and the rest are Fedora's.

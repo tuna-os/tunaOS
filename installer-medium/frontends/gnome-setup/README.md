@@ -18,6 +18,7 @@ runs the same script for the medium.
 | 0006 | `live-marker-path` meson option | Yes: tunaOS marks live media at its own path | Yes: one option, default keeps current path |
 | 0007 | `post-wizard-command` meson option | Yes: tunaOS starts its own step after the wizard | Yes: one option, default keeps `gnome-initial-setup` |
 | 0008 | `Run` treats `io.systemd.System` and other generic errors as failures | Yes: a failed install went on to the key page (tunaOS#5017) | Yes: strict bug fix |
+| 0009 | Recovery key page stays and says so when the enroll fails | Yes: a failed enroll led to Done with a key that unlocks nothing | Yes: strict bug fix |
 
 Patches 0001-0005 match the commits on the `utah` branch of the
 hanthor/gnome-setup mirror, rebased onto the pin with README-only
@@ -28,6 +29,29 @@ earlier ones, so check single patches only after the predecessors.
 Patches 0006 and 0007 carry the placeholder author
 `installer@tunaos.invalid`. Replace it with your own identity before
 you submit (`git commit --amend --author` after `git am`).
+
+## Compat exceptions
+
+The rule for this directory is: only upstream-ready patches. `compat/`
+holds the one exception that the owner approved on 2026-11-27. Each set
+applies to the cells in its `cells` file only, after the whole series.
+
+| Set | Cells | Why | Retire when |
+|---|---|---|---|
+| `translatable-constant` | `gurnard:pantheon`, `gurnard:tuna` (GTK 4.14), `albacore:tuna`, `yellowfin:tuna`, `skipjack:tuna` (GTK 4.16), `flounder:tuna` (GTK 4.18) | Upstream templates pass `_()` strings into closures, and GtkBuilder accepts a translatable `<constant>` only from GTK 4.20 (`gtk/gtkbuilderparser.c` has it in 4.20.0, not in 4.18.6). gnome-setup aborted on its welcome page on GTK 4.14 (run 45931354235, gurnard:pantheon) and on GTK 4.16.7 (run 46196582757, albacore:tuna). The patch passes plain strings and translates them in `apply_osinfo`. | The cell's base ships GTK 4.20 or newer |
+
+The gate is the cell, never the desktop name: `compat/for-cell` reads the
+`cells` files, and `build-live-image.sh` passes the set to the medium build.
+Two checks stop the build:
+
+- `compat/check-ui`: a template of the build still holds a translatable
+  `<constant>`.
+- `compat/check-target-gtk` (Containerfile.live, on the cell image): a
+  compat set on GTK 4.20 or newer. Also gnome-setup with no set on an
+  older GTK.
+
+The msgids stay as they are, so the translations still apply. The upstream
+offer is in `wt-installer/upstream-drafts/` (not sent).
 
 ## Backend: no sysinstall patch needed
 

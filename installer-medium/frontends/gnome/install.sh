@@ -50,7 +50,7 @@ gsettings set org.gnome.shell welcome-dialog-last-shown-version 4294967295 || tr
 gsettings set org.gnome.desktop.session idle-delay 0 || true
 gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing || true
 gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type nothing || true
-exec /usr/bin/gnome-setup "$@"
+exec /usr/libexec/medium-live-gnome-setup "$@"
 LAUNCHEOF
 
 # org.gnome.Setup owns its bus name once it runs. A bus name proves the
@@ -60,3 +60,9 @@ fe_autostart "Install to disk" --icon org.gnome.Setup \
 	--stamp org.gnome.Setup:SetupWindow:bus-name --bus-name org.gnome.Setup \
 	-- /usr/libexec/medium-live-installer-gnome
 fe_stamp launcher
+
+if [[ "${FE_DESKTOP}" == tuna ]]; then
+	# shellcheck disable=SC1091
+	source "${MEDIUM_FRONTENDS}/tuna/session.sh"
+	fe_tuna_session_start
+fi

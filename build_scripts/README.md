@@ -60,8 +60,10 @@ build_scripts/
 │   ├── verify-desktop-experience.sh  # build: session/DM/launcher/unit
 │   │                          #   validation; --runtime: serial markers
 │   └── e2e-runtime-checks.sh  # snosi-derived installed-system TAP checks,
-│                              #   baked to /usr/libexec/tunaos/ and
-│                              #   harvested by scripts/iso-e2e.sh
+│                              #   baked to /usr/libexec/tunaos/ by
+│                              #   install-e2e-runtime-checks.sh. They run
+│                              #   only when the boot has tunaos.e2e, and
+│                              #   scripts/iso-e2e.sh harvests them.
 │
 ├── bootc/                     # Ubuntu/Debian bootcification (finalize, …)
 └── apply-custom.sh            # Containerfile.custom entry point

@@ -74,7 +74,9 @@ tree_hash() { tar -C "$1" -cf - . | sha256sum; }
 			'OCI_DIGEST_aarch64=sha256:abc' 'OCI_REPO=ghcr.io/tuna-os/bootc-installer:kde' \
 			'OCI_REPO=ghcr.io/tuna-os/bootc-installer@sha256:0' 'SOURCE_COMMIT=dev' \
 			'RUNTIME_REF=org.kde.Platform//master' 'RUNTIME_COMMIT_x86_64=master' \
-			'RUNTIME_COMMIT_aarch64=latest'; do
+			'RUNTIME_COMMIT_aarch64=latest' 'GL_REF=org.freedesktop.Platform.GL.default//master' \
+			'GL_COMMIT_x86_64=latest'; do
+			grep -q "^${mut%%=*}=" "${FE}/${d}/pin.env" || continue
 			copy="${WORK}/mut-${d}"
 			rm -rf "${copy}"
 			cp -r "${FE}/${d}" "${copy}"
@@ -133,6 +135,15 @@ tree_hash() { tar -C "$1" -cf - . | sha256sum; }
 		# then `flatpak update --commit` moves it to the pin.
 		! grep -q -- "flatpak install.*--commit=" "${LOG}"
 		grep -q -- "flatpak update .*--commit=${rt} " "${LOG}"
+		# A frontend that draws with GL gets the Mesa extension of its runtime
+		# (bonito:kde run 45610703034: abort before the first frame). GTK 3
+		# of xfce draws with cairo.
+		gl="$(sed -n 's/^GL_COMMIT_x86_64=//p' "${FE}/${d}/pin.env")"
+		if [ "${d}" = xfce ]; then
+			! grep -q "Platform.GL.default" "${LOG}"
+		else
+			grep -q -- "flatpak update .*--commit=${gl} org.freedesktop.Platform.GL.default//25.08" "${LOG}"
+		fi
 		grep -q "FLATPAK_SYSTEM_DIR=${ROOT}/ostree/deploy/default/var/lib/flatpak" "${LOG}"
 		ov="${D}/var/lib/flatpak/overrides/${app}"
 		grep -qx 'filesystems=/run/systemd/io.systemd.SysInstall;/run/systemd/io.systemd.CryptEnroll;/run/systemd/io.systemd.Shutdown;/run/fisherman/io.tunaos.Fisherman;' "${ov}" ||
@@ -147,6 +158,9 @@ tree_hash() { tar -C "$1" -cf - . | sha256sum; }
 	grep -qx 'TUNA_USE_FISHERMAND=1' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerCosmic"
 	PATH="${SHIMS}:${PATH}" "${FE}/xfce/install.sh" "${ROOT}"
 	grep -qx 'BOOTC_INSTALLER_BACKEND=daemon' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerXfce"
+	# niri: no Qt title bar on the full screen installer (owner, tunaos.org guide).
+	PATH="${SHIMS}:${PATH}" "${FE}/niri/install.sh" "${ROOT}"
+	grep -qx 'QT_WAYLAND_DISABLE_WINDOWDECORATION=1' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerNiri"
 }
 
 @test "aarch64 uses its own digest and runtime commit" {
@@ -171,6 +185,19 @@ SH
 	PATH="${SHIMS}:${PATH}" run "${FE}/kde/install.sh" "${ROOT}"
 	[ "$status" -ne 0 ]
 	[[ $output == *"the pin says"* ]]
+}
+
+# flatpak build-bundle --oci (the workflow's frontend job) writes
+# "digest" : "..." with spaces; run 45817097398 stopped at "OCI layout holds
+# nothing" on that layout although it held the pinned digest.
+@test "a local layout in flatpak's JSON style is read" {
+	dig="$(sed -n 's/^OCI_DIGEST_x86_64=//p' "${FE}/cosmic/pin.env")"
+	oci="${BATS_TEST_TMPDIR}/oci-local"
+	mkdir -p "${oci}"
+	printf '{\n  "manifests" : [\n    {\n      "digest" : "%s",\n      "size" : 493\n    }\n  ]\n}' "${dig}" >"${oci}/index.json"
+	TUNA_FRONTEND_OCI_DIR="${oci}" PATH="${SHIMS}:${PATH}" run "${FE}/cosmic/install.sh" "${ROOT}"
+	[ "$status" -eq 0 ]
+	[[ $output != *"the pin says"* ]]
 }
 
 @test "xdg autostart runs the launcher and carries no OnlyShowIn" {
@@ -314,6 +341,119 @@ toml_ok() {
 	[ "$(cat "${R}/usr/share/niri/config.kdl")" = '// image default' ]
 }
 
+@test "niri: the live config gets a screen reader key, once" {
+	# The image default has no binds block (system_files/usr/share/niri/config.kdl).
+	stage niri
+	image greetd.service greetd
+	have niri-session
+	mkdir -p "${R}/usr/share/niri"
+	printf 'spawn-at-startup "waybar"\n' >"${R}/usr/share/niri/config.kdl"
+	hook niri
+	[ "$status" -eq 0 ]
+	hook niri
+	[ "$status" -eq 0 ]
+	c="${R}/var/home/liveuser/.config/niri/config.kdl"
+	[ "$(grep -c '^binds {' "$c")" -eq 1 ]
+	[ "$(grep -c 'Super+Alt+S' "$c")" -eq 1 ]
+	grep -q '"pkill -x orca || exec orca"; }$' "$c"
+}
+
+@test "niri: the live config skips the startup hotkey overlay, once" {
+	stage niri
+	image greetd.service greetd
+	have niri-session
+	mkdir -p "${R}/usr/share/niri"
+	printf 'spawn-at-startup "waybar"\n' >"${R}/usr/share/niri/config.kdl"
+	hook niri
+	[ "$status" -eq 0 ]
+	hook niri
+	[ "$status" -eq 0 ]
+	c="${R}/var/home/liveuser/.config/niri/config.kdl"
+	[ "$(grep -c '^hotkey-overlay {' "$c")" -eq 1 ]
+	[ "$(grep -A1 '^hotkey-overlay {' "$c" | grep -c 'skip-at-startup')" -eq 1 ]
+}
+
+@test "niri: the live user gets no DMS welcome window" {
+	# DMS opened "Welcome to Dux Modular Shell" over the installer (medium 45941517103).
+	stage niri
+	image greetd.service greetd
+	have niri-session
+	mkdir -p "${R}/usr/share/niri"
+	printf 'spawn-at-startup "waybar"\n' >"${R}/usr/share/niri/config.kdl"
+	hook niri
+	[ "$status" -eq 0 ]
+	[ -f "${R}/var/home/liveuser/.config/DankMaterialShell/.firstlaunch" ]
+	[ -f "${R}/var/home/liveuser/.config/dms/.firstlaunch" ]
+}
+
+@test "niri: the installer window opens full screen, no ring or border, one rule" {
+	stage niri
+	image greetd.service greetd
+	have niri-session
+	mkdir -p "${R}/usr/share/niri"
+	printf 'spawn-at-startup "waybar"\n' >"${R}/usr/share/niri/config.kdl"
+	hook niri
+	[ "$status" -eq 0 ]
+	hook niri
+	[ "$status" -eq 0 ]
+	c="${R}/var/home/liveuser/.config/niri/config.kdl"
+	[ "$(grep -c '^window-rule {' "$c")" -eq 1 ]
+	rule="$(sed -n '/^window-rule {/,/^}/p' "$c")"
+	grep -qF 'match app-id=r#"^org\.quickshell$"# title=r#" Installer$"#' <<<"${rule}"
+	grep -qF 'match app-id=r#"^org\.tunaos\.InstallerNiri$"#' <<<"${rule}"
+	grep -qx '    open-fullscreen true' <<<"${rule}"
+	grep -qx '    focus-ring { off; }' <<<"${rule}"
+	grep -qx '    border { off; }' <<<"${rule}"
+	[[ ${rule} != *open-maximized* ]]
+}
+
+@test "niri: a config with a hotkey-overlay node keeps it" {
+	stage niri
+	image greetd.service greetd
+	have niri-session
+	mkdir -p "${R}/var/home/liveuser/.config/niri" "${R}/usr/share/niri"
+	printf 'hotkey-overlay {\n    hide-not-bound\n}\n' >"${R}/var/home/liveuser/.config/niri/config.kdl"
+	printf '// image default\n' >"${R}/usr/share/niri/config.kdl"
+	hook niri
+	[ "$status" -eq 0 ]
+	c="${R}/var/home/liveuser/.config/niri/config.kdl"
+	[ "$(grep -c '^hotkey-overlay' "$c")" -eq 1 ]
+	run grep -q 'skip-at-startup' "$c"
+	[ "$status" -ne 0 ]
+}
+
+@test "niri: a config with a binds block gets the key inside it" {
+	stage niri
+	image greetd.service greetd
+	have niri-session
+	mkdir -p "${R}/var/home/liveuser/.config/niri" "${R}/usr/share/niri"
+	printf 'binds {\n    Mod+T { spawn "foot"; }\n}\n' >"${R}/var/home/liveuser/.config/niri/config.kdl"
+	printf '// image default\n' >"${R}/usr/share/niri/config.kdl"
+	hook niri
+	[ "$status" -eq 0 ]
+	c="${R}/var/home/liveuser/.config/niri/config.kdl"
+	[ "$(grep -c '^binds' "$c")" -eq 1 ]
+	[ "$(sed -n 2,3p "$c" | grep -c 'screen reader\|Super+Alt+S')" -eq 2 ]
+	grep -q 'Mod+T' "$c"
+	[ "$(stat -c %a "$c")" = 644 ]
+}
+
+@test "niri: a config that binds Super+Alt+S keeps its own key" {
+	# /etc/niri/config.kdl after tunaOS#5053 carries niri's default binds, and
+	# they bind Super+Alt+S to orca. niri refuses a key bound twice in a block.
+	stage niri
+	image greetd.service greetd
+	have niri-session
+	mkdir -p "${R}/etc/niri"
+	printf 'binds {\n    Super+Alt+S { spawn-sh "pkill orca || exec orca"; }\n}\n' >"${R}/etc/niri/config.kdl"
+	hook niri
+	[ "$status" -eq 0 ]
+	c="${R}/var/home/liveuser/.config/niri/config.kdl"
+	[ "$(grep -c 'Super+Alt+S' "$c")" -eq 1 ]
+	run grep -q 'live medium only: screen reader' "$c"
+	[ "$status" -ne 0 ]
+}
+
 @test "niri: no config anywhere stops the boot setup" {
 	stage niri
 	image greetd.service greetd
@@ -345,6 +485,78 @@ toml_ok() {
 	grep -q 'usermod -aG autologin liveuser' "${LOG}"
 	# greetd is installed but is not the display manager: leave it alone.
 	[ ! -e "${R}/etc/greetd/config.toml" ]
+}
+
+@test "xfce: the display of the live session stays on" {
+	# Run 45681331980 (usb-stuck.png): off after 15 minutes, the default of
+	# xfce4-power-manager. Falsification: each check fails without the block.
+	stage xfce
+	image lightdm.service /usr/sbin/lightdm
+	mkdir -p "${R}/usr/share/xsessions"
+	: >"${R}/usr/share/xsessions/xfce.desktop"
+	printf '#!/bin/sh\n' >"${SHIMS}/groupadd"
+	cp "${SHIMS}/groupadd" "${SHIMS}/usermod"
+	chmod +x "${SHIMS}/groupadd" "${SHIMS}/usermod"
+	hook xfce
+	[ "$status" -eq 0 ]
+	d="${R}/var/home/liveuser/.config/xfce4/xfconf/xfce-perchannel-xml"
+	python3 - "$d" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+def value(channel, *path):
+    node = ET.parse(f"{sys.argv[1]}/{channel}.xml").getroot()
+    assert node.get("name") == channel
+    for name in path:
+        node = next(p for p in node.findall("property") if p.get("name") == name)
+    return node.get("value")
+
+pm = "xfce4-power-manager"
+assert value(pm, pm, "dpms-enabled") == "false"
+assert value(pm, pm, "presentation-mode") == "true"
+assert value("xfce4-screensaver", "saver", "enabled") == "false"
+assert value("xfce4-screensaver", "lock", "enabled") == "false"
+PY
+	for t in BlankTime StandbyTime SuspendTime OffTime; do
+		grep -q "Option \"${t}\" \"0\"" "${R}/etc/X11/xorg.conf.d/90-medium-live-no-blank.conf"
+	done
+}
+
+@test "xfce: the live desktop shows no volume icons" {
+	# Run 45826184478: "root", "3.2 MB Volume", "26 GB Volume" (the medium) and
+	# "luks-root" (the target) on the live desktop, both lanes.
+	stage xfce
+	image lightdm.service /usr/sbin/lightdm
+	mkdir -p "${R}/usr/share/xsessions"
+	: >"${R}/usr/share/xsessions/xfce.desktop"
+	printf '#!/bin/sh\n' >"${SHIMS}/groupadd"
+	cp "${SHIMS}/groupadd" "${SHIMS}/usermod"
+	chmod +x "${SHIMS}/groupadd" "${SHIMS}/usermod"
+	hook xfce
+	[ "$status" -eq 0 ]
+	f="${R}/var/home/liveuser/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+	python3 - "$f" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+node = ET.parse(sys.argv[1]).getroot()
+assert node.get("name") == "xfce4-desktop"
+for name in ("desktop-icons", "file-icons", "show-removable"):
+    node = next(p for p in node.findall("property") if p.get("name") == name)
+assert node.get("type") == "bool" and node.get("value") == "false"
+PY
+}
+
+@test "cosmic: the display of the live session stays on" {
+	# cosmic-idle has 15 minutes as its default, and an install can be longer.
+	stage cosmic
+	image greetd.service greetd
+	have cosmic-session
+	hook cosmic
+	[ "$status" -eq 0 ]
+	for key in screen_off_time suspend_on_ac_time suspend_on_battery_time; do
+		[ "$(cat "${R}/var/home/liveuser/.config/cosmic/com.system76.CosmicIdle/v1/${key}")" = None ]
+	done
 }
 
 @test "xfce: LightDM with no xfce session file stops the boot setup" {
@@ -384,15 +596,18 @@ toml_ok() {
 	for d in cosmic niri xfce; do
 		stage "$d"
 		# A display manager with no rule for this desktop (GDM is the trap:
-		# AGENTS.md, "A detection default is a silent fallback").
-		image gdm.service /usr/bin/gdm
+		# AGENTS.md, "A detection default is a silent fallback"). XFCE has a
+		# GDM rule since Brussels (a GNOME OS base), so SDDM is its unknown one.
+		unknown=gdm.service
+		[[ $d != xfce ]] || unknown=sddm.service
+		image "${unknown}" "/usr/bin/${unknown%.service}"
 		have cosmic-session niri-session startxfce4
 		mkdir -p "${R}/usr/share/niri"
 		: >"${R}/usr/share/niri/config.kdl"
 		before="$(tree_hash "${R}")"
 		hook "$d"
 		[ "$status" -ne 0 ]
-		[[ $output == *"gdm.service"* ]]
+		[[ $output == *"${unknown}"* ]]
 		[ "$(tree_hash "${R}")" = "${before}" ]
 		# Masked.
 		ln -sf /dev/null "${R}/etc/systemd/system/display-manager.service"
@@ -493,4 +708,20 @@ toml_ok() {
 	PATH="${SHIMS}:${PATH}" run "${FE}/kde/install.sh" "${ROOT}"
 	[ "$status" -ne 0 ]
 	[[ $output == *"more than one candidate"* ]]
+}
+
+@test "xfce: GDM (Brussels) needs an xfwl4 or xfce session; medium-live-setup does the autologin" {
+	# brussels:xfce run 45905755933: GDM, no LightDM or greetd; the hook
+	# stopped the live setup and GDM started GNOME.
+	stage xfce
+	image gdm.service /usr/sbin/gdm
+	hook xfce
+	[ "$status" -ne 0 ]
+	[[ $output == *"no xfwl4 or xfce session"* ]]
+	mkdir -p "${R}/usr/share/wayland-sessions"
+	: >"${R}/usr/share/wayland-sessions/xfwl4.desktop"
+	hook xfce
+	[ "$status" -eq 0 ]
+	[[ $output == *"GDM autologin into /usr/share/wayland-sessions/xfwl4.desktop"* ]]
+	[ ! -e "${R}/etc/lightdm" ] && [ ! -e "${R}/etc/greetd/config.toml" ]
 }

@@ -418,11 +418,13 @@ mark = "https://tunaos.org/img/buildstream/tromso/tromso-logo.svg"
 availability = "Alpha · GHCR OCI reference"
 
 [[sibling_images]]
-id = "xfce-linux"
+id = "brussels"
 emoji = "🐭"
-description = "XFCE Linux (Brussels): XFCE Wayland on freedesktop-sdk (BuildStream)"
-image = "ghcr.io/tuna-os/xfce-linux"
-repo = "tuna-os/xfce-linux"
+description = "Brussels: XFCE Wayland (xfwl4) on freedesktop-sdk (BuildStream)"
+# ghcr.io/tuna-os/xfce-linux is the earlier name. It stays a same-digest
+# alias for installed systems (tuna-os/brussels docs/migration-brussels.md).
+image = "ghcr.io/tuna-os/brussels"
+repo = "tuna-os/brussels"
 workflow = "build-multirunner.yml"
 installer_tag = "latest"
 desktops = ["XFCE"]
@@ -438,6 +440,23 @@ repo = "tuna-os/athens"
 desktops = ["Pantheon"]
 mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"
 availability = "Experimental · local-only; no public image"
+
+# ── Disk-image variants ──────────────────────────────────────────────────────
+# Raw disk images that another project builds and releases. They are not OCI
+# images and not bootc: the TunaOS installer medium and the distro x desktop
+# cell counts do not include them. `desktops`, `releases` and `workflows` run
+# in parallel: desktop N is the release asset set `releases[N]` of `repo`, and
+# `workflows[N]` is the workflow that builds it on `branch`. The README reports
+# the latest conclusive run of each workflow. docs/UBUNTU-CORE-DESKTOP.md.
+[[disk_images]]
+id = "ubuntu-core-desktop"
+description = "Ubuntu Core Desktop 26: confined GNOME or KDE session on Ubuntu Core (snaps, dangerous-grade developer preview), built by Canonical"
+repo = "canonical/ubuntu-core-desktop"
+branch = "desktop/26"
+desktops = ["GNOME", "KDE"]
+releases = ["gnome-latest", "kde-latest"]
+workflows = ["build-image.yaml", "build-image-kde.yaml"]
+availability = "Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch, and does not install or publish it"
 
 # ── Tuna Desktop rollout ─────────────────────────────────────────────────────
 # tuna-os/tuna-desktop ADR 0008: every variant gets a `tuna` flavor, or is
@@ -2352,10 +2371,14 @@ build_qcow2 = false
 # ubuntu:resolute with main+universe+restricted+multiverse enabled: gala,
 # wingpanel, pantheon-session and switchboard all ABSENT, only `plank`
 # present). It comes solely from ppa:elementary-os/stable, which publishes
-# for **noble and jammy only** — nothing for resolute. grouper is Ubuntu
-# 26.04, so Pantheon cannot be installed there at any version today.
+# the full set for noble. For resolute it had only seven sources on
+# 2026-11-27 (gala, io.elementary.settings, granite7, elementary-icon-theme,
+# livechart2, pantheon-wayland-1, vala-language-server) and no wingpanel,
+# greeter, dock or files. grouper is Ubuntu 26.04, so the desktop cannot be
+# installed there today.
 #
-# Revisit collapsing this into grouper when elementary publishes for 26.04.
+# Revisit collapsing this into grouper when the PPA publishes the full set
+# for 26.04.
 [variants.gurnard]
 emoji = "🤖"
 schedule = "20 4 * * 3"
@@ -3130,8 +3153,17 @@ required = [
   "mesa-vulkan-drivers",
 ]
 optional = [
+  # A screen reader for COSMIC: cosmic-session starts orca when the at-spi
+  # status turns on (Super+Alt+S, the installer's first page). Optional:
+  # a repository without it must not stop the build.
+  "orca",
   "cosmic-edit",
   "cosmic-store",
+  # A command line for the clipboard (wl-copy, wl-paste), as the el10,
+  # zypper and pacman COSMIC lists have. The e2e harness reads the copied
+  # recovery key with wl-paste; without it the key falls back to OCR, which
+  # misread the CD key (runs 45925317913, 46200071843).
+  "wl-clipboard",
 ]
 
 # Desktop profiles -> generated manifests/desktops/<profile>.yaml via config.py
@@ -3187,6 +3219,8 @@ after_install = [
 
 [desktops.cosmic-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "cosmic-session",
   "cosmic-comp",
   "cosmic-greeter",
@@ -3228,6 +3262,8 @@ required = [
 
 [desktops.cosmic-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -3261,6 +3297,8 @@ after_install = [
 
 [desktops.cosmic.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "cosmic-session",
   "cosmic-comp",
   "cosmic-panel",
@@ -3343,9 +3381,15 @@ required = [
   "mesa-vulkan-drivers",
 ]
 optional = [
+  # A screen reader for COSMIC: cosmic-session starts orca when the at-spi
+  # status turns on (Super+Alt+S, the installer's first page). Optional:
+  # a repository without it must not stop the build.
+  "orca",
   "cosmic-wallpapers",
   "cosmic-edit",
   "cosmic-store",
+  # The clipboard command line (wl-paste); see package_groups.cosmic-fedora.
+  "wl-clipboard",
 ]
 
 [desktops.cosmic.packages.el10]
@@ -3384,6 +3428,10 @@ required = [
   "mesa-vulkan-drivers",
 ]
 optional = [
+  # A screen reader for COSMIC: cosmic-session starts orca when the at-spi
+  # status turns on (Super+Alt+S, the installer's first page). Optional:
+  # a repository without it must not stop the build.
+  "orca",
   "brightnessctl",
   "playerctl",
   "cosmic-edit",
@@ -3397,6 +3445,8 @@ priority = 10
 
 [desktops.cosmic.packages.zypper]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "cosmic-comp",
   "cosmic-session",
   "cosmic-settings-daemon",
@@ -3452,6 +3502,8 @@ after_install = [
 
 [desktops.gnome-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "gdm",
   # No installer creates an account: on the first boot GDM runs GNOME
   # Initial Setup, which does. Without it a fresh install has no user.
@@ -3501,6 +3553,8 @@ required = [
 
 [desktops.gnome-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -3528,6 +3582,8 @@ after_install = [
 
 [desktops.gnome-debian.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "gnome-core",
   # No installer creates an account: GDM's GNOME Initial Setup does, and
   # it needs real locales to offer a language and keyboard layout.
@@ -3586,6 +3642,8 @@ after_install = [
 
 [desktops.gnome.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "ubuntu-desktop-minimal",
   # No installer creates an account: GDM's GNOME Initial Setup does, and
   # it needs real locales to offer a language and keyboard layout.
@@ -3612,6 +3670,8 @@ include = [
   "gnome-fedora",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "gvfs-afp",
   "gvfs-archive",
 ]
@@ -3626,6 +3686,10 @@ exclude = [
 # package_groups.gnome-fedora) nor gvfs-afp/gvfs-archive (gvfs.spec on
 # rawhide obsoletes both since 1.61.1).
 [desktops.gnome.packages.rawhide]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+]
 include = [
   "gnome-fedora-core",
 ]
@@ -3637,6 +3701,10 @@ exclude = [
 ]
 
 [desktops.gnome.packages.hummingbird]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+]
 # Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
 required = ["alsa-sof-firmware", "alsa-firmware"]
 include = [
@@ -3703,6 +3771,8 @@ required = [
   "pinentry-gnome3",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "NetworkManager-openconnect-gnome",
   "NetworkManager-ssh-gnome",
   "NetworkManager-vpnc-gnome",
@@ -3898,6 +3968,8 @@ after_install = [
 
 [desktops.kde-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "plasma-desktop",
   "sddm",
   "dolphin",
@@ -3928,6 +4000,8 @@ required = [
 
 [desktops.kde-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -3960,6 +4034,8 @@ after_install = [
 
 [desktops.kde-debian.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "kde-plasma-desktop",
   "sddm",
   "dolphin",
@@ -4001,6 +4077,8 @@ after_install = [
 
 [desktops.kde.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "kde-plasma-desktop",
   "sddm",
   # Ubuntu splits SDDM's Breeze login theme out of plasma-desktop, and the
@@ -4019,6 +4097,10 @@ required = [
 ]
 
 [desktops.kde.packages.fedora]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+]
 groups = [
   "kde-desktop",
 ]
@@ -4075,6 +4157,8 @@ required = [
   "nvtop",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "input-remapper",
   "evtest",
   "libratbag-ratbagd",
@@ -4126,6 +4210,8 @@ exclude = [
   "PackageKit-command-not-found",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "kde-connect",
   "ksshaskpass",
   "ksystemlog",
@@ -4157,6 +4243,8 @@ optional_group = [
 
 [desktops.kde.packages.zypper]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "patterns-kde-kde",
   "patterns-kde-kde_plasma",
   "sddm",
@@ -4257,6 +4345,7 @@ versionlock = []
 after_install = [
   "tuna-flatpak-remote",
   "greetd-gtkgreet",
+  "niri-system-config",
   "flatpak-preinstall",
 ]
 
@@ -4264,6 +4353,8 @@ after_install = [
 
 [desktops.niri-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "niri",
   "greetd",
   "greetd-gtkgreet",
@@ -4303,6 +4394,8 @@ required = [
 
 [desktops.niri-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -4330,6 +4423,7 @@ after_install = [
   "tuna-flatpak-remote",
   "greetd-gtkgreet",
   "dms-qml-payload",
+  "niri-system-config",
   "flatpak-preinstall",
 ]
 
@@ -4364,6 +4458,8 @@ required = [
   "mesa-vulkan-drivers",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "polkit-gnome",
 ]
 
@@ -4388,6 +4484,10 @@ packages = [
 ]
 
 [desktops.niri.packages.el10]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+]
 required = [
   "xdg-desktop-portal-gnome",
   "xdg-desktop-portal-gtk",
@@ -4449,6 +4549,8 @@ options = "--enablerepo=copr:copr.fedorainfracloud.org:yselkowitz:cosmic-epel"
 
 [desktops.niri.packages.zypper]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "niri",
   "greetd",
   "gtkgreet",
@@ -4495,10 +4597,11 @@ required = [
 # pantheon-session and switchboard are all ABSENT; only `plank` exists. The
 # desktop comes exclusively from elementary's own PPA.
 #
-# That PPA publishes for **noble (24.04) and jammy (22.04) only** — there is
-# nothing for resolute (26.04). This is why Pantheon is a variant on a noble
-# base rather than a grouper flavour: grouper is Ubuntu 26.04, where this
-# desktop cannot be installed at all today.
+# That PPA publishes the full set for noble (24.04). For resolute (26.04) it
+# had only seven sources on 2026-11-27, with no wingpanel, greeter, dock or
+# files. This is why Pantheon is a variant on a noble base rather than a
+# grouper flavour: grouper is Ubuntu 26.04, where this desktop cannot be
+# installed today.
 #
 # Every package name below was verified published for noble via the Launchpad
 # API (getPublishedBinaries, exact_match, status=Published) rather than
@@ -4522,9 +4625,61 @@ after_install = [
 
 [desktops.pantheon.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "gala",
   "io.elementary.wingpanel",
   "wingpanel",
+  # The shell and what it shows. The image had gala, wingpanel and the greeter
+  # and nothing else: wingpanel logged "Unable to scan indicators folder
+  # /usr/lib/x86_64-linux-gnu/wingpanel" (no indicator packages), the dock
+  # logged 10x dock_app_system_add_app 'app_info != NULL' (none of its pinned
+  # launchers had a .desktop), and the stage 6 picture of gurnard:pantheon run
+  # 46122173243 was wallpaper plus a lone '+' (tunaOS#5149). elementary's own
+  # `elementary-desktop` meta Recommends all of these plus printers, hplip,
+  # fwupd and ~40 hunspell packages, so the shell-level meta and the named
+  # indicators are installed instead. Every name was read from the Packages
+  # index of ppa:elementary-os/stable for noble (amd64 and arm64, both present)
+  # on 2026-11-28; touchegg comes from noble universe.
+  #   pantheon-shell Depends: gala, io.elementary.dock, io.elementary.notifications,
+  #   io.elementary.wingpanel, pantheon-xsession-settings, touchegg.
+  #   elementary-desktop Recommends exactly these indicators + quick-settings.
+  "pantheon-shell",
+  "wingpanel-indicator-bluetooth",
+  # wingpanel-indicator-bluetooth needs the GSettings schema
+  # io.elementary.desktop.bluetooth, which io.elementary.bluetooth-daemon ships.
+  # Without it wingpanel dies on a fatal GLib-GIO-ERROR ("Settings schema ... is
+  # not installed", SIGTRAP) and is restarted every second: gurnard:pantheon
+  # run 46154695400 (no top bar). Reproduced headless in ubuntu:24.04 (Xvfb +
+  # gala + wingpanel): with the indicator alone it aborts, with the daemon it runs.
+  "io.elementary.bluetooth-daemon",
+  "wingpanel-indicator-datetime",
+  "wingpanel-indicator-keyboard",
+  "wingpanel-indicator-network",
+  "wingpanel-indicator-nightlight",
+  "wingpanel-indicator-notifications",
+  "wingpanel-indicator-power",
+  "wingpanel-indicator-sound",
+  "io.elementary.quick-settings",
+  # Icons, stylesheet, wallpapers, sounds, fonts (Depends/Recommends of
+  # elementary-artwork).
+  "elementary-artwork",
+  "io.elementary.settings",
+  # The dock's default launchers (io.elementary.dock gschema, `launchers`):
+  # files, epiphany, mail, tasks, calendar, music, videos, photos, appcenter
+  # (io.elementary.installer is pinned too and is not installed on purpose).
+  "pantheon-files",
+  "io.elementary.mail",
+  "io.elementary.tasks",
+  "maya-calendar",
+  "pantheon-photos",
+  # NOT installed on purpose: appcenter, org.gnome.epiphany, io.elementary.music
+  # and io.elementary.videos. They are flatpak stubs (no .desktop in the deb);
+  # the PPA's org.gnome.epiphany adds the system flatpak remote `appcenter`, and
+  # tunaos.toml configures only flathub and tuna-os, so verify-flatpak-remotes
+  # stops the build (Build Gurnard 46146029995). Ubuntu's epiphany-browser
+  # cannot be installed next to the PPA (libgranite-7-7, 46141782177). Their
+  # dock launchers stay empty until a flatpak install.
   "io.elementary.greeter",
   # The greeter's only account-creation path: with no user on the installed
   # disk, io.elementary.greeter 8.1.2 (src/MainWindow.vala load_users) runs
@@ -4532,6 +4687,11 @@ required = [
   # Without it the bundled installer (which creates no account) leaves a
   # system nobody can log in to.
   "io.elementary.initial-setup",
+  # The screen reader (standard line A6). It also brings gir1.2-atspi-2.0,
+  # which the installer e2e harness needs to read the pages: without it,
+  # gurnard:pantheon run 45826234346 stopped at stage 2 with "Namespace
+  # Atspi not available".
+  "orca",
   "pantheon-agent-polkit",
   "elementary-default-settings",
   "elementary-icon-theme",
@@ -4644,6 +4804,9 @@ required = [
   "noto-fonts-emoji",
   "ttf-dejavu",
   "ttf-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "noto-fonts-cjk",
 ]
 
 [desktops.tuna.packages.el10]
@@ -4653,6 +4816,10 @@ required = [
   "dbus-tools",
   "orca",
   "gdm",
+  # No installer page makes an account: on the first boot GDM runs GNOME
+  # Initial Setup, which does. It needs real locales for its language page.
+  "gnome-initial-setup",
+  "glibc-all-langpacks",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
@@ -4681,6 +4848,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.el10.repos]]
@@ -4700,6 +4870,11 @@ required = [
   "dbus-tools",
   "orca",
   "gdm",
+  # No installer page makes an account: on the first boot GDM runs GNOME
+  # Initial Setup, which does. It needs a real locale for its language page
+  # (bonito:tuna installer run 45755493549: no account, no locale).
+  "gnome-initial-setup",
+  "glibc-langpack-en",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
@@ -4729,6 +4904,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (bonito:tuna run 45996411588, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.fedora.repos]]
@@ -4785,6 +4963,9 @@ required = [
   "dbus-tools",
   "orca",
   "gdm",
+  # First-boot account creation through GDM, with a real locale.
+  "gnome-initial-setup",
+  "glibc-langpack-en",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
@@ -4815,6 +4996,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.eln.repos]]
@@ -4829,6 +5013,9 @@ required = [
   "dbus-tools",
   "orca",
   "gdm",
+  # First-boot account creation through GDM, with a real locale.
+  "gnome-initial-setup",
+  "glibc-langpack-en",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
@@ -4858,6 +5045,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.rawhide.repos]]
@@ -4877,6 +5067,8 @@ required = [
   "dbus-tools",
   "orca",
   "gdm",
+  # First-boot account creation through GDM (utah-packages builds it).
+  "gnome-initial-setup",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
@@ -4939,6 +5131,9 @@ required = [
   "tuna-desktop=1.0.0~beta.3-1",
   "orca",
   "gdm3",
+  # First-boot account creation through GDM, with real locales.
+  "gnome-initial-setup",
+  "locales-all",
   "gjs",
   "xwayland",
   "ibus",
@@ -4975,6 +5170,9 @@ required = [
   "fonts-noto-color-emoji",
   "fonts-dejavu-core",
   "fonts-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "fonts-noto-cjk",
 ]
 
 [[desktops.tuna.packages.apt.repos]]
@@ -5017,6 +5215,9 @@ required = [
   "tuna-desktop=1.0.0~beta.3-1",
   "orca",
   "gdm3",
+  # First-boot account creation through GDM, with real locales.
+  "gnome-initial-setup",
+  "locales-all",
   "gjs",
   "xwayland",
   "ibus",
@@ -5051,6 +5252,9 @@ required = [
   "fonts-noto-color-emoji",
   "fonts-dejavu-core",
   "fonts-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "fonts-noto-cjk",
 ]
 
 [[desktops.tuna.packages.noble.repos]]
@@ -5070,6 +5274,8 @@ required = [
   # Orca, the portal consent dialogs and the Tuna Desktop shell use that bus.
   "at-spi2-core",
   "gdm",
+  # First-boot account creation through GDM.
+  "gnome-initial-setup",
   "xwayland",
   "ibus",
   "gnome-shell",
@@ -5101,6 +5307,9 @@ required = [
   "google-noto-coloremoji-fonts",
   "dejavu-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "google-noto-sans-cjk-fonts",
 ]
 
 [[desktops.tuna.packages.zypper.repos]]
@@ -5138,6 +5347,8 @@ after_install = [
 
 [desktops.xfce-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4-session",
   "xfwm4",
   "xfce4-panel",
@@ -5177,6 +5388,8 @@ required = [
 
 [desktops.xfce-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -5207,6 +5420,8 @@ after_install = [
 
 [desktops.xfce-debian.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4",
   "xfce4-goodies",
   "lightdm",
@@ -5248,6 +5463,8 @@ required = [
   "xfce4-terminal",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4-wayland",
 ]
 
@@ -5277,6 +5494,8 @@ required = [
   "xfce4-terminal",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4-wayland",
 ]
 
@@ -5299,6 +5518,8 @@ required = [
   "xdg-user-dirs-gtk",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4-whiskermenu-plugin",
   "xfce4-clipman-plugin",
   "mousepad",
@@ -5320,6 +5541,8 @@ options = "--nobest --allowerasing"
 
 [desktops.xfce.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4",
   "xfce4-goodies",
   "gdm3",
@@ -5331,6 +5554,8 @@ required = [
 [desktops.xfce.packages.zypper]
 display_manager = "lightdm"
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "patterns-xfce-xfce",
   "patterns-xfce-xfce_basis",
   "lightdm",
@@ -5639,8 +5864,8 @@ name = "TunaOS"
 logo_url = "/wordmark.svg"
 favicon_url = "/favicon-32.png"
 homepage_url = "https://tunaos.org"
-documentation_url = "https://tunaos.org/download"
-support_url = "https://github.com/tuna-os"
+documentation_url = "https://tunaos.org/docs/intro"
+support_url = "https://github.com/tuna-os/tunaOS/discussions/categories/q-a"
 
 # Plain display text; accent_color is #RRGGBB, not arbitrary CSS.
 [iso_builder.presentation]
@@ -5656,9 +5881,10 @@ filename_prefix = "tunaos"
 
 # kind="leaf" plus exact variant:flavor:platform ID, or kind="none". A default
 # must be build-enabled in TOML AND admitted by the runtime catalog to select it.
+# The default is the Fedora (bonito) build of the first desktop (GNOME).
 [iso_builder.default_selection]
 kind = "leaf"
-leaf_id = "yellowfin:gnome:linux/amd64"
+leaf_id = "bonito:gnome:linux/amd64"
 
 # Ordered desktop IDs (optional default Flatpaks), not a new build matrix.
 [[iso_builder.desktops]]
@@ -5678,8 +5904,11 @@ id = "xfce"
 
 # default_path references a path ID; paths order questions, facets label allowed
 # values, recommendations suggest exact leaves. None bypass catalog/hardware gates.
+# No recommendations: every system is shown equally and the user picks a desktop
+# first (tuna-os/media-writer#10).
 [iso_builder.selection]
 default_path = "desktop-first"
+recommendations = []
 
 [[iso_builder.selection.paths]]
 id = "desktop-first"
@@ -5720,45 +5949,56 @@ id = "xfce"
 label = "XFCE"
 description = "A lightweight, traditional desktop."
 
+# Base labels name the distribution first; the TunaOS code name is small print
+# in the description (tuna-os/media-writer#9). Fedora is the default base.
 [[iso_builder.selection.facets]]
 id = "base"
 label = "Base"
 
 [[iso_builder.selection.facets.values]]
-id = "yellowfin"
-label = "Yellowfin (AlmaLinux Kitten 10)"
+id = "bonito"
+label = "Fedora 44"
+description = "Code name: Bonito"
 
 [[iso_builder.selection.facets.values]]
-id = "bonito"
-label = "Bonito (Fedora 44)"
+id = "yellowfin"
+label = "AlmaLinux Kitten 10"
+description = "Code name: Yellowfin"
 
 [[iso_builder.selection.facets.values]]
 id = "sailfin"
-label = "Sailfin (openSUSE Tumbleweed)"
+label = "openSUSE Tumbleweed"
+description = "Code name: Sailfin"
 
 [[iso_builder.selection.facets.values]]
 id = "flounder"
-label = "Flounder (Debian 13 Trixie)"
+label = "Debian 13 (Trixie)"
+description = "Code name: Flounder"
 
 [[iso_builder.selection.facets.values]]
 id = "grouper"
-label = "Grouper (Ubuntu 26.04)"
+label = "Ubuntu 26.04"
+description = "Code name: Grouper"
 
 [[iso_builder.selection.facets.values]]
 id = "marlin"
-label = "Marlin (Arch Linux)"
+label = "Arch Linux"
+description = "Code name: Marlin"
 
 [[iso_builder.selection.facets.values]]
 id = "skipjack"
-label = "Skipjack (CentOS Stream 10)"
+label = "CentOS Stream 10"
+description = "Code name: Skipjack"
 
 [[iso_builder.selection.facets.values]]
 id = "albacore"
-label = "Albacore (AlmaLinux 10)"
+label = "AlmaLinux 10"
+description = "Code name: Albacore"
 
 [[iso_builder.selection.facets.values]]
 id = "guppy"
-label = "Guppy (Gentoo, source-based)"
+label = "Gentoo (source-based)"
+description = "Code name: Guppy"
 
 [[iso_builder.selection.facets]]
 id = "edition"
@@ -5832,11 +6072,6 @@ label = "x86-64 v3"
 [[iso_builder.selection.facets.values]]
 id = "linux/arm64"
 label = "ARM64"
-
-[[iso_builder.selection.recommendations]]
-leaf_id = "yellowfin:gnome:linux/amd64"
-label = "Recommended starting point"
-reason = "The flagship base with the GNOME desktop. Check your target computer architecture before continuing."
 
 # Browser-selectable app lists: unique id/label, declared desktop IDs, HTTPS URL
 # and explicit format (brewfile or preinstall). Not native packages or a new
@@ -5913,23 +6148,45 @@ desktop = "none"
 # Image preinstall declarations, not proof of installed apps or remote identity.
 # config.py generate-flatpak-policy -> build_scripts/desktop/flatpak-preinstall.tsv
 # -> build_scripts/desktop/flatpak-preinstall.sh -> /usr/share/flatpak/preinstall.d.
-# schema_version=1; each app requires id and branch="stable" (only supported branch).
+# schema_version=1; each app requires id and branch, and may name a remote:
+# "flathub" (the default; branch "stable") or "tuna-os" (the project's own remote
+# below; branch "master", or "stable" for an app published that way). `flatpak
+# preinstall` installs a ref from whichever configured remote holds it, so the
+# remote names where the ref is published; the installer medium bakes from it.
 # common applies first, then desktop_additions for the logical desktop; duplicate
 # IDs across those scopes are rejected. No per-variant remove/override semantics.
 # Installation still depends on the image's Flatpak tooling and remote setup;
 # this table neither supplies remote credentials nor configures remote trust.
+# Every tuna-os app must be published for x86_64 and aarch64 on the branch
+# declared here: scripts/check-flatpak-remote-apps.py reads the live index.
 [flatpak_preinstall]
 schema_version = 1
 # .flatpakrepo of the project's own Flatpak remote, registered as `tuna-os` in
 # images that ship Tuna Desktop and in live ISOs. Empty registers no remote.
 remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"
+# The GTK Office Suite (tuna-os/gtk-office-suite): Letters, Tables and Decks,
+# on every desktop. Lifafa, its mail client, joins them once it is published to
+# the tuna-os remote.
 common = [
   { id = "io.github.kolunmi.Bazaar", branch = "stable" },
   { id = "org.mozilla.firefox", branch = "stable" },
+  { id = "org.tunaos.letters", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.tables", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },
 ]
 
+# Compass is Wayland-only ("X11 is not a target", tuna-os/compass README) and
+# its sandbox has no X11 socket, so it is declared for the Wayland desktops and
+# not for xfce and pantheon, whose images start X11 sessions by default.
 [flatpak_preinstall.desktop_additions]
-gnome = [{ id = "com.mattjakeman.ExtensionManager", branch = "stable" }]
+gnome = [
+  { id = "com.mattjakeman.ExtensionManager", branch = "stable" },
+  { id = "org.tunaos.compass", branch = "master", remote = "tuna-os" },
+]
+kde = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
+cosmic = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
+niri = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
+tuna = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 
 # Installer medium (tunaOS#4905, #4907, #4913). Every variant:flavor of the
 # matrix resolves to one medium row by rule in scripts/lib/installer_medium.py:
@@ -5939,11 +6196,17 @@ gnome = [{ id = "com.mattjakeman.ExtensionManager", branch = "stable" }]
 # bases use btrfs (ext4 only for a composefs image whose kernel lacks the
 # btrfs fs-verity fix). installer-medium/docs/cells.md is the generated table.
 # fisherman_ref is the tuna-os/fisherman dev head the medium builds `fishermand`
-# from (a static Go binary; docs/FISHERMAND.md there). Resolved 2026-11-25 with
-# `gh api repos/tuna-os/fisherman/commits/dev` (committed 2026-11-25T02:58:52Z).
-# This commit is fisherman#520, the real executor (Requirements, Probe,
-# Install, ConfigureTarget, Shutdown); the pin before it (54259aab) could not
-# install in real mode. Move it with a reviewed bump, never to a branch name.
+# from (a static Go binary; docs/FISHERMAND.md there). Resolved 2026-11-26 with
+# `gh api repos/tuna-os/fisherman/commits/dev`. It has the real executor
+# (fisherman#520), the btrfs fix (#527; run 45624212413), the saved recovery
+# key of a native frontend (#532; "io.systemd.System", run 45671929202), the
+# disk vendor of a virtio disk (#537), ConfigureTarget accessibility (#539),
+# the firmware boot entry named after the image (#541), the live locale,
+# keymap and time zone carried by SysInstall Run (#540; run 45690452449) and
+# no install with an empty LUKS passphrase (#543), whose finalize check tests
+# the keyslots only, not the LUKS2 tokens (#544; run 45820164130 failed every
+# install on #543 alone).
+# Move it with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
 # (merged 2026-10-30). The install toggles patch (systemd#44968, still open)
@@ -5956,7 +6219,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/fisherman.git"
-fisherman_ref = "2fc33965f294b4ceb3462c3b3877b1938ae77c5d"
+fisherman_ref = "4968eaae5d63d32b36c7d612cbe313c13bc39c09"
 chunk_bytes = 134217728
 headless = ["base"]
 
@@ -6026,6 +6289,18 @@ promoted = true
 cell = "bonito:xfce"
 promoted = true
 
+[[installer_medium.cells]]
+cell = "bonito:tuna"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "albacore:kde"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "gurnard:pantheon"
+promoted = true
+
 # Marlin GDM override from aa9810e9 (tunaOS#3438). The generated -arch
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.
@@ -6071,6 +6346,9 @@ required = [
   "noto-fonts-emoji",
   "ttf-dejavu",
   "ttf-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "noto-fonts-cjk",
 ]
 
 # Optional read-only search sources for reviewed complete targets; these do not
@@ -6088,7 +6366,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "0003122144fa6e7464d363b5290426ee0b938aea163fb9452e71ab5cc601b4d7"
+target_observation_sha256 = "29c5b5f522204a43a87e90354c95fc7ee4054d81ce3eb321c869728a3c43dd3d"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

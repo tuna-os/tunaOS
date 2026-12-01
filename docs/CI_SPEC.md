@@ -55,6 +55,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `gdm-paint-benchmark.yml` | post-merge | GDM Paint Benchmark | manual | — |
 | `generate-changelog-release.yml` | post-merge + scheduled | Generate Release | `05 11 * * *`, manual | — |
 | `ghcr-partial-pull-check.yml` | post-merge + scheduled | GHCR Partial-Pull Compatibility Canary | `30 8 * * 1`, manual | — |
+| `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | each PR, merge queue | — |
 | `graduation-check.yml` | post-merge + scheduled | Graduation Check | `0 7 * * 1`, manual | — |
 | `image-installer.yml` | PR-deterministic + post-merge | Image installer | each PR, manual, caller cadence | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
@@ -94,6 +95,8 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `ste.yml` | PR-deterministic + post-merge | Prose | each PR, manual | — |
 | `test.yml` | PR-deterministic + post-merge | `builds` | each PR, merge queue, push, manual | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
+| `ubuntu-core-desktop-image.yml` | post-merge | Ubuntu Core Desktop image | manual | — |
+| `ucd-pantheon-probe.yml` | post-merge | UCD Pantheon probe | manual | — |
 | `update-build-status.yml` | post-merge + scheduled | Update README build status | `30 13 * * *`, manual | — |
 | `validate-renovate.yaml` | PR-deterministic + post-merge | Validate Renovate Config | each PR, push | — |
 | `verify-asahi-one.yml` | PR-deterministic + post-merge + scheduled | Verify Asahi image (one) | caller cadence | — |
@@ -103,6 +106,34 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `weekly-qcow2-screenshots.yml` | post-merge + scheduled | Weekly QCOW2 Boot Screenshots | `0 20 * * 0`, manual | — |
 
 <!-- END GENERATED CI LANES -->
+
+## Merge queue and gates
+
+`main` takes changes only through the merge queue. Three checks must pass:
+`Lint`, `Unit Tests` and `gnome-setup series builds`.
+[`BRANCH-PROTECTION.md`](BRANCH-PROTECTION.md) has the ruleset as read on
+2026-11-29. Queue a pull request with `gh pr merge N --auto --merge`.
+
+Four kinds of gate stand between a change and a published image:
+
+- **The boot gate.** Corral installs the candidate image to a disk and boots it
+  under QEMU. The Gate job of `reusable-build-image.yml` runs it before
+  Promote. See [Boot gates](PIPELINE.md#boot-gates). Corral has no virgl
+  display, so the Gate does not schedule COSMIC, niri or `xfwl4` cells.
+- **The desktop contract.** The image prints markers on the serial console, and
+  the gate fails on a `FAIL` marker.
+- **The installer e2e.** `image-installer.yml` builds the hybrid medium. It
+  then runs the seven-stage install from a USB image and from a CD image. It
+  has no nightly schedule. A pull request with the label `run-installer-e2e` runs one
+  cell, and a dispatch runs any cell. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md)
+  describes it, including the hosted GPU path.
+- **The sibling and disk-image gates.** Brussels and Tromsø publish `latest`
+  without a boot gate (#5087). Ubuntu Core Desktop has a CI build and a boot
+  gate in `ubuntu-core-desktop-image.yml`, and nothing publishes it. See
+  [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md).
+
+[WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md) says which cells have passed the
+installer e2e, with run ids.
 
 ## Overview
 This specification defines the target design for the matrix-driven CI/CD pipeline

@@ -8,6 +8,7 @@ daemon so CI needs no Go; set FISHERMAND_BIN to a built fishermand to also
 check each socket answers for exactly its own interface.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -70,6 +71,112 @@ print(json.dumps(out))
 """
 
 
+def sysinstall(tmp_path):
+    """A merged medium sysext: the pinned systemd-repart is there."""
+    d = tmp_path / "medium-sysinstall"
+    d.mkdir(exist_ok=True)
+    (d / "systemd-repart").write_text("#!/bin/sh\n")
+    (d / "systemd-repart").chmod(0o755)
+    return d
+
+
+def _fake_mount(tmp_path, ok=True):
+    """A `mount` that lays the sysext tree where the wrapper mounts it."""
+    fake = tmp_path / "mount"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'echo "$@" >>' + str(tmp_path / "mount-calls") + "\n"
+        + ("" if ok else "exit 32\n")
+        + 'for last; do :; done\n'
+        'mkdir -p "$last/usr/libexec/medium-sysinstall" "$last/usr/lib64/medium-sysinstall"\n'
+        'printf "#!/bin/sh\\n" >"$last/usr/libexec/medium-sysinstall/systemd-repart"\n'
+        'chmod +x "$last/usr/libexec/medium-sysinstall/systemd-repart"\n'
+    )
+    fake.chmod(0o755)
+    return fake
+
+
+def _show_env(tmp_path):
+    """A daemon that records the environment the wrapper hands it."""
+    daemon = tmp_path / "fishermand"
+    daemon.write_text(f'#!/bin/sh\necho "$PATH" >{tmp_path}/path\necho "$LD_LIBRARY_PATH" >{tmp_path}/ldpath\n')
+    daemon.chmod(0o755)
+    return daemon
+
+
+def test_wrapper_refuses_to_start_without_the_medium_sysext(tmp_path):
+    # brussels:xfce (GNOME OS base): no pinned tools and no image to take them
+    # from, so the base's repart would partition and leave no TPM2 token.
+    r = subprocess.run(
+        [str(WRAPPER)],
+        env={**os.environ, "MEDIUM_FISHERMAND_BIN": "/bin/true",
+             "MEDIUM_SYSINSTALL_DIR": str(tmp_path / "absent"),
+             "MEDIUM_SYSEXT_MOUNT": str(tmp_path / "mnt"),
+             "MEDIUM_VAR_EXTENSIONS": str(tmp_path / "no-var"),
+             "MEDIUM_SYSROOT": str(tmp_path / "no-sysroot")},
+        capture_output=True, text=True,
+    )
+    assert r.returncode != 0
+    assert "no medium-sysinstall.raw was found" in r.stderr
+
+
+def test_wrapper_mounts_the_state_var_sysext_instead_of_merging_it(tmp_path):
+    # Composefs live boot (brussels:xfce, medium 46028616755): /var is the
+    # image's, the raw image is in the deployment's state var under /sysroot,
+    # and a sysext merge fails with "overlayfs: maximum fs stacking depth
+    # exceeded" (hosted run 46051990086). The wrapper mounts the squashfs and
+    # puts its tools first on PATH, its library next to them.
+    raw = tmp_path / "sysroot/state/os/default/var/lib/extensions/medium-sysinstall.raw"
+    raw.parent.mkdir(parents=True)
+    raw.write_bytes(b"x")
+    mnt = tmp_path / "mnt"
+    r = subprocess.run(
+        [str(WRAPPER)],
+        env={**os.environ, "MEDIUM_FISHERMAND_BIN": str(_show_env(tmp_path)),
+             "MEDIUM_MOUNT": str(_fake_mount(tmp_path)),
+             "MEDIUM_SYSINSTALL_DIR": str(tmp_path / "absent"),
+             "MEDIUM_SYSEXT_MOUNT": str(mnt),
+             "MEDIUM_VAR_EXTENSIONS": str(tmp_path / "no-var"),
+             "MEDIUM_SYSROOT": str(tmp_path / "sysroot")},
+        capture_output=True, text=True,
+    )
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "mount-calls").read_text().split() == ["-t", "squashfs", "-o", "ro,loop", str(raw), str(mnt)]
+    assert (tmp_path / "path").read_text().startswith(f"{mnt}/usr/libexec/medium-sysinstall:")
+    assert (tmp_path / "ldpath").read_text().strip() == f"{mnt}/usr/lib64/medium-sysinstall"
+
+
+def test_wrapper_stops_when_the_sysext_cannot_be_mounted(tmp_path):
+    raw = tmp_path / "var/medium-sysinstall.raw"
+    raw.parent.mkdir()
+    raw.write_bytes(b"x")
+    r = subprocess.run(
+        [str(WRAPPER)],
+        env={**os.environ, "MEDIUM_FISHERMAND_BIN": "/bin/true",
+             "MEDIUM_MOUNT": str(_fake_mount(tmp_path, ok=False)),
+             "MEDIUM_SYSINSTALL_DIR": str(tmp_path / "absent"),
+             "MEDIUM_SYSEXT_MOUNT": str(tmp_path / "mnt"),
+             "MEDIUM_VAR_EXTENSIONS": str(raw.parent),
+             "MEDIUM_SYSROOT": str(tmp_path / "no-sysroot")},
+        capture_output=True, text=True,
+    )
+    assert r.returncode != 0
+    assert "cannot mount" in r.stderr
+
+
+def test_wrapper_leaves_the_environment_alone_when_the_sysext_merged(tmp_path):
+    r = subprocess.run(
+        [str(WRAPPER)],
+        env={k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+        | {"MEDIUM_FISHERMAND_BIN": str(_show_env(tmp_path)),
+           "MEDIUM_SYSINSTALL_DIR": str(sysinstall(tmp_path))},
+        capture_output=True, text=True,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "medium-sysinstall-ext" not in (tmp_path / "path").read_text()
+    assert (tmp_path / "ldpath").read_text().strip() == ""
+
+
 def test_wrapper_orders_descriptors_by_name(tmp_path):
     fake = tmp_path / "fake-fishermand"
     fake.write_text(FAKE)
@@ -94,6 +201,7 @@ def test_wrapper_orders_descriptors_by_name(tmp_path):
         "LISTEN_FDS": "4",
         "LISTEN_FDNAMES": ":".join(names),
         "MEDIUM_FISHERMAND_BIN": str(fake),
+        "MEDIUM_SYSINSTALL_DIR": str(sysinstall(tmp_path)),
     }
     out = subprocess.run(
         [str(WRAPPER)], env=env, preexec_fn=place, capture_output=True, text=True, check=True, close_fds=False
@@ -107,7 +215,8 @@ def test_wrapper_orders_descriptors_by_name(tmp_path):
 def test_wrapper_rejects_bad_names(tmp_path, names):
     r = subprocess.run(
         [str(WRAPPER)],
-        env={**os.environ, "LISTEN_FDS": "4", "LISTEN_FDNAMES": names, "MEDIUM_FISHERMAND_BIN": "/bin/true"},
+        env={**os.environ, "LISTEN_FDS": "4", "LISTEN_FDNAMES": names, "MEDIUM_FISHERMAND_BIN": "/bin/true",
+             "MEDIUM_SYSINSTALL_DIR": str(sysinstall(tmp_path))},
         capture_output=True,
         text=True,
     )
@@ -218,13 +327,22 @@ def test_dispatcher_installs_gnome_setup_and_autostart(tmp_path, desktop):
         capture_output=True,
     )
     entry = (root / "etc/xdg/autostart/org.tunaos.installer-live.desktop").read_text()
-    assert "Exec=/usr/libexec/medium-live-installer --stamp org.gnome.Setup:SetupWindow:bus-name" in entry
+    assert "--stamp org.gnome.Setup:SetupWindow:bus-name" in entry
+    assert entry.count("\nExec=/usr/libexec/medium-live-installer ") == 1
     assert (root / "usr/libexec/medium-live-installer").stat().st_mode & 0o111
     assert (root / "usr/share/medium-live/stamp.d" / desktop).read_text().strip() == "launcher"
-    # What the medium must not carry: session units, the app-grid entry, gnome-setup's own polkit rule.
+    # What the medium must not carry: session units, gnome-setup's own polkit rule.
     assert not (root / "usr/lib/systemd/user/gnome-setup.service").exists()
-    assert not (root / "usr/share/applications/org.gnome.Setup.desktop").exists()
     assert not (root / "usr/share/polkit-1/rules.d/20-gnome-setup.rules").exists()
+    # The Shell finds the icon of the running installer through the desktop file
+    # of its app id: with none, the dock showed a placeholder (bonito:tuna). The
+    # entry replaces upstream's "Setup" and is on the payload list.
+    app = (root / "usr/share/applications/org.gnome.Setup.desktop").read_text()
+    assert "\nName=Install " in app and "\nIcon=/usr/share/icons/hicolor/scalable/apps/org.gnome.Setup.svg\n" in app
+    assert "\nStartupWMClass=org.gnome.Setup\n" in app
+    assert "\nExec=/usr/libexec/medium-live-gnome-setup\n" in app
+    listed = (root / f"usr/share/medium-live/payload.d/{desktop}.list").read_text().splitlines()
+    assert "/usr/share/applications/org.gnome.Setup.desktop" in listed
     pages = (root / "usr/lib/gnome-setup/pages.conf").read_text()
     assert "post-install-unit=medium-install-post@.service" in pages
     # The group selects the session language, so Next sets it in localed.
@@ -232,9 +350,20 @@ def test_dispatcher_installs_gnome_setup_and_autostart(tmp_path, desktop):
     lst = (root / f"usr/share/medium-live/payload.d/{desktop}.list").read_text().split()
     assert "/etc/xdg/autostart/org.tunaos.installer-live.desktop" in lst
     assert "/usr/bin/gnome-setup" in lst
+    # Every launcher starts gnome-setup with the live language (tunaOS#5064).
+    wrapper = root / "usr/libexec/medium-live-gnome-setup"
+    assert wrapper.stat().st_mode & 0o111
+    assert "/usr/libexec/medium-live-gnome-setup" in lst
+    launcher = root / f"usr/libexec/medium-live-installer-{'pantheon' if desktop == 'pantheon' else 'gnome'}"
+    assert launcher.read_text().rstrip().endswith('exec /usr/libexec/medium-live-gnome-setup "$@"')
     assert len(lst) == len(set(lst))
     if desktop == "pantheon":
         assert (root / "usr/lib/medium-live/live-setup.d/50-pantheon-autologin").stat().st_mode & 0o111
+        # The installed login starts the X11 session: lightdm's own default is
+        # pantheon-wayland, which ends at once without a GPU (run 46120510316).
+        dropin = root / "etc/lightdm/lightdm.conf.d/60-tunaos-pantheon-x11.conf"
+        assert "\n[Seat:*]\nuser-session=pantheon\n" in dropin.read_text()
+        assert "/etc/lightdm/lightdm.conf.d/60-tunaos-pantheon-x11.conf" in lst
         # The launcher keeps the machine awake and unlocked mid-install.
         launcher = root / "usr/libexec/medium-live-installer-pantheon"
         assert launcher.stat().st_mode & 0o111
@@ -245,6 +374,21 @@ def test_dispatcher_installs_gnome_setup_and_autostart(tmp_path, desktop):
         assert "/usr/libexec/medium-live-installer-gnome" in lst
         assert (root / "usr/lib/medium-live/desktop").read_text().strip() == desktop
         assert not (root / "usr/share/medium-live/payload.d/gnome.list").exists() or desktop == "gnome"
+    unit = root / "usr/lib/systemd/user/medium-live-installer-tuna.service"
+    if desktop == "tuna":
+        # tuna-session runs no XDG autostart: a user unit starts the launcher,
+        # and both start paths use --once.
+        assert "Exec=/usr/libexec/medium-live-installer --once --stamp " in entry
+        text = unit.read_text()
+        assert "ExecStart=/usr/libexec/medium-live-installer --once --stamp org.gnome.Setup:SetupWindow:bus-name" in text
+        assert "ConditionKernelCommandLine=tunaos.live" in text
+        drop = root / "usr/lib/systemd/user/tuna-session.target.d/50-medium-live-installer.conf"
+        assert "Wants=medium-live-installer-tuna.service" in drop.read_text()
+        assert "/usr/lib/systemd/user/medium-live-installer-tuna.service" in lst
+        assert "/usr/lib/systemd/user/tuna-session.target.d/50-medium-live-installer.conf" in lst
+    else:
+        assert not unit.exists()
+        assert "--once" not in entry
 
 
 @pytest.mark.parametrize("bad", ["", "plasma", "GNOME", "base", "../x"])
@@ -324,3 +468,37 @@ def test_launcher_writes_the_stamp_without_a_bus_name(tmp_path):
     stamp = dict(l.split("=", 1) for l in (run / "tuna-installer-ready").read_text().splitlines())
     assert stamp["app_id"] == "org.x.App" and stamp["window"] == "Win" and stamp["signal"] == "gtk-map"
     assert stamp["page"] == "unknown"
+
+
+@pytest.mark.parametrize("desktop", ["gnome", "tuna", "pantheon"])
+def test_the_live_installer_icon_is_the_fish_emoji(tmp_path, desktop):
+    """bonito:tuna live session: the dock showed gnome-setup's blue diamond with a
+    gear. Owner decision: one application icon, the Noto Emoji fish (U+1F41F)."""
+    root = tmp_path / "root"
+    root.mkdir()
+    subprocess.run(
+        [str(DISPATCH), desktop, str(root)],
+        env={**os.environ, "MEDIUM_PAYLOAD": str(fake_gnome_payload(tmp_path))},
+        check=True,
+        capture_output=True,
+    )
+    theme = root / "usr/share/icons/hicolor"
+    source = MEDIUM / "frontends/gnome/app-icon"
+    assert (theme / "scalable/apps/org.gnome.Setup.svg").read_bytes() == (source / "fish.svg").read_bytes()
+    assert (theme / "symbolic/apps/org.gnome.Setup-symbolic.svg").is_file()
+    for size in (16, 22, 24, 32, 48, 64, 128, 256, 512):
+        png = (theme / f"{size}x{size}/apps/org.gnome.Setup.png").read_bytes()
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert int.from_bytes(png[16:20], "big") == size
+    listed = (root / f"usr/share/medium-live/payload.d/{desktop}.list").read_text().splitlines()
+    assert "/usr/share/icons/hicolor/scalable/apps/org.gnome.Setup.svg" in listed
+    assert "/usr/share/licenses/tunaos-installer-icon/LICENSE-noto-emoji-images-Apache-2.0" in listed
+    # The old marks are gone: no blue diamond and no teal master mark.
+    assert b"TunaOS master mark" not in (theme / "scalable/apps/org.gnome.Setup.svg").read_bytes()
+
+
+def test_the_vendored_icon_matches_its_digests():
+    source = MEDIUM / "frontends/gnome/app-icon"
+    for line in (source / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        assert hashlib.sha256((source / name).read_bytes()).hexdigest() == digest, name
