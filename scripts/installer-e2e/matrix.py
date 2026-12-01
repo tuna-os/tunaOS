@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Matrix rows for image-installer.yml: the promoted medium cells, or one cell by name.
 
-Usage: scripts/installer-e2e/matrix.py [--cell VARIANT:FLAVOR | --supported]
+Usage: scripts/installer-e2e/matrix.py [--cell VARIANT:FLAVOR | --supported | --grid]
 
 Reads the resolved cells of scripts/lib/installer_medium.py. With no option
 the rows are the promoted cells, which is the nightly. `--cell` takes any
 supported cell, promoted or not, and fails with the resolver's reason for an
 unverified or headless one, and with a plain reason for a cell that builds
 for arm64 only: the workflow has no arm64 lane. `--supported` lists every
-supported cell. The
+supported cell. `--grid` lists the cells of the tunaos.org compatibility
+grid: every supported amd64 cell whose flavor is a plain desktop, without
+a hardware suffix (-nvidia, -hwe, -asahi and so on), which a VM cannot
+test. The scheduled run uses it. The
 desktop decides the input path, not the flavor: cosmic and niri have no
 tested AT-SPI tree, so cosmic-nvidia uses the QEMU-key plus OCR fallback
 (scripts/installer-e2e/ocr_fallback.py) as cosmic does. Prints
@@ -110,11 +113,18 @@ def rows(cells, variants=None):
     return out
 
 
+def is_grid_cell(cell):
+    """True for a plain-desktop cell that boots on the amd64 runner."""
+    flavor = cell["cell"].partition(":")[2]
+    return "-" not in flavor and "amd64" in cell["architectures"]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--cell", default="", help="one supported cell, promoted or not")
     group.add_argument("--supported", action="store_true", help="every supported cell")
+    group.add_argument("--grid", action="store_true", help="the plain-desktop amd64 cells of the website grid")
     args = parser.parse_args(argv)
     policy = load_policy()
     with open(ROOT / "tunaos.toml", "rb") as handle:
@@ -129,7 +139,9 @@ def main(argv=None):
                     "image-installer.yml has no arm64 lane"
                 )
         else:
-            selected = policy.cells(primary, promoted_only=not args.supported)
+            selected = policy.cells(primary, promoted_only=not (args.supported or args.grid))
+            if args.grid:
+                selected = [cell for cell in selected if is_grid_cell(cell)]
     except policy.MediumError as error:
         print(f"matrix: {error}", file=sys.stderr)
         return 1

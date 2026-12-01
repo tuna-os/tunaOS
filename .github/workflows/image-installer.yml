@@ -74,7 +74,7 @@ on:
   workflow_dispatch:
     inputs:
       cell:
-        description: "One supported variant:flavor cell (empty runs every promoted cell)"
+        description: "One supported variant:flavor cell, or 'grid' for every grid cell (empty runs every promoted cell)"
         required: false
         default: ""
         type: string
@@ -119,13 +119,12 @@ on:
       - installer-medium/**
       - .github/workflows/image-installer.yml
       - tunaos.toml
-  # TODO(#4910): enable the nightly after the first green workflow_dispatch and
-  # the owner's go-ahead, then list "Image installer" again in the `workflows:`
-  # of scheduled-failure-alert.yml (tests/test_scheduled_failure_alert.py
-  # demands both together).
-  # schedule:
-  #   # Nightly, after the testing build and Post-Testing E2E settle.
-  #   - cron: "23 6 * * *"
+  # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
+  # the testing build and Post-Testing E2E settle. The owner asked for it on
+  # 2026-12-01 (#4910). It only tests: a scheduled run never publishes.
+  # tunaos.org reads the records of these runs to colour the grid.
+  schedule:
+    - cron: "23 6 * * *"
 
 permissions: {}
 
@@ -165,13 +164,15 @@ jobs:
         env:
           # A labelled pull request runs one canary cell, not every promoted
           # cell: ten six-hour jobs per push is not a review aid.
-          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || '' }}
+          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'grid') || '' }}
         run: |
           set -euo pipefail
           # Empty input: the promoted cells. A named cell: any supported cell
           # of the resolver, promoted or not; matrix.py prints why an
           # unverified or headless cell cannot run.
-          if [[ -n "$CELL_FILTER" ]]; then
+          if [[ "$CELL_FILTER" == "grid" ]]; then
+            matrix=$(python3 scripts/installer-e2e/matrix.py --grid)
+          elif [[ -n "$CELL_FILTER" ]]; then
             matrix=$(python3 scripts/installer-e2e/matrix.py --cell "$CELL_FILTER") \
               || { echo "::error::no supported cell $CELL_FILTER (installer-medium/docs/cells.md)"; exit 1; }
           else
@@ -194,6 +195,9 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
+      # The grid is ~50 cells of 1-2 h each. Leave hosted runners for the
+      # rest of the organisation.
+      max-parallel: 10
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     env:
       CELL: ${{ matrix.cell }}
@@ -202,12 +206,12 @@ jobs:
       CELL_INPUT: ${{ matrix.input }}
       CELL_GPU: ${{ matrix.gpu }}
       WORK: /mnt/image-installer
-      # Dispatch publishes only when asked; a pull request never does. The
-      # (disabled) nightly will publish once it is enabled.
+      # Dispatch publishes only when asked; a pull request and the nightly
+      # never do (the nightly is a test of the grid, not a release).
       # A called run (tunaos_ref set) publishes only when the caller asks.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published.
-      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.publish || (github.event_name == 'schedule' && !inputs.tunaos_ref)) }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}

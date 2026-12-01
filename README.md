@@ -102,7 +102,7 @@ What we have not proven:
 - Every cell that the list above does not name has no complete run.
 - Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
 - Ubuntu Core Desktop has a CI build and a boot gate. TunaOS does not install it or publish it.
-- The nightly installer run is off. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
+- The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
 ## Live build matrix
 

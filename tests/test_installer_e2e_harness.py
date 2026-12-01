@@ -372,6 +372,32 @@ def test_no_kvm_forces_tcg_even_when_kvm_is_usable(monkeypatch):
     assert cmd[cmd.index("-accel") + 1] == "tcg"
 
 
+def test_matrix_grid_lists_plain_desktop_amd64_cells():
+    proc = subprocess.run(
+        [sys.executable, str(E2E / "matrix.py"), "--grid"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    cells = {row["cell"] for row in json.loads(proc.stdout)["include"]}
+    supported = subprocess.run(
+        [sys.executable, str(E2E / "matrix.py"), "--supported"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    every = {row["cell"] for row in json.loads(supported.stdout)["include"]}
+    # Every promoted plain cell is in the grid, unpromoted plain cells too.
+    assert {"albacore:gnome", "bonito:kde", "tromso:kde", "gurnard:pantheon"} <= cells
+    assert cells < every
+    # A hardware suffix is not a grid column: a VM cannot test it.
+    assert not any("-" in cell.partition(":")[2] for cell in cells)
+    assert {"bonito:gnome-nvidia", "albacore:kde-hwe"} <= every - cells
+
+
 def test_matrix_marks_gpu_cells_for_the_virgl_path():
     matrix_mod = load("matrix")
     assert matrix_mod.gpu_for("cosmic") and matrix_mod.gpu_for("niri")
