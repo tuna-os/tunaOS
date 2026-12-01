@@ -47,9 +47,9 @@ def expected_set(policy_path: Path, desktop: str) -> dict[str, str]:
         if not line or line.startswith("#"):
             continue
         fields = line.split("\t")
-        if len(fields) != 3:
-            raise InputError(f"{policy_path}:{number}: expected scope, app ID, branch")
-        scope, app, branch = fields
+        if len(fields) != 4:
+            raise InputError(f"{policy_path}:{number}: expected scope, app ID, branch, remote")
+        scope, app, branch, _remote = fields
         if scope in ("*", desktop):
             apps[app] = branch
     return apps

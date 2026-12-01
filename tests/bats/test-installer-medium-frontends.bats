@@ -158,6 +158,9 @@ tree_hash() { tar -C "$1" -cf - . | sha256sum; }
 	grep -qx 'TUNA_USE_FISHERMAND=1' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerCosmic"
 	PATH="${SHIMS}:${PATH}" "${FE}/xfce/install.sh" "${ROOT}"
 	grep -qx 'BOOTC_INSTALLER_BACKEND=daemon' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerXfce"
+	# niri: no Qt title bar on the full screen installer (owner, tunaos.org guide).
+	PATH="${SHIMS}:${PATH}" "${FE}/niri/install.sh" "${ROOT}"
+	grep -qx 'QT_WAYLAND_DISABLE_WINDOWDECORATION=1' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerNiri"
 }
 
 @test "aarch64 uses its own digest and runtime commit" {
@@ -380,9 +383,10 @@ toml_ok() {
 	hook niri
 	[ "$status" -eq 0 ]
 	[ -f "${R}/var/home/liveuser/.config/DankMaterialShell/.firstlaunch" ]
+	[ -f "${R}/var/home/liveuser/.config/dms/.firstlaunch" ]
 }
 
-@test "niri: the installer window opens maximized, one rule" {
+@test "niri: the installer window opens full screen, no ring or border, one rule" {
 	stage niri
 	image greetd.service greetd
 	have niri-session
@@ -397,7 +401,10 @@ toml_ok() {
 	rule="$(sed -n '/^window-rule {/,/^}/p' "$c")"
 	grep -qF 'match app-id=r#"^org\.quickshell$"# title=r#" Installer$"#' <<<"${rule}"
 	grep -qF 'match app-id=r#"^org\.tunaos\.InstallerNiri$"#' <<<"${rule}"
-	grep -qx '    open-maximized true' <<<"${rule}"
+	grep -qx '    open-fullscreen true' <<<"${rule}"
+	grep -qx '    focus-ring { off; }' <<<"${rule}"
+	grep -qx '    border { off; }' <<<"${rule}"
+	[[ ${rule} != *open-maximized* ]]
 }
 
 @test "niri: a config with a hotkey-overlay node keeps it" {

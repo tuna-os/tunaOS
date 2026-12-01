@@ -5,7 +5,8 @@
 #
 # TARGET is the mounted medium root, or a disk image to loop-mount (CI).
 # Installs and DEPLOYS exactly the [flatpak_preinstall] table from tunaos.toml
-# for the cell's desktop (common plus its desktop_additions) into the medium's
+# for the cell's desktop (common plus its desktop_additions), each app from the
+# remote the table names (Flathub, or the project's tuna-os remote), into the medium's
 # /var/lib/flatpak, so the apps run in the live session and on the installed
 # system without a first-boot step. Then runs scripts/check-flatpak-medium.py
 # against the store itself (flatpak list), not the list this script read, so
@@ -40,12 +41,27 @@ root = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 for app in c.flatpak_policy().apps(c.load(root / "tunaos.toml"), sys.argv[2]):
-    print(app["id"] + " " + app["branch"])' "${ROOT}" "${DESKTOP}"
+    print(app["id"] + " " + app["branch"] + " " + app["remote"])' "${ROOT}" "${DESKTOP}"
+}
+
+# The tuna-os remote of [flatpak_preinstall] remote_url, for the apps that name
+# it (the GTK Office Suite, Compass): Flathub does not carry them. Empty when
+# the project runs no remote, which the policy rejects for any app that needs it.
+tuna_remote_url() {
+	python3 -c 'import importlib.util,sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
+print(c.load(root / "tunaos.toml")["flatpak_preinstall"].get("remote_url", ""))' "${ROOT}"
 }
 
 echo "flatpak: bake $(apps | wc -l) apps for ${DESKTOP} into the /var/lib/flatpak of ${TARGET}"
 if [[ "${DRY_RUN}" = "--dry-run" ]]; then
-	apps | sed 's/^/flatpak install --system --noninteractive --no-related /'
+	while read -r id branch remote; do
+		[[ -n "${id}" ]] || continue
+		echo "flatpak install --system --noninteractive --no-related ${remote} ${id}//${branch}"
+	done < <(apps)
 	echo "check-flatpak-medium.py --desktop ${DESKTOP} --installer ${INSTALLER} --store <root>/var/lib/flatpak (dry run)"
 	exit 0
 fi
@@ -84,10 +100,20 @@ export FLATPAK_SYSTEM_DIR="${var_lib}"
 REMOTE="${MEDIUM_FLATPAK_REMOTE:-flathub}"
 REMOTE_URL="${MEDIUM_FLATPAK_REMOTE_URL:-https://dl.flathub.org/repo/flathub.flatpakrepo}"
 flatpak remote-add --system --if-not-exists "${REMOTE}" "${REMOTE_URL}"
-while read -r id branch; do
+if apps | grep -q ' tuna-os$'; then
+	TUNA_URL="${MEDIUM_TUNA_REMOTE_URL:-$(tuna_remote_url)}"
+	[[ -n "${TUNA_URL}" ]] || {
+		echo "flatpak: an app is declared on the tuna-os remote but flatpak_preinstall.remote_url is empty" >&2
+		exit 1
+	}
+	flatpak remote-add --system --if-not-exists tuna-os "${TUNA_URL}"
+fi
+while read -r id branch remote; do
 	[[ -n "${id}" ]] || continue
+	# flathub is MEDIUM_FLATPAK_REMOTE (a test medium may name its own).
+	[[ "${remote}" == flathub ]] && remote="${REMOTE}"
 	flatpak install --system --noninteractive --no-related \
-		"${REMOTE}" "${id}"//"${branch}"
+		"${remote}" "${id}"//"${branch}"
 done < <(apps)
 # The native frontend's Flatpak is in the same store (install-frontend.sh,
 # pinned by its pin.env): not part of the [flatpak_preinstall] set.

@@ -1167,7 +1167,16 @@ if [[ "$mode" == --runtime ]]; then
 		report_fail "dm_mismatch dm=${dm_id:-unknown} expected=${dm_pattern}"
 	fi
 	if [[ "$ok" -eq 1 ]]; then
-		echo "TUNAOS_DESKTOP_CONTRACT_OK desktop=$desktop experience=$experience" | tee /dev/ttyS0 2>/dev/null || true
+		# e2e_checks= tells the E2E harness whether this image has the checks
+		# unit (build_scripts/install-e2e-runtime-checks.sh). That unit runs
+		# only on a boot with tunaos.e2e, so a harness boot of an image that has
+		# it must also print TUNAOS_INSTALL_CHECKS_RESULT. scripts/iso-e2e.sh
+		# fails on `installed` with no RESULT line: a credential that no longer
+		# reaches the guest is a dead gate, not a skip (tunaOS#5193).
+		e2e_checks=absent
+		[[ -f "${TUNAOS_VERIFY_ROOT:-}/usr/lib/systemd/system/tunaos-e2e-runtime-checks.service" ]] &&
+			e2e_checks=installed
+		echo "TUNAOS_DESKTOP_CONTRACT_OK desktop=$desktop experience=$experience e2e_checks=$e2e_checks" | tee /dev/ttyS0 2>/dev/null || true
 	fi
 	# Always emit a final summary marker (OK or FAIL) so the gate has a
 	# deterministic signal regardless of which individual reason fired.
@@ -1364,10 +1373,15 @@ else
 		_fp_policy=/usr/share/flatpak/tunaos-preinstall-policy.tsv
 		require_glob "$_fp_policy"
 		_fp_apps=()
-		while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch; do
+		while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch _fp_remote; do
 			[[ "$_fp_scope" == '#'* || -z "$_fp_scope" ]] && continue
 			if [[ "$_fp_scope" == '*' || "$_fp_scope" == "$desktop" ]]; then
 				_fp_apps+=("${_fp_app}:${_fp_branch}")
+				# An app published on the tuna-os remote installs only if that
+				# remote is registered system-wide (tuna-flatpak-remote.sh).
+				if [[ "$_fp_remote" == tuna-os ]]; then
+					require_glob '/etc/flatpak/remotes.d/tuna-os.flatpakrepo'
+				fi
 			fi
 		done <"$_fp_policy"
 		if [[ ${#_fp_apps[@]} -gt 0 ]]; then

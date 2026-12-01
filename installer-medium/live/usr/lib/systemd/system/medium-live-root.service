@@ -45,6 +45,13 @@ ExecStartPost=/bin/sh -c 'if [ -d /run/medium-live/composefs ]; then mount --bin
 # (run 45685963676). The overlay has its own copy of the flag.
 ExecStartPost=-/bin/sh -c 'for d in /sysroot/ostree/deploy/*/deploy/*.?; do [ -d "$d" ] && chattr -i "$d"; done'
 ExecStartPost=/bin/sh -c 'mkdir -p /run/systemd/relabel-extra.d && printf "/\n/etc\n" >/run/systemd/relabel-extra.d/medium-live.relabel'
+# systemd-volatile-root leaves /run/systemd/volatile-root behind, and bootc's
+# initramfs-setup creates that same symlink in its GPT workaround. Releases up to
+# 1.15.2 (openSUSE Tumbleweed) fail on the existing link and the initrd drops to
+# the emergency shell: "initramfs-setup: Error: GPT workaround / Caused by: File
+# exists (os error 17)" (sailfin:tuna run 46226800942, tunaOS#5178). Remove it so
+# setup-root makes it; newer bootc accepts either state.
+ExecStartPost=-/bin/rm -f /run/systemd/volatile-root
 # The size of the room, on the console (albacore:kde run 45986427250 printed
 # garbage here: systemd expands %S, %b, %f, %c and %d in an Exec line, so the
 # statfs format needs %%). statfs of an overlay is that of its upper layer.

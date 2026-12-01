@@ -26,10 +26,35 @@ if [[ -f "${_nsc_src}" ]]; then
 		install -d -m 0755 "${_nsc_root}/etc/systemd/user/graphical-session.target.wants"
 		ln -sf /usr/lib/systemd/user/dms.service \
 			"${_nsc_root}/etc/systemd/user/graphical-session.target.wants/dms.service"
-		echo "niri-system-config: ${_nsc_dst} without the session-shell lines; dms.service on for every user"
+		# No "Welcome to Dux Modular Shell" window at a new user's first
+		# login: DMS's FirstLaunchService skips it when its .firstlaunch
+		# marker exists (the live session does the same, tunaOS#5099). It
+		# covered the installed desktop (bonito:niri run 46185028574,
+		# usb-5-login.png). useradd -m copies /etc/skel into the home that the
+		# installer makes. DMS reads ~/.config/DankMaterialShell/; its newer
+		# releases read ~/.config/dms/ (dux-shell FirstLaunchService.qml).
+		install -D -m 0644 /dev/null "${_nsc_root}/etc/skel/.config/DankMaterialShell/.firstlaunch"
+		install -D -m 0644 /dev/null "${_nsc_root}/etc/skel/.config/dms/.firstlaunch"
+		echo "niri-system-config: ${_nsc_dst} without the session-shell lines; dms.service on for every user; no DMS welcome window"
 	else
 		echo "niri-system-config: ${_nsc_dst} from ${_nsc_src}"
 	fi
+	# The keys without a modal at login: an app launcher entry "Keyboard
+	# Shortcuts". It opens DMS's cheatsheet where DMS has one (`dms ipc call
+	# keybinds toggle niri`), else niri's own "Important Hotkeys" list.
+	# niri is new to most users, and the first login shows neither on its
+	# own (tunaOS#5162, #5164).
+	install -D -m 0644 /dev/stdin "${_nsc_root}/usr/share/applications/org.tunaos.NiriShortcuts.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Keyboard Shortcuts
+Comment=The keys for windows, workspaces, the launcher and screenshots
+Exec=sh -c "dms ipc call keybinds toggle niri 2>/dev/null | grep -q SUCCESS || niri msg action show-hotkey-overlay"
+Icon=preferences-desktop-keyboard-shortcuts
+Terminal=false
+Categories=Settings;
+Keywords=keys;keyboard;hotkeys;shortcuts;help;niri;
+EOF
 else
 	echo "::warning title=niri config missing::${_nsc_src} does not exist; niri users get niri's built-in default" >&2
 fi

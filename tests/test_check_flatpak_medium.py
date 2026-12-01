@@ -16,7 +16,8 @@ spec = importlib.util.spec_from_file_location("check_flatpak_medium", SCRIPT)
 checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
 
-TSV = "# header\n*\tio.github.kolunmi.Bazaar\tstable\n*\torg.mozilla.firefox\tstable\ngnome\tcom.mattjakeman.ExtensionManager\tstable\n"
+TSV = ("# header\n*\tio.github.kolunmi.Bazaar\tstable\tflathub\n*\torg.mozilla.firefox\tstable\tflathub\n"
+       "gnome\tcom.mattjakeman.ExtensionManager\tstable\tflathub\n")
 COMMON = ["io.github.kolunmi.Bazaar", "org.mozilla.firefox"]
 
 
@@ -76,6 +77,26 @@ def test_wrong_branch_is_named(tmp_path):
     result = run("--desktop", "kde", "--policy", policy(tmp_path), "--preinstall-dir", str(directory))
     assert result.returncode == 1
     assert "wrong branch: io.github.kolunmi.Bazaar declared stable, baked beta" in result.stderr
+
+
+def test_a_tuna_os_app_is_checked_on_its_own_branch(tmp_path):
+    pol = tmp_path / "policy.tsv"
+    pol.write_text(TSV + "*\torg.tunaos.letters\tmaster\ttuna-os\n")
+    directory = tmp_path / "preinstall.d"
+    directory.mkdir()
+    body = "".join(f"[Flatpak Preinstall {app}]\nBranch=stable\n\n" for app in COMMON)
+    (directory / "a.preinstall").write_text(body + "[Flatpak Preinstall org.tunaos.letters]\nBranch=master\n")
+    assert run("--desktop", "kde", "--policy", str(pol), "--preinstall-dir", str(directory)).returncode == 0
+    (directory / "a.preinstall").write_text(body + "[Flatpak Preinstall org.tunaos.letters]\nBranch=stable\n")
+    wrong = run("--desktop", "kde", "--policy", str(pol), "--preinstall-dir", str(directory))
+    assert wrong.returncode == 1
+    assert "wrong branch: org.tunaos.letters declared master, baked stable" in wrong.stderr
+
+
+def test_a_policy_row_without_a_remote_column_is_refused(tmp_path):
+    pol = tmp_path / "policy.tsv"
+    pol.write_text("*\tio.github.kolunmi.Bazaar\tstable\n")
+    assert run("--desktop", "kde", "--policy", str(pol), "--app", "io.github.kolunmi.Bazaar").returncode == 2
 
 
 def test_runtime_sections_are_ignored(tmp_path):
