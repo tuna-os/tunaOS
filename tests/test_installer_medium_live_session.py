@@ -111,6 +111,24 @@ def test_the_live_root_overlay_reports_the_room_of_its_upper_layer():
     assert "%%S" in reports[0] and "%S" not in reports[0].replace("%%S", "")
 
 
+def test_the_live_root_overlay_leaves_no_volatile_root_link_for_bootc():
+    """sailfin:tuna run 46226800942 (tunaOS#5178): systemd-volatile-root makes
+    /run/systemd/volatile-root, and bootc 1.15.2 (openSUSE) fails its GPT workaround on an
+    existing link: `initramfs-setup: Error: GPT workaround ... File exists (os error 17)`,
+    then the emergency shell. The overlay unit removes it, after the overlay is made."""
+    unit = (ROOT / "installer-medium/live/usr/lib/systemd/system/medium-live-root.service").read_text()
+    drops = [l for l in unit.splitlines() if l == "ExecStartPost=-/bin/rm -f /run/systemd/volatile-root"]
+    assert len(drops) == 1
+    assert unit.index("ExecStart=/usr/lib/systemd/systemd-volatile-root") < unit.index(drops[0])
+
+
+def test_the_live_root_is_searchable_by_everyone():
+    """sailfin:tuna run 46235468348 (tunaOS#5178): `stat /` read 700 on the live root, so every
+    non-root service failed. The scope unit that runs after the root setup chmods /sysroot 0755."""
+    unit = (ROOT / "installer-medium/live/usr/lib/systemd/system/medium-live-relabel-scope.service").read_text()
+    assert "ExecStart=-/bin/chmod 0755 /sysroot" in unit.splitlines()
+
+
 def test_pid_1_relabels_the_root_without_walking_into_usr_and_var():
     """albacore:kde, runs 45999648789 and 46012410055: relabel_tree("/") stays on one mount, and
     /usr and /var were none yet, so 32050 unlabelled Flatpak files (2.69 GB, under /var) were
@@ -254,6 +272,36 @@ def test_the_target_disk_is_no_volume_of_the_live_desktop(tmp_path):
     ],
 )
 def test_the_live_language_is_in_locale_conf(tmp_path, cmdline, existing, want):
+    run_locale_block(tmp_path, cmdline, existing, want)
+
+
+@pytest.mark.parametrize(
+    ("locale_dir", "existing", "want"),
+    [
+        # A composefs medium (Ubuntu, Debian) has no kernel argument, the
+        # image has the locale (grouper:tuna run 46218273140, tunaOS#5177).
+        ("dir", "LANG=C.UTF-8\n", "LANG=en_US.UTF-8\n"),
+        ("dir", None, "LANG=en_US.UTF-8\n"),
+        ("archive", "LANG=C.UTF-8\n", "LANG=en_US.UTF-8\n"),
+        # No such locale in the image: the file stays.
+        (None, "LANG=C.UTF-8\n", "LANG=C.UTF-8\n"),
+        # A language the file already has stays.
+        ("dir", "LANG=fr_FR.UTF-8\n", "LANG=fr_FR.UTF-8\n"),
+    ],
+)
+def test_the_live_language_falls_back_to_the_image_locale(tmp_path, locale_dir, existing, want):
+    """add-live-entry.sh cannot see /usr of a composefs image, so no
+    locale.LANG argument is set; the live root has the locale itself."""
+    locales = tmp_path / "locale"
+    locales.mkdir()
+    if locale_dir == "dir":
+        (locales / "en_US.utf8").mkdir()
+    elif locale_dir == "archive":
+        (locales / "locale-archive").write_bytes(b"\0en_US.utf8\0")
+    run_locale_block(tmp_path, "ro tunaos.live quiet", existing, want, {"MEDIUM_LIVE_LOCALE_DIR": str(locales)})
+
+
+def run_locale_block(tmp_path, cmdline, existing, want, extra_env=None):
     """localed writes no file when the chosen language equals its environment
     (the locale.LANG kernel argument), so systemd-firstboot --copy-locale had
     nothing to carry (albacore:gnome run 45897637330, tunaOS#5064)."""
@@ -271,6 +319,9 @@ def test_the_live_language_is_in_locale_conf(tmp_path, cmdline, existing, want):
         "MEDIUM_LIVE_ROOT": str(tmp_path),
         "MEDIUM_LIVE_CMDLINE": str(tmp_path / "cmdline"),
         "PATH": "/usr/bin:/bin",
+        # The host's locales must not decide a test: an empty directory by default.
+        "MEDIUM_LIVE_LOCALE_DIR": str(tmp_path / "no-locales"),
+        **(extra_env or {}),
     }
     subprocess.run(["bash", "-euo", "pipefail", "-c", block], check=True, env=env)
     assert (conf.read_text() if conf.exists() else None) == want
@@ -330,6 +381,19 @@ def test_the_live_layer_skips_fsck_so_a_read_only_esp_does_not_fail_boot_mount()
     dropin = ROOT / "installer-medium/live/usr/lib/systemd/system/systemd-fsck@.service.d/50-medium-live.conf"
     lines = [l for l in dropin.read_text().splitlines() if l and not l.startswith("#")]
     assert lines == ["[Unit]", "ConditionKernelCommandLine=!tunaos.live"]
+
+
+@pytest.mark.parametrize("name", ["sysinstall", "cryptenroll"])
+def test_the_live_layer_masks_the_native_systemd_socket_that_fishermand_replaces(name):
+    """Arch ships and enables systemd-sysinstall.socket and systemd-cryptenroll.socket on the
+    paths fishermand serves; the native one answered ListCandidateDevices (marlin:tuna run
+    46207260422)."""
+    live = ROOT / "installer-medium/live/usr/lib/systemd/system"
+    dropin = live / f"systemd-{name}.socket.d/50-medium-live.conf"
+    lines = [l for l in dropin.read_text().splitlines() if l and not l.startswith("#")]
+    assert lines == ["[Unit]", "ConditionKernelCommandLine=!tunaos.live"]
+    ours = (live / f"fishermand-{name}.socket").read_text()
+    assert f"ListenStream=/run/systemd/io.systemd.{'SysInstall' if name == 'sysinstall' else 'CryptEnroll'}" in ours
 
 
 FOCUS = ROOT / "installer-medium/live/usr/libexec/medium-live-session-focus"

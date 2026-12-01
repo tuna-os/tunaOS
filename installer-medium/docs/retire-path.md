@@ -15,35 +15,36 @@ The medium replaces each adapter with a frontend directory and the shared
 | Old adapter | What it does | Replacement | Still missing |
 |---|---|---|---|
 | `desktop-gnome.sh` | GDM autologin in `/etc/gdm` and `/etc/gdm3`, dock favorites, no suspend, installer in front of the overview | `frontends/gnome/install.sh` (gnome-setup, overview extension, power settings) and `medium-live-setup` (GDM autologin, both paths) | Dock favorites: not ported, the live session shows only the installer. |
-| `desktop-gnome.sh` on `tuna` flavors | The same adapter: Tuna Desktop runs gnome-shell behind GDM | `frontends/tuna/install.sh`, which runs the GNOME frontend under the name `tuna` | No Tuna cell has run the medium end to end. The portal check of the apt variants is blocked (`[tuna_rollout]`). |
-| `desktop-pantheon.sh` | LightDM autologin, X11 session first | `frontends/pantheon/install.sh` (gnome-setup and the LightDM hook) | `gurnard:pantheon` has not run the medium end to end. |
-| `desktop-kde.sh` | SDDM autologin to Plasma, no screen lock, suspend targets masked | `frontends/kde/install.sh` and `medium-live-setup` (SDDM autologin) | Screen lock and suspend masks. |
-| `desktop-cosmic.sh` | greetd autologin to cosmic-session, `cosmic-greeter.service` masked, no lock, no suspend | `frontends/cosmic/install.sh` | greetd autologin: `medium-live-setup` writes GDM and SDDM only. The greeter mask. |
-| `desktop-niri.sh` | greetd autologin (dms-greeter or `niri-session`), no lock, no suspend | `frontends/niri/install.sh` (`spawn-at-startup` line) | greetd autologin. |
-| `desktop-xfce.sh` | greetd autologin on the Wayland session, LightDM or GDM on X11 bases, installer autostart, no suspend | `frontends/xfce/install.sh` | greetd and LightDM autologin. |
+| `desktop-gnome.sh` on `tuna` flavors | The same adapter: Tuna Desktop runs gnome-shell behind GDM | `frontends/tuna/install.sh`, which runs the GNOME frontend under the name `tuna` | Four Tuna cells pass all seven stages (`bonito`, `albacore`, `skipjack`, `grouper`). [What we can prove](../../docs/WHAT-WE-CAN-PROVE.md#the-tuna-flavor-on-each-variant) has the rest. The portal check of the apt variants is blocked (`[tuna_rollout]`). |
+| `desktop-pantheon.sh` | LightDM autologin, X11 session first | `frontends/pantheon/install.sh` (gnome-setup and the LightDM hook) | `gurnard:pantheon` passes all seven stages (run 46170085570). The installed system needs a LightDM drop-in with `user-session=pantheon` (tunaOS#5147), because the Pantheon Wayland session ends at once without a GPU. |
+| `desktop-kde.sh` | SDDM autologin to Plasma, no screen lock, suspend targets masked | `frontends/kde/install.sh` and `medium-live-setup` (SDDM and Plasma Login autologin, no lock screen, no suspend) | Nothing known. |
+| `desktop-cosmic.sh` | greetd autologin to cosmic-session, `cosmic-greeter.service` masked, no lock, no suspend | `frontends/cosmic/install.sh` and its `live-setup` hook (greetd autologin) | Nothing known. |
+| `desktop-niri.sh` | greetd autologin (dms-greeter or `niri-session`), no lock, no suspend | `frontends/niri/install.sh` (`spawn-at-startup` line) and its `live-setup` hook (greetd autologin) | Nothing known. |
+| `desktop-xfce.sh` | greetd autologin on the Wayland session, LightDM or GDM on X11 bases, installer autostart, no suspend | `frontends/xfce/install.sh` and its `live-setup` hook (LightDM or greetd autologin) | Nothing known. |
 
-Measured in the tree, not on a boot: no file below `installer-medium/` writes
-a greetd or LightDM autologin for `cosmic`, `niri` or `xfce`, and
-`medium-live-setup` writes GDM and SDDM only. The old adapters needed that
-autologin to reach the session. No medium run has shown what those cells
-reach without it; the promoted `bonito` cells are the first to tell.
+The `live-setup` hook of each of these frontends writes the autologin of
+its greeter. The helpers are in `frontends/live-greeter.sh` (greetd and
+LightDM). `medium-live-setup` writes GDM, SDDM and Plasma Login. A helper
+stops the boot setup when it does not know the display manager, because a
+guess gives a black screen. The result of each cell on a real boot is in
+[What we can prove](../../docs/WHAT-WE-CAN-PROVE.md).
 
 ## Installer frontends
 
 | Old frontend | Old backend | Replacement | Still missing |
 |---|---|---|---|
 | GNOME: `org.bootcinstaller.Installer` (upstream bootc-installer) | Its own disk backend | gnome-setup from `frontends/gnome-setup/` (pinned commit and patch series), for `gnome`, `tuna` and `pantheon` | The patch series is not upstream (`frontends/gnome-setup/upstream-drafts/`). |
-| KDE: `org.tunaos.InstallerKde` | fisherman through `recipe.json` | The same application, pinned by digest, with `TUNA_INSTALLER_BACKEND=daemon` | An end-to-end run with the daemon backend. The pin holds the client since bootc-installer `25452dd`. |
-| COSMIC: `org.tunaos.InstallerCosmic` | fisherman through `recipe.json` | The same application with `TUNA_USE_FISHERMAND=1` | The same end-to-end run. No tested AT-SPI tree: the run uses OCR. |
-| Niri: `org.tunaos.InstallerNiri` | fisherman through `recipe.json` | The same application with `TUNA_INSTALLER_BACKEND=daemon` | The same end-to-end run. OCR input. |
-| XFCE: `org.tunaos.InstallerXfce` | fisherman through `recipe.json` | The same application with `BOOTC_INSTALLER_BACKEND=daemon` | The same end-to-end run. |
+| KDE: `org.tunaos.InstallerKde` | fisherman through `recipe.json` | The same application, pinned by digest, with `TUNA_INSTALLER_BACKEND=daemon` | A pin with the fixes. `albacore:kde` passes all seven stages on a test build of the frontend. The pinned digest (`25452dd3`) is older. |
+| COSMIC: `org.tunaos.InstallerCosmic` | fisherman through `recipe.json` | The same application with `TUNA_USE_FISHERMAND=1` | A pin with the fixes. `bonito:cosmic` passes all seven stages on a test build. No tested AT-SPI tree: the run uses OCR. |
+| Niri: `org.tunaos.InstallerNiri` | fisherman through `recipe.json` | The same application with `TUNA_INSTALLER_BACKEND=daemon` | A pin with the fixes. The pinned frontend fails stage 4 (installer#512). `bonito:niri` passes all seven stages on a test build. OCR input. |
+| XFCE: `org.tunaos.InstallerXfce` | fisherman through `recipe.json` | The same application with `BOOTC_INSTALLER_BACKEND=daemon` | Nothing known. `bonito:xfce` passes all seven stages on the pinned frontend. |
 
 ## Recipe and backend
 
 | Old part | Replacement | Still missing |
 |---|---|---|
 | `installer-recipe-backend.sh` called at ISO build time to fill `recipe.json` (`bootloader`, `composeFsBackend`, `filesystem`) | The same script, run by `evidence/scan-images.py` on the published image and by `verify-cell-layout.sh` at build time. `scripts/lib/installer_medium.py` resolves each cell from the result. | Keep the script when `live-iso/` goes: move it to `installer-medium/`. |
-| `recipe_payload.py` and the fisherman `recipe.json` | `fishermand` (fisherman#520) behind four Varlink sockets, started by `fishermand.service` | EL10 soft reboot (#4908, #4909). Unencrypted installs: the daemon supports encrypted installs only. |
+| `recipe_payload.py` and the fisherman `recipe.json` | `fishermand` behind four Varlink sockets, started by `fishermand.service`. Its source moves from `tuna-os/fisherman` to `tuna-os/installer` (installer#495; the pin change is the draft tunaOS#5135). | EL10 soft reboot (#4908, #4909). Unencrypted installs: the daemon supports encrypted installs only. The move: the owner must merge the installer pull requests as merge commits. |
 | `fetch-installer-bundle.sh` (Flatpak bundle from a release) | `frontends/*/pin.env` (OCI digest) | Nothing. |
 | `/usr/local/bin/fisherman` and its polkit rule in the live root | `daemon/build-fishermand.sh` and `live/usr/share/polkit-1/` | Nothing. |
 
@@ -54,13 +55,13 @@ reason behind each group that is not `promoted`.
 
 | Variants | State | Needed before promotion |
 |---|---|---|
-| `yellowfin`, `albacore`, `skipjack` (EL10) | Supported on xfs with GRUB and ostree | The EL10 handoff (#4908, #4909). One green end-to-end run for each desktop. |
+| `yellowfin`, `albacore`, `skipjack` (EL10) | Supported on xfs with GRUB and ostree | The EL10 handoff (#4908, #4909). One green end-to-end run for each desktop. `albacore:gnome`, `albacore:kde`, `albacore:tuna` and `skipjack:tuna` have one. |
 | Redfin (RHEL 10) | No row: the variant is not in `tunaos.toml` and its image is local-build only | A matrix entry, then a local `scan-images.py` run or a declared row. xfs by policy. |
 | `hummingbird` | The probe keeps xfs: `ID_LIKE` has `rhel` | Its own btrfs check (#4906). The image ships no desktop packages of its own. |
 | `wahoo` (Fedora ELN) | See `cells.md`: the measured `os-release` decides the filesystem | An owner decision if ELN counts as an EL base. |
-| `bonito`, `bonito-rawhide` | Supported; five `bonito` cells promoted | End-to-end runs for the hardware flavors and for `tuna`. |
-| `marlin`, `sailfin`, `guppy` | See `cells.md` | A green end-to-end run. `medium-live-setup` uses `useradd`, `passwd` and a `wheel` group; nobody checked them on these bases. |
-| `grouper`, `gurnard`, `stingray`, `flounder`, `flounder-sid` (apt) | See `cells.md` | A green end-to-end run. `cells.md` names the flavors with no published image and the flavors that are not built. |
+| `bonito`, `bonito-rawhide` | Supported; six `bonito` cells promoted (`gnome`, `tuna`, `kde`, `cosmic`, `niri`, `xfce`) | End-to-end runs for the hardware flavors. `bonito:gnome` has no run. `bonito:tuna`, `bonito:cosmic`, `bonito:niri` and `bonito:xfce` have one each. |
+| `marlin`, `sailfin`, `guppy` | See `cells.md` | A green end-to-end run. `marlin:tuna` stops at stage 5 (the TPM2 token plugin was missing from the initramfs, #5175, fixed on `main`, image not rebuilt). `sailfin:tuna` stops at stage 1 (#5178). `guppy` has no run. |
+| `grouper`, `gurnard`, `stingray`, `flounder`, `flounder-sid` (apt) | See `cells.md` | A green end-to-end run. `grouper:tuna` and `gurnard:pantheon` have one. `hummingbird:tuna` stops at stage 5, and `flounder:tuna` has no run. `cells.md` names the flavors with no published image and the flavors that are not built. |
 | arm64-only flavors (`gnome-asahi`, `gnome-x13s`) | Evidence read from the arm64 image | An arm64 lane: the workflow boots x86_64 QEMU only, and `matrix.py --cell` refuses these cells. |
 
 ## BuildStream variants (other repositories)
@@ -76,7 +77,7 @@ names the tag that the medium reads.
 | Repository | Cell | State | What the repository must provide |
 |---|---|---|---|
 | tuna-os/tromso | `tromso:kde` (ext4, systemd-boot, composefs, `tunaos-key`) | Image `sha256:2b89f634081f` read from `ghcr.io/tuna-os/tromso:latest` on 2026-11-26: kernel 6.19.11, no signed systemd-boot. The build on `main` fails (run 45899365958, step `build_core`). No VM run exists for this cell. | A green build on `main` that publishes a new image. A kernel at 7.4-rc2 or later before the cell can use btrfs. The tunaOS signature on systemd-boot and the kernel, and the files of `/usr/lib/tunaos/secure-boot/` (tuna-os/tromso#516). |
-| tuna-os/brussels | `brussels:xfce` (ext4, systemd-boot, composefs, `tunaos-key`) | Image `sha256:a2668a1c2e39` read from `ghcr.io/tuna-os/brussels:latest` on 2026-11-26: kernel 7.0.11, `systemd-bootx64.efi.signed` present. The build on `main` is green (tuna-os/brussels run 45817609397). `ghcr.io/tuna-os/xfce-linux` is an alias of the same digest. No VM run exists for this cell. | The live session uses GDM, which the autologin hook of the medium knows. No run has shown that hook with this image yet. |
+| tuna-os/brussels | `brussels:xfce` (ext4, systemd-boot, composefs, `tunaos-key`) | Image `sha256:9e3a69947bac` read from `ghcr.io/tuna-os/brussels:latest` on 2026-11-29: the same layout, `systemd-bootx64.efi.signed` present, one session (xfwl4), no image user. The build on `main` is green and signed (tuna-os/brussels run 46258987240). `os-release` still says `ID=org.gnome.os`, so the installer says "GNOME OS 50"; a draft pull request in tuna-os/brussels changes it and nobody has built it. VM runs: see the status table below. | Stage 4 without TPM (needs installer#488), stage 7 (needs a second digest), and the `os-release` identity of the image. |
 | tuna-os/athens | `athens:pantheon` (not declared) | Local-only today. | A public image. Then a declared row; the `pantheon` frontend applies. |
 
 Each of those repositories can run
@@ -137,7 +138,7 @@ evidence stays open, and the table above says so.
 ### The same standard for every sibling
 
 A sibling meets the same gates as a matrix desktop. The standard for
-desktops is in `DESKTOP-STANDARD.md` of the installer work. For a sibling, a
+desktops is in [`DESKTOP-STANDARD.md`](../../docs/program/DESKTOP-STANDARD.md). For a sibling, a
 gate with no bootc mechanism has an equivalent. A skipped gate is never
 silent: the table below says `unproven` or names the issue.
 
@@ -160,6 +161,6 @@ runs of tuna-os/tunaOS, unless the cell says otherwise.
 | Cell | Published | Signed | Boot gate | Installer cell | Stages 1 to 7, USB and CD | Owner | Next gate |
 |---|---|---|---|---|---|---|---|
 | `tromso:kde` | Yes, but the old image `sha256:2b89f634081f` | Unproven: that image has no signed loader | No (#5087) | Declared, promoted | Unproven: no run | SigningBrussels, TromsoOgc | A green signed build on `main` (run 45899365958 fails), then one dispatch |
-| `brussels:xfce` | Yes, public `sha256:a2668a1c2e39` | Yes: run 45817609397 signed it, and cosign verify passed once (#5125) | No (#5087) | Declared, not promoted | USB: stages 1 and 2 pass, stage 3 fails (pod run 45931350733). Hosted run 45905755933: stage 1 fails on USB and CD. Stages 4 to 7: unproven | XfceDesktop | The live session must take the display, then stage 3 |
+| `brussels:xfce` | Yes, public `sha256:9e3a69947bac` (XFCE only: one xfwl4 session, no image user) | Yes: brussels run 46258987240 signed it, and cosign verify passed on 2026-11-29 (#5125) | No (#5087) | Declared, not promoted | With a TPM, run 46285672565, USB and CD: stages 1 to 6 pass, with an XFCE session of the installed user. Stage 7 is `todo: needs 2 digests` (#5128). Without a TPM, run 46278794214: stages 1 to 3 pass and stage 4 fails. An earlier run (46229607390) shows `CryptEnroll.PasswordIncorrect`. The fix is installer#488, and it is unmerged. The earlier stage 6 failure came from the harness, which typed the password into the user list of GDM (fixed in #5191). | XfceDesktop | Stage 4 without TPM, a second digest for stage 7, and the installer text ("GNOME OS 50") |
 | `athens:pantheon` | No | No | No (#5129) | Not declared | Unproven: no run | PantheonOnboard (tuna-os/athens#12) | An image build and a boot gate (#5129) |
 | `ubuntu-core-desktop` | No | No | Yes in CI, dispatch only (runs 45935173447, 45935184347) | None: a disk image | Unproven | UcdBuild | Owner decision, signing, installer analogue (#5130) |

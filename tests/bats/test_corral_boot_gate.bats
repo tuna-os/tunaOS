@@ -72,6 +72,20 @@ teardown() {
 	[ -f "$OUT/ready.png" ]
 }
 
+@test "an image with the checks unit must print its TAP block (tunaOS#5193)" {
+	export INSTALL_CHECKS_WAIT=0
+	export GUEST_CONSOLE='TUNAOS_BASE_CONTRACT_OK state=running\nTUNAOS_DESKTOP_CONTRACT_OK desktop=gnome experience=gnome e2e_checks=installed\n'
+	run bash "$GATE_SCRIPT" img "$OUT" 600
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"no TUNAOS_INSTALL_CHECKS_RESULT reached the serial console"* ]]
+	grep -q -- '--karg tunaos.e2e' "$CORRAL_LOG"
+
+	export GUEST_CONSOLE="${GUEST_CONSOLE}TUNAOS_INSTALL_CHECKS_BEGIN desktop=gnome\nok - x\nTUNAOS_INSTALL_CHECKS_RESULT pass=1 fail=0 desktop=gnome\n"
+	run bash "$GATE_SCRIPT" img "$OUT" 600
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"TUNAOS_INSTALL_CHECKS_RESULT pass=1 fail=0"* ]]
+}
+
 @test "the guest opts out of adoption reports from the first boot" {
 	export GUEST_CONSOLE='TUNAOS_BASE_CONTRACT_OK\nTUNAOS_DESKTOP_CONTRACT_OK\n'
 	run bash "$GATE_SCRIPT" img "$OUT" 600

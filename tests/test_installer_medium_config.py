@@ -29,11 +29,14 @@ medium = config.installer_medium_policy()
 
 PROMOTED = [
     "albacore:gnome",
+    "albacore:kde",
+    "bonito:tuna",
     "bonito:gnome",
     "bonito:cosmic",
     "bonito:kde",
     "bonito:niri",
     "bonito:xfce",
+    "gurnard:pantheon",
     "tromso:kde",
 ]
 GRUB_OSTREE = {"bootloader": "grub2", "composeFsBackend": "false"}
@@ -81,7 +84,7 @@ def test_done_when_promoted_cells_resolve():
         assert row["source"] == "probe" and row["digest"].startswith("sha256:")
 
 
-def test_the_nightly_is_exactly_the_seven_promoted_cells():
+def test_the_nightly_is_exactly_the_promoted_cells():
     promoted = medium.cells(config.load(), promoted_only=True)
     assert [row["cell"] for row in promoted] == PROMOTED
     assert all(row["status"] == "promoted" for row in promoted)

@@ -22,8 +22,9 @@ generated table.
 Each cell has one status:
 
 - `promoted`: supported, and in the nightly. `promoted = true` in
-  `[[installer_medium.cells]]` sets it. Seven cells have it:
-  `albacore:gnome`, `tromso:kde` and `bonito:{gnome,kde,cosmic,niri,xfce}`.
+  `[[installer_medium.cells]]` sets it. Ten cells have it:
+  `albacore:gnome`, `albacore:kde`, `gurnard:pantheon`, `tromso:kde` and
+  `bonito:{gnome,tuna,kde,cosmic,niri,xfce}`.
 - `supported`: the evidence gives a layout. Dispatch the workflow with the
   cell name to build it.
 - `unverified`: no image, an image that the scan cannot read, or a flavor
@@ -126,9 +127,9 @@ Steps in order:
    copies the partitions, so every later step carries the daemon and frontend.
    `verify-cell-layout.sh` then runs the probe inside that image.
 2. `build-to-disk.sh`: `bootc install to-disk` writes the live layer image
-   to a blank disk with the cell backend and bootloader. The disk is sized
-   from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB` and
-   `MEDIUM_BOOT_RESERVE_MB`); `MEDIUM_RAW_SIZE` overrides.
+   to a blank disk with the cell backend and bootloader. The script sizes the
+   disk from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB`, 6144 by default,
+   and `MEDIUM_BOOT_RESERVE_MB`); `MEDIUM_RAW_SIZE` overrides.
 3. `add-live-entry.sh`: writes the live boot entry. GRUB cells get a BLS
    entry, and copies of the kernel and initrd on the ESP. Systemd-boot cells get a
    Type #1 entry plus the live-only initrd (Dakota pattern).
@@ -151,16 +152,28 @@ without root.
 
 ## The daemon
 
-`fisherman_ref` pins fisherman#520, the real `fishermand` executor. The
+`fishermand` is the Varlink daemon that every frontend talks to. It
+serves the `io.systemd.SysInstall` and `io.systemd.CryptEnroll` calls that
+gnome-setup uses. The native frontends use the same sockets. The
 daemon knows the live entry `medium-live` and the `tunaos.live` kernel
 argument. On the installed copy it removes the medium-only sysext and
 `EFI/tunaos-live`. It supports encrypted installs only.
 
-`fisherman_repo` is `tuna-os/fisherman` (archived 2026-11-26) or `tuna-os/installer`,
-where fisherman moved with its history (installer#495). The Go module is at
-`fisherman/` in the first and `fisherman/fisherman/` in the second;
-`daemon/fisherman-module-dir.sh` finds it in either, so moving the pin is a
-`tunaos.toml` change only.
+`fisherman_repo` and `fisherman_ref` in `tunaos.toml` pin the source.
+`main` still pins `tuna-os/fisherman` at `4968eaae`. GitHub marks that
+repository `archived` (2026-11-26), and the code moves with its history to
+`tuna-os/installer` (installer#495). The newer fixes live there. They cover
+the LUKS sector size of a copied XFS and `--copy-*` over the files of the
+image. They also cover the account that the daemon writes in process, and the
+carry of the live session choice.
+
+The move is not on `main` yet. The pin change is the draft tunaOS#5135.
+The owner must merge the installer pull requests as merge commits. A squash
+removes the pinned commit.
+
+The Go module is at `fisherman/` in the old repository and at
+`fisherman/fisherman/` in the new one. `daemon/fisherman-module-dir.sh` finds
+it in both, so the pin move is a `tunaos.toml` change only.
 
 ## Secure Boot
 

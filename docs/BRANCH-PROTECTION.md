@@ -102,6 +102,34 @@ The PR that adds this section is the enforcement test (step 4). It changes
 only documentation, so both checks report Skipped on the PR. The merge queue
 runs them in full before it merges.
 
+## Read again on 2026-11-29
+
+`GET /repos/tuna-os/tunaOS/rulesets/10437561` shows the ruleset `main` as
+active. Its rules are:
+
+- `deletion` and `non_fast_forward`.
+- `merge_queue`: the strategy is `ALLGREEN`. The queue builds up to 5 entries
+  and merges up to 5. It waits 5 minutes for at least 1 entry. A check times
+  out after 180 minutes. The merge method is `MERGE`, so every pull request
+  lands as a merge commit.
+- `required_status_checks`: `Lint`, `Unit Tests` and `gnome-setup series
+  builds` (GitHub Actions, integration 15368). The strict policy is off.
+- `copilot_code_review`, with review of drafts and of pushes off.
+
+The check `gnome-setup series builds` joined the rule on 2026-11-26. The workflow
+`gnome-setup-series.yml` runs on every pull request and every merge-queue
+entry. When no file of the series changed, the build skips, and a skipped job
+satisfies the rule. A pull request that its author last pushed before the rule
+existed needs a merge of `main` to get the check.
+
+The merge method matters for the installer. A pin in `tunaos.toml` names a
+commit of another repository. A squash merge there removes the commit, and the
+pin then points at nothing. The installer pull requests that move `fishermand`
+into `tuna-os/installer` must land as merge commits.
+
+This read did not include the bypass actors. The text about them above
+stays as of 2026-10-29.
+
 ## Maintainer action and verification checklist
 
 This is the remaining live-repository work for #1167. A maintainer with

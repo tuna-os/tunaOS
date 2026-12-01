@@ -21,6 +21,7 @@ import argparse
 import base64
 import collections
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -72,14 +74,30 @@ def kvm_args(kvm=True):
     return ["-accel", "tcg", "-cpu", "max"]
 
 
-def firmware_args(ovmf_code, ovmf_vars=None):
+# The whole OVMF build (code and variables in one image) for GPU cells: under
+# `-bios` its variables live in RAM, so an EFI variable write is no block
+# write. With a pflash variable store, the install's bootloader step (EFI boot
+# entries) is a synchronous block write in a vCPU thread, whose wait runs
+# QEMU's main-loop work there too, virtio-gpu's virgl GL among it: QEMU then
+# logs "eglMakeCurrent failed: EGL_BAD_ACCESS" and the guest's GL output
+# stops (bonito:niri hosted runs 46172959439 and 46158455238: the first fault
+# in the bootloader step, both lanes). Run 46180862395 with this image: no
+# fault in either lane. The cost: the boot entry does not outlive the
+# restart into the installed system, which boots by the removable path.
+OVMF_RAM_VARS = "/usr/share/ovmf/OVMF.fd"
+
+
+def firmware_args(ovmf_code, ovmf_vars=None, virgl=False):
     """OVMF as two pflash drives: the code read-only, the variables writable.
 
     `-bios OVMF_CODE_4M.fd` does not start: the file is the code half of a
     split build ("qemu: could not load PC BIOS", run 45557106112). The
     variable store is a per-lane copy, so the boot entry that the install
     writes is still there after the reboot into the installed system.
+    GPU cells (virgl) boot OVMF_RAM_VARS instead.
     """
+    if virgl:
+        return ["-bios", OVMF_RAM_VARS]
     out = ["-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf_code}"]
     if ovmf_vars:
         out += ["-drive", f"if=pflash,format=raw,unit=1,file={ovmf_vars}"]
@@ -100,6 +118,7 @@ def build_qemu_cmd(
     extra=(),
     ovmf_vars=None,
     serial=None,
+    record=False,
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     work = Path(work)
@@ -114,7 +133,7 @@ def build_qemu_cmd(
         "-smp",
         "4",
         *kvm_args(kvm),
-        *firmware_args(ovmf_code, ovmf_vars),
+        *firmware_args(ovmf_code, ovmf_vars, virgl=virgl),
         # q35 has no USB controller of its own: without one QEMU stops with
         # "No 'usb-bus' bus found for device 'usb-tablet'".
         "-device",
@@ -134,6 +153,11 @@ def build_qemu_cmd(
         "-qmp",
         f"unix:{work}/qmp.sock,server=on,wait=off",
     ]
+    if record:
+        # The recorder has a monitor of its own: QEMU serves one client per
+        # QMP socket, and ten screendumps a second on the stage socket would
+        # queue the stages' own commands behind them.
+        cmd += ["-qmp", f"unix:{work}/{RECORD_QMP},server=on,wait=off"]
     if boot == "cdrom":
         cmd += ["-cdrom", str(medium)]
     elif boot == "usb":
@@ -237,6 +261,46 @@ class Qmp:
             )
             time.sleep(0.4)
 
+    def type_line(self, text):
+        """Type one line of ASCII (QMP qcodes, shift where needed) and press Return."""
+        for ch in text:
+            if ch in QCODES:
+                qcodes = QCODES[ch]
+            elif ch.isascii() and (ch.islower() or ch.isdigit()):
+                qcodes = (ch,)
+            elif ch.isascii() and ch.isupper():
+                qcodes = ("shift", ch.lower())
+            else:
+                raise DriverError(f"no QMP key for {ch!r}")
+            self.run(
+                {
+                    "execute": "send-key",
+                    "arguments": {
+                        "keys": [{"type": "qcode", "data": q} for q in qcodes],
+                        "hold-time": 30,
+                    },
+                }
+            )
+            time.sleep(0.08)
+        self.send_keys("ret")
+
+
+# QMP qcodes of the ASCII characters that are not a plain lowercase letter or digit.
+QCODES = {
+    " ": ("spc",),
+    "/": ("slash",),
+    ".": ("dot",),
+    "-": ("minus",),
+    "_": ("shift", "minus"),
+    "=": ("equal",),
+    ";": ("semicolon",),
+    "|": ("shift", "backslash"),
+    ">": ("shift", "dot"),
+    "&": ("shift", "7"),
+    "*": ("shift", "8"),
+    ":": ("shift", "semicolon"),
+}
+
 
 def _recv_exact(sock, size):
     data = bytearray()
@@ -246,6 +310,75 @@ def _recv_exact(sock, size):
             raise DriverError("VNC: the server closed the connection")
         data += chunk
     return bytes(data)
+
+
+# QEMU's own GL display (egl-headless + virglrenderer on the host) can break
+# in the middle of a run: virglrenderer drops the GL context of a guest
+# client ("context error reported 4 "quickshell" Illegal command buffer") and
+# egl-headless logs "eglMakeCurrent failed: EGL_BAD_ACCESS". From then on the
+# VNC frame stays as it was while the guest runs on. bonito:niri on hosted
+# runners: every run with these lines froze at the end of stage 3 (46150465103,
+# 46141841452, 46133385295), every run without them passed (46155011978,
+# 46147193914, 46126460686). A fault of the host's display, not of the frontend.
+HOST_DISPLAY_FAULTS = ("eglMakeCurrent failed", "context error reported")
+# Seconds a VNC frame may stay the same before the harness asks the guest for
+# its own picture: the panel clock of a live desktop changes every minute.
+STALE_FRAME_AFTER = 90
+# Per boot lane: where its pictures came from and what QEMU's display said
+# (run_stages fills it, finish writes it). Never a stage verdict.
+DISPLAY_RECORDS = {}
+
+
+def tee_lines(stream, path):
+    """Copy a child's stderr to ours and to `path`, line by line, until it closes."""
+    with Path(path).open("ab") as out:
+        for line in iter(stream.readline, b""):
+            sys.stderr.buffer.write(line)
+            sys.stderr.buffer.flush()
+            out.write(line)
+            out.flush()
+
+
+def host_display_fault(qemu_log):
+    """The lines of QEMU's log that say its GL display broke; [] when none."""
+    try:
+        text = Path(qemu_log).read_text(errors="replace")
+    except OSError:
+        return []
+    return [line for line in text.splitlines() if any(f in line for f in HOST_DISPLAY_FAULTS)]
+
+
+# The picture the guest's compositor composes, over SSH as the live user:
+# grim (wlr-screencopy) where the image has it, else niri's own screenshot
+# action, whose file is read and deleted. PNG on stdout or nothing.
+GUEST_PICTURE = (
+    "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
+    "WAYLAND_DISPLAY=$(basename \"$(ls -d $XDG_RUNTIME_DIR/wayland-[0-9] 2>/dev/null | head -1)\"); "
+    "export WAYLAND_DISPLAY; "
+    "command -v grim >/dev/null && grim - 2>/dev/null && exit 0; "
+    "NIRI_SOCKET=$(ls $XDG_RUNTIME_DIR/niri.*.sock 2>/dev/null | head -1); export NIRI_SOCKET; "
+    "[ -n \"$NIRI_SOCKET\" ] || exit 1; "
+    "niri msg action screenshot-screen --write-to-disk true >/dev/null 2>&1 || exit 1; sleep 2; "
+    "f=$(find $HOME/Pictures -name '*.png' -newermt '30 seconds ago' -printf '%T@ %p\\n' 2>/dev/null "
+    "| sort -n | tail -1 | cut -d' ' -f2-); "
+    "[ -n \"$f\" ] || exit 1; cat \"$f\" && rm -f \"$f\""
+)
+
+
+def guest_picture(args, png_path):
+    """Save the guest's own picture of its screen to `png_path`; None when it has none."""
+    try:
+        proc = subprocess.run(
+            [*ssh_base(args.ssh_port, args.ssh_key), "--", GUEST_PICTURE],
+            capture_output=True, timeout=90, check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        print(f"guest picture: {exc}", file=sys.stderr)
+        return None
+    if proc.returncode != 0 or not proc.stdout.startswith(b"\x89PNG"):
+        return None
+    Path(png_path).write_bytes(proc.stdout)
+    return Path(png_path)
 
 
 def vnc_screendump(sock_path, ppm_path, timeout=30):
@@ -301,6 +434,146 @@ def vnc_screendump(sock_path, ppm_path, timeout=30):
     rgb[1::3] = frame[1::4]
     rgb[2::3] = frame[0::4]
     Path(ppm_path).write_bytes(b"P6\n%d %d\n255\n" % (width, height) + bytes(rgb))
+
+
+RECORD_QMP = "qmp-record.sock"
+# The video size: the live sessions run at 1280x800, the firmware and the
+# kernel console at less; smaller frames are scaled up and padded.
+RECORD_SIZE = (1280, 800)
+# Screens a recording keeps a timestamp for: the stage shots, by name.
+RECORDERS = {}
+
+
+def recorder_encoder(out, fps, size=RECORD_SIZE):
+    """ffmpeg reading PPM frames on stdin at a fixed rate, writing an H.264 mp4."""
+    w, h = size
+    return [
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-f", "image2pipe", "-framerate", str(fps), "-c:v", "ppm", "-i", "-",
+        "-vf",
+        (
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
+        ),
+        # A screen that does not move costs almost nothing at this rate; the
+        # recording of a 30 minute run stays below 100 MB (Actions storage).
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-g", str(fps * 10),
+        "-movflags", "+faststart", str(out),
+    ]
+
+
+class ScreenRecorder:
+    """A continuous screen recording of one VM: --record-fps frames a second to an mp4.
+
+    Opt-in (tunaOS install walkthrough video): the stages never read it. A
+    thread takes QMP screendumps on the recorder's own monitor and feeds
+    ffmpeg; a grab slower than the frame interval repeats the last frame, so
+    recording time is wall-clock time. `mark` keeps the recording time of each
+    stage shot in <name>.json, the index the video recipe cuts by.
+    """
+
+    def __init__(self, sock, out, fps, proc=None, grab=None, encoder=None):
+        self.sock = Path(sock)
+        self.out = Path(out)
+        self.fps = fps
+        self.proc = proc
+        self.grab = grab or self._qmp_grab
+        self.encoder = encoder or recorder_encoder
+        self.marks = []
+        self.frames = 0
+        self.errors = 0
+        self.started = None
+        self._stop = threading.Event()
+        self._thread = None
+        self._ffmpeg = None
+
+    def _qmp_grab(self):
+        ppm = self.out.with_suffix(".grab.ppm")
+        Qmp(self.sock).screendump(ppm)
+        return ppm.read_bytes()
+
+    def start(self):
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        self._ffmpeg = subprocess.Popen(self.encoder(self.out, self.fps), stdin=subprocess.PIPE)
+        self.started = time.monotonic()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+        return self
+
+    def mark(self, label):
+        if self.started is not None:
+            self.marks.append({"t": round(time.monotonic() - self.started, 2), "shot": label})
+
+    def _write(self, frame):
+        try:
+            self._ffmpeg.stdin.write(frame)
+            self.frames += 1
+            return True
+        except (BrokenPipeError, OSError, ValueError):
+            return False
+
+    def _loop(self):
+        last = None
+        interval = 1.0 / self.fps
+        while not self._stop.is_set():
+            if self.proc is not None and self.proc.poll() is not None:
+                break
+            try:
+                frame = self.grab()
+            except (DriverError, OSError) as exc:
+                self.errors += 1
+                if self.errors in (1, 10, 100):
+                    print(f"recorder: {exc}", file=sys.stderr)
+                frame = last
+            if frame is not None:
+                last = frame
+            if last is None:
+                # QEMU has not opened the socket yet: no picture to repeat.
+                self._stop.wait(interval)
+                continue
+            # Frames owed up to now: one new grab, then repeats of it.
+            due = int((time.monotonic() - self.started) * self.fps) + 1
+            while self.frames < due:
+                if not self._write(last):
+                    return
+            nxt = self.started + self.frames * interval
+            self._stop.wait(max(0.0, nxt - time.monotonic()))
+
+    def stop(self):
+        """End the recording; returns the mp4 path, or None when there is no video."""
+        if self._thread is None:
+            return None
+        self._stop.set()
+        self._thread.join(timeout=60)
+        self._thread = None
+        try:
+            self._ffmpeg.stdin.close()
+        except OSError:
+            pass
+        try:
+            self._ffmpeg.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            self._ffmpeg.kill()
+        self.out.with_suffix(".grab.ppm").unlink(missing_ok=True)
+        index = {
+            "video": self.out.name,
+            "fps": self.fps,
+            "frames": self.frames,
+            "seconds": round(self.frames / self.fps, 2),
+            "grab_errors": self.errors,
+            "marks": self.marks,
+        }
+        self.out.with_suffix(".json").write_text(json.dumps(index, indent=2))
+        if self.frames == 0 or not self.out.exists():
+            return None
+        return self.out
+
+
+def record_mark(boot, label):
+    """Note a stage shot in the running recording of that boot lane, if any."""
+    rec = RECORDERS.get(boot)
+    if rec is not None:
+        rec.mark(label)
 
 
 def to_png(ppm, png):
@@ -579,6 +852,11 @@ def run_cell(args):
                 for check in stage["checks"]:
                     print(f"    check: {check}")
             print(f"  screenshots: {shots}/{boot}-*.png")
+            if args.record_fps:
+                print(
+                    f"  recording: {work}/recordings/{boot}-live.mp4, "
+                    f"{boot}-installed.mp4 at {args.record_fps} fps"
+                )
         print(
             f"publish: chunk-publish.py {args.cell} {args.medium} "
             f"(by digest, after all stages pass)"
@@ -616,6 +894,8 @@ def run_boot(args, boot, shots, evidence):
         )
     swtpm_proc, tpm_sock = (None, None)
     vm = None
+    # Opt-in: an args namespace built by hand (the tests) has no such field.
+    record_fps = getattr(args, "record_fps", 0)
     try:
         if args.tpm:
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
@@ -639,13 +919,33 @@ def run_boot(args, boot, shots, evidence):
                 extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text()),
                 ovmf_vars=vars_copy,
                 serial=log,
+                record=bool(record_fps),
             )
-            return subprocess.Popen(cmd)
+            # QEMU's own messages (its GL display among them) go on to the
+            # job log as before and into a file per boot, which the stages
+            # read for host display faults.
+            proc = subprocess.Popen(cmd, stderr=subprocess.PIPE)
+            threading.Thread(
+                target=tee_lines,
+                args=(proc.stderr, work / log.replace("serial-", "qemu-", 1)),
+                daemon=True,
+            ).start()
+            if record_fps:
+                stop_recording(boot)
+                name = "installed" if source == "disk" else "live"
+                RECORDERS[boot] = ScreenRecorder(
+                    work / RECORD_QMP,
+                    work / "recordings" / f"{boot}-{name}.mp4",
+                    record_fps,
+                    proc=proc,
+                ).start()
+            return proc
 
         def restart_from_disk():
             """The same machine with the medium taken out: firmware variables, TPM and disk stay."""
             nonlocal vm, swtpm_proc, tpm_sock
             stop(vm, graceful=180)
+            stop_recording(boot)
             if args.tpm:
                 stop(swtpm_proc)
                 swtpm_proc, tpm_sock = start_swtpm(work, boot)
@@ -686,7 +986,20 @@ def run_boot(args, boot, shots, evidence):
         return finish(evidence, boot, [{"id": "live-boot", "status": "fail", "error": error}], 1)
     finally:
         stop(vm)
+        stop_recording(boot)
         stop(swtpm_proc)
+
+
+def stop_recording(boot):
+    """Finish the recording of a boot lane; a broken recording never fails a stage."""
+    rec = RECORDERS.pop(boot, None)
+    if rec is None:
+        return
+    try:
+        out = rec.stop()
+        print(f"recording {boot}: {out or 'no video'} ({rec.frames} frames)", file=sys.stderr)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"recording {boot}: {exc}", file=sys.stderr)
 
 
 SERIAL_TAIL_LINES = 80
@@ -743,14 +1056,42 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     # never a stage verdict.
     a11y = {"status": "not run"}
 
+    # What QEMU's display did, for the record (finish). Once QEMU's GL display
+    # broke or its frame stopped changing, the guest's own picture is kept
+    # once next to the VNC one. It does not replace it: with the host's GL
+    # broken, niri's screenshot came out white too (run 46158455238), so the
+    # guest's GPU is broken as well, not only the VNC copy.
+    display = DISPLAY_RECORDS.setdefault(boot, {"source": "vnc"})
+    if args.virgl:
+        display["firmware"] = f"{OVMF_RAM_VARS}, variables in RAM"
+    frame = {"digest": None, "since": time.monotonic()}
+
     def shot(name):
         ppm = shots / f"{boot}-{name}.ppm"
+        record_mark(boot, name)
         try:
             qmp.screendump(ppm)
         except DriverError as exc:
             print(f"screenshot {name} failed: {exc}", file=sys.stderr)
             return None
-        return to_png(ppm, ppm.with_suffix(".png"))
+        png = to_png(ppm, ppm.with_suffix(".png"))
+        if not args.virgl or png is None or png.suffix != ".png":
+            return png
+        digest = hashlib.sha256(png.read_bytes()).hexdigest()
+        if digest != frame["digest"]:
+            frame.update(digest=digest, since=time.monotonic())
+        stale = time.monotonic() - frame["since"] > STALE_FRAME_AFTER
+        # The log of the VM that runs now (the live one, then the installed one).
+        logs = sorted(shots.parent.glob(f"qemu-{boot}*.log"), key=lambda p: p.stat().st_mtime)
+        faults = host_display_fault(logs[-1]) if logs else []
+        if faults:
+            display["host-display-fault"] = {"lines": len(faults), "first": faults[0][:200]}
+        if stale:
+            display["stale-vnc-frame"] = name
+        if (faults or stale) and "guest-picture" not in display:
+            own = guest_picture(args, png.with_name(f"{boot}-{name}-guest.png"))
+            display["guest-picture"] = own.name if own else "none: the guest gave no picture"
+        return png
 
     typed_at = [0.0]
 
@@ -856,6 +1197,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         proof = f"{proof}\n--- locale handoff on the installed system\n{locale_state(args, 'root')}"
     shot("5-first-boot-setup")
     if not installed:
+        capture_emergency_shell(qmp, shot)
         stage_results.append(
             {
                 "id": "first-boot-setup",
@@ -869,26 +1211,52 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     # GNOME or Pantheon cell the first-boot app makes the account.
     if app.startswith(NATIVE_APP_PREFIX):
         time.sleep(40)
+        # The image may log in an account of its own on the first boot: leave
+        # that session, so the greeter lists the account the install made.
+        _, listing = ssh_run(args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root")
+        stale = other_seat_sessions(listing)
+        if stale:
+            ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
+            time.sleep(20)
         png = shot("5-greeter")
+        # GDM lists the accounts and starts a user name prompt ("Not listed?")
+        # from typed text: the password typed at the list ended up as the user
+        # name (brussels:xfce run 46274988841: "selecting user
+        # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
+        _, gdm = ssh_run(
+            args.ssh_port,
+            args.ssh_key,
+            "systemctl is-active gdm.service; getent passwd",
+            user="root",
+        )
         try:
-            pick_greeter_user(shot, qmp, png)
+            if gdm.startswith("active"):
+                pick_gdm_user(shot, qmp, gdm_user_rank(gdm))
+            elif stale or greeter_lists_users(png):
+                pick_listed_user(shot, qmp, png)
+            else:
+                pick_greeter_user(shot, qmp, png)
             qmp.send_keys(*E2E_PASSWORD, "ret")
         except DriverError as exc:
             print(f"login: {exc}", file=sys.stderr)
         time.sleep(60)
-        shot("5-login")
+        png, dark = settled_shot(shot, "5-login")
         _, sessions = ssh_run(
             args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
         )
-        seated = any("seat0" in line and E2E_USER in line for line in sessions.splitlines())
-        stage_results.append(
-            {
-                "id": "first-boot-setup",
-                "status": "pass" if seated else "unverified",
-                "note": "login with the account that the install made",
-                "guest": f"{proof}\n{sessions}",
-            }
-        )
+        seated = user_session(sessions)
+        result = {
+            "id": "first-boot-setup",
+            "status": "pass" if seated and not dark else ("fail" if dark else "unverified"),
+            "note": "login with the account that the install made",
+            "guest": f"{proof}\n{sessions}",
+        }
+        if dark:
+            result["error"] = f"{Path(png).name if png else '5-login'}: the screen is blank after the login"
+            result["blank-diagnosis"] = desktop_diagnosis(args)
+        if not seated:
+            result["login-diagnostics"] = login_diagnostics(args)
+        stage_results.append(result)
     else:
         done, log, login = drive_initial_setup(args, shot, lambda *k: qmp.send_keys(*k))
         if done and login:
@@ -900,20 +1268,24 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
             except DriverError as exc:
                 log.append(f"login: {exc}")
         time.sleep(60)
-        shot("5-session")
+        _, dark = settled_shot(shot, "5-session")
         _, sessions = ssh_run(
             args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
         )
-        seated = any("seat0" in line and E2E_USER in line for line in sessions.splitlines())
-        stage_results.append(
-            {
-                "id": "first-boot-setup",
-                "status": "pass" if done and seated else "unverified",
-                "steps": log,
-                "note": EL10_REBOOT_TODO if args.filesystem == "xfs" else "",
-                "guest": f"{proof}\n{sessions}",
-            }
-        )
+        seated = user_session(sessions)
+        result = {
+            "id": "first-boot-setup",
+            "status": "fail" if dark else ("pass" if done and seated else "unverified"),
+            "steps": log,
+            "note": EL10_REBOOT_TODO if args.filesystem == "xfs" else "",
+            "guest": f"{proof}\n{sessions}",
+        }
+        if dark:
+            result["error"] = "5-session: the screen is blank"
+            result["blank-diagnosis"] = desktop_diagnosis(args)
+        if not seated:
+            result["login-diagnostics"] = login_diagnostics(args)
+        stage_results.append(result)
     # Stage 6: desktop plus bootc status.
     def root(command, timeout=120):
         try:
@@ -937,30 +1309,54 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         "loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
         "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS; cat /etc/crypttab"
     )
-    shot("6-desktop-status")
+    png, dark = settled_shot(shot, "6-desktop-status")
     key_opens = recovery_key_opens_the_disk(args)
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
     # The desktop of a user is up when a session of class `user` is on a seat.
     # A greeter alone is the first-boot setup or a login that nobody drove.
-    desktop = any(
-        "seat0" in line and "greeter" not in line and " gdm" not in line
-        for line in system.splitlines()
-    )
-    stage_results.append(
-        {
-            "id": "desktop-status",
-            "status": "pass" if desktop else "unverified",
-            "recovery-key-opens-the-disk": key_opens,
-            "bootc-status": "pass",
-            "user-session": desktop,
-            "booted": digest,
-            # The medium installs the live layer of the cell image, so the
-            # booted digest is not the digest of the published image.
-            "published": args.baseline,
-            "guest": system,
-            "installed-system": proof,
-        }
-    )
+    desktop = user_session(system)
+    flavor = args.cell.split(":")[-1]
+    shell_missing = []
+    if desktop and flavor in SHELL_PROCESSES:
+        _, processes = root(f"ps -u {E2E_USER} -o args= 2>&1")
+        shell_missing = missing_shell(flavor, processes)
+    picture_ok, picture_evidence = True, {}
+    if desktop and not shell_missing:
+        picture_ok, picture_evidence = picture_verdict(flavor, png)
+    result = {
+        "id": "desktop-status",
+        # A session record is no desktop when the picture is one colour
+        # (albacore:kde run 46083819054: tester on seat0, screen black), and a
+        # greeter session is none either (gurnard:pantheon run 46112524928).
+        "status": "fail" if dark or not desktop or shell_missing or not picture_ok else "pass",
+        "recovery-key-opens-the-disk": key_opens,
+        "bootc-status": "pass",
+        "user-session": desktop,
+        "booted": digest,
+        # The medium installs the live layer of the cell image, so the
+        # booted digest is not the digest of the published image.
+        "published": args.baseline,
+        "guest": system,
+        "installed-system": proof,
+    }
+    if dark:
+        result["error"] = "6-desktop-status: the screen is blank"
+        result["blank-diagnosis"] = desktop_diagnosis(args)
+    elif not desktop:
+        result["error"] = "no session of the user on a seat: the screen is a greeter or the login failed"
+    elif shell_missing:
+        result["error"] = f"the session runs but its desktop shell does not: no {', '.join(shell_missing)}"
+        result["shell-diagnostics"] = root(SHELL_DIAGNOSTICS, timeout=90)[1]
+    elif picture_evidence:
+        result.update(picture_evidence)
+        if not picture_ok:
+            result["error"] = "the picture is no desktop: " + (
+                "no clock in the top bar" if picture_evidence.get("top-bar-clock") is False else "the dock shows no launchers"
+            )
+            result["shell-diagnostics"] = root(SHELL_DIAGNOSTICS, timeout=90)[1]
+    stage_results.append(result)
+    # Stage 7 passes only on a real desktop of stage 6.
+    desktop = desktop and not shell_missing and picture_ok
     if a11y.get("pressed"):
         _, seen = root(A11Y_READ, timeout=180)
         a11y.update(a11y_result(seen))
@@ -1007,18 +1403,212 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         if rc != 0:
             raise DriverError(f"bootc switch failed: {log[-1500:]}")
         reboot_to(args.candidate)
-        shot("7-switch")
+        if settled_shot(shot, "7-switch")[1]:
+            raise DriverError("7-switch: the screen of the candidate is blank")
         rc, log = root("bootc rollback 2>&1", timeout=300)
         if rc != 0:
             raise DriverError(f"bootc rollback failed: {log[-1500:]}")
         reboot_to(digest)
-        shot("7-switch-rollback")
-        record["status"] = "pass"
+        if settled_shot(shot, "7-switch-rollback")[1]:
+            raise DriverError("7-switch-rollback: the screen of the baseline is blank")
+        if desktop:
+            record["status"] = "pass"
+        else:
+            # The switch and the rollback booted, but stage 6 saw no desktop:
+            # a picture of a greeter proves no desktop (like a black screen).
+            record["error"] = "stage 6 found no user session; the picture is a login screen"
     except (DriverError, KeyError, ValueError) as exc:
         record["error"] = str(exc)
         shot("7-failed")
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     return finish(evidence, boot, stage_results, a11y=a11y, code=0)
+
+
+# The account the first-boot setup makes (and the login the harness drives).
+E2E_USER, E2E_PASSWORD = "tester", "tunae2epassword25"
+
+# Why the first login did not start a session (gurnard:pantheon run 46112524928:
+# the greeter showed "Tester" and stayed after the password). Printed over SSH to
+# the installed system: sessions, the account and the TYPE of its password hash
+# (the first four characters, never the hash), the home directory, the display
+# manager and PAM journal, the greeter logs, SELinux denials and the session
+# error log of the user.
+LOGIN_DIAGNOSTICS = (
+    "echo '--- sessions'; loginctl list-sessions --no-legend 2>&1; "
+    f"echo '--- account'; getent passwd {E2E_USER} 2>&1; "
+    f"getent shadow {E2E_USER} 2>&1 | cut -d: -f2 | cut -c1-4; "
+    f"ls -ld /var/home/{E2E_USER} /home/{E2E_USER} 2>&1; "
+    "echo '--- display manager'; "
+    "journalctl -b --no-pager -o short-monotonic -u lightdm -u gdm -u sddm 2>&1 | tail -n 60; "
+    "echo '--- greeter logs'; ls /var/log/lightdm 2>&1; "
+    "tail -n 40 /var/log/lightdm/lightdm.log /var/log/lightdm/seat0-greeter.log "
+    "/var/log/lightdm/x-0-greeter.log /var/log/lightdm/seat0-greeter-session.log 2>&1; "
+    "echo '--- auth'; "
+    "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'pam_|unix_chkpwd|accounts-daemon|lightdm.*(auth|login|session)|authentication' | tail -n 40; "
+    "echo '--- selinux'; getenforce 2>&1; ausearch -m avc,user_avc -ts boot 2>&1 | tail -n 20; "
+    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors "
+    f"/home/{E2E_USER}/.xsession-errors 2>&1; "
+    "echo '--- keyboard'; localectl status 2>&1; "
+    # Which session did lightdm start, and from which configuration (gurnard:pantheon
+    # run 46118111450: the user session ended at once with no DISPLAY).
+    "echo '--- lightdm session choice'; "
+    "grep -nE 'Greeter requests|Starting session|Session pid=[0-9]+: (Started|Running)|Failed to find session|Wayland|wayland|Seat seat0: (Starting|Switching)' "
+    "/var/log/lightdm/lightdm.log 2>&1 | tail -n 40; "
+    "echo '--- lightdm config'; cat /etc/lightdm/lightdm.conf /etc/lightdm/lightdm.conf.d/*.conf "
+    "/usr/share/lightdm/lightdm.conf.d/*.conf 2>&1 | grep -v '^#' | grep -v '^$' | head -n 60; "
+    "lightdm --show-config 2>&1 | head -n 60; "
+    "echo '--- session files'; ls -l /usr/share/xsessions /usr/share/wayland-sessions /etc/X11/Xsession /usr/etc/X11 2>&1; "
+    "grep -H -E '^(Type|Exec|TryExec)=' /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>&1; "
+    "echo '--- user session defaults'; cat /var/lib/AccountsService/users/tester 2>&1; "
+    f"cat /var/home/{E2E_USER}/.dmrc 2>&1; ls -ld /var/home /home 2>&1; "
+    "echo '--- x server'; tail -n 25 /var/log/lightdm/x-0.log 2>&1; true"
+)
+
+
+def login_diagnostics(args):
+    """The installed system's login state as text; never raises."""
+    try:
+        _, out = ssh_run(args.ssh_port, args.ssh_key, LOGIN_DIAGNOSTICS, user="root", timeout=90)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return f"no answer: {exc}"
+    return out
+
+
+# The processes that make a desktop of its environment, by flavor. A session of
+# the user with only the compositor is wallpaper (gurnard:pantheon run
+# 46122173243: gala and a lone '+', no wingpanel, no dock). Matched against the
+# full command lines of the user's processes.
+# brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
+# (tester's installed session was GNOME's, the tour dialog showing): an XFCE
+# cell needs the XFCE panel.
+SHELL_PROCESSES = {
+    "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
+    "xfce": ("xfce4-panel",),
+    "xfce-nvidia": ("xfce4-panel",),
+}
+
+# What the user's session says when its shell did not start.
+SHELL_DIAGNOSTICS = (
+    f"echo '--- processes'; ps -u {E2E_USER} -o pid=,args= 2>&1 | cut -c1-140; "
+    f"echo '--- user journal'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 | tail -n 80; "
+    f"echo '--- failed user units'; runuser -u {E2E_USER} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
+    "systemctl --user --no-pager --failed 2>&1; "
+    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; true"
+)
+
+
+# What the PICTURE of a Pantheon desktop holds (gurnard:pantheon run 46122173243:
+# wallpaper and a lone '+', every shell process running). The top bar shows the
+# clock of wingpanel-indicator-datetime; the dock shows its launchers as coloured
+# icons on a translucent grey panel. The dock is the GTK4 io.elementary.dock: its
+# AT-SPI tree names no launcher (run 46167189245: one node, "!", beside five icons
+# on the screen), so the launchers are counted in the pixels.
+MIN_DOCK_LAUNCHERS = 3
+DOCK_BAND_TOP = 0.89  # the dock sits in the bottom 11% of the screen
+
+
+def _panel(r, g, b):
+    return max(r, g, b) >= 110 and max(r, g, b) - min(r, g, b) <= 30
+
+
+def _icon(r, g, b):
+    return max(r, g, b) >= 120 and max(r, g, b) - min(r, g, b) >= 70
+
+
+def _runs(flags, gap, width):
+    """(start, end) of runs of True in flags, bridging gaps shorter than `gap`
+    and keeping runs at least `width` wide."""
+    runs, start, last, idle = [], None, 0, 0
+    for i, flag in enumerate([*flags, *([False] * (gap + 1))]):
+        if flag:
+            start = i if start is None else start
+            last, idle = i, 0
+        elif start is not None:
+            idle += 1
+            if idle >= gap:
+                if last - start + 1 >= width:
+                    runs.append((start, last))
+                start = None
+    return runs
+
+
+def dock_icon_count(png):
+    """Launcher icons on the dock panel of the screenshot: coloured blobs inside
+    the widest grey band of the bottom strip. 0 when there is no dock, None when
+    there is no ffmpeg to read the pixels."""
+    if not shutil.which("ffmpeg"):
+        return None
+    try:
+        header = Path(png).read_bytes()[16:24]
+        width, height = int.from_bytes(header[:4], "big"), int.from_bytes(header[4:], "big")
+        top = int(height * DOCK_BAND_TOP)
+        band = height - top
+        raw = subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-i", str(png), "-vf", f"crop={width}:{band}:0:{top},format=rgb24",
+             "-f", "rawvideo", "-"],
+            check=True, capture_output=True, timeout=60,
+        ).stdout
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        return None
+    if len(raw) != width * band * 3:
+        return None
+    pixels = [raw[i:i + 3] for i in range(0, len(raw), 3)]
+    columns = [pixels[x::width] for x in range(width)]
+    grey = [sum(_panel(*c) for c in col) >= 4 for col in columns]
+    panels = _runs(grey, 20, 1)
+    if not panels:
+        return 0
+    left, right = max(panels, key=lambda r: r[1] - r[0])
+    coloured = [sum(_icon(*c) for c in columns[x]) >= 6 for x in range(left, right + 1)]
+    return len(_runs(coloured, 6, 10))
+
+
+def top_bar_clock(png):
+    """True when the top strip of the screenshot reads a clock, False when it
+    does not, None when there is no OCR or no ffmpeg to say."""
+    import ocr_fallback
+
+    if not ocr_fallback.ocr_available() or not shutil.which("ffmpeg"):
+        return None
+    strip = Path(png).with_name(Path(png).stem + "-topbar.png")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png),
+             "-vf", "crop=iw:40:0:0,scale=iw*3:-1,format=gray", str(strip)],
+            check=True, timeout=60,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        return None
+    text = ocr_fallback.ocr_text(strip, psm="7")
+    return re.search(r"\b\d{1,2}[:.]\d{2}\b", text) is not None
+
+
+def picture_verdict(flavor, png):
+    """(ok, evidence) for the desktop shell of the flavor as the picture shows it."""
+    if flavor != "pantheon":
+        return True, {}
+    clock = top_bar_clock(png) if png else None
+    icons = dock_icon_count(png) if png else None
+    evidence = {"top-bar-clock": clock, "dock-launcher-icons": icons}
+    return clock is not False and (icons is None or icons >= MIN_DOCK_LAUNCHERS), evidence
+
+
+def missing_shell(flavor, processes):
+    """The shell processes of the flavor that are not in the process list."""
+    return [name for name in SHELL_PROCESSES.get(flavor, ()) if name not in processes]
+
+
+def user_session(sessions):
+    """True when loginctl lists a session of the test user on a seat.
+
+    `loginctl list-sessions --no-legend` rows read `SESSION UID USER SEAT ...`.
+    A greeter session belongs to the display manager's own user (lightdm,
+    gdm, sddm) and never counts: a login screen is no desktop."""
+    for line in sessions.splitlines():
+        fields = line.split()
+        if len(fields) >= 4 and fields[2] == E2E_USER and fields[3].startswith("seat"):
+            return True
+    return False
 
 
 # Language and keyboard as the guest holds them: the files the install copies
@@ -1133,6 +1723,39 @@ def type_disk_passphrase(qmp, ppm):
         return False
     qmp.send_keys(*E2E_PASSWORD, "ret")
     return True
+
+
+# What an installed boot that stops in the dracut emergency shell must say. The
+# installed kernel command line has no console, so the shell's output goes to
+# the serial port (serial-<boot>-installed.log) by redirecting the shell itself.
+EMERGENCY_COMMANDS = (
+    "exec >/dev/ttyS0 2>&1",
+    "echo emergency-capture-begin",
+    "cat /proc/cmdline",
+    "tail -n 120 /run/initramfs/rdsosreport.txt",
+    "ls -l /dev/disk/by-uuid /dev/mapper",
+    "blkid",
+    "ls /usr/lib/x86_64-linux-gnu/cryptsetup /usr/lib/cryptsetup",
+    "ls /dev/tpm0 /dev/tpmrm0",
+    "journalctl -b --no-pager -p warning | tail -n 80",
+    "echo emergency-capture-end",
+)
+
+
+def capture_emergency_shell(qmp, shot):
+    """Open the dracut emergency shell and print the failing unit's story to serial.
+
+    Blind keystrokes: harmless on any other screen. Never raises."""
+    try:
+        qmp.send_keys("ret")
+        time.sleep(4)
+        for line in EMERGENCY_COMMANDS:
+            qmp.type_line(line)
+            time.sleep(2)
+        time.sleep(10)
+    except (DriverError, OSError) as exc:
+        print(f"emergency capture: {exc}", file=sys.stderr)
+    shot("5-emergency-shell")
 
 
 def wait_installed_system(args, shot=lambda _name: None, timeout=900, unlock=lambda: None):
@@ -1310,6 +1933,61 @@ DESKTOP_MIN_COLORS = 16
 BLANK_SHARE = 0.995
 
 
+def settled_shot(shot, name, tries=6, pause=20):
+    """A picture of a screen that has settled: (png, blank).
+
+    A picture taken while the system still boots is black for a while
+    (bonito:kde run 45836370728, usb-7-switch-rollback.png), so a blank
+    picture is taken again, up to `tries` times. A screen that stays one
+    colour is blank: stages 5-7 fail on it, whatever the records say
+    (albacore:kde run 46083819054)."""
+    png = None
+    for attempt in range(tries):
+        png = shot(name)
+        if png is not None and not blank(png):
+            return png, False
+        if attempt + 1 < tries:
+            time.sleep(pause)
+    return png, True
+
+
+# What the guest says about its display when the picture is blank: the
+# DRM devices, the seat of each session, the kernel DRM lines, then what the
+# compositor and the shell of the user session logged. Unit start and stop
+# lines are left out: in albacore:kde run 46087879404 they filled the record
+# and pushed the kwin_wayland lines out of it.
+DESKTOP_DIAG = (
+    "echo '--- cmdline'; cat /proc/cmdline; echo '--- dri'; ls -l /dev/dri; "
+    "echo '--- sessions'; loginctl list-sessions --no-legend | while read -r s _; do "
+    "loginctl show-session \"$s\" -p Name -p Type -p Class -p State -p VTNr -p Seat; done; "
+    "echo '--- kernel'; journalctl -b -k --no-pager -o short-monotonic | "
+    "grep -iE 'drm|virtio.?gpu|bochs|segfault' | head -30; "
+    "echo '--- desktop'; journalctl -b --no-pager -o short-monotonic | "
+    "grep -E 'kwin_wayland|plasmashell|kwin_|ksplash|startplasma|gnome-shell|cosmic-comp|niri' | "
+    "grep -vE 'systemd\\[[0-9]+\\]: (Start|Stopp|Finish|Reach)' | head -150; "
+    # What the compositor of the seat's user session says about its outputs:
+    # in albacore:kde run 46100963160 the session started after the login
+    # screen's kwin had gone and the screen stayed black all the same.
+    "u=$(loginctl list-sessions --no-legend | awk '$4==\"seat0\" && $3!=\"plasmalogin\" {print $3; exit}'); "
+    "if [ -n \"$u\" ]; then id=$(id -u \"$u\"); "
+    "run() { runuser -u \"$u\" -- env XDG_RUNTIME_DIR=/run/user/$id "
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$id/bus WAYLAND_DISPLAY=wayland-0 \"$@\" 2>&1; }; "
+    "echo '--- kscreen'; command -v kscreen-doctor >/dev/null && run kscreen-doctor -o | head -40; "
+    "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
+    "sed 's/\\\\n/\\n/g' | grep -iE -A2 'output|compositing|openglis|renderer|backend|screen' | head -80; "
+    "echo '--- user config'; ls -la \"$(getent passwd \"$u\" | cut -d: -f6)/.config\" 2>/dev/null | "
+    "grep -iE 'kwin|kscreen|powerdevil'; fi"
+)
+
+
+def desktop_diagnosis(args):
+    try:
+        _, out = ssh_run(args.ssh_port, args.ssh_key, DESKTOP_DIAG, user="root", timeout=120)
+    except subprocess.TimeoutExpired:
+        return "no answer"
+    return out[:20000]
+
+
 def blank(png):
     """True when the screenshot shows no desktop: one color, or only console text.
 
@@ -1369,7 +2047,6 @@ NATIVE_NAMES = ("Install now", "Erase and Install", "Install", "Get started", "N
 ENTRY_ROLES = ("text", "entry", "password text")
 # Values for the account page and the passphrase page. The VM is thrown away;
 # the same password lets stage 5 and stage 6 log in.
-E2E_USER, E2E_PASSWORD = "tester", "tunae2epassword25"
 
 
 def entry_value(node):
@@ -1410,15 +2087,15 @@ GIS_NAMES = ("Start Setup", "Next", "Continue", "Accept", "Skip", "Set Up Later"
 GIS_LAST = {"Start Using": False, "Finish Setup": True}
 
 
-def initial_setup_command(args, verb, *words):
-    """SSH command that runs the guest script in the session of the first-boot app.
+def session_app_command(args, process, verb, *words):
+    """SSH command that runs the guest script in the session of the process.
 
-    The bus and display come from the environment of the app: the greeter
+    The bus and display come from the environment of the process: the greeter
     session of LightDM has no fixed bus path."""
-    tail = " ".join(shlex.quote(w) for w in (verb, GIS, *words))
+    tail = " ".join(shlex.quote(w) for w in (verb, *words))
     return [
         *ssh_base(args.ssh_port, args.ssh_key, "root"),
-        f"p=$(pgrep -o -f {shlex.quote(GIS_PROCESS)}); [ -n \"$p\" ] || exit 9; "
+        f"p=$(pgrep -o -f {shlex.quote(process)}); [ -n \"$p\" ] || exit 9; "
         'u=$(ps -o user:64= -p "$p" | tr -d " "); d=/run/user/$(id -u "$u"); '
         "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
         "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
@@ -1427,11 +2104,31 @@ def initial_setup_command(args, verb, *words):
     ]
 
 
+def initial_setup_command(args, verb, *words):
+    """SSH command that runs the guest script in the session of the first-boot app."""
+    return session_app_command(args, GIS_PROCESS, verb, GIS, *words)
+
+
+# Ubuntu's gnome-initial-setup (grouper) keeps Next off on its Time Zone page
+# until a city is chosen: no geolocation without Location Services, no network
+# location (grouper:tuna run 46226872513: "Please search for a nearby city",
+# 25 "no button" steps). A person types a city and takes the first match.
+E2E_CITY = "Berlin"
+CITY_RE = re.compile(r"\bcit(y|ies)\b")
+# What takes the first match of the city entry's list, in turn: the list
+# opens under the entry on typing, so Down+Return; Return alone when the
+# first match is already highlighted; Tab+Return for a popover that took the
+# focus.
+CITY_KEYS = (("down", "ret"), ("ret",), ("tab", "ret"))
+
+
 def setup_entry_value(node, label):
     """What stage 5 types into an entry: by its name, else by the label before it."""
     name = (node.get("name") or label or "").lower()
     if "full name" in name:
         return "Tester"
+    if CITY_RE.search(name):
+        return E2E_CITY
     return entry_value({**node, "name": name})
 
 
@@ -1456,6 +2153,7 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             )
 
     log, filled, rows = [], {}, {}
+    city, city_turn = None, 0
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and len(log) < max_steps:
         try:
@@ -1485,6 +2183,12 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             filled[key] = filled.get(key, 0) + 1
             guest("settext", node["path"], value)
             wrote = True
+            if value == E2E_CITY:
+                city = node["path"]
+                guest("focus", city)
+                keys(*CITY_KEYS[0])
+                log.append(f"typed city {value!r}")
+                shot("5-setup-city")
         if wrote:
             time.sleep(2)
             continue
@@ -1504,8 +2208,32 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             time.sleep(2)
             continue
         node = next((n for want in GIS_NAMES for n in buttons if n["name"] == want), None)
+        if node is None and city is not None and city_turn < len(CITY_KEYS) - 1:
+            # The city is typed and Next is still off: take the match another way.
+            city_turn += 1
+            guest("focus", city)
+            keys(*CITY_KEYS[city_turn])
+            log.append(f"city keys {CITY_KEYS[city_turn]!r}")
+            time.sleep(3)
+            continue
+        if node is None and city is None:
+            # A page with no button to go on and one empty entry: the Time Zone
+            # page, whose entry the AT-SPI tree may not name (the placeholder
+            # is no name). Type the city there.
+            blank = [n for n in nodes if n.get("role") in ENTRY_ROLES and is_sensitive(n) and not n.get("text")]
+            if len(blank) == 1 and filled.get(("city", blank[0]["path"]), 0) < 1:
+                city = blank[0]["path"]
+                filled[("city", city)] = 1
+                guest("settext", city, E2E_CITY)
+                guest("focus", city)
+                keys(*CITY_KEYS[0])
+                log.append(f"typed city {E2E_CITY!r} into {blank[0].get('role')!r} {blank[0].get('name')!r}")
+                shot("5-setup-city")
+                time.sleep(3)
+                continue
         if node is None:
-            log.append(f"no button: {[n['name'] for n in nodes if n['name']][:25]!r}")
+            entries = [(n.get("role"), n.get("name"), n.get("text"), n.get("states")) for n in nodes if n.get("role") in ENTRY_ROLES]
+            log.append(f"no button: {[n['name'] for n in nodes if n['name']][:25]!r} entries={entries!r}")
             time.sleep(5)
             continue
         guest("press", node["path"])
@@ -1885,10 +2613,20 @@ def screen_reader_box(nodes):
 def press_screen_reader(found, qmp, a11y, shot):
     """Press "Turn on" of the screen reader row when the page shows it.
 
-    Records a11y["pressed"]; a page without the button leaves the result
-    "not run". Returns the picture taken after the press, or None.
+    COSMIC keeps the row in a panel behind one "Accessibility" button
+    (owner review of the first page): a page that shows that button and no
+    "Turn on" gets the button pressed first. Records a11y["pressed"]; a page
+    without either leaves the result "not run". Returns the picture taken
+    after the press, or None.
     """
     at = ocr_fallback.label_at(found, "Turn", "on")
+    if at is None:
+        opener = ocr_fallback.label_at(found, "Accessibility")
+        if opener is not None:
+            qmp.run(*click_at(opener[1] + 20, opener[0], SCREEN_W, SCREEN_H))
+            time.sleep(2)
+            png = shot()
+            at = ocr_fallback.label_at(ocr_fallback.words(png), "Turn", "on") if png is not None else None
     if at is None:
         a11y["pressed"] = False
         return None
@@ -1966,6 +2704,78 @@ def pick_greeter_user(shot, qmp, png):
     shot("5-greeter-user")
 
 
+def other_seat_sessions(listing):
+    """Ids of the sessions on seat0 that belong to neither the installed user nor the display manager.
+
+    `loginctl list-sessions --no-legend` rows: SESSION UID USER SEAT ... A
+    Brussels install autologins the image's own "XFCE User" (run 46065150653,
+    usb-5-login.png) next to the account the installer made.
+    """
+    out = []
+    for line in listing.splitlines():
+        fields = line.split()
+        if len(fields) > 5 and fields[3] == "seat0" and fields[5] == "user" and fields[2] != E2E_USER:
+            out.append(fields[0])
+    return out
+
+
+def gdm_user_rank(passwd):
+    """Position of the test user among the accounts GDM lists, by uid.
+
+    `getent passwd` text after the `systemctl is-active` line. GDM lists the
+    people (uid 1000 and up, with a login shell) and puts the one that logged
+    in last first, which on a first boot is nobody: the order is the uid's.
+    """
+    people = []
+    for line in passwd.splitlines():
+        fields = line.split(":")
+        if len(fields) < 7 or not fields[2].isdigit():
+            continue
+        uid = int(fields[2])
+        if 1000 <= uid < 60000 and not fields[6].endswith(("nologin", "false")):
+            people.append((uid, fields[0]))
+    names = [name for _, name in sorted(people)]
+    return names.index(E2E_USER) if E2E_USER in names else 0
+
+
+def pick_gdm_user(shot, qmp, rank):
+    """Select the RANK-th row of GDM's user list with the keys, then show the password entry."""
+    for _ in range(rank):
+        qmp.send_keys("down")
+    qmp.send_keys("ret")
+    time.sleep(3)
+    shot("5-greeter-user")
+
+
+def greeter_lists_users(png):
+    """True when the screen is a GDM user list ("Not listed?" under the rows).
+
+    brussels:xfce no-TPM CD lane (run 46229607390, cdrom-5-login.png): nobody
+    was logged in, the list held "XFCE User" and "tester", and the driver typed
+    the password into the first row.
+    """
+    if png is None or not ocr_fallback.ocr_available():
+        return False
+    return ocr_fallback.label_at(ocr_fallback.words(png), "Not", "listed?") is not None
+
+
+def pick_listed_user(shot, qmp, png):
+    """Click the installed account in a greeter that lists several users (GDM), by its OCR word.
+
+    Without OCR the second row is chosen with the keys (the image's account is first).
+    """
+    if png is not None and ocr_fallback.ocr_available():
+        at = next((w for w in ocr_fallback.words(png) if w[0] == E2E_USER), None)
+        if at is not None:
+            qmp.run(*click_at(at[1] + at[3] // 2, at[2] + at[4] // 2, SCREEN_W, SCREEN_H))
+            time.sleep(3)
+            shot("5-greeter-user")
+            return
+    qmp.send_keys("down", "ret")
+    time.sleep(3)
+    shot("5-greeter-user")
+
+
 def tpm_row(found):
     """The center of the "TPM" choice when the encryption page is in passphrase mode, or None.
 
@@ -2018,8 +2828,9 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             after = f"2-ocr-{steps:02d}-a11y"
             png = press_screen_reader(found, qmp, a11y, lambda name=after: shot(name)) or png
         if "disk" in last and "encryption" not in last:
-            # OCR read "/dev/vda" as "/devi/vda" (run 45652764616).
-            row = next((w for w in found if re.search(r"/dev\w?/vda", w[0])), None)
+            # OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as
+            # "/devivda" (niri full screen, run 46308610826).
+            row = next((w for w in found if re.search(r"/dev\w?/?vda", w[0])), None)
             disk_page["text"] = text[:600]
             if row is not None:
                 disk_page["target"] = True
@@ -2034,31 +2845,44 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
                 time.sleep(2)
                 png = shot(f"2-ocr-{steps:02d}-tpm") or png
         rgb = None
+        # niri's passphrase entries have no label beside them: their
+        # placeholders say "Enter passphrase" and "Confirm passphrase", and
+        # "Passphrase" is the radio row and the card title (no-TPM run
+        # 46190708959, usb-2-ocr-39.png: nothing was typed, Continue stayed
+        # on the page 8 times). There the harness clicks the placeholder.
+        placeholders = "enter passphrase" in text
         for label, value in (
             (("Username",), E2E_USER),
             (("Password",), E2E_PASSWORD),
             (("Confirm", "password"), E2E_PASSWORD),
             # niri's account page (run 45828155977, usb-2-ocr-06.png).
             (("Password", "again"), E2E_PASSWORD),
+            (("Enter", "passphrase"), E2E_PASSWORD),
             (("Passphrase",), E2E_PASSWORD),
             (("Confirm", "passphrase"), E2E_PASSWORD),
         ):
             if tpm_chosen and "encryption" in last:
                 # "Passphrase" is now the label of a radio row, not an entry.
                 break
+            if placeholders and label == ("Passphrase",):
+                continue
             at = ocr_fallback.label_at(found, *label)
             if at is None or (last, label) in typed:
                 continue
             typed.add((last, label))
-            # The entry right of the label, found by its color; else left of
-            # the forward button (COSMIC).
-            if rgb is None:
-                try:
-                    rgb = ocr_fallback.raw_rgb(png)
-                except (OSError, subprocess.SubprocessError):
-                    rgb = b""
-            x = ocr_fallback.entry_x(rgb, SCREEN_W, at[0], at[1], button[0] - 40) if rgb else None
-            qmp.run(*click_at(x if x is not None else button[0] - 108, at[0], SCREEN_W, SCREEN_H))
+            if placeholders and label[-1] == "passphrase":
+                x = at[1] + 10
+            else:
+                # The entry right of the label, found by its color; else left
+                # of the forward button (COSMIC).
+                if rgb is None:
+                    try:
+                        rgb = ocr_fallback.raw_rgb(png)
+                    except (OSError, subprocess.SubprocessError):
+                        rgb = b""
+                x = ocr_fallback.entry_x(rgb, SCREEN_W, at[0], at[1], button[0] - 40) if rgb else None
+                x = x if x is not None else button[0] - 108
+            qmp.run(*click_at(x, at[0], SCREEN_W, SCREEN_H))
             time.sleep(1)
             qmp.send_keys(*value)
             png = shot(f"2-ocr-{steps:02d}-{label[-1].lower()}") or png
@@ -2168,9 +2992,24 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
     seen = ocr_fallback.shows_recovery_key(found)
     # The keys go only to stage 6, which tries them on the disk; never logged.
     args.recovery_key_candidates = ocr_fallback.recovery_key_candidates(png, found) if png else []
+    args.recovery_key_source = "ocr" if args.recovery_key_candidates else None
+    # "Copy to clipboard", as a user who keeps the key in a password manager
+    # does; the clipboard holds the exact key. OCR cannot tell l from i in
+    # some fonts and all its readings agreed on a wrong key (bonito:niri CD,
+    # run 46180862395: "bervldkf" read as "bervidkf").
+    at = ocr_fallback.label_at(found, "copy", "to", "clipboard")
+    if at is not None:
+        qmp.run(*click_at(at[1] + 20, at[0], SCREEN_W, SCREEN_H))
+        time.sleep(2)
+        clip = clipboard_key(args)
+        if clip:
+            args.recovery_key_candidates = [
+                clip, *(k for k in args.recovery_key_candidates if k != clip)
+            ]
+            args.recovery_key_source = "clipboard"
     args.recovery_key = args.recovery_key_candidates[0] if args.recovery_key_candidates else None
-    args.recovery_key_source = "ocr" if args.recovery_key else None
     done = False
+    done_by = None
     # Leave the page as a user does: the box, then the accent button.
     at = ocr_fallback.label_at(found, "saved", "my")
     if at is not None:
@@ -2180,6 +3019,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
         button = png and ocr_fallback.accent_button(
             ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H
         )
+        boot_before = guest_boot_id(args)
         if button:
             qmp.run(*click_at(*button, SCREEN_W, SCREEN_H))
             time.sleep(20)
@@ -2188,6 +3028,13 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
         done = "could not" not in after and any(
             end in after for end in ("handoff", "is installed", "restart", "switch to the installed")
         )
+        done_by = "page" if done else None
+        # The handoff can be a reboot that the daemon picks (niri's page 14
+        # runs it on entry): then no page is left to read, and the live
+        # session is gone (run 46180862395, usb-4-after-key.png: the
+        # installed system's boot messages).
+        if not done and button and boot_before and guest_boot_id(args) != boot_before:
+            done, done_by = True, "handoff reboot"
     stage_results.append(
         {
             "id": "unlock",
@@ -2196,11 +3043,82 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
             # How many keys the readings left (the disk picks, in stage 6).
             "recovery-key-readings": len(args.recovery_key_candidates),
             "done-page": done,
+            "done-by": done_by,
             "tpm": bool(args.tpm),
             "input": "ocr-fallback",
         }
     )
     return 0
+
+
+def guest_boot_id(args):
+    """The live guest's boot id, or None when SSH does not answer."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, "cat /proc/sys/kernel/random/boot_id", timeout=20)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return out.strip() if rc == 0 and out.strip() else None
+
+
+# The live user's clipboard, read on the compositor's own socket (wl-paste
+# uses the data-control protocol, so no window needs the focus).
+def clipboard_read(wl_paste):
+    """The guest command that prints the clipboard with `wl_paste`."""
+    return (
+        "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
+        "WAYLAND_DISPLAY=$(basename \"$(ls -d $XDG_RUNTIME_DIR/wayland-[0-9] 2>/dev/null | head -1)\"); "
+        f"export WAYLAND_DISPLAY; timeout 10 {shlex.quote(wl_paste)} --no-newline 2>/dev/null"
+    )
+
+
+# A live image without wl-clipboard (bonito:cosmic, run 46200071843) gets the
+# runner's wl-paste for the run. It needs only libc and libwayland-client; the
+# copy is used only when ldd finds every library and it runs, else removed.
+GUEST_WL_PASTE = "/tmp/e2e-wl-paste"
+GUEST_WL_PASTE_FIND = f"command -v wl-paste || {{ [ -x {GUEST_WL_PASTE} ] && echo {GUEST_WL_PASTE}; }}"
+GUEST_WL_PASTE_INSTALL = (
+    f"cat > {GUEST_WL_PASTE} && chmod 755 {GUEST_WL_PASTE} "
+    f"&& ! ldd {GUEST_WL_PASTE} 2>&1 | grep -q 'not found' "
+    f"&& {GUEST_WL_PASTE} --version >/dev/null 2>&1 "
+    f"|| {{ rm -f {GUEST_WL_PASTE}; exit 1; }}"
+)
+
+
+def guest_wl_paste(args):
+    """The guest's wl-paste, or the runner's copied in; None when neither runs there."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, GUEST_WL_PASTE_FIND, timeout=20)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if rc == 0 and out.strip():
+        return out.strip().splitlines()[0]
+    local = shutil.which("wl-paste")
+    if local is None:
+        return None
+    try:
+        proc = subprocess.run(
+            [*ssh_base(args.ssh_port, args.ssh_key), "--", GUEST_WL_PASTE_INSTALL],
+            input=Path(local).read_bytes(),
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return GUEST_WL_PASTE if proc.returncode == 0 else None
+
+
+def clipboard_key(args):
+    """The recovery key that the page copied to the clipboard, or None; never logged."""
+    wl_paste = guest_wl_paste(args)
+    if wl_paste is None:
+        return None
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, clipboard_read(wl_paste), timeout=30)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    key = out.strip()
+    return key if rc == 0 and RECOVERY_KEY_RE.fullmatch(key) else None
 
 
 def unlock_verdict(stage_results, key_opens, source):
@@ -2246,6 +3164,14 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     if a11y is not None:
         # Its own field: it never changes a stage verdict or the exit code.
         record["a11y"] = a11y
+    if boot in DISPLAY_RECORDS:
+        # Its own field too: a broken host display is not a frontend failure.
+        record["display"] = dict(DISPLAY_RECORDS[boot])
+        if code != 0 and "host-display-fault" in record["display"]:
+            record["display"]["note"] = (
+                "a stage failed after QEMU's GL display broke on the host: "
+                "a host display fault, not a frontend failure"
+            )
     text = json.dumps(record, indent=2)
     # A failure record holds the names of the page, and one page shows the key.
     path.write_text(RECOVERY_KEY_RE.sub("<recovery key>", text))
@@ -2276,6 +3202,12 @@ def main(argv=None):
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)
     parser.add_argument("--no-kvm", dest="kvm", action="store_false", help="force TCG emulation")
+    parser.add_argument(
+        "--record-fps",
+        type=int,
+        default=0,
+        help="record each VM's screen to work/recordings/*.mp4 at this rate (0: off)",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--list-stages", action="store_true")
     args = parser.parse_args(argv)

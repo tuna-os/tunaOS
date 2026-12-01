@@ -1,6 +1,16 @@
 """Image declaration intent; never installed inventory or executable fetch identity."""
 import re
 
+# Remotes an image declaration may name. flathub is the default and serves the
+# stable branch; tuna-os is the project's own OCI remote (remote_url below),
+# which publishes its apps on master and Lifafa on stable. `flatpak preinstall`
+# has no Remote= key: it installs a ref from whichever configured remote holds
+# it, so a declaration's remote is the remote the ref is published to. The
+# installer medium's bake and the builder projection read it from here.
+REMOTES = ('flathub', 'tuna-os')
+DEFAULT_REMOTE = 'flathub'
+BRANCHES = {'flathub': ('stable',), 'tuna-os': ('master', 'stable')}
+
 
 class PolicyError(ValueError):
     """Invalid primary Flatpak declaration policy."""
@@ -11,18 +21,23 @@ def _keys(value, required, optional=()):
         raise PolicyError(f'expected fields {required}' + (f' and optionally {optional}' if optional else ''))
 
 
-def _apps(value, scope='common'):
+def _apps(value, scope='common', remote_url=''):
     where = f'flatpak_preinstall.{scope}'
     if not isinstance(value, list) or len(value) > 128:
         raise PolicyError(f'{where}: apps must be a bounded list')
     seen = set()
     for index, app in enumerate(value):
-        _keys(app, ('id', 'branch'))
+        _keys(app, ('id', 'branch'), ('remote',))
         label = f'{where}[{index}] ({app["id"]!r})' if isinstance(app['id'], str) else f'{where}[{index}]'
         if not isinstance(app['id'], str) or not re.fullmatch(r'(?:[A-Za-z_][A-Za-z0-9_]*\.){2,}[A-Za-z_-][A-Za-z0-9_-]*', app['id']) or len(app['id']) > 255:
             raise PolicyError(f'{label}: invalid Flatpak app ID; use the reverse-DNS ID from the app page, such as org.gnome.Calculator')
-        if app['branch'] != 'stable':
-            raise PolicyError(f'{label}: branch {app["branch"]!r} is not supported; only stable declarations are supported by the current builder projection')
+        remote = app.get('remote', DEFAULT_REMOTE)
+        if remote not in REMOTES:
+            raise PolicyError(f'{label}: remote {remote!r} is not supported; use one of {list(REMOTES)}')
+        if app['branch'] not in BRANCHES[remote]:
+            raise PolicyError(f'{label}: branch {app["branch"]!r} is not published on remote {remote!r}; use one of {list(BRANCHES[remote])}')
+        if remote == 'tuna-os' and not remote_url:
+            raise PolicyError(f'{label}: remote "tuna-os" needs flatpak_preinstall.remote_url, which is empty')
         if app['id'] in seen:
             raise PolicyError(f'{label}: duplicate app declaration')
         seen.add(app['id'])
@@ -36,7 +51,8 @@ def validate(primary):
     _keys(policy, ('schema_version', 'common', 'desktop_additions'), ('remote_url',))
     if type(policy['schema_version']) is not int or policy['schema_version'] != 1:
         raise PolicyError('flatpak_preinstall schema_version must be 1')
-    common = _apps(policy['common'])
+    remote_url = policy.get('remote_url', '')
+    common = _apps(policy['common'], remote_url=remote_url)
     additions = policy['desktop_additions']
     if not isinstance(additions, dict) or len(additions) > 64:
         raise PolicyError('desktop_additions must be a bounded table')
@@ -47,20 +63,21 @@ def validate(primary):
     for desktop, apps in additions.items():
         if desktop not in logical_desktops or desktop not in primary.get('desktops', {}) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', desktop):
             raise PolicyError(f'flatpak_preinstall.desktop_additions.{desktop}: unknown desktop; use a desktop id from [flavor_metadata.*] that also has a [desktops.*] policy')
-        duplicated = common & _apps(apps, f'desktop_additions.{desktop}')
+        duplicated = common & _apps(apps, f'desktop_additions.{desktop}', remote_url)
         if duplicated:
             raise PolicyError(f'flatpak_preinstall.desktop_additions.{desktop}: duplicates an app already in flatpak_preinstall.common: {sorted(duplicated)}')
     return policy
 
 
 def apps(primary, desktop):
+    """The desktop's declarations, each with its remote (flathub when unset)."""
     policy = validate(primary)
-    return policy['common'] + policy['desktop_additions'].get(desktop, [])
+    return [{'remote': DEFAULT_REMOTE, **app} for app in policy['common'] + policy['desktop_additions'].get(desktop, [])]
 
 
 def render(primary):
     policy = validate(primary)
-    lines = ['# Generated from tunaos.toml; scope, app ID, branch. Source is unresolved.']
+    lines = ['# Generated from tunaos.toml; scope, app ID, branch, remote. Source is unresolved.']
     for scope, declarations in [('*', policy['common']), *sorted(policy['desktop_additions'].items())]:
-        lines.extend('\t'.join((scope, app['id'], app['branch'])) for app in declarations)
+        lines.extend('\t'.join((scope, app['id'], app['branch'], app.get('remote', DEFAULT_REMOTE))) for app in declarations)
     return '\n'.join(lines) + '\n'

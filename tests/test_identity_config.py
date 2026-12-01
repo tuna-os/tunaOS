@@ -174,6 +174,7 @@ def test_kde_about_page_shows_the_configured_project(tmp_path):
     lines = about.read_text(encoding="utf-8").splitlines()
     assert "Website=https://acme.example/os" in lines
     assert "Variant=part of Acme OS" in lines
+    assert "ShowBuild=true" in lines
 
 def test_kde_about_rejects_a_non_file_identity_adapter(tmp_path):
     about = tmp_path / "kcm-about-distrorc"
@@ -522,12 +523,21 @@ def test_a_metrics_page_without_an_endpoint_is_rejected():
         config.validate(project_of(countme_endpoint=""))
 
 
+def drop_tuna_os_apps(source):
+    """A project with no remote declares nothing from it: the policy refuses an app with no remote to serve it."""
+    policy = source["flatpak_preinstall"]
+    policy["common"] = [app for app in policy["common"] if app.get("remote") != "tuna-os"]
+    policy["desktop_additions"] = {
+        desktop: [app for app in apps if app.get("remote") != "tuna-os"] for desktop, apps in policy["desktop_additions"].items()}
+
+
 def test_a_fork_flatpak_remote_reaches_the_adapter_and_empty_registers_none(tmp_path):
     source = copy.deepcopy(config.load())
     source["flatpak_preinstall"]["remote_url"] = "https://acme.example/flatpak/acme.flatpakrepo"
     values, _ = sourced(config.render_identity(source), tmp_path)
     assert values["TUNAOS_FLATPAK_REMOTE_URL"] == "https://acme.example/flatpak/acme.flatpakrepo"
     del source["flatpak_preinstall"]["remote_url"]
+    drop_tuna_os_apps(source)
     values, _ = sourced(config.render_identity(source), tmp_path)
     assert values["TUNAOS_FLATPAK_REMOTE_URL"] == ""
 
@@ -677,6 +687,7 @@ def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
     assert log[0] == "https://acme.example/flatpak/acme.flatpakrepo"
 
     del fork["flatpak_preinstall"]["remote_url"]
+    drop_tuna_os_apps(fork)
     result, log, remotes = flatpak_remote(tmp_path / "none", config.render_identity(fork))
     assert result.returncode == 0, result.stderr
     assert log == ["https://dl.flathub.org/repo/flathub.flatpakrepo"] and not (remotes / "tuna-os.flatpakrepo").exists()
