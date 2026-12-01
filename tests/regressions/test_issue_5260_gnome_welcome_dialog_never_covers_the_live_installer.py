@@ -89,9 +89,8 @@ def frontend_root(tmp_path, desktop="gnome"):
 def glib_env(tmp_path):
     """The system GLib tools with the dconf GSettings backend, as on the image."""
     path = "/usr/bin:/bin"
-    tools = {t: shutil.which(t, path=path) for t in ("glib-compile-schemas", "gsettings", "dconf")}
-    if not all(tools.values()):
-        pytest.skip(f"GLib or dconf tools unavailable: {tools}")
+    tools = {t: shutil.which(t, path=path) for t in ("glib-compile-schemas", "gsettings")}
+    assert all(tools.values()), f"GLib tools unavailable (install libglib2.0-bin): {tools}"
     schemas = tmp_path / "schemas"
     schemas.mkdir()
     (schemas / "medium-test.gschema.xml").write_text(SCHEMAS)
@@ -109,8 +108,7 @@ def glib_env(tmp_path):
     (tmp_path / "runtime").mkdir(mode=0o700)
     probe = subprocess.run([tools["gsettings"], "get", "org.gnome.shell", "welcome-dialog-last-shown-version"],
                            env={**env, "XDG_CONFIG_HOME": str(tmp_path / "probe")}, capture_output=True, text=True)
-    if probe.returncode != 0:
-        pytest.skip(f"gsettings cannot read the fixture schema: {probe.stderr}")
+    assert probe.returncode == 0, f"gsettings cannot read the fixture schema: {probe.stderr}"
     return env
 
 
