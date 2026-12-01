@@ -151,7 +151,7 @@ silent: the table below says `unproven` or names the issue.
 | Public image | Anonymous pull of `installer_tag` works. Only the owner sets visibility. | Athens: none today (#5129). |
 | Security module | Stage 6 records `Enforcing` (#5126). | Stage 6 records the documented module, such as AppArmor (#5126). |
 | Boot gate | The sibling CI boots the image before it publishes `latest` (#5087). | Athens: the same (#5129). Ubuntu Core Desktop: the CI gate exists (dispatch only). |
-| Screen reader | The image ships one and the setting reaches the installed system (#5127). | The same (#5127). |
+| Screen reader | The image ships one and the setting reaches the installed system (#5127). The harness records `a11y` in the stage evidence: `orca-installed`, `orca-running`, the setting and the first-login marker, with the picture `6-screen-reader`. No sibling run shows it yet: unproven. | The same (#5127). |
 
 ### Status of each sibling cell
 

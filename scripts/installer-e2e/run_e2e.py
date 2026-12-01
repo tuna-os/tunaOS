@@ -1360,6 +1360,8 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     if a11y.get("pressed"):
         _, seen = root(A11Y_READ, timeout=180)
         a11y.update(a11y_result(seen))
+        # A picture of the installed desktop with the reader on, for a person.
+        settled_shot(shot, "6-screen-reader")
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -2577,6 +2579,11 @@ A11Y_READ = (
     'then echo "first-login-done=yes"; else echo "first-login-done=no"; fi; '
     f'echo "atspi=$(runuser -u {E2E_USER} -- $env busctl --user get-property '
     'org.a11y.Bus /org/a11y/bus org.a11y.Status ScreenReaderEnabled 2>&1)"; '
+    # The image ships the reader (#5127), and the session started it.
+    'if command -v orca >/dev/null 2>&1; then echo "orca-installed=yes"; '
+    'else echo "orca-installed=no"; fi; '
+    'if pgrep -u "$uid" -x orca >/dev/null 2>&1; then echo "orca-running=yes"; '
+    'else echo "orca-running=no"; fi; '
     "cat /etc/tunaos/accessibility.conf 2>&1"
 )
 
@@ -2592,8 +2599,11 @@ def a11y_result(output):
     key = field("gsettings")
     done = field("first-login-done") == "yes"
     conf = "ScreenReader=yes" in lines
+    installed = field("orca-installed") == "yes"
     return {
-        "status": "pass" if key == "true" and done and conf else "fail",
+        "status": "pass" if key == "true" and done and conf and installed else "fail",
+        "orca-installed": installed,
+        "orca-running": field("orca-running") == "yes",
         "gsettings": key,
         "dconf-profile": field("dconf-profile"),
         "first-login-done": done,
