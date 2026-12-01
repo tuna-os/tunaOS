@@ -1030,6 +1030,38 @@ def test_a_page_without_a_key_has_no_candidates(ocr_tools):
     assert ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-no-key.png") == []
 
 
+ACCOUNT_LABELS = [("Username",), ("Password",), ("Password", "again")]
+
+
+def test_the_labels_of_the_full_screen_niri_account_page_are_read(ocr_tools):
+    """Run 46703632252 (yellowfin:niri, usb-2-ocr-07.png): the first read gave
+    "UI", "rd" and "ag" for the labels on the card, so nothing was typed and
+    Continue was pressed 40 times on an empty form."""
+    png = KEY_FIXTURES / "account-page-niri.png"
+    found = ocr_fallback.form_words(png, ocr_fallback.words(png), ACCOUNT_LABELS)
+    rows = [ocr_fallback.label_at(found, *label) for label in ACCOUNT_LABELS]
+    assert all(rows), rows
+    # Username, Password and Password again, top to bottom, at their rows.
+    assert [round(y, -1) for y, _x in rows] == [170, 270, 320]
+
+
+def test_a_form_the_first_read_serves_is_not_read_again():
+    found = [("Username", 36, 166, 70, 12)]
+
+    def read(_png):
+        raise AssertionError("the contrast read was taken")
+
+    assert ocr_fallback.form_words("page.png", found, ACCOUNT_LABELS, read) is found
+
+
+def test_the_contrast_read_is_kept_only_when_it_finds_a_label():
+    first = [("UI", 68, 136, 10, 8), ("rd", 90, 318, 7, 8)]
+    good = [("Username", 36, 166, 70, 12)]
+    assert ocr_fallback.form_words("p.png", first, ACCOUNT_LABELS, lambda _p: good) is good
+    noise = [("ag", 105, 317, 14, 14)]
+    assert ocr_fallback.form_words("p.png", first, ACCOUNT_LABELS, lambda _p: noise) is first
+
+
 def _stub_key_reading(monkeypatch, per_scale):
     """Stand in for tesseract: `per_scale` maps a scale to the text it reads."""
     monkeypatch.setattr(ocr_fallback, "ocr_available", lambda: True)
