@@ -67,6 +67,15 @@ of the old ISO rejects that value; the medium end-to-end harness reads only `app
 try or install, installer, disk passphrase, recovery key, done. The finish
 step is `medium-install-post@.service`.
 
+GNOME Shell reads some settings before the autostart entry runs. The boot hook
+`40-gnome-live-settings` (`gnome/live-settings`) compiles
+`gnome/live-settings.keyfile` into the live user's dconf database before the
+display manager starts. The keyfile turns off the Welcome dialog, the idle
+blank and sleep. The hook then reads each value back with `gsettings` and fails
+when the session would not see it. For a live-only setting, do not use a
+gschema override or a dconf system database. The installer copies the medium,
+so the installed system gets them too (#5260).
+
 ## Native frontends: `kde`, `cosmic`, `niri`, `xfce`
 
 These four do not source `lib.sh`. Each `install.sh` sources its own copy of
