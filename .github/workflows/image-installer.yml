@@ -331,6 +331,36 @@ jobs:
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
 
+      - name: Allow unprivileged user namespaces (flatpak bwrap)
+        # The medium build bakes Flatpaks with `flatpak install`, which runs
+        # bwrap and needs an unprivileged user namespace. Some runner hosts
+        # ship kernel.apparmor_restrict_unprivileged_userns=1 and the install
+        # dies with "bwrap: Creating new namespace failed: Operation not
+        # permitted" (tunaOS#5210). Relax the gate, then PROVE bwrap works so
+        # a host that still refuses fails here, naming the cause, not 40
+        # minutes into the build.
+        run: |
+          set -euo pipefail
+          for k in kernel.apparmor_restrict_unprivileged_userns \
+                   kernel.unprivileged_userns_clone \
+                   user.max_user_namespaces; do
+            printf '%s = %s\n' "$k" "$(sysctl -n "$k" 2>/dev/null || echo '(absent)')"
+          done
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1
+          fi
+          if command -v bwrap >/dev/null 2>&1; then
+            bwrap --unshare-user --dev-bind / / true \
+              || { echo "::error::bwrap cannot create a user namespace on this runner; flatpak install will fail"; exit 1; }
+          else
+            unshare --user --map-root-user true \
+              || { echo "::error::unprivileged user namespaces are refused on this runner"; exit 1; }
+          fi
+          echo "==> unprivileged user namespaces work"
+
       - name: Build the medium
         timeout-minutes: 110
         env:
