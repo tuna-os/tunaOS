@@ -3330,6 +3330,14 @@ include = [
 ]
 
 [desktops.cosmic.packages.hummingbird]
+# The cosmic contract is not waived on hummingbird (tunaOS#2513): it needs
+# ffmpeg and the GStreamer libav plugin. Every ffmpeg-free/libavutil-free
+# build in tunaos-hummingbird needs libm.so.6(GLIBC_2.44) and the base has
+# glibc 2.43; utah-packages has ffmpeg-free 9.0.1 and gstreamer1-plugin-libav
+# 1.28.6 built for this base. This operation installs them from utah with the
+# tunaos-hummingbird ffmpeg builds excluded, before the main transaction
+# (canary run 46737968341: "missing required path: ... libgstlibav.so").
+before_install = ["install-hummingbird-utah-codecs"]
 # Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
 required = ["alsa-sof-firmware", "alsa-firmware"]
 include = [

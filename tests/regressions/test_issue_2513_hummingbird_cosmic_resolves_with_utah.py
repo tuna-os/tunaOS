@@ -98,3 +98,25 @@ def test_hummingbird_cosmic_is_a_pr_canary_cell():
     workflow = yaml.safe_load((ROOT / ".github/workflows/tuna-pr-images.yml").read_text())
     cells = workflow["jobs"]["canary_cells"]["strategy"]["matrix"]["include"]
     assert {"variant": "hummingbird", "flavor": "cosmic"} in cells
+
+
+def test_cosmic_on_hummingbird_takes_its_codecs_from_utah():
+    """The cosmic contract is strict on hummingbird and needs ffmpeg and
+    libgstlibav.so (canary run 46737968341 stopped there). Every ffmpeg-free
+    and libavutil-free build in tunaos-hummingbird needs GLIBC_2.44; the base
+    has 2.43. The before_install operation installs utah's builds with
+    tunaos-hummingbird's excluded."""
+    import json
+    section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
+    operations = json.loads((ROOT / "scripts/lib/desktop_operations.json").read_text())["before"]
+    commands = [operations[name] for name in section.get("before_install", [])]
+    codec = [c for c in commands if "gstreamer1-plugin-libav" in c.split()]
+    assert codec, "no before_install operation installs the GStreamer libav plugin"
+    words = codec[0].split()
+    assert "ffmpeg-free" in words
+    excluded = re.search(r"--setopt=tunaos-hummingbird\.excludepkgs='([^']+)'", codec[0])
+    assert excluded, "the tunaos-hummingbird ffmpeg builds are not excluded"
+    patterns = excluded.group(1).split(",")
+    import fnmatch
+    for name in ("libavutil-free", "libavcodec-free", "libswscale-free", "ffmpeg-free"):
+        assert any(fnmatch.fnmatch(name, p) for p in patterns), name

@@ -166,6 +166,13 @@ cannot get `libdisplay-info.so.3`, and the solve fails again. With
 packages, and 67 of them come from utah. `cosmic-edit` and `cosmic-store` are
 in no repository. They are optional.
 
+The contract script gives cosmic on hummingbird no waiver. It needs `ffmpeg`
+and `libgstlibav.so`. Each `ffmpeg-free` and `libavutil-free` build in
+`tunaos-hummingbird` needs `libm.so.6(GLIBC_2.44)`, and the base has glibc
+2.43. utah has `ffmpeg-free` 9.0.1 and `gstreamer1-plugin-libav` 1.28.6 for this
+base. The `install-hummingbird-utah-codecs` operation installs them before the
+main transaction, with the `tunaos-hummingbird` builds excluded.
+
 The `cosmic-hummingbird` stage in `Containerfile.el10` mounts utah.
 `scripts/build-image-inner.sh` selects that stage for hummingbird only. The
 other cosmic builds do not pull the image. `hummingbird:cosmic` is a PR canary
