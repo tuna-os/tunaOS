@@ -11,6 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / 'build_scripts/lib.sh'
 REPORTING = ROOT / 'build_scripts/lib/reporting.sh'
+PLATFORM = ROOT / 'build_scripts/lib/platform.sh'
 FLAGS = '''IS_FEDORA IS_HUMMINGBIRD IS_ELN IS_RHEL IS_ALMALINUX
 IS_ALMALINUXKITTEN IS_CENTOS IS_UBUNTU IS_DEBIAN IS_ARCH IS_OPENSUSE IS_GENTOO'''.split()
 # Public functions measured on upstream/main at 216273e5, including service policy.
@@ -20,7 +21,7 @@ FUNCTIONS = '''_derive_name _yq_array apt_install_available copy_systemfiles_for
  kde_dm_unit lint_image pkg_clean pkg_install pkg_refresh pkg_remove print_debug_info
  rawhide_rpmdb_probe record_package_wishlist record_unsatisfied_requests
  rpmdb_stage2_guard run_buildscripts_for safe_disable safe_enable
- tunaos_guard_login_banners warn_on_fail zypper_retry'''.split()
+ tunaos_detect_platform tunaos_guard_login_banners warn_on_fail zypper_retry'''.split()
 
 
 def bash(script, *, env=None):
@@ -45,12 +46,14 @@ def test_facade_source_contract(tmp_path, base, os_id, version, flag, manager, n
     image_info = tmp_path / 'image-info.json'
     image_info.write_text(json.dumps({'base-image': base}))
     cache = tmp_path / 'cache'
-    source = LIB.read_text().replace('/tmp/tunaos-build-env', str(cache))
+    # Detection lives in lib/platform.sh; redirect its host paths into the fixture.
+    source = PLATFORM.read_text().replace('/tmp/tunaos-build-env', str(cache))
     for path in ('/etc/os-release', '/usr/lib/os-release'):
         source = source.replace(path, str(release))
     source = source.replace('/usr/share/ublue-os/image-info.json', str(image_info))
+    (tmp_path / 'lib/platform.sh').write_text(source)
     fixture = tmp_path / 'lib.sh'
-    fixture.write_text(source)
+    fixture.write_text(LIB.read_text())
     env = {'PATH': os.environ['PATH'], 'BASE_IMAGE': base}
     probe = f'''
 set -euo pipefail
@@ -96,6 +99,26 @@ source '{REPORTING}'
 declare -F | cut -d' ' -f3 | sort
 ''', env={'PATH': os.environ['PATH']})
     assert result.stdout.splitlines() == ['emit_packages_manifest', 'lint_image', 'warn_on_fail']
+
+
+def test_platform_source_has_no_initialization():
+    result = bash(f'''
+set -euo pipefail
+before=$(set +o)
+source '{PLATFORM}'
+[[ "$before" == "$(set +o)" ]]
+[[ -z "${{PKG_MGR+x}}${{BASE_IMAGE+x}}${{IS_FEDORA+x}}${{IMAGE_NAME+x}}" ]]
+declare -F | cut -d' ' -f3 | sort
+''', env={'PATH': os.environ['PATH']})
+    assert result.stdout.splitlines() == ['tunaos_detect_platform']
+
+
+def test_platform_boundary():
+    """The facade loads platform and calls detection explicitly; detection stays out of lib.sh."""
+    lib = LIB.read_text()
+    assert 'lib/platform.sh"' in lib
+    assert lib.count('\ntunaos_detect_platform\n') == 1
+    assert 'IS_UBUNTU=' not in lib
 
 
 def test_reporting_boundary():
