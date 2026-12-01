@@ -2124,3 +2124,19 @@ def test_recorder_encoder_pads_every_frame_to_one_size(tmp_path):
     assert "scale=1280:800:force_original_aspect_ratio=decrease" in flat
     assert "pad=1280:800" in flat and "libx264" in flat
     assert cmd[-1] == str(tmp_path / "v.mp4")
+
+
+@pytest.mark.parametrize(
+    "probe, module, mode",
+    [
+        ("SELINUX=Enforcing\nAPPARMOR=absent\nAPPARMOR_PROFILES=0\nLSM=selinux", "selinux", "Enforcing"),
+        ("SELINUX=Permissive\nAPPARMOR=absent", "selinux", "Permissive"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=42\nLSM=apparmor", "apparmor", "Enforcing"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=0", "apparmor", "Permissive"),
+        ("SELINUX=absent\nAPPARMOR=absent", "none", "none"),
+        ("", "none", "none"),
+    ],
+)
+def test_mac_state_names_the_module_and_mode(probe, module, mode):
+    state = run_e2e.mac_state(probe)
+    assert (state["module"], state["mode"]) == (module, mode)
