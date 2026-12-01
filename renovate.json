@@ -114,6 +114,19 @@
     },
     {
       "customType": "regex",
+      "description": "Update ghcr.io image digests in registry-map.yaml (akmods-nvidia-open, tunaOS#4697): the kernel RPMs from this image are installed with --nosignature, so the digest is their only integrity control and must be kept fresh by a reviewable PR.",
+      "managerFilePatterns": [
+        "/^registry-map\\.yaml$/"
+      ],
+      "matchStrings": [
+        "registry: ghcr\\n\\s+path: (?<packageName>[^\\n]+)\\n(?:\\s+#[^\\n]*\\n)*\\s+digest: (?<currentDigest>sha256:[a-f0-9]+)\\n\\s+tag: (?<currentValue>[^\\n]+)"
+      ],
+      "datasourceTemplate": "docker",
+      "registryUrlTemplate": "https://ghcr.io",
+      "depNameTemplate": "{{{packageName}}}"
+    },
+    {
+      "customType": "regex",
       "description": "Update base image digests in tunaos.toml. Automates freshness for digest-pinned base images so Renovate opens freshness bumps before upstream garbage collection causes manifest-unknown build failures (tunaOS#2113).",
       "managerFilePatterns": [
         "/^tunaos\\.toml$/"
