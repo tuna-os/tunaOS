@@ -66,6 +66,11 @@ on:
         required: false
         default: false
         type: boolean
+      record:
+        description: "Record each VM's screen to an mp4 (the install walkthrough video)"
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       cell:
@@ -100,6 +105,11 @@ on:
         required: false
         default: ""
         type: string
+      record:
+        description: "Record each VM's screen at 10 fps to an mp4 artifact (the install walkthrough video)"
+        required: false
+        default: false
+        type: boolean
   # A branch run needs no merge: label the PR `run-installer-e2e`. workflow_dispatch
   # only lists a workflow once its file is on the default branch. Never
   # publishes; the label gate and the paths keep it off unrelated PRs.
@@ -202,6 +212,8 @@ jobs:
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
       FORCE_INPUT: ${{ inputs.input }}
+      # Opt-in screen recording (docs/install-guide/video in tuna-os/docs).
+      RECORD: ${{ inputs.record || false }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -357,13 +369,15 @@ jobs:
           [[ -z "$CANDIDATE" ]] || cand=(--candidate "$CANDIDATE")
           base=()
           [[ -z "$BASELINE" ]] || base=(--baseline "$BASELINE")
+          rec=()
+          [[ "$RECORD" != "true" ]] || rec=(--record-fps 10)
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
           python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
-            "${virgl[@]}" "${cand[@]}" "${base[@]}" 2>&1 | tee "$WORK/e2e.log"
+            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Compare with the ISO/fisherman path
         if: always()
@@ -405,6 +419,16 @@ jobs:
             ${{ env.WORK }}/gpu-preflight.txt
             ${{ env.WORK }}/e2e/serial-*.log
             ${{ env.WORK }}/e2e/qemu-*.log
+
+      - name: Upload screen recording
+        if: always() && env.RECORD == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: image-installer-${{ matrix.tag }}-recording
+          # Actions storage is small: a recording is for one edit, then gone.
+          retention-days: 3
+          if-no-files-found: warn
+          path: ${{ env.WORK }}/e2e/recordings/
 
       - name: Install Cosign
         if: github.event_name != 'pull_request' && env.PUBLISH == 'true'

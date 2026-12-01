@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -1978,3 +1979,115 @@ def test_qemu_stderr_goes_to_the_job_log_and_to_its_file(tmp_path, capfdbinary):
     proc.wait()
     assert b"eglMakeCurrent failed" in capfdbinary.readouterr().err
     assert run_e2e.host_display_fault(tmp_path / "qemu-usb.log")
+
+
+# Screen recording (--record-fps): opt-in footage for the install walkthrough
+# video. Falsification: a recording that is on by default, that shares the
+# stages' QMP socket, that drops wall-clock time when a grab is slow, or whose
+# index loses the stage shots all fail here.
+
+
+def _copy_encoder(out, fps):
+    """A stand-in for ffmpeg: stdin bytes into the output file."""
+    code = "import shutil, sys; shutil.copyfileobj(sys.stdin.buffer, open(sys.argv[1], 'wb'))"
+    return [sys.executable, "-c", code, str(out)]
+
+
+def _frame(n, w=4, h=2):
+    return b"P6\n%d %d\n255\n" % (w, h) + bytes([n % 256, 0, 0]) * (w * h)
+
+
+def test_recording_is_off_by_default_and_has_its_own_qmp_socket(tmp_path):
+    assert run_e2e.main(["--dry-run", "--work", str(tmp_path / "w")]) == 0
+    plain = run_e2e.build_qemu_cmd("m.iso", "t.qcow2", tmp_path, 2222, "cdrom", "/code.fd")
+    assert plain.count("-qmp") == 1
+    rec = run_e2e.build_qemu_cmd(
+        "m.iso", "t.qcow2", tmp_path, 2222, "cdrom", "/code.fd", record=True
+    )
+    sockets = [rec[i + 1] for i, arg in enumerate(rec) if arg == "-qmp"]
+    assert len(sockets) == 2
+    assert sockets[0].startswith(f"unix:{tmp_path}/qmp.sock")
+    assert sockets[1].startswith(f"unix:{tmp_path}/{run_e2e.RECORD_QMP}")
+
+
+def test_recording_dry_run_names_the_videos(tmp_path, capsys):
+    work = tmp_path / "w"
+    argv = ["--dry-run", "--work", str(work), "--boot", "usb", "--record-fps", "10"]
+    assert run_e2e.main(argv) == 0
+    out = capsys.readouterr().out
+    assert f"recording: {work}/recordings/usb-live.mp4, usb-installed.mp4 at 10 fps" in out
+    assert not work.exists()
+
+
+def test_recorder_keeps_wall_clock_time_and_indexes_stage_shots(tmp_path):
+    n = [0]
+
+    def slow_grab():
+        # Slower than the frame interval: the recorder repeats frames.
+        n[0] += 1
+        time.sleep(0.25)
+        return _frame(n[0])
+
+    rec = run_e2e.ScreenRecorder(
+        tmp_path / "s", tmp_path / "rec" / "usb-live.mp4", 10, grab=slow_grab, encoder=_copy_encoder
+    ).start()
+    time.sleep(0.6)
+    rec.mark("1-live-boot")
+    time.sleep(0.6)
+    assert rec.stop() == tmp_path / "rec" / "usb-live.mp4"
+    index = json.loads((tmp_path / "rec" / "usb-live.json").read_text())
+    # About 1.2 s at 10 fps, though only about five grabs finished.
+    assert 9 <= index["frames"] <= 16
+    assert n[0] < index["frames"]
+    assert index["marks"][0]["shot"] == "1-live-boot"
+    assert 0.4 <= index["marks"][0]["t"] <= 0.9
+    assert (tmp_path / "rec" / "usb-live.mp4").stat().st_size == index["frames"] * len(_frame(0))
+
+
+def test_recorder_survives_grab_errors_and_a_vm_that_ends(tmp_path):
+    calls = [0]
+
+    def flaky_grab():
+        calls[0] += 1
+        if calls[0] % 2:
+            raise DriverError("QMP connect failed")
+        return _frame(calls[0])
+
+    vm = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])
+    rec = run_e2e.ScreenRecorder(
+        tmp_path / "s", tmp_path / "v.mp4", 10, proc=vm, grab=flaky_grab, encoder=_copy_encoder
+    ).start()
+    vm.wait()
+    time.sleep(0.5)
+    # The loop ended with the VM; stop() still writes the video and the index.
+    assert rec.stop() == tmp_path / "v.mp4"
+    index = json.loads((tmp_path / "v.json").read_text())
+    assert index["grab_errors"] >= 1 and index["frames"] >= 1
+
+
+def test_recorder_with_no_picture_writes_no_video(tmp_path):
+    def never():
+        raise DriverError("QMP connect failed: no such file")
+
+    rec = run_e2e.ScreenRecorder(
+        tmp_path / "s", tmp_path / "v.mp4", 10, grab=never, encoder=_copy_encoder
+    ).start()
+    time.sleep(0.3)
+    # No frame: the stop reports no video, and the stages go on.
+    assert rec.stop() is None
+    assert json.loads((tmp_path / "v.json").read_text())["frames"] == 0
+
+
+def test_record_mark_without_a_recording_is_a_no_op():
+    run_e2e.RECORDERS.pop("usb", None)
+    run_e2e.record_mark("usb", "2-page-01")
+    run_e2e.stop_recording("usb")
+
+
+def test_recorder_encoder_pads_every_frame_to_one_size(tmp_path):
+    cmd = run_e2e.recorder_encoder(tmp_path / "v.mp4", 10)
+    flat = " ".join(cmd)
+    assert "image2pipe" in flat and "-framerate 10" in flat
+    assert "scale=1280:800:force_original_aspect_ratio=decrease" in flat
+    assert "pad=1280:800" in flat and "libx264" in flat
+    assert cmd[-1] == str(tmp_path / "v.mp4")

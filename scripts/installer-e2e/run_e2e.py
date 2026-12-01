@@ -118,6 +118,7 @@ def build_qemu_cmd(
     extra=(),
     ovmf_vars=None,
     serial=None,
+    record=False,
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     work = Path(work)
@@ -152,6 +153,11 @@ def build_qemu_cmd(
         "-qmp",
         f"unix:{work}/qmp.sock,server=on,wait=off",
     ]
+    if record:
+        # The recorder has a monitor of its own: QEMU serves one client per
+        # QMP socket, and ten screendumps a second on the stage socket would
+        # queue the stages' own commands behind them.
+        cmd += ["-qmp", f"unix:{work}/{RECORD_QMP},server=on,wait=off"]
     if boot == "cdrom":
         cmd += ["-cdrom", str(medium)]
     elif boot == "usb":
@@ -430,6 +436,146 @@ def vnc_screendump(sock_path, ppm_path, timeout=30):
     Path(ppm_path).write_bytes(b"P6\n%d %d\n255\n" % (width, height) + bytes(rgb))
 
 
+RECORD_QMP = "qmp-record.sock"
+# The video size: the live sessions run at 1280x800, the firmware and the
+# kernel console at less; smaller frames are scaled up and padded.
+RECORD_SIZE = (1280, 800)
+# Screens a recording keeps a timestamp for: the stage shots, by name.
+RECORDERS = {}
+
+
+def recorder_encoder(out, fps, size=RECORD_SIZE):
+    """ffmpeg reading PPM frames on stdin at a fixed rate, writing an H.264 mp4."""
+    w, h = size
+    return [
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-f", "image2pipe", "-framerate", str(fps), "-c:v", "ppm", "-i", "-",
+        "-vf",
+        (
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
+        ),
+        # A screen that does not move costs almost nothing at this rate; the
+        # recording of a 30 minute run stays below 100 MB (Actions storage).
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-g", str(fps * 10),
+        "-movflags", "+faststart", str(out),
+    ]
+
+
+class ScreenRecorder:
+    """A continuous screen recording of one VM: --record-fps frames a second to an mp4.
+
+    Opt-in (tunaOS install walkthrough video): the stages never read it. A
+    thread takes QMP screendumps on the recorder's own monitor and feeds
+    ffmpeg; a grab slower than the frame interval repeats the last frame, so
+    recording time is wall-clock time. `mark` keeps the recording time of each
+    stage shot in <name>.json, the index the video recipe cuts by.
+    """
+
+    def __init__(self, sock, out, fps, proc=None, grab=None, encoder=None):
+        self.sock = Path(sock)
+        self.out = Path(out)
+        self.fps = fps
+        self.proc = proc
+        self.grab = grab or self._qmp_grab
+        self.encoder = encoder or recorder_encoder
+        self.marks = []
+        self.frames = 0
+        self.errors = 0
+        self.started = None
+        self._stop = threading.Event()
+        self._thread = None
+        self._ffmpeg = None
+
+    def _qmp_grab(self):
+        ppm = self.out.with_suffix(".grab.ppm")
+        Qmp(self.sock).screendump(ppm)
+        return ppm.read_bytes()
+
+    def start(self):
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        self._ffmpeg = subprocess.Popen(self.encoder(self.out, self.fps), stdin=subprocess.PIPE)
+        self.started = time.monotonic()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+        return self
+
+    def mark(self, label):
+        if self.started is not None:
+            self.marks.append({"t": round(time.monotonic() - self.started, 2), "shot": label})
+
+    def _write(self, frame):
+        try:
+            self._ffmpeg.stdin.write(frame)
+            self.frames += 1
+            return True
+        except (BrokenPipeError, OSError, ValueError):
+            return False
+
+    def _loop(self):
+        last = None
+        interval = 1.0 / self.fps
+        while not self._stop.is_set():
+            if self.proc is not None and self.proc.poll() is not None:
+                break
+            try:
+                frame = self.grab()
+            except (DriverError, OSError) as exc:
+                self.errors += 1
+                if self.errors in (1, 10, 100):
+                    print(f"recorder: {exc}", file=sys.stderr)
+                frame = last
+            if frame is not None:
+                last = frame
+            if last is None:
+                # QEMU has not opened the socket yet: no picture to repeat.
+                self._stop.wait(interval)
+                continue
+            # Frames owed up to now: one new grab, then repeats of it.
+            due = int((time.monotonic() - self.started) * self.fps) + 1
+            while self.frames < due:
+                if not self._write(last):
+                    return
+            nxt = self.started + self.frames * interval
+            self._stop.wait(max(0.0, nxt - time.monotonic()))
+
+    def stop(self):
+        """End the recording; returns the mp4 path, or None when there is no video."""
+        if self._thread is None:
+            return None
+        self._stop.set()
+        self._thread.join(timeout=60)
+        self._thread = None
+        try:
+            self._ffmpeg.stdin.close()
+        except OSError:
+            pass
+        try:
+            self._ffmpeg.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            self._ffmpeg.kill()
+        self.out.with_suffix(".grab.ppm").unlink(missing_ok=True)
+        index = {
+            "video": self.out.name,
+            "fps": self.fps,
+            "frames": self.frames,
+            "seconds": round(self.frames / self.fps, 2),
+            "grab_errors": self.errors,
+            "marks": self.marks,
+        }
+        self.out.with_suffix(".json").write_text(json.dumps(index, indent=2))
+        if self.frames == 0 or not self.out.exists():
+            return None
+        return self.out
+
+
+def record_mark(boot, label):
+    """Note a stage shot in the running recording of that boot lane, if any."""
+    rec = RECORDERS.get(boot)
+    if rec is not None:
+        rec.mark(label)
+
+
 def to_png(ppm, png):
     """Convert a QMP screendump PPM to PNG; keep the PPM when no tool fits."""
     ppm = Path(ppm)
@@ -706,6 +852,11 @@ def run_cell(args):
                 for check in stage["checks"]:
                     print(f"    check: {check}")
             print(f"  screenshots: {shots}/{boot}-*.png")
+            if args.record_fps:
+                print(
+                    f"  recording: {work}/recordings/{boot}-live.mp4, "
+                    f"{boot}-installed.mp4 at {args.record_fps} fps"
+                )
         print(
             f"publish: chunk-publish.py {args.cell} {args.medium} "
             f"(by digest, after all stages pass)"
@@ -743,6 +894,8 @@ def run_boot(args, boot, shots, evidence):
         )
     swtpm_proc, tpm_sock = (None, None)
     vm = None
+    # Opt-in: an args namespace built by hand (the tests) has no such field.
+    record_fps = getattr(args, "record_fps", 0)
     try:
         if args.tpm:
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
@@ -766,6 +919,7 @@ def run_boot(args, boot, shots, evidence):
                 extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text()),
                 ovmf_vars=vars_copy,
                 serial=log,
+                record=bool(record_fps),
             )
             # QEMU's own messages (its GL display among them) go on to the
             # job log as before and into a file per boot, which the stages
@@ -776,12 +930,22 @@ def run_boot(args, boot, shots, evidence):
                 args=(proc.stderr, work / log.replace("serial-", "qemu-", 1)),
                 daemon=True,
             ).start()
+            if record_fps:
+                stop_recording(boot)
+                name = "installed" if source == "disk" else "live"
+                RECORDERS[boot] = ScreenRecorder(
+                    work / RECORD_QMP,
+                    work / "recordings" / f"{boot}-{name}.mp4",
+                    record_fps,
+                    proc=proc,
+                ).start()
             return proc
 
         def restart_from_disk():
             """The same machine with the medium taken out: firmware variables, TPM and disk stay."""
             nonlocal vm, swtpm_proc, tpm_sock
             stop(vm, graceful=180)
+            stop_recording(boot)
             if args.tpm:
                 stop(swtpm_proc)
                 swtpm_proc, tpm_sock = start_swtpm(work, boot)
@@ -822,7 +986,20 @@ def run_boot(args, boot, shots, evidence):
         return finish(evidence, boot, [{"id": "live-boot", "status": "fail", "error": error}], 1)
     finally:
         stop(vm)
+        stop_recording(boot)
         stop(swtpm_proc)
+
+
+def stop_recording(boot):
+    """Finish the recording of a boot lane; a broken recording never fails a stage."""
+    rec = RECORDERS.pop(boot, None)
+    if rec is None:
+        return
+    try:
+        out = rec.stop()
+        print(f"recording {boot}: {out or 'no video'} ({rec.frames} frames)", file=sys.stderr)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"recording {boot}: {exc}", file=sys.stderr)
 
 
 SERIAL_TAIL_LINES = 80
@@ -891,6 +1068,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
 
     def shot(name):
         ppm = shots / f"{boot}-{name}.ppm"
+        record_mark(boot, name)
         try:
             qmp.screendump(ppm)
         except DriverError as exc:
@@ -3024,6 +3202,12 @@ def main(argv=None):
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)
     parser.add_argument("--no-kvm", dest="kvm", action="store_false", help="force TCG emulation")
+    parser.add_argument(
+        "--record-fps",
+        type=int,
+        default=0,
+        help="record each VM's screen to work/recordings/*.mp4 at this rate (0: off)",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--list-stages", action="store_true")
     args = parser.parse_args(argv)
