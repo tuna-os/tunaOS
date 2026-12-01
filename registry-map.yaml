@@ -51,9 +51,22 @@ images:
     registry: ghcr
     path: ublue-os
 
-  akmods-nvidia-open:
+  # NVIDIA kernel + kmods. Digest-pinned (tunaOS#4697): the kernel RPMs are
+  # installed with --nosignature (10-kernel-swap.sh), so the digest is the
+  # only integrity control on them. Two entries because the tag differs per
+  # base family (scripts/build-image-inner.sh); both are manifest lists for
+  # amd64 + arm64. Renovate bumps them (renovate.json, ghcr manager).
+  akmods-nvidia-open-centos:
     registry: ghcr
     path: ublue-os/akmods-nvidia-open
+    digest: sha256:24703cde965f4dc439ecea2b2524784718318e5f3e18e16a1ee0fbca366d205e
+    tag: centos-10
+
+  akmods-nvidia-open-coreos:
+    registry: ghcr
+    path: ublue-os/akmods-nvidia-open
+    digest: sha256:ed0991ca8b9c338119de4c286dade4e3805f7c5a8110d806daa7710f3f5fed9d
+    tag: coreos-stable-44
 
   # --- Bootc base images ---
   almalinux-bootc:

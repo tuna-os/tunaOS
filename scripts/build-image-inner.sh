@@ -156,10 +156,18 @@ if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
 	# test_fedora_base_currency.bats now compares the two (tunaOS#1171).
 	COREOS_STABLE="${COREOS_STABLE_VERSION:-44}"
 	BUILD_ARGS+=("--build-arg" "AKMODS_VERSION=coreos-stable-${COREOS_STABLE}")
-	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=coreos-stable-${COREOS_STABLE}")
+	# Digest-pinned (tunaOS#4697). registry-map.yaml carries the coreos-stable
+	# tag the digest was resolved from; refuse a Justfile bump that moved
+	# COREOS_STABLE_VERSION without moving the pin.
+	AKMODS_NVIDIA_PIN_TAG="$($YQ -r '.images."akmods-nvidia-open-coreos".tag' "${REGISTRY_MAP:-registry-map.yaml}")"
+	if [[ "${AKMODS_NVIDIA_PIN_TAG}" != "coreos-stable-${COREOS_STABLE}" ]]; then
+		echo "::error::registry-map.yaml akmods-nvidia-open-coreos is ${AKMODS_NVIDIA_PIN_TAG}, build wants coreos-stable-${COREOS_STABLE}; update the pin" >&2
+		exit 1
+	fi
+	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_IMAGE=$(registry_ref akmods-nvidia-open-coreos)")
 else
 	BUILD_ARGS+=("--build-arg" "AKMODS_VERSION=centos-10")
-	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=centos-10")
+	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_IMAGE=$(registry_ref akmods-nvidia-open-centos)")
 fi
 
 # RHSM secret (RHEL only)

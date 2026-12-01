@@ -201,8 +201,9 @@ else
 	# on all six kernel packages uniformly (run 31663771496,
 	# bonito-rawhide gnome-nvidia) -- a property of the bundle, not
 	# corruption of a subset. The actual trust boundary for this content
-	# is already the pinned OCI digest of the akmods_nvidia_open build
-	# stage (Containerfile.overlay); the GPG check on top of that is
+	# is the OCI digest of the akmods_nvidia_open build stage
+	# (AKMODS_NVIDIA_IMAGE in Containerfile.overlay, pinned in registry-map.yaml
+	# and bumped by Renovate PRs, tunaOS#4697); the GPG check on top of that is
 	# redundant for a source that was never signed to begin with, and
 	# failing on its absence here blocks every *-nvidia flavor of the one
 	# variant that runs on a base image strict enough to enforce it.
@@ -264,5 +265,12 @@ dnf versionlock add \
 # mounts above.
 CERTS_DIR="${TUNAOS_AKMODS_CERT_DIR:-/etc/pki/akmods/certs}"
 mkdir -p "$CERTS_DIR"
+# Pinned to a commit and a SHA-256 (tunaOS#4697): users enroll this key into
+# their firmware MOK list on the strength of docs/SECURE-BOOT.md, so a moving
+# branch must not be able to replace it. Bump both together.
+AKMODS_CERT_COMMIT="20fce9fe76de494ff901f017a50d6f4dfc1661e0"
+# Env override is a test hook like TUNAOS_AKMODS_CERT_DIR above.
+AKMODS_CERT_SHA256="${TUNAOS_AKMODS_CERT_SHA256:-4e5c68474cb133fd8984d9599762cece9100c3e6cd8a9709aeaabd85dd9e70d1}"
 curl --retry 3 -fsSLo "${CERTS_DIR}/akmods-ublue.der" \
-	"https://github.com/ublue-os/akmods/raw/main/certs/public_key.der"
+	"https://github.com/ublue-os/akmods/raw/${AKMODS_CERT_COMMIT}/certs/public_key.der"
+echo "${AKMODS_CERT_SHA256}  ${CERTS_DIR}/akmods-ublue.der" | sha256sum --check --strict -
