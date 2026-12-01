@@ -14,40 +14,40 @@
 # 26-packages-post.sh installs this module only where /usr/bin/tpm2 is absent.
 
 check() {
-    local dir
-    for dir in /usr/lib64 /usr/lib; do
-        [[ -e "${dracutsysrootdir-}${dir}/cryptsetup/libcryptsetup-token-systemd-tpm2.so" ]] && return 255
-    done
-    return 1
+	local dir
+	for dir in /usr/lib64 /usr/lib; do
+		[[ -e "${dracutsysrootdir-}${dir}/cryptsetup/libcryptsetup-token-systemd-tpm2.so" ]] && return 255
+	done
+	return 1
 }
 
 depends() {
-    echo systemd-cryptsetup systemd-udevd
-    return 0
+	echo systemd-cryptsetup systemd-udevd
+	return 0
 }
 
 installkernel() {
-    hostonly=$(optional_hostonly) instmods '=drivers/char/tpm'
+	hostonly=$(optional_hostonly) instmods '=drivers/char/tpm'
 }
 
 install() {
-    grep -s '^tss:' "${dracutsysrootdir-}"/etc/passwd >>"$initdir/etc/passwd"
-    grep -s '^tss:' "${dracutsysrootdir-}"/etc/group >>"$initdir/etc/group"
+	grep -s '^tss:' "${dracutsysrootdir-}"/etc/passwd >>"$initdir/etc/passwd"
+	grep -s '^tss:' "${dracutsysrootdir-}"/etc/group >>"$initdir/etc/group"
 
-    inst_multiple -o \
-        "$udevrulesdir"/60-tpm-udev.rules \
-        "$systemdutildir"/system-generators/systemd-tpm2-generator \
-        "$systemdsystemunitdir"/tpm2.target
+	inst_multiple -o \
+		"$udevrulesdir"/60-tpm-udev.rules \
+		"$systemdutildir"/system-generators/systemd-tpm2-generator \
+		"$systemdsystemunitdir"/tpm2.target
 
-    # libsystemd-shared dlopens esys, mu and rc; esys loads the TCTI through
-    # tctildr, which dlopens tcti-device. None of them is an ELF NEEDED entry
-    # that dracut could follow.
-    inst_libdir_file \
-        "libtss2-esys.so.*" \
-        "libtss2-mu.so.*" \
-        "libtss2-rc.so.*" \
-        "libtss2-sys.so.*" \
-        "libtss2-tctildr.so.*" \
-        "libtss2-tcti-device.so.*" \
-        "cryptsetup/libcryptsetup-token-systemd-tpm2.so"
+	# libsystemd-shared dlopens esys, mu and rc; esys loads the TCTI through
+	# tctildr, which dlopens tcti-device. None of them is an ELF NEEDED entry
+	# that dracut could follow.
+	inst_libdir_file \
+		"libtss2-esys.so.*" \
+		"libtss2-mu.so.*" \
+		"libtss2-rc.so.*" \
+		"libtss2-sys.so.*" \
+		"libtss2-tctildr.so.*" \
+		"libtss2-tcti-device.so.*" \
+		"cryptsetup/libcryptsetup-token-systemd-tpm2.so"
 }
