@@ -15,7 +15,7 @@ The failed-install page printed the raw error from systemd-sysinstall,
 for example `io.systemd.System (EIO)`, and offered no way forward.
 
 With this patch the page shows one sentence: the installation did not
-finish and the disk may have been changed. A Try again button runs the
+finish and the installer may have changed the disk. A Try again button runs the
 installation again with the same wipe choice. The raw error stays in the
 log. The log pointer names the tunaOS daemon, so upstream may want it
 configurable.
@@ -24,4 +24,4 @@ configurable.
 
 - Patch applies on the pinned commit in `PIN` after 0009.
 - Not compiled and not run: no Rust toolchain or blueprint-compiler on the
-  authoring host.
+  host that wrote this patch.
