@@ -236,7 +236,7 @@ require_unit() { systemctl list-unit-files "$1.service" --no-legend 2>/dev/null 
 	exit 1
 }; }
 # Distro drift: the same DE ships different DM units per variant (gdm vs
-# Debian's gdm3; xfce is gdm on Fedora/EL but lightdm/greetd on Ubuntu).
+# Debian's gdm3; xfce is lightdm on Fedora, greetd on EL10, lightdm/greetd on Ubuntu).
 # Build-time: require at least one candidate unit to exist.
 require_any_unit() {
 	local u

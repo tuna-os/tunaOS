@@ -31,11 +31,11 @@ def test_the_rawhide_xfce_packages_carry_lightdm_and_an_x_server_but_not_gdm():
     assert "gdm" not in packages
 
 
-def test_the_stable_fedora_xfce_profile_is_unchanged():
-    """The override is Rawhide only: bonito:xfce is qualified with gdm in its
-    package list. Falsification: moving the change into the fedora section
-    fails this."""
+def test_the_stable_fedora_xfce_profile_also_runs_lightdm():
+    """bonito:xfce had gdm in its list and the profile's gdm as its DM; the
+    installed system started gdm and lightdm (tunaOS#5257). Falsification:
+    put gdm back in the fedora list or drop its display_manager and this
+    fails."""
     fedora = _xfce()["packages"]["fedora"]
-    assert "gdm" in fedora["required"]
-    assert "display_manager" not in fedora
-    assert _xfce()["display_manager"] == "gdm"
+    assert "gdm" not in fedora["required"]
+    assert fedora["display_manager"] == "lightdm"

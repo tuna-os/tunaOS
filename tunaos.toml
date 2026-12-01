@@ -5449,12 +5449,20 @@ after_install = [
 
 [desktops.xfce.packages]
 
+# LightDM, as on Rawhide below. The xfce-desktop group's lightdm owns
+# display-manager.service. With gdm in this list and the profile's
+# display_manager = "gdm", install-desktop.sh linked gdm.service into
+# graphical.target.wants next to it: the installed bonito:xfce started both at
+# 6.6 s and lightdm exited 1 at 60.6 s (image-installer run 46703632252,
+# build job 141910005064, tunaOS#5257).
 [desktops.xfce.packages.fedora]
+display_manager = "lightdm"
 groups = [
   "xfce-desktop",
 ]
 required = [
-  "gdm",
+  "lightdm",
+  "lightdm-gtk-greeter",
   "xdg-desktop-portal-gtk",
   "xdg-user-dirs-gtk",
   "thunar",
@@ -5470,11 +5478,11 @@ optional = [
 
 # Rawhide's gdm no longer starts X11 sessions, and the Fedora XFCE session is
 # X11 only (`xfce4-wayland` is optional and its compositor is not installed).
-# The group's lightdm owns display-manager.service, but the Fedora profile
-# above also installs gdm and wires it into graphical.target, so both display
-# managers start and gdm wins: bonito-rawhide-xfce (iso-builder run
-# 43586178095) boots the live ISO, autologin goes nowhere, and the guest
-# shows "Display output is not active". LightDM is also what the live overlay
+# When this profile installed gdm, the group's lightdm owned
+# display-manager.service while gdm was wired into graphical.target, so both
+# display managers started and gdm won: bonito-rawhide-xfce (iso-builder run
+# 43586178095) booted the live ISO, autologin went nowhere, and the guest
+# showed "Display output is not active". LightDM is also what the live overlay
 # configures for liveuser. Same choice as xfce-arch and xfce-debian: LightDM,
 # an explicit X server, and no gdm.
 [desktops.xfce.packages.rawhide]
