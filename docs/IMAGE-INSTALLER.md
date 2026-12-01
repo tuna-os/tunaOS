@@ -2,7 +2,8 @@
 
 CI proves the hybrid medium boots, installs, and updates. It boots the
 exact bytes as a CD and as a USB stick. It then runs the full install for
-each promoted cell.
+each promoted cell. One standard applies to all desktops.
+[WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md) says which cells have shown it.
 
 ## Cells
 
@@ -15,11 +16,42 @@ promoted cell joins the nightly run with no workflow edit.
 | Desktop of the cell | GUI input | Display |
 |---|---|---|
 | `gnome`, `tuna`, `pantheon`, `kde`, `xfce` | AT-SPI matchers | VGA |
+| `brussels:xfce` | AT-SPI matchers | virgl |
 | `cosmic`, `niri` | OCR fallback | virgl |
 
 The desktop decides the input path, not the full flavor name:
 `cosmic-nvidia` uses the OCR fallback as `cosmic` does. Cosmic and Niri have
-no tested AT-SPI tree, and their compositors need a render node.
+no tested AT-SPI tree, and their compositors need a render node. The
+Brussels XFCE session runs `xfwl4`, which also needs one. `GPU_FLAVORS` and
+`GPU_CELLS` in `scripts/installer-e2e/matrix.py` name these cells. The
+`bonito:xfce` cell runs LightDM on X11 and needs no render node.
+
+## The hosted GPU path
+
+A hosted runner has no GPU. The cells above still run on one, with this
+setup in `image-installer.yml`:
+
+1. The job installs `libegl1`, `libegl-mesa0`, `libgl1-mesa-dri` and
+   `libgbm1`. With no `libEGL.so.1`, the QEMU display (`egl-headless`) aborts
+   and the guest has no virgl.
+2. The job loads the `vgem` kernel module when the runner has no render node.
+   `vgem` gives QEMU `/dev/dri/renderD128`, and Mesa renders on it in software.
+3. The job makes the render node writable by everyone, right before the e2e
+   step. The step passes `--virgl` only when the node is writable, so a
+   node with mode 0660 dropped `--virgl` without a message.
+4. GPU cells boot OVMF from one file with its variables in RAM
+   (`/usr/share/ovmf/OVMF.fd`). In runs with a variable write to a block device, the QEMU log held
+   `eglMakeCurrent failed: EGL_BAD_ACCESS`. A niri install then froze at its
+   last step. We suspect the write, and we did not prove it. With
+   RAM variables, 4 of 4 lanes ran clean. Before it, about half of the runs
+   froze.
+
+The guest then reports `[drm] features: +virgl`. The harness fails a stage-1
+screen that has one color. A record has a `display` field that names a host
+display fault. The step `Record GPU/DRM capability` writes `gpu-preflight.txt`
+with what the runner offered. Without virgl, `xfwl4` stopped with
+`NoRenderNode` (run 46048824774), and the screen of niri stayed black (runs
+45637943733 and 45651256265).
 
 The baseline and candidate digests come from the published ref of the cell.
 `bonito-rawhide:gnome` publishes as `bonito:gnome-rawhide`.
@@ -33,6 +65,15 @@ The baseline and candidate digests come from the published ref of the cell.
 5. First-boot setup.
 6. Desktop plus `bootc status`.
 7. `bootc switch` plus rollback.
+
+Every stage runs on the USB lane and on the CD lane. The `boot` input picks
+`usb`, `cdrom` or `both`. A stage that the harness cannot check reports
+`unverified`, not `pass`. With one image digest, stage 7 writes
+`todo: needs 2 digests`. Stage 4 passes only when the recovery key opens the
+disk with the TPM token off.
+
+The `tpm` input set to `false` runs the passphrase path instead. A GRUB cell
+reads its configuration from a stub on the CD (`repart/iso-grub-stub.py`).
 
 Stage 3 also proves a live file survives the install on btrfs cells. The
 seed keeps the live session, so the file must persist. On EL10 cells the

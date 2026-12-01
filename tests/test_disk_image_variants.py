@@ -153,4 +153,5 @@ def test_the_readme_reports_the_disk_image_with_a_run_link_of_the_project_for_ea
     status = row.rstrip("| ").rsplit("|", 1)[1].strip()
     run = r"\[(✅|❌|⬜|⚠️) [^\]]+\]\(https://github\.com/canonical/ubuntu-core-desktop/actions/runs/\d+\)"
     assert re.fullmatch(rf"GNOME {run} · KDE {run}", status) or status == "GNOME ⬜ not fetched · KDE ⬜ not fetched", status
-    assert "not built or installed by it" in row
+    assert "builds and boot-gates it on dispatch" in row
+    assert "does not install or publish it" in row

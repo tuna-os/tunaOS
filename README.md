@@ -5,9 +5,9 @@
 </picture>
 
 ## TunaOS
-### *Cloud-native, immutable desktop Linux images*
+### *An act of AI hubris: how little can the Linux distribution under your desktop matter?*
 
-*One desktop experience with bootc across Enterprise Linux and community distributions*
+*One consistent desktop, installer and update path, whatever distribution is technically underneath*
 
 ---
 
@@ -19,11 +19,19 @@
 
 </div>
 
-> 🎃 **Hacktoberfest 2026:** Start with the [org-wide good first issues](https://github.com/issues?q=org%3Atuna-os+is%3Aissue+is%3Aopen+archived%3Afalse+label%3A%22good+first+issue%22). See [the ecosystem guide](docs/CONTRIBUTING-ADVANCED.md) for a map of repositories, mentorship, Q&A, and office hours.
+> **Good first issues:** Start with the [org-wide good first issues](https://github.com/issues?q=org%3Atuna-os+is%3Aissue+is%3Aopen+archived%3Afalse+label%3A%22good+first+issue%22). See [the ecosystem guide](docs/CONTRIBUTING-ADVANCED.md) for a map of repositories, mentorship, Q&A, and office hours.
 
 ## About TunaOS
 
-TunaOS builds **bootc-based desktop operating systems** with atomic updates and straightforward rollbacks. Choose an Enterprise Linux base for long-term stability or an alternative distribution for a faster release cadence. Both choices use the same image-based management model.
+TunaOS is an experiment, and we know how it sounds. It asks one question. **How little can the Linux distribution matter when you use an OS?**
+
+We think the honest answer is "less than you expect, but not zero". It is an act of AI hubris to try.
+
+The goal is one consistent experience, whatever distribution is technically underneath. You get the same desktop choices, the same installer, the same first-boot setup and the same update and rollback commands ([bootc](https://github.com/bootc-dev/bootc)). Fedora, AlmaLinux, CentOS Stream, Ubuntu, Debian, Arch, openSUSE and Gentoo still decide the kernel, the packages and the release rhythm. TunaOS tries to make everything else the same.
+
+**Who builds it.** AI agents write most of the code, the CI and these docs. A person sets the goals, approves what we publish, and reads the screenshots. Agents make mistakes. Checks catch some of them, and we write down what the checks found.
+
+**Evidence over claims.** A green mark needs a run id. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) lists what has a run behind it. It also lists what has none.
 
 [Visit tunaos.org](https://tunaos.org/) or read the [User Guide](docs/USER-GUIDE.md).
 
@@ -31,11 +39,17 @@ TunaOS builds **bootc-based desktop operating systems** with atomic updates and 
 [Meet the contributors](CONTRIBUTORS.md) ·
 [Contributor roadmap](docs/CONTRIBUTOR-ROADMAP.md)
 
-- **Modern Desktops**: GNOME, KDE Plasma, COSMIC, Niri, and XFCE — equal first-class options across distribution bases
-- **Up-to-Date Desktop Stack**: Fresh desktop features and updates backported to Enterprise and community bases
+What we try to make the same on every base:
+
+- **Desktops**: GNOME, Tuna (the TunaOS-branded GNOME), KDE Plasma, COSMIC, niri, XFCE and Pantheon. Each base builds the ones that the table below lists.
+- **One native installer for each desktop**: Every frontend talks to the same Varlink daemon, `fishermand`. CI builds one hybrid medium for each cell. You can write it to a USB drive with `dd`, or burn it as a CD image. See [the installer medium](installer-medium/README.md).
+- **Encryption by default**: The installer sets up TPM2 unlock and a recovery key. Without a TPM, it asks for a passphrase. Where the base has SELinux, the installed system enforces it.
+- **A consistent first boot and updates**: The same first-boot setup, `bootc switch` and `bootc rollback`.
 - **Homebrew**: Baked into the image — all your CLI apps and fonts are a `brew` command away
 - **Flathub by Default**: Full Flathub access out of the box — get any Flatpak available on the net
 - **HWE and NVIDIA Options**: Hardware Enablement kernels and NVIDIA drivers + CUDA as image tags
+
+What is not the same, and not finished: the kernel, the package set and the release cadence follow the base. Only a few cells have run the whole installer end to end. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) names them.
 
 ## Choose your image
 
@@ -76,6 +90,19 @@ Hardware requirements and ARM laptop status: [docs/HARDWARE.md](docs/HARDWARE.md
 
 > [!NOTE]
 > **Redfin (RHEL 10)** is local-build only due to EULA restrictions. To build it locally, run `just build redfin <desktop>` (see [rhel-setup.md](docs/rhel-setup.md)).
+
+## What we can prove
+
+Every desktop has the same bar. It is the seven-stage installer test, from a USB image and from a CD image, and a person reads the screenshots. The stages are live boot, installer pages, install, recovery key and TPM unlock, first-boot setup, desktop plus `bootc status`, and switch plus rollback.
+
+On 2026-11-29, these cells had a run with all seven stages on USB and CD: `albacore:gnome`, `albacore:kde`, `albacore:tuna`, `skipjack:tuna`, `bonito:tuna`, `grouper:tuna`, `gurnard:pantheon`, `bonito:xfce`, `bonito:cosmic` and `bonito:niri`. Most of those runs used a temporary test branch, not `main`. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) names the run id, the branch and the gaps of each cell.
+
+What we have not proven:
+
+- Every cell that the list above does not name has no complete run.
+- Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
+- Ubuntu Core Desktop has a CI build and a boot gate. TunaOS does not install it or publish it.
+- The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
 ## Live build matrix
 
@@ -118,7 +145,7 @@ _Each cell reports the newest conclusive main-branch run that asserted it, so a 
 
 | Variant | Release | Project | Desktop | Availability | Latest build |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `ubuntu-core-desktop` | `gnome-latest`, `kde-latest` | [canonical/ubuntu-core-desktop](https://github.com/canonical/ubuntu-core-desktop) | GNOME, KDE | Developer preview · upstream disk image; booted once by TunaOS, not built or installed by it | GNOME [✅ 2026-11-26](https://github.com/canonical/ubuntu-core-desktop/actions/runs/45872940358) · KDE [✅ 2026-11-26](https://github.com/canonical/ubuntu-core-desktop/actions/runs/45872940214) |
+| `ubuntu-core-desktop` | `gnome-latest`, `kde-latest` | [canonical/ubuntu-core-desktop](https://github.com/canonical/ubuntu-core-desktop) | GNOME, KDE | Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch, and does not install or publish it | GNOME [✅ 2026-11-26](https://github.com/canonical/ubuntu-core-desktop/actions/runs/45872940358) · KDE [✅ 2026-11-26](https://github.com/canonical/ubuntu-core-desktop/actions/runs/45872940214) |
 
 **Built 139/147 · composite green 120/147 (94% built)** — The remainder has **2 failures** and **6 never reached** (stale: 5); no job asserted the latter. We show the two values separately. A cell with no job has no test, but it can still work.
 
@@ -202,7 +229,7 @@ The full index of every guide, policy, and project plan is at
 <div align="center">
 <img width="400" height="400" alt="Tuna_OS_Logo" src="https://github.com/user-attachments/assets/0c0de438-25ae-429d-b7a5-fe32ea85547f" />
 
-*Made by James in his free time*
+*Directed by James in his free time, with a lot of AI agents doing the typing*
 
 
 *Powered by [Bootc](https://github.com/bootc-dev/bootc)*

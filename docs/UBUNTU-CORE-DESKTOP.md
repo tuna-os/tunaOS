@@ -29,6 +29,22 @@ program evidence folder (`evidence/ucd-gnome-latest`).
 The test did not run the wizard, did not run `snap refresh`, and did not
 run a rollback.
 
+## Where it stands (2026-11-29)
+
+- The README has a row for Ubuntu Core Desktop, a disk-image variant with
+  GNOME and KDE. The record is `[[disk_images]]` in `tunaos.toml`.
+- TunaOS CI builds the image from Canonical's upstream at a pinned commit. It
+  boots a throwaway copy twice, and the gate waits for the session process.
+  The workflow is `ubuntu-core-desktop-image.yml`, and a person starts it.
+  GNOME and KDE passed (runs 45935173447 and 45935184347).
+- Nothing publishes the image. The workflow has no release, no registry push
+  and no Snap Store upload. The owner has not named the variant or decided to
+  publish.
+- No installer medium exists for it, and the TunaOS installer does not install
+  it. A TunaOS brand and installer are stage 3, and nobody started them.
+- Not proven: the first-boot wizard of the image that we keep, `snap refresh`
+  and rollback. See [What we can prove](WHAT-WE-CAN-PROVE.md).
+
 ## Why it is not an OCI base
 
 | | TunaOS (`Containerfile.ubuntu`) | Ubuntu Core Desktop |
@@ -81,7 +97,7 @@ repository. This version does. Checked on 2026-11-27.
 | Practice | TunaOS today | Verdict |
 | :--- | :--- | :--- |
 | Boot a throwaway image before publish | Every bootc cell boots in the Gate job of `reusable-build-image.yml` (`scripts/corral-boot-gate.sh`) before it is promoted. The BuildStream siblings do not: Brussels and Tromsø publish `latest` without a boot. | Gap for the siblings. The first Brussels boot test found four faults (session, network, SSH key, CD root). |
-| Gate the installer medium every night | `image-installer.yml` has no schedule (TODO #4910). | Gap. Enable the nightly after the cells are green. |
+| Gate the installer medium every night | `image-installer.yml` runs every night on the grid cells (`matrix.py --grid`), test only. | Partial. The nightly runs, but most cells are not green yet. |
 | Two boots for a slow first boot | The corral gate and the e2e harness wait with long timeouts. | No change. |
 | Check the real mode, not the command line | The harness reads the root device of the installed system (`INSTALLED_PROBE`). | Done. |
 | Disposable images: `cache=unsafe`, four vCPUs | The harness sets only `-m` and `-smp`. | Open. Measure before the change. |

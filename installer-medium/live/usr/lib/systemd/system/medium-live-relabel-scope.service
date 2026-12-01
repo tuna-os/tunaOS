@@ -32,3 +32,10 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=-/bin/mount --bind /sysroot/usr /sysroot/usr
 ExecStart=-/bin/mount --bind /sysroot/var /sysroot/var
+# The root of the live system must be searchable by everyone. On sailfin:tuna
+# (run 46235468348, diagnosis `stat /` = 700 root:root on the booted live root)
+# "/" came up 0700: every service that is not root failed ("Failed to connect
+# stdout to the journal socket: Permission denied", networkd 200/CHDIR), dbus-broker
+# died, gdm timed out and sshd gave no banner (tunaOS#5178). This unit runs after
+# the root setup and before switch-root, when /sysroot is the root to be.
+ExecStart=-/bin/chmod 0755 /sysroot

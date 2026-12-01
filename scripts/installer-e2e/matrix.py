@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Matrix rows for image-installer.yml: the promoted medium cells, or one cell by name.
 
-Usage: scripts/installer-e2e/matrix.py [--cell VARIANT:FLAVOR | --supported]
+Usage: scripts/installer-e2e/matrix.py [--cell VARIANT:FLAVOR | --supported | --grid]
 
 Reads the resolved cells of scripts/lib/installer_medium.py. With no option
 the rows are the promoted cells, which is the nightly. `--cell` takes any
 supported cell, promoted or not, and fails with the resolver's reason for an
 unverified or headless one, and with a plain reason for a cell that builds
 for arm64 only: the workflow has no arm64 lane. `--supported` lists every
-supported cell. The
+supported cell. `--grid` lists the cells of the tunaos.org compatibility
+grid: every supported amd64 cell whose flavor is a plain desktop, without
+a hardware suffix (-nvidia, -hwe, -asahi and so on), which a VM cannot
+test. The scheduled run uses it. The
 desktop decides the input path, not the flavor: cosmic and niri have no
 tested AT-SPI tree, so cosmic-nvidia uses the QEMU-key plus OCR fallback
 (scripts/installer-e2e/ocr_fallback.py) as cosmic does. Prints
@@ -62,9 +65,19 @@ def input_for(desktop):
     return "ocr-fallback" if desktop in OCR_FLAVORS else "atspi"
 
 
-def gpu_for(desktop):
+# Cells of a flavor that needs no GPU elsewhere. brussels:xfce runs xfwl4
+# (smithay, Wayland) on GNOME OS. Without virgl Mesa renders with llvmpipe,
+# whose EGL device has no DRM render node, and xfwl4 stops with
+# `failed to initialize gpu err=NoRenderNode` (hosted run 46048824774, guest
+# `[drm] features: -virgl`); with virgl on the hosted runner (vgem) it draws
+# its desktop (run 46051990086, stages 1-6 in 46065150653). bonito:xfce runs
+# LightDM/X11 and needs none.
+GPU_CELLS = frozenset({"brussels:xfce"})
+
+
+def gpu_for(desktop, cell=""):
     """True when the cell compositor needs the virgl GPU host path."""
-    return desktop in GPU_FLAVORS
+    return desktop in GPU_FLAVORS or cell in GPU_CELLS
 
 
 def rows(cells, variants=None):
@@ -94,10 +107,16 @@ def rows(cells, variants=None):
                 "secure_boot": cell.get("secure_boot") or "",
                 "secure_boot_enroll": cell.get("secure_boot_enroll") or "",
                 "input": input_for(desktop),
-                "gpu": gpu_for(desktop),
+                "gpu": gpu_for(desktop, name),
             }
         )
     return out
+
+
+def is_grid_cell(cell):
+    """True for a plain-desktop cell that boots on the amd64 runner."""
+    flavor = cell["cell"].partition(":")[2]
+    return "-" not in flavor and "amd64" in cell["architectures"]
 
 
 def main(argv=None):
@@ -105,6 +124,7 @@ def main(argv=None):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--cell", default="", help="one supported cell, promoted or not")
     group.add_argument("--supported", action="store_true", help="every supported cell")
+    group.add_argument("--grid", action="store_true", help="the plain-desktop amd64 cells of the website grid")
     args = parser.parse_args(argv)
     policy = load_policy()
     with open(ROOT / "tunaos.toml", "rb") as handle:
@@ -119,7 +139,9 @@ def main(argv=None):
                     "image-installer.yml has no arm64 lane"
                 )
         else:
-            selected = policy.cells(primary, promoted_only=not args.supported)
+            selected = policy.cells(primary, promoted_only=not (args.supported or args.grid))
+            if args.grid:
+                selected = [cell for cell in selected if is_grid_cell(cell)]
     except policy.MediumError as error:
         print(f"matrix: {error}", file=sys.stderr)
         return 1
