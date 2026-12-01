@@ -20,16 +20,29 @@ sealed [bootc](https://bootc.dev) image on bootc's
 | `ghcr.io/tuna-os/icefish:xfce` | XFCE, Wayland session (LightDM) |
 
 Images are x86_64 only. Each tag is pushed and signed only after CI has
-installed that exact image on a blank disk in a VM, booted it, and reached
-the desktop session.
+installed that exact image on a blank disk in a VM, booted it, reached the
+desktop session, and cold-booted it again to check that `/home`, `/etc`,
+users and the machine ID persist.
+
+**niri:** the session starts in the VM test, but niri does not draw without a
+GPU render node (it skips software renderers), so its desktop is unproven in
+CI. The other four desktops are shown below, from the VM test.
+
+| GNOME | KDE Plasma |
+|---|---|
+| ![GNOME](docs/screenshots/gnome.png) | ![KDE](docs/screenshots/kde.png) |
+| **COSMIC** | **XFCE (Wayland)** |
+| ![COSMIC](docs/screenshots/cosmic.png) | ![XFCE](docs/screenshots/xfce.png) |
 
 ## How it differs from NixOS
 
 - The image is **sealed**. `nixos-rebuild` and the Nix daemon are off. You
   update with `bootc upgrade` (uupd runs it on a timer), and switch images
   with `bootc switch`.
-- The root is a transient overlay of the image. **Only `/var` persists**.
-  `/etc` is rebuilt on every boot, and changes there are lost.
+- The root is a transient overlay of the image. `/etc` and `/var` persist,
+  as on the other tunaOS bases: `/etc` is per deployment and bootc carries
+  your changes to the next image. `/home`, `/root`, `/opt`, `/srv` and `/mnt`
+  live in `/var`.
 - Apps come from Flatpak (Flathub is configured), containers (podman,
   distrobox) and Homebrew (`programs.nix-ld` provides the FHS loader).
 - To change the system, change this flake and build your own image.
@@ -57,9 +70,10 @@ sudo podman run --rm --privileged --pid=host \
     --bootloader systemd --wipe /dev/sdX
 ```
 
-Then create a user. There is no first-boot setup yet; use the TTY as root
-(no password is set, so set one first from the install host or add users in
-your own flake).
+GNOME runs GNOME Initial Setup on first boot to create your account. The
+other desktops have no first-boot setup yet: declare a user in your own flake,
+or pass `--root-ssh-authorized-keys` to `bootc install` and add one with
+`useradd`.
 
 ## Build
 

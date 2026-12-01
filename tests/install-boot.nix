@@ -128,12 +128,19 @@ in
         report("logind sessions",
                "loginctl list-sessions --no-legend; for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do"
                " loginctl show-session $s -p Name -p Type -p Class -p State -p Remote -p Service; echo; done")
-        # And logind must see an active Wayland session for the user.
+        # And logind must see the user's session active. A greeter that logs
+        # in for real registers it as wayland, and so does niri-session.
+        # start-cosmic under greetd's initial_session (the autologin used
+        # here) leaves the session registered as tty; cosmic-comp runs on it.
         machine.wait_until_succeeds(
           "for s in $(loginctl list-sessions --no-legend | awk '$3==\"tuna\"{print $1}'); do"
           " echo $(loginctl show-session $s -p Type --value)-$(loginctl show-session $s -p State --value); done"
-          " | grep -x 'wayland-active'", timeout=300)
+          " | grep -x '${if flavor == "cosmic" then "tty" else "wayland"}-active'", timeout=300)
         machine.sleep(30)
+        # niri skips software EGL renderers, so under the VM's virtio-gpu
+        # (no virgl) it runs and holds the session but draws nothing: its
+        # screenshot is the text console. Look at the picture; a pass here
+        # proves the session for niri, not the display.
         machine.screenshot("${flavor}-session")
 
       with subtest("Shared tunaOS desktop contract, unchanged (measured, not asserted)"):
