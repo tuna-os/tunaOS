@@ -119,6 +119,7 @@ def build_qemu_cmd(
     ovmf_vars=None,
     serial=None,
     record=False,
+    disk_cache=None,
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     work = Path(work)
@@ -145,7 +146,8 @@ def build_qemu_cmd(
         "-device",
         "virtio-net-pci,netdev=net0",
         "-drive",
-        f"file={target_disk},format=qcow2,if=none,id=target",
+        # --disk-cache=unsafe skips flushes: the disk is disposable.
+        f"file={target_disk},format=qcow2,if=none,id=target" + (f",cache={disk_cache}" if disk_cache else ""),
         "-device",
         "virtio-blk-pci,drive=target,serial=TARGET",
         "-serial",
@@ -232,11 +234,28 @@ class Qmp:
                 out.append(result)
             return out
 
-    def screendump(self, ppm_path):
-        """Save the guest screen to a PPM file.
+    def screendump(self, ppm_path, png=True):
+        """Save the guest screen; return the path written.
+
+        PNG first (QEMU 7.1 or newer): QEMU 10.2 shears a PPM whose width is
+        not divisible by 4 (pixman stride bug), and a PNG skips the convert
+        step. The PNG lands next to `ppm_path` with a .png suffix; an older
+        QEMU that refuses the format gets the PPM. `png=False` forces PPM
+        (the recorder feeds ffmpeg PPM frames).
 
         A GL scanout (--virgl) has no surface for QMP: the VNC socket next to
-        the QMP socket gives the same frame."""
+        the QMP socket gives the same frame, as PPM."""
+        ppm_path = Path(ppm_path)
+        if png:
+            png_path = ppm_path.with_suffix(".png")
+            try:
+                self.run(
+                    {"execute": "screendump", "arguments": {"filename": str(png_path), "format": "png"}}
+                )
+                return png_path
+            except DriverError as exc:
+                if "no surface" not in str(exc):
+                    print(f"screendump: png refused ({exc}); using ppm", file=sys.stderr)
         try:
             self.run(
                 {"execute": "screendump", "arguments": {"filename": str(ppm_path), "format": "ppm"}}
@@ -246,6 +265,7 @@ class Qmp:
             if "no surface" not in str(exc) or not vnc.exists():
                 raise
             vnc_screendump(vnc, ppm_path)
+        return ppm_path
 
     def send_keys(self, *keys):
         """Press QMP keys one at a time (OCR fallback path, no AT-SPI)."""
@@ -489,7 +509,7 @@ class ScreenRecorder:
 
     def _qmp_grab(self):
         ppm = self.out.with_suffix(".grab.ppm")
-        Qmp(self.sock).screendump(ppm)
+        Qmp(self.sock).screendump(ppm, png=False)
         return ppm.read_bytes()
 
     def start(self):
@@ -580,6 +600,8 @@ def to_png(ppm, png):
     """Convert a QMP screendump PPM to PNG; keep the PPM when no tool fits."""
     ppm = Path(ppm)
     png = Path(png)
+    if png.exists() and not ppm.exists():
+        return png  # the screendump was already a PNG
     for tool, args in (("ffmpeg", ["-y", "-loglevel", "error", "-i"]), ("convert", [])):
         if shutil.which(tool):
             try:
@@ -915,6 +937,7 @@ def run_boot(args, boot, shots, evidence):
                 offline=args.offline and source != "disk",
                 tpm_sock=tpm_sock,
                 virgl=args.virgl,
+                disk_cache=getattr(args, "disk_cache", None),
                 kvm=args.kvm,
                 extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text()),
                 ovmf_vars=vars_copy,
@@ -3251,6 +3274,12 @@ def main(argv=None):
     parser.add_argument("--online", dest="offline", action="store_false")
     parser.add_argument("--atspi", dest="no_atspi", action="store_false", default=False)
     parser.add_argument("--no-atspi", dest="no_atspi", action="store_true")
+    parser.add_argument(
+        "--disk-cache",
+        choices=("none", "writeback", "unsafe"),
+        default=None,
+        help="QEMU cache mode for the target disk; unsafe skips flushes (disposable disks)",
+    )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)

@@ -2140,3 +2140,44 @@ def test_recorder_encoder_pads_every_frame_to_one_size(tmp_path):
 def test_mac_state_names_the_module_and_mode(probe, module, mode):
     state = run_e2e.mac_state(probe)
     assert (state["module"], state["mode"]) == (module, mode)
+
+
+def test_qemu_cmd_disk_cache_is_opt_in():
+    with tempfile.TemporaryDirectory() as work:
+        default = run_e2e.build_qemu_cmd("m.iso", "t.qcow2", work, 2222, "cdrom", "/code.fd")
+        assert not any("cache=" in a for a in default)
+        fast = run_e2e.build_qemu_cmd(
+            "m.iso", "t.qcow2", work, 2222, "cdrom", "/code.fd", disk_cache="unsafe"
+        )
+        assert any(a.startswith("file=t.qcow2,") and a.endswith(",cache=unsafe") for a in fast)
+
+
+def test_screendump_asks_for_png_and_falls_back_to_ppm(tmp_path):
+    seen = []
+
+    class Fake(run_e2e.Qmp):
+        def __init__(self, refuse):
+            super().__init__(tmp_path / "qmp.sock")
+            self.refuse = refuse
+
+        def run(self, *commands):
+            args = commands[0]["arguments"]
+            seen.append(args["format"])
+            if args["format"] == "png" and self.refuse:
+                raise run_e2e.DriverError("QMP screendump: unknown format")
+            return []
+
+    got = Fake(False).screendump(tmp_path / "s.ppm")
+    assert got == tmp_path / "s.png" and seen == ["png"]
+    seen.clear()
+    got = Fake(True).screendump(tmp_path / "s.ppm")
+    assert got == tmp_path / "s.ppm" and seen == ["png", "ppm"]
+    seen.clear()
+    Fake(False).screendump(tmp_path / "s.ppm", png=False)
+    assert seen == ["ppm"]
+
+
+def test_to_png_keeps_a_screendump_that_is_already_png(tmp_path):
+    png = tmp_path / "s.png"
+    png.write_bytes(b"png")
+    assert run_e2e.to_png(tmp_path / "s.ppm", png) == png
