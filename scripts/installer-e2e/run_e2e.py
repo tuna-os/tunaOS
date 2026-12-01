@@ -1976,7 +1976,12 @@ DESKTOP_DIAG = (
     "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
     "sed 's/\\\\n/\\n/g' | grep -iE -A2 'output|compositing|openglis|renderer|backend|screen' | head -80; "
     "echo '--- user config'; ls -la \"$(getent passwd \"$u\" | cut -d: -f6)/.config\" 2>/dev/null | "
-    "grep -iE 'kwin|kscreen|powerdevil'; fi"
+    "grep -iE 'kwin|kscreen|powerdevil|DankMaterialShell|dms'; "
+    # niri's shell is DMS, a user unit: a grey screen with a pointer and no
+    # bar is niri without DMS (bonito:niri run 46312029758).
+    "echo '--- user shell'; run systemctl --user --no-pager status dms.service | head -15; "
+    "journalctl -b --no-pager -o short-monotonic _UID=$id | "
+    "grep -iE 'dms|quickshell|DankMaterialShell|qml' | tail -40; fi"
 )
 
 
@@ -2013,7 +2018,7 @@ def daemon_state(args):
         _, out = ssh_run(
             args.ssh_port,
             args.ssh_key,
-            "sudo journalctl -b --no-pager -u fishermand -u polkit 2>&1 | tail -60; "
+            "sudo journalctl -b --no-pager -u fishermand -u polkit -t medium-fishermand 2>&1 | tail -60; "
             "systemctl is-active fishermand.service; "
             "getenforce; ls -dZ / /usr /etc /var /usr/lib64 /usr/lib64/libaudit.so.1; "
             "sudo dmesg | grep -E 'avc: +denied' | tail -25; "
@@ -3007,6 +3012,10 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
                 clip, *(k for k in args.recovery_key_candidates if k != clip)
             ]
             args.recovery_key_source = "clipboard"
+            # The page's own Copy button gave a key of the exact shape, so the
+            # page shows one, even where the page pass dropped the key line
+            # (bonito:niri run 46317100340, usb-4-unlock.png).
+            seen = True
     args.recovery_key = args.recovery_key_candidates[0] if args.recovery_key_candidates else None
     done = False
     done_by = None
