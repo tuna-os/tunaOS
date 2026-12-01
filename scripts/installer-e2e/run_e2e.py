@@ -1616,10 +1616,14 @@ def user_session(sessions):
 # environment of the app that shows the pages (gnome-setup on the live medium,
 # the first-boot app on the installed system). tunaOS#5064.
 LOCALE_STATE = (
-    "echo '--- cmdline'; tr ' ' '\\n' </proc/cmdline | grep -E '^locale\\.|^vconsole\\.'; "
+    "echo '--- cmdline'; tr ' ' '\\n' </proc/cmdline | grep -E '^locale\\.|^vconsole\\.|^rd\\.vconsole\\.'; "
     "for f in /etc/locale.conf /etc/vconsole.conf "
     "/etc/gnome-initial-setup/vendor.conf /usr/share/gnome-initial-setup/vendor.conf; do "
     'echo "--- $f"; cat "$f" 2>&1; done; '
+    "echo '--- initramfs keymap (tunaOS#5090: the disk unlock prompt reads it there)'; "
+    "for i in /usr/lib/modules/*/initramfs.img /boot/initramfs-* /boot/initrd.img-*; do "
+    "[ -f \"$i\" ] || continue; echo \"$i\"; "
+    "(lsinitrd \"$i\" 2>/dev/null || lsinitramfs \"$i\" 2>/dev/null) | grep -i -E 'vconsole|keymaps|/kbd' | head -20; done; "
     "echo '--- localectl'; localectl status 2>&1; "
     "echo '--- app environment'; "
     "for p in $(pgrep -f '^(/[^ ]*/)?(gnome-setup|gnome-initial-setup|io\\.elementary\\.initial-setup)( |$)'); do "
