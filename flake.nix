@@ -87,6 +87,8 @@
       nixosConfigurations = lib.mapAttrs (name: _: mkSystem name) flavors;
 
       packages.${system} = {
+        # The GPU job points QEMU's EGL at this Mesa inside its container.
+        inherit (pkgs) mesa;
         remora = pkgs.callPackage ./pkgs/remora.nix { };
         uupd = pkgs.callPackage ./pkgs/uupd.nix { };
       }
@@ -130,7 +132,19 @@
               }
             )
           )
-        ) flavors;
+        ) flavors
+        // {
+          # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
+          niri-install-boot-gl = pkgs.testers.runNixOSTest (
+            import ./tests/install-boot.nix {
+              inherit nixos-bootc;
+              flavor = "niri";
+              flavorModules = flavors.niri.modules;
+              inherit (flavors.niri) session;
+              gl = true;
+            }
+          );
+        };
 
       formatter.${system} = pkgs.nixfmt-tree;
     };
