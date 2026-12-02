@@ -3,6 +3,10 @@
 Prepare host timed out at 25 min on a slow Ubuntu mirror before the test began
 (runs 46714406289, 46703632252). The fix only works when the path apt writes
 is the path actions/cache restores and saves.
+
+Falsification: behavioural — parse image-installer.yml and compare the path
+apt writes .deb files to with the actions/cache path; the unfixed workflow has
+no cache step, and a cache pointed at a directory apt does not use fails too.
 """
 
 from __future__ import annotations
