@@ -47,6 +47,16 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   done
 }
 
+@test "a cell with its own live payload installs its sealed UKI with no kernel arguments" {
+  # bootc refuses --karg for a prebuilt boot image (run 46966328356).
+  run "${MEDIUM}/build-to-disk.sh" icefish:gnome /tmp/medium-test.raw --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--filesystem ext4 --composefs-backend --bootloader systemd"* ]]
+  [[ "$output" != *"--karg"* ]]
+  run "${MEDIUM}/build-to-disk.sh" tromso:kde /tmp/medium-test.raw --dry-run
+  [[ "$output" == *"--karg rhgb"* ]]
+}
+
 @test "add-live-entry dry-run names the grub entry and ESP payload" {
   run "${MEDIUM}/add-live-entry.sh" albacore:gnome /tmp/root /tmp/esp --dry-run
   [ "$status" -eq 0 ]
