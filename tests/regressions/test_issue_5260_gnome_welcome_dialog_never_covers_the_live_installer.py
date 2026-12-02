@@ -89,8 +89,10 @@ def frontend_root(tmp_path, desktop="gnome"):
 def glib_env(tmp_path):
     """The system GLib tools with the dconf GSettings backend, as on the image."""
     path = "/usr/bin:/bin"
-    tools = {t: shutil.which(t, path=path) for t in ("glib-compile-schemas", "gsettings")}
-    assert all(tools.values()), f"GLib tools unavailable (install libglib2.0-bin): {tools}"
+    tools = {t: shutil.which(t, path=path) for t in ("glib-compile-schemas", "gsettings", "dconf")}
+    # Fail, not skip: without dconf the hook exits early and the wrong-type
+    # case would pass for the wrong reason.
+    assert all(tools.values()), f"GLib/dconf tools unavailable (install libglib2.0-bin dconf-cli): {tools}"
     schemas = tmp_path / "schemas"
     schemas.mkdir()
     (schemas / "medium-test.gschema.xml").write_text(SCHEMAS)
@@ -109,6 +111,10 @@ def glib_env(tmp_path):
     probe = subprocess.run([tools["gsettings"], "get", "org.gnome.shell", "welcome-dialog-last-shown-version"],
                            env={**env, "XDG_CONFIG_HOME": str(tmp_path / "probe")}, capture_output=True, text=True)
     assert probe.returncode == 0, f"gsettings cannot read the fixture schema: {probe.stderr}"
+    # GLib falls back to the memory backend, with only a warning, when the
+    # dconf GIO module is missing; then nothing the hook compiles is read back.
+    assert "memory" not in probe.stderr.lower(), (
+        f"GSettings has no dconf backend (install dconf-gsettings-backend): {probe.stderr}")
     return env
 
 
