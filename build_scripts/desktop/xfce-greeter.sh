@@ -63,6 +63,18 @@ for _xfce_wl_candidate in xfwl4 labwc wayfire; do
 	fi
 done
 _xfce_wl_exec="startxfce4 --wayland${_xfce_wl_compositor:+ ${_xfce_wl_compositor}}"
+# With xfwl4 the session runs through xfce-wayland-session, on the user bus.
+# startxfce4 --wayland (xfce4-session 4.21.0-1.el10) always wraps the
+# compositor in dbus-run-session, so the installed desktop got a private
+# dbus-daemon: xfce4-panel had DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-...
+# (yellowfin:xfce, image-installer run 46795115142). On that bus SELinux stops
+# the exec of at-spi-bus-launcher, so Orca has no AT-SPI bus (tunaOS#5269,
+# tunaOS#5281). The launcher comes from experiences/xfce/files.
+_xfce_wl_match="startxfce4 --wayland[[:space:]]*"
+if [[ "${_xfce_wl_compositor}" == xfwl4 ]]; then
+	_xfce_wl_exec="/usr/libexec/tunaos/xfce-wayland-session xfwl4"
+	_xfce_wl_match="startxfce4 --wayland([[:space:]]+xfwl4)?[[:space:]]*"
+fi
 if [[ $IS_FEDORA != true ]] && ! compgen -G "/usr/share/wayland-sessions/*.desktop" >/dev/null; then
 	mkdir -p /usr/share/wayland-sessions
 	cat >/usr/share/wayland-sessions/xfce-wayland.desktop <<EOF
@@ -74,10 +86,11 @@ Type=Application
 DesktopNames=XFCE
 EOF
 elif [[ -n "${_xfce_wl_compositor}" ]]; then
-	# Pin the compositor in the packaged entry; a line that already names one is kept.
+	# Pin the compositor in the packaged entry; a line that names another
+	# compositor is kept.
 	for _xfce_wl_desktop in /usr/share/wayland-sessions/*xfce*.desktop; do
 		[[ -f "${_xfce_wl_desktop}" ]] || continue
-		sed -i -E "s|^Exec=startxfce4 --wayland[[:space:]]*\$|Exec=${_xfce_wl_exec}|" "${_xfce_wl_desktop}"
+		sed -i -E "s|^Exec=${_xfce_wl_match}\$|Exec=${_xfce_wl_exec}|" "${_xfce_wl_desktop}"
 	done
 fi
 
