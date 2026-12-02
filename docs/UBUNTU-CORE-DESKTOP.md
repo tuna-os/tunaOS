@@ -544,7 +544,10 @@ artifacts. The image is not a cell of the installer medium.
 - Each run builds a gate image with a test account that logs in
   automatically. `bootc install` writes it to a disk, and QEMU boots the disk.
   The run fails if the session of the account does not start.
-- A pull request stops after the gate and does not push.
+- After the gate, the lifecycle test boots the same disk again. It runs
+  `bootc switch` to a next image from a local registry, reboots and checks
+  the image. Then it runs `bootc rollback`, reboots and checks again.
+- A pull request stops after these tests and does not push.
 - On `main`, the `publish` job also builds the release image. The release
   image has no account: the first boot starts the setup wizard. The job pushes
   `ghcr.io/<owner>/snapper:<desktop>` and a dated tag, signs the digest with
@@ -584,5 +587,5 @@ artifacts. The image is not a cell of the installer medium.
   snaps. Snapper must not ship that wallpaper or logo.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
-- Not run: the first-boot wizard of the release image, `bootc upgrade`,
-  rollback and the installer medium.
+- Not run: the first-boot wizard of the release image and the installer
+  medium.

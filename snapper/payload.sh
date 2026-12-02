@@ -27,6 +27,10 @@ done
 
 echo "=== payload"
 cp -a /toolchain/. "$OUT/"
+# skopeo: bootc pulls an update through containers-image-proxy, which is
+# skopeo. The base has none.
+mkdir -p "$OUT/usr/bin"
+cp -a /usr/bin/skopeo "$OUT/usr/bin/skopeo"
 mkdir -p "$OUT/usr/lib/systemd/boot"
 cp -a /usr/lib/systemd/boot/efi "$OUT/usr/lib/systemd/boot/"
 
@@ -47,6 +51,9 @@ while IFS= read -r f; do
 			fi
 		done
 	done
-done < <(find /toolchain -type f -perm -u+x -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
+done < <(
+	find /toolchain -type f -perm -u+x -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print
+	echo /usr/bin/skopeo
+)
 find "$OUT" -maxdepth 4 | sort | head -80
 echo "payload done"

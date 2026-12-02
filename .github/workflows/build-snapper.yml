@@ -93,6 +93,12 @@ jobs:
           VARIANT: gate
         run: snapper/ci.sh boot
 
+      - name: Lifecycle (bootc switch to N+1, rollback to N)
+        timeout-minutes: 40
+        env:
+          VARIANT: gate
+        run: snapper/ci.sh lifecycle
+
       - name: Build the release image (not pushed)
         env:
           VARIANT: release
@@ -164,6 +170,12 @@ jobs:
         env:
           VARIANT: gate
         run: snapper/ci.sh boot
+
+      - name: Lifecycle (bootc switch to N+1, rollback to N)
+        timeout-minutes: 40
+        env:
+          VARIANT: gate
+        run: snapper/ci.sh lifecycle
 
       - name: Build the release image
         env:

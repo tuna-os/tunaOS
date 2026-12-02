@@ -11,6 +11,8 @@
 #            report; release has neither and is the image that is published.
 #   install_disk  bootc install to-disk --composefs-backend of the gate image
 #   boot     the boot gate: QEMU + OVMF, fails unless the session starts
+#   lifecycle  on the gate disk: bootc switch to a next image from a local
+#            registry, reboot, check; bootc rollback, reboot, check
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -483,6 +485,116 @@ boot() {
 		exit 1
 	fi
 	echo "boot gate passed: ${DESKTOP} session up"
+}
+
+# ── lifecycle: bootc switch (N -> N+1) and rollback on the installed disk ────
+REGISTRY_PORT=5000
+# docker.io/library/registry:2, pinned by digest (read 2026-12-02).
+REGISTRY_IMAGE="docker.io/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
+
+sshg() {
+	ssh -p 2222 -i "$W/gate_key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+		-o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR gate@127.0.0.1 "$@"
+}
+
+vm_start() {
+	local tag="$1"
+	local accel=(-accel tcg -cpu max)
+	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
+	local fw=(-bios /usr/share/ovmf/OVMF.fd)
+	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+		[ -f "$W/vars.fd" ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd"
+		# shellcheck disable=SC2054 # qemu option strings, not array separators
+		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+			-drive "if=pflash,format=raw,file=$W/vars.fd")
+	fi
+	rm -f "$W/qmp.sock"
+	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" \
+		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
+		-device virtio-vga -display none \
+		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
+		-serial "file:$EV/serial-${tag}.log" &
+	VM=$!
+	local i
+	for i in $(seq 1 60); do
+		if sshg true 2>/dev/null; then
+			echo "ssh up after $((i * 10))s ($tag)"
+			return 0
+		fi
+		kill -0 "$VM" 2>/dev/null || break
+		sleep 10
+	done
+	echo "::error::lifecycle: no SSH on the VM ($tag)" >&2
+	tail -40 "$EV/serial-${tag}.log" >&2 || true
+	return 1
+}
+
+vm_reboot() {
+	sshg 'sudo systemctl reboot' || true
+	wait "$VM" 2>/dev/null || true
+}
+
+vm_stop() {
+	sshg 'sudo systemctl poweroff' 2>/dev/null || true
+	local i
+	for i in $(seq 1 30); do
+		kill -0 "$VM" 2>/dev/null || return 0
+		sleep 2
+	done
+	kill "$VM" 2>/dev/null || true
+	wait "$VM" 2>/dev/null || true
+}
+
+expect_generation() {
+	local want="$1" got
+	got="$(sshg 'cat /usr/share/snapper/generation' 2>/dev/null || echo unreadable)"
+	sshg 'sudo bootc status 2>&1 | head -40' | tee -a "$EV/lifecycle.log" || true
+	echo "generation: want=$want got=$got" | tee -a "$EV/lifecycle.log"
+	[ "$got" = "$want" ]
+}
+
+lifecycle() {
+	log "lifecycle: next image with generation=next"
+	printf 'FROM %s\nRUN echo next >/usr/share/snapper/generation\nLABEL containers.bootc=1\n' "$IMAGE" >"$W/Containerfile.next"
+	sudo podman build -t "localhost/snapper:${DESKTOP}-next" -f "$W/Containerfile.next" "$W"
+	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
+	sudo podman run -d --name snapper-registry -p "0.0.0.0:${REGISTRY_PORT}:5000" "$REGISTRY_IMAGE"
+	sleep 3
+	sudo podman push --tls-verify=false "localhost/snapper:${DESKTOP}-next" "localhost:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
+	local next="10.0.2.2:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
+	: >"$EV/lifecycle.log"
+	trap 'kill "$VM" 2>/dev/null || true' EXIT
+
+	log "lifecycle: boot N"
+	vm_start n
+	expect_generation base
+	log "lifecycle: bootc switch to $next"
+	sshg "sudo bootc switch --transport registry $next" 2>&1 | tee -a "$EV/lifecycle.log"
+	vm_reboot
+
+	log "lifecycle: boot N+1"
+	vm_start n1
+	if ! expect_generation next; then
+		echo "::error::lifecycle: after bootc switch the system does not run the next image" >&2
+		vm_stop
+		exit 1
+	fi
+	log "lifecycle: bootc rollback"
+	sshg 'sudo bootc rollback' 2>&1 | tee -a "$EV/lifecycle.log"
+	vm_reboot
+
+	log "lifecycle: boot after rollback"
+	vm_start rollback
+	if ! expect_generation base; then
+		echo "::error::lifecycle: after bootc rollback the system does not run image N" >&2
+		vm_stop
+		exit 1
+	fi
+	vm_stop
+	trap - EXIT
+	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
+	echo "lifecycle passed: N -> switch -> N+1 -> rollback -> N" | tee -a "$EV/lifecycle.log"
 }
 
 "$@"
