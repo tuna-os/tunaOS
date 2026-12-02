@@ -156,7 +156,9 @@ Inputs:
 
 - `desktop`: `gnome` or `kde`.
 - `upstream_ref`: a full 40-character commit of `canonical/ubuntu-core-desktop`.
-  The default is `7a1e8b2b41fab1dcb957bf4e670dbae372421aa8`.
+  The default is `f1d47eb8a9e4a69281b1d6542d914b07335052d9`. The snaps are the
+  moving `desktop-26-latest` assets. When an old commit no longer seeds them,
+  move the default (failure catalog row 130).
 - `gate`: `true` by default. With `false` the run skips the boot gate.
 
 Steps:
