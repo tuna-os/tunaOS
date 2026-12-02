@@ -1077,6 +1077,21 @@ if [[ "${_TD_DM}" == "greetd" ]]; then
 fi
 
 if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
+	# One display manager. When the distro's packaging already points
+	# display-manager.service at a different real display manager, `systemctl
+	# enable` fails (safe_enable hides that), but the wants link below would
+	# still pull the manifest's DM into graphical.target next to it. Build job
+	# 141910005064 (bonito:xfce): manifest gdm, alias lightdm, both started on
+	# the installed system and lightdm exited 1 (image-installer run
+	# 46703632252, tunaOS#5257). Fail the build: the manifest names the wrong
+	# display manager for this base. Fix the manifest, or resolve the name
+	# above as for plasmalogin and cosmic-greeter.
+	_TD_DM_HOLDER="$(tunaos_dm_alias_holder "${_TD_DM}")"
+	if [[ -n "${_TD_DM_HOLDER}" ]]; then
+		echo "ERROR: install-desktop: the manifest display manager is ${_TD_DM}, but display-manager.service already points at ${_TD_DM_HOLDER}.service." >&2
+		echo "       Refusing to link ${_TD_DM}.service into graphical.target.wants: two display managers would start on VT 1 (tunaOS#5257)." >&2
+		exit 1
+	fi
 	safe_enable "${_TD_DM}.service"
 	# openSUSE's gdm.service ships only `[Install] Alias=display-manager.service`
 	# with no `WantedBy=graphical.target` (it relies on a distro preset +
