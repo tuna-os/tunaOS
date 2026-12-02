@@ -37,9 +37,11 @@ run a rollback.
   boots a throwaway copy twice, and the gate waits for the session process.
   The workflow is `ubuntu-core-desktop-image.yml`, and a person starts it.
   GNOME and KDE passed (runs 45935173447 and 45935184347).
-- Nothing publishes the image. The workflow has no release, no registry push
-  and no Snap Store upload. The owner has not named the variant or decided to
-  publish.
+- The owner decided to publish (option C below, 2026-12-02, #5130).
+  `ubuntu-core-desktop-publish.yml` takes a passed, gated build run and pushes
+  its image to `ghcr.io/tuna-os/ubuntu-core-desktop:<desktop>` as an OCI
+  artifact. cosign signs the digest. The build workflow still publishes
+  nothing. There is no Snap Store upload.
 - No installer medium exists for it, and the TunaOS installer does not install
   it. A TunaOS brand and installer are stage 3, and nobody started them.
 - Not proven: the first-boot wizard of the image that we keep, `snap refresh`
@@ -258,10 +260,11 @@ each gate to a disk image and names what the owner must decide.
 | B. Publish a GitHub Release asset | A release holds `.img.zst`, `SHA256SUMS`, `manifest.txt` and a signature. | A 2 GB asset per desktop per release. The image is `grade: dangerous` and gets no store refresh, so the release needs a plain warning. |
 | C. Publish to a registry | An OCI artifact holds the image. | Needs new tooling. Not a bootc image, so no `bootc upgrade`. |
 
-Recommended: A until tests prove the first-boot wizard, `snap refresh` and
-rollback on the kept image. Then B, as a pre-release. The image has no security
-updates, so a public release of it without that proof would mislead users.
-Only the owner can choose; the name of the variant is also open (stage 3).
+Decision (2026-12-02): C. The owner chose a registry. An OCI artifact has a
+manifest digest, so `cosign sign` works on it as on the OCI images. It is
+still not a bootc image: `bootc upgrade` does not apply. The first-boot wizard,
+`snap refresh` and rollback on the kept image stay unproven. The name of the
+variant is still open (stage 3).
 
 ### Signature scheme for a disk image
 

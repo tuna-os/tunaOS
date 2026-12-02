@@ -1120,10 +1120,18 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         return png
 
     typed_at = [0.0]
+    tpm_fallback = []
 
     def unlock():
         """A no-TPM install asks for the disk passphrase at every boot."""
-        if args.tpm or time.monotonic() - typed_at[0] < 45:
+        if args.tpm:
+            if not tpm_fallback:
+                keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
+                tpm_fallback.append(TpmFallback(keys, time.monotonic()))
+            if tpm_fallback[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
+                shot(f"unlock-recovery-key-{tpm_fallback[0].typed}")
+            return
+        if time.monotonic() - typed_at[0] < 45:
             return
         if type_disk_passphrase(qmp, shots / f"{boot}-unlock-probe.ppm"):
             typed_at[0] = time.monotonic()
@@ -1164,6 +1172,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
             "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
             "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
+            # An X11 session (LightDM, XFCE) sends the output of its autostart
+            # programs to this file, not to the journal (tunaOS#5289).
+            "tail -n 40 ~/.xsession-errors 2>/dev/null; "
             # And what the system itself logged: a session that never started
             # leaves its reason here, not in the user journal.
             "sudo -n journalctl -b -p warning --no-pager 2>&1 | tail -40",
@@ -1219,8 +1230,16 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         pass
     restart_from_disk()
     installed, proof = wait_installed_system(args, shot, unlock=unlock)
+    if tpm_fallback:
+        tpm_fallback[0].verdict(next((r for r in stage_results if r.get("id") == "unlock"), None), installed)
     if installed:
         proof = f"{proof}\n--- locale handoff on the installed system\n{locale_state(args, 'root')}"
+        if tpm_fallback and tpm_fallback[0].asked:
+            try:
+                _, diag = ssh_run(args.ssh_port, args.ssh_key, TPM_DIAGNOSTICS, user="root", timeout=60)
+            except subprocess.TimeoutExpired:
+                diag = "no answer"
+            proof = f"{proof}\n--- TPM unlock on the installed system\n{diag}"
     shot("5-first-boot-setup")
     if not installed:
         capture_emergency_shell(qmp, shot)
@@ -1245,26 +1264,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
             time.sleep(20)
         png = shot("5-greeter")
-        # GDM lists the accounts and starts a user name prompt ("Not listed?")
-        # from typed text: the password typed at the list ended up as the user
-        # name (brussels:xfce run 46274988841: "selecting user
-        # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
-        _, gdm = ssh_run(
-            args.ssh_port,
-            args.ssh_key,
-            "systemctl is-active gdm.service; getent passwd",
-            user="root",
-        )
-        try:
-            if gdm.startswith("active"):
-                pick_gdm_user(shot, qmp, gdm_user_rank(gdm))
-            elif stale or greeter_lists_users(png):
-                pick_listed_user(shot, qmp, png)
-            else:
-                pick_greeter_user(shot, qmp, png)
-            qmp.send_keys(*E2E_PASSWORD, "ret")
-        except DriverError as exc:
-            print(f"login: {exc}", file=sys.stderr)
+        log_in_at_greeter(args, shot, qmp, png, stale)
         time.sleep(60)
         png, dark = settled_shot(shot, "5-login")
         _, sessions = ssh_run(
@@ -1773,18 +1773,78 @@ def is_installed_system(probe_output):
 DISK_PROMPT_WORDS = ("passphrase", "unlock disk")
 
 
-def type_disk_passphrase(qmp, ppm):
-    """Type the disk passphrase when the screen asks for it; True when typed."""
+def disk_prompt_on_screen(qmp, ppm):
+    """True when the boot screen asks for the disk passphrase."""
     try:
         qmp.screendump(ppm)
         text = ocr_fallback.ocr_text(to_png(ppm, ppm.with_suffix(".png")))
     except DriverError as exc:
         print(f"disk prompt: {exc}", file=sys.stderr)
         return False
-    if not any(word in text for word in DISK_PROMPT_WORDS):
+    return any(word in text for word in DISK_PROMPT_WORDS)
+
+
+def type_disk_passphrase(qmp, ppm):
+    """Type the disk passphrase when the screen asks for it; True when typed."""
+    if not disk_prompt_on_screen(qmp, ppm):
         return False
     qmp.send_keys(*E2E_PASSWORD, "ret")
     return True
+
+
+# A TPM cell whose installed boot asks for the passphrase: the TPM did not
+# unlock the disk. marlin:kde run 46703632252 waited 15 minutes at that prompt
+# with the recovery key read on stage 4, and stage 5 recorded only "did not
+# boot". The harness now types the recovery key there, as a user does, so the
+# run goes on and the installed system says why the TPM failed. The TPM
+# verdict is a fail all the same.
+TPM_GRACE = 120
+# What the installed system says about the TPM unlock (systemd-cryptsetup in
+# the initrd, the kernel command line, the enrolled tokens).
+TPM_DIAGNOSTICS = (
+    "cat /proc/cmdline; ls -l /dev/tpm0 /dev/tpmrm0; "
+    "journalctl -b -o short-monotonic --no-pager | "
+    "grep -iE 'cryptsetup|tpm|tss|luks|token' | tail -n 80; "
+    "systemd-cryptenroll $(lsblk -nrpo NAME,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1; exit}')"
+)
+
+
+class TpmFallback:
+    """On a TPM cell: type the recovery key when the installed boot asks for a passphrase."""
+
+    def __init__(self, keys, start):
+        self.keys = [k for k in keys if k]
+        self.start = start
+        self.asked = False
+        self.typed = 0
+        self.last = 0.0
+
+    def step(self, qmp, ppm, now):
+        """One look at the screen; True when a key was typed."""
+        if now - self.start < TPM_GRACE or now - self.last < 45:
+            return False
+        if not disk_prompt_on_screen(qmp, ppm):
+            return False
+        self.asked, self.last = True, now
+        if self.typed >= len(self.keys):
+            return False
+        # Never logged: the key goes to the guest keyboard only.
+        qmp.type_line(self.keys[self.typed])
+        self.typed += 1
+        return True
+
+    def verdict(self, record, installed):
+        """Write the TPM result of the first installed boot into the stage 4 record."""
+        if record is None:
+            return
+        # No prompt and no installed system: the boot stopped somewhere else.
+        record["tpm-unlock"] = "fail" if self.asked else ("pass" if installed else "not seen")
+        if self.asked:
+            record["status"] = "fail"
+            record["tpm-note"] = (
+                "the installed system asked for the disk passphrase; "
+                + ("the harness typed the recovery key" if self.typed else "no recovery key was read to type")
+            )
 
 
 # What an installed boot that stops in the dracut emergency shell must say. The
@@ -2917,6 +2977,46 @@ def disk_radio_by_label(nodes):
     return near if len(near) == 1 else []
 
 
+# Greeters that open on a user name entry and show the password entry only
+# after PAM asks for it. gtkgreet has no user list: on yellowfin:xfce (run
+# 46775854481, usb-5-greeter.png) it showed "Username:", took the password as
+# the user name, and waited on "Password:" with no session (tunaOS#5280).
+USER_NAME_GREETERS = ("gtkgreet",)
+
+# The guest probe of stage 5: is GDM up, the accounts it lists, and the names
+# of the running processes (to find the greeter).
+GREETER_PROBE = "systemctl is-active gdm.service; getent passwd; echo '--- processes'; ps -eo comm="
+
+
+def greeter_asks_user_name(probe):
+    """True when a greeter of USER_NAME_GREETERS runs: GREETER_PROBE text."""
+    _, _, processes = probe.partition("--- processes")
+    return any(line.strip() in USER_NAME_GREETERS for line in processes.splitlines())
+
+
+def log_in_at_greeter(args, shot, qmp, png, stale):
+    """Log in as E2E_USER at the greeter of the installed system. Never raises DriverError."""
+    # GDM lists the accounts and starts a user name prompt ("Not listed?")
+    # from typed text: the password typed at the list ended up as the user
+    # name (brussels:xfce run 46274988841: "selecting user
+    # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
+    _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
+    try:
+        if probe.startswith("active"):
+            pick_gdm_user(shot, qmp, gdm_user_rank(probe))
+        elif stale or greeter_lists_users(png):
+            pick_listed_user(shot, qmp, png)
+        elif greeter_asks_user_name(probe):
+            qmp.send_keys(*E2E_USER, "ret")
+            time.sleep(5)
+            shot("5-greeter-user")
+        else:
+            pick_greeter_user(shot, qmp, png)
+        qmp.send_keys(*E2E_PASSWORD, "ret")
+    except DriverError as exc:
+        print(f"login: {exc}", file=sys.stderr)
+
+
 def pick_greeter_user(shot, qmp, png):
     """Choose the installed account on a greeter that opens on "Select user..." (DMS, niri).
 
@@ -3089,7 +3189,7 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
         # 46190708959, usb-2-ocr-39.png: nothing was typed, Continue stayed
         # on the page 8 times). There the harness clicks the placeholder.
         placeholders = "enter passphrase" in text
-        for label, value in (
+        fields = (
             (("Username",), E2E_USER),
             (("Password",), E2E_PASSWORD),
             (("Confirm", "password"), E2E_PASSWORD),
@@ -3098,7 +3198,12 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             (("Enter", "passphrase"), E2E_PASSWORD),
             (("Passphrase",), E2E_PASSWORD),
             (("Confirm", "passphrase"), E2E_PASSWORD),
-        ):
+        )
+        if "account" in last or "encryption" in last:
+            # The full-screen niri card hid every account label from the
+            # first read (run 46703632252): read the page again for them.
+            found = ocr_fallback.form_words(png, found, [label for label, _ in fields])
+        for label, value in fields:
             if tpm_chosen and "encryption" in last:
                 # "Passphrase" is now the label of a radio row, not an entry.
                 break
@@ -3380,7 +3485,13 @@ def unlock_verdict(stage_results, key_opens, source):
         return
     if key_opens is None:
         record["status"] = "unverified"
-        record["note"] = "the key was not read, so nobody tried it without the TPM"
+        # A key read on stage 4 is not tried when the run stops before stage 6
+        # (marlin:kde run 46703632252 said "not read" for a key it had read).
+        record["note"] = (
+            "the run stopped before stage 6, so nobody tried the key without the TPM"
+            if record.get("recovery-key-present")
+            else "the key was not read, so nobody tried it without the TPM"
+        )
     elif not key_opens:
         record["status"] = "unverified" if source == "ocr" else "fail"
         record["note"] = "the recovery key did not open the disk"
