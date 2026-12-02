@@ -580,8 +580,11 @@ artifacts. The image is not a cell of the installer medium.
 
 - The snapd change is local to Snapper. Canonical owns the fork. The upstream
   request is a draft that the owner keeps.
-- The GNOME session shows the Ubuntu wallpaper and logo. They come from the
-  snaps. Snapper must not ship that wallpaper or logo.
+- The Ubuntu marks. `snapper/branding/` sets the TunaOS wallpaper on GNOME.
+  It also hides the dock button with the Ubuntu logo. It removes favourites
+  for snaps that Snapper does not seed. Other marks need a rebuild of a snap.
+  They are the Yaru icons, the wizard text ("Welcome to Ubuntu") and the
+  session name `ubuntu`. KDE shows the Plasma defaults.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
 - Not run: the first-boot wizard of the release image, `bootc upgrade`,

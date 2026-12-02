@@ -256,10 +256,31 @@ unasserted() {
 		sudo rm -rf "$d"
 		sudo unsquashfs -q -d "$d" "$f" >&2
 		echo "snapper: local, unasserted rebuild for a generic-classic seed" | sudo tee "$d/meta/snapper-unasserted" >/dev/null
+		brand_snap "$(basename "$f" .snap)" "$d"
 		sudo mksquashfs "$d" "$out" -noappend -comp xz -no-progress -quiet >&2
 		sudo rm -rf "$d"
 	fi
 	echo "$out"
+}
+
+# Snapper does not carry the Ubuntu wallpaper or dock logo. The wallpaper
+# file has to be inside the snaps (the session sees /usr/share/backgrounds
+# through a layout into gnome-desktop-runtime); the rest is a gsettings
+# override compiled into the runtime's schemas. See snapper/branding/.
+brand_snap() {
+	local name="$1" d="$2" wp="$ROOT/system_files/usr/share/backgrounds/tunaos/tunaos-default.jpg"
+	case "$name" in
+	gnome-desktop-runtime | ubuntu-desktop-session)
+		sudo mkdir -p "$d/usr/share/backgrounds"
+		sudo install -m 0644 "$wp" "$d/usr/share/backgrounds/snapper-default.jpg"
+		;;
+	esac
+	if [ "$name" = gnome-desktop-runtime ]; then
+		local schemas="$d/usr/share/glib-2.0/schemas"
+		sudo install -m 0644 "$HERE/branding/95_snapper.gschema.override" "$schemas/"
+		sudo glib-compile-schemas --strict "$schemas"
+		echo "branded $name: wallpaper, dock, favourites" | tee -a "$EV/facts.txt" >&2
+	fi
 }
 
 seed_overlay() {
