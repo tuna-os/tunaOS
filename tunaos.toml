@@ -1956,7 +1956,10 @@ luks_e2e = false
 # Sailfin Tumbleweed: rolling-release, zypper-based.
 [variants.sailfin]
 emoji = "⛵"
-asahi_verify = true
+# No asahi_verify: gnome-asahi is not declared for sailfin (tunaOS#2492, see
+# the comment on the flavor list below), so a sweep would grade a stale tag
+# against a gate it is known to fail 9/37 (tunaOS#4825). Set it again when
+# the flavor is re-declared.
 schedule = "50 9 * * *"
 codename = "Istiophorus platypterus"
 branding = { accent = "#73BA25", gnome_accent = "green", base = "openSUSE Tumbleweed", homage = "openSUSE green", plymouth = "sailboat" }
