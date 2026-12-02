@@ -6264,6 +6264,9 @@ promoted = true
 # images with a kernel older than the btrfs fs-verity fix (6.19.11 and 7.0.11
 # in the images read on 2026-11-25), so the fs-verity rule gives ext4, not
 # btrfs. Move a row to btrfs when its image ships a kernel at 7.4-rc2 or later.
+# live_payload = "image" marks a sibling whose image carries the live payload
+# itself (Icefish, built in with Nix): no Containerfile.live layer, no probe,
+# so the whole layout is declared (tunaOS#5291; installer-medium/README.md).
 [[installer_medium.cells]]
 cell = "tromso:kde"
 promoted = true

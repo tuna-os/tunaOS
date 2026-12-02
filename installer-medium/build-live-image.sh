@@ -33,13 +33,33 @@ policy = primary["installer_medium"]
 print(row["frontend"])
 print(policy["fisherman_repo"])
 print(policy["fisherman_ref"])
+print(row["live_payload"] or "")
 PY
 )
-[[ ${#cfg[@]} -eq 3 ]] || {
+[[ ${#cfg[@]} -eq 4 ]] || {
 	echo "live: cannot resolve cell ${CELL}" >&2
 	exit 1
 }
-DESKTOP="${cfg[0]}" FISHERMAN_REPO="${cfg[1]}" FISHERMAN_REF="${cfg[2]}"
+DESKTOP="${cfg[0]}" FISHERMAN_REPO="${cfg[1]}" FISHERMAN_REF="${cfg[2]}" LIVE_PAYLOAD="${cfg[3]}"
+# live_payload = "image": the image carries the live payload already (its own
+# project built it in, e.g. Icefish with Nix), so the live image is the cell
+# image itself. A Containerfile.live layer would change the composefs digest
+# that the image's sealed UKI names (tunaOS#5291).
+if [[ "${LIVE_PAYLOAD}" = "image" ]]; then
+	SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
+	[[ -n "${SOURCE_IMAGE}" ]] || {
+		echo "live: no image for cell ${CELL}" >&2
+		exit 1
+	}
+	echo "live: ${CELL} carries its own live payload: ${SOURCE_IMAGE} -> ${TAG}, no Containerfile.live layer"
+	if [[ "${DRY_RUN}" = "--dry-run" ]]; then
+		echo "podman pull ${SOURCE_IMAGE}; podman tag ${SOURCE_IMAGE} ${TAG} (dry run)"
+		exit 0
+	fi
+	podman pull "${SOURCE_IMAGE}"
+	podman tag "${SOURCE_IMAGE}" "${TAG}"
+	exit 0
+fi
 # An owner-approved gnome-setup compat set for this cell, or empty
 # (frontends/gnome-setup/README.md, "Compat exceptions").
 GNOME_SETUP_COMPAT="$("${HERE}/frontends/gnome-setup/compat/for-cell" "${CELL}")"
