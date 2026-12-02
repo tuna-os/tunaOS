@@ -27,19 +27,28 @@ done
 
 echo "=== payload"
 cp -a /toolchain/. "$OUT/"
-# skopeo: bootc pulls an update through containers-image-proxy, which is
-# skopeo. podman: `bootc switch` initialises its image store with podman
-# (run 46978147865: "Composefs Switching: Creating imgstorage: Initializing
-# images: No such file or directory"), and podman needs conmon and an OCI
-# runtime (run 46982517986: "could not find a working conmon binary"). The
-# base has none of them.
-EXTRA_BINS="/usr/bin/skopeo /usr/bin/podman /usr/bin/conmon /usr/bin/crun"
-mkdir -p "$OUT/usr/bin"
-for b in $EXTRA_BINS; do
-	cp -a "$(readlink -f "$b")" "$OUT$b"
+# bootc pulls an update through containers-image-proxy (skopeo), and
+# `bootc switch` initialises its image store with podman (run 46978147865:
+# "Creating imgstorage: Initializing images: No such file or directory").
+# podman then wants conmon, an OCI runtime and netavark (runs 46982517986,
+# 46987253719). The base has none of them, so the payload carries every file
+# of those packages (and their helpers' configuration), not single binaries.
+PKGS="skopeo podman conmon crun netavark aardvark-dns containers-common golang-github-containers-common golang-github-containers-image"
+EXTRA_BINS=""
+for pkg in $PKGS; do
+	dpkg -s "$pkg" >/dev/null 2>&1 || continue
+	while IFS= read -r f; do
+		case "$f" in /usr/share/doc/* | /usr/share/man/* | /usr/share/lintian/*) continue ;; esac
+		[ -f "$f" ] || [ -L "$f" ] || continue
+		[ -d "$f" ] && continue
+		dst="$f"
+		case "$dst" in /lib/* | /bin/* | /sbin/*) dst="/usr$dst" ;; esac
+		mkdir -p "$OUT$(dirname "$dst")"
+		cp -a "$f" "$OUT$dst"
+		if [ -x "$f" ] && head -c4 "$f" 2>/dev/null | grep -q ELF; then EXTRA_BINS="$EXTRA_BINS $f"; fi
+	done < <(dpkg -L "$pkg")
+	echo "payload package: $pkg"
 done
-mkdir -p "$OUT/usr/lib/systemd/boot"
-cp -a /usr/lib/systemd/boot/efi "$OUT/usr/lib/systemd/boot/"
 
 # Libraries: for each ELF in the toolchain, add each needed library the
 # base lacks (same path), so the result loads against the base.
