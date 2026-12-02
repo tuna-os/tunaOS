@@ -77,6 +77,13 @@ RUN set -eux; \
     test -s /usr/share/medium-live/payload.d/fishermand.list; \
     grep -rq 'ConditionKernelCommandLine=!tunaos.live' /usr/lib/systemd/system/*.d/ && \
     grep -rq 'ConditionKernelCommandLine=!tunaos.live' /usr/lib/systemd/user/*.d/
+# A live boot is a first boot, and systemd applies preset policy on it. A base
+# preset can disable the display manager that the image enabled: on
+# hummingbird:cosmic it removed display-manager.service, and the live session
+# came up on a text login (run 46932486281, tunaOS#5328). The script writes a
+# preset that enables the unit that display-manager.service points at.
+COPY live-dm-preset.sh /tmp/medium-live-dm-preset.sh
+RUN sh /tmp/medium-live-dm-preset.sh && rm -f /tmp/medium-live-dm-preset.sh
 # /var/run is the link to /run on a booted system. The albacore:gnome image has
 # a directory there (a package made /var/run/spice-vdagentd while the link did
 # not exist), and tmpfiles leaves a directory alone. A D-Bus client that uses

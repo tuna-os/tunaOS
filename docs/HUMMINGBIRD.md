@@ -225,7 +225,7 @@ gdm enablement that the build made:
 
 `graphical.target` only has `Wants=display-manager.service`, so systemd reaches
 it with no display manager. `system_files_overrides/hummingbird/.../50-tunaos-hummingbird.preset`
-names `gdm.service`, scoped to this variant. The base `default.target` already
+names `gdm.service` and `cosmic-greeter.service` (the COSMIC display manager, tunaOS#5328), scoped to this variant. The live medium also writes a preset for the unit that `display-manager.service` points at (`installer-medium/live-dm-preset.sh`). The base `default.target` already
 points at `graphical.target`, so the removed `/etc/systemd/system/default.target`
 does not matter here.
 
