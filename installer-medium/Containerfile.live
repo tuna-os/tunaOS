@@ -97,8 +97,19 @@ RUN if [ -d /var/run ] && [ ! -L /var/run ]; then rm -rf /var/run; fi; \
 # dependency libc.so.6", tunaOS#5284, run 46703632252). The loader's libc
 # directory is in /etc/ld.so.conf.d while dracut runs, and the step fails
 # when the initramfs has no libc.so.6.
+# bootc's dracut module is opt-in (its check() returns 255; images opt in
+# through 10-bootc-base.conf). tromso ships the module and no such file: its
+# own initramfs is not a dracut one. Without bootc-root-setup.service the
+# live initramfs left /sysroot as the physical root and switch-root stopped
+# with "os-release file is missing" (run 46812272880). The rebuild adds the
+# module whenever the image has it; the unit runs only with a composefs=
+# argument, so an ostree cell is unchanged.
 RUN set -eux; \
     if command -v dracut >/dev/null; then \
+        add=""; \
+        for mod in /usr/lib/dracut/modules.d/[0-9][0-9]bootc; do \
+            if [ -d "${mod}" ]; then add="--add bootc"; fi; \
+        done; \
         libc="$(ldd /bin/sh | awk '$1 == "libc.so.6" { print $3 }')"; \
         [ -n "${libc}" ]; \
         mkdir -p /etc/ld.so.conf.d; \
@@ -107,11 +118,12 @@ RUN set -eux; \
         for img in /usr/lib/modules/*/initramfs.img; do \
             [ -f "${img}" ] || continue; \
             kver="$(basename "$(dirname "${img}")")"; \
-            DRACUT_NO_XATTR=1 dracut --force --no-hostonly --tmpdir /tmp --kver "${kver}" "${img}"; \
+            DRACUT_NO_XATTR=1 dracut --force --no-hostonly ${add} --tmpdir /tmp --kver "${kver}" "${img}"; \
             lsinitrd "${img}" >/tmp/medium-initrd.list; \
             grep -q 'medium-live-root.service' /tmp/medium-initrd.list; \
             grep -q 'systemd-volatile-root' /tmp/medium-initrd.list; \
             grep -q 'libc\.so\.6' /tmp/medium-initrd.list; \
+            [ -z "${add}" ] || grep -q 'bootc-root-setup.service' /tmp/medium-initrd.list; \
             found=1; \
         done; \
         rm -f /etc/ld.so.conf.d/zz-medium-dracut.conf; \
