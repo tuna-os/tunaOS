@@ -52,6 +52,14 @@ echo "--- snap service errors"
 journalctl -b -u "snap.*" --no-pager -o cat 2>&1 | grep -i -E "cannot|error|denied|failed" | sort | uniq -c | sort -rn | head -15
 echo "--- gate user journal"
 journalctl -b _UID=1000 --no-pager -o cat 2>&1 | grep -v -i "apparmor=\"ALLOWED\"" | tail -40
+echo "--- branding"
+ls /snap/gnome-desktop-runtime/current/usr/share/glib-2.0/schemas/ 2>&1 | grep -i -E "override|compiled"
+ls /snap/gnome-desktop-runtime/current/usr/share/backgrounds/ /snap/ubuntu-desktop-session/current/usr/share/backgrounds/ 2>&1 | head -12
+if [ -S /run/user/1000/bus ]; then
+	runuser -u gate -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+		timeout 60 snap run --shell ubuntu-desktop-session -c \
+		'echo "XDG_DATA_DIRS=$XDG_DATA_DIRS"; echo "GSETTINGS_SCHEMA_DIR=$GSETTINGS_SCHEMA_DIR"; ls /usr/share/backgrounds | head -5; for k in picture-uri picture-uri-dark; do echo "$k=$(gsettings get org.gnome.desktop.background $k 2>&1)"; done; gsettings get org.gnome.shell.extensions.dash-to-dock show-show-apps-button 2>&1' 2>&1 | head -20
+fi
 echo "--- journal errors"
 journalctl -b -p err --no-pager -o short-monotonic 2>&1 | tail -30
 echo "SNAPPER-REPORT-END $n"
