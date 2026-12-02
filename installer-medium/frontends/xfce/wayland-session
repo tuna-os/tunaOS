@@ -1,0 +1,69 @@
+#!/usr/bin/sh
+# The XFCE Wayland session of the live medium, on the user bus (tunaOS#5269).
+#
+# Usage: xfce-wayland-session COMPOSITOR [ARGS...]
+# Installed as /usr/lib/medium-live/xfce-wayland-session. The greetd command
+# that 50-xfce-session writes runs it as the live user.
+#
+# startxfce4 --wayland starts the compositor as `dbus-run-session -- COMPOSITOR`,
+# so the session gets a private dbus-daemon. That bus cannot start the
+# accessibility bus on an EL10 image with SELinux enforcing: the private
+# dbus-daemon runs as unconfined_dbusd_t, and policy changes its exec of
+# /usr/libexec/at-spi-bus-launcher (gnome_atspi_exec_t) to gnome_atspi_t.
+# Only system_r may hold gnome_atspi_t, so the new context
+# unconfined_u:unconfined_r:gnome_atspi_t is invalid and execve fails with
+# EACCES. The kernel logs SELINUX_ERR, not an AVC (yellowfin:xfce,
+# image-installer run 46740181395):
+#
+#   Activated service 'org.a11y.Bus' failed: Failed to execute program
+#   org.a11y.Bus: Permission denied
+#
+# The installer then had no AT-SPI tree. The e2e driver also reads the tree
+# through $XDG_RUNTIME_DIR/bus, the user bus, not a private one.
+#
+# GNOME and KDE use the user bus. dbus-broker starts org.a11y.Bus through
+# SystemdService=at-spi-dbus-bus.service, and the user manager runs the
+# launcher in unconfined_t. This script does the same for XFCE: it sets
+# what startxfce4 --wayland sets, and runs the xinitrc of XFCE with the
+# compositor that it names, on the user bus. xfwl4 sees
+# DBUS_SESSION_BUS_ADDRESS and starts no dbus-daemon of its own.
+set -eu
+# MEDIUM_LIVE_ROOT prefixes the xinitrc path. Only the tests set it.
+root="${MEDIUM_LIVE_ROOT:-}"
+
+[ "$#" -gt 0 ] || {
+	echo "xfce-wayland-session: usage: xfce-wayland-session COMPOSITOR [ARGS...]" >&2
+	exit 2
+}
+
+XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+bus="${XDG_RUNTIME_DIR}/bus"
+# pam_systemd starts the user manager before greetd runs the session, and
+# dbus.socket is in its sockets.target. A missing socket is an error: a
+# private bus is the fault that this script removes.
+[ -S "${bus}" ] || {
+	echo "xfce-wayland-session: no user bus at ${bus}" >&2
+	exit 1
+}
+xinitrc="${root}/etc/xdg/xfce4/xinitrc"
+[ -r "${xinitrc}" ] || {
+	echo "xfce-wayland-session: no ${xinitrc}" >&2
+	exit 1
+}
+
+DBUS_SESSION_BUS_ADDRESS="unix:path=${bus}"
+XFCE4_SESSION_COMPOSITOR="$*"
+XDG_SESSION_TYPE=wayland
+GDK_BACKEND="${GDK_BACKEND:-wayland,x11}"
+QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
+CLUTTER_BACKEND="${CLUTTER_BACKEND:-gdk}"
+SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-wayland}"
+MOZ_ENABLE_WAYLAND=1
+XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+XDG_CONFIG_DIRS="${XDG_CONFIG_DIRS:-/etc/xdg}"
+export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XFCE4_SESSION_COMPOSITOR \
+	XDG_SESSION_TYPE GDK_BACKEND QT_QPA_PLATFORM CLUTTER_BACKEND \
+	SDL_VIDEODRIVER MOZ_ENABLE_WAYLAND XDG_DATA_DIRS XDG_CONFIG_DIRS
+
+echo "xfce-wayland-session: ${XFCE4_SESSION_COMPOSITOR} on the user bus ${bus}"
+exec /usr/bin/sh "${xinitrc}"
