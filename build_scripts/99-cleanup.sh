@@ -314,12 +314,19 @@ fi
 
 detected_os
 
-# apt postinsts (dbus, systemd) commit a machine-id while the image builds, and
-# every install from the image would share it: flounder:base carried
-# 157f394e... (tunaOS#5103; fishermand refuses such a medium). Ubuntu also
-# resets it in bootc/finalize.sh.
-if [[ "$PKG_MGR" == "apt" ]]; then
-	/run/context/build_scripts/checks/pristine-machine-id.sh
+# Package scriptlets commit a machine-id while the image builds, and every
+# install from the image would share it; fishermand refuses such a medium.
+# apt: flounder:base carried 157f394e... (tunaOS#5103). dnf: skipjack:gnome
+# carried e524ac88... after the systemd 257-37.el10 and dbus-daemon scriptlets
+# ran (tunaOS#5258, run 46703632252). So it runs for every package manager.
+# The desktop stages install packages after this script, so Containerfile.final
+# resets it again on every published image. Ubuntu also resets it in
+# bootc/finalize.sh.
+# The dnf bootc bases ship an empty file; see the check's header.
+if [[ "$PKG_MGR" == "dnf" ]]; then
+	/run/context/build_scripts/checks/pristine-machine-id.sh empty
+else
+	/run/context/build_scripts/checks/pristine-machine-id.sh uninitialized
 fi
 
 printf "::endgroup::\n"

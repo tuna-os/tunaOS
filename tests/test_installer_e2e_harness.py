@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -405,6 +406,12 @@ def test_matrix_marks_gpu_cells_for_the_virgl_path():
     # xfwl4 on Brussels needs it, LightDM/X11 bonito:xfce does not.
     assert matrix_mod.gpu_for("xfce", "brussels:xfce")
     assert not matrix_mod.gpu_for("xfce", "bonito:xfce") and not matrix_mod.gpu_for("xfce")
+    # EL10 XFCE is xfwl4 under greetd, so it needs virgl too; Fedora XFCE is X11.
+    el10 = matrix_mod.el10_variants(tomllib.load((ROOT / "tunaos.toml").open("rb")))
+    assert {"yellowfin", "albacore", "skipjack"} <= el10 and "bonito" not in el10
+    assert matrix_mod.gpu_for("xfce", "yellowfin:xfce", el10)
+    assert not matrix_mod.gpu_for("xfce", "bonito:xfce", el10)
+    assert not matrix_mod.gpu_for("gnome", "yellowfin:gnome", el10)
 
 
 def test_a_gdm_user_list_is_told_by_not_listed(monkeypatch):
@@ -1028,6 +1035,38 @@ def test_the_key_on_the_niri_page_is_read_where_the_page_pass_reads_l_as_bang(oc
 
 def test_a_page_without_a_key_has_no_candidates(ocr_tools):
     assert ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-no-key.png") == []
+
+
+ACCOUNT_LABELS = [("Username",), ("Password",), ("Password", "again")]
+
+
+def test_the_labels_of_the_full_screen_niri_account_page_are_read(ocr_tools):
+    """Run 46703632252 (yellowfin:niri, usb-2-ocr-07.png): the first read gave
+    "UI", "rd" and "ag" for the labels on the card, so nothing was typed and
+    Continue was pressed 40 times on an empty form."""
+    png = KEY_FIXTURES / "account-page-niri.png"
+    found = ocr_fallback.form_words(png, ocr_fallback.words(png), ACCOUNT_LABELS)
+    rows = [ocr_fallback.label_at(found, *label) for label in ACCOUNT_LABELS]
+    assert all(rows), rows
+    # Username, Password and Password again, top to bottom, at their rows.
+    assert [round(y, -1) for y, _x in rows] == [170, 270, 320]
+
+
+def test_a_form_the_first_read_serves_is_not_read_again():
+    found = [("Username", 36, 166, 70, 12)]
+
+    def read(_png):
+        raise AssertionError("the contrast read was taken")
+
+    assert ocr_fallback.form_words("page.png", found, ACCOUNT_LABELS, read) is found
+
+
+def test_the_contrast_read_is_kept_only_when_it_finds_a_label():
+    first = [("UI", 68, 136, 10, 8), ("rd", 90, 318, 7, 8)]
+    good = [("Username", 36, 166, 70, 12)]
+    assert ocr_fallback.form_words("p.png", first, ACCOUNT_LABELS, lambda _p: good) is good
+    noise = [("ag", 105, 317, 14, 14)]
+    assert ocr_fallback.form_words("p.png", first, ACCOUNT_LABELS, lambda _p: noise) is first
 
 
 def _stub_key_reading(monkeypatch, per_scale):

@@ -106,8 +106,10 @@ evidence stays open, and the table above says so.
 1. **Record.** `[[sibling_images]]` in `tunaos.toml` has the fields `id`,
    `emoji`, `description`, `repo`, `desktops`, `mark` and `availability`. The
    repository is `tuna-os/<id>`. A published image also has `image`
-   (`ghcr.io/tuna-os/<id>`), `workflow` and `installer_tag`. An unpublished
-   sibling has `target` and none of those three.
+   (`ghcr.io/tuna-os/<id>`), `workflow` and `installer_tag`. An image with
+   one tag for each desktop has `tag_per_desktop = true` and no
+   `installer_tag`. The medium of each cell then reads the tag of that cell.
+   An unpublished sibling has `target` and none of those three.
 2. **README.** The sibling has one row in "Choose your image" and one row in
    the BuildStream family table. Both rows use the name and the mark of the
    record. The Availability text says what is true. An unpublished sibling

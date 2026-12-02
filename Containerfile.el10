@@ -18,9 +18,10 @@ ARG BREW_IMAGE_REF="ghcr.io/ublue-os/brew:unpinned-must-override"
 # projectbluefin/utah-packages: Bluefin's GNOME 51 for Hummingbird as a dnf
 # repository inside an OCI image (/repository, createrepo_c output; the image
 # is cosign-signed and pinned by digest in image-versions.yaml). Only the
-# gnome and tuna-hummingbird stages read it -- bind-mounted, never copied,
-# so no image carries its RPMs -- through the file:// repos declared in the
-# hummingbird sections of manifests/desktops/gnome.yaml and tuna.yaml
+# gnome, cosmic-hummingbird and tuna-hummingbird stages read it --
+# bind-mounted, never copied, so no image carries its RPMs -- through the
+# file:// repos declared in the hummingbird sections of
+# manifests/desktops/gnome.yaml, cosmic.yaml and tuna.yaml
 # (tuna-os/tunaos-packages#629).
 ARG UTAH_PACKAGES_IMAGE_REF="ghcr.io/projectbluefin/utah-packages:unpinned-must-override"
 # tuna-os/tunaos-packages: this project's own GNOME 50 for EL10, from the
@@ -223,6 +224,23 @@ FROM base-no-de AS cosmic
 RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \
   --mount=type=bind,from=context,source=/,target=/run/context \
+  /run/context/build_scripts/desktop/install-desktop.sh cosmic
+RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
+  --mount=type=tmpfs,dst=/boot \
+  --mount=type=bind,from=context,source=/,target=/run/context \
+  /run/context/build_scripts/90-image-info.sh
+RUN rm -rf /opt && ln -s /var/opt /opt
+
+# COSMIC on Hummingbird (tunaOS#2513). The same install as the cosmic stage,
+# plus the utah-packages mount: cosmic's hummingbird section reads it as a gap
+# filler for what tunaos-hummingbird lacks (libvorbis, udisks2's mdadm and
+# libreport-filesystem, fprintd). A separate stage, so that the other cosmic
+# builds do not pull the utah-packages image.
+FROM base-no-de AS cosmic-hummingbird
+RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
+  --mount=type=tmpfs,dst=/boot \
+  --mount=type=bind,from=context,source=/,target=/run/context \
+  --mount=type=bind,from=utah-packages,source=/repository,target=/run/utah-packages \
   /run/context/build_scripts/desktop/install-desktop.sh cosmic
 RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \

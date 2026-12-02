@@ -420,6 +420,18 @@ elif [[ ${IS_ELN:-false} == true ]]; then
 	# Listing any of them with --skip-unavailable is how #1555 shipped
 	# images that silently lacked tailscale for ten nightlies. When ELN
 	# grows them, move them up into this transaction.
+	#
+	# fwupd-plugin-uefi-capsule-data: the pinned eln-bootc carries
+	# 2.1.10-1.eln159, which requires fwupd = 2.1.10-1.eln159. eln-baseos
+	# ships fwupd 2.1.10-1.eln160 and no capsule-data subpackage (repoquery,
+	# 2026-12-01), so `dnf install fwupd` below cannot resolve: "cannot
+	# install both fwupd-2.1.10-1.eln160 ... and fwupd-2.1.10-1.eln159"
+	# (wahoo:tuna, jobs 141641404531 and 142859065939). Remove the
+	# subpackage only while no repository carries it.
+	if rpm -q fwupd-plugin-uefi-capsule-data >/dev/null 2>&1 &&
+		[[ -z "$(dnf -q repoquery --available fwupd-plugin-uefi-capsule-data 2>/dev/null)" ]]; then
+		dnf -y remove fwupd-plugin-uefi-capsule-data
+	fi
 	dnf -y install \
 		buildah \
 		podman \

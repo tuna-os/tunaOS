@@ -79,6 +79,13 @@ RUN set -eux; \
 # after a complete install (run 45636360063).
 RUN if [ -d /var/run ] && [ ! -L /var/run ]; then rm -rf /var/run; fi; \
     [ -L /var/run ] || ln -s ../run /var/run
+# systemd reaches the TPM through libtss2-tcti-device.so.0, which it loads
+# with dlopen(). sailfin:gnome has no such library, and the install stopped
+# when it sealed the root to the TPM (run 46832602750, tunaOS#5307). Install
+# it before the initramfs build below, so the initramfs of the installed copy
+# also has it.
+COPY live-tpm2-tcti.sh /tmp/medium-live-tpm2-tcti.sh
+RUN bash /tmp/medium-live-tpm2-tcti.sh && rm -f /tmp/medium-live-tpm2-tcti.sh
 # The live root overlay runs in the initrd (medium-live-root.service, the
 # medium-sr0 module). The dracut files above change nothing until the
 # initramfs is built again: the first real boots ran the initramfs of the
