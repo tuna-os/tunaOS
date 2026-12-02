@@ -58,7 +58,7 @@ ls -la /snap/gnome-desktop-runtime/current/usr/share/backgrounds/snapper-default
 journalctl -b _UID=1000 --no-pager -o cat 2>&1 | grep -i -E "background|wallpaper|snapper-default|glycin|pixbuf|loader" | tail -15
 if [ -S /run/user/1000/bus ]; then
 	runuser -u gate -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
-		timeout 60 snap run --shell ubuntu-desktop-session -c \
+		XDG_CURRENT_DESKTOP=ubuntu:GNOME timeout 60 snap run --shell ubuntu-desktop-session -c \
 		'echo "XDG_DATA_DIRS=$XDG_DATA_DIRS"; echo "GSETTINGS_SCHEMA_DIR=$GSETTINGS_SCHEMA_DIR"; ls -la /usr/share/backgrounds/snapper-default.jpg; for k in picture-uri picture-uri-dark; do echo "$k=$(gsettings get org.gnome.desktop.background $k 2>&1)"; done; gsettings get org.gnome.shell.extensions.dash-to-dock show-show-apps-button 2>&1' 2>&1 | head -20
 fi
 echo "--- journal errors"

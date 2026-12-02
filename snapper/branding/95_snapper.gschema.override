@@ -9,6 +9,21 @@ picture-uri-dark='file:///usr/share/backgrounds/snapper-default.jpg'
 [org.gnome.desktop.screensaver]
 picture-uri='file:///usr/share/backgrounds/snapper-default.jpg'
 
+# The session runs with XDG_CURRENT_DESKTOP=ubuntu:GNOME, so the runtime's
+# 10_ubuntu-settings sections for `ubuntu` (and the greeter) win over the
+# plain ones above (run 46987220268 still showed the Ubuntu wallpaper while
+# the plain key read snapper-default.jpg).
+[org.gnome.desktop.background:ubuntu]
+picture-uri='file:///usr/share/backgrounds/snapper-default.jpg'
+picture-uri-dark='file:///usr/share/backgrounds/snapper-default.jpg'
+
+[org.gnome.desktop.screensaver:ubuntu]
+picture-uri='file:///usr/share/backgrounds/snapper-default.jpg'
+
+[org.gnome.desktop.background:GNOME-Greeter]
+picture-uri='file:///usr/share/backgrounds/snapper-default.jpg'
+picture-uri-dark='file:///usr/share/backgrounds/snapper-default.jpg'
+
 # The show-apps button of the dock is the Ubuntu logo (Yaru
 # view-app-grid-ubuntu-symbolic). Hide it; the Activities overview still
 # shows the app grid.
