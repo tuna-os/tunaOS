@@ -106,10 +106,9 @@ NO_ROW_YET = {
 }
 
 
-@pytest.mark.parametrize("variant", sorted(_config_desktops()))
+@pytest.mark.parametrize(
+    "variant", sorted(set(_config_desktops()) - set(NO_ROW_YET)))
 def test_a_variant_row_lists_the_desktops_it_builds(variant: str):
-    if variant in NO_ROW_YET:
-        pytest.skip(f"no README row by design: {NO_ROW_YET[variant]}")
     assert variant in _readme_rows(), (
         f"build-config.yml builds {variant} but README.md's variant table has "
         "no row for it. Add the row, or list it in NO_ROW_YET with a reason.")
