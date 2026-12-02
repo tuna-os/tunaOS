@@ -3,7 +3,8 @@ Description=TunaOS live: add a zram sprout to the btrfs seed root
 ConditionKernelCommandLine=tunaos.live
 DefaultDependencies=no
 After=sysroot.mount
-Before=bootc-root-setup.service ostree-prepare-root.service initrd-root-fs.target
+# Before the live overlay too: the sprout is its lower layer, rw first.
+Before=medium-live-root.service bootc-root-setup.service ostree-prepare-root.service initrd-root-fs.target
 
 [Service]
 Type=oneshot

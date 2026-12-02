@@ -16,7 +16,10 @@ depends() {
 }
 
 install() {
-	inst_multiple losetup udevadm blkid btrfs modprobe findmnt mount
+	inst_multiple losetup udevadm blkid
+	# Optional: the EL10 bases are xfs and ship no btrfs-progs. The live
+	# initrd of such a base must still build; medium-seed-zram then exits 0.
+	inst_multiple -o btrfs modprobe findmnt mount
 	inst_dir "${moddir}/hooks.d"
 	# btrfs seed sprout (#4908): the script and unit run in the initrd.
 	inst_script "${moddir}/medium-seed-zram" \
