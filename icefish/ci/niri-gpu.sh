@@ -34,6 +34,19 @@ export LIBGL_DRIVERS_PATH="$mesa/lib/dri"
 # to this DISPLAY; it only keeps the driver from adding the flag.
 export DISPLAY=:icefish-headless
 
+# The test driver does not show QEMU's stderr when QEMU exits at start (run
+# 46964603346: "Connection reset by peer" on the QMP socket). Start the same
+# display and device for 10 s first: exit 124 (killed by timeout) means QEMU
+# came up; anything else prints why it did not.
+qemu=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#qemu)
+set +e
+EGL_LOG_LEVEL=debug MESA_DEBUG=1 timeout 10 "$qemu/bin/qemu-system-x86_64" \
+	-nodefaults -machine q35,accel=kvm -m 256 -S -monitor none -serial none \
+	-vga none -device virtio-vga-gl \
+	-display egl-headless,rendernode=/dev/dri/renderD128
+echo "GL QEMU probe exit: $?"
+set -e
+
 mkdir -p evidence/gl
 set +e
 ./gl-driver/bin/nixos-test-driver -o evidence/gl 2>&1 | tee evidence/gl/log.txt

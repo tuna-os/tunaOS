@@ -153,11 +153,13 @@ in
           " echo $(loginctl show-session $s -p Type --value)-$(loginctl show-session $s -p State --value); done"
           " | grep -x '${if flavor == "cosmic" then "tty" else "wayland"}-active'", timeout=300)
         machine.sleep(30)
-        ${lib.optionalString gl ''
-          # With a 3D GPU niri must render, not refuse the renderer as it does
-          # on the hosted runners' virtio-gpu.
+        # With a 3D GPU niri must render, not refuse the renderer as it does
+        # on the hosted runners' virtio-gpu. (A Python if, not an interpolated
+        # Nix fragment: Nix indented strings strip the fragment's indentation, which put
+        # this line at column 0 and broke the subtest, GPU job of run
+        # 46921257929.)
+        if ${if gl then "True" else "False"}:
           machine.fail("journalctl -b | grep -q 'software EGL renderers are skipped'")
-        ''}
         # niri skips software EGL renderers, so under the VM's virtio-gpu
         # (no virgl) it runs and holds the session but draws nothing: its
         # screenshot is the text console. Look at the picture; a pass here
