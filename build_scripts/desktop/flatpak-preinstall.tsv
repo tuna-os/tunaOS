@@ -1,4 +1,12 @@
-# Generated from tunaos.toml; scope, app ID, branch. Source is unresolved.
-*	io.github.kolunmi.Bazaar	stable
-*	org.mozilla.firefox	stable
-gnome	com.mattjakeman.ExtensionManager	stable
+# Generated from tunaos.toml; scope, app ID, branch, remote. Source is unresolved.
+*	io.github.kolunmi.Bazaar	stable	flathub
+*	org.mozilla.firefox	stable	flathub
+*	org.tunaos.letters	master	tuna-os
+*	org.tunaos.tables	master	tuna-os
+*	org.tunaos.decks	master	tuna-os
+cosmic	org.tunaos.compass	master	tuna-os
+gnome	com.mattjakeman.ExtensionManager	stable	flathub
+gnome	org.tunaos.compass	master	tuna-os
+kde	org.tunaos.compass	master	tuna-os
+niri	org.tunaos.compass	master	tuna-os
+tuna	org.tunaos.compass	master	tuna-os
