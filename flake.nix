@@ -105,9 +105,13 @@
           modules = [
             nixos-bootc.nixosModules.default
             ./modules/icefish-base.nix
+            ./modules/medium-live.nix
             {
               nixpkgs.hostPlatform = system;
               icefish.flavor = flavor;
+              # The installer medium's payload, for desktops whose frontend
+              # is packaged so far (icefish#3).
+              icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
             }
           ]
           ++ flavors.${flavor}.modules;
