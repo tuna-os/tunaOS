@@ -345,7 +345,7 @@ The rule: **seal only when PCR 7 is final for the installed chain.**
 | State from `tuna-secure-boot plan` | `tpm_seal` | Why |
 |---|---|---|
 | `enrolled-db`, `enrolled-mok`, `distro-on` | `now` | The live boot and the installed boot use the same shim, loader signer and keys. The spike measured equal PCR 7 values. |
-| `secure-boot-off` | `now` | PCR 7 stays the same until the user turns Secure Boot on. |
+| `secure-boot-off` | `now` | PCR 7 stays the same until the user turns Secure Boot on. With Secure Boot off, nothing checks the boot files, so a person who has the computer can start any kernel and the TPM still unlocks. |
 | `setup-mode` (`tunaos-key`) | `after-enrol` | A seal made now breaks at enrolment. Enrol first, then install. |
 | `not-enrolled`, `no-uefi` | `none` | Use the recovery key or a passphrase only. |
 
