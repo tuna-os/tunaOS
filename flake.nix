@@ -195,6 +195,7 @@
               # The installer medium's payload, for desktops whose frontend
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
+              icefish.medium.tunaos = tunaos;
             }
           ]
           ++ flavors.${flavor}.modules;
