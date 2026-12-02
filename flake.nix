@@ -38,8 +38,9 @@
         kde = {
           modules = [ ./modules/desktops/kde.nix ];
           session = "plasmashell";
-          # What the published image's screen shows once booted (OCR).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in";
+          # What the published image's screen shows once booted (OCR). SDDM's
+          # Breeze greeter: the date and its power buttons (run 46825650871).
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in|shut ?down";
         };
         cosmic = {
           modules = [ ./modules/desktops/cosmic.nix ];
