@@ -71,8 +71,8 @@ validation. A declared ext4 can replace a measured btrfs.
 `live_payload = "image"` says that the image carries the live payload itself:
 fishermand, the frontend and the `tunaos.live` units. Its own project builds
 them in, as Icefish does with Nix. The medium then builds no
-`Containerfile.live` layer and runs no probe: a layer changes the composefs
-digest that a sealed UKI names, and such an image has no shell for the probe.
+`Containerfile.live` layer and runs no probe. A layer changes the composefs
+digest that a sealed UKI names. Such an image also has no shell for the probe.
 The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
 The checklist in
 [`docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
