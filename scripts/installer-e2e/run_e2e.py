@@ -1219,26 +1219,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
             ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
             time.sleep(20)
         png = shot("5-greeter")
-        # GDM lists the accounts and starts a user name prompt ("Not listed?")
-        # from typed text: the password typed at the list ended up as the user
-        # name (brussels:xfce run 46274988841: "selecting user
-        # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
-        _, gdm = ssh_run(
-            args.ssh_port,
-            args.ssh_key,
-            "systemctl is-active gdm.service; getent passwd",
-            user="root",
-        )
-        try:
-            if gdm.startswith("active"):
-                pick_gdm_user(shot, qmp, gdm_user_rank(gdm))
-            elif stale or greeter_lists_users(png):
-                pick_listed_user(shot, qmp, png)
-            else:
-                pick_greeter_user(shot, qmp, png)
-            qmp.send_keys(*E2E_PASSWORD, "ret")
-        except DriverError as exc:
-            print(f"login: {exc}", file=sys.stderr)
+        log_in_at_greeter(args, shot, qmp, png, stale)
         time.sleep(60)
         png, dark = settled_shot(shot, "5-login")
         _, sessions = ssh_run(
@@ -2726,6 +2707,46 @@ def disk_radio_by_label(nodes):
 
     near = [r for r in near if not any(inside(r, o) for o in near)]
     return near if len(near) == 1 else []
+
+
+# Greeters that open on a user name entry and show the password entry only
+# after PAM asks for it. gtkgreet has no user list: on yellowfin:xfce (run
+# 46775854481, usb-5-greeter.png) it showed "Username:", took the password as
+# the user name, and waited on "Password:" with no session (tunaOS#5280).
+USER_NAME_GREETERS = ("gtkgreet",)
+
+# The guest probe of stage 5: is GDM up, the accounts it lists, and the names
+# of the running processes (to find the greeter).
+GREETER_PROBE = "systemctl is-active gdm.service; getent passwd; echo '--- processes'; ps -eo comm="
+
+
+def greeter_asks_user_name(probe):
+    """True when a greeter of USER_NAME_GREETERS runs: GREETER_PROBE text."""
+    _, _, processes = probe.partition("--- processes")
+    return any(line.strip() in USER_NAME_GREETERS for line in processes.splitlines())
+
+
+def log_in_at_greeter(args, shot, qmp, png, stale):
+    """Log in as E2E_USER at the greeter of the installed system. Never raises DriverError."""
+    # GDM lists the accounts and starts a user name prompt ("Not listed?")
+    # from typed text: the password typed at the list ended up as the user
+    # name (brussels:xfce run 46274988841: "selecting user
+    # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
+    _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
+    try:
+        if probe.startswith("active"):
+            pick_gdm_user(shot, qmp, gdm_user_rank(probe))
+        elif stale or greeter_lists_users(png):
+            pick_listed_user(shot, qmp, png)
+        elif greeter_asks_user_name(probe):
+            qmp.send_keys(*E2E_USER, "ret")
+            time.sleep(5)
+            shot("5-greeter-user")
+        else:
+            pick_greeter_user(shot, qmp, png)
+        qmp.send_keys(*E2E_PASSWORD, "ret")
+    except DriverError as exc:
+        print(f"login: {exc}", file=sys.stderr)
 
 
 def pick_greeter_user(shot, qmp, png):
