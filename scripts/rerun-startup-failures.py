@@ -68,6 +68,8 @@ WORKFLOWS = [
     "build-marlin.yml",
     "build-sailfin.yml",
     "build-skipjack.yml",
+    "build-stingray.yml",
+    "build-wahoo.yml",
     "build-yellowfin.yml",
 ]
 
