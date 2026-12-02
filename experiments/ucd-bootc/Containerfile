@@ -42,6 +42,9 @@ RUN apt-get update -y && \
     LD_BIND_NOW=1 bootc --version && \
     ls -la /usr/lib/bootc /usr/lib/dracut/modules.d | grep -i -E "bootc|initramfs" && \
     printf '#!/bin/sh\nexit 0\n' > /usr/sbin/update-initramfs
+# `bootc install` reads prepare-root.conf from the root it runs in (run 46887650835:
+# "Failed to find ostree/prepare-root.conf in /usr/lib or /etc").
+COPY experiments/ucd-bootc/rootfs/usr/lib/ostree/prepare-root.conf /usr/lib/ostree/prepare-root.conf
 
 FROM tools AS initramfs
 COPY --from=kernel / /kernel/
