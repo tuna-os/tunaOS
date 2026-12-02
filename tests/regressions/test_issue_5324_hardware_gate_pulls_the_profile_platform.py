@@ -50,7 +50,7 @@ def run_verify(tmp_path: Path, profile: str, env: dict[str, str] | None = None):
         ["bash", str(VERIFY), f"ghcr.io/tuna-os/bonito:gnome-{profile}-candidate", profile],
         env={k: v for k, v in os.environ.items() if k != "PLATFORM"} | {"PODMAN": str(podman), "SKOPEO": "false"}
         | (env or {}),
-        text=True, capture_output=True)
+        text=True, capture_output=True, check=False)
     return proc, (log.read_text().split() if log.exists() else [])
 
 
@@ -78,9 +78,9 @@ def test_a_platform_the_profile_does_not_build_is_refused_before_the_pull(tmp_pa
 def test_the_smoke_refuses_a_host_outside_the_profile(tmp_path):
     host = platform.machine()
     foreign = [p for p, v in PROFILES.items() if host not in v["architectures"]]
-    if not foreign:
-        pytest.skip(f"every profile builds for {host}")
+    # x13s (aarch64) and t2 (x86_64) leave one foreign profile on either host.
+    assert foreign, f"every profile builds for {host}"
     proc = subprocess.run(["bash", str(SMOKE), "ghcr.io/tuna-os/x:y", foreign[0], str(tmp_path / "w")],
-                          text=True, capture_output=True)
+                          text=True, capture_output=True, check=False)
     assert proc.returncode == 2, proc.stdout + proc.stderr
     assert not (tmp_path / "w").exists()
