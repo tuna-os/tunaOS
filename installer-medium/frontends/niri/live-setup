@@ -5,8 +5,9 @@
 # medium-live-setup as root, only on a tunaos.live boot. $1 is the live user.
 #
 # Measured on ghcr.io/tuna-os/bonito:niri (a2dcc3b1d7e3): greetd.service reads
-# /etc/greetd/config.toml and starts dms-greeter. The image has
-# /usr/share/niri/config.kdl only: no /etc/niri and no /etc/skel copy.
+# /etc/greetd/config.toml and starts dms-greeter. That image had
+# /usr/share/niri/config.kdl only; images after tunaOS#5053 have
+# /etc/niri/config.kdl with niri's default binds.
 set -euo pipefail
 ml_desktop=niri
 # shellcheck source=../live-greeter.sh disable=SC1091
@@ -46,6 +47,69 @@ if [[ ! -f ${user_cfg} ]]; then
 	done
 fi
 grep -qxF "${mark}" "${user_cfg}" || printf '\n%s\n%s\n' "${mark}" "${line}" >>"${user_cfg}"
+
+# The screen reader shortcut, Super+Alt+S as in GNOME (DESKTOP-STANDARD A6).
+# Images before tunaOS#5053 had no binds block at all, so the live session had
+# no key that starts orca. A config with a binds block gets the line inside it:
+# one block, so nothing depends on how niri merges two. A config that binds
+# Super+Alt+S already (niri's default binds do) keeps its own: niri refuses a
+# key bound twice in one block.
+orca_mark='// live medium only: screen reader (installer-medium/frontends/niri)'
+orca_bind='    Super+Alt+S hotkey-overlay-title="Screen reader on or off" { spawn "sh" "-c" "pkill -x orca || exec orca"; }'
+if ! grep -qxF "${orca_mark}" "${user_cfg}" && ! grep -qE '^[[:space:]]*Super\+Alt\+S[[:space:]{]' "${user_cfg}"; then
+	if grep -qE '^binds[[:space:]]*\{' "${user_cfg}"; then
+		tmp="$(mktemp "${user_cfg}.XXXXXX")"
+		awk -v m="${orca_mark}" -v b="${orca_bind}" \
+			'{ print } !done && /^binds[[:space:]]*\{/ { print m; print b; done = 1 }' \
+			"${user_cfg}" >"${tmp}"
+		mv "${tmp}" "${user_cfg}"
+		# mktemp makes 0600; the copy path above installs 0644.
+		chmod 0644 "${user_cfg}"
+	else
+		printf '\n%s\nbinds {\n%s\n}\n' "${orca_mark}" "${orca_bind}" >>"${user_cfg}"
+	fi
+fi
+
+# niri opens its "Important Hotkeys" overlay at startup unless the config skips
+# it. The live config binds one key only, so most rows read "(not bound)" and
+# the panel covers the installer until a key press, as on the greeter
+# (build_scripts/install-zirconium.sh). A config with its own hotkey-overlay
+# node keeps it.
+if ! grep -qE '^hotkey-overlay([[:space:]]|\{|$)' "${user_cfg}"; then
+	printf '\nhotkey-overlay {\n    skip-at-startup\n}\n' >>"${user_cfg}"
+fi
+
+# niri opens a new window as a half-width column, so the installer filled the
+# left half of the screen and the wallpaper the rest (karnataka pod, medium run
+# 45822993049, usb-1-live-boot.png). The frontend is a Quickshell app: its
+# Wayland app id is "org.quickshell" (`niri msg windows`, medium run
+# 45828155977), its title "<Image name> Installer". A second match takes the
+# Flatpak app id, should the frontend set it later.
+# The installer is the one thing on the screen: full screen (niri draws it
+# over the DMS bar), with no focus ring and no border. Maximized, it showed
+# niri's blue focus ring and the bar around it (owner, tunaos.org guide
+# picture niri-live-lg.webp). The title bar is Qt's own decoration; the
+# flatpak override turns it off (QT_WAYLAND_DISABLE_WINDOWDECORATION in
+# install.sh). The installer's own pages close it ("Try Bonito", Cancel).
+win_mark='// live medium only: installer window (installer-medium/frontends/niri)'
+if ! grep -qxF "${win_mark}" "${user_cfg}"; then
+	printf '\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "${win_mark}" 'window-rule {' \
+		'    match app-id=r#"^org\.quickshell$"# title=r#" Installer$"#' \
+		'    match app-id=r#"^org\.tunaos\.InstallerNiri$"#' \
+		'    open-fullscreen true' \
+		'    focus-ring { off; }' \
+		'    border { off; }' '}' >>"${user_cfg}"
+fi
+
+# DankMaterialShell runs in the live session since tunaOS#5084. On a first
+# login it opens its "Welcome to Dux Modular Shell" window over the installer
+# (pod run on medium 45941517103, usb-1-live-boot.png). Its FirstLaunchService
+# skips that window when ~/.config/DankMaterialShell/.firstlaunch exists, and
+# its newer releases look in ~/.config/dms/ (dux-shell FirstLaunchService.qml).
+for dms_dir in DankMaterialShell dms; do
+	install -d -m 0755 "${ml_root}${home}/.config/${dms_dir}"
+	touch "${ml_root}${home}/.config/${dms_dir}/.firstlaunch"
+done
 # The hook runs as root; the session runs as the live user.
 if [[ $(id -u) -eq 0 ]]; then
 	chown -R "${user}:" "${ml_root}${home}/.config"

@@ -131,7 +131,7 @@ from a boot.
 | Arch Linux | systemd-262.2-1 (core) | none | no | systemd-boot, `tunaos-key` | sbverify --list systemd-bootx64.efi: No signature table present; shimx64.efi: no Microsoft signature |
 | Gentoo | sys-apps/systemd-262.1, sys-apps/systemd-utils-262 (source builds) | whoever builds: secureboot.eclass signs with the key of the builder | no | systemd-boot, `tunaos-key` | the ebuilds call secureboot_auto_sign; the binhost packages hold no EFI file |
 | tromso (BuildStream) | kde-linux-system/replace-signed-systemd-boot.bst, systemd v260 (tuna-os/tromso 8a0986d) | none: the element only copies files | no | systemd-boot, `tunaos-key` | recipe read only; the published image was not pulled |
-| xfce-linux (BuildStream) | gnome-build-meta 50.4 junction, systemd 261.2 (tuna-os/xfce-linux 6c04e23) | GNOME VENDOR key: the public snakeoil test key of gnome-build-meta, so it counts as unsigned | no | systemd-boot, `tunaos-key` | image ghcr.io/tuna-os/xfce-linux nightly-20261102: sbverify --cert SECURE_BOOT_VENDOR_CRT systemd-bootx64.efi: OK |
+| brussels (BuildStream) | gnome-build-meta 50.4 junction, systemd 261.2 (tuna-os/brussels 6c04e23) | GNOME VENDOR key: the public snakeoil test key of gnome-build-meta, so it counts as unsigned | no | systemd-boot, `tunaos-key` | image ghcr.io/tuna-os/xfce-linux nightly-20261102 (the former name of brussels): sbverify --cert SECURE_BOOT_VENDOR_CRT systemd-bootx64.efi: OK |
 
 What the rows mean:
 
@@ -143,7 +143,7 @@ What the rows mean:
   shim with the 2025 CA ships.
 - **EL10, Fedora 44, ELN, Hummingbird and each Ubuntu release** ship only an
   unsigned systemd-boot. They stay on GRUB with `distro-chain`.
-- **Arch, Gentoo, tromso and xfce-linux** have no distro signature that a
+- **Arch, Gentoo, tromso and brussels** have no distro signature that a
   Microsoft-signed shim accepts. tunaOS must sign: `tunaos-key`.
 - No base has a systemd-boot with a Microsoft signature.
 
@@ -221,7 +221,7 @@ Decisions in this mode:
 
 ### What the image must ship
 
-A `tunaos-key` image (tromso, xfce-linux) ships these files. This is a
+A `tunaos-key` image (tromso, brussels) ships these files. This is a
 contract for those repositories; this PR does not change them.
 
 - `/usr/lib/tunaos/secure-boot/shimx64.efi` and `mmx64.efi`, from the Fedora
@@ -383,8 +383,8 @@ How the installer avoids a lockout:
 - **Who can reach the key in CI.** The key belongs in the GitHub environment
   `secure-boot-signing` of tunaOS, tromso and brussels. GitHub gives an
   environment secret only to a job that names the environment. The branch
-  policy admits `main` and `stable` only. A job that signs names the
-  environment on those branches, and one step of it gets the key. In this
+  policy admits `main` only. A job that signs names the
+  environment on `main`, and one step of it gets the key. In this
   repository `tests/test_secure_boot_environment.py` fails if any other job
   reads `TUNAOS_SB_KEY` or `TUNAOS_SB_CERT`.
 
@@ -395,11 +395,10 @@ How the installer avoids a lockout:
   `tunaos-secure-boot-lockdown.sh` with the key file. The script sets the
   environment secrets and deletes the organisation secrets.
 
-  After that, two gaps stay. No ruleset protects the name `stable`, so a
-  person with write access can create that branch and sign from it. This
-  repository does not use `stable`; remove it from the policy of this
-  repository. Also, the environment has no required reviewers, so a change
-  that merges to `main` can use the key.
+  After that, one gap stays. The environment has no required reviewers, so a
+  change that merges to `main` can use the key. Do not admit other branches:
+  no ruleset protects a name such as `stable`, and a person with write
+  access could create it and sign from it.
 - **One key signs everything.** The tunaOS key signs the loader and the
   kernel. On enrolled firmware it is also PK and KEK. A leak of that key
   breaks each machine that trusts it. The key has no offline root.

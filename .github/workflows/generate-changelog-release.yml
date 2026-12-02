@@ -508,9 +508,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          ASSETS=$(gh api --paginate \
-            "repos/${REPO}/releases/tags/${TAG}" \
-            --jq '.assets[]?.name' 2>/dev/null || true)
+          # The release is still a draft here (published in the next step).
+          # `releases/tags/{tag}` 404s for drafts, so read it with `gh release
+          # view`, which resolves drafts, and do not swallow lookup errors.
+          ASSETS=$(gh release view "$TAG" --repo "$REPO" \
+            --json assets --jq '.assets[]?.name')
           ASSET_COUNT=$(printf '%s\n' "${ASSETS}" | sed '/^$/d' | wc -l)
 
           if [[ "${ASSET_COUNT}" -eq 0 ]]; then
