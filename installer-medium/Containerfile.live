@@ -89,8 +89,20 @@ RUN if [ -d /var/run ] && [ ! -L /var/run ]; then rm -rf /var/run; fi; \
 # initramfs.img to build; its live path is the live initrd of
 # add-live-entry.sh, which also carries the loop attach of a CD boot
 # (medium-sr0).
+# dracut-install looks for a library in the RUNPATH, /etc/ld.so.conf and a
+# fixed list (/lib64, /usr/lib64, /lib, /usr/lib and the /usr/local ones). A
+# freedesktop-sdk image (tromso, brussels) keeps glibc in
+# /usr/lib/x86_64-linux-gnu, which only its loader knows: dracut put systemd
+# and bash in the initramfs with no libc (hundreds of "could not locate
+# dependency libc.so.6", tunaOS#5284, run 46703632252). The loader's libc
+# directory is in /etc/ld.so.conf.d while dracut runs, and the step fails
+# when the initramfs has no libc.so.6.
 RUN set -eux; \
     if command -v dracut >/dev/null; then \
+        libc="$(ldd /bin/sh | awk '$1 == "libc.so.6" { print $3 }')"; \
+        [ -n "${libc}" ]; \
+        mkdir -p /etc/ld.so.conf.d; \
+        dirname "$(readlink -f "${libc}")" >/etc/ld.so.conf.d/zz-medium-dracut.conf; \
         found=0; \
         for img in /usr/lib/modules/*/initramfs.img; do \
             [ -f "${img}" ] || continue; \
@@ -99,8 +111,10 @@ RUN set -eux; \
             lsinitrd "${img}" >/tmp/medium-initrd.list; \
             grep -q 'medium-live-root.service' /tmp/medium-initrd.list; \
             grep -q 'systemd-volatile-root' /tmp/medium-initrd.list; \
+            grep -q 'libc\.so\.6' /tmp/medium-initrd.list; \
             found=1; \
         done; \
+        rm -f /etc/ld.so.conf.d/zz-medium-dracut.conf; \
         [ "${found}" = 1 ]; \
         rm -rf /tmp/* /var/tmp/* 2>/dev/null || true; \
     else \
