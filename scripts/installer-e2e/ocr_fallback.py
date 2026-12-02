@@ -104,12 +104,25 @@ NIRI_ACCENT = (208, 188, 255)
 ACCENTS = (ACCENT, NIRI_ACCENT)
 
 
-def words(png_path, scale=2):
-    """OCR words with their boxes in screen pixels: [(text, x, y, w, h)]."""
+# The second read of a form page. On the niri card background (#2c2a33 on
+# #141218) the negated grey labels came out as "UI", "rd" and "ag": every
+# label of the account page was lost and nothing was typed, on all four niri
+# cells (image-installer run 46703632252, usb-2-ocr-07.png). A grey picture
+# with doubled contrast reads them. It is not the first read: it lost the
+# step line of the COSMIC welcome page of the same run.
+FORM_FILTER = "format=gray,negate,eq=contrast=2"
+
+
+def words(png_path, scale=2, contrast=False):
+    """OCR words with their boxes in screen pixels: [(text, x, y, w, h)].
+
+    `contrast` reads a grey, high-contrast picture (FORM_FILTER).
+    """
     big = f"{png_path}.ocr.png"
+    tail = FORM_FILTER if contrast else "negate"
     subprocess.run(
         ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png_path), "-vf",
-         f"scale=iw*{scale}:-1:flags=lanczos,negate", big],
+         f"scale=iw*{scale}:-1:flags=lanczos,{tail}", big],
         check=True, timeout=120,
     )
     result = subprocess.run(
@@ -161,6 +174,21 @@ def label_at(found, *label):
         if [w[0].lower() for w in run] == want and all(abs(w[2] - word[2]) <= 8 for w in run):
             return word[2] + word[4] // 2, word[1]
     return None
+
+
+def form_words(png_path, found, labels, read=None):
+    """The words to find the form `labels` in: `found`, or a contrast read.
+
+    The contrast read (FORM_FILTER) is taken only when `found` holds none of
+    the labels, and kept only when it holds at least one, so a page the
+    first read already serves reads the same as before.
+    """
+    if any(label_at(found, *label) for label in labels):
+        return found
+    again = (read or (lambda png: words(png, contrast=True)))(png_path)
+    if any(label_at(again, *label) for label in labels):
+        return again
+    return found
 
 
 def entry_x(rgb, width, y, left, right, min_width=120):
