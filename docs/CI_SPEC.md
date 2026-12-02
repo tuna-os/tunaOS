@@ -96,6 +96,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `test.yml` | PR-deterministic + post-merge | `builds` | each PR, merge queue, push, manual | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
 | `ubuntu-core-desktop-image.yml` | post-merge | Ubuntu Core Desktop image | manual | — |
+| `ubuntu-core-desktop-publish.yml` | post-merge | Publish Ubuntu Core Desktop image | manual | — |
 | `ucd-pantheon-probe.yml` | post-merge | UCD Pantheon probe | manual | — |
 | `update-build-status.yml` | post-merge + scheduled | Update README build status | `30 13 * * *`, manual | — |
 | `validate-renovate.yaml` | PR-deterministic + post-merge | Validate Renovate Config | each PR, push | — |
@@ -129,7 +130,8 @@ Four kinds of gate stand between a change and a published image:
   describes it, including the hosted GPU path.
 - **The sibling and disk-image gates.** Brussels and Tromsø publish `latest`
   without a boot gate (#5087). Ubuntu Core Desktop has a CI build and a boot
-  gate in `ubuntu-core-desktop-image.yml`, and nothing publishes it. See
+  gate in `ubuntu-core-desktop-image.yml`. `ubuntu-core-desktop-publish.yml`
+  pushes a gated image as a signed OCI artifact. See
   [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md).
 
 [WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md) says which cells have passed the

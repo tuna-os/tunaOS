@@ -34,9 +34,13 @@ print(row["frontend"])
 print(policy["fisherman_repo"])
 print(policy["fisherman_ref"])
 print(row["live_payload"] or "")
+# A composefs cell whose image a BuildStream sibling repo publishes.
+repo = row["image"].rsplit("@", 1)[0].rsplit(":", 1)[0]
+sibling = any(s.get("image") == repo for s in primary.get("sibling_images", []))
+print("squash" if sibling and row["backend"] == "composefs" else "layers")
 PY
 )
-[[ ${#cfg[@]} -eq 4 ]] || {
+[[ ${#cfg[@]} -eq 5 ]] || {
 	echo "live: cannot resolve cell ${CELL}" >&2
 	exit 1
 }
@@ -60,6 +64,16 @@ if [[ "${LIVE_PAYLOAD}" = "image" ]]; then
 	podman tag "${SOURCE_IMAGE}" "${TAG}"
 	exit 0
 fi
+# The BuildStream oci-builder writes layers with no tar end-of-archive marker
+# (two zero blocks). The composefs importer of `bootc install
+# --composefs-backend` then stops with "Unexpected EOF in splitstream"
+# (tunaOS#5284: all five oci-builder layers of ghcr.io/tuna-os/tromso:latest,
+# run 46703632252; bootc-dev/bootc#1703, composefs/composefs-rs#210). With
+# --squash-all, podman writes the live image as one layer that has the marker.
+SQUASH=()
+if [[ "${cfg[4]}" = "squash" ]]; then
+	SQUASH=(--squash-all)
+fi
 # An owner-approved gnome-setup compat set for this cell, or empty
 # (frontends/gnome-setup/README.md, "Compat exceptions").
 GNOME_SETUP_COMPAT="$("${HERE}/frontends/gnome-setup/compat/for-cell" "${CELL}")"
@@ -74,6 +88,9 @@ SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
 }
 echo "podman build Containerfile.live (FROM ${SOURCE_IMAGE}) -> ${TAG}"
 echo "live: frontend ${DESKTOP}, fishermand ${FISHERMAN_REPO} @ ${FISHERMAN_REF}${GNOME_SETUP_COMPAT:+, gnome-setup compat ${GNOME_SETUP_COMPAT}}"
+if [[ ${#SQUASH[@]} -gt 0 ]]; then
+	echo "live: ${SQUASH[*]}: BuildStream layers on a composefs cell (tunaOS#5284)"
+fi
 if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 	"${HERE}/daemon/build-fishermand.sh" "${FISHERMAN_REPO}" "${FISHERMAN_REF}" /stage --dry-run
 	"${HERE}/frontends/build-frontend.sh" "${DESKTOP}" /work --dry-run
@@ -86,7 +103,7 @@ fi
 # clean host stopped here with "image not known"). The cell image is used as
 # it is in local storage when it is there, so a caller that pulled an exact
 # digest keeps it.
-podman build --pull=missing -f "${HERE}/Containerfile.live" \
+podman build --pull=missing "${SQUASH[@]}" -f "${HERE}/Containerfile.live" \
 	--build-arg "SOURCE_IMAGE=${SOURCE_IMAGE}" \
 	--build-arg "DESKTOP=${DESKTOP}" \
 	--build-arg "FISHERMAN_REPO=${FISHERMAN_REPO}" \
