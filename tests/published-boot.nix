@@ -1,0 +1,123 @@
+# Boot the PUBLISHED image, not a test build of it.
+#
+# install-boot.nix builds its own image from the flavor modules plus the
+# NixOS test instrumentation (backdoor shell, qemu-vm.nix). That image is not
+# the one CI pushes, and the instrumentation can hide defects: qemu-vm.nix
+# adds virtio drivers to the initrd, so a published image without them passed
+# install-boot and then stopped in emergency mode in a plain VM.
+#
+# This test installs `image` (the exact derivation CI pushes) with bootc,
+# then boots it in plain QEMU (OVMF, q35, virtio disk, no backdoor) and reads
+# the screen: the expected greeter or login text must appear, and emergency
+# mode must not.
+{
+  flavor,
+  image,
+  bootc,
+  # Regex the screen must show once the image is up (greeter or login).
+  expectText,
+}:
+{ pkgs, lib, ... }:
+let
+  ovmf = pkgs.OVMF.fd;
+in
+{
+  name = "icefish-${flavor}-published-boot";
+  enableOCR = true;
+
+  nodes.installer = {
+    virtualisation = {
+      emptyDiskImages = [ 24576 ];
+      memorySize = 4096;
+      cores = 4;
+      containers.enable = true;
+    };
+    environment.systemPackages = [ bootc ];
+  };
+
+  testScript = ''
+    import shutil, os
+
+    installer.start()
+    installer.wait_for_unit("multi-user.target")
+    installer.succeed(
+      "bootc install to-disk"
+      " --source-imgref oci:${image}:latest"
+      " --target-imgref ghcr.io/tuna-os/icefish:${flavor}"
+      " --composefs-backend --filesystem ext4 --bootloader systemd"
+      " --generic-image /dev/vdb >&2",
+      timeout=1800,
+    )
+    installer.shutdown()
+
+    disk = installer.state_dir / "empty0.qcow2"
+    vars = installer.state_dir / "OVMF_VARS.fd"
+    shutil.copy("${ovmf}/FV/OVMF_VARS.fd", vars)
+    os.chmod(vars, 0o644)
+
+    target = create_machine(
+      "${pkgs.qemu_kvm}/bin/qemu-system-x86_64"
+      " -machine q35,accel=kvm:tcg -cpu max -m 4096 -smp 4"
+      " -drive if=pflash,format=raw,readonly=on,file=${ovmf}/FV/OVMF_CODE.fd"
+      f" -drive if=pflash,format=raw,file={vars}"
+      f" -drive file={disk},format=qcow2,if=virtio"
+      " -vga none -device virtio-gpu-pci"
+      " -nic user,model=virtio-net-pci",
+      name="published",
+    )
+    target.start(allow_reboot=False)
+
+    # The driver does not stop a create_machine VM at cleanup: without the
+    # crash() below the builder waits on it forever, pass or fail.
+    import time
+    try:
+      with subtest("Published ${flavor} image boots, not to emergency mode"):
+        # systemd's status lines and the serial getty's banner reach the
+        # serial console. Both mean the initrd found and switched to the
+        # root; emergency mode (the missing-virtio failure) prints neither.
+        # The login prompt itself has no newline, and the driver reads the
+        # console by line, so match the banner line above it.
+        target.wait_for_console_text(r"Welcome to Icefish .* - ttyS0", timeout=900)
+
+      with subtest("First boot asks for an account on screen and creates it"):
+        try:
+          target.wait_for_text(r"(?i)user ?name", timeout=300)
+        except Exception:
+          print("=== screen text when the prompt did not appear\n" + target.get_screen_text())
+          raise
+        target.screenshot("published-${flavor}-firstboot")
+        target.send_chars("tester\n")
+        time.sleep(2)
+        target.send_chars("Icefish-pw-1\n")
+        time.sleep(2)
+        target.send_chars("Icefish-pw-1\n")
+
+      with subtest("The new account logs in and is an administrator"):
+        # Log in on the serial getty with the account just made.
+        target.send_console("\n")
+        time.sleep(3)
+        target.send_console("tester\n")
+        time.sleep(3)
+        target.send_console("Icefish-pw-1\n")
+        time.sleep(5)
+        # The marker is computed in the guest, so the echoed command line
+        # cannot match: it prints only if the shell runs as tester in wheel.
+        target.send_console(
+          "[ \"$(id -un)\" = tester ] && id -nG | tr ' ' '\\n' | grep -qx wheel"
+          " && echo ICEFISH-ADMIN-$((40 + 2))\n")
+        target.wait_for_console_text(r"ICEFISH-ADMIN-42", timeout=120)
+
+      if "${flavor}" != "base":
+        with subtest("Published ${flavor} image shows its greeter"):
+          time.sleep(45)
+          target.screenshot("published-${flavor}")
+          text = target.get_screen_text()
+          print("=== screen text\n" + text)
+          for bad in ("emergency mode", "Timed out waiting", "Cannot open access to console", "Username: "):
+            t.assertNotIn(bad, text)
+          # Every greeter here shows the time or a username/password field.
+          t.assertRegex(text, r"${expectText}")
+    finally:
+      target.crash()
+  '';
+}

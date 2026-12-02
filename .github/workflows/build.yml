@@ -2,12 +2,16 @@ name: Build Icefish
 
 # One job per flavor. Each job:
 #   1. builds the sealed bootc image (nix build .#<flavor>-image),
-#   2. installs it with `bootc install to-disk --composefs-backend` in a VM,
-#      boots the installed disk and checks the TunaOS contract on it
-#      (nix build .#checks.x86_64-linux.<flavor>-install-boot),
-#   3. only then pushes ghcr.io/tuna-os/icefish:<flavor> and signs it.
-# The test builds the same derivation as the published image, so what is
-# pushed is what was installed and booted.
+#   2. <flavor>-published-boot: installs THAT image with
+#      `bootc install to-disk --composefs-backend` and boots it in plain QEMU
+#      (OVMF, virtio, no test instrumentation); the screen must reach the
+#      greeter or login prompt, not emergency mode,
+#   3. <flavor>-install-boot: installs a test build of the same flavor plus
+#      the NixOS test instrumentation, and checks the session, persistence
+#      across a cold boot, and the TunaOS contract over the test backdoor,
+#   4. only if both pass, pushes ghcr.io/tuna-os/icefish:<flavor> and signs it.
+# Step 3 alone is not enough: its image is not the pushed image, and the
+# instrumentation (qemu-vm.nix) adds virtio drivers the pushed image lacked.
 
 on:
   push:
@@ -68,7 +72,10 @@ jobs:
       - name: Build image
         run: nix build -L ".#${{ matrix.flavor }}-image" -o image
 
-      - name: Install, boot and check (VM)
+      - name: Boot the published image (VM, no instrumentation)
+        run: nix build -L ".#checks.x86_64-linux.${{ matrix.flavor }}-published-boot" -o published-result
+
+      - name: Install, boot and check (VM, instrumented)
         run: nix build -L ".#checks.x86_64-linux.${{ matrix.flavor }}-install-boot" -o test-result
 
       - name: Upload screenshots
@@ -76,7 +83,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots-${{ matrix.flavor }}
-          path: test-result/*.png
+          path: |
+            published-result/*.png
+            test-result/*.png
           if-no-files-found: ignore
 
       - name: Push
