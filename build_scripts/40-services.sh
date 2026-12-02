@@ -634,6 +634,19 @@ elif [[ "${DESKTOP_FLAVOR}" == "niri" || "${DESKTOP_FLAVOR}" == "cosmic" ]]; the
 	safe_enable greetd.service
 elif [[ "${DESKTOP_FLAVOR}" == "gnome" ]]; then
 	safe_enable gdm.service
+elif [[ "${DESKTOP_FLAVOR}" == xfce* ]]; then
+	# The XFCE image has gdm installed (a dependency) and Fedora's
+	# 85-display-manager.preset enables every display manager, so gdm.service
+	# is wanted by graphical.target next to lightdm. On the installed system
+	# both start on VT 1 and lightdm exits 1 when the login starts: the
+	# stage 5 login of bonito:xfce stayed on the greeter (run 46196856045,
+	# journal: "Starting gdm.service" and "Starting lightdm.service" at 6.5 s,
+	# "lightdm.service: Main process exited, code=exited, status=1/FAILURE").
+	# The published image has /etc/systemd/system/graphical.target.wants/gdm.service.
+	# A preset below 85 decides first, so the first boot does not enable gdm again.
+	safe_disable gdm.service
+	install -d /usr/lib/systemd/system-preset
+	printf 'disable gdm.service\nenable lightdm.service\n' >/usr/lib/systemd/system-preset/10-tunaos-xfce-dm.preset
 else
 	echo "Skipping DE-specific display-manager service setup (DESKTOP_FLAVOR='${DESKTOP_FLAVOR}')"
 fi

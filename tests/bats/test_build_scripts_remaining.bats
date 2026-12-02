@@ -592,17 +592,35 @@ STUB
   [ -x "${REPO_ROOT}/build_scripts/install-remora.sh" ]
 }
 
-@test "desktop contract unit runs the installed-system TAP checks on all DEs" {
+@test "every DE installs the installed-system TAP checks, gated on the E2E harness" {
   # Both installer paths (manifest-driven and Ubuntu runtime-configure) must
-  # bake e2e-runtime-checks and run it as a non-fatal second ExecStart.
+  # install the checks through install-e2e-runtime-checks.sh, and the desktop
+  # contract (which runs on every boot) must not run them (tunaOS#5193).
   for script in install-desktop.sh configure-desktop-runtime.sh; do
-    grep -q 'e2e-runtime-checks.sh' "${REPO_ROOT}/build_scripts/desktop/${script}"
-    grep -qF 'ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks' \
+    grep -q 'build_scripts/install-e2e-runtime-checks.sh' \
       "${REPO_ROOT}/build_scripts/desktop/${script}"
+    run grep -F 'ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks' \
+      "${REPO_ROOT}/build_scripts/desktop/${script}"
+    [ "$status" -ne 0 ]
     # Contract gate covers every DE, not just gnome/kde/niri.
     grep -q 'cosmic' "${REPO_ROOT}/build_scripts/desktop/${script}"
     grep -q 'xfce' "${REPO_ROOT}/build_scripts/desktop/${script}"
   done
+
+  # The installer bakes the script and a unit that runs it as a non-fatal
+  # ExecStart only when the harness sets the credential or karg tunaos.e2e.
+  local dest
+  dest="$(mktemp -d)"
+  TUNAOS_BUILD_CONTEXT="$REPO_ROOT" TUNAOS_E2E_CHECKS_DEST="$dest" \
+    bash "${REPO_ROOT}/build_scripts/install-e2e-runtime-checks.sh" kde
+  local unit="${dest}/usr/lib/systemd/system/tunaos-e2e-runtime-checks.service"
+  [ -x "${dest}/usr/libexec/tunaos/e2e-runtime-checks" ]
+  grep -qxF 'ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks kde' "$unit"
+  grep -qxF 'ConditionCredential=|tunaos.e2e' "$unit"
+  grep -qxF 'ConditionKernelCommandLine=|tunaos.e2e' "$unit"
+  grep -qxF 'WantedBy=graphical.target' "$unit"
+  [ -L "${dest}/etc/systemd/system/graphical.target.wants/tunaos-e2e-runtime-checks.service" ]
+  rm -rf "$dest"
 }
 
 @test "build contract statically verifies units and launchers, hard-fails KDE skew" {
@@ -653,7 +671,7 @@ STUB
 
   # Requested by name so an in-image rebuild (dev ISO, kernel update) with
   # openSUSE's hostonly default cannot silently drop them either.
-  grep -qF 'add_dracutmodules+=" bootc crypt dm "' "$containerfile"
+  grep -qF 'add_dracutmodules+=" bootc crypt dm tpm2-tss "' "$containerfile"
 
   # And the build fails loudly if the modules are missing from the initramfs.
   # The assertion targets the systemd unlock path (systemd-cryptsetup and the

@@ -39,7 +39,10 @@ Components: main
 Signed-By: /etc/apt/keyrings/avengemedia.gpg
 EOF
 		apt-get update -qq
-		pkg_install niri greetd quickshell dms dms-greeter
+		# orca: the desktop contract requires a screen reader on every
+		# image (require_screen_reader), and this list does not come from
+		# tunaos.toml (tunaOS#4928).
+		pkg_install niri greetd quickshell dms dms-greeter orca
 
 		# Ubuntu does not package chezmoi, but upstream publishes signed release
 		# artifacts including native .deb files. Keep it as system content without
