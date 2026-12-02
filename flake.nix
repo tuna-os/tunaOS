@@ -12,6 +12,11 @@
       url = "github:tuna-os/installer/b15c0ec82c5a71d82891b868be255ceb0a7bce07";
       flake = false;
     };
+    # gnome-setup at tunaOS's installer-medium/frontends/gnome-setup/PIN.
+    gnome-setup = {
+      url = "git+https://gitlab.gnome.org/Teams/STF/setup.git?rev=31edecb463b72de27f590049fb8eb730e22e29e1";
+      flake = false;
+    };
   };
 
   outputs =
@@ -20,6 +25,7 @@
       nixpkgs,
       nixos-bootc,
       installer,
+      gnome-setup,
     }:
     let
       inherit (nixpkgs) lib;
@@ -100,6 +106,10 @@
         fishermand = pkgs.callPackage ./pkgs/fishermand.nix {
           src = installer;
           rev = installer.rev;
+        };
+        gnome-setup = pkgs.callPackage ./pkgs/gnome-setup.nix {
+          src = gnome-setup;
+          rev = gnome-setup.rev;
         };
         uupd = pkgs.callPackage ./pkgs/uupd.nix { };
       }
