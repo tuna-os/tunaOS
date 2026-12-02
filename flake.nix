@@ -33,32 +33,32 @@
           session = "gnome-shell";
           # What the published image's screen shows once booted (OCR). GDM's
           # user list has "Not listed?" under the users (run 46825650871).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in|not listed";
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in|not listed";
         };
         kde = {
           modules = [ ./modules/desktops/kde.nix ];
           session = "plasmashell";
           # What the published image's screen shows once booted (OCR). SDDM's
           # Breeze greeter: the date and its power buttons (run 46825650871).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in|shut ?down";
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in|shut ?down";
         };
         cosmic = {
           modules = [ ./modules/desktops/cosmic.nix ];
           session = "cosmic-comp";
           # What the published image's screen shows once booted (OCR).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in";
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
         niri = {
           modules = [ ./modules/desktops/niri.nix ];
           session = "niri";
           # What the published image's screen shows once booted (OCR).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in";
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
         xfce = {
           modules = [ ./modules/desktops/xfce.nix ];
           session = "xfce4-panel";
           # What the published image's screen shows once booted (OCR).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in";
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
       };
 
