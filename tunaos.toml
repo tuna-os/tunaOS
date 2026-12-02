@@ -4730,6 +4730,11 @@ required = [
   # gurnard:pantheon run 45826234346 stopped at stage 2 with "Namespace
   # Atspi not available".
   "orca",
+  # The live-ISO customize step needs pkexec and the polkit daemon. Its
+  # container has no DNS, so installing them there fails ("Package 'pkexec'
+  # has no installation candidate"; Build Gurnard 46164859591, #4505).
+  "polkitd",
+  "pkexec",
   "pantheon-agent-polkit",
   "elementary-default-settings",
   "elementary-icon-theme",
