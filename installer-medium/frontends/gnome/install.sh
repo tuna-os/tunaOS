@@ -11,6 +11,28 @@ source "${MEDIUM_FRONTENDS}/gnome/install-gnome-setup.sh"
 fe_init "$1" "${MEDIUM_FRONTEND_NAME:-gnome}"
 fe_install_gnome_setup
 
+# GNOME Shell shows its welcome dialog ("If you want to learn your way around,
+# check out the tour") at startup when gnome-tour is installed and
+# welcome-dialog-last-shown-version is older than the Shell. The dialog is
+# modal: on hummingbird:gnome (gnome-shell 51, gnome-tour 50) it stayed over
+# gnome-setup's disk page and the install did not start (run 46935562710,
+# tunaOS#5333). The launcher's gsettings call runs from autostart, after the
+# Shell has already decided. This live-boot hook sets the default before the
+# session starts. The root is a RAM overlay, so the installed system keeps
+# its own default.
+fe_live_setup_hook 40-gnome-no-welcome-dialog <<'HOOKEOF'
+#!/usr/bin/bash
+set -euo pipefail
+schemas="${MEDIUM_LIVE_ROOT:-}/usr/share/glib-2.0/schemas"
+if [[ ! -f "${schemas}/org.gnome.shell.gschema.xml" ]]; then
+    echo "gnome-no-welcome-dialog: no org.gnome.shell schema; nothing to do"
+    exit 0
+fi
+printf '[org.gnome.shell]\nwelcome-dialog-last-shown-version='"'"'4294967295'"'"'\n' \
+    >"${schemas}/zzzzz-medium-live.gschema.override"
+glib-compile-schemas "${schemas}"
+HOOKEOF
+
 # GNOME starts in the Activities overview, and an autostart window maps behind
 # Shell chrome without focus or keyboard input (desktop-gnome.sh, run
 # 31171184497: the installer never came to the front). A live-only extension
