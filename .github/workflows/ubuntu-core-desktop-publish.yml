@@ -92,7 +92,9 @@ jobs:
           upstream=$(awk -F': *' 'tolower($1) ~ /commit/ {print $2; exit}' out/manifest.txt || true)
           date=$(date -u +%Y%m%d)
           cd out
-          oras push "$IMAGE:${DESKTOP}" \
+          # Both tags in the push: a separate `oras tag IMAGE@digest` right
+          # after it got "not found" from GHCR (run 46902688471).
+          oras push "$IMAGE:${DESKTOP},${DESKTOP}-${date}" \
             --artifact-type application/vnd.tunaos.disk-image.v1 \
             --annotation "org.opencontainers.image.source=https://github.com/$REPO" \
             --annotation "org.opencontainers.image.title=Ubuntu Core Desktop ($DESKTOP)" \
@@ -104,7 +106,13 @@ jobs:
             SHA256SUMS:text/plain manifest.txt:text/plain > ../digest
           digest=$(cat ../digest)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest from oras push: $digest" >&2; exit 1; }
-          oras tag "$IMAGE@$digest" "${DESKTOP}-${date}"
+          # GHCR can answer "not found" for a manifest just pushed: wait until
+          # the digest resolves before cosign reads it.
+          for i in $(seq 1 30); do
+            oras manifest fetch --descriptor "$IMAGE@$digest" >/dev/null 2>&1 && break
+            [[ $i -lt 30 ]] || { echo "::error::$IMAGE@$digest does not resolve after 5 minutes" >&2; exit 1; }
+            sleep 10
+          done
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Pushed $IMAGE:${DESKTOP} and :${DESKTOP}-${date} at $digest" >> "$GITHUB_STEP_SUMMARY"
 
