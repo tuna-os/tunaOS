@@ -163,16 +163,31 @@ else
 		uki="$(grep '^efi ' "${entries[0]}" | head -1 | cut -d' ' -f2)"
 		mkdir -p "${ESP}/EFI/Linux/medium-live/boot.efi.d"
 		cp -a "${ESP}/${uki#/}" "${ESP}/EFI/Linux/medium-live/boot.efi"
-		"${HERE}/build-live-addon.sh" "${ESP}/EFI/Linux/medium-live/boot.efi.d/live.addon.efi"
+		# A sealed UKI keeps its command line inside the UKI, with
+		# composefs.digest= on it: bootc's composefs UKI entry has title, efi,
+		# sort-key and version, and no options line (bootc 1.17.5
+		# write_systemd_uki_config). An options line in the live entry would
+		# replace that line when Secure Boot is off, and the root would not
+		# mount. So such an entry gets its live kernel arguments in the addon,
+		# which systemd-stub appends to the UKI's own line, and no options
+		# line (tunaOS#5291, Icefish).
+		if grep -q '^options' "${entries[0]}"; then
+			addon_kargs=""
+		else
+			addon_kargs="${LIVE_KARGS[*]}"
+		fi
+		MEDIUM_LIVE_ADDON_KARGS="${addon_kargs}" \
+			"${HERE}/build-live-addon.sh" "${ESP}/EFI/Linux/medium-live/boot.efi.d/live.addon.efi"
 		python3 - "${entries[0]}" "${ESP}/loader/entries/${LIVE_ID}.conf" "${LIVE_KARGS[@]}" <<'PY'
 import sys
 from pathlib import Path
 lines = Path(sys.argv[1]).read_text().splitlines()
-options = next(line for line in lines if line.startswith("options"))
-args = [a for a in options.split()[1:] if a not in ("rw", "ro", "tunaos.live")]
-Path(sys.argv[2]).write_text("title TunaOS Live (try or install)\n"
-                              "efi /EFI/Linux/medium-live/boot.efi\n"
-                              "options " + " ".join(args + ["ro", "tunaos.live"] + sys.argv[3:]) + "\n")
+options = next((line for line in lines if line.startswith("options")), None)
+entry = "title TunaOS Live (try or install)\nefi /EFI/Linux/medium-live/boot.efi\n"
+if options is not None:
+    args = [a for a in options.split()[1:] if a not in ("rw", "ro", "tunaos.live")]
+    entry += "options " + " ".join(args + ["ro", "tunaos.live"] + sys.argv[3:]) + "\n"
+Path(sys.argv[2]).write_text(entry)
 PY
 	else
 		live_cpio="${ESP}/EFI/Linux/medium-live/live.initrd"

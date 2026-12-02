@@ -971,7 +971,7 @@ def run_boot(args, boot, shots, evidence):
 
         wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
         return run_stages(args, boot, shots, evidence, restart_from_disk)
-    except (DriverError, subprocess.CalledProcessError, OSError) as exc:
+    except (DriverError, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         print(f"boot {boot} failed: {exc}", file=sys.stderr)
         # The screen is the only evidence of a boot that SSH never reached.
         try:
@@ -1048,13 +1048,39 @@ def stop(proc, graceful=0):
 
 
 def run_stages(args, boot, shots, evidence, restart_from_disk):
-    """Stages 1-7 against the running VM. Returns exit code."""
+    """Stages 1-7 against the running VM. Returns exit code.
 
-    qmp = Qmp(Path(args.work) / "qmp.sock")
+    An SSH command that outlives its timeout ends this lane with the stage it
+    stopped in failed, never the harness: the other lane still runs (run
+    46703632252 lost its USB lane to an uncaught TimeoutExpired).
+    """
     stage_results = []
     # The screen reader choice of the first page (tunaOS#5012): its own field,
     # never a stage verdict.
     a11y = {"status": "not run"}
+    try:
+        return _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a11y)
+    except subprocess.TimeoutExpired as exc:
+        cmd = exc.cmd if isinstance(exc.cmd, str) else " ".join(map(str, exc.cmd or ()))
+        print(f"boot {boot}: a guest command timed out: {cmd[-300:]}", file=sys.stderr)
+        stage_results.append(
+            {
+                "id": stalled_stage(stage_results),
+                "status": "fail",
+                "error": f"a guest command over SSH did not end in {exc.timeout} s: {cmd[-300:]}",
+            }
+        )
+        return finish(evidence, boot, stage_results, a11y=a11y, code=1)
+
+
+def stalled_stage(stage_results):
+    """The id of the first stage with no result yet: where a lane stopped."""
+    done = {r.get("id") for r in stage_results}
+    return next((i for i in stage_ids() if i not in done), "switch-rollback")
+
+
+def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a11y):
+    qmp = Qmp(Path(args.work) / "qmp.sock")
 
     # What QEMU's display did, for the record (finish). Once QEMU's GL display
     # broke or its frame stopped changing, the guest's own picture is kept
@@ -1094,10 +1120,18 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         return png
 
     typed_at = [0.0]
+    tpm_fallback = []
 
     def unlock():
         """A no-TPM install asks for the disk passphrase at every boot."""
-        if args.tpm or time.monotonic() - typed_at[0] < 45:
+        if args.tpm:
+            if not tpm_fallback:
+                keys = getattr(args, "recovery_key_candidates", None) or [getattr(args, "recovery_key", None)]
+                tpm_fallback.append(TpmFallback(keys, time.monotonic()))
+            if tpm_fallback[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
+                shot(f"unlock-recovery-key-{tpm_fallback[0].typed}")
+            return
+        if time.monotonic() - typed_at[0] < 45:
             return
         if type_disk_passphrase(qmp, shots / f"{boot}-unlock-probe.ppm"):
             typed_at[0] = time.monotonic()
@@ -1138,6 +1172,9 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
             "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
             "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
             "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
+            # An X11 session (LightDM, XFCE) sends the output of its autostart
+            # programs to this file, not to the journal (tunaOS#5289).
+            "tail -n 40 ~/.xsession-errors 2>/dev/null; "
             # And what the system itself logged: a session that never started
             # leaves its reason here, not in the user journal.
             "sudo -n journalctl -b -p warning --no-pager 2>&1 | tail -40",
@@ -1193,8 +1230,16 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         pass
     restart_from_disk()
     installed, proof = wait_installed_system(args, shot, unlock=unlock)
+    if tpm_fallback:
+        tpm_fallback[0].verdict(next((r for r in stage_results if r.get("id") == "unlock"), None), installed)
     if installed:
         proof = f"{proof}\n--- locale handoff on the installed system\n{locale_state(args, 'root')}"
+        if tpm_fallback and tpm_fallback[0].asked:
+            try:
+                _, diag = ssh_run(args.ssh_port, args.ssh_key, TPM_DIAGNOSTICS, user="root", timeout=60)
+            except subprocess.TimeoutExpired:
+                diag = "no answer"
+            proof = f"{proof}\n--- TPM unlock on the installed system\n{diag}"
     shot("5-first-boot-setup")
     if not installed:
         capture_emergency_shell(qmp, shot)
@@ -1219,26 +1264,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
             ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
             time.sleep(20)
         png = shot("5-greeter")
-        # GDM lists the accounts and starts a user name prompt ("Not listed?")
-        # from typed text: the password typed at the list ended up as the user
-        # name (brussels:xfce run 46274988841: "selecting user
-        # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
-        _, gdm = ssh_run(
-            args.ssh_port,
-            args.ssh_key,
-            "systemctl is-active gdm.service; getent passwd",
-            user="root",
-        )
-        try:
-            if gdm.startswith("active"):
-                pick_gdm_user(shot, qmp, gdm_user_rank(gdm))
-            elif stale or greeter_lists_users(png):
-                pick_listed_user(shot, qmp, png)
-            else:
-                pick_greeter_user(shot, qmp, png)
-            qmp.send_keys(*E2E_PASSWORD, "ret")
-        except DriverError as exc:
-            print(f"login: {exc}", file=sys.stderr)
+        log_in_at_greeter(args, shot, qmp, png, stale)
         time.sleep(60)
         png, dark = settled_shot(shot, "5-login")
         _, sessions = ssh_run(
@@ -1309,6 +1335,8 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         "loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
         "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS; cat /etc/crypttab"
     )
+    _, mac_probe = root(MAC_PROBE)
+    mac = mac_state(mac_probe)
     png, dark = settled_shot(shot, "6-desktop-status")
     key_opens = recovery_key_opens_the_disk(args)
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
@@ -1333,6 +1361,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
         "bootc-status": "pass",
         "user-session": desktop,
         "booted": digest,
+        "mac": mac,
         # The medium installs the live layer of the cell image, so the
         # booted digest is not the digest of the published image.
         "published": args.baseline,
@@ -1360,6 +1389,8 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     if a11y.get("pressed"):
         _, seen = root(A11Y_READ, timeout=180)
         a11y.update(a11y_result(seen))
+        # A picture of the installed desktop with the reader on, for a person.
+        settled_shot(shot, "6-screen-reader")
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -1598,6 +1629,37 @@ def missing_shell(flavor, processes):
     return [name for name in SHELL_PROCESSES.get(flavor, ()) if name not in processes]
 
 
+MAC_PROBE = (
+    "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
+    "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
+    "echo APPARMOR_PROFILES=$(cat /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
+    "echo LSM=$(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
+)
+
+
+def mac_state(probe):
+    """The mandatory access control of the installed system, from MAC_PROBE.
+
+    Returns `{"module": "selinux"|"apparmor"|"none", "mode": ...}` plus the
+    kernel's LSM list. SELinux counts by its mode (`Enforcing`, `Permissive`,
+    `Disabled`); AppArmor is `Enforcing` when it is enabled and has profiles
+    loaded. A record, not a verdict: the table in retire-path.md names the
+    module each sibling is expected to run."""
+    fields = {}
+    for line in probe.splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep:
+            fields[key] = value.strip()
+    state = {"module": "none", "mode": "none", "lsm": fields.get("LSM", "unknown")}
+    selinux = fields.get("SELINUX", "absent")
+    if selinux in ("Enforcing", "Permissive", "Disabled"):
+        state.update(module="selinux", mode=selinux)
+    elif fields.get("APPARMOR", "absent").startswith("Y"):
+        loaded = fields.get("APPARMOR_PROFILES", "0").isdigit() and int(fields["APPARMOR_PROFILES"]) > 0
+        state.update(module="apparmor", mode="Enforcing" if loaded else "Permissive")
+    return state
+
+
 def user_session(sessions):
     """True when loginctl lists a session of the test user on a seat.
 
@@ -1711,18 +1773,78 @@ def is_installed_system(probe_output):
 DISK_PROMPT_WORDS = ("passphrase", "unlock disk")
 
 
-def type_disk_passphrase(qmp, ppm):
-    """Type the disk passphrase when the screen asks for it; True when typed."""
+def disk_prompt_on_screen(qmp, ppm):
+    """True when the boot screen asks for the disk passphrase."""
     try:
         qmp.screendump(ppm)
         text = ocr_fallback.ocr_text(to_png(ppm, ppm.with_suffix(".png")))
     except DriverError as exc:
         print(f"disk prompt: {exc}", file=sys.stderr)
         return False
-    if not any(word in text for word in DISK_PROMPT_WORDS):
+    return any(word in text for word in DISK_PROMPT_WORDS)
+
+
+def type_disk_passphrase(qmp, ppm):
+    """Type the disk passphrase when the screen asks for it; True when typed."""
+    if not disk_prompt_on_screen(qmp, ppm):
         return False
     qmp.send_keys(*E2E_PASSWORD, "ret")
     return True
+
+
+# A TPM cell whose installed boot asks for the passphrase: the TPM did not
+# unlock the disk. marlin:kde run 46703632252 waited 15 minutes at that prompt
+# with the recovery key read on stage 4, and stage 5 recorded only "did not
+# boot". The harness now types the recovery key there, as a user does, so the
+# run goes on and the installed system says why the TPM failed. The TPM
+# verdict is a fail all the same.
+TPM_GRACE = 120
+# What the installed system says about the TPM unlock (systemd-cryptsetup in
+# the initrd, the kernel command line, the enrolled tokens).
+TPM_DIAGNOSTICS = (
+    "cat /proc/cmdline; ls -l /dev/tpm0 /dev/tpmrm0; "
+    "journalctl -b -o short-monotonic --no-pager | "
+    "grep -iE 'cryptsetup|tpm|tss|luks|token' | tail -n 80; "
+    "systemd-cryptenroll $(lsblk -nrpo NAME,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1; exit}')"
+)
+
+
+class TpmFallback:
+    """On a TPM cell: type the recovery key when the installed boot asks for a passphrase."""
+
+    def __init__(self, keys, start):
+        self.keys = [k for k in keys if k]
+        self.start = start
+        self.asked = False
+        self.typed = 0
+        self.last = 0.0
+
+    def step(self, qmp, ppm, now):
+        """One look at the screen; True when a key was typed."""
+        if now - self.start < TPM_GRACE or now - self.last < 45:
+            return False
+        if not disk_prompt_on_screen(qmp, ppm):
+            return False
+        self.asked, self.last = True, now
+        if self.typed >= len(self.keys):
+            return False
+        # Never logged: the key goes to the guest keyboard only.
+        qmp.type_line(self.keys[self.typed])
+        self.typed += 1
+        return True
+
+    def verdict(self, record, installed):
+        """Write the TPM result of the first installed boot into the stage 4 record."""
+        if record is None:
+            return
+        # No prompt and no installed system: the boot stopped somewhere else.
+        record["tpm-unlock"] = "fail" if self.asked else ("pass" if installed else "not seen")
+        if self.asked:
+            record["status"] = "fail"
+            record["tpm-note"] = (
+                "the installed system asked for the disk passphrase; "
+                + ("the harness typed the recovery key" if self.typed else "no recovery key was read to type")
+            )
 
 
 # What an installed boot that stops in the dracut emergency shell must say. The
@@ -2012,30 +2134,119 @@ def blank(png):
     return len(colors) < DESKTOP_MIN_COLORS or colors.most_common(1)[0][1] >= BLANK_SHARE * pixels
 
 
+# The sections of daemon_state, each with its own cap, in the order they are
+# kept. The fishermand journal comes LAST and has the largest cap: it names
+# the reason of a failed install. As the first part of one capture cut to its
+# last 9000 characters, it was lost to Qt's AT-SPI warnings
+# ("AtSpiAdaptor::applicationInterface does not implement
+# GetApplicationBusAddress", one line every few seconds) and the KDE cells
+# recorded internal_error with no reason (run 46703632252).
+QT_ATSPI_NOISE = "GetApplicationBusAddress"
+DAEMON_SECTIONS = (
+    (
+        # Whether the guest was starved while it did not answer: pressure
+        # stall information, memory, hung tasks.
+        "load",
+        (
+            "uptime; cat /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; free -m; "
+            "sudo dmesg | grep -iE 'blocked for more than|hung_task|out of memory|oom-kill' | tail -10"
+        ),
+        1500,
+    ),
+    (
+        "security",
+        (
+            "getenforce; ls -dZ / /usr /etc /var /usr/lib64 /usr/lib64/libaudit.so.1; "
+            "sudo dmesg | grep -E 'avc: +denied' | tail -25"
+        ),
+        2500,
+    ),
+    (
+        # The finish step of gnome-setup is a unit; it waits for its job.
+        "jobs",
+        (
+            "sudo systemctl --no-pager list-jobs; "
+            "sudo systemctl --no-pager status 'medium-install-post@*' 2>&1 | head -30"
+        ),
+        2000,
+    ),
+    (
+        "journal",
+        f"sudo journalctl -b --no-pager -n 40 -o short-monotonic | grep -v {QT_ATSPI_NOISE}",
+        4000,
+    ),
+    ("disks", "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS", 1500),
+    (
+        # The frontend: does it run, did it crash, what did it say.
+        "frontend",
+        (
+            "pgrep -af 'tuna-installer|gnome-setup' | cut -c1-200; "
+            "coredumpctl --no-pager list 2>&1 | tail -5; "
+            "journalctl --user -b --no-pager 2>&1 | "
+            "grep -iE 'niri|medium-live|tuna-installer|org.tunaos|gnome-setup|panic|wgpu|vulkan|EGL' "
+            f"| grep -v '#[0-9]' | grep -v {QT_ATSPI_NOISE} | tail -40"
+        ),
+        4000,
+    ),
+    (
+        # The frontend's own install log ("writing the install log to ..."):
+        # the steps and the error it got from fishermand.
+        "install-log",
+        (
+            "f=$(ls -t $HOME/.var/app/org.tunaos.Installer*/data/tuna-os/*/install-*.log "
+            "2>/dev/null | head -1); "
+            '[ -n "$f" ] && { echo "$f"; tail -c 3000 "$f"; }'
+        ),
+        3200,
+    ),
+    (
+        "fishermand",
+        (
+            "sudo journalctl -b --no-pager -u fishermand -u polkit -t medium-fishermand 2>&1 "
+            f"| grep -v {QT_ATSPI_NOISE} | tail -60; systemctl is-active fishermand.service"
+        ),
+        9000,
+    ),
+)
+SECTION_MARK = "@@installer-e2e-section "
+
+
+def daemon_state_command():
+    """One shell command for all DAEMON_SECTIONS, each after its marker line."""
+    return " ".join(f"echo '{SECTION_MARK}{name}'; {{ {cmd}; }} 2>&1;" for name, cmd, _ in DAEMON_SECTIONS)
+
+
+def cap_sections(out):
+    """Cut each section of a daemon_state capture to its own cap, in order."""
+    caps = {name: cap for name, _, cap in DAEMON_SECTIONS}
+    parts, name, lines = [], None, []
+
+    def flush():
+        if name is None and not "".join(lines).strip():
+            return
+        text = "".join(lines)
+        cap = caps.get(name, 1000)
+        if len(text) > cap:
+            text = "[...]\n" + text[-cap:]
+        parts.append(f"--- {name or 'output'}\n{text}")
+
+    for line in out.splitlines(keepends=True):
+        if line.startswith(SECTION_MARK):
+            flush()
+            name, lines = line[len(SECTION_MARK):].strip(), []
+        else:
+            lines.append(line)
+    flush()
+    return "".join(p if p.endswith("\n") else p + "\n" for p in parts)
+
+
 def daemon_state(args):
     """The installer daemon and the disks, for the record of a stage."""
     try:
-        _, out = ssh_run(
-            args.ssh_port,
-            args.ssh_key,
-            "sudo journalctl -b --no-pager -u fishermand -u polkit -t medium-fishermand 2>&1 | tail -60; "
-            "systemctl is-active fishermand.service; "
-            "getenforce; ls -dZ / /usr /etc /var /usr/lib64 /usr/lib64/libaudit.so.1; "
-            "sudo dmesg | grep -E 'avc: +denied' | tail -25; "
-            # The finish step of gnome-setup is a unit; it waits for its job.
-            "sudo systemctl --no-pager list-jobs; "
-            "sudo systemctl --no-pager status 'medium-install-post@*' 2>&1 | head -30; "
-            "sudo journalctl -b --no-pager -n 40 -o short-monotonic; "
-            "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS; "
-            # The frontend: does it run, did it crash, what did it say.
-            "pgrep -af 'tuna-installer|gnome-setup' | cut -c1-200; coredumpctl --no-pager list 2>&1 | tail -5; "
-            "journalctl --user -b --no-pager 2>&1 | "
-            "grep -iE 'niri|medium-live|tuna-installer|org.tunaos|gnome-setup|panic|wgpu|vulkan|EGL' | grep -v '#[0-9]' | tail -40",
-            timeout=60,
-        )
+        _, out = ssh_run(args.ssh_port, args.ssh_key, daemon_state_command(), timeout=90)
     except (subprocess.TimeoutExpired, OSError) as exc:
         return f"no answer: {exc}"
-    return out[-9000:]
+    return cap_sections(out)
 
 
 LIVE_MARKER = "/var/tmp/installer-e2e-live-marker"
@@ -2361,44 +2572,115 @@ def walk_native(driver, app, shot, act, keys, record, max_steps=60, timeout=PAGE
     )
 
 
+# The guest can stop answering SSH for a while: during the copy step of the
+# install ("Copying the installer image", systemd-repart) the AT-SPI dumps of
+# grouper:kde, guppy:gnome and guppy:kde got "Connection timed out during
+# banner exchange", then one ssh ran past its 60 s limit. That TimeoutExpired
+# was not caught, so the harness crashed and the USB lane never ran (run
+# 46703632252). A poll that gets no answer reads as an empty screen; the stage
+# fails only when no answer comes for SSH_STALL_TIMEOUT.
+GUEST_TOOL_TIMEOUT = 60
+SSH_STALL_TIMEOUT = 600
+
+
+def host_load():
+    """The runner's load and pressure, one line: is the host starving QEMU."""
+    out = []
+    for path in ("/proc/loadavg", "/proc/pressure/cpu", "/proc/pressure/io"):
+        try:
+            first = Path(path).read_text().splitlines()[0]
+        except (OSError, IndexError):
+            continue
+        out.append(f"{Path(path).name}: {first}")
+    return "; ".join(out) or "unknown"
+
+
+class GuestAtspi:
+    """The AT-SPI tool in the guest over SSH: dump, press and act.
+
+    An SSH run that times out, or that ends with ssh's own status 255, is a
+    guest that did not answer. Such polls return no nodes; the first poll
+    after SSH_STALL_TIMEOUT s of only such polls raises DriverError.
+    """
+
+    def __init__(self, args, stall_timeout=SSH_STALL_TIMEOUT, clock=time.monotonic):
+        self.args = args
+        self.stall_timeout = stall_timeout
+        self.clock = clock
+        self.silent_since = None
+        self.misses = 0
+        self.last_miss = ""
+
+    def _run(self, cmd):
+        """Run one guest tool command. Returns (returncode, stdout, stderr)."""
+        try:
+            with GUEST_DUMP_SOURCE.open() as script:
+                proc = subprocess.run(
+                    cmd, stdin=script, capture_output=True, text=True,
+                    timeout=GUEST_TOOL_TIMEOUT, check=False,
+                )
+        except subprocess.TimeoutExpired:
+            return self._missed(f"ssh did not end in {GUEST_TOOL_TIMEOUT} s")
+        if proc.returncode == 255:
+            # ssh's own failure (no connection, no banner): the tool never ran.
+            return self._missed(proc.stderr.strip()[-300:] or "ssh exited 255")
+        self.silent_since, self.misses = None, 0
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def _missed(self, why):
+        now = self.clock()
+        if self.silent_since is None:
+            self.silent_since = now
+        self.misses += 1
+        self.last_miss = why
+        # The host side of a starved guest: QEMU's main loop (SLIRP, which
+        # carries SSH) competes with -smp 4 vCPU threads on a 4-CPU runner.
+        print(
+            f"atspi: the guest did not answer over SSH ({self.misses}): {why}; host: {host_load()}",
+            file=sys.stderr,
+        )
+        silent = now - self.silent_since
+        if silent >= self.stall_timeout:
+            raise DriverError(
+                f"the guest did not answer SSH for {int(silent)} s "
+                f"({self.misses} polls in a row); last: {why}"
+            )
+        return 255, "", why
+
+    def dump(self, app_name):
+        rc, out, err = self._run(ssh_dump_command(self.args.ssh_port, self.args.ssh_key, app_name))
+        if rc == 255 and not out:
+            return []
+        try:
+            return parse_tree(out)
+        except (ValueError, TypeError) as exc:
+            # No tree yet (no session bus, no typelib) reads as an empty
+            # screen; the reason goes to the log, and the poll loop times out.
+            print(f"atspi dump: {exc}; stderr: {err.strip()[-300:]}", file=sys.stderr)
+            return []
+
+    def press(self, app_name, node):
+        rc, _, err = self._run(
+            ssh_press_command(self.args.ssh_port, self.args.ssh_key, app_name, node["path"])
+        )
+        if rc != 0:
+            raise DriverError(f"press {node.get('name')!r}: {err.strip()[-200:]}")
+
+    def act(self, app_name, verb, node, *words):
+        rc, _, err = self._run(
+            ssh_node_command(self.args.ssh_port, self.args.ssh_key, app_name, verb, node["path"], *words)
+        )
+        if rc != 0:
+            print(f"{verb} {node.get('name')!r}: {err.strip()[-200:]}", file=sys.stderr)
+        return rc == 0
+
+
 def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     """Stages 2-4 through AT-SPI matchers. Returns 0, else 1 with fail staged."""
     from atspi_match import Page, classify_native, classify_page, lists_target
 
-    def dump(app_name):
-        cmd = ssh_dump_command(args.ssh_port, args.ssh_key, app_name)
-        with GUEST_DUMP_SOURCE.open() as script:
-            proc = subprocess.run(
-                cmd, stdin=script, capture_output=True, text=True, timeout=60, check=False
-            )
-        try:
-            return parse_tree(proc.stdout)
-        except (ValueError, TypeError) as exc:
-            # No tree yet (no session bus, no typelib) reads as an empty
-            # screen; the reason goes to the log, and the poll loop times out.
-            print(f"atspi dump: {exc}; stderr: {proc.stderr.strip()[-300:]}", file=sys.stderr)
-            return []
-
-    def press(app_name, node):
-        cmd = ssh_press_command(args.ssh_port, args.ssh_key, app_name, node["path"])
-        with GUEST_DUMP_SOURCE.open() as script:
-            proc = subprocess.run(
-                cmd, stdin=script, capture_output=True, text=True, timeout=60, check=False
-            )
-        if proc.returncode != 0:
-            raise DriverError(f"press {node.get('name')!r}: {proc.stderr.strip()[-200:]}")
-
-    def act(app_name, verb, node, *words):
-        cmd = ssh_node_command(
-            args.ssh_port, args.ssh_key, app_name, verb, node["path"], *words
-        )
-        with GUEST_DUMP_SOURCE.open() as script:
-            proc = subprocess.run(
-                cmd, stdin=script, capture_output=True, text=True, timeout=60, check=False
-            )
-        if proc.returncode != 0:
-            print(f"{verb} {node.get('name')!r}: {proc.stderr.strip()[-200:]}", file=sys.stderr)
-        return proc.returncode == 0
+    guest = GuestAtspi(args)
+    dump, press, act = guest.dump, guest.press, guest.act
 
     native = app.startswith(NATIVE_APP_PREFIX)
     rc, _ = ssh_run(args.ssh_port, args.ssh_key, ENABLE_A11Y)
@@ -2487,8 +2769,11 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
         driver.wait_for(app, {Page.RECOVERY_KEY, Page.COMPLETE}, timeout=900)
     except DriverError as exc:
         log_snapshot(driver)
+        error = str(exc)
+        if guest.misses:
+            error += f" (SSH unanswered for the last {guest.misses} polls: {guest.last_miss})"
         stage_results.append(
-            {"id": "install", "status": "fail", "error": str(exc), "guest": daemon_state(args)}
+            {"id": "install", "status": "fail", "error": error, "guest": daemon_state(args)}
         )
         return 1
     shot("3-install")
@@ -2577,6 +2862,11 @@ A11Y_READ = (
     'then echo "first-login-done=yes"; else echo "first-login-done=no"; fi; '
     f'echo "atspi=$(runuser -u {E2E_USER} -- $env busctl --user get-property '
     'org.a11y.Bus /org/a11y/bus org.a11y.Status ScreenReaderEnabled 2>&1)"; '
+    # The image ships the reader (#5127), and the session started it.
+    'if command -v orca >/dev/null 2>&1; then echo "orca-installed=yes"; '
+    'else echo "orca-installed=no"; fi; '
+    'if pgrep -u "$uid" -x orca >/dev/null 2>&1; then echo "orca-running=yes"; '
+    'else echo "orca-running=no"; fi; '
     "cat /etc/tunaos/accessibility.conf 2>&1"
 )
 
@@ -2592,8 +2882,11 @@ def a11y_result(output):
     key = field("gsettings")
     done = field("first-login-done") == "yes"
     conf = "ScreenReader=yes" in lines
+    installed = field("orca-installed") == "yes"
     return {
-        "status": "pass" if key == "true" and done and conf else "fail",
+        "status": "pass" if key == "true" and done and conf and installed else "fail",
+        "orca-installed": installed,
+        "orca-running": field("orca-running") == "yes",
         "gsettings": key,
         "dconf-profile": field("dconf-profile"),
         "first-login-done": done,
@@ -2682,6 +2975,46 @@ def disk_radio_by_label(nodes):
 
     near = [r for r in near if not any(inside(r, o) for o in near)]
     return near if len(near) == 1 else []
+
+
+# Greeters that open on a user name entry and show the password entry only
+# after PAM asks for it. gtkgreet has no user list: on yellowfin:xfce (run
+# 46775854481, usb-5-greeter.png) it showed "Username:", took the password as
+# the user name, and waited on "Password:" with no session (tunaOS#5280).
+USER_NAME_GREETERS = ("gtkgreet",)
+
+# The guest probe of stage 5: is GDM up, the accounts it lists, and the names
+# of the running processes (to find the greeter).
+GREETER_PROBE = "systemctl is-active gdm.service; getent passwd; echo '--- processes'; ps -eo comm="
+
+
+def greeter_asks_user_name(probe):
+    """True when a greeter of USER_NAME_GREETERS runs: GREETER_PROBE text."""
+    _, _, processes = probe.partition("--- processes")
+    return any(line.strip() in USER_NAME_GREETERS for line in processes.splitlines())
+
+
+def log_in_at_greeter(args, shot, qmp, png, stale):
+    """Log in as E2E_USER at the greeter of the installed system. Never raises DriverError."""
+    # GDM lists the accounts and starts a user name prompt ("Not listed?")
+    # from typed text: the password typed at the list ended up as the user
+    # name (brussels:xfce run 46274988841: "selecting user
+    # 'tunae2epassword25'"). Choose the row by its position, as the keys do.
+    _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
+    try:
+        if probe.startswith("active"):
+            pick_gdm_user(shot, qmp, gdm_user_rank(probe))
+        elif stale or greeter_lists_users(png):
+            pick_listed_user(shot, qmp, png)
+        elif greeter_asks_user_name(probe):
+            qmp.send_keys(*E2E_USER, "ret")
+            time.sleep(5)
+            shot("5-greeter-user")
+        else:
+            pick_greeter_user(shot, qmp, png)
+        qmp.send_keys(*E2E_PASSWORD, "ret")
+    except DriverError as exc:
+        print(f"login: {exc}", file=sys.stderr)
 
 
 def pick_greeter_user(shot, qmp, png):
@@ -2856,7 +3189,7 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
         # 46190708959, usb-2-ocr-39.png: nothing was typed, Continue stayed
         # on the page 8 times). There the harness clicks the placeholder.
         placeholders = "enter passphrase" in text
-        for label, value in (
+        fields = (
             (("Username",), E2E_USER),
             (("Password",), E2E_PASSWORD),
             (("Confirm", "password"), E2E_PASSWORD),
@@ -2865,7 +3198,12 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             (("Enter", "passphrase"), E2E_PASSWORD),
             (("Passphrase",), E2E_PASSWORD),
             (("Confirm", "passphrase"), E2E_PASSWORD),
-        ):
+        )
+        if "account" in last or "encryption" in last:
+            # The full-screen niri card hid every account label from the
+            # first read (run 46703632252): read the page again for them.
+            found = ocr_fallback.form_words(png, found, [label for label, _ in fields])
+        for label, value in fields:
             if tpm_chosen and "encryption" in last:
                 # "Passphrase" is now the label of a radio row, not an entry.
                 break
@@ -3147,7 +3485,13 @@ def unlock_verdict(stage_results, key_opens, source):
         return
     if key_opens is None:
         record["status"] = "unverified"
-        record["note"] = "the key was not read, so nobody tried it without the TPM"
+        # A key read on stage 4 is not tried when the run stops before stage 6
+        # (marlin:kde run 46703632252 said "not read" for a key it had read).
+        record["note"] = (
+            "the run stopped before stage 6, so nobody tried the key without the TPM"
+            if record.get("recovery-key-present")
+            else "the key was not read, so nobody tried it without the TPM"
+        )
     elif not key_opens:
         record["status"] = "unverified" if source == "ocr" else "fail"
         record["note"] = "the recovery key did not open the disk"
