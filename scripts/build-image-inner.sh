@@ -10,7 +10,7 @@
 #   CONTAINERFILE      — which Containerfile to use
 #   BASE_IMAGE         — the FROM image for the build
 #   PLATFORM           — target platform(s) (e.g. "linux/amd64")
-#   DESKTOP_FLAVOR     — the --target stage name (hummingbird tuna: tuna-hummingbird)
+#   DESKTOP_FLAVOR     — the --target stage name (hummingbird tuna/cosmic: <flavor>-hummingbird)
 #   ENABLE_HWE         — 0 or 1
 #   ENABLE_NVIDIA      — 0 or 1
 #   ENABLE_SSHD        — 0 or 1
@@ -56,9 +56,9 @@ common_image_ref="${common_image}@${common_image_sha}"
 brew_image_sha=$($YQ -r '.images[] | select(.name == "brew") | .digest' image-versions.yaml)
 brew_image_ref="${brew_image}@${brew_image_sha}"
 # Hummingbird's GNOME comes from projectbluefin/utah-packages, an OCI image
-# carrying a dnf repository; Containerfile.el10 bind-mounts it into the gnome
-# and tuna-hummingbird stages, and the hummingbird sections of
-# manifests/desktops/gnome.yaml and tuna.yaml point dnf at it. Resolved for
+# carrying a dnf repository; Containerfile.el10 bind-mounts it into the gnome,
+# cosmic-hummingbird and tuna-hummingbird stages, and the hummingbird sections
+# of manifests/desktops/gnome.yaml, cosmic.yaml and tuna.yaml point dnf at it. Resolved for
 # every build so the Containerfile has one contract; only those stages read it.
 utah_packages_image="${UTAH_PACKAGES_IMAGE:-ghcr.io/projectbluefin/utah-packages}"
 utah_packages_sha=$($YQ -r '.images[] | select(.name == "utah-packages") | .digest' image-versions.yaml)
@@ -207,11 +207,12 @@ if [[ "${IS_CI}" == "1" ]] && command -v buildah &>/dev/null; then
 	PULL_FLAG="--pull-always"
 fi
 
-# Hummingbird's Tuna stage also mounts utah-packages; the other tuna builds
-# keep the plain tuna stage and never pull that image (Containerfile.el10).
+# Hummingbird's COSMIC and Tuna stages also mount utah-packages; the other
+# cosmic and tuna builds keep the plain stages and never pull that image
+# (Containerfile.el10).
 BUILD_TARGET="${DESKTOP_FLAVOR}"
-if [[ "${VARIANT}" == "hummingbird" && "${DESKTOP_FLAVOR}" == "tuna" ]]; then
-	BUILD_TARGET="tuna-hummingbird"
+if [[ "${VARIANT}" == "hummingbird" && ("${DESKTOP_FLAVOR}" == "tuna" || "${DESKTOP_FLAVOR}" == "cosmic") ]]; then
+	BUILD_TARGET="${DESKTOP_FLAVOR}-hummingbird"
 fi
 
 echo "==> Building ${BUILD_TARGET} stage..."
@@ -466,5 +467,8 @@ ${BUILDER} build \
 	.
 
 ./scripts/verify-image-hostname.sh "${IMAGE_TAG}"
+# Containerfile.final resets the machine-id after every package install; this
+# reads the result from the image (tunaOS#5258).
+./scripts/verify-image-machine-id.sh "${IMAGE_TAG}"
 
 ${BUILDER} rmi "${RECHUNKED_REF}" 2>/dev/null || true

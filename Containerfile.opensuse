@@ -147,7 +147,7 @@ RUN set -eu; \
     bootc \
     btrfs-progs ca-certificates ca-certificates-mozilla cpio cryptsetup curl dejavu-fonts device-mapper dosfstools dracut e2fsprogs flatpak fontconfig glib2 \
     kernel-default kernel-firmware-all openssh ostree plymouth plymouth-dracut plymouth-plugin-label-ft plymouth-plugin-script skopeo sudo \
-    systemd systemd-boot udev xfsprogs zstd chrony system-group-wheel && \
+    systemd systemd-boot tpm2.0-tools libtss2-tcti-device0 udev xfsprogs zstd chrony system-group-wheel && \
     update-ca-certificates && \
     retry_zypper --non-interactive removerepo virtualization-containers && \
     retry_zypper install -y -t pattern enhanced_base && \
@@ -206,7 +206,20 @@ RUN printf 'L! /etc/resolv.conf - - - - /run/systemd/resolve/stub-resolv.conf\n'
 #
 # omit_dracutmodules is declared here too, not just on the dracut command line
 # below: any in-image rebuild (dev-ISO creation, kernel update) re-runs dracut
-# without our flags, and tpm2-tss/pcsc fail the openSUSE base's module checks.
+# without our flags, and pcsc fails the openSUSE base's module checks.
+#
+# tpm2-tss is REQUESTED, not omitted (tunaOS#5175, #5141): its check() returns
+# 255 ("only if another module requires it"), nothing does, and the initramfs
+# then had no libtss2 and no libcryptsetup-token-systemd-tpm2.so, so the
+# TPM-enrolled LUKS root was never opened. tpm2.0-tools in the package list
+# satisfies the module's `require_binaries tpm2`.
+#
+# libtss2-tcti-device0 is named because nothing depends on it: systemd loads
+# libtss2-tcti-device.so.0 with dlopen() to reach /dev/tpmrm0, and
+# tpm2.0-tools pulls in the other libtss2 libraries only. Without it,
+# systemd-repart could not seal the root to the TPM ("TPM TCTI driver not
+# available", run 46832602750, tunaOS#5307), and dracut's tpm2-tss module had
+# no TCTI to put in the initramfs.
 #
 # crypt/dm are requested explicitly for the same reason, plus one of its own:
 # openSUSE's dracut defaults to hostonly, and a rebuild on a machine that is
@@ -214,7 +227,7 @@ RUN printf 'L! /etc/resolv.conf - - - - /run/systemd/resolve/stub-resolv.conf\n'
 # Naming them makes a missing cryptsetup/dmsetup a hard dracut error instead
 # of a boot-time emergency shell.
 RUN mkdir -p /usr/lib/dracut/dracut.conf.d && \
-    printf 'add_dracutmodules+=" bootc crypt dm "\nomit_dracutmodules+=" tpm2-tss pcsc "\ninstall_items+=" /usr/lib/systemd/system/initrd-root-fs.target.wants/bootc-root-setup.service "\n' \
+    printf 'add_dracutmodules+=" bootc crypt dm tpm2-tss "\nomit_dracutmodules+=" pcsc "\ninstall_items+=" /usr/lib/systemd/system/initrd-root-fs.target.wants/bootc-root-setup.service "\n' \
     > /usr/lib/dracut/dracut.conf.d/10-bootc-base.conf
 # ...and place the wants-symlink ourselves, because 51bootc's install() puts it
 # at ${systemdsystemconfdir}/initrd-root-fs.target.wants/ — and openSUSE's
@@ -248,7 +261,7 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     /run/context/build_scripts/initrd-hostname.sh; \
     kver="$(ls /usr/lib/modules | head -1)"; \
     img="/usr/lib/modules/${kver}/initramfs.img"; \
-    dracut --force --no-hostonly --reproducible --zstd --omit "tpm2-tss pcsc" \
+    dracut --force --no-hostonly --reproducible --zstd --omit pcsc \
       --kver "${kver}" "${img}"; \
     lsinitrd "${img}" > /tmp/initramfs.list; \
     if ! grep -q 'usr/lib/systemd/system/initrd-root-fs.target.wants/bootc-root-setup.service' /tmp/initramfs.list; then \
@@ -261,13 +274,14 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
         exit 1; \
       fi; \
     done; \
-    for path in usr/bin/systemd-cryptsetup usr/sbin/dmsetup dm-crypt.ko; do \
+    for path in usr/bin/systemd-cryptsetup usr/sbin/dmsetup dm-crypt.ko libtss2-tcti-device.so; do \
       if ! grep -q "${path}" /tmp/initramfs.list; then \
         echo "ERROR: initramfs has no ${path} — the dm/crypt dracut modules shipped incomplete, so a LUKS root would never unlock" >&2; \
         exit 1; \
       fi; \
     done; \
     rm -f /tmp/initramfs.list; \
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "${img}"; \
     /run/context/build_scripts/checks/verify-initrd-hostname.sh "${img}"; \
     /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
       "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-opensuse}}" "${img}"
