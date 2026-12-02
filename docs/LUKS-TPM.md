@@ -25,9 +25,15 @@ The recipes call `sudo tunaos-luks-tpm2-enroll`, which you can also run directly
 
 > **Keep your passphrase.** A firmware update, a Secure Boot change, or a new MOK key changes PCR 7/14. The TPM will then refuse to unseal the key. Use your passphrase to unlock the disk. This is the security trade-off.
 
-> **TPM-only unlock does not stop a person who has the computer.** Automatic unlock protects a disk that leaves the computer. It does not protect the whole computer if someone steals it. PCR 7 and PCR 14 do not cover the kernel command line or the initramfs. A person who can start the powered-off computer can edit the boot entry in the GRUB menu, for example add `rd.break` or `init=/bin/sh`. The TPM still releases the key, because the edit changes no sealed PCR, and that person gets a root shell on the unlocked disk. With Secure Boot off, nothing checks the boot files, so a person can also start any kernel and initramfs and the TPM still releases the key. Variants that boot with systemd-boot are less exposed: it turns off its entry editor when Secure Boot is on. A Type #1 image (tromso, brussels) has an unsigned initramfs and command line, so the same limit applies there (see [SECURE-BOOT.md](../installer-medium/docs/SECURE-BOOT.md)).
->
-> For a computer that leaves the house, run `ujust enable-luks-tpm2 --pin`. The PIN is needed for each unlock. Without a PIN, an install with a passphrase only is the stronger choice against theft.
+**TPM-only unlock does not stop a person who has the computer.** Automatic unlock protects a disk that leaves the computer. It does not protect the whole computer if someone steals it. PCR 7 and PCR 14 do not cover the kernel command line or the initramfs.
+
+A person who can start the powered-off computer can edit the boot entry in the GRUB menu, for example add `rd.break` or `init=/bin/sh`. The TPM still releases the key, because the edit changes no sealed PCR. That person gets a root shell on the unlocked disk.
+
+With Secure Boot off, nothing checks the boot files. A person can then start any kernel and initramfs, and the TPM still releases the key.
+
+Variants that boot with systemd-boot are less exposed: it turns off its entry editor when Secure Boot is on. A Type #1 image (tromso, brussels) has an unsigned initramfs and command line, so the same limit applies there (see [SECURE-BOOT.md](../installer-medium/docs/SECURE-BOOT.md)).
+
+> For a computer that leaves the house, run `ujust enable-luks-tpm2 --pin`. Each unlock asks for the PIN. Without a PIN, an install with a passphrase only is the stronger choice against theft.
 
 ## Variant support matrix
 
