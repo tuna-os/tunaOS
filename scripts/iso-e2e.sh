@@ -2933,6 +2933,18 @@ EOF
 
 	start_guest_heartbeat
 
+	# fisherman treats /etc/bootc-installer/live-iso-mode as "this media embeds
+	# its install source" and then REQUIRES /etc/bootc-installer/media-input.json
+	# (the receipt tacklebox's offline-media path writes), failing with
+	# `local_source_unavailable` before touching the disk. customize-live.sh
+	# writes the marker on every live ISO, but the dev ISO built through the
+	# container-store payload path carries no receipt. This recipe names its
+	# image explicitly and the offline store is discovered separately, so with
+	# no receipt on the guest drop the marker for this run only.
+	echo "==> Checking live-iso-mode marker has its media-input.json receipt..."
+	"${ssh_cmd[@]}" "if sudo test -e /etc/bootc-installer/live-iso-mode && ! sudo test -s /etc/bootc-installer/media-input.json; then echo 'live-iso-mode set without media-input.json: removing the marker for this E2E install'; sudo rm -f /etc/bootc-installer/live-iso-mode; fi" ||
+		echo "WARN: could not check the live-iso-mode marker (continuing)"
+
 	e2e_phase "Running fisherman ${GUEST_HOME}/e2e-recipe.json..."
 	# Bound with `timeout` as a safety net; the image is already local at
 	# this point so this should only cover the actual install steps, not a
