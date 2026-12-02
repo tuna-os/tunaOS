@@ -101,6 +101,5 @@ def test_libc_lookup_names_a_directory_with_libc() -> None:
         capture_output=True,
         text=True,
     ).stdout.strip()
-    if not out:
-        pytest.skip("host /bin/sh is not linked against glibc")
+    assert out, "ldd /bin/sh names no libc.so.6"
     assert (Path(os.path.realpath(out)).parent / "libc.so.6").exists()
