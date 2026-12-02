@@ -109,6 +109,41 @@ if [[ ! -x "${sysinstall}/systemd-repart" ]]; then
 	echo "medium-fishermand: pinned systemd tools from ${mnt}" >&2
 fi
 
+# DIAGNOSIS (tunaOS#5307, temp branch only): run systemd-repart at debug level
+# and copy its stderr to the journal, tag medium-fishermand.
+real_repart="$(command -v systemd-repart || true)"
+if [[ -n ${real_repart} ]]; then
+	shim=/run/medium-repart-shim
+	mkdir -p "${shim}"
+	cat >"${shim}/systemd-repart" <<SHIM
+#!/usr/bin/bash
+echo "exec ${real_repart} \$*" | logger -t medium-repart-state
+for d in "\$@"; do case \$d in --definitions=*) for f in "\${d#--definitions=}"/*; do logger -t medium-repart-state -- "def \$f: \$(tr '\n' ' ' <"\$f")"; done ;; esac; done
+SYSTEMD_LOG_LEVEL=debug "${real_repart}" "\$@" 2> >(tee >(logger -t medium-repart) >&2)
+rc=\$?
+sleep 1
+if [[ \$rc -ne 0 ]]; then
+	dev="\${@: -1}"
+	{
+		echo "medium-repart: rc=\$rc"
+		lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS "\$dev"
+		cat /proc/partitions
+		ls -l /sys/class/block/\$(basename "\$dev")/holders/ 2>&1
+		ls /sys/class/block/\$(basename "\$dev")/ 2>&1 | tr '\n' ' '
+		dmsetup ls 2>&1
+		udevadm info "\$dev" 2>&1 | head -30
+		systemctl list-units --no-pager --type=service --state=running 2>&1 | grep -Ei 'multipath|lvm|udisks|blk' 
+		journalctl -b --no-pager -o short-monotonic -k -n 30 2>&1
+		ausearch -m avc -ts recent 2>&1 | tail -20
+	} 2>&1 | while IFS= read -r l; do logger -t medium-repart-state -- "\$l"; done
+fi
+exit \$rc
+SHIM
+	chmod 0755 "${shim}/systemd-repart"
+	export PATH="${shim}:${PATH}"
+	echo "medium-fishermand: DIAGNOSIS repart shim in front of ${real_repart}" >&2
+fi
+
 if [[ "${LISTEN_FDS:-0}" == 4 ]]; then
 	IFS=: read -r -a names <<<"${LISTEN_FDNAMES:-}"
 	[[ ${#names[@]} -eq 4 ]] || {

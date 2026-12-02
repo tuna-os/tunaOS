@@ -2069,12 +2069,15 @@ def daemon_state(args):
             # The frontend: does it run, did it crash, what did it say.
             "pgrep -af 'tuna-installer|gnome-setup' | cut -c1-200; coredumpctl --no-pager list 2>&1 | tail -5; "
             "journalctl --user -b --no-pager 2>&1 | "
-            "grep -iE 'niri|medium-live|tuna-installer|org.tunaos|gnome-setup|panic|wgpu|vulkan|EGL' | grep -v '#[0-9]' | tail -40",
+            "grep -iE 'niri|medium-live|tuna-installer|org.tunaos|gnome-setup|panic|wgpu|vulkan|EGL' | grep -v '#[0-9]' | tail -40; "
+            # DIAGNOSIS tunaOS#5307 (temp branch): repart's full stderr and the disk state.
+            "echo ===REPART-STATE; sudo journalctl -b --no-pager -o cat -t medium-repart-state | tail -150; "
+            "echo ===REPART; sudo journalctl -b --no-pager -o cat -t medium-repart | tail -150",
             timeout=60,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return f"no answer: {exc}"
-    return out[-9000:]
+    return out[-40000:]
 
 
 LIVE_MARKER = "/var/tmp/installer-e2e-live-marker"
