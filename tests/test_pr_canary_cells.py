@@ -1,4 +1,4 @@
-"""TUNA-2: four desktop canary cells build and pass the desktop contract on image-input PRs."""
+"""TUNA-2: five desktop canary cells build and pass the desktop contract on image-input PRs."""
 import json
 import os
 import re
@@ -45,6 +45,7 @@ def matches(*paths):
 def test_the_pr_cells_are_the_published_canary_cells():
     assert workflow_cells() == justfile_cells() == [
         "albacore:gnome", "bonito:kde", "marlin:cosmic", "flounder:xfce",
+        "hummingbird:cosmic",
     ]
 
 
@@ -393,6 +394,7 @@ NON_BUILD_PATHS = [
     "scripts/fork-simulation-gh", "scripts/run-fork-simulation.sh",
     "scripts/ci-cleanup.py", "scripts/ci-reap-stale.py", "scripts/lib/ci-scope.sh",
     "scripts/check-installer-fisherman-pins.py",
+    "scripts/installer-e2e/run_e2e.py", "scripts/installer-e2e/ocr_fallback.py",
     ".github/actions/setup-just/action.yml", ".github/actions/setup-lima/action.yml",
     ".github/actions/setup-tunaos/action.yml", ".github/scripts/check-action-pins.py",
     ".github/scripts/cosign-retry.sh", ".github/scripts/pr-nudges.sh",

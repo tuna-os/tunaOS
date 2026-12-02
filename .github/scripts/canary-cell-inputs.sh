@@ -4,7 +4,7 @@
 # tunaos.toml. Narrower than tuna-pr-build-inputs.sh on purpose: the canary
 # cells build desktop images, so they run only when the image recipe changes.
 # Keep this boolean independent of the Tuna variant subset: any matching path
-# still runs all four family canaries, even a variant-local Containerfile edit.
+# still runs all five family canaries, even a variant-local Containerfile edit.
 # The one carve-out is a tunaos.toml edit that tunaos-config-scope.py proves
 # touches only [iso_delivery] (ISO cutover/retention lists, which no pull-request
 # build reads); it needs TUNA_PR_BASE_SHA, and without it the path still matches.

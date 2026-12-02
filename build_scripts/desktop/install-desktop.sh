@@ -1148,6 +1148,26 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 	systemctl set-default graphical.target
 fi
 
+# ── Every language (all OSes but Hummingbird and Gentoo) ─────────────────────
+# A desktop offers every language, as Fedora Workstation does. The installer's
+# language page and GNOME Initial Setup list only the locales that libc has;
+# a base with English only (or C.utf8 only) gave an English-only or empty list
+# (bonito:tuna installer run 45755493549: "Could not read list of available
+# locales from libc"). Installed size, measured 2026-11-26: about 225 MiB.
+# Hummingbird has no glibc-all-langpacks (glibc-langpack-en stays). Gentoo
+# builds locales with locale-gen from /etc/locale.gen; that is a separate
+# change.
+case "${_TD_OS}" in
+el10 | fedora | rawhide | eln) _TD_LOCALES=(glibc-all-langpacks) ;;
+apt) _TD_LOCALES=(locales-all) ;;
+zypper) _TD_LOCALES=(glibc-locale) ;;
+pacman) _TD_LOCALES=(glibc-locales) ;;
+*) _TD_LOCALES=() ;;
+esac
+if ((${#_TD_LOCALES[@]} > 0)); then
+	pkg_install "${_TD_LOCALES[@]}"
+fi
+
 # ── No first-run account wizard ──────────────────────────────────────────────
 # Plasma Setup (Fedora 44's KDE first-run wizard) creates the first account. The
 # TunaOS installer already does, so plasma-setup.service autologged in as its own
@@ -1205,10 +1225,10 @@ fi
 
 # A package transaction is not sufficient evidence that the requested desktop
 # exists. Validate its session, compositor and display manager, then install a
-# runtime contract checked by the VM promotion gate. The contract unit also
-# runs the snosi-derived installed-system TAP checks (e2e-runtime-checks.sh)
-# as a second, non-fatal ExecStart — their markers are harvested from the
-# serial console by scripts/iso-e2e.sh.
+# runtime contract checked by the VM promotion gate. The snosi-derived
+# installed-system TAP checks (e2e-runtime-checks.sh) get their own unit, which
+# runs only under the E2E harness (install-e2e-runtime-checks.sh, tunaOS#5193);
+# scripts/iso-e2e.sh harvests their markers from the serial console.
 if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == tuna ]]; then
 	# Compile dconf databases now so verify-desktop-experience.sh doesn't
 	# fail on uncompiled keyfiles. dconf-update.service handles this at
@@ -1221,8 +1241,6 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 	"${_TD_CTX}/build_scripts/checks/verify-desktop-experience.sh" "${_TD_DESKTOP}"
 	install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-desktop-experience.sh" \
 		/usr/libexec/tunaos/verify-desktop-experience
-	install -Dm0755 "${_TD_CTX}/build_scripts/checks/e2e-runtime-checks.sh" \
-		/usr/libexec/tunaos/e2e-runtime-checks
 
 	# Branding contract — common to every desktop, plus per-desktop surfaces.
 	# Run at build time here; at boot tunaos-branding-contract.service runs
@@ -1293,7 +1311,6 @@ Requires=display-manager.service
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${_TD_DESKTOP} --runtime
-ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks ${_TD_DESKTOP}
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=90
@@ -1303,6 +1320,7 @@ WantedBy=graphical.target
 EOF
 	safe_enable tunaos-desktop-contract.service
 	"${_TD_CTX}/build_scripts/install-branding-contract.sh" --desktop "${_TD_DESKTOP}"
+	TUNAOS_BUILD_CONTEXT="${_TD_CTX}" "${_TD_CTX}/build_scripts/install-e2e-runtime-checks.sh" "${_TD_DESKTOP}"
 fi
 
 # Refresh the system font cache after every font this stage installed. The
@@ -1330,5 +1348,9 @@ emit_packages_manifest
 if [[ "${_TUNA_DESKTOP_INSTALLED:-0}" == 1 ]]; then
 	tunaos_desktop_contract_commit /usr/share/tunaos/desktop-package-contract.json
 fi
+
+# The dnf runs of this stage (and of install-zirconium.sh before it) wrote
+# /var/log/dnf5.log again after 99-cleanup.sh removed it.
+dnf_log_clean
 
 printf "::endgroup::\n"
