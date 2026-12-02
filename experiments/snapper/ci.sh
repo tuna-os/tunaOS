@@ -123,6 +123,42 @@ patch_snaps() {
 	[ -f "$W/ucd-build/custom-core.snap" ] && [ -f "$W/ucd-build/gadget.snap" ]
 }
 
+# The Core Desktop snapd fork offers the session interfaces' system slots
+# only on Core (implicitOnCore: true, implicitOnClassic: false). On a classic
+# root the gadget connections to them fail (run 46956505249: 'snap "snapd"
+# has no slot named "systemd-user-control"'), and gnome-session dies on
+# "Failed to start unit gnome-session@ubuntu.target: ... An AppArmor policy
+# prevents this sender". Snapper builds the daemon from the same fork commit
+# with those slots offered on classic too.
+SNAPD_FORK=canonical/ubuntu-core-desktop-snapd
+SNAPD_FORK_SHA=f28d67970c715f6ff63223011304ceb3d3dc0340   # snapd snap 2.76.3+gf28d679
+CLASSIC_SLOTS="systemd_user_control gdm_session_control polkit_agent systemd_user_environment gdm fuse_device"
+
+build_snapd() {
+	local src="$W/snapd-src"
+	rm -rf "$src"
+	git init -q "$src"
+	git -C "$src" fetch -q --depth 1 "https://github.com/${SNAPD_FORK}.git" "$SNAPD_FORK_SHA"
+	git -C "$src" checkout -q FETCH_HEAD
+	python3 -I - "$src/interfaces/builtin" $CLASSIC_SLOTS <<'PY'
+import re, sys
+d = sys.argv[1]
+for name in sys.argv[2:]:
+    p = f"{d}/{name}.go"
+    s = open(p).read()
+    s = re.sub(r"\n\s*implicitOnClassic:[^\n]*", "", s)
+    s, n = re.subn(r"(\n(\s*)implicitOnCore:(\s*)([^\n]*),)",
+                   lambda m: f"{m.group(1)}\n{m.group(2)}implicitOnClassic:{m.group(3)}{m.group(4)},", s, count=1)
+    assert n == 1, p
+    open(p, "w").write(s)
+    print("classic slot:", name)
+PY
+	git -C "$src" diff --stat | tee -a "$EV/facts.txt"
+	git -C "$src" diff >"$EV/snapd-classic-slots.diff"
+	(cd "$src" && go version && go build -o "$W/snapd-classic" ./cmd/snapd) 2>&1 | tail -20
+	ls -la "$W/snapd-classic"
+}
+
 # Classic layout of the snapd snap's binaries and units, as the snapd deb
 # installs them. The base carries no snapd of its own.
 snapd_overlay() {
@@ -157,6 +193,12 @@ snapd_overlay() {
 			;;
 		esac
 	done < <(sudo find "$o/usr/lib/snapd" "$o/usr/bin/snap" -type f -perm -u+x)
+	# The daemon: the fork with classic slots (build_snapd). It must not
+	# re-execute into the snapd snap's unpatched copy.
+	build_snapd
+	sudo install -m 0755 "$W/snapd-classic" "$o/usr/lib/snapd/snapd"
+	sudo mkdir -p "$o/etc/systemd/system/snapd.service.d"
+	printf '[Service]\nEnvironment=SNAP_REEXEC=0\n' | sudo tee "$o/etc/systemd/system/snapd.service.d/50-snapper-no-reexec.conf" >/dev/null
 	local d
 	for d in usr/share/dbus-1 usr/share/polkit-1 usr/lib/environment.d usr/lib/systemd/user usr/lib/systemd/system-generators usr/lib/systemd/user-generators usr/share/applications; do
 		if [ -d "$s/$d" ]; then sudo mkdir -p "$o/$d"; sudo cp -a "$s/$d/." "$o/$d/"; fi
