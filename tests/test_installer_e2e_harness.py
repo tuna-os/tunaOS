@@ -849,7 +849,7 @@ def test_the_locale_state_probe_reads_what_the_install_copies():
     """tunaOS#5064: the record says which language, keyboard and environment the
     guest held. The probe is a shell string: it must parse."""
     probe = run_e2e.LOCALE_STATE
-    for want in ("/etc/locale.conf", "/etc/vconsole.conf", "/etc/gnome-initial-setup/vendor.conf", "localectl status", "LANG"):
+    for want in ("/etc/locale.conf", "/etc/vconsole.conf", "/etc/gnome-initial-setup/vendor.conf", "localectl status", "LANG", "rd\\.vconsole", "lsinitrd", "lsinitramfs"):
         assert want in probe
     subprocess.run(["bash", "-n", "-c", probe], check=True)
 
