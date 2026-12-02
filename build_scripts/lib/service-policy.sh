@@ -55,6 +55,15 @@ tunaos_dm_alias_holder() {
 	case "${name}" in
 	display-manager-legacy.service | "${want}.service") return 0 ;;
 	esac
+	# Debian and Ubuntu ship gdm3.service, with gdm.service as a symlink to it:
+	# both names are one display manager, not two (grouper:tuna PR build,
+	# tunaOS#5257 follow-up). Compare the unit files, not the names.
+	local unit resolved_target
+	resolved_target="$(readlink -f "${root}${target}")"
+	for unit in "${root}/etc/systemd/system/${want}.service" "${root}/usr/lib/systemd/system/${want}.service"; do
+		[[ -e "${unit}" ]] || continue
+		[[ "$(readlink -f "${unit}")" == "${resolved_target}" ]] && return 0
+	done
 	echo "${name%.service}"
 }
 
