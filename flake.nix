@@ -1,30 +1,21 @@
 {
   description = "Icefish: TunaOS on NixOS, as sealed bootc (composefs) images";
 
+  # Icefish lives in tunaOS (icefish/): this flake is at the repository root
+  # so that it reads tunaos.toml, which is outside icefish/. A flake reads
+  # only files inside its own source tree, and for a flake in icefish/ that
+  # tree is icefish/ alone. Build from the root: `nix build .#gnome-image`.
+  #
+  # Nix copies the tracked tree of the repository to the store once for each
+  # evaluation of a commit (the git fetcher caches it by revision). The
+  # derivations do not depend on that copy: they read the two file sets
+  # below, so a change elsewhere in tunaOS rebuilds nothing here.
+
   inputs = {
     nixos-bootc.url = "github:yeetypete/nixos-bootc";
     # Use nixos-bootc's pinned nixpkgs: its bootc package and module are
     # tested against that revision.
     nixpkgs.follows = "nixos-bootc/nixpkgs";
-    # The TunaOS installer at tunaOS's [installer_medium] fisherman_ref.
-    # Move this pin together with that one.
-    installer = {
-      url = "github:tuna-os/installer/b15c0ec82c5a71d82891b868be255ceb0a7bce07";
-      flake = false;
-    };
-    # tunaOS at a pinned commit: the installer medium's live payload, its
-    # frontend install scripts, gnome-setup's PIN and patches, and
-    # [installer_medium] fisherman_ref. The two inputs below must match it;
-    # `pins` asserts that at evaluation. Move all three together.
-    tunaos = {
-      url = "github:tuna-os/tunaOS/dbd8796b0629566abfbd6e6ca99b3e1ce034bc66";
-      flake = false;
-    };
-    # gnome-setup at tunaOS's installer-medium/frontends/gnome-setup/PIN.
-    gnome-setup = {
-      url = "git+https://gitlab.gnome.org/Teams/STF/setup.git?rev=31edecb463b72de27f590049fb8eb730e22e29e1";
-      flake = false;
-    };
   };
 
   outputs =
@@ -32,14 +23,71 @@
       self,
       nixpkgs,
       nixos-bootc,
-      installer,
-      gnome-setup,
-      tunaos,
     }:
     let
       inherit (nixpkgs) lib;
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+
+      # The Nix sources of Icefish (modules, packages, tests, patches). Its
+      # README, docs and CI scripts are left out, so editing them does not
+      # change a derivation.
+      ice = lib.fileset.toSource {
+        root = ./icefish;
+        fileset = lib.fileset.unions [
+          ./icefish/modules
+          ./icefish/pkgs
+          ./icefish/patches
+          ./icefish/tests
+          ./icefish/vendor
+        ];
+      };
+
+      # The installer medium sources of this tunaOS tree: the live payload,
+      # its frontend install scripts, and gnome-setup's PIN and patches.
+      tunaos = lib.fileset.toSource {
+        root = ./.;
+        fileset = ./installer-medium;
+      };
+
+      config = builtins.fromTOML (builtins.readFile ./tunaos.toml);
+
+      # The [[sibling_images]] record of Icefish in tunaos.toml.
+      record =
+        let
+          found = builtins.filter (s: s.id or null == "icefish") (config.sibling_images or [ ]);
+        in
+        if builtins.length found == 1 then
+          builtins.head found
+        else
+          throw "tunaos.toml: expected one [[sibling_images]] entry with id = \"icefish\", found ${toString (builtins.length found)}";
+
+      # The installer pins are tunaOS's own, read from this tree:
+      # [installer_medium] fisherman_ref and the gnome-setup PIN.
+      medium = config.installer_medium;
+      gnomeSetupPin =
+        let
+          text = builtins.readFile ./installer-medium/frontends/gnome-setup/PIN;
+          field =
+            name:
+            let
+              m = builtins.match ".*${name}=([^[:space:]]+).*" text;
+            in
+            if m == null then throw "installer-medium/frontends/gnome-setup/PIN: no ${name}" else builtins.head m;
+        in
+        {
+          url = field "GNOME_SETUP_UPSTREAM";
+          rev = field "GNOME_SETUP_PIN";
+        };
+      installerSrc = builtins.fetchGit {
+        url = medium.fisherman_repo;
+        rev = medium.fisherman_ref;
+        allRefs = true;
+      };
+      gnomeSetupSrc = builtins.fetchGit {
+        inherit (gnomeSetupPin) url rev;
+        allRefs = true;
+      };
 
       # nixos-bootc's module with patches/ applied: the image root carries
       # /etc/containers/policy.json, so `podman run IMAGE bootc install`
@@ -48,7 +96,7 @@
       bootcSrc = pkgs.applyPatches {
         name = "nixos-bootc-icefish";
         src = nixos-bootc;
-        patches = [ ./patches/nixos-bootc-image-policy.patch ];
+        patches = [ "${ice}/patches/nixos-bootc-image-policy.patch" ];
       };
       bootcModule = "${bootcSrc}/nixos/modules/bootc.nix";
       bootcInput = nixos-bootc // {
@@ -58,26 +106,11 @@
         };
       };
 
-      # The installer pins Icefish copies must be the ones of the pinned
-      # tunaOS commit: fail evaluation, not a medium, when they drift.
-      pins =
-        let
-          medium = (builtins.fromTOML (builtins.readFile "${tunaos}/tunaos.toml")).installer_medium;
-          pin = builtins.match ".*GNOME_SETUP_PIN=([0-9a-f]{40}).*" (
-            builtins.readFile "${tunaos}/installer-medium/frontends/gnome-setup/PIN"
-          );
-        in
-        assert lib.assertMsg (medium.fisherman_ref == installer.rev)
-          "flake input installer (${installer.rev}) != tunaOS fisherman_ref (${medium.fisherman_ref})";
-        assert lib.assertMsg (pin != null && builtins.head pin == gnome-setup.rev)
-          "flake input gnome-setup (${gnome-setup.rev}) != tunaOS gnome-setup PIN";
-        {
-          inherit tunaos installer gnome-setup;
-        };
-
       # flavor -> { modules; session } where `session` is the process that
-      # proves the desktop session came up for the autologin user.
-      flavors = {
+      # proves the desktop session came up for the autologin user. These are
+      # the flavors Icefish knows how to build; `flavors` below keeps the ones
+      # tunaos.toml declares.
+      known = {
         base = {
           modules = [ ];
           session = null;
@@ -85,38 +118,46 @@
           expect = "(?i)login:";
         };
         gnome = {
-          modules = [ ./modules/desktops/gnome.nix ];
+          modules = [ "${ice}/modules/desktops/gnome.nix" ];
           session = "gnome-shell";
           # What the published image's screen shows once booted (OCR). GDM's
           # user list has "Not listed?" under the users (run 46825650871).
           expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in|not listed";
         };
         kde = {
-          modules = [ ./modules/desktops/kde.nix ];
+          modules = [ "${ice}/modules/desktops/kde.nix" ];
           session = "plasmashell";
           # What the published image's screen shows once booted (OCR). SDDM's
           # Breeze greeter: the date and its power buttons (run 46825650871).
           expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in|shut ?down";
         };
         cosmic = {
-          modules = [ ./modules/desktops/cosmic.nix ];
+          modules = [ "${ice}/modules/desktops/cosmic.nix" ];
           session = "cosmic-comp";
           # What the published image's screen shows once booted (OCR).
           expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
         niri = {
-          modules = [ ./modules/desktops/niri.nix ];
+          modules = [ "${ice}/modules/desktops/niri.nix" ];
           session = "niri";
           # What the published image's screen shows once booted (OCR).
           expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
         xfce = {
-          modules = [ ./modules/desktops/xfce.nix ];
+          modules = [ "${ice}/modules/desktops/xfce.nix" ];
           session = "xfce4-panel";
           # What the published image's screen shows once booted (OCR).
           expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
       };
+
+      # base, then the desktops of the tunaos.toml record, lowercased. A
+      # desktop with no entry in `known` fails evaluation.
+      flavors = lib.genAttrs ([ "base" ] ++ map lib.toLower record.desktops) (
+        name:
+        known.${name}
+          or (throw "tunaos.toml lists desktop ${name} for icefish, which icefish/ has no module for")
+      );
 
       # The image CI pushes: nixos-bootc's sealed image with PATH and HOME in
       # its OCI config. The image has no /usr/bin and no /etc/passwd, so
@@ -146,8 +187,8 @@
         lib.nixosSystem {
           modules = [
             bootcModule
-            ./modules/icefish-base.nix
-            ./modules/medium-live.nix
+            "${ice}/modules/icefish-base.nix"
+            "${ice}/modules/medium-live.nix"
             {
               nixpkgs.hostPlatform = system;
               icefish.flavor = flavor;
@@ -161,36 +202,32 @@
     in
     {
       nixosModules = {
-        base = ./modules/icefish-base.nix;
-        gnome = ./modules/desktops/gnome.nix;
-        kde = ./modules/desktops/kde.nix;
-        cosmic = ./modules/desktops/cosmic.nix;
-        niri = ./modules/desktops/niri.nix;
-        xfce = ./modules/desktops/xfce.nix;
-      };
+        base = "${ice}/modules/icefish-base.nix";
+      }
+      // lib.mapAttrs (_: f: builtins.head f.modules) (lib.filterAttrs (_: f: f.modules != [ ]) flavors);
 
       nixosConfigurations = lib.mapAttrs (name: _: mkSystem name) flavors;
 
       packages.${system} = {
         # The GPU job points QEMU's EGL at this Mesa inside its container.
         inherit (pkgs) mesa;
-        remora = pkgs.callPackage ./pkgs/remora.nix { };
-        fishermand = pkgs.callPackage ./pkgs/fishermand.nix {
-          src = pins.installer;
-          rev = installer.rev;
+        remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
+        fishermand = pkgs.callPackage "${ice}/pkgs/fishermand.nix" {
+          src = installerSrc;
+          rev = medium.fisherman_ref;
         };
-        gnome-setup = pkgs.callPackage ./pkgs/gnome-setup.nix {
-          src = pins.gnome-setup;
-          rev = gnome-setup.rev;
-          inherit (pins) tunaos;
+        gnome-setup = pkgs.callPackage "${ice}/pkgs/gnome-setup.nix" {
+          src = gnomeSetupSrc;
+          inherit (gnomeSetupPin) rev;
+          inherit tunaos;
         };
-        medium-payload-gnome = pkgs.callPackage ./pkgs/medium-payload.nix {
+        medium-payload-gnome = pkgs.callPackage "${ice}/pkgs/medium-payload.nix" {
           desktop = "gnome";
-          inherit (pins) tunaos;
+          inherit tunaos;
           inherit (self.packages.${system}) fishermand;
           frontend = self.packages.${system}.gnome-setup;
         };
-        uupd = pkgs.callPackage ./pkgs/uupd.nix { };
+        uupd = pkgs.callPackage "${ice}/pkgs/uupd.nix" { };
       }
       // lib.mapAttrs' (name: _: lib.nameValuePair "${name}-image" (publishedImage name)) flavors;
 
@@ -206,7 +243,7 @@
           name: f:
           lib.nameValuePair "${name}-install-boot" (
             pkgs.testers.runNixOSTest (
-              import ./tests/install-boot.nix {
+              import "${ice}/tests/install-boot.nix" {
                 nixos-bootc = bootcInput;
                 flavor = name;
                 flavorModules = f.modules;
@@ -219,7 +256,7 @@
           name: f:
           lib.nameValuePair "${name}-published-boot" (
             pkgs.testers.runNixOSTest (
-              import ./tests/published-boot.nix {
+              import "${ice}/tests/published-boot.nix" {
                 flavor = name;
                 # The exact image CI pushes.
                 image = publishedImage name;
@@ -228,10 +265,10 @@
             )
           )
         ) flavors
-        // {
+        // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
           niri-install-boot-gl = pkgs.testers.runNixOSTest (
-            import ./tests/install-boot.nix {
+            import "${ice}/tests/install-boot.nix" {
               nixos-bootc = bootcInput;
               flavor = "niri";
               flavorModules = flavors.niri.modules;

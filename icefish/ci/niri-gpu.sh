@@ -5,7 +5,7 @@
 # niri refuses software EGL renderers, so on the hosted runners (virtio-gpu,
 # no virgl) it runs but draws nothing. Here the VM gets virgl through the
 # host's render node, and niri-install-boot-gl asserts niri did not refuse
-# the renderer. Only then, on main, is ghcr.io/tuna-os/icefish:niri pushed.
+# the renderer. Only then, on main, is ${IMAGE}:niri pushed.
 #
 # Env: PUSH=1 to push and sign; IMAGE, REGISTRY_TOKEN, GITHUB_ACTOR, and the
 # ACTIONS_ID_TOKEN_REQUEST_* pair for keyless cosign.
