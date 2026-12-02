@@ -84,6 +84,12 @@ jobs:
         run: |
           nix build -L ".#checks.x86_64-linux.${FLAVOR}-published-boot.driver" -o published-driver
           mkdir -p evidence/published
+          # VM disks go in the driver's TMPDIR. /tmp on the hosted runner is
+          # too small for a 24 GiB target disk: writes failed ~3.8 GiB into the
+          # image pull ("I/O error, dev vdb", run 46803252768) with 117 GiB
+          # free on /. RUNNER_TEMP is on that disk.
+          export TMPDIR="$RUNNER_TEMP"
+          df -h "$TMPDIR" /tmp
           ./published-driver/bin/nixos-test-driver -o evidence/published 2>&1 | tee evidence/published/log.txt
           exit "${PIPESTATUS[0]}"
 
@@ -93,6 +99,12 @@ jobs:
         run: |
           nix build -L ".#checks.x86_64-linux.${FLAVOR}-install-boot.driver" -o install-driver
           mkdir -p evidence/install
+          # VM disks go in the driver's TMPDIR. /tmp on the hosted runner is
+          # too small for a 24 GiB target disk: writes failed ~3.8 GiB into the
+          # image pull ("I/O error, dev vdb", run 46803252768) with 117 GiB
+          # free on /. RUNNER_TEMP is on that disk.
+          export TMPDIR="$RUNNER_TEMP"
+          df -h "$TMPDIR" /tmp
           ./install-driver/bin/nixos-test-driver -o evidence/install 2>&1 | tee evidence/install/log.txt
           exit "${PIPESTATUS[0]}"
 
