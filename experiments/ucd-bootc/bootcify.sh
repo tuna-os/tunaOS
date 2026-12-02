@@ -13,6 +13,15 @@ if [ "${OS_ID}" != "ubuntu-core" ]; then
 fi
 cat "$osr"
 
+# The base's fstab bind-mounts its writable paths from /writable/system-data
+# (and the kernel snap's modules/firmware) with x-initrd.mount. On a bootc root
+# /etc and /var are writable already and /writable is empty, so every one of
+# them failed in the initramfs and the boot stopped in emergency mode
+# (run 46889440657: "Failed to mount sysroot-etc-gdm3.mount" and 25 more).
+echo "--- base /etc/fstab (replaced)"
+cat /etc/fstab
+printf '# bootc: / is composefs, /etc and /var are writable. No Core writable-paths.\n' >/etc/fstab
+
 # Core puts these on the writable partition. Here they live in /var.
 for pair in home:var/home root:var/roothome srv:var/srv opt:var/opt mnt:var/mnt; do
 	d="/${pair%%:*}"
