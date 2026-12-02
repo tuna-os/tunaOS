@@ -14,6 +14,13 @@ run() {
 	echo "+ $*"
 	[[ "${dry}" = 1 ]] || "$@"
 }
+# medium-install-post@.service passes only the target disk. Until the caller
+# also mounts the installed root and ESP and names them, this hook does
+# nothing, so the finish step of an install never stops here.
+if [[ "${dry}" != 1 && -z "${MEDIUM_FINISH_ROOT:-}" ]]; then
+	echo "10-medium-finish: MEDIUM_FINISH_ROOT unset, nothing to do"
+	exit 0
+fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PY="${MEDIUM_POST_FINISH:-${HERE}/../post_finish.py}"
 [[ -f "${PY}" ]] || PY=/usr/libexec/medium-post-finish.py

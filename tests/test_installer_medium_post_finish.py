@@ -82,3 +82,16 @@ def test_hooks_are_executable_and_shell_parses():
     for h in sorted((HOOKS / "post.d").iterdir()):
         assert h.stat().st_mode & 0o111, h
         subprocess.run(["bash", "-n", str(h)], check=True)
+
+
+def test_the_finish_hook_is_a_no_op_until_the_caller_names_the_root(tmp_path):
+    """medium-install-post@.service passes only the disk: with no
+    MEDIUM_FINISH_ROOT the hook must exit 0, or every install's finish step fails."""
+    out = subprocess.run(
+        ["bash", str(HOOKS / "post.d/10-medium-finish"), str(tmp_path / "no-disk")],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    assert out.returncode == 0, out.stderr
+    assert "nothing to do" in out.stdout
