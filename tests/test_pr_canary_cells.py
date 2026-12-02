@@ -1,4 +1,4 @@
-"""TUNA-2: four desktop canary cells build and pass the desktop contract on image-input PRs."""
+"""TUNA-2: five desktop canary cells build and pass the desktop contract on image-input PRs."""
 import json
 import os
 import re
@@ -45,6 +45,7 @@ def matches(*paths):
 def test_the_pr_cells_are_the_published_canary_cells():
     assert workflow_cells() == justfile_cells() == [
         "albacore:gnome", "bonito:kde", "marlin:cosmic", "flounder:xfce",
+        "hummingbird:cosmic",
     ]
 
 
