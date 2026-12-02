@@ -28,9 +28,11 @@ done
 echo "=== payload"
 cp -a /toolchain/. "$OUT/"
 # skopeo: bootc pulls an update through containers-image-proxy, which is
-# skopeo. The base has none.
+# skopeo. podman: `bootc switch` initialises its image store with podman
+# (run 46978147865: "Composefs Switching: Creating imgstorage: Initializing
+# images: No such file or directory"). The base has neither.
 mkdir -p "$OUT/usr/bin"
-cp -a /usr/bin/skopeo "$OUT/usr/bin/skopeo"
+cp -a /usr/bin/skopeo /usr/bin/podman "$OUT/usr/bin/"
 mkdir -p "$OUT/usr/lib/systemd/boot"
 cp -a /usr/lib/systemd/boot/efi "$OUT/usr/lib/systemd/boot/"
 
@@ -54,6 +56,7 @@ while IFS= read -r f; do
 done < <(
 	find /toolchain -type f -perm -u+x -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print
 	echo /usr/bin/skopeo
+	echo /usr/bin/podman
 )
 find "$OUT" -maxdepth 4 | sort | head -80
 echo "payload done"
