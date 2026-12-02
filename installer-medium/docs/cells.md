@@ -7,8 +7,8 @@ plus the declared sibling cell. `scripts/lib/installer_medium.py` resolves
 each row. The digest is the image the probe inputs came from
 (`installer-medium/evidence/images.json`).
 
-- Promoted (nightly): 7
-- Supported, not promoted (dispatch by cell name): 122
+- Promoted (nightly): 10
+- Supported, not promoted (dispatch by cell name): 119
 - Unverified (no medium until a change removes the reason): 13
 - No medium (headless flavors): 25
 
@@ -35,7 +35,7 @@ each row. The digest is the image the probe inputs came from
 | `albacore:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `2f0c20073b61` read 2026-11-25 |
 | `albacore:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | promoted | `8b3ea260fdd2` read 2026-11-25 |
 | `albacore:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `eaa7ff4876e1` read 2026-11-25 |
-| `albacore:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `631b4207cefb` read 2026-11-25 |
+| `albacore:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `631b4207cefb` read 2026-11-25 |
 | `albacore:niri` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `c2f5b393aeec` read 2026-11-25 |
 | `albacore:xfce` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `ce167d37455f` read 2026-11-25 |
 | `albacore:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `e1cd1b73ce07` read 2026-11-25 |
@@ -70,7 +70,7 @@ each row. The digest is the image the probe inputs came from
 | `wahoo:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `cc20ba1d9f00` read 2026-11-25 |
 | `wahoo:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `565a6efef2b3` read 2026-11-25 |
 | `wahoo:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `c4957539ef95` read 2026-11-25 |
-| `bonito:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `eda20f8f62f4` read 2026-11-25 |
+| `bonito:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | promoted | `eda20f8f62f4` read 2026-11-25 |
 | `bonito:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `ecdd48c8062e` read 2026-11-25 |
 | `bonito:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `6793503c795a` read 2026-11-25 |
 | `bonito:kde` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `008ce0f0f168` read 2026-11-25 |
@@ -111,7 +111,7 @@ each row. The digest is the image the probe inputs came from
 | `bonito-rawhide:niri-nvidia` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64 | supported | `91b710995d09` read 2026-11-25 |
 | `bonito-rawhide:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64 | supported | `dbff50b9e52a` read 2026-11-25 |
 | `gurnard:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `3a54b4cfb034` read 2026-11-25 |
-| `gurnard:pantheon` | pantheon | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `4a8597f5c349` read 2026-11-25 |
+| `gurnard:pantheon` | pantheon | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | promoted | `4a8597f5c349` read 2026-11-25 |
 | `grouper:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `b07a3ee7fbbc` read 2026-11-25 |
 | `grouper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `eb3bb79102e2` read 2026-11-25 |
 | `grouper:gnome-asahi` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | arm64 | supported | `63946bbdbcac` read 2026-11-25 |
@@ -154,8 +154,8 @@ each row. The digest is the image the probe inputs came from
 | `flounder-sid:gnome-nvidia` | gnome | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `73212b4af433` read 2026-11-25 |
 | `flounder-sid:kde-nvidia` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `2ec1883baab5` read 2026-11-25 |
 | `flounder-sid:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `20a389d0cf8a` read 2026-11-25 |
-| `tromso:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | promoted | `2b89f634081f` read 2026-11-25 |
-| `brussels:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `6409a488869c` read 2026-11-25 |
+| `tromso:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | promoted | `2b89f634081f` read 2026-11-26 |
+| `brussels:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `9e3a69947bac` read 2026-11-29 |
 
 ## Flavors with no medium
 

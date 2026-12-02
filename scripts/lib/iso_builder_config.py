@@ -173,7 +173,10 @@ def project(primary):
             for desktop in result['desktops']:
                 if 'default_flatpaks' in desktop:
                     raise ConfigError('primary image declarations own builder defaults; remove duplicate default_flatpaks')
-                desktop['default_flatpaks'] = [app['id'] for app in policy.apps(primary, desktop['id'])]
+                # The builder installs from Flathub only (its search and install
+                # path), so an app that lives on the tuna-os remote is not a
+                # builder default; it is still an image and medium default.
+                desktop['default_flatpaks'] = [app['id'] for app in policy.apps(primary, desktop['id']) if app['remote'] == 'flathub']
         except policy.PolicyError as exc:
             raise ConfigError(str(exc)) from exc
     validate(result)

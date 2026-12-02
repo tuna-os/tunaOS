@@ -153,7 +153,9 @@ numbered pipeline from `build_scripts/`:
     absent-on-this-variant units.
 - **`manifests/desktops/<desktop>.yaml`** declares each desktop's package
   sets per base family (`required` = contract surface, `optional` =
-  best-effort), consumed by `install-desktop.sh`. The Niri stack is built
+  best-effort), consumed by `install-desktop.sh`. `python3 scripts/config.py
+  generate` writes it from the `[desktops.<desktop>]` table in `tunaos.toml`;
+  git ignores the generated file, so edit `tunaos.toml`. The Niri stack is built
   from the pinned Zirconium source (`install-zirconium.sh`,
   `image-versions.yaml`).
 - **`build_scripts/checks/`** are the in-build gates.
@@ -364,7 +366,7 @@ like successes* section of [MATRIX-STATUS.md](MATRIX-STATUS.md). Highlights:
 | `.github/workflows/` | Per-variant entries, `build-variant.yml`, `reusable-build-image.yml`, sweeps and refreshers |
 | `Containerfile.*` | Per-family image definitions |
 | `build_scripts/` | The numbered build pipeline, `lib.sh`, `checks/`, `desktop/` |
-| `manifests/desktops/*.yaml` | Desktop package contracts per base family |
+| `manifests/desktops/*.yaml` | Desktop package contracts per base family, generated from `tunaos.toml` `[desktops.*]` (not in git) |
 | `system_files/` | Plain-file overlay shipped into every image |
 | `just/` + `Justfile` | Local dev entry points (build, qcow2, VMs, tests) |
 | `scripts/` | Pipeline tooling: matrix generator, parity, iso-e2e, SPDX synthesis |

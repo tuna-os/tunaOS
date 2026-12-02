@@ -259,6 +259,28 @@ setup_runtime_check_stubs() {
   [ "$status" -eq 1 ]
 }
 
+@test "harvest_install_checks fails when an image with the checks unit prints no result" {
+  # tunaOS#5193: the checks unit runs only on a boot with tunaos.e2e. An image
+  # that has the unit says e2e_checks=installed on its contract marker; for it
+  # a missing RESULT line means the credential no longer reaches the guest.
+  local fn log="${BATS_TEST_TMPDIR}/serial.log"
+  fn=$(awk '/^harvest_install_checks\(\)/,/^}/' "$SCRIPT")
+  printf 'TUNAOS_DESKTOP_CONTRACT_OK desktop=gnome experience=gnome e2e_checks=installed\r\n' >"$log"
+  run bash -c "SERIAL_LOG='$log' INSTALL_CHECKS_WAIT=0; $fn; harvest_install_checks"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no TUNAOS_INSTALL_CHECKS_RESULT reached the serial console"* ]]
+  # The same image with the block passes.
+  printf 'TUNAOS_INSTALL_CHECKS_BEGIN desktop=gnome\nok - x\nTUNAOS_INSTALL_CHECKS_RESULT pass=1 fail=0 desktop=gnome\n' >>"$log"
+  run bash -c "SERIAL_LOG='$log' INSTALL_CHECKS_WAIT=0; $fn; harvest_install_checks"
+  [ "$status" -eq 0 ]
+  # An image without the unit (e2e_checks=absent, or a marker from before the
+  # field) still skips.
+  printf 'TUNAOS_DESKTOP_CONTRACT_OK desktop=gnome experience=gnome e2e_checks=absent\n' >"$log"
+  run bash -c "SERIAL_LOG='$log' INSTALL_CHECKS_WAIT=0; $fn; harvest_install_checks"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"predates e2e-runtime-checks"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Argument Parsing — Mode Selection
 # ═══════════════════════════════════════════════════════════════════════════
