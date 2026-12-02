@@ -3,6 +3,11 @@
 On NixOS the image's /usr holds only what bootc needs; desktop files live in
 the system profile. The shared require_* helpers must find a path through the
 profile / XDG_DATA_DIRS / PATH, and must stay strict on an FHS image.
+
+Falsification: behavioural -- runs the real helpers from
+verify-desktop-experience.sh against a NixOS-shaped root (files only under the
+profile). On the unfixed tree require_glob looks only at /usr and exits 1, so
+test_profile_paths_satisfy_the_fhs_globs goes red.
 """
 from pathlib import Path
 import subprocess
