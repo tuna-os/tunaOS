@@ -82,7 +82,8 @@ in
       }
       // lib.optionalAttrs gl {
         # The test runner's QEMU build has no OpenGL; virgl needs the full one.
-        qemu.package = pkgs.qemu;
+        # mkForce: the test framework also sets it, to its no-GL build.
+        qemu.package = lib.mkForce pkgs.qemu;
       };
     };
 

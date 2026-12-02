@@ -6,14 +6,15 @@
 # adds virtio drivers to the initrd, so a published image without them passed
 # install-boot and then stopped in emergency mode in a plain VM.
 #
-# This test installs `image` (the exact derivation CI pushes) with bootc,
-# then boots it in plain QEMU (OVMF, q35, virtio disk, no backdoor) and reads
-# the screen: the expected greeter or login text must appear, and emergency
-# mode must not.
+# This test loads `image` (the exact derivation CI pushes) into podman and
+# installs it with the image's own bootc, `podman run ... IMAGE bootc install
+# to-disk`, as tunaOS installer-medium/build-to-disk.sh does. Then it boots
+# the disk in plain QEMU (OVMF, q35, virtio disk, no backdoor), drives the
+# first-account prompt, logs in as that account on the serial console, and
+# reads the greeter from the screen. Emergency mode must not appear.
 {
   flavor,
   image,
-  bootc,
   # Regex the screen must show once the image is up (greeter or login).
   expectText,
 }:
@@ -25,27 +26,38 @@ in
   name = "icefish-${flavor}-published-boot";
   enableOCR = true;
 
-  nodes.installer = {
-    virtualisation = {
-      emptyDiskImages = [ 24576 ];
-      memorySize = 4096;
-      cores = 4;
-      containers.enable = true;
+  nodes.installer =
+    { pkgs, ... }:
+    {
+      virtualisation = {
+        emptyDiskImages = [ 24576 ];
+        # Room for the image in podman's storage.
+        diskSize = 32768;
+        memorySize = 4096;
+        cores = 4;
+        podman.enable = true;
+      };
+      environment.systemPackages = [ pkgs.skopeo ];
     };
-    environment.systemPackages = [ bootc ];
-  };
 
   testScript = ''
     import shutil, os
 
     installer.start()
     installer.wait_for_unit("multi-user.target")
+    # The bootc of the image, run the way tunaOS installer-medium's
+    # build-to-disk.sh and the usual bootc recipe run it: `bootc` by name,
+    # no PATH or HOME given. The image's OCI config has to carry both.
     installer.succeed(
-      "bootc install to-disk"
-      " --source-imgref oci:${image}:latest"
-      " --target-imgref ghcr.io/tuna-os/icefish:${flavor}"
-      " --composefs-backend --filesystem ext4 --bootloader systemd"
-      " --generic-image /dev/vdb >&2",
+      "skopeo copy --quiet oci:${image}:latest containers-storage:ghcr.io/tuna-os/icefish:${flavor} >&2",
+      timeout=1800,
+    )
+    installer.succeed(
+      "podman run --rm --privileged --pid=host -v /dev:/dev"
+      " --security-opt label=type:unconfined_t"
+      " ghcr.io/tuna-os/icefish:${flavor}"
+      " bootc install to-disk --composefs-backend --filesystem ext4 --bootloader systemd"
+      " --generic-image --wipe /dev/vdb >&2",
       timeout=1800,
     )
     installer.shutdown()
@@ -69,7 +81,7 @@ in
 
     # The driver does not stop a create_machine VM at cleanup: without the
     # crash() below the builder waits on it forever, pass or fail.
-    import time, datetime
+    import time, re
     try:
       with subtest("Published ${flavor} image boots, not to emergency mode"):
         # systemd's status lines and the serial getty's banner reach the
@@ -115,12 +127,18 @@ in
           # First let the first-boot prompt's tty1 give way to the greeter:
           # its "Username:" would match the expected text too.
           time.sleep(45)
-          try:
-            target.wait_for_text(r"${expectText}", timeout=datetime.timedelta(seconds=180))
-          finally:
-            target.screenshot("published-${flavor}")
+          # One OCR read per try, not wait_for_text: its multi-variant OCR
+          # hung for 56 minutes on niri's near-blank software-GL screen (PR #5
+          # run 46883952058) and left tesseract running.
+          deadline = time.time() + 180
+          while True:
             text = target.get_screen_text()
-            print("=== screen text\n" + text)
+            if re.search(r"${expectText}", text) or time.time() > deadline:
+              break
+            time.sleep(10)
+          target.screenshot("published-${flavor}")
+          print("=== screen text\n" + text)
+          t.assertRegex(text, r"${expectText}")
           for bad in ("emergency mode", "Timed out waiting", "Cannot open access to console", "Username: "):
             t.assertNotIn(bad, text)
     finally:
