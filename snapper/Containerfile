@@ -30,7 +30,7 @@ RUN apt-get update -y && \
     apt-get install -y --no-install-recommends \
         ca-certificates curl tar gzip zstd cpio binutils kmod \
         dracut dracut-core systemd systemd-boot systemd-boot-efi udev \
-        skopeo podman e2fsprogs dosfstools fdisk util-linux libostree-1-1 && \
+        skopeo podman conmon crun e2fsprogs dosfstools fdisk util-linux libostree-1-1 && \
     curl -fsSL "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz" -o /tmp/oras.tgz && \
     echo "${ORAS_SHA256}  /tmp/oras.tgz" | sha256sum -c - && \
     tar -xzf /tmp/oras.tgz -C /usr/local/bin oras && rm -f /tmp/oras.tgz && \

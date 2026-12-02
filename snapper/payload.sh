@@ -30,9 +30,14 @@ cp -a /toolchain/. "$OUT/"
 # skopeo: bootc pulls an update through containers-image-proxy, which is
 # skopeo. podman: `bootc switch` initialises its image store with podman
 # (run 46978147865: "Composefs Switching: Creating imgstorage: Initializing
-# images: No such file or directory"). The base has neither.
+# images: No such file or directory"), and podman needs conmon and an OCI
+# runtime (run 46982517986: "could not find a working conmon binary"). The
+# base has none of them.
+EXTRA_BINS="/usr/bin/skopeo /usr/bin/podman /usr/bin/conmon /usr/bin/crun"
 mkdir -p "$OUT/usr/bin"
-cp -a /usr/bin/skopeo /usr/bin/podman "$OUT/usr/bin/"
+for b in $EXTRA_BINS; do
+	cp -a "$(readlink -f "$b")" "$OUT$b"
+done
 mkdir -p "$OUT/usr/lib/systemd/boot"
 cp -a /usr/lib/systemd/boot/efi "$OUT/usr/lib/systemd/boot/"
 
@@ -55,8 +60,7 @@ while IFS= read -r f; do
 	done
 done < <(
 	find /toolchain -type f -perm -u+x -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print
-	echo /usr/bin/skopeo
-	echo /usr/bin/podman
+	for b in $EXTRA_BINS; do echo "$b"; done
 )
 find "$OUT" -maxdepth 4 | sort | head -80
 echo "payload done"
