@@ -120,3 +120,21 @@ def test_cosmic_on_hummingbird_takes_its_codecs_from_utah():
     import fnmatch
     for name in ("libavutil-free", "libavcodec-free", "libswscale-free", "ffmpeg-free"):
         assert any(fnmatch.fnmatch(name, p) for p in patterns), name
+
+
+def test_the_codec_operation_installs_libjxl_itself():
+    """glycin-loaders in tunaos-hummingbird provides libjxl.so.0.11 for a
+    private copy, so dnf does not pull libjxl for libavcodec-free and ffmpeg
+    cannot start (run 46789827684)."""
+    import json
+    operations = json.loads((ROOT / "scripts/lib/desktop_operations.json").read_text())["before"]
+    section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
+    words = " ".join(operations[name] for name in section["before_install"]).split()
+    assert "libjxl" in words
+
+
+def test_cosmic_on_hummingbird_starts_cosmic_greeter_not_agreety():
+    """greetd's own config.toml runs agreety; cosmic-greeter.service runs
+    greetd with cosmic-greeter.toml (run 46789827684)."""
+    section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
+    assert section.get("display_manager") == "cosmic-greeter"

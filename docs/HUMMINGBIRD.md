@@ -173,6 +173,15 @@ and `libgstlibav.so`. Each `ffmpeg-free` and `libavutil-free` build in
 base. The `install-hummingbird-utah-codecs` operation installs them before the
 main transaction, with the `tunaos-hummingbird` builds excluded.
 
+The operation also names
+`libjxl`. The `glycin-loaders` package in `tunaos-hummingbird` provides
+`libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
+`libavcodec-free`, and `ffmpeg` cannot start without it.
+
+The cosmic section sets
+`display_manager = "cosmic-greeter"`. Plain `greetd` keeps its own
+`config.toml`, which starts the `agreety` text prompt.
+
 The `cosmic-hummingbird` stage in `Containerfile.el10` mounts utah.
 `scripts/build-image-inner.sh` selects that stage for hummingbird only. The
 other cosmic builds do not pull the image. `hummingbird:cosmic` is a PR canary

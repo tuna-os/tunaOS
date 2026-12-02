@@ -3339,7 +3339,16 @@ include = [
 # 1.28.6 built for this base. This operation installs them from utah with the
 # tunaos-hummingbird ffmpeg builds excluded, before the main transaction
 # (canary run 46737968341: "missing required path: ... libgstlibav.so").
+# libjxl is named because tunaos-hummingbird's glycin-loaders provides
+# libjxl.so.0.11 for a copy it keeps out of the library path, so dnf took
+# libavcodec-free's requirement as met and ffmpeg did not start
+# ("libjxl.so.0.11: cannot open shared object file", run 46789827684).
 before_install = ["install-hummingbird-utah-codecs"]
+# cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
+# Plain greetd keeps the package's config.toml, which runs agreety (a text
+# prompt): run 46789827684 failed verify-desktop-wallpaper.sh on
+# 'agreety --cmd /bin/sh'. EL10 and Arch name cosmic-greeter the same way.
+display_manager = "cosmic-greeter"
 # Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
 required = ["alsa-sof-firmware", "alsa-firmware"]
 include = [
