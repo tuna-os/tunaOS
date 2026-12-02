@@ -57,8 +57,10 @@ def test_every_field_of_a_live_record_is_on_the_checklist():
 
 
 def test_every_published_sibling_declares_the_installer_tag():
+    # A sibling with one tag per desktop (Icefish) has no single tag: the
+    # medium of each cell reads the cell's own tag (installer_medium.py).
     for record in primary_config.load(ROOT / "tunaos.toml")["sibling_images"]:
-        if record.get("image"):
+        if record.get("image") and not record.get("tag_per_desktop"):
             assert record.get("installer_tag"), f"{record['id']}: the medium reads installer_tag"
 
 

@@ -395,8 +395,9 @@ suffix = "xfce"
 flavors = ["xfce-nvidia"]
 offline_flavors = ["xfce", "xfce-hwe", "xfce-nvidia"]
 
-# ── BuildStream image family ─────────────────────────────────────────────────
-# TunaOS images built in their own repositories with BuildStream. The README
+# ── Sibling image family ─────────────────────────────────────────────────────
+# TunaOS images built in their own repositories, with BuildStream or (Icefish)
+# Nix. The README
 # lists them in the image matrix as a distinct family, outside the distro ×
 # desktop cell totals and green criteria. Each published image has its own
 # scheduled build workflow; an unpublished local target has no image status.
@@ -440,6 +441,23 @@ repo = "tuna-os/athens"
 desktops = ["Pantheon"]
 mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"
 availability = "Experimental · local-only; no public image"
+
+# Not BuildStream: a Nix flake that builds NixOS as sealed bootc images on the
+# composefs backend (tuna-os/tunaOS#5246). Same reporting contract as the
+# entries above. It publishes one tag per desktop (tag_per_desktop), so it has
+# no installer_tag: the medium of each cell reads that cell's tag. The medium
+# for a non-dracut, non-FHS image is tunaOS#5291.
+[[sibling_images]]
+id = "icefish"
+emoji = "❄️"
+description = "Icefish: NixOS as sealed bootc images on the composefs backend (Nix flake; experimental)"
+image = "ghcr.io/tuna-os/icefish"
+repo = "tuna-os/icefish"
+workflow = "build.yml"
+tag_per_desktop = true
+desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
+mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
+availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"
 
 # ── Disk-image variants ──────────────────────────────────────────────────────
 # Raw disk images that another project builds and releases. They are not OCI
