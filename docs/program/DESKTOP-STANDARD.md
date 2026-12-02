@@ -109,8 +109,9 @@ This page only points there.
   `todo: needs 2 digests` (#5128). Never skip a stage without saying so.
 - **Signed image.** An anonymous pull, then `cosign verify` against the registry
   (#5125). The public pull is anonymous.
-- **Security module.** Stage 6 records `Enforcing`, or the documented module of the
-  image (#5126).
+- **Security module.** Stage 6 records `Enforcing` for the module that the image
+  ships: SELinux or AppArmor. An image with neither records `none` and says so
+  (#5126).
 - **Boot gate.** The sibling CI boots the image before it publishes `latest`
   (#5087, and #5129 for Athens).
 - **Screen reader.** The image ships one, and its setting reaches the installed
