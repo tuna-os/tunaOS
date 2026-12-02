@@ -11,7 +11,9 @@ Check 2: each backticked token that starts with a top-level entry of this
          repository (for example ``scripts/foo.sh``) resolves from the
          repository root.
 
-Exceptions go in ``tests/doc_references_allowlist.txt``. No network calls.
+Exceptions go in ``tests/doc_references_allowlist.txt``. The only network
+call is in CI: a depth-1 checkout is deepened by one commit to reach the
+base.
 
 Run only this check (for a Markdown-only PR)::
 
@@ -119,12 +121,36 @@ def run(base: str) -> list[str]:
     return errors
 
 
+def _git_ok(*args: str) -> bool:
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True).returncode == 0
+
+
+def _ci_first_parent() -> str | None:
+    """The commit CI tests, minus its own change: ``HEAD^1``.
+
+    actions/checkout makes a depth-1 clone with no ``origin/main``. On a pull
+    request HEAD is GitHub's merge of the PR into its base, and on a merge-queue
+    entry or a push to main HEAD sits on the base branch; either way its first
+    parent is the base, so ``HEAD^1...HEAD`` is exactly the change under test.
+    Deepen the clone by one commit to reach it.
+    """
+    if _git_ok("rev-parse", "--verify", "-q", "HEAD^1"):
+        return "HEAD^1"
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
+                          capture_output=True, text=True).stdout.strip()
+    if head and _git_ok("fetch", "--no-tags", "--quiet", "--depth=2", "origin", head):
+        if _git_ok("rev-parse", "--verify", "-q", "HEAD^1"):
+            return "HEAD^1"
+    return None
+
+
 def _resolve_base() -> str | None:
     cands = [os.environ.get("DOC_REFS_BASE"), "upstream/main", "origin/main"]
     for c in filter(None, cands):
-        if subprocess.run(["git", "rev-parse", "--verify", "-q", c], cwd=REPO,
-                          capture_output=True).returncode == 0:
+        if _git_ok("rev-parse", "--verify", "-q", c):
             return c
+    if os.environ.get("CI"):
+        return _ci_first_parent()
     return None
 
 
@@ -158,7 +184,8 @@ def test_allowlist_entries_have_reasons(tmp_path):
 def test_changed_markdown_resolves_references():
     base = _resolve_base()
     if base is None:
-        # No base ref means a bare local clone. In CI that is a broken
+        # No base ref means a bare local clone. In CI, where the first
+        # parent is fetched when no base branch is present, that is a broken
         # checkout (fail); locally there is nothing to diff (no skip: the
         # python-skips ratchet counts every pytest.skip).
         assert not os.environ.get("CI"), "no base ref to diff against in CI"
