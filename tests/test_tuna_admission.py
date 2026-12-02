@@ -242,7 +242,14 @@ def test_hummingbird_cell_installs_the_build_chain_beta_beside_utah_packages():
     assert "target=/run/utah-packages" in hummingbird and "install-desktop.sh tuna" in hummingbird
     assert "from=utah-packages" not in tuna, "the other tuna builds must not pull utah-packages"
     build = (ROOT / "scripts/build-image-inner.sh").read_text()
-    assert 'BUILD_TARGET="tuna-hummingbird"' in build and '--target="${BUILD_TARGET}"' in build
+    assert '--target="${BUILD_TARGET}"' in build
+    routing = build[build.index('BUILD_TARGET="${DESKTOP_FLAVOR}"'):]
+    routing = routing[:routing.index("\nfi\n") + 4]
+    for variant, target in (("hummingbird", "tuna-hummingbird"), ("bonito", "tuna")):
+        chosen = subprocess.run(["bash", "-c", routing + 'printf %s "$BUILD_TARGET"'],
+                                env={"VARIANT": variant, "DESKTOP_FLAVOR": "tuna", "PATH": "/usr/bin:/bin"},
+                                capture_output=True, text=True, check=True).stdout
+        assert chosen == target, (variant, chosen)
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
     assert '"${IS_HUMMINGBIRD:-false}" == "true" && "${_TD_DESKTOP}" != "tuna"' in installer, \
         "Tuna on Hummingbird must take the strict dnf transaction, not --skip-unavailable"
