@@ -1,4 +1,6 @@
-"""BuildStream image family entries appear in the README image matrix.
+"""Sibling image family entries appear in the README image matrix.
+
+The family is the BuildStream images plus Icefish (Nix).
 
 Published images report their latest completed main-branch workflow. Athens
 has only a local BuildStream target, so it must be listed without inventing
@@ -37,8 +39,8 @@ def siblings() -> list[dict]:
 # ── the declaration ────────────────────────────────────────────────────────
 
 
-def test_all_three_buildstream_images_are_declared():
-    assert {s["id"] for s in siblings()} == {"athens", "tromso", "brussels"}
+def test_the_family_images_are_declared():
+    assert {s["id"] for s in siblings()} == {"athens", "tromso", "brussels", "icefish"}
 
 
 @pytest.mark.parametrize("sibling", siblings(), ids=lambda s: s["id"])
@@ -97,8 +99,10 @@ def test_choose_your_image_lists_each_sibling_exactly_once_with_its_mark(sibling
 
 def test_choose_your_image_lists_the_siblings_after_the_distro_variants():
     rows = choose_your_image_rows()
-    first = next(i for i, r in enumerate(rows) if "buildstream/" in r)
-    assert all("buildstream/" in r for r in rows[first:]), "distro variant rows follow a sibling row"
+    marks = [s["mark"] for s in siblings()]
+    is_sibling = lambda row: any(mark in row for mark in marks)
+    first = next(i for i, r in enumerate(rows) if is_sibling(r))
+    assert all(is_sibling(r) for r in rows[first:]), "distro variant rows follow a sibling row"
 
 
 def test_an_unpublished_sibling_says_so_and_claims_no_architecture():
@@ -178,8 +182,11 @@ def test_renders_published_runs_and_local_target_without_fabricating_status(tmp_
     proc = render(tmp_path, CANNED)
     assert proc.returncode == 0, proc.stderr
     rows = [l for l in proc.stdout.splitlines() if l.startswith("| ") and ("ghcr.io" in l or "oci/athens.bst" in l)]
-    assert len(rows) == 3, proc.stdout
+    assert len(rows) == 4, proc.stdout
     tromso = next(r for r in rows if "tromso" in r)
+    icefish = next(r for r in rows if "tuna-os/icefish)" in r)
+    # The fake gh has no answer for this repo: a failed read, not a verdict.
+    assert "⬜ not fetched" in icefish and "❌" not in icefish and "✅" not in icefish
     xfce = next(r for r in rows if "tuna-os/brussels)" in r)
     athens = next(r for r in rows if "athens" in r)
     assert "[✅ 2026-09-01](https://github.com/tuna-os/tromso/actions/runs/2)" in tromso
@@ -201,7 +208,7 @@ def test_a_fetch_failure_is_not_fetched_not_a_verdict(tmp_path):
     proc = render(tmp_path, 'echo "HTTP 403" >&2; exit 1\n')
     assert proc.returncode == 0, proc.stderr
     rows = [l for l in proc.stdout.splitlines() if "`ghcr.io" in l]
-    assert len(rows) == 2
+    assert len(rows) == 3
     for row in rows:
         assert "⬜ not fetched" in row and "❌" not in row and "✅" not in row
     athens = next(l for l in proc.stdout.splitlines() if "oci/athens.bst" in l)

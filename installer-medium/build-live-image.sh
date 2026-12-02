@@ -33,17 +33,37 @@ policy = primary["installer_medium"]
 print(row["frontend"])
 print(policy["fisherman_repo"])
 print(policy["fisherman_ref"])
+print(row["live_payload"] or "")
 # A composefs cell whose image a BuildStream sibling repo publishes.
 repo = row["image"].rsplit("@", 1)[0].rsplit(":", 1)[0]
 sibling = any(s.get("image") == repo for s in primary.get("sibling_images", []))
 print("squash" if sibling and row["backend"] == "composefs" else "layers")
 PY
 )
-[[ ${#cfg[@]} -eq 4 ]] || {
+[[ ${#cfg[@]} -eq 5 ]] || {
 	echo "live: cannot resolve cell ${CELL}" >&2
 	exit 1
 }
-DESKTOP="${cfg[0]}" FISHERMAN_REPO="${cfg[1]}" FISHERMAN_REF="${cfg[2]}"
+DESKTOP="${cfg[0]}" FISHERMAN_REPO="${cfg[1]}" FISHERMAN_REF="${cfg[2]}" LIVE_PAYLOAD="${cfg[3]}"
+# live_payload = "image": the image carries the live payload already (its own
+# project built it in, e.g. Icefish with Nix), so the live image is the cell
+# image itself. A Containerfile.live layer would change the composefs digest
+# that the image's sealed UKI names (tunaOS#5291).
+if [[ "${LIVE_PAYLOAD}" = "image" ]]; then
+	SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
+	[[ -n "${SOURCE_IMAGE}" ]] || {
+		echo "live: no image for cell ${CELL}" >&2
+		exit 1
+	}
+	echo "live: ${CELL} carries its own live payload: ${SOURCE_IMAGE} -> ${TAG}, no Containerfile.live layer"
+	if [[ "${DRY_RUN}" = "--dry-run" ]]; then
+		echo "podman pull ${SOURCE_IMAGE}; podman tag ${SOURCE_IMAGE} ${TAG} (dry run)"
+		exit 0
+	fi
+	podman pull "${SOURCE_IMAGE}"
+	podman tag "${SOURCE_IMAGE}" "${TAG}"
+	exit 0
+fi
 # The BuildStream oci-builder writes layers with no tar end-of-archive marker
 # (two zero blocks). The composefs importer of `bootc install
 # --composefs-backend` then stops with "Unexpected EOF in splitstream"
@@ -51,7 +71,7 @@ DESKTOP="${cfg[0]}" FISHERMAN_REPO="${cfg[1]}" FISHERMAN_REF="${cfg[2]}"
 # run 46703632252; bootc-dev/bootc#1703, composefs/composefs-rs#210). With
 # --squash-all, podman writes the live image as one layer that has the marker.
 SQUASH=()
-if [[ "${cfg[3]}" = "squash" ]]; then
+if [[ "${cfg[4]}" = "squash" ]]; then
 	SQUASH=(--squash-all)
 fi
 # An owner-approved gnome-setup compat set for this cell, or empty

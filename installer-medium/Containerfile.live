@@ -77,6 +77,13 @@ RUN set -eux; \
     test -s /usr/share/medium-live/payload.d/fishermand.list; \
     grep -rq 'ConditionKernelCommandLine=!tunaos.live' /usr/lib/systemd/system/*.d/ && \
     grep -rq 'ConditionKernelCommandLine=!tunaos.live' /usr/lib/systemd/user/*.d/
+# A live boot is a first boot, and systemd applies preset policy on it. A base
+# preset can disable the display manager that the image enabled: on
+# hummingbird:cosmic it removed display-manager.service, and the live session
+# came up on a text login (run 46932486281, tunaOS#5328). The script writes a
+# preset that enables the unit that display-manager.service points at.
+COPY live-dm-preset.sh /tmp/medium-live-dm-preset.sh
+RUN sh /tmp/medium-live-dm-preset.sh && rm -f /tmp/medium-live-dm-preset.sh
 # /var/run is the link to /run on a booted system. The albacore:gnome image has
 # a directory there (a package made /var/run/spice-vdagentd while the link did
 # not exist), and tmpfiles leaves a directory alone. A D-Bus client that uses
@@ -120,9 +127,14 @@ RUN bash /tmp/medium-live-tpm2-tcti.sh && rm -f /tmp/medium-live-tpm2-tcti.sh
 # its published image (its own initramfs takes it from the build sandbox), and
 # the module then installs the binary with no unit (run 46837591854). A copy
 # of bootc's unit is installed when the image has none.
+# live-dracut-omit.sh omits tpm2-tss where the image has no tpm2 binary: a
+# dracut.conf.d file that adds it then stops dracut (hummingbird:gnome, run
+# 46932483440, tunaOS#5327).
+COPY live-dracut-omit.sh /tmp/medium-live-dracut-omit.sh
 RUN set -eux; \
     if command -v dracut >/dev/null; then \
         add=""; \
+        omit="$(sh /tmp/medium-live-dracut-omit.sh)"; \
         for mod in /usr/lib/dracut/modules.d/[0-9][0-9]bootc; do \
             if [ -d "${mod}" ]; then add="--add bootc"; fi; \
         done; \
@@ -137,7 +149,7 @@ RUN set -eux; \
         for img in /usr/lib/modules/*/initramfs.img; do \
             [ -f "${img}" ] || continue; \
             kver="$(basename "$(dirname "${img}")")"; \
-            DRACUT_NO_XATTR=1 dracut --force --no-hostonly ${add} --tmpdir /tmp --kver "${kver}" "${img}"; \
+            DRACUT_NO_XATTR=1 dracut --force --no-hostonly ${add} ${omit} --tmpdir /tmp --kver "${kver}" "${img}"; \
             lsinitrd "${img}" >/tmp/medium-initrd.list; \
             grep -q 'medium-live-root.service' /tmp/medium-initrd.list; \
             grep -q 'systemd-volatile-root' /tmp/medium-initrd.list; \
@@ -152,4 +164,5 @@ RUN set -eux; \
         rm -rf /tmp/* /var/tmp/* 2>/dev/null || true; \
     else \
         echo "live: no dracut in this image: no initramfs is rebuilt"; \
-    fi
+    fi; \
+    rm -f /tmp/medium-live-dracut-omit.sh

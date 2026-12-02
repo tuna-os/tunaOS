@@ -395,8 +395,9 @@ suffix = "xfce"
 flavors = ["xfce-nvidia"]
 offline_flavors = ["xfce", "xfce-hwe", "xfce-nvidia"]
 
-# ── BuildStream image family ─────────────────────────────────────────────────
-# TunaOS images built in their own repositories with BuildStream. The README
+# ── Sibling image family ─────────────────────────────────────────────────────
+# TunaOS images built in their own repositories, with BuildStream or (Icefish)
+# Nix. The README
 # lists them in the image matrix as a distinct family, outside the distro ×
 # desktop cell totals and green criteria. Each published image has its own
 # scheduled build workflow; an unpublished local target has no image status.
@@ -441,6 +442,23 @@ desktops = ["Pantheon"]
 mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"
 availability = "Experimental · local-only; no public image"
 
+# Not BuildStream: a Nix flake that builds NixOS as sealed bootc images on the
+# composefs backend (tuna-os/tunaOS#5246). Same reporting contract as the
+# entries above. It publishes one tag per desktop (tag_per_desktop), so it has
+# no installer_tag: the medium of each cell reads that cell's tag. The medium
+# for a non-dracut, non-FHS image is tunaOS#5291.
+[[sibling_images]]
+id = "icefish"
+emoji = "❄️"
+description = "Icefish: NixOS as sealed bootc images on the composefs backend (Nix flake; experimental)"
+image = "ghcr.io/tuna-os/icefish"
+repo = "tuna-os/icefish"
+workflow = "build.yml"
+tag_per_desktop = true
+desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
+mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
+availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"
+
 # ── Disk-image variants ──────────────────────────────────────────────────────
 # Raw disk images that another project builds and releases. They are not OCI
 # images and not bootc: the TunaOS installer medium and the distro x desktop
@@ -456,7 +474,7 @@ branch = "desktop/26"
 desktops = ["GNOME", "KDE"]
 releases = ["gnome-latest", "kde-latest"]
 workflows = ["build-image.yaml", "build-image-kde.yaml"]
-availability = "Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch, and does not install or publish it"
+availability = "Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch and publishes the gated image as a signed OCI artifact; the installer does not install it"
 
 # ── Tuna Desktop rollout ─────────────────────────────────────────────────────
 # tuna-os/tuna-desktop ADR 0008: every variant gets a `tuna` flavor, or is
@@ -5469,12 +5487,20 @@ after_install = [
 
 [desktops.xfce.packages]
 
+# LightDM, as on Rawhide below. The xfce-desktop group's lightdm owns
+# display-manager.service. With gdm in this list and the profile's
+# display_manager = "gdm", install-desktop.sh linked gdm.service into
+# graphical.target.wants next to it: the installed bonito:xfce started both at
+# 6.6 s and lightdm exited 1 at 60.6 s (image-installer run 46703632252,
+# build job 141910005064, tunaOS#5257).
 [desktops.xfce.packages.fedora]
+display_manager = "lightdm"
 groups = [
   "xfce-desktop",
 ]
 required = [
-  "gdm",
+  "lightdm",
+  "lightdm-gtk-greeter",
   "xdg-desktop-portal-gtk",
   "xdg-user-dirs-gtk",
   "thunar",
@@ -5490,11 +5516,11 @@ optional = [
 
 # Rawhide's gdm no longer starts X11 sessions, and the Fedora XFCE session is
 # X11 only (`xfce4-wayland` is optional and its compositor is not installed).
-# The group's lightdm owns display-manager.service, but the Fedora profile
-# above also installs gdm and wires it into graphical.target, so both display
-# managers start and gdm wins: bonito-rawhide-xfce (iso-builder run
-# 43586178095) boots the live ISO, autologin goes nowhere, and the guest
-# shows "Display output is not active". LightDM is also what the live overlay
+# When this profile installed gdm, the group's lightdm owned
+# display-manager.service while gdm was wired into graphical.target, so both
+# display managers started and gdm won: bonito-rawhide-xfce (iso-builder run
+# 43586178095) booted the live ISO, autologin went nowhere, and the guest
+# showed "Display output is not active". LightDM is also what the live overlay
 # configures for liveuser. Same choice as xfce-arch and xfce-debian: LightDM,
 # an explicit X server, and no gdm.
 [desktops.xfce.packages.rawhide]
@@ -6282,6 +6308,9 @@ promoted = true
 # images with a kernel older than the btrfs fs-verity fix (6.19.11 and 7.0.11
 # in the images read on 2026-11-25), so the fs-verity rule gives ext4, not
 # btrfs. Move a row to btrfs when its image ships a kernel at 7.4-rc2 or later.
+# live_payload = "image" marks a sibling whose image carries the live payload
+# itself (Icefish, built in with Nix): no Containerfile.live layer, no probe,
+# so the whole layout is declared (tunaOS#5291; installer-medium/README.md).
 [[installer_medium.cells]]
 cell = "tromso:kde"
 promoted = true
@@ -6399,7 +6428,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "823ee5c73e7dbc0878f928a0e4ca62e99ff24cb9b1eb591a67777ebe6e377f23"
+target_observation_sha256 = "2b12403d2ef8752a899721bbbd7d6fd6cc5f760486610a16e602e4e505ad9d3c"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

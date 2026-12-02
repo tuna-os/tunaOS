@@ -162,7 +162,7 @@ PARENT_FLAVOR="gnome"
 
 ## The Manifest Installer
 
-DE packages are installed by `build_scripts/desktop/install-desktop.sh`, which reads `manifests/desktops/<de>.yaml`:
+DE packages are installed by `build_scripts/desktop/install-desktop.sh`, which reads `manifests/desktops/<de>.yaml`. `python3 scripts/config.py generate` writes that file from the `[desktops.<de>]` table in `tunaos.toml`, and git ignores it. Edit `tunaos.toml`, not the YAML. This is an example of a generated file:
 
 ```yaml
 # manifests/desktops/kde.yaml
