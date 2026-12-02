@@ -108,7 +108,15 @@ case "${1:-}" in
 		# a Recommends of lightdm that every greeter queries for the user
 		# list; absent, each start warns "Error getting user list from
 		# org.freedesktop.Accounts" before the seat failure kills the daemon.
+		#
+		# orca: this list is the grouper/stingray XFCE package set, and it
+		# does not come from tunaos.toml, so the orca that every
+		# [desktops.*.packages] list names never reached it. The desktop
+		# contract (require_screen_reader) then failed every grouper:xfce
+		# build with "missing required command: orca (the screen reader)"
+		# (Build Grouper run 46536863733, tunaOS#4928).
 		pkg_install \
+			orca \
 			xserver-xorg \
 			accountsservice \
 			xfce4-session \

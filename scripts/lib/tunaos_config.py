@@ -578,8 +578,6 @@ def validate(config):
         if 'schedule' in variant:
             if not isinstance(variant['schedule'], str) or not CRON.fullmatch(variant['schedule']):
                 raise ConfigError(f'{where}.schedule: expected five cron fields such as "20 0 * * *"')
-            if variant.get('experimental'):
-                raise ConfigError(f'{where}.schedule: an experimental variant is dispatch-only and has no nightly')
         for key in ('flavor_dispatch', 'asahi_verify', 'asahi_hardware'):
             if key in variant and type(variant[key]) is not bool:
                 raise ConfigError(f'{where}.{key}: expected boolean')
@@ -634,7 +632,7 @@ def validate(config):
     for i, sibling in enumerate(config['sibling_images']):
         where = f'sibling_images[{i}]'
         keys = ('id', 'emoji', 'description', 'image', 'repo', 'workflow', 'desktops',
-                'target', 'mark', 'availability', 'installer_tag')
+                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop')
         required = ('id', 'emoji', 'description', 'repo', 'desktops')
         table(sibling, keys, required, where)
         for key in ('id', 'emoji', 'description', 'repo', 'image', 'workflow',
@@ -653,6 +651,13 @@ def validate(config):
             raise ConfigError(f'{where}.workflow: required for a published image')
         if has_target and 'installer_tag' in sibling:
             raise ConfigError(f'{where}.installer_tag: only a published image has a tag')
+        # tag_per_desktop: the image publishes <image>:<desktop>, and each
+        # cell's medium reads its own tag, so there is no installer_tag.
+        if 'tag_per_desktop' in sibling:
+            if not isinstance(sibling['tag_per_desktop'], bool):
+                raise ConfigError(f'{where}.tag_per_desktop: expected true or false')
+            if sibling['tag_per_desktop'] and (has_target or 'installer_tag' in sibling):
+                raise ConfigError(f'{where}.tag_per_desktop: a published image with no installer_tag only')
         if has_target and 'workflow' in sibling:
             raise ConfigError(f'{where}: local-only targets must not declare an image workflow')
         strings(sibling['desktops'], where + '.desktops')

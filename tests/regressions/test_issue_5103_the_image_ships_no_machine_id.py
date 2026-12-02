@@ -22,7 +22,10 @@ FINALIZE = ROOT / "build_scripts/bootc/finalize.sh"
 
 def run(path):
     return subprocess.run(
-        ["bash", str(CHECK)], env={**os.environ, "MACHINE_ID_FILE": str(path)}, capture_output=True, text=True
+        ["bash", str(CHECK), "uninitialized"],
+        env={**os.environ, "MACHINE_ID_FILE": str(path), "DBUS_MACHINE_ID_FILE": str(path.parent / "dbus-machine-id")},
+        capture_output=True,
+        text=True,
     )
 
 
@@ -48,8 +51,7 @@ def test_finalize_resets_it_after_the_image_is_bootcified():
 def test_every_apt_build_path_resets_it():
     """flounder:base (Debian trixie) carried 157f394e... too: Debian has no
     finalize.sh, so 99-cleanup.sh (end of base-no-de) resets it. install-desktop.sh is a hashed
-    input of the package observation (scripts/lib/package_catalogs.py) and is not touched."""
-    for rel in ("build_scripts/99-cleanup.sh",):
-        text = (ROOT / rel).read_text()
-        assert "checks/pristine-machine-id.sh" in text, rel
-        assert "apt" in text[text.index("checks/pristine-machine-id.sh") - 200 : text.index("checks/pristine-machine-id.sh")]
+    input of the package observation (scripts/lib/package_catalogs.py) and is not touched.
+    tunaOS#5258 runs the reset for every package manager; its test runs the block per manager."""
+    text = (ROOT / "build_scripts/99-cleanup.sh").read_text()
+    assert "checks/pristine-machine-id.sh uninitialized" in text
