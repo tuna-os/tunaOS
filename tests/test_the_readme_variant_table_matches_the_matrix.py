@@ -95,8 +95,24 @@ def test_the_table_and_the_config_are_both_readable():
         "config's variant ids moved, so most rows are being skipped silently")
 
 
-@pytest.mark.parametrize("variant", sorted(set(_readme_rows()) & set(_config_desktops())))
+# Variants the README table deliberately has no row for (tunaOS#4759). Before
+# this list existed the check below ran only over variants present in BOTH the
+# table and the config, so deleting a row made its test vanish instead of fail.
+# Add a README row rather than a name here; each entry needs a reason.
+NO_ROW_YET = {
+    "bonito-rawhide": "Fedora rawhide track of bonito, not in the table",
+    "flounder-sid": "Debian sid track of flounder, not in the table",
+    "stingray": "dispatch-only Ubuntu interim variant, not in the table",
+}
+
+
+@pytest.mark.parametrize("variant", sorted(_config_desktops()))
 def test_a_variant_row_lists_the_desktops_it_builds(variant: str):
+    if variant in NO_ROW_YET:
+        pytest.skip(f"no README row by design: {NO_ROW_YET[variant]}")
+    assert variant in _readme_rows(), (
+        f"build-config.yml builds {variant} but README.md's variant table has "
+        "no row for it. Add the row, or list it in NO_ROW_YET with a reason.")
     listed = _readme_rows()[variant]
     built = _config_desktops()[variant]
     assert listed == built, (
@@ -107,3 +123,10 @@ def test_a_variant_row_lists_the_desktops_it_builds(variant: str):
         f"  built but not advertised: {sorted(built - listed) or '[]'}\n"
         "Update the row, or the flavor list, so the two say the same thing."
     )
+
+
+def test_the_no_row_list_has_no_stale_entries():
+    """An exemption must disappear once its row is added or variant removed."""
+    stale = {v for v in NO_ROW_YET
+             if v in _readme_rows() or v not in _config_desktops()}
+    assert not stale, f"drop from NO_ROW_YET: {sorted(stale)}"
