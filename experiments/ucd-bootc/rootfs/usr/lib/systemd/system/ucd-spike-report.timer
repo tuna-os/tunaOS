@@ -1,9 +1,0 @@
-[Unit]
-Description=Write the spike state to the serial console every 3 minutes
-
-[Timer]
-OnBootSec=90s
-OnUnitActiveSec=180s
-
-[Install]
-WantedBy=timers.target

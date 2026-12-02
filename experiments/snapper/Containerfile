@@ -1,14 +1,15 @@
 # Spike (tunaOS#5315): the Ubuntu Core Desktop userland as a bootc image.
 #
 # Not a product image. Built and booted only by
-# .github/workflows/ucd-bootc-spike.yml; nothing pushes it anywhere.
+# .github/workflows/snapper-spike.yml; nothing pushes it anywhere.
 #
 # Inputs, prepared by the workflow:
-#   localhost/ucd-core26-base:spike   `podman import` of the unsquashed
+#   localhost/snapper-base:spike   `podman import` of the unsquashed
 #                                     core26-desktop base snap (keeps owners
 #                                     and modes, which COPY would reset)
 #   build context `kernel`            the unsquashed pc-kernel snap
-#   build context `seed`              optional snapd seed (var/lib/snapd/seed)
+#   build context `seed`              snapd (classic layout), its seed and the
+#                                     gadget connections list
 #
 # Stages:
 #   tools      ubuntu:resolute with dracut, systemd-boot and the tunaOS bootc
@@ -17,10 +18,10 @@
 #   initramfs  the kernel snap's modules + a dracut initramfs with the bootc
 #              module, for that kernel version.
 #   payload    bootc and the shared libraries the core26-desktop base lacks.
-#   ucd        the image.
+#   snapper    the image.
 
 ARG RESOLUTE=docker.io/library/ubuntu:resolute@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
-ARG BASE=localhost/ucd-core26-base:spike
+ARG BASE=localhost/snapper-base:spike
 
 FROM ${RESOLUTE} AS tools
 ARG BOOTC_VERSION
@@ -44,20 +45,21 @@ RUN apt-get update -y && \
     printf '#!/bin/sh\nexit 0\n' > /usr/sbin/update-initramfs
 # `bootc install` reads prepare-root.conf from the root it runs in (run 46887650835:
 # "Failed to find ostree/prepare-root.conf in /usr/lib or /etc").
-COPY experiments/ucd-bootc/rootfs/usr/lib/ostree/prepare-root.conf /usr/lib/ostree/prepare-root.conf
+COPY experiments/snapper/rootfs/usr/lib/ostree/prepare-root.conf /usr/lib/ostree/prepare-root.conf
 
 FROM tools AS initramfs
 COPY --from=kernel / /kernel/
-COPY experiments/ucd-bootc/extract-kernel.sh /usr/local/bin/extract-kernel.sh
+COPY experiments/snapper/extract-kernel.sh /usr/local/bin/extract-kernel.sh
 RUN /usr/local/bin/extract-kernel.sh /kernel /out
 
 FROM tools AS payload
-COPY experiments/ucd-bootc/payload.sh /usr/local/bin/payload.sh
-RUN --mount=type=bind,from=localhost/ucd-core26-base:spike,source=/,target=/target \
+COPY experiments/snapper/payload.sh /usr/local/bin/payload.sh
+RUN --mount=type=bind,from=localhost/snapper-base:spike,source=/,target=/target \
     /usr/local/bin/payload.sh /target /payload
 
-FROM ${BASE} AS ucd
-ARG OS_ID=ubuntu-core
+FROM ${BASE} AS snapper
+ARG OS_ID=ubuntu
+ARG DESKTOP=gnome
 ARG GATE_PASSWORD_HASH
 # The base points these at the kernel snap's mounts (or ships them empty);
 # here they are plain directories that the image fills.
@@ -67,7 +69,7 @@ COPY --from=initramfs /out/usr/lib/modules/ /usr/lib/modules/
 COPY --from=initramfs /out/usr/lib/firmware/ /usr/lib/firmware/
 COPY --from=payload /payload/ /
 COPY --from=seed / /
-COPY experiments/ucd-bootc/rootfs/ /
-COPY experiments/ucd-bootc/bootcify.sh /tmp/bootcify.sh
-RUN OS_ID="${OS_ID}" GATE_PASSWORD_HASH="${GATE_PASSWORD_HASH}" /bin/sh /tmp/bootcify.sh && rm -f /tmp/bootcify.sh
+COPY experiments/snapper/rootfs/ /
+COPY experiments/snapper/bootcify.sh /tmp/bootcify.sh
+RUN OS_ID="${OS_ID}" DESKTOP="${DESKTOP}" GATE_PASSWORD_HASH="${GATE_PASSWORD_HASH}" /bin/sh /tmp/bootcify.sh && rm -f /tmp/bootcify.sh
 LABEL containers.bootc=1

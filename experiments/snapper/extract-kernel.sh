@@ -53,7 +53,7 @@ grep -E 'CONFIG_EROFS_FS(_BACKED_BY_FILE)?=|CONFIG_OVERLAY_FS=|CONFIG_SECURITY_A
 	"$SNAP"/config-* 2>/dev/null || true
 
 mkdir -p /var/tmp
-cat >/etc/dracut.conf.d/90-ucd-bootc.conf <<'EOF'
+cat >/etc/dracut.conf.d/90-snapper.conf <<'EOF'
 reproducible=yes
 hostonly=no
 compress=zstd
@@ -68,8 +68,8 @@ for m in erofs overlay ext4 virtio_blk virtio_scsi virtio_pci virtio_gpu; do
 		drivers="$drivers $m"
 	fi
 done
-[ -z "$drivers" ] || echo "add_drivers+=\" $drivers \"" >>/etc/dracut.conf.d/90-ucd-bootc.conf
-cat /etc/dracut.conf.d/90-ucd-bootc.conf
+[ -z "$drivers" ] || echo "add_drivers+=\" $drivers \"" >>/etc/dracut.conf.d/90-snapper.conf
+cat /etc/dracut.conf.d/90-snapper.conf
 
 dracut --force --no-hostonly --kver "$KVER" "$OUT/usr/lib/modules/$KVER/initramfs.img"
 lsinitrd "$OUT/usr/lib/modules/$KVER/initramfs.img" | grep -E 'bootc|initramfs-setup|erofs|overlay' || true

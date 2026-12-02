@@ -1,9 +1,11 @@
-name: UCD bootc spike
+name: Snapper spike
 
-# Spike for tunaOS#5315: the Ubuntu Core Desktop userland (core26-desktop base
-# snap) as a bootc composefs image. Builds the image, installs it with
+# Snapper (epic tunaOS#5317, spike #5315): the Ubuntu Core Desktop snaps
+# (core26-desktop base, pc-kernel, the desktop's session snaps) as a TunaOS
+# bootc composefs image. Patches the base and gadget with upstream build.sh,
+# seeds snapd classic-style, builds the image, installs it with
 # `bootc install to-disk --composefs-backend`, boots it under QEMU and keeps
-# the serial log and screenshots. Stages: experiments/ucd-bootc/ci.sh.
+# the serial log and screenshots. Stages: experiments/snapper/ci.sh.
 #
 # Nothing here publishes: no registry push, no signing, no release,
 # `contents: read` only. The push trigger exists because a workflow that is
@@ -11,63 +13,85 @@ name: UCD bootc spike
 on:
   workflow_dispatch:
     inputs:
+      desktop:
+        description: "Desktop session snaps to seed"
+        required: true
+        default: gnome
+        type: choice
+        options: [gnome, kde]
       os_id:
-        description: "os-release ID in the image (ubuntu-core keeps the base's; ubuntu makes snapd classic)"
+        description: "os-release ID (ubuntu: snapd classic; ubuntu-core: snapd expects a Core boot)"
         required: true
-        default: ubuntu-core
+        default: ubuntu
         type: choice
-        options: [ubuntu-core, ubuntu]
+        options: [ubuntu, ubuntu-core]
       seed:
-        description: "snapd seed: none, classic (generic-classic model) or core (upstream dangerous model)"
+        description: "snapd seed: classic (generic-classic model) or none"
         required: true
-        default: none
+        default: classic
         type: choice
-        options: [none, classic, core]
+        options: [classic, none]
       boot_minutes:
         description: "Minutes to keep the VM running"
         required: true
-        default: "10"
+        default: "30"
         type: string
   push:
     branches: [spike/ucd-bootc]
     paths:
-      - .github/workflows/ucd-bootc-spike.yml
-      - experiments/ucd-bootc/**
+      - .github/workflows/snapper-spike.yml
+      - experiments/snapper/**
 
 permissions:
   contents: read
 
 concurrency:
-  group: ucd-bootc-spike
+  group: snapper-spike-${{ inputs.desktop || github.ref }}
   cancel-in-progress: true
+
+env:
+  # canonical/ubuntu-core-desktop: build.sh, fix-console and the CI models.
+  UCD_REF: 7a1e8b2b41fab1dcb957bf4e670dbae372421aa8
 
 jobs:
   spike:
     name: build, install, boot
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
+      - name: Check out canonical/ubuntu-core-desktop
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: canonical/ubuntu-core-desktop
+          ref: ${{ env.UCD_REF }}
+          path: ucd
+          persist-credentials: false
+
       - name: Settings
         env:
+          IN_DESKTOP: ${{ inputs.desktop }}
           IN_OS_ID: ${{ inputs.os_id }}
           IN_SEED: ${{ inputs.seed }}
           IN_BOOT_MINUTES: ${{ inputs.boot_minutes }}
         run: |
           set -euo pipefail
-          # Dispatch inputs win; a push run takes experiments/ucd-bootc/spike.env.
+          # Dispatch inputs win; a push run takes experiments/snapper/spike.env.
           # shellcheck disable=SC1091
-          . experiments/ucd-bootc/spike.env
+          . experiments/snapper/spike.env
+          DESKTOP="${IN_DESKTOP:-$DESKTOP}"
           OS_ID="${IN_OS_ID:-$OS_ID}"
           SEED="${IN_SEED:-$SEED}"
           BOOT_MINUTES="${IN_BOOT_MINUTES:-$BOOT_MINUTES}"
+          case "$DESKTOP" in gnome | kde) ;; *) echo "bad DESKTOP" >&2; exit 1 ;; esac
           case "$OS_ID" in ubuntu-core | ubuntu) ;; *) echo "bad OS_ID" >&2; exit 1 ;; esac
-          case "$SEED" in none | classic | core) ;; *) echo "bad SEED" >&2; exit 1 ;; esac
+          case "$SEED" in none | classic) ;; *) echo "bad SEED" >&2; exit 1 ;; esac
           [[ "$BOOT_MINUTES" =~ ^[0-9]+$ ]] || { echo "bad BOOT_MINUTES" >&2; exit 1; }
           {
+            echo "DESKTOP=$DESKTOP"
             echo "OS_ID=$OS_ID"
             echo "SEED=$SEED"
             echo "BOOT_MINUTES=$BOOT_MINUTES"
@@ -77,7 +101,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y squashfs-tools podman qemu-system-x86 ovmf openssl
+          sudo apt-get install -y squashfs-tools podman qemu-system-x86 ovmf openssl \
+            dosfstools mtools fakeroot crudini zstd python3-yaml
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
@@ -89,23 +114,23 @@ jobs:
       - name: Fetch snaps
         env:
           GH_TOKEN: ${{ github.token }}
-        run: experiments/ucd-bootc/ci.sh fetch
+        run: experiments/snapper/ci.sh fetch
 
-      - name: Build the image (rootfs, initramfs, payload, lint)
-        run: experiments/ucd-bootc/ci.sh build
+      - name: Build the image (patch, rootfs, initramfs, seed, lint)
+        run: experiments/snapper/ci.sh build
 
       - name: bootc install to-disk --composefs-backend
-        run: experiments/ucd-bootc/ci.sh install
+        run: experiments/snapper/ci.sh install
 
       - name: Boot under QEMU
-        timeout-minutes: 70
-        run: experiments/ucd-bootc/ci.sh boot
+        timeout-minutes: 80
+        run: experiments/snapper/ci.sh boot
 
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ucd-bootc-spike-evidence
+          name: snapper-${{ env.DESKTOP }}-evidence
           path: evidence/
           retention-days: 7
           if-no-files-found: warn

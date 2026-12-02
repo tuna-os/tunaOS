@@ -1,0 +1,126 @@
+#!/bin/sh
+# Runs inside the core26-desktop base (POSIX sh: the base may not have bash).
+# Turns the Core base into the Snapper bootc composefs root.
+# Spike: tunaOS#5315, epic #5317.
+set -eux
+
+# ── os-release ───────────────────────────────────────────────────────────────
+# A modified image does not carry the Ubuntu name. ID stays a distro snapd
+# knows: ID=ubuntu-core makes snapd assume a Core boot (modeenv, seed
+# partition, snapd from /run/mnt/snapd); ID=ubuntu makes it classic.
+osr=/usr/lib/os-release
+[ -L /etc/os-release ] || osr=/etc/os-release
+sed -i \
+	-e "s/^NAME=.*/NAME=\"Snapper\"/" \
+	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Snapper 26 (${DESKTOP})\"/" \
+	-e "s/^ID=.*/ID=${OS_ID}/" \
+	-e "s/^VARIANT_ID=.*/VARIANT_ID=${DESKTOP}/" \
+	-e "s|^HOME_URL=.*|HOME_URL=\"https://github.com/tuna-os/tunaOS/issues/5317\"|" \
+	"$osr"
+grep -q '^ID_LIKE=' "$osr" || echo 'ID_LIKE=debian' >>"$osr"
+grep -q '^VARIANT_ID=' "$osr" || echo "VARIANT_ID=${DESKTOP}" >>"$osr"
+cat "$osr"
+
+# ── Core writable paths ──────────────────────────────────────────────────────
+# The base's fstab bind-mounts its writable paths from /writable/system-data
+# (and the kernel snap's modules/firmware) with x-initrd.mount. On a bootc root
+# /etc and /var are writable already and /writable is empty, so every one of
+# them failed in the initramfs and the boot stopped in emergency mode
+# (run 46889440657: "Failed to mount sysroot-etc-gdm3.mount" and 25 more).
+# The content Core seeds into each path on first boot lives in the factory
+# tree; copy it into the real path now, so /etc and /var start with it.
+factory=/usr/share/factory/writable/system-data
+echo "--- base /etc/fstab (replaced)"
+cat /etc/fstab
+grep -E '^/writable/system-data/' /etc/fstab | while read -r src dst _rest; do
+	rel="${src#/writable/system-data}"
+	if [ -e "${factory}${rel}" ]; then
+		if [ -d "${factory}${rel}" ]; then
+			[ -L "$dst" ] && rm -f "$dst"
+			mkdir -p "$dst"
+			cp -a "${factory}${rel}/." "$dst/"
+		else
+			rm -f "$dst"
+			mkdir -p "$(dirname "$dst")"
+			cp -a "${factory}${rel}" "$dst"
+		fi
+		echo "factory -> $dst"
+	fi
+done
+printf '# bootc: / is composefs, /etc and /var are writable. No Core writable-paths.\n' >/etc/fstab
+# The base's tmpfiles copy the factory tree to /writable at boot (read-only
+# here: run 46890788969 "Failed to copy files to /writable/system-data/etc/ssh:
+# Read-only file system"). Done above at build time instead.
+for f in /usr/lib/tmpfiles.d/*.conf; do
+	if grep -q '/writable/system-data' "$f"; then
+		echo "--- disable /writable lines in $f"
+		sed -i 's|^\([^#].*/writable/system-data.*\)$|# snapper: \1|' "$f"
+	fi
+done
+
+# ── /var-backed directories ──────────────────────────────────────────────────
+for pair in home:var/home root:var/roothome srv:var/srv opt:var/opt mnt:var/mnt; do
+	d="/${pair%%:*}"
+	t="${pair#*:}"
+	if [ -d "$d" ] && [ ! -L "$d" ]; then
+		mkdir -p "/$t"
+		cp -a "$d/." "/$t/" 2>/dev/null || true
+	fi
+	rm -rf "$d"
+	ln -s "$t" "$d"
+	mkdir -p "/$t"
+done
+mkdir -p /snap /var/lib/snapd/snap /sysroot /boot /var/tmp
+[ -e /ostree ] || ln -s sysroot/ostree /ostree
+chmod 0700 /var/roothome
+
+# ── snapd ────────────────────────────────────────────────────────────────────
+mkdir -p /etc/systemd/system
+if [ "${OS_ID}" = "ubuntu" ]; then
+	# Classic: snapd runs from the classic layout the seed context added
+	# (/usr/lib/snapd, /usr/bin/snap, snapd.* units). Core's launcher waits
+	# for /run/mnt/snapd, which only snap-bootstrap mounts (run 46890788969:
+	# "Failed to find executable /run/mnt/snapd/usr/lib/snapd/snapd").
+	for u in core.start-snapd.service; do
+		[ -e "/usr/lib/systemd/system/$u" ] && ln -sf /dev/null "/etc/systemd/system/$u"
+	done
+fi
+ls -la /usr/lib/snapd 2>&1 | head -8 || true
+ls -la /usr/bin/snap || true
+find /usr/lib/systemd/system -maxdepth 1 -name 'snapd*' | sort
+
+# ── Gadget connections ───────────────────────────────────────────────────────
+# Core makes the gadget's connections while it seeds. A classic seed has no
+# gadget, so snapper-connect.service makes them after seeding, before the
+# display manager.
+mkdir -p /etc/systemd/system/multi-user.target.wants
+ln -sf /usr/lib/systemd/system/snapper-connect.service /etc/systemd/system/multi-user.target.wants/snapper-connect.service
+for dm in gdm sddm display-manager; do
+	mkdir -p "/etc/systemd/system/${dm}.service.d"
+	printf '[Unit]\nWants=snapper-connect.service\nAfter=snapper-connect.service\n' \
+		>"/etc/systemd/system/${dm}.service.d/50-snapper-connect.conf"
+done
+[ -f /usr/share/snapper/connections.txt ] && wc -l /usr/share/snapper/connections.txt
+
+# ── Test account ─────────────────────────────────────────────────────────────
+# Upstream build.sh --user gate --autologin already put `gate` in extrausers.
+# Only add it when that did not happen (SEED=none builds).
+if ! grep -q '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null; then
+	useradd -m -d /var/home/gate -s /bin/bash gate
+	if [ -n "${GATE_PASSWORD_HASH:-}" ]; then
+		sed -i "s|^gate:[^:]*:|gate:${GATE_PASSWORD_HASH}:|" /etc/shadow
+	fi
+fi
+grep -h '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null || true
+cat /etc/gdm3/custom.conf 2>/dev/null | grep -i -E 'autologin|initialsetup' || true
+cat /etc/sddm.conf 2>/dev/null | head -20 || true
+
+# ── Units ────────────────────────────────────────────────────────────────────
+mkdir -p /etc/systemd/system/local-fs.target.wants /etc/systemd/system/timers.target.wants
+ln -sf /usr/lib/systemd/system/snap.mount /etc/systemd/system/local-fs.target.wants/snap.mount
+ln -sf /usr/lib/systemd/system/snapper-report.timer /etc/systemd/system/timers.target.wants/snapper-report.timer
+ls -la /etc/systemd/system/display-manager.service /usr/lib/systemd/system/display-manager.service 2>&1 || true
+find /usr/lib/systemd/system -maxdepth 1 \( -name '*core*' -o -name '*writable*' -o -name '*seed*' -o -name 'gdm*' -o -name 'sddm*' \) | sort
+
+rm -f /etc/machine-id
+: >/etc/machine-id
