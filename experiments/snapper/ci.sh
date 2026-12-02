@@ -168,11 +168,24 @@ snapd_overlay() {
 # arguments. "system:slot" becomes ":slot".
 gadget_connections() {
 	unsquashfs -cat "$W/ucd-build/gadget.snap" meta/gadget.yaml >"$W/gadget.yaml"
-	python3 -I - "$W/gadget.yaml" <<'PY'
-import sys, yaml
+	# Core resolves plugs given by snap id through the store; the local
+	# snaps here have no id, so the ids are mapped to names from the models
+	# (run 46947978560: ubuntu-desktop-session's systemd-user-control was
+	# never connected, so "Failed to start unit gnome-session@ubuntu.target:
+	# ... An AppArmor policy prevents this sender").
+	python3 -I - "$W/gadget.yaml" "$UCD"/ci/*.model <<'PY'
+import re, sys, yaml
 g = yaml.safe_load(open(sys.argv[1])) or {}
+ids = {}
+for m in sys.argv[2:]:
+    head = open(m).read().split("\n\n", 1)[0]
+    for sid, name in re.findall(r"id: (\S+)\n\s+name: (\S+)", head):
+        ids[sid] = name
 def fix(x):
-    return ":" + x.split(":", 1)[1] if x.startswith("system:") else x
+    if x.startswith("system:"):
+        return ":" + x.split(":", 1)[1]
+    snap, _, rest = x.partition(":")
+    return f"{ids.get(snap, snap)}:{rest}" if rest else ids.get(snap, snap)
 for c in g.get("connections") or []:
     print(fix(c["plug"]), fix(c.get("slot", "")).strip())
 PY
