@@ -81,7 +81,7 @@ in
 
     # The driver does not stop a create_machine VM at cleanup: without the
     # crash() below the builder waits on it forever, pass or fail.
-    import time, datetime
+    import time, re
     try:
       with subtest("Published ${flavor} image boots, not to emergency mode"):
         # systemd's status lines and the serial getty's banner reach the
@@ -127,12 +127,18 @@ in
           # First let the first-boot prompt's tty1 give way to the greeter:
           # its "Username:" would match the expected text too.
           time.sleep(45)
-          try:
-            target.wait_for_text(r"${expectText}", timeout=datetime.timedelta(seconds=180))
-          finally:
-            target.screenshot("published-${flavor}")
+          # One OCR read per try, not wait_for_text: its multi-variant OCR
+          # hung for 56 minutes on niri's near-blank software-GL screen (PR #5
+          # run 46883952058) and left tesseract running.
+          deadline = time.time() + 180
+          while True:
             text = target.get_screen_text()
-            print("=== screen text\n" + text)
+            if re.search(r"${expectText}", text) or time.time() > deadline:
+              break
+            time.sleep(10)
+          target.screenshot("published-${flavor}")
+          print("=== screen text\n" + text)
+          t.assertRegex(text, r"${expectText}")
           for bad in ("emergency mode", "Timed out waiting", "Cannot open access to console", "Username: "):
             t.assertNotIn(bad, text)
     finally:
