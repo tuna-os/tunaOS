@@ -92,7 +92,8 @@ def _dm_block() -> str:
     return src[start:end]
 
 
-def _run(tmp_path: Path, manifest: dict, os_family: str, units: list[str], alias: str | None):
+def _run(tmp_path: Path, manifest: dict, os_family: str, units: list[str], alias: str | None,
+         links: dict | None = None):
     root = tmp_path / "root"
     lib = root / "usr/lib/systemd/system"
     etc = root / "etc/systemd/system"
@@ -100,6 +101,8 @@ def _run(tmp_path: Path, manifest: dict, os_family: str, units: list[str], alias
     etc.mkdir(parents=True)
     for unit in units:
         (lib / unit).write_text("[Unit]\n")
+    for link, unit in (links or {}).items():
+        (lib / link).symlink_to(unit)
     if alias:
         (etc / "display-manager.service").symlink_to(f"/usr/lib/systemd/system/{alias}")
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
@@ -169,3 +172,17 @@ def test_no_alias_yet_is_not_a_conflict(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert linked == ["lightdm.service"]
     assert Path(alias.readlink()).name == "lightdm.service"
+
+
+def test_debian_gdm_is_gdm3_under_another_name(tmp_path):
+    """Debian and Ubuntu: the gdm3 package ships gdm.service and
+    gdm3.service -> gdm.service (dpkg -c gdm3, trixie), and the alias points
+    at gdm3.service. One display manager, so the build goes on
+    (grouper:tuna, flounder:tuna, gurnard:tuna, stingray:tuna PR builds after
+    #5263 failed with "already points at gdm3.service")."""
+    manifest = {"display_manager": "gdm", "packages": {"apt": ["gdm3"]}}
+    proc, linked, alias = _run(tmp_path, manifest, "debian",
+                               ["gdm.service"], "gdm3.service",
+                               links={"gdm3.service": "gdm.service"})
+    assert proc.returncode == 0, proc.stderr
+    assert "already points at" not in proc.stderr
