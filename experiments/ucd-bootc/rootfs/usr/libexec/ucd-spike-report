@@ -1,0 +1,28 @@
+#!/bin/sh
+# Spike only: dump boot, snapd, session and AppArmor state to ttyS0, so the
+# workflow can read it from the serial log without SSH.
+exec >/dev/ttyS0 2>&1
+n=$(cat /run/ucd-spike-n 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >/run/ucd-spike-n
+echo "UCD-SPIKE-REPORT-BEGIN $n uptime=$(cut -d' ' -f1 /proc/uptime)"
+echo "--- os-release"; grep -E '^(ID|VERSION_ID|PRETTY_NAME)=' /etc/os-release
+echo "--- uname"; uname -a
+echo "--- cmdline"; cat /proc/cmdline
+echo "--- mounts / /sysroot /etc /var /snap"; findmnt -n / ; findmnt -n /sysroot; findmnt -n /etc; findmnt -n /var; findmnt -n /snap
+echo "--- system"; systemctl is-system-running
+echo "--- failed"; systemctl --failed --no-pager --no-legend
+echo "--- jobs"; systemctl list-jobs --no-pager --no-legend | head -20
+echo "--- snapd units"; systemctl is-active snapd.socket snapd.service snapd.seeded.service snapd.apparmor.service 2>&1 | tr '\n' ' '; echo
+echo "--- snap version"; snap version 2>&1 | head -5
+echo "--- snap changes"; snap changes 2>&1 | head -15
+for id in $(snap changes 2>/dev/null | awk '$2=="Error"||$2=="Doing"{print $1}' | tail -2); do
+  echo "--- snap change $id"; snap change "$id" 2>&1 | tail -25
+done
+echo "--- snap list"; snap list 2>&1 | head -40
+echo "--- snapd journal"; journalctl -b -u snapd --no-pager -o cat 2>&1 | tail -40
+echo "--- apparmor"; cat /sys/module/apparmor/parameters/enabled 2>&1; aa-status 2>&1 | head -8 || true
+echo "--- profiles"; wc -l </sys/kernel/security/apparmor/profiles 2>&1; grep -c '^snap' /sys/kernel/security/apparmor/profiles 2>&1
+echo "--- display manager"; systemctl status display-manager gdm gdm3 --no-pager 2>&1 | head -30
+echo "--- sessions"; loginctl list-sessions --no-legend 2>&1
+echo "--- session processes"; ps -eo pid,user,args | grep -E 'gnome-shell|gdm|Xwayland|plasmashell|ubuntu-desktop' | grep -v grep | head -20
+echo "--- journal errors"; journalctl -b -p err --no-pager -o short-monotonic 2>&1 | tail -40
+echo "UCD-SPIKE-REPORT-END $n"

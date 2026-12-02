@@ -1,0 +1,111 @@
+name: UCD bootc spike
+
+# Spike for tunaOS#5315: the Ubuntu Core Desktop userland (core26-desktop base
+# snap) as a bootc composefs image. Builds the image, installs it with
+# `bootc install to-disk --composefs-backend`, boots it under QEMU and keeps
+# the serial log and screenshots. Stages: experiments/ucd-bootc/ci.sh.
+#
+# Nothing here publishes: no registry push, no signing, no release,
+# `contents: read` only. The push trigger exists because a workflow that is
+# not on main cannot be dispatched; it fires only on the spike branch.
+on:
+  workflow_dispatch:
+    inputs:
+      os_id:
+        description: "os-release ID in the image (ubuntu-core keeps the base's; ubuntu makes snapd classic)"
+        required: true
+        default: ubuntu-core
+        type: choice
+        options: [ubuntu-core, ubuntu]
+      seed:
+        description: "snapd seed: none, classic (generic-classic model) or core (upstream dangerous model)"
+        required: true
+        default: none
+        type: choice
+        options: [none, classic, core]
+      boot_minutes:
+        description: "Minutes to keep the VM running"
+        required: true
+        default: "10"
+        type: string
+  push:
+    branches: [spike/ucd-bootc]
+    paths:
+      - .github/workflows/ucd-bootc-spike.yml
+      - experiments/ucd-bootc/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ucd-bootc-spike
+  cancel-in-progress: true
+
+jobs:
+  spike:
+    name: build, install, boot
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Settings
+        env:
+          IN_OS_ID: ${{ inputs.os_id }}
+          IN_SEED: ${{ inputs.seed }}
+          IN_BOOT_MINUTES: ${{ inputs.boot_minutes }}
+        run: |
+          set -euo pipefail
+          # Dispatch inputs win; a push run takes experiments/ucd-bootc/spike.env.
+          # shellcheck disable=SC1091
+          . experiments/ucd-bootc/spike.env
+          OS_ID="${IN_OS_ID:-$OS_ID}"
+          SEED="${IN_SEED:-$SEED}"
+          BOOT_MINUTES="${IN_BOOT_MINUTES:-$BOOT_MINUTES}"
+          case "$OS_ID" in ubuntu-core | ubuntu) ;; *) echo "bad OS_ID" >&2; exit 1 ;; esac
+          case "$SEED" in none | classic | core) ;; *) echo "bad SEED" >&2; exit 1 ;; esac
+          [[ "$BOOT_MINUTES" =~ ^[0-9]+$ ]] || { echo "bad BOOT_MINUTES" >&2; exit 1; }
+          {
+            echo "OS_ID=$OS_ID"
+            echo "SEED=$SEED"
+            echo "BOOT_MINUTES=$BOOT_MINUTES"
+          } | tee -a "$GITHUB_ENV" "$GITHUB_STEP_SUMMARY"
+
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools podman qemu-system-x86 ovmf openssl
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          podman --version
+          df -h /
+
+      - name: Fetch snaps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: experiments/ucd-bootc/ci.sh fetch
+
+      - name: Build the image (rootfs, initramfs, payload, lint)
+        run: experiments/ucd-bootc/ci.sh build
+
+      - name: bootc install to-disk --composefs-backend
+        run: experiments/ucd-bootc/ci.sh install
+
+      - name: Boot under QEMU
+        timeout-minutes: 70
+        run: experiments/ucd-bootc/ci.sh boot
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ucd-bootc-spike-evidence
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn

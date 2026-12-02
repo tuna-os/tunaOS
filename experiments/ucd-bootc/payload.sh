@@ -1,0 +1,51 @@
+#!/bin/bash
+# payload.sh TARGET OUT
+#
+# Collects what the core26-desktop base needs from the tools stage to be a
+# bootc image: the bootc toolchain tree, the systemd-boot EFI binaries that
+# `bootctl install --root` reads from the image, and every shared library
+# those binaries load that TARGET (the base) does not already carry.
+# Also prints what the base has and lacks, for the spike record.
+set -euo pipefail
+T="$1"
+OUT="$2"
+mkdir -p "$OUT"
+
+echo "=== base facts"
+cat "$T/etc/os-release" 2>/dev/null || cat "$T/usr/lib/os-release"
+for p in /usr/lib/systemd/systemd /usr/bin/dpkg /usr/bin/apt /usr/sbin/mkfs.ext4 /usr/sbin/mkfs.vfat \
+	/usr/sbin/sfdisk /usr/bin/bootctl /usr/sbin/useradd /usr/sbin/gdm3 /usr/sbin/sshd /usr/sbin/apparmor_parser \
+	/usr/lib/snapd/snapd /usr/bin/snap /usr/bin/skopeo /usr/lib/systemd/boot/efi; do
+	if [ -e "$T$p" ] || [ -L "$T$p" ]; then echo "has  $p"; else echo "lacks $p"; fi
+done
+for d in /lib /bin /sbin /usr/lib/modules /lib/modules /usr/lib/firmware /home /root /snap /var/lib/snapd \
+	/etc/writable /writable /etc/hostname /etc/machine-id /etc/passwd /etc/os-release /etc/fstab; do
+	printf '%-22s ' "$d"; (ls -ld "$T$d" 2>/dev/null || echo absent)
+done
+"$T/usr/lib/systemd/systemd" --version 2>/dev/null | head -1 || true
+
+echo "=== payload"
+cp -a /toolchain/. "$OUT/"
+mkdir -p "$OUT/usr/lib/systemd/boot"
+cp -a /usr/lib/systemd/boot/efi "$OUT/usr/lib/systemd/boot/"
+
+# Libraries: for each ELF in the toolchain, add each needed library the
+# base lacks (same path), so the result loads against the base.
+
+while IFS= read -r f; do
+	ldd "$f" 2>/dev/null | awk '/=> \//{print $3} /^\t\/lib/{print $1}' | while IFS= read -r lib; do
+		real="$(readlink -f "$lib")"
+		for path in "$lib" "$real"; do
+			# Merged /usr: never create a real /lib in the payload, COPY
+			# would replace the base's /lib symlink with it.
+			case "$path" in /lib/* | /lib64/*) path="/usr$path" ;; esac
+			if [ ! -e "$T$path" ] && [ ! -e "$OUT$path" ]; then
+				mkdir -p "$OUT$(dirname "$path")"
+				cp -a "$path" "$OUT$path"
+				echo "lib: $path (for $(basename "$f"))"
+			fi
+		done
+	done
+done < <(find /toolchain -type f -perm -u+x -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
+find "$OUT" -maxdepth 4 | sort | head -80
+echo "payload done"

@@ -1,0 +1,6 @@
+[Unit]
+Description=Write the spike state to the serial console
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ucd-spike-report
