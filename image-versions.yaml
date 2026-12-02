@@ -120,6 +120,29 @@ downloads:
   bootc_installer_sha256:
     x86_64: "ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b"
     aarch64: "e5e4d7f8d30f0b660fb3b1b82b1b9ede0ac8566edc523ebef96419064e91d7e3"
+  # The KDE, Niri, COSMIC and XFCE live ISOs install their installer Flatpak
+  # from the tuna-os OCI remote, whose index names one image digest per tag and
+  # architecture (tunaOS#4754). The remote has no GPG key, so live-iso/common/
+  # src/verify-installer-image-digest.sh compares the digest the index serves
+  # with these reviewed pins and fails the ISO build on a difference (the
+  # dev/E2E exception, .enable-sshd, still builds). The images are
+  # ghcr.io/tuna-os/bootc-installer:<desktop>; the values are the per-arch
+  # manifest digests from https://tunaos.org/flatpak/index/static?tag=latest,
+  # not the multi-arch index digest, so Renovate cannot bump them: update them
+  # by hand with the installer release that should ship.
+  installer_image_digest:
+    kde:
+      x86_64: "sha256:86427b63c3cd3c25d81e657df4bb9874e9ad44f5abd6195bb87cf7980ce6f290"
+      aarch64: "sha256:bdfab441e8e9635d521587f1778973fa0524d33072980a30a427cf6bc8690796"
+    niri:
+      x86_64: "sha256:749c954d93b6e5511cc9f3ece3190dcd425011e2005ef62099aaae5dff1c6e5f"
+      aarch64: "sha256:95f6d0d122b81bd2e1807ec38177ddc4ce26ef1d5d5c83c0d0a6e7c3dac85e62"
+    cosmic:
+      x86_64: "sha256:20419ece0fde675ca04d42c3ceb951662dda1fbe1c9eb06770ecfcac1c2b391a"
+      aarch64: "sha256:18e4dca2ef699ead10fbd8d7753af58b1e896aa1ad73ec01e28bb00e1dc78c26"
+    xfce:
+      x86_64: "sha256:f64327d6f26e841d378062c691b3b716a6e8479352a3a8eee9812c6dea912c63"
+      aarch64: "sha256:1f7f81ce127c7996b672972644ce56455ea05b7a6734d09a438703b00b5257e8"
   # The boot gate's harness (scripts/corral-boot-gate.sh, installed by
   # scripts/install-corral.sh). The commit of the v0.7.0 tag, the first release
   # with `vmtest --fail-marker`/`--karg` and local composefs builds. corral
