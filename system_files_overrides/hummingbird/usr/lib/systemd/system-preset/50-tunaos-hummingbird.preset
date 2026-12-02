@@ -22,3 +22,8 @@
 # A preset only affects units that are installed. The greetd flavors mask
 # gdm (greetd-system-integration.sh), and systemd ignores a masked unit.
 enable gdm.service
+# COSMIC on hummingbird uses cosmic-greeter.service (tunaos.toml). With gdm
+# named alone, first boot removed display-manager.service from
+# hummingbird:cosmic and the session stopped on a text login (run
+# 46932486281, tunaOS#5328).
+enable cosmic-greeter.service

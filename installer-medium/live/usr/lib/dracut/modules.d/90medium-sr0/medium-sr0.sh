@@ -1,14 +1,19 @@
 #!/bin/sh
-# pre-mount hook: loop-attach the CD-ROM so its partitions appear (tunaOS#4913).
+# Loop-attach the disc so that its partitions appear (tunaOS#4913, #4970).
+# Run by medium-sr0@.service in the initrd, one instance for each sr device.
 #
-# USB boots need nothing: the kernel scans the disk's partitions itself. On a
-# CD boot the medium is /dev/sr0, which gets no partition scan, so attach it
-# read-only with partition scan. btrfs seed reads (#4908) and block copies
-# (#4909) then address the same PARTUUIDs on both boots.
-if [ -e /dev/sr0 ] && ! [ -e /dev/disk/by-partuuid ]; then
-	if ! losetup -r -P -f /dev/sr0 2>/dev/null; then
-		warn "medium-sr0: cannot loop-attach /dev/sr0"
-	else
-		udevadm settle
-	fi
+# USB boots need nothing: the kernel scans the disk's partitions itself. Linux
+# scans no partitions on an sr device, so the root of a CD boot never shows up.
+# The GPT of the medium counts in blocks of 512 bytes and an sr device has
+# blocks of 2048, hence --sector-size. A disc with no GPT is left alone: the
+# drive can hold another one. The test is the result, not a read of the
+# signature: the kernel scans the partitions while losetup attaches the disc,
+# and a disc that has no partition 1 is detached again. The initrd of a GNOME
+# OS image (Brussels) has losetup but no dd, so this needs nothing else.
+dev="/dev/${1:?usage: medium-sr0.sh srN}"
+loop="$(losetup --read-only --partscan --sector-size 512 --find --show "$dev")" || exit 1
+udevadm settle
+name="${loop##*/}"
+if [ ! -e "${SYS_CLASS_BLOCK:-/sys/class/block}/${name}p1" ]; then
+	losetup --detach "$loop"
 fi
