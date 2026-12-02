@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -405,6 +406,12 @@ def test_matrix_marks_gpu_cells_for_the_virgl_path():
     # xfwl4 on Brussels needs it, LightDM/X11 bonito:xfce does not.
     assert matrix_mod.gpu_for("xfce", "brussels:xfce")
     assert not matrix_mod.gpu_for("xfce", "bonito:xfce") and not matrix_mod.gpu_for("xfce")
+    # EL10 XFCE is xfwl4 under greetd, so it needs virgl too; Fedora XFCE is X11.
+    el10 = matrix_mod.el10_variants(tomllib.load((ROOT / "tunaos.toml").open("rb")))
+    assert {"yellowfin", "albacore", "skipjack"} <= el10 and "bonito" not in el10
+    assert matrix_mod.gpu_for("xfce", "yellowfin:xfce", el10)
+    assert not matrix_mod.gpu_for("xfce", "bonito:xfce", el10)
+    assert not matrix_mod.gpu_for("gnome", "yellowfin:gnome", el10)
 
 
 def test_a_gdm_user_list_is_told_by_not_listed(monkeypatch):
