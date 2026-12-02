@@ -131,6 +131,7 @@ RUN set -eux; \
             grep -q 'libc\.so\.6' /tmp/medium-initrd.list; \
             [ -z "${add}" ] || grep -qE 'usr/lib/systemd/system/bootc-root-setup\.service$' /tmp/medium-initrd.list; \
             [ -z "${add}" ] || grep -q 'usr/lib/bootc/initramfs-setup' /tmp/medium-initrd.list; \
+            [ -z "${add}" ] || grep -q 'initrd-root-fs.target.d/10-medium-bootc.conf' /tmp/medium-initrd.list; \
             found=1; \
         done; \
         rm -f /etc/ld.so.conf.d/zz-medium-dracut.conf; \

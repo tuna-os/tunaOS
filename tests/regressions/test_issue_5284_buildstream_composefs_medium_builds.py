@@ -25,6 +25,9 @@ tromso's published image has no bootc-root-setup.service (only the
 initramfs-setup binary), so the module put no unit in the initramfs (run
 46837591854). The step installs a copy of bootc's unit when the image has
 none, and the check matches the unit's own path, not its drop-in directory.
+With the unit inside, systemd still never started it (run 46854600406): the
+module's link into initrd-root-fs.target did not take effect. A drop-in of
+the medium makes that target want the unit.
 
 Falsification: behavioural for the squash. The test runs the real
 build-live-image.sh with a podman stub on PATH and reads the arguments it
@@ -32,7 +35,7 @@ received. Drop SQUASH from the podman command (or the sibling test in the
 resolver) and the tromso:kde and brussels:xfce cases fail. Squash every cell
 and the grouper:gnome and albacore:gnome cases fail. Structural for the dracut
 step. Revert the Containerfile.live change and the order, libc, bootc module
-and bootc unit checks fail.
+bootc unit and target drop-in checks fail.
 """
 
 from __future__ import annotations
@@ -137,3 +140,17 @@ def test_an_image_without_the_bootc_unit_gets_a_copy() -> None:
     unit = (MEDIUM / "live/usr/share/medium-live/bootc-root-setup.service").read_text()
     assert "ExecStart=/usr/lib/bootc/initramfs-setup setup-root" in unit
     assert re.search(r"^ConditionKernelCommandLine=\|?composefs$", unit, re.M), "it must run only on a composefs boot"
+
+
+def test_initrd_root_fs_target_wants_the_bootc_unit() -> None:
+    import configparser
+
+    dropin = MEDIUM / "live/usr/lib/systemd/system/initrd-root-fs.target.d/10-medium-bootc.conf"
+    cfg = configparser.ConfigParser(strict=False)
+    cfg.read_string(dropin.read_text())
+    assert "bootc-root-setup.service" in cfg["Unit"]["Wants"].split()
+    conf = (MEDIUM / "live/usr/lib/dracut/dracut.conf.d/60-medium-live.conf").read_text()
+    assert "/usr/lib/systemd/system/initrd-root-fs.target.d/10-medium-bootc.conf" in conf, (
+        "dracut must put the drop-in in the initramfs"
+    )
+    assert "grep -q 'initrd-root-fs.target.d/10-medium-bootc.conf' /tmp/medium-initrd.list" in _dracut_run()
