@@ -251,11 +251,35 @@ jobs:
             echo "dest=$(bash scripts/publish-destination.sh)/installer" >> "$GITHUB_OUTPUT"
           fi
 
+      # The us-west-2 Ubuntu mirror served one package per 2-20 s on
+      # 2026-12-01, and Prepare host hit its 25 min timeout before the test
+      # began (runs 46714406289 twice, 46703632252: bonito:cosmic,
+      # hummingbird:gnome, skipjack:kde). Keep the .deb files between runs, in
+      # a directory the runner user owns so actions/cache can read and write it.
+      - name: Select host apt cache
+        id: host_apt
+        run: |
+          echo "week=$(date +%Y-W%V)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$HOME/apt-archives/partial"
+
+      - name: Restore host apt cache
+        id: host_apt_restore
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/apt-archives/*.deb
+          key: apt-image-installer-${{ runner.os }}-${{ runner.arch }}-${{ steps.host_apt.outputs.week }}
+          restore-keys: |
+            apt-image-installer-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Prepare host
         timeout-minutes: 25
         run: |
           set -euo pipefail
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          # Every apt-get below reads and fills the cache restored above.
+          printf '%s\n' "Dir::Cache::archives \"$HOME/apt-archives\";" \
+            'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' \
+            | sudo tee /etc/apt/apt.conf.d/90image-installer-cache >/dev/null
           sudo apt-get update
           # wl-clipboard: run_e2e.py copies wl-paste into a live guest that has
           # none, to read the copied recovery key (bonito:cosmic).
@@ -283,6 +307,15 @@ jobs:
           fi
           [[ ! -e /dev/dri/renderD128 ]] || sudo chmod a+rw /dev/dri/renderD128
           df -h / /mnt
+
+      - name: Save host apt cache
+        if: steps.host_apt_restore.outputs.cache-hit != 'true'
+        # Parallel cells race for the same key; one save wins, the rest fail.
+        continue-on-error: true
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.host_apt_restore.outputs.cache-primary-key }}
 
       - name: Record GPU/DRM capability
         timeout-minutes: 5
