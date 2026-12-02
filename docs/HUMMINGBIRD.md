@@ -143,6 +143,68 @@ Until then, the Gate stops the publication of the empty image. The status
 page must report that as red. It must not report it as untested (see
 `docs/ci-troubleshooting/failure-catalog.md` row 44).
 
+### COSMIC reads utah-packages as a gap filler (measured 2026-12-01)
+
+`hummingbird:cosmic` failed every scheduled build from September to
+December 2026 (latest job 140875516538). The dnf solve in
+`install-desktop.sh cosmic` found no provider for these packages:
+
+| missing from `tunaos-hummingbird` | needed by |
+|---|---|
+| `libvorbis` (`libvorbis.so.0`, `libvorbisenc.so.2`) | `libsndfile` → `pipewire-libs` → `cosmic-settings-daemon`, `xdg-desktop-portal-cosmic` |
+| `libreport-filesystem` | `mdadm` → `udisks2` → `gvfs` → `cosmic-files` |
+| `fprintd` | `cosmic-greeter` |
+
+`utah-packages` has all three. The cosmic hummingbird section now reads it at
+priority 6, below `tunaos-hummingbird` (5).
+
+The order is important. At
+priority 4, the `mesa-vulkan-drivers` and `libdisplay-info` 0.4 packages from
+utah replace the packages from `tunaos-hummingbird`. Then `cosmic-comp` 1.4.0
+cannot get `libdisplay-info.so.3`, and the solve fails again. With
+`dnf install --assumeno` in the pinned base, the cosmic list resolves to 451
+packages, and 67 of them come from utah. `cosmic-edit` and `cosmic-store` are
+in no repository. They are optional.
+
+The contract script gives cosmic on hummingbird no waiver. It needs `ffmpeg`
+and `libgstlibav.so`. Each `ffmpeg-free` and `libavutil-free` build in
+`tunaos-hummingbird` needs `libm.so.6(GLIBC_2.44)`, and the base has glibc
+2.43. utah has `ffmpeg-free` 9.0.1 and `gstreamer1-plugin-libav` 1.28.6 for this
+base. The `install-hummingbird-utah-codecs` operation installs them before the
+main transaction, with the `tunaos-hummingbird` builds excluded.
+
+The operation also names
+`libjxl`. The `glycin-loaders` package in `tunaos-hummingbird` provides
+`libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
+`libavcodec-free`, and `ffmpeg` cannot start without it.
+
+The cosmic section sets
+`display_manager = "cosmic-greeter"`. Plain `greetd` keeps its own
+`config.toml`, which starts the `agreety` text prompt.
+
+The `cosmic-hummingbird` stage in `Containerfile.el10` mounts utah.
+`scripts/build-image-inner.sh` selects that stage for hummingbird only. The
+other cosmic builds do not pull the image. `hummingbird:cosmic` is a PR canary
+cell in `tuna-pr-images.yml`, so a change that breaks the solve shows before
+the merge.
+
+### KDE, niri and Xfce do not resolve (measured 2026-12-01)
+
+The same measurement, with `tunaos-hummingbird` and utah at priority 4 and 6:
+
+| desktop | what no loaded repository provides |
+|---|---|
+| kde | `libgps.so.32` (gpsd) for `plasma5support`; `libm.so.6(GLIBC_2.44)` for `libavutil-free`, through `qt6-qtmultimedia`. The base has glibc 2.43 |
+| niri | `libgps.so.32` and `libjsoncpp.so.26` for `waybar`; `libgranite.so.6` for `SwayNotificationCenter`; the `dms`, `dms-cli`, `dms-greeter`, `quickshell-git` and `papirus-icon-theme` packages |
+| xfce | `xfdesktop`, `xfce4-settings`, `thunar`, `xfce4-notifyd`, `xfce4-power-manager`, `lightdm` |
+
+These are not flavors in `tunaos.toml`. A flavor that cannot resolve fails
+each nightly. Then `build_artifacts_s2` skips each ISO in the stage
+(tuna-os/tunaOS#2059). Add each flavor with a `packages.hummingbird` section
+when tuna-os/tunaos-packages or utah-packages publishes the missing builds.
+The test `tests/regressions/test_issue_2513_hummingbird_cosmic_resolves_with_utah.py`
+stops a flavor that has no such section.
+
 ### First boot disables gdm (measured 2026-11-16)
 
 With the GNOME closure present, `hummingbird:tuna` still failed its Gate (run
