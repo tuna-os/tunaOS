@@ -72,20 +72,35 @@ jobs:
       - name: Build image
         run: nix build -L ".#${{ matrix.flavor }}-image" -o image
 
+      # The tests run through their drivers, outside the Nix sandbox, so the
+      # screenshots and logs survive a failure and are uploaded for review.
+      # (A failed `nix build` of a VM test discards its output directory.)
       - name: Boot the published image (VM, no instrumentation)
-        run: nix build -L ".#checks.x86_64-linux.${{ matrix.flavor }}-published-boot" -o published-result
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          nix build -L ".#checks.x86_64-linux.${FLAVOR}-published-boot.driver" -o published-driver
+          mkdir -p evidence/published
+          ./published-driver/bin/nixos-test-driver --output-dir evidence/published 2>&1 | tee evidence/published/log.txt
+          exit "${PIPESTATUS[0]}"
 
       - name: Install, boot and check (VM, instrumented)
-        run: nix build -L ".#checks.x86_64-linux.${{ matrix.flavor }}-install-boot" -o test-result
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          nix build -L ".#checks.x86_64-linux.${FLAVOR}-install-boot.driver" -o install-driver
+          mkdir -p evidence/install
+          ./install-driver/bin/nixos-test-driver --output-dir evidence/install 2>&1 | tee evidence/install/log.txt
+          exit "${PIPESTATUS[0]}"
 
-      - name: Upload screenshots
+      - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screenshots-${{ matrix.flavor }}
+          name: evidence-${{ matrix.flavor }}
           path: |
-            published-result/*.png
-            test-result/*.png
+            evidence/**/*.png
+            evidence/**/log.txt
           if-no-files-found: ignore
 
       - name: Push
