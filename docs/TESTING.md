@@ -66,9 +66,9 @@ paths keep **all eleven admitted `:tuna` cells**. Missing base history or
 unreadable config also keeps the full matrix. Shared changes never select
 only representative cells.
 
-The four family canaries stay independent of this subset: `albacore:gnome`,
-`bonito:kde`, `marlin:cosmic`, and `flounder:xfce`.
-All four run on the existing `Containerfile*`, `build_scripts/`, or `tunaos.toml` inputs. They keep the
+The five family canaries stay independent of this subset: `albacore:gnome`,
+`bonito:kde`, `marlin:cosmic`, `flounder:xfce` and `hummingbird:cosmic`.
+All five run on the existing `Containerfile*`, `build_scripts/`, or `tunaos.toml` inputs. They keep the
 same desktop contract and boot checks. PR jobs do not log in or push.
 They get no publication secrets. Regression coverage lives in
 `tests/test_pr_canary_cells.py` and `tests/test_tuna_admission.py`.

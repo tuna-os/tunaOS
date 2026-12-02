@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Render the BuildStream image family in the README image matrix. These
+# Render the sibling image family in the README image matrix. These
 # independent bootc projects are products, not package sources, and remain
 # outside the distro × desktop cell totals and their green criteria.
 #
@@ -34,7 +34,7 @@ if ((count == 0)); then
 fi
 
 echo
-echo "**BuildStream image family.** These TunaOS products use independent BuildStream projects and release pipelines. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than ${sla} days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build."
+echo "**Sibling image family.** These TunaOS products use independent projects and release pipelines: BuildStream, or Nix for Icefish. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than ${sla} days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build."
 echo
 echo '| Brand | Image or target | Project | Desktop | Availability | Latest main build |'
 echo '| :--- | :--- | :--- | :--- | :--- | :--- |'
