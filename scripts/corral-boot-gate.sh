@@ -108,7 +108,10 @@ trap '"$CORRAL" delete "$NAME" -f >/dev/null 2>&1 || true' EXIT
 
 # Kernel arguments as in just/qcow2-build.just. Corral puts
 # console=ttyS0,115200n8 first; naming ttyS0 again after tty0 keeps it the
-# primary console, where systemd and the base contract write.
+# primary console, where systemd and the base contract write. tunaos.e2e
+# starts tunaos-e2e-runtime-checks.service, which prints the
+# TUNAOS_INSTALL_CHECKS_* block read below; without it the image skips the
+# checks, as on a user's boot (tunaOS#5193).
 rc=0
 GDM_LOGIN_CHECK="${TUNAOS_GDM_LOGIN_CHECK:-0}"
 case "$GDM_LOGIN_CHECK" in
@@ -127,6 +130,7 @@ VMTEST_ARGS=(vmtest "$NAME"
 	--karg systemd.journald.forward_to_console=1
 	--karg systemd.unit=graphical.target
 	--karg tunaos.countme=0
+	--karg tunaos.e2e
 	--ready-marker "$READY"
 	--fail-marker "$FAIL"
 	--timeout "${TIMEOUT}s"
@@ -261,6 +265,16 @@ if [[ "$rc" -eq 0 ]]; then
 	fi
 fi
 
+# An image with tunaos-e2e-runtime-checks.service says so on its contract
+# marker (e2e_checks=installed), and the unit runs on this boot because of
+# --karg tunaos.e2e. Give it the time iso-e2e.sh gives it to report.
+if [[ "$rc" -eq 0 ]] && grep -qE 'TUNAOS_DESKTOP_CONTRACT_OK .*e2e_checks=installed' "$SERIAL" 2>/dev/null; then
+	deadline=$(($(date +%s) + ${INSTALL_CHECKS_WAIT:-90}))
+	until grep -q 'TUNAOS_INSTALL_CHECKS_RESULT' "$SERIAL" 2>/dev/null || (($(date +%s) >= deadline)); do
+		sleep 3
+	done
+fi
+
 cp -f "$SERIAL" "${OUT}/serial.log" 2>/dev/null || true
 # The verdict is read off the console; a pass with no console to show for it
 # is not evidence of anything.
@@ -272,10 +286,16 @@ for f in ready.png failure.png timelapse.webm; do
 	[[ -f "${OUT}/corral/${f}" ]] && cp -f "${OUT}/corral/${f}" "${OUT}/${f}"
 done
 
-# Installed-system TAP checks are advisory here, as in iso-e2e.sh.
+# Installed-system TAP checks are advisory here, as in iso-e2e.sh: a failed
+# check does not fail the gate. A missing block on an image that has the
+# checks unit does: tunaos.e2e did not reach the guest, so the checks went
+# dark (tunaOS#5193).
 if grep -q 'TUNAOS_INSTALL_CHECKS_RESULT' "${OUT}/serial.log" 2>/dev/null; then
 	echo "==> Installed-system TAP checks (from serial console):"
 	sed -n '/TUNAOS_INSTALL_CHECKS_BEGIN/,/TUNAOS_INSTALL_CHECKS_RESULT/p' "${OUT}/serial.log" | tr -d '\r'
+elif [[ "$rc" -eq 0 ]] && grep -qE 'TUNAOS_DESKTOP_CONTRACT_OK .*e2e_checks=installed' "${OUT}/serial.log" 2>/dev/null; then
+	echo "ERROR: the image has tunaos-e2e-runtime-checks.service (e2e_checks=installed), but no TUNAOS_INSTALL_CHECKS_RESULT reached the serial console; did --karg tunaos.e2e reach the boot entry?" >&2
+	rc=1
 fi
 
 if [[ "$rc" -ne 0 && -s "${OUT}/serial.log" ]]; then

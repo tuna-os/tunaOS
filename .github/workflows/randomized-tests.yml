@@ -58,6 +58,19 @@ jobs:
           brew install bats-core just
           pip3 install pytest pillow requests pyyaml --break-system-packages 2>/dev/null || pip3 install pytest pillow requests pyyaml --user
 
+      - name: Install verified lint tools
+        # `just test-random` depends on _check_lint_tool_versions, which fails
+        # unless the pinned actionlint/shellcheck/shfmt lead PATH. The runner
+        # image ships older shellcheck and no actionlint/shfmt (same install
+        # as lint.yml).
+        run: |
+          set -euo pipefail
+          bin_dir="$RUNNER_TEMP/lint-tools"
+          python3 scripts/lint_tools.py install --bin-dir "$bin_dir"
+          export PATH="$bin_dir:$PATH"
+          python3 scripts/lint_tools.py verify
+          echo "$bin_dir" >> "$GITHUB_PATH"
+
       - name: Draw the seed
         id: seed
         env:
