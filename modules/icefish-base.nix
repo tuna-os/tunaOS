@@ -158,7 +158,9 @@ in
           exit 0
         fi
         chvt 1 || true
-        clear
+        # Clear the screen. (clear(1) is ncurses, not on this unit's path:
+        # under set -e the missing command ended the unit before the prompt.)
+        printf '\033[H\033[2J'
         printf '\n  Welcome to Icefish.\n\n  Create your account. It can use sudo.\n\n'
         while :; do
           read -r -p "  Username: " user
