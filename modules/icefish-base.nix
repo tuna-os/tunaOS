@@ -117,7 +117,9 @@ in
     # regreet only log in. Without this, a fresh install had no way in.
     # On the first boot with no regular user, ask on tty1 for an account
     # (in wheel, so it can use sudo) before the display manager starts.
-    networking.hostName = lib.mkDefault "icefish";
+    # Below mkDefault: the NixOS test framework sets the node name with
+    # mkDefault, and anyone's own flake should win too.
+    networking.hostName = lib.mkOverride 1100 "icefish";
     systemd.services.icefish-firstboot = {
       description = "Create the first user account";
       wantedBy = [ "multi-user.target" ];
