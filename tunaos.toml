@@ -1486,6 +1486,7 @@ build_qcow2 = false
 # Promotion to a cron lane needs the capacity note the gate asks for.
 [variants.wahoo]
 emoji = "🎏"
+schedule = "20 1 * * 6"
 codename = "Acanthocybium solandri"
 branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", homage = "Fedora's deep blue", plymouth = "carp-streamer" }
 upstream_track = "experimental"
@@ -2546,6 +2547,7 @@ build_iso = true
 # the same reason (VARIANT-LIFECYCLE.md admission record).
 [variants.stingray]
 emoji = "🐟"
+schedule = "50 1 * * 0"
 codename = "Dasyatis pastinaca"
 branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu interim", homage = "Ubuntu orange", plymouth = "tunaos" }
 upstream_track = "rolling"
