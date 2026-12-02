@@ -32,6 +32,7 @@ SIMULATED = (
 
 EXCLUDED = {
     "actions-security.yml": "read-only lockfile and zizmor checks; no secret or write path",
+    "build-icefish.yml": "builds multi-gigabyte NixOS images and boots them under KVM; Push and Sign are guarded off on pull_request",
     "check-download-checksums.yml": "read-only download verification; no secret or write path",
     "corral-boot-gate.yml": "boots two multi-gigabyte published images under KVM",
     "gnome-setup-series.yml": "read-only Rust build of the gnome-setup patch series in a container; no secret or write path",

@@ -1,0 +1,181 @@
+"""Icefish is an in-tree sibling: icefish/, the root flake.nix and build-icefish.yml.
+
+The flavor list has one source, the icefish record of tunaos.toml. The flake
+reads it at evaluation and the workflow reads it in its resolve job. These
+tests hold the two readers, the schema of an in-tree sibling, and the
+knowledge the workflow carries over from tuna-os/icefish.
+"""
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/build-icefish.yml"
+FLAKE = ROOT / "flake.nix"
+RESOLVER = ROOT / "scripts/icefish-flavors.py"
+SPEC = importlib.util.spec_from_file_location("icefish_config_under_test", ROOT / "scripts/lib/tunaos_config.py")
+config = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(config)
+
+
+def record(document=None) -> dict:
+    document = document or config.load()
+    return next(s for s in document["sibling_images"] if s["id"] == "icefish")
+
+
+def workflow() -> dict:
+    return yaml.safe_load(WORKFLOW.read_text())
+
+
+def triggers() -> dict:
+    doc = workflow()
+    return doc.get("on", doc.get(True))
+
+
+def steps_text(job: str) -> str:
+    return "\n".join(str(step.get("run", "")) for step in workflow()["jobs"][job]["steps"])
+
+
+# ── the record and the schema ──────────────────────────────────────────────
+
+
+def test_icefish_is_built_in_this_repository():
+    icefish = record()
+    assert "repo" not in icefish
+    assert (ROOT / icefish["path"]).is_dir()
+    assert (ROOT / ".github/workflows" / icefish["workflow"]) == WORKFLOW
+
+
+@pytest.mark.parametrize("change", [
+    {"repo": "tuna-os/icefish"},            # both repo and path
+    {"path": None},                         # neither
+    {"path": "../icefish"},
+    {"path": "/icefish"},
+    {"path": "icefish/../.."},
+])
+def test_an_in_tree_sibling_needs_exactly_one_relative_path(change):
+    document = config.load()
+    icefish = record(document)
+    for key, value in change.items():
+        if value is None:
+            icefish.pop(key)
+        else:
+            icefish[key] = value
+    with pytest.raises(config.ConfigError):
+        config.validate(document)
+
+
+# ── one flavor list ────────────────────────────────────────────────────────
+
+
+def resolved(root: Path = ROOT) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(RESOLVER), "--root", str(root)],
+                          capture_output=True, text=True)
+
+
+def test_the_resolver_prints_base_then_the_lowercased_desktops():
+    proc = resolved()
+    assert proc.returncode == 0, proc.stderr
+    flavors = json.loads(proc.stdout)
+    assert flavors == ["base"] + [d.lower() for d in record()["desktops"]]
+
+
+def test_the_resolver_follows_a_desktop_added_to_the_record(tmp_path):
+    source = (ROOT / "tunaos.toml").read_text()
+    head, sep, tail = source.partition('id = "icefish"')
+    tail = re.sub(r'^desktops = \[', 'desktops = ["Pantheon", ', tail, count=1, flags=re.M)
+    (tmp_path / "tunaos.toml").write_text(head + sep + tail)
+    proc = resolved(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)[:2] == ["base", "pantheon"]
+
+
+def test_every_declared_desktop_has_a_module_and_a_flake_entry():
+    flake = FLAKE.read_text()
+    known = flake[flake.index("known = {"):flake.index("# base, then the desktops")]
+    for desktop in record()["desktops"]:
+        name = desktop.lower()
+        assert (ROOT / "icefish/modules/desktops" / f"{name}.nix").is_file(), name
+        assert re.search(rf"^\s+{name} = \{{", known, re.M), f"flake.nix known has no {name}"
+
+
+def test_the_flake_reads_the_record_from_tunaos_toml():
+    flake = FLAKE.read_text()
+    assert "builtins.readFile ./tunaos.toml" in flake
+    assert '"icefish"' in flake and "record.desktops" in flake
+    # The installer pins are this tree's, not a second copy in flake inputs.
+    assert "medium.fisherman_ref" in flake
+    assert "installer-medium/frontends/gnome-setup/PIN" in flake
+    inputs = flake[flake.index("inputs = {"):flake.index("outputs =")]
+    assert "tuna-os/tunaOS" not in inputs and "tuna-os/installer" not in inputs
+
+
+def test_derivations_read_filtered_sources_not_the_whole_tree():
+    flake = FLAKE.read_text()
+    assert "lib.fileset.toSource" in flake
+    # Every Icefish file the outputs name comes from the filtered source.
+    assert not re.search(r'(?<![\w/])\./(modules|pkgs|tests|patches)/', flake)
+
+
+# ── the workflow ───────────────────────────────────────────────────────────
+
+
+def test_the_matrix_comes_from_the_resolve_job():
+    jobs = workflow()["jobs"]
+    assert "scripts/icefish-flavors.py" in steps_text("resolve")
+    assert jobs["build"]["strategy"]["matrix"]["flavor"] == "${{ fromJSON(needs.resolve.outputs.flavors) }}"
+    assert "needs.resolve.outputs.flavors" in str(jobs["eval"]["steps"])
+
+
+def test_the_workflow_runs_on_its_inputs_nightly_and_on_dispatch():
+    on = triggers()
+    assert on["schedule"] and "workflow_dispatch" in on
+    for event in ("push", "pull_request"):
+        paths = on[event]["paths"]
+        for needed in ("icefish/**", "flake.nix", "flake.lock", "tunaos.toml",
+                       "installer-medium/**", ".github/workflows/build-icefish.yml"):
+            assert needed in paths, f"{event} paths miss {needed}"
+
+
+def test_the_image_name_follows_the_repository_owner():
+    assert workflow()["env"]["IMAGE"] == "ghcr.io/${{ github.repository_owner }}/icefish"
+    assert "ghcr.io/tuna-os" not in WORKFLOW.read_text()
+
+
+def test_the_vm_tests_keep_their_disks_on_runner_temp():
+    text = steps_text("build")
+    assert text.count('export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"') == 2
+
+
+def test_only_main_pushes_and_signs():
+    for step in workflow()["jobs"]["build"]["steps"]:
+        if step.get("name") in ("Push", "Sign") or "cosign-installer" in str(step.get("uses", "")):
+            condition = step["if"]
+            assert "github.ref == 'refs/heads/main'" in condition
+            assert "github.event_name != 'pull_request'" in condition
+            assert "matrix.flavor != 'niri'" in condition
+
+
+def test_the_gpu_job_never_runs_pull_request_code_and_survives_other_flavors():
+    job = workflow()["jobs"]["niri-gpu"]
+    assert job["runs-on"] == "tuna-iso-gpu"
+    condition = " ".join(job["if"].split())
+    assert "!cancelled()" in condition
+    assert "github.event_name != 'pull_request'" in condition
+    run = steps_text("niri-gpu")
+    command = "\n".join(line for line in run.splitlines() if not line.lstrip().startswith("#"))
+    assert "icefish/ci/niri-gpu.sh" in command and (ROOT / "icefish/ci/niri-gpu.sh").is_file()
+    # --privileged makes crun mount a new sysfs, which the runner pod forbids.
+    assert "--privileged" not in command
+    for flag in ("--cap-add=all", "--network host", "seccomp=unconfined"):
+        assert flag in command, flag
