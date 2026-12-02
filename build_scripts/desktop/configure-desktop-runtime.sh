@@ -205,7 +205,7 @@ fi
 
 # Every desktop family ships an explicit runtime contract plus the
 # snosi-derived installed-system TAP checks (harvested from the serial
-# console by scripts/iso-e2e.sh; the checks ExecStart is non-fatal).
+# console by scripts/iso-e2e.sh; their unit runs only under the E2E harness).
 case "$desktop" in
 gnome | kde | niri | cosmic | xfce | pantheon)
 	# ── Flatpak baseline, BEFORE the contract that asserts it ─────────────
@@ -243,8 +243,6 @@ gnome | kde | niri | cosmic | xfce | pantheon)
 	/run/context/build_scripts/checks/verify-desktop-experience.sh "$desktop"
 	install -Dm0755 /run/context/build_scripts/checks/verify-desktop-experience.sh \
 		/usr/libexec/tunaos/verify-desktop-experience
-	install -Dm0755 /run/context/build_scripts/checks/e2e-runtime-checks.sh \
-		/usr/libexec/tunaos/e2e-runtime-checks
 
 	# Branding contract — common to every desktop, plus per-desktop surfaces.
 	# Build-time run here; the boot-time run is tunaos-branding-contract.service
@@ -322,7 +320,6 @@ Wants=display-manager.service
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${desktop} --runtime
-ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks ${desktop}
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=90
@@ -332,5 +329,8 @@ WantedBy=graphical.target
 EOF
 	systemctl enable tunaos-desktop-contract.service
 	/run/context/build_scripts/install-branding-contract.sh --desktop "$desktop"
+	# The installed-system TAP checks: their own unit, E2E harness only
+	# (tunaOS#5193).
+	/run/context/build_scripts/install-e2e-runtime-checks.sh "$desktop"
 	;;
 esac

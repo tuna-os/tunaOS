@@ -16,20 +16,16 @@ See [`VISION.md`](VISION.md) for the project philosophy.
 
 ### The Manifest System
 
-**YAML manifests** in `manifests/desktops/` define each desktop environment:
+**Desktop profiles** are `[desktops.<name>]` tables in `tunaos.toml`. A profile
+holds the packages for each package manager, COPRs and PPAs, version locks and
+`after_install` hooks. A per-distro profile such as `kde-arch` (pacman bases) or
+`kde-debian` (Debian, not Ubuntu) replaces the generic `kde` profile on that base.
 
-```
-manifests/desktops/
-├── gnome.yaml   — packages, COPRs, version locks, post-install hooks
-├── kde.yaml
-├── cosmic.yaml
-├── niri.yaml
-├── xfce.yaml
-├── kde-arch.yaml    — Arch/CachyOS variant (pacman)
-└── kde-debian.yaml  — Debian variant (apt)
-```
+`python3 scripts/config.py generate` writes each profile to
+`manifests/desktops/<name>.yaml`. Git ignores these files.
+Edit `tunaos.toml`, not the YAML.
 
-The generic installer `build_scripts/desktop/install-desktop.sh` reads a manifest and installs the desktop. One script, all desktops, all OS families.
+The generic installer `build_scripts/desktop/install-desktop.sh` reads the generated manifest and installs the desktop. One script, all desktops, all OS families.
 
 ### Key Scripts
 
@@ -164,10 +160,12 @@ Production images ship sshd disabled (`40-services.sh` turns it off unless
 gate, the smoke checks and the installer GUI checks only ever ran against dev
 ISOs. A published ISO could regress in any of those ways, and nobody saw it.
 
-Use `--published` to check an artifact as shipped:
+Use `--published` to check an artifact as shipped. `download.tunaos.org` has no
+ISOs: build one from the GHCR image with the same engine iso.tunaos.org uses
+(tacklebox `cmd/purebuild`):
 
 ```bash
-curl -fsSLO https://download.tunaos.org/live-isos/<variant>[-<group>]-latest.iso
+purebuild --image tuna-os/<variant>:<flavor> --platform linux/amd64 --out <file>.iso
 sudo -E ./scripts/iso-e2e.sh ./<file>.iso --published --output out --memory 4096
 ```
 
