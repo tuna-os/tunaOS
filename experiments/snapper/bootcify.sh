@@ -52,6 +52,11 @@ grep -E '^/writable/system-data/' /etc/fstab | while read -r src dst _rest; do
 	fi
 done
 printf '# bootc: / is composefs, /etc and /var are writable. No Core writable-paths.\n' >/etc/fstab
+# /writable is Core's data partition mount point. snap-confine treats a
+# /writable it finds as that mount and fails on a plain directory (run
+# 46933323559: "cannot perform operation: mount --make-rprivate
+# /var/lib/snapd/hostfs/writable: Invalid argument").
+rm -rf /writable
 # The base's tmpfiles copy the factory tree to /writable at boot (read-only
 # here: run 46890788969 "Failed to copy files to /writable/system-data/etc/ssh:
 # Read-only file system"). Done above at build time instead.
