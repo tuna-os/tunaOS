@@ -172,9 +172,9 @@ run_session_entry() {
   fi
   local block
   block="$(awk '/^_xfce_wl_compositor=""/{f=1} /^# The greetd config, gtkgreet/{f=0} f' \
-    "${REPO_ROOT}/build_scripts/desktop/xfce-greeter.sh" | sed "s|/usr/share/wayland-sessions|${root}/wayland-sessions|g")"
+    "${REPO_ROOT}/build_scripts/desktop/xfce-greeter.sh" | sed -e "s|/usr/share/wayland-sessions|${root}/wayland-sessions|g" -e "s|/usr/libexec/tunaos|${root}/libexec|g")"
   PATH="${root}/bin:/usr/bin:/bin" IS_FEDORA=false bash -c "$block"
-  grep -h '^Exec=' "${root}/wayland-sessions/"*.desktop
+  grep -h '^Exec=' "${root}/wayland-sessions/"*.desktop | sed "s|${root}/libexec|/usr/libexec/tunaos|"
 }
 
 # Falsification: delete the compositor pinning from xfce-greeter.sh and the
@@ -183,7 +183,7 @@ run_session_entry() {
 @test "the packaged EL10 XFCE Wayland session names xfwl4 so startxfce4 does not look for labwc" {
   run run_session_entry "xfwl4" "startxfce4 --wayland"
   [ "$status" -eq 0 ]
-  [ "$output" = "Exec=startxfce4 --wayland xfwl4" ]
+  [ "$output" = "Exec=/usr/libexec/tunaos/xfce-wayland-session xfwl4" ]
 }
 
 @test "a session entry that already names its compositor is left alone" {
@@ -195,7 +195,30 @@ run_session_entry() {
 @test "the fallback session entry written when nothing is packaged names the compositor too" {
   run run_session_entry "xfwl4"
   [ "$status" -eq 0 ]
-  [ "$output" = "Exec=startxfce4 --wayland xfwl4" ]
+  [ "$output" = "Exec=/usr/libexec/tunaos/xfce-wayland-session xfwl4" ]
+}
+
+# tunaOS#5281: startxfce4 --wayland wraps the compositor in dbus-run-session.
+@test "the installed session entry runs a launcher that uses the user bus, not dbus-run-session" {
+  run run_session_entry "xfwl4" "startxfce4 --wayland"
+  [ "$status" -eq 0 ]
+  launcher="${BATS_TEST_TMPDIR}/session-${BATS_TEST_NUMBER}/libexec/xfce-wayland-session"
+  [ -x "$launcher" ]
+  run grep -E '^[^#]*(dbus-run-session|dbus-launch)' "$launcher"
+  [ "$status" -ne 0 ]
+  grep -q 'DBUS_SESSION_BUS_ADDRESS="unix:path=${bus}"' "$launcher"
+  grep -q 'XFCE4_SESSION_COMPOSITOR="\$\*"' "$launcher"
+}
+
+@test "the session launcher hands the compositor to the xinitrc on the user bus" {
+  run_session_entry "xfwl4" "startxfce4 --wayland" >/dev/null
+  root="${BATS_TEST_TMPDIR}/session-${BATS_TEST_NUMBER}"
+  mkdir -p "${root}/run"
+  printf '#!/bin/sh\necho "$DBUS_SESSION_BUS_ADDRESS|$XFCE4_SESSION_COMPOSITOR"\n' >"${root}/xinitrc"
+  python3 -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])" "${root}/run/bus"
+  run env XDG_RUNTIME_DIR="${root}/run" XFCE_WAYLAND_XINITRC="${root}/xinitrc" "${root}/libexec/xfce-wayland-session" xfwl4
+  [ "$status" -eq 0 ]
+  [ "$output" = "unix:path=${root}/run/bus|xfwl4" ]
 }
 
 # Falsification: remove the xfwl4 branch from xfce_greetd_greeter_contract and the

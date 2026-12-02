@@ -62,7 +62,48 @@ for _xfce_wl_candidate in xfwl4 labwc wayfire; do
 		break
 	fi
 done
-_xfce_wl_exec="startxfce4 --wayland${_xfce_wl_compositor:+ ${_xfce_wl_compositor}}"
+# `startxfce4 --wayland` wraps the compositor in `dbus-run-session`, whether or
+# not a session bus exists, so the desktop runs on a private dbus-daemon
+# (tunaOS#5281, xfce4-session-4.21.0-1.el10 /usr/bin/startxfce4). On EL10 that
+# daemon runs as unconfined_dbusd_t and SELinux denies its exec of
+# at-spi-bus-launcher (invalid context unconfined_r:gnome_atspi_t), so
+# org.a11y.Bus cannot start (tunaOS#5269). The launcher below sets what
+# startxfce4 sets and runs the XFCE xinitrc on the user bus, as GNOME and KDE do.
+_xfce_wl_launcher=/usr/libexec/tunaos/xfce-wayland-session
+if [[ -n "${_xfce_wl_compositor}" ]]; then
+	install -Dm0755 /dev/stdin "${_xfce_wl_launcher}" <<'XFCE_SESSION_EOF'
+#!/usr/bin/sh
+# Usage: xfce-wayland-session COMPOSITOR [ARGS...]
+# XFCE Wayland session on the user bus (tunaOS#5281). Without a user bus it
+# falls back to startxfce4, so a login is never lost to this wrapper.
+set -eu
+[ "$#" -gt 0 ] || { echo "xfce-wayland-session: usage: COMPOSITOR [ARGS...]" >&2; exit 2; }
+XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+bus="${XDG_RUNTIME_DIR}/bus"
+xinitrc="${XFCE_WAYLAND_XINITRC:-/etc/xdg/xfce4/xinitrc}"
+if [ ! -S "${bus}" ] || [ ! -r "${xinitrc}" ]; then
+	echo "xfce-wayland-session: no user bus or xinitrc, using startxfce4" >&2
+	exec startxfce4 --wayland "$@"
+fi
+DBUS_SESSION_BUS_ADDRESS="unix:path=${bus}"
+XFCE4_SESSION_COMPOSITOR="$*"
+XDG_SESSION_TYPE=wayland
+GDK_BACKEND="${GDK_BACKEND:-wayland,x11}"
+QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
+CLUTTER_BACKEND="${CLUTTER_BACKEND:-gdk}"
+SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-wayland}"
+MOZ_ENABLE_WAYLAND=1
+XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+XDG_CONFIG_DIRS="${XDG_CONFIG_DIRS:-/etc/xdg}"
+export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XFCE4_SESSION_COMPOSITOR \
+	XDG_SESSION_TYPE GDK_BACKEND QT_QPA_PLATFORM CLUTTER_BACKEND \
+	SDL_VIDEODRIVER MOZ_ENABLE_WAYLAND XDG_DATA_DIRS XDG_CONFIG_DIRS
+exec /usr/bin/sh "${xinitrc}"
+XFCE_SESSION_EOF
+	_xfce_wl_exec="${_xfce_wl_launcher} ${_xfce_wl_compositor}"
+else
+	_xfce_wl_exec="startxfce4 --wayland"
+fi
 if [[ $IS_FEDORA != true ]] && ! compgen -G "/usr/share/wayland-sessions/*.desktop" >/dev/null; then
 	mkdir -p /usr/share/wayland-sessions
 	cat >/usr/share/wayland-sessions/xfce-wayland.desktop <<EOF
@@ -77,7 +118,7 @@ elif [[ -n "${_xfce_wl_compositor}" ]]; then
 	# Pin the compositor in the packaged entry; a line that already names one is kept.
 	for _xfce_wl_desktop in /usr/share/wayland-sessions/*xfce*.desktop; do
 		[[ -f "${_xfce_wl_desktop}" ]] || continue
-		sed -i -E "s|^Exec=startxfce4 --wayland[[:space:]]*\$|Exec=${_xfce_wl_exec}|" "${_xfce_wl_desktop}"
+		sed -i -E "s|^Exec=startxfce4 --wayland([[:space:]]+${_xfce_wl_compositor})?[[:space:]]*\$|Exec=${_xfce_wl_exec}|" "${_xfce_wl_desktop}"
 	done
 fi
 
