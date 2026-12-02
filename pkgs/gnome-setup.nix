@@ -1,7 +1,7 @@
 # gnome-setup (GNOME's STF "setup"), the GNOME frontend of the TunaOS image
 # installer. Same pin, patches and meson options as tunaOS
-# installer-medium/frontends/gnome-setup (vendored in vendor/gnome-setup;
-# ci/check-vendor-drift.sh fails when tunaOS moves them).
+# installer-medium/frontends/gnome-setup, read from the pinned tunaOS source
+# (the flake asserts that the PIN there is this source's commit).
 {
   lib,
   stdenv,
@@ -19,20 +19,26 @@
   gnome-desktop,
   desktop-file-utils,
   wrapGAppsHook4,
+  blueprint-compiler,
   systemd,
   src,
   rev,
+  tunaos,
 }:
 stdenv.mkDerivation {
   pname = "gnome-setup";
   version = "0-unstable-${builtins.substring 0 7 rev}";
   inherit src;
 
-  patches = lib.sort (a: b: toString a < toString b) (
-    map (n: ../vendor/gnome-setup/patches + "/${n}") (
-      builtins.attrNames (builtins.readDir ../vendor/gnome-setup/patches)
-    )
-  );
+  patches =
+    let
+      dir = "${tunaos}/installer-medium/frontends/gnome-setup/patches";
+    in
+    map (n: "${dir}/${n}") (
+      lib.sort lib.lessThan (
+        lib.filter (lib.hasSuffix ".patch") (builtins.attrNames (builtins.readDir dir))
+      )
+    );
 
   cargoDeps = rustPlatform.importCargoLock {
     lockFile = "${src}/Cargo.lock";
@@ -51,6 +57,7 @@ stdenv.mkDerivation {
     glib
     desktop-file-utils
     wrapGAppsHook4
+    blueprint-compiler
   ];
 
   buildInputs = [
@@ -64,10 +71,17 @@ stdenv.mkDerivation {
 
   # As tunaOS builds it for the medium: the live marker the medium writes, and
   # no post-wizard command.
+  mesonBuildType = "release";
   mesonFlags = [
     "-Dlive-marker-path=/run/tunaos/live"
     "-Dpost-wizard-command="
   ];
+
+  # The medium installs tunaOS's page list at gnome-setup's libdir, which is
+  # this package's own on NixOS (install-gnome-setup.sh: /usr/lib/gnome-setup).
+  postInstall = ''
+    install -Dm0644 ${tunaos}/installer-medium/frontends/gnome/pages.conf $out/lib/gnome-setup/pages.conf
+  '';
 
   meta = {
     description = "GNOME Setup (STF), the GNOME frontend of the TunaOS image installer";
