@@ -1138,6 +1138,9 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
             "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
             "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
             "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
+            # An X11 session (LightDM, XFCE) sends the output of its autostart
+            # programs to this file, not to the journal (tunaOS#5289).
+            "tail -n 40 ~/.xsession-errors 2>/dev/null; "
             # And what the system itself logged: a session that never started
             # leaves its reason here, not in the user journal.
             "sudo -n journalctl -b -p warning --no-pager 2>&1 | tail -40",
