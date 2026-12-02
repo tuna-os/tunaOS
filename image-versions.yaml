@@ -171,7 +171,15 @@ downloads:
   # (run 44880904535); a real X13s whose ADSP never starts hung the same way.
   # It also carries c60ef57 (tacklebox#506): the live boot entry takes the
   # image's os-release name ("<Variant> (live)").
-  tacklebox: "02e12e8687c5fde78b0c801851216bc278057143"
+  #
+  # eb13570 is the squash merge of tacklebox#540: the live baseline runs
+  # `flatpak preinstall` under dbus-run-session. At 02e12e8 it failed in the
+  # customize container with "Cannot autolaunch D-Bus without X11 $DISPLAY",
+  # and the ISO build stopped (LUKS E2E run 46974912057, job 143799727573;
+  # tunaOS#4506, #5331). Between 02e12e8 and eb13570 the other live-path
+  # change is 7d1685c (tacklebox#521): the live erofs root takes SELinux
+  # labels from the image's policy.
+  tacklebox: "eb1357059cd6cee75c4084faa8d8dea289b60ecf"
   # 4b307e7 is the merge of tacklebox PR #428: tacklebox reads each
   # environment image's /usr/lib/bootc/kargs.d itself (bootc v1.17.1 rules),
   # puts the recipe's `kargs` after them, and copies
