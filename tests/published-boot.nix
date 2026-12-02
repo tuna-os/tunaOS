@@ -81,7 +81,7 @@ in
 
     # The driver does not stop a create_machine VM at cleanup: without the
     # crash() below the builder waits on it forever, pass or fail.
-    import time
+    import time, datetime
     try:
       with subtest("Published ${flavor} image boots, not to emergency mode"):
         # systemd's status lines and the serial getty's banner reach the
@@ -121,14 +121,20 @@ in
 
       if "${flavor}" != "base":
         with subtest("Published ${flavor} image shows its greeter"):
+          # OCR of a greeter is noisy: one read missed the clock that the
+          # next read finds (runs 46825650871, 46831222265). Read until the
+          # expected text appears; then check that read for failure text.
+          # First let the first-boot prompt's tty1 give way to the greeter:
+          # its "Username:" would match the expected text too.
           time.sleep(45)
-          target.screenshot("published-${flavor}")
-          text = target.get_screen_text()
-          print("=== screen text\n" + text)
+          try:
+            target.wait_for_text(r"${expectText}", timeout=datetime.timedelta(seconds=180))
+          finally:
+            target.screenshot("published-${flavor}")
+            text = target.get_screen_text()
+            print("=== screen text\n" + text)
           for bad in ("emergency mode", "Timed out waiting", "Cannot open access to console", "Username: "):
             t.assertNotIn(bad, text)
-          # Every greeter here shows the time or a username/password field.
-          t.assertRegex(text, r"${expectText}")
     finally:
       target.crash()
   '';
