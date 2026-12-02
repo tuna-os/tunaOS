@@ -178,6 +178,31 @@ for c in g.get("connections") or []:
 PY
 }
 
+# Some release assets are byte-identical to store revisions, so
+# prepare-image attaches the store's snap-declaration, and that declaration
+# allows their polkit/dbus plugs and slots only on the upstream brand's model
+# (run 46928918989: 'Mount snap "accountsservice" (1): installation not
+# allowed by "polkit" plug rule of interface "polkit"'; run 46921277769:
+# '"ubuntu-desktop-a11y": installation denied by "dbus-a11y" slot rule').
+# The Core image installs them under that model; a generic-classic seed
+# cannot. A repack makes them local, unasserted snaps, which get the
+# minimal --dangerous check instead. snapd itself is left alone.
+unasserted() {
+	local f="$1" d out
+	case "$(basename "$f")" in snapd.snap) echo "$f"; return ;; esac
+	out="$W/unasserted/$(basename "$f")"
+	if [ ! -f "$out" ]; then
+		d="$W/unasserted/root-$(basename "$f" .snap)"
+		sudo mkdir -p "$W/unasserted"
+		sudo rm -rf "$d"
+		sudo unsquashfs -q -d "$d" "$f" >&2
+		echo "snapper: local, unasserted rebuild for a generic-classic seed" | sudo tee "$d/meta/snapper-unasserted" >/dev/null
+		sudo mksquashfs "$d" "$out" -noappend -comp xz -no-progress -quiet >&2
+		sudo rm -rf "$d"
+	fi
+	echo "$out"
+}
+
 seed_overlay() {
 	local o="$W/seed"
 	sudo rm -rf "$o"
@@ -212,11 +237,7 @@ PY
 		case "${ARGS[$i]}" in
 		--snapd-snap | --snap | --kde-session-snap | --kde-plasma-snap)
 			local f="$UCD/${ARGS[$((i + 1))]}"
-			# A classic seed may not install it (run 46921277769: 'Mount snap
-			# "ubuntu-desktop-a11y": installation denied by "dbus-a11y" slot
-			# rule of interface "dbus"'); Core accepts it from the gadget.
-			case "$f" in */ubuntu-desktop-a11y.snap) echo "skip $f (classic policy)" | tee -a "$EV/facts.txt"; i=$((i + 1)); continue ;; esac
-			case "$seen" in *" $f "*) ;; *) snaps+=(--snap "$f"); seen="$seen$f " ;; esac
+			case "$seen" in *" $f "*) ;; *) snaps+=(--snap "$(unasserted "$f")"); seen="$seen$f " ;; esac
 			;;
 		esac
 		i=$((i + 1))
