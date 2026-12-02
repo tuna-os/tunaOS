@@ -103,6 +103,7 @@ find /usr/lib/systemd/system -maxdepth 1 -name 'snapd*' | sort
 # display manager.
 mkdir -p /etc/systemd/system/multi-user.target.wants
 ln -sf /usr/lib/systemd/system/snapper-connect.service /etc/systemd/system/multi-user.target.wants/snapper-connect.service
+ln -sf /usr/lib/systemd/system/snapper-defaults.service /etc/systemd/system/multi-user.target.wants/snapper-defaults.service
 for dm in gdm sddm display-manager; do
 	mkdir -p "/etc/systemd/system/${dm}.service.d"
 	printf '[Unit]\nWants=snapper-connect.service\nAfter=snapper-connect.service\n' \

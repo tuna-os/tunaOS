@@ -189,6 +189,22 @@ seed_overlay() {
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
 	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
+	# The gadget's `defaults: system:` (experimental.user-daemons and
+	# friends). Core applies them while seeding; without them classic seeding
+	# stops (run 46913043234: 'cannot seed: feature flag validation failed for
+	# snap "provd": experimental feature disabled').
+	python3 -I - "$W/gadget.yaml" <<'PY' | sudo tee "$o/usr/share/snapper/system-defaults.txt"
+import sys, yaml
+g = yaml.safe_load(open(sys.argv[1])) or {}
+def flat(prefix, v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield from flat(f"{prefix}.{k}" if prefix else k, x)
+    else:
+        yield prefix, v
+for k, v in flat("", (g.get("defaults") or {}).get("system") or {}):
+    print(f"{k}={str(v).lower() if isinstance(v, bool) else v}")
+PY
 	# Every snap build.sh would seed, but the gadget; the base is the
 	# patched one (session snaps with base core26-desktop run on it).
 	local snaps=(--snap "$W/ucd-build/custom-core.snap") i=0 seen=" "

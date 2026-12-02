@@ -10,13 +10,14 @@ echo "--- mounts"; for m in / /etc /var /snap; do findmnt -n -o TARGET,SOURCE,FS
 echo "--- system: $(systemctl is-system-running)"
 echo "--- failed"; systemctl --failed --no-pager --no-legend
 echo "--- jobs"; systemctl list-jobs --no-pager --no-legend | head -15
-echo "--- units"; for u in snapd.socket snapd.service snapd.seeded.service snapd.apparmor.service snapper-connect.service gdm.service sddm.service display-manager.service; do printf '%s=%s ' "$u" "$(systemctl is-active "$u" 2>/dev/null)"; done; echo
+echo "--- units"; for u in snapd.socket snapd.service snapd.seeded.service snapd.apparmor.service snapper-defaults.service snapper-connect.service gdm.service sddm.service display-manager.service; do printf '%s=%s ' "$u" "$(systemctl is-active "$u" 2>/dev/null)"; done; echo
 echo "--- snap version"; snap version 2>&1 | head -4
 echo "--- snap changes"; snap changes 2>&1 | head -12
 for id in $(snap changes 2>/dev/null | awk '$2=="Error"||$2=="Doing"{print $1}' | tail -2); do
 	echo "--- snap change $id"; snap change "$id" 2>&1 | grep -v -E '^(Done|Hold) ' | tail -30
 done
 echo "--- snap list"; snap list 2>&1 | head -40
+echo "--- snapper-defaults"; journalctl -b -u snapper-defaults --no-pager -o cat 2>&1 | tail -10
 echo "--- snapper-connect"; journalctl -b -u snapper-connect --no-pager -o cat 2>&1 | tail -30
 echo "--- snapd journal"; journalctl -b -u snapd --no-pager -o cat 2>&1 | grep -v -i 'apparmor="ALLOWED"' | tail -30
 echo "--- apparmor enabled=$(cat /sys/module/apparmor/parameters/enabled 2>&1) profiles=$(wc -l </sys/kernel/security/apparmor/profiles 2>&1) snap-profiles=$(grep -c '^snap' /sys/kernel/security/apparmor/profiles 2>&1) enforce=$(grep -c '(enforce)' /sys/kernel/security/apparmor/profiles 2>&1) complain=$(grep -c '(complain)' /sys/kernel/security/apparmor/profiles 2>&1)"
