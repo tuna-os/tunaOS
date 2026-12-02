@@ -34,11 +34,26 @@ import pathlib
 # MEDIUM_LIVE_ROOT is for the test suite; a boot leaves it unset.
 ROOT = pathlib.Path(os.environ.get("MEDIUM_LIVE_ROOT", "/"))
 
-# Debian and Ubuntu read /etc/gdm3; every other base reads /etc/gdm
-# (live-iso/common/src/desktop-gnome.sh). Write each one that exists.
-for gdm in (ROOT / "etc/gdm/custom.conf", ROOT / "etc/gdm3/custom.conf"):
-    if not gdm.parent.exists():
-        continue
+# GDM reads one config file, and the path is compiled into the daemon:
+# /etc/gdm/custom.conf on Fedora, EL, openSUSE and Arch, /etc/gdm3/custom.conf
+# on Ubuntu, and /etc/gdm3/daemon.conf on Debian (built with
+# -Dcustom-conf=/etc/gdm3/daemon.conf). A write to custom.conf alone left
+# flounder:tuna on the Debian-gdm greeter (run 46703632252, tunaOS#5288).
+# Write the file that the binary names, and custom.conf where its directory
+# exists (build_scripts/desktop/tuna-gdm-default-session.sh reads the binary
+# the same way).
+GDM_CONFIGS = ("etc/gdm3/daemon.conf", "etc/gdm3/custom.conf", "etc/gdm/custom.conf")
+gdm_files = [ROOT / c for c in ("etc/gdm/custom.conf", "etc/gdm3/custom.conf") if (ROOT / c).parent.exists()]
+for binary in ("usr/sbin/gdm", "usr/sbin/gdm3", "usr/bin/gdm", "usr/bin/gdm3"):
+    if (ROOT / binary).is_file():
+        data = (ROOT / binary).read_bytes()
+        for conf in GDM_CONFIGS:
+            if ("/" + conf).encode() in data:
+                gdm_files.append(ROOT / conf)
+                break
+        break
+for gdm in dict.fromkeys(gdm_files):
+    gdm.parent.mkdir(parents=True, exist_ok=True)
     config = configparser.ConfigParser(interpolation=None)
     config.optionxform = str
     if gdm.exists():
@@ -49,6 +64,21 @@ for gdm in (ROOT / "etc/gdm/custom.conf", ROOT / "etc/gdm3/custom.conf"):
     config["daemon"]["AutomaticLogin"] = "liveuser"
     with gdm.open("w") as f:
         config.write(f)
+
+# openSUSE patches GDM (gdm-sysconfig-settings.patch) and SDDM
+# (0001-Read-the-DISPLAYMANAGER_AUTOLOGIN-value-from-sysconf.patch) to read
+# DISPLAYMANAGER_AUTOLOGIN from /etc/sysconfig/displaymanager over their own
+# config. The image ships an empty value, which switches autologin off:
+# sailfin:gnome and sailfin:kde stayed on the greeter (run 46703632252,
+# tunaOS#5288). The live ISO sets the same key (desktop-gnome.sh).
+sysconfig = ROOT / "etc/sysconfig/displaymanager"
+if sysconfig.exists():
+    lines = [
+        line for line in sysconfig.read_text().splitlines()
+        if not line.startswith("DISPLAYMANAGER_AUTOLOGIN=")
+    ]
+    lines.append('DISPLAYMANAGER_AUTOLOGIN="liveuser"')
+    sysconfig.write_text("\n".join(lines) + "\n")
 
 
 def plasma_session():
@@ -64,11 +94,14 @@ def plasma_session():
 # one that bonito:kde starts; the first real boot of that cell stopped at its
 # greeter, because only the SDDM file was written (run 45594868276). Both
 # read an [Autologin] section; write the file of each one that the image has.
-for conf_dir, marker in (
-    (ROOT / "etc/plasmalogin.conf.d", ROOT / "etc/plasmalogin.conf"),
-    (ROOT / "etc/sddm.conf.d", ROOT / "etc/sddm.conf"),
+# The program is the sign, not a config file: Debian's sddm ships neither
+# /etc/sddm.conf nor /etc/sddm.conf.d, and flounder:kde stayed on the SDDM
+# greeter (run 46703632252, tunaOS#5288).
+for conf_dir, markers in (
+    (ROOT / "etc/plasmalogin.conf.d", ("etc/plasmalogin.conf", "usr/bin/plasmalogin")),
+    (ROOT / "etc/sddm.conf.d", ("etc/sddm.conf", "usr/bin/sddm")),
 ):
-    if marker.exists() or conf_dir.exists():
+    if conf_dir.exists() or any((ROOT / m).exists() for m in markers):
         conf_dir.mkdir(parents=True, exist_ok=True)
         (conf_dir / "medium-live.conf").write_text(
             f"[Autologin]\nUser=liveuser\nSession={plasma_session()}\n"
