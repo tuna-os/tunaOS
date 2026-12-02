@@ -120,9 +120,14 @@ RUN bash /tmp/medium-live-tpm2-tcti.sh && rm -f /tmp/medium-live-tpm2-tcti.sh
 # its published image (its own initramfs takes it from the build sandbox), and
 # the module then installs the binary with no unit (run 46837591854). A copy
 # of bootc's unit is installed when the image has none.
+# live-dracut-omit.sh omits tpm2-tss where the image has no tpm2 binary: a
+# dracut.conf.d file that adds it then stops dracut (hummingbird:gnome, run
+# 46932483440, tunaOS#5327).
+COPY live-dracut-omit.sh /tmp/medium-live-dracut-omit.sh
 RUN set -eux; \
     if command -v dracut >/dev/null; then \
         add=""; \
+        omit="$(sh /tmp/medium-live-dracut-omit.sh)"; \
         for mod in /usr/lib/dracut/modules.d/[0-9][0-9]bootc; do \
             if [ -d "${mod}" ]; then add="--add bootc"; fi; \
         done; \
@@ -137,7 +142,7 @@ RUN set -eux; \
         for img in /usr/lib/modules/*/initramfs.img; do \
             [ -f "${img}" ] || continue; \
             kver="$(basename "$(dirname "${img}")")"; \
-            DRACUT_NO_XATTR=1 dracut --force --no-hostonly ${add} --tmpdir /tmp --kver "${kver}" "${img}"; \
+            DRACUT_NO_XATTR=1 dracut --force --no-hostonly ${add} ${omit} --tmpdir /tmp --kver "${kver}" "${img}"; \
             lsinitrd "${img}" >/tmp/medium-initrd.list; \
             grep -q 'medium-live-root.service' /tmp/medium-initrd.list; \
             grep -q 'systemd-volatile-root' /tmp/medium-initrd.list; \
@@ -152,4 +157,5 @@ RUN set -eux; \
         rm -rf /tmp/* /var/tmp/* 2>/dev/null || true; \
     else \
         echo "live: no dracut in this image: no initramfs is rebuilt"; \
-    fi
+    fi; \
+    rm -f /tmp/medium-live-dracut-omit.sh
