@@ -539,8 +539,24 @@ def test_a_cell_can_carry_its_own_live_payload():
     source = with_brussels({**brussels_row("brussels:xfce"), "live_payload": "image"})
     rows = by_cell(medium.resolve(source))
     assert rows["brussels:xfce"]["live_payload"] == "image"
-    others = [row for name, row in rows.items() if name != "brussels:xfce"]
+    # Only a row that declares it carries a payload source; the rest get a layer.
+    carriers = {c["cell"] for c in source["installer_medium"]["cells"] if "live_payload" in c}
+    others = [row for name, row in rows.items() if name not in carriers]
     assert others and all(row["live_payload"] is None for row in others)
+    assert {name for name, row in rows.items() if row["live_payload"]} == carriers
+
+
+def test_icefish_gnome_is_a_declared_cell_with_its_own_payload():
+    row = medium.cell(config.load(), "icefish:gnome")
+    assert row["live_payload"] == "image" and row["source"] == "declared"
+    # nixos-bootc installs ext4 by default, and its initrd mounts only that.
+    assert layout(row) == {"filesystem": "ext4", "bootloader": "systemd-boot", "backend": "composefs"}
+    assert (row["frontend"], row["installer"]) == ("gnome", "gnome-setup")
+    # Icefish publishes one tag per desktop (tag_per_desktop), no installer_tag.
+    assert row["image"].rsplit("/", 1)[1] == "icefish:gnome"
+    # Its systemd-boot and UKI are unsigned: tunaOS CI signs.
+    assert row["secure_boot"] == "tunaos-key"
+    assert row["status"] in ("supported", "promoted")
 
 
 @pytest.mark.parametrize(
