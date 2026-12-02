@@ -30,6 +30,14 @@
 # revision, not just the upstream version: 550.163.01-1..-5.x stay at 7.1,
 # 550.163.01-6 and later are measured to 7.2.
 #
+# Then sid moved to 7.3 and dropped every 7.2 kernel, so the 7.2 ceiling
+# became unsatisfiable the same way (tunaOS#4413; runs 44600326466 and
+# 45891826709, all three flounder-sid *-nvidia: "does not build on kernel
+# 7.3 (ceiling 7.2)"). Measured in debian:sid on 2026-12-01: apt-get install
+# nvidia-kernel-dkms 550.163.01-6 against linux-headers-7.3.6+deb14-amd64 ->
+# `dkms status`: nvidia-current/550.163.01, 7.3.6+deb14-amd64: installed.
+# (555.58.02-5 from experimental also builds there; sid does not use it.)
+#
 # The ceiling is keyed on the driver's version, so a Debian driver
 # upload this table does not know about builds against the shipped kernel
 # unchanged; if that fails, dkms fails the build as it always did. When the
@@ -62,7 +70,7 @@ nvidia_kernel_ceiling() {
 	case "$upstream" in
 	550.163.01)
 		if dpkg --compare-versions "$1" ge 550.163.01-6; then
-			echo "7.2" # measured 2026-11-06: builds on 7.2.15+deb14-amd64
+			echo "7.3" # measured 2026-12-01: builds on 7.3.6+deb14-amd64 (and 7.2.15)
 		else
 			echo "7.1" # -5.1 fails on 7.2.7 (strncpy), builds on 7.1.13
 		fi
