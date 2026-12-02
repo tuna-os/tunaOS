@@ -4142,7 +4142,12 @@ optional = [
 groups = [
   "kde-desktop",
 ]
+# The shell is named here as well as through kde-desktop: a group transaction
+# that fails only warns, and the strict install below must then fail the
+# build itself (tunaOS#5325).
 required = [
+  "plasma-workspace",
+  "plasma-desktop",
   "sddm",
   "dolphin",
   "konsole",
@@ -4177,7 +4182,23 @@ display_manager = "plasmalogin"
 groups = [
   "kde-desktop",
 ]
+# kde-desktop pulls PackageKit, which needs libdnf5-plugin-appstream at the
+# repo's libdnf5 build. ELN rebuilds dnf5 before eln-bootc picks it up: on
+# 2026-12-02 the image had libdnf5 5.4.8.0-2.eln159 and eln-appstream had the
+# plugin only at eln160, so the whole group transaction failed and wahoo:kde
+# shipped no plasmashell (run 46876505745, tunaOS#5325). The profile
+# excludes PackageKit anyway; exclude it from the group as well.
+group_exclude = [
+  "PackageKit",
+  "PackageKit-command-not-found",
+]
+# The shell and the display manager are named here as well as through
+# kde-desktop: if the group transaction fails, this strict install fails the
+# build at the missing package.
 required = [
+  "plasma-workspace",
+  "plasma-desktop",
+  "plasma-login-manager",
   "dolphin",
   "konsole",
   "kate",
