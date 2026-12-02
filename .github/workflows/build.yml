@@ -155,6 +155,10 @@ jobs:
   niri-gpu:
     name: niri (GPU session)
     needs: build
+    # The tuna-iso-gpu pod's job-started hook admits icefish only for push to
+    # main, schedule and workflow_dispatch: pull-request code never runs on
+    # it. A PR proves niri up to the software-GL session (the matrix job).
+    if: github.event_name != 'pull_request'
     runs-on: tuna-iso-gpu
     timeout-minutes: 300
     permissions:
