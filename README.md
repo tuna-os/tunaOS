@@ -102,7 +102,7 @@ What we have not proven:
 
 - Every cell that the list above does not name has no complete run.
 - Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
-- Ubuntu Core Desktop has a CI build and a boot gate. TunaOS does not install it or publish it.
+- Ubuntu Core Desktop has a CI build and a boot gate. A dispatch publishes the gated image as a signed OCI artifact. The installer does not install it. No test has run its first-boot wizard, `snap refresh` or rollback.
 - The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
 ## Live build matrix
@@ -148,7 +148,7 @@ _Each cell reports the newest conclusive main-branch run that asserted it, so a 
 
 | Variant | Release | Project | Desktop | Availability | Latest build |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `ubuntu-core-desktop` | `gnome-latest`, `kde-latest` | [canonical/ubuntu-core-desktop](https://github.com/canonical/ubuntu-core-desktop) | GNOME, KDE | Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch, and does not install or publish it | GNOME [✅ 2026-11-26](https://github.com/canonical/ubuntu-core-desktop/actions/runs/45872940358) · KDE [✅ 2026-11-26](https://github.com/canonical/ubuntu-core-desktop/actions/runs/45872940214) |
+| `ubuntu-core-desktop` | `gnome-latest`, `kde-latest` | [canonical/ubuntu-core-desktop](https://github.com/canonical/ubuntu-core-desktop) | GNOME, KDE | Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch and publishes the gated image as a signed OCI artifact; the installer does not install it | GNOME [✅ 2026-12-02](https://github.com/canonical/ubuntu-core-desktop/actions/runs/46815244687) · KDE [✅ 2026-12-02](https://github.com/canonical/ubuntu-core-desktop/actions/runs/46815248331) |
 
 **Built 139/147 · composite green 120/147 (94% built)** — The remainder has **2 failures** and **6 never reached** (stale: 5); no job asserted the latter. We show the two values separately. A cell with no job has no test, but it can still work.
 
