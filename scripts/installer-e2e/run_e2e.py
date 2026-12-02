@@ -3165,7 +3165,7 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
         # 46190708959, usb-2-ocr-39.png: nothing was typed, Continue stayed
         # on the page 8 times). There the harness clicks the placeholder.
         placeholders = "enter passphrase" in text
-        for label, value in (
+        fields = (
             (("Username",), E2E_USER),
             (("Password",), E2E_PASSWORD),
             (("Confirm", "password"), E2E_PASSWORD),
@@ -3174,7 +3174,12 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             (("Enter", "passphrase"), E2E_PASSWORD),
             (("Passphrase",), E2E_PASSWORD),
             (("Confirm", "passphrase"), E2E_PASSWORD),
-        ):
+        )
+        if "account" in last or "encryption" in last:
+            # The full-screen niri card hid every account label from the
+            # first read (run 46703632252): read the page again for them.
+            found = ocr_fallback.form_words(png, found, [label for label, _ in fields])
+        for label, value in fields:
             if tpm_chosen and "encryption" in last:
                 # "Passphrase" is now the label of a radio row, not an entry.
                 break
