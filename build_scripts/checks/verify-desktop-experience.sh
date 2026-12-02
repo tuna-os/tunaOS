@@ -459,6 +459,15 @@ xfce_greetd_greeter_contract() {
 		# not install, and exits at once: the login is accepted and the greeter
 		# returns (yellowfin-xfce, GPU probe run 43783037763).
 		reason="gtkgreet's session list ${root}/etc/greetd/environments offers bare 'startxfce4 --wayland' but xfwl4 is the installed compositor; the session exits at once because startxfce4 looks for labwc"
+	elif command -v xfwl4 >/dev/null 2>&1 &&
+		grep -qsE '^[[:space:]]*(dbus-run-session[[:space:]]+)?startxfce4[[:space:]]+--wayland' "${root}/etc/greetd/environments"; then
+		# startxfce4 --wayland wraps the compositor in dbus-run-session, so the
+		# desktop runs on a private bus, and on EL10 that bus cannot exec the
+		# AT-SPI bus launcher (tunaOS#5281, image-installer run 46795115142).
+		reason="gtkgreet's session list ${root}/etc/greetd/environments starts XFCE with startxfce4 --wayland, which runs the desktop on a private D-Bus; use /usr/libexec/tunaos/xfce-wayland-session xfwl4 (the user bus)"
+	elif grep -qs '^/usr/libexec/tunaos/xfce-wayland-session' "${root}/etc/greetd/environments" &&
+		[[ ! -x "${root}/usr/libexec/tunaos/xfce-wayland-session" ]]; then
+		reason="gtkgreet's session list ${root}/etc/greetd/environments names /usr/libexec/tunaos/xfce-wayland-session, but the image has no executable launcher there"
 	fi
 	[[ -z "$reason" ]] && return 0
 	echo "$reason" >&2
