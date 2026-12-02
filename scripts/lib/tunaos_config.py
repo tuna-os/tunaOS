@@ -578,6 +578,8 @@ def validate(config):
         if 'schedule' in variant:
             if not isinstance(variant['schedule'], str) or not CRON.fullmatch(variant['schedule']):
                 raise ConfigError(f'{where}.schedule: expected five cron fields such as "20 0 * * *"')
+            if variant.get('experimental'):
+                raise ConfigError(f'{where}.schedule: an experimental variant is dispatch-only and has no nightly')
         for key in ('flavor_dispatch', 'asahi_verify', 'asahi_hardware'):
             if key in variant and type(variant[key]) is not bool:
                 raise ConfigError(f'{where}.{key}: expected boolean')

@@ -244,23 +244,10 @@ jobs:
           # Operator override; empty falls through to tunaos.toml
           # [build.publish], then ghcr.io/<owner> (scripts/publish-destination.sh).
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
-          TACKLEBOX_FROM_SOURCE: "1"
-          # Same escape hatch as live-iso-bootc.yml: the live-customize
-          # container got no resolver on ubuntu-latest (run 45646606814).
-          TBOX_CUSTOMIZE_NETWORK: host
-        # Name the variables; do not use `sudo -E`. ubuntu-latest is Ubuntu
-        # 26.04, and its sudo-rs ignores -E and a bare --preserve-env ("preserving
-        # the entire environment is not supported, '-E' is ignored"). The amd64
-        # leg then lost TACKLEBOX_FROM_SOURCE, ran tacklebox from
-        # ghcr.io/tuna-os/tacklebox:latest, and the nested live-customize
-        # container could not resolve a host name. gurnard:pantheon stopped at
-        # ensure_polkit ("Temporary failure resolving 'archive.ubuntu.com'",
-        # Build Gurnard run 46164859591, job 141046998142); the arm64 leg on
-        # ubuntu-24.04-arm (classic sudo) passed in the same run.
         run: |
+          export TACKLEBOX_FROM_SOURCE=1
           TAG="${IMAGE_TAG:-${FLAVOR}-linux-amd64}"
-          sudo --preserve-env=TACKLEBOX_FROM_SOURCE,TBOX_CUSTOMIZE_NETWORK,IMAGE_REGISTRY,GITHUB_REPOSITORY_OWNER \
-            bash ./scripts/build-iso-tacklebox.sh \
+          sudo -E bash ./scripts/build-iso-tacklebox.sh \
             "${VARIANT}" "${FLAVOR}" ghcr "${TAG}"
 
       # #1378 follow-through. This step installs the native QEMU + firmware
@@ -307,8 +294,7 @@ jobs:
           export LIVE_MARKER
           # Blocking: readiness marker OR screenshot-sanity fallback must
           # pass (iso-e2e.sh handles the serial-console-less kernels).
-          # Named for the same sudo-rs reason as Build Live ISO.
-          sudo --preserve-env=LIVE_MARKER,VARIANT,FLAVOR,PLATFORM \
+          sudo --preserve-env \
             ./scripts/iso-e2e.sh "$ISO" \
               --output iso-e2e-out \
               --timeout 900

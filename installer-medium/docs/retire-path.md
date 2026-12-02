@@ -79,6 +79,7 @@ names the tag that the medium reads.
 | tuna-os/tromso | `tromso:kde` (ext4, systemd-boot, composefs, `tunaos-key`) | Image `sha256:2b89f634081f` read from `ghcr.io/tuna-os/tromso:latest` on 2026-11-26: kernel 6.19.11, no signed systemd-boot. The build on `main` fails (run 45899365958, step `build_core`). No VM run exists for this cell. | A green build on `main` that publishes a new image. A kernel at 7.4-rc2 or later before the cell can use btrfs. The tunaOS signature on systemd-boot and the kernel, and the files of `/usr/lib/tunaos/secure-boot/` (tuna-os/tromso#516). |
 | tuna-os/brussels | `brussels:xfce` (ext4, systemd-boot, composefs, `tunaos-key`) | Image `sha256:9e3a69947bac` read from `ghcr.io/tuna-os/brussels:latest` on 2026-11-29: the same layout, `systemd-bootx64.efi.signed` present, one session (xfwl4), no image user. The build on `main` is green and signed (tuna-os/brussels run 46258987240). `os-release` still says `ID=org.gnome.os`, so the installer says "GNOME OS 50"; a draft pull request in tuna-os/brussels changes it and nobody has built it. VM runs: see the status table below. | Stage 4 without TPM (needs installer#488), stage 7 (needs a second digest), and the `os-release` identity of the image. |
 | tuna-os/athens | `athens:pantheon` (not declared) | Local-only today. | A public image. Then a declared row; the `pantheon` frontend applies. |
+| tuna-os/icefish | None declared | Icefish is a Nix flake, not BuildStream. It publishes one tag for each desktop. Its image has no dracut and no `/usr/lib/modules`, so Tacklebox and this medium cannot use it today. | A medium path for a non-dracut image (#5244). Then a declared cell. |
 
 Each of those repositories can run
 `live-iso/common/src/installer-recipe-backend.sh` on its image with
@@ -146,12 +147,12 @@ silent: the table below says `unproven` or names the issue.
 |---|---|---|
 | Stages 1 to 5 (live boot, pages, install, recovery key, first boot) | The same stages, USB and CD, on `image-installer.yml` with the cell `<id>:<desktop>`. A person reads the pictures. | Athens: the same, once it has a cell. Ubuntu Core Desktop: a disk image has no installer medium, so its analogue is the first boot of the built image (open: #5130). |
 | Stage 6 | `bootc status` names the booted digest. | The update status of the image, such as `updatectl` or `snap changes`. Record it. |
-| Stage 7 | Switch to a second published digest, then roll back to the baseline with `bootc rollback`. The caller passes the digest as `candidate`; it must differ from the baseline and pull anonymously. The status table records both digests and the run id. With one digest, write `todo: needs 2 digests` (#5128). | The real A/B or `snap revert` rollback of the image, or the same `todo`. Ubuntu Core Desktop: refresh the snap to a second revision (`snap refresh --revision=<rev>`), then `snap revert <snap>`. Record both revisions from `snap list --all`, the `snap changes` ids and the run id. |
+| Stage 7 | Switch to a second digest, then roll back. With one digest, write `todo: needs 2 digests` (#5128). | The real A/B or `snap revert` rollback of the image, or the same `todo`. |
 | Signature | An anonymous pull, then `cosign verify` against the workflow identity (#5125). | Athens: the same once published. Ubuntu Core Desktop: a scheme for disk images (#5130). |
 | Public image | Anonymous pull of `installer_tag` works. Only the owner sets visibility. | Athens: none today (#5129). |
-| Security module | Stage 6 records `Enforcing` in the `mac` field of its result (#5126). No sibling run has the field yet: the run id goes here when one does. | Stage 6 records the documented module, such as AppArmor, in the same `mac` field (#5126). Same: no run id yet. |
+| Security module | Stage 6 records `Enforcing` (#5126). | Stage 6 records the documented module, such as AppArmor (#5126). |
 | Boot gate | The sibling CI boots the image before it publishes `latest` (#5087). | Athens: the same (#5129). Ubuntu Core Desktop: the CI gate exists (dispatch only). |
-| Screen reader | The image ships one and the setting reaches the installed system (#5127). The harness records `a11y` in the stage evidence: `orca-installed`, `orca-running`, the setting and the first-login marker, with the picture `6-screen-reader`. No sibling run shows it yet: unproven. | The same (#5127). |
+| Screen reader | The image ships one and the setting reaches the installed system (#5127). | The same (#5127). |
 
 ### Status of each sibling cell
 

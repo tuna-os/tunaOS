@@ -395,8 +395,9 @@ suffix = "xfce"
 flavors = ["xfce-nvidia"]
 offline_flavors = ["xfce", "xfce-hwe", "xfce-nvidia"]
 
-# ── BuildStream image family ─────────────────────────────────────────────────
-# TunaOS images built in their own repositories with BuildStream. The README
+# ── Sibling image family ─────────────────────────────────────────────────────
+# TunaOS images built in their own repositories, with BuildStream or (Icefish)
+# Nix. The README
 # lists them in the image matrix as a distinct family, outside the distro ×
 # desktop cell totals and green criteria. Each published image has its own
 # scheduled build workflow; an unpublished local target has no image status.
@@ -440,6 +441,22 @@ repo = "tuna-os/athens"
 desktops = ["Pantheon"]
 mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"
 availability = "Experimental · local-only; no public image"
+
+# Not BuildStream: a Nix flake that builds NixOS as sealed bootc images on the
+# composefs backend (tuna-os/tunaOS#5246). Same reporting contract as the
+# entries above. No installer_tag: Tacklebox and the installer medium do not
+# handle a non-dracut, non-FHS image yet (#5244). It publishes one tag per
+# desktop.
+[[sibling_images]]
+id = "icefish"
+emoji = "❄️"
+description = "Icefish: NixOS as sealed bootc images on the composefs backend (Nix flake; experimental)"
+image = "ghcr.io/tuna-os/icefish"
+repo = "tuna-os/icefish"
+workflow = "build.yml"
+desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
+mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
+availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"
 
 # ── Disk-image variants ──────────────────────────────────────────────────────
 # Raw disk images that another project builds and releases. They are not OCI
@@ -1486,7 +1503,6 @@ build_qcow2 = false
 # Promotion to a cron lane needs the capacity note the gate asks for.
 [variants.wahoo]
 emoji = "🎏"
-schedule = "20 1 * * 6"
 codename = "Acanthocybium solandri"
 branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", homage = "Fedora's deep blue", plymouth = "carp-streamer" }
 upstream_track = "experimental"
@@ -2559,7 +2575,6 @@ build_iso = true
 # the same reason (VARIANT-LIFECYCLE.md admission record).
 [variants.stingray]
 emoji = "🐟"
-schedule = "50 1 * * 0"
 codename = "Dasyatis pastinaca"
 branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu interim", homage = "Ubuntu orange", plymouth = "tunaos" }
 upstream_track = "rolling"

@@ -33,10 +33,10 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-marlin.yml` | post-merge + scheduled | Build Marlin | `50 2 * * *`, manual | — |
 | `build-sailfin.yml` | post-merge + scheduled | Build Sailfin | `50 9 * * *`, manual | — |
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
-| `build-stingray.yml` | post-merge + scheduled | Build Stingray [experimental] | `50 1 * * 0`, manual | — |
+| `build-stingray.yml` | post-merge | Build Stingray [experimental] | manual | — |
 | `build-toolchain.yml` | post-merge | build-toolchain | push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
-| `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
+| `build-wahoo.yml` | post-merge | Build Wahoo [experimental] | manual | — |
 | `build-yellowfin.yml` | post-merge + scheduled | Build Yellowfin | `20 9 * * *`, manual | — |
 | `catalog-facts.yml` | post-merge + scheduled | Catalog Facts | `0 6 * * *`, manual | — |
 | `check-base-image-pins.yml` | post-merge + scheduled | `rebuildable`, `arch_honesty` | `20 22 * * *`, manual | `rebuildable`: 2d, `arch_honesty`: 2d |

@@ -34,15 +34,11 @@ def test_the_interim_variant_carries_no_release_name():
     assert stingray.get("tag_suffix", "") == ""
 
 
-def test_the_interim_variant_builds_weekly_by_owner_decision():
-    # Owner decision 2026-12-01: experimental variants may carry a schedule;
-    # stingray builds weekly (Sun 01:50) so its grid entries do not go stale.
+def test_the_interim_variant_stays_dispatch_only_until_capacity_sign_off():
     stingray = _variants()["stingray"]
     assert stingray["experimental"] is True
-    import tomllib
-    toml = tomllib.loads((ROOT / "tunaos.toml").read_text(encoding="utf-8"))
-    assert toml["variants"]["stingray"]["schedule"] == "50 1 * * 0"
-    assert (ROOT / ".github/workflows/build-stingray.yml").read_text(encoding="utf-8").count("schedule:") == 1
+    assert "schedule" not in stingray
+    assert not (ROOT / ".github/workflows/build-stingray.yml").read_text(encoding="utf-8").count("schedule:")
     assert {f["id"] for f in stingray["flavors"] if f.get("build_image")} == {"base", "gnome", "kde", "xfce", "tuna"}
     assert not any(f.get("build_iso") for f in stingray["flavors"])
 

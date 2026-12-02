@@ -92,7 +92,8 @@ can end.
 ## Siblings (BuildStream and other images that are not bootc)
 
 Brussels, Tromsø and Athens meet the same lines A to D as a matrix desktop. Ubuntu
-Core Desktop is the analogue for a disk image. The sibling text and the status
+Core Desktop is the analogue for a disk image. Icefish (Nix) does not meet them
+yet: it has no installer medium (tunaOS#5246). The sibling text and the status
 table are in
 [`installer-medium/docs/retire-path.md`](../../installer-medium/docs/retire-path.md).
 This page only points there.
