@@ -6,6 +6,12 @@
     # Use nixos-bootc's pinned nixpkgs: its bootc package and module are
     # tested against that revision.
     nixpkgs.follows = "nixos-bootc/nixpkgs";
+    # The TunaOS installer at tunaOS's [installer_medium] fisherman_ref.
+    # Move this pin together with that one.
+    installer = {
+      url = "github:tuna-os/installer/b15c0ec82c5a71d82891b868be255ceb0a7bce07";
+      flake = false;
+    };
   };
 
   outputs =
@@ -13,6 +19,7 @@
       self,
       nixpkgs,
       nixos-bootc,
+      installer,
     }:
     let
       inherit (nixpkgs) lib;
@@ -90,6 +97,10 @@
         # The GPU job points QEMU's EGL at this Mesa inside its container.
         inherit (pkgs) mesa;
         remora = pkgs.callPackage ./pkgs/remora.nix { };
+        fishermand = pkgs.callPackage ./pkgs/fishermand.nix {
+          src = installer;
+          rev = installer.rev;
+        };
         uupd = pkgs.callPackage ./pkgs/uupd.nix { };
       }
       // lib.mapAttrs' (

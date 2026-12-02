@@ -1,0 +1,42 @@
+name: Packages
+
+# Builds the packages Icefish adds (fishermand and, as they land, the
+# installer frontends) on every pull request. Minutes, not the hour the
+# image matrix takes, so package changes iterate here first.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [fishermand]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Build
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          nix build -L ".#${PACKAGE}" -o result
+          find -L result -maxdepth 3 -type f | head -20
+      - name: fishermand is static
+        if: matrix.package == 'fishermand'
+        run: |
+          file -L result/libexec/fishermand
+          ! ldd result/libexec/fishermand
