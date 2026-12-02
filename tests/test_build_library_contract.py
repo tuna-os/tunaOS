@@ -20,7 +20,7 @@ FUNCTIONS = '''_derive_name _yq_array apt_install_available copy_systemfiles_for
  kde_dm_unit lint_image pkg_clean pkg_install pkg_refresh pkg_remove print_debug_info
  rawhide_rpmdb_probe record_package_wishlist record_unsatisfied_requests
  rpmdb_stage2_guard run_buildscripts_for safe_disable safe_enable
- tunaos_guard_login_banners warn_on_fail zypper_retry'''.split()
+ tunaos_dm_alias_holder tunaos_guard_login_banners warn_on_fail zypper_retry'''.split()
 
 
 def bash(script, *, env=None):
