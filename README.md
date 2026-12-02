@@ -88,10 +88,11 @@ Why each part is there:
   `--generic-image --via-loopback /var/tmp/icefish.img` in place of
   `--wipe /dev/sdX`.
 
-GNOME runs GNOME Initial Setup on first boot to create your account. The
-other desktops have no first-boot setup yet: declare a user in your own flake,
-or pass `--root-ssh-authorized-keys` to `bootc install` and add one with
-`useradd`.
+On first boot, before the login screen starts, every image asks on the
+console (tty1) for a user name and password. That account is an
+administrator (group `wheel`). The login screen then starts. The prompt does
+not appear when the image already has a user (UID 1000 or higher), for
+example one you declare in your own flake.
 
 ## Build
 
