@@ -103,13 +103,19 @@ RUN if [ -d /var/run ] && [ ! -L /var/run ]; then rm -rf /var/run; fi; \
 # live initramfs left /sysroot as the physical root and switch-root stopped
 # with "os-release file is missing" (run 46812272880). The rebuild adds the
 # module whenever the image has it; the unit runs only with a composefs=
-# argument, so an ostree cell is unchanged.
+# argument, so an ostree cell is unchanged. tromso also leaves the unit out of
+# its published image (its own initramfs takes it from the build sandbox), and
+# the module then installs the binary with no unit (run 46837591854). A copy
+# of bootc's unit is installed when the image has none.
 RUN set -eux; \
     if command -v dracut >/dev/null; then \
         add=""; \
         for mod in /usr/lib/dracut/modules.d/[0-9][0-9]bootc; do \
             if [ -d "${mod}" ]; then add="--add bootc"; fi; \
         done; \
+        if [ -n "${add}" ] && [ ! -e /usr/lib/systemd/system/bootc-root-setup.service ]; then \
+            install -m 0644 /usr/share/medium-live/bootc-root-setup.service /usr/lib/systemd/system/; \
+        fi; \
         libc="$(ldd /bin/sh | awk '$1 == "libc.so.6" { print $3 }')"; \
         [ -n "${libc}" ]; \
         mkdir -p /etc/ld.so.conf.d; \
@@ -123,7 +129,8 @@ RUN set -eux; \
             grep -q 'medium-live-root.service' /tmp/medium-initrd.list; \
             grep -q 'systemd-volatile-root' /tmp/medium-initrd.list; \
             grep -q 'libc\.so\.6' /tmp/medium-initrd.list; \
-            [ -z "${add}" ] || grep -q 'bootc-root-setup.service' /tmp/medium-initrd.list; \
+            [ -z "${add}" ] || grep -qE 'usr/lib/systemd/system/bootc-root-setup\.service$' /tmp/medium-initrd.list; \
+            [ -z "${add}" ] || grep -q 'usr/lib/bootc/initramfs-setup' /tmp/medium-initrd.list; \
             found=1; \
         done; \
         rm -f /etc/ld.so.conf.d/zz-medium-dracut.conf; \

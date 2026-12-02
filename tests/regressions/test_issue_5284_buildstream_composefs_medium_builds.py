@@ -21,14 +21,18 @@ switch-root: "/sysroot does not seem to be an OS tree". bootc's dracut module
 is opt-in, and tromso does not opt in, so the initramfs had no
 bootc-root-setup.service to mount the composefs deployment. The step now adds
 the module when the image ships it, and checks that the unit is inside.
+tromso's published image has no bootc-root-setup.service (only the
+initramfs-setup binary), so the module put no unit in the initramfs (run
+46837591854). The step installs a copy of bootc's unit when the image has
+none, and the check matches the unit's own path, not its drop-in directory.
 
 Falsification: behavioural for the squash. The test runs the real
 build-live-image.sh with a podman stub on PATH and reads the arguments it
 received. Drop SQUASH from the podman command (or the sibling test in the
 resolver) and the tromso:kde and brussels:xfce cases fail. Squash every cell
 and the grouper:gnome and albacore:gnome cases fail. Structural for the dracut
-step. Revert the Containerfile.live change and the order, libc and bootc
-module checks fail.
+step. Revert the Containerfile.live change and the order, libc, bootc module
+and bootc unit checks fail.
 """
 
 from __future__ import annotations
@@ -116,6 +120,20 @@ def test_bootc_module_joins_the_rebuild_when_the_image_ships_it() -> None:
     run = _dracut_run()
     assert re.search(r"modules\.d/\[0-9\]\[0-9\]bootc", run), "the step must look for the bootc dracut module"
     assert re.search(r"dracut --force[^;]*\$\{add\}", run), "dracut must get --add bootc when the module exists"
-    assert "grep -q 'bootc-root-setup.service' /tmp/medium-initrd.list" in run, (
+    # The unit path itself: 'bootc-root-setup.service' alone also matches the
+    # medium's drop-in directory, bootc-root-setup.service.d/.
+    assert "grep -qE 'usr/lib/systemd/system/bootc-root-setup\\.service$' /tmp/medium-initrd.list" in run, (
         "the step must fail when the bootc module was added and its unit is not in the initramfs"
     )
+    assert "grep -q 'usr/lib/bootc/initramfs-setup' /tmp/medium-initrd.list" in run
+
+
+def test_an_image_without_the_bootc_unit_gets_a_copy() -> None:
+    run = _dracut_run()
+    install = run.find("/usr/share/medium-live/bootc-root-setup.service")
+    assert install != -1, "an image with the bootc module and no unit must get the unit"
+    assert install < run.find("dracut --force")
+    assert "[ ! -e /usr/lib/systemd/system/bootc-root-setup.service ]" in run, "an image's own unit wins"
+    unit = (MEDIUM / "live/usr/share/medium-live/bootc-root-setup.service").read_text()
+    assert "ExecStart=/usr/lib/bootc/initramfs-setup setup-root" in unit
+    assert re.search(r"^ConditionKernelCommandLine=\|?composefs$", unit, re.M), "it must run only on a composefs boot"
