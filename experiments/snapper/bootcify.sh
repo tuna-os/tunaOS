@@ -34,6 +34,10 @@ echo "--- base /etc/fstab (replaced)"
 cat /etc/fstab
 grep -E '^/writable/system-data/' /etc/fstab | while read -r src dst _rest; do
 	rel="${src#/writable/system-data}"
+	# podman bind-mounts these into the build container; the base's own
+	# copies stay (run 46901095126: "rm: cannot remove '/etc/hosts': Device
+	# or resource busy").
+	case "$dst" in /etc/hosts | /etc/hostname | /etc/resolv.conf) continue ;; esac
 	if [ -e "${factory}${rel}" ]; then
 		if [ -d "${factory}${rel}" ]; then
 			[ -L "$dst" ] && rm -f "$dst"
