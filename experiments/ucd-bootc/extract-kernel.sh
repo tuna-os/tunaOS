@@ -39,8 +39,11 @@ ls -la "$dst"
 [ -s "$dst" ]
 
 # dracut reads modules and firmware from the build root.
-rm -rf "/usr/lib/modules/$KVER"
-cp -a "$OUT/usr/lib/modules/$KVER" /usr/lib/modules/
+ls -ld /lib /lib/modules /usr/lib/modules 2>&1 || true
+for m in /usr/lib/modules /lib/modules; do
+	mkdir -p "$m"
+	[ -e "$m/$KVER" ] || cp -a "$OUT/usr/lib/modules/$KVER" "$m/"
+done
 cp -an "$OUT/usr/lib/firmware/." /usr/lib/firmware/ 2>/dev/null || true
 depmod -a "$KVER"
 for m in erofs overlay ext4 virtio_blk virtio_pci virtio_gpu; do
