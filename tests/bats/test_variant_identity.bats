@@ -134,6 +134,8 @@ rows() { grep -v '^#' "$TSV" | grep -v '^$'; }
     "${REPO_ROOT}/build_scripts/desktop/kde-set-look-and-feel.sh" "$f"
   grep -qx 'Variant=part of TunaOS' "$about"
   grep -qx 'LogoPath=/usr/share/pixmaps/tunaos.svg' "$about"
+  # The About page shows BUILD_ID, so a support request names the exact build.
+  grep -qx 'ShowBuild=true' "$about"
 }
 
 @test "gnome-set-branding puts the variant lettermark on the login screen" {
@@ -189,6 +191,15 @@ rows() { grep -v '^#' "$TSV" | grep -v '^$'; }
   grep -q 'url("file:///usr/share/backgrounds/tunaos/tunaos-default.jpg")' "${REPO_ROOT}/build_scripts/desktop/greetd-gtkgreet.sh"
   grep -qx 'background=/usr/share/backgrounds/tunaos/tunaos-default.jpg' \
     "${REPO_ROOT}/system_files/usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-tunaos.conf"
+}
+
+@test "the LightDM greeter panel shows no raw locale code" {
+  # lightdm-gtk-greeter labels ~language with the `locale -a` code
+  # ("en_US.utf8", installer run 45826184478).
+  local f="${REPO_ROOT}/system_files/usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-tunaos.conf"
+  grep -qx 'indicators=~host;~spacer;~clock;~spacer;~session;~a11y;~power' "$f"
+  run grep -c '^indicators=' "$f"
+  [ "$output" = 1 ]
 }
 
 @test "niri's DMS shell gets the variant wallpaper at first login" {
