@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "image": {
+    "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "configDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "inputs": {
+    "sourceReceipt": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "configReceipt": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "build": {
+      "config-assets": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "engine-pin": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "installer-pin": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "overlay-pin": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "package-sources": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "harness": {
+      "installer-driver": {
+        "digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "assertions": [
+          "install",
+          "target-reboot"
+        ]
+      },
+      "login-probe": {
+        "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+        "assertions": [
+          "login"
+        ]
+      }
+    }
+  },
+  "producer": {
+    "repository": "tuna-os/tunaOS",
+    "workflowPath": ".github/workflows/fork-image-qualification.yml",
+    "runId": 123,
+    "runAttempt": 2,
+    "runUrl": "https://github.com/tuna-os/tunaOS/actions/runs/123",
+    "artifactId": 456,
+    "artifactName": "fork-image-yellowfin",
+    "artifactUrl": "https://github.com/tuna-os/tunaOS/actions/runs/123/artifacts/456",
+    "artifactSha256": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+    "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "platform": {
+    "os": "linux",
+    "architecture": "amd64",
+    "variant": null
+  },
+  "tools": {
+    "podman": {
+      "version": "5.6.1",
+      "assertions": [
+        "build",
+        "install"
+      ]
+    },
+    "qemu": {
+      "version": "10.1.0",
+      "assertions": [
+        "boot",
+        "login",
+        "install",
+        "target-reboot"
+      ]
+    }
+  },
+  "assertions": {
+    "build": "passed",
+    "login": "passed",
+    "install": "passed",
+    "target-reboot": "passed"
+  }
+}
