@@ -57,6 +57,15 @@ printf '# bootc: / is composefs, /etc and /var are writable. No Core writable-pa
 # 46933323559: "cannot perform operation: mount --make-rprivate
 # /var/lib/snapd/hostfs/writable: Invalid argument").
 rm -rf /writable
+# snap-confine also calls any root with /meta/snap.yaml a Core system
+# (sc_classify_distro), and then detaches /writable anyway (run 46936233034:
+# "mount --make-rprivate /var/lib/snapd/hostfs/writable: No such file or
+# directory"). The base's snap.yaml is kept for the record only.
+if [ -f /meta/snap.yaml ]; then
+	mkdir -p /usr/share/snapper
+	cp /meta/snap.yaml /usr/share/snapper/base-snap.yaml
+fi
+rm -rf /meta
 # The base's tmpfiles copy the factory tree to /writable at boot (read-only
 # here: run 46890788969 "Failed to copy files to /writable/system-data/etc/ssh:
 # Read-only file system"). Done above at build time instead.
