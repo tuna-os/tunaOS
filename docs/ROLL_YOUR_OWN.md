@@ -463,6 +463,12 @@ of the live ISO. It is the URL of a `.flatpakrepo` file. The image registers
 the remote as `tuna-os`, and the installer apps of the live ISO come from it.
 An empty value registers no remote.
 
+TunaOS declares the GTK Office Suite and Compass from that remote
+(`remote = "tuna-os"` in `[flatpak_preinstall]`). A fork that points `remote_url`
+at its own remote must publish those apps there or remove the declarations. A fork
+with an empty `remote_url` must remove them. The validation of the config refuses
+them in that case.
+
 The ISO Builder page and the ISO file names have their own brand keys, in
 `[iso_builder.brand]`, `[iso_builder.presentation]` and `[iso_builder.output]`
 (`name`, `homepage_url`, `headline`, `volume_label`, `filename_prefix`).

@@ -75,10 +75,14 @@ _FP_INSTALLED_POLICY="${_FP_DIR}/../tunaos-preinstall-policy.tsv"
 rm -f -- "$_FP_FILE"
 : >"$_FP_INSTALLED_POLICY"
 chmod 0644 "$_FP_INSTALLED_POLICY"
-while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch; do
+# The remote column is where the ref is published (flathub or tuna-os). A
+# .preinstall file has no Remote= key: `flatpak preinstall` installs a ref from
+# whichever configured remote holds it, so the declaration carries the app and
+# branch only, and the remote is kept in the installed policy for the verifier.
+while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch _fp_remote; do
 	[[ "$_fp_scope" == '#'* || -z "$_fp_scope" ]] && continue
 	if [[ "$_fp_scope" == '*' || "$_fp_scope" == "$_FP_DESKTOP" ]]; then
-		printf '%s\t%s\t%s\n' "$_fp_scope" "$_fp_app" "$_fp_branch" >>"$_FP_INSTALLED_POLICY"
+		printf '%s\t%s\t%s\t%s\n' "$_fp_scope" "$_fp_app" "$_fp_branch" "$_fp_remote" >>"$_FP_INSTALLED_POLICY"
 		_fp_add_app "$_fp_app" "$_fp_branch"
 	fi
 done <"$_FP_POLICY"

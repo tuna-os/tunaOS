@@ -4,11 +4,14 @@
 # Usage: installer-medium/flatpak/bake-flatpaks.sh CELL TARGET [--dry-run]
 #
 # TARGET is the mounted medium root, or a disk image to loop-mount (CI).
-# Installs exactly the [flatpak_preinstall] table from tunaos.toml for the
-# cell's desktop (common plus its desktop_additions) into the medium's
-# /var/lib/flatpak, then runs scripts/check-flatpak-medium.py so the baked
-# set and the generated policy can never drift. With --dry-run, print the
-# install list and exit 0.
+# Installs and DEPLOYS exactly the [flatpak_preinstall] table from tunaos.toml
+# for the cell's desktop (common plus its desktop_additions), each app from the
+# remote the table names (Flathub, or the project's tuna-os remote), into the medium's
+# /var/lib/flatpak, so the apps run in the live session and on the installed
+# system without a first-boot step. Then runs scripts/check-flatpak-medium.py
+# against the store itself (flatpak list), not the list this script read, so
+# the baked set and the generated policy can never drift. With --dry-run,
+# print the install list and exit 0.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,13 +20,19 @@ CELL="${1:?usage: bake-flatpaks.sh CELL TARGET [--dry-run]}"
 TARGET="${2:?usage: bake-flatpaks.sh CELL TARGET [--dry-run]}"
 DRY_RUN="${3:-}"
 # The desktop is the flavor up to its first dash (kde-nvidia bakes the kde
-# set), as scripts/lib/installer_medium.py resolves it.
-DESKTOP="$(python3 -c 'import importlib.util,sys
+# set), as scripts/lib/installer_medium.py resolves it. The installer is the
+# cell's frontend app ID (org.tunaos.InstallerXfce) or gnome-setup.
+read -r DESKTOP INSTALLER < <(python3 -c 'import importlib.util,sys
 from pathlib import Path
 root = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
-print(c.installer_medium_policy().cell(c.load(root / "tunaos.toml"), sys.argv[2])["desktop"])' "${ROOT}" "${CELL}")"
+cell = c.installer_medium_policy().cell(c.load(root / "tunaos.toml"), sys.argv[2])
+print(cell["desktop"], cell["installer"])' "${ROOT}" "${CELL}")
+[[ -n ${DESKTOP} && -n ${INSTALLER} ]] || {
+	echo "flatpak: no desktop or installer for ${CELL}" >&2
+	exit 1
+}
 
 apps() {
 	python3 -c 'import importlib.util,sys
@@ -32,13 +41,28 @@ root = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 for app in c.flatpak_policy().apps(c.load(root / "tunaos.toml"), sys.argv[2]):
-    print(app["id"] + " " + app["branch"])' "${ROOT}" "${DESKTOP}"
+    print(app["id"] + " " + app["branch"] + " " + app["remote"])' "${ROOT}" "${DESKTOP}"
 }
 
-echo "flatpak: bake $(apps | wc -l) apps for ${DESKTOP} into ${TARGET}:/var/lib/flatpak"
+# The tuna-os remote of [flatpak_preinstall] remote_url, for the apps that name
+# it (the GTK Office Suite, Compass): Flathub does not carry them. Empty when
+# the project runs no remote, which the policy rejects for any app that needs it.
+tuna_remote_url() {
+	python3 -c 'import importlib.util,sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
+print(c.load(root / "tunaos.toml")["flatpak_preinstall"].get("remote_url", ""))' "${ROOT}"
+}
+
+echo "flatpak: bake $(apps | wc -l) apps for ${DESKTOP} into the /var/lib/flatpak of ${TARGET}"
 if [[ "${DRY_RUN}" = "--dry-run" ]]; then
-	apps | sed 's/^/flatpak install --system --no-deploy --no-related /'
-	echo "check-flatpak-medium.py --desktop ${DESKTOP} --preinstall-dir <root>/usr/share/flatpak/preinstall.d (dry run)"
+	while read -r id branch remote; do
+		[[ -n "${id}" ]] || continue
+		echo "flatpak install --system --noninteractive --no-related ${remote} ${id}//${branch}"
+	done < <(apps)
+	echo "check-flatpak-medium.py --desktop ${DESKTOP} --installer ${INSTALLER} --store <root>/var/lib/flatpak (dry run)"
 	exit 0
 fi
 [[ ${EUID} -eq 0 ]] || {
@@ -50,25 +74,56 @@ if [[ ! -d "${TARGET}" ]]; then
 	mnt="$(mktemp -d)"
 	loop="$(losetup --find --show --partscan "${TARGET}")"
 	udevadm settle
+	# The ESP and the /boot of a GRUB cell come first: the root is the partition
+	# that is neither.
 	root_part="$(for p in "${loop}"p*; do
+		ptype="$(blkid -p -s PART_ENTRY_TYPE -o value "$p" | tr '[:upper:]' '[:lower:]')"
+		case "${ptype}" in
+		c12a7328-f81f-11d2-ba4b-00a0c93ec93b | bc13c2ff-59e6-4262-a352-b275fd6f7172) continue ;;
+		esac
 		fstype="$(blkid -p -s TYPE -o value "$p" || true)"
-		[[ -n "${fstype}" && "${fstype}" != vfat ]] && echo "$p" && break
+		[[ -n "${fstype}" ]] && echo "$p" && break
 	done)"
 	mount "${root_part}" "${mnt}"
 	# shellcheck disable=SC2064
 	trap "umount ${mnt}; losetup -d ${loop}; rm -rf ${mnt}" EXIT
 fi
-var_lib="${mnt}/var/lib/flatpak"
+# The system installation of the medium, not of the build host. flatpak has
+# no --target-dir option; FLATPAK_SYSTEM_DIR names the installation. On an
+# ostree or composefs medium the mounted root is the sysroot, so /var is the
+# var directory of the deployment (medium-paths.sh).
+# shellcheck disable=SC1091
+source "${HERE}/../medium-paths.sh"
+var_lib="$(medium_var_dir "${mnt}")/lib/flatpak"
 mkdir -p "${var_lib}"
-while read -r id branch; do
+export FLATPAK_SYSTEM_DIR="${var_lib}"
+REMOTE="${MEDIUM_FLATPAK_REMOTE:-flathub}"
+REMOTE_URL="${MEDIUM_FLATPAK_REMOTE_URL:-https://dl.flathub.org/repo/flathub.flatpakrepo}"
+flatpak remote-add --system --if-not-exists "${REMOTE}" "${REMOTE_URL}"
+if apps | grep -q ' tuna-os$'; then
+	TUNA_URL="${MEDIUM_TUNA_REMOTE_URL:-$(tuna_remote_url)}"
+	[[ -n "${TUNA_URL}" ]] || {
+		echo "flatpak: an app is declared on the tuna-os remote but flatpak_preinstall.remote_url is empty" >&2
+		exit 1
+	}
+	flatpak remote-add --system --if-not-exists tuna-os "${TUNA_URL}"
+fi
+# The tuna-os remote is oci+https: flatpak asks org.flatpak.Authenticator.Oci
+# for a token on the session bus. The root build of a runner has no session
+# bus, and the install stopped with "Cannot autolaunch D-Bus without X11
+# $DISPLAY" (albacore:gnome run 46686724738). The installs get a bus of their own.
+session=()
+if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dbus-run-session >/dev/null; then
+	session=(dbus-run-session --)
+fi
+while read -r id branch remote; do
 	[[ -n "${id}" ]] || continue
-	flatpak install --system --no-deploy --no-related \
-		--target-dir="${var_lib}" "${id}"//"${branch}"
+	# flathub is MEDIUM_FLATPAK_REMOTE (a test medium may name its own).
+	[[ "${remote}" == flathub ]] && remote="${REMOTE}"
+	"${session[@]}" flatpak install --system --noninteractive --no-related \
+		"${remote}" "${id}"//"${branch}" </dev/null
 done < <(apps)
-check_args=()
-while read -r id branch; do
-	[[ -n "${id}" ]] || continue
-	check_args+=(--app "${id}//${branch}")
-done < <(apps)
-python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" "${check_args[@]}"
+# The native frontend's Flatpak is in the same store (install-frontend.sh,
+# pinned by its pin.env): not part of the [flatpak_preinstall] set.
+python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --installer "${INSTALLER}" --store "${var_lib}"
 echo "flatpak: baked"
