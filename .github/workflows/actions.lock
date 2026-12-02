@@ -103,6 +103,7 @@ workflows:
     '.github/workflows/graduation-check.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/image-installer.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'sigstore/cosign-installer@v4.1.3'
