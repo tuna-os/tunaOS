@@ -1,0 +1,191 @@
+#!/bin/sh
+# Runs inside the core26-desktop base (POSIX sh: the base may not have bash).
+# Turns the Core base into the Snapper bootc composefs root (tunaOS#5317).
+# DESKTOP=gnome|kde, VARIANT=gate|release (see snapper/ci.sh).
+set -eux
+OS_ID=ubuntu
+case "${VARIANT:-}" in gate | release) ;; *)
+	echo "VARIANT must be gate or release" >&2
+	exit 1
+	;;
+esac
+
+# ── os-release ───────────────────────────────────────────────────────────────
+# A modified image does not carry the Ubuntu name. ID stays a distro snapd
+# knows. ID=ubuntu-core makes snapd wait for a Core boot (run 46890788969:
+# "Failed to find executable /run/mnt/snapd/usr/lib/snapd/snapd"), so the
+# ID is ubuntu and snapd runs classic.
+osr=/usr/lib/os-release
+[ -L /etc/os-release ] || osr=/etc/os-release
+sed -i \
+	-e "s/^NAME=.*/NAME=\"Snapper\"/" \
+	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Snapper 26 (${DESKTOP})\"/" \
+	-e "s/^ID=.*/ID=${OS_ID}/" \
+	-e "s/^VARIANT_ID=.*/VARIANT_ID=${DESKTOP}/" \
+	-e "s|^HOME_URL=.*|HOME_URL=\"https://github.com/tuna-os/tunaOS/issues/5317\"|" \
+	"$osr"
+grep -q '^ID_LIKE=' "$osr" || echo 'ID_LIKE=debian' >>"$osr"
+grep -q '^VARIANT_ID=' "$osr" || echo "VARIANT_ID=${DESKTOP}" >>"$osr"
+cat "$osr"
+
+# ── Core writable paths ──────────────────────────────────────────────────────
+# The base's fstab bind-mounts its writable paths from /writable/system-data
+# (and the kernel snap's modules/firmware) with x-initrd.mount. On a bootc root
+# /etc and /var are writable already and /writable is empty, so every one of
+# them failed in the initramfs and the boot stopped in emergency mode
+# (run 46889440657: "Failed to mount sysroot-etc-gdm3.mount" and 25 more).
+# The content Core seeds into each path on first boot lives in the factory
+# tree; copy it into the real path now, so /etc and /var start with it.
+factory=/usr/share/factory/writable/system-data
+echo "--- base /etc/fstab (replaced)"
+cat /etc/fstab
+grep -E '^/writable/system-data/' /etc/fstab | while read -r src dst _rest; do
+	rel="${src#/writable/system-data}"
+	# podman bind-mounts these into the build container; the base's own
+	# copies stay (run 46901095126: "rm: cannot remove '/etc/hosts': Device
+	# or resource busy").
+	case "$dst" in /etc/hosts | /etc/hostname | /etc/resolv.conf) continue ;; esac
+	if [ -e "${factory}${rel}" ]; then
+		if [ -d "${factory}${rel}" ]; then
+			[ -L "$dst" ] && rm -f "$dst"
+			mkdir -p "$dst"
+			cp -a "${factory}${rel}/." "$dst/"
+		else
+			rm -f "$dst"
+			mkdir -p "$(dirname "$dst")"
+			cp -a "${factory}${rel}" "$dst"
+		fi
+		echo "factory -> $dst"
+	fi
+done
+printf '# bootc: / is composefs, /etc and /var are writable. No Core writable-paths.\n' >/etc/fstab
+# /writable is Core's data partition mount point. snap-confine treats a
+# /writable it finds as that mount and fails on a plain directory (run
+# 46933323559: "cannot perform operation: mount --make-rprivate
+# /var/lib/snapd/hostfs/writable: Invalid argument").
+rm -rf /writable
+# snap-confine also calls any root with /meta/snap.yaml a Core system
+# (sc_classify_distro), and then detaches /writable anyway (run 46936233034:
+# "mount --make-rprivate /var/lib/snapd/hostfs/writable: No such file or
+# directory"). The base's snap.yaml is kept for the record only.
+if [ -f /meta/snap.yaml ]; then
+	mkdir -p /usr/share/snapper
+	cp /meta/snap.yaml /usr/share/snapper/base-snap.yaml
+fi
+rm -rf /meta
+# The base's tmpfiles copy the factory tree to /writable at boot (read-only
+# here: run 46890788969 "Failed to copy files to /writable/system-data/etc/ssh:
+# Read-only file system"). Done above at build time instead.
+for f in /usr/lib/tmpfiles.d/*.conf; do
+	if grep -q '/writable/system-data' "$f"; then
+		echo "--- disable /writable lines in $f"
+		sed -i 's|^\([^#].*/writable/system-data.*\)$|# snapper: \1|' "$f"
+	fi
+done
+
+# ── /var-backed directories ──────────────────────────────────────────────────
+mkdir -p /etc/systemd/system/local-fs.target.wants
+# /home, /root, /srv, /opt and /mnt stay real directories with their /var
+# copies bound over them: snap-confine bind-mounts them into every snap's
+# mount namespace and refuses a symlink (run 46921277769, /home:
+# apparmor="DENIED" operation="mount" name=".../snap.rootfs_70dWa2/home/";
+# run 46928918989, /root: "cannot perform operation: mount --rbind /root
+# /tmp/snap-private-tmp/snap.rootfs_HVvZhe//root: Permission denied").
+for pair in home:var/home root:var/roothome srv:var/srv opt:var/opt mnt:var/mnt; do
+	d="/${pair%%:*}"
+	t="/${pair#*:}"
+	mkdir -p "$t"
+	if [ -L "$d" ]; then rm -f "$d"; fi
+	mkdir -p "$d"
+	cp -a "$d/." "$t/" 2>/dev/null || true
+	unit="${d#/}.mount"
+	cat >"/usr/lib/systemd/system/$unit" <<EOF
+[Unit]
+Description=Bind $t to $d (snap-confine needs a real directory)
+DefaultDependencies=no
+After=local-fs-pre.target
+RequiresMountsFor=/var
+Before=local-fs.target
+
+[Mount]
+What=$t
+Where=$d
+Type=none
+Options=bind
+
+[Install]
+WantedBy=local-fs.target
+EOF
+	ln -sf "/usr/lib/systemd/system/$unit" "/etc/systemd/system/local-fs.target.wants/$unit"
+done
+chmod 0700 /var/roothome
+# snapd writes polkit actions for snaps with the polkit interface into
+# /usr/share/polkit-1/actions, read-only here (run 46921277769: 'cannot use
+# "action-prefix" attribute: "/usr/share/polkit-1/actions" is not writable').
+# A writable copy in /var is bound over it (usr-share-polkit\x2d1-actions.mount).
+if [ -d /usr/share/polkit-1/actions ] && [ ! -L /usr/share/polkit-1/actions ]; then
+	mkdir -p /var/lib/snapper/polkit-actions
+	cp -a /usr/share/polkit-1/actions/. /var/lib/snapper/polkit-actions/
+fi
+mkdir -p /snap /var/lib/snapd/snap /sysroot /boot /var/tmp
+[ -e /ostree ] || ln -s sysroot/ostree /ostree
+
+# ── snapd ────────────────────────────────────────────────────────────────────
+mkdir -p /etc/systemd/system
+# snapd runs from the classic layout the seed context added (/usr/lib/snapd,
+# /usr/bin/snap, snapd.* units). Core's launcher waits for /run/mnt/snapd,
+# which only snap-bootstrap mounts.
+if [ -e /usr/lib/systemd/system/core.start-snapd.service ]; then
+	ln -sf /dev/null /etc/systemd/system/core.start-snapd.service
+fi
+ls -la /usr/lib/snapd 2>&1 | head -8 || true
+ls -la /usr/bin/snap || true
+for b in /usr/bin/snap /usr/lib/snapd/snapd /usr/lib/snapd/snap-confine; do
+	[ -x "$b" ] && {
+		echo "--- ldd $b"
+		ldd "$b" 2>&1 | grep -E 'not found|ld-linux' || true
+	}
+done
+/usr/bin/snap version 2>&1 | head -3 || true
+find /usr/lib/systemd/system -maxdepth 1 -name 'snapd*' | sort
+
+# ── Gadget connections ───────────────────────────────────────────────────────
+# Core makes the gadget's connections while it seeds. A classic seed has no
+# gadget, so snapper-connect.service makes them after seeding, before the
+# display manager.
+mkdir -p /etc/systemd/system/multi-user.target.wants
+ln -sf /usr/lib/systemd/system/snapper-connect.service /etc/systemd/system/multi-user.target.wants/snapper-connect.service
+ln -sf /usr/lib/systemd/system/snapper-defaults.service /etc/systemd/system/multi-user.target.wants/snapper-defaults.service
+for dm in gdm sddm display-manager; do
+	mkdir -p "/etc/systemd/system/${dm}.service.d"
+	printf '[Unit]\nWants=snapper-connect.service\nAfter=snapper-connect.service\n' \
+		>"/etc/systemd/system/${dm}.service.d/50-snapper-connect.conf"
+done
+[ -f /usr/share/snapper/connections.txt ] && wc -l /usr/share/snapper/connections.txt
+
+# ── Gate account and serial report ───────────────────────────────────────────
+# Upstream build.sh --user gate --autologin put `gate` in extrausers for the
+# gate image. The release image has no account and no serial report.
+grep -h '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null || true
+grep -i -E 'autologin|initialsetup' /etc/gdm3/custom.conf 2>/dev/null || true
+if [ "$VARIANT" = gate ]; then
+	mkdir -p /etc/systemd/system/timers.target.wants
+	ln -sf /usr/lib/systemd/system/snapper-report.timer /etc/systemd/system/timers.target.wants/snapper-report.timer
+else
+	rm -f /usr/libexec/snapper-report /usr/lib/systemd/system/snapper-report.service \
+		/usr/lib/systemd/system/snapper-report.timer
+	if grep -q '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null; then
+		echo "release image must not carry the gate account" >&2
+		exit 1
+	fi
+fi
+
+# ── Units ────────────────────────────────────────────────────────────────────
+mkdir -p /etc/systemd/system/local-fs.target.wants /etc/systemd/system/timers.target.wants
+ln -sf /usr/lib/systemd/system/snap.mount /etc/systemd/system/local-fs.target.wants/snap.mount
+ln -sf '/usr/lib/systemd/system/usr-share-polkit\x2d1-actions.mount' '/etc/systemd/system/local-fs.target.wants/usr-share-polkit\x2d1-actions.mount'
+ls -la /etc/systemd/system/display-manager.service /usr/lib/systemd/system/display-manager.service 2>&1 || true
+find /usr/lib/systemd/system -maxdepth 1 \( -name '*core*' -o -name '*writable*' -o -name '*seed*' -o -name 'gdm*' -o -name 'sddm*' \) | sort
+
+rm -f /etc/machine-id
+: >/etc/machine-id
