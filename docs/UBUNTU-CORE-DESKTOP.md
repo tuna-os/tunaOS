@@ -527,3 +527,49 @@ What the probe does not show:
 The next experiment is a session snap that starts `gala` on a GDM seat. A
 patched `build.sh` puts it into an image. A gate waits for a `gala` process,
 as the GNOME and KDE gates do. That needs steps 1 to 3 and part of step 4.
+
+## Snapper: the snaps as a bootc image (spike)
+
+Snapper is the name of the modified image (epic #5317, spike #5315). It makes
+a bootc composefs image from the snaps of Ubuntu Core Desktop. The workflow
+is `snapper-spike.yml`, and the stages are in `experiments/snapper/`. The
+workflow does not publish and does not sign.
+
+Status: the GNOME and KDE sessions start on the installed disk. Proven in run
+46966325294, with pictures and `snap list` in its evidence artifacts. This is
+a spike, not a cell. No workflow publishes the image.
+
+### How it is built
+
+1. Upstream `build.sh` patches the `core26-desktop` base and the gadget. A
+   stub replaces `ubuntu-image`, because Snapper needs the patched snaps and
+   not a Core disk.
+2. The patched base is the root file system. The `pc-kernel` snap gives
+   `vmlinuz` (the `.linux` section of `kernel.efi`) and the modules. `dracut`
+   with the bootc module makes the initramfs for that kernel.
+3. snapd seeds the desktop snaps in classic mode, with the `generic-classic`
+   model. A unit makes the gadget connections after the seed.
+4. `bootc install to-disk --composefs-backend --bootloader systemd` writes the
+   disk. QEMU boots it, and a timer writes the state to the serial console.
+
+### What a Core base needs on a bootc root
+
+| Problem (run) | Change |
+| :--- | :--- |
+| The base `fstab` binds paths from `/writable`. Emergency mode (46889440657). | Empty `fstab`. Copy the factory files into `/etc` and `/var` at build time. |
+| The snapd snap binaries load `ld.so` from `/snap/snapd/current` (46904372294). | Set the interpreter of the classic copies to the base loader. |
+| The seed stops: `experimental.user-daemons` is off (46913043234). | Apply the gadget `defaults: system:` before the seed. |
+| A store snap declaration blocks `polkit` and `dbus` plugs on the `generic` brand (46928918989). | Seed local rebuilds of the snaps, without assertions. |
+| `snap-confine` does not accept a symbolic link for `/home` or `/root` (46921277769, 46928918989). | Real directories, with the `/var` copies bind-mounted on them. |
+| `snap-confine` thinks a root with `/meta/snap.yaml` is Core (46936233034). | Remove `/meta` and `/writable` from the root. |
+| The snapd fork has the session slots (`systemd-user-control`, `gdm-session-control`, `polkit-agent` and others) only on Core (46956505249). | Build the daemon from the same fork commit, with these slots on classic too. |
+
+### Gaps
+
+- The snapd change is local to Snapper. Canonical owns the fork.
+- The GNOME session shows the Ubuntu wallpaper and logo. They come from the
+  snaps. Snapper must not ship that wallpaper or logo.
+- Core manages the kernel and boot assets through the model. On Snapper,
+  `bootc upgrade` replaces them.
+- Not run: the first-boot wizard (the gate account logs in automatically),
+  `bootc upgrade`, rollback, the installer medium and a signature.
