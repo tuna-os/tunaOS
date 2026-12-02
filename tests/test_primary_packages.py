@@ -157,7 +157,9 @@ def test_profile_and_group_ids_are_validated(section):
     ('none',0,3),('upgrade',9,1),('compat',9,2),('remove',0,3)])
 def test_named_preinstall_commands_and_failure_behavior(tmp_path,failure,expected_rc,expected_commands):
     import subprocess,os
-    commands=list(r.OPERATIONS['before'].values())
+    # The EL10 GNOME sequence, in its order; other bases add their own.
+    commands=[r.OPERATIONS['before'][k] for k in (
+        'upgrade-el10-gnome-runtime','install-el10-gnome-compat','remove-el10-gnome-shell-common')]
     script='''set -e
 record() { printf '%s\\n' "$*" >> "$RECORD"; }
 dnf() { record dnf "$@"; if [ "$FAIL" = upgrade ]; then return 9; fi; }

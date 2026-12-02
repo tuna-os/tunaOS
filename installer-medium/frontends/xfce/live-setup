@@ -43,13 +43,19 @@ greetd.service)
 		fi
 	done
 	[[ -n ${compositor} ]] || ml_die "greetd is the display manager but the image has no Wayland compositor (xfwl4, labwc, wayfire)"
-	ml_have startxfce4 || ml_die "the image has no startxfce4"
-	ml_have dbus-run-session || ml_die "the image has no dbus-run-session"
+	# The session runs on the user bus, not on a private bus from
+	# dbus-run-session or startxfce4 --wayland. On a private bus the EL10
+	# SELinux policy stops org.a11y.Bus with EACCES, and the installer has
+	# no AT-SPI tree (tunaOS#5269, run 46740181395). xfce-wayland-session
+	# has the details.
+	session=/usr/lib/medium-live/xfce-wayland-session
+	[[ -x "${ml_root}${session}" ]] || ml_die "the medium has no ${session}"
+	[[ -f "${ml_root}/etc/xdg/xfce4/xinitrc" ]] || ml_die "the image has no /etc/xdg/xfce4/xinitrc"
 	# SMITHAY_USE_LEGACY=1: the atomic KMS path of xfwl4 froze the live
 	# session under virgl (tunaOS#4768).
 	legacy=""
 	[[ ${compositor} != xfwl4 ]] || legacy="SMITHAY_USE_LEGACY=1 "
-	ml_greetd_autologin "${user}" "${legacy}dbus-run-session startxfce4 --wayland ${compositor}"
+	ml_greetd_autologin "${user}" "${legacy}${session} ${compositor}"
 	;;
 gdm.service | gdm3.service)
 	# Brussels (GNOME OS base): medium-live-setup writes the GDM autologin

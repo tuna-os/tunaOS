@@ -74,12 +74,31 @@ def input_for(desktop):
 GPU_CELLS = frozenset({"brussels:xfce"})
 
 
-def gpu_for(desktop, cell=""):
+# EL10 ships no LightDM, so its XFCE live session is greetd running
+# `startxfce4 --wayland xfwl4` (build_scripts/desktop/xfce-greeter.sh), the same
+# smithay compositor as brussels:xfce. Without virgl it never draws:
+# yellowfin:xfce live-boot "no readiness stamp below $XDG_RUNTIME_DIR" on both
+# lanes (run 46703632252). Fedora, Debian, Ubuntu and Arch XFCE use LightDM/X11.
+EL10_BASES = ("quay.io/almalinuxorg/", "quay.io/centos-bootc/")
+
+
+def el10_variants(primary):
+    """Variant names whose base image is an EL10 bootc image."""
+    return {
+        name
+        for name, variant in primary.get("variants", {}).items()
+        if variant.get("base_image", "").startswith(EL10_BASES)
+    }
+
+
+def gpu_for(desktop, cell="", el10=frozenset()):
     """True when the cell compositor needs the virgl GPU host path."""
+    if desktop == "xfce" and cell.partition(":")[0] in el10:
+        return True
     return desktop in GPU_FLAVORS or cell in GPU_CELLS
 
 
-def rows(cells, variants=None):
+def rows(cells, variants=None, el10=frozenset()):
     """Matrix rows for resolved installer_medium cell rows.
 
     `variants` is the set of variant names of tunaos.toml. A cell whose
@@ -106,7 +125,7 @@ def rows(cells, variants=None):
                 "secure_boot": cell.get("secure_boot") or "",
                 "secure_boot_enroll": cell.get("secure_boot_enroll") or "",
                 "input": input_for(desktop),
-                "gpu": gpu_for(desktop, name),
+                "gpu": gpu_for(desktop, name, el10),
             }
         )
     return out
@@ -144,7 +163,7 @@ def main(argv=None):
     except policy.MediumError as error:
         print(f"matrix: {error}", file=sys.stderr)
         return 1
-    print(json.dumps({"include": rows(selected, set(primary.get("variants", {})))}))
+    print(json.dumps({"include": rows(selected, set(primary.get("variants", {})), el10_variants(primary))}))
     return 0
 
 
