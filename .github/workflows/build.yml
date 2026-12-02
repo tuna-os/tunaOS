@@ -2,12 +2,16 @@ name: Build Icefish
 
 # One job per flavor. Each job:
 #   1. builds the sealed bootc image (nix build .#<flavor>-image),
-#   2. installs it with `bootc install to-disk --composefs-backend` in a VM,
-#      boots the installed disk and checks the TunaOS contract on it
-#      (nix build .#checks.x86_64-linux.<flavor>-install-boot),
-#   3. only then pushes ghcr.io/tuna-os/icefish:<flavor> and signs it.
-# The test builds the same derivation as the published image, so what is
-# pushed is what was installed and booted.
+#   2. <flavor>-published-boot: installs THAT image with
+#      `bootc install to-disk --composefs-backend` and boots it in plain QEMU
+#      (OVMF, virtio, no test instrumentation); the screen must reach the
+#      greeter or login prompt, not emergency mode,
+#   3. <flavor>-install-boot: installs a test build of the same flavor plus
+#      the NixOS test instrumentation, and checks the session, persistence
+#      across a cold boot, and the TunaOS contract over the test backdoor,
+#   4. only if both pass, pushes ghcr.io/tuna-os/icefish:<flavor> and signs it.
+# Step 3 alone is not enough: its image is not the pushed image, and the
+# instrumentation (qemu-vm.nix) adds virtio drivers the pushed image lacked.
 
 on:
   push:
@@ -68,19 +72,56 @@ jobs:
       - name: Build image
         run: nix build -L ".#${{ matrix.flavor }}-image" -o image
 
-      - name: Install, boot and check (VM)
-        run: nix build -L ".#checks.x86_64-linux.${{ matrix.flavor }}-install-boot" -o test-result
+      # The tests run through their drivers, outside the Nix sandbox, so the
+      # screenshots and logs survive a failure and are uploaded for review.
+      # (A failed `nix build` of a VM test discards its output directory.)
+      - name: Boot the published image (VM, no instrumentation)
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          nix build -L ".#checks.x86_64-linux.${FLAVOR}-published-boot.driver" -o published-driver
+          mkdir -p evidence/published
+          # The driver keeps VM disks in $XDG_RUNTIME_DIR/vm-state-<node>
+          # (else $TMPDIR). On the hosted runner that is /run/user/1001, a
+          # small tmpfs: writes failed a few GiB into the image pull ("I/O
+          # error, dev vdb", runs 46803252768 and 46807430608) with 100 GiB
+          # free on /. RUNNER_TEMP is on that disk.
+          export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -p -m 0700 "$XDG_RUNTIME_DIR"
+          df -h "$XDG_RUNTIME_DIR" /run/user/"$(id -u)"
+          ./published-driver/bin/nixos-test-driver -o evidence/published 2>&1 | tee evidence/published/log.txt
+          exit "${PIPESTATUS[0]}"
 
-      - name: Upload screenshots
+      - name: Install, boot and check (VM, instrumented)
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          nix build -L ".#checks.x86_64-linux.${FLAVOR}-install-boot.driver" -o install-driver
+          mkdir -p evidence/install
+          # The driver keeps VM disks in $XDG_RUNTIME_DIR/vm-state-<node>
+          # (else $TMPDIR). On the hosted runner that is /run/user/1001, a
+          # small tmpfs: writes failed a few GiB into the image pull ("I/O
+          # error, dev vdb", runs 46803252768 and 46807430608) with 100 GiB
+          # free on /. RUNNER_TEMP is on that disk.
+          export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -p -m 0700 "$XDG_RUNTIME_DIR"
+          df -h "$XDG_RUNTIME_DIR" /run/user/"$(id -u)"
+          ./install-driver/bin/nixos-test-driver -o evidence/install 2>&1 | tee evidence/install/log.txt
+          exit "${PIPESTATUS[0]}"
+
+      - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screenshots-${{ matrix.flavor }}
-          path: test-result/*.png
+          name: evidence-${{ matrix.flavor }}
+          path: |
+            evidence/**/*.png
+            evidence/**/log.txt
           if-no-files-found: ignore
 
       - name: Push
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        # niri is pushed by niri-gpu, after its session draws on a real GPU.
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FLAVOR: ${{ matrix.flavor }}
@@ -92,12 +133,55 @@ jobs:
           echo "DIGEST=$(cat digest)" >> "$GITHUB_ENV"
 
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        # niri is pushed by niri-gpu, after its session draws on a real GPU.
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
 
       - name: Sign
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        # niri is pushed by niri-gpu, after its session draws on a real GPU.
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
           cosign sign --yes "${IMAGE}@${DIGEST}"
+
+  # niri skips software EGL renderers, so the hosted runners prove its
+  # session but not its display. This job reruns the niri session test with
+  # virgl on karnataka's render node (tuna-iso-gpu; AGENTS.md: a GPU pod only
+  # with evidence a hosted runner cannot do the job) and publishes niri.
+  niri-gpu:
+    name: niri (GPU session)
+    needs: build
+    runs-on: tuna-iso-gpu
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Session test with a 3D GPU, then publish (in a Nix container)
+        env:
+          PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && '1' || '0' }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          podman run --rm --device /dev/kvm --device /dev/dri/renderD128 \
+            --security-opt label=disable \
+            -v "$PWD:/src" -w /src \
+            -e PUSH -e IMAGE -e REGISTRY_TOKEN -e GITHUB_ACTOR \
+            -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            docker.io/nixos/nix:2.36.0 bash /src/ci/niri-gpu.sh
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-niri-gpu
+          path: |
+            evidence/**/*.png
+            evidence/**/log.txt
+          if-no-files-found: ignore

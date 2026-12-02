@@ -59,21 +59,40 @@ and uupd match tunaOS's.
 
 ## Install
 
-From a Linux machine with podman, onto a disk you want to **erase**:
+From a Linux machine with rootful podman, onto a disk you want to **erase**.
+The image has no `/usr/bin`: bootc and its tools are in the NixOS system
+closure that the image's `Cmd` names, so the command looks that up first.
 
 ```sh
+IMG=ghcr.io/tuna-os/icefish:gnome
+sudo podman pull "$IMG"
+SYS=$(sudo podman image inspect "$IMG" --format '{{index .Config.Cmd 0}}' | xargs dirname)
 sudo podman run --rm --privileged --pid=host \
+  -e HOME=/root \
+  -e PATH="$SYS/sw/bin:$SYS/sw/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin" \
   -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
+  -v /etc/containers:/etc/containers:ro \
   --security-opt label=type:unconfined_t \
-  ghcr.io/tuna-os/icefish:gnome \
-  bootc install to-disk --composefs-backend --filesystem ext4 \
-    --bootloader systemd --wipe /dev/sdX
+  "$IMG" "$SYS/sw/bin/bootc" install to-disk --composefs-backend \
+    --filesystem ext4 --bootloader systemd --wipe /dev/sdX
 ```
 
-GNOME runs GNOME Initial Setup on first boot to create your account. The
-other desktops have no first-boot setup yet: declare a user in your own flake,
-or pass `--root-ssh-authorized-keys` to `bootc install` and add one with
-`useradd`.
+Why each part is there:
+- `HOME`: the image ships no `/etc/passwd`, so the container cannot look it up.
+- `PATH`: bootc runs `cp` and other tools by name. The image's own profile
+  comes first. The host directories follow because bootc re-executes parts
+  of the install in the host's mount namespace, where `/nix/store` does not
+  exist.
+- `$SYS/sw/bin/bootc` by absolute path: the same re-exec needs it.
+- To install to a file instead of a disk, add `-v /var/tmp:/var/tmp` and use
+  `--generic-image --via-loopback /var/tmp/icefish.img` in place of
+  `--wipe /dev/sdX`.
+
+On first boot, before the login screen starts, every image asks on the
+console (tty1) for a user name and password. That account is an
+administrator (group `wheel`). The login screen then starts. The prompt does
+not appear when the image already has a user (UID 1000 or higher), for
+example one you declare in your own flake.
 
 ## Build
 

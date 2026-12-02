@@ -110,6 +110,84 @@ in
       mode = "symlink";
     };
 
+    # ── First account ────────────────────────────────────────────────────────
+    # A published image declares no users, and none of the greeters can make
+    # one: NixOS's gdm.nix stamps /run/gdm/gdm.ran-initial-setup so GNOME
+    # Initial Setup never runs in GDM, and SDDM, cosmic-greeter, LightDM and
+    # regreet only log in. Without this, a fresh install had no way in.
+    # On the first boot with no regular user, ask on tty1 for an account
+    # (in wheel, so it can use sudo) before the display manager starts.
+    # Below mkDefault: the NixOS test framework sets the node name with
+    # mkDefault, and anyone's own flake should win too.
+    networking.hostName = lib.mkOverride 1100 "icefish";
+    systemd.services.icefish-firstboot = {
+      description = "Create the first user account";
+      wantedBy = [ "multi-user.target" ];
+      before = [
+        "display-manager.service"
+        "getty@tty1.service"
+      ];
+      after = [
+        "systemd-user-sessions.service"
+        "userborn.service"
+      ];
+      unitConfig.ConditionPathExists = "!/var/lib/icefish/firstboot-done";
+      path = with pkgs; [
+        shadow
+        coreutils
+        gawk
+        kbd
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        StandardInput = "tty";
+        StandardOutput = "tty";
+        # read -p writes its prompt to stderr: it must reach the tty too.
+        StandardError = "tty";
+        TTYPath = "/dev/tty1";
+        TTYReset = true;
+        TTYVHangup = true;
+        TTYVTDisallocate = true;
+        # Plymouth holds tty1 until something tells it to quit.
+        ExecStartPre = "-${config.boot.plymouth.package}/bin/plymouth quit";
+      };
+      script = ''
+        done=/var/lib/icefish/firstboot-done
+        mkdir -p /var/lib/icefish
+        if awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' /etc/passwd; then
+          touch "$done"
+          exit 0
+        fi
+        chvt 1 || true
+        # Clear the screen. (clear(1) is ncurses, not on this unit's path:
+        # under set -e the missing command ended the unit before the prompt.)
+        printf '\033[H\033[2J'
+        printf '\n  Welcome to Icefish.\n\n  Create your account. It can use sudo.\n\n'
+        while :; do
+          read -r -p "  Username: " user
+          case "$user" in
+            "" | *[!a-z0-9_-]* | [0-9-]*) echo "  Use lowercase letters, digits, - and _; start with a letter." ; continue ;;
+          esac
+          if id -u "$user" >/dev/null 2>&1; then echo "  $user exists."; continue; fi
+          [ "''${#user}" -le 32 ] || { echo "  At most 32 characters."; continue; }
+          break
+        done
+        while :; do
+          read -r -s -p "  Password: " pw1; echo
+          read -r -s -p "  Password again: " pw2; echo
+          [ -n "$pw1" ] || { echo "  The password is empty."; continue; }
+          [ "$pw1" = "$pw2" ] || { echo "  The passwords differ."; continue; }
+          break
+        done
+        useradd -m -G wheel,networkmanager,video,audio -s /run/current-system/sw/bin/bash "$user"
+        printf '%s:%s\n' "$user" "$pw1" | chpasswd
+        touch "$done"
+        printf '\n  Account %s created. Starting the desktop.\n' "$user"
+        sleep 2
+      '';
+    };
+
     # ── Branding (90-image-info.sh equivalent) ───────────────────────────────
     # ID stays "nixos", as other tunaOS bases keep their upstream ID; the fish
     # name goes in NAME and VARIANT_ID.
@@ -127,6 +205,14 @@ in
       "d /usr/share 0755 root root -"
       "L+ /usr/share/ublue-os - - - - /etc/ublue-os"
     ];
+
+    # A distribution image boots on hardware nobody listed: carry the broad
+    # initrd driver set NixOS uses for its own installer images. Without it
+    # the initrd had ahci/nvme/xhci but no virtio_blk/virtio_pci, so every
+    # VM with a virtio disk (GNOME Boxes, virt-manager, Proxmox) stopped at
+    # "Timed out waiting for device /dev/gpt-auto-root" in emergency mode.
+    # The instrumented NixOS VM test hid it: qemu-vm.nix adds virtio itself.
+    hardware.enableAllHardware = true;
 
     # ── Shared userland (Containerfile.arch base package list equivalent) ────
     boot.plymouth.enable = true;
@@ -151,6 +237,7 @@ in
     xdg.portal = {
       enable = true;
       extraPortals = lib.mkDefault [ pkgs.xdg-desktop-portal-gtk ];
+      config.common.default = lib.mkDefault "*";
     };
     # Flathub as a static remote, the way tunaOS ships its own remote
     # (/etc/flatpak/remotes.d). No first-boot download, so it works offline.

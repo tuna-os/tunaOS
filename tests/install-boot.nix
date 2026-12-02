@@ -7,6 +7,9 @@
   flavorModules,
   # Process that proves the autologin desktop session started; null for base.
   session,
+  # Give the machine a 3D GPU (virgl through the host's render node). niri
+  # draws nothing without one; run this only on a runner with /dev/dri.
+  gl ? false,
 }:
 { nodes, lib, ... }:
 let
@@ -30,7 +33,7 @@ in
   };
 
   nodes.machine =
-    { lib, ... }:
+    { lib, pkgs, ... }:
     {
       imports = [
         nixos-bootc.nixosModules.default
@@ -64,10 +67,22 @@ in
         fileSystems = lib.mkForce { };
         memorySize = 4096;
         cores = 4;
-        qemu.options = [
-          "-vga none"
-          "-device virtio-gpu-pci"
-        ];
+        qemu.options =
+          if gl then
+            [
+              "-vga none"
+              "-device virtio-vga-gl"
+              "-display egl-headless,rendernode=/dev/dri/renderD128"
+            ]
+          else
+            [
+              "-vga none"
+              "-device virtio-gpu-pci"
+            ];
+      }
+      // lib.optionalAttrs gl {
+        # The test runner's QEMU build has no OpenGL; virgl needs the full one.
+        qemu.package = pkgs.qemu;
       };
     };
 
@@ -137,6 +152,11 @@ in
           " echo $(loginctl show-session $s -p Type --value)-$(loginctl show-session $s -p State --value); done"
           " | grep -x '${if flavor == "cosmic" then "tty" else "wayland"}-active'", timeout=300)
         machine.sleep(30)
+        ${lib.optionalString gl ''
+          # With a 3D GPU niri must render, not refuse the renderer as it does
+          # on the hosted runners' virtio-gpu.
+          machine.fail("journalctl -b | grep -q 'software EGL renderers are skipped'")
+        ''}
         # niri skips software EGL renderers, so under the VM's virtio-gpu
         # (no virgl) it runs and holds the session but draws nothing: its
         # screenshot is the text console. Look at the picture; a pass here
