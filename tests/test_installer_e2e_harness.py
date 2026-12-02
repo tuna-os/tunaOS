@@ -1463,7 +1463,7 @@ def test_the_ocr_walk_picks_the_disk_when_ocr_loses_a_slash(monkeypatch):
 def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
     on = (
         "gsettings=true\ndconf-profile=cosmic\nfirst-login-done=yes\natspi=b true\n"
-        "[Accessibility]\nScreenReader=yes\nScalePercent=0\n"
+        "orca-installed=yes\norca-running=yes\n[Accessibility]\nScreenReader=yes\nScalePercent=0\n"
     )
     result = run_e2e.a11y_result(on)
     assert result["status"] == "pass" and result["dconf-profile"] == "cosmic"
@@ -1472,6 +1472,10 @@ def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
     # script's done marker a true key proves no carry.
     no_script = run_e2e.a11y_result(on.replace("first-login-done=yes", "first-login-done=no"))
     assert no_script["status"] == "fail" and no_script["first-login-done"] is False
+    # An image with no reader fails the gate even with the key on (#5127).
+    bare = run_e2e.a11y_result(on.replace("orca-installed=yes", "orca-installed=no"))
+    assert bare["status"] == "fail" and bare["orca-installed"] is False
+    assert run_e2e.a11y_result(on)["orca-running"] is True
     missing = on.replace("[Accessibility]\nScreenReader=yes\n", "cat: /etc/tunaos/accessibility.conf: No such file\n")
     result = run_e2e.a11y_result(missing)
     assert result["status"] == "fail" and result["accessibility-conf"] is False
@@ -1497,6 +1501,8 @@ def test_the_a11y_read_uses_the_session_dconf_profile(tmp_path, profile):
         "systemctl": f"echo HOME={home}; " + (f"echo DCONF_PROFILE={profile}" if profile else ":"),
         "gsettings": f'[ "${{DCONF_PROFILE:-user}}" = "{profile or "user"}" ] && echo true || echo false',
         "busctl": "echo 'b true'",
+        "pgrep": "exit 0",
+        "orca": "exit 0",
         "sleep": ":",
     }
     for name, body in scripts.items():
@@ -1514,6 +1520,7 @@ def test_the_a11y_read_uses_the_session_dconf_profile(tmp_path, profile):
     assert result["gsettings"] == "true", seen
     assert result["dconf-profile"] == profile
     assert result["first-login-done"] is True
+    assert result["orca-installed"] is True and result["orca-running"] is True
 
 
 def test_the_a11y_field_never_changes_the_verdict(tmp_path):
@@ -2156,3 +2163,19 @@ def test_recorder_encoder_pads_every_frame_to_one_size(tmp_path):
     assert "scale=1280:800:force_original_aspect_ratio=decrease" in flat
     assert "pad=1280:800" in flat and "libx264" in flat
     assert cmd[-1] == str(tmp_path / "v.mp4")
+
+
+@pytest.mark.parametrize(
+    "probe, module, mode",
+    [
+        ("SELINUX=Enforcing\nAPPARMOR=absent\nAPPARMOR_PROFILES=0\nLSM=selinux", "selinux", "Enforcing"),
+        ("SELINUX=Permissive\nAPPARMOR=absent", "selinux", "Permissive"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=42\nLSM=apparmor", "apparmor", "Enforcing"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=0", "apparmor", "Permissive"),
+        ("SELINUX=absent\nAPPARMOR=absent", "none", "none"),
+        ("", "none", "none"),
+    ],
+)
+def test_mac_state_names_the_module_and_mode(probe, module, mode):
+    state = run_e2e.mac_state(probe)
+    assert (state["module"], state["mode"]) == (module, mode)
