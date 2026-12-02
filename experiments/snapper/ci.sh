@@ -188,7 +188,24 @@ seed_overlay() {
 	case "$SEED" in
 	classic)
 		snap known --remote model series=16 brand-id=generic model=generic-classic >"$W/generic-classic.model"
-		sudo snap prepare-image --classic --arch amd64 "${snaps[@]}" "$W/generic-classic.model" "$W/seedroot" 2>&1 | tee "$EV/prepare-image.log"
+		# prepare-image wants local snaps' prerequisites named: retry, adding
+		# each missing base or content provider from the store
+		# (run 46893869921: 'cannot use snap "fprintd": base "core26" is missing').
+		local try missing
+		for try in $(seq 1 12); do
+			sudo rm -rf "$W/seedroot"
+			if sudo snap prepare-image --classic --arch amd64 "${snaps[@]}" "$W/generic-classic.model" "$W/seedroot" >"$W/pi.log" 2>&1; then
+				cat "$W/pi.log" >>"$EV/prepare-image.log"
+				break
+			fi
+			cat "$W/pi.log" | tee -a "$EV/prepare-image.log"
+			missing="$(grep -o -E '(base|default provider|provider) "[^"]+" is missing|snap "[^"]+" .*missing default provider' "$W/pi.log" | grep -o -E '"[^"]+" is missing' | head -1 | cut -d'"' -f2)"
+			[ -n "$missing" ] || missing="$(grep -o -E 'cannot use snap "[^"]+": default provider "[^"]+"' "$W/pi.log" | head -1 | cut -d'"' -f4)"
+			if [ -z "$missing" ]; then echo "prepare-image failed; nothing to add" >&2; exit 1; fi
+			echo "adding store snap $missing"
+			snaps+=(--snap "$missing")
+		done
+		[ -d "$W/seedroot/var/lib/snapd/seed" ]
 		sudo mkdir -p "$o/var/lib/snapd"
 		sudo cp -a "$W/seedroot/var/lib/snapd/seed" "$o/var/lib/snapd/"
 		;;
