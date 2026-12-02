@@ -4,6 +4,12 @@ Run 46520146215 measured files=475/300, bytes=11328002/2097152,
 changed_paths=271/150. bluefin-lts system_files alone held ~11 MiB of icons,
 logos and ICC profiles. The sync now drops binary assets, and the budget leaves
 room for the ~425 text files that remain.
+
+Falsification: structural. Remove the binary-extension exclude loop from
+sync-upstream-snapshots.sh, or move it after the first include, and
+test_binary_assets_excluded_before_includes fails; put the old 300/150 budget
+back in the workflow or the check script and test_budget_fits_measured_text_tree
+fails.
 """
 import re
 from pathlib import Path

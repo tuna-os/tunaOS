@@ -26,7 +26,7 @@ on:
       upstream_ref:
         description: "canonical/ubuntu-core-desktop commit (full 40-character SHA)"
         required: true
-        default: 7a1e8b2b41fab1dcb957bf4e670dbae372421aa8
+        default: f1d47eb8a9e4a69281b1d6542d914b07335052d9
         type: string
       gate:
         description: "Boot a throwaway copy under QEMU first and fail the run if the session does not start"

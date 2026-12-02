@@ -147,7 +147,7 @@ RUN set -eu; \
     bootc \
     btrfs-progs ca-certificates ca-certificates-mozilla cpio cryptsetup curl dejavu-fonts device-mapper dosfstools dracut e2fsprogs flatpak fontconfig glib2 \
     kernel-default kernel-firmware-all openssh ostree plymouth plymouth-dracut plymouth-plugin-label-ft plymouth-plugin-script skopeo sudo \
-    systemd systemd-boot tpm2.0-tools udev xfsprogs zstd chrony system-group-wheel && \
+    systemd systemd-boot tpm2.0-tools libtss2-tcti-device0 udev xfsprogs zstd chrony system-group-wheel && \
     update-ca-certificates && \
     retry_zypper --non-interactive removerepo virtualization-containers && \
     retry_zypper install -y -t pattern enhanced_base && \
@@ -214,6 +214,13 @@ RUN printf 'L! /etc/resolv.conf - - - - /run/systemd/resolve/stub-resolv.conf\n'
 # TPM-enrolled LUKS root was never opened. tpm2.0-tools in the package list
 # satisfies the module's `require_binaries tpm2`.
 #
+# libtss2-tcti-device0 is named because nothing depends on it: systemd loads
+# libtss2-tcti-device.so.0 with dlopen() to reach /dev/tpmrm0, and
+# tpm2.0-tools pulls in the other libtss2 libraries only. Without it,
+# systemd-repart could not seal the root to the TPM ("TPM TCTI driver not
+# available", run 46832602750, tunaOS#5307), and dracut's tpm2-tss module had
+# no TCTI to put in the initramfs.
+#
 # crypt/dm are requested explicitly for the same reason, plus one of its own:
 # openSUSE's dracut defaults to hostonly, and a rebuild on a machine that is
 # not itself LUKS-rooted would quietly drop the modules that unlock the disk.
@@ -267,7 +274,7 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
         exit 1; \
       fi; \
     done; \
-    for path in usr/bin/systemd-cryptsetup usr/sbin/dmsetup dm-crypt.ko; do \
+    for path in usr/bin/systemd-cryptsetup usr/sbin/dmsetup dm-crypt.ko libtss2-tcti-device.so; do \
       if ! grep -q "${path}" /tmp/initramfs.list; then \
         echo "ERROR: initramfs has no ${path} — the dm/crypt dracut modules shipped incomplete, so a LUKS root would never unlock" >&2; \
         exit 1; \
