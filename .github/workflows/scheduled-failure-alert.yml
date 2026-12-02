@@ -37,6 +37,8 @@ on:
       - "Build Marlin"
       - "Build Sailfin"
       - "Build Skipjack"
+      - "Build Stingray [experimental]"
+      - "Build Wahoo [experimental]"
       - "Build Yellowfin"
       - "Catalog Facts"
       - "Check base image pins"
@@ -49,7 +51,7 @@ on:
       - "Generate Release"
       - "GHCR Partial-Pull Compatibility Canary"
       - "Graduation Check"
-      # - "Image installer"  # TODO(#4910): list again with its schedule trigger
+      - "Image installer"
       - "Installer fisherman pins"
       - "Installer Walkthrough Screenshots"
       - "ISO E2E Smoke"

@@ -97,9 +97,13 @@ workflows:
         - 'projectbluefin/actions@v1'
     '.github/workflows/ghcr-partial-pull-check.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/gnome-setup-series.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'dorny/paths-filter@v4.0.3'
     '.github/workflows/graduation-check.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/image-installer.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'sigstore/cosign-installer@v4.1.3'
@@ -241,6 +245,15 @@ workflows:
         - 'projectbluefin/actions@v1'
     '.github/workflows/tuna-pr-images.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/ubuntu-core-desktop-image.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/ubuntu-core-desktop-publish.yml':
+        - 'oras-project/setup-oras@v2.0.3'
+        - 'sigstore/cosign-installer@v4.1.3'
+    '.github/workflows/ucd-pantheon-probe.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/update-build-status.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/validate-renovate.yaml':
@@ -395,6 +408,11 @@ dependencies:
         owner_id: 330458550
         repo_id: 506133999
     'oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63':
+        ref: 'v2.0.3'
+        commit: 'sha1-5e2f2482b30b0cb3e14e67f89a80c88c659a7c63'
+        owner_id: 81890686
+        repo_id: 590286646
+    'oras-project/setup-oras@v2.0.3':
         ref: 'v2.0.3'
         commit: 'sha1-5e2f2482b30b0cb3e14e67f89a80c88c659a7c63'
         owner_id: 81890686
