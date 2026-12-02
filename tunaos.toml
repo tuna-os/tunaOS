@@ -1901,36 +1901,24 @@ build_image = true
 build_iso = false
 
 [[variants.hummingbird.flavors]]
-# kde and niri are DECLARED but not implemented for hummingbird, and
-# advertising them costs the flavor that is.
+# kde, niri and xfce are not flavors here: no loaded repository closes their
+# package sets. Measured 2026-12-01 with `dnf install --assumeno` in the pinned
+# base, with tunaos-hummingbird (priority 5) and utah-packages (4 and 6):
 #
-# manifests/desktops/{kde,niri}.yaml have no `packages.hummingbird`
-# section at all -- 0 packages, against gnome's 52 and cosmic's 23.
-# install-desktop.sh routes hummingbird to that section by construction,
-# so both flavors have never had a package set to install. Measured on
-# run 32786338463: the two flavors with no manifest are exactly the two
-# whose image builds failed.
+#   kde   plasma5support needs libgps.so.32 (gpsd: in no repository);
+#         qt6-qtmultimedia -> libavutil-free needs libm.so.6(GLIBC_2.44),
+#         and the base has glibc 2.43.
+#   niri  waybar needs libgps.so.32 and libjsoncpp.so.26; SwayNotificationCenter
+#         needs libgranite.so.6; dms, dms-cli, dms-greeter, quickshell-git and
+#         papirus-icon-theme are in no repository.
+#   xfce  xfdesktop, xfce4-settings, thunar, xfce4-notifyd, xfce4-power-manager
+#         and lightdm are in no repository.
 #
-#   kde   nothing provides libdouble-conversion.so.3 / libfbclient.so.2
-#         needed by qt6-qtbase-*.hum1 from public-hummingbird -- an
-#         UPSTREAM gap; those sonames are in no index, ours or theirs,
-#         and no wave the factory is building supplies them.
-#   niri  TUNAOS_BRANDING_FAIL -- dconf keyfiles written to
-#         /etc/dconf/db/distro.d with no compiled database, because
-#         `dconf update` is guarded on `command -v dconf` and dconf is
-#         not installed when there is no package set to install it.
-#
-# Why this blocks GNOME. build_artifacts_s2 takes `needs: build_stage2`,
-# a matrix job over every stage-2 flavor, so one failing leg skips every
-# ISO in the stage -- gnome's included, however cleanly it built
-# (tuna-os/tunaOS#2059). gnome is the only desktop with a passing
-# installer-smoke cell anywhere in the matrix, so the flavors that were
-# never implemented are blocking the one that works.
-#
-# Re-add each of these the moment it has a `packages.hummingbird`
-# section, exactly as cosmic and gnome do. Nothing here is a judgement
-# about wanting kde or niri on hummingbird; it is a statement that they
-# do not exist yet and should not be advertised as though they do.
+# A flavor that cannot resolve fails every nightly, and build_artifacts_s2
+# then skips every ISO in the stage (tuna-os/tunaOS#2059). Add each one with a
+# `packages.hummingbird` section when tuna-os/tunaos-packages or
+# utah-packages publishes the missing builds. docs/HUMMINGBIRD.md has the
+# same list.
 id = "cosmic"
 stage = 2
 build_image = true
@@ -2096,7 +2084,7 @@ description = "Based on Gentoo Linux (source-based)"
 # while the Containerfile built from the pinned digest, so the pre-pull
 # fetched an image the build never used and the workaround silently did
 # nothing for guppy. Keep the two in lockstep when bumping.
-base_image = "docker.io/gentoo/stage3:latest@sha256:a6f214e5598d63f241309da1b0cacbb3b0ff9cebdecda77e9fb61d055a57f908"
+base_image = "docker.io/gentoo/stage3:latest@sha256:249a0bdf2864e99957855ef84d96671bfc66dcc30de0f338164bff7a86a2ad52"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["gentoo"]
 platforms = ["linux/amd64"]
@@ -2389,7 +2377,7 @@ flavor_dispatch = false
 codename = "Chelidonichthys lucerna"
 branding = { accent = "#3689E6", gnome_accent = "blue", base = "Ubuntu + Pantheon", homage = "elementary's blueberry", plymouth = "robot" }
 description = "Based on Ubuntu 24.04 Noble Numbat with the Pantheon desktop"
-base_image = "docker.io/library/ubuntu:noble@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289"
+base_image = "docker.io/library/ubuntu:noble@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["elementary"]
 platforms = ["linux/amd64", "linux/arm64"]
@@ -2616,7 +2604,7 @@ codename = "Makaira nigricans"
 branding = { accent = "#1793D1", gnome_accent = "blue", base = "Arch Linux", homage = "Arch blue", plymouth = "rocket" }
 upstream_track = "rolling"
 description = "Based on Arch Linux (rolling)"
-base_image = "docker.io/archlinux/archlinux:latest@sha256:c3581e5f269b95678eb55477592a7c030486bfdcb9b00ea75469c428d99cdf61"
+base_image = "docker.io/archlinux/archlinux:latest@sha256:4006da67b1e8c79dae3229417f6e8a97395b79f518b14a70cf819abc4a2025e1"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["arch", "archlinux"]
 # arm64 legs use ghcr.io/tuna-os/archlinuxarm instead (docker.io/archlinux
@@ -3344,6 +3332,23 @@ include = [
 ]
 
 [desktops.cosmic.packages.hummingbird]
+# The cosmic contract is not waived on hummingbird (tunaOS#2513): it needs
+# ffmpeg and the GStreamer libav plugin. Every ffmpeg-free/libavutil-free
+# build in tunaos-hummingbird needs libm.so.6(GLIBC_2.44) and the base has
+# glibc 2.43; utah-packages has ffmpeg-free 9.0.1 and gstreamer1-plugin-libav
+# 1.28.6 built for this base. This operation installs them from utah with the
+# tunaos-hummingbird ffmpeg builds excluded, before the main transaction
+# (canary run 46737968341: "missing required path: ... libgstlibav.so").
+# libjxl is named because tunaos-hummingbird's glycin-loaders provides
+# libjxl.so.0.11 for a copy it keeps out of the library path, so dnf took
+# libavcodec-free's requirement as met and ffmpeg did not start
+# ("libjxl.so.0.11: cannot open shared object file", run 46789827684).
+before_install = ["install-hummingbird-utah-codecs"]
+# cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
+# Plain greetd keeps the package's config.toml, which runs agreety (a text
+# prompt): run 46789827684 failed verify-desktop-wallpaper.sh on
+# 'agreety --cmd /bin/sh'. EL10 and Arch name cosmic-greeter the same way.
+display_manager = "cosmic-greeter"
 # Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
 required = ["alsa-sof-firmware", "alsa-firmware"]
 include = [
@@ -3354,6 +3359,19 @@ include = [
 name = "tunaos-hummingbird"
 baseurl = "https://repo.tunaos.org/hummingbird/20251124-$basearch/"
 priority = 5
+
+# Gap filler (tunaOS#2513). tunaos-hummingbird has no libvorbis, fprintd or
+# libreport-filesystem, so pipewire, cosmic-greeter and gvfs did not resolve
+# and hummingbird:cosmic failed every nightly since 2026-09 (job 140875516538).
+# utah-packages has all three. Priority 6, below tunaos-hummingbird: at 4 its
+# mesa-vulkan-drivers and libdisplay-info 0.4 replace the ones cosmic-comp
+# 1.4.0 is built against (libdisplay-info.so.3), and the solve fails again.
+# The cosmic-hummingbird stage in Containerfile.el10 mounts it.
+[[desktops.cosmic.packages.hummingbird.repos]]
+name = "utah-packages"
+baseurl = "file:///run/utah-packages"
+priority = 6
+unsigned = true
 
 [desktops.cosmic.packages.eln]
 required = [
@@ -6381,7 +6399,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "29c5b5f522204a43a87e90354c95fc7ee4054d81ce3eb321c869728a3c43dd3d"
+target_observation_sha256 = "4cb76ebd3e3c275ff9e111122bf5f7cbfee04d75ff2995a1a84d9066a7bb9a3e"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
