@@ -46,7 +46,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: snapper-spike-${{ inputs.desktop || github.ref }}
+  group: snapper-spike-${{ inputs.desktop || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -55,9 +55,14 @@ env:
 
 jobs:
   spike:
-    name: build, install, boot
+    name: ${{ matrix.desktop }}
     runs-on: ubuntu-26.04
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        # A dispatch builds the desktop it names; a push builds both.
+        desktop: ${{ fromJSON(inputs.desktop && format('["{0}"]', inputs.desktop) || '["gnome","kde"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -73,7 +78,7 @@ jobs:
 
       - name: Settings
         env:
-          IN_DESKTOP: ${{ inputs.desktop }}
+          IN_DESKTOP: ${{ matrix.desktop }}
           IN_OS_ID: ${{ inputs.os_id }}
           IN_SEED: ${{ inputs.seed }}
           IN_BOOT_MINUTES: ${{ inputs.boot_minutes }}
