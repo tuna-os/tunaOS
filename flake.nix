@@ -41,6 +41,23 @@
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
 
+      # nixos-bootc's module with patches/ applied: the image root carries
+      # /etc/containers/policy.json, so `podman run IMAGE bootc install`
+      # (tunaOS installer-medium/build-to-disk.sh, the README) works without
+      # host mounts. It is in the sealed tree, so the UKI digest covers it.
+      bootcSrc = pkgs.applyPatches {
+        name = "nixos-bootc-icefish";
+        src = nixos-bootc;
+        patches = [ ./patches/nixos-bootc-image-policy.patch ];
+      };
+      bootcModule = "${bootcSrc}/nixos/modules/bootc.nix";
+      bootcInput = nixos-bootc // {
+        nixosModules = nixos-bootc.nixosModules // {
+          default = bootcModule;
+          bootc = bootcModule;
+        };
+      };
+
       # The installer pins Icefish copies must be the ones of the pinned
       # tunaOS commit: fail evaluation, not a medium, when they drift.
       pins =
@@ -128,7 +145,7 @@
         flavor:
         lib.nixosSystem {
           modules = [
-            nixos-bootc.nixosModules.default
+            bootcModule
             ./modules/icefish-base.nix
             ./modules/medium-live.nix
             {
@@ -190,7 +207,7 @@
           lib.nameValuePair "${name}-install-boot" (
             pkgs.testers.runNixOSTest (
               import ./tests/install-boot.nix {
-                inherit nixos-bootc;
+                nixos-bootc = bootcInput;
                 flavor = name;
                 flavorModules = f.modules;
                 inherit (f) session;
@@ -215,7 +232,7 @@
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
           niri-install-boot-gl = pkgs.testers.runNixOSTest (
             import ./tests/install-boot.nix {
-              inherit nixos-bootc;
+              nixos-bootc = bootcInput;
               flavor = "niri";
               flavorModules = flavors.niri.modules;
               inherit (flavors.niri) session;
