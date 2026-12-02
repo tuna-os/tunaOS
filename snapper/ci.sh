@@ -273,6 +273,7 @@ brand_snap() {
 	gnome-desktop-runtime | ubuntu-desktop-session)
 		sudo mkdir -p "$d/usr/share/backgrounds"
 		sudo install -m 0644 "$wp" "$d/usr/share/backgrounds/snapper-default.jpg"
+		ls -la "$d/usr/share/backgrounds/snapper-default.jpg" >&2
 		;;
 	esac
 	if [ "$name" = gnome-desktop-runtime ]; then
