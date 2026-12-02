@@ -14,6 +14,10 @@ import json
 import sys
 
 MAX_NODES = 4000
+# gnome-initial-setup 51 (rawhide) puts the About You entries in AdwEntryRows
+# at depth 32; a walk that stopped at 30 had the rows and not the entries
+# (bonito-rawhide:tuna run 46703632252, tunaOS#5292). MAX_NODES limits size.
+MAX_DEPTH = 64
 STATES = (
     "SHOWING",
     "VISIBLE",
@@ -178,7 +182,7 @@ def description_of(node):
 
 
 def walk(node, out, atspi, path="0", depth=0):
-    if depth > 30 or len(out) >= MAX_NODES:
+    if depth > MAX_DEPTH or len(out) >= MAX_NODES:
         return
     role = None
     with contextlib.suppress(Exception):
