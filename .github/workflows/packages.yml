@@ -17,6 +17,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Every flavor evaluates (module errors and the pin assertions surface here
+  # in minutes, not in the image matrix).
+  eval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Evaluate every flavor
+        run: |
+          for f in base gnome kde cosmic niri xfce; do
+            echo "== $f"
+            nix eval --raw ".#nixosConfigurations.$f.config.system.build.toplevel.drvPath"; echo
+          done
+          nix eval --raw .#gnome-image.drvPath; echo
+          nix eval --raw .#checks.x86_64-linux.gnome-published-boot.drvPath; echo
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
