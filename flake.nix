@@ -31,8 +31,9 @@
         gnome = {
           modules = [ ./modules/desktops/gnome.nix ];
           session = "gnome-shell";
-          # What the published image's screen shows once booted (OCR).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in";
+          # What the published image's screen shows once booted (OCR). GDM's
+          # user list has "Not listed?" under the users (run 46825650871).
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|password|username|log ?in|not listed";
         };
         kde = {
           modules = [ ./modules/desktops/kde.nix ];
