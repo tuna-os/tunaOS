@@ -141,6 +141,22 @@ snapd_overlay() {
 			sudo ln -sf "/usr/lib/systemd/system/$(basename "$u")" "$o/etc/systemd/system/${want}.wants/$(basename "$u")"
 		done
 	done
+	# The snapd snap's binaries ask for the loader at
+	# /snap/snapd/current/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2, which
+	# exists only once snapd has mounted its own snap (run 46904372294:
+	# "snapd.service: Failed to execute /usr/lib/snapd/snapd: No such file or
+	# directory"). Point the classic copies at the base's loader; after
+	# seeding, snapd re-executes from /snap/snapd/current as usual.
+	local f interp
+	while IFS= read -r f; do
+		interp="$(patchelf --print-interpreter "$f" 2>/dev/null || true)"
+		case "$interp" in
+		/snap/snapd/current/*)
+			sudo patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$f"
+			echo "interp: $f" >>"$EV/facts.txt"
+			;;
+		esac
+	done < <(sudo find "$o/usr/lib/snapd" "$o/usr/bin/snap" -type f -perm -u+x)
 	local d
 	for d in usr/share/dbus-1 usr/share/polkit-1 usr/lib/environment.d usr/lib/systemd/user usr/lib/systemd/system-generators usr/lib/systemd/user-generators usr/share/applications; do
 		if [ -d "$s/$d" ]; then sudo mkdir -p "$o/$d"; sudo cp -a "$s/$d/." "$o/$d/"; fi

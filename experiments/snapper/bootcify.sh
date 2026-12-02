@@ -91,6 +91,10 @@ if [ "${OS_ID}" = "ubuntu" ]; then
 fi
 ls -la /usr/lib/snapd 2>&1 | head -8 || true
 ls -la /usr/bin/snap || true
+for b in /usr/bin/snap /usr/lib/snapd/snapd /usr/lib/snapd/snap-confine; do
+	[ -x "$b" ] && { echo "--- ldd $b"; ldd "$b" 2>&1 | grep -E 'not found|ld-linux' || true; }
+done
+/usr/bin/snap version 2>&1 | head -3 || true
 find /usr/lib/systemd/system -maxdepth 1 -name 'snapd*' | sort
 
 # ── Gadget connections ───────────────────────────────────────────────────────
