@@ -16,7 +16,10 @@ name: Build Icefish
 on:
   push:
     branches: [main]
+  # Only PRs into main: a stacked PR (base = another PR's branch) would run
+  # the whole image matrix again next to its parent's run.
   pull_request:
+    branches: [main]
   schedule:
     # Daily 03:30 UTC, away from tunaOS's and the BuildStream siblings' slots.
     - cron: '30 3 * * *'
