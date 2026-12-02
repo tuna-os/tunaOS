@@ -42,6 +42,12 @@ COPY live/usr/ /usr/
 COPY hooks/medium-install-post /usr/libexec/medium-install-post
 COPY hooks/medium-install-post@.service /usr/lib/systemd/system/medium-install-post@.service
 COPY hooks/initrd-90medium-install /usr/lib/dracut/modules.d/90medium-install/
+# The live installer needs a polkit daemon: flatpak on Debian and Ubuntu asks
+# accounts-daemon, and so polkit, before it starts an app. The apt XFCE and
+# COSMIC images have none (run 46703632252, tunaOS#5289). The script installs
+# it only when the image has no org.freedesktop.PolicyKit1 service.
+COPY live-polkit.sh /tmp/medium-live-polkit.sh
+RUN bash /tmp/medium-live-polkit.sh && rm -f /tmp/medium-live-polkit.sh
 # gnome-setup must fit the GTK of this image: a build without the compat set
 # aborted on GTK 4.14 and 4.16 (gurnard:pantheon run 45931354235, albacore:tuna
 # run 46196582757), and a compat set on GTK 4.20 or newer is due for
