@@ -99,6 +99,29 @@
         };
       };
 
+      # The image CI pushes: nixos-bootc's sealed image with PATH and HOME in
+      # its OCI config. The image has no /usr/bin and no /etc/passwd, so
+      # without them `podman run IMAGE bootc install ...` (tunaOS
+      # installer-medium/build-to-disk.sh, and the usual bootc recipe) finds no
+      # bootc and no home directory. The host directories come after the
+      # image's profile because bootc re-executes parts of the install in the
+      # host's mount namespace, where /nix/store does not exist. The config
+      # is not part of the file system tree, so the composefs digest sealed
+      # into the UKI does not change.
+      publishedImage =
+        flavor:
+        let
+          cfg = self.nixosConfigurations.${flavor}.config;
+          top = cfg.system.build.toplevel;
+        in
+        pkgs.runCommand "icefish-${flavor}-oci" { nativeBuildInputs = [ pkgs.umoci ]; } ''
+          cp -r --no-preserve=mode ${cfg.system.build.bootcImage} $out
+          umoci config --image $out:latest \
+            --config.env "PATH=${top}/sw/bin:${top}/sw/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin" \
+            --config.env HOME=/root
+          umoci gc --layout $out
+        '';
+
       mkSystem =
         flavor:
         lib.nixosSystem {
@@ -150,9 +173,7 @@
         };
         uupd = pkgs.callPackage ./pkgs/uupd.nix { };
       }
-      // lib.mapAttrs' (
-        name: _: lib.nameValuePair "${name}-image" self.nixosConfigurations.${name}.config.system.build.bootcImage
-      ) flavors;
+      // lib.mapAttrs' (name: _: lib.nameValuePair "${name}-image" (publishedImage name)) flavors;
 
       # Two checks per flavor, both installing with
       # `bootc install to-disk --composefs-backend`:
@@ -177,15 +198,12 @@
         ) flavors
         // lib.mapAttrs' (
           name: f:
-          let
-            cfg = self.nixosConfigurations.${name}.config;
-          in
           lib.nameValuePair "${name}-published-boot" (
             pkgs.testers.runNixOSTest (
               import ./tests/published-boot.nix {
                 flavor = name;
-                image = cfg.system.build.bootcImage;
-                bootc = cfg.boot.bootc.package;
+                # The exact image CI pushes.
+                image = publishedImage name;
                 expectText = f.expect;
               }
             )
