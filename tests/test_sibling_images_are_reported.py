@@ -40,14 +40,19 @@ def siblings() -> list[dict]:
 
 
 def test_the_family_images_are_declared():
-    assert {s["id"] for s in siblings()} == {"athens", "tromso", "brussels", "icefish"}
+    assert {s["id"] for s in siblings()} == {"athens", "tromso", "brussels", "icefish", "snapper"}
 
 
 @pytest.mark.parametrize("sibling", siblings(), ids=lambda s: s["id"])
 def test_every_family_image_has_one_honest_output_kind(sibling):
     missing = REQUIRED - set(sibling)
     assert not missing, f"{sibling['id']}: missing {sorted(missing)}"
-    assert sibling["repo"] == f"tuna-os/{sibling['id']}"
+    # Snapper is built in this repository (build-snapper.yml); the others in
+    # a repository of their own name.
+    if sibling["repo"] == "tuna-os/tunaOS":
+        assert (ROOT / ".github" / "workflows" / sibling["workflow"]).is_file()
+    else:
+        assert sibling["repo"] == f"tuna-os/{sibling['id']}"
     assert sibling["desktops"], "declare the desktop this image carries"
     assert bool(sibling.get("image")) != bool(sibling.get("target"))
     if sibling.get("image"):
@@ -182,7 +187,7 @@ def test_renders_published_runs_and_local_target_without_fabricating_status(tmp_
     proc = render(tmp_path, CANNED)
     assert proc.returncode == 0, proc.stderr
     rows = [l for l in proc.stdout.splitlines() if l.startswith("| ") and ("ghcr.io" in l or "oci/athens.bst" in l)]
-    assert len(rows) == 4, proc.stdout
+    assert len(rows) == len(siblings()), proc.stdout
     tromso = next(r for r in rows if "tromso" in r)
     icefish = next(r for r in rows if "tuna-os/icefish)" in r)
     # The fake gh has no answer for this repo: a failed read, not a verdict.
@@ -208,7 +213,7 @@ def test_a_fetch_failure_is_not_fetched_not_a_verdict(tmp_path):
     proc = render(tmp_path, 'echo "HTTP 403" >&2; exit 1\n')
     assert proc.returncode == 0, proc.stderr
     rows = [l for l in proc.stdout.splitlines() if "`ghcr.io" in l]
-    assert len(rows) == 3
+    assert len(rows) == len([s for s in siblings() if s.get("image")])
     for row in rows:
         assert "⬜ not fetched" in row and "❌" not in row and "✅" not in row
     athens = next(l for l in proc.stdout.splitlines() if "oci/athens.bst" in l)

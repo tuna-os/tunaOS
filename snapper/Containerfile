@@ -1,0 +1,72 @@
+# Snapper (tunaOS#5317): the Ubuntu Core Desktop snaps as a bootc composefs
+# image. Built by snapper/ci.sh from .github/workflows/build-snapper.yml.
+#
+# Inputs, prepared by the workflow:
+#   localhost/snapper-base:build   `podman import` of the unsquashed
+#                                     core26-desktop base snap (keeps owners
+#                                     and modes, which COPY would reset)
+#   build context `kernel`            the unsquashed pc-kernel snap
+#   build context `seed`              snapd (classic layout), its seed and the
+#                                     gadget connections list
+#
+# Stages:
+#   tools      ubuntu:resolute with dracut, systemd-boot and the tunaOS bootc
+#              toolchain (the one grouper uses). Also the installer: bootc
+#              install runs from it with --source-imgref.
+#   initramfs  the kernel snap's modules + a dracut initramfs with the bootc
+#              module, for that kernel version.
+#   payload    bootc and the shared libraries the core26-desktop base lacks.
+#   snapper    the image.
+
+ARG RESOLUTE=docker.io/library/ubuntu:resolute@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+ARG BASE=localhost/snapper-base:build
+
+FROM ${RESOLUTE} AS tools
+ARG BOOTC_VERSION
+ARG ORAS_VERSION=1.2.0
+ARG ORAS_SHA256=5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0bab336
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -y && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates curl tar gzip zstd cpio binutils kmod \
+        dracut dracut-core systemd systemd-boot systemd-boot-efi udev \
+        skopeo e2fsprogs dosfstools fdisk util-linux libostree-1-1 && \
+    curl -fsSL "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz" -o /tmp/oras.tgz && \
+    echo "${ORAS_SHA256}  /tmp/oras.tgz" | sha256sum -c - && \
+    tar -xzf /tmp/oras.tgz -C /usr/local/bin oras && rm -f /tmp/oras.tgz && \
+    mkdir -p /fetch /toolchain && cd /fetch && \
+    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-amd64" && \
+    tar -xzf toolchain.tar.gz -C /toolchain && rm -rf /fetch && \
+    cp -a /toolchain/. / && ldconfig && \
+    LD_BIND_NOW=1 bootc --version && \
+    ls -la /usr/lib/bootc /usr/lib/dracut/modules.d | grep -i -E "bootc|initramfs" && \
+    printf '#!/bin/sh\nexit 0\n' > /usr/sbin/update-initramfs
+# `bootc install` reads prepare-root.conf from the root it runs in (run 46887650835:
+# "Failed to find ostree/prepare-root.conf in /usr/lib or /etc").
+COPY snapper/rootfs/usr/lib/ostree/prepare-root.conf /usr/lib/ostree/prepare-root.conf
+
+FROM tools AS initramfs
+COPY --from=kernel / /kernel/
+COPY snapper/extract-kernel.sh /usr/local/bin/extract-kernel.sh
+RUN /usr/local/bin/extract-kernel.sh /kernel /out
+
+FROM tools AS payload
+COPY snapper/payload.sh /usr/local/bin/payload.sh
+RUN --mount=type=bind,from=localhost/snapper-base:build,source=/,target=/target \
+    /usr/local/bin/payload.sh /target /payload
+
+FROM ${BASE} AS snapper
+ARG DESKTOP=gnome
+ARG VARIANT=release
+# The base points these at the kernel snap's mounts (or ships them empty);
+# here they are plain directories that the image fills.
+RUN rm -rf /usr/lib/modules /usr/lib/firmware /lib/modules /lib/firmware && \
+    mkdir -p /usr/lib/modules /usr/lib/firmware
+COPY --from=initramfs /out/usr/lib/modules/ /usr/lib/modules/
+COPY --from=initramfs /out/usr/lib/firmware/ /usr/lib/firmware/
+COPY --from=payload /payload/ /
+COPY --from=seed / /
+COPY snapper/rootfs/ /
+COPY snapper/bootcify.sh /tmp/bootcify.sh
+RUN DESKTOP="${DESKTOP}" VARIANT="${VARIANT}" /bin/sh /tmp/bootcify.sh && rm -f /tmp/bootcify.sh
+LABEL containers.bootc=1
