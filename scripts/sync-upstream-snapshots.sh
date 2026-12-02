@@ -91,6 +91,15 @@ filter_and_copy() {
 	trap "rm -f '${rules_file}'" RETURN
 
 	{
+		# Binary assets (icons, logos, ICC profiles, fonts, archives) are not
+		# reviewable as a text delta and made bluefin-lts system_files alone
+		# ~11 MiB. Exclusions must precede the includes: rsync uses the first
+		# matching rule.
+		local ext
+		for ext in png svg icc jpg jpeg jxl webp ico gif xcf ttf otf woff woff2 gz xz zst bin; do
+			echo "- *.${ext}"
+		done
+
 		# Include every parent directory of each kept path so rsync can
 		# descend into them.
 		IFS=':' read -ra parts <<<"$paths"
