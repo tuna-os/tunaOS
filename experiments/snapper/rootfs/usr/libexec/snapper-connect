@@ -5,7 +5,9 @@
 ok=0; bad=0
 while read -r plug slot; do
 	case "$plug" in ''|'#'*) continue ;; esac
-	if out=$(snap connect "$plug" "$slot" 2>&1); then
+	# Plugs named by snap id belong to snaps this desktop does not seed.
+	case "${plug%%:*}" in *[A-Z]*) continue ;; esac
+	if out=$(snap connect "$plug" ${slot:+"$slot"} 2>&1); then
 		ok=$((ok + 1))
 	else
 		bad=$((bad + 1))

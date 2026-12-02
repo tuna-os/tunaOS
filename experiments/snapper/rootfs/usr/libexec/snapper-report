@@ -28,5 +28,6 @@ echo "--- session processes"; ps -eo pid,user,args | grep -E 'gnome-shell|gdm|Xw
 if ps -eo user,args | grep -E '^gate .*(gnome-shell|plasmashell)' | grep -qv grep; then
 	echo "SNAPPER-SESSION-UP gate"
 fi
+echo "--- gate user journal"; journalctl -b _UID=1000 --no-pager -o cat 2>&1 | grep -v -i "apparmor=\"ALLOWED\"" | tail -40
 echo "--- journal errors"; journalctl -b -p err --no-pager -o short-monotonic 2>&1 | tail -30
 echo "SNAPPER-REPORT-END $n"

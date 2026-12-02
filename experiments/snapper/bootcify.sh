@@ -63,7 +63,23 @@ for f in /usr/lib/tmpfiles.d/*.conf; do
 done
 
 # ── /var-backed directories ──────────────────────────────────────────────────
-for pair in home:var/home root:var/roothome srv:var/srv opt:var/opt mnt:var/mnt; do
+# /home stays a real directory with /var/home bound over it (home.mount):
+# snap-confine refuses a symlinked /home (run 46921277769:
+# apparmor="DENIED" operation="mount" profile=".../snap-confine"
+# name="/tmp/snap-private-tmp/snap.rootfs_70dWa2/home/").
+mkdir -p /var/home
+if [ -L /home ]; then rm -f /home; fi
+mkdir -p /home
+cp -a /home/. /var/home/ 2>/dev/null || true
+# snapd writes polkit actions for snaps with the polkit interface into
+# /usr/share/polkit-1/actions, read-only here (run 46921277769: 'cannot use
+# "action-prefix" attribute: "/usr/share/polkit-1/actions" is not writable').
+# A writable copy in /var is bound over it (usr-share-polkit\x2d1-actions.mount).
+if [ -d /usr/share/polkit-1/actions ] && [ ! -L /usr/share/polkit-1/actions ]; then
+	mkdir -p /var/lib/snapper/polkit-actions
+	cp -a /usr/share/polkit-1/actions/. /var/lib/snapper/polkit-actions/
+fi
+for pair in root:var/roothome srv:var/srv opt:var/opt mnt:var/mnt; do
 	d="/${pair%%:*}"
 	t="${pair#*:}"
 	if [ -d "$d" ] && [ ! -L "$d" ]; then
@@ -127,6 +143,8 @@ cat /etc/sddm.conf 2>/dev/null | head -20 || true
 # ── Units ────────────────────────────────────────────────────────────────────
 mkdir -p /etc/systemd/system/local-fs.target.wants /etc/systemd/system/timers.target.wants
 ln -sf /usr/lib/systemd/system/snap.mount /etc/systemd/system/local-fs.target.wants/snap.mount
+ln -sf /usr/lib/systemd/system/home.mount /etc/systemd/system/local-fs.target.wants/home.mount
+ln -sf '/usr/lib/systemd/system/usr-share-polkit\x2d1-actions.mount' '/etc/systemd/system/local-fs.target.wants/usr-share-polkit\x2d1-actions.mount'
 ln -sf /usr/lib/systemd/system/snapper-report.timer /etc/systemd/system/timers.target.wants/snapper-report.timer
 ls -la /etc/systemd/system/display-manager.service /usr/lib/systemd/system/display-manager.service 2>&1 || true
 find /usr/lib/systemd/system -maxdepth 1 \( -name '*core*' -o -name '*writable*' -o -name '*seed*' -o -name 'gdm*' -o -name 'sddm*' \) | sort

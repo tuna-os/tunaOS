@@ -1,0 +1,15 @@
+[Unit]
+Description=Bind /var/home to /home (snap-confine needs a real /home)
+DefaultDependencies=no
+After=local-fs-pre.target
+RequiresMountsFor=/var
+Before=local-fs.target
+
+[Mount]
+What=/var/home
+Where=/home
+Type=none
+Options=bind
+
+[Install]
+WantedBy=local-fs.target

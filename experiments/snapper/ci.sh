@@ -212,6 +212,10 @@ PY
 		case "${ARGS[$i]}" in
 		--snapd-snap | --snap | --kde-session-snap | --kde-plasma-snap)
 			local f="$UCD/${ARGS[$((i + 1))]}"
+			# A classic seed may not install it (run 46921277769: 'Mount snap
+			# "ubuntu-desktop-a11y": installation denied by "dbus-a11y" slot
+			# rule of interface "dbus"'); Core accepts it from the gadget.
+			case "$f" in */ubuntu-desktop-a11y.snap) echo "skip $f (classic policy)" | tee -a "$EV/facts.txt"; i=$((i + 1)); continue ;; esac
 			case "$seen" in *" $f "*) ;; *) snaps+=(--snap "$f"); seen="$seen$f " ;; esac
 			;;
 		esac
