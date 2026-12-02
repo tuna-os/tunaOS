@@ -135,7 +135,7 @@ lightdm.service)
 	esac
 	;;
 gdm.service)
-	# bonito:xfce logs in through GDM: its login-screen logo is the branded surface.
+	# An XFCE image that logs in through GDM: the login-screen logo is the branded surface.
 	logo=""
 	if command -v dconf >/dev/null 2>&1 && [[ -f "${R}/etc/dconf/profile/gdm" ]]; then
 		logo="$(DCONF_PROFILE="${R}/etc/dconf/profile/gdm" dconf read /org/gnome/login-screen/logo 2>/dev/null || true)"

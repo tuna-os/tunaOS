@@ -113,7 +113,7 @@ def test_wrapper_refuses_to_start_without_the_medium_sysext(tmp_path):
              "MEDIUM_SYSINSTALL_DIR": str(tmp_path / "absent"),
              "MEDIUM_SYSEXT_MOUNT": str(tmp_path / "mnt"),
              "MEDIUM_VAR_EXTENSIONS": str(tmp_path / "no-var"),
-             "MEDIUM_SYSROOT": str(tmp_path / "no-sysroot")},
+             "MEDIUM_SYSROOT": str(tmp_path / "no-sysroot"), "MEDIUM_CMDLINE": os.devnull},
         capture_output=True, text=True,
     )
     assert r.returncode != 0
@@ -137,7 +137,7 @@ def test_wrapper_mounts_the_state_var_sysext_instead_of_merging_it(tmp_path):
              "MEDIUM_SYSINSTALL_DIR": str(tmp_path / "absent"),
              "MEDIUM_SYSEXT_MOUNT": str(mnt),
              "MEDIUM_VAR_EXTENSIONS": str(tmp_path / "no-var"),
-             "MEDIUM_SYSROOT": str(tmp_path / "sysroot")},
+             "MEDIUM_SYSROOT": str(tmp_path / "sysroot"), "MEDIUM_CMDLINE": os.devnull},
         capture_output=True, text=True,
     )
     assert r.returncode == 0, r.stderr
@@ -157,7 +157,7 @@ def test_wrapper_stops_when_the_sysext_cannot_be_mounted(tmp_path):
              "MEDIUM_SYSINSTALL_DIR": str(tmp_path / "absent"),
              "MEDIUM_SYSEXT_MOUNT": str(tmp_path / "mnt"),
              "MEDIUM_VAR_EXTENSIONS": str(raw.parent),
-             "MEDIUM_SYSROOT": str(tmp_path / "no-sysroot")},
+             "MEDIUM_SYSROOT": str(tmp_path / "no-sysroot"), "MEDIUM_CMDLINE": os.devnull},
         capture_output=True, text=True,
     )
     assert r.returncode != 0

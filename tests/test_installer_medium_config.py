@@ -454,7 +454,9 @@ def test_pin_is_a_main_commit_past_encrypted_root():
 
 def test_fisherman_ref_is_a_commit_on_the_live_repo():
     policy = config.load()["installer_medium"]
-    assert policy["fisherman_repo"] == "https://github.com/tuna-os/fisherman.git"
+    # fisherman lives in tuna-os/installer (fisherman/) since installer#495;
+    # tuna-os/fisherman is archived.
+    assert policy["fisherman_repo"] == "https://github.com/tuna-os/installer.git"
     assert len(policy["fisherman_ref"]) == 40
 
 
@@ -520,3 +522,36 @@ def test_a_sibling_without_evidence_must_declare_the_whole_layout():
     evidence = {k: v for k, v in medium.load_evidence().items() if k != "tromso:kde"}
     with pytest.raises(medium.MediumError, match="must all be declared"):
         medium.resolve(source, evidence=evidence)
+
+
+# tunaOS#5291: a cell whose image carries the medium's live payload itself
+# (Icefish builds it in with Nix). The medium builds no Containerfile.live
+# layer for it and does not probe it, so its layout must be declared.
+def with_brussels(entry):
+    source = config.load()
+    source["installer_medium"]["cells"] = [
+        c for c in source["installer_medium"]["cells"] if medium.canonical(c["cell"]) != "brussels:xfce"
+    ] + [entry]
+    return source
+
+
+def test_a_cell_can_carry_its_own_live_payload():
+    source = with_brussels({**brussels_row("brussels:xfce"), "live_payload": "image"})
+    rows = by_cell(medium.resolve(source))
+    assert rows["brussels:xfce"]["live_payload"] == "image"
+    others = [row for name, row in rows.items() if name != "brussels:xfce"]
+    assert others and all(row["live_payload"] is None for row in others)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        # Only "image" is a payload source.
+        {**brussels_row("brussels:xfce"), "live_payload": "layer"},
+        # Not probed, so the whole layout is declared.
+        {key: value for key, value in {**brussels_row("brussels:xfce"), "live_payload": "image"}.items() if key != "backend"},
+    ],
+)
+def test_live_payload_declarations_fail_closed(entry):
+    with pytest.raises(medium.MediumError):
+        medium.resolve(with_brussels(entry))

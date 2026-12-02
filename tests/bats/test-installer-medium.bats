@@ -258,7 +258,7 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
 	while read -r cell frontend _; do
 		run bash -u "${MEDIUM}/build-live-image.sh" "${cell}" --dry-run
 		[ "${status}" -eq 0 ] || { echo "cell ${cell}: ${output}" >&2; false; }
-		[[ "${output}" == *"live: frontend ${frontend}, fishermand https://github.com/tuna-os/fisherman.git @ ${ref}"* ]]
+		[[ "${output}" == *"live: frontend ${frontend}, fishermand https://github.com/tuna-os/installer.git @ ${ref}"* ]]
 		[[ "${output}" == *"build-fishermand.sh"* || "${output}" == *"fishermand: "* ]]
 		[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]]
 	done <<<"${cells}"
@@ -407,6 +407,41 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
   rm "${T}/esp/loader/entries/medium-live.conf"
   run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
   [ "$status" -ne 0 ]
+  rm -rf "${T}"
+}
+
+@test "add-live-entry keeps a sealed UKI's command line: its live kargs go in the addon" {
+  # bootc's composefs UKI entry has no options line; composefs.digest= is
+  # inside the UKI. An options line in the live entry would replace it when
+  # Secure Boot is off (tunaOS#5291, Icefish).
+  T="$(mktemp -d)"
+  mkdir -p "${T}/root/tmp" "${T}/esp/loader/entries" "${T}/esp/EFI/Linux/bootc" "${T}/cwd" "${T}/bin"
+  printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
+  printf 'uki' >"${T}/esp/EFI/Linux/bootc/bootc_composefs-abc.efi"
+  printf 'title Icefish\nefi /EFI/Linux/bootc/bootc_composefs-abc.efi\nsort-key nixos\nversion 1\n' \
+    >"${T}/esp/loader/entries/bootc.conf"
+  # ukify stand-in: record the command line it was asked to embed.
+  cat >"${T}/bin/ukify" <<'STUB'
+#!/bin/sh
+for a; do
+  case "$a" in
+    --cmdline=*) cmdline="${a#--cmdline=}" ;;
+    --output=*) out="${a#--output=}" ;;
+  esac
+done
+printf '%s\n' "$cmdline" >"$out"
+STUB
+  chmod +x "${T}/bin/ukify"
+  cd "${T}/cwd"
+  PATH="${T}/bin:${PATH}" MEDIUM_ROOT_UUID=1234-abcd run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
+  [ "$status" -eq 0 ] || { echo "${output}" >&2; false; }
+  live="${T}/esp/loader/entries/medium-live.conf"
+  grep -q '^efi /EFI/Linux/medium-live/boot.efi$' "${live}"
+  ! grep -q '^options' "${live}"
+  addon="${T}/esp/EFI/Linux/medium-live/boot.efi.d/live.addon.efi"
+  grep -q '^tunaos.live .*root=UUID=1234-abcd' "${addon}"
+  [ "$(cat "${T}/esp/EFI/Linux/medium-live/boot.efi")" = uki ]
+  ! grep -q 'tunaos.live' "${T}/esp/loader/entries/bootc.conf"
   rm -rf "${T}"
 }
 
