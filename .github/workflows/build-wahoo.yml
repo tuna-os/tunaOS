@@ -5,6 +5,8 @@ permissions:
   id-token: write
   actions: write
 on:
+  schedule:
+    - cron: "20 1 * * 6"
   workflow_dispatch:
     inputs:
       flavor:

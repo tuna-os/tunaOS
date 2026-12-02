@@ -158,6 +158,9 @@ tree_hash() { tar -C "$1" -cf - . | sha256sum; }
 	grep -qx 'TUNA_USE_FISHERMAND=1' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerCosmic"
 	PATH="${SHIMS}:${PATH}" "${FE}/xfce/install.sh" "${ROOT}"
 	grep -qx 'BOOTC_INSTALLER_BACKEND=daemon' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerXfce"
+	# niri: no Qt title bar on the full screen installer (owner, tunaos.org guide).
+	PATH="${SHIMS}:${PATH}" "${FE}/niri/install.sh" "${ROOT}"
+	grep -qx 'QT_WAYLAND_DISABLE_WINDOWDECORATION=1' "${D}/var/lib/flatpak/overrides/org.tunaos.InstallerNiri"
 }
 
 @test "aarch64 uses its own digest and runtime commit" {
@@ -380,9 +383,10 @@ toml_ok() {
 	hook niri
 	[ "$status" -eq 0 ]
 	[ -f "${R}/var/home/liveuser/.config/DankMaterialShell/.firstlaunch" ]
+	[ -f "${R}/var/home/liveuser/.config/dms/.firstlaunch" ]
 }
 
-@test "niri: the installer window opens maximized, one rule" {
+@test "niri: the installer window opens full screen, no ring or border, one rule" {
 	stage niri
 	image greetd.service greetd
 	have niri-session
@@ -397,7 +401,10 @@ toml_ok() {
 	rule="$(sed -n '/^window-rule {/,/^}/p' "$c")"
 	grep -qF 'match app-id=r#"^org\.quickshell$"# title=r#" Installer$"#' <<<"${rule}"
 	grep -qF 'match app-id=r#"^org\.tunaos\.InstallerNiri$"#' <<<"${rule}"
-	grep -qx '    open-maximized true' <<<"${rule}"
+	grep -qx '    open-fullscreen true' <<<"${rule}"
+	grep -qx '    focus-ring { off; }' <<<"${rule}"
+	grep -qx '    border { off; }' <<<"${rule}"
+	[[ ${rule} != *open-maximized* ]]
 }
 
 @test "niri: a config with a hotkey-overlay node keeps it" {
@@ -561,25 +568,75 @@ PY
 	[ ! -e "${R}/etc/lightdm" ]
 }
 
+# xinit: the image has the XFCE xinitrc.
+xinit() {
+	mkdir -p "${R}/etc/xdg/xfce4"
+	printf '#!/bin/sh\n' >"${R}/etc/xdg/xfce4/xinitrc"
+}
+
+# launcher: the medium has the session launcher that install.sh staged.
+launcher() {
+	install -D -m 0755 "${STAGE}/usr/lib/medium-live/xfce-wayland-session" \
+		"${R}/usr/lib/medium-live/xfce-wayland-session"
+}
+
 @test "xfce: greetd starts the Wayland session through the compositor it finds" {
 	stage xfce
 	image greetd.service greetd
-	have xfwl4 startxfce4 dbus-run-session
+	have xfwl4 startxfce4
+	xinit
+	launcher
 	hook xfce
 	[ "$status" -eq 0 ]
 	toml_ok "${R}/etc/greetd/config.toml"
-	grep -q 'usr/bin SMITHAY_USE_LEGACY=1 dbus-run-session startxfce4 --wayland xfwl4"$' "${R}/etc/greetd/config.toml"
+	grep -q 'usr/bin SMITHAY_USE_LEGACY=1 /usr/lib/medium-live/xfce-wayland-session xfwl4"$' "${R}/etc/greetd/config.toml"
 	image greetd.service greetd
-	have labwc startxfce4 dbus-run-session
+	have labwc startxfce4
+	xinit
+	launcher
 	hook xfce
 	[ "$status" -eq 0 ]
-	grep -q 'usr/bin dbus-run-session startxfce4 --wayland labwc"$' "${R}/etc/greetd/config.toml"
+	grep -q 'usr/bin /usr/lib/medium-live/xfce-wayland-session labwc"$' "${R}/etc/greetd/config.toml"
+}
+
+@test "xfce: the greetd session has no private session bus (tunaOS#5269)" {
+	# A private dbus-daemon runs as unconfined_dbusd_t on EL10, and SELinux
+	# stops its exec of at-spi-bus-launcher: no AT-SPI tree (run 46740181395).
+	stage xfce
+	grep -qx /usr/lib/medium-live/xfce-wayland-session "${STAGE}/usr/share/medium-live/payload.d/xfce.list"
+	[ -x "${STAGE}/usr/lib/medium-live/xfce-wayland-session" ]
+	image greetd.service greetd
+	have xfwl4 startxfce4 dbus-run-session
+	xinit
+	launcher
+	hook xfce
+	[ "$status" -eq 0 ]
+	run grep -E 'dbus-run-session|dbus-launch|startxfce4' "${R}/etc/greetd/config.toml"
+	[ "$status" -ne 0 ]
+}
+
+@test "xfce: greetd with no session launcher or no xinitrc stops the boot setup" {
+	stage xfce
+	image greetd.service greetd
+	have xfwl4 startxfce4
+	xinit
+	hook xfce
+	[ "$status" -ne 0 ]
+	[[ $output == *"xfce-wayland-session"* ]]
+	image greetd.service greetd
+	have xfwl4 startxfce4
+	launcher
+	hook xfce
+	[ "$status" -ne 0 ]
+	[[ $output == *"xinitrc"* ]]
 }
 
 @test "xfce: greetd with no Wayland compositor stops the boot setup" {
 	stage xfce
 	image greetd.service greetd
-	have startxfce4 dbus-run-session
+	have startxfce4
+	xinit
+	launcher
 	hook xfce
 	[ "$status" -ne 0 ]
 	[[ $output == *"no Wayland compositor"* ]]

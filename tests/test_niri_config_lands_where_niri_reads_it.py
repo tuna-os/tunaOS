@@ -77,6 +77,38 @@ def test_with_dms_the_shell_is_dms(tmp_path):
     assert link.is_symlink() and str(link.readlink()) == "/usr/lib/systemd/user/dms.service"
 
 
+def test_a_new_user_gets_no_dms_welcome_window(tmp_path):
+    """bonito:niri run 46185028574 (usb-5-login.png): DMS's welcome window
+    covered the installed desktop at the first login. Falsification: drop the
+    /etc/skel marker from the hook."""
+    # DankMaterialShell's path, and the path of DMS's newer releases.
+    with_dms = _sysroot(tmp_path / "dms", dms=True)
+    plain = _sysroot(tmp_path / "plain", dms=False)
+    for marker in ("etc/skel/.config/DankMaterialShell/.firstlaunch", "etc/skel/.config/dms/.firstlaunch"):
+        assert (with_dms / marker).is_file()
+        assert not (plain / marker).exists()
+
+
+def test_the_launcher_has_a_keyboard_shortcuts_entry(tmp_path):
+    """The keys are easy to find without a modal at login: DMS's cheatsheet,
+    else niri's hotkey overlay. Falsification: drop the entry from the hook."""
+    for dms in (True, False):
+        root = _sysroot(tmp_path / str(dms), dms=dms)
+        text = (root / "usr/share/applications/org.tunaos.NiriShortcuts.desktop").read_text()
+        assert "Name=Keyboard Shortcuts\n" in text
+        assert "dms ipc call keybinds toggle niri" in text
+        assert "niri msg action show-hotkey-overlay" in text
+
+
+def test_the_first_login_opens_no_hotkey_overlay(tmp_path):
+    """bonito:niri run 46180862395 (usb-6-desktop-status.png): niri's "Important
+    Hotkeys" overlay covered the DMS welcome window at the first login.
+    Falsification: drop the hotkey-overlay node from the shipped config."""
+    for dms in (True, False):
+        text = (_sysroot(tmp_path / str(dms), dms=dms) / "etc/niri/config.kdl").read_text()
+        assert len(re.findall(r"^hotkey-overlay\s*\{\s*skip-at-startup\s*\}", text, re.M)) == 1
+
+
 def test_the_check_accepts_only_paths_niri_reads():
     text = CHECK.read_text()
     block = text[text.index('echo "== compositor defaults =="'):text.index('echo "== session registration =="')]

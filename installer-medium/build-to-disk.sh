@@ -62,22 +62,40 @@ BOOT_MIB="${MEDIUM_BOOT_MIB:-2048}"
 
 # The disk is sized from the image, not fixed: xfs cannot shrink, and the
 # hybrid copies the root partition whole (tunaOS#4974). MEDIUM_RAW_SIZE
-# overrides. Otherwise: image size x1.25 (filesystem and ostree overhead)
-# + MEDIUM_FLATPAK_RESERVE_MB for the deployed Flatpak set (baked after this
-# step) + MEDIUM_BOOT_RESERVE_MB for the ESP, boot and BIOS partitions
-# (default: the /boot partition of a GRUB cell + 1 GiB).
+# overrides. Otherwise medium-size.py measures the unpacked root of the image
+# and reads the ostree release that runs the install (tunaOS#5268): objects
+# x1.25 + MEDIUM_FLATPAK_RESERVE_MB for the deployed Flatpak set (baked after
+# this step; default 6144: Bazaar, Firefox and the GNOME 51 and Freedesktop
+# 25.08 runtimes they run on are about 2.2 GB installed, and the GTK Office
+# Suite and Compass add the GNOME 50 and Freedesktop 26.08 runtimes and about
+# 0.35 GB of apps, measured from the remote's published sizes on 2026-11-29),
+# or more when an ostree before 2026.3 reserves free space again for objects
+# it has already (hummingbird:cosmic, ostree 2025.7) + MEDIUM_BOOT_RESERVE_MB
+# for the ESP, boot and BIOS partitions (default: the /boot partition of a
+# GRUB cell + 1 GiB).
 medium_size() {
 	if [[ -n "${MEDIUM_RAW_SIZE:-}" ]]; then
 		echo "${MEDIUM_RAW_SIZE}"
 		return
 	fi
-	local bytes
-	bytes="$(podman image inspect --format '{{.Size}}' "${INSTALL_IMAGE}" 2>/dev/null || true)"
-	[[ "${bytes}" =~ ^[0-9]+$ ]] || {
-		echo "build-to-disk: cannot read the size of ${INSTALL_IMAGE}; set MEDIUM_RAW_SIZE" >&2
+	local rootfs version size
+	rootfs="$(podman image mount "${INSTALL_IMAGE}" 2>/dev/null || true)"
+	[[ -n "${rootfs}" && -d "${rootfs}" ]] || {
+		echo "build-to-disk: cannot mount ${INSTALL_IMAGE} to measure it; set MEDIUM_RAW_SIZE" >&2
 		return 1
 	}
-	echo "$(((bytes / 1048576) * 5 / 4 + ${MEDIUM_FLATPAK_RESERVE_MB:-4096} + ${MEDIUM_BOOT_RESERVE_MB:-$((BOOT_MIB + 1024))}))M"
+	version="$(podman run --rm --entrypoint ostree "${INSTALL_IMAGE}" --version 2>/dev/null |
+		sed -n "s/^ *Version: '\([^']*\)'.*/\1/p" | head -n 1 || true)"
+	size="$(python3 "${HERE}/medium-size.py" --rootfs "${rootfs}" --backend "${BACKEND}" \
+		--ostree-version "${version}" \
+		--flatpak-reserve-mb "${MEDIUM_FLATPAK_RESERVE_MB:-6144}" \
+		--boot-reserve-mb "${MEDIUM_BOOT_RESERVE_MB:-$((BOOT_MIB + 1024))}" || true)"
+	podman image unmount "${INSTALL_IMAGE}" >/dev/null 2>&1 || true
+	[[ "${size}" =~ ^[0-9]+M$ ]] || {
+		echo "build-to-disk: cannot size ${INSTALL_IMAGE}; set MEDIUM_RAW_SIZE" >&2
+		return 1
+	}
+	echo "${size}"
 }
 
 echo "bootc install ${INSTALL_IMAGE} -> ${OUT} (${MEDIUM_RAW_SIZE:-sized from the image}, ${FILESYSTEM}/${BOOTLOADER}/${BACKEND})"

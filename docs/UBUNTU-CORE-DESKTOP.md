@@ -29,6 +29,24 @@ program evidence folder (`evidence/ucd-gnome-latest`).
 The test did not run the wizard, did not run `snap refresh`, and did not
 run a rollback.
 
+## Where it stands (2026-11-29)
+
+- The README has a row for Ubuntu Core Desktop, a disk-image variant with
+  GNOME and KDE. The record is `[[disk_images]]` in `tunaos.toml`.
+- TunaOS CI builds the image from Canonical's upstream at a pinned commit. It
+  boots a throwaway copy twice, and the gate waits for the session process.
+  The workflow is `ubuntu-core-desktop-image.yml`, and a person starts it.
+  GNOME and KDE passed (runs 45935173447 and 45935184347).
+- The owner decided to publish (option C below, 2026-12-02, #5130).
+  `ubuntu-core-desktop-publish.yml` takes a passed, gated build run and pushes
+  its image to `ghcr.io/tuna-os/ubuntu-core-desktop:<desktop>` as an OCI
+  artifact. cosign signs the digest. The build workflow still publishes
+  nothing. There is no Snap Store upload.
+- No installer medium exists for it, and the TunaOS installer does not install
+  it. A TunaOS brand and installer are stage 3, and nobody started them.
+- Not proven: the first-boot wizard of the image that we keep, `snap refresh`
+  and rollback. See [What we can prove](WHAT-WE-CAN-PROVE.md).
+
 ## Why it is not an OCI base
 
 | | TunaOS (`Containerfile.ubuntu`) | Ubuntu Core Desktop |
@@ -81,7 +99,7 @@ repository. This version does. Checked on 2026-11-27.
 | Practice | TunaOS today | Verdict |
 | :--- | :--- | :--- |
 | Boot a throwaway image before publish | Every bootc cell boots in the Gate job of `reusable-build-image.yml` (`scripts/corral-boot-gate.sh`) before it is promoted. The BuildStream siblings do not: Brussels and Tromsø publish `latest` without a boot. | Gap for the siblings. The first Brussels boot test found four faults (session, network, SSH key, CD root). |
-| Gate the installer medium every night | `image-installer.yml` has no schedule (TODO #4910). | Gap. Enable the nightly after the cells are green. |
+| Gate the installer medium every night | `image-installer.yml` runs every night on the grid cells (`matrix.py --grid`), test only. | Partial. The nightly runs, but most cells are not green yet. |
 | Two boots for a slow first boot | The corral gate and the e2e harness wait with long timeouts. | No change. |
 | Check the real mode, not the command line | The harness reads the root device of the installed system (`INSTALLED_PROBE`). | Done. |
 | Disposable images: `cache=unsafe`, four vCPUs | The harness sets only `-m` and `-smp`. | Open. Measure before the change. |
@@ -138,7 +156,9 @@ Inputs:
 
 - `desktop`: `gnome` or `kde`.
 - `upstream_ref`: a full 40-character commit of `canonical/ubuntu-core-desktop`.
-  The default is `7a1e8b2b41fab1dcb957bf4e670dbae372421aa8`.
+  The default is `f1d47eb8a9e4a69281b1d6542d914b07335052d9`. The snaps are the
+  moving `desktop-26-latest` assets. When an old commit no longer seeds them,
+  move the default (failure catalog row 130).
 - `gate`: `true` by default. With `false` the run skips the boot gate.
 
 Steps:
@@ -225,6 +245,87 @@ What they did not prove:
 A new `workflow_dispatch` workflow cannot run until it exists on `main`.
 `gh workflow run --ref <branch>` returns HTTP 404 before that. The first run
 therefore came after the workflow merged.
+
+## Publish, signing, MAC and installer analogue
+
+Status: proposal. Issue [#5130](https://github.com/tuna-os/tunaOS/issues/5130).
+Nothing in this section is built. The sibling standard says each sibling meets
+the same gates as the matrix desktops (see
+[retire-path.md](../installer-medium/docs/retire-path.md)). This section maps
+each gate to a disk image and names what the owner must decide.
+
+### Decision for the owner: publish or not
+
+| Option | What it means | Cost |
+| :--- | :--- | :--- |
+| A. Keep dispatch only | The image stays a CI proof. No gate below applies. | None. The sibling row stays "unproven" for good. |
+| B. Publish a GitHub Release asset | A release holds `.img.zst`, `SHA256SUMS`, `manifest.txt` and a signature. | A 2 GB asset per desktop per release. The image is `grade: dangerous` and gets no store refresh, so the release needs a plain warning. |
+| C. Publish to a registry | An OCI artifact holds the image. | Needs new tooling. Not a bootc image, so no `bootc upgrade`. |
+
+Decision (2026-12-02): C. The owner chose a registry. An OCI artifact has a
+manifest digest, so `cosign sign` works on it as on the OCI images. It is
+still not a bootc image: `bootc upgrade` does not apply. The first-boot wizard,
+`snap refresh` and rollback on the kept image stay unproven. The name of the
+variant is still open (stage 3).
+
+### Signature scheme for a disk image
+
+`cosign sign` works on an OCI image digest. A disk image has none. Use these
+instead, with the same trust root as the OCI images (the workflow identity):
+
+1. The workflow signs `SHA256SUMS` with `cosign sign-blob --bundle`
+   (keyless, GitHub OIDC). The bundle is a release asset beside it.
+2. A user runs `cosign verify-blob --bundle SHA256SUMS.bundle` with the
+   workflow identity and issuer, then `sha256sum -c SHA256SUMS`.
+3. The same `SHA256SUMS` lists `manifest.txt`, so the signature binds the
+   upstream commit and every snap hash.
+4. `cosign attest-blob` can add the SBOM later, as the OCI images do.
+
+This signs what CI built. It does not make the snaps trusted. A local test key
+still signs the model (see the limits above), and the release text must say so. The verify step belongs in a test, like the one
+that guards the workflow permissions, and the workflow needs `id-token: write` plus
+`contents: write` only for the publish job. The current workflow has neither.
+
+### Mandatory access control
+
+The gate is that stage 6 records the documented module. For this image the
+module is AppArmor, as `snapd` confines every snap with it.
+
+- Record `aa-status` (or `/sys/kernel/security/apparmor/profiles`) and
+  `snap list` in the gate report after the warm boot.
+- Pass when AppArmor is enabled and the `snap.*` profiles run in
+  enforce mode. Fail on a missing module.
+- Known gap: upstream has open AppArmor backlogs for both desktops (issues
+  `20261109` and `20260918`), and KDE needed several `snapd` fork commits. So
+  some profiles may run in complain mode. Report the count, do not hide it.
+
+### Installer analogue: the 7 stages for a disk image
+
+The installer proof boots a live medium, installs, reboots and updates. A disk
+image has no installer, so the analogue writes the image and then proves the
+installed system. Mapping:
+
+| Stage (installer test) | Disk-image analogue | Status |
+| :--- | :--- | :--- |
+| 1 Medium starts the installer | `zstd -d` and write the image to a virtual disk, as `dd` does. Verify the signature first. | Not built |
+| 2 to 3 Install steps | None. The image is the installed system. Record `todo: n/a, no installer`. | n/a |
+| 4 Disk encryption | Not offered by the image. Record `n/a`. | n/a |
+| 5 First boot reaches the desktop | The cold and warm boots of the gate, on the kept image. | Gate image only |
+| 6 Session, user and security module | The first-boot wizard creates a user. Log in and read the MAC state. | Not built |
+| 7 Update and rollback | `snap refresh`, then `snap revert`. | Not built (upstream issue `20261108`) |
+
+The first work item is to boot the kept image (not the gate image) and drive
+the wizard. Until then the cell stays "unproven".
+
+### Work breakdown
+
+| Step | Done when |
+| :--- | :--- |
+| 1 Owner decision | A, B or C is named on #5130. |
+| 2 Kept-image boot | A run boots the kept image to the wizard and finishes it. |
+| 3 MAC record | The gate report holds the AppArmor state. |
+| 4 Sign | The publish job signs `SHA256SUMS` and a test verifies it. |
+| 5 Update and rollback | One run passes `snap refresh` and `snap revert`. |
 
 ## Pantheon on Ubuntu Core Desktop
 

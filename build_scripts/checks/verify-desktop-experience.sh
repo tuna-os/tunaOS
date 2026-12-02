@@ -236,7 +236,7 @@ require_unit() { systemctl list-unit-files "$1.service" --no-legend 2>/dev/null 
 	exit 1
 }; }
 # Distro drift: the same DE ships different DM units per variant (gdm vs
-# Debian's gdm3; xfce is gdm on Fedora/EL but lightdm/greetd on Ubuntu).
+# Debian's gdm3; xfce is lightdm on Fedora, greetd on EL10, lightdm/greetd on Ubuntu).
 # Build-time: require at least one candidate unit to exist.
 require_any_unit() {
 	local u
@@ -459,6 +459,15 @@ xfce_greetd_greeter_contract() {
 		# not install, and exits at once: the login is accepted and the greeter
 		# returns (yellowfin-xfce, GPU probe run 43783037763).
 		reason="gtkgreet's session list ${root}/etc/greetd/environments offers bare 'startxfce4 --wayland' but xfwl4 is the installed compositor; the session exits at once because startxfce4 looks for labwc"
+	elif command -v xfwl4 >/dev/null 2>&1 &&
+		grep -qsE '^[[:space:]]*(dbus-run-session[[:space:]]+)?startxfce4[[:space:]]+--wayland' "${root}/etc/greetd/environments"; then
+		# startxfce4 --wayland wraps the compositor in dbus-run-session, so the
+		# desktop runs on a private bus, and on EL10 that bus cannot exec the
+		# AT-SPI bus launcher (tunaOS#5281, image-installer run 46795115142).
+		reason="gtkgreet's session list ${root}/etc/greetd/environments starts XFCE with startxfce4 --wayland, which runs the desktop on a private D-Bus; use /usr/libexec/tunaos/xfce-wayland-session xfwl4 (the user bus)"
+	elif grep -qs '^/usr/libexec/tunaos/xfce-wayland-session' "${root}/etc/greetd/environments" &&
+		[[ ! -x "${root}/usr/libexec/tunaos/xfce-wayland-session" ]]; then
+		reason="gtkgreet's session list ${root}/etc/greetd/environments names /usr/libexec/tunaos/xfce-wayland-session, but the image has no executable launcher there"
 	fi
 	[[ -z "$reason" ]] && return 0
 	echo "$reason" >&2
@@ -1167,7 +1176,16 @@ if [[ "$mode" == --runtime ]]; then
 		report_fail "dm_mismatch dm=${dm_id:-unknown} expected=${dm_pattern}"
 	fi
 	if [[ "$ok" -eq 1 ]]; then
-		echo "TUNAOS_DESKTOP_CONTRACT_OK desktop=$desktop experience=$experience" | tee /dev/ttyS0 2>/dev/null || true
+		# e2e_checks= tells the E2E harness whether this image has the checks
+		# unit (build_scripts/install-e2e-runtime-checks.sh). That unit runs
+		# only on a boot with tunaos.e2e, so a harness boot of an image that has
+		# it must also print TUNAOS_INSTALL_CHECKS_RESULT. scripts/iso-e2e.sh
+		# fails on `installed` with no RESULT line: a credential that no longer
+		# reaches the guest is a dead gate, not a skip (tunaOS#5193).
+		e2e_checks=absent
+		[[ -f "${TUNAOS_VERIFY_ROOT:-}/usr/lib/systemd/system/tunaos-e2e-runtime-checks.service" ]] &&
+			e2e_checks=installed
+		echo "TUNAOS_DESKTOP_CONTRACT_OK desktop=$desktop experience=$experience e2e_checks=$e2e_checks" | tee /dev/ttyS0 2>/dev/null || true
 	fi
 	# Always emit a final summary marker (OK or FAIL) so the gate has a
 	# deterministic signal regardless of which individual reason fired.
@@ -1364,10 +1382,15 @@ else
 		_fp_policy=/usr/share/flatpak/tunaos-preinstall-policy.tsv
 		require_glob "$_fp_policy"
 		_fp_apps=()
-		while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch; do
+		while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch _fp_remote; do
 			[[ "$_fp_scope" == '#'* || -z "$_fp_scope" ]] && continue
 			if [[ "$_fp_scope" == '*' || "$_fp_scope" == "$desktop" ]]; then
 				_fp_apps+=("${_fp_app}:${_fp_branch}")
+				# An app published on the tuna-os remote installs only if that
+				# remote is registered system-wide (tuna-flatpak-remote.sh).
+				if [[ "$_fp_remote" == tuna-os ]]; then
+					require_glob '/etc/flatpak/remotes.d/tuna-os.flatpakrepo'
+				fi
 			fi
 		done <"$_fp_policy"
 		if [[ ${#_fp_apps[@]} -gt 0 ]]; then

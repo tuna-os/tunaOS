@@ -113,9 +113,11 @@ def test_the_containerfile_declares_the_stage_and_mounts_it_on_hummingbird_deskt
     mount = f"--mount=type=bind,from=utah-packages,source=/repository,target={MOUNT}"
     stages = re.split(r"^FROM ", text, flags=re.M)
     mounted = [s.split("\n", 1)[0] for s in stages if mount in s]
-    # gnome reads it on hummingbird; tuna-hummingbird is the tuna stage that
-    # scripts/build-image-inner.sh selects only for hummingbird (tunaOS#3200).
-    assert mounted == ["base-no-de AS gnome", "base-no-de AS tuna-hummingbird"], mounted
+    # gnome reads it on hummingbird; cosmic-hummingbird and tuna-hummingbird
+    # are the stages scripts/build-image-inner.sh selects only for hummingbird
+    # (tunaOS#2513, #3200).
+    assert mounted == ["base-no-de AS gnome", "base-no-de AS cosmic-hummingbird",
+                       "base-no-de AS tuna-hummingbird"], mounted
     assert "COPY --from=utah-packages" not in text, (
         "the repository is ~500 MB; it is bind-mounted for one RUN, never copied "
         "into an image"

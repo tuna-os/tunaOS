@@ -1077,6 +1077,21 @@ if [[ "${_TD_DM}" == "greetd" ]]; then
 fi
 
 if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
+	# One display manager. When the distro's packaging already points
+	# display-manager.service at a different real display manager, `systemctl
+	# enable` fails (safe_enable hides that), but the wants link below would
+	# still pull the manifest's DM into graphical.target next to it. Build job
+	# 141910005064 (bonito:xfce): manifest gdm, alias lightdm, both started on
+	# the installed system and lightdm exited 1 (image-installer run
+	# 46703632252, tunaOS#5257). Fail the build: the manifest names the wrong
+	# display manager for this base. Fix the manifest, or resolve the name
+	# above as for plasmalogin and cosmic-greeter.
+	_TD_DM_HOLDER="$(tunaos_dm_alias_holder "${_TD_DM}")"
+	if [[ -n "${_TD_DM_HOLDER}" ]]; then
+		echo "ERROR: install-desktop: the manifest display manager is ${_TD_DM}, but display-manager.service already points at ${_TD_DM_HOLDER}.service." >&2
+		echo "       Refusing to link ${_TD_DM}.service into graphical.target.wants: two display managers would start on VT 1 (tunaOS#5257)." >&2
+		exit 1
+	fi
 	safe_enable "${_TD_DM}.service"
 	# openSUSE's gdm.service ships only `[Install] Alias=display-manager.service`
 	# with no `WantedBy=graphical.target` (it relies on a distro preset +
@@ -1225,10 +1240,10 @@ fi
 
 # A package transaction is not sufficient evidence that the requested desktop
 # exists. Validate its session, compositor and display manager, then install a
-# runtime contract checked by the VM promotion gate. The contract unit also
-# runs the snosi-derived installed-system TAP checks (e2e-runtime-checks.sh)
-# as a second, non-fatal ExecStart — their markers are harvested from the
-# serial console by scripts/iso-e2e.sh.
+# runtime contract checked by the VM promotion gate. The snosi-derived
+# installed-system TAP checks (e2e-runtime-checks.sh) get their own unit, which
+# runs only under the E2E harness (install-e2e-runtime-checks.sh, tunaOS#5193);
+# scripts/iso-e2e.sh harvests their markers from the serial console.
 if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == tuna ]]; then
 	# Compile dconf databases now so verify-desktop-experience.sh doesn't
 	# fail on uncompiled keyfiles. dconf-update.service handles this at
@@ -1241,8 +1256,6 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 	"${_TD_CTX}/build_scripts/checks/verify-desktop-experience.sh" "${_TD_DESKTOP}"
 	install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-desktop-experience.sh" \
 		/usr/libexec/tunaos/verify-desktop-experience
-	install -Dm0755 "${_TD_CTX}/build_scripts/checks/e2e-runtime-checks.sh" \
-		/usr/libexec/tunaos/e2e-runtime-checks
 
 	# Branding contract — common to every desktop, plus per-desktop surfaces.
 	# Run at build time here; at boot tunaos-branding-contract.service runs
@@ -1313,7 +1326,6 @@ Requires=display-manager.service
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${_TD_DESKTOP} --runtime
-ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks ${_TD_DESKTOP}
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=90
@@ -1323,6 +1335,7 @@ WantedBy=graphical.target
 EOF
 	safe_enable tunaos-desktop-contract.service
 	"${_TD_CTX}/build_scripts/install-branding-contract.sh" --desktop "${_TD_DESKTOP}"
+	TUNAOS_BUILD_CONTEXT="${_TD_CTX}" "${_TD_CTX}/build_scripts/install-e2e-runtime-checks.sh" "${_TD_DESKTOP}"
 fi
 
 # Refresh the system font cache after every font this stage installed. The

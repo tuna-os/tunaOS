@@ -104,12 +104,25 @@ NIRI_ACCENT = (208, 188, 255)
 ACCENTS = (ACCENT, NIRI_ACCENT)
 
 
-def words(png_path, scale=2):
-    """OCR words with their boxes in screen pixels: [(text, x, y, w, h)]."""
+# The second read of a form page. On the niri card background (#2c2a33 on
+# #141218) the negated grey labels came out as "UI", "rd" and "ag": every
+# label of the account page was lost and nothing was typed, on all four niri
+# cells (image-installer run 46703632252, usb-2-ocr-07.png). A grey picture
+# with doubled contrast reads them. It is not the first read: it lost the
+# step line of the COSMIC welcome page of the same run.
+FORM_FILTER = "format=gray,negate,eq=contrast=2"
+
+
+def words(png_path, scale=2, contrast=False):
+    """OCR words with their boxes in screen pixels: [(text, x, y, w, h)].
+
+    `contrast` reads a grey, high-contrast picture (FORM_FILTER).
+    """
     big = f"{png_path}.ocr.png"
+    tail = FORM_FILTER if contrast else "negate"
     subprocess.run(
         ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png_path), "-vf",
-         f"scale=iw*{scale}:-1:flags=lanczos,negate", big],
+         f"scale=iw*{scale}:-1:flags=lanczos,{tail}", big],
         check=True, timeout=120,
     )
     result = subprocess.run(
@@ -163,6 +176,21 @@ def label_at(found, *label):
     return None
 
 
+def form_words(png_path, found, labels, read=None):
+    """The words to find the form `labels` in: `found`, or a contrast read.
+
+    The contrast read (FORM_FILTER) is taken only when `found` holds none of
+    the labels, and kept only when it holds at least one, so a page the
+    first read already serves reads the same as before.
+    """
+    if any(label_at(found, *label) for label in labels):
+        return found
+    again = (read or (lambda png: words(png, contrast=True)))(png_path)
+    if any(label_at(again, *label) for label in labels):
+        return again
+    return found
+
+
 def entry_x(rgb, width, y, left, right, min_width=120):
     """The x to click in the outlined entry of the form row at `y`, or None.
 
@@ -201,7 +229,9 @@ def accent_button(rgb, width, height, accents=ACCENTS, bottom=715):
 
     `rgb` is the raw screen; `accents` are the accent colors of the
     frontends. The window border and the progress line are accent too, but
-    not 50 to 200 pixels wide on six rows; the dock is below `bottom`.
+    not 50 to 200 pixels wide on six rows; the dock is below `bottom`. A
+    button that starts above `bottom` may end below it: niri's full screen
+    installer has Continue at y 698 to 737 (run 46305569097, usb-2-ocr-09.png).
     """
 
     def is_accent(offset):
@@ -210,7 +240,7 @@ def accent_button(rgb, width, height, accents=ACCENTS, bottom=715):
         )
 
     groups = []
-    for y in range(0, min(bottom, height)):
+    for y in range(0, height):
         x = 0
         while x < width:
             if not is_accent((y * width + x) * 3):
@@ -227,7 +257,8 @@ def accent_button(rgb, width, height, accents=ACCENTS, bottom=715):
                     group["bottom"], group["rows"] = y, group["rows"] + 1
                     break
             else:
-                groups.append({"x": center, "top": y, "bottom": y, "rows": 1})
+                if y < bottom:
+                    groups.append({"x": center, "top": y, "bottom": y, "rows": 1})
     buttons = [g for g in groups if g["rows"] >= 6 and g["bottom"] - g["top"] >= 18]
     if not buttons:
         return None
@@ -245,9 +276,10 @@ def raw_rgb(png_path):
 
 MODHEX = "cbdefghijklnrtuv"
 RECOVERY_KEY_RE = re.compile(rf"(?:[{MODHEX}]{{8}}-){{7}}[{MODHEX}]{{8}}")
-# What tesseract makes of a key word in the whole-page pass (l is read as 1
-# or |): only used to find the lines of the key, never to read it.
-_KEY_WORD_RE = re.compile(rf"[{MODHEX}01|-]+")
+# What tesseract makes of a key word in the whole-page pass (l is read as 1,
+# | or !: niri, run 46155011978): only used to find the lines of the key,
+# never to read it.
+_KEY_WORD_RE = re.compile(rf"[{MODHEX}01|!-]+")
 # Scales of the crop that is read again. Letters of 11 pixels read differently
 # at each scale (t, f and l), so the readings vote.
 _KEY_SCALES = (2, 3, 4, 5, 6, 8)
