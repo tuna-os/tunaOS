@@ -11,7 +11,7 @@
   Requirements, Validate, ListCandidateDevices, ListSlots) have no action.
 -->
 <policyconfig>
-  <vendor>TunaOS</vendor>
+  <vendor>@TUNAOS_PROJECT_NAME@</vendor>
   <vendor_url>https://github.com/tuna-os/fisherman</vendor_url>
 
   <action id="io.tunaos.Fisherman.ConfigureTarget">

@@ -46,10 +46,9 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
     config = lib.load(config_path)
     project = config["project"]
     urls = config["defaults"]["branding"]
-    sibling = next((s for s in config["sibling_images"] if s["id"] == image_id), None)
-    if sibling is None or "branding" not in sibling:
-        raise SystemExit(f"branding.py: no [[sibling_images]] {image_id} with a branding row")
-    branding = sibling["branding"]
+    # The same accessor the variants use (plymouth inherited from
+    # [defaults.branding] when the row has none).
+    branding = lib.variant_branding(config, image_id)
     assets = lib.branding_assets(config, image_id, root)
 
     out.mkdir(parents=True, exist_ok=True)

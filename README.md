@@ -228,6 +228,27 @@ Start here:
 
 To customize a fork, start at
 [Customize a fork](docs/README.md#customize-a-fork-start-here).
+
+### Rebranding a fork
+
+To give a fork its own name, edit `tunaos.toml`. You do not edit a script.
+Change these keys:
+
+| Key | What it sets |
+|---|---|
+| `[project] name` | The product name in images, the installer, the boot splash and the ISO Builder |
+| `[project] id` | The `LOGO` icon name, the installer image name and the ISO file names |
+| `[project] cpe_vendor` | The vendor part of `CPE_NAME` |
+| `[project] website`, `docs_url` | Image labels, release notes and the ISO Builder links |
+| `[project] countme_endpoint` | Your usage-report service; `""` sends no reports |
+| `[defaults.branding] homepage`, `documentation`, `support`, `bug_report` | The `os-release` links and the installer links |
+| `[defaults.branding] plymouth` | The boot splash of each variant that has no `plymouth` of its own |
+
+Then run `python3 scripts/config.py generate-all` and commit the result.
+`tests/test_fork_rebrand.py` makes these changes and finds no stock name, id
+or URL in the output. You also supply the drawn art: the wallpapers and the
+boot splash folder. [Roll your own](docs/ROLL_YOUR_OWN.md#changing-branding-wallpapers-defaults)
+gives the details.
 The full index of every guide, policy, and project plan is at
 [docs/README.md](docs/README.md).
 

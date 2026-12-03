@@ -8,7 +8,7 @@
 # tunaos.live condition: the installed system boots the same layer, and
 # stages 5 and 6 of the harness need sshd there too.
 [Unit]
-Description=TunaOS medium: start sshd for the installer e2e harness
+Description=Medium: start sshd for the installer e2e harness
 ConditionCredential=ssh.ephemeral-authorized_keys-all
 After=systemd-tmpfiles-setup.service
 

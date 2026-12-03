@@ -50,6 +50,10 @@ COPY hooks/initrd-90medium-install /usr/lib/dracut/modules.d/90medium-install/
 # it only when the image has no org.freedesktop.PolicyKit1 service.
 COPY live-polkit.sh /tmp/medium-live-polkit.sh
 RUN bash /tmp/medium-live-polkit.sh && rm -f /tmp/medium-live-polkit.sh
+# The launchers and the polkit action name the project of the cell image
+# (tunaos.toml [project] name), not a fixed name.
+COPY live-identity.sh /tmp/medium-live-identity.sh
+RUN bash /tmp/medium-live-identity.sh && rm -f /tmp/medium-live-identity.sh
 # gnome-setup must fit the GTK of this image: a build without the compat set
 # aborted on GTK 4.14 and 4.16 (gurnard:pantheon run 45931354235, albacore:tuna
 # run 46196582757), and a compat set on GTK 4.20 or newer is due for

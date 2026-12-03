@@ -17,6 +17,11 @@ file with `python3 scripts/config.py migrate-fork-config --legacy OLD.yaml`
 ([migration](PRIMARY-CONFIG-MIGRATION.md#migrating-a-legacy-fork-config)).
 Tests of source files do not prove what an image displays.
 
+Snapper, a sibling image that this repository builds, has a `branding` row in
+its `[[sibling_images]]` record. `variant_branding()` reads that row as it
+reads the row of a variant. `snapper/branding.py` then writes the session
+settings of Snapper from it.
+
 ## The three layers
 
 The brand lands partly, and the part that lands fools a spot check. We wrote
@@ -36,7 +41,7 @@ file, so a fork's values pass the contract.
 |---|---|
 | `PRETTY_NAME`, `NAME` | the variant, never the upstream distro |
 | `VERSION_CODENAME` | the variant's `codename`, e.g. `Makaira nigricans` |
-| `LOGO` | `tunaos` |
+| `LOGO` | `[project] id`; `90-image-info.sh` installs the mark under that icon name |
 | `HOME_URL`, `DOCUMENTATION_URL`, `SUPPORT_URL`, `BUG_REPORT_URL` | `[defaults.branding]` |
 | `CPE_NAME` | `cpe:/o:<cpe_vendor>:<image name>-<project id>`; the image name is the publish name (`bonito` for `bonito-rawhide`) |
 | `VARIANT`, `VARIANT_ID`, `IMAGE_ID`, `IMAGE_VERSION`, `DEFAULT_HOSTNAME` | set |
@@ -53,6 +58,7 @@ project, so a fork edits `tunaos.toml` and nothing else:
 | release notes title, project name, docs URL, signing identity | `name`, `docs_url`, the repository | `[project]`, `github.repository` |
 | KDE theme and wallpaper metadata (`Description`, `Authors`, `Website`), live-ready unit | `@TUNAOS_*@` tokens in `system_files`, filled by `90-image-info.sh` | `[project]`, `[defaults.branding]` |
 | live-ISO launchers, polkit action text, ISO media names | `Install <name>`, `<name> <Variant>`, `<id>-<variant>-<flavor>` | `[project]` |
+| installer credits and the help slide, boot splash names | `@TUNAOS_PROJECT_NAME@`, `@TUNAOS_HOME_URL@` tokens in `system_files` | `[project]`, `[defaults.branding]` |
 | usage-report endpoint and page; Flatpak remote | `countme_endpoint`, `countme_metrics_url`; `[flatpak_preinstall] remote_url` | `tunaos.toml` |
 | Flatpak remotes on the image | `tuna-os` and `flathub` only; `flatpak-add-fedora-repos.service` is masked | `[flatpak_preinstall] remote_url`; `checks/verify-flatpak-remotes.sh` writes `/usr/share/tunaos/flatpak-remotes.expected` |
 | terminal login banner (ublue umotd / uwelcome) links and commands | `BUG_REPORT_URL`, `DOCUMENTATION_URL`; no Bluefin recipe, no upstream tips (`tunaos-login-banner.sh`) | `[defaults.branding]` |
@@ -449,7 +455,7 @@ Gate job records the verdict as a step name,
 | file | job |
 |---|---|
 | `build_scripts/90-image-info.sh` | writes layer 1 |
-| `system_files/usr/share/…` | carries layer 2 |
+| `system_files/usr/share/` | carries layer 2 |
 | `build_scripts/desktop/gnome-set-branding.sh` | applies layer 3 for GNOME |
 | `build_scripts/desktop/kde-set-look-and-feel.sh` | applies layer 3 for KDE |
 | `build_scripts/desktop/{cosmic,xfce,pantheon}-set-branding.sh` | apply layer 3 for COSMIC, XFCE, Pantheon and their greeters |
