@@ -8,7 +8,7 @@ each row. The digest is the image the probe inputs came from
 (`installer-medium/evidence/images.json`).
 
 - Promoted (nightly): 10
-- Supported, not promoted (dispatch by cell name): 119
+- Supported, not promoted (dispatch by cell name): 120
 - Unverified (no medium until a change removes the reason): 13
 - No medium (headless flavors): 25
 
@@ -156,6 +156,7 @@ each row. The digest is the image the probe inputs came from
 | `flounder-sid:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `20a389d0cf8a` read 2026-11-25 |
 | `tromso:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | promoted | `2b89f634081f` read 2026-11-26 |
 | `brussels:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `9e3a69947bac` read 2026-11-29 |
+| `icefish:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | declared: Nix sibling image built in tuna-os/icefish: a sealed composefs UKI with systemd-boot; nixos-bootc sets the install filesystem to ext4, the only root file system in its initrd |
 
 ## Flavors with no medium
 

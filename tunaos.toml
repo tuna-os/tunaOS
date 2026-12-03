@@ -6397,6 +6397,19 @@ reason = "BuildStream sibling image built in tuna-os/brussels; composefs with ke
 secure_boot = "tunaos-key"
 secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
 
+# Icefish builds the live payload into its image with Nix (icefish#5), so the
+# row says live_payload = "image" and declares the whole layout. Not promoted
+# until a dispatch of the 7-stage e2e passes.
+[[installer_medium.cells]]
+cell = "icefish:gnome"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+reason = "Nix sibling image built in tuna-os/icefish: a sealed composefs UKI with systemd-boot; nixos-bootc sets the install filesystem to ext4, the only root file system in its initrd"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Nix image: nixos-bootc Secure Boot signing is off in Icefish, so systemd-boot and the UKI are unsigned and tunaOS CI signs (tunaOS#4955)"
+
 [[installer_medium.cells]]
 cell = "bonito:gnome"
 promoted = true
