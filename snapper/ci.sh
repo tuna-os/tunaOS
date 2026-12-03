@@ -600,7 +600,21 @@ lifecycle() {
 	printf 'FROM %s\nRUN echo next >/usr/share/snapper/generation\nLABEL containers.bootc=1\n' "$IMAGE" >"$W/Containerfile.next"
 	sudo podman build -t "localhost/snapper:${DESKTOP}-next" -f "$W/Containerfile.next" "$W"
 	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
-	sudo podman run -d --name snapper-registry -p "0.0.0.0:${REGISTRY_PORT}:5000" "$REGISTRY_IMAGE"
+	# Pulled with retries, from the mirror and then from Docker Hub: one pull
+	# from mirror.gcr.io failed on main (run 47158474983).
+	local src pulled=""
+	for src in "$REGISTRY_IMAGE" "docker.io/library/${REGISTRY_IMAGE#mirror.gcr.io/library/}" "$REGISTRY_IMAGE"; do
+		if sudo podman pull -q "$src"; then
+			pulled="$src"
+			break
+		fi
+		sleep 15
+	done
+	[ -n "$pulled" ] || {
+		echo "::error::lifecycle: cannot pull the registry image" >&2
+		exit 1
+	}
+	sudo podman run -d --name snapper-registry -p "0.0.0.0:${REGISTRY_PORT}:5000" "$pulled"
 	sleep 3
 	sudo podman push --tls-verify=false "localhost/snapper:${DESKTOP}-next" "localhost:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
 	local next="10.0.2.2:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
