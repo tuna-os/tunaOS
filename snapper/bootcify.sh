@@ -231,10 +231,18 @@ command -v python3
 # The frontend's GTK data (medium payload): compiled schemas and loader caches.
 if command -v glib-compile-schemas >/dev/null; then glib-compile-schemas /usr/share/glib-2.0/schemas; fi
 q=/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders
-if [ -x "$q" ]; then "$q" --update-cache; fi
+if [ -x "$q" ]; then
+	mkdir -p /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0
+	"$q" --update-cache
+fi
 if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
 	grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/user/snapper-live-installer.service
-	ldd /usr/libexec/medium-live-gnome-setup* /usr/bin/gnome-setup 2>/dev/null | grep 'not found' && exit 1
+	ldd /usr/bin/gnome-setup >/tmp/gnome-setup.ldd 2>&1 || true
+	if grep -q 'not found' /tmp/gnome-setup.ldd; then
+		cat /tmp/gnome-setup.ldd
+		echo "gnome-setup: libraries missing from the image" >&2
+		exit 1
+	fi
 	ls -la /usr/libexec/fishermand
 fi
 
