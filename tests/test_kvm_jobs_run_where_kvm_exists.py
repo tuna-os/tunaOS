@@ -60,11 +60,21 @@ def test_the_sweep_examines_something():
     assert jobs, "no KVM-using job found at all; this file would assert nothing"
 
 
+# Self-hosted runners that do provide /dev/kvm, each for the named jobs only.
+# tuna-iso-gpu is the bare-metal ARC scale set on karnataka with KVM and a
+# render node. Its job-started hook admits build-icefish.yml on push to main,
+# schedule and dispatch only.
+KVM_SELF_HOSTED = {
+    ("build-icefish.yml", "niri-gpu", "tuna-iso-gpu"),
+}
+
+
 def test_every_kvm_job_runs_on_a_github_hosted_runner():
     offenders = [
         (wf, job, runner)
         for wf, job, runner in kvm_jobs()
         if not (isinstance(runner, str) and runner.startswith("ubuntu-"))
+        and (wf, job, runner) not in KVM_SELF_HOSTED
     ]
     assert not offenders, (
         "these jobs use KVM on a runner that cannot provide /dev/kvm "
