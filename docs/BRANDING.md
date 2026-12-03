@@ -450,7 +450,7 @@ Gate job records the verdict as a step name,
 | file | job |
 |---|---|
 | `build_scripts/90-image-info.sh` | writes layer 1 |
-| `system_files/usr/share/…` | carries layer 2 |
+| `system_files/usr/share/` | carries layer 2 |
 | `build_scripts/desktop/gnome-set-branding.sh` | applies layer 3 for GNOME |
 | `build_scripts/desktop/kde-set-look-and-feel.sh` | applies layer 3 for KDE |
 | `build_scripts/desktop/{cosmic,xfce,pantheon}-set-branding.sh` | apply layer 3 for COSMIC, XFCE, Pantheon and their greeters |
