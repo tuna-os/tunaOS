@@ -460,6 +460,9 @@ image = "ghcr.io/tuna-os/icefish"
 path = "icefish"
 workflow = "build-icefish.yml"
 tag_per_desktop = true
+# The brand of the image, as a variant's row: NixOS's blue as the accent.
+# flake.nix reads it with [project] and [defaults.branding].
+branding = { accent = "#5277C3", gnome_accent = "blue", base = "NixOS", homage = "the blue of the NixOS snowflake", plymouth = "tunaos" }
 desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
 mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"

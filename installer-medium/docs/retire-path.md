@@ -107,7 +107,8 @@ evidence stays open, and the table above says so.
 1. **Record.** `[[sibling_images]]` in `tunaos.toml` has the fields `id`,
    `emoji`, `description`, `repo`, `desktops`, `mark` and `availability`. The
    repository is `tuna-os/<id>`. An in-tree sibling has `path` and no `repo`:
-   this repository builds it from the directory `path`. A published image also has `image`
+   this repository builds it from the directory `path`, and its `branding`
+   row (as a variant's) sets its accent and boot splash. A published image also has `image`
    (`ghcr.io/tuna-os/<id>`), `workflow` and `installer_tag`. An image with
    one tag for each desktop has `tag_per_desktop` set to true and no
    `installer_tag`. The medium of each cell then reads the tag of that cell.

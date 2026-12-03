@@ -184,6 +184,19 @@ def identifier(value, path):
         raise ConfigError(f"{path}: expected lowercase identifier")
 
 
+def variant_branding(branding, where):
+    """A `branding` row: accent, gnome_accent, base, homage and plymouth."""
+    table(branding, VARIANT_BRANDING, VARIANT_BRANDING, where)
+    if not isinstance(branding['accent'], str) or not ACCENT.fullmatch(branding['accent']):
+        raise ConfigError(f'{where}.accent: expected #RRGGBB in uppercase hex')
+    if branding['gnome_accent'] not in GNOME_ACCENTS:
+        raise ConfigError(f'{where}.gnome_accent: expected one of {sorted(GNOME_ACCENTS)}')
+    for key in ('base', 'homage'):
+        if not isinstance(branding[key], str) or not LABEL_TEXT.fullmatch(branding[key]):
+            raise ConfigError(f"{where}.{key}: expected plain words (letters, digits, spaces, .,()+_'-)")
+    plymouth_theme(branding['plymouth'], where + '.plymouth')
+
+
 def plymouth_theme(value, path):
     if not isinstance(value, str) or not PLYMOUTH_THEME.fullmatch(value):
         raise ConfigError(f"{path}: expected a theme directory name (lowercase letters, digits, -)")
@@ -559,16 +572,7 @@ def validate(config):
         if 'codename' in variant and (not isinstance(variant['codename'], str) or not DISPLAY_TEXT.fullmatch(variant['codename'])):
             raise ConfigError(f'{where}.codename: expected plain words (letters, digits, spaces, .,()+_-)')
         if 'branding' in variant:
-            branding = variant['branding']
-            table(branding, VARIANT_BRANDING, VARIANT_BRANDING, where + '.branding')
-            if not isinstance(branding['accent'], str) or not ACCENT.fullmatch(branding['accent']):
-                raise ConfigError(f'{where}.branding.accent: expected #RRGGBB in uppercase hex')
-            if branding['gnome_accent'] not in GNOME_ACCENTS:
-                raise ConfigError(f'{where}.branding.gnome_accent: expected one of {sorted(GNOME_ACCENTS)}')
-            for key in ('base', 'homage'):
-                if not isinstance(branding[key], str) or not LABEL_TEXT.fullmatch(branding[key]):
-                    raise ConfigError(f"{where}.branding.{key}: expected plain words (letters, digits, spaces, .,()+_'-)")
-            plymouth_theme(branding['plymouth'], where + '.branding.plymouth')
+            variant_branding(variant['branding'], where + '.branding')
         if 'packages' in variant:
             package_delta(variant['packages'], where + '.packages')
         if 'experimental' in variant and type(variant['experimental']) is not bool:
@@ -632,7 +636,7 @@ def validate(config):
     for i, sibling in enumerate(config['sibling_images']):
         where = f'sibling_images[{i}]'
         keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
-                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop')
+                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding')
         required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
         for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
@@ -670,6 +674,10 @@ def validate(config):
         if has_target and 'workflow' in sibling:
             raise ConfigError(f'{where}: local-only targets must not declare an image workflow')
         strings(sibling['desktops'], where + '.desktops')
+        if 'branding' in sibling:
+            # The same row as a variant's: an image that builds its own
+            # identity (Icefish's flake) reads its accent and splash here.
+            variant_branding(sibling['branding'], where + '.branding')
     disk_images = config.get('disk_images', [])
     if not isinstance(disk_images, list):
         raise ConfigError('disk_images: expected list')
