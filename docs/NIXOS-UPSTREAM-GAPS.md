@@ -1,0 +1,30 @@
+# NixOS base: upstream gaps
+
+This page lists the open gaps for [#5245](https://github.com/tuna-os/tunaos/issues/5245), part of
+the NixOS base epic [#5246](https://github.com/tuna-os/tunaos/issues/5246).
+A NixOS base is a sealed bootc image on the composefs backend. It depends on
+upstream work that is incomplete. Do not ship the image to users before the
+first two gaps close.
+
+Status date: 2026-12-01. Nothing here is built in CI or published.
+
+## Gaps
+
+| Gap | Where | Why it matters | Blocks shipping |
+|---|---|---|---|
+| No boot counting or automatic rollback with the composefs backend | bootc; nixos-bootc roadmap | A bad update does not fall back by itself. TunaOS promises easy rollbacks. | Yes |
+| Secure Boot: enrol Microsoft certificates with the db cert | nixos-bootc roadmap | Without them, enrolling our keys can stop GPU option ROMs from loading. | Yes |
+| Immutable `/etc` (`system.etc.overlay`) | nixos-bootc roadmap | Today `/etc` is rebuilt on every boot in the transient root. User changes to `/etc` are lost. | Decide |
+| Lints for composefs-native images | [bootc#2500](https://github.com/bootc-dev/bootc/pull/2500) | `bootc container lint` expects ostree parts. | No |
+| `bootctl --root` dereferences `/nix/store` in foreign roots | [nixpkgs#510074](https://github.com/NixOS/nixpkgs/issues/510074) | Can break installing from a non-NixOS host. | No |
+| nixos-bootc is experimental, single maintainer | [yeetypete/nixos-bootc](https://github.com/yeetypete/nixos-bootc) | We depend on it. Decide: pin and contribute, or fork. | Decide |
+
+## Open decision
+
+Machine ID: choose between `systemd.machine_id=firmware` (needs a unique
+product UUID) and a persisted file in `/var`.
+
+## Review
+
+Check each row at least monthly. Update the status date above and the row
+when upstream changes.

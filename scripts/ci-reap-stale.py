@@ -53,12 +53,17 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 PER_PAGE = 100
 MAX_PAGES = 100
+# A live listing (in_progress runs) can shift between its pages as runs finish,
+# so a short read is re-read before it is called truncated.
+READ_ATTEMPTS = 3
+READ_RETRY_SECONDS = 1.0
 # `waiting` is deliberately absent: a run parked on an environment approval is
 # waiting for a human, not stuck.
 ACTIVE = ("queued", "requested", "pending", "in_progress")
@@ -93,8 +98,7 @@ def get_page(path: str, page: int) -> dict:
     return json.loads(gh(f"{path}{joiner}per_page={PER_PAGE}&page={page}") or "{}")
 
 
-def paged(path: str, key: str) -> list[dict]:
-    """Every item of a listing, or ApiError when the listing cannot be read in full."""
+def _paged_once(path: str, key: str) -> list[dict]:
     items: list[dict] = []
     total = None
     for page in range(1, MAX_PAGES + 1):
@@ -110,6 +114,23 @@ def paged(path: str, key: str) -> list[dict]:
     if total is not None and len(items) < total:
         raise ApiError(f"{path}: read {len(items)} of {total} {key}; refusing to act on a truncated list")
     return items
+
+
+def paged(path: str, key: str) -> list[dict]:
+    """Every item of a listing, or ApiError when the listing cannot be read in full.
+
+    A listing that stops short of its total_count is re-read a few times, since
+    runs finishing mid-read make it momentarily inconsistent; a shortfall that
+    persists still fails closed.
+    """
+    for attempt in range(READ_ATTEMPTS):
+        try:
+            return _paged_once(path, key)
+        except ApiError as err:
+            if "read " not in str(err) or attempt == READ_ATTEMPTS - 1:
+                raise
+            time.sleep(READ_RETRY_SECONDS)
+    raise AssertionError("unreachable")
 
 
 def protected_refs(repo: str) -> set[str]:

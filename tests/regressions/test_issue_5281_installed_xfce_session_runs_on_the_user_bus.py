@@ -41,7 +41,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 GREETER = REPO / "build_scripts/desktop/xfce-greeter.sh"
 GTKGREET = REPO / "build_scripts/desktop/greetd-gtkgreet.sh"
-LAUNCHER = REPO / "experiences/xfce/files/usr/libexec/tunaos/xfce-wayland-session"
+LAUNCHER = REPO / "build_scripts/desktop/xfce-wayland-session"
 BUS_STARTERS = ("dbus-run-session", "dbus-launch", "dbus-daemon", "startxfce4")
 # The Exec= line that xfce4-session-4.21.0-1.el10 ships, and the line that the
 # unfixed xfce-greeter.sh wrote.

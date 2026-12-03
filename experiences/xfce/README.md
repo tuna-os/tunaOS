@@ -27,8 +27,9 @@ through `dbus-run-session`. The desktop then gets a private D-Bus, and on EL10
 SELinux stops the start of the accessibility bus on that bus (tunaOS#5281). So
 when xfwl4 is the compositor, `build_scripts/desktop/xfce-greeter.sh` sets the
 XFCE `wayland-sessions` entry to
-`/usr/libexec/tunaos/xfce-wayland-session xfwl4`. The launcher in
-`files/usr/libexec/tunaos/` runs the XFCE xinitrc on `$XDG_RUNTIME_DIR/bus`.
+`/usr/libexec/tunaos/xfce-wayland-session xfwl4`. The launcher,
+`build_scripts/desktop/xfce-wayland-session`, which `xfce-greeter.sh` installs
+because most build contexts carry only `experiences/tuna`, runs the XFCE xinitrc on `$XDG_RUNTIME_DIR/bus`.
 If no user bus exists, it starts `startxfce4 --wayland` instead.
 `verify-desktop-experience.sh` fails the build when the greetd session list
 still starts XFCE with `startxfce4 --wayland`.

@@ -1,0 +1,63 @@
+#!/usr/bin/bash
+# GNOME live session: the live user's GSettings, set before the session starts.
+# Installed as /usr/lib/medium-live/live-setup.d/40-gnome-live-settings and run
+# by medium-live-setup as root, only on a tunaos.live boot, before the display
+# manager. $1 is the live user.
+#
+# The medium is the installed system: the installer copies it block for block.
+# A gschema override or a dconf system database ships to every installed
+# system. So the values go into the live user's own dconf database, in the RAM
+# overlay home. An installed system never runs this hook.
+#
+# A gsettings call in the autostart launcher runs after gnome-shell has read
+# welcome-dialog-last-shown-version: on bonito:gnome and wahoo:gnome the
+# "Welcome to <name>" dialog then stayed modal over gnome-setup, and the e2e
+# walk did not leave Disk Selection (atspi_error, run 46703632252, #5260).
+set -euo pipefail
+
+user="${1:?usage: 40-gnome-live-settings LIVE_USER}"
+# MEDIUM_LIVE_ROOT and MEDIUM_LIVE_HOME are for the test suite; a boot leaves
+# them unset.
+root="${MEDIUM_LIVE_ROOT:-}"
+keyfiles="${root}/usr/share/medium-live/dconf/gnome-live.d"
+home="${MEDIUM_LIVE_HOME:-$(getent passwd "${user}" | cut -d: -f6)}"
+
+die() {
+	echo "40-gnome-live-settings: $*" >&2
+	exit 1
+}
+
+[[ "${home}" == /* && "${home}" != / ]] || die "no home directory for ${user}"
+[[ -d "${keyfiles}" ]] || die "missing ${keyfiles}"
+command -v dconf >/dev/null || die "no dconf program: the live session keeps the GNOME defaults"
+
+group="$(id -gn "${user}")"
+install -d -m 0700 -o "${user}" -g "${group}" "${home}/.config" "${home}/.config/dconf"
+dconf compile "${home}/.config/dconf/user" "${keyfiles}"
+chown "${user}:${group}" "${home}/.config/dconf/user"
+
+# Read each value back through GSettings, as the session does: the image's
+# compiled schema and the dconf profile both decide what gnome-shell sees. A
+# value of the wrong type, or a profile without the user database, gives the
+# default here. Keys without a schema in the image (Tuna Desktop has no
+# org.gnome.shell schema of its own) are skipped.
+as_user=()
+[[ ${EUID} -ne 0 ]] || as_user=(runuser -u "${user}" --)
+failed=0
+while read -r schema key want; do
+	"${as_user[@]}" env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" \
+		gsettings list-keys "${schema}" >/dev/null 2>&1 || continue
+	got="$("${as_user[@]}" env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" \
+		gsettings get "${schema}" "${key}")"
+	if [[ "${got}" != "${want}" ]]; then
+		echo "40-gnome-live-settings: ${schema} ${key} is ${got}, expected ${want}" >&2
+		failed=1
+	fi
+done <<'EXPECT'
+org.gnome.shell welcome-dialog-last-shown-version '4294967295'
+org.gnome.desktop.session idle-delay uint32 0
+org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
+org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type 'nothing'
+EXPECT
+[[ ${failed} -eq 0 ]] || die "the live user's settings did not take effect"
+echo "40-gnome-live-settings: ${home}/.config/dconf/user compiled and read back"
