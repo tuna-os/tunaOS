@@ -725,6 +725,14 @@ live() {
 	overlay="$(sshg 'sudo journalctl -b -o cat --no-pager | grep -m1 "medium-live-root: upper"' 2>/dev/null || true)"
 	setup="$(sshg 'systemctl is-active medium-live-setup.service; sudo journalctl -b -u medium-live-setup.service --no-pager -o cat | tail -30' 2>&1 || true)"
 	printf 'overlay: %s\nsetup:\n%s\n' "$overlay" "$setup" | tee -a "$EV/live.log"
+	case "$setup" in
+	active*) ;;
+	*)
+		echo "::error::live boot: medium-live-setup did not succeed" >&2
+		vm_stop
+		exit 1
+		;;
+	esac
 	local i session=""
 	for i in $(seq 1 100); do
 		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
