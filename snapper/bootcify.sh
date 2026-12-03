@@ -191,6 +191,18 @@ fi
 grep -h '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null || true
 grep -i -E 'autologin|initialsetup' /etc/gdm3/custom.conf 2>/dev/null || true
 if [ "$VARIANT" = gate ]; then
+	# SDDM reads /etc/sddm.conf after /etc/sddm.conf.d, so the gate account's
+	# autologin there beat the medium's live account (run 47183195107: the
+	# live boot logged in `gate`). It moves to the first drop-in, which the
+	# medium's drop-in overrides, as on an image without a gate account.
+	sddm_conf="$(readlink -f /etc/sddm.conf 2>/dev/null || true)"
+	if [ -n "$sddm_conf" ] && [ -f "$sddm_conf" ] && grep -q '^\[Autologin\]' "$sddm_conf"; then
+		mkdir -p /etc/sddm.conf.d
+		awk '/^\[/{in_al=($0=="[Autologin]")} in_al' "$sddm_conf" >/etc/sddm.conf.d/00-snapper-gate.conf
+		awk '/^\[/{in_al=($0=="[Autologin]")} !in_al' "$sddm_conf" >"$sddm_conf.new"
+		mv "$sddm_conf.new" "$sddm_conf"
+		cat /etc/sddm.conf.d/00-snapper-gate.conf
+	fi
 	mkdir -p /etc/systemd/system/timers.target.wants
 	ln -sf /usr/lib/systemd/system/snapper-report.timer /etc/systemd/system/timers.target.wants/snapper-report.timer
 	# The lifecycle test (snapper/ci.sh lifecycle) drives the VM over SSH
@@ -221,6 +233,14 @@ for pair in medium-live-setup.service:graphical.target medium-live-session-focus
 	mkdir -p "/usr/lib/systemd/system/${pair##*:}.wants"
 	ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"
 done
+# medium-live-setup gives the live account /var/home/liveuser, the path of
+# an ostree root. snapd runs snaps only for homes under /home or its
+# `homedirs`, and the GDM drop-in of the base sets homedirs to the greeter's
+# /run/gdm3/home alone; the live session never started (run 47182837474:
+# "GdmDisplay: Session never registered"). /var/home joins the list.
+mkdir -p /etc/systemd/system/gdm-homedirs.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/bin/snap set system homedirs=/run/gdm3/home,/var/home\n' \
+	>/etc/systemd/system/gdm-homedirs.service.d/50-snapper-var-home.conf
 # The desktop of this image, which medium-live-gdm-session reads (a medium's
 # install-frontend.sh writes it on the other variants; run 47166043957:
 # "No such file or directory: '/usr/lib/medium-live/desktop'").
