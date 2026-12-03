@@ -9,7 +9,8 @@ Check 1: each relative Markdown link ``[text](path)`` or
          that holds it.
 Check 2: each backticked token that starts with a top-level entry of this
          repository (for example ``scripts/foo.sh``) resolves from the
-         repository root.
+         repository root. A pytest node id (``tests/test_x.py::test_y``)
+         resolves when the file defines ``test_y``.
 
 Exceptions go in ``tests/doc_references_allowlist.txt``. The only network
 call is in CI: a depth-1 checkout is deepened by one commit to reach the
@@ -53,7 +54,7 @@ def load_allowlist(path: Path = ALLOWLIST) -> list[tuple[str, str]]:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        parts = [p.strip() for p in line.split("::")]
+        parts = [p.strip() for p in line.split(" :: ")]
         if len(parts) != 3 or not all(parts):
             raise ValueError(f"{path}:{n}: want 'file :: reference :: reason'")
         entries.append((parts[0], parts[1]))
@@ -86,8 +87,18 @@ def check_file(md: Path, root: Path, allow=()) -> list[str]:
             top = tok.split("/", 1)[0]
             if not (root / top).exists():
                 continue
-            if not (root / tok).exists() and not _allowed(allow, rel_md, tok):
+            if _allowed(allow, rel_md, tok):
+                continue
+            # A pytest node id, `tests/test_x.py::test_y`: the file must exist
+            # and define the first name after `::`.
+            path, _, node = tok.partition("::")
+            if not (root / path).exists():
                 errors.append(f"{rel_md}:{lineno}: missing path `{tok}`")
+            elif node and path.endswith(".py"):
+                name = re.split(r"[:\[]", node, maxsplit=1)[0]
+                src = (root / path).read_text(errors="replace")
+                if not re.search(rf"^\s*(?:async\s+)?(?:def|class)\s+{re.escape(name)}\b", src, re.M):
+                    errors.append(f"{rel_md}:{lineno}: missing test `{tok}`")
         no_code = TICK_RE.sub("", line)
         for m in LINK_RE.finditer(no_code):
             target = m.group(1) or m.group(2)
@@ -160,6 +171,8 @@ def test_fixture_that_must_fail_fails():
     errors = check_file(FIXTURES / "bad" / "sub" / "broken.md", FIXTURES / "bad")
     assert any("broken link (missing.md)" in e for e in errors), errors
     assert any("missing path `scripts/nope.sh`" in e for e in errors), errors
+    assert any("`scripts/other.py::test_gone`" in e for e in errors), errors
+    assert not any("test_here" in e for e in errors), errors
     assert all(":" in e.split(" ")[0] for e in errors)  # file:line named
 
 
@@ -169,7 +182,8 @@ def test_fixture_that_must_pass_passes():
 
 def test_allowlist_suppresses_with_reason():
     bad = FIXTURES / "bad" / "sub" / "broken.md"
-    allow = [("sub/broken.md", "missing.md"), ("*", "scripts/nope.sh")]
+    allow = [("sub/broken.md", "missing.md"), ("*", "scripts/nope.sh"),
+             ("*", "scripts/other.py::test_gone")]
     assert check_file(bad, FIXTURES / "bad", allow) == []
 
 

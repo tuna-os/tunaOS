@@ -1,3 +1,7 @@
 # Intended exceptions for tests/test_doc_references.py.
 # Format: <markdown file relative to repo root, or *> :: <reference as written> :: <reason>
 # Use for paths that exist only at build or run time, or examples.
+docs/ci-troubleshooting/failure-catalog.md :: scripts/build-gpu-qemu.sh :: a path in tuna-os/iso-builder, which the row names
+docs/ci-troubleshooting/failure-catalog.md :: docs/FISHERMAND.md :: a path in tuna-os/fisherman, which the row names and links
+docs/ci-troubleshooting/failure-catalog.md :: tests/test_primary_python_floor.py::test_primary_job_runs_python310_not_latest_runtime :: the test id as the failing run printed it; the test is now test_primary_jobs_cover_python310_floor_and_python315
+docs/ci-troubleshooting/failure-catalog.md :: .github/workflows/build-ID.yml :: a pattern: ID stands for a variant id
