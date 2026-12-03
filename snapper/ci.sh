@@ -700,7 +700,7 @@ live() {
 	sshg 'cat /proc/cmdline' | tee -a "$EV/live.log"
 	local overlay setup
 	overlay="$(sshg 'sudo journalctl -b -o cat --no-pager | grep -m1 "medium-live-root: upper"' 2>/dev/null || true)"
-	setup="$(sshg 'systemctl is-active medium-live-setup.service; systemctl status medium-live-setup.service --no-pager -n 20' 2>&1 || true)"
+	setup="$(sshg 'systemctl is-active medium-live-setup.service; sudo journalctl -b -u medium-live-setup.service --no-pager -o cat | tail -30' 2>&1 || true)"
 	printf 'overlay: %s\nsetup:\n%s\n' "$overlay" "$setup" | tee -a "$EV/live.log"
 	local i session=""
 	for i in $(seq 1 40); do
