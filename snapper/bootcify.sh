@@ -260,7 +260,7 @@ if [ -x "$q" ]; then
 fi
 if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
 	grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/user/snapper-live-installer.service
-	ldd /usr/bin/gnome-setup >/tmp/gnome-setup.ldd 2>&1 || true
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib ldd /usr/bin/gnome-setup >/tmp/gnome-setup.ldd 2>&1 || true
 	if grep -q 'not found' /tmp/gnome-setup.ldd; then
 		cat /tmp/gnome-setup.ldd
 		echo "gnome-setup: libraries missing from the image" >&2

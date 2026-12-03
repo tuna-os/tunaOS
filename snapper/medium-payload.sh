@@ -53,6 +53,7 @@ PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
+Environment=LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib
 ExecStart=/bin/sh -c 'export WAYLAND_DISPLAY="\$\${WAYLAND_DISPLAY:-wayland-0}"; exec ${exec_line}'
 Restart=on-failure
 RestartSec=5
@@ -80,6 +81,7 @@ done < <(find "${OUT}" -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \;
 closure="$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
 	--no-breaks --no-replaces --no-enhances ${roots} 2>/dev/null | grep -E '^[a-z0-9]' | sort -u)"
 T=/target
+PRIVATE=/usr/lib/snapper-medium/lib
 for pkg in ${closure}; do
 	dpkg -s "${pkg}" >/dev/null 2>&1 || continue
 	added=0
@@ -89,7 +91,17 @@ for pkg in ${closure}; do
 		[[ -d "${f}" ]] && continue
 		dst="${f}"
 		case "${dst}" in /lib/* | /bin/* | /sbin/* | /lib64/*) dst="/usr${dst}" ;; esac
-		[[ -e "${T}${dst}" || -L "${T}${dst}" || -e "${T}${f}" || -e "${OUT}${dst}" ]] && continue
+		# A library the base has only as a dangling link (into a content
+		# snap, such as libgnome-desktop-4 and libgdk_pixbuf: run 47193329976
+		# "libgnome-desktop-4.so.2 => not found") is not replaced: the
+		# frontend gets its own copy in a private directory instead.
+		if [[ "$(dirname "${dst}")" = /usr/lib/x86_64-linux-gnu && "${dst}" == *.so* ]]; then
+			[[ -e "${T}${dst}" ]] && continue
+			dst="${PRIVATE}/$(basename "${dst}")"
+		else
+			[[ -e "${T}${dst}" || -L "${T}${dst}" || -e "${T}${f}" ]] && continue
+		fi
+		[[ -e "${OUT}${dst}" || -L "${OUT}${dst}" ]] && continue
 		mkdir -p "${OUT}$(dirname "${dst}")"
 		cp -a "${f}" "${OUT}${dst}"
 		added=$((added + 1))
