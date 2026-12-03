@@ -279,7 +279,7 @@ esp_release() {
 }
 
 check_boot_bls() {
-	local pretty dir f title found=0 uki=0 bad="" good="" esp file="${R}/etc/os-release"
+	local pretty dir f title found=0 uki=0 bad="" good="" esp rollback="" file="${R}/etc/os-release"
 	local -a dirs=() esps=()
 	[[ -r "$file" ]] || file="${R}/usr/lib/os-release"
 	pretty="$(osr_get "$file" PRETTY_NAME)"
@@ -297,6 +297,14 @@ check_boot_bls() {
 	for dir in "${dirs[@]}"; do
 		for f in "${dir}/loader/entries"/*.conf; do
 			[[ -f "$f" ]] || continue
+			# The way back after a switch from Fedora or Ubuntu: bootc-rebase
+			# (tuna-os/media-writer) writes this one entry for the OLD system,
+			# so it names that system ("Previous system (Fedora Linux 43)") on
+			# purpose. Only this exact file name is exempt.
+			if [[ "${f##*/}" == bootc-migrate-rollback.conf ]]; then
+				rollback="${f#"$R"}"
+				continue
+			fi
 			title="$(sed -n 's/^title[[:space:]]\+//p' "$f" | head -1)"
 			found=$((found + 1))
 			if [[ -n "$pretty" && "$title" == "$pretty"* && -z "$(deny_hits "$title")" ]]; then
@@ -318,7 +326,7 @@ check_boot_bls() {
 	elif [[ -n "$bad" ]]; then
 		record boot.bls fail "titles not starting with PRETTY_NAME '${pretty}': ${bad%; }"
 	else
-		record boot.bls pass "${found} entr$([[ "$found" -eq 1 ]] && echo y || echo ies): ${good% }"
+		record boot.bls pass "${found} entr$([[ "$found" -eq 1 ]] && echo y || echo ies): ${good% }${rollback:+ (not checked: ${rollback}, the Previous system entry of a migration)}"
 	fi
 }
 
