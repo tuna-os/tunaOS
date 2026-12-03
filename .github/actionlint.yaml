@@ -1,11 +1,15 @@
 # Standard GitHub-hosted runner configuration.
-# All jobs run on GitHub-hosted runners (ubuntu-latest, ubuntu-24.04, ubuntu-24.04-arm).
+# Jobs run on GitHub-hosted runners (ubuntu-latest, ubuntu-24.04, ubuntu-24.04-arm),
+# with one exception named below.
 # GitHub-hosted ubuntu-26.04 is generally available (actions/runner-images
 # #14747) but actionlint 1.7.12 does not know the label yet;
 # ubuntu-core-desktop-image.yml needs it (see the comment on its runs-on).
+# tuna-iso-gpu is the self-hosted scale set with a render node on karnataka;
+# build-icefish.yml runs its niri GPU job there (main, schedule, dispatch).
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+    - tuna-iso-gpu
 paths:
   .github/workflows/**/*.{yml,yaml}:
     ignore:

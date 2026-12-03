@@ -73,7 +73,8 @@ What is not the same, and not finished: the kernel, the package set and the rele
 | <img src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" width="28" alt="" /> **Tromsø** | freedesktop-sdk (BuildStream), built in [tuna-os/tromso](https://github.com/tuna-os/tromso) | `ghcr.io/tuna-os/tromso` | KDE | x86_64 |
 | <img src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" width="28" alt="" /> **Brussels** | freedesktop-sdk (BuildStream), built in [tuna-os/brussels](https://github.com/tuna-os/brussels) | `ghcr.io/tuna-os/brussels` (alias: `ghcr.io/tuna-os/xfce-linux`) | XFCE | x86_64 |
 | <img src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" width="28" alt="" /> **Athens** | GNOME OS runtime (BuildStream), built in [tuna-os/athens](https://github.com/tuna-os/athens) | Not published: local-only `oci/athens.bst` | Pantheon | None (no image) |
-| <img src="https://tunaos.org/img/icefish/icefish-logo.svg" width="28" alt="" /> **Icefish** | NixOS (Nix flake, composefs bootc; experimental), built in [tuna-os/icefish](https://github.com/tuna-os/icefish) | `ghcr.io/tuna-os/icefish` | GNOME, KDE, COSMIC, Niri, XFCE | x86_64 |
+| <img src="https://tunaos.org/img/icefish/icefish-logo.svg" width="28" alt="" /> **Icefish** | NixOS (Nix flake, composefs bootc; experimental), built in this repository from [`icefish/`](icefish/) | `ghcr.io/tuna-os/icefish` | GNOME, KDE, COSMIC, Niri, XFCE | x86_64 |
+| <img src="https://tunaos.org/img/snapper/snapper-logo.svg" width="28" alt="" /> **Snapper** | Ubuntu Core Desktop snaps (snapd, composefs bootc; experimental), built in [tuna-os/tunaOS](https://github.com/tuna-os/tunaOS) | `ghcr.io/tuna-os/snapper` | GNOME, KDE | x86_64 |
 
 GNOME on the EL10 variants comes from the tunaOS GNOME 50 package tier.
 GitHub Actions builds this tier without COPR. The tier supports only x86_64
@@ -137,7 +138,7 @@ _Each cell reports the newest conclusive main-branch run that asserted it, so a 
 | ☢️ `flounder-sid` | **5/8** | [❌ 2026-10-23](https://github.com/tuna-os/tunaOS/actions/runs/39884547800) | — | gnome-nvidia,kde-nvidia,xfce-nvidia |
 
 
-**Sibling image family.** These TunaOS products use independent projects and release pipelines: BuildStream, or Nix for Icefish. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than 2 days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build.
+**Sibling image family.** These TunaOS products use independent projects and release pipelines: BuildStream, Nix for Icefish, or snaps for Snapper. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than 2 days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build.
 
 | Brand | Image or target | Project | Desktop | Availability | Latest main build |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -145,6 +146,7 @@ _Each cell reports the newest conclusive main-branch run that asserted it, so a 
 | <img width="28" alt="" src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" /> | `ghcr.io/tuna-os/brussels` | [brussels](https://github.com/tuna-os/brussels) | XFCE | Alpha · GHCR OCI reference | [✅ 2026-12-01](https://github.com/tuna-os/brussels/actions/runs/46641629516) |
 | <img width="28" alt="" src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" /> | `oci/athens.bst` (local-only) | [athens](https://github.com/tuna-os/athens) | Pantheon | Experimental · local-only; no public image | — (graph checks only; no image build) |
 | <img width="28" alt="" src="https://tunaos.org/img/icefish/icefish-logo.svg" /> | `ghcr.io/tuna-os/icefish` | [icefish](https://github.com/tuna-os/icefish) | GNOME, KDE, COSMIC, Niri, XFCE | Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback | ⬜ not fetched |
+| <img width="28" alt="" src="https://tunaos.org/img/snapper/snapper-logo.svg" /> | `ghcr.io/tuna-os/snapper` | [snapper](https://github.com/tuna-os/tunaOS) | GNOME, KDE | Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO | ⬜ not fetched |
 
 **Disk-image variants.** These raw disk images come from other projects. TunaOS lists them and reports the latest conclusive build of the project on its release branch. They are not OCI images, the TunaOS installer does not install them, and they stay outside the cell counts.
 
@@ -226,6 +228,27 @@ Start here:
 
 To customize a fork, start at
 [Customize a fork](docs/README.md#customize-a-fork-start-here).
+
+### Rebranding a fork
+
+To give a fork its own name, edit `tunaos.toml`. You do not edit a script.
+Change these keys:
+
+| Key | What it sets |
+|---|---|
+| `[project] name` | The product name in images, the installer, the boot splash and the ISO Builder |
+| `[project] id` | The `LOGO` icon name, the installer image name and the ISO file names |
+| `[project] cpe_vendor` | The vendor part of `CPE_NAME` |
+| `[project] website`, `docs_url` | Image labels, release notes and the ISO Builder links |
+| `[project] countme_endpoint` | Your usage-report service; `""` sends no reports |
+| `[defaults.branding] homepage`, `documentation`, `support`, `bug_report` | The `os-release` links and the installer links |
+| `[defaults.branding] plymouth` | The boot splash of each variant that has no `plymouth` of its own |
+
+Then run `python3 scripts/config.py generate-all` and commit the result.
+`tests/test_fork_rebrand.py` makes these changes and finds no stock name, id
+or URL in the output. You also supply the drawn art: the wallpapers and the
+boot splash folder. [Roll your own](docs/ROLL_YOUR_OWN.md#changing-branding-wallpapers-defaults)
+gives the details.
 The full index of every guide, policy, and project plan is at
 [docs/README.md](docs/README.md).
 

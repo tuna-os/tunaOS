@@ -301,6 +301,43 @@ tunaos_declare_sshd_privsep_dir() {
 	echo "declared sshd privsep directory ${dir}"
 }
 
+# A running systemd-networkd configures only the links that a .network file
+# matches, and systemd ships no such file for ethernet: only
+# 89-ethernet.network.example and 80-* profiles for containers and VMs.
+# guppy:xfce has no NetworkManager (KDE and GNOME pull it in, XFCE does not),
+# so networkd was enabled with nothing to read: the live boot ran sshd on
+# 0.0.0.0:22, "a network manager is active" passed, and the e2e-runtime-checks
+# line "# ipv4:" was empty; ssh got "Connection timed out during banner
+# exchange" (image-installer run 46703632252, both lanes; the kde and gnome
+# cells of the same run had 10.0.2.15). A base that ships its own wired
+# profile (openSUSE's 20-wired.network) keeps it (tunaOS#5286).
+#
+# $1 and $2 are for the tests; the image uses the default directories.
+tunaos_networkd_wired_profile() {
+	local libdir="${1:-/usr/lib/systemd/network}" etcdir="${2:-/etc/systemd/network}"
+	local f
+	for f in "$etcdir"/*.network "$libdir"/*.network; do
+		[[ -e "$f" ]] || continue
+		# systemd's own 80-* files match container, namespace, VM and Wi-Fi
+		# links by name or kind, never a plain NIC.
+		[[ "$(basename "$f")" == 80-* ]] && continue
+		echo "networkd: wired profile already present: $f"
+		return 0
+	done
+	mkdir -p "$libdir"
+	cat >"$libdir/89-tunaos-ethernet.network" <<'NETWORK'
+# Shipped by tunaOS build_scripts/40-services.sh: DHCP on every wired NIC
+# (systemd's 89-ethernet.network.example). Without it networkd configures nothing.
+[Match]
+Type=ether
+Kind=!*
+
+[Network]
+DHCP=yes
+NETWORK
+	echo "networkd: wrote $libdir/89-tunaos-ethernet.network"
+}
+
 # Enable a network manager, or the image boots with a NIC and no address.
 #
 # Called from BOTH the apt branch and the pacman/zypper/emerge branch. The apt
@@ -328,6 +365,9 @@ tunaos_enable_network_manager() {
 		# presets, so this is the only thing turning networking on, and a
 		# swallowed failure ships an image with no network and no complaint.
 		systemctl enable "$net_unit"
+		if [[ "$net_unit" == systemd-networkd.service ]]; then
+			tunaos_networkd_wired_profile
+		fi
 		return 0
 	fi
 
@@ -719,7 +759,7 @@ install -Dm0755 /run/context/build_scripts/checks/verify-base-contract.sh \
 	/usr/libexec/tunaos/verify-base-contract
 cat >/usr/lib/systemd/system/tunaos-base-contract.service <<'UNIT'
 [Unit]
-Description=Verify TunaOS base boot contract
+Description=Verify the base boot contract
 After=multi-user.target
 
 [Service]

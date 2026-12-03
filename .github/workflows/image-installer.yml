@@ -286,8 +286,9 @@ jobs:
           # systemd-ukify, systemd-boot-efi: build-live-addon.sh builds the live
           # addon of a sealed-UKI cell with ukify and its addon stub
           # ("ukify: command not found", icefish:gnome run 46970920435).
+          # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
-            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard \
+            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso \
             systemd-ukify systemd-boot-efi
           # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
           # create its socket under $WORK: unload that profile.

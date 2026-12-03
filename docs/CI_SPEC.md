@@ -30,9 +30,11 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-guppy.yml` | post-merge + scheduled | Build Guppy | `20 6 * * 2`, manual | — |
 | `build-gurnard.yml` | post-merge + scheduled | Build Gurnard | `20 4 * * 3`, manual | — |
 | `build-hummingbird.yml` | post-merge + scheduled | Build Hummingbird | `20 22 * * 5`, manual | — |
+| `build-icefish.yml` | PR-deterministic + post-merge + scheduled | Build Icefish | each PR, push, `50 0 * * *`, manual | — |
 | `build-marlin.yml` | post-merge + scheduled | Build Marlin | `50 2 * * *`, manual | — |
 | `build-sailfin.yml` | post-merge + scheduled | Build Sailfin | `50 9 * * *`, manual | — |
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
+| `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual | — |
 | `build-stingray.yml` | post-merge + scheduled | Build Stingray [experimental] | `50 1 * * 0`, manual | — |
 | `build-toolchain.yml` | post-merge | build-toolchain | push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |

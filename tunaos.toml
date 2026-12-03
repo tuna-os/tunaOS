@@ -332,7 +332,7 @@ homepage = "https://github.com/tuna-os/tunaos"
 documentation = "https://github.com/tuna-os/tunaos/tree/main/docs"
 support = "https://github.com/tuna-os/tunaos/issues/"
 bug_report = "https://github.com/tuna-os/tunaos/issues/"
-# Boot splash for a variant without its own; each variant sets branding.plymouth.
+# Boot splash for every variant whose branding has no plymouth of its own.
 plymouth = "tunaos"
 
 # ── Grouped dedup ISOs (issue #455) ───────────────────────────────────────────
@@ -447,17 +447,39 @@ availability = "Experimental · local-only; no public image"
 # entries above. It publishes one tag per desktop (tag_per_desktop), so it has
 # no installer_tag: the medium of each cell reads that cell's tag. The medium
 # for a non-dracut, non-FHS image is tunaOS#5291.
+# An in-tree sibling: `path` instead of `repo`. This repository builds it from
+# icefish/ with the root flake.nix, and `workflow` is in .github/workflows/.
+# The flake and the workflow read `desktops`: base plus one flavor (tag) for
+# each desktop, lowercased. Add a desktop here only with its module in
+# icefish/modules/desktops/.
 [[sibling_images]]
 id = "icefish"
 emoji = "❄️"
 description = "Icefish: NixOS as sealed bootc images on the composefs backend (Nix flake; experimental)"
 image = "ghcr.io/tuna-os/icefish"
-repo = "tuna-os/icefish"
-workflow = "build.yml"
+path = "icefish"
+workflow = "build-icefish.yml"
 tag_per_desktop = true
 desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
 mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"
+
+# Not BuildStream either: the Ubuntu Core Desktop snaps (core26-desktop base,
+# pc-kernel, the desktop's session snaps) as a bootc composefs image, built in
+# this repository by build-snapper.yml (tunaOS#5317). A modified image, so it
+# does not carry the Ubuntu name (the unmodified disk image is
+# ubuntu-core-desktop below). One tag per desktop, like Icefish.
+[[sibling_images]]
+id = "snapper"
+emoji = "🐟"
+description = "Snapper: Ubuntu Core Desktop snaps (GNOME or KDE session) as a bootc composefs image (experimental)"
+image = "ghcr.io/tuna-os/snapper"
+repo = "tuna-os/tunaOS"
+workflow = "build-snapper.yml"
+tag_per_desktop = true
+desktops = ["GNOME", "KDE"]
+mark = "https://tunaos.org/img/snapper/snapper-logo.svg"
+availability = "Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO"
 
 # ── Disk-image variants ──────────────────────────────────────────────────────
 # Raw disk images that another project builds and releases. They are not OCI
@@ -927,7 +949,7 @@ weekly_flavors = [
   "xfce-hwe", "xfce-nvidia",
 ]
 codename = "Thunnus alalunga"
-branding = { accent = "#0069DA", gnome_accent = "blue", base = "AlmaLinux", homage = "the blue petal of the AlmaLinux flower", plymouth = "tunaos" }
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "AlmaLinux", homage = "the blue petal of the AlmaLinux flower" }
 description = "Based on AlmaLinux 10"
 base_image = "quay.io/almalinuxorg/almalinux-bootc:10@sha256:6e00fd0ff19e29f132045c75bffad11972ac4000342006d00aedf02554ce8cb2"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
@@ -1962,7 +1984,10 @@ luks_e2e = false
 # Sailfin Tumbleweed: rolling-release, zypper-based.
 [variants.sailfin]
 emoji = "⛵"
-asahi_verify = true
+# No asahi_verify: gnome-asahi is not declared for sailfin (tunaOS#2492, see
+# the comment on the flavor list below), so a sweep would grade a stale tag
+# against a gate it is known to fail 9/37 (tunaOS#4825). Set it again when
+# the flavor is re-declared.
 schedule = "50 9 * * *"
 codename = "Istiophorus platypterus"
 branding = { accent = "#73BA25", gnome_accent = "green", base = "openSUSE Tumbleweed", homage = "openSUSE green", plymouth = "sailboat" }
@@ -2418,6 +2443,23 @@ build_iso = false
 build_qcow2 = false
 luks_e2e = false
 
+# Desktop gaps on gurnard, decided for tunaOS#4732 (measured 2026-11-25 on the
+# Launchpad noble publishing history; noble is the base, see above):
+#   gnome   NOT declared. noble carries gnome-shell 46.0; the floor is 50
+#           (manifests/desktops/gnome.yaml minimum_version). Same shape as
+#           flounder (trixie 48.7).
+#   cosmic  NOT declared. noble has no cosmic-session, and
+#           ppa:hepp3n/cosmic-epoch publishes for resolute only (see
+#           stingray).
+#   niri    NOT declared. noble has no niri source package and
+#           manifests/desktops/niri.yaml has no apt section (see grouper,
+#           tunaos-packages#136).
+#   kde     OPEN. noble carries plasma-desktop 5.27.12 (Plasma 5, Qt5), not
+#           the Plasma 6 the kde manifest targets. Needs a decision on
+#           accepting Plasma 5 or sourcing 6 from a package route.
+#   xfce    OPEN. noble carries xfce4-session 4.18.3 and xfce.yaml already has
+#           an apt route used by grouper; unqualified here. Declare it with
+#           the strict harness run, not before.
 [[variants.gurnard.flavors]]
 id = "pantheon"
 stage = 2
@@ -2567,7 +2609,7 @@ build_iso = true
 emoji = "🐟"
 schedule = "50 1 * * 0"
 codename = "Dasyatis pastinaca"
-branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu interim", homage = "Ubuntu orange", plymouth = "tunaos" }
+branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu interim", homage = "Ubuntu orange" }
 upstream_track = "rolling"
 description = "Based on Ubuntu's current interim (non-LTS) release"
 experimental = true
@@ -4142,7 +4184,12 @@ optional = [
 groups = [
   "kde-desktop",
 ]
+# The shell is named here as well as through kde-desktop: a group transaction
+# that fails only warns, and the strict install below must then fail the
+# build itself (tunaOS#5325).
 required = [
+  "plasma-workspace",
+  "plasma-desktop",
   "sddm",
   "dolphin",
   "konsole",
@@ -4177,7 +4224,23 @@ display_manager = "plasmalogin"
 groups = [
   "kde-desktop",
 ]
+# kde-desktop pulls PackageKit, which needs libdnf5-plugin-appstream at the
+# repo's libdnf5 build. ELN rebuilds dnf5 before eln-bootc picks it up: on
+# 2026-12-02 the image had libdnf5 5.4.8.0-2.eln159 and eln-appstream had the
+# plugin only at eln160, so the whole group transaction failed and wahoo:kde
+# shipped no plasmashell (run 46876505745, tunaOS#5325). The profile
+# excludes PackageKit anyway; exclude it from the group as well.
+group_exclude = [
+  "PackageKit",
+  "PackageKit-command-not-found",
+]
+# The shell and the display manager are named here as well as through
+# kde-desktop: if the group transaction fails, this strict install fails the
+# build at the missing package.
 required = [
+  "plasma-workspace",
+  "plasma-desktop",
+  "plasma-login-manager",
   "dolphin",
   "konsole",
   "kate",
@@ -4730,6 +4793,11 @@ required = [
   # gurnard:pantheon run 45826234346 stopped at stage 2 with "Namespace
   # Atspi not available".
   "orca",
+  # The live-ISO customize step needs pkexec and the polkit daemon. Its
+  # container has no DNS, so installing them there fails ("Package 'pkexec'
+  # has no installation candidate"; Build Gurnard 46164859591, #4505).
+  "polkitd",
+  "pkexec",
   "pantheon-agent-polkit",
   "elementary-default-settings",
   "elementary-icon-theme",
@@ -5905,25 +5973,23 @@ preview_only = false
 
 # Browser name/links/assets only. HTTPS URLs or safe root-relative logo/favicon;
 # no credentials. Missing optional assets must not inherit the stock brand.
+# name, homepage_url, documentation_url and support_url default to [project]
+# name, website, <docs_url>/intro and [defaults.branding] support; set one here
+# only to differ.
 [iso_builder.brand]
-name = "TunaOS"
 logo_url = "/wordmark.svg"
 favicon_url = "/favicon-32.png"
-homepage_url = "https://tunaos.org"
-documentation_url = "https://tunaos.org/docs/intro"
-support_url = "https://github.com/tuna-os/tunaOS/discussions/categories/q-a"
 
-# Plain display text; accent_color is #RRGGBB, not arbitrary CSS.
+# Plain display text; accent_color is #RRGGBB, not arbitrary CSS. headline
+# defaults to "Make <[project] name> your own".
 [iso_builder.presentation]
-headline = "Make TunaOS your own"
 intro = "Choose your desktop, apps and image settings."
 accent_color = "#5b9cf6"
 
 # ISO filename/volume presentation, not registry image names. Uppercase volume
 # label <=32 chars; lowercase filename prefix <=64 chars (validated grammar).
+# Both default to [project] id: volume_label in uppercase, "-" as "_".
 [iso_builder.output]
-volume_label = "TUNAOS"
-filename_prefix = "tunaos"
 
 # kind="leaf" plus exact variant:flavor:platform ID, or kind="none". A default
 # must be build-enabled in TOML AND admitted by the runtime catalog to select it.
@@ -6441,7 +6507,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "2b12403d2ef8752a899721bbbd7d6fd6cc5f760486610a16e602e4e505ad9d3c"
+target_observation_sha256 = "d10af00b41f7fc6fe4cb5f5074458c9746f8ae698238057ff9e22ae94bc6d5bb"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
