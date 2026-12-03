@@ -447,13 +447,18 @@ availability = "Experimental · local-only; no public image"
 # entries above. It publishes one tag per desktop (tag_per_desktop), so it has
 # no installer_tag: the medium of each cell reads that cell's tag. The medium
 # for a non-dracut, non-FHS image is tunaOS#5291.
+# An in-tree sibling: `path` instead of `repo`. This repository builds it from
+# icefish/ with the root flake.nix, and `workflow` is in .github/workflows/.
+# The flake and the workflow read `desktops`: base plus one flavor (tag) for
+# each desktop, lowercased. Add a desktop here only with its module in
+# icefish/modules/desktops/.
 [[sibling_images]]
 id = "icefish"
 emoji = "❄️"
 description = "Icefish: NixOS as sealed bootc images on the composefs backend (Nix flake; experimental)"
 image = "ghcr.io/tuna-os/icefish"
-repo = "tuna-os/icefish"
-workflow = "build.yml"
+path = "icefish"
+workflow = "build-icefish.yml"
 tag_per_desktop = true
 desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
 mark = "https://tunaos.org/img/icefish/icefish-logo.svg"

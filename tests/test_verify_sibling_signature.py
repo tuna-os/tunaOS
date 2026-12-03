@@ -1,6 +1,7 @@
 """The sibling signature gate reads the config and names the right workflow (#5125)."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tomllib
@@ -12,7 +13,10 @@ SCRIPT = ROOT / "scripts" / "verify-sibling-signature.sh"
 
 def run(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False
+        ["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False,
+        # The repository an in-tree sibling's workflow runs in. Fixed here:
+        # another test module sets a lowercase one for the whole process.
+        env={**os.environ, "GITHUB_REPOSITORY": "tuna-os/tunaOS"},
     )
 
 
@@ -32,8 +36,11 @@ def test_every_published_sibling_is_checked_against_its_own_workflow():
     assert set(rows) == set(published())
     for sid, sibling in published().items():
         _, ref, identity = rows[sid]
-        assert ref == f"{sibling['image']}:{sibling.get('installer_tag', 'latest')}"
-        assert sibling["repo"].split("/")[1] in identity
+        tag = sibling["desktops"][0].lower() if sibling.get("tag_per_desktop") else sibling.get("installer_tag", "latest")
+        assert ref == f"{sibling['image']}:{tag}"
+        # An in-tree sibling (`path`) is signed by a workflow of this repository.
+        repo = sibling.get("repo", "tuna-os/tunaOS")
+        assert re.escape(repo.split("/")[1]) in identity
         assert re.escape(sibling["workflow"]) in identity
 
 
