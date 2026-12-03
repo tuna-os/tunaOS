@@ -52,7 +52,7 @@ fe_install_gnome_setup() {
 	fe_write 0644 /usr/share/applications/org.gnome.Setup.desktop <<DESKTOPEOF
 [Desktop Entry]
 Type=Application
-Name=Install ${TUNAOS_PROJECT_NAME:-TunaOS}
+Name=Install @TUNAOS_PROJECT_NAME@
 Exec=/usr/libexec/medium-live-gnome-setup
 Icon=/usr/share/icons/hicolor/scalable/apps/org.gnome.Setup.svg
 Terminal=false

@@ -332,7 +332,7 @@ homepage = "https://github.com/tuna-os/tunaos"
 documentation = "https://github.com/tuna-os/tunaos/tree/main/docs"
 support = "https://github.com/tuna-os/tunaos/issues/"
 bug_report = "https://github.com/tuna-os/tunaos/issues/"
-# Boot splash for a variant without its own; each variant sets branding.plymouth.
+# Boot splash for every variant whose branding has no plymouth of its own.
 plymouth = "tunaos"
 
 # ── Grouped dedup ISOs (issue #455) ───────────────────────────────────────────
@@ -952,7 +952,7 @@ weekly_flavors = [
   "xfce-hwe", "xfce-nvidia",
 ]
 codename = "Thunnus alalunga"
-branding = { accent = "#0069DA", gnome_accent = "blue", base = "AlmaLinux", homage = "the blue petal of the AlmaLinux flower", plymouth = "tunaos" }
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "AlmaLinux", homage = "the blue petal of the AlmaLinux flower" }
 description = "Based on AlmaLinux 10"
 base_image = "quay.io/almalinuxorg/almalinux-bootc:10@sha256:6e00fd0ff19e29f132045c75bffad11972ac4000342006d00aedf02554ce8cb2"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
@@ -2612,7 +2612,7 @@ build_iso = true
 emoji = "🐟"
 schedule = "50 1 * * 0"
 codename = "Dasyatis pastinaca"
-branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu interim", homage = "Ubuntu orange", plymouth = "tunaos" }
+branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu interim", homage = "Ubuntu orange" }
 upstream_track = "rolling"
 description = "Based on Ubuntu's current interim (non-LTS) release"
 experimental = true
@@ -5976,25 +5976,23 @@ preview_only = false
 
 # Browser name/links/assets only. HTTPS URLs or safe root-relative logo/favicon;
 # no credentials. Missing optional assets must not inherit the stock brand.
+# name, homepage_url, documentation_url and support_url default to [project]
+# name, website, <docs_url>/intro and [defaults.branding] support; set one here
+# only to differ.
 [iso_builder.brand]
-name = "TunaOS"
 logo_url = "/wordmark.svg"
 favicon_url = "/favicon-32.png"
-homepage_url = "https://tunaos.org"
-documentation_url = "https://tunaos.org/docs/intro"
-support_url = "https://github.com/tuna-os/tunaOS/discussions/categories/q-a"
 
-# Plain display text; accent_color is #RRGGBB, not arbitrary CSS.
+# Plain display text; accent_color is #RRGGBB, not arbitrary CSS. headline
+# defaults to "Make <[project] name> your own".
 [iso_builder.presentation]
-headline = "Make TunaOS your own"
 intro = "Choose your desktop, apps and image settings."
 accent_color = "#5b9cf6"
 
 # ISO filename/volume presentation, not registry image names. Uppercase volume
 # label <=32 chars; lowercase filename prefix <=64 chars (validated grammar).
+# Both default to [project] id: volume_label in uppercase, "-" as "_".
 [iso_builder.output]
-volume_label = "TUNAOS"
-filename_prefix = "tunaos"
 
 # kind="leaf" plus exact variant:flavor:platform ID, or kind="none". A default
 # must be build-enabled in TOML AND admitted by the runtime catalog to select it.

@@ -64,6 +64,9 @@ GNOME_ACCENTS = {'blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'pu
 PLYMOUTH_THEME = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
 DEFAULT_BRANDING = BRANDING_URLS + ('plymouth',)
 VARIANT_BRANDING = ('accent', 'gnome_accent', 'base', 'homage', 'plymouth')
+# A variant without its own boot splash uses [defaults.branding] plymouth, so a
+# fork that changes the default changes every variant that does not override it.
+VARIANT_BRANDING_REQUIRED = ('accent', 'gnome_accent', 'base', 'homage')
 # Variant keys with their own adapters under build_scripts/lib/, not the matrix.
 IDENTITY_KEYS = ('codename', 'branding', 'packages')
 # Variant keys that shape the generated GitHub workflows, not the build matrix
@@ -184,9 +187,9 @@ def identifier(value, path):
         raise ConfigError(f"{path}: expected lowercase identifier")
 
 
-def variant_branding(branding, where):
+def branding_row(branding, where):
     """A `branding` row: accent, gnome_accent, base, homage and plymouth."""
-    table(branding, VARIANT_BRANDING, VARIANT_BRANDING, where)
+    table(branding, VARIANT_BRANDING, VARIANT_BRANDING_REQUIRED, where)
     if not isinstance(branding['accent'], str) or not ACCENT.fullmatch(branding['accent']):
         raise ConfigError(f'{where}.accent: expected #RRGGBB in uppercase hex')
     if branding['gnome_accent'] not in GNOME_ACCENTS:
@@ -194,7 +197,8 @@ def variant_branding(branding, where):
     for key in ('base', 'homage'):
         if not isinstance(branding[key], str) or not LABEL_TEXT.fullmatch(branding[key]):
             raise ConfigError(f"{where}.{key}: expected plain words (letters, digits, spaces, .,()+_'-)")
-    plymouth_theme(branding['plymouth'], where + '.plymouth')
+    if 'plymouth' in branding:
+        plymouth_theme(branding['plymouth'], where + '.plymouth')
 
 
 def plymouth_theme(value, path):
@@ -572,7 +576,7 @@ def validate(config):
         if 'codename' in variant and (not isinstance(variant['codename'], str) or not DISPLAY_TEXT.fullmatch(variant['codename'])):
             raise ConfigError(f'{where}.codename: expected plain words (letters, digits, spaces, .,()+_-)')
         if 'branding' in variant:
-            variant_branding(variant['branding'], where + '.branding')
+            branding_row(variant['branding'], where + '.branding')
         if 'packages' in variant:
             package_delta(variant['packages'], where + '.packages')
         if 'experimental' in variant and type(variant['experimental']) is not bool:
@@ -677,7 +681,7 @@ def validate(config):
         if 'branding' in sibling:
             # The same row as a variant's: an image that builds its own
             # identity (Icefish's flake) reads its accent and splash here.
-            variant_branding(sibling['branding'], where + '.branding')
+            branding_row(sibling['branding'], where + '.branding')
     disk_images = config.get('disk_images', [])
     if not isinstance(disk_images, list):
         raise ConfigError('disk_images: expected list')
@@ -910,10 +914,23 @@ VARIANT_IDENTITY_HEADER = """\
 #
 # gnome_accent is the nearest of GNOME's fixed accent names (blue teal green
 # yellow orange red pink purple slate); GNOME cannot take an arbitrary colour.
-# plymouth is the boot splash, a theme under system_files/usr/share/plymouth/themes/.
+# plymouth is the boot splash, a theme under system_files/usr/share/plymouth/themes/;
+# a variant without its own uses [defaults.branding] plymouth.
 #
 # id\taccent\tgnome_accent\tbase\thomage\tplymouth
 """
+
+
+def variant_branding(config, name):
+    """A variant's branding with its inherited values filled in.
+
+    plymouth falls back to [defaults.branding] plymouth.
+    """
+    branding = dict(config['variants'][name]['branding'])
+    if 'plymouth' not in branding and 'branding' not in config.get('defaults', {}):
+        raise ConfigError(f'variants.{name}.branding.plymouth: missing, and there is no [defaults.branding] plymouth to use')
+    branding.setdefault('plymouth', config['defaults']['branding']['plymouth'])
+    return branding
 
 
 def render_variant_identity(config):
@@ -922,8 +939,8 @@ def render_variant_identity(config):
     unbranded = [name for name, variant in config['variants'].items() if 'branding' not in variant]
     if unbranded:
         raise ConfigError('variant identity needs branding for ' + ', '.join(unbranded))
-    rows = ['\t'.join([name] + [variant['branding'][key] for key in VARIANT_BRANDING])
-            for name, variant in config['variants'].items()]
+    rows = ['\t'.join([name] + [variant_branding(config, name)[key] for key in VARIANT_BRANDING])
+            for name in config['variants']]
     return VARIANT_IDENTITY_HEADER + '\n'.join(rows) + '\n'
 
 
@@ -1083,7 +1100,8 @@ def drawn_artwork_problems(config, root=ROOT):
     splashes = {config['defaults']['branding']['plymouth']: 'defaults.branding.plymouth'}
     for name, variant in config['variants'].items():
         wanted[f'{backgrounds.relative_to(root)}/{name}.jpg (variants.{name})'] = backgrounds / f'{name}.jpg'
-        splashes.setdefault(variant['branding']['plymouth'], f'variants.{name}.branding.plymouth')
+        if 'plymouth' in variant['branding']:
+            splashes.setdefault(variant['branding']['plymouth'], f'variants.{name}.branding.plymouth')
     for theme, owner in splashes.items():
         for suffix in ('plymouth', 'script'):
             wanted[f'{themes.relative_to(root)}/{theme}/{theme}.{suffix} ({owner})'] = themes / theme / f'{theme}.{suffix}'

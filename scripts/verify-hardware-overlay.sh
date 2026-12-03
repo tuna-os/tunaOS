@@ -5,7 +5,7 @@
 # hardware-profile.sh inventories the image while it builds; this reads the
 # bytes that were pushed (after chunkah rechunked them) and checks what a
 # build-time inventory cannot: that the image is its labelled parent plus the
-# profile's packages and nothing else.
+# profile's packages and their dependencies, and nothing else.
 #
 #   labels      org.tunaos.hardware-overlay.base-digest names a parent index
 #               that exists, and base-image names the parent tag
@@ -17,8 +17,9 @@
 #               later kernels is installed
 #   initramfs   every profile driver that is a module of this kernel, and every
 #               profile dracut module, is in the initramfs; no omitted driver is
-#   packages    `rpm -qa` of the image minus that of the parent is exactly the
-#               profile's dnf packages, and nothing was removed
+#   packages    every profile dnf package is installed, each package the image
+#               adds over its parent is a profile package or one that they
+#               Require or Recommend, and nothing was removed
 #
 # Prints one PASS/FAIL line per check and exits 1 on any FAIL.
 #
@@ -154,16 +155,47 @@ printf '%s\n' "$results"
 grep -q '^FAIL ' <<<"$results" && failed=1
 
 # ── packages: the image is the parent plus the profile ───────────────────────
+# dnf installs a profile package with its Requires and Recommends, so an added
+# package passes when the profile packages reach it through those links (t2:
+# t2linux-release requires t2linux-audio, which requires alsa-ucm). Only added
+# packages are followed: a dependency the parent already has adds nothing.
+# A rich dependency, `(a or b)`, is not resolved; what it pulls in fails.
+# shellcheck disable=SC2016 # expands in the image, not here
+deps_closure='
+declare -A added=() seen=()
+for p in $ADDED; do added[$p]=1; done
+queue=()
+for p in $WANT; do [[ -n ${added[$p]:-} ]] && { seen[$p]=1; queue+=("$p"); }; done
+while ((${#queue[@]})); do
+	p=${queue[0]}
+	queue=("${queue[@]:1}")
+	mapfile -t caps < <({ rpm -q --requires "$p"; rpm -q --recommends "$p"; } 2>/dev/null |
+		grep -v -e "^rpmlib(" -e "^(" | sed "s/ [<>=].*//" | sort -u)
+	((${#caps[@]})) || continue
+	while read -r n; do
+		[[ -n ${added[$n]:-} && -z ${seen[$n]:-} ]] && { seen[$n]=1; queue+=("$n"); }
+	done < <(rpm -q --whatprovides "${caps[@]}" --qf "%{NAME}\n" 2>/dev/null | grep -v "^no package provides")
+done
+for p in $ADDED; do [[ -n ${seen[$p]:-} ]] || echo "$p"; done
+'
 if [[ -n "$parent" ]]; then
 	"$PODMAN" pull -q --platform "$PLATFORM" "$parent" >/dev/null
 	query="rpm -qa --qf '%{NAME}\n' | sort -u"
-	added="$(comm -13 <(in_image "$parent" "$query") <(in_image "$image" "$query") | paste -sd' ' -)"
-	removed="$(comm -23 <(in_image "$parent" "$query") <(in_image "$image" "$query") | paste -sd' ' -)"
+	parent_pkgs="$(in_image "$parent" "$query")"
+	image_pkgs="$(in_image "$image" "$query")"
+	added="$(comm -13 <(echo "$parent_pkgs") <(echo "$image_pkgs") | paste -sd' ' -)"
+	removed="$(comm -23 <(echo "$parent_pkgs") <(echo "$image_pkgs") | paste -sd' ' -)"
 	want="$(jq -r '(.packages.dnf // []) | sort | join(" ")' <<<"$profile")"
-	if [[ "$added" == "$want" && -z "$removed" ]]; then
-		pass packages "parent + ${want:-nothing}"
+	absent="$(comm -23 <(tr ' ' '\n' <<<"$want" | sed '/^$/d') <(echo "$image_pkgs") | paste -sd' ' -)"
+	unexplained=""
+	if [[ -n "$added" ]]; then
+		unexplained="$("$PODMAN" run --rm --platform "$PLATFORM" --entrypoint /bin/bash \
+			-e ADDED="$added" -e WANT="$want" "$image" -c "$deps_closure" | paste -sd' ' -)"
+	fi
+	if [[ -z "$absent" && -z "$unexplained" && -z "$removed" ]]; then
+		pass packages "parent + ${want:-nothing}; added with dependencies: ${added:-nothing}"
 	else
-		fail packages "added '${added}' (profile: '${want}'), removed '${removed}'"
+		fail packages "added '${added}' (profile: '${want}'), not a dependency of the profile '${unexplained}', profile packages absent '${absent}', removed '${removed}'"
 	fi
 fi
 
