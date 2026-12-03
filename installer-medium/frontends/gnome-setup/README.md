@@ -20,6 +20,7 @@ runs the same script for the medium.
 | 0008 | `Run` treats `io.systemd.System` and other generic errors as failures | Yes: a failed install went on to the key page (tunaOS#5017) | Yes: strict bug fix |
 | 0009 | Recovery key page stays and says so when the enroll fails | Yes: a failed enroll led to Done with a key that unlocks nothing | Yes: strict bug fix |
 | 0010 | Failed-install page: one plain sentence and a Try again button | Yes: the page showed the raw `io.systemd.System (EIO)` text and no way forward (tunaOS#5116) | Yes, needs review: wording and the log pointer are distro specific |
+| 0011 | Disk row subtitle shows bus and device path, icon follows the bus | Yes: the disk page standard line (A3) wants bus and path so disks can be told apart (tunaOS#5115) | Yes: display-only change |
 
 Patches 0001-0005 match the commits on the `utah` branch of the
 hanthor/gnome-setup mirror, rebased onto the pin with README-only

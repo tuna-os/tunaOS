@@ -569,14 +569,25 @@ jobs:
           # on those runners at all — while installer-smoke.yml, which takes
           # the tracked pin, built the same marlin:kde dev ISO successfully on
           # 2026-09-02.
+          TACKLEBOX_FROM_SOURCE: "1"
+          # Same escape hatch as live-iso-bootc.yml and
+          # reusable-build-artifacts.yml: the live-customize container gets no
+          # resolver on ubuntu-latest unless it shares the host network.
+          TBOX_CUSTOMIZE_NETWORK: host
+        # Name the variables; do not use `sudo -E`. ubuntu-latest is Ubuntu
+        # 26.04, and its sudo-rs ignores -E ("preserving the entire
+        # environment is not supported, '-E' is ignored"). Every cell of
+        # scheduled run 46805456909 lost TACKLEBOX_FROM_SOURCE that way, ran
+        # tacklebox from ghcr.io/tuna-os/tacklebox:latest, and its nested
+        # live-customize container could not resolve github.com
+        # (job 143223939394, #5331). `--preserve-env=LIST` works on both sudo
+        # implementations (#4505).
         run: |
-          export TACKLEBOX_FROM_SOURCE=1
           # Root, not bare — same reason as installer-screenshots.yml: on a
           # GitHub-hosted runner the rootless commit exceeds tacklebox's
           # hardcoded 600s bound, while the root path completes in ~133s.
-          # Identical arguments to installer-smoke.yml's invocation, which is
-          # the one measured green on this runner.
-          sudo -E env "PATH=$PATH" just iso "${VARIANT}" "${FLAVOR}" ghcr "" 1
+          sudo --preserve-env=TACKLEBOX_FROM_SOURCE,TBOX_CUSTOMIZE_NETWORK,GITHUB_REPOSITORY_OWNER \
+            env "PATH=$PATH" just iso "${VARIANT}" "${FLAVOR}" ghcr "" 1
           ISO=$(find .build -maxdepth 3 -name "*.iso" | head -1)
           [[ -n "$ISO" ]] || { echo "::error::dev ISO not produced"; exit 1; }
           echo "ISO_PATH=${ISO}" >> "$GITHUB_ENV"
@@ -714,7 +725,8 @@ jobs:
           # reason as the two below it: `sudo -E` is subject to sudoers
           # env_keep/env_reset, and a gate flag that silently fails to arrive
           # turns a gate back into a warning without saying so.
-          sudo -E env FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" env FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
             E2E_WALL_CLOCK_DEADLINE="$E2E_WALL_CLOCK_DEADLINE" \
             TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK="$TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK" \
             E2E_CHECKPOINT_STRICT="$E2E_CHECKPOINT_STRICT" \

@@ -391,7 +391,11 @@ def test_an_image_without_the_script_plugin_is_blocked_and_stops_the_build(tmp_p
     (build.root / "usr/lib64/plymouth/script.so").unlink()
     result = build.post_packages()
     assert result.returncode != 0
-    assert build.selected() == ("bgrt", "tunaos/tunaos.plymouth")
+    # The distro splash stays: plymouthd.conf is untouched, and no TunaOS
+    # default.plymouth is laid down (system_files ships none, tunaOS#5319).
+    conf = (build.root / "etc/plymouth/plymouthd.conf").read_text()
+    assert re.findall(r"^Theme=(.*)$", conf, re.M)[-1] == "bgrt"
+    assert not (build.root / "usr/share/plymouth/themes/default.plymouth").is_symlink()
     assert ("TUNAOS_PLYMOUTH_BLOCKED variant=bonito-rawhide theme=dragon "
             "reason=the_image_lacks_the_plymouth_script_plugin_dragon_needs") in result.stderr
     assert build.check("bonito-rawhide").returncode == 2

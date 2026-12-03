@@ -172,6 +172,61 @@ tuna_installed_file_owner() {
 TUNAOS_CONTRACT_WAIVED=0
 waive() { TUNAOS_CONTRACT_WAIVED=$((TUNAOS_CONTRACT_WAIVED + 1)); }
 
+# Non-FHS bases (NixOS, tunaOS#5242). A NixOS composefs image's /usr holds only
+# what bootc needs; everything else is reached through the system profile
+# (/run/current-system/sw), PATH and XDG_DATA_DIRS. Every FHS path the checks
+# name is therefore also tried through those runtime roots, so a per-distro
+# path table is not needed. The fallback is inert unless the profile exists, so
+# FHS images are checked exactly as before. TUNAOS_NONFHS_SW overrides the
+# profile root for the regression test.
+tunaos_nonfhs_sw() {
+	local sw="${TUNAOS_NONFHS_SW:-/run/current-system/sw}"
+	[[ -d "$sw" ]] && printf '%s\n' "$sw"
+}
+# Print the non-FHS spellings of one FHS glob, one per line.
+tunaos_alt_globs() {
+	local g="$1" sw dir rest
+	local -a dirs
+	sw="$(tunaos_nonfhs_sw)" || return 0
+	case "$g" in
+	/usr/share/*)
+		rest="${g#/usr/share/}"
+		IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
+		for dir in "${dirs[@]}" "$sw/share"; do
+			[[ -n "$dir" ]] && printf '%s/%s\n' "${dir%/}" "$rest"
+		done
+		;;
+	/usr/bin/* | /usr/sbin/*)
+		rest="${g#/usr/*bin/}"
+		IFS=: read -r -a dirs <<<"${PATH:-}"
+		for dir in "${dirs[@]}" "$sw/bin" "$sw/sbin"; do
+			[[ -n "$dir" ]] && printf '%s/%s\n' "${dir%/}" "$rest"
+		done
+		;;
+	/usr/libexec/* | /usr/lib/* | /usr/lib\*/*)
+		rest="${g#/usr/}"
+		printf '%s/%s\n' "$sw" "$rest"
+		;;
+	esac
+}
+# compgen -G that also accepts the non-FHS spellings of the glob.
+tunaos_glob_exists() {
+	local g="$1" alt
+	compgen -G "$g" >/dev/null && return 0
+	while IFS= read -r alt; do
+		compgen -G "$alt" >/dev/null && return 0
+	done < <(tunaos_alt_globs "$g")
+	return 1
+}
+# Expand a glob and its non-FHS spellings.
+tunaos_glob_matches() {
+	local g="$1" alt
+	compgen -G "$g" || true
+	while IFS= read -r alt; do
+		compgen -G "$alt" || true
+	done < <(tunaos_alt_globs "$g")
+}
+
 require_command() { command -v "$1" >/dev/null || {
 	echo "missing required command: $1" >&2
 	if [[ "${IS_HUMMINGBIRD:-false}" == "true" && "${desktop:-}" != cosmic ]]; then
@@ -180,7 +235,7 @@ require_command() { command -v "$1" >/dev/null || {
 	fi
 	exit 1
 }; }
-require_glob() { compgen -G "$1" >/dev/null || {
+require_glob() { tunaos_glob_exists "$1" || {
 	echo "missing required path: $1" >&2
 	if [[ "${IS_HUMMINGBIRD:-false}" == "true" && "${desktop:-}" != cosmic ]]; then
 		waive
@@ -264,7 +319,7 @@ require_any_matching() {
 	local -a matches
 	shift 3
 	for g in "$@"; do
-		mapfile -t matches < <(compgen -G "$g" || true)
+		mapfile -t matches < <(tunaos_glob_matches "$g")
 		for path in "${matches[@]}"; do
 			"$accepts" "$path" && return 0
 		done
@@ -298,7 +353,7 @@ require_any_executable() { require_any_matching 'missing executable' 'exist and 
 require_user_unit() {
 	local u="$1"
 	if systemctl --user list-unit-files "$u.service" --no-legend 2>/dev/null | grep -q "^$u.service" ||
-		compgen -G "/usr/lib/systemd/user/${u}.service" >/dev/null ||
+		tunaos_glob_exists "/usr/lib/systemd/user/${u}.service" ||
 		compgen -G "/etc/systemd/user/${u}.service" >/dev/null ||
 		compgen -G "/usr/lib/*/systemd/user/${u}.service" >/dev/null; then
 		return 0
@@ -315,7 +370,7 @@ require_any_user_unit() {
 	local u
 	for u in "$@"; do
 		if systemctl --user list-unit-files "$u.service" --no-legend 2>/dev/null | grep -q "^$u.service" ||
-			compgen -G "/usr/lib/systemd/user/${u}.service" >/dev/null ||
+			tunaos_glob_exists "/usr/lib/systemd/user/${u}.service" ||
 			compgen -G "/etc/systemd/user/${u}.service" >/dev/null ||
 			compgen -G "/usr/lib/*/systemd/user/${u}.service" >/dev/null; then
 			return 0

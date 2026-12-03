@@ -121,6 +121,9 @@ Ideas from their issue list, not yet in TunaOS:
   person out of an encrypted disk (issue `20260930`). A TunaOS install
   without a TPM asks for the passphrase at every boot. Check that the layout
   from the installer reaches the initramfs prompt.
+  Status: unproven. The installer e2e record now lists `rd.vconsole.*` from the
+  kernel command line and the keymap files inside the initramfs (tunaOS#5090).
+  A picture of the prompt typed with a non-US layout is still needed.
 
 Already done here: one script with per-desktop functions
 (`manifests/desktops/*.yaml`), and the display manager of each desktop

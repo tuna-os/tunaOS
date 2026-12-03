@@ -42,6 +42,14 @@ install_available \
 # construction. It pulls cage (its kiosk host) via Requires.
 install_available gtkgreet
 
+# The user-bus session launcher (tunaOS#5281). It lives in build_scripts, not
+# experiences/xfce/files: the EL10, Debian, Ubuntu and openSUSE build contexts
+# carry only experiences/tuna, so a launcher there never reached yellowfin or
+# skipjack xfce, and verify-desktop-experience.sh stopped their nightlies
+# (Build Yellowfin run 46829601546, Build Skipjack run 46847787814, tunaOS#5337).
+install -Dm0755 "${_TD_CTX:-/run/context}/build_scripts/desktop/xfce-wayland-session" \
+	/usr/libexec/tunaos/xfce-wayland-session
+
 # Session entry: the adapted xfce4-session ships a wayland-sessions
 # desktop file running `startxfce4 --wayland`. Only write a fallback
 # if no packaged Wayland session landed (keeps DMs from showing an
