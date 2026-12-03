@@ -184,6 +184,19 @@ def identifier(value, path):
         raise ConfigError(f"{path}: expected lowercase identifier")
 
 
+def variant_branding(branding, where):
+    """The branding row of a variant, or of a sibling image built from config (Snapper)."""
+    table(branding, VARIANT_BRANDING, VARIANT_BRANDING, where)
+    if not isinstance(branding['accent'], str) or not ACCENT.fullmatch(branding['accent']):
+        raise ConfigError(f'{where}.accent: expected #RRGGBB in uppercase hex')
+    if branding['gnome_accent'] not in GNOME_ACCENTS:
+        raise ConfigError(f'{where}.gnome_accent: expected one of {sorted(GNOME_ACCENTS)}')
+    for key in ('base', 'homage'):
+        if not isinstance(branding[key], str) or not LABEL_TEXT.fullmatch(branding[key]):
+            raise ConfigError(f"{where}.{key}: expected plain words (letters, digits, spaces, .,()+_'-)")
+    plymouth_theme(branding['plymouth'], where + '.plymouth')
+
+
 def plymouth_theme(value, path):
     if not isinstance(value, str) or not PLYMOUTH_THEME.fullmatch(value):
         raise ConfigError(f"{path}: expected a theme directory name (lowercase letters, digits, -)")
@@ -559,16 +572,7 @@ def validate(config):
         if 'codename' in variant and (not isinstance(variant['codename'], str) or not DISPLAY_TEXT.fullmatch(variant['codename'])):
             raise ConfigError(f'{where}.codename: expected plain words (letters, digits, spaces, .,()+_-)')
         if 'branding' in variant:
-            branding = variant['branding']
-            table(branding, VARIANT_BRANDING, VARIANT_BRANDING, where + '.branding')
-            if not isinstance(branding['accent'], str) or not ACCENT.fullmatch(branding['accent']):
-                raise ConfigError(f'{where}.branding.accent: expected #RRGGBB in uppercase hex')
-            if branding['gnome_accent'] not in GNOME_ACCENTS:
-                raise ConfigError(f'{where}.branding.gnome_accent: expected one of {sorted(GNOME_ACCENTS)}')
-            for key in ('base', 'homage'):
-                if not isinstance(branding[key], str) or not LABEL_TEXT.fullmatch(branding[key]):
-                    raise ConfigError(f"{where}.branding.{key}: expected plain words (letters, digits, spaces, .,()+_'-)")
-            plymouth_theme(branding['plymouth'], where + '.branding.plymouth')
+            variant_branding(variant['branding'], where + '.branding')
         if 'packages' in variant:
             package_delta(variant['packages'], where + '.packages')
         if 'experimental' in variant and type(variant['experimental']) is not bool:
@@ -631,14 +635,23 @@ def validate(config):
     sibling_ids = set()
     for i, sibling in enumerate(config['sibling_images']):
         where = f'sibling_images[{i}]'
-        keys = ('id', 'emoji', 'description', 'image', 'repo', 'workflow', 'desktops',
-                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop')
-        required = ('id', 'emoji', 'description', 'repo', 'desktops')
+        keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
+                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding')
+        required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
-        for key in ('id', 'emoji', 'description', 'repo', 'image', 'workflow',
+        for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
                     'target', 'mark', 'availability', 'installer_tag'):
             if key in sibling:
                 text(sibling[key], where + '.' + key)
+        # `repo`: another repository builds the sibling. `path`: an in-tree
+        # sibling, built from that directory of this repository by this
+        # repository's `workflow` (Icefish, icefish/).
+        if ('repo' in sibling) == ('path' in sibling):
+            raise ConfigError(f'{where}: declare exactly one of repo or path')
+        if 'path' in sibling:
+            parts = sibling['path'].split('/')
+            if sibling['path'].startswith('/') or any(part in ('', '.', '..') for part in parts):
+                raise ConfigError(f'{where}.path: expected a relative directory of this repository')
         identifier(sibling['id'], where + '.id')
         if sibling['id'] in sibling_ids:
             raise ConfigError(f'{where}.id: duplicate')
@@ -661,6 +674,10 @@ def validate(config):
         if has_target and 'workflow' in sibling:
             raise ConfigError(f'{where}: local-only targets must not declare an image workflow')
         strings(sibling['desktops'], where + '.desktops')
+        # A sibling built in this repository from config (Snapper) brands its
+        # session from the same row a variant has.
+        if 'branding' in sibling:
+            variant_branding(sibling['branding'], where + '.branding')
     disk_images = config.get('disk_images', [])
     if not isinstance(disk_images, list):
         raise ConfigError('disk_images: expected list')
@@ -1067,6 +1084,9 @@ def drawn_artwork_problems(config, root=ROOT):
     for name, variant in config['variants'].items():
         wanted[f'{backgrounds.relative_to(root)}/{name}.jpg (variants.{name})'] = backgrounds / f'{name}.jpg'
         splashes.setdefault(variant['branding']['plymouth'], f'variants.{name}.branding.plymouth')
+    for sibling in config['sibling_images']:
+        if 'branding' in sibling:
+            splashes.setdefault(sibling['branding']['plymouth'], f"sibling_images.{sibling['id']}.branding.plymouth")
     for theme, owner in splashes.items():
         for suffix in ('plymouth', 'script'):
             wanted[f'{themes.relative_to(root)}/{theme}/{theme}.{suffix} ({owner})'] = themes / theme / f'{theme}.{suffix}'
@@ -1092,6 +1112,29 @@ def drawn_artwork_problems(config, root=ROOT):
                 problems.append(f'{descriptor.relative_to(root)} ({owner}): {key} is {keys.get(key)!r}, expected {value!r}; '
                                 'a theme copied from another keeps that theme\'s paths until you edit them')
     return problems
+
+
+def branding_assets(config, image_id, root=ROOT):
+    """The drawn branding an image takes, located from [project] and its id.
+
+    The same files the variants install: system_files/usr/share/backgrounds/
+    <project.id>/<image_id>.jpg, else <project.id>-default.jpg (the generic
+    wallpaper, see drawn_artwork_problems), and the project logo
+    system_files/usr/share/pixmaps/<project.id>.svg. A fork that changes project.id moves
+    these files with it; no image script names them.
+    """
+    root = Path(root)
+    pid = config['project']['id']
+    backgrounds = root / 'system_files/usr/share/backgrounds' / pid
+    wallpaper = backgrounds / f'{image_id}.jpg'
+    if not wallpaper.is_file():
+        wallpaper = backgrounds / f'{pid}-default.jpg'
+    pixmaps = root / 'system_files/usr/share/pixmaps'
+    assets = {'wallpaper': wallpaper, 'logo': pixmaps / f'{pid}.svg'}
+    missing = [f'{key}: {path}' for key, path in assets.items() if not path.is_file()]
+    if missing:
+        raise ConfigError(f'branding assets for {image_id} missing: ' + ', '.join(missing))
+    return assets
 
 
 def display_names(config):

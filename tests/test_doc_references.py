@@ -187,7 +187,7 @@ def test_changed_markdown_resolves_references():
         # No base ref means a bare local clone. In CI, where the first
         # parent is fetched when no base branch is present, that is a broken
         # checkout (fail); locally there is nothing to diff (no skip: the
-        # python-skips ratchet counts every pytest.skip).
+        # python-skips ratchet counts every skip marker).
         assert not os.environ.get("CI"), "no base ref to diff against in CI"
         return
     errors = run(base)

@@ -1,4 +1,4 @@
-# Snapper (tunaOS#5317): the Ubuntu Core Desktop snaps as a bootc composefs
+# Snapper (#5317): the Ubuntu Core Desktop snaps as a bootc composefs
 # image. Built by snapper/ci.sh from .github/workflows/build-snapper.yml.
 #
 # Inputs, prepared by the workflow:
@@ -10,7 +10,7 @@
 #                                     gadget connections list
 #
 # Stages:
-#   tools      ubuntu:resolute with dracut, systemd-boot and the tunaOS bootc
+#   tools      ubuntu:resolute with dracut, systemd-boot and the project's bootc
 #              toolchain (the one grouper uses). Also the installer: bootc
 #              install runs from it with --source-imgref.
 #   initramfs  the kernel snap's modules + a dracut initramfs with the bootc

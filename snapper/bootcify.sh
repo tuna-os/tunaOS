@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs inside the core26-desktop base (POSIX sh: the base may not have bash).
-# Turns the Core base into the Snapper bootc composefs root (tunaOS#5317).
+# Turns the Core base into the Snapper bootc composefs root (#5317).
 # DESKTOP=gnome|kde, VARIANT=gate|release (see snapper/ci.sh).
 set -eux
 OS_ID=ubuntu
@@ -22,9 +22,17 @@ sed -i \
 	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Snapper 26 (${DESKTOP})\"/" \
 	-e "s/^ID=.*/ID=${OS_ID}/" \
 	-e "s/^VARIANT_ID=.*/VARIANT_ID=${DESKTOP}/" \
-	-e "s|^HOME_URL=.*|HOME_URL=\"https://github.com/tuna-os/tunaOS/issues/5317\"|" \
 	"$osr"
 grep -q '^ID_LIKE=' "$osr" || echo 'ID_LIKE=debian' >>"$osr"
+# VENDOR_NAME, the URLs and the accent colour: generated from the config by
+# snapper/branding.py (seed context, /usr/share/snapper/os-release.env).
+if [ -f /usr/share/snapper/os-release.env ]; then
+	while IFS='=' read -r key value; do
+		[ -n "$key" ] || continue
+		sed -i "/^${key}=/d" "$osr"
+		echo "${key}=${value}" >>"$osr"
+	done </usr/share/snapper/os-release.env
+fi
 grep -q '^VARIANT_ID=' "$osr" || echo "VARIANT_ID=${DESKTOP}" >>"$osr"
 cat "$osr"
 
@@ -162,6 +170,20 @@ for dm in gdm sddm display-manager; do
 		>"/etc/systemd/system/${dm}.service.d/50-snapper-connect.conf"
 done
 [ -f /usr/share/snapper/connections.txt ] && wc -l /usr/share/snapper/connections.txt
+
+# ── KDE accent ───────────────────────────────────────────────────────────────
+# Plasma reads /etc/xdg/kdeglobals through XDG_CONFIG_DIRS; the accent comes
+# from the config (snapper/branding.py).
+if [ "$DESKTOP" = kde ] && [ -f /usr/share/snapper/kdeglobals ]; then
+	mkdir -p /etc/xdg
+	if [ -f /etc/xdg/kdeglobals ] && grep -q '^\[General\]' /etc/xdg/kdeglobals; then
+		sed -i '/^AccentColor=/d' /etc/xdg/kdeglobals
+		sed -i "/^\[General\]/a $(sed -n 's/^AccentColor=/AccentColor=/p' /usr/share/snapper/kdeglobals)" /etc/xdg/kdeglobals
+	else
+		cat /usr/share/snapper/kdeglobals >>/etc/xdg/kdeglobals
+	fi
+	cat /etc/xdg/kdeglobals
+fi
 
 # ── Gate account and serial report ───────────────────────────────────────────
 # Upstream build.sh --user gate --autologin put `gate` in extrausers for the

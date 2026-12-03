@@ -1,7 +1,7 @@
 #!/bin/bash
 # ci.sh STAGE — the stages of .github/workflows/build-snapper.yml.
-# Snapper: the Ubuntu Core Desktop snaps as a TunaOS bootc composefs image
-# (epic tunaOS#5317; spike #5315, PR #5336). Runs on a hosted runner as a
+# Snapper: the Ubuntu Core Desktop snaps as a bootc composefs image
+# (epic #5317; spike #5315, PR #5336). Runs on a hosted runner as a
 # user with sudo. docs/UBUNTU-CORE-DESKTOP.md has the design.
 #
 #   fetch    download the snaps (desktop-26-latest assets + pc-kernel)
@@ -258,10 +258,37 @@ unasserted() {
 		sudo rm -rf "$d"
 		sudo unsquashfs -q -d "$d" "$f" >&2
 		echo "snapper: local, unasserted rebuild for a generic-classic seed" | sudo tee "$d/meta/snapper-unasserted" >/dev/null
+		brand_snap "$(basename "$f" .snap)" "$d"
 		sudo mksquashfs "$d" "$out" -noappend -comp xz -no-progress -quiet >&2
 		sudo rm -rf "$d"
 	fi
 	echo "$out"
+}
+
+# The branding of the session comes from tunaos.toml through
+# snapper/branding.py ([project], [defaults.branding], the snapper sibling's
+# branding row and the assets those locate). snap-files.tsv says which
+# generated file goes where in which snap; the GNOME runtime's schemas are
+# then recompiled with the generated override.
+BRAND="$W/branding"
+brand_generate() {
+	[ -f "$BRAND/snap-files.tsv" ] && return 0
+	python3 -I "$HERE/branding.py" --root "$ROOT" --out "$BRAND"
+}
+
+brand_snap() {
+	local name="$1" d="$2" snap dest src touched=0
+	brand_generate
+	while IFS=$'\t' read -r snap dest src; do
+		[ "$snap" = "$name" ] || continue
+		sudo mkdir -p "$(dirname "$d/$dest")"
+		sudo install -m 0644 "$BRAND/$src" "$d/$dest"
+		touched=1
+	done <"$BRAND/snap-files.tsv"
+	if [ "$touched" = 1 ] && [ -d "$d/usr/share/glib-2.0/schemas" ]; then
+		sudo glib-compile-schemas --strict "$d/usr/share/glib-2.0/schemas"
+	fi
+	[ "$touched" = 0 ] || echo "branded $name" | tee -a "$EV/facts.txt" >&2
 }
 
 seed_overlay() {
@@ -271,6 +298,8 @@ seed_overlay() {
 	desktop_specs
 	snapd_overlay "$o"
 	sudo mkdir -p "$o/usr/share/snapper"
+	brand_generate
+	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
 	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
@@ -365,7 +394,7 @@ build() {
 			--label "org.opencontainers.image.revision=${GITHUB_SHA:-unknown}")
 	fi
 	labels+=(--label "org.opencontainers.image.title=Snapper (${DESKTOP})"
-		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a TunaOS bootc composefs image")
+		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a bootc composefs image")
 	sudo podman build --target snapper -t "$IMAGE" "${labels[@]}" \
 		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
 		--build-arg DESKTOP="$DESKTOP" --build-arg VARIANT="$VARIANT" \

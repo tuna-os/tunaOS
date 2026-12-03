@@ -447,13 +447,18 @@ availability = "Experimental · local-only; no public image"
 # entries above. It publishes one tag per desktop (tag_per_desktop), so it has
 # no installer_tag: the medium of each cell reads that cell's tag. The medium
 # for a non-dracut, non-FHS image is tunaOS#5291.
+# An in-tree sibling: `path` instead of `repo`. This repository builds it from
+# icefish/ with the root flake.nix, and `workflow` is in .github/workflows/.
+# The flake and the workflow read `desktops`: base plus one flavor (tag) for
+# each desktop, lowercased. Add a desktop here only with its module in
+# icefish/modules/desktops/.
 [[sibling_images]]
 id = "icefish"
 emoji = "❄️"
 description = "Icefish: NixOS as sealed bootc images on the composefs backend (Nix flake; experimental)"
 image = "ghcr.io/tuna-os/icefish"
-repo = "tuna-os/icefish"
-workflow = "build.yml"
+path = "icefish"
+workflow = "build-icefish.yml"
 tag_per_desktop = true
 desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
 mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
@@ -469,10 +474,13 @@ id = "snapper"
 emoji = "🐟"
 description = "Snapper: Ubuntu Core Desktop snaps (GNOME or KDE session) as a bootc composefs image (experimental)"
 image = "ghcr.io/tuna-os/snapper"
-repo = "tuna-os/tunaOS"
+path = "snapper"
 workflow = "build-snapper.yml"
 tag_per_desktop = true
 desktops = ["GNOME", "KDE"]
+# The session's accent, wallpaper and logo come from here and from [project]
+# (snapper/branding.py); a fork changes them in this file only.
+branding = { accent = "#C0392B", gnome_accent = "red", base = "Ubuntu Core Desktop snaps", homage = "the red of the snapper", plymouth = "tunaos" }
 mark = "https://tunaos.org/img/snapper/snapper-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO"
 
