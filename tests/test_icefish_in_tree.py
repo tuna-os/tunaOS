@@ -179,3 +179,12 @@ def test_the_gpu_job_never_runs_pull_request_code_and_survives_other_flavors():
     assert "--privileged" not in command
     for flag in ("--cap-add=all", "--network host", "seccomp=unconfined"):
         assert flag in command, flag
+
+
+def test_a_gpu_only_dispatch_skips_the_matrix_and_never_publishes():
+    jobs = workflow()["jobs"]
+    assert triggers()["workflow_dispatch"]["inputs"]["gpu_only"]["type"] == "boolean"
+    for job in ("eval", "packages", "build"):
+        assert "!inputs.gpu_only" in jobs[job]["if"], job
+    push = next(s for s in jobs["niri-gpu"]["steps"] if "PUSH" in (s.get("env") or {}))["env"]["PUSH"]
+    assert "!inputs.gpu_only" in push

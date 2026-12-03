@@ -52,7 +52,26 @@ set +e
 ./gl-driver/bin/nixos-test-driver -o evidence/gl 2>&1 | tee evidence/gl/log.txt
 rc=${PIPESTATUS[0]}
 set -e
-[ "$rc" -eq 0 ] || exit "$rc"
+if [ "$rc" -ne 0 ]; then
+	# The driver drops QEMU's stderr when QEMU exits at start (run
+	# 46981323234: the bare GL probe above stays up, the test's machine does
+	# not). Run the machine's own start script for 10 s to show its command
+	# line and error.
+	# The start scripts are listed in the driver's wrapper or, in newer
+	# drivers, in the driverConfiguration.json it points at.
+	refs=$(grep -rhoE '/nix/store/[^ "]*driverConfiguration[^ "]*\.json' gl-driver/ 2>/dev/null | sort -u)
+	start=$(grep -rhoE '/nix/store/[^ "]*/bin/run-machine-vm' gl-driver/ $refs 2>/dev/null | head -1)
+	echo "driver configuration: ${refs:-none}; start script: ${start:-not found}"
+	if [ -n "$start" ]; then
+		echo "== $start"
+		grep -E 'qemu-system|-device|-object|-drive|-machine|-display' "$start" | head -40
+		probe=$(mktemp -d)
+		(cd "$probe" && TMPDIR="$probe" USE_TMPDIR=1 SHARED_DIR="$probe/shared" \
+			timeout 10 "$start" 2>&1 | tail -30)
+		echo "machine start script exit: ${PIPESTATUS[0]:-?}"
+	fi
+	exit "$rc"
+fi
 
 if [ "${PUSH:-0}" = 1 ]; then
 	nix build -L .#niri-image -o image
