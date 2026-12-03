@@ -109,6 +109,9 @@ jobs:
             nix eval --raw ".#checks.x86_64-linux.$f-published-boot.drvPath"; echo
             nix eval --raw ".#checks.x86_64-linux.$f-install-boot.drvPath"; echo
           done
+          # A fork rebrands through tunaos.toml only: another project and
+          # image name must reach os-release, the hostname and image-info.
+          nix build -L .#checks.x86_64-linux.brand-follows-config
 
   packages:
     name: build (${{ matrix.package }})
