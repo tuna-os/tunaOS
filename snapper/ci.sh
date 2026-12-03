@@ -731,6 +731,24 @@ live() {
 		[ -n "$session" ] && break
 		sleep 15
 	done
+	# The frontend: the launcher stamps $XDG_RUNTIME_DIR/tuna-installer-ready
+	# once its window is up (installer-medium/frontends/medium-live-installer).
+	local ready=""
+	if [ -n "$session" ] && sshg 'test -f /usr/lib/systemd/user/snapper-live-installer.service' 2>/dev/null; then
+		for i in $(seq 1 30); do
+			ready="$(sshg 'sudo find /run/user -maxdepth 2 -name tuna-installer-ready 2>/dev/null' || true)"
+			[ -n "$ready" ] && break
+			sleep 10
+		done
+		sshg 'sudo -u liveuser XDG_RUNTIME_DIR=/run/user/$(id -u liveuser) systemctl --user status snapper-live-installer.service --no-pager -n 30' 2>&1 | tee -a "$EV/live.log" || true
+		if [ -z "$ready" ]; then
+			shot live-no-installer
+			echo "::error::live boot: the installer frontend did not report ready" >&2
+			vm_stop
+			exit 1
+		fi
+		echo "installer ready: $ready" | tee -a "$EV/live.log"
+	fi
 	shot live-session
 	sshg 'id liveuser; loginctl list-sessions --no-legend; sudo touch /var/tmp/snapper-live-marker' 2>&1 | tee -a "$EV/live.log"
 	vm_stop
