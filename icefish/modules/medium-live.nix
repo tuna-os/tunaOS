@@ -95,6 +95,10 @@ in
       "d /usr/lib 0755 root root -"
       "L+ /usr/lib/medium-live - - - - ${root}/usr/lib/medium-live"
       "L+ /usr/share/medium-live - - - - ${root}/usr/share/medium-live"
+      # NixOS has no /etc/sudoers.d, and medium-live-setup stopped writing its
+      # rule there: "/etc/sudoers.d/medium-live: No such file or directory"
+      # (tunaOS run 47010241407).
+      "d /etc/sudoers.d 0750 root root -"
     ];
 
     # The installer's autostart entry (frontends/lib.sh fe_autostart).
@@ -118,6 +122,11 @@ in
     # the CD boot stopped with "Dependency failed for /sysroot" (tunaOS run
     # 46972615598). The script needs losetup (util-linux) and udevadm.
     boot.initrd.services.udev.rules = builtins.readFile "${sr0Dir}/61-medium-sr0.rules";
+    # losetup needs the loop driver; without it the attach stopped with
+    # "losetup: /dev/sr0: failed to set up loop device: No such file or
+    # directory" and the CD boot timed out on the root (tunaOS run
+    # 47010241407, CD lane).
+    boot.initrd.kernelModules = [ "loop" ];
 
     # medium-live-root.service of the payload, in the NixOS initrd: with
     # tunaos.live, a tmpfs overlay over /sysroot before bootc-root-setup
