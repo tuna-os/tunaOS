@@ -5706,6 +5706,12 @@ display_manager = "lightdm"
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
+  # openSUSE's orca requires only typelib(Atspi), not the bus. Without
+  # at-spi2-core the image has no org.a11y.Bus service: orca reads nothing,
+  # and the e2e harness found no AT-SPI tree in the live session
+  # (image-installer run 47130832645, tunaOS#5388). The tuna profile has the
+  # same line.
+  "at-spi2-core",
   "patterns-xfce-xfce",
   "patterns-xfce-xfce_basis",
   "lightdm",
@@ -5723,6 +5729,11 @@ required = [
   "xfce4-appfinder",
   "xfce4-notifyd",
   "xfce4-power-manager",
+  # The panel plugin is a separate package on openSUSE. The panel layout of
+  # xfce4-panel-branding-openSUSE names power-manager-plugin, and without the
+  # package xfce4-panel showed "Plugin power-manager-plugin could not be
+  # loaded" over the live installer (run 47130832645, tunaOS#5388).
+  "xfce4-power-manager-plugin",
   "xfce4-clipman-plugin",
   "xfce4-whiskermenu-plugin",
   "xfce4-pulseaudio-plugin",
