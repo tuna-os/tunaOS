@@ -12,7 +12,8 @@
 #
 # gnome_accent is the nearest of GNOME's fixed accent names (blue teal green
 # yellow orange red pink purple slate); GNOME cannot take an arbitrary colour.
-# plymouth is the boot splash, a theme under system_files/usr/share/plymouth/themes/.
+# plymouth is the boot splash, a theme under system_files/usr/share/plymouth/themes/;
+# a variant without its own uses [defaults.branding] plymouth.
 #
 # id	accent	gnome_accent	base	homage	plymouth
 yellowfin	#FFC702	yellow	AlmaLinux Kitten	the yellow petal of the AlmaLinux flower	tropical-fish
