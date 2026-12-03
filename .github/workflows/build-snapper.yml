@@ -94,7 +94,7 @@ jobs:
         run: snapper/ci.sh boot
 
       - name: Lifecycle (bootc switch to N+1, rollback to N)
-        timeout-minutes: 40
+        timeout-minutes: 60
         env:
           VARIANT: gate
         run: snapper/ci.sh lifecycle
@@ -172,7 +172,7 @@ jobs:
         run: snapper/ci.sh boot
 
       - name: Lifecycle (bootc switch to N+1, rollback to N)
-        timeout-minutes: 40
+        timeout-minutes: 60
         env:
           VARIANT: gate
         run: snapper/ci.sh lifecycle

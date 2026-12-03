@@ -570,7 +570,25 @@ lifecycle() {
 	vm_start n
 	expect_generation base
 	log "lifecycle: bootc switch to $next"
-	sshg "sudo bootc switch --transport registry $next" 2>&1 | tee -a "$EV/lifecycle.log"
+	# In the background inside the VM, so the log shows how far a slow or
+	# stuck pull got (run 46991836852: no output for 40 minutes).
+	sshg "sudo systemd-run --unit=snapper-switch --collect -E RUST_LOG=info \
+		-p StandardOutput=file:/var/tmp/snapper-switch.log -p StandardError=file:/var/tmp/snapper-switch.log \
+		bootc switch --transport registry $next"
+	local i state=""
+	for i in $(seq 1 60); do
+		sleep 20
+		state="$(sshg 'systemctl show -p ActiveState --value snapper-switch 2>/dev/null; systemctl show -p Result --value snapper-switch 2>/dev/null' | tr '\n' ' ')"
+		echo "+$((i * 20))s switch: $state | $(sshg 'tail -c 300 /var/tmp/snapper-switch.log 2>/dev/null | tr "\n\r" "  "' 2>/dev/null | tail -c 200)"
+		case "$state" in active* | activating*) ;; *) break ;; esac
+	done
+	sshg 'cat /var/tmp/snapper-switch.log' 2>&1 | tee -a "$EV/lifecycle.log" | tail -40
+	if [ "$i" = 60 ]; then
+		sshg 'sudo journalctl -b --no-pager -n 80; ps -eo pid,etime,pcpu,args | grep -E "bootc|skopeo|podman" | grep -v grep; df -h /sysroot' 2>&1 | tee -a "$EV/lifecycle.log" | tail -60
+		echo "::error::lifecycle: bootc switch did not finish in 20 minutes" >&2
+		vm_stop
+		exit 1
+	fi
 	vm_reboot
 
 	log "lifecycle: boot N+1"
