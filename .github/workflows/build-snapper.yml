@@ -1,6 +1,6 @@
 name: Build Snapper
 
-# Snapper (epic tunaOS#5317): the Ubuntu Core Desktop snaps as a TunaOS bootc
+# Snapper (epic #5317): the Ubuntu Core Desktop snaps as a bootc
 # composefs image, one tag per desktop: ghcr.io/<owner>/snapper:gnome and
 # :kde. The stages are in snapper/ci.sh; docs/UBUNTU-CORE-DESKTOP.md has the
 # design.

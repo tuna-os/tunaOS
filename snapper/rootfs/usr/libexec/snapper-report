@@ -52,6 +52,14 @@ echo "--- snap service errors"
 journalctl -b -u "snap.*" --no-pager -o cat 2>&1 | grep -i -E "cannot|error|denied|failed" | sort | uniq -c | sort -rn | head -15
 echo "--- gate user journal"
 journalctl -b _UID=1000 --no-pager -o cat 2>&1 | grep -v -i "apparmor=\"ALLOWED\"" | tail -40
+echo "--- branding"
+grep -E '^(VENDOR_NAME|HOME_URL|ANSI_COLOR)=' /etc/os-release
+grep -h AccentColor /etc/xdg/kdeglobals 2>/dev/null
+if [ -S /run/user/1000/bus ] && snap list ubuntu-desktop-session >/dev/null 2>&1; then
+	runuser -u gate -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+		XDG_CURRENT_DESKTOP=ubuntu:GNOME timeout 60 snap run --shell ubuntu-desktop-session -c \
+		'for k in "org.gnome.desktop.background picture-uri" "org.gnome.desktop.interface accent-color" "org.gnome.login-screen logo"; do echo "$k=$(gsettings get $k 2>/dev/null)"; done; ls -la /usr/share/backgrounds/ | grep -v -i -E "raccoon|ubuntu|warty" | tail -3' 2>&1 | head -12
+fi
 echo "--- journal errors"
 journalctl -b -p err --no-pager -o short-monotonic 2>&1 | tail -30
 echo "SNAPPER-REPORT-END $n"
