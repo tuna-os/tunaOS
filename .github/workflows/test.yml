@@ -85,6 +85,8 @@ jobs:
               - 'config/**'
               - 'experiences/**'
               - 'build_scripts/**'
+              # snapper/branding.py and the code tests/test_snapper_branding.py reads.
+              - 'snapper/**'
               # One entry rather than six. .github/scripts/**, changelogs.py,
               # workflows/**, green-criteria.yml, runs-on.yml and actions/** were all
               # listed while .github/build-config.yml -- the matrix itself, what

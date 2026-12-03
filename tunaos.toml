@@ -473,6 +473,9 @@ repo = "tuna-os/tunaOS"
 workflow = "build-snapper.yml"
 tag_per_desktop = true
 desktops = ["GNOME", "KDE"]
+# The session's accent, wallpaper and logo come from here and from [project]
+# (snapper/branding.py); a fork changes them in this file only.
+branding = { accent = "#C0392B", gnome_accent = "red", base = "Ubuntu Core Desktop snaps", homage = "the red of the snapper", plymouth = "tunaos" }
 mark = "https://tunaos.org/img/snapper/snapper-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO"
 

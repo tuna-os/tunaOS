@@ -53,13 +53,12 @@ journalctl -b -u "snap.*" --no-pager -o cat 2>&1 | grep -i -E "cannot|error|deni
 echo "--- gate user journal"
 journalctl -b _UID=1000 --no-pager -o cat 2>&1 | grep -v -i "apparmor=\"ALLOWED\"" | tail -40
 echo "--- branding"
-ls /snap/gnome-desktop-runtime/current/usr/share/glib-2.0/schemas/ 2>&1 | grep -i -E "override|compiled"
-ls -la /snap/gnome-desktop-runtime/current/usr/share/backgrounds/snapper-default.jpg /snap/ubuntu-desktop-session/current/usr/share/backgrounds/snapper-default.jpg 2>&1
-journalctl -b _UID=1000 --no-pager -o cat 2>&1 | grep -i -E "background|wallpaper|snapper-default|glycin|pixbuf|loader" | tail -15
-if [ -S /run/user/1000/bus ]; then
+grep -E '^(VENDOR_NAME|HOME_URL|ANSI_COLOR)=' /etc/os-release
+grep -h AccentColor /etc/xdg/kdeglobals 2>/dev/null
+if [ -S /run/user/1000/bus ] && snap list ubuntu-desktop-session >/dev/null 2>&1; then
 	runuser -u gate -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
 		XDG_CURRENT_DESKTOP=ubuntu:GNOME timeout 60 snap run --shell ubuntu-desktop-session -c \
-		'echo "XDG_DATA_DIRS=$XDG_DATA_DIRS"; echo "GSETTINGS_SCHEMA_DIR=$GSETTINGS_SCHEMA_DIR"; ls -la /usr/share/backgrounds/snapper-default.jpg; for k in picture-uri picture-uri-dark; do echo "$k=$(gsettings get org.gnome.desktop.background $k 2>&1)"; done; gsettings get org.gnome.shell.extensions.dash-to-dock show-show-apps-button 2>&1' 2>&1 | head -20
+		'for k in "org.gnome.desktop.background picture-uri" "org.gnome.desktop.interface accent-color" "org.gnome.login-screen logo"; do echo "$k=$(gsettings get $k 2>/dev/null)"; done; ls -la /usr/share/backgrounds/ | grep -v -i -E "raccoon|ubuntu|warty" | tail -3' 2>&1 | head -12
 fi
 echo "--- journal errors"
 journalctl -b -p err --no-pager -o short-monotonic 2>&1 | tail -30
