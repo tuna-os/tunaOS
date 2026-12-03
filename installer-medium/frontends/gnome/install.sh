@@ -19,7 +19,7 @@ ext=tunaos-live-installer@tunaos.org
 fe_write 0644 "/usr/share/gnome-shell/extensions/${ext}/metadata.json" <<METADATAEOF
 {
   "uuid": "${ext}",
-  "name": "TunaOS live installer",
+  "name": "@TUNAOS_PROJECT_NAME@ live installer",
   "description": "Show the installer instead of the startup overview in the live session",
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
 }

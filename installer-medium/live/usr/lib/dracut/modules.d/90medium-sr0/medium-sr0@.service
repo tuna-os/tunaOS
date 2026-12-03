@@ -1,5 +1,5 @@
 [Unit]
-Description=TunaOS live: partitions of the disc in %I
+Description=Live medium: partitions of the disc in %I
 DefaultDependencies=no
 ConditionKernelCommandLine=tunaos.live
 ConditionPathExists=/etc/initrd-release
