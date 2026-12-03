@@ -62,7 +62,7 @@ Containerfiles:
 - `Containerfile.overlay` — HWE/nvidia parameterized layer
 - `Containerfile.ubuntu` — Ubuntu bootcification
 - `Containerfile.debian` — Debian bootcification
-- `Containerfile.arch`, `.gentoo`, `.opensuse`, `.wolfi` — other base families
+- `Containerfile.arch`, `.gentoo`, `.opensuse` — other base families
 
 Build pipeline: [`docs/PIPELINE.md`](docs/PIPELINE.md)
 

@@ -1,3 +1,4 @@
 # Intended exceptions for tests/test_doc_references.py.
 # Format: <markdown file relative to repo root, or *> :: <reference as written> :: <reason>
 # Use for paths that exist only at build or run time, or examples.
+docs/GREEN-MASTER-PLAN.md :: docs/factory-status.json :: lives in tuna-os/tunaos-packages, not this repository
