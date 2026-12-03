@@ -25,7 +25,7 @@ class Image:
         self.walls = self.root / "usr/share/backgrounds/tunaos"
         for directory in ("etc/xdg", "usr/lib", "usr/share/tunaos", "usr/share/backgrounds/tunaos"):
             (self.root / directory).mkdir(parents=True, exist_ok=True)
-        for directory in ("build_scripts/lib", "build_scripts/desktop", "manifests"):
+        for directory in ("build_scripts/lib", "build_scripts/desktop", "build_scripts/checks", "manifests"):
             (self.context / directory).mkdir(parents=True, exist_ok=True)
         for path in ("etc/os-release", "usr/lib/os-release"):
             (self.root / path).write_text('NAME="Fixture"\n')
@@ -37,11 +37,23 @@ class Image:
         countme = self.context / "build_scripts/install-countme.sh"
         countme.write_text("#!/bin/sh\nexit 0\n")
         countme.chmod(0o755)
+        # The fastfetch check starts the host's shells; tests/bats/test_fastfetch_precedence.bats covers it.
+        fetch_check = self.context / "build_scripts/checks/verify-fastfetch.sh"
+        fetch_check.parent.mkdir(parents=True, exist_ok=True)
+        fetch_check.write_text("#!/bin/sh\nexit 0\n")
+        fetch_check.chmod(0o755)
+        # 90-image-info.sh's last writer: the real installer, into the fixture.
+        shutil.copy2(ROOT / "build_scripts/install-branding-contract.sh",
+                        self.context / "build_scripts/install-branding-contract.sh")
+        self.env.update(TUNAOS_BRANDING_DEST=str(self.root), TUNAOS_BUILD_CONTEXT=str(ROOT))
         shutil.copyfile(ROOT / "build_scripts/lib/variant-identity.tsv",
                         self.context / "build_scripts/lib/variant-identity.tsv")
         for adapter in ("identity.env", "variant-aliases.tsv"):
             shutil.copyfile(ROOT / "build_scripts/lib" / adapter, self.context / "build_scripts/lib" / adapter)
-        for path in ("build_scripts/90-image-info.sh", "build_scripts/desktop/select-wallpaper.sh"):
+        for path in ("build_scripts/90-image-info.sh", "build_scripts/desktop/select-wallpaper.sh",
+                     "build_scripts/checks/verify-installer-catalog.sh",
+                     "build_scripts/tunaos-login-banner.sh",
+                     "build_scripts/efi-boot-label.sh", "build_scripts/checks/verify-efi-boot-label.sh"):
             source = (ROOT / path).read_text()
             # Keep the whole script and ordering; redirect literal filesystem roots.
             source = source.replace("/usr/", f"{self.root}/usr/").replace("/etc/", f"{self.root}/etc/")
@@ -185,8 +197,11 @@ def test_a_project_name_that_collides_with_recipe_data_only_renames_display_text
         assert written[key] == original[key], key
     assert written["imgref"] == image.env["TUNAOS_PUBLISHED_IMAGE_REF"]
     assert written["local_imgref"] == f"containers-storage:{image.env['TUNAOS_PUBLISHED_IMAGE_REF']}"
-    # A domain in a slide is not the project name.
-    assert written["tour"]["community"]["description"] == original["tour"]["community"]["description"]
+    # A URL in a slide is not the project name: the rendered home URL keeps "tunaos".
+    home = next(line.split("=", 1)[1] for line in identity.read_text().splitlines()
+                if line.startswith("TUNAOS_HOME_URL="))
+    assert written["tour"]["community"]["description"] == \
+        original["tour"]["community"]["description"].replace("@TUNAOS_HOME_URL@", home)
     assert written["tour"]["welcome"]["image"] == original["tour"]["welcome"]["image"]
 
 

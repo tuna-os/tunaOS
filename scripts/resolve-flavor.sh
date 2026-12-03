@@ -65,6 +65,11 @@ if [[ "${VARIANT}" == "sailfin" ]]; then
 	CONTAINERFILE="Containerfile.opensuse"
 fi
 
+# Wolffish (Wolfi, tunaOS#5345) uses Containerfile.wolfi
+if [[ "${VARIANT}" == "wolffish" ]]; then
+	CONTAINERFILE="Containerfile.wolfi"
+fi
+
 # Guppy uses Containerfile.gentoo
 if [[ "${VARIANT}" == "guppy" ]]; then
 	CONTAINERFILE="Containerfile.gentoo"

@@ -62,6 +62,20 @@ esac
 # The signatures scripts/iso-e2e.sh treats as a definitive boot failure
 # (boot_failed_on_serial), plus both contracts' own FAIL markers.
 FAIL='TUNAOS_(DESKTOP|BASE)_CONTRACT_FAIL|Entering emergency mode|Dracut Emergency Shell|Warning: Could not boot|Kernel panic|You are in emergency mode'
+# report: the branding verdict is recorded (branding-report.json,
+# branding-verdict.txt) and never changes the exit status. block: a FAIL
+# marker ends the wait like any contract FAIL, and FAIL or a missing verdict
+# after BRANDING_GRACE fails the gate.
+BRANDING_GATE="${BRANDING_GATE:-report}"
+BRANDING_GRACE="${BRANDING_GRACE:-180}"
+case "$BRANDING_GATE" in
+report) ;;
+block) FAIL+='|TUNAOS_BRANDING(_[A-Z]+)?_FAIL' ;;
+*)
+	echo "ERROR: BRANDING_GATE must be 'report' or 'block', got '${BRANDING_GATE}'" >&2
+	exit 1
+	;;
+esac
 
 if [[ "$(id -u)" -ne 0 ]]; then
 	echo "ERROR: run as root: bootc install partitions a disk and installs a bootloader" >&2
@@ -94,7 +108,10 @@ trap '"$CORRAL" delete "$NAME" -f >/dev/null 2>&1 || true' EXIT
 
 # Kernel arguments as in just/qcow2-build.just. Corral puts
 # console=ttyS0,115200n8 first; naming ttyS0 again after tty0 keeps it the
-# primary console, where systemd and the base contract write.
+# primary console, where systemd and the base contract write. tunaos.e2e
+# starts tunaos-e2e-runtime-checks.service, which prints the
+# TUNAOS_INSTALL_CHECKS_* block read below; without it the image skips the
+# checks, as on a user's boot (tunaOS#5193).
 rc=0
 GDM_LOGIN_CHECK="${TUNAOS_GDM_LOGIN_CHECK:-0}"
 case "$GDM_LOGIN_CHECK" in
@@ -113,6 +130,7 @@ VMTEST_ARGS=(vmtest "$NAME"
 	--karg systemd.journald.forward_to_console=1
 	--karg systemd.unit=graphical.target
 	--karg tunaos.countme=0
+	--karg tunaos.e2e
 	--ready-marker "$READY"
 	--fail-marker "$FAIL"
 	--timeout "${TIMEOUT}s"
@@ -176,6 +194,63 @@ if [[ "$rc" -eq 0 && "${DISK_CONTRACT:-desktop}" == desktop ]]; then
 	fi
 fi
 
+# The runtime branding contract (tunaos-branding-contract.service, printed by
+# /usr/libexec/tunaos/verify-branding --runtime after the desktop contract).
+# Its verdict line is self-sufficient; the REPORT JSON is evidence. Read the
+# LAST verdict on the console: StandardOutput=journal+console and the
+# checker's own write to ttyS0 both print it.
+if [[ "$rc" -eq 0 ]]; then
+	deadline=$(($(date +%s) + BRANDING_GRACE))
+	until grep -qaE '^TUNAOS_BRANDING_(OK|FAIL)( |$)' <(tr -d '\r' <"$SERIAL" 2>/dev/null); do
+		if (($(date +%s) >= deadline)); then
+			echo "WARN: no TUNAOS_BRANDING_OK|FAIL within ${BRANDING_GRACE}s of the ${READY} marker" >&2
+			break
+		fi
+		sleep 2
+	done
+fi
+python3 - "$SERIAL" "${OUT}/branding-report.json" "${OUT}/branding-verdict.txt" <<'PY' || true
+import json, re, sys
+serial, report_path, verdict_path = sys.argv[1:4]
+try:
+    lines = open(serial, encoding="utf-8", errors="replace").read().replace("\r", "").splitlines()
+except OSError:
+    lines = []
+verdict = None
+report = None
+for line in lines:
+    m = re.match(r"^TUNAOS_BRANDING_(OK|FAIL)(?: (.*))?$", line)
+    if m:
+        fields = dict(kv.split("=", 1) for kv in (m[2] or "").split() if "=" in kv)
+        verdict = (m[1].lower(), fields)
+    elif line.startswith("TUNAOS_BRANDING_REPORT "):
+        report = line[len("TUNAOS_BRANDING_REPORT "):]
+if verdict is None:
+    status, failed, doc = "absent", [], {"result": "absent"}
+else:
+    status = verdict[0]
+    failed = [i for i in verdict[1].get("failed", "").split(",") if i]
+    try:
+        doc = json.loads(report) if report else None
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict):
+        doc = {"result": "fail" if status == "fail" else "ok", "failed": failed,
+               "report": "unparsable" if report else "missing"}
+    doc.setdefault("verdict", {"status": status, **verdict[1]})
+with open(report_path, "w", encoding="utf-8") as fh:
+    json.dump(doc, fh, indent=2, sort_keys=True)
+    fh.write("\n")
+with open(verdict_path, "w", encoding="utf-8") as fh:
+    fh.write(f"status={status} failed={','.join(failed) or '-'}\n")
+PY
+branding_verdict="$(cat "${OUT}/branding-verdict.txt" 2>/dev/null || echo 'status=absent failed=-')"
+echo "==> branding: ${branding_verdict} (BRANDING_GATE=${BRANDING_GATE})"
+if [[ "$rc" -eq 0 && "$BRANDING_GATE" == block && "$branding_verdict" != status=ok* ]]; then
+	echo "ERROR: runtime branding contract did not pass: ${branding_verdict} (docs/BRANDING.md, ${OUT}/branding-report.json)" >&2
+	rc=1
+fi
+
 # Corral's ready.png is the screen at the marker, and the greeter can paint
 # after it. Like iso-e2e.sh's wait_for_paint, poll for a painted frame as
 # evidence only: a slow or absent paint cannot change the verdict.
@@ -190,6 +265,16 @@ if [[ "$rc" -eq 0 ]]; then
 	fi
 fi
 
+# An image with tunaos-e2e-runtime-checks.service says so on its contract
+# marker (e2e_checks=installed), and the unit runs on this boot because of
+# --karg tunaos.e2e. Give it the time iso-e2e.sh gives it to report.
+if [[ "$rc" -eq 0 ]] && grep -qE 'TUNAOS_DESKTOP_CONTRACT_OK .*e2e_checks=installed' "$SERIAL" 2>/dev/null; then
+	deadline=$(($(date +%s) + ${INSTALL_CHECKS_WAIT:-90}))
+	until grep -q 'TUNAOS_INSTALL_CHECKS_RESULT' "$SERIAL" 2>/dev/null || (($(date +%s) >= deadline)); do
+		sleep 3
+	done
+fi
+
 cp -f "$SERIAL" "${OUT}/serial.log" 2>/dev/null || true
 # The verdict is read off the console; a pass with no console to show for it
 # is not evidence of anything.
@@ -201,10 +286,16 @@ for f in ready.png failure.png timelapse.webm; do
 	[[ -f "${OUT}/corral/${f}" ]] && cp -f "${OUT}/corral/${f}" "${OUT}/${f}"
 done
 
-# Installed-system TAP checks are advisory here, as in iso-e2e.sh.
+# Installed-system TAP checks are advisory here, as in iso-e2e.sh: a failed
+# check does not fail the gate. A missing block on an image that has the
+# checks unit does: tunaos.e2e did not reach the guest, so the checks went
+# dark (tunaOS#5193).
 if grep -q 'TUNAOS_INSTALL_CHECKS_RESULT' "${OUT}/serial.log" 2>/dev/null; then
 	echo "==> Installed-system TAP checks (from serial console):"
 	sed -n '/TUNAOS_INSTALL_CHECKS_BEGIN/,/TUNAOS_INSTALL_CHECKS_RESULT/p' "${OUT}/serial.log" | tr -d '\r'
+elif [[ "$rc" -eq 0 ]] && grep -qE 'TUNAOS_DESKTOP_CONTRACT_OK .*e2e_checks=installed' "${OUT}/serial.log" 2>/dev/null; then
+	echo "ERROR: the image has tunaos-e2e-runtime-checks.service (e2e_checks=installed), but no TUNAOS_INSTALL_CHECKS_RESULT reached the serial console; did --karg tunaos.e2e reach the boot entry?" >&2
+	rc=1
 fi
 
 if [[ "$rc" -ne 0 && -s "${OUT}/serial.log" ]]; then

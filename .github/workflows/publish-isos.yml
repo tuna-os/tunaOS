@@ -49,6 +49,7 @@ jobs:
       matrix: ${{ steps.build.outputs.matrix }}
       count: ${{ steps.build.outputs.count }}
       destination: ${{ steps.dest.outputs.destination }}
+      project-name: ${{ steps.dest.outputs.project-name }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -63,7 +64,11 @@ jobs:
         id: dest
         env:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
-        run: echo "destination=$(bash scripts/publish-destination.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          echo "destination=$(bash scripts/publish-destination.sh)" >> "$GITHUB_OUTPUT"
+          # The release title names the project from tunaos.toml [project] name.
+          echo "project-name=$(bash -c 'source build_scripts/lib/identity.env && printf %s "${TUNAOS_PROJECT_NAME:?}"')" >> "$GITHUB_OUTPUT"
 
       - name: Build matrix from build-config.yml
         id: build
@@ -73,12 +78,16 @@ jobs:
         run: |
           CONFIG_JSON="${RUNNER_TEMP}/build-config.json"
           yq -o=json '.' .github/build-config.yml > "$CONFIG_JSON"
+          # This workflow builds linux/amd64 ISOs only, so it skips a flavor
+          # that does not build linux/amd64: bonito gnome-x13s is arm64-only,
+          # and its live ISO route has no amd64 path (scripts/lib/hardware-live.sh).
           MATRIX=$(jq -c \
-            --arg v "$WANT_VARIANT" --arg f "$WANT_FLAVOR" '{
+            --arg v "$WANT_VARIANT" --arg f "$WANT_FLAVOR" '. as $root | {
               include: [
                 .variants[] | . as $var |
                 .flavors[] |
                 select(.build_iso == true) |
+                select((.platforms // $var.platforms // $root.config.global_platforms // ["linux/amd64"]) | index("linux/amd64") != null) |
                 select($v == "all" or $var.id == $v) |
                 select($f == "all" or .id == $f) |
                 {variant: $var.id, flavor: .id, platform: "linux/amd64"}
@@ -139,6 +148,7 @@ jobs:
           VARIANT: ${{ matrix.variant }}
           FLAVOR: ${{ matrix.flavor }}
           PUBLISH_DEST: ${{ needs.generate-matrix.outputs.destination }}
+          PROJECT_NAME: ${{ needs.generate-matrix.outputs.project-name }}
         run: |
           DATE=$(date +%Y%m%d)
           TAG="${FLAVOR}-${DATE}"
@@ -159,7 +169,7 @@ jobs:
           if ! gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" &>/dev/null; then
             gh release create "$TAG" \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "TunaOS ${FLAVOR} (${DATE})" \
+              --title "${PROJECT_NAME:?} ${FLAVOR} (${DATE})" \
               --notes "Live ISO for ${VARIANT}:${FLAVOR}. Built from ${PUBLISH_DEST:?}/${VARIANT}:${FLAVOR}."
           fi
           # Delete existing assets explicitly: gh release upload --clobber can

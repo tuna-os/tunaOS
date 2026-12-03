@@ -134,15 +134,28 @@ done
 # LUKS-rooted quietly drops exactly the modules that unlock the disk. Naming
 # them turns a missing cryptsetup/dmsetup into a hard dracut error instead of a
 # boot-time emergency shell.
-ADD_MODULES="bootc crypt dm"
+# bash: wootc's Phase-2 loop-root attach hook is a bash script run from the
+# image's own initrd (tunaOS#4818). dracut otherwise picks dash on Debian-family
+# bases, which have both 10bash and 10dash.
+ADD_MODULES="bootc crypt dm bash"
 
 # tpm2-tss/pcsc are omitted where their userspace is absent, and dracut treats a
 # requested-but-unsatisfiable module as fatal rather than skipping it:
 #   dracut[E]: Module 'tpm2-tss' cannot be installed.
-# Ubuntu installs the TPM2 userspace instead and only omits pcsc, so probe
-# rather than hardcoding either list.
+# Probe rather than hardcoding either list.
+#
+# Where the TPM2 userspace IS installed the module is requested, not left to
+# dracut: its check() returns 255 ("only if another module requires it") and on
+# these bases nothing does, so an initramfs without it holds systemd-cryptsetup
+# but no libtss2 and no libcryptsetup-token-systemd-tpm2.so. A LUKS root the
+# installer enrolled with the TPM is then never opened and the installed system
+# asks for the passphrase (tunaOS#5141 Ubuntu, #5175 marlin).
 OMIT_MODULES=""
-command -v tpm2_pcrread >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} tpm2-tss"
+if command -v tpm2_pcrread >/dev/null 2>&1; then
+	ADD_MODULES="${ADD_MODULES} tpm2-tss"
+else
+	OMIT_MODULES="${OMIT_MODULES} tpm2-tss"
+fi
 command -v pcscd >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} pcsc"
 
 # Built with explicit `if`s rather than `cond && echo`: under `set -e` an
@@ -173,5 +186,15 @@ cat "${CONF_DIR}/30-bootc-container-build.conf"
 if [[ -z "$R" ]]; then
 	"$(dirname "$(readlink -f "$0")")/../plymouth-set-theme.sh" ||
 		echo "WARNING: plymouth-set-theme.sh failed; the distro boot splash stays" >&2
+fi
+
+# ── 6. hostname ──────────────────────────────────────────────────────────────
+# dracut copies /etc/os-release into the initramfs as initrd-release, and on
+# these bases 90-image-info.sh runs after dracut. Without DEFAULT_HOSTNAME
+# there, PID 1 names the live and installed system "localhost" or "fedora"
+# (tunaOS#4865). Fatal: a build without its variant name cannot pick one.
+# Skipped under TUNAOS_SYSROOT, like step 5.
+if [[ -z "$R" ]]; then
+	"$(dirname "$(readlink -f "$0")")/../initrd-hostname.sh"
 fi
 printf "::endgroup::\n"

@@ -263,5 +263,14 @@ if [[ -f "$KERNEL_CONFIG" ]]; then
 else
 	echo "==> no ${KERNEL_CONFIG}; cannot check the kernel's module autoload path"
 fi
+# Reselect the variant's splash before dracut packs it (tunaOS#5319). The
+# parent image may carry the generic default.plymouth link that its
+# system_files copy laid down after the base initramfs was built.
+/run/context/build_scripts/plymouth-set-theme.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" ||
+	echo "WARNING: plymouth-set-theme.sh failed; verify-plymouth-initramfs.sh decides" >&2
 # Make sure initramfs is rebuilt after nvidia drivers or kernel replacement
 /usr/bin/dracut --no-hostonly --kver "$QUALIFIED_KERNEL" --reproducible --tmpdir /boot --zstd -v --add ostree "${DRACUT_EXTRA_ARGS[@]}" -f "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+# The rebuilt initramfs ships: it must still carry the variant's own splash.
+/run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+	"${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+/run/context/build_scripts/checks/verify-initrd-hostname.sh "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"

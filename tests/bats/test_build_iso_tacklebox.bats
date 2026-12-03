@@ -672,7 +672,7 @@ FAKE
 	# `env: '-u': No such file or directory`. Options first.
 	# A substring pin cannot tell you the invocation is well-formed, so
 	# actually execute the flag order this asserts.
-	grep -q 'sudo -E env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME=/root' "$wf"
+	grep -q 'env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME=/root' "$wf"
 	run env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME=/root true
 	[ "$status" -eq 0 ]
 
@@ -681,9 +681,41 @@ FAKE
 	# invokes the tacklebox BINARY directly does not, so it must pin HOME
 	# itself. live-overlay.yml was exactly that case and nothing caught it.
 	local hits
-	hits="$(grep -rn 'sudo -E .*\(TACKLEBOX_BIN\|tacklebox\)' \
+	hits="$(grep -rn 'tunaos_sudo_preserve_env.*\(TACKLEBOX_BIN\|tacklebox\)' \
 		"${repo}/.github/workflows" "${repo}/scripts" 2>/dev/null |
 		grep -v 'HOME=' |
 		grep -v 'build-iso-tacklebox\.sh' || true)"
 	[ -z "$hits" ]
+}
+
+# The live boot menu names the variant, read from the image itself
+# (docs/BRANDING.md "Live media"). Without a recipe title tacklebox showed
+# the env id, "yellowfin-xfce (live)".
+# Falsification: drop the "title" key from the recipe in
+# build-iso-tacklebox.sh, or return the env id from tunaos_live_menu_title,
+# and the jq assertion or the helper assertion fails.
+@test "live menu title: the image's PRETTY_NAME, then NAME, never empty" {
+	local repo="${BATS_TEST_DIRNAME}/../.."
+	mkdir -p "${TEST_ROOT}/bin"
+	cat >"${TEST_ROOT}/bin/podman" <<'EOF'
+#!/bin/sh
+# The real probe sources os-release; the fixture plays that file.
+eval "$STUB_OS_RELEASE"
+printf '%s' "${PRETTY_NAME:-$NAME}"
+EOF
+	chmod +x "${TEST_ROOT}/bin/podman"
+	run env PATH="${TEST_ROOT}/bin:${PATH}" STUB_OS_RELEASE='PRETTY_NAME="Yellowfin"; NAME="Yellowfin"' \
+		bash -c '. "$1/scripts/lib/common.sh" && tunaos_live_menu_title ghcr.io/tuna-os/yellowfin:xfce' _ "$repo"
+	[ "$status" -eq 0 ]
+	[ "$output" = "Yellowfin" ]
+	run env PATH="${TEST_ROOT}/bin:${PATH}" STUB_OS_RELEASE='NAME="Bonito"' \
+		bash -c '. "$1/scripts/lib/common.sh" && tunaos_live_menu_title ghcr.io/tuna-os/bonito:gnome gnome-hwe' _ "$repo"
+	[ "$output" = "Bonito GNOME (HWE)" ]
+	run env PATH="${TEST_ROOT}/bin:${PATH}" STUB_OS_RELEASE='' \
+		bash -c '. "$1/scripts/lib/common.sh" && tunaos_live_menu_title ghcr.io/tuna-os/bonito:gnome' _ "$repo"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"has no PRETTY_NAME or NAME"* ]]
+	# The single-environment recipe carries it as the env title.
+	grep -q 'LIVE_TITLE="$(tunaos_live_menu_title "$IMAGE_REF")"' "${repo}/scripts/build-iso-tacklebox.sh"
+	grep -qF '"title": $(jq -n --arg t "$LIVE_TITLE" '"'"'$t'"'"'),' "${repo}/scripts/build-iso-tacklebox.sh"
 }

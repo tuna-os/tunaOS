@@ -125,6 +125,8 @@ def _get_os_section_for_variant(variant_id: str) -> str:
         return "el10"
     if variant_id in ("flounder", "flounder-sid"):
         return "apt"
+    if variant_id in ("wolffish",):
+        return "apk"
     raise ValueError(
         f"Unknown variant ID '{variant_id}': cannot determine manifest OS section"
     )

@@ -95,6 +95,56 @@ _conf() { cat "${1}/usr/lib/dracut/dracut.conf.d/30-bootc-container-build.conf";
   [[ "$conf" == *" dm "* ]]
 }
 
+@test "every image's initrd carries bash (tunaOS#4818)" {
+  # wootc's Phase-2 attach hook is a bash script; dracut picks dash otherwise.
+  local root; root="$(_fixture no)"
+  run env TUNAOS_SYSROOT="$root" bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$(_conf "$root")" == *" bash "* ]]
+  grep -qE '^add_dracutmodules\+=".* bash ' \
+    "${REPO_ROOT}/build_scripts/bootc/sandbox/usr/lib/dracut/dracut.conf.d/20-bootc-base.conf"
+}
+
+# tunaOS#5175: marlin's initramfs had no libtss2 and no systemd tpm2 token
+# plugin, so the TPM-enrolled LUKS root never opened. dracut's tpm2-tss check()
+# returns 255 (only if another module requires it), so the module has to be
+# asked for whenever the TPM2 userspace is installed, and omitted when it is not.
+_fake_bin() {
+  local bin="${BATS_TEST_TMPDIR}/bin-$1"
+  mkdir -p "$bin"
+  if [ "$1" = tpm2 ]; then
+    printf '#!/bin/sh\n' >"${bin}/tpm2_pcrread"
+    chmod +x "${bin}/tpm2_pcrread"
+  fi
+  echo "$bin"
+}
+
+@test "an image with the TPM2 userspace asks for the tpm2-tss module" {
+  local root bin; root="$(_fixture no)"; bin="$(_fake_bin tpm2)"
+  run env PATH="${bin}:${PATH}" TUNAOS_SYSROOT="$root" bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  local conf; conf="$(_conf "$root")"
+  [[ "$conf" == *"add_dracutmodules+=\" bootc crypt dm bash tpm2-tss \""* ]]
+  [[ "$conf" != *"omit_dracutmodules+=\" tpm2-tss"* ]]
+}
+
+@test "an image without the TPM2 userspace omits tpm2-tss instead" {
+  local root bin; root="$(_fixture no)"; bin="$(_fake_bin none)"
+  # tpm2_pcrread must not resolve from the host either.
+  run env PATH="${bin}:/usr/bin:/bin" TUNAOS_SYSROOT="$root" bash -c '
+    command -v tpm2_pcrread >/dev/null 2>&1 && exit 77
+    exec bash "$0"' "$SCRIPT"
+  if [ "$status" -eq 77 ]; then skip "host has tpm2_pcrread"; fi
+  [ "$status" -eq 0 ]
+  local conf; conf="$(_conf "$root")"
+  [[ "$conf" == *"omit_dracutmodules+=\" tpm2-tss"* ]]
+  [[ "$conf" != *"bash tpm2-tss"* ]]
+}
+
+@test "marlin installs tpm2-tools so the module can be asked for" {
+  grep -vE '^[[:space:]]*#' "${REPO_ROOT}/Containerfile.arch" | grep -qE '(^|[[:space:]])tpm2-tools([[:space:]]|\\|$)'
+}
+
 @test "the 51bootc systemd path fix is written for every base" {
   # openSUSE's dracut leaves systemdsystemconfdir empty, so 51bootc's
   # wants-symlink lands at the initramfs root where systemd never scans:

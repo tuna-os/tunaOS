@@ -202,6 +202,13 @@ Add `--offline` to print only the scan.
   add COPR, PPA, OBS, AUR, or an unapproved repository URL. Existing legacy
   declarations remain migration inventory until their package is available in
   Tideforge or a documented allowlist exception is approved.
+  It also fails a change that adds, to a `Containerfile*` or `build_scripts/`
+  line, a switch that turns signature checks off: `addrepo -G`,
+  `--no-gpgcheck`, `--gpg-auto-import-keys`, `SigLevel = Never|TrustAll`,
+  `gpgcheck=0`, `--nogpgcheck` or `--nosignature`. A source that stays verified
+  another way (a digest-pinned `file://` mount) carries
+  `package-source-exempt: <reason>` on the line. Sites already on main stay
+  inventory until they are fixed.
 
 ---
 

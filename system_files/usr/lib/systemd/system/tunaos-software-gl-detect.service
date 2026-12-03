@@ -1,5 +1,5 @@
 [Unit]
-Description=Detect whether TunaOS sessions need software rendering
+Description=Detect whether desktop sessions need software rendering
 # The virtio-gpu driver reports virgl support while udev processes the GPU.
 # Wait for that report before deciding, and finish before a greeter or login can
 # start a user manager and run the environment generator.

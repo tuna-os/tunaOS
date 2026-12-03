@@ -174,6 +174,7 @@ def test_kde_about_page_shows_the_configured_project(tmp_path):
     lines = about.read_text(encoding="utf-8").splitlines()
     assert "Website=https://acme.example/os" in lines
     assert "Variant=part of Acme OS" in lines
+    assert "ShowBuild=true" in lines
 
 def test_kde_about_rejects_a_non_file_identity_adapter(tmp_path):
     about = tmp_path / "kcm-about-distrorc"
@@ -522,12 +523,21 @@ def test_a_metrics_page_without_an_endpoint_is_rejected():
         config.validate(project_of(countme_endpoint=""))
 
 
+def drop_tuna_os_apps(source):
+    """A project with no remote declares nothing from it: the policy refuses an app with no remote to serve it."""
+    policy = source["flatpak_preinstall"]
+    policy["common"] = [app for app in policy["common"] if app.get("remote") != "tuna-os"]
+    policy["desktop_additions"] = {
+        desktop: [app for app in apps if app.get("remote") != "tuna-os"] for desktop, apps in policy["desktop_additions"].items()}
+
+
 def test_a_fork_flatpak_remote_reaches_the_adapter_and_empty_registers_none(tmp_path):
     source = copy.deepcopy(config.load())
     source["flatpak_preinstall"]["remote_url"] = "https://acme.example/flatpak/acme.flatpakrepo"
     values, _ = sourced(config.render_identity(source), tmp_path)
     assert values["TUNAOS_FLATPAK_REMOTE_URL"] == "https://acme.example/flatpak/acme.flatpakrepo"
     del source["flatpak_preinstall"]["remote_url"]
+    drop_tuna_os_apps(source)
     values, _ = sourced(config.render_identity(source), tmp_path)
     assert values["TUNAOS_FLATPAK_REMOTE_URL"] == ""
 
@@ -629,21 +639,33 @@ def test_iso_media_names_keep_their_stock_text_and_follow_a_fork(tmp_path):
 
 
 def flatpak_remote(tmp_path, identity_text):
-    """Run the real tuna-flatpak-remote.sh with /etc redirected and curl recorded, not fetched."""
+    """Run the real tuna-flatpak-remote.sh with /etc redirected and curl recorded, not fetched.
+
+    The hook ends with the real verify-flatpak-remotes.sh and fix-var-run.sh,
+    both pointed at the same tree.
+    """
     tree = tmp_path / "tree"
     (tree / "build_scripts/desktop").mkdir(parents=True)
     (tree / "build_scripts/lib").mkdir(parents=True)
+    (tree / "build_scripts/checks").mkdir(parents=True)
     (tree / "build_scripts/lib/identity.env").write_text(identity_text, encoding="utf-8")
     source = (ROOT / "build_scripts/desktop/tuna-flatpak-remote.sh").read_text(encoding="utf-8")
     (tree / "build_scripts/desktop/tuna-flatpak-remote.sh").write_text(source.replace("/etc/flatpak", f"{tree}/etc/flatpak"))
+    shutil.copy2(ROOT / "build_scripts/checks/verify-flatpak-remotes.sh", tree / "build_scripts/checks")
+    shutil.copy2(ROOT / "build_scripts/checks/fix-var-run.sh", tree / "build_scripts/checks")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     curl = bin_dir / "curl"
     curl.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; http*) url="$1";; esac; shift; done\n'
-                    f'echo "$url" >> "{tmp_path}/curl.log"; echo "[Flatpak Repo]" > "$out"\n')
+                    f'echo "$url" >> "{tmp_path}/curl.log"\n'
+                    'case "$url" in *dl.flathub.org*) repo=https://dl.flathub.org/repo/;; *) repo=oci+https://flatpak.example;; esac\n'
+                    'printf "[Flatpak Repo]\\nUrl=%s\\n" "$repo" > "$out"\n')
     curl.chmod(0o755)
     result = subprocess.run(["bash", "-c", 'source "$1"', "_", str(tree / "build_scripts/desktop/tuna-flatpak-remote.sh")],
-                            text=True, capture_output=True, env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+                            text=True, capture_output=True,
+                            env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                                 "TUNAOS_FLATPAK_CHECK_ROOT": str(tree),
+                                 "TUNAOS_ROOT": str(tree)})
     log = (tmp_path / "curl.log").read_text().split() if (tmp_path / "curl.log").exists() else []
     return result, log, tree / "etc/flatpak/remotes.d"
 
@@ -654,6 +676,9 @@ def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
     assert result.returncode == 0, result.stderr
     assert log == ["https://tunaos.org/flatpak/tuna-os.flatpakrepo", "https://dl.flathub.org/repo/flathub.flatpakrepo"]
     assert (remotes / "tuna-os.flatpakrepo").exists()
+    assert "TUNAOS_FLATPAK_REMOTES_OK" in result.stdout
+    expected = remotes.parents[2] / "usr/share/tunaos/flatpak-remotes.expected"
+    assert expected.read_text() == "flathub\thttps://dl.flathub.org/repo/\ntuna-os\toci+https://flatpak.example\n"
 
     fork = copy.deepcopy(config.load())
     fork["flatpak_preinstall"]["remote_url"] = "https://acme.example/flatpak/acme.flatpakrepo"
@@ -662,6 +687,7 @@ def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
     assert log[0] == "https://acme.example/flatpak/acme.flatpakrepo"
 
     del fork["flatpak_preinstall"]["remote_url"]
+    drop_tuna_os_apps(fork)
     result, log, remotes = flatpak_remote(tmp_path / "none", config.render_identity(fork))
     assert result.returncode == 0, result.stderr
     assert log == ["https://dl.flathub.org/repo/flathub.flatpakrepo"] and not (remotes / "tuna-os.flatpakrepo").exists()
@@ -698,7 +724,13 @@ def test_regenerating_an_adapter_changes_the_layer_cache_key(tmp_path, adapter_n
     binaries = tmp_path / "bin"
     binaries.mkdir()
     log = tmp_path / "builder.log"
-    (binaries / "podman").write_text('#!/bin/bash\nprintf "%s\\n" "$@" >>"$BUILDER_LOG"\n')
+    # The engine also reads the built image's /etc/hostname (verify-image-hostname.sh):
+    # answer `create` with an id and `cp` the way podman reports an absent file.
+    (binaries / "podman").write_text(
+        '#!/bin/bash\nprintf "%s\\n" "$@" >>"$BUILDER_LOG"\n'
+        'case "$1" in\ncreate) echo ctr0 ;;\n'
+        'cp) echo \'Error: "/etc/hostname" could not be found on container ctr0: no such file or directory\' >&2; exit 125 ;;\n'
+        'esac\n')
     (binaries / "podman").chmod(0o755)
     env = {**os.environ, "BUILDER_LOG": str(log), "PATH": f"{binaries}{os.pathsep}{os.environ['PATH']}",
            "IMAGE_TAG": "localhost/acme/yellowfin:gnome", "VARIANT": "yellowfin", "PUBLIC_IMAGE_NAME": "yellowfin",

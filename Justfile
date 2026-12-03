@@ -107,6 +107,11 @@ build variant='albacore' flavor='gnome' target_platform='' is_ci="0" tag='latest
     # Resolve BASE_FOR_BUILD based on PARENT_FLAVOR
     if [[ -z "${PARENT_FLAVOR}" ]]; then
         BASE_FOR_BUILD=$(./scripts/get-base-image.sh "{{ variant }}" "${PLATFORM}")
+    elif [[ "{{ is_ci }}" = "1" && "${OVERLAY_TYPE}" == "hardware" ]]; then
+        # A hardware overlay is the PROMOTED parent plus one profile: Promote of
+        # the parent dispatches it (scripts/dispatch-hardware-overlays.sh), and
+        # build-image-inner.sh pins this tag to the digest it resolves to.
+        BASE_FOR_BUILD=$(./scripts/published-image-ref.sh "{{ variant }}" "${PARENT_FLAVOR}" ghcr)
     elif [[ "{{ is_ci }}" = "1" ]]; then
         # CI chains on the parent's just-built -candidate manifest
         BASE_FOR_BUILD=$(./scripts/published-image-ref.sh "{{ variant }}" "${PARENT_FLAVOR}-candidate" ghcr)
@@ -182,7 +187,8 @@ iso variant='skipjack' flavor='gnome' repo='local' tag='' dev='0':
         {{ just }} build "{{ variant }}" "{{ flavor }}" "" "0" "$_tag" "" "1"
         _repo="local"
     fi
-    sudo -E bash ./scripts/build-iso-tacklebox.sh "{{ variant }}" "{{ flavor }}" "$_repo" "$_tag" "{{ dev }}"
+    . ./scripts/lib/sudo-env.sh
+    sudo "$(tunaos_sudo_preserve_env)" bash ./scripts/build-iso-tacklebox.sh "{{ variant }}" "{{ flavor }}" "$_repo" "$_tag" "{{ dev }}"
 
 # Build ONE combined dedup ISO containing every desktop in an iso_group (#455).
 # group: '' / default (flagship gnome+hwe), community (kde/cosmic/niri), nvidia.

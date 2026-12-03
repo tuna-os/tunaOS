@@ -201,6 +201,11 @@
   },
   {
     "variant": "bonito",
+    "flavor": "gnome-x13s",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "bonito",
     "flavor": "kde",
     "arch": "aarch64"
   },
@@ -917,6 +922,11 @@
   {
     "variant": "wahoo",
     "flavor": "tuna",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "base",
     "arch": "x86_64"
   },
   {

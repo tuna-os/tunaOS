@@ -31,9 +31,13 @@ SIMULATED = (
 )
 
 EXCLUDED = {
+    "build-snapper.yml": "the pull_request job is read-only (gate build and QEMU boot, multi-gigabyte); the push/sign job never runs on pull_request",
     "actions-security.yml": "read-only lockfile and zizmor checks; no secret or write path",
+    "build-icefish.yml": "builds multi-gigabyte NixOS images and boots them under KVM; Push and Sign are guarded off on pull_request",
     "check-download-checksums.yml": "read-only download verification; no secret or write path",
     "corral-boot-gate.yml": "boots two multi-gigabyte published images under KVM",
+    "gnome-setup-series.yml": "read-only Rust build of the gnome-setup patch series in a container; no secret or write path",
+    "image-installer.yml": "label-gated multi-hour QEMU run under KVM; same-repository head only, never publishes",
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",
     "iso-e2e.yml": "builds or boots a live ISO under privileged KVM",
     "lint.yml": "read-only lint lane; no secret or write path",

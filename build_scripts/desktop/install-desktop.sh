@@ -1077,6 +1077,21 @@ if [[ "${_TD_DM}" == "greetd" ]]; then
 fi
 
 if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
+	# One display manager. When the distro's packaging already points
+	# display-manager.service at a different real display manager, `systemctl
+	# enable` fails (safe_enable hides that), but the wants link below would
+	# still pull the manifest's DM into graphical.target next to it. Build job
+	# 141910005064 (bonito:xfce): manifest gdm, alias lightdm, both started on
+	# the installed system and lightdm exited 1 (image-installer run
+	# 46703632252, tunaOS#5257). Fail the build: the manifest names the wrong
+	# display manager for this base. Fix the manifest, or resolve the name
+	# above as for plasmalogin and cosmic-greeter.
+	_TD_DM_HOLDER="$(tunaos_dm_alias_holder "${_TD_DM}")"
+	if [[ -n "${_TD_DM_HOLDER}" ]]; then
+		echo "ERROR: install-desktop: the manifest display manager is ${_TD_DM}, but display-manager.service already points at ${_TD_DM_HOLDER}.service." >&2
+		echo "       Refusing to link ${_TD_DM}.service into graphical.target.wants: two display managers would start on VT 1 (tunaOS#5257)." >&2
+		exit 1
+	fi
 	safe_enable "${_TD_DM}.service"
 	# openSUSE's gdm.service ships only `[Install] Alias=display-manager.service`
 	# with no `WantedBy=graphical.target` (it relies on a distro preset +
@@ -1148,6 +1163,26 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 	systemctl set-default graphical.target
 fi
 
+# ── Every language (all OSes but Hummingbird and Gentoo) ─────────────────────
+# A desktop offers every language, as Fedora Workstation does. The installer's
+# language page and GNOME Initial Setup list only the locales that libc has;
+# a base with English only (or C.utf8 only) gave an English-only or empty list
+# (bonito:tuna installer run 45755493549: "Could not read list of available
+# locales from libc"). Installed size, measured 2026-11-26: about 225 MiB.
+# Hummingbird has no glibc-all-langpacks (glibc-langpack-en stays). Gentoo
+# builds locales with locale-gen from /etc/locale.gen; that is a separate
+# change.
+case "${_TD_OS}" in
+el10 | fedora | rawhide | eln) _TD_LOCALES=(glibc-all-langpacks) ;;
+apt) _TD_LOCALES=(locales-all) ;;
+zypper) _TD_LOCALES=(glibc-locale) ;;
+pacman) _TD_LOCALES=(glibc-locales) ;;
+*) _TD_LOCALES=() ;;
+esac
+if ((${#_TD_LOCALES[@]} > 0)); then
+	pkg_install "${_TD_LOCALES[@]}"
+fi
+
 # ── No first-run account wizard ──────────────────────────────────────────────
 # Plasma Setup (Fedora 44's KDE first-run wizard) creates the first account. The
 # TunaOS installer already does, so plasma-setup.service autologged in as its own
@@ -1205,10 +1240,10 @@ fi
 
 # A package transaction is not sufficient evidence that the requested desktop
 # exists. Validate its session, compositor and display manager, then install a
-# runtime contract checked by the VM promotion gate. The contract unit also
-# runs the snosi-derived installed-system TAP checks (e2e-runtime-checks.sh)
-# as a second, non-fatal ExecStart — their markers are harvested from the
-# serial console by scripts/iso-e2e.sh.
+# runtime contract checked by the VM promotion gate. The snosi-derived
+# installed-system TAP checks (e2e-runtime-checks.sh) get their own unit, which
+# runs only under the E2E harness (install-e2e-runtime-checks.sh, tunaOS#5193);
+# scripts/iso-e2e.sh harvests their markers from the serial console.
 if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == tuna ]]; then
 	# Compile dconf databases now so verify-desktop-experience.sh doesn't
 	# fail on uncompiled keyfiles. dconf-update.service handles this at
@@ -1221,19 +1256,15 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 	"${_TD_CTX}/build_scripts/checks/verify-desktop-experience.sh" "${_TD_DESKTOP}"
 	install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-desktop-experience.sh" \
 		/usr/libexec/tunaos/verify-desktop-experience
-	install -Dm0755 "${_TD_CTX}/build_scripts/checks/e2e-runtime-checks.sh" \
-		/usr/libexec/tunaos/e2e-runtime-checks
 
 	# Branding contract — common to every desktop, plus per-desktop surfaces.
-	# Same pattern as the desktop-experience check: run at build time, install
-	# as a runtime unit for the VM promotion gate. The branding scripts take
-	# the VARIANT (fish codename lookup), not the desktop flavor.
+	# Run at build time here; at boot tunaos-branding-contract.service runs
+	# the one runtime checker (install-branding-contract.sh, from
+	# 90-image-info.sh), told which desktop this is by the drop-in below. The
+	# branding scripts take the VARIANT (fish codename lookup), not the flavor.
 	"${_TD_CTX}/build_scripts/checks/verify-branding.sh" "${IMAGE_NAME:-${_TD_DESKTOP}}"
-	install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-branding.sh" \
-		/usr/libexec/tunaos/verify-branding
 	# Per-desktop artwork, when a variant has some (docs/BRANDING.md).
 	"${_TD_CTX}/build_scripts/desktop/select-wallpaper.sh" "${_TD_DESKTOP}"
-	BRANDING_EXTRA=""
 	case "${_TD_DESKTOP}" in
 	gnome | tuna)
 		# GNOME reads dconf, not /usr/share/backgrounds. marlin:gnome carried
@@ -1245,9 +1276,10 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 		# accent overlay, not the compiled login-screen wordmark setting.
 		TUNAOS_BRANDING_DESKTOP="${_TD_DESKTOP}" "${_TD_CTX}/build_scripts/desktop/gnome-set-branding.sh"
 		TUNAOS_BRANDING_DESKTOP="${_TD_DESKTOP}" "${_TD_CTX}/build_scripts/checks/verify-branding-gnome.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
-		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-branding-gnome.sh" \
-			/usr/libexec/tunaos/verify-branding-gnome
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-gnome ${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}} --runtime"
+		# Initial Setup reads its own dconf profile and vendor.conf (#4408).
+		"${_TD_CTX}/build_scripts/checks/verify-gnome-initial-setup.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
+		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-gnome-initial-setup.sh" \
+			/usr/libexec/tunaos/verify-gnome-initial-setup
 		;;
 	kde)
 		# Plasma's packages own /etc/xdg/kdeglobals and overwrite the copy
@@ -1255,20 +1287,27 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 		# be re-asserted here, after the install (#1008).
 		"${_TD_CTX}/build_scripts/desktop/kde-set-look-and-feel.sh"
 		"${_TD_CTX}/build_scripts/checks/verify-branding-kde.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
-		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-branding-kde.sh" \
-			/usr/libexec/tunaos/verify-branding-kde
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-kde ${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}} --runtime"
 		;;
-	cosmic)
-		# cosmic-bg's package ships its default background config, naming the
-		# stock wallpaper, so this has to run after the install.
-		"${_TD_CTX}/build_scripts/desktop/cosmic-set-branding.sh"
+	cosmic | xfce)
+		# cosmic-bg's package ships its default background config, and
+		# xfdesktop a compiled default backdrop, both naming stock art, so
+		# this has to run after the install. The check stops the build when
+		# the session or greeter default is not the variant wallpaper.
+		"${_TD_CTX}/build_scripts/desktop/${_TD_DESKTOP}-set-branding.sh"
+		"${_TD_CTX}/build_scripts/checks/verify-desktop-wallpaper.sh" "${_TD_DESKTOP}"
+		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-desktop-wallpaper.sh" \
+			/usr/libexec/tunaos/verify-desktop-wallpaper
 		;;
 	niri)
+		# The DMS greeter reads its wallpaper from its cache dir, which starts
+		# empty; without one it draws DMS's mascot. The setter is a no-op where
+		# greetd runs gtkgreet; the check stops the build when the greeter does
+		# not resolve to the variant wallpaper and mark.
+		"${_TD_CTX}/build_scripts/desktop/dms-greeter-set-branding.sh"
+		"${_TD_CTX}/build_scripts/checks/verify-dms-greeter.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
+		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-dms-greeter.sh" \
+			/usr/libexec/tunaos/verify-dms-greeter
 		"${_TD_CTX}/build_scripts/checks/verify-branding-niri.sh" "${IMAGE_NAME:-${_TD_DESKTOP}}"
-		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-branding-niri.sh" \
-			/usr/libexec/tunaos/verify-branding-niri
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-niri ${IMAGE_NAME:-${_TD_DESKTOP}} --runtime"
 		;;
 	esac
 	cat >/usr/lib/systemd/system/tunaos-desktop-contract.service <<EOF
@@ -1286,11 +1325,7 @@ Requires=display-manager.service
 
 [Service]
 Type=oneshot
-Environment=TUNAOS_BRANDING_DESKTOP=${_TD_DESKTOP}
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${_TD_DESKTOP} --runtime
-ExecStart=-/usr/libexec/tunaos/verify-branding ${IMAGE_NAME:-${_TD_DESKTOP}} --runtime
-${BRANDING_EXTRA}
-ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks ${_TD_DESKTOP}
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=90
@@ -1299,6 +1334,8 @@ TimeoutStartSec=90
 WantedBy=graphical.target
 EOF
 	safe_enable tunaos-desktop-contract.service
+	"${_TD_CTX}/build_scripts/install-branding-contract.sh" --desktop "${_TD_DESKTOP}"
+	TUNAOS_BUILD_CONTEXT="${_TD_CTX}" "${_TD_CTX}/build_scripts/install-e2e-runtime-checks.sh" "${_TD_DESKTOP}"
 fi
 
 # Refresh the system font cache after every font this stage installed. The
@@ -1326,5 +1363,9 @@ emit_packages_manifest
 if [[ "${_TUNA_DESKTOP_INSTALLED:-0}" == 1 ]]; then
 	tunaos_desktop_contract_commit /usr/share/tunaos/desktop-package-contract.json
 fi
+
+# The dnf runs of this stage (and of install-zirconium.sh before it) wrote
+# /var/log/dnf5.log again after 99-cleanup.sh removed it.
+dnf_log_clean
 
 printf "::endgroup::\n"

@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Pufferfish
-Description=TunaOS boot animation (Pufferfish)
+Name=@TUNAOS_PROJECT_NAME@ Pufferfish
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Pufferfish)
 ModuleName=script
 
 [script]

@@ -7,7 +7,7 @@
 #   buildah build --target=base-no-de --file Containerfile.arch .
 #   buildah build --target=kde --file Containerfile.arch .
 
-ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:6b8c389a7807833317f751cfb9e79066ac71e04b09df8fb46fb3b75e0f4db1d3"
+ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:4006da67b1e8c79dae3229417f6e8a97395b79f518b14a70cf819abc4a2025e1"
 ARG COMMON_IMAGE_REF="ghcr.io/projectbluefin/common:unpinned-must-override"
 
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"
@@ -124,6 +124,11 @@ RUN KERNEL_PKG="linux"; \
         xfsprogs \
         dosfstools \
         cryptsetup \
+        # dracut-config.sh requests the tpm2-tss module only when tpm2_pcrread
+        # exists; without tpm2-tools the initramfs had no libtss2 and no
+        # systemd tpm2 token plugin, so a TPM-enrolled LUKS root never opened
+        # (tunaOS#5175).
+        tpm2-tools \
         device-mapper \
         skopeo \
         podman \
@@ -295,6 +300,9 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # No `|| true`: a module tree that cannot be indexed is a broken image, and a
 # silent failure here is what produced an hour-downstream error in another
 # repository.
+#
+# verify-plymouth-initramfs.sh then fails the build unless this initramfs
+# carries the variant's own splash (branding.plymouth in tunaos.toml).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     KVER="$(basename "$(find /usr/lib/modules -maxdepth 1 -mindepth 1 -type d ! -name '*.img' | sort -V | tail -1)")" && \
     if [ -z "$KVER" ]; then echo "ERROR: no kernel module directory under /usr/lib/modules" >&2; exit 1; fi && \
@@ -306,7 +314,11 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
       exit 1; \
     fi && \
     /run/context/build_scripts/bootc/dracut-config.sh "$KVER" && \
-    dracut --force "/usr/lib/modules/${KVER}/initramfs.img" "${KVER}"
+    dracut --force "/usr/lib/modules/${KVER}/initramfs.img" "${KVER}" && \
+    /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+      "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "/usr/lib/modules/${KVER}/initramfs.img" && \
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "/usr/lib/modules/${KVER}/initramfs.img" && \
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "/usr/lib/modules/${KVER}/initramfs.img"
 
 # systemd-firstboot asks the CONSOLE for a timezone and blocks there forever.
 #

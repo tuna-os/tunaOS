@@ -66,12 +66,18 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 7. **Publish** — multi-arch manifest pushed to the resolved registry, signed with cosign.
    - `ghcr.io/<owner>` uses `GITHUB_TOKEN`.
    - Any other destination needs the `TUNAOS_PUBLISH_*` credential. [RFC 016](rfc/rfc016-publish-credentials.md) lists the jobs that choose and use it.
-8. **Live overlay** — Promote writes the bare tag of a desktop cell on `main`. Then the `Live overlay` job starts `live-overlay.yml` for that cell. It passes the digest of the index that Promote wrote.
+8. **Live overlay** — Promote writes the bare tag of a desktop cell on `main`. Then the `Live and hardware overlays` job starts `live-overlay.yml` for that cell. It passes the digest of the index that Promote wrote.
    - `scripts/dispatch-live-overlay.sh` sends the dispatch. `scripts/live-overlay-matrix.sh` selects the cells.
    - The overlay's base is the tag the cell publishes as, not `<variant>:<flavor>`: `flounder-sid` gnome builds from `flounder:gnome-sid` (`publish_name` + `tag_suffix`, the `scripts/published-image-ref.sh` rule). The workflow publishes the overlay as `live-overlay:<name>-<tag>` of that image (`live-overlay:flounder-gnome-sid`). Tacklebox looks up that tag for the image the browser builds (#4497).
    - When the tag has moved past that index, the overlay run writes a notice and builds from the current base. It binds only a base that the tag still names.
    - Thus the `org.tunaos.live-overlay.base-digest` annotation follows the image that tacklebox selects.
    - GitHub workflow state controls activation. There is no YAML enable switch. If `live-overlay.yml` is disabled, the dispatch step fails and prints `gh workflow enable live-overlay.yml`. The step continues on error, so the variant run stays green. Keep the workflow disabled until strict frontend proof is reviewed. Activation enables the weekly schedule and future eligible after-Promote dispatches; it does not qualify an image.
+9. **Hardware overlays** — the same job rebuilds every enabled hardware-profile flavor (`hardware = "<id>"`, for example `bonito:gnome-x13s`) whose `parent` is the promoted cell.
+   - `scripts/dispatch-hardware-overlays.sh` sends one `build-<variant>.yml` dispatch with `flavor=<id>` for each such flavor.
+   - `build-variant.yml` builds a hardware flavor only when a dispatch names it. Schedules and `flavor=all` leave it out, so it never chains on an unpromoted `-candidate` parent.
+   - The build uses the bare parent tag. `scripts/pin-image-digest.sh` pins that tag to its index digest. The image records the digest in the label `org.tunaos.hardware-overlay.base-digest` and the tag in `org.tunaos.hardware-overlay.base-image`.
+   - `Containerfile.overlay` does not run `00-copy-files.sh`, `install-tunaos-overrides.sh` or `90-image-info.sh` again for these flavors. The image is the parent plus the profile.
+   - A promotion dispatch comes from `github-actions[bot]`. For that dispatch, the hardware flavor's ISO builds only on the variant's `weekly_day`. A manual dispatch builds the ISO on any day.
 
 ### Frontend release scope and pilot evidence
 
@@ -156,7 +162,7 @@ PARENT_FLAVOR="gnome"
 
 ## The Manifest Installer
 
-DE packages are installed by `build_scripts/desktop/install-desktop.sh`, which reads `manifests/desktops/<de>.yaml`:
+DE packages are installed by `build_scripts/desktop/install-desktop.sh`, which reads `manifests/desktops/<de>.yaml`. `python3 scripts/config.py generate` writes that file from the `[desktops.<de>]` table in `tunaos.toml`, and git ignores it. Edit `tunaos.toml`, not the YAML. This is an example of a generated file:
 
 ```yaml
 # manifests/desktops/kde.yaml
@@ -225,9 +231,20 @@ The GPU-routed compositors (cosmic, niri, xfwl4) use `just qcow2` and `scripts/i
 
 For a KubeVirt cluster, `scripts/boot-gate.sh` checks for `--karg` support in both fresh and resumed guests. It passes `tunaos.countme=0` before boot, or exits 77 before it creates a guest. See the [measured cause and test](ci-troubleshooting/confirmed-gate-failures.md#automated-corral-guests-could-enter-adoption-counts).
 
+#### Hardware overlay gate
+
+A hardware-profile flavor (for example `bonito:gnome-x13s`) targets a board that CI does not have. Most of these flavors build only for arm64. The Gate and the check of the desktop contract run only on x86, so they never see these images. Promote accepts a skipped gate, so before this gate only Sign came before Promote.
+
+The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `hardware-profile` input is not empty. `build-variant.yml` passes the flavor's `hardware` value in that input. The job uses a runner of the image's architecture and checks the `-candidate` image:
+
+- `scripts/verify-hardware-overlay.sh` checks the labels and the parent that they name. It reads the inventory that the build wrote and fails on a `MISSING` line. It compares the `kargs.d` file with the profile. It checks that the `devicetree` file is the profile DTB and that the kernel-install hook is present. It checks that the initramfs has the profile drivers and dracut modules and does not have the omitted drivers. It checks that the profile packages are installed. Each package that the image adds to the parent is a profile package, or a profile package needs it. A chain of added packages can link the two. A weak dependency (Recommends) counts as a need. No package of the parent can be missing.
+- `scripts/hardware-overlay-install-smoke.sh` runs `bootc install to-disk` to a loop device. The BLS entry must have each profile karg and a `devicetree` line whose file is the profile DTB. Then the script removes the `devicetree` line and boots the disk on a generic QEMU machine (`virt` on aarch64). It waits for a login prompt on the serial console. The board DTB does not describe that machine. This boot checks GRUB, the kernel, the initramfs, ostree and the kargs, not the board.
+
+The gate does not show that the board works. Hardware results go in [X13S-SUPPORT.md](X13S-SUPPORT.md).
+
 ### PR canary cells (TUNA-2)
 
-`tuna-pr-images.yml` builds four canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic and flounder:xfce, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for cosmic. The check is not required.
+`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required.
 
 `tuna-pr-images.yml` skips a draft pull request. It starts when you mark the draft ready. The selector (`.github/scripts/tuna-pr-build-inputs.sh`) also selects no cell when no pull-request build reads the changed file:
 

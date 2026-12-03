@@ -12,11 +12,13 @@ permissions:
 #    Nightlies are nominal 02:20-11:20 and so land before ~21:00 UTC, which
 #    also keeps a run on the UTC day its `weekly_day` test reads.
 # 2. NIGHTLY ONLY WHAT MOVES. A daily-cron variant builds its base and desktop
-#    flavors every night and its `weekly_flavors` (hwe, nvidia, cachyos, asahi,
-#    x13s, t2: images that follow the kernel/driver, not the package set) plus
-#    its live ISOs once a week, on `weekly_day` (tunaos.toml). Dispatches and
-#    PRs are never thinned. gurnard, guppy, flounder-sid and hummingbird are
-#    small or rolling-experimental, so their whole cron is weekly.
+#    flavors every night and its `weekly_flavors` (hwe, nvidia, cachyos, asahi:
+#    images that follow the kernel/driver, not the package set) plus its live
+#    ISOs once a week, on `weekly_day` (tunaos.toml). Dispatches and PRs are
+#    never thinned. gurnard, guppy, flounder-sid and hummingbird are small or
+#    rolling-experimental, so their whole cron is weekly. Hardware-profile
+#    flavors (x13s, t2) are on no schedule: Promote of their parent
+#    dispatches them (scripts/dispatch-hardware-overlays.sh).
 # 3. SPREAD THE WEEKLY DAYS. Weekly days are balanced by measured weekly job
 #    minutes (bonito 7.2k, albacore 7.4k, yellowfin 6.2k, bonito-rawhide 4.8k,
 #    skipjack 4.8k, marlin 3.6k) and Monday stays clear for the weekly boot
@@ -33,6 +35,7 @@ permissions:
 # Weekly cron (weekday before the time, UTC):
 #   Tue 06:20 guppy(5)      Wed 04:20 gurnard(3)   Thu 11:50 flounder-sid(8)
 #   Fri 22:20 hummingbird(4)  (after the day's package publish)
+#   Sat 01:20 wahoo(5)      Sun 01:50 stingray(5)  (experimental, weekly)
 # Weekly day of each daily variant's weekly_flavors and ISOs (tunaos.toml):
 #   Tue bonito  Wed albacore  Thu yellowfin  Fri bonito-rawhide, grouper
 #   Sat skipjack, flounder  Sun marlin
@@ -50,10 +53,8 @@ on:
         type: string
       publish-isos:
         description: >-
-          Upload built ISOs to R2 even when this run was not triggered by the
-          nightly schedule. Scheduled runs always publish; leave this false for
-          test builds so a dispatch does not pay to store an ISO nobody asked
-          for.
+          Upload built ISOs to R2. Nothing sets this on a schedule: users build
+          ISOs on demand from GHCR images (browser builder, Media Writer).
         required: false
         type: boolean
         default: false
@@ -171,6 +172,7 @@ jobs:
           FILTER_VARIANT: ${{ inputs.variant || 'all' }}
           FILTER_FLAVOR: ${{ inputs.flavor || 'all' }}
           EVENT_NAME: ${{ github.event_name }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         run: |
           # Flatten config into one entry per {variant, flavor}, applying filters.
           #
@@ -210,6 +212,17 @@ jobs:
           # security gap; the nightly gnome/kde/... images stay the freshness
           # guarantee. A variant with no weekly_day, a dispatch and a PR build
           # everything, as before.
+          #
+          # Hardware-profile flavors (`hardware = "<id>"`, e.g. gnome-x13s) are
+          # the promoted parent plus one profile, so they are built only when a
+          # dispatch names them: Promote of the parent issues that dispatch
+          # (scripts/dispatch-hardware-overlays.sh), and the overlay chains on
+          # the parent tag Promote just wrote. Built from a schedule or `all`
+          # they would chain on an unpromoted -candidate parent, or lag the
+          # parent by up to a week. Those promotion dispatches come from
+          # github-actions[bot] after every nightly, so a hardware flavor's ISO
+          # still builds only on the variant's weekly_day for them; a person's
+          # dispatch builds it any day.
           DOW="$(date -u +%u)"
           FULL_MATRIX=$(jq -c --arg event "${EVENT_NAME}" --argjson dow "${DOW}" '
             .variants[]
@@ -217,9 +230,12 @@ jobs:
             | . as $v
             | (if $event == "schedule" and ($v.weekly_day // 0) != 0
                then $v.weekly_day == $dow else true end) as $weekly_today
+            | ($event == "workflow_dispatch" and (env.TRIGGERING_ACTOR // "") == "github-actions[bot]"
+               and ($v.weekly_day // 0) != 0 and $v.weekly_day != $dow) as $bot_off_day
             | .flavors[]
             | select(env.FILTER_FLAVOR == "all" or .id == env.FILTER_FLAVOR)
             | select(.build_image // false)
+            | select((.hardware // "") == "" or .id == env.FILTER_FLAVOR)
             | select($weekly_today or ((.id as $fid | ($v.weekly_flavors // []) | any(. == $fid)) | not))
             | select($event != "pull_request" or .id == "gnome" or .id == "tuna")
             | {
@@ -235,9 +251,10 @@ jobs:
                                  | map({platform: ., safeplatform: (gsub("/"; "-"))}) | tostring),
                 flavor:        .id,
                 stage:         (if $event == "pull_request" then 1 else .stage end),
-                build_iso:     ((.build_iso  // false) and $weekly_today),
+                build_iso:     ((.build_iso  // false) and $weekly_today and (((.hardware // "") != "" and $bot_off_day) | not)),
                 build_qcow2:   (.build_qcow2 // false),
-                promotion_hold: (.promotion_hold // false)
+                promotion_hold: (.promotion_hold // false),
+                hardware:      (.hardware // "")
               }
           ' "$CONFIG_JSON" | jq -c -s '.')
 
@@ -256,7 +273,8 @@ jobs:
                 platforms:     .platforms,
                 platforms_json: .platforms_json,
                 base_image:    .base_image,
-                promotion_hold: .promotion_hold
+                promotion_hold: .promotion_hold,
+                hardware:      .hardware
               })
             }'
           }
@@ -348,6 +366,7 @@ jobs:
       default-tag: ${{ matrix.published_tag }}
       publish: ${{ github.event_name != 'pull_request' }}
       promote: ${{ !matrix.promotion_hold }}
+      hardware-profile: ${{ matrix.hardware }}
       sbom: ${{ github.event_name != 'pull_request' }}
       pr-boot-verify: ${{ inputs.pr-boot-verify }}
     secrets:
@@ -407,6 +426,7 @@ jobs:
       default-tag: ${{ matrix.published_tag }}
       publish: true
       promote: ${{ !matrix.promotion_hold }}
+      hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
@@ -452,6 +472,7 @@ jobs:
       default-tag: ${{ matrix.published_tag }}
       publish: true
       promote: ${{ !matrix.promotion_hold }}
+      hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
@@ -491,6 +512,7 @@ jobs:
       default-tag: ${{ matrix.published_tag }}
       publish: true
       promote: ${{ !matrix.promotion_hold }}
+      hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
@@ -541,7 +563,7 @@ jobs:
       # target outside the reviewed browser-builder cutover. The generated
       # matrix sets r2_cutover only for an exact variant/flavor/platform match;
       # an absent policy row therefore restores the prebuilt path.
-      upload-r2: ${{ (github.event_name == 'schedule' || inputs.publish-isos) && !matrix.r2_cutover }}
+      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
@@ -579,7 +601,7 @@ jobs:
       build-iso: ${{ matrix.build_iso }}
       # Exact-target cutover prevents scheduled and manual publication from
       # overwriting the retained R2 ISO and sidecars.
-      upload-r2: ${{ (github.event_name == 'schedule' || inputs.publish-isos) && !matrix.r2_cutover }}
+      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
@@ -615,7 +637,7 @@ jobs:
       build-iso: ${{ matrix.build_iso }}
       # Exact-target cutover prevents scheduled and manual publication from
       # overwriting the retained R2 ISO and sidecars.
-      upload-r2: ${{ (github.event_name == 'schedule' || inputs.publish-isos) && !matrix.r2_cutover }}
+      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.

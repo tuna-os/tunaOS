@@ -126,7 +126,16 @@ EOF
 # Containerfile.debian's own overlay-adjacent dracut call; compression and
 # the bootc/composefs module set come from the persisted
 # dracut.conf.d/30-bootc-container-build.conf the base image already wrote.
+# Reselect the variant's splash before dracut packs it (tunaOS#5319). The
+# parent image may carry the generic default.plymouth link that its
+# system_files copy laid down after the base initramfs was built.
+/run/context/build_scripts/plymouth-set-theme.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" ||
+	echo "WARNING: plymouth-set-theme.sh failed; verify-plymouth-initramfs.sh decides" >&2
 dracut --force --no-hostonly --reproducible --tmpdir /boot \
 	"/usr/lib/modules/${KVER}/initramfs.img" "${KVER}"
+# The rebuilt initramfs ships: it must still carry the variant's own splash.
+/run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+	"${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" "/usr/lib/modules/${KVER}/initramfs.img"
+/run/context/build_scripts/checks/verify-initrd-hostname.sh "/usr/lib/modules/${KVER}/initramfs.img"
 
 pacman -Scc --noconfirm || true
