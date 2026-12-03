@@ -92,7 +92,10 @@ with `workflow_call`, at a pinned commit. The call names the cell, the same
 commit as `tunaos_ref`, and the registry path for the installer image.
 
 The baseline for stage 6 is the digest of the `installer_tag` image. Stage 7
-needs a `candidate` digest from the caller; with none, it stays a marker.
+switches to the `candidate` digest of the caller. With no `candidate`, it
+switches to the newest `nightly-YYYYMMDD` tag that is not the baseline
+(`scripts/installer-e2e/sibling_candidate.py`, #5378). With no such tag, it
+stays a marker.
 
 The cell has `secure_boot = "tunaos-key"`. The step that stages shim and the
 key bundle on the medium is in tuna-os/tunaOS#4958. The harness has no Secure
@@ -154,7 +157,7 @@ silent: the table below says `unproven` or names the issue.
 |---|---|---|
 | Stages 1 to 5 (live boot, pages, install, recovery key, first boot) | The same stages, USB and CD, on `image-installer.yml` with the cell `<id>:<desktop>`. A person reads the pictures. | Athens: the same, once it has a cell. Ubuntu Core Desktop: a disk image has no installer medium, so its analogue is the first boot of the built image (open: #5130). |
 | Stage 6 | `bootc status` names the booted digest. | The update status of the image, such as `updatectl` or `snap changes`. Record it. |
-| Stage 7 | Switch to a second published digest, then roll back to the baseline with `bootc rollback`. The caller passes the digest as `candidate`; it must differ from the baseline and pull anonymously. The status table records both digests and the run id. With one digest, write `todo: needs 2 digests` (#5128). | The real A/B or `snap revert` rollback of the image, or the same `todo`. Ubuntu Core Desktop: refresh the snap to a second revision (`snap refresh --revision=<rev>`), then `snap revert <snap>`. Record both revisions from `snap list --all`, the `snap changes` ids and the run id. |
+| Stage 7 | Switch to a second published digest, then roll back to the baseline with `bootc rollback`. The caller passes the digest as `candidate`, or the workflow takes the newest other `nightly-YYYYMMDD` tag (#5378). It must differ from the baseline and pull anonymously. The status table records both digests and the run id. With one digest, write `todo: needs 2 digests` (#5128). | The real A/B or `snap revert` rollback of the image, or the same `todo`. Ubuntu Core Desktop: refresh the snap to a second revision (`snap refresh --revision=<rev>`), then `snap revert <snap>`. Record both revisions from `snap list --all`, the `snap changes` ids and the run id. |
 | Signature | An anonymous pull, then `cosign verify` against the workflow identity (#5125). Run `scripts/verify-sibling-signature.sh`: it checks each published sibling against the workflow of its record. Record the run id or the date. | Athens: the same once published. Ubuntu Core Desktop: a scheme for disk images (#5130). |
 | Public image | Anonymous pull of `installer_tag` works. Only the owner sets visibility. | Athens: none today (#5129). |
 | Security module | Stage 6 records the module of the image and its mode in the `mac` field of its result (#5126). The expected value is `Enforcing` for the module that the image ships: SELinux or AppArmor. An image with neither records `none`, and its status row says so. No sibling run has the field yet: the run id goes here when one does. | The same rule, in the same `mac` field (#5126). Same: no run id yet. |
