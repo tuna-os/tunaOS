@@ -103,7 +103,7 @@ def drawn_tree(root, fork):
     walls.mkdir(parents=True)
     for name in [*fork["variants"], "tunaos-default"]:
         (walls / f"{name}.jpg").write_bytes(b"\xff\xd8\xff\xe0 jpeg")
-    for theme in {v["branding"]["plymouth"] for v in fork["variants"].values()} | {fork["defaults"]["branding"]["plymouth"]}:
+    for theme in {config.variant_branding(fork, name)["plymouth"] for name in fork["variants"]} | {fork["defaults"]["branding"]["plymouth"]}:
         theme_files(themes, theme)
     return walls, themes
 

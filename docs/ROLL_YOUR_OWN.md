@@ -387,9 +387,8 @@ codename = "Wile E"       # os-release VERSION_CODENAME
 branding = { accent = "#E87D0D", gnome_accent = "orange", base = "AlmaLinux Kitten", homage = "Acme orange", plymouth = "acmeos" }
 ```
 
-Edit every variant you keep, not only one. A variant that you do not edit keeps
-its TunaOS accent, codename and boot splash. For example, `albacore` keeps
-the `tunaos` splash when you change only `[defaults.branding]`.
+A variant that you do not edit keeps its TunaOS accent and codename. A variant
+whose `branding` has no `plymouth` uses the splash in `[defaults.branding]`.
 
 Then regenerate the files every image build reads, and commit them with
 `tunaos.toml`:
@@ -441,7 +440,7 @@ and edit the descriptor. The descriptor still names the folder you copied:
 ```bash
 cd system_files/usr/share/plymouth/themes
 cp -r tunaos acmeos && mv acmeos/tunaos.plymouth acmeos/acmeos.plymouth && mv acmeos/tunaos.script acmeos/acmeos.script
-# In acmeos.plymouth set Name, Description, ImageDir=/usr/share/plymouth/themes/acmeos
+# In acmeos.plymouth set ImageDir=/usr/share/plymouth/themes/acmeos
 # and ScriptFile=/usr/share/plymouth/themes/acmeos/acmeos.script
 ```
 
@@ -469,10 +468,11 @@ at its own remote must publish those apps there or remove the declarations. A fo
 with an empty `remote_url` must remove them. The validation of the config refuses
 them in that case.
 
-The ISO Builder page and the ISO file names have their own brand keys, in
-`[iso_builder.brand]`, `[iso_builder.presentation]` and `[iso_builder.output]`
-(`name`, `homepage_url`, `headline`, `volume_label`, `filename_prefix`).
-`[project]` does not set them. Set them too, then run `generate-all`.
+The ISO Builder page and the ISO file names take their brand from `[project]`
+and `[defaults.branding] support`. To use a different value, set the key in
+`[iso_builder.brand]`, `[iso_builder.presentation]` or `[iso_builder.output]`
+(`name`, `homepage_url`, `documentation_url`, `support_url`, `headline`,
+`volume_label`, `filename_prefix`).
 
 For GNOME defaults, create a gschema override:
 

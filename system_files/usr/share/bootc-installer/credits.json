@@ -1,25 +1,25 @@
 {
   "header": {
-    "title": "TunaOS",
+    "title": "@TUNAOS_PROJECT_NAME@",
     "subtitle": "An immutable, container-native Linux for workstations.",
     "quote": "Every image here is somebody else's work, rebuilt.",
-    "quote_author": "TunaOS"
+    "quote_author": "@TUNAOS_PROJECT_NAME@"
   },
   "sections": [
     {
-      "title": "TunaOS",
-      "subtitle": "Maintained at github.com/tuna-os",
+      "title": "@TUNAOS_PROJECT_NAME@",
+      "subtitle": "Maintained at @TUNAOS_HOME_URL@",
       "members": [
         {
           "handle": "hanthor",
           "title": "Maintainer",
-          "nickname": "tuna-os"
+          "nickname": "@TUNAOS_PROJECT_NAME@"
         }
       ]
     },
     {
       "title": "Built On",
-      "subtitle": "Projects TunaOS depends on and does not claim credit for",
+      "subtitle": "Projects @TUNAOS_PROJECT_NAME@ depends on and does not claim credit for",
       "members": [
         {
           "handle": "projectbluefin/bootc-installer",
@@ -42,6 +42,6 @@
   "footer": {
     "quote": "Thanks to everyone whose work this is standing on.",
     "quote_author": "",
-    "closing": "github.com/tuna-os"
+    "closing": "@TUNAOS_HOME_URL@"
   }
 }
