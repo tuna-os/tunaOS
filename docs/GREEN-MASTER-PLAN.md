@@ -426,6 +426,12 @@ No known variant-specific blocker.
 | base | not yet proven | run `build-stingray.yml` once after merge to prove base and get arm64 evidence |
 | tuna | declared; needs tuna-desktop published to tideforge/ubuntu-rolling | dispatch `build-stingray.yml` with `flavor: tuna` after the first ubuntu-rolling publish, then boot it under Corral |
 
+### wolffish (Wolfi, `wolfi-base`, experimental) — dispatch-only
+| area | state | action |
+|---|---|---|
+| base | builds on punjab against a local copy of the tunaos-packages `wolfi/` repository; not run in CI | publish `wolfi-publish.yml` with the owner's OK, pin `wolfi-packages`, then dispatch `build-wolffish.yml` with `flavor: base` (#5347) |
+| desktops | no flavor yet | one sub-issue per desktop under #5345 |
+
 ### marlin (Arch) — 16/16 build, gates regressed
 | area | state | action |
 |---|---|---|
