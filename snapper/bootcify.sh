@@ -193,6 +193,14 @@ grep -i -E 'autologin|initialsetup' /etc/gdm3/custom.conf 2>/dev/null || true
 if [ "$VARIANT" = gate ]; then
 	mkdir -p /etc/systemd/system/timers.target.wants
 	ln -sf /usr/lib/systemd/system/snapper-report.timer /etc/systemd/system/timers.target.wants/snapper-report.timer
+	# The lifecycle test (snapper/ci.sh lifecycle) drives the VM over SSH
+	# as `gate` and pulls the next image from a plain-HTTP registry on the
+	# runner (10.0.2.2 from inside QEMU user networking).
+	mkdir -p /etc/sudoers.d /etc/containers/registries.conf.d
+	echo 'gate ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/90-snapper-gate
+	chmod 0440 /etc/sudoers.d/90-snapper-gate
+	printf '[[registry]]\nlocation = "10.0.2.2:5000"\ninsecure = true\n' \
+		>/etc/containers/registries.conf.d/90-snapper-lifecycle.conf
 else
 	rm -f /usr/libexec/snapper-report /usr/lib/systemd/system/snapper-report.service \
 		/usr/lib/systemd/system/snapper-report.timer
@@ -208,6 +216,19 @@ ln -sf /usr/lib/systemd/system/snap.mount /etc/systemd/system/local-fs.target.wa
 ln -sf '/usr/lib/systemd/system/usr-share-polkit\x2d1-actions.mount' '/etc/systemd/system/local-fs.target.wants/usr-share-polkit\x2d1-actions.mount'
 ls -la /etc/systemd/system/display-manager.service /usr/lib/systemd/system/display-manager.service 2>&1 || true
 find /usr/lib/systemd/system -maxdepth 1 \( -name '*core*' -o -name '*writable*' -o -name '*seed*' -o -name 'gdm*' -o -name 'sddm*' \) | sort
+
+# bootc reads the container signature policy before it pulls an update.
+# The base has none; this is the default policy of containers-common.
+if [ ! -e /etc/containers/policy.json ]; then
+	mkdir -p /etc/containers
+	printf '{\n  "default": [{"type": "insecureAcceptAnything"}],\n  "transports": {"docker-daemon": {"": [{"type": "insecureAcceptAnything"}]}}\n}\n' \
+		>/etc/containers/policy.json
+fi
+# The generation the lifecycle test reads: "base" here; the next image of
+# the test writes "next".
+mkdir -p /usr/share/snapper
+echo base >/usr/share/snapper/generation
+ls -la /usr/lib/systemd/system/ssh* /etc/systemd/system/*/ssh* 2>&1 | head -10 || true
 
 rm -f /etc/machine-id
 : >/etc/machine-id

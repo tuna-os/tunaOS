@@ -831,6 +831,98 @@ def start_swtpm(work, name):
     return proc, str(sock)
 
 
+# Stage 7 runs `bootc switch` as a unit of its own in the guest and asks for
+# its progress over short SSH calls (tunaOS#5390). One SSH call that waited
+# for the whole switch got no answer for 2400 s on brussels:xfce (run
+# 47129219542) and left no output: no line of bootc, no journal, no sign of
+# whether the pull moved, the guest was starved or SSH died.
+SWITCH_UNIT = "e2e-bootc-switch"
+SWITCH_LOG = "/var/log/e2e-bootc-switch.log"
+SWITCH_RC = "/run/e2e-bootc-switch.rc"
+SWITCH_BUDGET = 2400
+SWITCH_POLL = 60
+# The guest journal goes on to the serial port (the installed system has no
+# serial console of its own), so serial-<boot>-installed.log keeps the last
+# lines of the guest when SSH stops answering.
+SERIAL_JOURNAL = (
+    "systemctl is-active -q e2e-serial-journal || "
+    "systemd-run --unit=e2e-serial-journal --quiet /bin/sh -c "
+    "'exec journalctl -f -n 20 -o short-monotonic > /dev/ttyS0'"
+)
+# One line per poll: exit code (empty while bootc runs), boot id, bytes in
+# on the network, size of the composefs repository, load and free memory,
+# and the last line bootc wrote.
+SWITCH_SAMPLE = (
+    f"printf 'rc=%s boot=%s rx_MiB=%s repo_MiB=%s load=%s avail_MiB=%s last=%s\\n' "
+    f'"$(cat {SWITCH_RC} 2>/dev/null)" "$(cut -c1-8 /proc/sys/kernel/random/boot_id)" '
+    "\"$(awk -F'[: ]+' '$2 !~ /^lo$/ && NR > 2 {s += $3} END {print int(s / 1048576)}' /proc/net/dev)\" "
+    '"$(du -sxm /sysroot/composefs 2>/dev/null | cut -f1)" "$(cut -d" " -f1-3 /proc/loadavg)" '
+    "\"$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)\" "
+    f'"$(tail -c 300 {SWITCH_LOG} 2>/dev/null | tr -d "\\r" | tail -n 1)"'
+)
+SWITCH_DIAGNOSTICS = (
+    f"echo '--- switch unit'; systemctl status {SWITCH_UNIT} --no-pager -l 2>&1 | head -n 20; "
+    f"echo '--- switch output'; tail -n 80 {SWITCH_LOG} 2>&1; "
+    "echo '--- bootc journal'; "
+    f"journalctl -b --no-pager -o short-monotonic -u 'bootc*' -u {SWITCH_UNIT} 2>&1 | tail -n 120; "
+    "echo '--- bootc processes'; for p in $(pgrep -x 'bootc|skopeo'); do "
+    "echo \"pid $p: $(tr '\\0' ' ' < /proc/$p/cmdline)\"; grep -E '^(State|Threads|VmRSS)' /proc/$p/status; "
+    "cat /proc/$p/wchan 2>/dev/null; echo; cat /proc/$p/stack 2>/dev/null | head -n 12; done; "
+    "echo '--- top'; ps -eo pid,stat,etime,pcpu,rss,wchan:24,args --sort=-pcpu 2>&1 | head -n 20; "
+    "echo '--- memory and pressure'; free -m; cat /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; "
+    "echo '--- disk'; df -h / /sysroot /var 2>&1; du -sxm /sysroot/composefs/* 2>&1 | tail -n 10; "
+    "echo '--- kernel'; dmesg 2>&1 | grep -iE 'oom|blocked for more|hung_task|segfault|i/o error|ext4|erofs|overlay' | tail -n 30; "
+    "echo '--- network'; ip -br addr 2>&1; cat /proc/net/dev; "
+    "command -v curl >/dev/null && timeout 30 curl -s -o /dev/null -w 'ghcr.io %{http_code} in %{time_total}s\\n' https://ghcr.io/v2/; "
+    "echo '--- journal tail'; journalctl -b --no-pager -o short-monotonic -n 60 2>&1; true"
+)
+
+
+def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, clock=time.monotonic, sleep=time.sleep):
+    """Run `bootc switch TARGET` in the guest as a unit and follow it.
+
+    root(command, timeout) runs a command as root over SSH and returns (rc,
+    output); it returns (1, "no answer") when SSH times out. Returns a dict:
+    rc (the exit code of bootc, or None when it did not end in BUDGET
+    seconds), output (its last lines), samples (one line per poll, with the
+    seconds since the start) and, when the switch did not succeed,
+    diagnostics (the bootc journal, processes, memory, disk, kernel and
+    network state of the guest)."""
+    # The reference goes inside a quoted shell word: allow no quote in it.
+    if not re.fullmatch(r"[\w./:@+-]+", target):
+        raise DriverError(f"not an image reference: {target!r}")
+    start = (
+        f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
+        f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info "
+        f"-p StandardOutput=append:{SWITCH_LOG} -p StandardError=append:{SWITCH_LOG} "
+        # No "$" here: systemd expands variables in the command of a unit.
+        f"/bin/sh -c 'if bootc switch {target}; then echo 0; else echo 1; fi > {SWITCH_RC}'"
+        " 2>&1"
+    )
+    result = {"rc": None, "output": "", "samples": []}
+    begin = clock()
+    rc, out = root(start, timeout=60)
+    if rc != 0:
+        result["output"] = f"the switch unit did not start: {out[-500:]}"
+    else:
+        while clock() - begin < budget:
+            sleep(poll)
+            code, line = root(SWITCH_SAMPLE, timeout=60)
+            elapsed = int(clock() - begin)
+            line = line.strip() if code == 0 else "no answer"
+            result["samples"].append(f"t={elapsed}s {line}")
+            match = re.match(r"rc=(\d+) ", line)
+            if match:
+                result["rc"] = int(match.group(1))
+                break
+        _, tail = root(f"tail -n 20 {SWITCH_LOG}", timeout=60)
+        result["output"] = tail
+    if result["rc"] != 0:
+        _, diagnostics = root(SWITCH_DIAGNOSTICS, timeout=180)
+        result["diagnostics"] = diagnostics
+    return result
+
+
 def bootc_digest(status_json):
     """Booted image digest from `bootc status --format=json` output."""
     try:
@@ -1453,9 +1545,15 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             if got != want and not ref.endswith("@" + want):
                 raise DriverError(f"booted {got} ({ref}), expected {want}")
 
-        rc, log = root(f"bootc switch {target} 2>&1 | tail -20; exit ${{PIPESTATUS[0]}}", timeout=2400)
-        if rc != 0:
-            raise DriverError(f"bootc switch failed: {log[-1500:]}")
+        switch = watched_bootc_switch(root, target)
+        record["switch-samples"] = switch["samples"]
+        record["switch-output"] = switch["output"][-3000:]
+        if "diagnostics" in switch:
+            record["switch-diagnostics"] = switch["diagnostics"][-12000:]
+        if switch["rc"] is None:
+            raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
+        if switch["rc"] != 0:
+            raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
         reboot_to(args.candidate)
         if settled_shot(shot, "7-switch")[1]:
             raise DriverError("7-switch: the screen of the candidate is blank")
@@ -1535,10 +1633,17 @@ def login_diagnostics(args):
 # brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
 # (tester's installed session was GNOME's, the tour dialog showing): an XFCE
 # cell needs the XFCE panel.
+# sailfin:cosmic run 47052226564 passed stage 6 with only the wallpaper on the
+# screen (usb-6-desktop-status.png): no top panel, no dock. cosmic-panel draws
+# both (yellowfin:cosmic of the same run: "Workspaces", "Applications", the
+# clock and the dock).
 SHELL_PROCESSES = {
     "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
     "xfce": ("xfce4-panel",),
     "xfce-nvidia": ("xfce4-panel",),
+    "cosmic": ("cosmic-panel",),
+    "cosmic-hwe": ("cosmic-panel",),
+    "cosmic-nvidia": ("cosmic-panel",),
 }
 
 # What the user's session says when its shell did not start.
@@ -3089,6 +3194,28 @@ def log_in_at_greeter(args, shot, qmp, png, stale):
         print(f"login: {exc}", file=sys.stderr)
 
 
+# The middle of the screen, where the DMS greeter draws its card and its user
+# list: (left, top, width, height). On a busy wallpaper a read of the whole
+# screen is noise: albacore:niri and bonito-rawhide:niri (run 47052226564,
+# usb-5-greeter.png) read "4 © Cy Ls ..." and no "Select user...", and the
+# contrast read (FORM_FILTER) read no more. A read of this part finds it on
+# all four greeter pictures of both cells (tunaOS#5380).
+GREETER_CARD = (SCREEN_W // 4, SCREEN_H * 3 // 8, SCREEN_W // 2, SCREEN_H // 2)
+
+
+def greeter_word(png, match):
+    """The first OCR word of the picture for which match(words, i) is true, or None.
+
+    A read of the whole screen first, then of GREETER_CARD.
+    """
+    for region in (None, GREETER_CARD):
+        found = ocr_fallback.words(png) if region is None else ocr_fallback.words(png, region=region)
+        hit = match(found)
+        if hit is not None:
+            return hit
+    return None
+
+
 def pick_greeter_user(shot, qmp, png):
     """Choose the installed account on a greeter that opens on "Select user..." (DMS, niri).
 
@@ -3098,7 +3225,7 @@ def pick_greeter_user(shot, qmp, png):
     """
     if png is None or not ocr_fallback.ocr_available():
         return
-    at = ocr_fallback.label_at(ocr_fallback.words(png), "Select", "user...")
+    at = greeter_word(png, lambda found: ocr_fallback.label_at(found, "Select", "user..."))
     if at is None:
         return
     qmp.run(*click_at(at[1] + 40, at[0], SCREEN_W, SCREEN_H))
@@ -3106,7 +3233,7 @@ def pick_greeter_user(shot, qmp, png):
     menu = shot("5-greeter-users")
     if menu is None:
         return
-    user = next((w for w in ocr_fallback.words(menu) if w[0] == E2E_USER), None)
+    user = greeter_word(menu, lambda found: next((w for w in found if w[0] == E2E_USER), None))
     if user is None:
         return
     qmp.run(*click_at(user[1] + user[3] // 2, user[2] + user[4] // 2, SCREEN_W, SCREEN_H))
