@@ -18,8 +18,24 @@ let
   root = "${cfg.payload}/root";
   initrdSystemd = config.boot.initrd.systemd.package;
   # tunaOS's 90medium-sr0 dracut module, ported to the NixOS initrd below.
-  sr0Dir = "${cfg.tunaos}/installer-medium/live/usr/lib/dracut/modules.d/90medium-sr0";
+  sr0Dir = "${cfg.source}/installer-medium/live/usr/lib/dracut/modules.d/90medium-sr0";
   sr0Script = pkgs.writeShellScript "medium-sr0" (builtins.readFile "${sr0Dir}/medium-sr0.sh");
+  # The medium's own identifiers, read from installer-medium rather than
+  # written here: the kernel argument of a live boot (the condition of its
+  # units) and the frontend's autostart entry (live-session.sh ls_entry).
+  liveArg =
+    builtins.head (
+      builtins.match ".*ConditionKernelCommandLine=([^[:space:]]+).*" (
+        builtins.readFile "${sr0Dir}/medium-sr0@.service"
+      )
+    );
+  autostart =
+    builtins.head (
+      builtins.match ".*ls_entry=/etc/(xdg/autostart/[^[:space:]]+\\.desktop).*" (
+        builtins.readFile "${cfg.source}/installer-medium/frontends/live-session.sh"
+      )
+    );
+  brandName = config.icefish.brand.name;
 in
 {
   options.icefish.medium.payload = lib.mkOption {
@@ -28,10 +44,10 @@ in
     description = "The medium payload of this flavor's desktop (pkgs/medium-payload.nix), or null for none.";
   };
 
-  options.icefish.medium.tunaos = lib.mkOption {
+  options.icefish.medium.source = lib.mkOption {
     type = lib.types.nullOr lib.types.path;
     default = null;
-    description = "The pinned tunaOS source the payload comes from (for the initrd's medium-sr0 module).";
+    description = "The installer-medium source the payload comes from (for the initrd's medium-sr0 module and the medium's identifiers).";
   };
 
   config = lib.mkIf (cfg.payload != null) {
@@ -95,11 +111,14 @@ in
       "d /usr/lib 0755 root root -"
       "L+ /usr/lib/medium-live - - - - ${root}/usr/lib/medium-live"
       "L+ /usr/share/medium-live - - - - ${root}/usr/share/medium-live"
+      # NixOS has no /etc/sudoers.d, and medium-live-setup stopped writing its
+      # rule there: "/etc/sudoers.d/medium-live: No such file or directory"
+      # (tunaOS run 47010241407).
+      "d /etc/sudoers.d 0750 root root -"
     ];
 
     # The installer's autostart entry (frontends/lib.sh fe_autostart).
-    environment.etc."xdg/autostart/org.tunaos.installer-live.desktop".source =
-      "${root}/etc/xdg/autostart/org.tunaos.installer-live.desktop";
+    environment.etc.${autostart}.source = "${root}/etc/${autostart}";
 
     # medium-live-setup turns on autologin in /etc/gdm/custom.conf and grants
     # the live user sudo in /etc/sudoers.d: both must be writable files that
@@ -110,7 +129,7 @@ in
     '';
 
     # The first account comes from the installer frontend on a medium.
-    systemd.services.icefish-firstboot.unitConfig.ConditionKernelCommandLine = "!tunaos.live";
+    systemd.services."${config.icefish.brand.id}-firstboot".unitConfig.ConditionKernelCommandLine = "!${liveArg}";
 
     # tunaOS's 90medium-sr0 module: Linux scans no partitions on an sr
     # device, so on a CD boot the root named by the live entry never shows
@@ -118,6 +137,11 @@ in
     # the CD boot stopped with "Dependency failed for /sysroot" (tunaOS run
     # 46972615598). The script needs losetup (util-linux) and udevadm.
     boot.initrd.services.udev.rules = builtins.readFile "${sr0Dir}/61-medium-sr0.rules";
+    # losetup needs the loop driver; without it the attach stopped with
+    # "losetup: /dev/sr0: failed to set up loop device: No such file or
+    # directory" and the CD boot timed out on the root (tunaOS run
+    # 47010241407, CD lane).
+    boot.initrd.kernelModules = [ "loop" ];
 
     # medium-live-root.service of the payload, in the NixOS initrd: with
     # tunaos.live, a tmpfs overlay over /sysroot before bootc-root-setup
@@ -132,10 +156,10 @@ in
         sr0Script
       ];
       services."medium-sr0@" = {
-        description = "TunaOS live: partitions of the disc in %I";
+        description = "${brandName} live: partitions of the disc in %I";
         unitConfig = {
           DefaultDependencies = false;
-          ConditionKernelCommandLine = "tunaos.live";
+          ConditionKernelCommandLine = liveArg;
           ConditionPathExists = "/etc/initrd-release";
         };
         serviceConfig = {
@@ -145,10 +169,10 @@ in
         };
       };
       services.medium-live-root = {
-        description = "TunaOS live: tmpfs overlay over the medium root";
+        description = "${brandName} live: tmpfs overlay over the medium root";
         unitConfig = {
           DefaultDependencies = false;
-          ConditionKernelCommandLine = "tunaos.live";
+          ConditionKernelCommandLine = liveArg;
           ConditionPathExists = "/etc/initrd-release";
         };
         requires = [ "sysroot.mount" ];

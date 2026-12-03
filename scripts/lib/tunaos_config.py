@@ -187,11 +187,8 @@ def identifier(value, path):
         raise ConfigError(f"{path}: expected lowercase identifier")
 
 
-def check_branding_row(branding, where):
-    """Validate the branding row of a variant, or of a sibling image built from config (Snapper).
-
-    plymouth is optional: without it the row inherits [defaults.branding] plymouth.
-    """
+def branding_row(branding, where):
+    """A `branding` row: accent, gnome_accent, base, homage and plymouth."""
     table(branding, VARIANT_BRANDING, VARIANT_BRANDING_REQUIRED, where)
     if not isinstance(branding['accent'], str) or not ACCENT.fullmatch(branding['accent']):
         raise ConfigError(f'{where}.accent: expected #RRGGBB in uppercase hex')
@@ -579,7 +576,7 @@ def validate(config):
         if 'codename' in variant and (not isinstance(variant['codename'], str) or not DISPLAY_TEXT.fullmatch(variant['codename'])):
             raise ConfigError(f'{where}.codename: expected plain words (letters, digits, spaces, .,()+_-)')
         if 'branding' in variant:
-            check_branding_row(variant['branding'], where + '.branding')
+            branding_row(variant['branding'], where + '.branding')
         if 'packages' in variant:
             package_delta(variant['packages'], where + '.packages')
         if 'experimental' in variant and type(variant['experimental']) is not bool:
@@ -681,10 +678,10 @@ def validate(config):
         if has_target and 'workflow' in sibling:
             raise ConfigError(f'{where}: local-only targets must not declare an image workflow')
         strings(sibling['desktops'], where + '.desktops')
-        # A sibling built in this repository from config (Snapper) brands its
-        # session from the same row a variant has.
         if 'branding' in sibling:
-            check_branding_row(sibling['branding'], where + '.branding')
+            # The same row as a variant's: an image that builds its own
+            # identity (Icefish's flake) reads its accent and splash here.
+            branding_row(sibling['branding'], where + '.branding')
     disk_images = config.get('disk_images', [])
     if not isinstance(disk_images, list):
         raise ConfigError('disk_images: expected list')
@@ -1113,9 +1110,6 @@ def drawn_artwork_problems(config, root=ROOT):
         wanted[f'{backgrounds.relative_to(root)}/{name}.jpg (variants.{name})'] = backgrounds / f'{name}.jpg'
         if 'plymouth' in variant['branding']:
             splashes.setdefault(variant['branding']['plymouth'], f'variants.{name}.branding.plymouth')
-    for sibling in config['sibling_images']:
-        if 'plymouth' in sibling.get('branding', {}):
-            splashes.setdefault(sibling['branding']['plymouth'], f"sibling_images.{sibling['id']}.branding.plymouth")
     for theme, owner in splashes.items():
         for suffix in ('plymouth', 'script'):
             wanted[f'{themes.relative_to(root)}/{theme}/{theme}.{suffix} ({owner})'] = themes / theme / f'{theme}.{suffix}'

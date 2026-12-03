@@ -188,3 +188,34 @@ def test_a_gpu_only_dispatch_skips_the_matrix_and_never_publishes():
         assert "!inputs.gpu_only" in jobs[job]["if"], job
     push = next(s for s in jobs["niri-gpu"]["steps"] if "PUSH" in (s.get("env") or {}))["env"]["PUSH"]
     assert "!inputs.gpu_only" in push
+
+
+# ── the brand comes from tunaos.toml ───────────────────────────────────────
+
+
+BRAND_LITERAL = re.compile(r"TunaOS|tunaOS|tunaos\.org|Icefish|\"icefish\"|tuna-os/")
+
+
+@pytest.mark.parametrize("module", sorted((ROOT / "icefish/modules").rglob("*.nix")), ids=lambda p: p.name)
+def test_no_module_names_the_brand(module):
+    """Name, URLs, image and assets come from the brand option (flake.nix brandOf)."""
+    code = [line.split("#", 1)[0] for line in module.read_text().splitlines()]
+    hits = [line.strip() for line in code if BRAND_LITERAL.search(line)]
+    assert not hits, f"{module.name}: brand literal in code: {hits}"
+
+
+def test_the_brand_check_changes_the_project_and_the_image():
+    flake = FLAKE.read_text()
+    check = flake[flake.index("brand-follows-config ="):]
+    check = check[:check.index("pkgs.runCommand")]
+    for field in ("project", "id = ", "image = "):
+        assert field in check
+    for fact in ("NAME", "HOME_URL", "hostname", "image-ref", "first-boot greeting"):
+        assert f'"{fact}"' in check, fact
+    assert "brand-follows-config" in str(workflow()["jobs"]["eval"]["steps"])
+
+
+def test_the_record_carries_a_branding_row():
+    branding = record()["branding"]
+    assert set(branding) == {"accent", "gnome_accent", "base", "homage", "plymouth"}
+    assert (ROOT / "system_files/usr/share/plymouth/themes" / branding["plymouth"]).is_dir()
