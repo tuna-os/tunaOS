@@ -3048,6 +3048,28 @@ def log_in_at_greeter(args, shot, qmp, png, stale):
         print(f"login: {exc}", file=sys.stderr)
 
 
+# The middle of the screen, where the DMS greeter draws its card and its user
+# list: (left, top, width, height). On a busy wallpaper a read of the whole
+# screen is noise: albacore:niri and bonito-rawhide:niri (run 47052226564,
+# usb-5-greeter.png) read "4 © Cy Ls ..." and no "Select user...", and the
+# contrast read (FORM_FILTER) read no more. A read of this part finds it on
+# all four greeter pictures of both cells (tunaOS#5380).
+GREETER_CARD = (SCREEN_W // 4, SCREEN_H * 3 // 8, SCREEN_W // 2, SCREEN_H // 2)
+
+
+def greeter_word(png, match):
+    """The first OCR word of the picture for which match(words, i) is true, or None.
+
+    A read of the whole screen first, then of GREETER_CARD.
+    """
+    for region in (None, GREETER_CARD):
+        found = ocr_fallback.words(png) if region is None else ocr_fallback.words(png, region=region)
+        hit = match(found)
+        if hit is not None:
+            return hit
+    return None
+
+
 def pick_greeter_user(shot, qmp, png):
     """Choose the installed account on a greeter that opens on "Select user..." (DMS, niri).
 
@@ -3057,7 +3079,7 @@ def pick_greeter_user(shot, qmp, png):
     """
     if png is None or not ocr_fallback.ocr_available():
         return
-    at = ocr_fallback.label_at(ocr_fallback.words(png), "Select", "user...")
+    at = greeter_word(png, lambda found: ocr_fallback.label_at(found, "Select", "user..."))
     if at is None:
         return
     qmp.run(*click_at(at[1] + 40, at[0], SCREEN_W, SCREEN_H))
@@ -3065,7 +3087,7 @@ def pick_greeter_user(shot, qmp, png):
     menu = shot("5-greeter-users")
     if menu is None:
         return
-    user = next((w for w in ocr_fallback.words(menu) if w[0] == E2E_USER), None)
+    user = greeter_word(menu, lambda found: next((w for w in found if w[0] == E2E_USER), None))
     if user is None:
         return
     qmp.run(*click_at(user[1] + user[3] // 2, user[2] + user[4] // 2, SCREEN_W, SCREEN_H))
