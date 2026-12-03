@@ -210,6 +210,20 @@ else
 	fi
 fi
 
+# ── Installer medium (dormant) ───────────────────────────────────────────────
+# The live units of installer-medium/live (Containerfile COPY), enabled as
+# Containerfile.live enables them. Each one has
+# ConditionKernelCommandLine=tunaos.live, so an installed system runs none.
+chmod 0755 /usr/libexec/medium-live-setup /usr/libexec/medium-install-post /usr/libexec/medium-install-post.d/* \
+	/usr/libexec/medium-fishermand /usr/libexec/medium-live-gdm-session /usr/libexec/medium-live-session-focus
+for pair in medium-live-setup.service:graphical.target medium-live-session-focus.service:graphical.target \
+	medium-e2e-ssh.service:multi-user.target; do
+	mkdir -p "/usr/lib/systemd/system/${pair##*:}.wants"
+	ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"
+done
+grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/system/medium-live-setup.service
+command -v python3
+
 # ── Units ────────────────────────────────────────────────────────────────────
 mkdir -p /etc/systemd/system/local-fs.target.wants /etc/systemd/system/timers.target.wants
 ln -sf /usr/lib/systemd/system/snap.mount /etc/systemd/system/local-fs.target.wants/snap.mount

@@ -75,5 +75,15 @@ done
 cat /etc/dracut.conf.d/90-snapper.conf
 
 dracut --force --no-hostonly --kver "$KVER" "$OUT/usr/lib/modules/$KVER/initramfs.img"
-lsinitrd "$OUT/usr/lib/modules/$KVER/initramfs.img" | grep -E 'bootc|initramfs-setup|erofs|overlay' || true
+lsinitrd "$OUT/usr/lib/modules/$KVER/initramfs.img" >/tmp/initrd.list
+grep -E 'bootc|initramfs-setup|erofs|overlay|medium' /tmp/initrd.list || true
+# The live boot of the installer medium needs these in the initramfs (the same
+# checks as installer-medium/Containerfile.live).
+for want in medium-live-root.service systemd-volatile-root initrd-root-fs.target.d/10-medium-bootc.conf \
+	bootc-root-setup.service.d/10-medium-live.conf medium-sr0; do
+	grep -q "$want" /tmp/initrd.list || {
+		echo "initramfs lacks $want" >&2
+		exit 1
+	}
+done
 ls -la "$OUT/usr/lib/modules/$KVER/"

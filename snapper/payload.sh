@@ -27,27 +27,35 @@ done
 
 echo "=== payload"
 cp -a /toolchain/. "$OUT/"
-# bootc pulls an update through containers-image-proxy (skopeo), and
-# `bootc switch` initialises its image store with podman (run 46978147865:
-# "Creating imgstorage: Initializing images: No such file or directory").
-# podman then wants conmon, an OCI runtime and netavark (runs 46982517986,
-# 46987253719). The base has none of them, so the payload carries every file
-# of those packages (and their helpers' configuration), not single binaries.
-PKGS="skopeo podman conmon crun netavark aardvark-dns containers-common golang-github-containers-common golang-github-containers-image"
+# Packages the base lacks, carried with their dependency closure; a file the
+# base already has is never replaced.
+# - bootc pulls an update through containers-image-proxy (skopeo), and
+#   `bootc switch` initialises its image store with podman (run 46978147865:
+#   "Creating imgstorage: Initializing images: No such file or directory");
+#   podman then wants conmon, an OCI runtime and netavark (runs 46982517986,
+#   46987253719).
+# - python3: the installer medium's live setup (medium-live-setup) is a
+#   python3 script, and the base has no python3.
+CARRY="skopeo podman conmon crun netavark aardvark-dns containers-common python3"
+closure="$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
+	--no-breaks --no-replaces --no-enhances $CARRY 2>/dev/null | grep -E '^[a-z0-9]' | sort -u)"
 EXTRA_BINS=""
-for pkg in $PKGS; do
+for pkg in $closure; do
 	dpkg -s "$pkg" >/dev/null 2>&1 || continue
+	added=0
 	while IFS= read -r f; do
-		case "$f" in /usr/share/doc/* | /usr/share/man/* | /usr/share/lintian/*) continue ;; esac
+		case "$f" in /usr/share/doc/* | /usr/share/man/* | /usr/share/lintian/* | /usr/share/info/*) continue ;; esac
 		[ -f "$f" ] || [ -L "$f" ] || continue
 		[ -d "$f" ] && continue
 		dst="$f"
-		case "$dst" in /lib/* | /bin/* | /sbin/*) dst="/usr$dst" ;; esac
+		case "$dst" in /lib/* | /bin/* | /sbin/* | /lib64/*) dst="/usr$dst" ;; esac
+		[ -e "$T$dst" ] || [ -L "$T$dst" ] || [ -e "$T$f" ] && continue
 		mkdir -p "$OUT$(dirname "$dst")"
 		cp -a "$f" "$OUT$dst"
-		if [ -x "$f" ] && head -c4 "$f" 2>/dev/null | grep -q ELF; then EXTRA_BINS="$EXTRA_BINS $f"; fi
+		added=$((added + 1))
+		if head -c4 "$f" 2>/dev/null | grep -q ELF; then EXTRA_BINS="$EXTRA_BINS $f"; fi
 	done < <(dpkg -L "$pkg")
-	echo "payload package: $pkg"
+	[ "$added" = 0 ] || echo "payload package: $pkg ($added files)"
 done
 
 # Libraries: for each ELF in the toolchain, add each needed library the

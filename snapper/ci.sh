@@ -13,6 +13,9 @@
 #   boot     the boot gate: QEMU + OVMF, fails unless the session starts
 #   lifecycle  on the gate disk: bootc switch to a next image from a local
 #            registry, reboot, check; bootc rollback, reboot, check
+#   live     on the gate disk: boot with tunaos.live (the installer medium's
+#            live boot), check the RAM overlay, the live account and its
+#            session; boot without it, check nothing persisted
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -651,6 +654,67 @@ lifecycle() {
 	trap - EXIT
 	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
 	echo "lifecycle passed: N -> switch -> N+1 -> rollback -> N" | tee -a "$EV/lifecycle.log"
+}
+
+# ── live: the installer medium's live boot of the installed disk ─────────────
+# Adds or removes `tunaos.live` on every boot entry of the disk's ESP.
+esp_kargs() {
+	local mode="$1" loop part mnt="$W/esp"
+	loop="$(sudo losetup --find --show --partscan "$W/disk.raw")"
+	sudo udevadm settle || true
+	mkdir -p "$mnt"
+	for part in "${loop}"p*; do
+		[ "$(sudo blkid -o value -s TYPE "$part" 2>/dev/null)" = vfat ] || continue
+		sudo mount "$part" "$mnt"
+		local f
+		for f in "$mnt"/loader/entries/*.conf; do
+			sudo sed -i -e 's/ tunaos\.live//g' "$f"
+			[ "$mode" = add ] && sudo sed -i -e '/^options /s/$/ tunaos.live/' "$f"
+			grep '^options' "$f"
+		done
+		sudo umount "$mnt"
+	done
+	sudo losetup -d "$loop"
+}
+
+live() {
+	: >"$EV/live.log"
+	trap 'kill "$VM" 2>/dev/null || true' EXIT
+	log "live: boot with tunaos.live"
+	esp_kargs add | tee -a "$EV/live.log"
+	vm_start live
+	sshg 'cat /proc/cmdline' | tee -a "$EV/live.log"
+	local overlay setup
+	overlay="$(sshg 'sudo journalctl -b -o cat --no-pager | grep -m1 "medium-live-root: upper"' 2>/dev/null || true)"
+	setup="$(sshg 'systemctl is-active medium-live-setup.service; systemctl status medium-live-setup.service --no-pager -n 20' 2>&1 || true)"
+	printf 'overlay: %s\nsetup:\n%s\n' "$overlay" "$setup" | tee -a "$EV/live.log"
+	local i session=""
+	for i in $(seq 1 40); do
+		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
+		[ -n "$session" ] && break
+		sleep 15
+	done
+	shot live-session
+	sshg 'id liveuser; loginctl list-sessions --no-legend; sudo touch /var/tmp/snapper-live-marker' 2>&1 | tee -a "$EV/live.log"
+	vm_stop
+	if [ -z "$overlay" ] || [ -z "$session" ]; then
+		echo "::error::live boot: overlay='${overlay:-none}' session='${session:-none}'" >&2
+		exit 1
+	fi
+	echo "live session: $session" | tee -a "$EV/live.log"
+
+	log "live: boot without tunaos.live; nothing of the live boot may persist"
+	esp_kargs remove | tee -a "$EV/live.log"
+	vm_start installed
+	local left
+	left="$(sshg 'ls /var/tmp/snapper-live-marker 2>/dev/null; id liveuser 2>/dev/null' || true)"
+	vm_stop
+	trap - EXIT
+	if [ -n "$left" ]; then
+		echo "::error::live boot wrote to the disk: $left" >&2
+		exit 1
+	fi
+	echo "live passed: RAM overlay, live session, nothing persisted" | tee -a "$EV/live.log"
 }
 
 "$@"

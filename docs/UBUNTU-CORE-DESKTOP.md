@@ -550,6 +550,11 @@ artifacts. The image is not a cell of the installer medium.
 - After the gate, the lifecycle test boots the same disk again. It runs
   `bootc switch` to a next image from a local registry, reboots and checks
   the image. Then it runs `bootc rollback`, reboots and checks again.
+- The live test boots the same disk with `tunaos.live`, as the installer
+  medium does. The root then has a RAM overlay, and the live account logs in.
+  A second boot without `tunaos.live` must show no change on the disk. The
+  medium parts come from `installer-medium/live` and go into the initramfs
+  of Snapper.
 - A pull request stops after these tests and does not push.
 - On `main`, the `publish` job also builds the release image. The release
   image has no account: the first boot starts the setup wizard. The job pushes
