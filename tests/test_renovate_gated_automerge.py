@@ -95,8 +95,19 @@ def test_the_gate_arms_only_the_tested_head_and_disarms_on_a_push() -> None:
     assert "app/renovate" in script
     disarm = GATE["jobs"]["disarm"]
     assert "--disable-auto" in "\n".join(step.get("run", "") for step in disarm["steps"])
-    watched = set(_on(GATE)["pull_request"]["paths"])
-    assert {"flake.lock", *(f".github/workflows/{s}" for s in PIN_SITES)} <= watched
+    assert "pull_request" not in _on(GATE), "a fork PR must not reach a job with a write token"
+    branches = set(_on(GATE)["push"]["branches"])
+    assert len(branches) == 2
+    for branch in branches:
+        assert branch in arm["if"], "arm and disarm act on the same branches"
+
+
+def test_the_gated_branches_are_the_ones_renovate_opens() -> None:
+    branches = set(_on(GATE)["push"]["branches"])
+    (lock,) = [r for r in RULES if r.get("matchUpdateTypes") == ["lockFileMaintenance"]]
+    assert f"renovate/{lock['branchTopic']}" in branches
+    # Renovate's default branch for a digest update: <depNameSanitized>-digest.
+    assert "renovate/" + UCD.replace("/", "-") + "-digest" in branches
 
 
 def test_the_gate_never_checks_out_code() -> None:
