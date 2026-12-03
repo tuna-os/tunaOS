@@ -82,11 +82,13 @@ in
               "-vga none"
               "-device virtio-gpu-pci"
             ];
-      }
-      // lib.optionalAttrs gl {
         # The test runner's QEMU build has no OpenGL; virgl needs the full one.
         # mkForce: the test framework also sets it, to its no-GL build.
-        qemu.package = lib.mkForce pkgs.qemu;
+        # mkIf, not `//`: a shallow `// { qemu.package = …; }` on this set
+        # replaced the whole `qemu` attribute and dropped qemu.options, so the
+        # GL machine started with no -display and QEMU died trying GTK
+        # (runs 46964603346 to 47048866452).
+        qemu.package = lib.mkIf gl (lib.mkForce pkgs.qemu);
       };
     };
 
