@@ -34,7 +34,7 @@ if ((count == 0)); then
 fi
 
 echo
-echo "**Sibling image family.** These TunaOS products have their own build systems and release pipelines: BuildStream in their own repositories, or Nix for Icefish, which this repository builds from \`icefish/\`. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than ${sla} days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build."
+echo "**Sibling image family.** These TunaOS products have their own build systems and release pipelines: BuildStream in their own repositories, Nix for Icefish (which this repository builds from \`icefish/\`), or snaps for Snapper. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than ${sla} days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build."
 echo
 echo '| Brand | Image or target | Project | Desktop | Availability | Latest main build |'
 echo '| :--- | :--- | :--- | :--- | :--- | :--- |'

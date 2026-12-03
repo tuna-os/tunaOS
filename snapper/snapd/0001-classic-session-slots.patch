@@ -1,0 +1,89 @@
+Snapper: offer the Core Desktop session slots on classic too.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679).
+
+The fork offers these system slots only on Core. On Snapper (a classic bootc
+root) the gadget connections to them fail, and gnome-session then cannot start
+its systemd user units (tunaOS run 46956505249). With this patch both the GNOME
+and the KDE session start (run 46966325294).
+
+Downstream only. The upstream ask is drafted, not posted, in
+snapper-upstream-drafts.md (held by the owner; see tuna-os/tunaOS#5317).
+Drop this patch when the fork offers the slots on classic.
+
+diff --git a/interfaces/builtin/fuse_device.go b/interfaces/builtin/fuse_device.go
+index d061ec7..daf642a 100644
+--- a/interfaces/builtin/fuse_device.go
++++ b/interfaces/builtin/fuse_device.go
+@@ -91,7 +91,7 @@ func init() {
+ 		name:                  "fuse-device",
+ 		summary:               fuseDeviceSummary,
+ 		implicitOnCore:        true,
+-		implicitOnClassic:     false,
++		implicitOnClassic:     true,
+ 		baseDeclarationSlots:  fuseDeviceBaseDeclarationSlots,
+ 		connectedPlugAppArmor: fuseDeviceConnectedPlugAppArmor,
+ 		connectedPlugUDev:     fuseDeviceConnectedPlugUDev,
+diff --git a/interfaces/builtin/gdm.go b/interfaces/builtin/gdm.go
+index 7252d4e..e62d27c 100644
+--- a/interfaces/builtin/gdm.go
++++ b/interfaces/builtin/gdm.go
+@@ -74,6 +74,7 @@ func init() {
+ 		name:                  "gdm",
+ 		summary:               gdmSummary,
+ 		implicitOnCore:        true,
++		implicitOnClassic:     true,
+ 		baseDeclarationSlots:  gdmBaseDeclarationSlots,
+ 		connectedPlugAppArmor: gdmConnectedPlugAppArmor,
+ 	})
+diff --git a/interfaces/builtin/gdm_session_control.go b/interfaces/builtin/gdm_session_control.go
+index 25c261c..ede3198 100644
+--- a/interfaces/builtin/gdm_session_control.go
++++ b/interfaces/builtin/gdm_session_control.go
+@@ -46,6 +46,7 @@ func init() {
+ 		name:                  "gdm-session-control",
+ 		summary:               gdmSessionControlSummary,
+ 		implicitOnCore:        true,
++		implicitOnClassic:     true,
+ 		baseDeclarationSlots:  gdmSessionControlBaseDeclarationSlots,
+ 		connectedPlugAppArmor: gdmSessionControlConnectedPlugAppArmor,
+ 	})
+diff --git a/interfaces/builtin/polkit_agent.go b/interfaces/builtin/polkit_agent.go
+index f59a85c..dafa145 100644
+--- a/interfaces/builtin/polkit_agent.go
++++ b/interfaces/builtin/polkit_agent.go
+@@ -149,6 +149,7 @@ func init() {
+ 		name:                  "polkit-agent",
+ 		summary:               polkitAgentSummary,
+ 		implicitOnCore:        osutil.FileExists("/usr/libexec/polkit-agent-helper-1") || osutil.FileExists("/usr/lib/polkit-1/polkit-agent-helper-1"),
++		implicitOnClassic:     osutil.FileExists("/usr/libexec/polkit-agent-helper-1") || osutil.FileExists("/usr/lib/polkit-1/polkit-agent-helper-1"),
+ 		baseDeclarationPlugs:  polkitAgentBaseDeclarationPlugs,
+ 		baseDeclarationSlots:  polkitAgentBaseDeclarationSlots,
+ 		connectedPlugAppArmor: polkitAgentConnectedPlugAppArmor,
+diff --git a/interfaces/builtin/systemd_user_control.go b/interfaces/builtin/systemd_user_control.go
+index 33e83af..ca72c77 100644
+--- a/interfaces/builtin/systemd_user_control.go
++++ b/interfaces/builtin/systemd_user_control.go
+@@ -401,7 +401,7 @@ func init() {
+ 		name:                  "systemd-user-control",
+ 		summary:               systemdUserControlSummary,
+ 		implicitOnCore:        true,
+-		implicitOnClassic:     false, // This is meant for use by session snaps on core, no use for apps in classic mode
++		implicitOnClassic:     true,
+ 		baseDeclarationPlugs:  systemdUserControlBaseDeclarationPlugs,
+ 		baseDeclarationSlots:  systemdUserControlBaseDeclarationSlots,
+ 		connectedPlugAppArmor: systemdUserControlConnectedPlugAppArmor,
+diff --git a/interfaces/builtin/systemd_user_environment.go b/interfaces/builtin/systemd_user_environment.go
+index 5fb2b15..d6115ab 100644
+--- a/interfaces/builtin/systemd_user_environment.go
++++ b/interfaces/builtin/systemd_user_environment.go
+@@ -59,7 +59,7 @@ func init() {
+ 		name:                  "systemd-user-environment",
+ 		summary:               systemdUserEnvironmentSummary,
+ 		implicitOnCore:        true,
+-		implicitOnClassic:     false,
++		implicitOnClassic:     true,
+ 		baseDeclarationPlugs:  systemdUserEnvironmentBaseDeclarationPlugs,
+ 		baseDeclarationSlots:  systemdUserEnvironmentBaseDeclarationSlots,
+ 		connectedPlugAppArmor: systemdUserEnvironmentConnectedPlugAppArmor,
