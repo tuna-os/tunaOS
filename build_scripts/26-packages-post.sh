@@ -44,6 +44,10 @@ install -m0644 "$DOWNLOADS_DIR/flathub.flatpakrepo" /etc/flatpak/remotes.d/flath
 # see install-remora.sh) can still install it from a single source of truth.
 "$(dirname "$0")/install-remora.sh"
 
+# Nothing below needs the downloads. Leaving bluefin.pdf and flathub.flatpakrepo
+# in /var/tmp trips `bootc container lint` var-tmpfiles (tunaOS#4379).
+rm -rf "$DOWNLOADS_DIR"
+
 # Select the variant's Plymouth theme before the initramfs is rebuilt below,
 # so dracut picks it up. The variant-to-theme table lives in
 # plymouth-set-theme.sh, shared with every other base. No argument: the
@@ -64,6 +68,26 @@ install -m0644 "$DOWNLOADS_DIR/flathub.flatpakrepo" /etc/flatpak/remotes.d/flath
 echo "add_dracutmodules+=\" resume \"" >/etc/dracut.conf.d/resume.conf 2>/dev/null || true
 # Omit optional modules that aren't available in container builds
 echo "omit_dracutmodules+=\" pcsc bluetooth pcmcia syslog \"" >/etc/dracut.conf.d/omit-optional.conf 2>/dev/null || true
+# The initramfs must open a TPM-enrolled LUKS root (tunaOS#5179, #5141).
+# systemd-cryptsetup's dracut module pulls in tpm2-tss only when that module's
+# check() passes, and the check needs the tpm2 binary. Hummingbird has the
+# token plugin and no tpm2-tools, so its initramfs held only the fido2 and
+# pkcs11 plugins and the installed system asked for the passphrase
+# (hummingbird:tuna run 46235546660). Naming tpm2-tss there is fatal instead
+# ("Module 'tpm2-tss' cannot be installed", job 141641429962), so a base
+# without the binary gets dracut/73tunaos-tpm2, which installs the plugin and
+# the tss2 libraries without it.
+TPM2_TOKEN=false
+if compgen -G '/usr/lib*/cryptsetup/libcryptsetup-token-systemd-tpm2.so' >/dev/null; then
+	TPM2_TOKEN=true
+	if [[ -x /usr/bin/tpm2 ]]; then
+		echo "add_dracutmodules+=\" tpm2-tss \"" >/etc/dracut.conf.d/tpm2.conf
+	else
+		install -Dm0755 "$(dirname "$0")/dracut/73tunaos-tpm2/module-setup.sh" \
+			/usr/lib/dracut/modules.d/73tunaos-tpm2/module-setup.sh
+		echo "add_dracutmodules+=\" tunaos-tpm2 \"" >/etc/dracut.conf.d/tpm2.conf
+	fi
+fi
 # Force virtio-gpu in: plymouth's dracut module only pulls simpledrm, so on QEMU virtio-vga the LUKS prompt never paints
 echo "add_drivers+=\" virtio_gpu \"" >/etc/dracut.conf.d/virtio-gpu.conf 2>/dev/null || true
 
@@ -88,6 +112,11 @@ export DRACUT_NO_XATTR=1
 "$(dirname "$0")/initrd-hostname.sh"
 /usr/bin/dracut --tmpdir /tmp --no-hostonly --kver "$QUALIFIED_KERNEL" --reproducible --zstd -v --add ostree -f "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
 "$(dirname "$0")/checks/verify-initrd-hostname.sh" "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+# The build stops unless the initramfs carries the TPM2 token plugin the image
+# has (tunaOS#5179).
+if [[ $TPM2_TOKEN == true ]]; then
+	"$(dirname "$0")/checks/verify-initramfs-tpm2.sh" "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+fi
 
 # The splash plymouthd draws is the one dracut just copied in; prove it is
 # this variant's, not a sibling's or the generic fish (tunaOS#4104). Any

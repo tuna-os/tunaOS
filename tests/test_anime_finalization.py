@@ -197,8 +197,11 @@ def test_a_project_name_that_collides_with_recipe_data_only_renames_display_text
         assert written[key] == original[key], key
     assert written["imgref"] == image.env["TUNAOS_PUBLISHED_IMAGE_REF"]
     assert written["local_imgref"] == f"containers-storage:{image.env['TUNAOS_PUBLISHED_IMAGE_REF']}"
-    # A domain in a slide is not the project name.
-    assert written["tour"]["community"]["description"] == original["tour"]["community"]["description"]
+    # A URL in a slide is not the project name: the rendered home URL keeps "tunaos".
+    home = next(line.split("=", 1)[1] for line in identity.read_text().splitlines()
+                if line.startswith("TUNAOS_HOME_URL="))
+    assert written["tour"]["community"]["description"] == \
+        original["tour"]["community"]["description"].replace("@TUNAOS_HOME_URL@", home)
     assert written["tour"]["welcome"]["image"] == original["tour"]["welcome"]["image"]
 
 

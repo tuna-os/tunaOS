@@ -1,0 +1,229 @@
+# Install an Icefish image with `bootc install to-disk --composefs-backend`,
+# boot the installed disk, and check the TunaOS contract on it. Modelled on
+# nixos-bootc's nixos/tests/bootc/common.nix.
+{
+  nixos-bootc,
+  flavor,
+  flavorModules,
+  # flake.nix brandOf: the names the image must carry (from tunaos.toml).
+  brand,
+  # Process that proves the autologin desktop session started; null for base.
+  session,
+  # Give the machine a 3D GPU (virgl through the host's render node). niri
+  # draws nothing without one; run this only on a runner with /dev/dri.
+  gl ? false,
+}:
+{ nodes, lib, ... }:
+let
+  inherit (nodes.machine) system;
+  greetdSession = {
+    niri = "niri-session";
+    cosmic = "start-cosmic";
+  };
+in
+{
+  name = "${brand.id}-${flavor}-install-boot";
+
+  nodes.installer = {
+    virtualisation = {
+      emptyDiskImages = [ 24576 ];
+      memorySize = 4096;
+      cores = 4;
+      containers.enable = true;
+    };
+    environment.systemPackages = [ nodes.machine.boot.bootc.package ];
+  };
+
+  nodes.machine =
+    { lib, pkgs, ... }:
+    {
+      imports = [
+        nixos-bootc.nixosModules.default
+        ../modules/icefish-base.nix
+      ]
+      ++ flavorModules;
+
+      icefish.flavor = flavor;
+      icefish.brand = brand;
+
+      users.users.tuna = {
+        isNormalUser = true;
+        initialPassword = "tuna";
+        extraGroups = [ "wheel" ];
+      };
+
+      # greetd-based greeters log in through initial_session; the others
+      # honour services.displayManager.autoLogin.
+      services.greetd.settings.initial_session = lib.mkIf (greetdSession ? ${flavor}) {
+        user = "tuna";
+        command = greetdSession.${flavor};
+      };
+      services.displayManager.autoLogin = lib.mkIf (session != null && !(greetdSession ? ${flavor})) {
+        enable = true;
+        user = "tuna";
+      };
+
+      virtualisation = {
+        directBoot.enable = false;
+        mountHostNixStore = false;
+        useEFIBoot = true;
+        fileSystems = lib.mkForce { };
+        memorySize = 4096;
+        cores = 4;
+        qemu.options =
+          if gl then
+            [
+              "-vga none"
+              "-device virtio-vga-gl"
+              "-display egl-headless,rendernode=/dev/dri/renderD128"
+            ]
+          else
+            [
+              "-vga none"
+              "-device virtio-gpu-pci"
+            ];
+        # The test runner's QEMU build has no OpenGL; virgl needs the full one.
+        # mkForce: the test framework also sets it, to its no-GL build.
+        # mkIf, not `//`: a shallow `// { qemu.package = …; }` on this set
+        # replaced the whole `qemu` attribute and dropped qemu.options, so the
+        # GL machine started with no -display and QEMU died trying GTK
+        # (runs 46964603346 to 47048866452).
+        qemu.package = lib.mkIf gl (lib.mkForce pkgs.qemu);
+      };
+      # grim takes the GL run's screenshot from inside the session; the test
+      # machine has no host Nix store to run it from. Test machine only.
+      environment.systemPackages = lib.optionals gl [ pkgs.grim ];
+    };
+
+  testScript = ''
+    import os, json
+
+    installer.start()
+    installer.wait_for_unit("multi-user.target")
+    installer.succeed(
+      "bootc install to-disk"
+      " --source-imgref oci:${system.build.bootcImage}:latest"
+      " --target-imgref ${brand.image}:${flavor}"
+      " --composefs-backend --filesystem ext4 --bootloader systemd"
+      " --generic-image /dev/vdb >&2",
+      timeout=1800,
+    )
+    installer.shutdown()
+    os.environ["NIX_DISK_IMAGE"] = str(installer.state_dir / "empty0.qcow2")
+
+    machine.start()
+    machine.wait_for_unit("multi-user.target", timeout=900)
+
+    def report(title, cmd):
+      rc, out = machine.execute(cmd + " 2>&1")
+      print(f"=== {title} (rc={rc})\n{out}")
+      return rc, out
+
+    with subtest("Root is the composefs image, bootc sees the install"):
+      digest = open("${system.build.composefsDigest}").read().strip()
+      t.assertIn(f"composefs.digest=v1-sha512-12:{digest}", machine.succeed("cat /proc/cmdline"))
+      booted = json.loads(machine.succeed("bootc status --format json"))["status"]["booted"]
+      print("bootc booted:", json.dumps(booted, indent=1))
+      t.assertEqual(booted["composefs"]["verity"], digest)
+      t.assertEqual(booted["image"]["image"]["image"], "${brand.image}:${flavor}")
+
+    with subtest("Branding"):
+      osr = machine.succeed("cat /etc/os-release")
+      print(osr)
+      t.assertRegex(osr, r'(?m)^NAME="?${lib.escapeRegex brand.name}"?$')
+      t.assertRegex(osr, r'(?m)^VARIANT_ID="?${lib.escapeRegex brand.id}"?$')
+      t.assertRegex(osr, r'(?m)^HOME_URL="?${lib.escapeRegex brand.homeUrl}"?$')
+      t.assertRegex(osr, r'(?m)^ID="?nixos"?$')
+      machine.succeed("jq -e '.\"image-flavor\" == \"${flavor}\"' /usr/share/ublue-os/image-info.json")
+
+    with subtest("Shared userland"):
+      machine.succeed("remora --help | grep -Fq 'Usage: remora'")
+      machine.succeed("systemctl cat uupd.service uupd.timer >/dev/null")
+      machine.succeed("systemctl is-enabled uupd.timer")
+      machine.succeed("command -v flatpak podman distrobox")
+      machine.succeed("flatpak remotes --system --columns=name | grep -qx flathub")
+
+    ${lib.optionalString (session != null) ''
+      with subtest("${flavor} reaches an autologin session"):
+        machine.wait_for_unit("display-manager.service")
+        # NixOS wraps most binaries, so the process name can be
+        # .<name>-wrapped: match the command line, not the name.
+        machine.wait_until_succeeds(
+          "pgrep -u tuna -f '(^|/)\\.?${session}(-wrapped)?( |$)'", timeout=600)
+        report("logind sessions",
+               "loginctl list-sessions --no-legend; for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do"
+               " loginctl show-session $s -p Name -p Type -p Class -p State -p Remote -p Service; echo; done")
+        # And logind must see the user's session active. A greeter that logs
+        # in for real registers it as wayland, and so does niri-session.
+        # start-cosmic under greetd's initial_session (the autologin used
+        # here) leaves the session registered as tty; cosmic-comp runs on it.
+        machine.wait_until_succeeds(
+          "for s in $(loginctl list-sessions --no-legend | awk '$3==\"tuna\"{print $1}'); do"
+          " echo $(loginctl show-session $s -p Type --value)-$(loginctl show-session $s -p State --value); done"
+          " | grep -x '${if flavor == "cosmic" then "tty" else "wayland"}-active'", timeout=300)
+        machine.sleep(30)
+        # With a 3D GPU niri must render, not refuse the renderer as it does
+        # on the hosted runners' virtio-gpu. (A Python if, not an interpolated
+        # Nix fragment: Nix indented strings strip the fragment's indentation, which put
+        # this line at column 0 and broke the subtest, GPU job of run
+        # 46921257929.)
+        if ${if gl then "True" else "False"}:
+          machine.fail("journalctl -b | grep -q 'software EGL renderers are skipped'")
+        # niri skips software EGL renderers, so under the VM's virtio-gpu
+        # (no virgl) it runs and holds the session but draws nothing: its
+        # screenshot is the text console. Look at the picture; a pass here
+        # proves the session for niri, not the display.
+        if ${if gl then "True" else "False"}:
+          # QEMU's screendump of an egl-headless display is empty (pnmtopng
+          # failed, run 47050174970). Take the frame niri drew, through its
+          # screencopy, as the session user.
+          sock = machine.succeed(
+            "ls /run/user/1000 | grep -E '^wayland-[0-9]+$' | head -1").strip()
+          machine.succeed(
+            "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=" + sock
+            + " grim /tmp/${flavor}-session.png'")
+          # The installed system does not mount the driver's xchg share
+          # (copy_from_machine failed, run 47053785944), so the PNG comes
+          # back over the test shell.
+          import base64
+          png = base64.b64decode(machine.succeed("base64 -w0 /tmp/${flavor}-session.png"))
+          with open(os.path.join(machine.out_dir, "${flavor}-session.png"), "wb") as f:
+            f.write(png)
+          # A blank frame compresses to a few KiB; a drawn desktop does not.
+          t.assertGreater(len(png), 20000, "niri's frame is blank")
+        else:
+          machine.screenshot("${flavor}-session")
+
+      with subtest("Shared desktop contract, unchanged (measured, not asserted)"):
+        report("verify-desktop-experience ${flavor} --runtime",
+               "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
+    ''}
+
+    with subtest("User data, /etc, users and the machine ID survive a reboot"):
+      machine_id = machine.succeed("cat /etc/machine-id").strip()
+      t.assertRegex(machine_id, r"^[0-9a-f]{32}$")
+      machine.succeed("su - tuna -c 'echo keep > ~/persist-check'")
+      # The path accountsservice and GNOME Initial Setup take.
+      machine.succeed("useradd -m added && echo added:pw | chpasswd")
+      machine.succeed("echo marker > /etc/persist-check")
+      # A cold boot. machine.reboot() sends ctrl-alt-delete, which a desktop
+      # session takes as a logout request rather than a reboot.
+      machine.shutdown()
+      machine.start()
+      machine.wait_for_unit("multi-user.target", timeout=900)
+      t.assertEqual(machine.succeed("cat /etc/machine-id").strip(), machine_id)
+      t.assertEqual(machine.succeed("cat /home/tuna/persist-check").strip(), "keep")
+      machine.succeed("id added && test -d /home/added")
+      machine.succeed("grep -q '^added:' /etc/shadow")
+      t.assertEqual(machine.succeed("cat /etc/persist-check").strip(), "marker")
+      # Declared users are still applied on top of the persistent /etc.
+      machine.succeed("id tuna")
+
+    with subtest("No failed units"):
+      rc, failed = report("systemctl --failed", "systemctl --failed --no-legend --plain")
+      t.assertEqual(failed.strip(), "", "failed units")
+
+    report("findmnt /", "findmnt /")
+    report("df", "df -h / /sysroot /var")
+  '';
+}

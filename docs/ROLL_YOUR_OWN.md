@@ -387,9 +387,8 @@ codename = "Wile E"       # os-release VERSION_CODENAME
 branding = { accent = "#E87D0D", gnome_accent = "orange", base = "AlmaLinux Kitten", homage = "Acme orange", plymouth = "acmeos" }
 ```
 
-Edit every variant you keep, not only one. A variant that you do not edit keeps
-its TunaOS accent, codename and boot splash. For example, `albacore` keeps
-the `tunaos` splash when you change only `[defaults.branding]`.
+A variant that you do not edit keeps its TunaOS accent and codename. A variant
+whose `branding` has no `plymouth` uses the splash in `[defaults.branding]`.
 
 Then regenerate the files every image build reads, and commit them with
 `tunaos.toml`:
@@ -441,7 +440,7 @@ and edit the descriptor. The descriptor still names the folder you copied:
 ```bash
 cd system_files/usr/share/plymouth/themes
 cp -r tunaos acmeos && mv acmeos/tunaos.plymouth acmeos/acmeos.plymouth && mv acmeos/tunaos.script acmeos/acmeos.script
-# In acmeos.plymouth set Name, Description, ImageDir=/usr/share/plymouth/themes/acmeos
+# In acmeos.plymouth set ImageDir=/usr/share/plymouth/themes/acmeos
 # and ScriptFile=/usr/share/plymouth/themes/acmeos/acmeos.script
 ```
 
@@ -463,10 +462,17 @@ of the live ISO. It is the URL of a `.flatpakrepo` file. The image registers
 the remote as `tuna-os`, and the installer apps of the live ISO come from it.
 An empty value registers no remote.
 
-The ISO Builder page and the ISO file names have their own brand keys, in
-`[iso_builder.brand]`, `[iso_builder.presentation]` and `[iso_builder.output]`
-(`name`, `homepage_url`, `headline`, `volume_label`, `filename_prefix`).
-`[project]` does not set them. Set them too, then run `generate-all`.
+TunaOS declares the GTK Office Suite and Compass from that remote
+(`remote = "tuna-os"` in `[flatpak_preinstall]`). A fork that points `remote_url`
+at its own remote must publish those apps there or remove the declarations. A fork
+with an empty `remote_url` must remove them. The validation of the config refuses
+them in that case.
+
+The ISO Builder page and the ISO file names take their brand from `[project]`
+and `[defaults.branding] support`. To use a different value, set the key in
+`[iso_builder.brand]`, `[iso_builder.presentation]` or `[iso_builder.output]`
+(`name`, `homepage_url`, `documentation_url`, `support_url`, `headline`,
+`volume_label`, `filename_prefix`).
 
 For GNOME defaults, create a gschema override:
 
@@ -567,13 +573,19 @@ tag-only registry reference, or assume that an OCI archive itself is an ISO.
 Retained source/image/media/tool identities must agree before consuming
 receipts. Existing media size/retention limits still apply.
 
-The shipped installed-lifecycle pilot is deliberately restricted to Skipjack
-GNOME registry identities. It does not establish Grouper composefs-native
-update or rollback support. No customized-image runtime admission follows from
-the materialization workflow. A real hosted journey still needs an admitted
-exact customized image/media pair, actual installation, media-detached
-target-only boot, and two distinct retained deployments with the real APT
-backend's update and recovery observations. Preserve the separate build,
+The pilot for installed-lifecycle tests covers only Skipjack, Yellowfin and
+Albacore. It uses the GNOME desktop and registry images. It does not prove
+composefs-native update or rollback support for Grouper. The materialization
+workflow does not admit a customized image at runtime. A real hosted journey
+still needs these items:
+
+- an admitted pair of exact customized image and media
+- an actual installation
+- a boot from the target disk with the media removed
+- two different deployments that the run retained, with the update and
+  recovery results from the real APT backend
+
+Preserve the separate build,
 boot, login, visible-brand, install, target-reboot, update and recovery results;
 the static proof always reports runtime acceptance as `not-run`.
 

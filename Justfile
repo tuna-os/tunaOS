@@ -187,7 +187,8 @@ iso variant='skipjack' flavor='gnome' repo='local' tag='' dev='0':
         {{ just }} build "{{ variant }}" "{{ flavor }}" "" "0" "$_tag" "" "1"
         _repo="local"
     fi
-    sudo -E bash ./scripts/build-iso-tacklebox.sh "{{ variant }}" "{{ flavor }}" "$_repo" "$_tag" "{{ dev }}"
+    . ./scripts/lib/sudo-env.sh
+    sudo "$(tunaos_sudo_preserve_env)" bash ./scripts/build-iso-tacklebox.sh "{{ variant }}" "{{ flavor }}" "$_repo" "$_tag" "{{ dev }}"
 
 # Build ONE combined dedup ISO containing every desktop in an iso_group (#455).
 # group: '' / default (flagship gnome+hwe), community (kde/cosmic/niri), nvidia.

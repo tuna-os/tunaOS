@@ -1,0 +1,198 @@
+# The TunaOS installer medium's live payload, dormant in the image.
+#
+# tunaOS's medium boots the installed disk image itself as a live system: a
+# live boot entry adds `tunaos.live` to the kernel command line, and every
+# unit of the payload has ConditionKernelCommandLine=tunaos.live. Without the
+# karg (an installed system) none of it runs. This module is the NixOS form of
+# installer-medium/Containerfile.live; the files come from the pinned tunaOS
+# source (pkgs/medium-payload.nix). tunaOS#5291, icefish#3.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  cfg = config.icefish.medium;
+  root = "${cfg.payload}/root";
+  initrdSystemd = config.boot.initrd.systemd.package;
+  # tunaOS's 90medium-sr0 dracut module, ported to the NixOS initrd below.
+  sr0Dir = "${cfg.source}/installer-medium/live/usr/lib/dracut/modules.d/90medium-sr0";
+  sr0Script = pkgs.writeShellScript "medium-sr0" (builtins.readFile "${sr0Dir}/medium-sr0.sh");
+  # The medium's own identifiers, read from installer-medium rather than
+  # written here: the kernel argument of a live boot (the condition of its
+  # units) and the frontend's autostart entry (live-session.sh ls_entry).
+  liveArg =
+    builtins.head (
+      builtins.match ".*ConditionKernelCommandLine=([^[:space:]]+).*" (
+        builtins.readFile "${sr0Dir}/medium-sr0@.service"
+      )
+    );
+  autostart =
+    builtins.head (
+      builtins.match ".*ls_entry=/etc/(xdg/autostart/[^[:space:]]+\\.desktop).*" (
+        builtins.readFile "${cfg.source}/installer-medium/frontends/live-session.sh"
+      )
+    );
+  brandName = config.icefish.brand.name;
+in
+{
+  options.icefish.medium.payload = lib.mkOption {
+    type = lib.types.nullOr lib.types.package;
+    default = null;
+    description = "The medium payload of this flavor's desktop (pkgs/medium-payload.nix), or null for none.";
+  };
+
+  options.icefish.medium.source = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = "The installer-medium source the payload comes from (for the initrd's medium-sr0 module and the medium's identifiers).";
+  };
+
+  config = lib.mkIf (cfg.payload != null) {
+    # Data files (applications, icons, gnome-shell extension, polkit) and units.
+    environment.systemPackages = [ cfg.payload ];
+    systemd.packages = [ cfg.payload ];
+
+    # Containerfile.live's `systemctl enable` list.
+    systemd.services.medium-live-setup = {
+      wantedBy = [ "graphical.target" ];
+      # medium-live-setup runs an inline python3 and useradd/passwd.
+      # getent picks the administrator group. Without it the script chose
+      # `sudo`, useradd stopped with "group 'sudo' does not exist", and the
+      # live session had no account (tunaOS run 46979279691).
+      path = with pkgs; [
+        python3
+        shadow
+        gnused
+        gnugrep
+        getent
+        coreutils
+        systemd
+      ];
+    };
+    systemd.services.medium-live-session-focus.wantedBy = [ "graphical.target" ];
+    systemd.services.medium-e2e-ssh = {
+      wantedBy = [ "multi-user.target" ];
+      # The payload's unit names /usr/bin/systemctl, which a NixOS root does
+      # not have: "Unable to locate executable '/usr/bin/systemctl'" (tunaOS
+      # run 46979279691). sshd.service is the NixOS name.
+      serviceConfig.ExecStart = [
+        ""
+        "-${config.systemd.package}/bin/systemctl --no-block start sshd.service"
+      ];
+    };
+
+    # The installer e2e harness reaches the live and the installed system
+    # over SSH (tunaOS scripts/installer-e2e/run_e2e.py ssh_access_args). It
+    # passes its key as SMBIOS credentials: tmpfiles.extra writes
+    # /etc/ssh/installer-e2e_authorized_keys, and medium-e2e-ssh (or the
+    # systemd.unit-dropin credential) starts sshd. Without the credentials
+    # sshd does not start and that file does not exist, as on the other
+    # tunaOS images, which ship sshd disabled. The image had no sshd at all:
+    # "guest sshd never answered" (tunaOS run 46972615598).
+    services.openssh = {
+      enable = true;
+      authorizedKeysFiles = [ "/etc/ssh/installer-e2e_authorized_keys" ];
+    };
+    systemd.services.sshd.wantedBy = lib.mkForce [ ];
+    systemd.sockets = lib.genAttrs [
+      "fishermand-sysinstall"
+      "fishermand-cryptenroll"
+      "fishermand-shutdown"
+      "fishermand-fisherman"
+    ] (_: { wantedBy = [ "sockets.target" ]; });
+
+    # The payload names FHS paths. The root is a transient overlay of the
+    # image, so link them at boot, as Icefish does for /usr/share/ublue-os.
+    systemd.tmpfiles.rules = [
+      "L+ /usr/libexec - - - - ${root}/usr/libexec"
+      "d /usr/lib 0755 root root -"
+      "L+ /usr/lib/medium-live - - - - ${root}/usr/lib/medium-live"
+      "L+ /usr/share/medium-live - - - - ${root}/usr/share/medium-live"
+      # NixOS has no /etc/sudoers.d, and medium-live-setup stopped writing its
+      # rule there: "/etc/sudoers.d/medium-live: No such file or directory"
+      # (tunaOS run 47010241407).
+      "d /etc/sudoers.d 0750 root root -"
+    ];
+
+    # The installer's autostart entry (frontends/lib.sh fe_autostart).
+    environment.etc.${autostart}.source = "${root}/etc/${autostart}";
+
+    # medium-live-setup turns on autologin in /etc/gdm/custom.conf and grants
+    # the live user sudo in /etc/sudoers.d: both must be writable files that
+    # the daemons read. (Live writes land in RAM; see the initrd below.)
+    environment.etc."gdm/custom.conf".mode = lib.mkIf config.services.displayManager.gdm.enable "0644";
+    security.sudo.extraConfig = ''
+      @includedir /etc/sudoers.d
+    '';
+
+    # The first account comes from the installer frontend on a medium.
+    systemd.services."${config.icefish.brand.id}-firstboot".unitConfig.ConditionKernelCommandLine = "!${liveArg}";
+
+    # tunaOS's 90medium-sr0 module: Linux scans no partitions on an sr
+    # device, so on a CD boot the root named by the live entry never shows
+    # up. The udev rule starts one loop attach for each drive. Without it
+    # the CD boot stopped with "Dependency failed for /sysroot" (tunaOS run
+    # 46972615598). The script needs losetup (util-linux) and udevadm.
+    boot.initrd.services.udev.rules = builtins.readFile "${sr0Dir}/61-medium-sr0.rules";
+    # losetup needs the loop driver; without it the attach stopped with
+    # "losetup: /dev/sr0: failed to set up loop device: No such file or
+    # directory" and the CD boot timed out on the root (tunaOS run
+    # 47010241407, CD lane).
+    boot.initrd.kernelModules = [ "loop" ];
+
+    # medium-live-root.service of the payload, in the NixOS initrd: with
+    # tunaos.live, a tmpfs overlay over /sysroot before bootc-root-setup
+    # assembles the composefs root, so the live session writes to RAM and the
+    # medium stays what fishermand copies. /sysroot/composefs is bound aside
+    # and back: erofs mounts its image from a real file, not an overlay file.
+    # (medium-live-relabel-scope is for SELinux, which Icefish does not ship.)
+    boot.initrd.systemd = {
+      initrdBin = [ pkgs.util-linux ];
+      storePaths = [
+        "${initrdSystemd}/lib/systemd/systemd-volatile-root"
+        sr0Script
+      ];
+      services."medium-sr0@" = {
+        description = "${brandName} live: partitions of the disc in %I";
+        unitConfig = {
+          DefaultDependencies = false;
+          ConditionKernelCommandLine = liveArg;
+          ConditionPathExists = "/etc/initrd-release";
+        };
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${sr0Script} %I";
+        };
+      };
+      services.medium-live-root = {
+        description = "${brandName} live: tmpfs overlay over the medium root";
+        unitConfig = {
+          DefaultDependencies = false;
+          ConditionKernelCommandLine = liveArg;
+          ConditionPathExists = "/etc/initrd-release";
+        };
+        requires = [ "sysroot.mount" ];
+        after = [ "sysroot.mount" ];
+        before = [
+          "bootc-root-setup.service"
+          "initrd-root-fs.target"
+        ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStartPre = "/bin/sh -c 'if [ -d /sysroot/composefs ]; then mkdir -p /run/medium-live/composefs && mount --bind /sysroot/composefs /run/medium-live/composefs; fi'";
+          ExecStart = "${initrdSystemd}/lib/systemd/systemd-volatile-root overlay /sysroot";
+          ExecStartPost = "/bin/sh -c 'if [ -d /run/medium-live/composefs ]; then mount --bind /run/medium-live/composefs /sysroot/composefs && umount /run/medium-live/composefs; fi'";
+        };
+      };
+      services.bootc-root-setup = {
+        wants = [ "medium-live-root.service" ];
+        after = [ "medium-live-root.service" ];
+      };
+    };
+  };
+}

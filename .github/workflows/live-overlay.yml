@@ -217,7 +217,7 @@ jobs:
             *) INSTALLER_ARCH="x86_64" ;;
           esac
           DESKTOP="${FLAVOR%%-hwe}"; DESKTOP="${DESKTOP%%-nvidia}"
-          DESKTOP="${DESKTOP%%-cachyos}"; DESKTOP="${DESKTOP%%-zfs}"
+          DESKTOP="${DESKTOP%%-cachyos}"; DESKTOP="${DESKTOP%%-zfs}"; DESKTOP="${DESKTOP%%-x13s}"
           case "$DESKTOP" in
             kde) INSTALLER_APP="org.tunaos.InstallerKde" ;;
             niri) INSTALLER_APP="org.tunaos.InstallerNiri" ;;
@@ -292,7 +292,8 @@ jobs:
           } > "$CUSTOMIZE_SCRIPT"
           chmod 0755 "$CUSTOMIZE_SCRIPT"
 
-          sudo -E env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME=/root \
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME=/root \
             "${TACKLEBOX_BIN}" customize-live \
             --image "$IMG" \
             --script "$CUSTOMIZE_SCRIPT" \
@@ -334,11 +335,16 @@ jobs:
                 else .annotations = ((.annotations // {}) + {($key): $value})
                 end
               ' "$raw" >"$annotated"
+            # The registry and repository the overlay was pushed to: the
+            # publish destination, not a fixed namespace.
+            overlay_repo="${OUT%:*}"
+            overlay_registry="${overlay_repo%%/*}"
+            overlay_path="${overlay_repo#*/}"
             registry_token="$(
               printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GH_TOKEN" |
                 curl --config - --fail --silent --show-error \
                   --retry 5 --retry-delay 2 --retry-max-time 60 \
-                  "https://ghcr.io/token?service=ghcr.io&scope=repository:tuna-os/live-overlay:pull,push" |
+                  "https://${overlay_registry}/token?service=${overlay_registry}&scope=repository:${overlay_path}:pull,push" |
                 jq -er .token
             )"
             printf 'header = "Authorization: Bearer %s"\n' "$registry_token" |
@@ -347,7 +353,7 @@ jobs:
                 --request PUT \
                 --header "Content-Type: application/vnd.oci.image.manifest.v1+json" \
                 --data-binary "@${annotated}" \
-                "https://ghcr.io/v2/tuna-os/live-overlay/manifests/${OUT##*:}"
+                "https://${overlay_registry}/v2/${overlay_path}/manifests/${OUT##*:}"
             skopeo inspect --raw "docker://${OUT}" |
               jq -e --arg value "$BASE_DIGEST" \
                 '.annotations["org.tunaos.live-overlay.base-digest"] == $value' >/dev/null

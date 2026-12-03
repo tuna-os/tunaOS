@@ -193,7 +193,8 @@ def test_cli_validate_rejects_a_config_that_cannot_build_identity(source_root):
     (source_root / "tunaos.toml").write_text(document[:start] + document[end:], encoding="utf-8")
     result = cli(source_root, "validate")
     assert result.returncode == 1
-    assert "identity needs sections: project" in result.stderr
+    # Either reader may refuse first; each names the missing [project].
+    assert "project" in result.stderr
 
 
 def test_generation_refuses_directory_target(source_root):
@@ -337,7 +338,7 @@ def test_shell_reader_prepares_absent_adapter_in_fresh_checkout(tmp_path):
     for name in ("tunaos.toml", "scripts/config.py", "scripts/lib/tunaos_config.py",
                  "scripts/lib/tunaos_packages.py", "scripts/lib/package_catalogs.py", "scripts/lib/desktop_operations.json",
                  "scripts/lib/iso_builder_config.py", "scripts/lib/flatpak_preinstall.py",
-                 "scripts/lib/build-config.sh"):
+                 "scripts/lib/installer_medium.py", "scripts/lib/build-config.sh"):
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, target)
@@ -477,7 +478,8 @@ def test_renovate_only_pin_update_keeps_live_suite_green(tmp_path):
                  "scripts/config.py", "scripts/lib/tunaos_config.py",
                  "scripts/lib/tunaos_packages.py", "scripts/lib/package_catalogs.py", "scripts/lib/desktop_operations.json",
                  "scripts/lib/iso_builder_config.py", "scripts/lib/flatpak_preinstall.py",
-                 "scripts/lib/build-config.sh", "scripts/iso-e2e.sh", "scripts/resolve-flavor.sh",
+                 "scripts/lib/installer_medium.py", "scripts/lib/build-config.sh",
+                 "scripts/iso-e2e.sh", "scripts/resolve-flavor.sh",
                  "just/utilities.just", ".github/workflows/reusable-build-image.yml",
                  "tests/test_primary_config.py"):
         target = checkout / name

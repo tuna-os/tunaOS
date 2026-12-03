@@ -1,0 +1,488 @@
+#!/bin/bash
+# ci.sh STAGE — the stages of .github/workflows/build-snapper.yml.
+# Snapper: the Ubuntu Core Desktop snaps as a TunaOS bootc composefs image
+# (epic tunaOS#5317; spike #5315, PR #5336). Runs on a hosted runner as a
+# user with sudo. docs/UBUNTU-CORE-DESKTOP.md has the design.
+#
+#   fetch    download the snaps (desktop-26-latest assets + pc-kernel)
+#   build    VARIANT=gate|release: patch base + gadget with upstream build.sh,
+#            unpack base and kernel, seed snapd classic-style, podman build,
+#            bootc lint. gate adds the autologin test account and the serial
+#            report; release has neither and is the image that is published.
+#   install_disk  bootc install to-disk --composefs-backend of the gate image
+#   boot     the boot gate: QEMU + OVMF, fails unless the session starts
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "${HERE}/.." && pwd)"
+W="${WORK:-${ROOT}/work}"
+EV="${EVIDENCE:-${ROOT}/evidence}"
+mkdir -p "$W" "$EV"
+DESKTOP="${DESKTOP:-gnome}"
+VARIANT="${VARIANT:-gate}"
+BOOT_MINUTES="${BOOT_MINUTES:-30}"
+case "$VARIANT" in
+gate) IMAGE="localhost/snapper:${DESKTOP}-gate" ;;
+release) IMAGE="localhost/snapper:${DESKTOP}" ;;
+*)
+	echo "VARIANT must be gate or release" >&2
+	exit 1
+	;;
+esac
+B="$W/ucd-build-${VARIANT}" # upstream build.sh output for this variant
+BOOTC_VERSION="$(sed -n 's/^  bootc: "\(.*\)"$/\1/p' "${ROOT}/image-versions.yaml")"
+
+log() { printf '\n==> %s\n' "$*"; }
+
+UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow)
+
+# The snap inputs and build.sh arguments of each desktop, as in
+# .github/workflows/ubuntu-core-desktop-image.yml (upstream build-image.yaml
+# and build-image-kde.yaml).
+desktop_specs() {
+	case "$DESKTOP" in
+	gnome)
+		SPECS=(
+			canonical/pc-amd64-gadget-desktop:pc-desktop.snap
+			canonical/ubuntu-core-desktop-snapd:snapd.snap
+			canonical/ubuntu-desktop-session-snap:ubuntu-desktop-session.snap
+			canonical/gnome-desktop-runtime:gnome-desktop-runtime.snap
+			canonical/pipewire-snap:pipewire.snap
+			canonical/accountsservice-snap:accountsservice.snap
+			canonical/provd-snap:provd.snap
+			canonical/fprintd-snap:fprintd.snap
+			canonical/boltd-snap:bolt.snap
+			canonical/geoclue-snap:geoclue.snap
+			canonical/ubuntu-desktop-a11y:ubuntu-desktop-a11y.snap
+			chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
+		)
+		ARGS=(--desktop gnome --model-account-key ci/account-key.assert
+			--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
+			--snapd-snap snaps/snapd.snap
+			--snap snaps/accountsservice.snap --snap snaps/provd.snap --snap snaps/fprintd.snap
+			--snap snaps/bolt.snap --snap snaps/geoclue.snap --snap snaps/ubuntu-desktop-a11y.snap
+			--snap snaps/ubuntu-desktop-session.snap --snap snaps/gnome-desktop-runtime.snap
+			--snap snaps/pipewire.snap --snap snaps/ubuntu-desktop-init.snap
+			--model ci/ubuntu-core-desktop-26-amd64-dangerous.model)
+		;;
+	kde)
+		SPECS=(
+			canonical/pc-amd64-gadget-desktop:pc-desktop.snap
+			canonical/ubuntu-core-desktop-snapd:snapd.snap
+			chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
+			chris-bainbridge/kf6-core26:kf6-core26.snap
+			chris-bainbridge/plasma-core-desktop:plasma-core-desktop.snap
+			chris-bainbridge/plasma-desktop-session:plasma-desktop-session.snap
+		)
+		ARGS=(--desktop kde --model-account-key ci/account-key.assert
+			--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
+			--snapd-snap snaps/snapd.snap
+			--snap snaps/plasma-core-desktop.snap --snap snaps/kf6-core26.snap
+			--snap snaps/ubuntu-desktop-init.snap
+			--kde-session-snap snaps/plasma-desktop-session.snap
+			--kde-plasma-snap snaps/plasma-core-desktop.snap
+			--model ci/ubuntu-core-desktop-kde-26-amd64-dangerous.model)
+		;;
+	*)
+		echo "DESKTOP must be gnome or kde" >&2
+		exit 1
+		;;
+	esac
+}
+
+fetch() {
+	desktop_specs
+	mkdir -p "$UCD/snaps"
+	cd "$UCD/snaps"
+	gh release download desktop-26-latest -R canonical/core-base-desktop \
+		-p core26-desktop.snap -O core26-desktop-variant.snap --clobber
+	local spec
+	for spec in "${SPECS[@]}"; do
+		gh release download desktop-26-latest -R "${spec%%:*}" -p "${spec#*:}" -O "${spec#*:}" --clobber
+	done
+	# The kernel the model names (pc-kernel 26/stable), from the store.
+	local ch
+	for ch in 26/stable 26/candidate 26/beta 26/edge; do
+		if snap download pc-kernel --channel="$ch" --basename=pc-kernel --target-directory=.; then
+			echo "pc-kernel channel: $ch" | tee -a "$EV/facts.txt"
+			break
+		fi
+	done
+	[ -f pc-kernel.snap ]
+	for s in *.snap; do
+		printf '%s %s %s\n' "$s" "$(unsquashfs -cat "$s" meta/snap.yaml 2>/dev/null | sed -n 's/^version: //p' | head -1)" "$(sha256sum "$s" | cut -c1-16)"
+	done | tee -a "$EV/facts.txt"
+}
+
+# Upstream build.sh patches the base (session wrapper, GDM/SDDM glue, the
+# gate account with autologin) and the gadget (connections), then runs
+# ubuntu-image. A shim stands in for ubuntu-image: Snapper needs the two
+# patched snaps, not a Core disk.
+patch_snaps() {
+	desktop_specs
+	cd "$UCD"
+	mkdir -p "$W/shim"
+	printf '#!/bin/sh\necho "ubuntu-image shim: $*" >&2\nexit 0\n' >"$W/shim/ubuntu-image"
+	chmod +x "$W/shim/ubuntu-image"
+	# The published image carries no account: first boot runs the upstream
+	# setup wizard. Only the gate image gets `gate` with autologin.
+	local account=()
+	if [ "$VARIANT" = gate ]; then
+		ssh-keygen -q -t ed25519 -N '' -f "$W/gate_key" <<<y >/dev/null 2>&1 || true
+		account=(--user gate --password gate --autologin --ssh-authorized-keys "$W/gate_key.pub")
+	fi
+	PATH="$W/shim:$PATH" ./build.sh "${ARGS[@]}" "${account[@]}" \
+		--build-dir "$B" 2>&1 | tee "$EV/upstream-build-${VARIANT}.log"
+	ls -la "$B"
+	[ -f "$B/custom-core.snap" ] && [ -f "$B/gadget.snap" ]
+}
+
+# The Core Desktop snapd fork offers the session interfaces' system slots
+# only on Core. snapper/snapd/0001-classic-session-slots.patch offers them on
+# classic too (run 46956505249 without it, 46966325294 with it); the patch
+# header names the upstream draft.
+SNAPD_FORK=canonical/ubuntu-core-desktop-snapd
+SNAPD_FORK_SHA=f28d67970c715f6ff63223011304ceb3d3dc0340 # snapd snap 2.76.3+gf28d679
+
+build_snapd() {
+	[ -x "$W/snapd-classic" ] && return 0
+	local src="$W/snapd-src"
+	rm -rf "$src"
+	git init -q "$src"
+	git -C "$src" fetch -q --depth 1 "https://github.com/${SNAPD_FORK}.git" "$SNAPD_FORK_SHA"
+	git -C "$src" checkout -q FETCH_HEAD
+	git -C "$src" apply --verbose "$HERE/snapd/0001-classic-session-slots.patch"
+	(cd "$src" && go version && go build -o "$W/snapd-classic" ./cmd/snapd) 2>&1 | tail -20
+	ls -la "$W/snapd-classic"
+}
+
+# Classic layout of the snapd snap's binaries and units, as the snapd deb
+# installs them. The base carries no snapd of its own.
+snapd_overlay() {
+	local o="$1" s="$W/snapd-snap" u
+	sudo rm -rf "$s"
+	sudo unsquashfs -q -d "$s" "$UCD/snaps/snapd.snap"
+	sudo mkdir -p "$o/usr/lib" "$o/usr/bin" "$o/usr/lib/systemd/system" "$o/etc/systemd/system"
+	sudo cp -a "$s/usr/lib/snapd" "$o/usr/lib/"
+	sudo cp -a "$s/usr/bin/snap" "$o/usr/bin/snap"
+	for u in "$s"/lib/systemd/system/snapd.* "$s"/usr/lib/systemd/system/snapd.*; do
+		[ -f "$u" ] || continue
+		sudo cp -a "$u" "$o/usr/lib/systemd/system/"
+		local want
+		for want in $(sed -n 's/^WantedBy=//p' "$u"); do
+			sudo mkdir -p "$o/etc/systemd/system/${want}.wants"
+			sudo ln -sf "/usr/lib/systemd/system/$(basename "$u")" "$o/etc/systemd/system/${want}.wants/$(basename "$u")"
+		done
+	done
+	# The snapd snap's binaries ask for the loader at
+	# /snap/snapd/current/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2, which
+	# exists only once snapd has mounted its own snap (run 46904372294:
+	# "snapd.service: Failed to execute /usr/lib/snapd/snapd: No such file or
+	# directory"). Point the classic copies at the base's loader; after
+	# seeding, snapd re-executes from /snap/snapd/current as usual.
+	local f interp
+	while IFS= read -r f; do
+		interp="$(patchelf --print-interpreter "$f" 2>/dev/null || true)"
+		case "$interp" in
+		/snap/snapd/current/*)
+			sudo patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$f"
+			echo "interp: $f" >>"$EV/facts.txt"
+			;;
+		esac
+	done < <(sudo find "$o/usr/lib/snapd" "$o/usr/bin/snap" -type f -perm -u+x)
+	# The daemon: the fork with classic slots (build_snapd). It must not
+	# re-execute into the snapd snap's unpatched copy.
+	build_snapd
+	sudo install -m 0755 "$W/snapd-classic" "$o/usr/lib/snapd/snapd"
+	sudo mkdir -p "$o/etc/systemd/system/snapd.service.d"
+	printf '[Service]\nEnvironment=SNAP_REEXEC=0\n' | sudo tee "$o/etc/systemd/system/snapd.service.d/50-snapper-no-reexec.conf" >/dev/null
+	local d
+	for d in usr/share/dbus-1 usr/share/polkit-1 usr/lib/environment.d usr/lib/systemd/user usr/lib/systemd/system-generators usr/lib/systemd/user-generators usr/share/applications; do
+		if [ -d "$s/$d" ]; then
+			sudo mkdir -p "$o/$d"
+			sudo cp -a "$s/$d/." "$o/$d/"
+		fi
+	done
+	sudo find "$o/usr/lib/systemd/system" "$o/etc/systemd/system" | tee -a "$EV/facts.txt"
+}
+
+# gadget.yaml `connections:` of the patched gadget, as `snap connect`
+# arguments. "system:slot" becomes ":slot".
+gadget_connections() {
+	unsquashfs -cat "$B/gadget.snap" meta/gadget.yaml >"$W/gadget.yaml"
+	# Core resolves plugs given by snap id through the store; the local
+	# snaps here have no id, so the ids are mapped to names from the models
+	# (run 46947978560: ubuntu-desktop-session's systemd-user-control was
+	# never connected, so "Failed to start unit gnome-session@ubuntu.target:
+	# ... An AppArmor policy prevents this sender").
+	python3 -I - "$W/gadget.yaml" "$UCD"/ci/*.model <<'PY'
+import re, sys, yaml
+g = yaml.safe_load(open(sys.argv[1])) or {}
+ids = {}
+for m in sys.argv[2:]:
+    head = open(m).read().split("\n\n", 1)[0]
+    for sid, name in re.findall(r"id: (\S+)\n\s+name: (\S+)", head):
+        ids[sid] = name
+def fix(x):
+    if x.startswith("system:"):
+        return ":" + x.split(":", 1)[1]
+    snap, _, rest = x.partition(":")
+    return f"{ids.get(snap, snap)}:{rest}" if rest else ids.get(snap, snap)
+for c in g.get("connections") or []:
+    print(fix(c["plug"]), fix(c.get("slot", "")).strip())
+PY
+}
+
+# Some release assets are byte-identical to store revisions, so
+# prepare-image attaches the store's snap-declaration, and that declaration
+# allows their polkit/dbus plugs and slots only on the upstream brand's model
+# (run 46928918989: 'Mount snap "accountsservice" (1): installation not
+# allowed by "polkit" plug rule of interface "polkit"'; run 46921277769:
+# '"ubuntu-desktop-a11y": installation denied by "dbus-a11y" slot rule').
+# The Core image installs them under that model; a generic-classic seed
+# cannot. A repack makes them local, unasserted snaps, which get the
+# minimal --dangerous check instead. snapd itself is left alone.
+unasserted() {
+	local f="$1" d out
+	case "$(basename "$f")" in snapd.snap)
+		echo "$f"
+		return
+		;;
+	esac
+	out="$W/unasserted/$(basename "$f")"
+	if [ ! -f "$out" ]; then
+		d="$W/unasserted/root-$(basename "$f" .snap)"
+		sudo mkdir -p "$W/unasserted"
+		sudo rm -rf "$d"
+		sudo unsquashfs -q -d "$d" "$f" >&2
+		echo "snapper: local, unasserted rebuild for a generic-classic seed" | sudo tee "$d/meta/snapper-unasserted" >/dev/null
+		sudo mksquashfs "$d" "$out" -noappend -comp xz -no-progress -quiet >&2
+		sudo rm -rf "$d"
+	fi
+	echo "$out"
+}
+
+seed_overlay() {
+	local o="$W/seed"
+	sudo rm -rf "$o"
+	mkdir -p "$o"
+	desktop_specs
+	snapd_overlay "$o"
+	sudo mkdir -p "$o/usr/share/snapper"
+	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
+	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
+	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
+	# The gadget's `defaults: system:` (experimental.user-daemons and
+	# friends). Core applies them while seeding; without them classic seeding
+	# stops (run 46913043234: 'cannot seed: feature flag validation failed for
+	# snap "provd": experimental feature disabled').
+	python3 -I - "$W/gadget.yaml" <<'PY' | sudo tee "$o/usr/share/snapper/system-defaults.txt"
+import sys, yaml
+g = yaml.safe_load(open(sys.argv[1])) or {}
+def flat(prefix, v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield from flat(f"{prefix}.{k}" if prefix else k, x)
+    else:
+        yield prefix, v
+for k, v in flat("", (g.get("defaults") or {}).get("system") or {}):
+    print(f"{k}={str(v).lower() if isinstance(v, bool) else v}")
+PY
+	# Every snap build.sh would seed, but the gadget; the base is the
+	# patched one (session snaps with base core26-desktop run on it).
+	local snaps=(--snap "$B/custom-core.snap") i=0 seen=" "
+	while [ $i -lt ${#ARGS[@]} ]; do
+		case "${ARGS[$i]}" in
+		--snapd-snap | --snap | --kde-session-snap | --kde-plasma-snap)
+			local f="$UCD/${ARGS[$((i + 1))]}"
+			case "$seen" in *" $f "*) ;; *)
+				snaps+=(--snap "$(unasserted "$f")")
+				seen="$seen$f "
+				;;
+			esac
+			;;
+		esac
+		i=$((i + 1))
+	done
+	snap known --remote model series=16 brand-id=generic model=generic-classic >"$W/generic-classic.model"
+	# prepare-image wants local snaps' prerequisites named: retry, adding
+	# each missing base or content provider from the store
+	# (run 46893869921: 'cannot use snap "fprintd": base "core26" is missing').
+	local missing
+	for _ in $(seq 1 25); do
+		sudo rm -rf "$W/seedroot"
+		# shellcheck disable=SC2024 # the log stays owned by the runner user
+		if sudo snap prepare-image --classic --arch amd64 "${snaps[@]}" "$W/generic-classic.model" "$W/seedroot" >"$W/pi.log" 2>&1; then
+			cat "$W/pi.log" >>"$EV/prepare-image.log"
+			break
+		fi
+		cat "$W/pi.log" | tee -a "$EV/prepare-image.log"
+		missing="$(sed -n -E 's/.*(base|default provider) "([^"]+)".*/\2/p' "$W/pi.log" | head -1)"
+		if [ -z "$missing" ]; then
+			echo "prepare-image failed; nothing to add" >&2
+			exit 1
+		fi
+		echo "adding store snap $missing"
+		snaps+=(--snap "$missing")
+	done
+	[ -d "$W/seedroot/var/lib/snapd/seed" ]
+	sudo mkdir -p "$o/var/lib/snapd"
+	sudo cp -a "$W/seedroot/var/lib/snapd/seed" "$o/var/lib/snapd/"
+	sudo cat "$o/var/lib/snapd/seed/seed.yaml" | tee -a "$EV/facts.txt"
+}
+
+build() {
+	log "patch the base and gadget with upstream build.sh ($DESKTOP)"
+	patch_snaps
+
+	log "unpack the patched core26-desktop base"
+	sudo rm -rf "$W/rootfs" "$W/kernel"
+	sudo unsquashfs -q -d "$W/rootfs" "$B/custom-core.snap"
+	sudo du -sh "$W/rootfs" | tee -a "$EV/facts.txt"
+	sudo cat "$W/rootfs/usr/lib/os-release" | tee -a "$EV/facts.txt"
+	sudo ls -la "$W/rootfs" | tee -a "$EV/facts.txt"
+	sudo tar -C "$W/rootfs" --numeric-owner --xattrs -cf - . | sudo podman import - localhost/snapper-base:build
+	sudo rm -rf "$W/rootfs"
+
+	log "unpack the kernel snap"
+	sudo unsquashfs -q -d "$W/kernel" "$UCD/snaps/pc-kernel.snap"
+	sudo ls -la "$W/kernel" | tee -a "$EV/facts.txt"
+
+	log "seed overlay (classic, generic-classic model)"
+	seed_overlay
+
+	log "podman build $IMAGE (bootc $BOOTC_VERSION)"
+	cd "$ROOT"
+	sudo podman build --target tools -t localhost/snapper-tools:build \
+		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
+		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
+		-f snapper/Containerfile . 2>&1 | tee "$EV/build-tools.log"
+	local labels=(--label containers.bootc=1)
+	if [ -n "${GITHUB_REPOSITORY:-}" ]; then
+		labels+=(--label "org.opencontainers.image.source=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}"
+			--label "org.opencontainers.image.revision=${GITHUB_SHA:-unknown}")
+	fi
+	labels+=(--label "org.opencontainers.image.title=Snapper (${DESKTOP})"
+		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a TunaOS bootc composefs image")
+	sudo podman build --target snapper -t "$IMAGE" "${labels[@]}" \
+		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
+		--build-arg DESKTOP="$DESKTOP" --build-arg VARIANT="$VARIANT" \
+		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
+		-f snapper/Containerfile . 2>&1 | tee "$EV/build-snapper-${VARIANT}.log"
+	sudo rm -rf "$W/kernel"
+	sudo podman images | tee -a "$EV/facts.txt"
+
+	log "bootc container lint"
+	sudo podman run --rm "$IMAGE" bootc container lint 2>&1 | tee "$EV/lint-${VARIANT}.log" ||
+		echo "::warning::bootc container lint reported findings (see lint.log)"
+}
+
+install_disk() {
+	log "bootc install to-disk --composefs-backend (from the tools image, --source-imgref)"
+	rm -f "$W/disk.raw"
+	truncate -s 30G "$W/disk.raw"
+	sudo podman run --rm --privileged --pid=host --security-opt label=disable \
+		-v /dev:/dev -v /var/lib/containers:/var/lib/containers -v /var/tmp:/var/tmp \
+		-v "$W:/data" -e RUST_LOG=info \
+		localhost/snapper-tools:build \
+		bootc install to-disk \
+		--source-imgref "containers-storage:$IMAGE" \
+		--target-imgref "$IMAGE" \
+		--composefs-backend --filesystem ext4 --bootloader systemd --generic-image \
+		--karg console=tty0 --karg console=ttyS0,115200 \
+		--via-loopback /data/disk.raw 2>&1 | tee "$EV/install.log"
+	sudo sfdisk -l "$W/disk.raw" | tee -a "$EV/install.log"
+	# ESP listing for the record.
+	local loop
+	loop="$(sudo losetup --find --show --partscan "$W/disk.raw")"
+	sudo mkdir -p /mnt/esp
+	local p
+	for p in "${loop}p1" "${loop}p2"; do
+		if sudo mount -o ro "$p" /mnt/esp 2>/dev/null; then
+			sudo find /mnt/esp -maxdepth 4 | head -40 | tee -a "$EV/install.log"
+			sudo sh -c 'cat /mnt/esp/loader/entries/*.conf' 2>/dev/null | tee -a "$EV/install.log" || true
+			sudo umount /mnt/esp
+		fi
+	done
+	sudo losetup -d "$loop"
+}
+
+shot() {
+	python3 - "$W/qmp.sock" "$EV/$1.png" <<'PY' || echo "::warning::screendump $1 failed"
+import json, socket, sys
+path, out = sys.argv[1:3]
+s = socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(path)
+f = s.makefile("rw"); json.loads(f.readline())
+def cmd(name, **args):
+    f.write(json.dumps({"execute": name, "arguments": args}) + "\n"); f.flush()
+    while True:
+        r = json.loads(f.readline())
+        if "return" in r or "error" in r:
+            return r
+cmd("qmp_capabilities")
+r = cmd("screendump", filename=out, format="png")
+sys.exit(0 if "return" in r else str(r))
+PY
+}
+
+boot() {
+	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
+	local accel=(-accel tcg -cpu max)
+	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
+	cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd" 2>/dev/null || cp /usr/share/ovmf/OVMF.fd "$W/vars.fd"
+	local fw=(-bios /usr/share/ovmf/OVMF.fd)
+	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+		# shellcheck disable=SC2054 # qemu option strings, not array separators
+		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+			-drive "if=pflash,format=raw,file=$W/vars.fd")
+	fi
+	rm -f "$W/qmp.sock" "$EV/serial.log"
+	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" \
+		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
+		-device virtio-vga -display none \
+		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
+		-netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+		-serial "file:$EV/serial.log" &
+	local qemu=$! i up=0
+	trap 'kill '"$qemu"' 2>/dev/null || true' EXIT
+	for i in $(seq 1 $((BOOT_MINUTES * 2))); do
+		sleep 30
+		kill -0 "$qemu" 2>/dev/null || {
+			echo "qemu exited"
+			break
+		}
+		[ $((i % 2)) -eq 0 ] && shot "t$(printf '%02d' $((i / 2)))min"
+		if [ "$up" = 0 ] && grep -a -q "SNAPPER-SESSION-UP" "$EV/serial.log" 2>/dev/null; then
+			echo "session up at +$((i * 30))s"
+			up=$i
+		fi
+		# Two more minutes for the shell to paint and another report.
+		if [ "$up" != 0 ] && [ $((i - up)) -ge 4 ]; then
+			shot session
+			break
+		fi
+		if grep -a -q -E 'Kernel panic|You are in emergency mode|Entering emergency mode' "$EV/serial.log" 2>/dev/null; then
+			echo "emergency/panic seen"
+			sleep 20
+			shot emergency
+			break
+		fi
+	done
+	shot final
+	kill "$qemu" 2>/dev/null || true
+	wait "$qemu" 2>/dev/null || true
+	trap - EXIT
+	log "serial: boot milestones"
+	grep -a -E 'Linux version|bootc-root-setup|FAILED|DEPEND|emergency|SNAPPER-SESSION-UP|SNAPPER-REPORT-BEGIN' "$EV/serial.log" | cut -c1-240 | head -80 || true
+	log "serial: last report"
+	awk '/SNAPPER-REPORT-BEGIN/{buf=""} {buf=buf $0 "\n"} /SNAPPER-REPORT-END/{last=buf} END{printf "%s", last}' "$EV/serial.log" | tee "$EV/last-report.txt"
+	# The gate: a session process of the gate user (gnome-shell or
+	# plasmashell), reported by snapper-report on the serial console.
+	if ! grep -a -q SNAPPER-SESSION-UP "$EV/serial.log"; then
+		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
+		exit 1
+	fi
+	echo "boot gate passed: ${DESKTOP} session up"
+}
+
+"$@"

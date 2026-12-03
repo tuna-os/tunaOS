@@ -1,0 +1,49 @@
+{
+  "nodes": {
+    "nixos-bootc": {
+      "inputs": {
+        "nixpkgs": "nixpkgs"
+      },
+      "locked": {
+        "lastModified": 1795305676,
+        "narHash": "sha256-gM3JHjLQF90/41bkG2KwGlKCl9fRUE+tiqF8SnD8WMs=",
+        "owner": "yeetypete",
+        "repo": "nixos-bootc",
+        "rev": "2e4f1a4133c53af2fe97cbc48494a07b0d6de4a0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "yeetypete",
+        "repo": "nixos-bootc",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1793341285,
+        "narHash": "sha256-Y1CiZ4SoBUjLQyQM/pY+rS2dXD3CHLPstF0lmOc73D4=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1c89083e451e891152365b799595cf7790a43325",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixos-bootc": "nixos-bootc",
+        "nixpkgs": [
+          "nixos-bootc",
+          "nixpkgs"
+        ]
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

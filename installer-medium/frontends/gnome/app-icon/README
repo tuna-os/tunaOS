@@ -1,0 +1,9 @@
+The application icon of the GNOME-family live installer (gnome-setup, app id
+org.gnome.Setup): the Noto Emoji fish, U+1F41F.
+
+These are copies of app-icon/ in https://github.com/tuna-os/branding (pull
+request 134, commit 0e5aea8c85f443b3e3f0422531cb64797b24aa4b), without the ico
+and icns files and the 96 and 192 pixel PNGs. Do not edit them. Sources and
+licences: third-party/ (Noto Emoji images: Apache-2.0; the symbolic outline is
+from the Noto Emoji font: SIL OFL 1.1). install-gnome-setup.sh installs them as
+org.gnome.Setup, over the blue diamond that gnome-setup ships.

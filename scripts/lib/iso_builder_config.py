@@ -158,10 +158,44 @@ def validate(document):
     return document
 
 
+def derive_brand(primary, result):
+    """Fill the builder's brand keys that the config leaves out from [project]
+    and [defaults.branding] support.
+
+    A fork then renames the ISO Builder page and the ISO files by editing
+    [project] only. An explicit key still wins.
+    """
+    identity = primary.get('project')
+    if not isinstance(result, dict):
+        return
+    if not isinstance(identity, dict):
+        brand = result.get('brand') if isinstance(result.get('brand'), dict) else {}
+        missing = [key for key in ('name', 'homepage_url', 'documentation_url') if key not in brand]
+        if missing:
+            raise ConfigError(f'brand: missing keys {missing}; they come from [project] when the config has one')
+        return
+    derived = {
+        'brand': {'name': identity.get('name'), 'homepage_url': identity.get('website'),
+                  'documentation_url': f"{identity['docs_url']}/intro" if isinstance(identity.get('docs_url'), str) else None,
+                  'support_url': primary.get('defaults', {}).get('branding', {}).get('support')},
+        'presentation': {'headline': f"Make {identity['name']} your own" if isinstance(identity.get('name'), str) else None},
+        'output': {'volume_label': identity['id'].upper().replace('-', '_') if isinstance(identity.get('id'), str) else None,
+                   'filename_prefix': identity.get('id')},
+    }
+    for section, values in derived.items():
+        target = result.setdefault(section, {})
+        if not isinstance(target, dict):
+            continue
+        for key, value in values.items():
+            if value is not None:
+                target.setdefault(key, value)
+
+
 def project(primary):
     if 'iso_builder' not in primary:
         raise ConfigError('iso_builder is required for builder export; no stock fallback')
     result = copy.deepcopy(primary['iso_builder'])
+    derive_brand(primary, result)
     if 'flatpak_preinstall' in primary:
         if not isinstance(result, dict):
             raise ConfigError('expected builder object')
@@ -173,7 +207,10 @@ def project(primary):
             for desktop in result['desktops']:
                 if 'default_flatpaks' in desktop:
                     raise ConfigError('primary image declarations own builder defaults; remove duplicate default_flatpaks')
-                desktop['default_flatpaks'] = [app['id'] for app in policy.apps(primary, desktop['id'])]
+                # The builder installs from Flathub only (its search and install
+                # path), so an app that lives on the tuna-os remote is not a
+                # builder default; it is still an image and medium default.
+                desktop['default_flatpaks'] = [app['id'] for app in policy.apps(primary, desktop['id']) if app['remote'] == 'flathub']
         except policy.PolicyError as exc:
             raise ConfigError(str(exc)) from exc
     validate(result)
