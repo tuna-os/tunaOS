@@ -1535,10 +1535,17 @@ def login_diagnostics(args):
 # brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
 # (tester's installed session was GNOME's, the tour dialog showing): an XFCE
 # cell needs the XFCE panel.
+# sailfin:cosmic run 47052226564 passed stage 6 with only the wallpaper on the
+# screen (usb-6-desktop-status.png): no top panel, no dock. cosmic-panel draws
+# both (yellowfin:cosmic of the same run: "Workspaces", "Applications", the
+# clock and the dock).
 SHELL_PROCESSES = {
     "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
     "xfce": ("xfce4-panel",),
     "xfce-nvidia": ("xfce4-panel",),
+    "cosmic": ("cosmic-panel",),
+    "cosmic-hwe": ("cosmic-panel",),
+    "cosmic-nvidia": ("cosmic-panel",),
 }
 
 # What the user's session says when its shell did not start.
@@ -3008,21 +3015,62 @@ def disk_radio_by_label(nodes):
     return near if len(near) == 1 else []
 
 
-# Greeters that open on a user name entry and show the password entry only
-# after PAM asks for it. gtkgreet has no user list: on yellowfin:xfce (run
-# 46775854481, usb-5-greeter.png) it showed "Username:", took the password as
-# the user name, and waited on "Password:" with no session (tunaOS#5280).
-USER_NAME_GREETERS = ("gtkgreet",)
+# The guest probe of stage 5: is GDM up, the accounts it lists, the names of
+# the running processes (to find the greeter), and the LightDM configuration in
+# the order LightDM reads it (the last value of a key wins).
+GREETER_PROBE = (
+    "systemctl is-active gdm.service; getent passwd; echo '--- processes'; ps -eo comm=; "
+    "echo '--- lightdm.conf'; cat /usr/share/lightdm/lightdm.conf.d/*.conf "
+    "/etc/xdg/lightdm/lightdm.conf.d/*.conf /etc/lightdm/lightdm.conf.d/*.conf "
+    "/etc/lightdm/lightdm.conf 2>/dev/null; true"
+)
 
-# The guest probe of stage 5: is GDM up, the accounts it lists, and the names
-# of the running processes (to find the greeter).
-GREETER_PROBE = "systemctl is-active gdm.service; getent passwd; echo '--- processes'; ps -eo comm="
+# LightDM's sections that set the greeter of seat0.
+LIGHTDM_SEAT_SECTIONS = ("Seat:*", "Seat:seat0", "SeatDefaults")
+
+
+def lightdm_hides_users(conf):
+    """True when LightDM's configuration (GREETER_PROBE text) sets greeter-hide-users=true.
+
+    Debian ships /usr/share/lightdm/lightdm.conf.d/01_debian.conf with
+    greeter-hide-users=true. lightdm-gtk-greeter then opens on an empty user
+    name entry above the password entry: on flounder:xfce and
+    flounder-sid:xfce (run 47052226564, usb-5-login.png) the password went into
+    it and lightdm.log read "Greeter start authentication for
+    tunae2epassword25". Fedora's configuration does not set the key and the
+    greeter opens on a user list with the password entry focused (bonito:xfce,
+    same run, usb-5-greeter.png).
+    """
+    section, hide = "", False
+    for line in conf.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            continue
+        key, sep, value = line.partition("=")
+        if sep and section in LIGHTDM_SEAT_SECTIONS and key.strip() == "greeter-hide-users":
+            hide = value.strip().lower() in ("true", "1", "yes")
+    return hide
 
 
 def greeter_asks_user_name(probe):
-    """True when a greeter of USER_NAME_GREETERS runs: GREETER_PROBE text."""
-    _, _, processes = probe.partition("--- processes")
-    return any(line.strip() in USER_NAME_GREETERS for line in processes.splitlines())
+    """True when the running greeter opens on a user name entry: GREETER_PROBE text.
+
+    The evidence is the guest's own state, not a list of greeter names:
+    - gtkgreet has no user list at all. On yellowfin:xfce (run 46775854481,
+      usb-5-greeter.png) it showed "Username:" and took the password as the
+      user name (tunaOS#5280).
+    - Any LightDM greeter hides the user list when LightDM's configuration
+      sets greeter-hide-users=true (lightdm_hides_users).
+    `ps -eo comm=` cuts names to 15 characters (lightdm-gtk-greeter reads
+    lightdm-gtk-gre), so only the LightDM daemon is matched, not its greeter.
+    """
+    _, _, rest = probe.partition("--- processes")
+    processes, _, conf = rest.partition("--- lightdm.conf")
+    names = {line.strip() for line in processes.splitlines()}
+    if "gtkgreet" in names:
+        return True
+    return "lightdm" in names and lightdm_hides_users(conf)
 
 
 def log_in_at_greeter(args, shot, qmp, png, stale):

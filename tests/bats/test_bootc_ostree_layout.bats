@@ -286,3 +286,45 @@ run_layout() {
     grep -q 'if \[ "\$(uname -m)" = "aarch64" \]; then export TUNAOS_COMPOSEFS=no; fi'
   ! grep -qE '^[^#]*TUNAOS_COMPOSEFS=no' <(grep -v 'aarch64' "${REPO_ROOT}/Containerfile.arch")
 }
+
+@test "ostree-layout.sh: merges /usr/etc into /etc, which bootc lint refuses (tunaOS#5345)" {
+  mkdir -p "$FIXTURE/usr/etc/profile.d" "$FIXTURE/etc"
+  echo gawk >"$FIXTURE/usr/etc/profile.d/gawk.sh"
+  echo kept >"$FIXTURE/etc/keep"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ ! -e "$FIXTURE/usr/etc" ]
+  [ "$(cat "$FIXTURE/etc/profile.d/gawk.sh")" = gawk ]
+  [ "$(cat "$FIXTURE/etc/keep")" = kept ]
+}
+
+@test "ostree-layout.sh: /etc wins over /usr/etc for the same file" {
+  mkdir -p "$FIXTURE/usr/etc" "$FIXTURE/etc"
+  echo image >"$FIXTURE/usr/etc/conf"
+  echo etc >"$FIXTURE/etc/conf"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/etc/conf")" = etc ]
+}
+
+@test "ostree-layout.sh: a root shell the image lacks is replaced by one it has (tunaOS#5345)" {
+  mkdir -p "$FIXTURE/etc" "$FIXTURE/usr/bin"
+  printf 'root:x:0:0:root:/root:/bin/ash\nnobody:x:65534:65534::/:/bin/ash\n' >"$FIXTURE/etc/passwd"
+  printf '#!/bin/sh\n' >"$FIXTURE/usr/bin/bash"
+  chmod +x "$FIXTURE/usr/bin/bash"
+  run_layout
+  [ "$status" -eq 0 ]
+  grep -qx 'root:x:0:0:root:/root:/usr/bin/bash' "$FIXTURE/etc/passwd"
+  # Only root: other accounts keep what they had.
+  grep -qx 'nobody:x:65534:65534::/:/bin/ash' "$FIXTURE/etc/passwd"
+}
+
+@test "ostree-layout.sh: a root shell that exists is left alone" {
+  mkdir -p "$FIXTURE/etc" "$FIXTURE/bin"
+  printf 'root:x:0:0:root:/root:/bin/zsh\n' >"$FIXTURE/etc/passwd"
+  printf '#!/bin/sh\n' >"$FIXTURE/bin/zsh"
+  chmod +x "$FIXTURE/bin/zsh"
+  run_layout
+  [ "$status" -eq 0 ]
+  grep -qx 'root:x:0:0:root:/root:/bin/zsh' "$FIXTURE/etc/passwd"
+}

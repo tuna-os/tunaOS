@@ -39,6 +39,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-toolchain.yml` | post-merge | build-toolchain | push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
 | `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
+| `build-wolffish.yml` | post-merge | Build Wolffish [experimental] | manual | — |
 | `build-yellowfin.yml` | post-merge + scheduled | Build Yellowfin | `20 9 * * *`, manual | — |
 | `catalog-facts.yml` | post-merge + scheduled | Catalog Facts | `0 6 * * *`, manual | — |
 | `check-base-image-pins.yml` | post-merge + scheduled | `rebuildable`, `arch_honesty` | `20 22 * * *`, manual | `rebuildable`: 2d, `arch_honesty`: 2d |

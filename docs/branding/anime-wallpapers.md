@@ -1,6 +1,6 @@
 # Anime wallpapers
 
-Each of the 15 variants has anime artwork based on its emoji and the coastal
+Each of the 16 variants has anime artwork based on its emoji and the coastal
 scene in `scripts/branding/art-prompts.mjs`. These are the only wallpapers that
 TunaOS ships. All six desktop families use the same asset for a variant. This
 avoids copies for each desktop. The file for a variant is
@@ -9,6 +9,9 @@ avoids copies for each desktop. The file for a variant is
 Stingray uses a copy of the Albacore artwork, because both use the generic
 fish mark. Its manifest entry names the Albacore source and has the same
 measured hashes. Stingray has no artwork of its own.
+
+Wolffish uses a copy of the Albacore artwork for now. Nobody has drawn the
+`wolffish` prompt in `scripts/branding/art-prompts.mjs` yet (tunaOS#5345). Its manifest entry names the Albacore source and hashes.
 
 `build_scripts/desktop/select-wallpaper.sh` selects in this order:
 

@@ -10,3 +10,4 @@ docs/ROLL_YOUR_OWN.md :: custom/flatpaks.list :: example file of the custom/ ove
 docs/ROLL_YOUR_OWN.md :: custom/files/ :: example folder of the custom/ overlay that a fork creates
 docs/ROLL_YOUR_OWN.md :: custom/systemd/ :: example folder of the custom/ overlay that a fork creates
 docs/ROLL_YOUR_OWN.md :: custom/just/ :: example folder of the custom/ overlay that a fork creates
+docs/GREEN-MASTER-PLAN.md :: docs/factory-status.json :: lives in tuna-os/tunaos-packages, not this repository

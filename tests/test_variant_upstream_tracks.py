@@ -24,6 +24,7 @@ NON_RELEASE_TRACKS = {
     "sailfin": "rolling",
     "stingray": "rolling",
     "wahoo": "experimental",
+    "wolffish": "rolling",
 }
 
 

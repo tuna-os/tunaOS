@@ -17,6 +17,11 @@ file with `python3 scripts/config.py migrate-fork-config --legacy OLD.yaml`
 ([migration](PRIMARY-CONFIG-MIGRATION.md#migrating-a-legacy-fork-config)).
 Tests of source files do not prove what an image displays.
 
+Snapper, a sibling image that this repository builds, has a `branding` row in
+its `[[sibling_images]]` record. `variant_branding()` reads that row as it
+reads the row of a variant. `snapper/branding.py` then writes the session
+settings of Snapper from it.
+
 ## The three layers
 
 The brand lands partly, and the part that lands fools a spot check. We wrote

@@ -16,6 +16,7 @@
 #   zirconium  — zirconium-dev/zirconium with pinned digest
 #   utah-packages — projectbluefin/utah-packages (Hummingbird GNOME repo) with pinned digest
 #   gnome50-el10-packages — tuna-os/tunaos-packages (EL10 GNOME 50 repo) with pinned digest
+#   wolfi-packages — tuna-os/tunaos-packages wolfi/ (wolffish apk repo) with pinned digest
 #   akmods     — akmods-nvidia-open registry base (with mirror support)
 #
 # Output: fully-qualified image reference (image@sha256:... or image:tag)
@@ -64,12 +65,23 @@ gnome50-el10-packages)
 	DIGEST=$($YQ -r '.images[] | select(.name == "gnome50-el10-packages") | .digest' image-versions.yaml)
 	echo "${IMAGE%%:*}@${DIGEST}"
 	;;
+wolfi-packages)
+	# tunaos-packages wolfi/ (tunaOS#5346). No digest until its first publish:
+	# fail instead of printing "image@" or "image@null".
+	IMAGE="${WOLFI_PACKAGES_IMAGE:-ghcr.io/tuna-os/tunaos-packages}"
+	DIGEST=$($YQ -r '.images[] | select(.name == "wolfi-packages") | .digest // ""' image-versions.yaml)
+	[[ "$DIGEST" == sha256:* ]] || {
+		echo "ERROR: wolfi-packages is not pinned in image-versions.yaml" >&2
+		exit 1
+	}
+	echo "${IMAGE%%:*}@${DIGEST}"
+	;;
 akmods)
 	AKMODS_ORG=$($YQ -r ".variants[] | select(.id == \"${VARIANT}\") | .akmods // \"ublue-os\"" "$BUILD_CONFIG")
 	registry_ref akmods 2>/dev/null || echo "ghcr.io/${AKMODS_ORG}"
 	;;
 *)
-	echo "ERROR: unknown role '${ROLE}'. Valid: base, common, brew, zirconium, utah-packages, gnome50-el10-packages, akmods" >&2
+	echo "ERROR: unknown role '${ROLE}'. Valid: base, common, brew, zirconium, utah-packages, gnome50-el10-packages, wolfi-packages, akmods" >&2
 	exit 1
 	;;
 esac

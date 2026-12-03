@@ -33,6 +33,16 @@ command -v dconf >/dev/null || die "no dconf program: the live session keeps the
 
 group="$(id -gn "${user}")"
 install -d -m 0700 -o "${user}" -g "${group}" "${home}/.config" "${home}/.config/dconf"
+
+# gnome-initial-setup starts in existing-user mode at the first login of each
+# account, unless $XDG_CONFIG_HOME/gnome-initial-setup-done exists
+# (gnome-initial-setup-first-login.service, ConditionPathExists=!%E/...). The
+# live user is a new account at each boot: on grouper:gnome and gurnard:tuna
+# its "Welcome" window and a polkit prompt opened over gnome-setup (run
+# 47052226564). The marker goes into the live user's home in RAM, so the
+# installed system keeps gnome-initial-setup for its own first account.
+printf 'yes\n' >"${home}/.config/gnome-initial-setup-done"
+chown "${user}:${group}" "${home}/.config/gnome-initial-setup-done"
 dconf compile "${home}/.config/dconf/user" "${keyfiles}"
 chown "${user}:${group}" "${home}/.config/dconf/user"
 
@@ -60,4 +70,4 @@ org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
 org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type 'nothing'
 EXPECT
 [[ ${failed} -eq 0 ]] || die "the live user's settings did not take effect"
-echo "40-gnome-live-settings: ${home}/.config/dconf/user compiled and read back"
+echo "40-gnome-live-settings: ${home}/.config/dconf/user compiled and read back; gnome-initial-setup-done written"
