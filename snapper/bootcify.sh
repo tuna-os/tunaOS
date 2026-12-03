@@ -252,11 +252,13 @@ printf '%s\n' "$DESKTOP" >/usr/lib/medium-live/desktop
 grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/system/medium-live-setup.service
 command -v python3
 # The frontend's GTK data (medium payload): compiled schemas and loader caches.
-if command -v glib-compile-schemas >/dev/null; then glib-compile-schemas /usr/share/glib-2.0/schemas; fi
+if command -v glib-compile-schemas >/dev/null; then
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib glib-compile-schemas /usr/share/glib-2.0/schemas
+fi
 q=/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders
 if [ -x "$q" ]; then
 	mkdir -p /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0
-	"$q" --update-cache
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib "$q" --update-cache || echo "pixbuf loader cache not updated" >&2
 fi
 if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
 	grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/user/snapper-live-installer.service
