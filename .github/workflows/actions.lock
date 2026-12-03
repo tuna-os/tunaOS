@@ -53,6 +53,7 @@ workflows:
     '.github/workflows/build-variant.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/build-wahoo.yml': []
+    '.github/workflows/build-wolffish.yml': []
     '.github/workflows/build-yellowfin.yml': []
     '.github/workflows/catalog-facts.yml':
         - 'actions/checkout@v7.0.1'

@@ -1,0 +1,147 @@
+# Containerfile.wolfi — Wolfi on bootc (wolffish, tunaOS#5345).
+#
+# Wolfi (Chainguard's rolling glibc distribution) ships no bootc, ostree,
+# dracut or kernel. They come from tuna-os/tunaos-packages wolfi/ (#5346): an
+# apk repository that wolfi-publish.yml pushes to GHCR as an OCI image
+# (`/repository`), pinned by digest as `wolfi-packages` and resolved by
+# scripts/resolve-image.sh. This file bind-mounts it the way Containerfile.el10 mounts
+# utah-packages.
+#
+# Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or bootupd,
+# and bootc installs systemd-boot for the composefs backend. The spike that
+# proved this path (bootc install to-disk, boot to a login prompt) is in
+# tunaOS#5345.
+#
+# Usage:
+#   buildah build --target=base-no-de --file Containerfile.wolfi .
+
+ARG BASE_IMAGE
+ARG WOLFI_PACKAGES_IMAGE_REF="ghcr.io/tuna-os/tunaos-packages:unpinned-must-override"
+
+ARG IMAGE_NAME
+ARG IMAGE_VENDOR
+ARG SHA_HEAD_SHORT
+ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
+ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-base-no-de}"
+ARG TUNAOS_IMAGE_FLAVOR
+ARG IMAGE_REGISTRY="ghcr.io"
+ARG IMAGE_NAME_VARIANT
+
+# Context files sit at root; the build stages bind-mount this stage's / at
+# /run/context, so e.g. /build_scripts → /run/context/build_scripts.
+FROM scratch AS context
+COPY manifests /manifests
+COPY tunaos.toml /tunaos.toml
+COPY build_scripts /build_scripts
+COPY experiences /experiences
+COPY system_files /files
+COPY system_files_overrides /overrides
+
+FROM ${WOLFI_PACKAGES_IMAGE_REF} AS wolfi-packages
+
+FROM ${BASE_IMAGE} AS base
+
+# The boot stack. Wolfi's own packages, plus linux, bootc, ostree, dracut and plymouth
+# from the tunaos-packages repository. Each split-out command is named: Wolfi
+# packages util-linux's tools one per package, and the spike found every one of
+# these missing in turn (tunaOS#5345, blockers 2 to 4).
+#
+# The repository's key ships inside the repository image. The digest pin on
+# that image (`wolfi-packages`) is what makes the key trusted.
+RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-packages \
+    set -eux; \
+    cp /run/wolfi-packages/tunaos-wolfi.rsa.pub /etc/apk/keys/tunaos-wolfi.rsa.pub; \
+    apk add --no-cache --repository /run/wolfi-packages \
+      bash bash-binsh coreutils findutils grep sed gawk diffutils gnutar \
+      procps iproute2 less shadow sudo python-3 jq \
+      ca-certificates-bundle \
+      systemd systemd-init systemd-boot systemd-logind-service udev dbus kmod \
+      util-linux util-linux-misc util-linux-login agetty \
+      mount umount losetup blkid findmnt lsblk sfdisk wipefs setpriv flock \
+      e2fsprogs e2fsprogs-extra xfsprogs dosfstools \
+      cryptsetup device-mapper posix-libc-utils gzip cpio xz zstd \
+      skopeo podman \
+      plymouth networkmanager \
+      linux bootc ostree dracut; \
+    rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub; \
+    test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"
+
+FROM base AS system
+
+# Re-declare the identity args in this stage and promote them to ENV: an ARG at
+# the top of the file reaches FROM and nothing else (Containerfile.gentoo has
+# the same block and says why).
+ARG BASE_IMAGE
+ARG IMAGE_NAME
+ARG IMAGE_VENDOR
+ARG IMAGE_REGISTRY="ghcr.io"
+ARG IMAGE_NAME_VARIANT
+ARG SHA_HEAD_SHORT
+ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
+ARG DESKTOP_FLAVOR
+ARG TUNAOS_IMAGE_FLAVOR
+ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
+ARG TUNAOS_PUBLISHED_IMAGE_REF
+
+ENV BASE_IMAGE=${BASE_IMAGE} \
+    IMAGE_NAME=${IMAGE_NAME} \
+    IMAGE_VENDOR=${IMAGE_VENDOR} \
+    IMAGE_REGISTRY=${IMAGE_REGISTRY} \
+    IMAGE_NAME_VARIANT=${IMAGE_NAME_VARIANT} \
+    SHA_HEAD_SHORT=${SHA_HEAD_SHORT} \
+    ENABLE_SSHD=${ENABLE_SSHD} \
+    DESKTOP_FLAVOR=${DESKTOP_FLAVOR} \
+    TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF}
+
+# Image-wide additions from tunaos.toml (build_scripts/30-image-packages.sh).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/30-image-packages.sh
+
+# Shared bootc layout (build_scripts/bootc/ostree-layout.sh): the /var wipe,
+# the alias symlinks, tmpfiles.d, prepare-root.conf, no /usr/etc, and a root
+# shell the image has. Wolfi keeps its apk database in /usr/lib/apk, so the
+# /var wipe loses only the per-package SBOMs in /var/lib/db/sbom.
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/ostree-layout.sh
+
+# The initramfs, on the shared dracut-config.sh, AFTER ostree-layout.sh: that
+# script writes prepare-root.conf, where dracut-config.sh reads that this image
+# is composefs (same ordering note as Containerfile.gentoo). apk runs no
+# post-install depmod, so the module index is made here: dracut stops without
+# it ("modules.dep is missing. Did you run depmod?").
+RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
+    KVER="$(ls /usr/lib/modules | head -1)"; \
+    IMG="/usr/lib/modules/${KVER}/initramfs.img"; \
+    depmod -a "$KVER"; \
+    /run/context/build_scripts/bootc/dracut-config.sh "$KVER"; \
+    dracut --force --no-hostonly --reproducible --zstd --kver "$KVER" "$IMG"; \
+    lsinitrd "$IMG" > /tmp/initramfs.list; \
+    if ! grep -qx bootc /tmp/initramfs.list; then \
+      echo "ERROR: initramfs has no 'bootc' dracut module — nothing prepares the composefs deployment, so switch-root gets the physical root and drops to an emergency shell" >&2; \
+      exit 1; \
+    fi; \
+    rm -f /tmp/initramfs.list; \
+    /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+      "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "$IMG"; \
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"
+
+# Cache-bust so build_scripts edits invalidate later layers (bind-mounted
+# scripts are not in the cache key).
+ARG BUILD_SCRIPTS_HASH
+ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
+
+# Base (no desktop): the `base` flavor. resolve-flavor.sh maps base →
+# DESKTOP_FLAVOR=base-no-de, and the build does `--target=<flavor>`.
+FROM system AS base-no-de
+COPY --from=context /files /
+# 40-services.sh's pacman/zypper/emerge/apk path: NetworkManager on, sshd off
+# unless ENABLE_SSHD=1, resolved. It runs in base-no-de because wolffish:base is
+# the only flavor so far and must reach a network (test_get_base_image.bats).
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/40-services.sh
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/90-image-info.sh
+LABEL containers.bootc=1 ostree.bootable=1
+RUN bootc container lint

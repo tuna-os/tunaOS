@@ -46,6 +46,7 @@ The generic installer `build_scripts/desktop/install-desktop.sh` reads the gener
 | `Containerfile.debian` | Debian bootcification (flounder, flounder-sid) |
 | `Containerfile.arch` | Arch Linux bootcification (marlin) |
 | `Containerfile.gentoo` | Gentoo (source-based) bootcification (guppy) |
+| `Containerfile.wolfi` | Wolfi bootcification (wolffish); boot stack from tunaos-packages `wolfi/` |
 | `Containerfile.opensuse` | openSUSE bootcification (sailfin) |
 | `Containerfile.overlay` | HWE/nvidia/cachyos layer (parameterized by `OVERLAY_TYPE`) |
 | `Containerfile.custom` | User overlay build workflow (RFC #646) |
@@ -91,6 +92,7 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `hummingbird` | 🐦 | Fedora Hummingbird (hardened rolling Rawhide) | dnf | Experimental |
 | `sailfin` | ⛵ | openSUSE Tumbleweed (rolling) | zypper | Beta |
 | `guppy` | 🌈 | Gentoo Linux (source-based) | portage | Beta |
+| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, dispatch-only, base only (#5345) |
 | `gurnard` | 🤖 | Ubuntu 24.04 Noble | apt | Experimental |
 | `grouper` | 🪸 | Ubuntu 26.04 | apt | Beta |
 | `stingray` | 🐟 | Ubuntu interim (non-LTS, `ubuntu:rolling`) | apt | Experimental, dispatch-only |
@@ -99,10 +101,10 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `flounder-sid` | ☢️ | Debian Sid (unstable, rolling) | apt | Beta |
 | `redfin` | 🔒 | RHEL 10 | dnf | Local-build only |
 
-Wahoo, Hummingbird, and Gurnard are experimental entries. Their configured
-builds do not imply complete flavor coverage or a publication promise. Redfin
-is intentionally absent from `.github/build-config.yml` because its EULA and
-required Red Hat credentials make it local-build only; see [`rhel-setup.md`](rhel-setup.md).
+Wahoo, Hummingbird, Gurnard and Wolffish are experimental entries. A configured
+build does not promise every flavor, and it does not promise a publication. Redfin
+is not in `.github/build-config.yml`: its EULA and the credentials that Red Hat
+needs make it local-build only. See [`rhel-setup.md`](rhel-setup.md).
 
 ---
 
@@ -223,7 +225,7 @@ No new shell script needed. `install-desktop.sh` handles it.
 
 ## Community & Outreach Initiatives (#687)
 
-Outreach and community growth initiatives are tracked centrally in [#687](https://github.com/tuna-os/tunaOS/issues/687):
+Issue [#687](https://github.com/tuna-os/tunaOS/issues/687) tracks the outreach and community growth initiatives:
 
 - **Prerequisites & Gating**: Community outreach is gated on working ISO downloads (#561), which is confirmed operational.
 - **Automated / Repository Actions**:
