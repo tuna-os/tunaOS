@@ -146,9 +146,10 @@ JQ
   # Remove the set -euo pipefail to make testing easier
   sed -i 's/^set -euo pipefail/set -uo pipefail\n# set -e removed for test/' "${TEST_ROOT}/lib_test.sh"
   # The copied library must never delete or overwrite another file's OS cache.
-  sed -i 's|^_TUNAOS_ENV_CACHE=.*|_TUNAOS_ENV_CACHE="${BATS_TEST_TMPDIR}/tunaos-build-env"|' "${TEST_ROOT}/lib_test.sh"
+  # Platform detection (and its cache path) lives in lib/platform.sh.
+  sed -i 's|^\([[:space:]]*\)_TUNAOS_ENV_CACHE=.*|\1_TUNAOS_ENV_CACHE="${BATS_TEST_TMPDIR}/tunaos-build-env"|' "${TEST_ROOT}/lib/platform.sh"
   # Make _IMAGE_INFO overridable so image-info.json tests can point to test stubs
-  sed -i 's|^\([[:space:]]*\)_IMAGE_INFO="/usr/share/ublue-os/image-info.json"|\1_IMAGE_INFO="${_IMAGE_INFO:-/usr/share/ublue-os/image-info.json}"|' "${TEST_ROOT}/lib_test.sh"
+  sed -i 's|^\([[:space:]]*\)_IMAGE_INFO="/usr/share/ublue-os/image-info.json"|\1_IMAGE_INFO="${_IMAGE_INFO:-/usr/share/ublue-os/image-info.json}"|' "${TEST_ROOT}/lib/platform.sh"
 
   # ...and default it to a path that does NOT exist, so the HOST's copy cannot
   # leak in. Without this the suite is not hermetic: on a ublue-derived

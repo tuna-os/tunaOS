@@ -320,6 +320,21 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
 	[ "${status}" -eq 0 ] || { echo "${output}" >&2; false; }
 }
 
+@test "build-hybrid dry-run also names the hybrid verification" {
+  run "${MEDIUM}/repart/build-hybrid.sh" albacore:gnome /tmp/medium-test.raw /tmp/medium-test.iso --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"El Torito"* ]]
+  [[ "$output" == *"gpt"* ]]
+}
+
+@test "verify-hybrid rejects a file with no partition table" {
+  command -v sfdisk >/dev/null || skip "sfdisk missing"
+  f="$(mktemp)"; head -c 1048576 /dev/zero >"$f"
+  run "${MEDIUM}/repart/verify-hybrid.sh" "$f"
+  rm -f "$f"
+  [ "$status" -ne 0 ]
+}
+
 # The dry-run tests above never ran live-entry.py, so a wrong argument order
 # in add-live-entry.sh reached the first real build (run 45551665028). These
 # two run the script for real on a scratch tree; they need no root.
