@@ -1,0 +1,100 @@
+#!/bin/bash
+# medium-payload.sh DESKTOP FISHERMAN_REPO FISHERMAN_REF OUT
+#
+# The installer medium's live payload for Snapper, built on Ubuntu 26.04 (the
+# library set of the core26-desktop base) instead of the Fedora builder of
+# installer-medium/Containerfile.live: fishermand and the desktop's frontend,
+# staged under OUT by the medium's own scripts. Step 2 of the Snapper
+# installer cell (#5317).
+set -euo pipefail
+
+DESKTOP="${1:?usage: medium-payload.sh DESKTOP FISHERMAN_REPO FISHERMAN_REF OUT}"
+REPO="${2:?}"
+REF="${3:?}"
+OUT="${4:?}"
+SRC=/src/installer-medium
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update -y
+apt-get install -y --no-install-recommends ca-certificates git golang-go
+"${SRC}/daemon/build-fishermand.sh" "${REPO}" "${REF}" "${OUT}"
+
+case "${DESKTOP}" in
+gnome)
+	# What frontends/gnome/build.sh installs with dnf, in Ubuntu names.
+	apt-get install -y --no-install-recommends \
+		cargo rustc meson ninja-build gcc pkg-config gettext desktop-file-utils \
+		python3-gi libglib2.0-dev libgtk-4-dev libadwaita-1-dev libgnome-desktop-4-dev \
+		libappstream-dev itstool
+	# build.sh is the medium's own recipe; its one dnf call is the step above.
+	mkdir -p /tmp/no-dnf
+	printf '#!/bin/sh\necho "dnf (snapper: packages come from apt)" >&2\nexit 0\n' >/tmp/no-dnf/dnf
+	chmod +x /tmp/no-dnf/dnf
+	PATH="/tmp/no-dnf:${PATH}" "${SRC}/frontends/build-frontend.sh" gnome /work
+	MEDIUM_PAYLOAD=/work "${SRC}/frontends/install-frontend.sh" gnome "${OUT}"
+	;;
+*)
+	echo "medium-payload: no Snapper frontend for ${DESKTOP} yet" >&2
+	;;
+esac
+# The frontend starts from a host systemd user unit, not from the session's
+# autostart: the session is a strictly confined snap, and a host program it
+# launched would run under the session's AppArmor profile. The unit runs
+# unconfined in the user's manager, on the session's Wayland socket.
+auto="${OUT}/etc/xdg/autostart/org.tunaos.installer-live.desktop"
+if [[ -f "${auto}" ]]; then
+	exec_line="$(sed -n 's/^Exec=//p' "${auto}")"
+	install -d "${OUT}/usr/lib/systemd/user/graphical-session.target.wants" "${OUT}/usr/share/medium-live"
+	cat >"${OUT}/usr/lib/systemd/user/snapper-live-installer.service" <<UNIT
+[Unit]
+Description=Live medium: the installer frontend (Snapper starts it outside the confined session)
+ConditionKernelCommandLine=tunaos.live
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/bin/sh -c 'export WAYLAND_DISPLAY="\$\${WAYLAND_DISPLAY:-wayland-0}"; exec ${exec_line}'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+UNIT
+	ln -sf ../snapper-live-installer.service \
+		"${OUT}/usr/lib/systemd/user/graphical-session.target.wants/snapper-live-installer.service"
+	mv "${auto}" "${OUT}/usr/share/medium-live/org.tunaos.installer-live.desktop"
+	cat "${OUT}/usr/lib/systemd/user/snapper-live-installer.service"
+fi
+
+# The frontend's libraries and data that the base lacks: the packages that
+# own the libraries its programs load, the GTK data packages, and their
+# dependency closure, copied file by file wherever the base has no such file.
+roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin"
+while IFS= read -r elf; do
+	while IFS= read -r lib; do
+		pkg="$(dpkg -S "$(readlink -f "${lib}")" 2>/dev/null | head -1 | cut -d: -f1)"
+		[[ -z "${pkg}" ]] || roots="${roots} ${pkg}"
+	done < <(ldd "${elf}" 2>/dev/null | awk '/=> \//{print $3}')
+done < <(find "${OUT}" -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
+# shellcheck disable=SC2086 # a word list of package names
+closure="$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
+	--no-breaks --no-replaces --no-enhances ${roots} 2>/dev/null | grep -E '^[a-z0-9]' | sort -u)"
+T=/target
+for pkg in ${closure}; do
+	dpkg -s "${pkg}" >/dev/null 2>&1 || continue
+	added=0
+	while IFS= read -r f; do
+		case "${f}" in /usr/share/doc/* | /usr/share/man/* | /usr/share/lintian/* | /usr/share/info/* | /usr/include/* | *.a | */pkgconfig/*) continue ;; esac
+		[[ -f "${f}" || -L "${f}" ]] || continue
+		[[ -d "${f}" ]] && continue
+		dst="${f}"
+		case "${dst}" in /lib/* | /bin/* | /sbin/* | /lib64/*) dst="/usr${dst}" ;; esac
+		[[ -e "${T}${dst}" || -L "${T}${dst}" || -e "${T}${f}" || -e "${OUT}${dst}" ]] && continue
+		mkdir -p "${OUT}$(dirname "${dst}")"
+		cp -a "${f}" "${OUT}${dst}"
+		added=$((added + 1))
+	done < <(dpkg -L "${pkg}")
+	[[ "${added}" = 0 ]] || echo "medium payload package: ${pkg} (${added} files)"
+done
+du -sh "${OUT}"
+find "${OUT}" -maxdepth 4 | sort | head -60

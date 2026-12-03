@@ -228,6 +228,15 @@ mkdir -p /usr/lib/medium-live
 printf '%s\n' "$DESKTOP" >/usr/lib/medium-live/desktop
 grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/system/medium-live-setup.service
 command -v python3
+# The frontend's GTK data (medium payload): compiled schemas and loader caches.
+if command -v glib-compile-schemas >/dev/null; then glib-compile-schemas /usr/share/glib-2.0/schemas; fi
+q=/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders
+if [ -x "$q" ]; then "$q" --update-cache; fi
+if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
+	grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/user/snapper-live-installer.service
+	ldd /usr/libexec/medium-live-gnome-setup* /usr/bin/gnome-setup 2>/dev/null | grep 'not found' && exit 1
+	ls -la /usr/libexec/fishermand
+fi
 
 # ── Units ────────────────────────────────────────────────────────────────────
 mkdir -p /etc/systemd/system/local-fs.target.wants /etc/systemd/system/timers.target.wants

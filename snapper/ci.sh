@@ -398,7 +398,23 @@ build() {
 	fi
 	labels+=(--label "org.opencontainers.image.title=Snapper (${DESKTOP})"
 		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a bootc composefs image")
+	# fishermand of the medium: the pin of [installer_medium] in the config.
+	local fisherman
+	mapfile -t fisherman < <(
+		python3 -I - "$ROOT" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+policy = c.load(root / "tunaos.toml")["installer_medium"]
+print(policy["fisherman_repo"])
+print(policy["fisherman_ref"])
+PY
+	)
 	sudo podman build --target snapper -t "$IMAGE" "${labels[@]}" \
+		--build-arg FISHERMAN_REPO="${fisherman[0]}" --build-arg FISHERMAN_REF="${fisherman[1]}" \
 		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
 		--build-arg DESKTOP="$DESKTOP" --build-arg VARIANT="$VARIANT" \
 		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
