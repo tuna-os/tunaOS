@@ -207,6 +207,7 @@ workflows:
     '.github/workflows/ratchet.yml':
         - 'actions/checkout@v7.0.1'
         - 'tuna-os/.github@main'
+    '.github/workflows/renovate-gated-automerge.yml': []
     '.github/workflows/rerun-infra-failures.yml': []
     '.github/workflows/rerun-startup-failures.yml':
         - 'actions/checkout@v7.0.1'

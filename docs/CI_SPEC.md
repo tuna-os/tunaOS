@@ -86,6 +86,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `r2-dependency-report.yml` | post-merge + scheduled | R2 dependency report | `41 6 * * 1`, manual | — |
 | `randomized-tests.yml` | post-merge + scheduled | Randomized Tests | `30 3 * * *`, manual | — |
 | `ratchet.yml` | PR-deterministic + post-merge | Ratchet | each PR, merge queue, push, manual | — |
+| `renovate-gated-automerge.yml` | PR-deterministic + post-merge | Renovate gated automerge | each PR, workflow completion | — |
 | `rerun-infra-failures.yml` | post-merge | Re-run infra failures | workflow completion, manual | — |
 | `rerun-startup-failures.yml` | post-merge + scheduled | Re-run startup failures | `0 */3 * * *`, manual | — |
 | `reusable-build-artifacts.yml` | PR-deterministic + post-merge + scheduled | Artifacts | caller cadence | — |

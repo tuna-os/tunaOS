@@ -38,8 +38,20 @@ def test_workflow_and_npm_tooling_bumps_run_weekly() -> None:
 def test_the_docker_rule_comes_after_the_workflow_rule() -> None:
     """A docker image in a workflow file matches both; the later rule wins."""
     order = [i for i, r in enumerate(RULES) if "schedule" in r]
-    names = [RULES[i].get("matchDatasources") or RULES[i].get("matchManagers") for i in order]
-    assert names == [["github-actions", "custom.regex"], ["npm"], ["docker"]]
+    names = [
+        RULES[i].get("matchDatasources") or RULES[i].get("matchManagers") or RULES[i].get("matchDepNames")
+        for i in order
+    ]
+    assert names[:3] == [["github-actions", "custom.regex"], ["npm"], ["docker"]]
+
+
+def test_the_ubuntu_core_desktop_pin_is_checked_daily_after_the_weekly_workflow_rule() -> None:
+    """The pin lives in workflow files; its daily schedule must be the later rule."""
+    workflow_rule = next(i for i, r in enumerate(RULES) if "custom.regex" in r.get("matchManagers", []))
+    ucd = [i for i, r in enumerate(RULES) if r.get("matchDepNames") == ["canonical/ubuntu-core-desktop"]]
+    assert len(ucd) == 1
+    assert ucd[0] > workflow_rule
+    assert RULES[ucd[0]]["schedule"] == ["before 6am"]
 
 
 def test_pull_request_pressure_is_bounded() -> None:
