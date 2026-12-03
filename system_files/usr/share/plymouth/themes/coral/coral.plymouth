@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Coral
-Description=TunaOS boot animation (Coral)
+Name=@TUNAOS_PROJECT_NAME@ Coral
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Coral)
 ModuleName=script
 
 [script]

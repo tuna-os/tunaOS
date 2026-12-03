@@ -1,6 +1,6 @@
 # Start the live session setup on tunaos.live boots only.
 [Unit]
-Description=TunaOS live: set up the live session
+Description=Live medium: set up the live session
 ConditionKernelCommandLine=tunaos.live
 After=graphical-pre.target
 Before=display-manager.service

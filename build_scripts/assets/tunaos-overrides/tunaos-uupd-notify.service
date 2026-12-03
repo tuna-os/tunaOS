@@ -1,5 +1,5 @@
 [Unit]
-Description=TunaOS actionable notification for failed updates (%i)
+Description=Actionable notification for failed updates (%i)
 
 [Service]
 Type=oneshot
