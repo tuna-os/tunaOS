@@ -234,13 +234,16 @@ for pair in medium-live-setup.service:graphical.target medium-live-session-focus
 	ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"
 done
 # medium-live-setup gives the live account /var/home/liveuser, the path of
-# an ostree root. snapd runs snaps only for homes under /home or its
-# `homedirs`, and the GDM drop-in of the base sets homedirs to the greeter's
-# /run/gdm3/home alone; the live session never started (run 47182837474:
-# "GdmDisplay: Session never registered"). /var/home joins the list.
-mkdir -p /etc/systemd/system/gdm-homedirs.service.d
-printf '[Service]\nExecStart=\nExecStart=/usr/bin/snap set system homedirs=/run/gdm3/home,/var/home\n' \
-	>/etc/systemd/system/gdm-homedirs.service.d/50-snapper-var-home.conf
+# an ostree root. snapd runs snaps only for homes under /home (or its
+# `homedirs`), so the live session never started (run 47182837474: "GdmDisplay:
+# Session never registered"). On Snapper /home is /var/home bound over a real
+# directory, so the same home is /home/liveuser; a live-setup hook says so.
+# (homedirs=/var/home does not work: snap-confine cannot create /var/home in
+# the base snap, run 47193325313.)
+mkdir -p /usr/lib/medium-live/live-setup.d
+printf '#!/bin/sh\n# Snapper: the live account home under /home (see snapper/bootcify.sh).\nusermod -d "/home/$1" "$1"\n' \
+	>/usr/lib/medium-live/live-setup.d/05-snapper-home
+chmod 0755 /usr/lib/medium-live/live-setup.d/05-snapper-home
 # The desktop of this image, which medium-live-gdm-session reads (a medium's
 # install-frontend.sh writes it on the other variants; run 47166043957:
 # "No such file or directory: '/usr/lib/medium-live/desktop'").
