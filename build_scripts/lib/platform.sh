@@ -67,6 +67,7 @@ tunaos_detect_platform() {
 		IS_ARCH=false
 		IS_OPENSUSE=false
 		IS_GENTOO=false
+		IS_WOLFI=false
 
 		if [[ "${BASE_IMAGE,,}" == *"hummingbird"* ]] || grep -qi "hummingbird" /etc/os-release /usr/lib/os-release 2>/dev/null; then
 			IS_HUMMINGBIRD=true
@@ -134,6 +135,13 @@ tunaos_detect_platform() {
 		[[ "${BASE_IMAGE,,}" == *"archlinux"* || "${BASE_IMAGE,,}" == *"arch-bootc"* ]] && IS_ARCH=true && _derive_name "marlin" "Marlin"
 		[[ "${BASE_IMAGE,,}" == *"opensuse"* ]] && IS_OPENSUSE=true && _derive_name "sailfin" "Sailfin"
 		[[ "${BASE_IMAGE,,}" == *"gentoo"* ]] && IS_GENTOO=true && _derive_name "guppy" "Guppy"
+		# Wolfi (wolffish, tunaOS#5345). os-release says ID=wolfi; the base image is
+		# cgr.dev/chainguard/wolfi-base, which no other family's reference contains.
+		if [[ "${BASE_IMAGE,,}" == *"wolfi"* ]] ||
+			grep -qE '^ID="?wolfi"?$' /etc/os-release /usr/lib/os-release 2>/dev/null; then
+			IS_WOLFI=true
+			_derive_name "wolffish" "Wolffish"
+		fi
 
 		# Package manager dimension
 		if [[ "$IS_UBUNTU" == true || "$IS_DEBIAN" == true ]]; then
@@ -144,6 +152,8 @@ tunaos_detect_platform() {
 			PKG_MGR="zypper"
 		elif [[ "$IS_GENTOO" == true ]]; then
 			PKG_MGR="emerge"
+		elif [[ "$IS_WOLFI" == true ]]; then
+			PKG_MGR="apk"
 		else
 			PKG_MGR="dnf"
 		fi
@@ -164,6 +174,7 @@ tunaos_detect_platform() {
 			IS_ARCH=${IS_ARCH}
 			IS_OPENSUSE=${IS_OPENSUSE}
 			IS_GENTOO=${IS_GENTOO}
+			IS_WOLFI=${IS_WOLFI}
 			PKG_MGR="${PKG_MGR}"
 			IMAGE_NAME="${IMAGE_NAME:-}"
 			IMAGE_PRETTY_NAME="${IMAGE_PRETTY_NAME:-}"
@@ -192,6 +203,7 @@ tunaos_detect_platform() {
 	export IS_ARCH
 	export IS_OPENSUSE
 	export IS_GENTOO
+	export IS_WOLFI
 	export PKG_MGR
 	export IMAGE_NAME
 	export IMAGE_PRETTY_NAME

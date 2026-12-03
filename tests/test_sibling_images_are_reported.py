@@ -71,9 +71,6 @@ def test_every_family_image_has_one_honest_output_kind(sibling):
         assert sibling["path"] == sibling["id"]
         assert (ROOT / sibling["path"]).is_dir(), "an in-tree sibling lives in this repository"
         assert (ROOT / ".github" / "workflows" / sibling["workflow"]).is_file(), "built by a workflow of this repository"
-    elif sibling["repo"] == "tuna-os/tunaOS":
-        # Snapper is built in this repository (build-snapper.yml).
-        assert (ROOT / ".github" / "workflows" / sibling["workflow"]).is_file()
     else:
         assert sibling["repo"] == f"tuna-os/{sibling['id']}"
     assert sibling["desktops"], "declare the desktop this image carries"

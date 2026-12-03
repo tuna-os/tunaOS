@@ -80,7 +80,7 @@ names the tag that the medium reads.
 | tuna-os/brussels | `brussels:xfce` (ext4, systemd-boot, composefs, `tunaos-key`) | Image `sha256:9e3a69947bac` read from `ghcr.io/tuna-os/brussels:latest` on 2026-11-29: the same layout, `systemd-bootx64.efi.signed` present, one session (xfwl4), no image user. The build on `main` is green and signed (tuna-os/brussels run 46258987240). `os-release` still says `ID=org.gnome.os`, so the installer says "GNOME OS 50"; a draft pull request in tuna-os/brussels changes it and nobody has built it. VM runs: see the status table below. | Stage 4 without TPM (needs installer#488), stage 7 (needs a second digest), and the `os-release` identity of the image. |
 | tuna-os/athens | `athens:pantheon` (not declared) | Local-only today. | A public image. Then a declared row; the `pantheon` frontend applies. |
 | tuna-os/tunaOS, `icefish/` (in-tree) | None declared | Icefish is a Nix flake, not BuildStream. It publishes one tag for each desktop. Its image has no dracut and no `/usr/lib/modules`, so Tacklebox and this medium cannot use it today. | A medium path for a non-dracut image (#5244). Then a declared cell. |
-| tuna-os/tunaOS (`snapper`) | None declared | Snapper is built in this repository (`build-snapper.yml`). It publishes one tag for each desktop. The image has dracut and `/usr/lib/modules`, but its root is a Core base with no package manager, so a `Containerfile.live` layer cannot add the live payload. | A live payload that the image carries itself. Then a declared cell. |
+| tuna-os/tunaOS, `snapper/` (in-tree) | None declared | Snapper is built in this repository (`build-snapper.yml`). It publishes one tag for each desktop. The image has dracut and `/usr/lib/modules`, but its root is a Core base with no package manager, so a `Containerfile.live` layer cannot add the live payload. | A live payload that the image carries itself. Then a declared cell. |
 
 Each of those repositories can run
 `live-iso/common/src/installer-recipe-backend.sh` on its image with
@@ -112,6 +112,8 @@ evidence stays open, and the table above says so.
    (`ghcr.io/tuna-os/<id>`), `workflow` and `installer_tag`. An image with
    one tag for each desktop has `tag_per_desktop` set to true and no
    `installer_tag`. The medium of each cell then reads the tag of that cell.
+   A sibling that this repository builds (Snapper) has a `branding` row, as a
+   variant does. Its build reads the colours from that row.
    An unpublished sibling has `target` and none of those three.
 2. **README.** The sibling has one row in "Choose your image" and one row in
    the BuildStream family table. Both rows use the name and the mark of the
