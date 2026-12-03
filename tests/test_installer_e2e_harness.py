@@ -1662,7 +1662,7 @@ def test_the_login_picks_the_account_on_a_dms_greeter(monkeypatch):
 
     monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
     monkeypatch.setattr(run_e2e.ocr_fallback, "ocr_available", lambda: True)
-    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda png: screens.get(png, []))
+    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda png, **_k: screens.get(png, []))
     run_e2e.pick_greeter_user(lambda name: name, FakeQmp(), "g.png")
     assert len(clicks) == 2
     # Another greeter (no "Select user..."): nothing is pressed.
