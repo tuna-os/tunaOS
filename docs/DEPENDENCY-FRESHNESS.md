@@ -94,6 +94,12 @@ not disable the bot. Security updates use no routine window. Treat a dependency
 dashboard or config error as operational work. Restore a successful run before
 you close it.
 
+In tunaOS, `renovate-pr-age.yml` runs each day. It keeps one issue with the
+label `dependencies`. The issue lists each Renovate PR that is older than
+7 days. When no PR is that old, the workflow closes the issue. A held bump
+for a checksum-pinned download needs a person. That person runs
+`scripts/check-download-checksums.py --fix` on the branch.
+
 ## Fleet rollout checklist
 
 For each organization repository:
