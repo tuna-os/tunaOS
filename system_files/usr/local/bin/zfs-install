@@ -65,11 +65,13 @@ else
     EFI_PART="${DISK}1";  ZFS_PART="${DISK}2"
 fi
 
+# The default is the image this system was built as: 90-image-info.sh writes
+# its published reference to the installer recipe as local_imgref.
 if [[ -z "${IMGREF}" ]]; then
-    if [[ -f /etc/bootc-installer/images.json ]]; then
-        IMGREF=$(python3 -c "import json; print(json.load(open('/etc/bootc-installer/images.json'))['local_imgref'])" 2>/dev/null) || true
+    if [[ -f /etc/bootc-installer/recipe.json ]]; then
+        IMGREF=$(python3 -c "import json; print(json.load(open('/etc/bootc-installer/recipe.json'))['local_imgref'])" 2>/dev/null) || true
     fi
-    [[ -n "${IMGREF}" ]] || IMGREF="ghcr.io/tuna-os/ubuntu-26.04-desktop-bootc:latest"
+    [[ -n "${IMGREF}" ]] || die "no image reference in /etc/bootc-installer/recipe.json; pass --imgref"
 fi
 
 HOSTID_HEX=$(hostid 2>/dev/null || echo "00000000")

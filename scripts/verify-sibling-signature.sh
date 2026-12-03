@@ -32,7 +32,7 @@ done
 # id, image:tag, identity regexp: one line per published sibling.
 records="$(
 	python3 -I - "$root/tunaos.toml" "${ids[@]}" <<'PY'
-import os, re, sys, tomllib
+import re, sys, tomllib
 with open(sys.argv[1], "rb") as f:
     data = tomllib.load(f)
 want = set(sys.argv[2:])
@@ -44,15 +44,9 @@ for s in data.get("sibling_images", []):
     if not (s.get("image") and s.get("workflow")):
         print(f"skip {s['id']} unpublished", file=sys.stderr)
         continue
-    # An in-tree sibling (`path`, no `repo`) is built by a workflow of this
-    # repository, so the certificate names this repository.
-    repo = s.get("repo") or os.environ.get("GITHUB_REPOSITORY") or "tuna-os/tunaOS"
     ident = "^https://github.com/%s/\\.github/workflows/%s@.*$" % (
-        re.escape(repo), re.escape(s["workflow"]))
-    # One tag per desktop (Icefish) has no installer_tag: check the tag of
-    # the first desktop.
-    tag = s["desktops"][0].lower() if s.get("tag_per_desktop") else s.get("installer_tag", "latest")
-    print(s["id"], f"{s['image']}:{tag}", ident)
+        re.escape(s["repo"]), re.escape(s["workflow"]))
+    print(s["id"], f"{s['image']}:{s.get('installer_tag', 'latest')}", ident)
 missing = want - seen
 if missing:
     sys.exit("unknown sibling id: " + ", ".join(sorted(missing)))

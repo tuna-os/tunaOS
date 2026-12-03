@@ -28,8 +28,8 @@ history; they do not enter current coverage counts.
 ## Known limits
 
 - The inventory of the registry tags for the original overlay is absent. The overlay
-  section keeps the text of `94092878` verbatim. Its label says that the data
-  has no verification and is historical. The headline count does not invent
+  section keeps the text of `94092878` verbatim and carries a label that says
+  the data has no verification and is historical. The headline count does not invent
   any tags.
 - The original full-sweep dates for each axis are absent. `last_full_sweep` is
   the empty string, meaning unknown. The old summary's `2026-09-01` stays only

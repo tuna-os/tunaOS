@@ -1,3 +1,8 @@
 # Intended exceptions for tests/test_doc_references.py.
 # Format: <markdown file relative to repo root, or *> :: <reference as written> :: <reason>
 # Use for paths that exist only at build or run time, or examples.
+docs/ROLL_YOUR_OWN.md :: build_scripts/25-my-services.sh :: example of a script a fork adds
+docs/ROLL_YOUR_OWN.md :: custom/flatpaks.list :: example file of the custom/ overlay that a fork creates
+docs/ROLL_YOUR_OWN.md :: custom/files/ :: example folder of the custom/ overlay that a fork creates
+docs/ROLL_YOUR_OWN.md :: custom/systemd/ :: example folder of the custom/ overlay that a fork creates
+docs/ROLL_YOUR_OWN.md :: custom/just/ :: example folder of the custom/ overlay that a fork creates

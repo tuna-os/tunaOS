@@ -272,7 +272,10 @@ for tokenized in /usr/share/plasma/look-and-feel/org.tunaos.desktop/metadata.jso
 	/usr/lib/systemd/system/tunaos-live-ready.service \
 	/usr/lib/systemd/system/tunaos-countme.service \
 	/usr/lib/systemd/system/tunaos-countme.timer \
-	/etc/bootc-installer/recipe.json; do
+	/etc/systemd/system/bootc-image-factory-build.service \
+	/etc/bootc-installer/recipe.json \
+	/usr/share/bootc-installer/credits.json \
+	/usr/share/plymouth/themes/*/*.plymouth; do
 	[[ -f "$tokenized" ]] || continue
 	if grep -q '@TUNAOS_[A-Z_]*@' "$tokenized"; then
 		leftover+=" ${tokenized}"

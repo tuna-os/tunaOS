@@ -36,7 +36,7 @@ file, so a fork's values pass the contract.
 |---|---|
 | `PRETTY_NAME`, `NAME` | the variant, never the upstream distro |
 | `VERSION_CODENAME` | the variant's `codename`, e.g. `Makaira nigricans` |
-| `LOGO` | `tunaos` |
+| `LOGO` | `[project] id`; `90-image-info.sh` installs the mark under that icon name |
 | `HOME_URL`, `DOCUMENTATION_URL`, `SUPPORT_URL`, `BUG_REPORT_URL` | `[defaults.branding]` |
 | `CPE_NAME` | `cpe:/o:<cpe_vendor>:<image name>-<project id>`; the image name is the publish name (`bonito` for `bonito-rawhide`) |
 | `VARIANT`, `VARIANT_ID`, `IMAGE_ID`, `IMAGE_VERSION`, `DEFAULT_HOSTNAME` | set |
@@ -53,6 +53,7 @@ project, so a fork edits `tunaos.toml` and nothing else:
 | release notes title, project name, docs URL, signing identity | `name`, `docs_url`, the repository | `[project]`, `github.repository` |
 | KDE theme and wallpaper metadata (`Description`, `Authors`, `Website`), live-ready unit | `@TUNAOS_*@` tokens in `system_files`, filled by `90-image-info.sh` | `[project]`, `[defaults.branding]` |
 | live-ISO launchers, polkit action text, ISO media names | `Install <name>`, `<name> <Variant>`, `<id>-<variant>-<flavor>` | `[project]` |
+| installer credits and the help slide, boot splash names | `@TUNAOS_PROJECT_NAME@`, `@TUNAOS_HOME_URL@` tokens in `system_files` | `[project]`, `[defaults.branding]` |
 | usage-report endpoint and page; Flatpak remote | `countme_endpoint`, `countme_metrics_url`; `[flatpak_preinstall] remote_url` | `tunaos.toml` |
 | Flatpak remotes on the image | `tuna-os` and `flathub` only; `flatpak-add-fedora-repos.service` is masked | `[flatpak_preinstall] remote_url`; `checks/verify-flatpak-remotes.sh` writes `/usr/share/tunaos/flatpak-remotes.expected` |
 | terminal login banner (ublue umotd / uwelcome) links and commands | `BUG_REPORT_URL`, `DOCUMENTATION_URL`; no Bluefin recipe, no upstream tips (`tunaos-login-banner.sh`) | `[defaults.branding]` |

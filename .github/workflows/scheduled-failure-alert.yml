@@ -34,7 +34,6 @@ on:
       - "Build Guppy"
       - "Build Gurnard"
       - "Build Hummingbird"
-      - "Build Icefish"
       - "Build Marlin"
       - "Build Sailfin"
       - "Build Skipjack"

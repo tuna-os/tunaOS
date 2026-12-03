@@ -34,7 +34,7 @@ if ((count == 0)); then
 fi
 
 echo
-echo "**Sibling image family.** These TunaOS products have their own build systems and release pipelines: BuildStream in their own repositories, Nix for Icefish (which this repository builds from \`icefish/\`), or snaps for Snapper. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than ${sla} days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build."
+echo "**Sibling image family.** These TunaOS products use independent projects and release pipelines: BuildStream, Nix for Icefish, or snaps for Snapper. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than ${sla} days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build."
 echo
 echo '| Brand | Image or target | Project | Desktop | Availability | Latest main build |'
 echo '| :--- | :--- | :--- | :--- | :--- | :--- |'
@@ -44,8 +44,7 @@ for ((i = 0; i < count; i++)); do
 	mark=$(yq -r ".sibling_images[$i].mark // \"\"" "$config")
 	image=$(yq -r ".sibling_images[$i].image // \"\"" "$config")
 	target=$(yq -r ".sibling_images[$i].target // \"\"" "$config")
-	repo=$(yq -r ".sibling_images[$i].repo // \"\"" "$config")
-	path=$(yq -r ".sibling_images[$i].path // \"\"" "$config")
+	repo=$(yq -r ".sibling_images[$i].repo" "$config")
 	workflow=$(yq -r ".sibling_images[$i].workflow // \"\"" "$config")
 	desktops=$(yq -r ".sibling_images[$i].desktops | join(\", \")" "$config")
 	availability=$(yq -r ".sibling_images[$i].availability // \"Status not declared\"" "$config")
@@ -56,22 +55,12 @@ for ((i = 0; i < count; i++)); do
 		brand=''
 	fi
 
-	# An in-tree sibling (`path`) is built by a workflow of this repository:
-	# its runs are this repository's, and the project link is the directory.
-	if [[ -n "$path" ]]; then
-		runs_repo="${GITHUB_REPOSITORY:-tuna-os/tunaOS}"
-		project="[$id]($path/)"
-	else
-		runs_repo="$repo"
-		project="[$id](https://github.com/$repo)"
-	fi
-
 	if [[ -n "$image" ]]; then
 		output="\`$image\`"
 		status='⬜ not fetched'
 		# Newest run that actually concluded; a cancelled or in-flight run is
 		# not a verdict (same rule as update-build-status.sh, tunaOS#1730).
-		if runs=$(gh run list --repo "$runs_repo" --workflow "$workflow" --branch main \
+		if runs=$(gh run list --repo "$repo" --workflow "$workflow" --branch main \
 			--limit 10 --json databaseId,conclusion,createdAt,url,status 2>/dev/null); then
 			line=$(jq -r '[.[] | select(.status == "completed" and (.conclusion == "success" or .conclusion == "failure"))][0] | select(. != null) | "\(.conclusion)\t\(.createdAt[:10])\t\(.url)"' <<<"$runs" 2>/dev/null || true)
 			if [[ -n "$line" ]]; then
@@ -95,8 +84,8 @@ for ((i = 0; i < count; i++)); do
 		status='— (graph checks only; no image build)'
 	fi
 
-	printf '| %s | %s | %s | %s | %s | %s |\n' \
-		"$brand" "$output" "$project" "$desktops" "$availability" "$status"
+	printf '| %s | %s | [%s](https://github.com/%s) | %s | %s | %s |\n' \
+		"$brand" "$output" "$id" "$repo" "$desktops" "$availability" "$status"
 done
 
 # Disk-image variants: raw disk images that another project builds and
