@@ -221,6 +221,11 @@ for pair in medium-live-setup.service:graphical.target medium-live-session-focus
 	mkdir -p "/usr/lib/systemd/system/${pair##*:}.wants"
 	ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"
 done
+# The desktop of this image, which medium-live-gdm-session reads (a medium's
+# install-frontend.sh writes it on the other variants; run 47166043957:
+# "No such file or directory: '/usr/lib/medium-live/desktop'").
+mkdir -p /usr/lib/medium-live
+printf '%s\n' "$DESKTOP" >/usr/lib/medium-live/desktop
 grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/system/medium-live-setup.service
 command -v python3
 
