@@ -489,8 +489,9 @@ boot() {
 
 # ── lifecycle: bootc switch (N -> N+1) and rollback on the installed disk ────
 REGISTRY_PORT=5000
-# docker.io/library/registry:2, pinned by digest (read 2026-12-02).
-REGISTRY_IMAGE="docker.io/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
+# registry:2, pinned by digest (read 2026-12-02), from mirror.gcr.io: the
+# Docker Hub anonymous pull limit stopped run 47003347168 ("toomanyrequests").
+REGISTRY_IMAGE="mirror.gcr.io/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
 
 sshg() {
 	ssh -p 2222 -i "$W/gate_key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
