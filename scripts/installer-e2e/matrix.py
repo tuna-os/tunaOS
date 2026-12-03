@@ -33,20 +33,19 @@ OCR_FLAVORS = frozenset({"cosmic", "niri"})
 
 # Cells whose compositor needs a DRM render node (tunaOS#4910): reuse the
 # virgl GPU host path scripts/gpu-drm-preflight.sh proves out. niri needs a
-# real GPU in the guest, measured, not assumed:
+# guest GPU that is not a software EGL device, and a hosted runner gives it
+# one through virgl:
 # - niri 26.04 src/backend/tty.rs (Tty::device_added) rejects any EGL device
 #   whose extensions hold EGL_MESA_device_software (smithay EGLDevice::
 #   is_software): `ensure!(!egl_device.is_software(), "software EGL renderers
-#   are skipped")`. No config, debug option or environment variable skips it;
-#   debug.render-drm-device only picks the node.
-# - Hosted runner, virtio-vga-gl + egl-headless on vgem: the guest kernel
-#   logs "[drm] features: -virgl" (run 46008379629, serial line 633), so the
-#   guest has kms_swrast only and niri logs "failed to initialize renderer
-#   ... software EGL renderers are skipped" (run 45651256265); the screen is
-#   console text only (usb-1-live-boot.png). Plain virtio-vga: the same
-#   (run 45637943733).
-# - karnataka GPU pod (radeonsi): niri draws the live session (pod run on
-#   medium 45986432375, stages 1-3 and 5-7).
+#   are skipped")`. No config, debug option or environment variable skips it.
+#   Plain virtio-vga is such a device (run 45637943733).
+# - Hosted runner, virtio-vga-gl + egl-headless on vgem: the guest got no
+#   virgl ("[drm] features: -virgl") while QEMU lacked libEGL.so.1 (runs
+#   46016128757, 46008379629) or the e2e step dropped --virgl because udev
+#   had reset the render node to 0660 (runs 46051637474, 46048362357). With
+#   both fixed (tunaOS#5113), niri draws the live session and the installer
+#   pages on a hosted runner (run 46054819530, usb-1-live-boot.png).
 GPU_FLAVORS = frozenset({"cosmic", "niri"})
 
 
@@ -75,12 +74,31 @@ def input_for(desktop):
 GPU_CELLS = frozenset({"brussels:xfce"})
 
 
-def gpu_for(desktop, cell=""):
+# EL10 ships no LightDM, so its XFCE live session is greetd running
+# `startxfce4 --wayland xfwl4` (build_scripts/desktop/xfce-greeter.sh), the same
+# smithay compositor as brussels:xfce. Without virgl it never draws:
+# yellowfin:xfce live-boot "no readiness stamp below $XDG_RUNTIME_DIR" on both
+# lanes (run 46703632252). Fedora, Debian, Ubuntu and Arch XFCE use LightDM/X11.
+EL10_BASES = ("quay.io/almalinuxorg/", "quay.io/centos-bootc/")
+
+
+def el10_variants(primary):
+    """Variant names whose base image is an EL10 bootc image."""
+    return {
+        name
+        for name, variant in primary.get("variants", {}).items()
+        if variant.get("base_image", "").startswith(EL10_BASES)
+    }
+
+
+def gpu_for(desktop, cell="", el10=frozenset()):
     """True when the cell compositor needs the virgl GPU host path."""
+    if desktop == "xfce" and cell.partition(":")[0] in el10:
+        return True
     return desktop in GPU_FLAVORS or cell in GPU_CELLS
 
 
-def rows(cells, variants=None):
+def rows(cells, variants=None, el10=frozenset()):
     """Matrix rows for resolved installer_medium cell rows.
 
     `variants` is the set of variant names of tunaos.toml. A cell whose
@@ -107,7 +125,7 @@ def rows(cells, variants=None):
                 "secure_boot": cell.get("secure_boot") or "",
                 "secure_boot_enroll": cell.get("secure_boot_enroll") or "",
                 "input": input_for(desktop),
-                "gpu": gpu_for(desktop, name),
+                "gpu": gpu_for(desktop, name, el10),
             }
         )
     return out
@@ -145,7 +163,7 @@ def main(argv=None):
     except policy.MediumError as error:
         print(f"matrix: {error}", file=sys.stderr)
         return 1
-    print(json.dumps({"include": rows(selected, set(primary.get("variants", {})))}))
+    print(json.dumps({"include": rows(selected, set(primary.get("variants", {})), el10_variants(primary))}))
     return 0
 
 

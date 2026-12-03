@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -405,6 +406,12 @@ def test_matrix_marks_gpu_cells_for_the_virgl_path():
     # xfwl4 on Brussels needs it, LightDM/X11 bonito:xfce does not.
     assert matrix_mod.gpu_for("xfce", "brussels:xfce")
     assert not matrix_mod.gpu_for("xfce", "bonito:xfce") and not matrix_mod.gpu_for("xfce")
+    # EL10 XFCE is xfwl4 under greetd, so it needs virgl too; Fedora XFCE is X11.
+    el10 = matrix_mod.el10_variants(tomllib.load((ROOT / "tunaos.toml").open("rb")))
+    assert {"yellowfin", "albacore", "skipjack"} <= el10 and "bonito" not in el10
+    assert matrix_mod.gpu_for("xfce", "yellowfin:xfce", el10)
+    assert not matrix_mod.gpu_for("xfce", "bonito:xfce", el10)
+    assert not matrix_mod.gpu_for("gnome", "yellowfin:gnome", el10)
 
 
 def test_a_gdm_user_list_is_told_by_not_listed(monkeypatch):
@@ -842,7 +849,7 @@ def test_the_locale_state_probe_reads_what_the_install_copies():
     """tunaOS#5064: the record says which language, keyboard and environment the
     guest held. The probe is a shell string: it must parse."""
     probe = run_e2e.LOCALE_STATE
-    for want in ("/etc/locale.conf", "/etc/vconsole.conf", "/etc/gnome-initial-setup/vendor.conf", "localectl status", "LANG"):
+    for want in ("/etc/locale.conf", "/etc/vconsole.conf", "/etc/gnome-initial-setup/vendor.conf", "localectl status", "LANG", "rd\\.vconsole", "lsinitrd", "lsinitramfs"):
         assert want in probe
     subprocess.run(["bash", "-n", "-c", probe], check=True)
 
@@ -1030,6 +1037,38 @@ def test_a_page_without_a_key_has_no_candidates(ocr_tools):
     assert ocr_fallback.recovery_key_candidates(KEY_FIXTURES / "recovery-key-no-key.png") == []
 
 
+ACCOUNT_LABELS = [("Username",), ("Password",), ("Password", "again")]
+
+
+def test_the_labels_of_the_full_screen_niri_account_page_are_read(ocr_tools):
+    """Run 46703632252 (yellowfin:niri, usb-2-ocr-07.png): the first read gave
+    "UI", "rd" and "ag" for the labels on the card, so nothing was typed and
+    Continue was pressed 40 times on an empty form."""
+    png = KEY_FIXTURES / "account-page-niri.png"
+    found = ocr_fallback.form_words(png, ocr_fallback.words(png), ACCOUNT_LABELS)
+    rows = [ocr_fallback.label_at(found, *label) for label in ACCOUNT_LABELS]
+    assert all(rows), rows
+    # Username, Password and Password again, top to bottom, at their rows.
+    assert [round(y, -1) for y, _x in rows] == [170, 270, 320]
+
+
+def test_a_form_the_first_read_serves_is_not_read_again():
+    found = [("Username", 36, 166, 70, 12)]
+
+    def read(_png):
+        raise AssertionError("the contrast read was taken")
+
+    assert ocr_fallback.form_words("page.png", found, ACCOUNT_LABELS, read) is found
+
+
+def test_the_contrast_read_is_kept_only_when_it_finds_a_label():
+    first = [("UI", 68, 136, 10, 8), ("rd", 90, 318, 7, 8)]
+    good = [("Username", 36, 166, 70, 12)]
+    assert ocr_fallback.form_words("p.png", first, ACCOUNT_LABELS, lambda _p: good) is good
+    noise = [("ag", 105, 317, 14, 14)]
+    assert ocr_fallback.form_words("p.png", first, ACCOUNT_LABELS, lambda _p: noise) is first
+
+
 def _stub_key_reading(monkeypatch, per_scale):
     """Stand in for tesseract: `per_scale` maps a scale to the text it reads."""
     monkeypatch.setattr(ocr_fallback, "ocr_available", lambda: True)
@@ -1190,7 +1229,7 @@ def test_elementary_setup_entries_take_the_label_before_them():
     assert run_e2e.setup_entry_value(entry, "Username") == run_e2e.E2E_USER
     assert run_e2e.setup_entry_value(entry, "Choose a Password") == run_e2e.E2E_PASSWORD
     assert run_e2e.setup_entry_value(entry, "Confirm Password") == run_e2e.E2E_PASSWORD
-    assert run_e2e.setup_entry_value(entry, "Device name") is None
+    assert run_e2e.setup_entry_value(entry, "Device name") == "e2e-host"
     # The entry's own name wins over the label.
     assert run_e2e.setup_entry_value({**entry, "name": "Full Name"}, "Device name") == "Tester"
 
@@ -1202,7 +1241,7 @@ def test_ubuntus_time_zone_entry_gets_a_city():
     assert run_e2e.setup_entry_value(entry, "") == run_e2e.E2E_CITY
     assert run_e2e.setup_entry_value({**entry, "name": ""}, "Please search for a nearby city") == run_e2e.E2E_CITY
     assert run_e2e.setup_entry_value({**entry, "name": "Full Name"}, "") == "Tester"
-    assert run_e2e.setup_entry_value({**entry, "name": "Device name"}, "") is None
+    assert run_e2e.setup_entry_value({**entry, "name": "Device name"}, "") == "e2e-host"
 
 
 def test_elementary_setup_row_prefers_english():
@@ -1424,7 +1463,7 @@ def test_the_ocr_walk_picks_the_disk_when_ocr_loses_a_slash(monkeypatch):
 def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
     on = (
         "gsettings=true\ndconf-profile=cosmic\nfirst-login-done=yes\natspi=b true\n"
-        "[Accessibility]\nScreenReader=yes\nScalePercent=0\n"
+        "orca-installed=yes\norca-running=yes\n[Accessibility]\nScreenReader=yes\nScalePercent=0\n"
     )
     result = run_e2e.a11y_result(on)
     assert result["status"] == "pass" and result["dconf-profile"] == "cosmic"
@@ -1433,6 +1472,10 @@ def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
     # script's done marker a true key proves no carry.
     no_script = run_e2e.a11y_result(on.replace("first-login-done=yes", "first-login-done=no"))
     assert no_script["status"] == "fail" and no_script["first-login-done"] is False
+    # An image with no reader fails the gate even with the key on (#5127).
+    bare = run_e2e.a11y_result(on.replace("orca-installed=yes", "orca-installed=no"))
+    assert bare["status"] == "fail" and bare["orca-installed"] is False
+    assert run_e2e.a11y_result(on)["orca-running"] is True
     missing = on.replace("[Accessibility]\nScreenReader=yes\n", "cat: /etc/tunaos/accessibility.conf: No such file\n")
     result = run_e2e.a11y_result(missing)
     assert result["status"] == "fail" and result["accessibility-conf"] is False
@@ -1458,6 +1501,8 @@ def test_the_a11y_read_uses_the_session_dconf_profile(tmp_path, profile):
         "systemctl": f"echo HOME={home}; " + (f"echo DCONF_PROFILE={profile}" if profile else ":"),
         "gsettings": f'[ "${{DCONF_PROFILE:-user}}" = "{profile or "user"}" ] && echo true || echo false',
         "busctl": "echo 'b true'",
+        "pgrep": "exit 0",
+        "orca": "exit 0",
         "sleep": ":",
     }
     for name, body in scripts.items():
@@ -1475,6 +1520,7 @@ def test_the_a11y_read_uses_the_session_dconf_profile(tmp_path, profile):
     assert result["gsettings"] == "true", seen
     assert result["dconf-profile"] == profile
     assert result["first-login-done"] is True
+    assert result["orca-installed"] is True and result["orca-running"] is True
 
 
 def test_the_a11y_field_never_changes_the_verdict(tmp_path):
@@ -1837,6 +1883,13 @@ def test_the_emergency_shell_capture_types_only_known_keys():
             fake.type_line("\u00e9")
 
 
+def test_the_first_boot_driver_names_the_device():
+    """io.elementary.initial-setup holds "Finish Setup" until the device name is
+    filled (gurnard:pantheon run 46109887836: six 'no button' steps)."""
+    assert run_e2e.setup_entry_value({"name": "Device name"}, "") == "e2e-host"
+    assert run_e2e.setup_entry_value({"name": "Full Name"}, "") == "Tester"
+
+
 @pytest.mark.parametrize(
     ("sessions", "want"),
     [
@@ -2117,3 +2170,60 @@ def test_recorder_encoder_pads_every_frame_to_one_size(tmp_path):
     assert "scale=1280:800:force_original_aspect_ratio=decrease" in flat
     assert "pad=1280:800" in flat and "libx264" in flat
     assert cmd[-1] == str(tmp_path / "v.mp4")
+
+
+@pytest.mark.parametrize(
+    "probe, module, mode",
+    [
+        ("SELINUX=Enforcing\nAPPARMOR=absent\nAPPARMOR_PROFILES=0\nLSM=selinux", "selinux", "Enforcing"),
+        ("SELINUX=Permissive\nAPPARMOR=absent", "selinux", "Permissive"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=42\nLSM=apparmor", "apparmor", "Enforcing"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=0", "apparmor", "Permissive"),
+        ("SELINUX=absent\nAPPARMOR=absent", "none", "none"),
+        ("", "none", "none"),
+    ],
+)
+def test_mac_state_names_the_module_and_mode(probe, module, mode):
+    state = run_e2e.mac_state(probe)
+    assert (state["module"], state["mode"]) == (module, mode)
+
+
+def test_qemu_cmd_disk_cache_is_opt_in():
+    with tempfile.TemporaryDirectory() as work:
+        default = run_e2e.build_qemu_cmd("m.iso", "t.qcow2", work, 2222, "cdrom", "/code.fd")
+        assert not any("cache=" in a for a in default)
+        fast = run_e2e.build_qemu_cmd(
+            "m.iso", "t.qcow2", work, 2222, "cdrom", "/code.fd", disk_cache="unsafe"
+        )
+        assert any(a.startswith("file=t.qcow2,") and a.endswith(",cache=unsafe") for a in fast)
+
+
+def test_screendump_asks_for_png_and_falls_back_to_ppm(tmp_path):
+    seen = []
+
+    class Fake(run_e2e.Qmp):
+        def __init__(self, refuse):
+            super().__init__(tmp_path / "qmp.sock")
+            self.refuse = refuse
+
+        def run(self, *commands):
+            args = commands[0]["arguments"]
+            seen.append(args["format"])
+            if args["format"] == "png" and self.refuse:
+                raise run_e2e.DriverError("QMP screendump: unknown format")
+            return []
+
+    got = Fake(False).screendump(tmp_path / "s.ppm")
+    assert got == tmp_path / "s.png" and seen == ["png"]
+    seen.clear()
+    got = Fake(True).screendump(tmp_path / "s.ppm")
+    assert got == tmp_path / "s.ppm" and seen == ["png", "ppm"]
+    seen.clear()
+    Fake(False).screendump(tmp_path / "s.ppm", png=False)
+    assert seen == ["ppm"]
+
+
+def test_to_png_keeps_a_screendump_that_is_already_png(tmp_path):
+    png = tmp_path / "s.png"
+    png.write_bytes(b"png")
+    assert run_e2e.to_png(tmp_path / "s.ppm", png) == png

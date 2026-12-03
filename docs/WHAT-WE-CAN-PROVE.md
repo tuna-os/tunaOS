@@ -75,7 +75,7 @@ A rebuild publishes an image, so the owner approves it.
 
 ## The siblings
 
-The standard for Brussels, Tromsø, Athens and Ubuntu Core Desktop is in [`installer-medium/docs/retire-path.md`](../installer-medium/docs/retire-path.md#the-same-standard-for-every-sibling).
+The standard for Brussels, Tromsø, Athens, Icefish, Snapper and Ubuntu Core Desktop is in [`installer-medium/docs/retire-path.md`](../installer-medium/docs/retire-path.md#the-same-standard-for-every-sibling).
 
 | Image | What we can prove | Run ids | Not proven |
 |---|---|---|---|
@@ -83,6 +83,8 @@ The standard for Brussels, Tromsø, Athens and Ubuntu Core Desktop is in [`insta
 | Tromsø (`tromso:kde`, KDE on BuildStream) | The old published image exists. | None | Any run. The build of `main` was red on 2026-11-26 (tromso run 45899365958). We do not know if the image is signed. |
 | Athens (`athens:pantheon`, Pantheon on GNOME OS) | The BuildStream graph checks. | None | An image. Athens is local-only. |
 | Ubuntu Core Desktop | CI builds the image from Canonical's upstream and boots it. GNOME and KDE passed the gate. | 45935173447 (GNOME), 45935184347 (KDE) | An install test: there is no installer medium. A boot of the image that we keep. The first-boot wizard, `snap refresh` and rollback. We do not publish it. |
+| Icefish (`icefish:<desktop>`, NixOS as a Nix-built bootc image) | Hosted CI, all six flavors: the published image installs with `bootc install --composefs-backend`, boots in plain QEMU, asks for the first account and shows its greeter. A test build keeps `/home`, `/etc`, users and the machine ID over a cold boot. | 46836375423 (tuna-os/icefish#2). | The niri display: niri does not draw on a virtual GPU without 3D. An installer medium (#5244). Automatic rollback: the composefs backend has none (#5245). |
+| Snapper (`snapper:<desktop>`, Ubuntu Core Desktop snaps as a bootc image) | The spike image installs with `bootc install --composefs-backend` and boots. snapd seeds the snaps, and the GNOME and KDE sessions start, with AppArmor in enforce mode. | 46966325294 (spike, PR #5336) | The published image and its signature. The first-boot wizard of the release image. `bootc upgrade` and rollback. An installer medium. |
 
 ## Everything else that is open
 

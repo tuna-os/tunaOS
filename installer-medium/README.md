@@ -66,7 +66,16 @@ of the layer scan.
 `backend` with a `reason`. Use it for an image that the scan cannot read:
 `tromso:kde` and `brussels:xfce` are BuildStream images and have no matrix
 flavor. A declared bootloader or backend that contradicts the evidence fails
-validation. A declared ext4 can replace a measured btrfs. The checklist in
+validation. A declared ext4 can replace a measured btrfs.
+
+`live_payload = "image"` says that the image carries the live payload itself:
+fishermand, the frontend and the `tunaos.live` units. Its own project builds
+them in, as Icefish does with Nix. The medium then builds no
+`Containerfile.live` layer and runs no probe. A layer changes the composefs
+digest that a sealed UKI names. Such an image also has no shell for the probe.
+
+The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
+The checklist in
 [`docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
 new BuildStream image needs.
 
@@ -205,7 +214,8 @@ initrd to append to, and its CD boot has no fix yet.
   migrate, copy, and soft-reboot payload.
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
-- `docs/btrfs-seed-migrate-hook.md`, `docs/el10-soft-reboot-hook.md`:
+- `docs/btrfs-seed-migrate-hook.md`, `docs/el10-soft-reboot-hook.md`,
+  `docs/el10-soft-reboot-spike.md` (probe status):
   the contracts that each issue makes.
 
 ## Boundaries

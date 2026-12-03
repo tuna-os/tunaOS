@@ -1,0 +1,14 @@
+--- a/nixos/modules/bootc.nix	2026-12-02 12:42:48.811152514 +0000
++++ b/nixos/modules/bootc.nix	2026-12-02 12:42:48.843152386 +0000
+@@ -80,6 +80,11 @@
+       cp ${config.environment.etc."os-release".source} usr/lib/os-release
+       cp ${setupRootConf} usr/lib/composefs/setup-root-conf.toml
+       cp ${installConf} usr/lib/bootc/install/00-nixos.toml
++      # `podman run IMAGE bootc install` reads /etc/containers from the image
++      # (containers-storage needs policy.json). The booted system mounts its
++      # own /etc over this directory.
++      mkdir -p etc/containers
++      cp ${config.environment.etc."containers/policy.json".source} etc/containers/policy.json
+     ''
+     # bootctl install --root prefers systemd-boot*.efi.signed if placed next to the
+     # unsigned binary.

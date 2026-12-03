@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Carp Streamer
-Description=TunaOS boot animation (Carp Streamer)
+Name=@TUNAOS_PROJECT_NAME@ Carp Streamer
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Carp Streamer)
 ModuleName=script
 
 [script]

@@ -172,6 +172,61 @@ tuna_installed_file_owner() {
 TUNAOS_CONTRACT_WAIVED=0
 waive() { TUNAOS_CONTRACT_WAIVED=$((TUNAOS_CONTRACT_WAIVED + 1)); }
 
+# Non-FHS bases (NixOS, tunaOS#5242). A NixOS composefs image's /usr holds only
+# what bootc needs; everything else is reached through the system profile
+# (/run/current-system/sw), PATH and XDG_DATA_DIRS. Every FHS path the checks
+# name is therefore also tried through those runtime roots, so a per-distro
+# path table is not needed. The fallback is inert unless the profile exists, so
+# FHS images are checked exactly as before. TUNAOS_NONFHS_SW overrides the
+# profile root for the regression test.
+tunaos_nonfhs_sw() {
+	local sw="${TUNAOS_NONFHS_SW:-/run/current-system/sw}"
+	[[ -d "$sw" ]] && printf '%s\n' "$sw"
+}
+# Print the non-FHS spellings of one FHS glob, one per line.
+tunaos_alt_globs() {
+	local g="$1" sw dir rest
+	local -a dirs
+	sw="$(tunaos_nonfhs_sw)" || return 0
+	case "$g" in
+	/usr/share/*)
+		rest="${g#/usr/share/}"
+		IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
+		for dir in "${dirs[@]}" "$sw/share"; do
+			[[ -n "$dir" ]] && printf '%s/%s\n' "${dir%/}" "$rest"
+		done
+		;;
+	/usr/bin/* | /usr/sbin/*)
+		rest="${g#/usr/*bin/}"
+		IFS=: read -r -a dirs <<<"${PATH:-}"
+		for dir in "${dirs[@]}" "$sw/bin" "$sw/sbin"; do
+			[[ -n "$dir" ]] && printf '%s/%s\n' "${dir%/}" "$rest"
+		done
+		;;
+	/usr/libexec/* | /usr/lib/* | /usr/lib\*/*)
+		rest="${g#/usr/}"
+		printf '%s/%s\n' "$sw" "$rest"
+		;;
+	esac
+}
+# compgen -G that also accepts the non-FHS spellings of the glob.
+tunaos_glob_exists() {
+	local g="$1" alt
+	compgen -G "$g" >/dev/null && return 0
+	while IFS= read -r alt; do
+		compgen -G "$alt" >/dev/null && return 0
+	done < <(tunaos_alt_globs "$g")
+	return 1
+}
+# Expand a glob and its non-FHS spellings.
+tunaos_glob_matches() {
+	local g="$1" alt
+	compgen -G "$g" || true
+	while IFS= read -r alt; do
+		compgen -G "$alt" || true
+	done < <(tunaos_alt_globs "$g")
+}
+
 require_command() { command -v "$1" >/dev/null || {
 	echo "missing required command: $1" >&2
 	if [[ "${IS_HUMMINGBIRD:-false}" == "true" && "${desktop:-}" != cosmic ]]; then
@@ -180,7 +235,7 @@ require_command() { command -v "$1" >/dev/null || {
 	fi
 	exit 1
 }; }
-require_glob() { compgen -G "$1" >/dev/null || {
+require_glob() { tunaos_glob_exists "$1" || {
 	echo "missing required path: $1" >&2
 	if [[ "${IS_HUMMINGBIRD:-false}" == "true" && "${desktop:-}" != cosmic ]]; then
 		waive
@@ -236,7 +291,7 @@ require_unit() { systemctl list-unit-files "$1.service" --no-legend 2>/dev/null 
 	exit 1
 }; }
 # Distro drift: the same DE ships different DM units per variant (gdm vs
-# Debian's gdm3; xfce is gdm on Fedora/EL but lightdm/greetd on Ubuntu).
+# Debian's gdm3; xfce is lightdm on Fedora, greetd on EL10, lightdm/greetd on Ubuntu).
 # Build-time: require at least one candidate unit to exist.
 require_any_unit() {
 	local u
@@ -264,7 +319,7 @@ require_any_matching() {
 	local -a matches
 	shift 3
 	for g in "$@"; do
-		mapfile -t matches < <(compgen -G "$g" || true)
+		mapfile -t matches < <(tunaos_glob_matches "$g")
 		for path in "${matches[@]}"; do
 			"$accepts" "$path" && return 0
 		done
@@ -298,7 +353,7 @@ require_any_executable() { require_any_matching 'missing executable' 'exist and 
 require_user_unit() {
 	local u="$1"
 	if systemctl --user list-unit-files "$u.service" --no-legend 2>/dev/null | grep -q "^$u.service" ||
-		compgen -G "/usr/lib/systemd/user/${u}.service" >/dev/null ||
+		tunaos_glob_exists "/usr/lib/systemd/user/${u}.service" ||
 		compgen -G "/etc/systemd/user/${u}.service" >/dev/null ||
 		compgen -G "/usr/lib/*/systemd/user/${u}.service" >/dev/null; then
 		return 0
@@ -315,7 +370,7 @@ require_any_user_unit() {
 	local u
 	for u in "$@"; do
 		if systemctl --user list-unit-files "$u.service" --no-legend 2>/dev/null | grep -q "^$u.service" ||
-			compgen -G "/usr/lib/systemd/user/${u}.service" >/dev/null ||
+			tunaos_glob_exists "/usr/lib/systemd/user/${u}.service" ||
 			compgen -G "/etc/systemd/user/${u}.service" >/dev/null ||
 			compgen -G "/usr/lib/*/systemd/user/${u}.service" >/dev/null; then
 			return 0
@@ -459,6 +514,15 @@ xfce_greetd_greeter_contract() {
 		# not install, and exits at once: the login is accepted and the greeter
 		# returns (yellowfin-xfce, GPU probe run 43783037763).
 		reason="gtkgreet's session list ${root}/etc/greetd/environments offers bare 'startxfce4 --wayland' but xfwl4 is the installed compositor; the session exits at once because startxfce4 looks for labwc"
+	elif command -v xfwl4 >/dev/null 2>&1 &&
+		grep -qsE '^[[:space:]]*(dbus-run-session[[:space:]]+)?startxfce4[[:space:]]+--wayland' "${root}/etc/greetd/environments"; then
+		# startxfce4 --wayland wraps the compositor in dbus-run-session, so the
+		# desktop runs on a private bus, and on EL10 that bus cannot exec the
+		# AT-SPI bus launcher (tunaOS#5281, image-installer run 46795115142).
+		reason="gtkgreet's session list ${root}/etc/greetd/environments starts XFCE with startxfce4 --wayland, which runs the desktop on a private D-Bus; use /usr/libexec/tunaos/xfce-wayland-session xfwl4 (the user bus)"
+	elif grep -qs '^/usr/libexec/tunaos/xfce-wayland-session' "${root}/etc/greetd/environments" &&
+		[[ ! -x "${root}/usr/libexec/tunaos/xfce-wayland-session" ]]; then
+		reason="gtkgreet's session list ${root}/etc/greetd/environments names /usr/libexec/tunaos/xfce-wayland-session, but the image has no executable launcher there"
 	fi
 	[[ -z "$reason" ]] && return 0
 	echo "$reason" >&2

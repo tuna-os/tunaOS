@@ -45,7 +45,7 @@ install -Dm0755 "${ctx}/build_scripts/checks/e2e-runtime-checks.sh" \
 install -d "${dest}/usr/lib/systemd/system"
 cat >"${dest}/usr/lib/systemd/system/${unit}" <<EOF
 [Unit]
-Description=TunaOS installed-system checks for the E2E harness (${desktop})
+Description=Installed-system checks for the E2E harness (${desktop})
 # CI output only: runs when the E2E harness sets the credential or the kernel
 # argument tunaos.e2e (build_scripts/install-e2e-runtime-checks.sh).
 ConditionCredential=|tunaos.e2e

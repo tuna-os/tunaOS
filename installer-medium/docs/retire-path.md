@@ -79,6 +79,8 @@ names the tag that the medium reads.
 | tuna-os/tromso | `tromso:kde` (ext4, systemd-boot, composefs, `tunaos-key`) | Image `sha256:2b89f634081f` read from `ghcr.io/tuna-os/tromso:latest` on 2026-11-26: kernel 6.19.11, no signed systemd-boot. The build on `main` fails (run 45899365958, step `build_core`). No VM run exists for this cell. | A green build on `main` that publishes a new image. A kernel at 7.4-rc2 or later before the cell can use btrfs. The tunaOS signature on systemd-boot and the kernel, and the files of `/usr/lib/tunaos/secure-boot/` (tuna-os/tromso#516). |
 | tuna-os/brussels | `brussels:xfce` (ext4, systemd-boot, composefs, `tunaos-key`) | Image `sha256:9e3a69947bac` read from `ghcr.io/tuna-os/brussels:latest` on 2026-11-29: the same layout, `systemd-bootx64.efi.signed` present, one session (xfwl4), no image user. The build on `main` is green and signed (tuna-os/brussels run 46258987240). `os-release` still says `ID=org.gnome.os`, so the installer says "GNOME OS 50"; a draft pull request in tuna-os/brussels changes it and nobody has built it. VM runs: see the status table below. | Stage 4 without TPM (needs installer#488), stage 7 (needs a second digest), and the `os-release` identity of the image. |
 | tuna-os/athens | `athens:pantheon` (not declared) | Local-only today. | A public image. Then a declared row; the `pantheon` frontend applies. |
+| tuna-os/tunaOS, `icefish/` (in-tree) | None declared | Icefish is a Nix flake, not BuildStream. It publishes one tag for each desktop. Its image has no dracut and no `/usr/lib/modules`, so Tacklebox and this medium cannot use it today. | A medium path for a non-dracut image (#5244). Then a declared cell. |
+| tuna-os/tunaOS (`snapper`) | None declared | Snapper is built in this repository (`build-snapper.yml`). It publishes one tag for each desktop. The image has dracut and `/usr/lib/modules`, but its root is a Core base with no package manager, so a `Containerfile.live` layer cannot add the live payload. | A live payload that the image carries itself. Then a declared cell. |
 
 Each of those repositories can run
 `live-iso/common/src/installer-recipe-backend.sh` on its image with
@@ -104,9 +106,13 @@ evidence stays open, and the table above says so.
 
 1. **Record.** `[[sibling_images]]` in `tunaos.toml` has the fields `id`,
    `emoji`, `description`, `repo`, `desktops`, `mark` and `availability`. The
-   repository is `tuna-os/<id>`. A published image also has `image`
-   (`ghcr.io/tuna-os/<id>`), `workflow` and `installer_tag`. An unpublished
-   sibling has `target` and none of those three.
+   repository is `tuna-os/<id>`. An in-tree sibling has `path` and no `repo`:
+   this repository builds it from the directory `path`, and its `branding`
+   row (as a variant's) sets its accent and boot splash. A published image also has `image`
+   (`ghcr.io/tuna-os/<id>`), `workflow` and `installer_tag`. An image with
+   one tag for each desktop has `tag_per_desktop` set to true and no
+   `installer_tag`. The medium of each cell then reads the tag of that cell.
+   An unpublished sibling has `target` and none of those three.
 2. **README.** The sibling has one row in "Choose your image" and one row in
    the BuildStream family table. Both rows use the name and the mark of the
    record. The Availability text says what is true. An unpublished sibling
@@ -128,8 +134,10 @@ evidence stays open, and the table above says so.
 6. **Build.** The workflow of the record has a green run on `main`. The README
    row links to it.
 7. **Proof.** One dispatch of `image-installer.yml` for the cell, with
-   `publish=false`, passes all seven stages from USB and from CD. SELinux
-   reports `Enforcing`. A person has opened the pictures of each stage. The
+   `publish=false`, passes all seven stages from USB and from CD. The security
+   module of the image reports `Enforcing`: SELinux on an SELinux image,
+   AppArmor on an AppArmor image. An image with neither records `none`, and
+   its status row says so. A person has opened the pictures of each stage. The
    run id is in the table above. Only then does the cell get
    `promoted = true` and enter the nightly.
 8. **Names.** Every file uses the current name. The old name appears only as
@@ -146,12 +154,12 @@ silent: the table below says `unproven` or names the issue.
 |---|---|---|
 | Stages 1 to 5 (live boot, pages, install, recovery key, first boot) | The same stages, USB and CD, on `image-installer.yml` with the cell `<id>:<desktop>`. A person reads the pictures. | Athens: the same, once it has a cell. Ubuntu Core Desktop: a disk image has no installer medium, so its analogue is the first boot of the built image (open: #5130). |
 | Stage 6 | `bootc status` names the booted digest. | The update status of the image, such as `updatectl` or `snap changes`. Record it. |
-| Stage 7 | Switch to a second digest, then roll back. With one digest, write `todo: needs 2 digests` (#5128). | The real A/B or `snap revert` rollback of the image, or the same `todo`. |
-| Signature | An anonymous pull, then `cosign verify` against the workflow identity (#5125). | Athens: the same once published. Ubuntu Core Desktop: a scheme for disk images (#5130). |
+| Stage 7 | Switch to a second published digest, then roll back to the baseline with `bootc rollback`. The caller passes the digest as `candidate`; it must differ from the baseline and pull anonymously. The status table records both digests and the run id. With one digest, write `todo: needs 2 digests` (#5128). | The real A/B or `snap revert` rollback of the image, or the same `todo`. Ubuntu Core Desktop: refresh the snap to a second revision (`snap refresh --revision=<rev>`), then `snap revert <snap>`. Record both revisions from `snap list --all`, the `snap changes` ids and the run id. |
+| Signature | An anonymous pull, then `cosign verify` against the workflow identity (#5125). Run `scripts/verify-sibling-signature.sh`: it checks each published sibling against the workflow of its record. Record the run id or the date. | Athens: the same once published. Ubuntu Core Desktop: a scheme for disk images (#5130). |
 | Public image | Anonymous pull of `installer_tag` works. Only the owner sets visibility. | Athens: none today (#5129). |
-| Security module | Stage 6 records `Enforcing` (#5126). | Stage 6 records the documented module, such as AppArmor (#5126). |
+| Security module | Stage 6 records the module of the image and its mode in the `mac` field of its result (#5126). The expected value is `Enforcing` for the module that the image ships: SELinux or AppArmor. An image with neither records `none`, and its status row says so. No sibling run has the field yet: the run id goes here when one does. | The same rule, in the same `mac` field (#5126). Same: no run id yet. |
 | Boot gate | The sibling CI boots the image before it publishes `latest` (#5087). | Athens: the same (#5129). Ubuntu Core Desktop: the CI gate exists (dispatch only). |
-| Screen reader | The image ships one and the setting reaches the installed system (#5127). | The same (#5127). |
+| Screen reader | The image ships one and the setting reaches the installed system (#5127). The harness records `a11y` in the stage evidence: `orca-installed`, `orca-running`, the setting and the first-login marker, with the picture `6-screen-reader`. No sibling run shows it yet: unproven. | The same (#5127). |
 
 ### Status of each sibling cell
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,58 @@ from lib import tunaos_config, tunaos_packages
 
 FORBIDDEN_KEYS = {"copr", "ppa", "obs", "aur"}
 ALLOWED_REPO_HOSTS = ("repo.tunaos.org", "tideforge.org")
+
+
+# Signature checks switched off where a script or Containerfile adds a
+# repository or installs a package. Matched against ADDED lines only, so the
+# sites already on main stay migration inventory (PACKAGE-SOURCING.md
+# §Enforcement) while a new one fails the gate.
+SCRIPT_PATHS = ("Containerfile", "build_scripts/")
+UNSIGNED_PATTERNS = (
+    ("zypper addrepo with -G / --no-gpgcheck", re.compile(r"\baddrepo\b[^|;&\n]*\s(-[A-Za-z]*G[A-Za-z]*|--no-gpgcheck)(\s|$)")),
+    ("zypper --no-gpgcheck", re.compile(r"--no-gpgcheck\b")),
+    ("zypper --gpg-auto-import-keys", re.compile(r"--gpg-auto-import-keys\b")),
+    ("pacman SigLevel Never/TrustAll", re.compile(r"SigLevel\b[^\n]*\b(Never|TrustAll)\b", re.I)),
+    ("sed rewriting SigLevel", re.compile(r"sed\b[^\n]*SigLevel", re.I)),
+    ("gpgcheck=0 / repo_gpgcheck=0", re.compile(r"\bgpgcheck\s*=\s*0\b")),
+    ("dnf --nogpgcheck", re.compile(r"--nogpgcheck\b")),
+    ("rpm --nosignature", re.compile(r"--nosignature\b")),
+)
+EXEMPT_MARKER = "package-source-exempt:"
+
+
+def unsigned_source_errors(diff: str) -> list[str]:
+    """Lines a diff ADDS to a Containerfile or build script that disable signature checks.
+
+    A line carrying `package-source-exempt: <reason>` is allowed; use it only
+    for sources that stay verified another way (a digest-pinned file:// mount).
+    """
+    errors: list[str] = []
+    path = ""
+    lineno = 0
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            path = line[4:].removeprefix("b/")
+        elif line.startswith("@@"):
+            match = re.search(r"\+(\d+)", line)
+            lineno = int(match.group(1)) if match else 0
+        elif line.startswith("+") and not line.startswith("+++"):
+            text = line[1:]
+            if path.startswith(SCRIPT_PATHS) and EXEMPT_MARKER not in text \
+                    and not text.lstrip().startswith("#"):
+                for label, pattern in UNSIGNED_PATTERNS:
+                    if pattern.search(text):
+                        errors.append(f"{path}:{lineno}: {label}; keep repositories signed "
+                                      f"(commit the key and pin it), see PACKAGE-SOURCING.md")
+                        break
+            lineno += 1
+    return errors
+
+
+def added_script_lines(base: str) -> str:
+    return subprocess.check_output(
+        ["git", "diff", "-U0", "--no-color", f"{base}...HEAD", "--", "Containerfile*", "build_scripts"],
+        text=True)
 
 
 def changed_files(base: str) -> list[Path]:
@@ -167,6 +220,11 @@ def main() -> int:
                 already = set(violations(baseline))
                 found = [error for error in found if error not in already]
         errors.extend(f"{path}: {error}" for error in found)
+    if args.base:
+        try:
+            errors.extend(unsigned_source_errors(added_script_lines(args.base)))
+        except subprocess.CalledProcessError as error:
+            errors.append(f"cannot diff Containerfiles and build scripts: {error}")
     if errors:
         print("Package source policy violations:", file=sys.stderr)
         print("\n".join(f"- {error}" for error in errors), file=sys.stderr)

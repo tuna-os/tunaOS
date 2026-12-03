@@ -30,13 +30,15 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-guppy.yml` | post-merge + scheduled | Build Guppy | `20 6 * * 2`, manual | — |
 | `build-gurnard.yml` | post-merge + scheduled | Build Gurnard | `20 4 * * 3`, manual | — |
 | `build-hummingbird.yml` | post-merge + scheduled | Build Hummingbird | `20 22 * * 5`, manual | — |
+| `build-icefish.yml` | PR-deterministic + post-merge + scheduled | Build Icefish | each PR, push, `50 0 * * *`, manual | — |
 | `build-marlin.yml` | post-merge + scheduled | Build Marlin | `50 2 * * *`, manual | — |
 | `build-sailfin.yml` | post-merge + scheduled | Build Sailfin | `50 9 * * *`, manual | — |
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
-| `build-stingray.yml` | post-merge | Build Stingray [experimental] | manual | — |
+| `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual | — |
+| `build-stingray.yml` | post-merge + scheduled | Build Stingray [experimental] | `50 1 * * 0`, manual | — |
 | `build-toolchain.yml` | post-merge | build-toolchain | push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
-| `build-wahoo.yml` | post-merge | Build Wahoo [experimental] | manual | — |
+| `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
 | `build-yellowfin.yml` | post-merge + scheduled | Build Yellowfin | `20 9 * * *`, manual | — |
 | `catalog-facts.yml` | post-merge + scheduled | Catalog Facts | `0 6 * * *`, manual | — |
 | `check-base-image-pins.yml` | post-merge + scheduled | `rebuildable`, `arch_honesty` | `20 22 * * *`, manual | `rebuildable`: 2d, `arch_honesty`: 2d |
@@ -96,6 +98,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `test.yml` | PR-deterministic + post-merge | `builds` | each PR, merge queue, push, manual | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
 | `ubuntu-core-desktop-image.yml` | post-merge | Ubuntu Core Desktop image | manual | — |
+| `ubuntu-core-desktop-publish.yml` | post-merge | Publish Ubuntu Core Desktop image | manual | — |
 | `ucd-pantheon-probe.yml` | post-merge | UCD Pantheon probe | manual | — |
 | `update-build-status.yml` | post-merge + scheduled | Update README build status | `30 13 * * *`, manual | — |
 | `validate-renovate.yaml` | PR-deterministic + post-merge | Validate Renovate Config | each PR, push | — |
@@ -129,7 +132,8 @@ Four kinds of gate stand between a change and a published image:
   describes it, including the hosted GPU path.
 - **The sibling and disk-image gates.** Brussels and Tromsø publish `latest`
   without a boot gate (#5087). Ubuntu Core Desktop has a CI build and a boot
-  gate in `ubuntu-core-desktop-image.yml`, and nothing publishes it. See
+  gate in `ubuntu-core-desktop-image.yml`. `ubuntu-core-desktop-publish.yml`
+  pushes a gated image as a signed OCI artifact. See
   [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md).
 
 [WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md) says which cells have passed the

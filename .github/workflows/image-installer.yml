@@ -251,16 +251,41 @@ jobs:
             echo "dest=$(bash scripts/publish-destination.sh)/installer" >> "$GITHUB_OUTPUT"
           fi
 
+      # The us-west-2 Ubuntu mirror served one package per 2-20 s on
+      # 2026-12-01, and Prepare host hit its 25 min timeout before the test
+      # began (runs 46714406289 twice, 46703632252: bonito:cosmic,
+      # hummingbird:gnome, skipjack:kde). Keep the .deb files between runs, in
+      # a directory the runner user owns so actions/cache can read and write it.
+      - name: Select host apt cache
+        id: host_apt
+        run: |
+          echo "week=$(date +%Y-W%V)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$HOME/apt-archives/partial"
+
+      - name: Restore host apt cache
+        id: host_apt_restore
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/apt-archives/*.deb
+          key: apt-image-installer-${{ runner.os }}-${{ runner.arch }}-${{ steps.host_apt.outputs.week }}
+          restore-keys: |
+            apt-image-installer-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Prepare host
         timeout-minutes: 25
         run: |
           set -euo pipefail
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          # Every apt-get below reads and fills the cache restored above.
+          printf '%s\n' "Dir::Cache::archives \"$HOME/apt-archives\";" \
+            'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' \
+            | sudo tee /etc/apt/apt.conf.d/90image-installer-cache >/dev/null
           sudo apt-get update
           # wl-clipboard: run_e2e.py copies wl-paste into a live guest that has
           # none, to read the copied recovery key (bonito:cosmic).
+          # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
-            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard
+            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso
           # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
           # create its socket under $WORK: unload that profile.
           if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
@@ -283,6 +308,15 @@ jobs:
           fi
           [[ ! -e /dev/dri/renderD128 ]] || sudo chmod a+rw /dev/dri/renderD128
           df -h / /mnt
+
+      - name: Save host apt cache
+        if: steps.host_apt_restore.outputs.cache-hit != 'true'
+        # Parallel cells race for the same key; one save wins, the rest fail.
+        continue-on-error: true
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.host_apt_restore.outputs.cache-primary-key }}
 
       - name: Record GPU/DRM capability
         timeout-minutes: 5
@@ -330,6 +364,36 @@ jobs:
           fi
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+
+      - name: Allow unprivileged user namespaces (flatpak bwrap)
+        # The medium build bakes Flatpaks with `flatpak install`, which runs
+        # bwrap and needs an unprivileged user namespace. Some runner hosts
+        # ship kernel.apparmor_restrict_unprivileged_userns=1 and the install
+        # dies with "bwrap: Creating new namespace failed: Operation not
+        # permitted" (tunaOS#5210). Relax the gate, then PROVE bwrap works so
+        # a host that still refuses fails here, naming the cause, not 40
+        # minutes into the build.
+        run: |
+          set -euo pipefail
+          for k in kernel.apparmor_restrict_unprivileged_userns \
+                   kernel.unprivileged_userns_clone \
+                   user.max_user_namespaces; do
+            printf '%s = %s\n' "$k" "$(sysctl -n "$k" 2>/dev/null || echo '(absent)')"
+          done
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1
+          fi
+          if command -v bwrap >/dev/null 2>&1; then
+            bwrap --unshare-user --dev-bind / / true \
+              || { echo "::error::bwrap cannot create a user namespace on this runner; flatpak install will fail"; exit 1; }
+          else
+            unshare --user --map-root-user true \
+              || { echo "::error::unprivileged user namespaces are refused on this runner"; exit 1; }
+          fi
+          echo "==> unprivileged user namespaces work"
 
       - name: Build the medium
         timeout-minutes: 110
