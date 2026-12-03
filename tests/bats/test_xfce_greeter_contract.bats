@@ -36,7 +36,7 @@ run_contract() {
   fi
   if [ -n "${XFCE_LAUNCHER:-}" ]; then
     mkdir -p "${root}/usr/libexec/tunaos"
-    install -m 0755 "${REPO_ROOT}/experiences/xfce/files/usr/libexec/tunaos/xfce-wayland-session" "${root}/usr/libexec/tunaos/"
+    install -m 0755 "${REPO_ROOT}/build_scripts/desktop/xfce-wayland-session" "${root}/usr/libexec/tunaos/"
   fi
 
   local fn
