@@ -243,7 +243,18 @@ jobs:
         run: |
           echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$REGISTRY_USER" --password-stdin
           STAMP="$(date -u +%Y%m%d)"
-          skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:${FLAVOR}"
+          # A package that another repository created (ghcr.io/<owner>/icefish
+          # came from tuna-os/icefish) refuses this repository's token until its
+          # settings grant this repository write access: "denied:
+          # permission_denied: write_package" (run 47042401351). Say so.
+          if ! skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:${FLAVOR}" 2>push.err; then
+            cat push.err >&2
+            if grep -q write_package push.err; then
+              echo "::error::${IMAGE} does not let ${GITHUB_REPOSITORY} write." \
+                "In the package settings, Manage Actions access: add ${GITHUB_REPOSITORY} with the Write role."
+            fi
+            exit 1
+          fi
           skopeo copy oci:image:latest "docker://${IMAGE}:${FLAVOR}-${STAMP}"
           echo "DIGEST=$(cat digest)" >> "$GITHUB_ENV"
           echo "${IMAGE}:${FLAVOR} ${STAMP} $(cat digest)" >> "$GITHUB_STEP_SUMMARY"
