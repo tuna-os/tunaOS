@@ -1535,10 +1535,17 @@ def login_diagnostics(args):
 # brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
 # (tester's installed session was GNOME's, the tour dialog showing): an XFCE
 # cell needs the XFCE panel.
+# sailfin:cosmic run 47052226564 passed stage 6 with only the wallpaper on the
+# screen (usb-6-desktop-status.png): no top panel, no dock. cosmic-panel draws
+# both (yellowfin:cosmic of the same run: "Workspaces", "Applications", the
+# clock and the dock).
 SHELL_PROCESSES = {
     "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
     "xfce": ("xfce4-panel",),
     "xfce-nvidia": ("xfce4-panel",),
+    "cosmic": ("cosmic-panel",),
+    "cosmic-hwe": ("cosmic-panel",),
+    "cosmic-nvidia": ("cosmic-panel",),
 }
 
 # What the user's session says when its shell did not start.
