@@ -97,7 +97,7 @@ def check_file(md: Path, root: Path, allow=()) -> list[str]:
             elif node and path.endswith(".py"):
                 name = re.split(r"[:\[]", node, maxsplit=1)[0]
                 src = (root / path).read_text(errors="replace")
-                if not re.search(rf"^\s*(?:async\s+)?(?:def|class)\s+{re.escape(name)}\b", src, re.M):
+                if not re.search(rf"^\s*(?:async\s+)?(?:def|class)\s+{re.escape(name)}\b", src, re.MULTILINE):
                     errors.append(f"{rel_md}:{lineno}: missing test `{tok}`")
         no_code = TICK_RE.sub("", line)
         for m in LINK_RE.finditer(no_code):
