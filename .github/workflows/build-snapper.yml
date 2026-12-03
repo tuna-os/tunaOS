@@ -110,7 +110,7 @@ jobs:
           VARIANT: release
         run: |
           set -euo pipefail
-          rm -f work/disk.raw
+          rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
 
       - name: Upload the boot evidence
@@ -194,7 +194,7 @@ jobs:
           VARIANT: release
         run: |
           set -euo pipefail
-          rm -f work/disk.raw
+          rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
 
       - uses: sigstore/cosign-installer@v4.1.3

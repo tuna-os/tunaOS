@@ -413,8 +413,9 @@ build() {
 
 install_disk() {
 	log "bootc install to-disk --composefs-backend (from the tools image, --source-imgref)"
-	rm -f "$W/disk.raw"
-	truncate -s 30G "$W/disk.raw"
+	local disk="${DISK:-$W/disk.raw}"
+	rm -f "$disk"
+	truncate -s 30G "$disk"
 	sudo podman run --rm --privileged --pid=host --security-opt label=disable \
 		-v /dev:/dev -v /var/lib/containers:/var/lib/containers -v /var/tmp:/var/tmp \
 		-v "$W:/data" -e RUST_LOG=info \
@@ -424,11 +425,11 @@ install_disk() {
 		--target-imgref "$IMAGE" \
 		--composefs-backend --filesystem ext4 --bootloader systemd --generic-image \
 		--karg console=tty0 --karg console=ttyS0,115200 \
-		--via-loopback /data/disk.raw 2>&1 | tee "$EV/install.log"
-	sudo sfdisk -l "$W/disk.raw" | tee -a "$EV/install.log"
+		--via-loopback "/data/$(basename "$disk")" 2>&1 | tee -a "$EV/install.log"
+	sudo sfdisk -l "$disk" | tee -a "$EV/install.log"
 	# ESP listing for the record.
 	local loop
-	loop="$(sudo losetup --find --show --partscan "$W/disk.raw")"
+	loop="$(sudo losetup --find --show --partscan "$disk")"
 	sudo mkdir -p /mnt/esp
 	local p
 	for p in "${loop}p1" "${loop}p2"; do
@@ -545,7 +546,7 @@ vm_start() {
 	# -no-reboot: a guest reboot ends QEMU, so vm_reboot can wait for it and
 	# boot the disk again (run 47015560730 waited for 60 minutes without it).
 	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -no-reboot \
-		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
+		-drive "file=${DISK:-$W/disk.raw},if=virtio,format=raw,cache=unsafe" \
 		-device virtio-vga -display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
@@ -674,7 +675,7 @@ lifecycle() {
 # Adds or removes `tunaos.live` on every boot entry of the disk's ESP.
 esp_kargs() {
 	local mode="$1" loop part mnt="$W/esp"
-	loop="$(sudo losetup --find --show --partscan "$W/disk.raw")"
+	loop="$(sudo losetup --find --show --partscan "${DISK:-$W/disk.raw}")"
 	sudo udevadm settle || true
 	mkdir -p "$mnt"
 	for part in "${loop}"p*; do
@@ -693,6 +694,12 @@ esp_kargs() {
 
 live() {
 	: >"$EV/live.log"
+	# A fresh disk whose first boot is the live one, as on a medium: snapd
+	# seeds into the RAM overlay. Booting an already-seeded disk live makes
+	# snapd regenerate every AppArmor profile for the overlay root, and GDM
+	# gave up before that ended (run 47175911061: "Session never registered").
+	export DISK="$W/disk-live.raw"
+	install_disk
 	trap 'kill "$VM" 2>/dev/null || true' EXIT
 	log "live: boot with tunaos.live"
 	esp_kargs add | tee -a "$EV/live.log"
@@ -703,7 +710,7 @@ live() {
 	setup="$(sshg 'systemctl is-active medium-live-setup.service; sudo journalctl -b -u medium-live-setup.service --no-pager -o cat | tail -30' 2>&1 || true)"
 	printf 'overlay: %s\nsetup:\n%s\n' "$overlay" "$setup" | tee -a "$EV/live.log"
 	local i session=""
-	for i in $(seq 1 40); do
+	for i in $(seq 1 100); do
 		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
 		[ -n "$session" ] && break
 		sleep 15
