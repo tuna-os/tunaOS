@@ -79,12 +79,17 @@ in
               "-vga none"
               "-device virtio-gpu-pci"
             ];
-      }
-      // lib.optionalAttrs gl {
         # The test runner's QEMU build has no OpenGL; virgl needs the full one.
         # mkForce: the test framework also sets it, to its no-GL build.
-        qemu.package = lib.mkForce pkgs.qemu;
+        # mkIf, not `//`: a shallow `// { qemu.package = …; }` on this set
+        # replaced the whole `qemu` attribute and dropped qemu.options, so the
+        # GL machine started with no -display and QEMU died trying GTK
+        # (runs 46964603346 to 47048866452).
+        qemu.package = lib.mkIf gl (lib.mkForce pkgs.qemu);
       };
+      # grim takes the GL run's screenshot from inside the session; the test
+      # machine has no host Nix store to run it from. Test machine only.
+      environment.systemPackages = lib.optionals gl [ pkgs.grim ];
     };
 
   testScript = ''
@@ -164,7 +169,26 @@ in
         # (no virgl) it runs and holds the session but draws nothing: its
         # screenshot is the text console. Look at the picture; a pass here
         # proves the session for niri, not the display.
-        machine.screenshot("${flavor}-session")
+        if ${if gl then "True" else "False"}:
+          # QEMU's screendump of an egl-headless display is empty (pnmtopng
+          # failed, run 47050174970). Take the frame niri drew, through its
+          # screencopy, as the session user.
+          sock = machine.succeed(
+            "ls /run/user/1000 | grep -E '^wayland-[0-9]+$' | head -1").strip()
+          machine.succeed(
+            "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=" + sock
+            + " grim /tmp/${flavor}-session.png'")
+          # The installed system does not mount the driver's xchg share
+          # (copy_from_machine failed, run 47053785944), so the PNG comes
+          # back over the test shell.
+          import base64
+          png = base64.b64decode(machine.succeed("base64 -w0 /tmp/${flavor}-session.png"))
+          with open(os.path.join(machine.out_dir, "${flavor}-session.png"), "wb") as f:
+            f.write(png)
+          # A blank frame compresses to a few KiB; a drawn desktop does not.
+          t.assertGreater(len(png), 20000, "niri's frame is blank")
+        else:
+          machine.screenshot("${flavor}-session")
 
       with subtest("Shared tunaOS desktop contract, unchanged (measured, not asserted)"):
         report("verify-desktop-experience ${flavor} --runtime",
