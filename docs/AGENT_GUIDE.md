@@ -101,10 +101,10 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `flounder-sid` | ☢️ | Debian Sid (unstable, rolling) | apt | Beta |
 | `redfin` | 🔒 | RHEL 10 | dnf | Local-build only |
 
-Wahoo, Hummingbird, Gurnard and Wolffish are experimental entries. Their configured
-builds do not imply complete flavor coverage or a publication promise. Redfin
-is intentionally absent from `.github/build-config.yml` because its EULA and
-required Red Hat credentials make it local-build only; see [`rhel-setup.md`](rhel-setup.md).
+Wahoo, Hummingbird, Gurnard and Wolffish are experimental entries. A configured
+build does not promise every flavor, and it does not promise a publication. Redfin
+is not in `.github/build-config.yml`: its EULA and the credentials that Red Hat
+needs make it local-build only. See [`rhel-setup.md`](rhel-setup.md).
 
 ---
 
