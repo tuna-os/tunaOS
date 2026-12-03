@@ -38,6 +38,7 @@ interface (#3915) no longer exists, so its two rejections went with it.
 | zypper | `zypper --non-interactive rm "$@"` | Also removes packages that need the target |
 | dnf | `dnf_retry remove -y "$@"` | Can remove dependencies that nothing else needs |
 | apt | `apt-get purge -y "$@"` | Also removes packages that need the target |
+| apk | `apk del "$@"` | Also removes dependencies that nothing else needs |
 
 A fork removal never goes through `pkg_remove`. Stock framework removals in
 `build_scripts/` are not fork removals. This RFC does not change them.

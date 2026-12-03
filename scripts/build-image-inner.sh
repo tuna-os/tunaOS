@@ -72,6 +72,18 @@ utah_packages_ref="${utah_packages_image}@${utah_packages_sha}"
 gnome50_el10_packages_image="${GNOME50_EL10_PACKAGES_IMAGE:-ghcr.io/tuna-os/tunaos-packages}"
 gnome50_el10_packages_sha=$($YQ -r '.images[] | select(.name == "gnome50-el10-packages") | .digest' image-versions.yaml)
 gnome50_el10_packages_ref="${gnome50_el10_packages_image}@${gnome50_el10_packages_sha}"
+# Wolfi's boot stack (linux, bootc, ostree, dracut) and later its desktops come
+# from tuna-os/tunaos-packages wolfi/ (tunaOS#5346), an apk repository shipped
+# as an OCI image. Only Containerfile.wolfi reads it, so it is resolved only for
+# that build, and an unpinned image stops the build here instead of at FROM.
+wolfi_packages_args=()
+if [[ "${CONTAINERFILE:-}" == "Containerfile.wolfi" ]]; then
+	wolfi_packages_ref="$(./scripts/resolve-image.sh "${VARIANT}" wolfi-packages)" || {
+		echo "ERROR: wolfi-packages has no digest in image-versions.yaml. Publish tunaos-packages wolfi-publish.yml (owner's OK) and pin it (tunaOS#5346)." >&2
+		exit 1
+	}
+	wolfi_packages_args=("--build-arg" "WOLFI_PACKAGES_IMAGE_REF=${wolfi_packages_ref}")
+fi
 
 resolve_published_image_ref() {
 	IMAGE_REGISTRY="${IMAGE_REGISTRY}" REPO_ORGANIZATION="${REPO_ORGANIZATION}" \
@@ -107,6 +119,7 @@ BUILD_ARGS+=("--build-arg" "COMMON_IMAGE_REF=${common_image_ref}")
 BUILD_ARGS+=("--build-arg" "BREW_IMAGE_REF=${brew_image_ref}")
 BUILD_ARGS+=("--build-arg" "UTAH_PACKAGES_IMAGE_REF=${utah_packages_ref}")
 BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_IMAGE_REF=${gnome50_el10_packages_ref}")
+BUILD_ARGS+=("${wolfi_packages_args[@]}")
 BUILD_ARGS+=("--build-arg" "ENABLE_HWE=${ENABLE_HWE}")
 BUILD_ARGS+=("--build-arg" "ENABLE_ASAHI=${ENABLE_ASAHI:-0}")
 BUILD_ARGS+=("--build-arg" "ENABLE_NVIDIA=${ENABLE_NVIDIA}")

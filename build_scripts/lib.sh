@@ -76,6 +76,7 @@ else
 	IS_ARCH=false
 	IS_OPENSUSE=false
 	IS_GENTOO=false
+	IS_WOLFI=false
 
 	if [[ "${BASE_IMAGE,,}" == *"hummingbird"* ]] || grep -qi "hummingbird" /etc/os-release /usr/lib/os-release 2>/dev/null; then
 		IS_HUMMINGBIRD=true
@@ -143,6 +144,13 @@ else
 	[[ "${BASE_IMAGE,,}" == *"archlinux"* || "${BASE_IMAGE,,}" == *"arch-bootc"* ]] && IS_ARCH=true && _derive_name "marlin" "Marlin"
 	[[ "${BASE_IMAGE,,}" == *"opensuse"* ]] && IS_OPENSUSE=true && _derive_name "sailfin" "Sailfin"
 	[[ "${BASE_IMAGE,,}" == *"gentoo"* ]] && IS_GENTOO=true && _derive_name "guppy" "Guppy"
+	# Wolfi (wolffish, tunaOS#5345). os-release says ID=wolfi; the base image is
+	# cgr.dev/chainguard/wolfi-base, which no other family's reference contains.
+	if [[ "${BASE_IMAGE,,}" == *"wolfi"* ]] ||
+		grep -qE '^ID="?wolfi"?$' /etc/os-release /usr/lib/os-release 2>/dev/null; then
+		IS_WOLFI=true
+		_derive_name "wolffish" "Wolffish"
+	fi
 
 	# Package manager dimension
 	if [[ "$IS_UBUNTU" == true || "$IS_DEBIAN" == true ]]; then
@@ -153,6 +161,8 @@ else
 		PKG_MGR="zypper"
 	elif [[ "$IS_GENTOO" == true ]]; then
 		PKG_MGR="emerge"
+	elif [[ "$IS_WOLFI" == true ]]; then
+		PKG_MGR="apk"
 	else
 		PKG_MGR="dnf"
 	fi
@@ -173,6 +183,7 @@ else
 		IS_ARCH=${IS_ARCH}
 		IS_OPENSUSE=${IS_OPENSUSE}
 		IS_GENTOO=${IS_GENTOO}
+		IS_WOLFI=${IS_WOLFI}
 		PKG_MGR="${PKG_MGR}"
 		IMAGE_NAME="${IMAGE_NAME:-}"
 		IMAGE_PRETTY_NAME="${IMAGE_PRETTY_NAME:-}"
@@ -201,6 +212,7 @@ export IS_DEBIAN
 export IS_ARCH
 export IS_OPENSUSE
 export IS_GENTOO
+export IS_WOLFI
 export PKG_MGR
 export IMAGE_NAME
 export IMAGE_PRETTY_NAME
@@ -313,6 +325,9 @@ pkg_install() {
 		zypper_retry --non-interactive in --no-recommends "$@"
 	elif [[ "$PKG_MGR" == "emerge" ]]; then
 		emerge --verbose --getbinpkg "$@"
+	elif [[ "$PKG_MGR" == "apk" ]]; then
+		# --no-cache: no index or package cache left in /var for the image.
+		apk add --no-cache "$@"
 	elif [[ "$PKG_MGR" == "dnf" ]]; then
 		dnf_retry install -y --setopt=install_weak_deps=False "$@"
 	else
@@ -332,6 +347,8 @@ pkg_remove() {
 		zypper --non-interactive rm "$@"
 	elif [[ "$PKG_MGR" == "emerge" ]]; then
 		emerge --deselect "$@"
+	elif [[ "$PKG_MGR" == "apk" ]]; then
+		apk del "$@"
 	elif [[ "$PKG_MGR" == "dnf" ]]; then
 		dnf_retry remove -y "$@"
 	else
@@ -354,6 +371,7 @@ pkg_refresh() {
 	pacman) pacman -Sy --noconfirm ;;
 	zypper) zypper_retry --non-interactive --gpg-auto-import-keys refresh ;;
 	emerge) emerge --sync --quiet || emaint sync -a ;;
+	apk) apk update ;;
 	dnf) dnf makecache ;;
 	*)
 		echo "pkg_refresh: unknown PKG_MGR '${PKG_MGR}'" >&2
@@ -377,6 +395,7 @@ pkg_clean() {
 	# not ship. Remove the paths directly, as Containerfile.gentoo:107 already
 	# does for /var/tmp/portage.
 	emerge) rm -rf /var/cache/distfiles/* /var/tmp/portage/* 2>/dev/null || true ;;
+	apk) rm -rf /var/cache/apk/* 2>/dev/null || true ;;
 	dnf) dnf clean all ;;
 	*)
 		echo "pkg_clean: unknown PKG_MGR '${PKG_MGR}'" >&2

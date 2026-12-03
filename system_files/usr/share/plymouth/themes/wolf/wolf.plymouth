@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=TunaOS Wolf
+Description=TunaOS boot animation (Wolf)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/wolf
+ScriptFile=/usr/share/plymouth/themes/wolf/wolf.script

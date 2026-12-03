@@ -241,6 +241,7 @@ if [[ -f "${RECIPE_FILE}" ]]; then
 	if [[ "$IS_ARCH" == true ]]; then BASE_OS_NAME="Arch Linux"; fi
 	if [[ "$IS_OPENSUSE" == true ]]; then BASE_OS_NAME="openSUSE Tumbleweed"; fi
 	if [[ "$IS_GENTOO" == true ]]; then BASE_OS_NAME="Gentoo Linux"; fi
+	if [[ "${IS_WOLFI:-false}" == true ]]; then BASE_OS_NAME="Wolfi"; fi
 
 	DESKTOP_PRETTY_NAME="GNOME"
 	if [[ "${IMAGE_FLAVOR}" == "kde" || "${IMAGE_FLAVOR}" == *"kde"* ]]; then DESKTOP_PRETTY_NAME="KDE Plasma"; fi

@@ -219,6 +219,17 @@ teardown() {
   [[ "$IMAGE_PRETTY_NAME" == "Redfin" ]]
 }
 
+@test "OS detection: IS_WOLFI and PKG_MGR=apk from wolfi-base BASE_IMAGE (tunaOS#5345)" {
+  BASE_IMAGE="cgr.dev/chainguard/wolfi-base:latest@sha256:88a20e2d017bd20cdc0cb3910de603e7bea9512a6c351a8dd3c9df212ab03d73"
+  export BASE_IMAGE
+  source "${TEST_ROOT}/lib_test.sh"
+  [[ "$IS_WOLFI" == "true" ]]
+  [[ "$IS_FEDORA" == "false" && "$IS_ARCH" == "false" && "$IS_GENTOO" == "false" ]]
+  [[ "$PKG_MGR" == "apk" ]]
+  [[ "$IMAGE_NAME" == "wolffish" ]]
+  [[ "$IMAGE_PRETTY_NAME" == "Wolffish" ]]
+}
+
 @test "OS detection: only one flag is true at a time" {
   BASE_IMAGE="quay.io/almalinuxorg/almalinux-bootc:10-kitten"
   export BASE_IMAGE
