@@ -38,14 +38,41 @@ export DISPLAY=:icefish-headless
 # 46964603346: "Connection reset by peer" on the QMP socket). Start the same
 # display and device for 10 s first: exit 124 (killed by timeout) means QEMU
 # came up; anything else prints why it did not.
-qemu=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#qemu)
-set +e
-EGL_LOG_LEVEL=debug MESA_DEBUG=1 timeout 10 "$qemu/bin/qemu-system-x86_64" \
-	-nodefaults -machine q35,accel=kvm -m 256 -S -monitor none -serial none \
-	-vga none -device virtio-vga-gl \
-	-display egl-headless,rendernode=/dev/dri/renderD128
-echo "GL QEMU probe exit: $?"
-set -e
+#
+# The bare probe comes up, but the test's machine does not (run 47047668853).
+# Its start script adds, on top: -cpu max -smp 4, 4 GiB of shared memfd RAM,
+# q35 with SMM and secure pflash OVMF. Each stage below adds one of those, so
+# the first stage that does not reach exit 124 names the option that kills
+# QEMU. Use the test's own QEMU and OVMF, read from its start script.
+start=$(grep -rhoE '/nix/store/[^ "]*/bin/run-machine-vm' gl-driver/ \
+	$(grep -rhoE '/nix/store/[^ "]*driverConfiguration[^ "]*\.json' gl-driver/ 2>/dev/null | sort -u) \
+	2>/dev/null | head -1)
+qemu_bin=$(grep -oE '/nix/store/[^ ]*/bin/qemu-system-x86_64' "$start" | head -1)
+ovmf_code=$(grep -oE '/nix/store/[^ ]*OVMF_CODE\.fd' "$start" | head -1)
+ovmf_vars_src=$(grep -oE '/nix/store/[^ ]*OVMF_VARS\.fd' "$start" | head -1)
+echo "probe QEMU: $qemu_bin; OVMF: $ovmf_code"
+gl=(-vga none -device virtio-vga-gl -display egl-headless,rendernode=/dev/dri/renderD128)
+mem=(-m 4096 -object memory-backend-memfd,id=mem0,size=4096M,share=on -machine memory-backend=mem0)
+vars=$(mktemp)
+cp "$ovmf_vars_src" "$vars" && chmod 0644 "$vars"
+fw=(-machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on
+	-drive "if=pflash,format=raw,unit=0,readonly=on,file=$ovmf_code"
+	-drive "if=pflash,format=raw,unit=1,readonly=off,file=$vars")
+probe_stage() {
+	local name=$1
+	shift
+	timeout -k 5 10 "$qemu_bin" -nodefaults -machine accel=kvm:tcg -S \
+		-monitor none -serial none "$@" >/tmp/probe-stage.log 2>&1
+	echo "GL QEMU probe [$name] exit: $? $(grep -v 'terminating on signal' /tmp/probe-stage.log | tail -3 | tr '\n' ' ')"
+}
+set +e +o pipefail
+probe_stage bare -machine q35 -m 256 "${gl[@]}"
+probe_stage cpu -machine q35 -m 256 -cpu max -smp 4 "${gl[@]}"
+probe_stage memfd -machine q35 "${mem[@]}" "${gl[@]}"
+probe_stage firmware -m 256 "${fw[@]}" "${gl[@]}"
+probe_stage all -cpu max -smp 4 "${mem[@]}" "${fw[@]}" "${gl[@]}"
+probe_stage all-no-gl -cpu max -smp 4 "${mem[@]}" "${fw[@]}" -vga none -device virtio-gpu-pci
+set -e -o pipefail
 
 mkdir -p evidence/gl
 set +e
@@ -63,12 +90,23 @@ if [ "$rc" -ne 0 ]; then
 	start=$(grep -rhoE '/nix/store/[^ "]*/bin/run-machine-vm' gl-driver/ $refs 2>/dev/null | head -1)
 	echo "driver configuration: ${refs:-none}; start script: ${start:-not found}"
 	if [ -n "$start" ]; then
+		# Diagnostics only: no errexit or pipefail here (run 47046491392 stopped
+		# at `grep | head`, which pipefail reports as a failure).
+		set +e +o pipefail
 		echo "== $start"
-		grep -E 'qemu-system|-device|-object|-drive|-machine|-display' "$start" | head -40
+		cat "$start"
 		probe=$(mktemp -d)
+		# The start script hands these to virtiofsd, which exits if they are missing
+		# (run 47021727477: "shared does not exist").
+		mkdir -p "$probe/shared" "$probe/xchg"
+		# Output goes to a file, not a pipe: the start script's virtiofsd
+		# outlives the timeout and would hold a pipe open (run 47021727477 hung
+		# 3 h on `| tail`). Kill what it left behind afterwards.
 		(cd "$probe" && TMPDIR="$probe" USE_TMPDIR=1 SHARED_DIR="$probe/shared" \
-			timeout 10 "$start" 2>&1 | tail -30)
-		echo "machine start script exit: ${PIPESTATUS[0]:-?}"
+			timeout -k 5 10 "$start" >"$probe/start.log" 2>&1)
+		echo "machine start script exit: $?"
+		pkill -f "$probe" || true
+		tail -40 "$probe/start.log"
 	fi
 	exit "$rc"
 fi

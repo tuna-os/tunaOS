@@ -5,6 +5,8 @@
   nixos-bootc,
   flavor,
   flavorModules,
+  # flake.nix brandOf: the names the image must carry (from tunaos.toml).
+  brand,
   # Process that proves the autologin desktop session started; null for base.
   session,
   # Give the machine a 3D GPU (virgl through the host's render node). niri
@@ -20,7 +22,7 @@ let
   };
 in
 {
-  name = "icefish-${flavor}-install-boot";
+  name = "${brand.id}-${flavor}-install-boot";
 
   nodes.installer = {
     virtualisation = {
@@ -42,6 +44,7 @@ in
       ++ flavorModules;
 
       icefish.flavor = flavor;
+      icefish.brand = brand;
 
       users.users.tuna = {
         isNormalUser = true;
@@ -79,12 +82,17 @@ in
               "-vga none"
               "-device virtio-gpu-pci"
             ];
-      }
-      // lib.optionalAttrs gl {
         # The test runner's QEMU build has no OpenGL; virgl needs the full one.
         # mkForce: the test framework also sets it, to its no-GL build.
-        qemu.package = lib.mkForce pkgs.qemu;
+        # mkIf, not `//`: a shallow `// { qemu.package = …; }` on this set
+        # replaced the whole `qemu` attribute and dropped qemu.options, so the
+        # GL machine started with no -display and QEMU died trying GTK
+        # (runs 46964603346 to 47048866452).
+        qemu.package = lib.mkIf gl (lib.mkForce pkgs.qemu);
       };
+      # grim takes the GL run's screenshot from inside the session; the test
+      # machine has no host Nix store to run it from. Test machine only.
+      environment.systemPackages = lib.optionals gl [ pkgs.grim ];
     };
 
   testScript = ''
@@ -95,7 +103,7 @@ in
     installer.succeed(
       "bootc install to-disk"
       " --source-imgref oci:${system.build.bootcImage}:latest"
-      " --target-imgref ghcr.io/tuna-os/icefish:${flavor}"
+      " --target-imgref ${brand.image}:${flavor}"
       " --composefs-backend --filesystem ext4 --bootloader systemd"
       " --generic-image /dev/vdb >&2",
       timeout=1800,
@@ -117,13 +125,14 @@ in
       booted = json.loads(machine.succeed("bootc status --format json"))["status"]["booted"]
       print("bootc booted:", json.dumps(booted, indent=1))
       t.assertEqual(booted["composefs"]["verity"], digest)
-      t.assertEqual(booted["image"]["image"]["image"], "ghcr.io/tuna-os/icefish:${flavor}")
+      t.assertEqual(booted["image"]["image"]["image"], "${brand.image}:${flavor}")
 
     with subtest("Branding"):
       osr = machine.succeed("cat /etc/os-release")
       print(osr)
-      t.assertRegex(osr, r'(?m)^NAME="?Icefish"?$')
-      t.assertRegex(osr, r'(?m)^VARIANT_ID="?icefish"?$')
+      t.assertRegex(osr, r'(?m)^NAME="?${lib.escapeRegex brand.name}"?$')
+      t.assertRegex(osr, r'(?m)^VARIANT_ID="?${lib.escapeRegex brand.id}"?$')
+      t.assertRegex(osr, r'(?m)^HOME_URL="?${lib.escapeRegex brand.homeUrl}"?$')
       t.assertRegex(osr, r'(?m)^ID="?nixos"?$')
       machine.succeed("jq -e '.\"image-flavor\" == \"${flavor}\"' /usr/share/ublue-os/image-info.json")
 
@@ -164,11 +173,30 @@ in
         # (no virgl) it runs and holds the session but draws nothing: its
         # screenshot is the text console. Look at the picture; a pass here
         # proves the session for niri, not the display.
-        machine.screenshot("${flavor}-session")
+        if ${if gl then "True" else "False"}:
+          # QEMU's screendump of an egl-headless display is empty (pnmtopng
+          # failed, run 47050174970). Take the frame niri drew, through its
+          # screencopy, as the session user.
+          sock = machine.succeed(
+            "ls /run/user/1000 | grep -E '^wayland-[0-9]+$' | head -1").strip()
+          machine.succeed(
+            "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=" + sock
+            + " grim /tmp/${flavor}-session.png'")
+          # The installed system does not mount the driver's xchg share
+          # (copy_from_machine failed, run 47053785944), so the PNG comes
+          # back over the test shell.
+          import base64
+          png = base64.b64decode(machine.succeed("base64 -w0 /tmp/${flavor}-session.png"))
+          with open(os.path.join(machine.out_dir, "${flavor}-session.png"), "wb") as f:
+            f.write(png)
+          # A blank frame compresses to a few KiB; a drawn desktop does not.
+          t.assertGreater(len(png), 20000, "niri's frame is blank")
+        else:
+          machine.screenshot("${flavor}-session")
 
-      with subtest("Shared tunaOS desktop contract, unchanged (measured, not asserted)"):
+      with subtest("Shared desktop contract, unchanged (measured, not asserted)"):
         report("verify-desktop-experience ${flavor} --runtime",
-               "bash /etc/tunaos/verify-desktop-experience ${flavor} --runtime")
+               "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
     ''}
 
     with subtest("User data, /etc, users and the machine ID survive a reboot"):
@@ -177,7 +205,7 @@ in
       machine.succeed("su - tuna -c 'echo keep > ~/persist-check'")
       # The path accountsservice and GNOME Initial Setup take.
       machine.succeed("useradd -m added && echo added:pw | chpasswd")
-      machine.succeed("echo marker > /etc/icefish-persist-check")
+      machine.succeed("echo marker > /etc/persist-check")
       # A cold boot. machine.reboot() sends ctrl-alt-delete, which a desktop
       # session takes as a logout request rather than a reboot.
       machine.shutdown()
@@ -187,7 +215,7 @@ in
       t.assertEqual(machine.succeed("cat /home/tuna/persist-check").strip(), "keep")
       machine.succeed("id added && test -d /home/added")
       machine.succeed("grep -q '^added:' /etc/shadow")
-      t.assertEqual(machine.succeed("cat /etc/icefish-persist-check").strip(), "marker")
+      t.assertEqual(machine.succeed("cat /etc/persist-check").strip(), "marker")
       # Declared users are still applied on top of the persistent /etc.
       machine.succeed("id tuna")
 
