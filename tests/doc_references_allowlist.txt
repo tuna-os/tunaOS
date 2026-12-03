@@ -5,3 +5,8 @@ docs/ci-troubleshooting/failure-catalog.md :: scripts/build-gpu-qemu.sh :: a pat
 docs/ci-troubleshooting/failure-catalog.md :: docs/FISHERMAND.md :: a path in tuna-os/fisherman, which the row names and links
 docs/ci-troubleshooting/failure-catalog.md :: tests/test_primary_python_floor.py::test_primary_job_runs_python310_not_latest_runtime :: the test id as the failing run printed it; the test is now test_primary_jobs_cover_python310_floor_and_python315
 docs/ci-troubleshooting/failure-catalog.md :: .github/workflows/build-ID.yml :: a pattern: ID stands for a variant id
+docs/ROLL_YOUR_OWN.md :: build_scripts/25-my-services.sh :: example of a script a fork adds
+docs/ROLL_YOUR_OWN.md :: custom/flatpaks.list :: example file of the custom/ overlay that a fork creates
+docs/ROLL_YOUR_OWN.md :: custom/files/ :: example folder of the custom/ overlay that a fork creates
+docs/ROLL_YOUR_OWN.md :: custom/systemd/ :: example folder of the custom/ overlay that a fork creates
+docs/ROLL_YOUR_OWN.md :: custom/just/ :: example folder of the custom/ overlay that a fork creates

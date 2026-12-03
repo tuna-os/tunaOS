@@ -759,7 +759,7 @@ install -Dm0755 /run/context/build_scripts/checks/verify-base-contract.sh \
 	/usr/libexec/tunaos/verify-base-contract
 cat >/usr/lib/systemd/system/tunaos-base-contract.service <<'UNIT'
 [Unit]
-Description=Verify TunaOS base boot contract
+Description=Verify the base boot contract
 After=multi-user.target
 
 [Service]
