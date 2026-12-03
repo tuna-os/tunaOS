@@ -13,8 +13,10 @@ name: Renovate gated automerge
 # renovate.json sets `automerge: false` for both. This workflow arms GitHub
 # auto-merge on such a PR only after the proving workflow succeeded on the
 # PR's current head; the merge queue then runs the required checks as for any
-# PR. A later push to the PR disarms it, and the next successful run on the
-# new head arms it again.
+# PR. A later push to the PR branch disarms it, and the next successful run
+# on the new head arms it again. The disarm job runs on `push` to the two
+# Renovate branches, not on `pull_request`, so no job that a fork PR can
+# reach holds a write token.
 #
 # No checkout and no artifacts: the jobs read PR metadata through the API and
 # act only on a Renovate PR from this repository whose diff is the update and
@@ -24,12 +26,11 @@ on:
   workflow_run: # zizmor: ignore[dangerous-triggers] no checkout or artifacts, the job reads PR metadata only and acts on Renovate PRs from this repository whose diff it checks
     workflows: ["Build Icefish", "Build Snapper"]
     types: [completed]
-  pull_request:
-    types: [synchronize]
-    paths:
-      - flake.lock
-      - .github/workflows/build-snapper.yml
-      - .github/workflows/ubuntu-core-desktop-image.yml
+  push:
+    # The branches renovate.json gives the two gated updates.
+    branches:
+      - renovate/icefish-flake-lock
+      - renovate/canonical-ubuntu-core-desktop-digest
 
 permissions: {}
 
@@ -41,7 +42,7 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      startsWith(github.event.workflow_run.head_branch, 'renovate/')
+      contains(fromJSON('["renovate/icefish-flake-lock","renovate/canonical-ubuntu-core-desktop-digest"]'), github.event.workflow_run.head_branch)
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -109,10 +110,7 @@ jobs:
 
   disarm:
     name: disarm auto-merge
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'renovate/')
+    if: github.event_name == 'push'
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -123,12 +121,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          AUTO_MERGE: ${{ github.event.pull_request.auto_merge != null }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ "$AUTO_MERGE" != "true" ]]; then
-            echo "Auto-merge is not armed on #$PR."
+          pr_json=$(gh pr list --head "$BRANCH" --state open --json number,autoMergeRequest)
+          PR=$(jq -r '.[0].number // empty' <<<"$pr_json")
+          if [[ -z "$PR" ]] || jq -e '.[0].autoMergeRequest == null' <<<"$pr_json" >/dev/null; then
+            echo "No armed PR for $BRANCH."
             exit 0
           fi
           gh pr merge "$PR" --disable-auto
