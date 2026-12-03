@@ -22,9 +22,10 @@
 #
 # Prints one PASS/FAIL line per check and exits 1 on any FAIL.
 #
-# Environment: PODMAN, SKOPEO (optional) name the binaries; PLATFORM
-# (default linux/arm64) the platform to pull; TUNAOS_HARDWARE_PROFILES the
-# profile file.
+# Environment: PODMAN, SKOPEO (optional) name the binaries; PLATFORM the
+# platform to pull, which must be one of the profile's architectures (default:
+# the profile's only architecture, or the host's for a multi-arch profile);
+# TUNAOS_HARDWARE_PROFILES the profile file.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -32,12 +33,39 @@ image="${1:?usage: verify-hardware-overlay.sh <image ref> <profile id>}"
 id="${2:?usage: verify-hardware-overlay.sh <image ref> <profile id>}"
 PODMAN="${PODMAN:-podman}"
 SKOPEO="${SKOPEO:-skopeo}"
-PLATFORM="${PLATFORM:-linux/arm64}"
 profiles="${TUNAOS_HARDWARE_PROFILES:-build_scripts/lib/hardware-profiles.json}"
 profile="$(jq -ce --arg id "$id" '.profiles[$id]' "$profiles")" || {
 	echo "ERROR: no hardware profile '$id' in $profiles" >&2
 	exit 2
 }
+
+# The platform follows the profile, never a fixed default. A hardcoded
+# linux/arm64 pulled bonito:gnome-t2-candidate (an amd64-only index) for arm64
+# and failed before any check ran (#5324).
+oci_arch() {
+	case "$1" in
+	x86_64 | amd64) echo amd64 ;;
+	aarch64 | arm64) echo arm64 ;;
+	*) echo "$1" ;;
+	esac
+}
+mapfile -t profile_platforms < <(jq -r '.architectures[]?' <<<"$profile" | while read -r a; do echo "linux/$(oci_arch "$a")"; done)
+if ((${#profile_platforms[@]} == 0)); then
+	echo "ERROR: hardware profile '$id' lists no architectures" >&2
+	exit 2
+fi
+if [[ -z "${PLATFORM:-}" ]]; then
+	if ((${#profile_platforms[@]} == 1)); then
+		PLATFORM="${profile_platforms[0]}"
+	else
+		PLATFORM="linux/$(oci_arch "$(uname -m)")"
+	fi
+fi
+if ! printf '%s\n' "${profile_platforms[@]}" | grep -qx "$PLATFORM"; then
+	echo "ERROR: platform $PLATFORM is not an architecture of hardware profile '$id' (${profile_platforms[*]})" >&2
+	exit 2
+fi
+echo "INFO platform ${PLATFORM}"
 
 failed=0
 pass() { printf 'PASS %s: %s\n' "$1" "$2"; }
