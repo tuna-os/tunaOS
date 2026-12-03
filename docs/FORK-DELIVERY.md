@@ -40,6 +40,9 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
    packages, image identity and installer inputs. Reuse current contracts.
    Put frontend changes in their own repositories and test the same fixture
    version there. Keep differences in backend capabilities explicit.
+   Fixture families so far: `tests/fixtures/portable-add-plan-v1/` (package
+   plans) and `tests/fixtures/qualification-evidence-v1/` (installer evidence
+   reuse receipts). Each has a README that names its schema and test.
 5. **Fast tests and useful failures.**
    [#3476](https://github.com/tuna-os/tunaOS/issues/3476) tracks how to reuse verified images and invalidate results.
    It also defines bounded reports for the first failure. Separate
@@ -256,9 +259,10 @@ Boot/login, visible brand, offline GUI installation and target boot without
 the ISO still need evidence. A Welcome page is not an install receipt.
 
 Update/recovery also need two distinct approved images, A and B, from a reachable
-authorized source. They need immutable identities. Only Skipjack/GNOME is in
-the scope of `installed-lifecycle-pilot.py`. Do not relax it or claim a
-Yellowfin/Grouper A→B→A result. The owner of #3801 must approve an isolated
+authorized source. They need immutable identities. Only Skipjack, Yellowfin and Albacore
+(GNOME, linux/amd64) are in the scope of `installed-lifecycle-pilot.py`
+(tunaOS#4902 added the last two). Do not relax it further or claim a Grouper
+A→B→A result. The owner of #3801 must approve an isolated
 publish step. A retained archive, source receipt, stock install or successful
 materialization cannot replace those update/recovery receipts.
 

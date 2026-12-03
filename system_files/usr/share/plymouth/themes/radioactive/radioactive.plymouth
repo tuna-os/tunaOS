@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Radioactive
-Description=TunaOS boot animation (Radioactive)
+Name=@TUNAOS_PROJECT_NAME@ Radioactive
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Radioactive)
 ModuleName=script
 
 [script]

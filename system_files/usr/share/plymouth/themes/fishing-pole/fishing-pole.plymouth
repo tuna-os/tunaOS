@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Fishing Pole
-Description=TunaOS boot animation (Fishing Pole)
+Name=@TUNAOS_PROJECT_NAME@ Fishing Pole
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Fishing Pole)
 ModuleName=script
 
 [script]

@@ -265,7 +265,8 @@ jobs:
           # `sudo just build` already puts the image in ROOT storage, so with
           # the ISO built as root too the save|load hop is not just
           # unnecessary, it was the thing that forced the slow path.
-          sudo -E env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
 
       # RETENTION IS NOT OPTIONAL ON A MULTI-GIGABYTE ARTIFACT.
       #

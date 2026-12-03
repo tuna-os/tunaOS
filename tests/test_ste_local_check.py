@@ -93,6 +93,34 @@ def test_local_runner_uses_a_cached_pinned_linter(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr + result.stdout
 
 
+def test_default_cache_is_under_home_not_tmp(tmp_path: Path) -> None:
+    """With both cache variables unset, the linter must come from $HOME/.cache."""
+    home = tmp_path / "home"
+    linter_dir = (
+        home / ".cache" / "tunaos" / "ste-lint" / _ste_ref()
+        / ".github" / "actions" / "ste-lint"
+    )
+    linter_dir.mkdir(parents=True)
+    (linter_dir / "ste-lint.mjs").write_text("process.exit(0);\n", encoding="utf-8")
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"TUNAOS_STE_CACHE_DIR", "XDG_CACHE_HOME"}
+    }
+    env["HOME"] = str(home)
+    env["TMPDIR"] = str(tmp_path / "tmp-must-not-be-used")
+    result = subprocess.run(
+        ["bash", str(SCRIPT)],
+        cwd=ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert not (tmp_path / "tmp-must-not-be-used").exists()
+
+
 def _ste_workflow() -> dict:
     import yaml
 

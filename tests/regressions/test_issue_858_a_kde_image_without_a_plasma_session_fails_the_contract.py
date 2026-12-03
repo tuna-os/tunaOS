@@ -40,13 +40,21 @@ def _function_source(name: str) -> str:
     return m.group(0)
 
 
+def _helpers() -> str:
+    """The shared helper block require_glob depends on (tunaos_glob_exists)."""
+    lines = CHECK.read_text(encoding="utf-8").splitlines()
+    begin = lines.index("# contract-helpers: begin")
+    end = lines.index("# contract-helpers: end")
+    return "\n".join(lines[begin + 1 : end])
+
+
 def _run_require_glob(pattern: str, env_extra: str = "") -> subprocess.CompletedProcess:
     script = "\n".join([
         "set -uo pipefail",
         "TUNAOS_CONTRACT_WAIVED=0",
         "waive() { TUNAOS_CONTRACT_WAIVED=$((TUNAOS_CONTRACT_WAIVED + 1)); }",
         env_extra,
-        _function_source("require_glob"),
+        _helpers(),
         f"require_glob '{pattern}'",
         "echo reached-the-end",
     ])

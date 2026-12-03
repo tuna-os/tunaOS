@@ -146,6 +146,10 @@ no qualification, and preview leaves never enter image inspection or build APIs.
 ### Primary image declarations
 
 `[flatpak_preinstall]` in `tunaos.toml` owns the app IDs.
+
+The builder installs from Flathub only, so its `default_flatpaks` list holds the
+apps declared with the `flathub` remote and leaves out the `tuna-os` apps.
+
 Run `python3 scripts/config.py generate-flatpak-policy` to write the image file.
 Run `python3 scripts/config.py generate-builder-config` to write the builder file.
 Run each `check-...` command to test for drift.
