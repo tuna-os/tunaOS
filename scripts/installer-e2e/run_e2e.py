@@ -1497,6 +1497,19 @@ LOGIN_DIAGNOSTICS = (
     "echo '--- greeter logs'; ls /var/log/lightdm 2>&1; "
     "tail -n 40 /var/log/lightdm/lightdm.log /var/log/lightdm/seat0-greeter.log "
     "/var/log/lightdm/x-0-greeter.log /var/log/lightdm/seat0-greeter-session.log 2>&1; "
+    # lightdm rotates its logs to *.old when it restarts. After a failed login
+    # systemd restarts lightdm.service, so the log of the failed session is the
+    # .old one (bonito:xfce run 47052226564 had only the new greeter's log).
+    "tail -n 80 /var/log/lightdm/lightdm.log.old /var/log/lightdm/seat0-greeter.log.old "
+    "/var/log/lightdm/x-0.log.old 2>&1; "
+    # A hostname change after X started breaks the X authority of the session
+    # (bonito:xfce run 47052226564: bonito became ip-10-0-2-15.ec2.internal).
+    "echo '--- hostname'; hostnamectl 2>&1 | head -n 4; "
+    "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'hostname|hostnamed' | tail -n 20; "
+    # accounts-daemon logs the adduser and useradd it runs (flounder-sid run
+    # 47052226564: "Failed to run adduser: Child process exited with code 71").
+    "echo '--- accounts-daemon'; "
+    "journalctl -b --no-pager -o short-monotonic -u accounts-daemon 2>&1 | tail -n 40; "
     "echo '--- auth'; "
     "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'pam_|unix_chkpwd|accounts-daemon|lightdm.*(auth|login|session)|authentication' | tail -n 40; "
     "echo '--- selinux'; getenforce 2>&1; ausearch -m avc,user_avc -ts boot 2>&1 | tail -n 20; "
