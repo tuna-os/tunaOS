@@ -635,14 +635,23 @@ def validate(config):
     sibling_ids = set()
     for i, sibling in enumerate(config['sibling_images']):
         where = f'sibling_images[{i}]'
-        keys = ('id', 'emoji', 'description', 'image', 'repo', 'workflow', 'desktops',
+        keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
                 'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop')
-        required = ('id', 'emoji', 'description', 'repo', 'desktops')
+        required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
-        for key in ('id', 'emoji', 'description', 'repo', 'image', 'workflow',
+        for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
                     'target', 'mark', 'availability', 'installer_tag'):
             if key in sibling:
                 text(sibling[key], where + '.' + key)
+        # `repo`: another repository builds the sibling. `path`: an in-tree
+        # sibling, built from that directory of this repository by this
+        # repository's `workflow` (Icefish, icefish/).
+        if ('repo' in sibling) == ('path' in sibling):
+            raise ConfigError(f'{where}: declare exactly one of repo or path')
+        if 'path' in sibling:
+            parts = sibling['path'].split('/')
+            if sibling['path'].startswith('/') or any(part in ('', '.', '..') for part in parts):
+                raise ConfigError(f'{where}.path: expected a relative directory of this repository')
         identifier(sibling['id'], where + '.id')
         if sibling['id'] in sibling_ids:
             raise ConfigError(f'{where}.id: duplicate')
