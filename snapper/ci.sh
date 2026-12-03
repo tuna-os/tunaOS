@@ -510,7 +510,9 @@ vm_start() {
 			-drive "if=pflash,format=raw,file=$W/vars.fd")
 	fi
 	rm -f "$W/qmp.sock"
-	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" \
+	# -no-reboot: a guest reboot ends QEMU, so vm_reboot can wait for it and
+	# boot the disk again (run 47015560730 waited for 60 minutes without it).
+	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -no-reboot \
 		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
 		-device virtio-vga -display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
@@ -533,6 +535,12 @@ vm_start() {
 
 vm_reboot() {
 	sshg 'sudo systemctl reboot' || true
+	local i
+	for i in $(seq 1 90); do
+		kill -0 "$VM" 2>/dev/null || break
+		sleep 2
+	done
+	kill "$VM" 2>/dev/null || true
 	wait "$VM" 2>/dev/null || true
 }
 
