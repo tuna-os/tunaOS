@@ -3,7 +3,7 @@
 
 Usage: scripts/installer-e2e/sibling_candidate.py IMAGE BASELINE
 
-IMAGE is the sibling's published reference (ghcr.io/tuna-os/brussels:latest),
+IMAGE is the sibling's published reference (<registry>/brussels:latest),
 BASELINE the digest the medium is built from. Prints the digest of the newest
 `nightly-YYYYMMDD` tag that is not BASELINE, or nothing when no such tag
 exists.
