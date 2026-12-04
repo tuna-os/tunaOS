@@ -512,6 +512,15 @@ jobs:
         with:
           cosign-release: v3.1.4
 
+      - name: Make the block map
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y bmap-tools
+          bash installer-medium/publish/make-bmap.sh "$WORK/medium.iso" \
+            "$WORK/medium.bmap" "$GITHUB_STEP_SUMMARY"
+
       - name: Publish the installer image by digest
         if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
         timeout-minutes: 20
@@ -576,6 +585,7 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ env.WORK }}/receipt.json
+            ${{ env.WORK }}/medium.bmap
             ${{ env.WORK }}/cosign-verify.txt
             ${{ env.WORK }}/comparison.json
 
