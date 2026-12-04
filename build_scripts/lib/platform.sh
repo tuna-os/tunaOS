@@ -68,6 +68,7 @@ tunaos_detect_platform() {
 		IS_OPENSUSE=false
 		IS_GENTOO=false
 		IS_WOLFI=false
+		IS_AZURELINUX=false
 
 		if [[ "${BASE_IMAGE,,}" == *"hummingbird"* ]] || grep -qi "hummingbird" /etc/os-release /usr/lib/os-release 2>/dev/null; then
 			IS_HUMMINGBIRD=true
@@ -143,6 +144,16 @@ tunaos_detect_platform() {
 			_derive_name "wolffish" "Wolffish"
 		fi
 
+		# Azure Linux 4.0 (azurina, tunaOS#4377). os-release says ID=azurelinux; the
+		# base image mcr.microsoft.com/azurelinux-beta/base/core matches no other
+		# family's substring, so without this flag it would fall into the EPEL
+		# `else` of 10-base-packages.sh. The package manager is dnf5.
+		if [[ "${BASE_IMAGE,,}" == *"azurelinux"* ]] ||
+			grep -qE '^ID="?azurelinux"?$' /etc/os-release /usr/lib/os-release 2>/dev/null; then
+			IS_AZURELINUX=true
+			_derive_name "azurina" "Azurina"
+		fi
+
 		# Package manager dimension
 		if [[ "$IS_UBUNTU" == true || "$IS_DEBIAN" == true ]]; then
 			PKG_MGR="apt"
@@ -175,6 +186,7 @@ tunaos_detect_platform() {
 			IS_OPENSUSE=${IS_OPENSUSE}
 			IS_GENTOO=${IS_GENTOO}
 			IS_WOLFI=${IS_WOLFI}
+			IS_AZURELINUX=${IS_AZURELINUX}
 			PKG_MGR="${PKG_MGR}"
 			IMAGE_NAME="${IMAGE_NAME:-}"
 			IMAGE_PRETTY_NAME="${IMAGE_PRETTY_NAME:-}"
@@ -204,6 +216,7 @@ tunaos_detect_platform() {
 	export IS_OPENSUSE
 	export IS_GENTOO
 	export IS_WOLFI
+	export IS_AZURELINUX
 	export PKG_MGR
 	export IMAGE_NAME
 	export IMAGE_PRETTY_NAME

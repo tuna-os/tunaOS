@@ -554,6 +554,11 @@ elif [[ $IS_FEDORA == true ]]; then
 		xdg-desktop-portal \
 		systemd-oomd-defaults \
 		unzip
+elif [[ ${IS_AZURELINUX:-false} == true ]]; then
+	# Azure Linux (azurina, tunaOS#4377) is headless base only: its packages come
+	# from Containerfile.azurelinux. None of the EPEL/RHEL steps below apply (no
+	# epel-release, no RHSM, no CRB), and an unflagged image used to land there.
+	echo "Azure Linux: base packages are installed by Containerfile.azurelinux"
 else
 	# Enable the EPEL repos for RHEL and AlmaLinux
 	# RHEL requires URL-based EPEL install since epel-release is not in default repos
