@@ -10,7 +10,7 @@
 #   Containerfile.arch      add_dracutmodules " bootc crypt dm ", omit tpm2-tss pcsc, add_drivers erofs
 #   Containerfile.debian    add_dracutmodules " bootc "
 #   Containerfile.opensuse  add_dracutmodules " bootc crypt dm ", omit tpm2-tss pcsc, install_items
-#   Containerfile.gentoo    (none)
+#   Containerfile.gentoo    (none; omitted tpm2-tss until tunaOS#5414)
 #   Containerfile.ubuntu    omit pcsc
 #
 # Those differences are not deliberate distro tuning. They are the order the

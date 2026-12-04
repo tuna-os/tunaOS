@@ -6493,6 +6493,17 @@ cosmic = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 niri = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 tuna = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 
+# Third-party Flatpak remotes registered beside flathub and tuna-os (tunaOS#4115).
+# build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
+# fails the build unless the key it embeds has this primary fingerprint, measured
+# 2026-11-06 from https://dl.flatpark.org/flatpark.flatpakrepo (RSA4096, created
+# 2026-06-19, "FlatPark Repository Signing Key <sign@flatpark.org>"). A key
+# rotation upstream stops the build until a maintainer reviews and updates it.
+# Remove the table to ship no FlatPark remote.
+[flatpak_remotes.flatpark]
+url = "https://dl.flatpark.org/flatpark.flatpakrepo"
+gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
+
 # Installer medium (tunaOS#4905, #4907, #4913). Every variant:flavor of the
 # matrix resolves to one medium row by rule in scripts/lib/installer_medium.py:
 # the frontend from the flavor's desktop, and filesystem, bootloader and

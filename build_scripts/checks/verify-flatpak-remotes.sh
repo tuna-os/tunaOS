@@ -12,6 +12,9 @@
 #             (desktop/tuna-flatpak-remote.sh). None when it is empty.
 #   flathub   https://dl.flathub.org/repo/ (26-packages-post.sh and
 #             desktop/tuna-flatpak-remote.sh).
+#   flatpark  [flatpak_remotes.flatpark] in tunaos.toml (tunaOS#4115), through
+#             TUNAOS_FLATPARK_REMOTE_URL / _GPG_FINGERPRINT. Its drop-in must
+#             embed exactly the pinned key and no other.
 #
 # The check fails the build when:
 #
@@ -50,8 +53,11 @@ if [[ ! -r "${identity_env}" ]]; then
 	exit 1
 fi
 tuna_remote_url="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPAK_REMOTE_URL:-}"' _ "${identity_env}")"
+flatpark_url="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPARK_REMOTE_URL:-}"' _ "${identity_env}")"
+flatpark_fpr="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPARK_GPG_FINGERPRINT:-}"' _ "${identity_env}")"
 allowed="flathub"
 [[ -n "${tuna_remote_url}" ]] && allowed+=" tuna-os"
+[[ -n "${flatpark_url}" ]] && allowed+=" flatpark"
 
 # 1. Units. A unit is enabled when a .wants/ or .requires/ link names it and
 # /etc does not mask it (a link to /dev/null). In a real image systemctl
@@ -104,6 +110,11 @@ for file in "${root}"/etc/flatpak/remotes.d/*.flatpakrepo "${root}"/usr/share/fl
 		failure "${file} points flathub at ${url}, not ${flathub_url}"
 	elif [[ -z "${url}" ]]; then
 		failure "${file} has no Url="
+	elif [[ "${name}" == flatpark ]]; then
+		keys="$("$(dirname "${BASH_SOURCE[0]}")/../lib/flatpakrepo-key.sh" "${file}" || echo unparseable)"
+		if [[ "${keys}" != "${flatpark_fpr}" ]]; then
+			failure "${file} embeds key(s) '${keys:-none}', not only the pinned ${flatpark_fpr}"
+		fi
 	fi
 	remote_url["${name}"]="${url}"
 done
