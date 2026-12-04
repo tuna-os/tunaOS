@@ -128,7 +128,7 @@ each row. The digest is the image the probe inputs came from
 | `marlin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `e943b362d853` read 2026-11-25 |
 | `marlin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `a475074d22b8` read 2026-11-25 |
 | `marlin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `730a601c982c` read 2026-11-25 |
-| `marlin:pantheon` | pantheon | gnome-setup | - | - | - | - | amd64 | unverified | no evidence record: run installer-medium/evidence/scan-images.py |
+| `marlin:pantheon` | pantheon | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/marlin:pantheon is added by this change and has no build yet |
 | `marlin:gnome-cachyos` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `2661f5bb3a39` read 2026-11-25 |
 | `marlin:kde-cachyos` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `def0092d4da8` read 2026-11-25 |
 | `marlin:cosmic-cachyos` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `803ed49d2ea3` read 2026-11-25 |
