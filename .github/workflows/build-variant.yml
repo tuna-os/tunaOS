@@ -371,7 +371,7 @@ jobs:
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
       publish: ${{ github.event_name != 'pull_request' }}
-      promote: ${{ !matrix.promotion_hold }}
+      promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: ${{ github.event_name != 'pull_request' }}
       pr-boot-verify: ${{ inputs.pr-boot-verify }}
@@ -431,7 +431,7 @@ jobs:
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
       publish: true
-      promote: ${{ !matrix.promotion_hold }}
+      promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
@@ -477,7 +477,7 @@ jobs:
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
       publish: true
-      promote: ${{ !matrix.promotion_hold }}
+      promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
@@ -517,7 +517,7 @@ jobs:
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
       publish: true
-      promote: ${{ !matrix.promotion_hold }}
+      promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
