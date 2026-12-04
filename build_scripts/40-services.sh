@@ -348,17 +348,23 @@ NETWORK
 # network-manager and Ubuntu's base ships nothing; the difference was never
 # deliberate.
 tunaos_enable_network_manager() {
+	local unit_dir="${TUNAOS_SYSTEMD_SYSTEM_DIR:-/usr/lib/systemd/system}"
 	local net_unit=""
-	if [[ -f /usr/lib/systemd/system/NetworkManager.service ]]; then
+	if [[ -f "${unit_dir}/NetworkManager.service" ]]; then
 		net_unit=NetworkManager.service
-	elif [[ -f /usr/lib/systemd/system/systemd-networkd.service ]]; then
+	elif [[ -f "${unit_dir}/systemd-networkd.service" ]]; then
 		net_unit=systemd-networkd.service
 	elif [[ "${PKG_MGR:-}" == "zypper" ]] || command -v zypper &>/dev/null; then
-		# openSUSE splits networkd into its own package.
-		pkg_install systemd-network
-		[[ -f /usr/lib/systemd/system/systemd-networkd.service ]] &&
+		# openSUSE splits networkd and resolved into packages of their own.
+		# networkd takes the DHCP lease; only resolved publishes its DNS
+		# server to /etc/resolv.conf. With networkd alone, sailfin had no
+		# DNS: bootc looked up ghcr.io on [::1]:53 (tunaOS#5408).
+		pkg_install systemd-network systemd-resolved
+		[[ -f "${unit_dir}/systemd-networkd.service" ]] &&
 			net_unit=systemd-networkd.service
 	fi
+	# tunaos_enable_systemd_resolved reads this.
+	TUNAOS_NET_UNIT="$net_unit"
 
 	if [[ -n "$net_unit" ]]; then
 		# Explicit, not safe_enable: both openSUSE and Arch ship `disable *`
@@ -417,9 +423,13 @@ tunaos_enable_network_manager() {
 # it `L!`, and plain `L` creates a symlink only when nothing is at the path.
 # The Ubuntu, Debian and openSUSE bases all ship a 0-byte /etc/resolv.conf, so
 # `L!` is a silent no-op on every one of them. `L+!` removes what is there
-# first, which is the entire fix. (Containerfile.opensuse has the same `L!`
-# no-op, but sailfin runs none of the numbered build_scripts and never enables
-# resolved at all, so it needs its own change rather than this one.)
+# first, which is the entire fix.
+#
+# networkd without resolved is an image with no DNS: networkd takes the lease
+# and nothing writes its DNS server anywhere glibc or Go reads. sailfin shipped
+# that way, and bootc fell back to [::1]:53 (tunaOS#5408). So when
+# tunaos_enable_network_manager picked networkd, a missing resolved fails the
+# build.
 tunaos_enable_systemd_resolved() {
 	# Both directories are variables for the same reason /usr/lib/os-release is
 	# one in 90-image-info.sh: so a test can run this function against the files
@@ -429,7 +439,14 @@ tunaos_enable_systemd_resolved() {
 	local unit_dir="${TUNAOS_SYSTEMD_SYSTEM_DIR:-/usr/lib/systemd/system}"
 	local tmpfiles_dir="${TUNAOS_TMPFILES_DIR:-/usr/lib/tmpfiles.d}"
 
-	[[ -f "${unit_dir}/systemd-resolved.service" ]] || return 0
+	if [[ ! -f "${unit_dir}/systemd-resolved.service" ]]; then
+		if [[ "${TUNAOS_NET_UNIT:-}" == systemd-networkd.service ]]; then
+			echo "ERROR: systemd-networkd is enabled and systemd-resolved is not installed." >&2
+			echo "       The image would get a DHCP lease and no DNS server." >&2
+			return 1
+		fi
+		return 0
+	fi
 
 	sed -i -e "s@PrivateTmp=.*@PrivateTmp=no@g" "${unit_dir}/systemd-resolved.service"
 	systemctl enable systemd-resolved.service
