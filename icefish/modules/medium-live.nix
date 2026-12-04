@@ -110,7 +110,7 @@ in
     };
 
     # The installer e2e harness reaches the live and the installed system
-    # over SSH (tunaOS scripts/installer-e2e/run_e2e.py ssh_access_args). It
+    # over SSH (tunaOS scripts/installer-e2e/run_e2e_vm.py ssh_access_args). It
     # passes its key as SMBIOS credentials: tmpfiles.extra writes
     # /etc/ssh/installer-e2e_authorized_keys, and medium-e2e-ssh (or the
     # systemd.unit-dropin credential) starts sshd. Without the credentials
