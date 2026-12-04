@@ -54,6 +54,12 @@ RUN bash /tmp/medium-live-polkit.sh && rm -f /tmp/medium-live-polkit.sh
 # (tunaos.toml [project] name), not a fixed name.
 COPY live-identity.sh /tmp/medium-live-identity.sh
 RUN bash /tmp/medium-live-identity.sh && rm -f /tmp/medium-live-identity.sh
+# A Pantheon image with an X11 session logs in to it by default; a Wayland-only
+# one (marlin) keeps the greeter's default. The script reads the image, so it
+# runs here and not in the payload stage. An image with no X11 Pantheon session
+# (every other desktop, and marlin) is left as it is.
+COPY live-pantheon-session.sh /tmp/medium-live-pantheon-session.sh
+RUN sh /tmp/medium-live-pantheon-session.sh && rm -f /tmp/medium-live-pantheon-session.sh
 # gnome-setup must fit the GTK of this image: a build without the compat set
 # aborted on GTK 4.14 and 4.16 (gurnard:pantheon run 45931354235, albacore:tuna
 # run 46196582757), and a compat set on GTK 4.20 or newer is due for
