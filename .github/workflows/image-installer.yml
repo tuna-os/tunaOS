@@ -529,15 +529,6 @@ jobs:
         with:
           cosign-release: v3.1.4
 
-      - name: Make the block map
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y bmap-tools
-          bash installer-medium/publish/make-bmap.sh "$WORK/medium.iso" \
-            "$WORK/medium.bmap" "$GITHUB_STEP_SUMMARY"
-
       - name: Publish the installer image by digest
         if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
         timeout-minutes: 20
@@ -548,6 +539,11 @@ jobs:
           WORKFLOW_REF: ${{ inputs.tunaos_ref && format('{0}/.github/workflows/image-installer.yml@{1}', inputs.tunaos_repository, inputs.tunaos_ref) || github.workflow_ref }}
         run: |
           set -euo pipefail
+          # Block map shares this step's budget: the job's step timeouts
+          # already sum to the 360-minute hosted-runner cap.
+          sudo apt-get install -y bmap-tools
+          bash installer-medium/publish/make-bmap.sh "$WORK/medium.iso" \
+            "$WORK/medium.bmap" "$GITHUB_STEP_SUMMARY"
           dest="$DEST"
           date=$(date +%Y%m%d)
           ref="$dest:${TAG}-$date"
