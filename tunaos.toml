@@ -2763,6 +2763,7 @@ luks_e2e = false
 # for Arch. Same pattern as guppy's absent niri/cosmic flavors above.
 id = "kde"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = true
 
@@ -2773,7 +2774,7 @@ build_iso = true
 # tuna-os/tuna-desktop#536 renamed the project.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64"]
+platforms = ["linux/amd64", "linux/arm64"]
 # Owner decision: stop publishing the former roost tag immediately.
 build_image = true
 build_iso = false
@@ -2784,16 +2785,19 @@ luks_e2e = false
 [[variants.marlin.flavors]]
 id = "cosmic"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
 id = "niri"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
 id = "xfce"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
@@ -6545,7 +6549,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "5a5beecc2a8441074011d73b889c2d4df3f23f79b1e45d405e25ab14bb725aff"
+target_observation_sha256 = "0cef54f96d6dcdb0c602ecb736b8f61e1e276881831d29e255c9de0e49ab445c"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

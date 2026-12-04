@@ -750,6 +750,27 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 		echo "       section, or a manifests/desktops/${_TD_DESKTOP}-arch.yaml." >&2
 		exit 1
 	fi
+	# Arch Linux ARM mirrors extra but not every package in it. These two are
+	# in Arch extra and absent from the aarch64 extra/alarm/core databases
+	# (checked 2026-12-04, tunaOS#5425); everything else in the manifests is
+	# present. Name each one here so a package that goes missing for any other
+	# reason still fails the build instead of being skipped.
+	if [[ "$(uname -m)" == "aarch64" ]]; then
+		_TD_NO_ALARM=(libratbag nvtop)
+		_TD_KEPT=()
+		for _td_p in "${_TD_PKGS[@]}"; do
+			_td_skip=false
+			for _td_x in "${_TD_NO_ALARM[@]}"; do
+				[[ "$_td_p" == "$_td_x" ]] && _td_skip=true
+			done
+			if [[ "$_td_skip" == true ]]; then
+				echo "Skipping ${_td_p}: not packaged for Arch Linux ARM (aarch64)"
+			else
+				_TD_KEPT+=("$_td_p")
+			fi
+		done
+		_TD_PKGS=("${_TD_KEPT[@]}")
+	fi
 	pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
 
 	# Enable display manager
