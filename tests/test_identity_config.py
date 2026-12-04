@@ -32,7 +32,7 @@ STOCK_CODENAMES = {
     "yellowfin": "Thunnus albacares", "albacore": "Thunnus alalunga", "skipjack": "Katsuwonus pelamis",
     "wahoo": "Acanthocybium solandri", "bonito": "Sarda sarda", "bonito-rawhide": "Sarda sarda",
     "hummingbird": "Trochilidae", "sailfin": "Istiophorus platypterus", "guppy": "Poecilia reticulata",
-    "gurnard": "Chelidonichthys lucerna", "grouper": "Epinephelus marginatus", "marlin": "Makaira nigricans",
+    "grouper": "Epinephelus marginatus", "marlin": "Makaira nigricans",
     "flounder": "Platichthys flesus", "flounder-sid": "Platichthys flesus",
 }
 STOCK = {
@@ -271,7 +271,6 @@ hummingbird	#1E9E8A	teal	Fedora Hummingbird	a hummingbird's teal
 sailfin	#73BA25	green	openSUSE Tumbleweed	openSUSE green
 guppy	#54487A	purple	Gentoo	Gentoo purple
 bonito-rawhide	#3C6EB4	blue	Fedora Rawhide	Fedora blue
-gurnard	#3689E6	blue	Ubuntu + Pantheon	elementary's blueberry
 grouper	#E95420	orange	Ubuntu	Ubuntu orange
 marlin	#1793D1	blue	Arch Linux	Arch blue
 flounder	#D70751	red	Debian	the Debian swirl
@@ -283,13 +282,13 @@ flounder-sid	#A80030	red	Debian Sid	Debian's darker red
 STOCK_PLYMOUTH = {
     "yellowfin": "tropical-fish", "albacore": "tunaos", "skipjack": "sushi", "wahoo": "carp-streamer",
     "bonito": "fishing-pole", "hummingbird": "bird", "sailfin": "sailboat", "guppy": "rainbow",
-    "bonito-rawhide": "dragon", "gurnard": "robot", "grouper": "coral", "marlin": "rocket",
+    "bonito-rawhide": "dragon", "grouper": "coral", "marlin": "rocket",
     "flounder": "pufferfish", "flounder-sid": "radioactive",
 }
 # canonical_variant() in 90-image-info.sh before #3668 F3d.
 STOCK_ALIASES = {
     "almalinux-kitten": "yellowfin", "almalinux": "albacore", "centos": "skipjack", "fedora": "bonito",
-    "opensuse": "sailfin", "tumbleweed": "sailfin", "gentoo": "guppy", "elementary": "gurnard",
+    "opensuse": "sailfin", "tumbleweed": "sailfin", "gentoo": "guppy",
     "ubuntu": "grouper", "arch": "marlin", "archlinux": "marlin", "debian": "flounder",
 }
 
