@@ -66,6 +66,19 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub; \
     test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"
 
+# Wolfi's nsswitch.conf reads only /etc/passwd ("compat"). systemd's dynamic
+# users (DynamicUser= services, and GDM 51's gdm-greeter-N greeter accounts)
+# exist only through nss-systemd, so the greeter failed with "could not
+# identify user (from getpwnam(gdm-greeter))" (wolffish:gnome boot, #5350).
+RUN set -eux; \
+    sed -i -E \
+      -e 's/^passwd:.*/passwd: files systemd/' \
+      -e 's/^group:.*/group: files [SUCCESS=merge] systemd/' \
+      -e 's/^shadow:.*/shadow: files systemd/' \
+      /etc/nsswitch.conf; \
+    grep -qx 'passwd: files systemd' /etc/nsswitch.conf; \
+    test -e /usr/lib/libnss_systemd.so.2
+
 FROM base AS system
 
 # Re-declare the identity args in this stage and promote them to ENV: an ARG at
@@ -165,6 +178,12 @@ RUN --mount=type=tmpfs,dst=/tmp \
     /run/context/build_scripts/desktop/install-desktop.sh "${DESKTOP_FLAVOR}"; \
     cp /tmp/apk-repositories /etc/apk/repositories; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub
+# remora: the runtime desktop contract fails without it (reason=remora_not_found,
+# wolffish:gnome boot). This base runs no 26-packages-post.sh, which installs it
+# on the dnf variants; Containerfile.arch calls install-remora.sh for the same reason.
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/install-remora.sh
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/40-services.sh
