@@ -4047,6 +4047,7 @@ boot_qualification_disk() {
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled,version=tunaos-offline-gui-qualification \
 		-name "tunaos-offline-gui-${QUALIFICATION_PROFILE}" \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
 		-accel "$ACCEL" \
