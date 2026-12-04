@@ -13,8 +13,14 @@ iso=${1:?usage: make-bmap.sh ISO OUT.bmap [SUMMARY_FILE]}
 out=${2:?usage: make-bmap.sh ISO OUT.bmap [SUMMARY_FILE]}
 summary=${3:-}
 
-[[ -f "$iso" ]] || { echo "make-bmap: no such image: $iso" >&2; exit 1; }
-command -v bmaptool >/dev/null || { echo "make-bmap: bmaptool is not installed (apt: bmap-tools)" >&2; exit 1; }
+[[ -f "$iso" ]] || {
+	echo "make-bmap: no such image: $iso" >&2
+	exit 1
+}
+command -v bmaptool >/dev/null || {
+	echo "make-bmap: bmaptool is not installed (apt: bmap-tools)" >&2
+	exit 1
+}
 
 bmaptool create --output "$out" "$iso"
 
