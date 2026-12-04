@@ -781,8 +781,21 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # strict legs). sysusers applies this at boot, after it creates the
 # gnome-initial-setup user and group. Only this target ships Initial Setup, so
 # no other image gets the user created by the `m` line.
+#
+# The sysusers line covers the static gnome-initial-setup user only. GDM 50
+# runs Initial Setup as a dynamic user, gnome-initial-setup-N, that it serves
+# over userdb with group gnome-initial-setup, so PAM refused it again and the
+# first boot stayed on a blank console (tunaOS#5437, image-installer run
+# 47232630499: 'requirement "user ingroup gdm" not met by user
+# "gnome-initial-setup-2"'). Accept that group too, as upstream's own Arch PAM
+# file for gdm 50.3 does (data/pam-arch/gdm-launch-environment.pam). The build
+# fails if the edit stops applying.
 RUN printf '# Let GDM start Initial Setup (gdm-launch-environment PAM requires group gdm)\nm gnome-initial-setup gdm\n' \
-      > /usr/lib/sysusers.d/zz-tunaos-gnome-initial-setup-gdm.conf
+      > /usr/lib/sysusers.d/zz-tunaos-gnome-initial-setup-gdm.conf && \
+    f=/etc/pam.d/gdm-launch-environment && \
+    sed -i -E 's/(pam_succeed_if\.so.* user ingroup) gdm$/\1 gdm:gnome-initial-setup/' "$f" && \
+    test "$(grep -c 'user ingroup gdm:gnome-initial-setup$' "$f")" -eq 3 && \
+    ! grep -qE 'user ingroup gdm$' "$f"
 FROM desktop AS kde
 # Tuna Desktop uses the manifest-declared signed gpkg binhost and GDM. The
 # shared desktop stage performs the package ownership, session, portal,
