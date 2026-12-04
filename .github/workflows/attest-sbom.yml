@@ -54,6 +54,7 @@ on:
       - Build Skipjack
       - "Build Stingray [experimental]"
       - "Build Wolffish [experimental]"
+      - "Build Azurina [experimental]"
       - "Build Wahoo [experimental]"
       - Build Yellowfin
     types: [completed]

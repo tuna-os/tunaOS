@@ -426,6 +426,13 @@ No known variant-specific blocker.
 | base | not yet proven | run `build-stingray.yml` once after merge to prove base and get arm64 evidence |
 | tuna | declared; needs tuna-desktop published to tideforge/ubuntu-rolling | dispatch `build-stingray.yml` with `flavor: tuna` after the first ubuntu-rolling publish, then boot it under Corral |
 
+### azurina (Azure Linux 4.0, `azurelinux-beta/base/core`, experimental) — dispatch-only
+
+| area | state | action |
+|---|---|---|
+| base | `Containerfile.azurelinux` and the variant row exist; no image has been built in CI or locally (no podman on the authoring host) | dispatch `build-azurina.yml` with `flavor: base` with the owner's OK; the redistribution terms in [AZURELINUX.md](AZURELINUX.md) need a maintainer read first (#4377) |
+| desktops | none declared | needs a sanctioned package source for `gnome-shell`, `gdm` and `nautilus` on Azure Linux |
+
 ### wolffish (Wolfi, `wolfi-base`, experimental) — dispatch-only
 | area | state | action |
 |---|---|---|
