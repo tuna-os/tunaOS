@@ -2037,7 +2037,7 @@ platforms = ["linux/amd64"]
 [[variants.sailfin.flavors]]
 # base + gnome carry an arm64 leg solely as the parent chain for
 # gnome-asahi (Tumbleweed is multiarch; bootc comes from zypper).
-# Other DEs stay amd64 until someone asks for them on arm64.
+# kde, niri, xfce, cosmic and tuna carry arm64 legs too (tunaOS#5424).
 id = "base"
 stage = 1
 platforms = ["linux/amd64", "linux/arm64"]
@@ -2088,16 +2088,19 @@ build_image = true
 # dropping them would be a wider change than this evidence supports.
 id = "kde"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
 id = "niri"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
 id = "xfce"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
@@ -2109,6 +2112,7 @@ build_image = true
 # tunaOS#4538). cosmic-greeter is packaged too but unused: greetd runs gtkgreet.
 id = "cosmic"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
@@ -2116,7 +2120,7 @@ build_image = true
 # target, signed index repo.tunaos.org/rpm/opensuse-tumbleweed.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64"]
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -5460,7 +5464,7 @@ required = [
 
 [[desktops.tuna.packages.zypper.repos]]
 name = "tunaos-opensuse"
-baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
+baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
 
 # XFCE Desktop Manifest — Arch Linux / CachyOS
 #
