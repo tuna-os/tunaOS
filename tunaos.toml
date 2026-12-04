@@ -3987,6 +3987,50 @@ baseurl = "file:///run/gnome50-el10-packages"
 priority = 1
 unsigned = true
 
+[desktops.gnome.packages.apk]
+# wolffish (Wolfi, tunaOS#5345). Every name resolves to Wolfi's own index or to a
+# recipe in tuna-os/tunaos-packages wolfi/recipes (tunaOS#5350). Not yet listed,
+# because no recipe or Wolfi package exists: gnome-color-manager (new recipe in
+# progress), gnome-menus, gnome-browser-connector, yelp and gnome-user-docs
+# (both need WebKitGTK). gvfs ships its backends as one package. papers is the
+# document viewer in place of evince.
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "gnome-shell",
+  "mutter",
+  "gnome-control-center",
+  "gnome-settings-daemon",
+  "gnome-session",
+  "gnome-backgrounds",
+  "gnome-disk-utility",
+  "gnome-system-monitor",
+  "gnome-remote-desktop",
+  "gnome-bluetooth",
+  "gnome-keyring",
+  "nautilus",
+  "ptyxis",
+  "papers",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gvfs",
+  "networkmanager",
+  "pipewire",
+  "wireplumber",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "vulkan-loader",
+  "font-liberation",
+  "font-noto",
+  "font-noto-emoji",
+]
+
 [desktops.gnome.packages.zypper]
 required = [
   "patterns-gnome-gnome",
