@@ -130,11 +130,11 @@ def test_customize_live_still_asks_for_1000_only_when_free():
 
 
 def test_the_ubuntu_bases_this_applies_to_are_still_ubuntu():
-    """If gurnard or grouper is ever rebased off Ubuntu the workaround stops
+    """If grouper or stingray is ever rebased off Ubuntu the workaround stops
     applying, and this test says so instead of leaving dead code guarded by
     a flag nothing sets."""
     import json
     config = json.loads(BUILD_CONFIG.read_text())
     variants = {entry["id"]: entry for entry in config["variants"]}
-    for variant in ("gurnard", "grouper"):
+    for variant in ("grouper", "stingray"):
         assert variants[variant]["base_image"].startswith("docker.io/library/ubuntu:"), variant
