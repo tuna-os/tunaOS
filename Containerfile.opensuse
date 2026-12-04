@@ -189,8 +189,9 @@ RUN mkdir -p /usr/lib/systemd/system/sshd.service.d && \
     > /usr/lib/systemd/system/sshd.service.d/10-ssh-access-target.conf
 RUN printf '[Match]\nType=ether\n\n[Network]\nDHCP=yes\n' \
     > /usr/lib/systemd/network/20-wired.network
-RUN printf 'L! /etc/resolv.conf - - - - /run/systemd/resolve/stub-resolv.conf\n' \
-    > /usr/lib/tmpfiles.d/resolv-conf.conf
+# No /etc/resolv.conf rule here: 40-services.sh writes it next to the
+# systemd-resolved enable, so the symlink never names a stub that nothing
+# writes (tunaOS#5408).
 # Opt the 51bootc dracut module in BEFORE building the initramfs. Its check()
 # returns 255 ("never installed by default; see 10-bootc-base.conf for how base
 # images can opt in"), so without this the initramfs ships no
