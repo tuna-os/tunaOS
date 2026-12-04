@@ -5059,6 +5059,11 @@ required = [
   "ibus",
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it the GDM greeter's gnome-shell stopped
+  # at "Requiring Atspi ... Typelib file for namespace 'DBus', version '1.0' not
+  # found" (wolffish:tuna boot, 2026-12-04). gnome gets it through its own list.
+  "gobject-introspection-dev",
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
