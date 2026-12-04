@@ -535,31 +535,6 @@
     "arch": "x86_64"
   },
   {
-    "variant": "gurnard",
-    "flavor": "base",
-    "arch": "aarch64"
-  },
-  {
-    "variant": "gurnard",
-    "flavor": "base",
-    "arch": "x86_64"
-  },
-  {
-    "variant": "gurnard",
-    "flavor": "pantheon",
-    "arch": "aarch64"
-  },
-  {
-    "variant": "gurnard",
-    "flavor": "pantheon",
-    "arch": "x86_64"
-  },
-  {
-    "variant": "gurnard",
-    "flavor": "tuna",
-    "arch": "x86_64"
-  },
-  {
     "variant": "hummingbird",
     "flavor": "base",
     "arch": "x86_64"

@@ -7,10 +7,10 @@ plus the declared sibling cell. `scripts/lib/installer_medium.py` resolves
 each row. The digest is the image the probe inputs came from
 (`installer-medium/evidence/images.json`).
 
-- Promoted (nightly): 10
-- Supported, not promoted (dispatch by cell name): 119
+- Promoted (nightly): 9
+- Supported, not promoted (dispatch by cell name): 118
 - Unverified (no medium until a change removes the reason): 14
-- No medium (headless flavors): 26
+- No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
 |---|---|---|---|---|---|---|---|---|---|
@@ -110,8 +110,6 @@ each row. The digest is the image the probe inputs came from
 | `bonito-rawhide:kde-nvidia` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64 | supported | `300cd06ef215` read 2026-11-25 |
 | `bonito-rawhide:niri-nvidia` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64 | supported | `91b710995d09` read 2026-11-25 |
 | `bonito-rawhide:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64 | supported | `dbff50b9e52a` read 2026-11-25 |
-| `gurnard:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `3a54b4cfb034` read 2026-11-25 |
-| `gurnard:pantheon` | pantheon | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | promoted | `4a8597f5c349` read 2026-11-25 |
 | `grouper:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `b07a3ee7fbbc` read 2026-11-25 |
 | `grouper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `eb3bb79102e2` read 2026-11-25 |
 | `grouper:gnome-asahi` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | arm64 | supported | `63946bbdbcac` read 2026-11-25 |
@@ -161,7 +159,7 @@ each row. The digest is the image the probe inputs came from
 ## Flavors with no medium
 
 A headless flavor has no graphical session, so it gets no medium:
-`yellowfin:base`, `yellowfin:base-hwe`, `yellowfin:base-nvidia`, `albacore:base`, `albacore:base-hwe`, `albacore:base-nvidia`, `skipjack:base`, `skipjack:base-hwe`, `skipjack:base-nvidia`, `wahoo:base`, `bonito:base`, `bonito:base-hwe`, `bonito:base-nvidia`, `hummingbird:base`, `sailfin:base`, `guppy:base`, `bonito-rawhide:base`, `bonito-rawhide:base-hwe`, `bonito-rawhide:base-nvidia`, `gurnard:base`, `grouper:base`, `stingray:base`, `wolffish:base`, `marlin:base`, `flounder:base`, `flounder-sid:base`.
+`yellowfin:base`, `yellowfin:base-hwe`, `yellowfin:base-nvidia`, `albacore:base`, `albacore:base-hwe`, `albacore:base-nvidia`, `skipjack:base`, `skipjack:base-hwe`, `skipjack:base-nvidia`, `wahoo:base`, `bonito:base`, `bonito:base-hwe`, `bonito:base-nvidia`, `hummingbird:base`, `sailfin:base`, `guppy:base`, `bonito-rawhide:base`, `bonito-rawhide:base-hwe`, `bonito-rawhide:base-nvidia`, `grouper:base`, `stingray:base`, `wolffish:base`, `marlin:base`, `flounder:base`, `flounder-sid:base`.
 
 ## Secure Boot
 
@@ -191,7 +189,6 @@ target is systemd-boot with the tunaOS key.
 | `sailfin` | openSUSE Tumbleweed | systemd-boot/composefs | yes | CN=openSUSE Secure Boot Signkey (issuer CN=openSUSE Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot 262.2-1.1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1-4.2) |
 | `guppy` | Gentoo | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (built from source and signed with a local key only; the binhost builds systemd without USE=boot) |
 | `bonito-rawhide` | Fedora Rawhide | grub/ostree | yes | CN=fedora-signer-20250530 (issuer CN=fedora-ca-20250530) | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | systemd-boot-x64 262-1.fc46 is signed, but the shim rejects the signer; Secure Boot needs shim and GRUB (signed with the 2025 Fedora CA only; shim-x64 16.1-7 embeds the 2020 CA and sbverify fails) |
-| `gurnard` | Ubuntu 24.04 noble | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; no signed package in the archive) |
 | `grouper` | Ubuntu 26.04 resolute | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
 | `stingray` | Ubuntu 26.10 stonking (rolling) | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
 | `wolffish` | - | - | unknown | - | unknown: no image of this variant was read | unknown | unknown | no signed systemd-boot record for this base |

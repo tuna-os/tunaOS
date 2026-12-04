@@ -5,6 +5,12 @@ Research for [#4731](https://github.com/tuna-os/tunaos/issues/4731), part of
 question per base: can the Pantheon stack be installed from that base's package
 manager, and what would a flavor need?
 
+**Gurnard retired on 2026-12-04.** Pantheon is on `marlin:pantheon`. The
+`ghcr.io/tuna-os/gurnard` tags stay frozen, and users can still pull them;
+nothing builds them. Ubuntu Pantheon users move to `grouper:pantheon` when it
+lands. The package work for the other bases is in #5433 (apt), #5434 (rpm),
+#5435 (zypper) and #5436 (guppy).
+
 This is a **dated measurement** (2026-11-25), not live status. Repositories
 move; re-run the commands below before acting on a row. The gurnard package set
 in `tunaos.toml` (`[desktops.pantheon.packages.apt]`) is the reference: `gala`,
