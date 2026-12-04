@@ -231,6 +231,17 @@ teardown() {
   [[ "$IMAGE_PRETTY_NAME" == "Wolffish" ]]
 }
 
+@test "OS detection: IS_AZURELINUX and PKG_MGR=dnf from azurelinux base BASE_IMAGE (tunaOS#4377)" {
+  BASE_IMAGE="mcr.microsoft.com/azurelinux-beta/base/core:4.0@sha256:9070b05147f01e5a4bac47723c95f2555e11b9d3324c1df1910ff3545b7ce319"
+  export BASE_IMAGE
+  source "${TEST_ROOT}/lib_test.sh"
+  [[ "$IS_AZURELINUX" == "true" ]]
+  [[ "$IS_FEDORA" == "false" && "$IS_RHEL" == "false" && "$IS_WOLFI" == "false" ]]
+  [[ "$PKG_MGR" == "dnf" ]]
+  [[ "$IMAGE_NAME" == "azurina" ]]
+  [[ "$IMAGE_PRETTY_NAME" == "Azurina" ]]
+}
+
 @test "OS detection: only one flag is true at a time" {
   BASE_IMAGE="quay.io/almalinuxorg/almalinux-bootc:10-kitten"
   export BASE_IMAGE

@@ -16,6 +16,7 @@ CONFIG = ROOT / ".github" / "build-config.yml"
 POLICY = ROOT / "VARIANT-LIFECYCLE.md"
 
 NON_RELEASE_TRACKS = {
+    "azurina": "experimental",
     "bonito-rawhide": "rolling",
     "flounder-sid": "rolling",
     "guppy": "rolling",

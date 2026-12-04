@@ -27,6 +27,12 @@ get_var() {
     [[ "$DESKTOP_FLAVOR" == "base-no-de" ]]
 }
 
+@test "base on azurina → Containerfile.azurelinux, base-no-de target (tunaOS#4377)" {
+    eval "$("$SCRIPT" azurina base)"
+    [[ "$CONTAINERFILE" == "Containerfile.azurelinux" ]]
+    [[ "$DESKTOP_FLAVOR" == "base-no-de" ]]
+}
+
 @test "base on grouper → Containerfile.ubuntu, base target" {
     eval "$("$SCRIPT" grouper base)"
     [[ "$CONTAINERFILE" == "Containerfile.ubuntu" ]]

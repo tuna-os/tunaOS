@@ -10,7 +10,7 @@ each row. The digest is the image the probe inputs came from
 - Promoted (nightly): 10
 - Supported, not promoted (dispatch by cell name): 119
 - Unverified (no medium until a change removes the reason): 13
-- No medium (headless flavors): 26
+- No medium (headless flavors): 27
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
 |---|---|---|---|---|---|---|---|---|---|
@@ -160,7 +160,7 @@ each row. The digest is the image the probe inputs came from
 ## Flavors with no medium
 
 A headless flavor has no graphical session, so it gets no medium:
-`yellowfin:base`, `yellowfin:base-hwe`, `yellowfin:base-nvidia`, `albacore:base`, `albacore:base-hwe`, `albacore:base-nvidia`, `skipjack:base`, `skipjack:base-hwe`, `skipjack:base-nvidia`, `wahoo:base`, `bonito:base`, `bonito:base-hwe`, `bonito:base-nvidia`, `hummingbird:base`, `sailfin:base`, `guppy:base`, `bonito-rawhide:base`, `bonito-rawhide:base-hwe`, `bonito-rawhide:base-nvidia`, `gurnard:base`, `grouper:base`, `stingray:base`, `wolffish:base`, `marlin:base`, `flounder:base`, `flounder-sid:base`.
+`yellowfin:base`, `yellowfin:base-hwe`, `yellowfin:base-nvidia`, `albacore:base`, `albacore:base-hwe`, `albacore:base-nvidia`, `skipjack:base`, `skipjack:base-hwe`, `skipjack:base-nvidia`, `wahoo:base`, `bonito:base`, `bonito:base-hwe`, `bonito:base-nvidia`, `hummingbird:base`, `sailfin:base`, `guppy:base`, `bonito-rawhide:base`, `bonito-rawhide:base-hwe`, `bonito-rawhide:base-nvidia`, `gurnard:base`, `grouper:base`, `stingray:base`, `wolffish:base`, `azurina:base`, `marlin:base`, `flounder:base`, `flounder-sid:base`.
 
 ## Secure Boot
 
@@ -194,6 +194,7 @@ target is systemd-boot with the tunaOS key.
 | `grouper` | Ubuntu 26.04 resolute | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
 | `stingray` | Ubuntu 26.10 stonking (rolling) | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
 | `wolffish` | Wolfi | - | no | - | unknown: no image of this variant was read | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (unsigned systemd-boot and no shim; sign with the TunaOS key, as guppy and marlin do) |
+| `azurina` | - | - | unknown | - | unknown: no image of this variant was read | unknown | unknown | no signed systemd-boot record for this base |
 | `marlin` | Arch Linux | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (the systemd package ships an unsigned binary; the official repositories have no signed shim) |
 | `flounder` | Debian 13 trixie | systemd-boot/composefs | yes | CN=Debian Secure Boot Signer 2024 - 20425036 - systemd-boot (issuer CN=Debian Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot-efi-amd64-signed 257.13-1~deb13u1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1) |
 | `flounder-sid` | Debian sid | systemd-boot/composefs | yes | CN=Debian Secure Boot Signer 2024 - 20425036 - systemd-boot (issuer CN=Debian Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot-efi-amd64-signed 262.2-1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1) |

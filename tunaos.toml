@@ -602,6 +602,11 @@ status = "unsupported"
 package_target = "wolfi"
 reason = "unsupported until package target wolfi publishes tuna-desktop and the GNOME stack (tunaos-packages wolfi/, tunaOS#5351)."
 
+[tuna_rollout.azurina]
+status = "unsupported"
+package_target = "azurelinux"
+reason = "unsupported until package target azurelinux publishes gnome-shell, gdm and nautilus on Azure Linux 4.0 (docs/AZURELINUX.md, tunaOS#4086)."
+
 # Build stages (for reference — enforced by the workflow job graph):
 #
 #   Stage 1:  base
@@ -2681,6 +2686,32 @@ aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 
 [[variants.wolffish.flavors]]
+id = "base"
+stage = 1
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[variants.azurina]
+# Azure Linux 4.0 (public preview) as an in-repo bootc variant: headless `base`
+# only, experimental tier (maintainer decision on #4086, 2026-10-30; scope in
+# #4377, background in docs/AZURELINUX.md). Microsoft publishes no bootc base
+# image, so Containerfile.azurelinux bootcifies the plain container the way
+# Containerfile.debian and .arch do. The base is pinned by digest (amd64 leg
+# below); arm64 follows once `bootc install to-disk` and the aarch64 repository
+# are shown to work, and the same PR then changes the admission record.
+emoji = "🐟"
+codename = "Azurina hirundo"
+branding = { accent = "#0078D4", gnome_accent = "blue", base = "Azure Linux", homage = "Azure blue", plymouth = "tropical-fish" }
+upstream_track = "experimental"
+description = "Based on Azure Linux 4.0 (public preview, headless base only)"
+experimental = true
+base_image = "mcr.microsoft.com/azurelinux-beta/base/core:4.0@sha256:9070b05147f01e5a4bac47723c95f2555e11b9d3324c1df1910ff3545b7ce319"
+aliases = ["azurelinux"]
+platforms = ["linux/amd64"]
+
+[[variants.azurina.flavors]]
 id = "base"
 stage = 1
 build_image = true
