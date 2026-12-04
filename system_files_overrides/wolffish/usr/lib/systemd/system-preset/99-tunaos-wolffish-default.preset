@@ -1,0 +1,4 @@
+# Everything not named in 50-tunaos-wolffish.preset (or the shared
+# 50-tunaos.preset, or Wolfi's 90-systemd.preset) stays off. Same policy as
+# Fedora's 99-default.preset and Arch's 99-default.preset (tunaOS#5479).
+disable *
