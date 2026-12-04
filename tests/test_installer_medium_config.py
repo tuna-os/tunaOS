@@ -331,8 +331,7 @@ def test_bootloader_target_per_variant():
         "flounder-sid": ("systemd-boot", "distro-chain"),
         "marlin": ("systemd-boot", "tunaos-key"),
         "guppy": ("systemd-boot", "tunaos-key"),
-        # No signed systemd-boot record for Wolfi and no image read yet (#5345).
-        "wolffish": ("unknown", "unknown"),
+        "wolffish": ("systemd-boot", "tunaos-key"),
     }
 
 
@@ -541,8 +540,11 @@ def test_a_cell_can_carry_its_own_live_payload():
     source = with_brussels({**brussels_row("brussels:xfce"), "live_payload": "image"})
     rows = by_cell(medium.resolve(source))
     assert rows["brussels:xfce"]["live_payload"] == "image"
+    # Every other cell keeps what the config declares for it (Snapper's
+    # snapper:gnome carries its own payload too).
+    declared = {entry["cell"]: entry.get("live_payload") for entry in source["installer_medium"]["cells"]}
     others = [row for name, row in rows.items() if name != "brussels:xfce"]
-    assert others and all(row["live_payload"] is None for row in others)
+    assert others and all(row["live_payload"] == declared.get(row["cell"]) for row in others)
 
 
 @pytest.mark.parametrize(

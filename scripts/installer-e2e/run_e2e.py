@@ -900,7 +900,11 @@ def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, c
         f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
         f"-p StandardOutput=append:{SWITCH_LOG} -p StandardError=append:{SWITCH_LOG} "
         # No "$" here: systemd expands variables in the command of a unit.
-        f"/bin/sh -c 'if bootc switch {target}; then echo 0; else echo 1; fi > {SWITCH_RC}'"
+        # Only the echo goes to SWITCH_RC. A redirect after `fi` also took
+        # the stdout of bootc ("Queued for next boot: ..."), so the file
+        # never read as a bare number and the harness waited the whole
+        # budget after a switch that had succeeded (tunaOS#5406).
+        f"/bin/sh -c 'if bootc switch {target}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
         " 2>&1"
     )
     result = {"rc": None, "output": "", "samples": []}

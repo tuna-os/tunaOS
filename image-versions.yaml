@@ -66,6 +66,18 @@ images:
     tag: gnome50-el10-x86_64
     digest: sha256:b279ab7c95e48fdc14ad083169fd79cd87b04a5d2aba90d3a8ba1580f7de944d
 
+  # wolffish's boot stack and desktop packages (Wolfi apk repository) from
+  # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
+  # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
+  # wolfi-publish.yml run 47248484781, which published wolfi-recipes run
+  # 47233846792 (tunaos-packages 2ece516b1, 281 packages, one for every recipe)
+  # and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
+  # what makes its key trusted (tunaOS#5346). x86_64 only.
+  - name: wolfi-packages
+    image: ghcr.io/tuna-os/tunaos-packages
+    tag: wolfi-x86_64
+    digest: sha256:80d1305ef5c8d1ee04e71e97f820f6a6ba679dfe5d14e2fdf74c548be17bfda6
+
 # Package ceilings carried until their upstream regressions are fixed.
 packages:
   # libselinux 3.11-1.el10 prevents dbus-broker, systemd-logind and

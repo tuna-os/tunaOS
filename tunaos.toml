@@ -4395,6 +4395,10 @@ required = [
   "patterns-kde-kde",
   "patterns-kde-kde_plasma",
   "sddm",
+  # openSUSE's SDDM runs its greeter on X11, and zypper runs with
+  # --no-recommends, so Xorg came without an input driver: the greeter was
+  # drawn, but no key reached it (tunaOS#5409, run 47227748687).
+  "xf86-input-libinput",
   "dolphin",
   "konsole",
   "kate",
@@ -6486,6 +6490,17 @@ cosmic = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 niri = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 tuna = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 
+# Third-party Flatpak remotes registered beside flathub and tuna-os (tunaOS#4115).
+# build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
+# fails the build unless the key it embeds has this primary fingerprint, measured
+# 2026-11-06 from https://dl.flatpark.org/flatpark.flatpakrepo (RSA4096, created
+# 2026-06-19, "FlatPark Repository Signing Key <sign@flatpark.org>"). A key
+# rotation upstream stops the build until a maintainer reviews and updates it.
+# Remove the table to ship no FlatPark remote.
+[flatpak_remotes.flatpark]
+url = "https://dl.flatpark.org/flatpark.flatpakrepo"
+gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
+
 # Installer medium (tunaOS#4905, #4907, #4913). Every variant:flavor of the
 # matrix resolves to one medium row by rule in scripts/lib/installer_medium.py:
 # the frontend from the flavor's desktop, and filesystem, bootloader and
@@ -6582,6 +6597,21 @@ backend = "composefs"
 reason = "BuildStream sibling image built in tuna-os/brussels; composefs with kernel 7.0.11, older than the btrfs fs-verity fix"
 secure_boot = "tunaos-key"
 secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
+# repository (snapper/). The image carries the live payload itself
+# (fishermand, gnome-setup built on Ubuntu 26.04, the tunaos.live units, the
+# medium's initramfs pieces), because its root is a Core base with no package
+# manager for a Containerfile.live layer (#5317).
+[[installer_medium.cells]]
+cell = "snapper:gnome"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
 
 [[installer_medium.cells]]
 cell = "bonito:gnome"
