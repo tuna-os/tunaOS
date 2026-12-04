@@ -25,6 +25,7 @@ workflows:
     '.github/workflows/build-albacore.yml': []
     '.github/workflows/build-archlinuxarm-base.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/build-azurina.yml': []
     '.github/workflows/build-bonito-rawhide.yml': []
     '.github/workflows/build-bonito.yml': []
     '.github/workflows/build-flavor.yml':

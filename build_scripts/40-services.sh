@@ -558,7 +558,7 @@ fi
 # rather than the dnf path (in-place sed on shipped unit files). The dnf
 # path below has Fedora/EL-specific tools (uupd, authselect, rpm-ostree,
 # ublue-system-setup) that do not exist on these bases.
-if [[ "${PKG_MGR:-}" == "pacman" ]] || command -v zypper &>/dev/null || command -v emerge &>/dev/null || [[ "${PKG_MGR:-}" == "apk" ]]; then
+if [[ "${PKG_MGR:-}" == "pacman" ]] || command -v zypper &>/dev/null || command -v emerge &>/dev/null || [[ "${PKG_MGR:-}" == "apk" ]] || [[ "${IS_AZURELINUX:-false}" == true ]]; then
 	# Sleep-then-hibernate via drop-in (no /usr/lib/systemd/logind.conf on some bases)
 	mkdir -p /usr/lib/systemd/logind.conf.d
 	cat >/usr/lib/systemd/logind.conf.d/10-tunaos-sleep.conf <<-'LOGIND'

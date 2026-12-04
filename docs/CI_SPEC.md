@@ -21,6 +21,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `bootc-lifecycle.yml` | post-merge + scheduled | `lifecycle` | `0 5 * * 4`, manual | `lifecycle`: 8d |
 | `build-albacore.yml` | post-merge + scheduled | Build Albacore | `20 2 * * *`, manual | — |
 | `build-archlinuxarm-base.yml` | post-merge + scheduled | Build Arch Linux ARM base | push, `40 2 * * 1`, manual | — |
+| `build-azurina.yml` | post-merge | Build Azurina [experimental] | manual | — |
 | `build-bonito-rawhide.yml` | post-merge + scheduled | Build Bonito-rawhide | `50 10 * * *`, manual | — |
 | `build-bonito.yml` | post-merge + scheduled | Build Bonito | `20 3 * * *`, manual | — |
 | `build-flavor.yml` | post-merge | Build Flavor | manual | — |
