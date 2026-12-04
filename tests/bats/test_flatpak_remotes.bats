@@ -132,3 +132,55 @@ apply_unit_policy() {
 		}
 	done
 }
+
+# tunaOS#4115: FlatPark is a configured remote, pinned to one primary key.
+flatpark_dropin() {
+	local home="${BATS_TEST_TMPDIR}/gnupg" n
+	mkdir -p "${home}" && chmod 700 "${home}"
+	for n in "$@"; do
+		GNUPGHOME="${home}" gpg --batch --passphrase '' --quick-gen-key "FlatPark Test ${n} <t${n}@example.org>" ed25519 sign never 2>/dev/null
+	done
+	printf '[Flatpak Repo]\nTitle=FlatPark\nUrl=https://dl.flatpark.org/\nGPGKey=%s\n' \
+		"$(GNUPGHOME="${home}" gpg --export | base64 -w0)" >"${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo"
+	GNUPGHOME="${home}" gpg --with-colons --list-keys | awk -F: '$1=="pub"{p=1;next} $1=="fpr"&&p{print $10;exit}'
+}
+
+with_pin() {
+	sed "s/^TUNAOS_FLATPARK_GPG_FINGERPRINT=.*/TUNAOS_FLATPARK_GPG_FINGERPRINT=$1/" "${REPO_ROOT}/build_scripts/lib/identity.env" >"${BATS_TEST_TMPDIR}/identity.env"
+	export TUNAOS_IDENTITY_ENV="${BATS_TEST_TMPDIR}/identity.env"
+}
+
+@test "a flatpark drop-in embedding exactly the pinned key passes and is expected at boot" {
+	apply_unit_policy
+	pin="$(flatpark_dropin 1)"
+	with_pin "${pin}"
+	run "${CHECK}"
+	[ "$status" -eq 0 ]
+	grep -q '^flatpark	https://dl.flatpark.org/$' "${ROOT}/usr/share/tunaos/flatpak-remotes.expected"
+}
+
+@test "a flatpark drop-in carrying a second, unpinned key fails the check" {
+	apply_unit_policy
+	pin="$(flatpark_dropin 1 2)"
+	with_pin "${pin}"
+	run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"not only the pinned ${pin}"* ]]
+}
+
+@test "a flatpark drop-in whose key is not the pinned one fails the check" {
+	apply_unit_policy
+	flatpark_dropin 1 >/dev/null
+	run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"not only the pinned A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"* ]]
+}
+
+@test "with no flatpark remote configured, a flatpark drop-in fails the check" {
+	apply_unit_policy
+	flatpark_dropin 1 >/dev/null
+	sed 's/^TUNAOS_FLATPARK_REMOTE_URL=.*/TUNAOS_FLATPARK_REMOTE_URL=/' "${REPO_ROOT}/build_scripts/lib/identity.env" >"${BATS_TEST_TMPDIR}/identity.env"
+	TUNAOS_IDENTITY_ENV="${BATS_TEST_TMPDIR}/identity.env" run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"adds remote 'flatpark'"* ]]
+}
