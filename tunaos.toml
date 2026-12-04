@@ -2846,6 +2846,7 @@ luks_e2e = false
 # for Arch. Same pattern as guppy's absent niri/cosmic flavors above.
 id = "kde"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = true
 
@@ -2856,7 +2857,7 @@ build_iso = true
 # tuna-os/tuna-desktop#536 renamed the project.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64"]
+platforms = ["linux/amd64", "linux/arm64"]
 # Owner decision: stop publishing the former roost tag immediately.
 build_image = true
 build_iso = false
@@ -2867,16 +2868,19 @@ luks_e2e = false
 [[variants.marlin.flavors]]
 id = "cosmic"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
 id = "niri"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
 id = "xfce"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
