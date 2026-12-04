@@ -193,6 +193,20 @@ for entry in "${ALIASES[@]}"; do
 done
 rm -rf "${R}/boot"
 
+# ── 2b. keep the apk package records ─────────────────────────────────────────
+# apk (Wolfi) keeps its installed database in /usr/lib/apk/db, outside /var, so
+# the wipe below leaves it alone. The per-package SBOMs are in /var/lib/db/sbom
+# and would be wiped with it, taking the image's SBOM record with them. Move
+# them under /usr, as dpkg and portage move theirs, and link them back at boot.
+# A distro that has no such directory is untouched.
+if [ -d "${R}/var/lib/db/sbom" ] && [ ! -L "${R}/var/lib/db/sbom" ]; then
+	echo "keeping /var/lib/db/sbom as /usr/lib/sysimage/apk/sbom across the /var wipe"
+	mkdir -p "${R}/usr/lib/sysimage/apk"
+	rm -rf "${R}/usr/lib/sysimage/apk/sbom"
+	cp -a "${R}/var/lib/db/sbom" "${R}/usr/lib/sysimage/apk/sbom"
+	APK_SBOM_KEPT=1
+fi
+
 # ── 3. wipe /var, but never a mount point ────────────────────────────────────
 # /var can hold mount points inherited from overlayfs layers (rpm and dnf state
 # on Fedora parents). rm -rf on one fails the layer, so skip anything mounted.
@@ -261,6 +275,13 @@ mkdir -p "${R}/usr/lib/tmpfiles.d"
 	echo "d /var/tmp 1777 root root -"
 	echo "d /run/media 0755 root root -"
 } >"${R}/usr/lib/tmpfiles.d/bootc-base-dirs.conf"
+
+if [ "${APK_SBOM_KEPT:-0}" = 1 ]; then
+	mkdir -p "${R}/var/lib/db"
+	ln -sfnT ../../../usr/lib/sysimage/apk/sbom "${R}/var/lib/db/sbom"
+	printf 'd /var/lib/db 0755 root root -\nL+ /var/lib/db/sbom - - - - ../../../usr/lib/sysimage/apk/sbom\n' \
+		>"${R}/usr/lib/tmpfiles.d/apk-sysimage.conf"
+fi
 
 # ── 7. prepare-root.conf ─────────────────────────────────────────────────────
 # The declaration that makes the root composefs. dracut-config.sh reads this

@@ -328,3 +328,23 @@ run_layout() {
   [ "$status" -eq 0 ]
   grep -qx 'root:x:0:0:root:/root:/bin/zsh' "$FIXTURE/etc/passwd"
 }
+
+@test "ostree-layout.sh: apk's SBOM records survive the /var wipe (tunaOS#5348)" {
+  mkdir -p "$FIXTURE/var/lib/db/sbom" "$FIXTURE/usr/lib/apk/db"
+  echo sbom >"$FIXTURE/var/lib/db/sbom/bash.spdx.json"
+  echo db >"$FIXTURE/usr/lib/apk/db/installed"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/usr/lib/sysimage/apk/sbom/bash.spdx.json")" = sbom ]
+  [ "$(readlink "$FIXTURE/var/lib/db/sbom")" = "../../../usr/lib/sysimage/apk/sbom" ]
+  [ "$(cat "$FIXTURE/var/lib/db/sbom/bash.spdx.json")" = sbom ]
+  [ -f "$FIXTURE/usr/lib/apk/db/installed" ]
+  grep -q 'L+ /var/lib/db/sbom' "$FIXTURE/usr/lib/tmpfiles.d/apk-sysimage.conf"
+}
+
+@test "ostree-layout.sh: no apk SBOM directory, no apk tmpfiles entry" {
+  run_layout
+  [ "$status" -eq 0 ]
+  [ ! -e "$FIXTURE/usr/lib/tmpfiles.d/apk-sysimage.conf" ]
+  [ ! -e "$FIXTURE/usr/lib/sysimage/apk" ]
+}

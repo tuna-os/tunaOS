@@ -92,6 +92,8 @@ if [[ "$PKG_MGR" == "apt" ]]; then
 	_TD_OS="apt"
 elif [[ "$PKG_MGR" == "pacman" ]]; then
 	_TD_OS="pacman"
+elif [[ "$PKG_MGR" == "apk" ]]; then
+	_TD_OS="apk"
 elif command -v zypper &>/dev/null; then
 	_TD_OS="zypper"
 elif command -v emerge &>/dev/null; then
@@ -765,6 +767,28 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 	# skipping the desktop-experience contract check below — which is exactly
 	# the check that would have caught an image with no session files. Arch
 	# now runs the same gate every other package manager does.
+fi
+
+# ── apk path (Wolfi) ─────────────────────────────────────────────────────────
+# A plain package list under .packages.apk, as pacman has. Same guard as the
+# other list-style paths: an empty list would install nothing and still exit 0,
+# publishing an image tagged with a desktop it does not have (tunaOS#858).
+if [[ "${_TD_OS}" == "apk" ]]; then
+	readarray -t _TD_PKGS < <($YQ -r ".packages.apk[]" "${_TD_MANIFEST}" 2>/dev/null || true)
+	if ((${#_TD_PKGS[@]} == 0)); then
+		echo "ERROR: ${_TD_MANIFEST} has no .packages.apk list." >&2
+		echo "       Installing no packages would yield an image tagged" >&2
+		echo "       '${_TD_DESKTOP}' with no desktop in it. Add an apk section." >&2
+		exit 1
+	fi
+	pkg_install "${_TD_PKGS[@]}"
+
+	_TD_DM=$($YQ -r '.display_manager // ""' "${_TD_MANIFEST}")
+	if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
+		systemctl enable "${_TD_DM}"
+	fi
+	printf "::endgroup::\n"
+	# No `exit 0`: the desktop-experience contract check below must run.
 fi
 
 # ── DNF path (el10/fedora/hummingbird/eln) ───────────────────────────────────

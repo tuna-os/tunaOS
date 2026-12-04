@@ -88,6 +88,10 @@ emit_packages_manifest() {
 		raw_pkgs="$(dpkg-query -W -f '${Package}\t${Version}\n' 2>/dev/null | LC_ALL=C sort -u || true)"
 	elif command -v pacman >/dev/null 2>&1; then
 		raw_pkgs="$(pacman -Q 2>/dev/null | tr ' ' '\t' | LC_ALL=C sort -u || true)"
+	elif command -v apk >/dev/null 2>&1; then
+		# apk info -v prints name-version-rN; the version starts at the last
+		# "-<digit>".
+		raw_pkgs="$(apk info -v 2>/dev/null | sed -E 's/^(.+)-([0-9][^-]*-r[0-9]+)$/\1\t\2/' | LC_ALL=C sort -u || true)"
 	elif command -v qlist >/dev/null 2>&1; then
 		raw_pkgs="$(qlist -ICv 2>/dev/null | awk '{
 			name=$0;

@@ -135,3 +135,13 @@ PRETTY_NAME="Fedora Linux 43 dracut-107 (Initramfs)"')"
   [ "$(grep -c '^DEFAULT_HOSTNAME=' <<<"$out")" -eq 1 ]
   grep -qx 'DEFAULT_HOSTNAME="bonito"' <<<"$out"
 }
+
+@test "a base with only /etc/os-release (Wolfi) gets a complete usr/lib copy (tunaOS#5348)" {
+  mkdir -p "${ROOT}/etc"
+  printf 'ID=wolfi\nNAME="Wolfi"\n' >"${ROOT}/etc/os-release"
+  IMAGE_NAME=wolffish run "$SEED"
+  [ "$status" -eq 0 ]
+  grep -qx 'ID=wolfi' "${ROOT}/usr/lib/os-release"
+  grep -qx 'DEFAULT_HOSTNAME="wolffish"' "${ROOT}/usr/lib/os-release"
+  grep -qx 'DEFAULT_HOSTNAME="wolffish"' "${ROOT}/etc/os-release"
+}
