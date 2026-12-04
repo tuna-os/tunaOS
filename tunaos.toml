@@ -6444,6 +6444,21 @@ reason = "BuildStream sibling image built in tuna-os/brussels; composefs with ke
 secure_boot = "tunaos-key"
 secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
 
+# Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
+# repository (snapper/). The image carries the live payload itself
+# (fishermand, gnome-setup built on Ubuntu 26.04, the tunaos.live units, the
+# medium's initramfs pieces), because its root is a Core base with no package
+# manager for a Containerfile.live layer (#5317).
+[[installer_medium.cells]]
+cell = "snapper:gnome"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
+
 [[installer_medium.cells]]
 cell = "bonito:gnome"
 promoted = true
