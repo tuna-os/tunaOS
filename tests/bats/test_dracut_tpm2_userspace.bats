@@ -115,15 +115,16 @@ strip_comments() { grep -v '^[[:space:]]*#' || true; }
 
 # ── The emerge base ────────────────────────────────────────────────────────
 #
-# Containerfile.gentoo is on neither route: it installs no tpm2 userspace (as
-# the apt bases do) and is not on dracut-config.sh's probe (as the rpm/pacman/
-# zypper bases are), so all it ever had was `--omit "tpm2-tss pcsc"` on its own
-# two dracut command lines. That covers the image build and nothing else, and
-# tacklebox's rebuild is where this class of failure lands — guppy:gnome died
-# there in LUKS run 31111959946 on a completely successful image.
+# Containerfile.gentoo used to install no tpm2 userspace and omit tpm2-tss on
+# its own two dracut command lines. That covered the image build and nothing
+# else: tacklebox's rebuild is where this class of failure lands (guppy:gnome
+# died there in LUKS run 31111959946 on a completely successful image), so the
+# omit also went into a dracut.conf.d drop-in. Since tunaOS#5414 the image
+# emerges app-crypt/tpm2-tools and requests tpm2-tss, so only pcsc is omitted.
+# The drop-in still has to reach every dracut run.
 GENTOO_CONTAINERFILE=Containerfile.gentoo
 
-@test "the emerge base declares the omit in the image, not just on its own dracut line" {
+@test "the emerge base declares the pcsc omit in the image, not just on its own dracut line" {
   local code
   code="$(strip_comments <"${REPO_ROOT}/${GENTOO_CONTAINERFILE}")"
 
@@ -131,12 +132,11 @@ GENTOO_CONTAINERFILE=Containerfile.gentoo
   # under /usr/lib/dracut/dracut.conf.d reaches tacklebox's rebuild and a
   # kernel update on the installed system. /etc is not a substitute: it is
   # 3-way merged on a bootc system, so a local edit can drop it.
-  grep -qE 'omit_dracutmodules\+=" *tpm2-tss +pcsc *"' <<<"$code" || {
+  grep -qE 'omit_dracutmodules\+=" *pcsc *"' <<<"$code" || {
     echo "FAIL: ${GENTOO_CONTAINERFILE} never declares omit_dracutmodules for" >&2
-    echo "      tpm2-tss and pcsc. sys-kernel/dracut ships both modules.d" >&2
-    echo "      directories whether or not the userspace was emerged, so" >&2
-    echo "      tacklebox's presence probe omits neither and the ISO build" >&2
-    echo "      dies on \"Module 'tpm2-tss' cannot be installed\"." >&2
+    echo "      pcsc. sys-kernel/dracut ships the modules.d directory whether" >&2
+    echo "      or not pcscd was emerged, so tacklebox's presence probe does" >&2
+    echo "      not omit it and the ISO build dies on \"cannot be installed\"." >&2
     return 1
   }
   grep -qF '/usr/lib/dracut/dracut.conf.d/' <<<"$code"
@@ -156,13 +156,13 @@ GENTOO_CONTAINERFILE=Containerfile.gentoo
   [ "$conf_line" -lt "$builder_line" ]
 }
 
-@test "the emerge base still passes the same omit to its own dracut runs" {
-  # Belt and braces, and not redundant: the drop-in is what survives into the
-  # ISO build, the flag is what the image build itself has always used. Both
-  # dracut invocations (system and desktop stages) need it — the desktop stage
-  # rebuilds the initramfs after install-desktop.sh.
-  local f count
+@test "both emerge-base dracut runs omit only pcsc and check the tpm2 token plugin" {
+  # Both dracut invocations (system and desktop stages) need it — the desktop
+  # stage rebuilds the initramfs after install-desktop.sh. tpm2-tss on either
+  # command line would drop the token plugin again (tunaOS#5414).
+  local f
   f="${REPO_ROOT}/${GENTOO_CONTAINERFILE}"
-  count="$(grep -cF -- '--omit "tpm2-tss pcsc"' "$f")"
-  [ "$count" -eq 2 ]
+  [ "$(grep -cF -- '--omit "pcsc"' "$f")" -eq 2 ]
+  [ "$(grep -cF -- '--omit "tpm2-tss' "$f")" -eq 0 ]
+  [ "$(grep -cF 'checks/verify-initramfs-tpm2.sh' "$f")" -eq 2 ]
 }
