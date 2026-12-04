@@ -147,6 +147,7 @@ def _override_manifest_name(variant_id: str, os_sec: str, base_flavor: str) -> s
 # `.packages.<os>.packages[]`.
 _SECTION_SHAPES: dict[str, tuple[type, ...]] = {
     "pacman": (list,),
+    "apk": (list,),
     "emerge": (list, dict),
     "apt": (list, dict),
     "zypper": (list, dict),

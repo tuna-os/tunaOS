@@ -145,3 +145,33 @@ RUN --mount=type=tmpfs,dst=/tmp \
     /run/context/build_scripts/90-image-info.sh
 LABEL containers.bootc=1 ostree.bootable=1
 RUN bootc container lint
+
+# Desktop stages (tunaOS#5350, #5351): install-desktop.sh's apk path installs
+# the profile's list from tunaos.toml. The GNOME stack and tuna-desktop come
+# from the wolfi-packages repository, so it is added (with its key) for the
+# install and removed afterwards, as in the base stage. yq is Wolfi's own:
+# install-desktop.sh would otherwise download one. 40-services.sh runs again
+# for the units the desktop packages ship.
+FROM base-no-de AS desktop
+ARG DESKTOP_FLAVOR
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-packages \
+    set -eux; \
+    cp /run/wolfi-packages/tunaos-wolfi.rsa.pub /etc/apk/keys/tunaos-wolfi.rsa.pub; \
+    cp /etc/apk/repositories /tmp/apk-repositories; \
+    echo /run/wolfi-packages >> /etc/apk/repositories; \
+    apk add --no-cache yq; \
+    /run/context/build_scripts/desktop/install-desktop.sh "${DESKTOP_FLAVOR}"; \
+    cp /tmp/apk-repositories /etc/apk/repositories; \
+    rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/40-services.sh
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/90-image-info.sh
+RUN bootc container lint
+
+FROM desktop AS gnome
+FROM desktop AS tuna
