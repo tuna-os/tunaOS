@@ -36,7 +36,10 @@ def test_tuna_cells_are_amd64_images_without_iso_expansion():
     for variant in admitted:
         flavor = next(f for f in variant["flavors"] if f["id"] == "tuna")
         assert flavor["stage"] == 2
-        assert flavor["platforms"] == ["linux/amd64"]
+        # marlin's tuna flavor also declares arm64: the tuna-desktop package is
+        # served for aarch64 by repo.tunaos.org/pacman/arch/aarch64.
+        expected = ["linux/amd64", "linux/arm64"] if variant["id"] == "marlin" else ["linux/amd64"]
+        assert flavor["platforms"] == expected
         assert flavor.get("promotion_hold", False) == (variant["id"] == "guppy")
         assert not flavor["build_iso"]
         assert not flavor["build_qcow2"]
