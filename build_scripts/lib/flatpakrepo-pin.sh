@@ -8,7 +8,10 @@
 set -euo pipefail
 file="${1:?usage: flatpakrepo-pin.sh FILE FINGERPRINT}"
 want="${2:?usage: flatpakrepo-pin.sh FILE FINGERPRINT}"
-command -v gpg >/dev/null || { echo "ERROR: gpg is required to verify the FlatPark key; add gnupg to the base packages" >&2; exit 1; }
+command -v gpg >/dev/null || {
+	echo "ERROR: gpg is required to verify the FlatPark key; add gnupg to the base packages" >&2
+	exit 1
+}
 key="$(sed -n 's/^GPGKey=//p' "${file}" | head -1 | tr -d '[:space:]')"
 if [[ -z "${key}" ]]; then
 	echo "ERROR: ${file} embeds no GPGKey; expected ${want}" >&2
@@ -21,7 +24,7 @@ printf '%s' "${key}" | base64 -d | gpg --batch --quiet --import 2>/dev/null
 if ! gpg --batch --list-keys --with-colons "${want}!" >/dev/null 2>&1 ||
 	! gpg --batch --list-keys --with-colons --fingerprint 2>/dev/null |
 	awk -F: '$1=="pub"{p=1;next} $1=="sub"{p=0;next} $1=="fpr"&&p{print toupper($10);p=0}' |
-	grep -qxF "${want}"; then
+		grep -qxF "${want}"; then
 	echo "ERROR: ${file} does not embed the pinned FlatPark key ${want}; review the change and update [flatpak_remotes.flatpark] in tunaos.toml" >&2
 	exit 1
 fi
