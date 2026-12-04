@@ -134,6 +134,9 @@ ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
 # DESKTOP_FLAVOR=base-no-de, and the build does `--target=<flavor>`.
 FROM system AS base-no-de
 COPY --from=context /files /
+# Wolfi has no `disable *` preset, so first boot would enable every unit with an
+# [Install] section (tunaOS#5479). Wolffish's own presets restore the policy.
+COPY --from=context /overrides/wolffish/ /
 # 40-services.sh's pacman/zypper/emerge/apk path: NetworkManager on, sshd off
 # unless ENABLE_SSHD=1, resolved. It runs in base-no-de because wolffish:base is
 # the only flavor so far and must reach a network (test_get_base_image.bats).
