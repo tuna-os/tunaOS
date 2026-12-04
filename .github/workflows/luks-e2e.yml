@@ -24,7 +24,7 @@ name: LUKS E2E
 # `tpm_autounlock` mode instead narrows the matrix to one flavor per variant
 # (docs/LUKS-TPM.md calls this "the per-variant TPM-enrollment test") and
 # skips the variants whose initramfs cannot carry the tpm2-tss module at all
-# (see the support matrix in that doc — sailfin/marlin/guppy, as of tunaOS#714).
+# (see the support matrix in that doc; none since tunaOS#5414).
 #
 # This is expensive (a dev ISO build + two QEMU boots per cell — three with
 # tpm_autounlock), so it only runs on demand or on a schedule — never per
@@ -228,15 +228,12 @@ jobs:
           fi
 
           if [[ "$TPM_AUTOUNLOCK" == "true" ]]; then
-            # docs/LUKS-TPM.md's support matrix: guppy never gets the
-            # tpm2-tss dracut module built in at all (unconditional omit on
-            # Gentoo), so no boot could ever confirm auto-unlock there —
-            # spending a third QEMU boot on it would only ever reproduce a
-            # known, static fact. sailfin and marlin carry the module since
-            # tunaOS#5175.
+            # Variants whose initramfs cannot carry the tpm2-tss dracut
+            # module (docs/LUKS-TPM.md's support matrix). Empty: sailfin and
+            # marlin carry the module since tunaOS#5175, guppy since #5414.
             # tests/bats/test_luks_tpm2_support_matrix.bats keeps this list
             # honest against the actual Containerfiles.
-            NO_TPM_USERSPACE="guppy"
+            NO_TPM_USERSPACE=""
             # One flavor per variant, so a 13-variant sweep costs 13 extra
             # boots instead of one per every desktop x variant cell — see the
             # header comment. `gnome` when the variant ships it (the flavor

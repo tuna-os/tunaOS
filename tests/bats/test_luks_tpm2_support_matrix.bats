@@ -1,19 +1,16 @@
 #!/usr/bin/env bats
-# docs/LUKS-TPM.md's variant support matrix. One variant, guppy (Gentoo), can
-# never get TPM2 auto-unlock because its initramfs never carries the tpm2-tss
-# dracut module, regardless of enrollment (tunaOS#714). sailfin (openSUSE) and
-# marlin (Arch) used to be on that list too; since tunaOS#5175 they install the
-# TPM2 userspace and request the module (marlin:tuna run 46211392105 asked for
-# the disk passphrase after install: no libtss2 and no
-# libcryptsetup-token-systemd-tpm2.so in the initramfs). These are static facts:
+# docs/LUKS-TPM.md's variant support matrix. sailfin (openSUSE), marlin (Arch)
+# and guppy (Gentoo) used to build an initramfs without the tpm2-tss dracut
+# module, so a TPM-enrolled LUKS root asked for the passphrase: marlin:tuna run
+# 46211392105 (tunaOS#5175), guppy:xfce run 47232649155 (tunaOS#5414). Each now
+# installs the TPM2 userspace and requests the module. These are static facts:
 # they follow from the Containerfile's dracut lines / package list, not from
 # booting anything.
 #
 # This test is the tripwire that keeps the doc honest. If a future change takes
-# the TPM2 userspace away from sailfin or marlin, or gives guppy one, the
-# matching test below breaks — which is the point: docs/LUKS-TPM.md's row for
-# that variant is stale and needs updating alongside whatever changed the
-# Containerfile.
+# the TPM2 userspace away from one of them, the matching test below breaks.
+# docs/LUKS-TPM.md's row for that variant is then stale and needs updating
+# alongside whatever changed the Containerfile.
 
 REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 DOC="${REPO_ROOT}/docs/LUKS-TPM.md"
@@ -90,46 +87,35 @@ strip_comments() { grep -v '^[[:space:]]*#' || true; }
   done
 }
 
-# ── Gentoo (guppy): unconditional omit, well-documented already ───────────
+# ── Gentoo (guppy): tpm2-tools plus the shared probe (tunaOS#5414) ─────────
 
-@test "Containerfile.gentoo still declares the unconditional tpm2-tss/pcsc omit" {
-  # Mirrors test_dracut_tpm2_userspace.bats's own assertions on this exact
-  # Containerfile; restated here so this file is a complete, standalone
-  # record of every ❌ row's reasoning in one place.
-  local f="${REPO_ROOT}/Containerfile.gentoo"
+@test "Containerfile.gentoo emerges app-crypt/tpm2-tools" {
   local code
-  code="$(strip_comments <"$f")"
-  grep -qE 'omit_dracutmodules\+=" *tpm2-tss +pcsc *"' <<<"$code" || {
-    echo "FAIL: Containerfile.gentoo no longer declares the drop-in omit" >&2
-    echo "      docs/LUKS-TPM.md's guppy row cites." >&2
-    return 1
-  }
-  ! grep -qE '(^|[[:space:]])app-crypt/tpm2-tools([[:space:]]|\\|$)' <<<"$code" || {
-    echo "FAIL: Containerfile.gentoo now emerges app-crypt/tpm2-tools —" >&2
-    echo "      guppy may have a working TPM2 userspace now. Update" >&2
-    echo "      docs/LUKS-TPM.md's guppy row before touching this test." >&2
+  code="$(strip_comments <"${REPO_ROOT}/Containerfile.gentoo")"
+  grep -qE '(^|[[:space:]])app-crypt/tpm2-tools([[:space:]]|\\|$)' <<<"$code" || {
+    echo "FAIL: Containerfile.gentoo emerges no app-crypt/tpm2-tools. dracut's" >&2
+    echo "      tpm2-tss check() is require_binaries tpm2, so the initramfs" >&2
+    echo "      cannot unlock a TPM-enrolled root (tunaOS#5414)." >&2
     return 1
   }
 }
 
-# ── The doc itself: guppy says ❌, sailfin and marlin do not ───────────────
-
-@test "docs/LUKS-TPM.md marks guppy as not possible today" {
-  local row
-  row="$(grep -E "^\| guppy \|" "$DOC" || true)"
-  [[ -n "$row" ]] || {
-    echo "FAIL: docs/LUKS-TPM.md has no matrix row for 'guppy'." >&2
+@test "Containerfile.gentoo omits pcsc but never tpm2-tss" {
+  local code
+  code="$(strip_comments <"${REPO_ROOT}/Containerfile.gentoo")"
+  ! grep -qE 'omit[_a-z]*[+=" ]+[^"]*tpm2-tss' <<<"$code" || {
+    echo "FAIL: Containerfile.gentoo omits tpm2-tss again (tunaOS#5414)." >&2
     return 1
   }
-  grep -qF '❌' <<<"$row" || {
-    echo "FAIL: docs/LUKS-TPM.md's 'guppy' row doesn't say ❌ — row: ${row}" >&2
-    return 1
-  }
+  grep -qE 'bootc/dracut-config\.sh' <<<"$code"
+  strip_comments <"${REPO_ROOT}/Containerfile.gentoo" | grep -q 'verify-initramfs-tpm2\.sh'
 }
 
-@test "docs/LUKS-TPM.md no longer calls sailfin and marlin not possible" {
+# ── The doc itself: no variant is marked not possible ──────────────────────
+
+@test "docs/LUKS-TPM.md no longer calls sailfin, marlin and guppy not possible" {
   local variant row fail=0
-  for variant in sailfin marlin; do
+  for variant in sailfin marlin guppy; do
     row="$(grep -E "^\| ${variant} \|" "$DOC" || true)"
     if [[ -z "$row" ]]; then
       echo "FAIL: docs/LUKS-TPM.md has no matrix row for '${variant}'." >&2
@@ -145,31 +131,14 @@ strip_comments() { grep -v '^[[:space:]]*#' || true; }
   [ "$fail" -eq 0 ]
 }
 
-@test "docs/LUKS-TPM.md does not call guppy 'pending E2E'" {
-  # The failure mode this guards: someone runs the tpm_autounlock sweep,
-  # sees it skip guppy (by design — see generate-matrix's NO_TPM_USERSPACE
-  # list), and "helpfully" resets its row back to '_pending E2E_' because no
-  # result ever showed up for it.
-  local row
-  row="$(grep -E "^\| guppy \|" "$DOC" || true)"
-  [[ -n "$row" ]] || return 0
-  ! grep -qF '_pending E2E_' <<<"$row" || {
-    echo "FAIL: docs/LUKS-TPM.md's 'guppy' row says '_pending E2E_' — no" >&2
-    echo "      E2E run will ever populate it (generate-matrix skips it)." >&2
-    return 1
-  }
-}
-
 # ── The workflow: the skip-list has to match the doc's ❌ rows ─────────────
 
-@test "luks-e2e.yml's tpm_autounlock skip-list is exactly guppy" {
+@test "luks-e2e.yml's tpm_autounlock skip-list is empty" {
   local wf="${REPO_ROOT}/.github/workflows/luks-e2e.yml"
-  grep -qE 'NO_TPM_USERSPACE="guppy"' "$wf" || {
-    echo "FAIL: .github/workflows/luks-e2e.yml's NO_TPM_USERSPACE list has" >&2
-    echo "      changed. It must track docs/LUKS-TPM.md's ❌ rows exactly:" >&2
-    echo "      adding a variant there without a matching ❌ row spends a" >&2
-    echo "      real QEMU boot the doc doesn't explain, and removing one" >&2
-    echo "      re-tests a variant this file just asserted can't pass." >&2
+  grep -qE 'NO_TPM_USERSPACE=""' "$wf" || {
+    echo "FAIL: .github/workflows/luks-e2e.yml's NO_TPM_USERSPACE list is not" >&2
+    echo "      empty. It must track docs/LUKS-TPM.md's ❌ rows exactly, and" >&2
+    echo "      there are none: every base requests tpm2-tss (tunaOS#5414)." >&2
     return 1
   }
 }
