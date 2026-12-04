@@ -31,11 +31,26 @@ FISH=fisherman
 DRY=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-	--root) ROOT="${2:?--root needs a directory}"; shift 2 ;;
-	--image) IMAGE="${2:?--image needs an image}"; shift 2 ;;
-	--fisherman) FISH="${2:?--fisherman needs a path}"; shift 2 ;;
-	--dry-run) DRY=1; shift ;;
-	*) echo "usage: $0 [--root DIR | --image IMAGE] [--fisherman BIN] [--dry-run]" >&2; exit 2 ;;
+	--root)
+		ROOT="${2:?--root needs a directory}"
+		shift 2
+		;;
+	--image)
+		IMAGE="${2:?--image needs an image}"
+		shift 2
+		;;
+	--fisherman)
+		FISH="${2:?--fisherman needs a path}"
+		shift 2
+		;;
+	--dry-run)
+		DRY=1
+		shift
+		;;
+	*)
+		echo "usage: $0 [--root DIR | --image IMAGE] [--fisherman BIN] [--dry-run]" >&2
+		exit 2
+		;;
 	esac
 done
 
@@ -45,7 +60,10 @@ if [[ "${DRY}" = 1 ]]; then
 fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
-fail() { echo "live-media-preflight: $*" >&2; exit 1; }
+fail() {
+	echo "live-media-preflight: $*" >&2
+	exit 1
+}
 
 # run_in CMD...: run a command inside the medium's root.
 run_in() {
@@ -67,7 +85,10 @@ if [[ -n "${IMAGE}" ]]; then
 	CFG="${WORK}/cfg"
 	mkdir -p "${CFG}"
 	cid="$(podman create --pull=never "${IMAGE}" /bin/true)"
-	podman cp "${cid}:/etc/bootc-installer/." "${CFG}/" || { podman rm "${cid}" >/dev/null; fail "no /etc/bootc-installer in ${IMAGE}"; }
+	podman cp "${cid}:/etc/bootc-installer/." "${CFG}/" || {
+		podman rm "${cid}" >/dev/null
+		fail "no /etc/bootc-installer in ${IMAGE}"
+	}
 	podman rm "${cid}" >/dev/null
 else
 	CFG="${ROOT%/}/etc/bootc-installer"
@@ -91,11 +112,16 @@ json.dump(dict(disk=disk, filesystem=live["filesystem"], image=image,
                encryption={"type": "none"}, flatpaks=[]), open(out, "w"))
 PY
 
-if [[ -n "${IMAGE}" ]]; then RECIPE=/preflight/recipe.json
+if [[ -n "${IMAGE}" ]]; then
+	RECIPE=/preflight/recipe.json
 else
 	RECIPE=/tmp/preflight-recipe.json
-	if [[ "${ROOT}" = / || "$(id -u)" -ne 0 ]]; then RECIPE="${WORK}/recipe.json"
-	else install -m 0644 "${WORK}/recipe.json" "${ROOT%/}${RECIPE}"; trap 'rm -rf "${WORK}" "${ROOT%/}${RECIPE}"' EXIT; fi
+	if [[ "${ROOT}" = / || "$(id -u)" -ne 0 ]]; then
+		RECIPE="${WORK}/recipe.json"
+	else
+		install -m 0644 "${WORK}/recipe.json" "${ROOT%/}${RECIPE}"
+		trap 'rm -rf "${WORK}" "${ROOT%/}${RECIPE}"' EXIT
+	fi
 fi
 
 rc=0
