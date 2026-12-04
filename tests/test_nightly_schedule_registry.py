@@ -40,8 +40,8 @@ BUILD_CONFIG = ROOT / ".github/build-config.yml"
 # desktop-contract-sweep 08:00.
 PROVING_WINDOW = (4, 9)
 MAX_IN_PROVING_WINDOW = 2
-# A variant may sit inside the window only if it is SMALL. Today gurnard has
-# 2 flavors and guppy 5; the next tier up is the 7-flavor group (flounder,
+# A variant may sit inside the window only if it is SMALL. Today guppy has
+# 5 flavors; the next tier up is the 7-flavor group (flounder,
 # flounder-sid, grouper, sailfin) and everything above it runs to 20. So 5 is
 # the boundary between "fits beside the verification workflows" and "is a
 # fleet build", and it is a threshold rather than a ranking on purpose --
@@ -261,7 +261,7 @@ def test_dispatch_and_pr_runs_are_never_thinned() -> None:
 
 
 def test_a_weekly_cron_variant_builds_everything_each_run() -> None:
-    for variant in ("guppy", "gurnard", "flounder-sid"):
+    for variant in ("guppy", "flounder-sid"):
         ids = {r["flavor"] for r in _matrix("schedule", 1, variant)}
         assert ids == {f["id"] for f in _config()[variant]["flavors"] if f.get("build_image")}
 
