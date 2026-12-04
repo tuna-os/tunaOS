@@ -331,8 +331,7 @@ def test_bootloader_target_per_variant():
         "flounder-sid": ("systemd-boot", "distro-chain"),
         "marlin": ("systemd-boot", "tunaos-key"),
         "guppy": ("systemd-boot", "tunaos-key"),
-        # No signed systemd-boot record for Wolfi and no image read yet (#5345).
-        "wolffish": ("unknown", "unknown"),
+        "wolffish": ("systemd-boot", "tunaos-key"),
     }
 
 
