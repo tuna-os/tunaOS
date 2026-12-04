@@ -24,16 +24,19 @@ on:
     workflows:
       - Build Albacore
       - Build Bonito
-      - Build Bonito Rawhide
+      - Build Bonito-rawhide
       - Build Flounder
-      - Build Flounder Sid
+      - Build Flounder-sid
       - Build Grouper
       - Build Guppy
       - Build Gurnard
       - Build Hummingbird
+      - Build Icefish
       - Build Marlin
       - Build Sailfin
       - Build Skipjack
+      - "Build Stingray [experimental]"
+      - "Build Wahoo [experimental]"
       - Build Yellowfin
       # The weekly lifecycle sweep fails the same two infra ways the
       # nightlies do (GHCR/podman on hosted runners), and its 08-13 red run
