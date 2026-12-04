@@ -43,7 +43,7 @@ def test_the_interim_variant_builds_weekly_by_owner_decision():
     toml = tomllib.loads((ROOT / "tunaos.toml").read_text(encoding="utf-8"))
     assert toml["variants"]["stingray"]["schedule"] == "50 1 * * 0"
     assert (ROOT / ".github/workflows/build-stingray.yml").read_text(encoding="utf-8").count("schedule:") == 1
-    assert {f["id"] for f in stingray["flavors"] if f.get("build_image")} == {"base", "gnome", "kde", "xfce", "tuna"}
+    assert {f["id"] for f in stingray["flavors"] if f.get("build_image")} == {"base", "gnome", "kde", "xfce", "tuna", "cosmic"}
     assert not any(f.get("build_iso") for f in stingray["flavors"])
 
 

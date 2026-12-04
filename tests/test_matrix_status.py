@@ -449,7 +449,7 @@ class UndeclaredCellsAreNotCountedAgainstUs(unittest.TestCase):
         self.assertIn("gnome-nvidia", matrix.get("albacore", set()))
         self.assertEqual(matrix.get("hummingbird"), {"gnome", "cosmic"})
         self.assertEqual(matrix.get("wahoo"), {"gnome", "cosmic", "kde"})
-        self.assertEqual(matrix.get("stingray"), {"gnome", "kde", "xfce"})
+        self.assertEqual(matrix.get("stingray"), {"gnome", "kde", "xfce", "cosmic"})
         self.assertNotIn("cosmic", matrix.get("flounder", set()))
         self.assertNotIn("cosmic", matrix.get("flounder-sid", set()))
         self.assertEqual(
