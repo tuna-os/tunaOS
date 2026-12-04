@@ -39,7 +39,7 @@ on:
         required: true
         type: string
       candidate:
-        description: "Image digest (sha256:...) for the switch stage; empty leaves stage 7 unproven, and the run fails"
+        description: "Image digest (sha256:...) for the switch stage; empty takes the newest nightly-YYYYMMDD tag that is not the baseline"
         required: false
         default: ""
         type: string
@@ -337,14 +337,21 @@ jobs:
           set -euo pipefail
           if [[ -n "$SIBLING_IMAGE" ]]; then
             # A sibling has no <flavor>-testing or -candidate tag. The
-            # baseline is the image that the medium is built from, and the
-            # candidate comes from the caller, by digest.
+            # baseline is the image that the medium is built from. The
+            # candidate is the caller's digest, or else the newest dated
+            # nightly tag that is not the baseline: a dispatch and the nightly
+            # grid send none, and stage 7 stayed `todo` (brussels:xfce, run
+            # 47052226564, tunaOS#5378). run_e2e.py takes a bare digest and
+            # adds the repository of the installed image to it.
             baseline=$(skopeo inspect --format '{{.Digest}}' "docker://$SIBLING_IMAGE")
             candidate=""
             if [[ -n "$CALLER_CANDIDATE" ]]; then
               [[ "$CALLER_CANDIDATE" =~ ^sha256:[0-9a-f]{64}$ ]] \
                 || { echo "::error::candidate must be a sha256 digest"; exit 1; }
-              [[ "$CALLER_CANDIDATE" == "$baseline" ]] || candidate="${SIBLING_IMAGE%:*}@$CALLER_CANDIDATE"
+              [[ "$CALLER_CANDIDATE" == "$baseline" ]] || candidate="$CALLER_CANDIDATE"
+            else
+              candidate=$(python3 scripts/installer-e2e/sibling_candidate.py "$SIBLING_IMAGE" "$baseline")
+              echo "candidate (newest other nightly tag): ${candidate:-none, stage 7 stays a TODO marker}"
             fi
             # Pull here, so the build and the baseline name the same image.
             sudo podman pull "$SIBLING_IMAGE"

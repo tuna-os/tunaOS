@@ -831,6 +831,102 @@ def start_swtpm(work, name):
     return proc, str(sock)
 
 
+# Stage 7 runs `bootc switch` as a unit of its own in the guest and asks for
+# its progress over short SSH calls (tunaOS#5390). One SSH call that waited
+# for the whole switch got no answer for 2400 s on brussels:xfce (run
+# 47129219542) and left no output: no line of bootc, no journal, no sign of
+# whether the pull moved, the guest was starved or SSH died.
+SWITCH_UNIT = "e2e-bootc-switch"
+SWITCH_LOG = "/var/log/e2e-bootc-switch.log"
+SWITCH_RC = "/run/e2e-bootc-switch.rc"
+SWITCH_BUDGET = 2400
+SWITCH_POLL = 60
+# The guest journal goes on to the serial port (the installed system has no
+# serial console of its own), so serial-<boot>-installed.log keeps the last
+# lines of the guest when SSH stops answering.
+SERIAL_JOURNAL = (
+    "systemctl is-active -q e2e-serial-journal || "
+    "systemd-run --unit=e2e-serial-journal --quiet /bin/sh -c "
+    "'exec journalctl -f -n 20 -o short-monotonic > /dev/ttyS0'"
+)
+# One line per poll: exit code (empty while bootc runs), boot id, bytes in
+# on the network, size of the composefs repository, load and free memory,
+# and the last line bootc wrote.
+SWITCH_SAMPLE = (
+    f"printf 'rc=%s boot=%s rx_MiB=%s repo_MiB=%s load=%s avail_MiB=%s last=%s\\n' "
+    f'"$(cat {SWITCH_RC} 2>/dev/null)" "$(cut -c1-8 /proc/sys/kernel/random/boot_id)" '
+    # /proc/net/dev pads short interface names with spaces ("    lo:") and
+    # not long ones ("enp0s2:"): strip the padding before the split.
+    "\"$(awk 'NR > 2 {sub(/^ +/, \"\"); split($0, f, /[: ]+/); if (f[1] != \"lo\") s += f[2]} "
+    "END {print int(s / 1048576)}' /proc/net/dev)\" "
+    '"$(du -sxm /sysroot/composefs 2>/dev/null | cut -f1)" "$(cut -d" " -f1-3 /proc/loadavg)" '
+    "\"$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)\" "
+    f'"$(tail -n 1 {SWITCH_LOG} 2>/dev/null | sed \'s/\\x1b\\[[0-9;]*m//g\' | cut -c1-240)"'
+)
+SWITCH_DIAGNOSTICS = (
+    f"echo '--- switch unit'; systemctl status {SWITCH_UNIT} --no-pager -l 2>&1 | head -n 20; "
+    f"echo '--- switch output'; tail -n 80 {SWITCH_LOG} 2>&1; "
+    "echo '--- bootc journal'; "
+    f"journalctl -b --no-pager -o short-monotonic -u 'bootc*' -u {SWITCH_UNIT} 2>&1 | tail -n 120; "
+    "echo '--- bootc processes'; for p in $(pgrep -x 'bootc|skopeo'); do "
+    "echo \"pid $p: $(tr '\\0' ' ' < /proc/$p/cmdline)\"; grep -E '^(State|Threads|VmRSS)' /proc/$p/status; "
+    "cat /proc/$p/wchan 2>/dev/null; echo; cat /proc/$p/stack 2>/dev/null | head -n 12; done; "
+    "echo '--- top'; ps -eo pid,stat,etime,pcpu,rss,wchan:24,args --sort=-pcpu 2>&1 | head -n 20; "
+    "echo '--- memory and pressure'; free -m; cat /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; "
+    "echo '--- disk'; df -h / /sysroot /var 2>&1; du -sxm /sysroot/composefs/* 2>&1 | tail -n 10; "
+    "echo '--- kernel'; dmesg 2>&1 | grep -iE 'oom|blocked for more|hung_task|segfault|i/o error|ext4|erofs|overlay' | tail -n 30; "
+    "echo '--- network'; ip -br addr 2>&1; cat /proc/net/dev; "
+    "command -v curl >/dev/null && timeout 30 curl -s -o /dev/null -w 'ghcr.io %{http_code} in %{time_total}s\\n' https://ghcr.io/v2/; "
+    "echo '--- journal tail'; journalctl -b --no-pager -o short-monotonic -n 400 2>&1 "
+    "| grep -vE 'audit|xfwl4::core::cursor' | tail -n 40; true"
+)
+
+
+def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, clock=time.monotonic, sleep=time.sleep):
+    """Run `bootc switch TARGET` in the guest as a unit and follow it.
+
+    root(command, timeout) runs a command as root over SSH and returns (rc,
+    output); it returns (1, "no answer") when SSH times out. Returns a dict:
+    rc (the exit code of bootc, or None when it did not end in BUDGET
+    seconds), output (its last lines), samples (one line per poll, with the
+    seconds since the start) and, when the switch did not succeed,
+    diagnostics (the bootc journal, processes, memory, disk, kernel and
+    network state of the guest)."""
+    # The reference goes inside a quoted shell word: allow no quote in it.
+    if not re.fullmatch(r"[\w./:@+-]+", target):
+        raise DriverError(f"not an image reference: {target!r}")
+    start = (
+        f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
+        f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
+        f"-p StandardOutput=append:{SWITCH_LOG} -p StandardError=append:{SWITCH_LOG} "
+        # No "$" here: systemd expands variables in the command of a unit.
+        f"/bin/sh -c 'if bootc switch {target}; then echo 0; else echo 1; fi > {SWITCH_RC}'"
+        " 2>&1"
+    )
+    result = {"rc": None, "output": "", "samples": []}
+    begin = clock()
+    rc, out = root(start, timeout=60)
+    if rc != 0:
+        result["output"] = f"the switch unit did not start: {out[-500:]}"
+    else:
+        while clock() - begin < budget:
+            sleep(poll)
+            code, line = root(SWITCH_SAMPLE, timeout=60)
+            elapsed = int(clock() - begin)
+            line = line.strip() if code == 0 else "no answer"
+            result["samples"].append(f"t={elapsed}s {line}")
+            match = re.match(r"rc=(\d+) ", line)
+            if match:
+                result["rc"] = int(match.group(1))
+                break
+        _, tail = root(f"tail -n 20 {SWITCH_LOG}", timeout=60)
+        result["output"] = tail
+    if result["rc"] != 0:
+        _, diagnostics = root(SWITCH_DIAGNOSTICS, timeout=180)
+        result["diagnostics"] = diagnostics
+    return result
+
+
 def bootc_digest(status_json):
     """Booted image digest from `bootc status --format=json` output."""
     try:
@@ -1453,9 +1549,17 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             if got != want and not ref.endswith("@" + want):
                 raise DriverError(f"booted {got} ({ref}), expected {want}")
 
-        rc, log = root(f"bootc switch {target} 2>&1 | tail -20; exit ${{PIPESTATUS[0]}}", timeout=2400)
-        if rc != 0:
-            raise DriverError(f"bootc switch failed: {log[-1500:]}")
+        switch = watched_bootc_switch(root, target)
+        record["switch-samples"] = switch["samples"]
+        record["switch-output"] = switch["output"][-3000:]
+        if "diagnostics" in switch:
+            # The first sections (processes, wait channels) name a hang;
+            # keep the head (run 47172222668 cut them off from the tail).
+            record["switch-diagnostics"] = switch["diagnostics"][:16000]
+        if switch["rc"] is None:
+            raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
+        if switch["rc"] != 0:
+            raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
         reboot_to(args.candidate)
         if settled_shot(shot, "7-switch")[1]:
             raise DriverError("7-switch: the screen of the candidate is blank")
@@ -1497,6 +1601,19 @@ LOGIN_DIAGNOSTICS = (
     "echo '--- greeter logs'; ls /var/log/lightdm 2>&1; "
     "tail -n 40 /var/log/lightdm/lightdm.log /var/log/lightdm/seat0-greeter.log "
     "/var/log/lightdm/x-0-greeter.log /var/log/lightdm/seat0-greeter-session.log 2>&1; "
+    # lightdm rotates its logs to *.old when it restarts. After a failed login
+    # systemd restarts lightdm.service, so the log of the failed session is the
+    # .old one (bonito:xfce run 47052226564 had only the new greeter's log).
+    "tail -n 80 /var/log/lightdm/lightdm.log.old /var/log/lightdm/seat0-greeter.log.old "
+    "/var/log/lightdm/x-0.log.old 2>&1; "
+    # A hostname change after X started breaks the X authority of the session
+    # (bonito:xfce run 47052226564: bonito became ip-10-0-2-15.ec2.internal).
+    "echo '--- hostname'; hostnamectl 2>&1 | head -n 4; "
+    "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'hostname|hostnamed' | tail -n 20; "
+    # accounts-daemon logs the adduser and useradd it runs (flounder-sid run
+    # 47052226564: "Failed to run adduser: Child process exited with code 71").
+    "echo '--- accounts-daemon'; "
+    "journalctl -b --no-pager -o short-monotonic -u accounts-daemon 2>&1 | tail -n 40; "
     "echo '--- auth'; "
     "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'pam_|unix_chkpwd|accounts-daemon|lightdm.*(auth|login|session)|authentication' | tail -n 40; "
     "echo '--- selinux'; getenforce 2>&1; ausearch -m avc,user_avc -ts boot 2>&1 | tail -n 20; "
