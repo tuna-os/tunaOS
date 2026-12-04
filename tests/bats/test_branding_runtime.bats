@@ -184,6 +184,23 @@ status_of() { echo "${BRANDING_CHECK_STATUS[$1]:-unrecorded}"; }
 	[ "$(status_of boot.bls)" = fail ]
 }
 
+@test "the migration's Previous system entry is exempt by its exact file name only" {
+	# After a switch from Fedora or Ubuntu, bootc-rebase adds an entry that
+	# names the old system (media-writer run 47149500833 failed on it).
+	# Falsification: exempt by title and the second upstream entry passes.
+	mkdir -p "$ROOT/boot/loader/entries"
+	printf 'title Yellowfin (ostree:0)\n' >"$ROOT/boot/loader/entries/ostree-1.conf"
+	printf 'title Previous system (Fedora Linux 43 (Cloud Edition))\n' \
+		>"$ROOT/boot/loader/entries/bootc-migrate-rollback.conf"
+	check_boot_bls
+	[ "$(status_of boot.bls)" = pass ]
+	BRANDING_CHECK_STATUS=()
+	printf 'title Previous system (Fedora Linux 43 (Cloud Edition))\n' \
+		>"$ROOT/boot/loader/entries/previous.conf"
+	check_boot_bls
+	[ "$(status_of boot.bls)" = fail ]
+}
+
 @test "no readable boot entries is a failure, not a pass" {
 	# Falsification: record skip when nothing is found and this reads skip.
 	check_boot_bls
