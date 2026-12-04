@@ -74,6 +74,29 @@ if ((${#cells[@]} == 0)); then
 	exit 1
 fi
 
+# Cut-over cells are served by the browser builder (iso.tunaos.org) and no
+# longer upload to R2 (docs/r2-exit.md), so a missing live-isos object is the
+# expected state for them. Drop them; keep auditing the cells that still
+# publish to R2. The `-latest.iso` object is the linux/amd64 one.
+config_json="$(mktemp)"
+trap 'rm -f "$config_json"' EXIT
+yq -o=json '.' "$config" >"$config_json"
+mapfile -t cells < <(
+	for cell in "${cells[@]}"; do
+		read -r variant flavor <<<"$cell"
+		jq -cn --arg v "$variant" --arg f "$flavor" \
+			'{include: [{variant: $v, flavor: $f, platform: "linux/amd64"}]}' |
+			python3 "${repo_root}/scripts/iso-delivery-policy.py" \
+				--config-json "$config_json" annotate-target-matrix |
+			jq -r --arg c "$cell" '.include[0] | select(.r2_cutover != true) | $c'
+	done
+)
+
+if ((${#cells[@]} == 0)); then
+	echo "::notice::every NVIDIA ISO cell is cut over to the browser builder; nothing left to audit in R2."
+	exit 0
+fi
+
 # One listing, then look the names up locally. Per-object rclone calls would
 # be one round trip per cell for no extra information.
 listing="$(rclone lsf --files-only "R2:${R2_BUCKET}/live-isos/")"
