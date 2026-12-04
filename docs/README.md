@@ -70,10 +70,14 @@ user-facing site:
 | [r2-exit.md](r2-exit.md) | What still publishes live ISOs to R2, and the order to retire it |
 | [TESTING.md](TESTING.md) | ISO end-to-end test harness |
 | [INSTALL-PIPELINE-CHECKPOINTS.md](INSTALL-PIPELINE-CHECKPOINTS.md) | OCR screen checkpoints and visual assertions for ISO installation pipeline runs |
+| [SYSTEM-GUI.md](SYSTEM-GUI.md) | TunaOS System: the design for an app to see, update and roll back the system without a terminal. No image ships it yet |
 | [WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md) | The evidence table: which installer cells, Tuna flavors and sibling images have a run id, and what has none |
 | [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md) | The seven-stage installer test on a USB image and a CD image, and the hosted GPU path |
+| [PANTHEON-BASES.md](PANTHEON-BASES.md) | Measured on 2026-11-25: which bases have the Pantheon packages in their package manager (#4731) |
 | [PANTHEON-ON-UBUNTU.md](PANTHEON-ON-UBUNTU.md) | `gurnard:pantheon`: the packages, the session fix, and the GTK 4.14 exception of gnome-setup, each with its run |
+| [NIXOS-UPSTREAM-GAPS.md](NIXOS-UPSTREAM-GAPS.md) | The upstream gaps that block shipping the NixOS base (Icefish) to users (#5245) |
 | [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Ubuntu Core Desktop as a disk-image variant: CI build and boot gate from Canonical's upstream, not published |
+| [variant-coverage.md](variant-coverage.md) | The coverage decision for each non-nvidia variant in the browser-built ISO matrix (#4733) |
 | [MATRIX-STATUS.md](MATRIX-STATUS.md) | Which variant×desktop combinations are actually verified — and which have never been tested |
 | [EDITION-VARIANT-PAGE-CHECKLIST.md](EDITION-VARIANT-PAGE-CHECKLIST.md) | Every published edition from the tunaos-packages#133 audit vs its tunaos.org variant page & download link (#1308) |
 | [ASAHI-HARDWARE-TIERS.md](ASAHI-HARDWARE-TIERS.md) | Real Apple Silicon hardware CI: rented Scaleway rental + personal-machine tiers, and the m1n1/boot.bin safety rule both must follow |
@@ -136,6 +140,7 @@ These project policies live in this folder:
 
 - [VISION.md](VISION.md) — project philosophy
 - [RFC-PROCESS.md](RFC-PROCESS.md) — how RFCs are proposed, reviewed, and decided
+- [rfc/](rfc/README.md) — the RFC index: each RFC, its status and its decision record
 - [FEDORA-BASE-POLICY.md](FEDORA-BASE-POLICY.md) — adopted N+rawhide sequencing for Fedora-based variants (#1171)
 - [VERSIONING.md](VERSIONING.md) — tag scheme and stability tiers
 - [ADOPTERS.md](../ADOPTERS.md) / [ADOPTION-METRICS.md](ADOPTION-METRICS.md) — who uses TunaOS and how adoption is measured
