@@ -66,12 +66,6 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub; \
     test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"
 
-# No SSH host keys in the image (tunaOS#3287): openssh-server's post-install
-# generates them, and every install would share them. Wolfi ships no sshd
-# systemd unit, so nothing here starts sshd; verify-desktop-experience.sh
-# failed the tuna build on these keys.
-RUN rm -f /etc/ssh/ssh_host_*
-
 # Wolfi's nsswitch.conf reads only /etc/passwd ("compat"). systemd's dynamic
 # users (DynamicUser= services, and GDM 51's gdm-greeter-N greeter accounts)
 # exist only through nss-systemd, so the greeter failed with "could not
