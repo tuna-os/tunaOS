@@ -2797,6 +2797,16 @@ stage = 2
 build_image = true
 
 [[variants.marlin.flavors]]
+# Pantheon from Arch `extra` ([desktops.pantheon-arch], tunaOS#4731). It
+# replaces gurnard (Ubuntu 24.04 + Pantheon), which retires once this flavor
+# is published and signed (owner decision 2026-12-04). Wayland session and
+# greeter: Arch ships no X11 Pantheon session. amd64 only, like the variant.
+id = "pantheon"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+
+[[variants.marlin.flavors]]
 # CachyOS kernel overlay on the Arch base — like -hwe/-nvidia elsewhere
 # (Containerfile.overlay + build_scripts/overlay/cachyos.sh, stage 3 on the parent DE).
 id = "gnome-cachyos"
@@ -5544,6 +5554,135 @@ url = "https://mirror.cachyos.org/repo/$arch/cachyos"
 [[desktops.xfce-arch.packages.cachyos.repos]]
 name = "cachyos-extra"
 url = "https://mirror.cachyos.org/repo/$arch/cachyos-extra"
+
+# Pantheon Desktop Manifest — Arch Linux (marlin:pantheon, tunaOS#4731).
+#
+# Arch `extra` carries the whole Pantheon stack, so this profile needs no
+# third-party repository. Every name below was read from the archlinux.org
+# package search API on 2026-12-04 (gala 8.6.2, wingpanel 8.0.4,
+# pantheon-session 8.1.0, lightdm-pantheon-greeter 8.1.2, gnome-session 51.0,
+# mutter 51.2).
+#
+# The session is Wayland only. pantheon-session 8.1.0 ships
+# wayland-sessions/pantheon-wayland.desktop and no xsessions/pantheon.desktop
+# (its file list on archlinux.org, 2026-12-04), because gnome-session 51 has
+# no X11 session. The greeter is Wayland too:
+# /usr/share/xgreeters/io.elementary.greeter.desktop runs `gala --wayland`
+# with X-LightDM-Session-Type=wayland, and
+# /usr/share/lightdm/lightdm.conf.d/40-io.elementary.greeter.conf sets
+# greeter-session=io.elementary.greeter and user-session=pantheon-wayland.
+# Arch's /etc/lightdm/lightdm.conf sets neither key, so that drop-in wins.
+# gurnard keeps its X11 session (Ubuntu noble, gnome-session 46).
+#
+# The gurnard session fixes (tunaOS#4609, #4591) carry over as package names.
+# On Arch they are not Recommends that a --no-install-recommends install
+# drops: pantheon-session Depends on gnome-session and gnome-settings-daemon,
+# and gala Depends on at-spi2-core. They are named here anyway, so that a
+# change in those Depends cannot remove them unseen.
+#   gnome-session     /usr/lib/systemd/user/gnome-session@.target and
+#                     gnome-session-manager@.service, in the one package
+#                     (Debian splits them into gnome-session-common)
+#   gnome-settings-daemon  the org.gnome.SettingsDaemon.* components that
+#                     pantheon-wayland.session lists as RequiredComponents
+#   at-spi2-core      org.a11y.Bus, and the AT-SPI tree the installer e2e
+#                     harness reads
+[desktops.pantheon-arch]
+display_manager = "lightdm"
+versionlock = []
+after_install = [
+  "pantheon-session-setup",
+  "tuna-flatpak-remote",
+  "flatpak-preinstall",
+]
+
+[desktops.pantheon-arch.packages]
+
+[desktops.pantheon-arch.packages.pacman]
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "pantheon-session",
+  "gnome-session",
+  "gnome-settings-daemon",
+  "at-spi2-core",
+  "gala",
+  "wingpanel",
+  "pantheon-dock",
+  "pantheon-notifications",
+  "pantheon-applications-menu",
+  "pantheon-quick-settings",
+  "pantheon-settings-daemon",
+  # The indicators: without them wingpanel draws an empty bar (gurnard
+  # run 46122173243, tunaOS#5149). wingpanel-indicator-bluetooth Depends on
+  # pantheon-bluetooth-daemon, which ships the io.elementary.desktop.bluetooth
+  # schema (on gurnard the missing schema crash-looped wingpanel, run
+  # 46154695400).
+  "wingpanel-indicator-bluetooth",
+  "pantheon-bluetooth-daemon",
+  "wingpanel-indicator-datetime",
+  "wingpanel-indicator-keyboard",
+  "wingpanel-indicator-network",
+  "wingpanel-indicator-nightlight",
+  "wingpanel-indicator-notifications",
+  "wingpanel-indicator-power",
+  "wingpanel-indicator-sound",
+  "switchboard",
+  "switchboard-plug-about",
+  "switchboard-plug-bluetooth",
+  "switchboard-plug-datetime",
+  "switchboard-plug-desktop",
+  "switchboard-plug-display",
+  "switchboard-plug-keyboard",
+  "switchboard-plug-locale",
+  "switchboard-plug-mouse-touchpad",
+  "switchboard-plug-network",
+  "switchboard-plug-power",
+  "switchboard-plug-sound",
+  "switchboard-plug-user-accounts",
+  "lightdm",
+  "lightdm-pantheon-greeter",
+  # The greeter runs Initial Setup when the disk has no account
+  # (io.elementary.greeter 8.1.2 src/MainWindow.vala load_users). The
+  # installer creates no account, so without it nobody can log in.
+  "pantheon-initial-setup",
+  "pantheon-polkit-agent",
+  "pantheon-default-settings",
+  "pantheon-wayland",
+  "elementary-icon-theme",
+  "elementary-wallpapers",
+  "gtk-theme-elementary",
+  "sound-theme-elementary",
+  "pantheon-terminal",
+  # The dock's default launchers that are real packages. pantheon-appcenter is
+  # left out on purpose: it adds the `appcenter` flatpak remote, which
+  # verify-flatpak-remotes refuses (Build Gurnard 46146029995).
+  "pantheon-files",
+  "pantheon-mail",
+  "pantheon-tasks",
+  "pantheon-calendar",
+  "pantheon-photos",
+  "pantheon-screenshot",
+  "pantheon-shortcut-overlay",
+  "xdg-desktop-portal-pantheon",
+  "xdg-desktop-portal-gtk",
+  # lightdm Depends on xorg-server; it is named for the contract
+  # (verify-desktop-experience.sh x11_display_manager_has_a_server).
+  "xorg-server",
+  "xorg-xwayland",
+  "accountsservice",
+  "polkit",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gnome-keyring",
+  "gvfs",
+  "networkmanager",
+  "pipewire",
+  "wireplumber",
+  "flatpak",
+  "power-profiles-daemon",
+  "fwupd",
+  "plymouth",
+]
 
 # XFCE Desktop Manifest — Debian override.
 #
