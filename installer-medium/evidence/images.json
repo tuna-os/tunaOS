@@ -2606,6 +2606,12 @@
    }
   },
   {
+   "cell": "stingray:cosmic",
+   "image": "ghcr.io/tuna-os/stingray:cosmic",
+   "read": "2026-12-04",
+   "unverified": "image not published: ghcr.io/tuna-os/stingray:cosmic answered HTTP 404"
+  },
+  {
    "cell": "stingray:gnome",
    "image": "ghcr.io/tuna-os/stingray:gnome",
    "read": "2026-11-25",
