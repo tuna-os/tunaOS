@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "qualificationId": "yellowfin-gnome-amd64",
+  "generatedAt": "2026-10-20T06:00:00Z",
+  "image": {
+    "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "configDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "sourceReceipt": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "configReceipt": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "platform": {
+    "os": "linux",
+    "architecture": "amd64",
+    "variant": null
+  },
+  "reuse": {
+    "mode": "reused",
+    "producerRunId": 123,
+    "artifactId": 456
+  },
+  "releasePass": false,
+  "summary": {
+    "passed": 1,
+    "failed": 1,
+    "not-run": 6,
+    "skipped": 0
+  },
+  "assertions": [
+    {
+      "name": "build",
+      "status": "passed",
+      "timestamp": "2026-10-20T06:00:01Z",
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "boot",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "login",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "welcome",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "install",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "target-reboot",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "cleanup",
+      "status": "not-run",
+      "timestamp": null,
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "diagnostics",
+      "status": "failed",
+      "timestamp": "2026-10-20T06:00:01Z",
+      "classification": "harness",
+      "reasonCode": "malformed-evidence",
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": [
+        "run-log"
+      ]
+    }
+  ],
+  "firstFailure": {
+    "stage": "diagnostics",
+    "timestamp": "2026-10-20T06:00:01Z",
+    "classification": "harness",
+    "reasonCode": "malformed-evidence",
+    "commandId": null,
+    "exitCode": null,
+    "evidenceIds": [
+      "run-log"
+    ]
+  },
+  "evidence": [
+    {
+      "id": "run-log",
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/789",
+      "sha256": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+    },
+    {
+      "id": "screenshots",
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/789/artifacts/987",
+      "sha256": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+    }
+  ]
+}
