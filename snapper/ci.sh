@@ -756,6 +756,9 @@ live() {
 			exit 1
 		fi
 		echo "installer ready: $ready" | tee -a "$EV/live.log"
+		sleep 45
+		shot live-installer
+		sshg 'sudo journalctl -b _UID=$(id -u liveuser) --no-pager -o cat | grep -i -E "gnome-setup|gtk|gdk|wayland|setup" | tail -40; sudo ls -la /run/user/$(id -u liveuser)/' 2>&1 | tee -a "$EV/live.log" || true
 	fi
 	shot live-session
 	sshg 'id liveuser; loginctl list-sessions --no-legend; sudo touch /var/tmp/snapper-live-marker' 2>&1 | tee -a "$EV/live.log"
