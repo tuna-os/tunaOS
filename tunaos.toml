@@ -3826,6 +3826,16 @@ required = ["alsa-sof-firmware", "alsa-firmware"]
 include = [
   "gnome-fedora",
 ]
+# NetworkManager-ppp needs ppp = 2.5.1, which no Hummingbird repo provides
+# (measured 2026-12-04 against the pinned base and
+# tunaos-packages:hummingbird-x86_64), and NetworkManager-adsl needs
+# NetworkManager-ppp. --skip-unavailable cannot skip a broken dependency, so
+# the whole gnome transaction failed and fell back to install_available, which
+# ignores this list. Keep both out until ppp is built for Hummingbird.
+exclude = [
+  "NetworkManager-adsl",
+  "NetworkManager-ppp",
+]
 
 [[desktops.gnome.packages.hummingbird.repos]]
 name = "tunaos-hummingbird"
