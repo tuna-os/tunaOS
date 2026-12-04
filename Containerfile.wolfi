@@ -140,8 +140,19 @@ COPY --from=context /files /
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/40-services.sh
+# No SSH host keys in the image (tunaOS#3287). 40-services.sh installs
+# openssh-server, and Wolfi's post-install runs ssh-keygen: every install would
+# share the same keys. Containerfile.wolfi runs no 99-cleanup.sh, which removes
+# them on the other bases.
+RUN rm -f /etc/ssh/ssh_host_*
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/90-image-info.sh
+# The published image must carry no SSH host keys (tunaOS#3287). Checked last,
+# after every stage that installs packages, so a later post-install that
+# generates keys fails the build instead of shipping them.
+RUN for key in /etc/ssh/ssh_host_*; do \
+      if [ -e "$key" ]; then echo "ERROR: the image ships SSH host key $key (tunaOS#3287)" >&2; exit 1; fi; \
+    done
 LABEL containers.bootc=1 ostree.bootable=1
 RUN bootc container lint
