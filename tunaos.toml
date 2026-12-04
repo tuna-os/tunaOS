@@ -600,7 +600,7 @@ package_target = "gentoo"
 [tuna_rollout.wolffish]
 status = "unsupported"
 package_target = "wolfi"
-reason = "unsupported until package target wolfi publishes tuna-desktop and the GNOME stack (tunaos-packages wolfi/, tunaOS#5351)."
+reason = "unsupported until package target wolfi publishes tuna-desktop and the GNOME stack (tunaos-packages wolfi/, tunaOS#5351). The apk package list is declared; admission waits for the recipes and a VM session check."
 
 # Build stages (for reference — enforced by the workflow job graph):
 #
@@ -4997,6 +4997,51 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "noto-fonts-cjk",
+]
+
+[desktops.tuna.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5351). tuna-desktop and gtk4-layer-shell are
+# recipes in tuna-os/tunaos-packages wolfi/recipes (seatd/libseat comes from the
+# COSMIC recipe set). The rest is the GNOME stack of #5350, plus Wolfi's own
+# libsecret, gst-plugins-good-1.28 and fonts. gst-plugin-pipewire is `pipewire`
+# on Wolfi: the PipeWire override builds the GStreamer plugin into the main
+# package. The profile has no shell extensions.
+required = [
+  "tuna-desktop",
+  "gdm",
+  "xwayland",
+  "ibus",
+  "orca",
+  "gnome-shell",
+  "gnome-settings-daemon",
+  "gnome-control-center",
+  "gnome-remote-desktop",
+  "gnome-keyring",
+  "evolution-data-server",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "gvfs",
+  "nautilus",
+  "ptyxis",
+  "gnome-initial-setup",
+  "networkmanager",
+  "libsecret",
+  "pipewire",
+  "wireplumber",
+  "gst-plugins-good-1.28",
+  "power-profiles-daemon",
+  "upower",
+  "flatpak",
+  "plymouth",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  "ttf-dejavu",
+  "font-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "font-noto-cjk",
 ]
 
 [desktops.tuna.packages.el10]
