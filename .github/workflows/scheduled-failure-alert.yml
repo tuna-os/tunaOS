@@ -31,7 +31,6 @@ on:
       - "Build Flounder"
       - "Build Grouper"
       - "Build Guppy"
-      - "Build Gurnard"
       - "Build Hummingbird"
       - "Build Icefish"
       - "Build Marlin"

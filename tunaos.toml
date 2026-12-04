@@ -155,8 +155,6 @@ cutover_targets = [
   { variant = "marlin", flavor = "niri", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", evidence = "sha256:e75dee133728be9fb1828156177749b822f60f8bcc70fc3ddf96b0ead9f58104" },
   # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
   { variant = "marlin", flavor = "niri-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", inherits = "niri" },
-  # iso-builder run 44660981271 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
-  { variant = "gurnard", flavor = "pantheon", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", evidence = "sha256:d03f9409ccbb23f29f230a043e9638379790044b406c910dd1e849e84142377a" },
   # iso-builder run 44803804116 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
   { variant = "albacore", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", evidence = "sha256:b21b080b0ea6ef07c63936f1724ea998d68eb34e8393b5e5d6469175b9ec28e0" },
   # iso-builder run 44803765481 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
@@ -578,16 +576,6 @@ package_target = "hummingbird"
 [tuna_rollout.sailfin]
 status = "admitted"
 package_target = "opensuse"
-
-[tuna_rollout.gurnard]
-status = "admitted"
-# tunaos-packages' noble target (Ubuntu 24.04, tunaos-packages#834): Noble's
-# own versioned rustc-1.97 builds tuna-desktop, and the factory's
-# libgtk4-layer-shell0 1.3.0 fills the library Noble never shipped. Served
-# at repo.tunaos.org/tideforge/ubuntu-noble. An apt variant like grouper,
-# with the same portal note.
-package_target = "noble"
-portals = "blocked on tuna-desktop session-start fix"
 
 [tuna_rollout.grouper]
 status = "admitted"
@@ -2441,75 +2429,11 @@ build_qcow2 = false
 # Desktops: gnome/kde/niri/xfce via the apt branches in build_scripts/*.sh
 # (cosmic has no apt branch yet). No HWE/NVIDIA layers — Ubuntu ships its
 # own kernel stack and the akmods images are RPM-only.
-# ── elementary / Pantheon ──────────────────────────────────────────
-# A SEPARATE variant rather than a grouper flavour, and the base image is
-# why. Pantheon is absent from the Ubuntu archive entirely (verified on
-# ubuntu:resolute with main+universe+restricted+multiverse enabled: gala,
-# wingpanel, pantheon-session and switchboard all ABSENT, only `plank`
-# present). It comes solely from ppa:elementary-os/stable, which publishes
-# the full set for noble. For resolute it had only seven sources on
-# 2026-11-27 (gala, io.elementary.settings, granite7, elementary-icon-theme,
-# livechart2, pantheon-wayland-1, vala-language-server) and no wingpanel,
-# greeter, dock or files. grouper is Ubuntu 26.04, so the desktop cannot be
-# installed there today.
-#
-# Revisit collapsing this into grouper when the PPA publishes the full set
-# for 26.04.
-[variants.gurnard]
-emoji = "🤖"
-schedule = "20 4 * * 3"
-# Left out of build-flavor.yml's manual sweep, as it was before this key existed.
-# Delete the line to include it (adds this variant's cells to that dispatch).
-flavor_dispatch = false
-codename = "Chelidonichthys lucerna"
-branding = { accent = "#3689E6", gnome_accent = "blue", base = "Ubuntu + Pantheon", homage = "elementary's blueberry", plymouth = "robot" }
-description = "Based on Ubuntu 24.04 Noble Numbat with the Pantheon desktop"
-base_image = "docker.io/library/ubuntu:noble@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
-# Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
-aliases = ["elementary"]
-platforms = ["linux/amd64", "linux/arm64"]
-
-[[variants.gurnard.flavors]]
-id = "base"
-stage = 1
-build_image = true
-
-[[variants.gurnard.flavors]]
-# Tuna Desktop (tuna_rollout above, tunaOS#3204): noble package target,
-# signed apt index repo.tunaos.org/tideforge/ubuntu-noble. amd64 only, like
-# every tuna cell: the boot gate and the session qualification run on amd64.
-# Installs from desktops.tuna.packages.noble, not the shared apt section.
-id = "tuna"
-stage = 2
-platforms = ["linux/amd64"]
-build_image = true
-build_iso = false
-build_qcow2 = false
-luks_e2e = false
-
-# Desktop gaps on gurnard, decided for tunaOS#4732 (measured 2026-11-25 on the
-# Launchpad noble publishing history; noble is the base, see above):
-#   gnome   NOT declared. noble carries gnome-shell 46.0; the floor is 50
-#           (manifests/desktops/gnome.yaml minimum_version). Same shape as
-#           flounder (trixie 48.7).
-#   cosmic  NOT declared. noble has no cosmic-session, and
-#           ppa:hepp3n/cosmic-epoch publishes for resolute only (see
-#           stingray).
-#   niri    NOT declared. noble has no niri source package and
-#           manifests/desktops/niri.yaml has no apt section (see grouper,
-#           tunaos-packages#136).
-#   kde     OPEN. noble carries plasma-desktop 5.27.12 (Plasma 5, Qt5), not
-#           the Plasma 6 the kde manifest targets. Needs a decision on
-#           accepting Plasma 5 or sourcing 6 from a package route.
-#   xfce    OPEN. noble carries xfce4-session 4.18.3 and xfce.yaml already has
-#           an apt route used by grouper; unqualified here. Declare it with
-#           the strict harness run, not before.
-[[variants.gurnard.flavors]]
-id = "pantheon"
-stage = 2
-build_image = true
-build_iso = true
-
+# ── gurnard (retired 2026-12-04) ──────────────────────────────────
+# gurnard (Ubuntu 24.04 + Pantheon) is retired (tunaOS#4731): Pantheon is
+# marlin:pantheon now. Its published ghcr.io/tuna-os/gurnard tags stay frozen
+# and keep working; nothing builds them. Ubuntu Pantheon users move to
+# grouper:pantheon once tunaOS#5433 lands. See docs/PANTHEON-BASES.md.
 [variants.grouper]
 emoji = "🪸"
 asahi_verify = true
@@ -2881,8 +2805,8 @@ build_image = true
 
 [[variants.marlin.flavors]]
 # Pantheon from Arch `extra` ([desktops.pantheon-arch], tunaOS#4731). It
-# replaces gurnard (Ubuntu 24.04 + Pantheon), which retires once this flavor
-# is published and signed (owner decision 2026-12-04). Wayland session and
+# replaces gurnard (Ubuntu 24.04 + Pantheon), retired after this flavor was
+# published and signed (owner decision 2026-12-04). Wayland session and
 # greeter: Arch ships no X11 Pantheon session. amd64 only, like the variant.
 id = "pantheon"
 stage = 2
@@ -7312,10 +7236,6 @@ promoted = true
 
 [[installer_medium.cells]]
 cell = "albacore:kde"
-promoted = true
-
-[[installer_medium.cells]]
-cell = "gurnard:pantheon"
 promoted = true
 
 # Marlin GDM override from aa9810e9 (tunaOS#3438). The generated -arch
