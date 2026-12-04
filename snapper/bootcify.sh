@@ -191,6 +191,18 @@ fi
 grep -h '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null || true
 grep -i -E 'autologin|initialsetup' /etc/gdm3/custom.conf 2>/dev/null || true
 if [ "$VARIANT" = gate ]; then
+	# SDDM reads /etc/sddm.conf after /etc/sddm.conf.d, so the gate account's
+	# autologin there beat the medium's live account (run 47183195107: the
+	# live boot logged in `gate`). It moves to the first drop-in, which the
+	# medium's drop-in overrides, as on an image without a gate account.
+	sddm_conf="$(readlink -f /etc/sddm.conf 2>/dev/null || true)"
+	if [ -n "$sddm_conf" ] && [ -f "$sddm_conf" ] && grep -q '^\[Autologin\]' "$sddm_conf"; then
+		mkdir -p /etc/sddm.conf.d
+		awk '/^\[/{in_al=($0=="[Autologin]")} in_al' "$sddm_conf" >/etc/sddm.conf.d/00-snapper-gate.conf
+		awk '/^\[/{in_al=($0=="[Autologin]")} !in_al' "$sddm_conf" >"$sddm_conf.new"
+		mv "$sddm_conf.new" "$sddm_conf"
+		cat /etc/sddm.conf.d/00-snapper-gate.conf
+	fi
 	mkdir -p /etc/systemd/system/timers.target.wants
 	ln -sf /usr/lib/systemd/system/snapper-report.timer /etc/systemd/system/timers.target.wants/snapper-report.timer
 	# The lifecycle test (snapper/ci.sh lifecycle) drives the VM over SSH
@@ -209,6 +221,36 @@ else
 		exit 1
 	fi
 fi
+
+# ── Installer medium (dormant) ───────────────────────────────────────────────
+# The live units of installer-medium/live (Containerfile COPY), enabled as
+# Containerfile.live enables them. Each one has
+# ConditionKernelCommandLine=tunaos.live, so an installed system runs none.
+chmod 0755 /usr/libexec/medium-live-setup /usr/libexec/medium-install-post /usr/libexec/medium-install-post.d/* \
+	/usr/libexec/medium-fishermand /usr/libexec/medium-live-gdm-session /usr/libexec/medium-live-session-focus
+for pair in medium-live-setup.service:graphical.target medium-live-session-focus.service:graphical.target \
+	medium-e2e-ssh.service:multi-user.target; do
+	mkdir -p "/usr/lib/systemd/system/${pair##*:}.wants"
+	ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"
+done
+# medium-live-setup gives the live account /var/home/liveuser, the path of
+# an ostree root. snapd runs snaps only for homes under /home (or its
+# `homedirs`), so the live session never started (run 47182837474: "GdmDisplay:
+# Session never registered"). On Snapper /home is /var/home bound over a real
+# directory, so the same home is /home/liveuser; a live-setup hook says so.
+# (homedirs=/var/home does not work: snap-confine cannot create /var/home in
+# the base snap, run 47193325313.)
+mkdir -p /usr/lib/medium-live/live-setup.d
+printf '#!/bin/sh\n# Snapper: the live account home under /home (see snapper/bootcify.sh).\nusermod -d "/home/$1" "$1"\n' \
+	>/usr/lib/medium-live/live-setup.d/05-snapper-home
+chmod 0755 /usr/lib/medium-live/live-setup.d/05-snapper-home
+# The desktop of this image, which medium-live-gdm-session reads (a medium's
+# install-frontend.sh writes it on the other variants; run 47166043957:
+# "No such file or directory: '/usr/lib/medium-live/desktop'").
+mkdir -p /usr/lib/medium-live
+printf '%s\n' "$DESKTOP" >/usr/lib/medium-live/desktop
+grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/system/medium-live-setup.service
+command -v python3
 
 # ── Units ────────────────────────────────────────────────────────────────────
 mkdir -p /etc/systemd/system/local-fs.target.wants /etc/systemd/system/timers.target.wants
