@@ -19,3 +19,4 @@ docs/HUMMINGBIRD.md :: manifests/package-factory.yaml :: lives in tuna-os/tunaos
 docs/HUMMINGBIRD.md :: scripts/build-chain.sh :: lives in tuna-os/tunaos-packages, which the section names
 docs/HUMMINGBIRD.md :: scripts/run-package-factory-cell.sh :: lives in tuna-os/tunaos-packages, which the section names
 docs/HUMMINGBIRD.md :: scripts/check-upstream-shadowing.py :: lives in tuna-os/tunaos-packages, which the sentence names
+docs/FORK-DELIVERY.md :: scripts/plan-full-matrix.py :: lives in tuna-os/iso-builder, not this repository
