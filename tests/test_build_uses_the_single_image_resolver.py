@@ -14,6 +14,7 @@ and a registry host:port survives the resolver's tag stripping.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -39,6 +40,7 @@ OVERRIDES = {
     "UTAH_PACKAGES_IMAGE": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE": "gnome50-el10-packages",
 }
+
 
 def resolve(role, cwd=ROOT, **env):
     out = subprocess.run(
@@ -154,3 +156,113 @@ esac
     for build_arg, role in ROLES.items():
         assert args[build_arg] == resolve(role, cwd=context, **resolver_env), build_arg
     assert args["COMMON_IMAGE_REF"].startswith("localhost:5000/mirror/common@sha256:")
+
+
+# AKMODS_BASE as scripts/build-image-inner.sh computed it on main before it
+# asked resolve-image.sh (tunaOS#4750), kept verbatim as the reference. A
+# variant's `akmods` org is only the fallback: registry-map.yaml's akmods entry
+# wins whenever registry_ref can read it.
+MAIN_AKMODS_BASE = r"""
+set -euo pipefail
+YQ="${YQ:-yq}"
+source scripts/_registry.sh
+source scripts/lib/build-config.sh
+BUILD_CONFIG="$(tunaos_build_config)"
+AKMODS_ORG=$($YQ -r ".variants[] | select(.id == \"${VARIANT}\") | .akmods // \"ublue-os\"" "$BUILD_CONFIG")
+AKMODS_REGISTRY_BASE="$(registry_ref akmods 2>/dev/null || echo "ghcr.io/${AKMODS_ORG}")"
+printf '%s\n' "${AKMODS_REGISTRY_BASE}"
+"""
+
+# AKMODS_BASE as the engine computes it now: the same sourced environment, then
+# the resolver (resolve_image_ref akmods).
+BRANCH_AKMODS_BASE = r"""
+set -euo pipefail
+source scripts/_registry.sh
+./scripts/resolve-image.sh "${VARIANT}" akmods
+"""
+
+NON_DEFAULT_ORG = "acme-akmods"
+
+
+def _bash(script, cwd, **env):
+    out = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        env={**os.environ, **env},
+    )
+    assert out.returncode == 0, out.stderr
+    return out.stdout.strip()
+
+
+def _build_config(cwd=ROOT):
+    env = {k: v for k, v in os.environ.items() if k != "TUNAOS_BUILD_CONFIG"}
+    path = subprocess.run(
+        ["bash", "-c", "source scripts/lib/build-config.sh; tunaos_build_config"],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        env=env,
+    ).stdout.strip()
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _with_akmods_org(tmp_path, org, variant=None):
+    """The real build config with `akmods = org` on every variant (or one)."""
+    config = _build_config()
+    for entry in config["variants"]:
+        if variant is None or entry["id"] == variant:
+            entry["akmods"] = org
+    path = tmp_path / "build-config.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+def _variants():
+    return [entry["id"] for entry in _build_config()["variants"]]
+
+
+def _assert_akmods_base_unchanged(cwd, variant, **env):
+    env = {"VARIANT": variant, **env}
+    main = _bash(MAIN_AKMODS_BASE, cwd, **env)
+    branch = _bash(BRANCH_AKMODS_BASE, cwd, **env)
+    assert branch == main, (variant, env.get("TUNA_REGISTRY_ghcr"), main, branch)
+    return branch
+
+
+def test_variants_that_set_an_akmods_org_keep_their_akmods_base():
+    """Every variant whose tunaos.toml entry names an akmods org, as configured."""
+    configured = [entry for entry in _build_config()["variants"] if "akmods" in entry]
+    assert configured, "no variant sets akmods; this test no longer guards anything"
+    for entry in configured:
+        _assert_akmods_base_unchanged(ROOT, entry["id"])
+
+
+@pytest.mark.parametrize("variant", _variants())
+@pytest.mark.parametrize("mirror", [None, "mirror.example:5000"])
+def test_a_non_default_akmods_org_gives_the_akmods_base_main_gave(tmp_path, variant, mirror):
+    """Every variant, given a non-default akmods org, with and without a mirror."""
+    env = {"TUNAOS_BUILD_CONFIG": str(_with_akmods_org(tmp_path, NON_DEFAULT_ORG, variant))}
+    if mirror:
+        env["TUNA_REGISTRY_ghcr"] = mirror
+    ref = _assert_akmods_base_unchanged(ROOT, variant, **env)
+    assert ref == f"{mirror or 'ghcr.io'}/ublue-os", ref
+
+
+def test_the_akmods_org_fallback_is_unchanged_without_a_registry_map_entry(tmp_path):
+    """Where registry-map.yaml has no akmods entry, main fell back to
+    ghcr.io/<akmods org>; the resolver must fall back to the same ref."""
+    context = tmp_path / "context"
+    shutil.copytree(ROOT / "scripts", context / "scripts", symlinks=True)
+    shutil.copy2(ROOT / "image-versions.yaml", context / "image-versions.yaml")
+    registry_map = (ROOT / "registry-map.yaml").read_text(encoding="utf-8")
+    without_akmods = registry_map.replace("  akmods:\n    registry: ghcr\n    path: ublue-os\n", "")
+    assert without_akmods != registry_map, "registry-map.yaml akmods entry moved; update this test"
+    (context / "registry-map.yaml").write_text(without_akmods, encoding="utf-8")
+    config = _with_akmods_org(tmp_path, NON_DEFAULT_ORG)
+    for variant in _variants():
+        ref = _assert_akmods_base_unchanged(context, variant, TUNAOS_BUILD_CONFIG=str(config))
+        assert ref == f"ghcr.io/{NON_DEFAULT_ORG}", ref

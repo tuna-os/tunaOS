@@ -632,7 +632,7 @@ reason = "unsupported until package target wolfi publishes tuna-desktop and the 
 # experimental defaults false in scripts/generate-workflows.py; true selects
 # dispatch-only workflow generation, not a blanket exclusion from all tests.
 # upstream_track is descriptive metadata, not a package channel switch.
-# akmods defaults ublue-os in scripts/build-image-inner.sh; registry-map.yaml
+# akmods defaults ublue-os in scripts/resolve-image.sh; registry-map.yaml
 # still owns mirror resolution. It does not select a kernel by itself.
 # soak_days overrides [defaults] soak_days for every flavor of the variant.
 #
