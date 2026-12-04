@@ -13,6 +13,9 @@
 #   boot     the boot gate: QEMU + OVMF, fails unless the session starts
 #   lifecycle  on the gate disk: bootc switch to a next image from a local
 #            registry, reboot, check; bootc rollback, reboot, check
+#   live     on the gate disk: boot with tunaos.live (the installer medium's
+#            live boot), check the RAM overlay, the live account and its
+#            session; boot without it, check nothing persisted
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -410,8 +413,9 @@ build() {
 
 install_disk() {
 	log "bootc install to-disk --composefs-backend (from the tools image, --source-imgref)"
-	rm -f "$W/disk.raw"
-	truncate -s 30G "$W/disk.raw"
+	local disk="${DISK:-$W/disk.raw}"
+	rm -f "$disk"
+	truncate -s 30G "$disk"
 	sudo podman run --rm --privileged --pid=host --security-opt label=disable \
 		-v /dev:/dev -v /var/lib/containers:/var/lib/containers -v /var/tmp:/var/tmp \
 		-v "$W:/data" -e RUST_LOG=info \
@@ -421,11 +425,11 @@ install_disk() {
 		--target-imgref "$IMAGE" \
 		--composefs-backend --filesystem ext4 --bootloader systemd --generic-image \
 		--karg console=tty0 --karg console=ttyS0,115200 \
-		--via-loopback /data/disk.raw 2>&1 | tee "$EV/install.log"
-	sudo sfdisk -l "$W/disk.raw" | tee -a "$EV/install.log"
+		--via-loopback "/data/$(basename "$disk")" 2>&1 | tee -a "$EV/install.log"
+	sudo sfdisk -l "$disk" | tee -a "$EV/install.log"
 	# ESP listing for the record.
 	local loop
-	loop="$(sudo losetup --find --show --partscan "$W/disk.raw")"
+	loop="$(sudo losetup --find --show --partscan "$disk")"
 	sudo mkdir -p /mnt/esp
 	local p
 	for p in "${loop}p1" "${loop}p2"; do
@@ -542,7 +546,7 @@ vm_start() {
 	# -no-reboot: a guest reboot ends QEMU, so vm_reboot can wait for it and
 	# boot the disk again (run 47015560730 waited for 60 minutes without it).
 	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -no-reboot \
-		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
+		-drive "file=${DISK:-$W/disk.raw},if=virtio,format=raw,cache=unsafe" \
 		-device virtio-vga -display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
@@ -597,7 +601,21 @@ lifecycle() {
 	printf 'FROM %s\nRUN echo next >/usr/share/snapper/generation\nLABEL containers.bootc=1\n' "$IMAGE" >"$W/Containerfile.next"
 	sudo podman build -t "localhost/snapper:${DESKTOP}-next" -f "$W/Containerfile.next" "$W"
 	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
-	sudo podman run -d --name snapper-registry -p "0.0.0.0:${REGISTRY_PORT}:5000" "$REGISTRY_IMAGE"
+	# Pulled with retries, from the mirror and then from Docker Hub: one pull
+	# from mirror.gcr.io failed on main (run 47158474983).
+	local src pulled=""
+	for src in "$REGISTRY_IMAGE" "docker.io/library/${REGISTRY_IMAGE#mirror.gcr.io/library/}" "$REGISTRY_IMAGE"; do
+		if sudo podman pull -q "$src"; then
+			pulled="$src"
+			break
+		fi
+		sleep 15
+	done
+	[ -n "$pulled" ] || {
+		echo "::error::lifecycle: cannot pull the registry image" >&2
+		exit 1
+	}
+	sudo podman run -d --name snapper-registry -p "0.0.0.0:${REGISTRY_PORT}:5000" "$pulled"
 	sleep 3
 	sudo podman push --tls-verify=false "localhost/snapper:${DESKTOP}-next" "localhost:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
 	local next="10.0.2.2:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
@@ -651,6 +669,73 @@ lifecycle() {
 	trap - EXIT
 	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
 	echo "lifecycle passed: N -> switch -> N+1 -> rollback -> N" | tee -a "$EV/lifecycle.log"
+}
+
+# ── live: the installer medium's live boot of the installed disk ─────────────
+# Adds or removes `tunaos.live` on every boot entry of the disk's ESP.
+esp_kargs() {
+	local mode="$1" loop part mnt="$W/esp"
+	loop="$(sudo losetup --find --show --partscan "${DISK:-$W/disk.raw}")"
+	sudo udevadm settle || true
+	mkdir -p "$mnt"
+	for part in "${loop}"p*; do
+		[ "$(sudo blkid -o value -s TYPE "$part" 2>/dev/null)" = vfat ] || continue
+		sudo mount "$part" "$mnt"
+		local f
+		for f in "$mnt"/loader/entries/*.conf; do
+			sudo sed -i -e 's/ tunaos\.live//g' "$f"
+			[ "$mode" = add ] && sudo sed -i -e '/^options /s/$/ tunaos.live/' "$f"
+			grep '^options' "$f"
+		done
+		sudo umount "$mnt"
+	done
+	sudo losetup -d "$loop"
+}
+
+live() {
+	: >"$EV/live.log"
+	# A fresh disk whose first boot is the live one, as on a medium: snapd
+	# seeds into the RAM overlay. Booting an already-seeded disk live makes
+	# snapd regenerate every AppArmor profile for the overlay root, and GDM
+	# gave up before that ended (run 47175911061: "Session never registered").
+	export DISK="$W/disk-live.raw"
+	install_disk
+	trap 'kill "$VM" 2>/dev/null || true' EXIT
+	log "live: boot with tunaos.live"
+	esp_kargs add | tee -a "$EV/live.log"
+	vm_start live
+	sshg 'cat /proc/cmdline' | tee -a "$EV/live.log"
+	local overlay setup
+	overlay="$(sshg 'sudo journalctl -b -o cat --no-pager | grep -m1 "medium-live-root: upper"' 2>/dev/null || true)"
+	setup="$(sshg 'systemctl is-active medium-live-setup.service; sudo journalctl -b -u medium-live-setup.service --no-pager -o cat | tail -30' 2>&1 || true)"
+	printf 'overlay: %s\nsetup:\n%s\n' "$overlay" "$setup" | tee -a "$EV/live.log"
+	local i session=""
+	for i in $(seq 1 100); do
+		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
+		[ -n "$session" ] && break
+		sleep 15
+	done
+	shot live-session
+	sshg 'id liveuser; loginctl list-sessions --no-legend; sudo touch /var/tmp/snapper-live-marker' 2>&1 | tee -a "$EV/live.log"
+	vm_stop
+	if [ -z "$overlay" ] || [ -z "$session" ]; then
+		echo "::error::live boot: overlay='${overlay:-none}' session='${session:-none}'" >&2
+		exit 1
+	fi
+	echo "live session: $session" | tee -a "$EV/live.log"
+
+	log "live: boot without tunaos.live; nothing of the live boot may persist"
+	esp_kargs remove | tee -a "$EV/live.log"
+	vm_start installed
+	local left
+	left="$(sshg 'ls /var/tmp/snapper-live-marker 2>/dev/null; id liveuser 2>/dev/null' || true)"
+	vm_stop
+	trap - EXIT
+	if [ -n "$left" ]; then
+		echo "::error::live boot wrote to the disk: $left" >&2
+		exit 1
+	fi
+	echo "live passed: RAM overlay, live session, nothing persisted" | tee -a "$EV/live.log"
 }
 
 "$@"

@@ -81,3 +81,29 @@ Options=mode=1777,strictatime,nosuid,nodev,size=50%%,nr_inodes=1m
 UNIT
 fi
 ln -sfnT ../tmp.mount "${unitdir}/local-fs.target.wants/tmp.mount"
+
+# Measured on flounder-sid:gnome and flounder-sid:tuna (image-installer run
+# 47052226564, systemd 263~rc1, adduser 3.161, accountsservice 26.27.3):
+#
+#   * GNOME Initial Setup showed "Failed to run adduser: Child process exited
+#     with code 71" and made no account. accounts-daemon.service runs with
+#     ProtectSystem=strict and lists no /run path in ReadWritePaths=. Under
+#     systemd 263 its /run is read-only, so adduser's lock file /run/adduser
+#     cannot open (`fatal: could not open lock file /run/adduser!`, exit 71,
+#     RET_LOCKFILE). With systemd 261 (a July flounder-sid image, podman
+#     repro) the same unit kept /run writable; flounder (trixie, systemd 257)
+#     passed in the same run.
+#   * With the lock writable, adduser exited 30: `Cannot open
+#     /var/lib/adduser/state.lock: Read-only file system`. adduser keeps a state
+#     file there, and the unit does not make it writable either.
+#
+# The tmpfiles line creates the lock file at boot (the bind mount needs an
+# existing path), and StateDirectory= creates /var/lib/adduser and makes it
+# writable, also on a bootc /var that the image does not seed.
+mkdir -p "${ROOT}/usr/lib/tmpfiles.d" "${unitdir}/accounts-daemon.service.d"
+printf 'f /run/adduser 0644 root root -\n' >"${ROOT}/usr/lib/tmpfiles.d/tunaos-adduser.conf"
+cat >"${unitdir}/accounts-daemon.service.d/50-tunaos-adduser.conf" <<'UNIT'
+[Service]
+ReadWritePaths=-/run/adduser
+StateDirectory=adduser
+UNIT

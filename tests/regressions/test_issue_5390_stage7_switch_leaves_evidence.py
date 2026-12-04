@@ -110,3 +110,25 @@ def test_a_switch_that_does_not_end_keeps_a_sample_per_poll_and_the_guest_state(
 def test_a_reference_with_a_quote_is_refused():
     with pytest.raises(DriverError):
         run_e2e.watched_bootc_switch(Guest(), "x'; reboot; '", budget=1)
+
+
+NET_DEV = """Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:   18323     214    0    0    0     0          0         0    18323     214    0    0    0     0       0          0
+enp0s2: 3445919458 2308790    0    0    0     0          0         0  5009978   82935    0    0    0     0       0          0
+"""
+
+
+def test_a_sample_counts_the_bytes_of_an_unpadded_interface(tmp_path):
+    # Run 47172222668 read rx_MiB=2 after 3.4 GB came in on enp0s2: the
+    # kernel pads only short interface names.
+    import subprocess
+
+    net = tmp_path / "dev"
+    net.write_text(NET_DEV)
+    log = tmp_path / "switch.log"
+    log.write_text("\x1b[32m INFO\x1b[0m Starting composefs garbage collection\n")
+    command = run_e2e.SWITCH_SAMPLE.replace("/proc/net/dev", str(net)).replace(run_e2e.SWITCH_LOG, str(log))
+    out = subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=True).stdout
+    assert "rx_MiB=3286 " in out
+    assert "\x1b" not in out and "Starting composefs garbage collection" in out

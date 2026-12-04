@@ -855,10 +855,13 @@ SERIAL_JOURNAL = (
 SWITCH_SAMPLE = (
     f"printf 'rc=%s boot=%s rx_MiB=%s repo_MiB=%s load=%s avail_MiB=%s last=%s\\n' "
     f'"$(cat {SWITCH_RC} 2>/dev/null)" "$(cut -c1-8 /proc/sys/kernel/random/boot_id)" '
-    "\"$(awk -F'[: ]+' '$2 !~ /^lo$/ && NR > 2 {s += $3} END {print int(s / 1048576)}' /proc/net/dev)\" "
+    # /proc/net/dev pads short interface names with spaces ("    lo:") and
+    # not long ones ("enp0s2:"): strip the padding before the split.
+    "\"$(awk 'NR > 2 {sub(/^ +/, \"\"); split($0, f, /[: ]+/); if (f[1] != \"lo\") s += f[2]} "
+    "END {print int(s / 1048576)}' /proc/net/dev)\" "
     '"$(du -sxm /sysroot/composefs 2>/dev/null | cut -f1)" "$(cut -d" " -f1-3 /proc/loadavg)" '
     "\"$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)\" "
-    f'"$(tail -c 300 {SWITCH_LOG} 2>/dev/null | tr -d "\\r" | tail -n 1)"'
+    f'"$(tail -n 1 {SWITCH_LOG} 2>/dev/null | sed \'s/\\x1b\\[[0-9;]*m//g\' | cut -c1-240)"'
 )
 SWITCH_DIAGNOSTICS = (
     f"echo '--- switch unit'; systemctl status {SWITCH_UNIT} --no-pager -l 2>&1 | head -n 20; "
@@ -874,7 +877,8 @@ SWITCH_DIAGNOSTICS = (
     "echo '--- kernel'; dmesg 2>&1 | grep -iE 'oom|blocked for more|hung_task|segfault|i/o error|ext4|erofs|overlay' | tail -n 30; "
     "echo '--- network'; ip -br addr 2>&1; cat /proc/net/dev; "
     "command -v curl >/dev/null && timeout 30 curl -s -o /dev/null -w 'ghcr.io %{http_code} in %{time_total}s\\n' https://ghcr.io/v2/; "
-    "echo '--- journal tail'; journalctl -b --no-pager -o short-monotonic -n 60 2>&1; true"
+    "echo '--- journal tail'; journalctl -b --no-pager -o short-monotonic -n 400 2>&1 "
+    "| grep -vE 'audit|xfwl4::core::cursor' | tail -n 40; true"
 )
 
 
@@ -893,7 +897,7 @@ def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, c
         raise DriverError(f"not an image reference: {target!r}")
     start = (
         f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
-        f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info "
+        f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
         f"-p StandardOutput=append:{SWITCH_LOG} -p StandardError=append:{SWITCH_LOG} "
         # No "$" here: systemd expands variables in the command of a unit.
         f"/bin/sh -c 'if bootc switch {target}; then echo 0; else echo 1; fi > {SWITCH_RC}'"
@@ -1549,7 +1553,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         record["switch-samples"] = switch["samples"]
         record["switch-output"] = switch["output"][-3000:]
         if "diagnostics" in switch:
-            record["switch-diagnostics"] = switch["diagnostics"][-12000:]
+            # The first sections (processes, wait channels) name a hang;
+            # keep the head (run 47172222668 cut them off from the tail).
+            record["switch-diagnostics"] = switch["diagnostics"][:16000]
         if switch["rc"] is None:
             raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
         if switch["rc"] != 0:
@@ -1595,6 +1601,19 @@ LOGIN_DIAGNOSTICS = (
     "echo '--- greeter logs'; ls /var/log/lightdm 2>&1; "
     "tail -n 40 /var/log/lightdm/lightdm.log /var/log/lightdm/seat0-greeter.log "
     "/var/log/lightdm/x-0-greeter.log /var/log/lightdm/seat0-greeter-session.log 2>&1; "
+    # lightdm rotates its logs to *.old when it restarts. After a failed login
+    # systemd restarts lightdm.service, so the log of the failed session is the
+    # .old one (bonito:xfce run 47052226564 had only the new greeter's log).
+    "tail -n 80 /var/log/lightdm/lightdm.log.old /var/log/lightdm/seat0-greeter.log.old "
+    "/var/log/lightdm/x-0.log.old 2>&1; "
+    # A hostname change after X started breaks the X authority of the session
+    # (bonito:xfce run 47052226564: bonito became ip-10-0-2-15.ec2.internal).
+    "echo '--- hostname'; hostnamectl 2>&1 | head -n 4; "
+    "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'hostname|hostnamed' | tail -n 20; "
+    # accounts-daemon logs the adduser and useradd it runs (flounder-sid run
+    # 47052226564: "Failed to run adduser: Child process exited with code 71").
+    "echo '--- accounts-daemon'; "
+    "journalctl -b --no-pager -o short-monotonic -u accounts-daemon 2>&1 | tail -n 40; "
     "echo '--- auth'; "
     "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'pam_|unix_chkpwd|accounts-daemon|lightdm.*(auth|login|session)|authentication' | tail -n 40; "
     "echo '--- selinux'; getenforce 2>&1; ausearch -m avc,user_avc -ts boot 2>&1 | tail -n 20; "

@@ -214,6 +214,8 @@ check_hostname() {
 		# No installer ran (the Gate boots the image's qcow2), so NetworkManager
 		# named the host from the network: bonito:kde became
 		# ip-10-0-2-15.us-west-2.compute.internal from the runner's reverse DNS.
+		# Images with system_files' NetworkManager hostname-mode=none (#5397)
+		# do not take this branch; images built before it still can.
 		record hostname pass "hostname=${now} (transient, set from the network; DEFAULT_HOSTNAME=${default:-unset}, no /etc/hostname)"
 	else
 		record hostname fail "hostname '${now}' is neither DEFAULT_HOSTNAME=${default:-unset} nor /etc/hostname=${static:-unset}"

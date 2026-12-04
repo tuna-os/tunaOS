@@ -99,12 +99,18 @@ jobs:
           VARIANT: gate
         run: snapper/ci.sh lifecycle
 
+      - name: Live boot (the installer medium's tunaos.live)
+        timeout-minutes: 40
+        env:
+          VARIANT: gate
+        run: snapper/ci.sh live
+
       - name: Build the release image (not pushed)
         env:
           VARIANT: release
         run: |
           set -euo pipefail
-          rm -f work/disk.raw
+          rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
 
       - name: Upload the boot evidence
@@ -177,12 +183,18 @@ jobs:
           VARIANT: gate
         run: snapper/ci.sh lifecycle
 
+      - name: Live boot (the installer medium's tunaos.live)
+        timeout-minutes: 40
+        env:
+          VARIANT: gate
+        run: snapper/ci.sh live
+
       - name: Build the release image
         env:
           VARIANT: release
         run: |
           set -euo pipefail
-          rm -f work/disk.raw
+          rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
 
       - uses: sigstore/cosign-installer@v4.1.3
