@@ -4385,6 +4385,10 @@ required = [
   "patterns-kde-kde",
   "patterns-kde-kde_plasma",
   "sddm",
+  # openSUSE's SDDM runs its greeter on X11, and zypper runs with
+  # --no-recommends, so Xorg came without an input driver: the greeter was
+  # drawn, but no key reached it (tunaOS#5409, run 47227748687).
+  "xf86-input-libinput",
   "dolphin",
   "konsole",
   "kate",
