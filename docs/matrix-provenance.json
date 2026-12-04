@@ -6813,7 +6813,7 @@
   }
  },
  "snapshot": {
-  "board_sha256": "89a9fd4fc4654f1dd9cfbda33e17fe6063664bf7779cf600245a58a133140e64",
+  "board_sha256": "275b62b3b62a4b28e640b228fe405f70a050941cda35477ae1c7258e2afacad6",
   "provenance_sha256": "f49925010b88d31833f2b402af66467b40042bdbae86721330d35def43b5fe3d",
   "schema_version": 1
  },

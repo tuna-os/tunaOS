@@ -86,7 +86,7 @@ The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` s
 | **marlin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44508782994#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44508782994#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44352133874#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44352133874#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44508782994#artifacts) |
 | **sailfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44151549827#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44151549827#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44352133874#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44352133874#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44151549827#artifacts) |
 | **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44380428743#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44380428743#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44352133874#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44352133874#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44380428743#artifacts) |
-| **stingray** | ⬜ | ⬜ | — | — | ⬜ |
+| **stingray** | ⬜ | ⬜ | ⬜ | — | ⬜ |
 | **wahoo** | ❌ | ❌ | ❌ | — | — |
 | **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44367229392#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44367229392#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44352133874#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44352133874#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/44367229392#artifacts) |
 
@@ -113,7 +113,7 @@ Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package
 | **marlin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **sailfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **stingray** | ⬜ | ⬜ | — | — | ⬜ |
+| **stingray** | ⬜ | ⬜ | ⬜ | — | ⬜ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
@@ -136,7 +136,7 @@ Green criterion 7 (`parity`), first cadence: `package-parity.yml` runs `scripts/
 | **marlin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **sailfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **stingray** | ⬜ | ⬜ | — | — | ⬜ |
+| **stingray** | ⬜ | ⬜ | ⬜ | — | ⬜ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
@@ -160,7 +160,7 @@ The denominator is the amd64 graphical image set that `luks-e2e.yml` schedules: 
 | **marlin** | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **sailfin** | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **skipjack** | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **stingray** | ⬜ | ⬜ | — | — | ⬜ |
+| **stingray** | ⬜ | ⬜ | ⬜ | — | ⬜ |
 | **wahoo** | ❌ | ❌ | ❌ | — | — |
 | **yellowfin** | ❌ | ❌ | ❌ | ❌ | ❌ |
 
@@ -189,7 +189,7 @@ The sweep pulls the **published** image and runs the contract script against it 
 | **marlin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **sailfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **stingray** | ⬜ | ⬜ | — | — | ⬜ |
+| **stingray** | ⬜ | ⬜ | ⬜ | — | ⬜ |
 | **wahoo** | ❌ | ❌ | ❌ | — | — |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
@@ -217,7 +217,7 @@ Checks image metadata, `bootc install print-configuration`, and the configured d
 | **marlin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **sailfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **stingray** | ⬜ | ⬜ | — | — | ⬜ |
+| **stingray** | ⬜ | ⬜ | ⬜ | — | ⬜ |
 | **wahoo** | ❌ | ❌ | ❌ | — | — |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
@@ -242,7 +242,7 @@ The Gate boots each image and reads the brand verdict from its serial console. T
 | **marlin** | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44508782994#artifacts) | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44508782994#artifacts) | ⬜ | ⬜ | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44508782994#artifacts) |
 | **sailfin** | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44151549827#artifacts) | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44151549827#artifacts) | ⬜ | ⬜ | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44151549827#artifacts) |
 | **skipjack** | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44380428743#artifacts) | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44380428743#artifacts) | ⬜ | ⬜ | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44380428743#artifacts) |
-| **stingray** | ⬜ | ⬜ | — | — | ⬜ |
+| **stingray** | ⬜ | ⬜ | ⬜ | — | ⬜ |
 | **wahoo** | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/36047128286#artifacts) | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/36047128286#artifacts) | ⬜ | — | — |
 | **yellowfin** | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44367229392#artifacts) | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44367229392#artifacts) | ⬜ | ⬜ | [⬜](https://github.com/tuna-os/tunaOS/actions/runs/44367229392#artifacts) |
 
