@@ -8,7 +8,8 @@
 # another. Each boot must reach the serial getty's banner in
 # `stallAfter` seconds. When a boot stalls, the test collects:
 #   - the vCPU state from the QEMU monitor (is the guest running or idle),
-#   - sysrq w, t and l task dumps (the image runs with sysrq_always_enabled),
+#   - sysrq w, t and l task dumps (printed only by the debug arm, which has
+#     sysrq_always_enabled and ignore_loglevel),
 #   - whether a key on the serial console, then a key on the keyboard, lets
 #     the boot go on. systemd#35499 reports boots that stop at switch-root
 #     and continue on a key press.

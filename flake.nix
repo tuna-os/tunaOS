@@ -253,30 +253,36 @@
           umoci gc --layout $out
         '';
 
-      # The boot-loop arms (#5488): the base image with extra kernel
-      # parameters, booted many times by tests/boot-loop.nix. Every arm gets
-      # the debug parameters; each arm adds its own. Not published.
-      bootLoopDebug = [
-        "sysrq_always_enabled"
-        # NixOS adds its own loglevel=4 (boot.consoleLogLevel), which can win
-        # over a loglevel= here and hid the sysrq dumps (run 47509716712).
-        "ignore_loglevel"
-        "printk.devkmsg=on"
-      ];
+      # The boot-loop arms (#5488): the base image, changed by a module, and
+      # booted many times by tests/boot-loop.nix. Not published.
+      #   plain      the base image as CI publishes it.
+      #   unpatched  plain with nixpkgs' plymouth, without
+      #              patches/plymouth-nonblocking-input-read.patch.
+      #   debug      plain with sysrq and every kernel message on the
+      #              console, for task dumps of a stall.
       bootLoopArms = {
-        baseline = [ ];
-        # Plymouth stays off the serial console.
-        plymouth-no-serial = [ "plymouth.ignore-serial-consoles" ];
-        # No plymouth at all.
-        plymouth-off = [ "plymouth.enable=0" ];
+        plain = { };
+        unpatched =
+          { config, lib, ... }:
+          {
+            boot.plymouth.package = lib.mkForce (
+              pkgs.plymouth.override { systemd = config.boot.initrd.systemd.package; }
+            );
+          };
+        debug = {
+          boot.kernelParams = [
+            "sysrq_always_enabled"
+            # NixOS adds its own loglevel=4 (boot.consoleLogLevel), which can
+            # win over a loglevel= here and hid the sysrq dumps (run
+            # 47509716712).
+            "ignore_loglevel"
+            "printk.devkmsg=on"
+          ];
+        };
       };
       bootLoopImage =
         arm:
-        imageOf "base-loop-${arm}" (
-          (mkSystem "base").extendModules {
-            modules = [ { boot.kernelParams = bootLoopDebug ++ bootLoopArms.${arm}; } ];
-          }
-        );
+        imageOf "base-loop-${arm}" ((mkSystem "base").extendModules { modules = [ bootLoopArms.${arm} ]; });
 
       mkSystem = mkSystemWith brand;
       mkSystemWith =

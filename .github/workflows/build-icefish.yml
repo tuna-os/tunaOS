@@ -59,6 +59,10 @@ on:
         description: "Run only the boot-loop repro of #5488 (base image booted many times per arm); never publishes"
         type: boolean
         default: false
+      boot_loop_arms:
+        description: "Boot-loop arms, a JSON list (flake.nix bootLoopArms: plain, unpatched, debug)"
+        type: string
+        default: '["plain", "unpatched"]'
 
 permissions:
   contents: read
@@ -289,8 +293,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [baseline, plymouth-no-serial, plymouth-off]
-        shard: [1, 2, 3]
+        arm: ${{ fromJSON(inputs.boot_loop_arms || '["plain"]') }}
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
