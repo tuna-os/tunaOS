@@ -1329,7 +1329,12 @@ fi
 # installed-system TAP checks (e2e-runtime-checks.sh) get their own unit, which
 # runs only under the E2E harness (install-e2e-runtime-checks.sh, tunaOS#5193);
 # scripts/iso-e2e.sh harvests their markers from the serial console.
-if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == tuna ]]; then
+# Every desktop verify-desktop-experience.sh accepts belongs here. pantheon was
+# missing: configure-desktop-runtime.sh gave gurnard its unit, but marlin's
+# pantheon takes this path, so marlin:pantheon booted to its greeter with no
+# contract unit and the Gate waited 15 minutes for a marker nothing would
+# print (run 47480398880; tests/test_every_contract_desktop_gets_its_unit.py).
+if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == pantheon || "${_TD_DESKTOP}" == tuna ]]; then
 	# Compile dconf databases now so verify-desktop-experience.sh doesn't
 	# fail on uncompiled keyfiles. dconf-update.service handles this at
 	# first boot and 40-services.sh runs `dconf update` in the base stage,
