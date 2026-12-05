@@ -99,3 +99,14 @@ jobs:
           # --annotations renders each one inline on the pull request.
           node .ste-linter/.github/actions/ste-lint/ste-lint.mjs \
             --changed-only --base "origin/${BASE_REF}" --max 0 --annotations
+
+      # Relative links and backticked repo paths in the changed Markdown must
+      # resolve (tests/test_doc_references.py, #4738). Unit Tests skips a
+      # Markdown-only PR, so this job is where that check can run on one.
+      - name: Install pytest for the doc-reference check
+        run: python3 -m pip install --user pytest
+
+      - name: Doc references resolve
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 tests/test_doc_references.py --base "origin/${BASE_REF}"
