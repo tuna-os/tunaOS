@@ -54,6 +54,7 @@ After=graphical-session.target
 
 [Service]
 Environment=LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib
+ExecStartPre=-/usr/libexec/snapper-live-settings
 ExecStart=/bin/sh -c 'export WAYLAND_DISPLAY="\$\${WAYLAND_DISPLAY:-wayland-0}"; exec ${exec_line}'
 Restart=on-failure
 RestartSec=5
@@ -61,6 +62,34 @@ RestartSec=5
 [Install]
 WantedBy=graphical-session.target
 UNIT
+	# The live user's GSettings, as installer-medium/frontends/gnome/live-settings
+	# sets them on other images. That hook compiles a dconf database with the
+	# host dconf, which Snapper lacks, so the session kept its defaults: the
+	# screen blanked after 300 s and the e2e saw "Display output is not
+	# active" (run 47505236457). Here gsettings (dconf backend, in this
+	# payload) writes through the running session's dconf-service instead.
+	install -d "${OUT}/usr/libexec"
+	cat >"${OUT}/usr/libexec/snapper-live-settings" <<'SETTINGS'
+#!/bin/sh
+# Snapper live session: no blank screen, no suspend, no lock (snapper/medium-payload.sh).
+export GSETTINGS_BACKEND=dconf
+rc=0
+while read -r schema key value; do
+	if gsettings set "$schema" "$key" "$value"; then
+		echo "snapper-live-settings: $schema $key = $(gsettings get "$schema" "$key")"
+	else
+		echo "snapper-live-settings: could not set $schema $key" >&2
+		rc=1
+	fi
+done <<'KEYS'
+org.gnome.desktop.session idle-delay uint32 0
+org.gnome.desktop.screensaver lock-enabled false
+org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
+org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type 'nothing'
+KEYS
+exit "$rc"
+SETTINGS
+	chmod 0755 "${OUT}/usr/libexec/snapper-live-settings"
 	ln -sf ../snapper-live-installer.service \
 		"${OUT}/usr/lib/systemd/user/graphical-session.target.wants/snapper-live-installer.service"
 	mv "${auto}" "${OUT}/usr/share/medium-live/org.tunaos.installer-live.desktop"
