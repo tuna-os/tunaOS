@@ -184,3 +184,40 @@ with_pin() {
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"adds remote 'flatpark'"* ]]
 }
+
+# tunaOS#5266: a remote must require a publisher signature. Report-only until
+# the signing key exists; TUNAOS_FLATPAK_SIGNATURE_MODE=enforce makes it fail.
+@test "unsigned remotes are reported and the check still passes by default" {
+	apply_unit_policy
+	run "${CHECK}"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"remote 'tuna-os' (oci+https://tunaos.org/flatpak) has no GPGKey and SignatureLookaside"* ]]
+	[[ "$output" == *"remote 'flathub'"*"has no GPGKey"* ]]
+}
+
+@test "in enforce mode an unsigned oci remote fails the check" {
+	apply_unit_policy
+	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"remote 'tuna-os'"*"no GPGKey and SignatureLookaside"* ]]
+	[[ "$output" == *TUNAOS_FLATPAK_REMOTES_FAIL* ]]
+}
+
+@test "in enforce mode an oci remote with a key but no lookaside fails" {
+	apply_unit_policy
+	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
+	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"remote 'tuna-os'"*"has no SignatureLookaside"* ]]
+	[[ "$output" != *"remote 'flathub'"* ]]
+}
+
+@test "in enforce mode remotes with a key (and a lookaside for oci) pass" {
+	apply_unit_policy
+	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
+	printf 'GPGKey=AAAA\nSignatureLookaside=https://tunaos.org/flatpak/sigstore\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
+	[ "$status" -eq 0 ]
+	[[ "$output" != *WARN* ]]
+}
