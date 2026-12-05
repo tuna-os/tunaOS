@@ -136,6 +136,8 @@ def _override_manifest_name(variant_id: str, os_sec: str, base_flavor: str) -> s
     """Name of the distro-specific override manifest install-desktop.sh prefers, if any."""
     if os_sec == "pacman":
         return f"{base_flavor}-arch.yaml"
+    if os_sec == "apk":
+        return f"{base_flavor}-wolfi.yaml"
     if os_sec == "apt" and variant_id in ("flounder", "flounder-sid"):
         return f"{base_flavor}-debian.yaml"
     return None
@@ -147,6 +149,7 @@ def _override_manifest_name(variant_id: str, os_sec: str, base_flavor: str) -> s
 # `.packages.<os>.packages[]`.
 _SECTION_SHAPES: dict[str, tuple[type, ...]] = {
     "pacman": (list,),
+    "apk": (list,),
     "emerge": (list, dict),
     "apt": (list, dict),
     "zypper": (list, dict),

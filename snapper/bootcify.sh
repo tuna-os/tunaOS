@@ -251,6 +251,7 @@ mkdir -p /usr/lib/medium-live
 printf '%s\n' "$DESKTOP" >/usr/lib/medium-live/desktop
 grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/system/medium-live-setup.service
 command -v python3
+command -v bootctl
 # The frontend's GTK data (medium payload): compiled schemas and loader caches.
 if command -v glib-compile-schemas >/dev/null; then
 	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib glib-compile-schemas /usr/share/glib-2.0/schemas
@@ -289,6 +290,9 @@ if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
 		exit 1
 	fi
 	ls -la /usr/libexec/fishermand
+	# The e2e's guest AT-SPI script imports Atspi with this environment.
+	env $(cat /usr/share/medium-live/guest-python.env) python3 -c \
+		'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi; print("guest python: Atspi typelib loads")'
 fi
 
 # ── Units ────────────────────────────────────────────────────────────────────
