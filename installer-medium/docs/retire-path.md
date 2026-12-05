@@ -93,9 +93,12 @@ commit as `tunaos_ref`, and the registry path for the installer image.
 
 The baseline for stage 6 is the digest of the `installer_tag` image. Stage 7
 switches to the `candidate` digest of the caller. With no `candidate`, it
-switches to the newest `nightly-YYYYMMDD` tag that is not the baseline
-(`scripts/installer-e2e/sibling_candidate.py`, #5378). With no such tag, it
-stays a marker.
+switches to a `nightly-YYYYMMDD` tag that is newer than the baseline, or else
+to the baseline digest itself (`scripts/installer-e2e/sibling_candidate.py`,
+#5378). The installed system boots the medium's own build of the baseline, so
+that is a real switch. It never switches to an older nightly: that is a bootc
+downgrade, and brussels:xfce stopped in emergency mode after one (run
+47394151031).
 
 The cell has `secure_boot = "tunaos-key"`. The step that stages shim and the
 key bundle on the medium is in tuna-os/tunaOS#4958. The harness has no Secure
