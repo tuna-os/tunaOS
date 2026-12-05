@@ -2809,6 +2809,12 @@
    "unverified": "image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404"
   },
   {
+   "cell": "wolffish:xfce",
+   "image": "ghcr.io/tuna-os/wolffish:xfce",
+   "read": "2026-12-05",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404"
+  },
+  {
    "cell": "yellowfin:cosmic",
    "image": "ghcr.io/tuna-os/yellowfin:cosmic",
    "read": "2026-11-25",

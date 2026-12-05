@@ -775,8 +775,17 @@ fi
 # A plain list, like pacman. Containerfile.wolfi adds the wolfi-packages
 # repository and its key before this runs. The display manager is enabled by
 # the shared block below.
+#
+# The section is a plain list, or a map with .packages and .display_manager
+# when the desktop's own display manager is not the profile's: wolffish:xfce
+# runs greetd while the xfce profile names gdm (tunaOS#5352). Branch on the node
+# kind, as the zypper path does.
 if [[ "${_TD_OS}" == "apk" ]]; then
-	readarray -t _TD_PKGS < <($YQ -r ".packages.apk[]" "${_TD_MANIFEST}" 2>/dev/null || true)
+	if [[ "$($YQ -r '.packages.apk | type' "${_TD_MANIFEST}" 2>/dev/null)" == "!!map" ]]; then
+		readarray -t _TD_PKGS < <($YQ -r '.packages.apk.packages[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	else
+		readarray -t _TD_PKGS < <($YQ -r '.packages.apk[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	fi
 	# Same guard as the pacman path (tunaOS#858): no list is a broken
 	# manifest, not an image with no desktop in it.
 	if ((${#_TD_PKGS[@]} == 0)); then
