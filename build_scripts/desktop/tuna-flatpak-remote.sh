@@ -43,13 +43,13 @@ else
 	echo "No [flatpak_preinstall] remote_url in tunaos.toml; not registering the tuna-os remote"
 fi
 
-# Flathub: skip the download when 26-packages-post.sh already baked it (rpm
-# and apt bases); fetch it on the bases that never run that script.
+# Flathub: 26-packages-post.sh already installs it on rpm and apt bases;
+# install the vendored descriptor on the bases that never run that script.
+# No download: dl.flathub.org served a redirect loop on 2026-12-04 (curl exit
+# 47, marlin nightly run 47260493206).
 if [[ ! -s /etc/flatpak/remotes.d/flathub.flatpakrepo ]]; then
-	curl --retry 3 --fail -sSL \
-		-o /etc/flatpak/remotes.d/flathub.flatpakrepo \
-		"https://dl.flathub.org/repo/flathub.flatpakrepo"
-	chmod 0644 /etc/flatpak/remotes.d/flathub.flatpakrepo
+	install -Dm0644 "$(dirname "${BASH_SOURCE[0]}")/../assets/flathub.flatpakrepo" \
+		/etc/flatpak/remotes.d/flathub.flatpakrepo
 fi
 
 # FlatPark: fetched fresh, then rewritten to carry only the key tunaos.toml

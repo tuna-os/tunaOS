@@ -442,7 +442,8 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
 # Add the Flathub remote (flatpak comes from 10-base-packages.sh).
 RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \
-  flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  --mount=type=bind,from=context,source=/,target=/run/context \
+  flatpak remote-add --if-not-exists --system flathub /run/context/build_scripts/assets/flathub.flatpakrepo
 
 # SHA_HEAD_SHORT changes on every commit — declared here (not in the early
 # ENV block) so per-commit values only rebuild from this layer down and the

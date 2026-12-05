@@ -307,10 +307,11 @@ in
     };
     # Flathub as a static remote, the way tunaOS ships its own remote
     # (/etc/flatpak/remotes.d). No first-boot download, so it works offline.
-    environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source = pkgs.fetchurl {
-      url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
-      sha256 = "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a";
-    };
+    # The descriptor is the repo's vendored copy (same bytes as the old
+    # fetchurl pin, sha256 3371dd25…), so a Flathub outage cannot fail the
+    # build (redirect loop on 2026-12-04, run 47344200167).
+    environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source =
+      ../../build_scripts/assets/flathub.flatpakrepo;
 
     virtualisation.podman.enable = true;
     # Homebrew's bottles expect an FHS dynamic loader.

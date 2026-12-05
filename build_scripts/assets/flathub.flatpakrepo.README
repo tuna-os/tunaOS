@@ -1,0 +1,6 @@
+flathub.flatpakrepo is Flathub's remote descriptor, vendored from
+https://dl.flathub.org/repo/flathub.flatpakrepo (Last-Modified 2018-01-12,
+sha256 3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a).
+Image builds install this copy instead of downloading it: on 2026-12-04 the URL
+answered with a redirect loop (curl exit 47) and failed the marlin nightly
+(run 47260493206) and the Icefish niri build (run 47344200167).
