@@ -1261,7 +1261,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             shot(f"unlock-typed-{int(typed_at[0]) % 100000}")
 
     # sshd answers before the session starts: wait for the stamp.
-    deadline = time.monotonic() + STAMP_TIMEOUT
+    deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
     while True:
         rc, stamp = ssh_run(
             args.ssh_port, args.ssh_key, STAMP_LOOKUP, timeout=60
@@ -3778,6 +3778,13 @@ def main(argv=None):
         choices=("none", "writeback", "unsafe"),
         default=None,
         help="QEMU cache mode for the target disk; unsafe skips flushes (disposable disks)",
+    )
+    parser.add_argument(
+        "--stamp-timeout",
+        type=int,
+        default=STAMP_TIMEOUT,
+        help="seconds after SSH answers to wait for the frontend's readiness stamp "
+        "(a cell's installer_medium live_ready_timeout)",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
