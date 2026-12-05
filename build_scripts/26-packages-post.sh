@@ -19,10 +19,8 @@ curl --retry 3 --fail -L \
 	"https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/JetBrainsMono.tar.xz" \
 	-o "$DOWNLOADS_DIR/JetBrainsMono.tar.xz"
 
-# Small assets are safe to batch in parallel.
-curl --retry 3 --fail -Z \
-	-o "$DOWNLOADS_DIR/bluefin.pdf" "https://github.com/ublue-os/bluefin-docs/releases/download/0.1/bluefin.pdf" \
-	-o "$DOWNLOADS_DIR/flathub.flatpakrepo" "https://dl.flathub.org/repo/flathub.flatpakrepo"
+curl --retry 3 --fail \
+	-o "$DOWNLOADS_DIR/bluefin.pdf" "https://github.com/ublue-os/bluefin-docs/releases/download/0.1/bluefin.pdf"
 
 # Install downloaded assets
 install -Dm0644 -t /usr/share/doc/bluefin/ "$DOWNLOADS_DIR/bluefin.pdf"
@@ -37,7 +35,10 @@ rm "$DOWNLOADS_DIR/JetBrainsMono.tar.xz"
 
 # Add Flathub by default
 mkdir -p /etc/flatpak/remotes.d
-install -m0644 "$DOWNLOADS_DIR/flathub.flatpakrepo" /etc/flatpak/remotes.d/flathub.flatpakrepo
+# The descriptor is vendored (build_scripts/assets/flathub.flatpakrepo, see
+# its README): dl.flathub.org answered with a redirect loop on 2026-12-04
+# (curl exit 47) and broke marlin's nightly and Icefish's niri build.
+install -m0644 "$(dirname "${BASH_SOURCE[0]}")/assets/flathub.flatpakrepo" /etc/flatpak/remotes.d/flathub.flatpakrepo
 
 # remora — local layering CLI. Lives in its own script so bases that cannot
 # run this one (Containerfile.opensuse skips the numbered scripts entirely —
