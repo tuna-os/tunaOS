@@ -258,7 +258,9 @@
       # the debug parameters; each arm adds its own. Not published.
       bootLoopDebug = [
         "sysrq_always_enabled"
-        "loglevel=7"
+        # NixOS adds its own loglevel=4 (boot.consoleLogLevel), which can win
+        # over a loglevel= here and hid the sysrq dumps (run 47509716712).
+        "ignore_loglevel"
         "printk.devkmsg=on"
       ];
       bootLoopArms = {

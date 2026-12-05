@@ -290,7 +290,7 @@ jobs:
       fail-fast: false
       matrix:
         arm: [baseline, plymouth-no-serial, plymouth-off]
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -324,6 +324,7 @@ jobs:
           mkdir -p evidence/loop
           export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
           install -d -m 0700 "$XDG_RUNTIME_DIR"
+          set -o pipefail
           rc=0
           ./loop-driver/bin/nixos-test-driver -o evidence/loop 2>&1 | tee evidence/loop/log.txt || rc=$?
           grep -a '=== boot-loop' evidence/loop/log.txt >> "$GITHUB_STEP_SUMMARY" || true
