@@ -156,6 +156,24 @@ Steps in order:
 7. `publish/chunk-publish.py`: chunks, compresses, and writes the OCI
    layout that `tacklebox write-medium` reads.
 
+8. `publish/make-bmap.sh`: runs `bmaptool create` on the finished medium and
+   uploads `medium.bmap` with the receipt. The map describes the image and
+   changes no byte of it. The job summary shows the sparse ratio (mapped
+   bytes over apparent size).
+
+### Write the medium to a USB drive with the block map
+
+Download `medium.bmap` from the `image-installer-<tag>-receipt` artifact. Put
+it next to the raw medium file, with the same name and a `.bmap` suffix, or
+name it:
+
+```bash
+sudo bmaptool copy --bmap medium.bmap medium.iso /dev/sdX
+```
+
+`bmaptool` writes only the mapped blocks and checks each range against the
+map. Plain `dd` still works and writes every block.
+
 `--dry-run` prints each step and touches nothing. The test suite drives it
 without root.
 
