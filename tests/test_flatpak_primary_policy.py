@@ -25,9 +25,9 @@ primary = module('tunaos_config')
 policy = module('flatpak_preinstall')
 builder = module('iso_builder_config')
 FLATHUB = [('io.github.kolunmi.Bazaar', 'stable'), ('org.mozilla.firefox', 'stable')]
-# The GTK Office Suite is on the tuna-os remote's master branch, on every desktop.
-SUITE = [('org.tunaos.letters', 'master'), ('org.tunaos.tables', 'master'), ('org.tunaos.decks', 'master')]
-COMPASS = ('org.tunaos.compass', 'master')
+# The GTK Office Suite is on FlatPark's stable branch, on every desktop.
+SUITE = [('org.tunaos.letters', 'stable'), ('org.tunaos.tables', 'stable'), ('org.tunaos.decks', 'stable')]
+COMPASS = ('org.tunaos.compass', 'stable')
 COMMON = FLATHUB + SUITE
 # Compass needs a Wayland session: the desktops whose images start X11 get none.
 WAYLAND = {'gnome', 'kde', 'cosmic', 'niri', 'tuna'}
@@ -44,35 +44,41 @@ def test_exact_previous_recipe_intent_and_no_editor_defaults():
     source = primary.load()
     for desktop in ['gnome', 'kde', 'cosmic', 'niri', 'xfce', 'tuna', 'pantheon', 'desktop']:
         assert [(app['id'], app['branch']) for app in policy.apps(source, desktop)] == expected_for(desktop)
-    # The builder installs from Flathub only: its defaults leave out the tuna-os apps.
+    # The builder installs from Flathub only: its defaults leave out the FlatPark apps.
     for desktop in builder.project(source)['desktops']:
         flathub = [app for app, _ in FLATHUB] + (['com.mattjakeman.ExtensionManager'] if desktop['id'] == 'gnome' else [])
         assert desktop['default_flatpaks'] == flathub
     assert all('default_flatpaks' not in item for item in source['iso_builder']['desktops'])
 
 
-def test_every_suite_and_compass_app_is_declared_from_the_tuna_os_remote():
+def test_every_suite_and_compass_app_is_declared_from_flatpark_and_no_tuna_os_remote():
     source = primary.load()
-    declared = {app['id']: app['remote'] for app in policy.apps(source, 'gnome')}
-    for app, _ in SUITE + [COMPASS]:
-        assert declared[app] == 'tuna-os'
-    assert declared['org.mozilla.firefox'] == 'flathub'
-    assert source['flatpak_preinstall']['remote_url']
+    for desktop in ['gnome', 'kde', 'xfce', 'tuna']:
+        declared = {app['id']: app['remote'] for app in policy.apps(source, desktop)}
+        assert 'tuna-os' not in declared.values()
+        for app, _ in SUITE + ([COMPASS] if desktop in WAYLAND else []):
+            assert declared[app] == 'flatpark'
+        assert declared['org.mozilla.firefox'] == 'flathub'
+    assert source['flatpak_preinstall']['remote_url'] == ''
 
 
-def test_tuna_os_apps_need_a_remote_and_a_branch_it_publishes():
+def test_remote_apps_need_their_remote_and_a_branch_it_publishes():
     source = primary.load()
-    source['flatpak_preinstall']['remote_url'] = ''
+    del source['flatpak_remotes']
     with pytest.raises(primary.ConfigError):
         primary.validate(source)
-    for remote, branch in [('flathub', 'master'), ('tuna-os', 'beta'), ('elsewhere', 'stable')]:
+    source = primary.load()
+    source['flatpak_preinstall']['common'][2].update(remote='tuna-os', branch='master')
+    with pytest.raises(primary.ConfigError):
+        primary.validate(source)
+    source['flatpak_preinstall']['remote_url'] = 'https://acme.example/flatpak/acme.flatpakrepo'
+    primary.validate(source)
+    for remote, branch in [('flathub', 'master'), ('flatpark', 'master'), ('tuna-os', 'beta'), ('elsewhere', 'stable')]:
         source = primary.load()
+        source['flatpak_preinstall']['remote_url'] = 'https://acme.example/flatpak/acme.flatpakrepo'
         source['flatpak_preinstall']['common'][2].update(remote=remote, branch=branch)
         with pytest.raises(primary.ConfigError):
             primary.validate(source)
-    source = primary.load()
-    source['flatpak_preinstall']['common'][2].update(branch='stable')
-    primary.validate(source)
 
 
 def test_generated_policy_and_browser_artifacts_are_exact():

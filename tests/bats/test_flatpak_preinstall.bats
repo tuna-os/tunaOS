@@ -44,7 +44,7 @@ run_script() {
   grep -q '^\[Flatpak Preinstall com.mattjakeman.ExtensionManager\]' "${PRE_DIR}/tunaos-gnome.preinstall"
 }
 
-@test "declares the GTK Office Suite from the tuna-os remote on every desktop" {
+@test "declares the GTK Office Suite from FlatPark on every desktop" {
   touch "${UNIT_DIR}/flatpak-preinstall.service"
   for desktop in gnome kde xfce pantheon; do
     PATH="${BATS_TEST_TMPDIR}/bin:$PATH" \
@@ -55,7 +55,7 @@ run_script() {
     [ "$status" -eq 0 ]
     for app in letters tables decks; do
       # No Remote= key exists: the branch is how the ref is found on the remote.
-      grep -A1 "^\[Flatpak Preinstall org.tunaos.${app}\]" "${PRE_DIR}/${desktop}/tunaos-${desktop}.preinstall" | grep -qx 'Branch=master'
+      grep -A1 "^\[Flatpak Preinstall org.tunaos.${app}\]" "${PRE_DIR}/${desktop}/tunaos-${desktop}.preinstall" | grep -qx 'Branch=stable'
     done
   done
 }
@@ -81,7 +81,7 @@ run_script() {
   run_script
   [ "$status" -eq 0 ]
   policy="${PRE_DIR}/../tunaos-preinstall-policy.tsv"
-  grep -qP '^\*\torg\.tunaos\.letters\tmaster\ttuna-os$' "$policy"
+  grep -qP '^\*\torg\.tunaos\.letters\tstable\tflatpark$' "$policy"
   grep -qP '^\*\torg\.mozilla\.firefox\tstable\tflathub$' "$policy"
 }
 

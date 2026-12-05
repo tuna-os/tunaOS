@@ -6,7 +6,8 @@
 # into live ISOs at ISO-build time (live-iso/common/src/customize-live.sh via
 # tacklebox live_customize) — installed systems don't ship an OS installer.
 #
-# Remotes (tuna-os, flathub, and flatpark when pinned), and the second closes a real gap. Flathub used to be baked
+# Remotes: flathub, flatpark when pinned, and a project's own tuna-os remote
+# when [flatpak_preinstall] remote_url is set (TunaOS sets none). Flathub closes a real gap. Flathub used to be baked
 # only by 26-packages-post.sh, which the marlin (Containerfile.arch), guppy
 # (Containerfile.gentoo) and sailfin (Containerfile.opensuse) builds never
 # run — so those installed systems had only the tuna-os remote, no Flathub,
@@ -40,6 +41,10 @@ if [[ -n "${tuna_remote_url}" ]]; then
 		"${tuna_remote_url}"
 	chmod 0644 /etc/flatpak/remotes.d/tuna-os.flatpakrepo
 else
+	# A layer built on an image that still carries the drop-in (an overlay
+	# on an older desktop image) must not keep it: verify-flatpak-remotes.sh
+	# below fails on a remote outside the configured set.
+	rm -f /etc/flatpak/remotes.d/tuna-os.flatpakrepo
 	echo "No [flatpak_preinstall] remote_url in tunaos.toml; not registering the tuna-os remote"
 fi
 

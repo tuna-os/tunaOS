@@ -168,7 +168,7 @@ xfce) INSTALLER_APP="org.tunaos.InstallerXfce" ;;
 pantheon) INSTALLER_APP="org.bootcinstaller.Installer" ;;
 # gnome has no TunaOS-branded frontend fork; ship upstream bootc-installer
 # directly, fetched the same way projectbluefin/dakota-iso does it (see
-# install-flatpaks.sh there) rather than from the tuna-os Flatpak remote.
+# install-flatpaks.sh there). No installer comes from a Flatpak remote.
 gnome) INSTALLER_APP="org.bootcinstaller.Installer" ;;
 *)
 	echo "ERROR: customize-live: no installer app mapped for desktop '${DESKTOP}'" >&2
@@ -182,7 +182,7 @@ esac
 # id and revision into OCI labels from the same values).
 INSTALLER_ARCH="$(installer_flatpak_arch_for_arch "${TUNA_INSTALLER_ARCH:-$(uname -m)}")"
 INSTALLER_REVISION="${TUNA_INSTALLER_REVISION:-unknown}"
-INSTALLER_BUNDLE_SHA256="remote"
+INSTALLER_BUNDLE_SHA256="unknown"
 
 # Test hook: report detection and stop before the desktop adapter and remaining
 # live-system setup. The live-media markers above are already part of the
@@ -873,9 +873,9 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 		update-ca-certificates || echo "WARN: could not regenerate CA bundle"
 	fi
 
-	# The installer apps (tuna-os-hosted and upstream bootc-installer alike)
-	# declare a GNOME/Freedesktop runtime dependency that isn't published on
-	# the tuna-os remote itself — only the apps are. `flatpak install`
+	# The installer apps (the TunaOS frontends and upstream bootc-installer
+	# alike) declare a GNOME/KDE/Freedesktop runtime dependency that the local
+	# installer repository does not carry — only the apps. `flatpak install`
 	# resolves missing runtime refs from any configured remote, so add
 	# flathub here too; without it, install fails with "requires the
 	# runtime org.gnome.Platform/... which was not found".
@@ -885,7 +885,7 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 	# .flatpakrepo — it needs no network. Only fall back to fetching from
 	# dl.flathub.org, and never hard-fail the whole ISO build if flathub is
 	# unreachable at build time (e.g. IPv6-only egress on a build host):
-	# runtime resolution still has the tuna-os remote + the baked remotes.d.
+	# runtime resolution still has the baked remotes.d.
 	if [ -f /etc/flatpak/remotes.d/flathub.flatpakrepo ]; then
 		flatpak remote-add --system --if-not-exists flathub \
 			/etc/flatpak/remotes.d/flathub.flatpakrepo || true
@@ -984,16 +984,14 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 			# published on that remote. Bounded, and per-remote so the answer
 			# says WHICH remote was asked.
 			echo "-- is the required runtime on each remote? --"
-			for _remote in flathub tuna-os; do
-				for _rt in org.gnome.Platform//50 org.gnome.Platform//49; do
-					printf "     %-10s %-28s " "${_remote}" "${_rt}"
-					if timeout 60 flatpak remote-info --system "${_remote}" "${_rt}" \
-						>/dev/null 2>&1; then
-						echo "PRESENT"
-					else
-						echo "absent (or remote unreachable)"
-					fi
-				done
+			for _rt in org.gnome.Platform//50 org.gnome.Platform//49; do
+				printf "     %-10s %-28s " flathub "${_rt}"
+				if timeout 60 flatpak remote-info --system flathub "${_rt}" \
+					>/dev/null 2>&1; then
+					echo "PRESENT"
+				else
+					echo "absent (or remote unreachable)"
+				fi
 			done
 			echo "-- what the app asks for --"
 			timeout 60 flatpak remote-info --system installer-local "${INSTALLER_APP}" 2>&1 |
@@ -1006,64 +1004,70 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 		flatpak remote-delete --system --force installer-local || true
 		rm -rf "${INSTALLER_LOCAL_REPO}"
 
-		# A container-build install (no flatpak-system-helper daemon) creates
-		# the deployment directory but omits the 'active' symlink inside the
-		# branch directory, leaving the app unreachable to flatpak run/list.
-		# Reproduce the symlink a normal installation would create.
-		# INSTALLER_ARCH follows the explicit target platform when the overlay
-		# workflow sets one, and the host architecture for direct ISO builds.
-		# Using x86_64 here made the aarch64 active-symlink repair a no-op.
-		_app_arch_dir="/var/lib/flatpak/app/${INSTALLER_APP}/${INSTALLER_ARCH}"
-		for _branch_dir in "${_app_arch_dir}"/*/; do
-			_branch_dir="${_branch_dir%/}"
-			[[ -d "${_branch_dir}" ]] || continue
-			if [[ ! -L "${_branch_dir}/active" ]]; then
-				_hash=$(find "${_branch_dir}" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | head -1)
-				if [[ -n "${_hash}" ]]; then
-					ln -sfn "${_hash}" "${_branch_dir}/active"
-					echo "Created active symlink: ${_branch_dir}/active → ${_hash}"
-				fi
-			fi
-		done
 	else
-		# The image already ships the tuna-os remote via /etc/flatpak/remotes.d/
-		# (build_scripts/desktop/tuna-flatpak-remote.sh) — prefer that
-		# locally-baked file (no network) and don't hard-fail the build on a
-		# transient tunaos.org miss, mirroring the flathub handling above.
-		if [ -f /etc/flatpak/remotes.d/tuna-os.flatpakrepo ]; then
-			flatpak remote-add --system --if-not-exists tuna-os \
-				/etc/flatpak/remotes.d/tuna-os.flatpakrepo || true
-		elif [ -n "${TUNAOS_FLATPAK_REMOTE_URL:-}" ]; then
-			# [flatpak_preinstall] remote_url in tunaos.toml, via identity-config.env.
-			timeout 120 flatpak remote-add --system --if-not-exists tuna-os \
-				"${TUNAOS_FLATPAK_REMOTE_URL}" ||
-				echo "WARN: could not add tuna-os remote (network?); continuing"
+		# KDE, Niri, COSMIC and XFCE: the installer is built into the medium
+		# from the Flatpak OCI image tuna-os/installer publishes, fetched from
+		# GHCR by the manifest digest reviewed in image-versions.yaml
+		# (installer_image_digest, tunaOS#4754) and checked blob by blob. No
+		# Flatpak remote is used: TunaOS uses no tuna-os remote.
+		INSTALLER_LOCAL_REPO="/tmp/installer-local-repo"
+		INSTALLER_OCI_DIR="/tmp/installer-oci"
+		# flatpak build-import-bundle needs an existing repository. Not every
+		# desktop image ships the ostree CLI, so the archive repository is
+		# laid out by hand when it is missing (the layout `ostree init` writes).
+		init_archive_repo() {
+			if command -v ostree >/dev/null 2>&1; then
+				ostree init --repo="$1" --mode=archive-z2
+				return
+			fi
+			mkdir -p "$1"/{objects,refs/heads,refs/remotes,refs/mirrors,tmp,state,extensions}
+			printf '[core]\nrepo_version=1\nmode=archive-z2\n' >"$1/config"
+		}
+		# timeout: a stalled fetch looks like progress in the build log,
+		# because tacklebox does not surface customize output (grouper:cosmic
+		# sat in [customize] for 3h52m, run 31144135208). Fatal on release
+		# media; dev/E2E media (.enable-sshd) only warn, because the harness
+		# installs fisherman via FISHERMAN_OVERRIDE.
+		if timeout 900 "${SCRIPT_DIR}/fetch-installer-image.sh" \
+			"${SCRIPT_DIR}/image-versions.yaml" "${INSTALLER_APP}" "${INSTALLER_OCI_DIR}" "${INSTALLER_ARCH}" &&
+			init_archive_repo "${INSTALLER_LOCAL_REPO}" &&
+			flatpak build-import-bundle --oci "${INSTALLER_LOCAL_REPO}" "${INSTALLER_OCI_DIR}"; then
+			# Receipt: the reviewed manifest digest names the imported bytes.
+			INSTALLER_BUNDLE_SHA256="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifests"][0]["digest"])' "${INSTALLER_OCI_DIR}/index.json")"
+			rm -rf "${INSTALLER_OCI_DIR}"
+			flatpak remote-add --system --no-gpg-verify installer-local "file://${INSTALLER_LOCAL_REPO}"
+			timeout 900 flatpak install --system --noninteractive -y installer-local "${INSTALLER_APP}" ||
+				{ [[ -f "${SCRIPT_DIR}/.enable-sshd" ]] &&
+					echo "WARN: installer flatpak install failed or timed out; continuing (dev/e2e ISO)" ||
+					exit 1; }
+			flatpak remote-delete --system --force installer-local || true
+			rm -rf "${INSTALLER_LOCAL_REPO}"
 		else
-			echo "WARN: no tuna-os remote: the image ships none and tunaos.toml [flatpak_preinstall] remote_url is empty"
+			[[ -f "${SCRIPT_DIR}/.enable-sshd" ]] &&
+				echo "WARN: installer image fetch or import failed; continuing (dev/e2e ISO)" ||
+				exit 1
 		fi
-		# The tuna-os remote has no GPG key, so the index is the only thing that
-		# names the installer bytes. Refuse to install unless it serves the
-		# image digest reviewed in image-versions.yaml (tunaOS#4754). Fatal on
-		# release media; dev/E2E media (.enable-sshd) only warn.
-		"${SCRIPT_DIR}/verify-installer-image-digest.sh" \
-			"${SCRIPT_DIR}/image-versions.yaml" "${INSTALLER_APP}" "${INSTALLER_ARCH}" ||
-			{ [[ -f "${SCRIPT_DIR}/.enable-sshd" ]] &&
-				echo "WARN: installer image digest not verified; continuing (dev/e2e ISO)" ||
-				exit 1; }
-		# timeout: flatpak has no network deadline of its own, and a stalled
-		# fetch here is indistinguishable from progress in the build log,
-		# because tacklebox does not surface customize output. grouper:cosmic
-		# sat in [customize] for 3h52m until the 240-min job cap killed the
-		# run (31144135208) — twice, where every other flavor clears this
-		# phase in ~2 minutes. Bounded, a stall lands in the WARN arm below on
-		# dev/E2E media (which never run this flatpak anyway — the harness
-		# installs fisherman via FISHERMAN_OVERRIDE) instead of eating the
-		# job. On release media it stays fatal, exactly as before.
-		timeout 900 flatpak install --system --noninteractive -y tuna-os "${INSTALLER_APP}" ||
-			{ [[ -f "${SCRIPT_DIR}/.enable-sshd" ]] &&
-				echo "WARN: installer flatpak install failed or timed out; continuing (dev/e2e ISO)" ||
-				exit 1; }
 	fi
+
+	# A container-build install (no flatpak-system-helper daemon) creates
+	# the deployment directory but omits the 'active' symlink inside the
+	# branch directory, leaving the app unreachable to flatpak run/list.
+	# Reproduce the symlink a normal installation would create.
+	# INSTALLER_ARCH follows the explicit target platform when the overlay
+	# workflow sets one, and the host architecture for direct ISO builds.
+	# Using x86_64 here made the aarch64 active-symlink repair a no-op.
+	_app_arch_dir="/var/lib/flatpak/app/${INSTALLER_APP}/${INSTALLER_ARCH}"
+	for _branch_dir in "${_app_arch_dir}"/*/; do
+		_branch_dir="${_branch_dir%/}"
+		[[ -d "${_branch_dir}" ]] || continue
+		if [[ ! -L "${_branch_dir}/active" ]]; then
+			_hash=$(find "${_branch_dir}" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | head -1)
+			if [[ -n "${_hash}" ]]; then
+				ln -sfn "${_hash}" "${_branch_dir}/active"
+				echo "Created active symlink: ${_branch_dir}/active → ${_hash}"
+			fi
+		fi
+	done
 
 	# ── 4a. fisherman on the host path ────────────────────────────────────
 	# The frontends escalate via `flatpak-spawn --host pkexec

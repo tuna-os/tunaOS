@@ -13,7 +13,8 @@ contract below this way. Correct any line that is wrong.
   Run as root, since flatpak needs it for a system installation.
 - The artifact is the Flatpak OCI bundle at
   `ghcr.io/tuna-os/bootc-installer`, pinned by manifest digest in `pin.env`. The
-  OLD path installed from a `tuna-os` remote that had no pin. The release assets hold
+  live ISO path installs the same images by the digests in `image-versions.yaml`
+  (`installer_image_digest`), with no Flatpak remote. The release assets hold
   GNOME only.
 - The runtime (`RUNTIME_REF`) comes from Flathub at a pinned ostree commit. The
   GL and Locale extensions are not installed (`--no-related`); the baked set

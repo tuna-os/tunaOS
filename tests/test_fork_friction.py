@@ -67,7 +67,7 @@ ACME_EDITS = (
      'website = "https://acme.example"\ndocs_url = "https://acme.example/docs"\n'),
     ('countme_endpoint = "https://countme.tunaos.org/v1/report"\ncountme_metrics_url = "https://tunaos.org/metrics"\n',
      'countme_endpoint = ""\n'),
-    ('remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"\n',
+    ('remote_url = ""\n',
      'remote_url = "https://acme.example/flatpak/acme.flatpakrepo"\n'),
     ('codename = "Thunnus albacares"\nbranding = { accent = "#FFC702", gnome_accent = "yellow",',
      'codename = "Wile E"\nbranding = { accent = "#E87D0D", gnome_accent = "orange",'),
@@ -75,8 +75,8 @@ ACME_EDITS = (
      'platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[variants.yellowfin.packages]\nadd = ["tree"]\n\n[[variants.yellowfin.flavors]]'),
     ('platforms = ["linux/amd64", "linux/arm64"]\n\n[[variants.grouper.flavors]]',
      'platforms = ["linux/amd64", "linux/arm64"]\n\n[variants.grouper.packages]\nadd = ["htop"]\n\n[[variants.grouper.flavors]]'),
-    ('  { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },\n]',
-     '  { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },\n  { id = "org.gnome.Calculator", branch = "stable" },\n]'),
+    ('  { id = "org.tunaos.decks", branch = "stable", remote = "flatpark" },\n]',
+     '  { id = "org.tunaos.decks", branch = "stable", remote = "flatpark" },\n  { id = "org.gnome.Calculator", branch = "stable" },\n]'),
 )
 
 
