@@ -45,6 +45,9 @@ FROM ${BASE_IMAGE} AS base
 # from the tunaos-packages repository. Each split-out command is named: Wolfi
 # packages util-linux's tools one per package, and the spike found every one of
 # these missing in turn (tunaOS#5345, blockers 2 to 4).
+# openssh-server is named here, not left to 40-services.sh: that script skips
+# its install when an sshd.service exists, and wolffish ships its own unit
+# (system_files_overrides/wolffish, because Wolfi's package has none).
 #
 # The repository's key ships inside the repository image. The digest pin on
 # that image (`wolfi-packages`) is what makes the key trusted.
@@ -60,7 +63,7 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
       mount umount losetup blkid findmnt lsblk sfdisk wipefs setpriv flock \
       e2fsprogs e2fsprogs-extra xfsprogs dosfstools \
       cryptsetup device-mapper posix-libc-utils gzip cpio xz zstd \
-      skopeo podman \
+      skopeo podman openssh-server \
       plymouth networkmanager \
       linux bootc ostree dracut; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub; \

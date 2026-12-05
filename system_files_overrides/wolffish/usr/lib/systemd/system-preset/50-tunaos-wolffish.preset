@@ -16,3 +16,8 @@ disable systemd-networkd-varlink.socket
 # wolffish:tuna boot it started and failed (no /etc/bootc-image-factory/tunaos).
 disable bootc-image-factory-build.service
 disable bootc-image-factory-build.timer
+
+# sshd stays off, as on the other bases (ENABLE_SSHD=0). Without this line
+# Wolfi's first-boot preset policy would enable the sshd.service this image
+# ships. sshd-keygen.service has no [Install]; sshd.service pulls it in.
+disable sshd.service
