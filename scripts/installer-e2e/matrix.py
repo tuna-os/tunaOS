@@ -71,7 +71,12 @@ def input_for(desktop):
 # `[drm] features: -virgl`); with virgl on the hosted runner (vgem) it draws
 # its desktop (run 46051990086, stages 1-6 in 46065150653). bonito:xfce runs
 # LightDM/X11 and needs none.
-GPU_CELLS = frozenset({"brussels:xfce"})
+#
+# marlin:pantheon runs gala (mutter 51) as a Wayland compositor for the session
+# and for the greeter (`gala --wayland`, X-LightDM-Session-Type=wayland): Arch
+# has no X11 Pantheon session. Software GL does not draw Pantheon (gurnard,
+# PANTHEON-BASES.md), so the cell takes the virgl path.
+GPU_CELLS = frozenset({"brussels:xfce", "marlin:pantheon"})
 
 
 # EL10 ships no LightDM, so its XFCE live session is greetd running
