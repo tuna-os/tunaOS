@@ -53,13 +53,17 @@ volume in the list".
 ### `sb.done.on`
 
 > Secure Boot is on. This computer trusts the system that you installed.
-> The disk unlocks with no prompt.
+> The disk unlocks with no prompt. A person who has this computer can still
+> edit the boot entry and reach the unlocked disk. Set a PIN with
+> `ujust enable-luks-tpm2 --pin` if the computer leaves the house.
 
 ### `sb.done.off`
 
 > Secure Boot is off on this computer. tunaOS works without it.
 > If you turn Secure Boot on later, the disk asks once for your recovery key.
 > Then run `tuna-secure-boot reseal`.
+> With Secure Boot off, a person who has this computer can start any kernel
+> and the disk still unlocks.
 
 ### `sb.done.no-uefi`
 

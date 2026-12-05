@@ -10,7 +10,8 @@ to-disk` plus a generic-machine boot (scripts/hardware-overlay-install-smoke.sh)
 Falsification: behavioural -- drop `verify_hardware` from Promote's `needs` or
 its result check, stop passing `hardware-profile` from build-variant.yml, make
 verify-hardware-overlay.sh ignore the package diff or an unresolvable parent
-label, give skopeo the label's tag and digest together (`bonito:gnome@sha256:`,
+label, make it skip the Requires/Recommends walk (or count a dependency as a
+stray package, which failed bonito:gnome-t2 in run 47014083615), give skopeo the label's tag and digest together (`bonito:gnome@sha256:`,
 which skopeo rejects; the first trial of the gate failed on it), or make the
 smoke look for the BLS entries only on a separate /boot partition (Fedora's
 to-disk layout has none), and the matching tests below fail.
@@ -106,10 +107,40 @@ def test_the_matrix_row_carries_the_profile(tmp_path):
 # ── verify-hardware-overlay.sh: what it concludes from what the image says ───
 
 def run_verify(tmp_path: Path, *, label: str = DIGEST, parent_resolves: bool = True,
-               inner: str = "PASS inventory: ok", added: str = "qcom-firmware", removed: str = ""):
-    """Stub podman/skopeo: the image is the parent's packages plus `added` minus `removed`."""
+               inner: str = "PASS inventory: ok", added: str = "qcom-firmware", removed: str = "",
+               requires: dict[str, list[str]] | None = None,
+               recommends: dict[str, list[str]] | None = None,
+               provides: dict[str, str] | None = None):
+    """Stub podman/skopeo: the image is the parent's packages plus `added` minus `removed`.
+
+    `requires`/`recommends` give each package's capabilities and `provides`
+    maps a capability to its package; a fake rpm answers the gate's
+    dependency walk from them, so the walk itself runs.
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    rpm_dir = tmp_path / "rpm"
+    rpm_dir.mkdir()
+    for kind, table in (("requires", requires or {}), ("recommends", recommends or {})):
+        for pkg, caps in table.items():
+            (rpm_dir / f"{pkg}.{kind}").write_text("".join(f"{c}\n" for c in caps))
+    (rpm_dir / "provides").write_text("".join(f"{c}\t{n}\n" for c, n in (provides or {}).items()))
+    fake_rpm = rpm_dir / "bin" / "rpm"
+    fake_rpm.parent.mkdir()
+    fake_rpm.write_text("#!/usr/bin/env bash\n" + textwrap.dedent(f"""\
+        case "$2" in
+        --requires | --recommends) cat "{rpm_dir}/$3.${{2#--}}" 2>/dev/null ;;
+        --whatprovides)
+            shift 2
+            for cap in "$@"; do
+                [[ "$cap" == --qf ]] && break
+                name="$(awk -F'\\t' -v c="$cap" '$1 == c {{print $2}}' "{rpm_dir}/provides")"
+                [[ -z "$name" ]] && name="$cap"
+                echo "$name"
+            done ;;
+        esac
+    """))
+    fake_rpm.chmod(0o755)
     base = ["bash", "glibc", "kernel", "mesa"]
     image_pkgs = sorted(set(base) - set(removed.split()) | set(added.split()))
     (tmp_path / "parent.txt").write_text("\n".join(base) + "\n")
@@ -125,7 +156,11 @@ def run_verify(tmp_path: Path, *, label: str = DIGEST, parent_resolves: bool = T
             esac ;;
         run)
             for arg in "$@"; do last="$arg"; done
-            if [[ "$last" == rpm* ]]; then
+            if [[ "$last" == *--whatprovides* ]]; then
+                prev=""
+                for arg in "$@"; do [[ "$prev" == -e ]] && export "${{arg?}}"; prev="$arg"; done
+                PATH="{fake_rpm.parent}:$PATH" bash -c "$last"
+            elif [[ "$last" == rpm* ]]; then
                 if [[ "$*" == *"{PARENT_REPO}@"* ]]; then cat {tmp_path}/parent.txt; else cat {tmp_path}/image.txt; fi
             else
                 printf '%s\\n' {json.dumps(inner)}
@@ -155,6 +190,34 @@ def test_an_image_that_is_its_parent_plus_the_profile_passes(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert f"PASS labels: parent {PARENT_REPO}@{DIGEST} ({PARENT})" in proc.stdout
     assert "PASS packages: parent + qcom-firmware" in proc.stdout
+
+
+def test_the_dependencies_of_a_profile_package_pass(tmp_path):
+    # t2 measured on bonito:gnome-t2 (run 47014083615): t2linux-release
+    # requires t2linux-audio and recommends tiny-dfr; iwd requires libell by
+    # soname. A dependency of a dependency is reached too.
+    proc = run_verify(
+        tmp_path, added="qcom-firmware libqrtr libell tiny-dfr",
+        requires={"qcom-firmware": ["libqrtr"], "libqrtr": ["libell.so.0()(64bit)", "bash"]},
+        recommends={"qcom-firmware": ["tiny-dfr >= 1.0"]},
+        provides={"libell.so.0()(64bit)": "libell"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(l for l in proc.stdout.splitlines() if l.startswith("PASS packages"))
+    assert {"libqrtr", "libell", "tiny-dfr"} <= set(line.replace(":", " ").split())
+
+
+def test_a_package_no_profile_package_reaches_fails(tmp_path):
+    proc = run_verify(tmp_path, added="qcom-firmware libqrtr stray",
+                      requires={"qcom-firmware": ["libqrtr"], "stray": ["qcom-firmware"]})
+    assert proc.returncode == 1, proc.stdout
+    line = next(l for l in proc.stdout.splitlines() if l.startswith("FAIL packages"))
+    assert "stray" in line
+
+
+def test_a_missing_profile_package_fails(tmp_path):
+    proc = run_verify(tmp_path, added="")
+    assert proc.returncode == 1, proc.stdout
+    assert any(l.startswith("FAIL packages") for l in proc.stdout.splitlines())
 
 
 @pytest.mark.parametrize("kwargs,expected", [

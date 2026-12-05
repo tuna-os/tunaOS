@@ -9,6 +9,7 @@ here, because every installed system shows them.
 """
 from __future__ import annotations
 
+import base64
 import copy
 import importlib.util
 import json
@@ -45,6 +46,8 @@ STOCK = {
     "TUNAOS_COUNTME_ENDPOINT": "https://countme.tunaos.org/v1/report",
     "TUNAOS_COUNTME_METRICS_URL": "https://tunaos.org/metrics",
     "TUNAOS_FLATPAK_REMOTE_URL": "https://tunaos.org/flatpak/tuna-os.flatpakrepo",
+    "TUNAOS_FLATPARK_REMOTE_URL": "https://dl.flatpark.org/flatpark.flatpakrepo",
+    "TUNAOS_FLATPARK_GPG_FINGERPRINT": "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC",
 }
 
 
@@ -174,6 +177,7 @@ def test_kde_about_page_shows_the_configured_project(tmp_path):
     lines = about.read_text(encoding="utf-8").splitlines()
     assert "Website=https://acme.example/os" in lines
     assert "Variant=part of Acme OS" in lines
+    assert "ShowBuild=true" in lines
 
 def test_kde_about_rejects_a_non_file_identity_adapter(tmp_path):
     about = tmp_path / "kcm-about-distrorc"
@@ -522,12 +526,21 @@ def test_a_metrics_page_without_an_endpoint_is_rejected():
         config.validate(project_of(countme_endpoint=""))
 
 
+def drop_tuna_os_apps(source):
+    """A project with no remote declares nothing from it: the policy refuses an app with no remote to serve it."""
+    policy = source["flatpak_preinstall"]
+    policy["common"] = [app for app in policy["common"] if app.get("remote") != "tuna-os"]
+    policy["desktop_additions"] = {
+        desktop: [app for app in apps if app.get("remote") != "tuna-os"] for desktop, apps in policy["desktop_additions"].items()}
+
+
 def test_a_fork_flatpak_remote_reaches_the_adapter_and_empty_registers_none(tmp_path):
     source = copy.deepcopy(config.load())
     source["flatpak_preinstall"]["remote_url"] = "https://acme.example/flatpak/acme.flatpakrepo"
     values, _ = sourced(config.render_identity(source), tmp_path)
     assert values["TUNAOS_FLATPAK_REMOTE_URL"] == "https://acme.example/flatpak/acme.flatpakrepo"
     del source["flatpak_preinstall"]["remote_url"]
+    drop_tuna_os_apps(source)
     values, _ = sourced(config.render_identity(source), tmp_path)
     assert values["TUNAOS_FLATPAK_REMOTE_URL"] == ""
 
@@ -628,10 +641,34 @@ def test_iso_media_names_keep_their_stock_text_and_follow_a_fork(tmp_path):
         "Acme OS Yellowfin Kde", "Acme OS Yellowfin", "acmeos-yellowfin-kde-nvidia"]
 
 
-def flatpak_remote(tmp_path, identity_text):
+def flatpark_descriptor(tmp_path, keys=2):
+    """A FlatPark-shaped .flatpakrepo embedding `keys` fresh keys; returns (path, [fingerprints])."""
+    home = tmp_path / "gnupg"
+    home.mkdir(mode=0o700, parents=True)
+    env = {**os.environ, "GNUPGHOME": str(home)}
+    fingerprints = []
+    for n in range(keys):
+        subprocess.run(["gpg", "--batch", "--passphrase", "", "--quick-gen-key", f"FlatPark Test {n} <t{n}@example.org>", "ed25519", "sign", "never"],
+                       env=env, check=True, capture_output=True)
+    listing = subprocess.run(["gpg", "--with-colons", "--list-keys"], env=env, check=True, text=True, capture_output=True).stdout
+    for line in listing.splitlines():
+        fields = line.split(":")
+        if fields[0] == "pub":
+            expect_primary = True
+        elif fields[0] == "fpr" and expect_primary:
+            fingerprints.append(fields[9])
+            expect_primary = False
+    blob = subprocess.run(["gpg", "--export"], env=env, check=True, capture_output=True).stdout
+    path = tmp_path / "flatpark.flatpakrepo"
+    path.write_text("[Flatpak Repo]\nTitle=FlatPark\nUrl=https://dl.flatpark.org/\nGPGKey=" + base64.b64encode(blob).decode() + "\n")
+    return path, fingerprints
+
+
+def flatpak_remote(tmp_path, identity_text, flatpark_file=None):
     """Run the real tuna-flatpak-remote.sh with /etc redirected and curl recorded, not fetched.
 
-    The hook ends with the real verify-flatpak-remotes.sh, pointed at the same tree.
+    The hook ends with the real verify-flatpak-remotes.sh and fix-var-run.sh,
+    both pointed at the same tree.
     """
     tree = tmp_path / "tree"
     (tree / "build_scripts/desktop").mkdir(parents=True)
@@ -640,43 +677,83 @@ def flatpak_remote(tmp_path, identity_text):
     (tree / "build_scripts/lib/identity.env").write_text(identity_text, encoding="utf-8")
     source = (ROOT / "build_scripts/desktop/tuna-flatpak-remote.sh").read_text(encoding="utf-8")
     (tree / "build_scripts/desktop/tuna-flatpak-remote.sh").write_text(source.replace("/etc/flatpak", f"{tree}/etc/flatpak"))
+    for helper in ("flatpakrepo-pin.sh", "flatpakrepo-key.sh", "fetch-flathub-repo.sh"):
+        shutil.copy2(ROOT / "build_scripts/lib" / helper, tree / "build_scripts/lib")
     shutil.copy2(ROOT / "build_scripts/checks/verify-flatpak-remotes.sh", tree / "build_scripts/checks")
+    shutil.copy2(ROOT / "build_scripts/checks/fix-var-run.sh", tree / "build_scripts/checks")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     curl = bin_dir / "curl"
     curl.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; http*) url="$1";; esac; shift; done\n'
                     f'echo "$url" >> "{tmp_path}/curl.log"\n'
+                    f'case "$url" in *dl.flatpark.org*) cat "{flatpark_file}" > "$out"; exit 0;; esac\n'
                     'case "$url" in *dl.flathub.org*) repo=https://dl.flathub.org/repo/;; *) repo=oci+https://flatpak.example;; esac\n'
-                    'printf "[Flatpak Repo]\\nUrl=%s\\n" "$repo" > "$out"\n')
+                    'printf "[Flatpak Repo]\\nUrl=%s\\n" "$repo" > "$out"\n'
+                    # lib/fetch-flathub-repo.sh keeps a Flathub descriptor only with a key.
+                    'case "$url" in *dl.flathub.org*) echo "GPGKey=AAAA" >> "$out";; esac\n')
     curl.chmod(0o755)
     result = subprocess.run(["bash", "-c", 'source "$1"', "_", str(tree / "build_scripts/desktop/tuna-flatpak-remote.sh")],
                             text=True, capture_output=True,
                             env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                                 "TUNAOS_FLATPAK_CHECK_ROOT": str(tree)})
+                                 "TUNAOS_FLATPAK_CHECK_ROOT": str(tree),
+                                 "TUNAOS_ROOT": str(tree)})
     log = (tmp_path / "curl.log").read_text().split() if (tmp_path / "curl.log").exists() else []
     return result, log, tree / "etc/flatpak/remotes.d"
 
 
+def flatpark_identity(fingerprint, url="https://dl.flatpark.org/flatpark.flatpakrepo"):
+    fork = copy.deepcopy(config.load())
+    fork["flatpak_remotes"]["flatpark"] = {"url": url, "gpg_fingerprint": fingerprint}
+    return fork
+
+
 def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
+    descriptor, (pinned, _other) = flatpark_descriptor(tmp_path / "key")
     stock = (ROOT / "build_scripts/lib/identity.env").read_text(encoding="utf-8")
-    result, log, remotes = flatpak_remote(tmp_path / "stock", stock)
+    stock = stock.replace("A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC", pinned)
+    result, log, remotes = flatpak_remote(tmp_path / "stock", stock, descriptor)
     assert result.returncode == 0, result.stderr
-    assert log == ["https://tunaos.org/flatpak/tuna-os.flatpakrepo", "https://dl.flathub.org/repo/flathub.flatpakrepo"]
+    assert log == ["https://tunaos.org/flatpak/tuna-os.flatpakrepo", "https://dl.flathub.org/repo/flathub.flatpakrepo",
+                   "https://dl.flatpark.org/flatpark.flatpakrepo"]
     assert (remotes / "tuna-os.flatpakrepo").exists()
     assert "TUNAOS_FLATPAK_REMOTES_OK" in result.stdout
     expected = remotes.parents[2] / "usr/share/tunaos/flatpak-remotes.expected"
-    assert expected.read_text() == "flathub\thttps://dl.flathub.org/repo/\ntuna-os\toci+https://flatpak.example\n"
+    assert expected.read_text() == ("flathub\thttps://dl.flathub.org/repo/\nflatpark\thttps://dl.flatpark.org/\n"
+                                   "tuna-os\toci+https://flatpak.example\n")
+    # The descriptor carried two keys; the image keeps only the pinned one.
+    keys = subprocess.run([str(ROOT / "build_scripts/lib/flatpakrepo-key.sh"), str(remotes / "flatpark.flatpakrepo")],
+                          check=True, text=True, capture_output=True).stdout.split()
+    assert keys == [pinned]
 
-    fork = copy.deepcopy(config.load())
+    fork = flatpark_identity(pinned)
     fork["flatpak_preinstall"]["remote_url"] = "https://acme.example/flatpak/acme.flatpakrepo"
-    result, log, _ = flatpak_remote(tmp_path / "fork", config.render_identity(fork))
+    result, log, _ = flatpak_remote(tmp_path / "fork", config.render_identity(fork), descriptor)
     assert result.returncode == 0, result.stderr
     assert log[0] == "https://acme.example/flatpak/acme.flatpakrepo"
 
     del fork["flatpak_preinstall"]["remote_url"]
-    result, log, remotes = flatpak_remote(tmp_path / "none", config.render_identity(fork))
+    del fork["flatpak_remotes"]
+    drop_tuna_os_apps(fork)
+    result, log, remotes = flatpak_remote(tmp_path / "none", config.render_identity(fork), descriptor)
     assert result.returncode == 0, result.stderr
-    assert log == ["https://dl.flathub.org/repo/flathub.flatpakrepo"] and not (remotes / "tuna-os.flatpakrepo").exists()
+    assert log == ["https://dl.flathub.org/repo/flathub.flatpakrepo"]
+    assert not (remotes / "tuna-os.flatpakrepo").exists() and not (remotes / "flatpark.flatpakrepo").exists()
+
+
+def test_flatpark_descriptor_without_the_pinned_key_fails_the_build(tmp_path):
+    descriptor, _ = flatpark_descriptor(tmp_path / "key")
+    stock = (ROOT / "build_scripts/lib/identity.env").read_text(encoding="utf-8")
+    result, _, _ = flatpak_remote(tmp_path / "stock", stock, descriptor)
+    assert result.returncode != 0
+    assert "does not embed the pinned FlatPark key A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC" in result.stderr
+
+
+def test_flatpark_pin_must_be_a_full_fingerprint():
+    source = copy.deepcopy(config.load())
+    for bad in ("A2A6 AE24", "a2a6ae245c8b2fc3a5cccc5487283e7a6dfc22bc", "87283E7A6DFC22BC"):
+        source["flatpak_remotes"]["flatpark"]["gpg_fingerprint"] = bad
+        with pytest.raises(config.ConfigError, match="gpg_fingerprint"):
+            config.validate(source)
 
 
 def test_tuna_flatpak_remote_without_the_adapter_fails_loudly(tmp_path):

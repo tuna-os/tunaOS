@@ -22,8 +22,9 @@ generated table.
 Each cell has one status:
 
 - `promoted`: supported, and in the nightly. `promoted = true` in
-  `[[installer_medium.cells]]` sets it. Seven cells have it:
-  `albacore:gnome`, `tromso:kde` and `bonito:{gnome,kde,cosmic,niri,xfce}`.
+  `[[installer_medium.cells]]` sets it. Ten cells have it:
+  `albacore:gnome`, `albacore:kde`, `gurnard:pantheon`, `tromso:kde` and
+  `bonito:{gnome,tuna,kde,cosmic,niri,xfce}`.
 - `supported`: the evidence gives a layout. Dispatch the workflow with the
   cell name to build it.
 - `unverified`: no image, an image that the scan cannot read, or a flavor
@@ -63,9 +64,20 @@ of the layer scan.
 
 `[[installer_medium.cells]]` can declare `filesystem`, `bootloader` and
 `backend` with a `reason`. Use it for an image that the scan cannot read:
-`tromso:kde` is a BuildStream image and has no matrix flavor. A declared
-bootloader or backend that contradicts the evidence fails validation. A
-declared ext4 can replace a measured btrfs.
+`tromso:kde` and `brussels:xfce` are BuildStream images and have no matrix
+flavor. A declared bootloader or backend that contradicts the evidence fails
+validation. A declared ext4 can replace a measured btrfs.
+
+`live_payload = "image"` says that the image carries the live payload itself:
+fishermand, the frontend and the `tunaos.live` units. Its own project builds
+them in, as Icefish does with Nix. The medium then builds no
+`Containerfile.live` layer and runs no probe. A layer changes the composefs
+digest that a sealed UKI names. Such an image also has no shell for the probe.
+
+The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
+The checklist in
+[`docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
+new BuildStream image needs.
 
 ### Bootloader target
 
@@ -124,18 +136,23 @@ Steps in order:
    copies the partitions, so every later step carries the daemon and frontend.
    `verify-cell-layout.sh` then runs the probe inside that image.
 2. `build-to-disk.sh`: `bootc install to-disk` writes the live layer image
-   to a blank disk with the cell backend and bootloader.
+   to a blank disk with the cell backend and bootloader. The script sizes the
+   disk from the image (x1.25, plus `MEDIUM_FLATPAK_RESERVE_MB`, 6144 by default,
+   and `MEDIUM_BOOT_RESERVE_MB`); `MEDIUM_RAW_SIZE` overrides.
 3. `add-live-entry.sh`: writes the live boot entry. GRUB cells get a BLS
    entry, and copies of the kernel and initrd on the ESP. Systemd-boot cells get a
    Type #1 entry plus the live-only initrd (Dakota pattern).
 4. `sysext/build-sysext.sh` + `place-sysext.sh`: the sysext
    with the pinned systemd goes into `/var/lib/extensions` on the medium.
+   On an ostree or composefs medium that is the `var` directory of the
+   deployment, not `var` of the mounted root (`medium-paths.sh`).
 5. `repart/build-hybrid.sh`: `systemd-repart --el-torito=yes` copies each
    partition with `CopyBlocks=` into the hybrid file. One file boots as CD
    and as dd-written USB.
-6. `flatpak/bake-flatpaks.sh`: bakes the fixed set from
-   `[flatpak_preinstall]`, then `scripts/check-flatpak-medium.py` proves
-   the set equals the generated policy.
+6. `flatpak/bake-flatpaks.sh`: installs and deploys the fixed set from
+   `[flatpak_preinstall]` into `/var/lib/flatpak`, then
+   `scripts/check-flatpak-medium.py --store` reads the deployed store
+   (`flatpak list`) and proves it equals the generated policy.
 7. `publish/chunk-publish.py`: chunks, compresses, and writes the OCI
    layout that `tacklebox write-medium` reads.
 
@@ -144,10 +161,28 @@ without root.
 
 ## The daemon
 
-`fisherman_ref` pins fisherman#520, the real `fishermand` executor. The
+`fishermand` is the Varlink daemon that every frontend talks to. It
+serves the `io.systemd.SysInstall` and `io.systemd.CryptEnroll` calls that
+gnome-setup uses. The native frontends use the same sockets. The
 daemon knows the live entry `medium-live` and the `tunaos.live` kernel
 argument. On the installed copy it removes the medium-only sysext and
 `EFI/tunaos-live`. It supports encrypted installs only.
+
+`fisherman_repo` and `fisherman_ref` in `tunaos.toml` pin the source.
+`main` still pins `tuna-os/fisherman` at `4968eaae`. GitHub marks that
+repository `archived` (2026-11-26), and the code moves with its history to
+`tuna-os/installer` (installer#495). The newer fixes live there. They cover
+the LUKS sector size of a copied XFS and `--copy-*` over the files of the
+image. They also cover the account that the daemon writes in process, and the
+carry of the live session choice.
+
+The move is not on `main` yet. The pin change is the draft tunaOS#5135.
+The owner must merge the installer pull requests as merge commits. A squash
+removes the pinned commit.
+
+The Go module is at `fisherman/` in the old repository and at
+`fisherman/fisherman/` in the new one. `daemon/fisherman-module-dir.sh` finds
+it in both, so the pin move is a `tunaos.toml` change only.
 
 ## Secure Boot
 
@@ -161,8 +196,17 @@ the key bundle. Only CI signs (`secure-boot/ci-sign.sh`). See
 ## CD boot support
 
 Linux does not scan `sr` devices for partitions. The `90medium-sr0` dracut
-module attaches `/dev/sr0` as a read-only loop device and scans it for
-partitions. PARTUUID paths then resolve on both boots.
+module starts a service for each drive. The service attaches a disc that has
+a GPT as a read-only loop device. PARTUUID paths then resolve on both boots.
+A GRUB cell also needs `repart/iso-grub-stub.py`: the signed GRUB looks for
+its configuration in the ISO 9660 file system of the disc.
+
+An image with no dracut keeps its own initramfs, so the module is not in it.
+A Type #1 live entry of such a cell (Brussels, Tromsø) carries the same
+service, rule and script in `live.initrd`, which `add-live-entry.sh` appends
+to the image's initrd. The script needs only `losetup` and `udevadm`: the
+initrd of a GNOME OS image has no `dd`. A UKI cell with no dracut has no
+initrd to append to, and its CD boot has no fix yet.
 
 ## Hooks for #4908 and #4909
 
@@ -170,7 +214,8 @@ partitions. PARTUUID paths then resolve on both boots.
   migrate, copy, and soft-reboot payload.
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
-- `docs/btrfs-seed-migrate-hook.md`, `docs/el10-soft-reboot-hook.md`:
+- `docs/btrfs-seed-migrate-hook.md`, `docs/el10-soft-reboot-hook.md`,
+  `docs/el10-soft-reboot-spike.md` (probe status):
   the contracts that each issue makes.
 
 ## Boundaries

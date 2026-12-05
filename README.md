@@ -5,9 +5,9 @@
 </picture>
 
 ## TunaOS
-### *Cloud-native, immutable desktop Linux images*
+### *An act of AI hubris: how little can the Linux distribution under your desktop matter?*
 
-*One desktop experience with bootc across Enterprise Linux and community distributions*
+*One consistent desktop, installer and update path, whatever distribution is technically underneath*
 
 ---
 
@@ -19,11 +19,19 @@
 
 </div>
 
-> 🎃 **Hacktoberfest 2026:** Start with the [org-wide good first issues](https://github.com/issues?q=org%3Atuna-os+is%3Aissue+is%3Aopen+archived%3Afalse+label%3A%22good+first+issue%22). See [the ecosystem guide](docs/CONTRIBUTING-ADVANCED.md) for a map of repositories, mentorship, Q&A, and office hours.
+> **Good first issues:** Start with the [org-wide good first issues](https://github.com/issues?q=org%3Atuna-os+is%3Aissue+is%3Aopen+archived%3Afalse+label%3A%22good+first+issue%22). See [the ecosystem guide](docs/CONTRIBUTING-ADVANCED.md) for a map of repositories, mentorship, Q&A, and office hours.
 
 ## About TunaOS
 
-TunaOS builds **bootc-based desktop operating systems** with atomic updates and straightforward rollbacks. Choose an Enterprise Linux base for long-term stability or an alternative distribution for a faster release cadence. Both choices use the same image-based management model.
+TunaOS is an experiment, and we know how it sounds. It asks one question. **How little can the Linux distribution matter when you use an OS?**
+
+We think the honest answer is "less than you expect, but not zero". It is an act of AI hubris to try.
+
+The goal is one consistent experience, whatever distribution is technically underneath. You get the same desktop choices, the same installer, the same first-boot setup and the same update and rollback commands ([bootc](https://github.com/bootc-dev/bootc)). Fedora, AlmaLinux, CentOS Stream, Ubuntu, Debian, Arch, openSUSE and Gentoo still decide the kernel, the packages and the release rhythm. TunaOS tries to make everything else the same.
+
+**Who builds it.** AI agents write most of the code, the CI and these docs. A person sets the goals, approves what we publish, and reads the screenshots. Agents make mistakes. Checks catch some of them, and we write down what the checks found.
+
+**Evidence over claims.** A green mark needs a run id. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) lists what has a run behind it. It also lists what has none.
 
 [Visit tunaos.org](https://tunaos.org/) or read the [User Guide](docs/USER-GUIDE.md).
 
@@ -31,11 +39,17 @@ TunaOS builds **bootc-based desktop operating systems** with atomic updates and 
 [Meet the contributors](CONTRIBUTORS.md) ·
 [Contributor roadmap](docs/CONTRIBUTOR-ROADMAP.md)
 
-- **Modern Desktops**: GNOME, KDE Plasma, COSMIC, Niri, and XFCE — equal first-class options across distribution bases
-- **Up-to-Date Desktop Stack**: Fresh desktop features and updates backported to Enterprise and community bases
+What we try to make the same on every base:
+
+- **Desktops**: GNOME, Tuna (the TunaOS-branded GNOME), KDE Plasma, COSMIC, niri, XFCE and Pantheon. Each base builds the ones that the table below lists.
+- **One native installer for each desktop**: Every frontend talks to the same Varlink daemon, `fishermand`. CI builds one hybrid medium for each cell. You can write it to a USB drive with `dd`, or burn it as a CD image. See [the installer medium](installer-medium/README.md).
+- **Encryption by default**: The installer sets up TPM2 unlock and a recovery key. Without a TPM, it asks for a passphrase. Where the base has SELinux, the installed system enforces it.
+- **A consistent first boot and updates**: The same first-boot setup, `bootc switch` and `bootc rollback`.
 - **Homebrew**: Baked into the image — all your CLI apps and fonts are a `brew` command away
 - **Flathub by Default**: Full Flathub access out of the box — get any Flatpak available on the net
 - **HWE and NVIDIA Options**: Hardware Enablement kernels and NVIDIA drivers + CUDA as image tags
+
+What is not the same, and not finished: the kernel, the package set and the release cadence follow the base. Only a few cells have run the whole installer end to end. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) names them.
 
 ## Choose your image
 
@@ -45,20 +59,22 @@ TunaOS builds **bootc-based desktop operating systems** with atomic updates and 
 | 🐟 **Albacore** | AlmaLinux 10 (RHEL 10) | `ghcr.io/tuna-os/albacore` | GNOME (x86_64 only, see note), KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, x86_64/v2, arm64 |
 | 🍣 **Skipjack** | CentOS Stream 10 | `ghcr.io/tuna-os/skipjack` | GNOME (x86_64 only, see note), KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, arm64 |
 | 🎣 **Bonito** | Fedora 44 | `ghcr.io/tuna-os/bonito` | GNOME, KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, arm64 |
+| 🐉 **Bonito Rawhide** | Fedora Rawhide | `ghcr.io/tuna-os/bonito:*-rawhide` | GNOME, KDE, COSMIC, Niri, Tuna (x86_64 only), XFCE | x86_64, arm64 |
 | 🐦 **Hummingbird** | Fedora Hummingbird (experimental) | `ghcr.io/tuna-os/hummingbird` | Base, GNOME, COSMIC, Tuna | x86_64 (see note) |
 | 🎏 **Wahoo** | Fedora ELN — EL11 preview (experimental, no codecs) | `ghcr.io/tuna-os/wahoo` | Base, GNOME, KDE, COSMIC, Tuna (x86_64 only) | x86_64, arm64 |
 | 🔒 **Redfin** | Red Hat Enterprise Linux 10 | *Local-Build Only* | GNOME, KDE, COSMIC, Niri, XFCE | x86_64, arm64 |
 | 🪸 **Grouper** | Ubuntu 26.04 | `ghcr.io/tuna-os/grouper` | GNOME, KDE, COSMIC, Tuna, XFCE | x86_64 |
 | 🤖 **Gurnard** | Ubuntu 24.04 (Noble Numbat, experimental) | `ghcr.io/tuna-os/gurnard` | Base, Pantheon, Tuna | x86_64, arm64 |
-| 🚀 **Marlin** | Arch Linux (Rolling) | `ghcr.io/tuna-os/marlin` | GNOME, KDE, COSMIC, Niri, Tuna, XFCE | x86_64 |
+| 🚀 **Marlin** | Arch Linux (Rolling) | `ghcr.io/tuna-os/marlin` | GNOME, KDE, COSMIC, Niri, Pantheon, Tuna, XFCE | x86_64 |
 | 🐡 **Flounder** | Debian 13 (Trixie) | `ghcr.io/tuna-os/flounder` | KDE, Tuna, XFCE | x86_64 |
-| <img src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" width="28" alt="" /> **Tromsø** | freedesktop-sdk (BuildStream), built in [tuna-os/tromso](https://github.com/tuna-os/tromso) | `ghcr.io/tuna-os/tromso` | KDE | x86_64 |
-| <img src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" width="28" alt="" /> **XFCE Linux (Brussels)** | freedesktop-sdk (BuildStream), built in [tuna-os/xfce-linux](https://github.com/tuna-os/xfce-linux) | `ghcr.io/tuna-os/xfce-linux` | XFCE | x86_64 |
-| <img src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" width="28" alt="" /> **[Athens](https://github.com/tuna-os/athens)** | GNOME OS OCI runtime (BuildStream) | Local-only: `oci/athens.bst` | Pantheon | Not published |
+| ☢️ **Flounder Sid** | Debian Sid (Unstable) | `ghcr.io/tuna-os/flounder:*-sid` | GNOME, KDE, Tuna, XFCE | x86_64 |
 | ⛵ **Sailfin** | openSUSE Tumbleweed | `ghcr.io/tuna-os/sailfin` | GNOME, KDE, COSMIC, Niri, Tuna, XFCE | x86_64 |
 | 🌈 **Guppy** | Gentoo Linux | `ghcr.io/tuna-os/guppy` | GNOME, KDE, Tuna, XFCE | x86_64 |
-| 🏔️ **Tromsø** | freedesktop-sdk (BuildStream), built in [tuna-os/tromso](https://github.com/tuna-os/tromso) | `ghcr.io/tuna-os/tromso` | KDE | x86_64 |
-| 🐭 **XFCE Linux** | freedesktop-sdk (BuildStream), built in [tuna-os/xfce-linux](https://github.com/tuna-os/xfce-linux) | `ghcr.io/tuna-os/xfce-linux` | XFCE | x86_64 |
+| <img src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" width="28" alt="" /> **Tromsø** | freedesktop-sdk (BuildStream), built in [tuna-os/tromso](https://github.com/tuna-os/tromso) | `ghcr.io/tuna-os/tromso` | KDE | x86_64 |
+| <img src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" width="28" alt="" /> **Brussels** | freedesktop-sdk (BuildStream), built in [tuna-os/brussels](https://github.com/tuna-os/brussels) | `ghcr.io/tuna-os/brussels` (alias: `ghcr.io/tuna-os/xfce-linux`) | XFCE | x86_64 |
+| <img src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" width="28" alt="" /> **Athens** | GNOME OS runtime (BuildStream), built in [tuna-os/athens](https://github.com/tuna-os/athens) | Not published: local-only `oci/athens.bst` | Pantheon | None (no image) |
+| <img src="https://tunaos.org/img/icefish/icefish-logo.svg" width="28" alt="" /> **Icefish** | NixOS (Nix flake, composefs bootc; experimental), built in this repository from [`icefish/`](icefish/) | `ghcr.io/tuna-os/icefish` | GNOME, KDE, COSMIC, Niri, XFCE | x86_64 |
+| <img src="https://tunaos.org/img/snapper/snapper-logo.svg" width="28" alt="" /> **Snapper** | Ubuntu Core Desktop snaps (snapd, composefs bootc; experimental), built in this repository from [`snapper/`](snapper/) | `ghcr.io/tuna-os/snapper` | GNOME, KDE | x86_64 |
 
 GNOME on the EL10 variants comes from the tunaOS GNOME 50 package tier.
 GitHub Actions builds this tier without COPR. The tier supports only x86_64
@@ -79,9 +95,22 @@ Hardware requirements and ARM laptop status: [docs/HARDWARE.md](docs/HARDWARE.md
 > [!NOTE]
 > **Redfin (RHEL 10)** is local-build only due to EULA restrictions. To build it locally, run `just build redfin <desktop>` (see [rhel-setup.md](docs/rhel-setup.md)).
 
+## What we can prove
+
+Every desktop has the same bar. It is the seven-stage installer test, from a USB image and from a CD image, and a person reads the screenshots. The stages are live boot, installer pages, install, recovery key and TPM unlock, first-boot setup, desktop plus `bootc status`, and switch plus rollback.
+
+On 2026-11-29, these cells had a run with all seven stages on USB and CD: `albacore:gnome`, `albacore:kde`, `albacore:tuna`, `skipjack:tuna`, `bonito:tuna`, `grouper:tuna`, `gurnard:pantheon`, `bonito:xfce`, `bonito:cosmic` and `bonito:niri`. Most of those runs used a temporary test branch, not `main`. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) names the run id, the branch and the gaps of each cell.
+
+What we have not proven:
+
+- Every cell that the list above does not name has no complete run.
+- Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
+- Ubuntu Core Desktop has a CI build and a boot gate. A dispatch publishes the gated image as a signed OCI artifact. The installer does not install it. No test has run its first-boot wizard, `snap refresh` or rollback.
+- The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
+
 ## Live build matrix
 
-The configured matrix now has 156 image cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `wahoo:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `gurnard:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid` and `sailfin:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
+The configured matrix now has 160 image cells. Sixteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `wahoo:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `gurnard:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid`, `sailfin:tuna` and `wolffish:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
 
 Five cells are `stingray` (`base`, `gnome`, `kde`, `xfce`, `tuna`), the dispatch-only variant for Ubuntu interim releases. The former `marlin:roost` tags get no more updates; existing installs must follow the [explicit switch and recovery procedure](experiences/tuna/README.md#switch-an-existing-roost-install). The status snapshot below is from before those additions and does not prove image publication or a successful boot.
 
@@ -108,13 +137,22 @@ _Each cell reports the newest conclusive main-branch run that asserted it, so a 
 | 🐡 `flounder` | **6/6** | [✅ 2026-10-23](https://github.com/tuna-os/tunaOS/actions/runs/39875388237) | — | — |
 | ☢️ `flounder-sid` | **5/8** | [❌ 2026-10-23](https://github.com/tuna-os/tunaOS/actions/runs/39884547800) | — | gnome-nvidia,kde-nvidia,xfce-nvidia |
 
-**BuildStream image family.** These TunaOS products use independent BuildStream projects and release pipelines. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. Athens is experimental and local-only: CI checks its graph, but there is no published image build.
+
+**Sibling image family.** These TunaOS products use independent projects and release pipelines: BuildStream, Nix for Icefish, or snaps for Snapper. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than 2 days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build.
 
 | Brand | Image or target | Project | Desktop | Availability | Latest main build |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| <img width="28" alt="" src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" /> | `ghcr.io/tuna-os/tromso` | [tromso](https://github.com/tuna-os/tromso) | KDE | Alpha · GHCR OCI reference | [❌ 2026-10-31](https://github.com/tuna-os/tromso/actions/runs/41175174540) |
-| <img width="28" alt="" src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" /> | `ghcr.io/tuna-os/xfce-linux` | [xfce-linux](https://github.com/tuna-os/xfce-linux) | XFCE | Alpha · GHCR OCI reference | [✅ 2026-10-31](https://github.com/tuna-os/xfce-linux/actions/runs/41160776644) |
+| <img width="28" alt="" src="https://tunaos.org/img/buildstream/tromso/tromso-logo.svg" /> | `ghcr.io/tuna-os/tromso` | [tromso](https://github.com/tuna-os/tromso) | KDE | Alpha · GHCR OCI reference | [✅ 2026-11-30](https://github.com/tuna-os/tromso/actions/runs/46425989670) |
+| <img width="28" alt="" src="https://tunaos.org/img/buildstream/brussels/brussels-logo.svg" /> | `ghcr.io/tuna-os/brussels` | [brussels](https://github.com/tuna-os/brussels) | XFCE | Alpha · GHCR OCI reference | [✅ 2026-12-01](https://github.com/tuna-os/brussels/actions/runs/46641629516) |
 | <img width="28" alt="" src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" /> | `oci/athens.bst` (local-only) | [athens](https://github.com/tuna-os/athens) | Pantheon | Experimental · local-only; no public image | — (graph checks only; no image build) |
+| <img width="28" alt="" src="https://tunaos.org/img/icefish/icefish-logo.svg" /> | `ghcr.io/tuna-os/icefish` | [icefish](https://github.com/tuna-os/icefish) | GNOME, KDE, COSMIC, Niri, XFCE | Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback | ⬜ not fetched |
+| <img width="28" alt="" src="https://tunaos.org/img/snapper/snapper-logo.svg" /> | `ghcr.io/tuna-os/snapper` | [snapper](snapper/) | GNOME, KDE | Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO | [✅ 2026-12-03](https://github.com/tuna-os/tunaOS/actions/runs/47019556878) |
+
+**Disk-image variants.** These raw disk images come from other projects. TunaOS lists them and reports the latest conclusive build of the project on its release branch. They are not OCI images, the TunaOS installer does not install them, and they stay outside the cell counts.
+
+| Variant | Release | Project | Desktop | Availability | Latest build |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `ubuntu-core-desktop` | `gnome-latest`, `kde-latest` | [canonical/ubuntu-core-desktop](https://github.com/canonical/ubuntu-core-desktop) | GNOME, KDE | Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch and publishes the gated image as a signed OCI artifact; the installer does not install it | GNOME [✅ 2026-12-02](https://github.com/canonical/ubuntu-core-desktop/actions/runs/46815244687) · KDE [✅ 2026-12-02](https://github.com/canonical/ubuntu-core-desktop/actions/runs/46815248331) |
 
 **Built 139/147 · composite green 120/147 (94% built)** — The remainder has **2 failures** and **6 never reached** (stale: 5); no job asserted the latter. We show the two values separately. A cell with no job has no test, but it can still work.
 
@@ -190,6 +228,27 @@ Start here:
 
 To customize a fork, start at
 [Customize a fork](docs/README.md#customize-a-fork-start-here).
+
+### Rebranding a fork
+
+To give a fork its own name, edit `tunaos.toml`. You do not edit a script.
+Change these keys:
+
+| Key | What it sets |
+|---|---|
+| `[project] name` | The product name in images, the installer, the boot splash and the ISO Builder |
+| `[project] id` | The `LOGO` icon name, the installer image name and the ISO file names |
+| `[project] cpe_vendor` | The vendor part of `CPE_NAME` |
+| `[project] website`, `docs_url` | Image labels, release notes and the ISO Builder links |
+| `[project] countme_endpoint` | Your usage-report service; `""` sends no reports |
+| `[defaults.branding] homepage`, `documentation`, `support`, `bug_report` | The `os-release` links and the installer links |
+| `[defaults.branding] plymouth` | The boot splash of each variant that has no `plymouth` of its own |
+
+Then run `python3 scripts/config.py generate-all` and commit the result.
+`tests/test_fork_rebrand.py` makes these changes and finds no stock name, id
+or URL in the output. You also supply the drawn art: the wallpapers and the
+boot splash folder. [Roll your own](docs/ROLL_YOUR_OWN.md#changing-branding-wallpapers-defaults)
+gives the details.
 The full index of every guide, policy, and project plan is at
 [docs/README.md](docs/README.md).
 
@@ -198,7 +257,7 @@ The full index of every guide, policy, and project plan is at
 <div align="center">
 <img width="400" height="400" alt="Tuna_OS_Logo" src="https://github.com/user-attachments/assets/0c0de438-25ae-429d-b7a5-fe32ea85547f" />
 
-*Made by James in his free time*
+*Directed by James in his free time, with a lot of AI agents doing the typing*
 
 
 *Powered by [Bootc](https://github.com/bootc-dev/bootc)*

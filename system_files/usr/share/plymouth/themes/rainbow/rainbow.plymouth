@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Rainbow
-Description=TunaOS boot animation (Rainbow)
+Name=@TUNAOS_PROJECT_NAME@ Rainbow
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Rainbow)
 ModuleName=script
 
 [script]

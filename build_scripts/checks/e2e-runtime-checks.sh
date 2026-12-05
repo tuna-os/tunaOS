@@ -1,6 +1,7 @@
 #!/bin/bash
 # e2e-runtime-checks.sh — TAP-style installed-system assertions, run at boot
-# by tunaos-desktop-contract.service (second ExecStart, exit code ignored).
+# by tunaos-e2e-runtime-checks.service (exit code ignored) only when the E2E
+# harness sets tunaos.e2e (build_scripts/install-e2e-runtime-checks.sh).
 #
 # Assertions adapted from frostyard/snosi's tiered on-VM test scripts
 # (LGPL-2.1-or-later): test/tests/01-installation.sh, 02-services.sh,
@@ -21,7 +22,8 @@
 #
 # It is self-contained (no sourcing) because it runs from /usr/libexec inside
 # the image, where scripts/lib/e2e-assert.sh does not exist. Checks are
-# read-only and network-free: this also runs on every real user boot.
+# read-only and network-free. The output is for CI, so a user's boot does not
+# run this script (tunaOS#5193).
 set -uo pipefail
 
 DESKTOP="${1:-unknown}"
@@ -191,7 +193,7 @@ unset _sshd_on _u
 # ── Service health (snosi 02, DE-aware) ────────────────────────────────────
 
 # NOT `is-active graphical.target`. This script runs from
-# tunaos-desktop-contract.service, which is WantedBy=graphical.target — so it
+# tunaos-e2e-runtime-checks.service, which is WantedBy=graphical.target — so it
 # executes INSIDE that target's own startup transaction, and a target is not
 # `active` until every unit wanting it has finished. `is-active` therefore
 # reports `activating` here and structurally always will: the assertion said
@@ -332,7 +334,7 @@ fi
 
 # shellcheck disable=SC2016
 check "package metadata intact (>100 installed packages)" \
-	bash -c 'if command -v rpm >/dev/null; then n=$(rpm -qa | wc -l); elif command -v dpkg >/dev/null; then n=$(dpkg -l | grep -c "^ii"); elif command -v pacman >/dev/null; then n=$(pacman -Q | wc -l); elif command -v qlist >/dev/null; then n=$(qlist -I | wc -l); else exit 1; fi; test "$n" -gt 100'
+	bash -c 'if command -v rpm >/dev/null; then n=$(rpm -qa | wc -l); elif command -v dpkg >/dev/null; then n=$(dpkg -l | grep -c "^ii"); elif command -v pacman >/dev/null; then n=$(pacman -Q | wc -l); elif command -v qlist >/dev/null; then n=$(qlist -I | wc -l); elif command -v apk >/dev/null; then n=$(apk info -q | wc -l); else exit 1; fi; test "$n" -gt 100'
 
 # shellcheck disable=SC2016
 check "system time is reasonable (year >= 2025)" \

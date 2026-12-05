@@ -6,7 +6,7 @@
 # into live ISOs at ISO-build time (live-iso/common/src/customize-live.sh via
 # tacklebox live_customize) — installed systems don't ship an OS installer.
 #
-# TWO remotes, and the second closes a real gap. Flathub used to be baked
+# Remotes (tuna-os, flathub, and flatpark when pinned), and the second closes a real gap. Flathub used to be baked
 # only by 26-packages-post.sh, which the marlin (Containerfile.arch), guppy
 # (Containerfile.gentoo) and sailfin (Containerfile.opensuse) builds never
 # run — so those installed systems had only the tuna-os remote, no Flathub,
@@ -29,6 +29,9 @@ if [[ ! -r "${tuna_identity_env}" ]]; then
 	return 1
 fi
 tuna_remote_url="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPAK_REMOTE_URL}"' _ "${tuna_identity_env}")"
+# FlatPark (tunaOS#4115): [flatpak_remotes.flatpark] url + pinned key fingerprint.
+tuna_flatpark_url="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPARK_REMOTE_URL:-}"' _ "${tuna_identity_env}")"
+tuna_flatpark_fpr="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPARK_GPG_FINGERPRINT:-}"' _ "${tuna_identity_env}")"
 
 mkdir -p /etc/flatpak/remotes.d
 if [[ -n "${tuna_remote_url}" ]]; then
@@ -42,11 +45,21 @@ fi
 
 # Flathub: skip the download when 26-packages-post.sh already baked it (rpm
 # and apt bases); fetch it on the bases that never run that script.
-if [[ ! -s /etc/flatpak/remotes.d/flathub.flatpakrepo ]]; then
+if ! grep -qx 'Url=https://dl.flathub.org/repo/' /etc/flatpak/remotes.d/flathub.flatpakrepo 2>/dev/null; then
+	"$(dirname "${BASH_SOURCE[0]}")/../lib/fetch-flathub-repo.sh" /etc/flatpak/remotes.d/flathub.flatpakrepo
+fi
+
+# FlatPark: fetched fresh, then rewritten to carry only the key tunaos.toml
+# pins. The build fails when the descriptor no longer embeds that key.
+if [[ -n "${tuna_flatpark_url}" ]]; then
 	curl --retry 3 --fail -sSL \
-		-o /etc/flatpak/remotes.d/flathub.flatpakrepo \
-		"https://dl.flathub.org/repo/flathub.flatpakrepo"
-	chmod 0644 /etc/flatpak/remotes.d/flathub.flatpakrepo
+		-o /etc/flatpak/remotes.d/flatpark.flatpakrepo \
+		"${tuna_flatpark_url}"
+	"$(dirname "${BASH_SOURCE[0]}")/../lib/flatpakrepo-pin.sh" \
+		/etc/flatpak/remotes.d/flatpark.flatpakrepo "${tuna_flatpark_fpr}"
+	chmod 0644 /etc/flatpak/remotes.d/flatpark.flatpakrepo
+else
+	echo "No [flatpak_remotes.flatpark] in tunaos.toml; not registering the flatpark remote"
 fi
 
 # The image now has every remote it will ship. Fail the build if it has any
@@ -54,3 +67,7 @@ fi
 # Every desktop manifest and configure-desktop-runtime.sh run this hook, so
 # the desktop stage of every image runs the check.
 "$(dirname "${BASH_SOURCE[0]}")/../checks/verify-flatpak-remotes.sh"
+
+# A desktop package (spice-vdagent) can recreate /var/run as a directory after
+# the base stage fixed it (tunaOS#5005). This hook runs in every desktop stage.
+"$(dirname "${BASH_SOURCE[0]}")/../checks/fix-var-run.sh"

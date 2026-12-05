@@ -7,7 +7,7 @@
 #   buildah build --target=base-no-de --file Containerfile.arch .
 #   buildah build --target=kde --file Containerfile.arch .
 
-ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:c3581e5f269b95678eb55477592a7c030486bfdcb9b00ea75469c428d99cdf61"
+ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:4006da67b1e8c79dae3229417f6e8a97395b79f518b14a70cf819abc4a2025e1"
 ARG COMMON_IMAGE_REF="ghcr.io/projectbluefin/common:unpinned-must-override"
 
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"
@@ -124,6 +124,11 @@ RUN KERNEL_PKG="linux"; \
         xfsprogs \
         dosfstools \
         cryptsetup \
+        # dracut-config.sh requests the tpm2-tss module only when tpm2_pcrread
+        # exists; without tpm2-tools the initramfs had no libtss2 and no
+        # systemd tpm2 token plugin, so a TPM-enrolled LUKS root never opened
+        # (tunaOS#5175).
+        tpm2-tools \
         device-mapper \
         skopeo \
         podman \
@@ -312,7 +317,8 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
     dracut --force "/usr/lib/modules/${KVER}/initramfs.img" "${KVER}" && \
     /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
       "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "/usr/lib/modules/${KVER}/initramfs.img" && \
-    /run/context/build_scripts/checks/verify-initrd-hostname.sh "/usr/lib/modules/${KVER}/initramfs.img"
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "/usr/lib/modules/${KVER}/initramfs.img" && \
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "/usr/lib/modules/${KVER}/initramfs.img"
 
 # systemd-firstboot asks the CONSOLE for a timezone and blocks there forever.
 #
@@ -454,4 +460,10 @@ RUN bootc container lint
 FROM base-no-de AS xfce
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/desktop/install-desktop.sh xfce
+RUN ln -sf /var/opt /opt 2>/dev/null || true
+
+# Pantheon from Arch extra (manifests/desktops/pantheon-arch.yaml, tunaOS#4731).
+FROM base-no-de AS pantheon
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/desktop/install-desktop.sh pantheon
 RUN ln -sf /var/opt /opt 2>/dev/null || true

@@ -29,12 +29,13 @@ permissions:
 # matrix-status & catalog-facts 06:00, desktop-contract-sweep 08:00), and every
 # build starts at least 2h after check-base-image-pins (22:20).
 # Nightly (every day):
-#   02:20 albacore(21fl)    02:50 marlin(18)       03:20 bonito(18)
+#   02:20 albacore(21fl)    02:50 marlin(19)       03:20 bonito(18)
 #   03:50 flounder(8)       09:20 yellowfin(21)    09:50 sailfin(7)
 #   10:20 grouper(8)        10:50 bonito-rawhide(15)  11:20 skipjack(19)
 # Weekly cron (weekday before the time, UTC):
 #   Tue 06:20 guppy(5)      Wed 04:20 gurnard(3)   Thu 11:50 flounder-sid(8)
 #   Fri 22:20 hummingbird(4)  (after the day's package publish)
+#   Sat 01:20 wahoo(5)      Sun 01:50 stingray(5)  (experimental, weekly)
 # Weekly day of each daily variant's weekly_flavors and ISOs (tunaos.toml):
 #   Tue bonito  Wed albacore  Thu yellowfin  Fri bonito-rawhide, grouper
 #   Sat skipjack, flounder  Sun marlin

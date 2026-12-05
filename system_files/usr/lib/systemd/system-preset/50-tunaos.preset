@@ -45,6 +45,9 @@ enable tunaos-base-contract.service
 enable tunaos-desktop-contract.service
 enable tunaos-branding-contract.service
 enable tunaos-live-ready.service
+# Enabled everywhere, but it runs only when the E2E harness sets tunaos.e2e
+# (build_scripts/install-e2e-runtime-checks.sh, tunaOS#5193).
+enable tunaos-e2e-runtime-checks.service
 
 # Boot-time hardware detection and first-boot setup.
 enable tunaos-software-gl-detect.service

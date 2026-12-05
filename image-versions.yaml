@@ -66,6 +66,18 @@ images:
     tag: gnome50-el10-x86_64
     digest: sha256:b279ab7c95e48fdc14ad083169fd79cd87b04a5d2aba90d3a8ba1580f7de944d
 
+  # wolffish's boot stack and desktop packages (Wolfi apk repository) from
+  # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
+  # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
+  # wolfi-publish.yml run 47355864227, which published wolfi-recipes run
+  # 47342243202 (tunaos-packages 5d787c536, 317 packages, one for every recipe)
+  # and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
+  # what makes its key trusted (tunaOS#5346). x86_64 only.
+  - name: wolfi-packages
+    image: ghcr.io/tuna-os/tunaos-packages
+    tag: wolfi-x86_64
+    digest: sha256:c90ef33d18ff91207a3133c147304c1a9420c7b0a6cd61c4a105da98cbcee024
+
 # Package ceilings carried until their upstream regressions are fixed.
 packages:
   # libselinux 3.11-1.el10 prevents dbus-broker, systemd-logind and
@@ -100,7 +112,7 @@ downloads:
   # source floor in scripts/check-installer-fisherman-pins.py. Renovate opens
   # the bump; renovate.json holds it from automerge so a person reviews it.
   # renovate: datasource=git-refs depName=tuna-os/fisherman ref=dev
-  fisherman: "4f6dc1f82d4a7139d2b7f8058c4dd193f06bcb73"
+  fisherman: "4968eaae5d63d32b36c7d612cbe313c13bc39c09"
   # renovate: datasource=github-releases depName=hivecommons/spektacular
   # The spec, plan and build workflows (RFC 011, ADR 0010). Its version must
   # match `written_by` in .spektacular/config.yaml; `spektacular version check`
@@ -120,6 +132,29 @@ downloads:
   bootc_installer_sha256:
     x86_64: "ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b"
     aarch64: "e5e4d7f8d30f0b660fb3b1b82b1b9ede0ac8566edc523ebef96419064e91d7e3"
+  # The KDE, Niri, COSMIC and XFCE live ISOs install their installer Flatpak
+  # from the tuna-os OCI remote, whose index names one image digest per tag and
+  # architecture (tunaOS#4754). The remote has no GPG key, so live-iso/common/
+  # src/verify-installer-image-digest.sh compares the digest the index serves
+  # with these reviewed pins and fails the ISO build on a difference (the
+  # dev/E2E exception, .enable-sshd, still builds). The images are
+  # ghcr.io/tuna-os/bootc-installer:<desktop>; the values are the per-arch
+  # manifest digests from https://tunaos.org/flatpak/index/static?tag=latest,
+  # not the multi-arch index digest, so Renovate cannot bump them: update them
+  # by hand with the installer release that should ship.
+  installer_image_digest:
+    kde:
+      x86_64: "sha256:86427b63c3cd3c25d81e657df4bb9874e9ad44f5abd6195bb87cf7980ce6f290"
+      aarch64: "sha256:bdfab441e8e9635d521587f1778973fa0524d33072980a30a427cf6bc8690796"
+    niri:
+      x86_64: "sha256:749c954d93b6e5511cc9f3ece3190dcd425011e2005ef62099aaae5dff1c6e5f"
+      aarch64: "sha256:95f6d0d122b81bd2e1807ec38177ddc4ce26ef1d5d5c83c0d0a6e7c3dac85e62"
+    cosmic:
+      x86_64: "sha256:20419ece0fde675ca04d42c3ceb951662dda1fbe1c9eb06770ecfcac1c2b391a"
+      aarch64: "sha256:18e4dca2ef699ead10fbd8d7753af58b1e896aa1ad73ec01e28bb00e1dc78c26"
+    xfce:
+      x86_64: "sha256:f64327d6f26e841d378062c691b3b716a6e8479352a3a8eee9812c6dea912c63"
+      aarch64: "sha256:1f7f81ce127c7996b672972644ce56455ea05b7a6734d09a438703b00b5257e8"
   # The boot gate's harness (scripts/corral-boot-gate.sh, installed by
   # scripts/install-corral.sh). The commit of the v0.7.0 tag, the first release
   # with `vmtest --fail-marker`/`--karg` and local composefs builds. corral
@@ -171,7 +206,15 @@ downloads:
   # (run 44880904535); a real X13s whose ADSP never starts hung the same way.
   # It also carries c60ef57 (tacklebox#506): the live boot entry takes the
   # image's os-release name ("<Variant> (live)").
-  tacklebox: "02e12e8687c5fde78b0c801851216bc278057143"
+  #
+  # eb13570 is the squash merge of tacklebox#540: the live baseline runs
+  # `flatpak preinstall` under dbus-run-session. At 02e12e8 it failed in the
+  # customize container with "Cannot autolaunch D-Bus without X11 $DISPLAY",
+  # and the ISO build stopped (LUKS E2E run 46974912057, job 143799727573;
+  # tunaOS#4506, #5331). Between 02e12e8 and eb13570 the other live-path
+  # change is 7d1685c (tacklebox#521): the live erofs root takes SELinux
+  # labels from the image's policy.
+  tacklebox: "eb1357059cd6cee75c4084faa8d8dea289b60ecf"
   # 4b307e7 is the merge of tacklebox PR #428: tacklebox reads each
   # environment image's /usr/lib/bootc/kargs.d itself (bootc v1.17.1 rules),
   # puts the recipe's `kargs` after them, and copies

@@ -19,7 +19,7 @@ ext=tunaos-live-installer@tunaos.org
 fe_write 0644 "/usr/share/gnome-shell/extensions/${ext}/metadata.json" <<METADATAEOF
 {
   "uuid": "${ext}",
-  "name": "TunaOS live installer",
+  "name": "@TUNAOS_PROJECT_NAME@ live installer",
   "description": "Show the installer instead of the startup overview in the live session",
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
 }
@@ -40,17 +40,23 @@ export default class TunaOSLiveInstallerExtension {
 }
 EXTENSIONEOF
 
-# A failure to load the convenience extension must not stop the install. The
-# power settings keep the machine awake mid-install (S3 cannot recover).
+# The live user's GSettings (no Welcome dialog, no idle blank, no sleep) must
+# exist before gnome-shell starts: a gsettings call in the launcher came after
+# the Welcome dialog had opened over gnome-setup (#5260, run 46703632252). A
+# boot hook compiles them into the live user's dconf database. Not a gschema
+# override: the installer copies the medium, so a system default reaches every
+# installed system (gnome/live-settings).
+fe_install 0644 "${MEDIUM_FRONTENDS}/gnome/live-settings.keyfile" \
+	/usr/share/medium-live/dconf/gnome-live.d/50-gnome-live
+fe_install 0755 "${MEDIUM_FRONTENDS}/gnome/live-settings" \
+	/usr/lib/medium-live/live-setup.d/40-gnome-live-settings
+
+# A failure to load the convenience extension must not stop the install.
 fe_write 0755 /usr/libexec/medium-live-installer-gnome <<'LAUNCHEOF'
 #!/usr/bin/bash
 gnome-extensions enable tunaos-live-installer@tunaos.org ||
     echo "medium-live-installer-gnome: could not suppress the startup overview" >&2
-gsettings set org.gnome.shell welcome-dialog-last-shown-version 4294967295 || true
-gsettings set org.gnome.desktop.session idle-delay 0 || true
-gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing || true
-gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type nothing || true
-exec /usr/bin/gnome-setup "$@"
+exec /usr/libexec/medium-live-gnome-setup "$@"
 LAUNCHEOF
 
 # org.gnome.Setup owns its bus name once it runs. A bus name proves the
@@ -60,3 +66,9 @@ fe_autostart "Install to disk" --icon org.gnome.Setup \
 	--stamp org.gnome.Setup:SetupWindow:bus-name --bus-name org.gnome.Setup \
 	-- /usr/libexec/medium-live-installer-gnome
 fe_stamp launcher
+
+if [[ "${FE_DESKTOP}" == tuna ]]; then
+	# shellcheck disable=SC1091
+	source "${MEDIUM_FRONTENDS}/tuna/session.sh"
+	fe_tuna_session_start
+fi

@@ -160,11 +160,19 @@ RUN emerge --verbose --deep --newuse @world
 # tpm2-tss is named so the tpm dep is already installed (as a binpkg) when the
 # forced source rebuild runs, keeping --usepkg=n's blast radius to systemd
 # itself.
+#
+# app-crypt/tpm2-tools is named so dracut can install its tpm2-tss module.
+# That module's check() is `require_binaries tpm2`, and dracut-config.sh
+# requests it only when tpm2_pcrread exists. Without it the initramfs held
+# systemd-cryptsetup but no libtss2 and no libcryptsetup-token-systemd-tpm2.so,
+# so the root the installer had enrolled with the TPM asked for the passphrase
+# on every boot (tunaOS#5414, image-installer run 47232649155, stages 4 and 7).
+# Same defect as #5141 (Ubuntu) and #5175 (Arch, openSUSE).
 RUN emerge --verbose --deep --newuse \
         app-arch/cpio btrfs-progs dev-vcs/git dosfstools sys-fs/xfsprogs \
         linux-firmware rust skopeo sys-kernel/gentoo-kernel-bin systemd \
         sys-apps/flatpak app-admin/sudo app-containers/podman \
-        sys-fs/cryptsetup sys-fs/lvm2 app-crypt/tpm2-tss \
+        sys-fs/cryptsetup sys-fs/lvm2 app-crypt/tpm2-tss app-crypt/tpm2-tools \
         net-vpn/tailscale gui-apps/wl-clipboard media-video/ffmpeg media-plugins/gst-plugins-meta && \
     # Now — and only now — grant systemd the flags that need those packages
     # installed first (see the cycle comment above). Overwrite, not append:
@@ -189,6 +197,7 @@ RUN emerge --verbose --deep --newuse \
     command -v systemd-cryptenroll && \
     command -v cryptsetup && \
     command -v dmsetup && \
+    command -v tpm2_pcrread && \
     curl -fsSL -o /tmp/just.tar.gz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" && \
     echo "${JUST_SHA256}  /tmp/just.tar.gz" | sha256sum -c - && \
     tar -xzf /tmp/just.tar.gz -C /usr/bin just && rm /tmp/just.tar.gz && \
@@ -228,8 +237,12 @@ RUN emerge --verbose --deep --newuse \
 # in `system` would reach base-no-de and no desktop image. TPM2 auto-unlock is
 # enrolled post-install (`ujust enable-luks-tpm2`) and both dracut runs below
 # have always passed this same omit, so nothing that worked stops working.
+#
+# tpm2-tss left this list in tunaOS#5414: the emerge layer above now installs
+# app-crypt/tpm2-tools, so the module is satisfiable and dracut-config.sh
+# requests it. pcsc stays: guppy still has no pcscd.
 RUN mkdir -p /usr/lib/dracut/dracut.conf.d && \
-    printf 'omit_dracutmodules+=" tpm2-tss pcsc "\n' \
+    printf 'omit_dracutmodules+=" pcsc "\n' \
         > /usr/lib/dracut/dracut.conf.d/30-omit-unsatisfiable.conf
 
 FROM base AS builder
@@ -390,7 +403,7 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     KVER="$(ls /usr/lib/modules | head -1)"; \
     IMG="/usr/lib/modules/${KVER}/initramfs.img"; \
     /run/context/build_scripts/bootc/dracut-config.sh "$KVER"; \
-    dracut --force --no-hostonly --reproducible --zstd --omit "tpm2-tss pcsc" \
+    dracut --force --no-hostonly --reproducible --zstd --omit "pcsc" \
       --kver "$KVER" "$IMG"; \
     # Assert the module actually landed, the way Containerfile.opensuse does.
     # A missing 51bootc costs nothing at build time and everything at boot, and
@@ -416,7 +429,9 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     # the checker accepts for that flavor only (no_splash_reason).
     /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
       "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "$IMG"; \
-    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"; \
+    # A TPM-enrolled LUKS root needs the token plugin in the initramfs (#5414).
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "$IMG"
 
 # Cache-bust so build_scripts edits invalidate the desktop stages' install
 # layers (bind-mounted scripts aren't in the cache key). Inherited by children.
@@ -646,7 +661,7 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     KVER="$(ls /usr/lib/modules | head -1)"; \
     IMG="/usr/lib/modules/${KVER}/initramfs.img"; \
     /run/context/build_scripts/bootc/dracut-config.sh "$KVER"; \
-    dracut --force --no-hostonly --reproducible --zstd --omit "tpm2-tss pcsc" \
+    dracut --force --no-hostonly --reproducible --zstd --omit "pcsc" \
       --kver "$KVER" "$IMG"; \
     # Assert the module actually landed, the way Containerfile.opensuse does.
     # A missing 51bootc costs nothing at build time and everything at boot, and
@@ -672,7 +687,9 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     # variant's own splash, or the build stops.
     /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
       "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "$IMG"; \
-    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"; \
+    # A TPM-enrolled LUKS root needs the token plugin in the initramfs (#5414).
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "$IMG"
 
 LABEL containers.bootc=1 ostree.bootable=1
 COPY --from=context /files /
@@ -773,6 +790,29 @@ RUN glib-compile-schemas /usr/share/glib-2.0/schemas && \
     test -s /etc/dconf/db/distro
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/install-countme.sh
+# Gentoo's gdm-launch-environment PAM stack only lets members of group gdm
+# in ("requirement \"user ingroup gdm\" not met by user \"gnome-initial-setup\""),
+# unlike Fedora's, which names gnome-initial-setup too. GDM therefore cannot
+# start the Initial Setup session on a new install: the machine stays on the
+# text console with every boot check green (iso-builder run 45897503521, both
+# strict legs). sysusers applies this at boot, after it creates the
+# gnome-initial-setup user and group. Only this target ships Initial Setup, so
+# no other image gets the user created by the `m` line.
+#
+# The sysusers line covers the static gnome-initial-setup user only. GDM 50
+# runs Initial Setup as a dynamic user, gnome-initial-setup-N, that it serves
+# over userdb with group gnome-initial-setup, so PAM refused it again and the
+# first boot stayed on a blank console (tunaOS#5437, image-installer run
+# 47232630499: 'requirement "user ingroup gdm" not met by user
+# "gnome-initial-setup-2"'). Accept that group too, as upstream's own Arch PAM
+# file for gdm 50.3 does (data/pam-arch/gdm-launch-environment.pam). The build
+# fails if the edit stops applying.
+RUN printf '# Let GDM start Initial Setup (gdm-launch-environment PAM requires group gdm)\nm gnome-initial-setup gdm\n' \
+      > /usr/lib/sysusers.d/zz-tunaos-gnome-initial-setup-gdm.conf && \
+    f=/etc/pam.d/gdm-launch-environment && \
+    sed -i -E 's/(pam_succeed_if\.so.* user ingroup) gdm$/\1 gdm:gnome-initial-setup/' "$f" && \
+    test "$(grep -c 'user ingroup gdm:gnome-initial-setup$' "$f")" -eq 3 && \
+    ! grep -qE 'user ingroup gdm$' "$f"
 FROM desktop AS kde
 # Tuna Desktop uses the manifest-declared signed gpkg binhost and GDM. The
 # shared desktop stage performs the package ownership, session, portal,

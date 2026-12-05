@@ -52,7 +52,9 @@ PUBLISH = {
 }
 
 # Literal roots at the start of a path, not inside one and not the shebang.
-ROOTS = re.compile(r"(?<![\w.!/$-])/(usr|etc|var|lib)/")
+# A path after a command or parameter substitution ("$(dirname "$0")/lib/",
+# "${dir}/lib/") is relative to that value, not a root.
+ROOTS = re.compile(r"(?<![\w.!/$)}-])/(usr|etc|var|lib)/")
 
 STUBS = {
     # 26-packages-post.sh downloads fonts and a PDF; give it a valid empty
@@ -162,6 +164,9 @@ class Build:
             source = source.replace("/run/context", str(tmp_path / "context"))
             self._exe(self.context / script, source)
         self._exe(self.context / "install-remora.sh", "#!/bin/sh\nexit 0\n")
+        # lib/fetch-flathub-repo.sh downloads and checks Flathub's descriptor;
+        # tests/bats/test_fetch_flathub_repo.bats covers it.
+        self._exe(self.context / "lib" / "fetch-flathub-repo.sh", "#!/bin/sh\nexit 0\n")
         # TUNAOS_SYSROOT roots these two; the ROOTS rewrite would double it.
         self._exe(self.context / "initrd-hostname.sh", (SCRIPTS / "initrd-hostname.sh").read_text())
         shutil.copytree(SCRIPTS / "dracut", self.context / "dracut")
@@ -391,7 +396,11 @@ def test_an_image_without_the_script_plugin_is_blocked_and_stops_the_build(tmp_p
     (build.root / "usr/lib64/plymouth/script.so").unlink()
     result = build.post_packages()
     assert result.returncode != 0
-    assert build.selected() == ("bgrt", "tunaos/tunaos.plymouth")
+    # The distro splash stays: plymouthd.conf is untouched, and no TunaOS
+    # default.plymouth is laid down (system_files ships none, tunaOS#5319).
+    conf = (build.root / "etc/plymouth/plymouthd.conf").read_text()
+    assert re.findall(r"^Theme=(.*)$", conf, re.M)[-1] == "bgrt"
+    assert not (build.root / "usr/share/plymouth/themes/default.plymouth").is_symlink()
     assert ("TUNAOS_PLYMOUTH_BLOCKED variant=bonito-rawhide theme=dragon "
             "reason=the_image_lacks_the_plymouth_script_plugin_dragon_needs") in result.stderr
     assert build.check("bonito-rawhide").returncode == 2

@@ -125,6 +125,8 @@ def _get_os_section_for_variant(variant_id: str) -> str:
         return "el10"
     if variant_id in ("flounder", "flounder-sid"):
         return "apt"
+    if variant_id in ("wolffish",):
+        return "apk"
     raise ValueError(
         f"Unknown variant ID '{variant_id}': cannot determine manifest OS section"
     )
@@ -145,6 +147,7 @@ def _override_manifest_name(variant_id: str, os_sec: str, base_flavor: str) -> s
 # `.packages.<os>.packages[]`.
 _SECTION_SHAPES: dict[str, tuple[type, ...]] = {
     "pacman": (list,),
+    "apk": (list,),
     "emerge": (list, dict),
     "apt": (list, dict),
     "zypper": (list, dict),
