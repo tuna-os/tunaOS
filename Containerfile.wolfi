@@ -93,6 +93,17 @@ RUN set -eux; \
     grep -qx /bin/bash /etc/shells; \
     grep -qx /usr/bin/bash /etc/shells
 
+# pam_unix checks a password through the unix_chkpwd helper when the caller is
+# not root, and the helper must be setuid root to read /etc/shadow (mode 000).
+# Wolfi's linux-pam installs it 0755, so every unprivileged PAM check failed:
+# the Tuna lock screen (PAM service tuna-lock, run as the user) logged
+# "pam_unix(tuna-lock:auth): authentication failure" for the right password
+# (build-wolffish run 47507070800). Measured: the helper exits 9 before this
+# and 0 after. Fedora and Arch ship it setuid root.
+RUN set -eux; \
+    chmod 4755 /usr/bin/unix_chkpwd; \
+    test -u /usr/sbin/unix_chkpwd
+
 FROM base AS system
 
 # Re-declare the identity args in this stage and promote them to ENV: an ARG at
