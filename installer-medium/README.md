@@ -75,10 +75,6 @@ them in, as Icefish does with Nix. The medium then builds no
 digest that a sealed UKI names. Such an image also has no shell for the probe.
 
 The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
-
-`live_ready_timeout` sets how many seconds the e2e waits for the readiness
-stamp of the frontend after the live medium answers SSH. The default is 300.
-Snapper declares 1200, because its live boot seeds the snaps before GDM starts.
 The checklist in
 [`docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
 new BuildStream image needs.
