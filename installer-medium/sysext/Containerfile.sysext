@@ -11,7 +11,7 @@
 # The sysext ships in the medium's /var/lib/extensions (place-sysext.sh),
 # never in the deployed image: with seed/migrate (#4908) the live root
 # becomes the installed root, and the post-install hook removes it there.
-ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:43@sha256:a19e8544313a675e6529d3242f74f0015beebdd1834d0bf9b132e669f734f2bf
+ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:46@sha256:950a7810b2867da41dec294aa7b48705adcfe8852212054070abb964f083ecc8
 ARG SYSTEMD_REPO=https://github.com/systemd/systemd.git
 # Full commit of systemd main (see SYSTEMD_PIN for the date and evidence).
 ARG SYSTEMD_REF=5371d8fe424c2183db505f570c9465691b9da489
