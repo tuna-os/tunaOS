@@ -1753,17 +1753,25 @@ def top_bar_clock(png):
 
     if not ocr_fallback.ocr_available() or not shutil.which("ffmpeg"):
         return None
-    strip = Path(png).with_name(Path(png).stem + "-topbar.png")
-    try:
-        subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png),
-             "-vf", "crop=iw:40:0:0,scale=iw*3:-1,format=gray", str(strip)],
-            check=True, timeout=60,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-        return None
-    text = ocr_fallback.ocr_text(strip, psm="7")
-    return re.search(r"\b\d{1,2}[:.]\d{2}\b", text) is not None
+    # The whole strip first. marlin:pantheon (installer run 47546954639, both
+    # boots): over that wallpaper's stars the whole strip read as noise, though
+    # the picture shows "Sat, Dec 5 17:59". Then the centred clock alone,
+    # inverted to dark on light: it reads the time there, and still nothing on
+    # the wallpaper-and-'+' picture of run 46122173243.
+    reads = (("topbar", "crop=iw:40:0:0,scale=iw*3:-1,format=gray"),
+             ("topbar-centre", "crop=iw*0.4:30:iw*0.3:0,scale=iw*3:-1,format=gray,negate"))
+    for suffix, crop in reads:
+        strip = Path(png).with_name(Path(png).stem + f"-{suffix}.png")
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png), "-vf", crop, str(strip)],
+                check=True, timeout=60,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            return None
+        if re.search(r"\b\d{1,2}[:.]\d{2}\b", ocr_fallback.ocr_text(strip, psm="7")):
+            return True
+    return False
 
 
 def picture_verdict(flavor, png):
