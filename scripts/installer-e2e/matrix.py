@@ -131,6 +131,7 @@ def rows(cells, variants=None, el10=frozenset()):
                 "secure_boot_enroll": cell.get("secure_boot_enroll") or "",
                 "input": input_for(desktop),
                 "gpu": gpu_for(desktop, name, el10),
+                "live_ready_timeout": cell.get("live_ready_timeout") or 300,
             }
         )
     return out
