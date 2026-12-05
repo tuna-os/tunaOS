@@ -14,6 +14,10 @@ REF="${3:?}"
 OUT="${4:?}"
 SRC=/src/installer-medium
 export DEBIAN_FRONTEND=noninteractive
+# The ubuntu image excludes translations from every package it installs
+# (path-exclude=/usr/share/locale/*/LC_MESSAGES/*.mo). The payload needs them:
+# see iso-codes below.
+sed -i '\|^path-exclude=/usr/share/locale/|d' /etc/dpkg/dpkg.cfg.d/excludes 2>/dev/null || true
 
 apt-get update -y
 apt-get install -y --no-install-recommends ca-certificates git golang-go
@@ -70,10 +74,12 @@ fi
 # The frontend's libraries and data that the base lacks: the packages that
 # own the libraries its programs load, the GTK data packages, and their
 # dependency closure, copied file by file wherever the base has no such file.
-# iso-codes: gnome-desktop names each locale from iso-codes' iso_639 data, and
-# the language page drops a locale with no name. The base links every locale
-# name to C data in /usr/lib/locale, but has no iso-codes, so the list was
-# empty (runs 47234898630, 47404169341).
+# iso-codes, with its translations: gnome-desktop lists a locale only when
+# /usr/share/locale has a translation catalog for its language
+# (gnome_language_has_translations). The base has no /usr/share/locale, so
+# every locale was dropped and the language page was empty (runs 47234898630,
+# 47404169341, 47505422497). iso-codes has catalogs for about 160 languages,
+# and they also translate the language names on that page.
 roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin iso-codes"
 while IFS= read -r elf; do
 	while IFS= read -r lib; do
