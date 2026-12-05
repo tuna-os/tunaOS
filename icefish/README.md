@@ -141,5 +141,7 @@ then add the desktop to that record.
 
 The files in this directory are under the MIT license ([`LICENSE`](LICENSE)).
 Built on [nixos-bootc](https://github.com/yeetypete/nixos-bootc) (MIT).
-`vendor/verify-desktop-experience.sh` is a copy of
-[`build_scripts/checks/verify-desktop-experience.sh`](../build_scripts/checks/verify-desktop-experience.sh).
+The image installs the shared contract checker
+[`build_scripts/checks/verify-desktop-experience.sh`](../build_scripts/checks/verify-desktop-experience.sh)
+from the tunaOS tree (`icefish.desktopContract`, set in `flake.nix`). It is
+not copied into this directory.

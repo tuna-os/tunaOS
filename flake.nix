@@ -39,7 +39,6 @@
           ./icefish/pkgs
           ./icefish/patches
           ./icefish/tests
-          ./icefish/vendor
         ];
       };
 
@@ -300,6 +299,8 @@
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
               icefish.medium.source = tunaos;
+              # The shared runtime contract checker, from this tree.
+              icefish.desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
             }
           ]
           ++ flavors.${flavor}.modules;
