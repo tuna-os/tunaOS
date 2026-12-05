@@ -168,6 +168,50 @@ with_pin() {
 	[[ "$output" == *"not only the pinned ${pin}"* ]]
 }
 
+# flatpak reads a drop-in with GKeyFile, so the key it uses is the last GPGKey
+# of [Flatpak Repo]. The line can be indented or have a space before "=", the
+# group can occur again, and a GPGKey of another group is no key.
+other_key() {
+	local home="${BATS_TEST_TMPDIR}/gnupg-other"
+	mkdir -p "${home}" && chmod 700 "${home}"
+	GNUPGHOME="${home}" gpg --batch --passphrase '' --quick-gen-key "FlatPark Other <other@example.org>" ed25519 sign never 2>/dev/null
+	GNUPGHOME="${home}" gpg --export | base64 -w0
+}
+
+# flatpark_tail LINES: the drop-in again, with LINES (printf %b) after Url=.
+flatpark_tail() {
+	printf '[Flatpak Repo]\nTitle=FlatPark\nUrl=https://dl.flatpark.org/\n%b' "$1" \
+		>"${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo"
+}
+
+@test "a flatpark drop-in is judged by the key that flatpak reads from it" {
+	apply_unit_policy
+	pin="$(flatpark_dropin 1)"
+	with_pin "${pin}"
+	pinned="$(sed -n 's/^GPGKey=//p' "${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo")"
+	other="$(other_key)"
+	[ -n "${pinned}" ]
+	[ -n "${other}" ]
+	[ "${pinned}" != "${other}" ]
+
+	# After the pinned key, a line that flatpak reads as GPGKey replaces it.
+	for later in "GPGKey =${other}" "  GPGKey=${other}" "[Other]\nA=b\n[Flatpak Repo]\nGPGKey=${other}"; do
+		flatpark_tail "GPGKey=${pinned}\n${later}\n"
+		run "${CHECK}"
+		[ "$status" -ne 0 ]
+	done
+
+	# The pinned key under another group: flatpak reads no key.
+	flatpark_tail "[Other]\nGPGKey=${pinned}\n"
+	run "${CHECK}"
+	[ "$status" -ne 0 ]
+
+	# Lines that flatpak does not read as its key change nothing.
+	flatpark_tail "GPGKey=${pinned}\n# GPGKey=${other}\n[Other]\nGPGKey=${other}\n"
+	run "${CHECK}"
+	[ "$status" -eq 0 ]
+}
+
 @test "a flatpark drop-in whose key is not the pinned one fails the check" {
 	apply_unit_policy
 	flatpark_dropin 1 >/dev/null
