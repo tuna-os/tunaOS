@@ -477,10 +477,13 @@ id = "snapper"
 emoji = "🐟"
 description = "Snapper: Ubuntu Core Desktop snaps (GNOME or KDE session) as a bootc composefs image (experimental)"
 image = "ghcr.io/tuna-os/snapper"
-repo = "tuna-os/tunaOS"
+path = "snapper"
 workflow = "build-snapper.yml"
 tag_per_desktop = true
 desktops = ["GNOME", "KDE"]
+# The session's accent, wallpaper and logo come from here and from [project]
+# (snapper/branding.py); a fork changes them in this file only.
+branding = { accent = "#C0392B", gnome_accent = "red", base = "Ubuntu Core Desktop snaps", homage = "the red of the snapper" }
 mark = "https://tunaos.org/img/snapper/snapper-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO"
 
@@ -593,6 +596,10 @@ portals = "blocked on tuna-desktop session-start fix"
 [tuna_rollout.guppy]
 status = "admitted"
 package_target = "gentoo"
+
+[tuna_rollout.wolffish]
+status = "admitted"
+package_target = "wolfi"
 
 # Build stages (for reference — enforced by the workflow job graph):
 #
@@ -2655,6 +2662,57 @@ build_image = true
 # Marlin: rolling-release Arch Linux on bootc. Uses Containerfile.arch
 # which builds bootc from source (Arch doesn't package it yet) and sets
 # up the ostree/composefs filesystem layout.
+[variants.wolffish]
+# Wolfi (Chainguard's glibc distribution) as an in-repo bootc variant
+# (tunaOS#5345). Wolfi ships no bootc, ostree, dracut or kernel; they come from
+# tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
+# image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
+# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351) and
+# cosmic (#5354) build from the published stacks; kde, niri and xfce wait for
+# theirs.
+emoji = "🐺"
+codename = "Anarhichas lupus"
+branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
+upstream_track = "rolling"
+description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
+experimental = true
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:88a20e2d017bd20cdc0cb3910de603e7bea9512a6c351a8dd3c9df212ab03d73"
+aliases = ["wolfi"]
+platforms = ["linux/amd64"]
+
+[[variants.wolffish.flavors]]
+id = "base"
+stage = 1
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "gnome"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "cosmic"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "tuna"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
 [variants.marlin]
 emoji = "🚀"
 schedule = "50 2 * * *"
@@ -2761,6 +2819,16 @@ build_image = true
 [[variants.marlin.flavors]]
 id = "xfce"
 stage = 2
+build_image = true
+
+[[variants.marlin.flavors]]
+# Pantheon from Arch `extra` ([desktops.pantheon-arch], tunaOS#4731). It
+# replaces gurnard (Ubuntu 24.04 + Pantheon), which retires once this flavor
+# is published and signed (owner decision 2026-12-04). Wayland session and
+# greeter: Arch ships no X11 Pantheon session. amd64 only, like the variant.
+id = "pantheon"
+stage = 2
+platforms = ["linux/amd64"]
 build_image = true
 
 [[variants.marlin.flavors]]
@@ -3331,6 +3399,91 @@ name = "cachyos-extra"
 url = "https://mirror.cachyos.org/repo/$arch/cachyos-extra"
 
 # COSMIC Desktop Manifest
+[desktops.cosmic-wolfi]
+# wolffish (Wolfi, tunaOS#5345, #5354). The same shape as cosmic-arch: Wolfi's
+# cosmic-greeter recipe ships cosmic-greeter.service (greetd with
+# /etc/greetd/cosmic-greeter.toml), while the plain greetd.service runs the
+# stock agreety config, so "greetd" would boot to a text login (tunaOS#4537 on
+# Arch). PAM: /etc/pam.d/cosmic-greeter and greetd include Wolfi's base-*
+# stacks (tunaos-packages wolfi/recipes); sysusers create the greeter users.
+display_manager = "cosmic-greeter"
+versionlock = []
+after_install = [
+  "tuna-flatpak-remote",
+  "flatpak-preinstall",
+  "cosmic-dock",
+]
+
+[desktops.cosmic-wolfi.packages]
+
+[desktops.cosmic-wolfi.packages.apk]
+# Resolves in the pinned wolfi-base against the pinned wolfi-packages digest:
+# `apk add --simulate` installs 528 packages (2026-12-05). The COSMIC recipes
+# are tuna-os/tunaos-packages #1130, #1132, #1133, #1135 and #1136.
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "cosmic-session",
+  "cosmic-comp",
+  # The display manager. Its cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
+  "cosmic-greeter",
+  "greetd",
+  "cosmic-panel",
+  "cosmic-app-library",
+  "cosmic-applets",
+  "cosmic-bg",
+  "cosmic-files",
+  "cosmic-idle",
+  "cosmic-launcher",
+  "cosmic-notifications",
+  "cosmic-osd",
+  "cosmic-randr",
+  "cosmic-screenshot",
+  "cosmic-settings",
+  "cosmic-settings-daemon",
+  "cosmic-term",
+  "cosmic-edit",
+  "cosmic-store",
+  "cosmic-workspaces",
+  "cosmic-icons",
+  "pop-cursor-theme",
+  "cosmic-wallpapers",
+  "xdg-desktop-portal-cosmic",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gtk",
+  "xwayland",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "mesa-vulkan-swrast",
+  "pipewire",
+  "wireplumber",
+  "networkmanager",
+  "networkmanager-wifi",
+  "flatpak",
+  "polkit",
+  "dbus",
+  "wl-clipboard",
+  "xdg-user-dirs",
+  "power-profiles-daemon",
+  "upower",
+  "accountsservice",
+  "geoclue",
+  # Codec baseline of verify-desktop-experience.sh (as the gnome and tuna apk lists).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "adwaita-icon-theme",
+  "plymouth",
+]
+
 [desktops.cosmic]
 display_manager = "greetd"
 after_inline = [
@@ -3793,6 +3946,16 @@ required = ["alsa-sof-firmware", "alsa-firmware"]
 include = [
   "gnome-fedora",
 ]
+# NetworkManager-ppp needs ppp = 2.5.1, which no Hummingbird repo provides
+# (measured 2026-12-04 against the pinned base and
+# tunaos-packages:hummingbird-x86_64), and NetworkManager-adsl needs
+# NetworkManager-ppp. --skip-unavailable cannot skip a broken dependency, so
+# the whole gnome transaction failed and fell back to install_available, which
+# ignores this list. Keep both out until ppp is built for Hummingbird.
+exclude = [
+  "NetworkManager-adsl",
+  "NetworkManager-ppp",
+]
 
 [[desktops.gnome.packages.hummingbird.repos]]
 name = "tunaos-hummingbird"
@@ -3953,6 +4116,79 @@ name = "gnome50-el10-packages"
 baseurl = "file:///run/gnome50-el10-packages"
 priority = 1
 unsigned = true
+
+[desktops.gnome.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5350). Wolfi's own index plus the recipes in
+# tuna-os/tunaos-packages wolfi/recipes, published as the wolfi-packages image.
+# Names that differ from Arch: evince is papers, xorg-xwayland is xwayland,
+# vulkan-icd-loader is vulkan-loader, and gvfs is one package with every
+# backend. Not packaged for Wolfi: ttf-jetbrains-mono-nerd, and yelp,
+# gnome-user-docs and gnome-browser-connector (WebKitGTK).
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "gnome-shell",
+  "gnome-control-center",
+  "gnome-settings-daemon",
+  "gnome-session",
+  "gnome-backgrounds",
+  "gnome-disk-utility",
+  "gnome-system-monitor",
+  "gnome-remote-desktop",
+  "gnome-bluetooth",
+  "gnome-keyring",
+  "nautilus",
+  "ptyxis",
+  "papers",
+  "loupe",
+  "gnome-text-editor",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gvfs",
+  "localsearch",
+  "tinysparql",
+  "ibus",
+  "xwayland",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  "glycin-2",
+  # Codec baseline of verify-desktop-experience.sh: the GStreamer libav plugin
+  # and an ffmpeg that lists the h264 decoder (both measured in wolffish:gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "at-spi2-core",
+  "adwaita-icon-theme",
+  "adwaita-fonts",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+]
 
 [desktops.gnome.packages.zypper]
 required = [
@@ -4352,6 +4588,10 @@ required = [
   "patterns-kde-kde",
   "patterns-kde-kde_plasma",
   "sddm",
+  # openSUSE's SDDM runs its greeter on X11, and zypper runs with
+  # --no-recommends, so Xorg came without an input driver: the greeter was
+  # drawn, but no key reached it (tunaOS#5409, run 47227748687).
+  "xf86-input-libinput",
   "dolphin",
   "konsole",
   "kate",
@@ -4916,6 +5156,63 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "noto-fonts-cjk",
+]
+
+[desktops.tuna.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5351). tuna-desktop and gtk4-layer-shell are
+# recipes in tuna-os/tunaos-packages wolfi/recipes; libseat comes from the
+# seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
+# the main package), and gst-plugins-good is gst-plugins-good-1.28.
+required = [
+  "tuna-desktop",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "xwayland",
+  "ibus",
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it the GDM greeter's gnome-shell stopped
+  # at "Requiring Atspi ... Typelib file for namespace 'DBus', version '1.0' not
+  # found" (wolffish:tuna boot, 2026-12-04). gnome gets it through its own list.
+  "gobject-introspection-dev",
+  "gnome-shell",
+  "gnome-settings-daemon",
+  "gnome-control-center",
+  "gnome-remote-desktop",
+  "gnome-keyring",
+  "evolution-data-server",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "gvfs",
+  "nautilus",
+  "ptyxis",
+  "networkmanager",
+  "networkmanager-wifi",
+  "libsecret",
+  "pipewire",
+  "wireplumber",
+  "gst-plugins-good-1.28",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "power-profiles-daemon",
+  "upower",
+  "flatpak",
+  "plymouth",
+  # geoclue, python3 and curl serve the tuna-geoclue-agent-policy and tuna-flatpak-remote hooks.
+  "geoclue",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "python3",
+  "curl",
 ]
 
 [desktops.tuna.packages.el10]
@@ -5512,6 +5809,135 @@ url = "https://mirror.cachyos.org/repo/$arch/cachyos"
 name = "cachyos-extra"
 url = "https://mirror.cachyos.org/repo/$arch/cachyos-extra"
 
+# Pantheon Desktop Manifest — Arch Linux (marlin:pantheon, tunaOS#4731).
+#
+# Arch `extra` carries the whole Pantheon stack, so this profile needs no
+# third-party repository. Every name below was read from the archlinux.org
+# package search API on 2026-12-04 (gala 8.6.2, wingpanel 8.0.4,
+# pantheon-session 8.1.0, lightdm-pantheon-greeter 8.1.2, gnome-session 51.0,
+# mutter 51.2).
+#
+# The session is Wayland only. pantheon-session 8.1.0 ships
+# wayland-sessions/pantheon-wayland.desktop and no xsessions/pantheon.desktop
+# (its file list on archlinux.org, 2026-12-04), because gnome-session 51 has
+# no X11 session. The greeter is Wayland too:
+# /usr/share/xgreeters/io.elementary.greeter.desktop runs `gala --wayland`
+# with X-LightDM-Session-Type=wayland, and
+# /usr/share/lightdm/lightdm.conf.d/40-io.elementary.greeter.conf sets
+# greeter-session=io.elementary.greeter and user-session=pantheon-wayland.
+# Arch's /etc/lightdm/lightdm.conf sets neither key, so that drop-in wins.
+# gurnard keeps its X11 session (Ubuntu noble, gnome-session 46).
+#
+# The gurnard session fixes (tunaOS#4609, #4591) carry over as package names.
+# On Arch they are not Recommends that a --no-install-recommends install
+# drops: pantheon-session Depends on gnome-session and gnome-settings-daemon,
+# and gala Depends on at-spi2-core. They are named here anyway, so that a
+# change in those Depends cannot remove them unseen.
+#   gnome-session     /usr/lib/systemd/user/gnome-session@.target and
+#                     gnome-session-manager@.service, in the one package
+#                     (Debian splits them into gnome-session-common)
+#   gnome-settings-daemon  the org.gnome.SettingsDaemon.* components that
+#                     pantheon-wayland.session lists as RequiredComponents
+#   at-spi2-core      org.a11y.Bus, and the AT-SPI tree the installer e2e
+#                     harness reads
+[desktops.pantheon-arch]
+display_manager = "lightdm"
+versionlock = []
+after_install = [
+  "pantheon-session-setup",
+  "tuna-flatpak-remote",
+  "flatpak-preinstall",
+]
+
+[desktops.pantheon-arch.packages]
+
+[desktops.pantheon-arch.packages.pacman]
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "pantheon-session",
+  "gnome-session",
+  "gnome-settings-daemon",
+  "at-spi2-core",
+  "gala",
+  "wingpanel",
+  "pantheon-dock",
+  "pantheon-notifications",
+  "pantheon-applications-menu",
+  "pantheon-quick-settings",
+  "pantheon-settings-daemon",
+  # The indicators: without them wingpanel draws an empty bar (gurnard
+  # run 46122173243, tunaOS#5149). wingpanel-indicator-bluetooth Depends on
+  # pantheon-bluetooth-daemon, which ships the io.elementary.desktop.bluetooth
+  # schema (on gurnard the missing schema crash-looped wingpanel, run
+  # 46154695400).
+  "wingpanel-indicator-bluetooth",
+  "pantheon-bluetooth-daemon",
+  "wingpanel-indicator-datetime",
+  "wingpanel-indicator-keyboard",
+  "wingpanel-indicator-network",
+  "wingpanel-indicator-nightlight",
+  "wingpanel-indicator-notifications",
+  "wingpanel-indicator-power",
+  "wingpanel-indicator-sound",
+  "switchboard",
+  "switchboard-plug-about",
+  "switchboard-plug-bluetooth",
+  "switchboard-plug-datetime",
+  "switchboard-plug-desktop",
+  "switchboard-plug-display",
+  "switchboard-plug-keyboard",
+  "switchboard-plug-locale",
+  "switchboard-plug-mouse-touchpad",
+  "switchboard-plug-network",
+  "switchboard-plug-power",
+  "switchboard-plug-sound",
+  "switchboard-plug-user-accounts",
+  "lightdm",
+  "lightdm-pantheon-greeter",
+  # The greeter runs Initial Setup when the disk has no account
+  # (io.elementary.greeter 8.1.2 src/MainWindow.vala load_users). The
+  # installer creates no account, so without it nobody can log in.
+  "pantheon-initial-setup",
+  "pantheon-polkit-agent",
+  "pantheon-default-settings",
+  "pantheon-wayland",
+  "elementary-icon-theme",
+  "elementary-wallpapers",
+  "gtk-theme-elementary",
+  "sound-theme-elementary",
+  "pantheon-terminal",
+  # The dock's default launchers that are real packages. pantheon-appcenter is
+  # left out on purpose: it adds the `appcenter` flatpak remote, which
+  # verify-flatpak-remotes refuses (Build Gurnard 46146029995).
+  "pantheon-files",
+  "pantheon-mail",
+  "pantheon-tasks",
+  "pantheon-calendar",
+  "pantheon-photos",
+  "pantheon-screenshot",
+  "pantheon-shortcut-overlay",
+  "xdg-desktop-portal-pantheon",
+  "xdg-desktop-portal-gtk",
+  # lightdm Depends on xorg-server; it is named for the contract
+  # (verify-desktop-experience.sh x11_display_manager_has_a_server).
+  "xorg-server",
+  "xorg-xwayland",
+  "accountsservice",
+  "polkit",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gnome-keyring",
+  "gvfs",
+  "networkmanager",
+  "pipewire",
+  "wireplumber",
+  "flatpak",
+  "power-profiles-daemon",
+  "fwupd",
+  "plymouth",
+]
+
 # XFCE Desktop Manifest — Debian override.
 #
 # Debian sid's gdm3 pulls the GNOME stack. During the GNOME 50→51
@@ -5673,6 +6099,12 @@ display_manager = "lightdm"
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
+  # openSUSE's orca requires only typelib(Atspi), not the bus. Without
+  # at-spi2-core the image has no org.a11y.Bus service: orca reads nothing,
+  # and the e2e harness found no AT-SPI tree in the live session
+  # (image-installer run 47130832645, tunaOS#5388). The tuna profile has the
+  # same line.
+  "at-spi2-core",
   "patterns-xfce-xfce",
   "patterns-xfce-xfce_basis",
   "lightdm",
@@ -5690,6 +6122,11 @@ required = [
   "xfce4-appfinder",
   "xfce4-notifyd",
   "xfce4-power-manager",
+  # The panel plugin is a separate package on openSUSE. The panel layout of
+  # xfce4-panel-branding-openSUSE names power-manager-plugin, and without the
+  # package xfce4-panel showed "Plugin power-manager-plugin could not be
+  # loaded" over the live installer (run 47130832645, tunaOS#5388).
+  "xfce4-power-manager-plugin",
   "xfce4-clipman-plugin",
   "xfce4-whiskermenu-plugin",
   "xfce4-pulseaudio-plugin",
@@ -6303,6 +6740,17 @@ cosmic = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 niri = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 tuna = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
 
+# Third-party Flatpak remotes registered beside flathub and tuna-os (tunaOS#4115).
+# build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
+# fails the build unless the key it embeds has this primary fingerprint, measured
+# 2026-11-06 from https://dl.flatpark.org/flatpark.flatpakrepo (RSA4096, created
+# 2026-06-19, "FlatPark Repository Signing Key <sign@flatpark.org>"). A key
+# rotation upstream stops the build until a maintainer reviews and updates it.
+# Remove the table to ship no FlatPark remote.
+[flatpak_remotes.flatpark]
+url = "https://dl.flatpark.org/flatpark.flatpakrepo"
+gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
+
 # Installer medium (tunaOS#4905, #4907, #4913). Every variant:flavor of the
 # matrix resolves to one medium row by rule in scripts/lib/installer_medium.py:
 # the frontend from the flavor's desktop, and filesystem, bootloader and
@@ -6399,6 +6847,25 @@ backend = "composefs"
 reason = "BuildStream sibling image built in tuna-os/brussels; composefs with kernel 7.0.11, older than the btrfs fs-verity fix"
 secure_boot = "tunaos-key"
 secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
+# repository (snapper/). The image carries the live payload itself
+# (fishermand, gnome-setup built on Ubuntu 26.04, the tunaos.live units, the
+# medium's initramfs pieces), because its root is a Core base with no package
+# manager for a Containerfile.live layer (#5317).
+[[installer_medium.cells]]
+cell = "snapper:gnome"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+# The live boot seeds the snaps into the RAM overlay before GDM starts: the
+# Snapper gate's live session started about 560 s after boot (run
+# 47469152671), past the 300 s default (run 47474547294).
+live_ready_timeout = 1200
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
 
 [[installer_medium.cells]]
 cell = "bonito:gnome"
@@ -6497,7 +6964,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "d10af00b41f7fc6fe4cb5f5074458c9746f8ae698238057ff9e22ae94bc6d5bb"
+target_observation_sha256 = "f1c9fb02fa9ac432b63fb2378963298aed1a5a520c521b6ca207fc186a27c9fa"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

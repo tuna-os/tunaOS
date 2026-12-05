@@ -54,6 +54,12 @@ RUN bash /tmp/medium-live-polkit.sh && rm -f /tmp/medium-live-polkit.sh
 # (tunaos.toml [project] name), not a fixed name.
 COPY live-identity.sh /tmp/medium-live-identity.sh
 RUN bash /tmp/medium-live-identity.sh && rm -f /tmp/medium-live-identity.sh
+# A Pantheon image with an X11 session logs in to it by default; a Wayland-only
+# one (marlin) keeps the greeter's default. The script reads the image, so it
+# runs here and not in the payload stage. An image with no X11 Pantheon session
+# (every other desktop, and marlin) is left as it is.
+COPY live-pantheon-session.sh /tmp/medium-live-pantheon-session.sh
+RUN sh /tmp/medium-live-pantheon-session.sh && rm -f /tmp/medium-live-pantheon-session.sh
 # gnome-setup must fit the GTK of this image: a build without the compat set
 # aborted on GTK 4.14 and 4.16 (gurnard:pantheon run 45931354235, albacore:tuna
 # run 46196582757), and a compat set on GTK 4.20 or newer is due for
@@ -105,6 +111,15 @@ RUN if [ -d /var/run ] && [ ! -L /var/run ]; then rm -rf /var/run; fi; \
 # also has it.
 COPY live-tpm2-tcti.sh /tmp/medium-live-tpm2-tcti.sh
 RUN bash /tmp/medium-live-tpm2-tcti.sh && rm -f /tmp/medium-live-tpm2-tcti.sh
+# openSUSE's xdm scripts run their helpers from /usr/etc/X11/xdm, which a
+# bootc image does not have: Xsession ran the missing
+# /usr/etc/X11/xdm/sys.xsession, each LightDM session ended at once, and the
+# sailfin:xfce live medium stayed at the greeter (run 47052226564,
+# tunaOS#5384). The image build runs the same script after it removes
+# /usr/etc (Containerfile.opensuse). The medium runs it again for a published
+# image that predates that fix; on every other image it changes nothing.
+COPY --from=bootc repoint-usr-etc.sh /tmp/medium-repoint-usr-etc.sh
+RUN bash /tmp/medium-repoint-usr-etc.sh && rm -f /tmp/medium-repoint-usr-etc.sh
 # The live root overlay runs in the initrd (medium-live-root.service, the
 # medium-sr0 module). The dracut files above change nothing until the
 # initramfs is built again: the first real boots ran the initramfs of the

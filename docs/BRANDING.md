@@ -17,6 +17,11 @@ file with `python3 scripts/config.py migrate-fork-config --legacy OLD.yaml`
 ([migration](PRIMARY-CONFIG-MIGRATION.md#migrating-a-legacy-fork-config)).
 Tests of source files do not prove what an image displays.
 
+Snapper, a sibling image that this repository builds, has a `branding` row in
+its `[[sibling_images]]` record. `variant_branding()` reads that row as it
+reads the row of a variant. `snapper/branding.py` then writes the session
+settings of Snapper from it.
+
 ## The three layers
 
 The brand lands partly, and the part that lands fools a spot check. We wrote
@@ -414,7 +419,7 @@ The verdict line is enough to act on; the JSON is the evidence. A `warn` is the 
 | `os-release.name` | `NAME` and `PRETTY_NAME` are the variant (`image-name` in image-info.json, capitalised) |
 | `os-release.denylist` | no upstream name in `NAME`, `PRETTY_NAME`, `VARIANT`, `VARIANT_ID`, `VERSION_CODENAME`, `DEFAULT_HOSTNAME`, `LOGO` or the URLs. `ID`, `ID_LIKE` and `VERSION_ID` name the base on purpose. |
 | `hostname` | `DEFAULT_HOSTNAME` or the installer-set `/etc/hostname`, never an upstream name or `localhost`; with no `/etc/hostname`, a name NetworkManager set from the network (hostnamed `HostnameSource=transient`) also passes; the initramfs agrees on `DEFAULT_HOSTNAME` |
-| `boot.bls` | every boot loader entry title starts with `PRETTY_NAME`; with no entries under `/boot`, `/boot/efi` or `/efi`, every ESP is mounted read-only and read (composefs on systemd-boot) |
+| `boot.bls` | every boot loader entry title starts with `PRETTY_NAME`; with no entries under `/boot`, `/boot/efi` or `/efi`, every ESP is mounted read-only and read (composefs on systemd-boot). One file is not checked: `bootc-migrate-rollback.conf`. After a switch from Fedora or Ubuntu, media-writer's `bootc-rebase` writes it, and it names the old system on purpose ("Previous system") |
 | `boot.efi` | no firmware `Boot####` label names upstream, and a shim entry is labelled `NAME` (efibootmgr, else efivarfs) |
 | `initramfs.plymouth` | `plymouthd.conf` selects `branding.plymouth`, and the booted initramfs holds `themes/<branding.plymouth>/`, on every base family |
 | `initramfs.identity` | the initramfs's `usr/lib/initrd-release`, which early boot prints, names no upstream; `99tunaos-identity` writes `PRETTY_NAME="<Name> (Initramfs)"` without dracut's version, which on openSUSE reads `+suse` |

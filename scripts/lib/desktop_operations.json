@@ -20,7 +20,8 @@
     "dms-qml-payload": "dms-qml-payload.sh",
     "niri-system-config": "niri-system-config.sh",
     "xfce-greeter": "xfce-greeter.sh",
-    "xfwm4-theme": "xfwm4-theme.sh"
+    "xfwm4-theme": "xfwm4-theme.sh",
+    "pantheon-session-setup": "pantheon-session-setup.sh"
   },
   "inline": {
     "compile-glib-schemas": "glib-compile-schemas /usr/share/glib-2.0/schemas || true",

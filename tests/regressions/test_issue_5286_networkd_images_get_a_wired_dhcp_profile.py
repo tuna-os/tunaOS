@@ -19,6 +19,7 @@ does not exist, so the other two fail as well.
 """
 
 import configparser
+import os
 import subprocess
 from pathlib import Path
 
@@ -80,7 +81,9 @@ def run_enable(tmp_path, units, network_files):
         f"{body}\n"
         "tunaos_enable_network_manager\n"
     )
-    subprocess.run(["/bin/bash", "-c", script], check=True, capture_output=True, text=True)
+    # The unit directory is a variable in the function (tunaOS#5408).
+    env = dict(os.environ, TUNAOS_SYSTEMD_SYSTEM_DIR=str(units_dir))
+    subprocess.run(["/bin/bash", "-c", script], check=True, capture_output=True, text=True, env=env)
     return lib, enabled.read_text().split("\n") if enabled.exists() else []
 
 
