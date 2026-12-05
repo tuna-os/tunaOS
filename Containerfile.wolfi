@@ -60,7 +60,7 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
       ca-certificates-bundle \
       systemd systemd-init systemd-boot systemd-logind-service udev dbus kmod \
       util-linux util-linux-misc util-linux-login agetty \
-      mount umount losetup blkid findmnt lsblk sfdisk wipefs setpriv flock \
+      mount umount losetup blkid findmnt lsblk sfdisk wipefs setpriv flock blockdev parted \
       e2fsprogs e2fsprogs-extra xfsprogs dosfstools \
       cryptsetup device-mapper posix-libc-utils gzip cpio xz zstd \
       skopeo podman openssh-server \
@@ -191,6 +191,21 @@ RUN rm -f /etc/ssh/ssh_host_*
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/90-image-info.sh
+# The installer daemon (fishermand, tuna-os/installer fisherman/) runs these
+# tools from this image when the live medium installs it. Wolfi packages
+# util-linux one tool per package, and a missing one stops the install: on
+# the wolffish:gnome medium fishermand failed at step=partition with
+# "blockdev: executable file not found in $PATH" (image-installer run
+# 47533356562). The list is the ext4/LUKS path (partition.go, post.go,
+# real_install.go); btrfs, xfs, zfs and efibootmgr (shim only) are not used here.
+RUN missing=""; \
+    for tool in blkid blockdev bootc chroot cryptsetup dmsetup findmnt fsfreeze \
+                fstrim losetup lsblk mkfs.ext4 mkfs.fat mount partprobe sfdisk \
+                udevadm umount useradd wipefs; do \
+      command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; \
+    done; \
+    if [ -n "$missing" ]; then echo "ERROR: the installer needs:$missing" >&2; exit 1; fi
+
 # The published image must carry no SSH host keys (tunaOS#3287). Checked last,
 # after every stage that installs packages, so a later post-install that
 # generates keys fails the build instead of shipping them.
