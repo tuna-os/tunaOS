@@ -25,6 +25,7 @@ Handles every manifest format `Publish package manifest` can emit:
     rpm      name<TAB>version-release
     dpkg     name<TAB>version
     pacman   name<TAB>version
+    apk      name<TAB>version-rN
     portage  category/name-version          (qlist -ICv, single column)
 """
 
