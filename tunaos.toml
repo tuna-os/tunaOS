@@ -2667,9 +2667,9 @@ build_image = true
 # (tunaOS#5345). Wolfi ships no bootc, ostree, dracut or kernel; they come from
 # tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
 # image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
-# bootupd. Experimental and dispatch-only. gnome (#5350) and tuna (#5351) build
-# from the published GNOME stack; kde, cosmic, niri and xfce wait for theirs
-# (#5352-#5355).
+# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351) and
+# cosmic (#5354) build from the published stacks; kde, niri and xfce wait for
+# theirs.
 emoji = "🐺"
 codename = "Anarhichas lupus"
 branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
@@ -2690,6 +2690,14 @@ luks_e2e = false
 
 [[variants.wolffish.flavors]]
 id = "gnome"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "cosmic"
 stage = 2
 build_image = true
 build_iso = false
@@ -3391,6 +3399,91 @@ name = "cachyos-extra"
 url = "https://mirror.cachyos.org/repo/$arch/cachyos-extra"
 
 # COSMIC Desktop Manifest
+[desktops.cosmic-wolfi]
+# wolffish (Wolfi, tunaOS#5345, #5354). The same shape as cosmic-arch: Wolfi's
+# cosmic-greeter recipe ships cosmic-greeter.service (greetd with
+# /etc/greetd/cosmic-greeter.toml), while the plain greetd.service runs the
+# stock agreety config, so "greetd" would boot to a text login (tunaOS#4537 on
+# Arch). PAM: /etc/pam.d/cosmic-greeter and greetd include Wolfi's base-*
+# stacks (tunaos-packages wolfi/recipes); sysusers create the greeter users.
+display_manager = "cosmic-greeter"
+versionlock = []
+after_install = [
+  "tuna-flatpak-remote",
+  "flatpak-preinstall",
+  "cosmic-dock",
+]
+
+[desktops.cosmic-wolfi.packages]
+
+[desktops.cosmic-wolfi.packages.apk]
+# Resolves in the pinned wolfi-base against the pinned wolfi-packages digest:
+# `apk add --simulate` installs 528 packages (2026-12-05). The COSMIC recipes
+# are tuna-os/tunaos-packages #1130, #1132, #1133, #1135 and #1136.
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "cosmic-session",
+  "cosmic-comp",
+  # The display manager. Its cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
+  "cosmic-greeter",
+  "greetd",
+  "cosmic-panel",
+  "cosmic-app-library",
+  "cosmic-applets",
+  "cosmic-bg",
+  "cosmic-files",
+  "cosmic-idle",
+  "cosmic-launcher",
+  "cosmic-notifications",
+  "cosmic-osd",
+  "cosmic-randr",
+  "cosmic-screenshot",
+  "cosmic-settings",
+  "cosmic-settings-daemon",
+  "cosmic-term",
+  "cosmic-edit",
+  "cosmic-store",
+  "cosmic-workspaces",
+  "cosmic-icons",
+  "pop-cursor-theme",
+  "cosmic-wallpapers",
+  "xdg-desktop-portal-cosmic",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gtk",
+  "xwayland",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "mesa-vulkan-swrast",
+  "pipewire",
+  "wireplumber",
+  "networkmanager",
+  "networkmanager-wifi",
+  "flatpak",
+  "polkit",
+  "dbus",
+  "wl-clipboard",
+  "xdg-user-dirs",
+  "power-profiles-daemon",
+  "upower",
+  "accountsservice",
+  "geoclue",
+  # Codec baseline of verify-desktop-experience.sh (as the gnome and tuna apk lists).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "adwaita-icon-theme",
+  "plymouth",
+]
+
 [desktops.cosmic]
 display_manager = "greetd"
 after_inline = [
@@ -6871,7 +6964,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "0b7e5c9160afd6088f8435df200c83b88d568bbd86fae7993be9deb58b4ec573"
+target_observation_sha256 = "f1c9fb02fa9ac432b63fb2378963298aed1a5a520c521b6ca207fc186a27c9fa"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

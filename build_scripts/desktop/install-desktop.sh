@@ -40,6 +40,10 @@ if [[ "${IS_DEBIAN:-false}" == true && -f "${_TD_CTX}/manifests/desktops/${_TD_D
 	_TD_MANIFEST="${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-debian.yaml"
 elif [[ "${PKG_MGR:-}" == "pacman" && -f "${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-arch.yaml" ]]; then
 	_TD_MANIFEST="${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-arch.yaml"
+# Wolfi (wolffish) packages a desktop the way Arch does when its units differ
+# from the generic profile: COSMIC's greeter is cosmic-greeter.service there.
+elif [[ "${PKG_MGR:-}" == "apk" && -f "${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-wolfi.yaml" ]]; then
+	_TD_MANIFEST="${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-wolfi.yaml"
 fi
 
 if [[ ! -f "${_TD_MANIFEST}" ]]; then
