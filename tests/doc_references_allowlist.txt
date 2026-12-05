@@ -11,3 +11,6 @@ docs/ROLL_YOUR_OWN.md :: custom/files/ :: example folder of the custom/ overlay 
 docs/ROLL_YOUR_OWN.md :: custom/systemd/ :: example folder of the custom/ overlay that a fork creates
 docs/ROLL_YOUR_OWN.md :: custom/just/ :: example folder of the custom/ overlay that a fork creates
 docs/GREEN-MASTER-PLAN.md :: docs/factory-status.json :: lives in tuna-os/tunaos-packages, not this repository
+docs/TESTING.md :: docs/images/desktops/ :: committed at run time by weekly-desktop-screenshots.yml, so it is absent from the tree
+docs/ci-troubleshooting/confirmed-gate-failures.md :: .github/workflows/publish-tideforge-debs.yml :: lives in tuna-os/tunaos-packages, not this repository
+docs/ci-troubleshooting/confirmed-gate-failures.md :: system_files_overrides/marlin/.../50-tunaos-marlin.preset :: a pattern: the ellipsis stands for the preset's directory segments
