@@ -1,0 +1,3 @@
+{
+  "description": "Timestamp earlier than the previous event is malformed evidence."
+}
