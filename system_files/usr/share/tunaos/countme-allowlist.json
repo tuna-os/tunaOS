@@ -936,6 +936,11 @@
   },
   {
     "variant": "wolffish",
+    "flavor": "cosmic",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
     "flavor": "gnome",
     "arch": "x86_64"
   },

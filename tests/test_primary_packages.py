@@ -29,9 +29,13 @@ def test_complete_ordered_profile_parity(name):
 
 
 def test_live_primary_source_owns_all_profiles():
-    assert len(r.legacy_profiles(live()))==17
+    assert len(r.legacy_profiles(live()))==18
     d=live()
     d['desktops']['gnome-debian']['packages']['apt']['required'].append('fixture-native-tool')
+    # apk selects the -wolfi profile when one exists, as pacman selects -arch.
+    assert r.resolve(d,'cosmic',manager='apk',os_id='wolfi')['profile']=='cosmic-wolfi'
+    assert r.resolve(d,'cosmic',manager='apk',os_id='wolfi')['display_manager']=='cosmic-greeter'
+    assert r.resolve(d,'gnome',manager='apk',os_id='wolfi')['profile']=='gnome'
     assert r.resolve(d,'gnome',manager='apt',os_id='debian')['sections'][-1][1]['required'][-1]=='fixture-native-tool'
 
 

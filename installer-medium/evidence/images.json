@@ -2797,6 +2797,12 @@
    }
   },
   {
+   "cell": "wolffish:cosmic",
+   "image": "ghcr.io/tuna-os/wolffish:cosmic",
+   "read": "2026-12-05",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:cosmic answered HTTP 404"
+  },
+  {
    "cell": "wolffish:gnome",
    "image": "ghcr.io/tuna-os/wolffish:gnome",
    "read": "2026-12-04",
