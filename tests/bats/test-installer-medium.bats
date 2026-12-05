@@ -517,3 +517,43 @@ STUB
   grep -q 'Number of xattr ids' "${MEDIUM}/sysext/build-sysext.sh"
   rm -rf "${T}"
 }
+
+# ── live-media-preflight (tunaOS#4904) ───────────────────────────────────────
+_preflight_root() {
+	local r="${BATS_TEST_TMPDIR}/root" mode="$1"
+	mkdir -p "${r}/etc/bootc-installer" "${r}/bin"
+	cat >"${r}/etc/bootc-installer/recipe.json" <<'JSON'
+{"imgref":"ghcr.io/tuna-os/x:latest","bootloader":"grub2","composeFsBackend":false,"filesystem":"xfs"}
+JSON
+	cat >"${r}/bin/fisherman" <<EOF2
+#!/usr/bin/env bash
+# Fake fisherman: ${mode}. Blob hashing runs before disk validation.
+case "${mode}" in
+ok) echo "fisherman: fatal: invalid recipe: disk /never-a-device: stat /never-a-device: no such file or directory" >&2; exit 1 ;;
+truncated) echo "fisherman: fatal: blob sha256:abc: hash mismatch (truncated blob)" >&2; exit 1 ;;
+installs) exit 0 ;;
+esac
+EOF2
+	chmod +x "${r}/bin/fisherman"
+	echo "${r}"
+}
+
+@test "live-media-preflight passes only on the post-validation disk error" {
+	r="$(_preflight_root ok)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"every embedded blob verified"* ]]
+}
+
+@test "live-media-preflight fails on a truncated blob fixture" {
+	r="$(_preflight_root truncated)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"hash mismatch"* ]]
+}
+
+@test "live-media-preflight fails if fisherman would proceed to install" {
+	r="$(_preflight_root installs)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+}
