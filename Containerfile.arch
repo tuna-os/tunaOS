@@ -461,3 +461,9 @@ FROM base-no-de AS xfce
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/desktop/install-desktop.sh xfce
 RUN ln -sf /var/opt /opt 2>/dev/null || true
+
+# Pantheon from Arch extra (manifests/desktops/pantheon-arch.yaml, tunaOS#4731).
+FROM base-no-de AS pantheon
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/desktop/install-desktop.sh pantheon
+RUN ln -sf /var/opt /opt 2>/dev/null || true

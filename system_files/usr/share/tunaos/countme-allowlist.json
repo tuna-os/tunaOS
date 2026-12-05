@@ -656,6 +656,11 @@
   },
   {
     "variant": "marlin",
+    "flavor": "pantheon",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "marlin",
     "flavor": "tuna",
     "arch": "x86_64"
   },
