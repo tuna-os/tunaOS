@@ -128,9 +128,14 @@ on:
 
 permissions: {}
 
+# A new push to a labelled pull request supersedes the run on its old head:
+# cancel that one (tuna-os/hive#248, 546 runs a week with a 44 min median
+# queue wait). Schedule and dispatch runs on main still queue, never cancel.
+# A `labeled` event for some other label starts a run whose `resolve` job is
+# skipped; it gets a group of its own so it cannot cancel the real run.
 concurrency:
-  group: image-installer-${{ github.ref }}
-  cancel-in-progress: false
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   resolve:
@@ -187,7 +192,11 @@ jobs:
     name: e2e (${{ matrix.cell }})
     needs: resolve
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    # The sum of the step budgets below (90 + build 60 + e2e 120), which
+    # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
+    # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
+    # longest failed ones took 109-113 min and still uploaded their evidence.
+    timeout-minutes: 270
     permissions:
       contents: read
       packages: write
@@ -406,7 +415,8 @@ jobs:
           echo "==> unprivileged user namespaces work"
 
       - name: Build the medium
-        timeout-minutes: 110
+        # 247 builds that passed (2026-12-02 to 2026-12-04): max 31 min.
+        timeout-minutes: 60
         env:
           # Extra kernel arguments of the live entry, for a diagnosis run. A
           # pull request run gets a serial console, so the boot log of a
@@ -421,7 +431,9 @@ jobs:
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
       - name: End-to-end with screenshots
-        timeout-minutes: 160
+        # 122 passes: max 23 min. 125 failures: max 97 min, each failing on its
+        # own terms, so 120 keeps that evidence.
+        timeout-minutes: 120
         env:
           CANDIDATE: ${{ steps.base.outputs.candidate }}
           BASELINE: ${{ steps.base.outputs.baseline }}
