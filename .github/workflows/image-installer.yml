@@ -214,6 +214,7 @@ jobs:
       FILESYSTEM: ${{ matrix.filesystem }}
       CELL_INPUT: ${{ matrix.input }}
       CELL_GPU: ${{ matrix.gpu }}
+      CELL_READY_TIMEOUT: ${{ matrix.live_ready_timeout || 300 }}
       WORK: /mnt/image-installer
       # Dispatch publishes only when asked; a pull request and the nightly
       # never do (the nightly is a test of the grid, not a release).
@@ -466,7 +467,8 @@ jobs:
           export E2E_FISHERMAN_REF
           python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
-            --ssh-port 2222 --ssh-key "$WORK/id_ed25519" "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
+            --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
+            "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
             "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Compare with the ISO/fisherman path
