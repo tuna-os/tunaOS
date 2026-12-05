@@ -143,5 +143,5 @@ The files in this directory are under the MIT license ([`LICENSE`](LICENSE)).
 Built on [nixos-bootc](https://github.com/yeetypete/nixos-bootc) (MIT).
 The image installs the shared contract checker
 [`build_scripts/checks/verify-desktop-experience.sh`](../build_scripts/checks/verify-desktop-experience.sh)
-from the tunaOS tree (`icefish.desktopContract`, set in `flake.nix`). It is
-not copied into this directory.
+from the tunaOS tree (`icefish.desktopContract`, set in `flake.nix`). This
+directory does not keep a copy of it.
