@@ -219,3 +219,26 @@ def test_the_record_carries_a_branding_row():
     branding = record()["branding"]
     assert set(branding) == {"accent", "gnome_accent", "base", "homage", "plymouth"}
     assert (ROOT / "system_files/usr/share/plymouth/themes" / branding["plymouth"]).is_dir()
+
+
+def flake_inputs():
+    """Every path outside the flake's own file that flake.nix reads."""
+    code = "\n".join(line.split("#", 1)[0] for line in FLAKE.read_text().splitlines())
+    found = {p.rstrip("/") for p in re.findall(r"(?<![\w.])\./([\w][\w./-]*)", code)}
+    return sorted(found)
+
+
+def filter_covers(path, paths):
+    """A `paths:` list covers a file by name, and a file or directory through `<dir>/**`."""
+    return path in paths or any(
+        f.endswith("/**") and (path + "/").startswith(f[:-2]) for f in paths
+    )
+
+
+def test_the_workflow_runs_on_every_input_the_flake_reads():
+    on = triggers()
+    inputs = flake_inputs()
+    assert inputs, "found no ./ path in flake.nix"
+    for event in ("push", "pull_request"):
+        missing = [p for p in inputs if not filter_covers(p, on[event]["paths"])]
+        assert not missing, f"{event} paths miss flake inputs: {missing}"
