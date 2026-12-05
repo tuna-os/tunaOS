@@ -547,6 +547,21 @@ def test_a_cell_can_carry_its_own_live_payload():
     assert others and all(row["live_payload"] == declared.get(row["cell"]) for row in others)
 
 
+def test_a_cell_can_wait_longer_for_its_live_session():
+    source = with_brussels({**brussels_row("brussels:xfce"), "live_ready_timeout": 900})
+    rows = by_cell(medium.resolve(source))
+    assert rows["brussels:xfce"]["live_ready_timeout"] == 900
+    # A cell that declares nothing keeps the harness default.
+    assert rows["albacore:gnome"]["live_ready_timeout"] == medium.LIVE_READY_TIMEOUT
+
+
+@pytest.mark.parametrize("value", [60, 7200, "900", 900.0, True])
+def test_live_ready_timeout_fails_closed(value):
+    source = with_brussels({**brussels_row("brussels:xfce"), "live_ready_timeout": value})
+    with pytest.raises(medium.MediumError, match="live_ready_timeout"):
+        medium.resolve(source)
+
+
 @pytest.mark.parametrize(
     "entry",
     [
