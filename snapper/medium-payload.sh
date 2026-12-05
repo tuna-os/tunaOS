@@ -14,6 +14,10 @@ REF="${3:?}"
 OUT="${4:?}"
 SRC=/src/installer-medium
 export DEBIAN_FRONTEND=noninteractive
+# The ubuntu image excludes translations from every package it installs
+# (path-exclude=/usr/share/locale/*/LC_MESSAGES/*.mo). The payload needs them:
+# see iso-codes below.
+sed -i '\|^path-exclude=/usr/share/locale/|d' /etc/dpkg/dpkg.cfg.d/excludes 2>/dev/null || true
 
 apt-get update -y
 apt-get install -y --no-install-recommends ca-certificates git golang-go
@@ -25,7 +29,7 @@ gnome)
 	apt-get install -y --no-install-recommends \
 		cargo rustc meson ninja-build gcc pkg-config gettext desktop-file-utils \
 		python3-gi libglib2.0-dev libgtk-4-dev libadwaita-1-dev libgnome-desktop-4-dev \
-		libappstream-dev itstool
+		libappstream-dev itstool iso-codes
 	# build.sh is the medium's own recipe; its one dnf call is the step above.
 	mkdir -p /tmp/no-dnf
 	printf '#!/bin/sh\necho "dnf (snapper: packages come from apt)" >&2\nexit 0\n' >/tmp/no-dnf/dnf
@@ -70,7 +74,13 @@ fi
 # The frontend's libraries and data that the base lacks: the packages that
 # own the libraries its programs load, the GTK data packages, and their
 # dependency closure, copied file by file wherever the base has no such file.
-roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin"
+# iso-codes, with its translations: gnome-desktop lists a locale only when
+# /usr/share/locale has a translation catalog for its language
+# (gnome_language_has_translations). The base has no /usr/share/locale, so
+# every locale was dropped and the language page was empty (runs 47234898630,
+# 47404169341, 47505422497). iso-codes has catalogs for about 160 languages,
+# and they also translate the language names on that page.
+roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin iso-codes"
 while IFS= read -r elf; do
 	while IFS= read -r lib; do
 		pkg="$(dpkg -S "$(readlink -f "${lib}")" 2>/dev/null | head -1 | cut -d: -f1)"
