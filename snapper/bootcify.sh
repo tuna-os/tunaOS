@@ -290,6 +290,9 @@ if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
 		exit 1
 	fi
 	ls -la /usr/libexec/fishermand
+	# The e2e's guest AT-SPI script imports Atspi with this environment.
+	env $(cat /usr/share/medium-live/guest-python.env) python3 -c \
+		'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi; print("guest python: Atspi typelib loads")'
 fi
 
 # ── Units ────────────────────────────────────────────────────────────────────

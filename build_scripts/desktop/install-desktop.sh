@@ -1211,6 +1211,37 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 	systemctl set-default graphical.target
 fi
 
+# Wolfi ships no compiled locales: with glibc-locales installed, `locale -a`
+# listed only C, C.utf8 and POSIX, and the installer's language page on the
+# wolffish:gnome live medium was empty (image-installer run 47486712057). Build
+# a UTF-8 locale for every source locale into locale-archive. Measured in
+# wolfi-base on 2026-12-05: 347 locales, 198 MiB, the same scale as Fedora's
+# glibc-all-langpacks. Wolfi's compiled glibc-locale-* packages were larger
+# (315 MiB) and lacked hi_IN and vi_VN. The check after it fails the build on a
+# short list, so an empty language page cannot ship again.
+tunaos_wolfi_compile_locales() {
+	local sources=/usr/share/i18n/locales count missing="" locale
+	# shellcheck disable=SC2016 # $1 and ${l%%@*} expand in the inner sh.
+	find "$sources" -maxdepth 1 -type f -regextype posix-extended \
+		-regex '.*/[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?' -printf '%f\n' |
+		xargs -P "$(nproc)" -I{} sh -c '
+			l="$1"; base="${l%%@*}"; mod=""
+			case "$l" in *@*) mod="@${l#*@}" ;; esac
+			localedef -i "$l" -c -f UTF-8 "${base}.UTF-8${mod}" ||
+				echo "WARNING: localedef ${l} failed" >&2
+		' _ {}
+	count="$(locale -a | grep -c '\.utf8')"
+	for locale in en_US.utf8 de_DE.utf8 fr_FR.utf8 es_ES.utf8 ja_JP.utf8 zh_CN.utf8 ar_EG.utf8 hi_IN.utf8; do
+		locale -a | grep -qx "$locale" || missing+=" ${locale}"
+	done
+	echo "locales: ${count} UTF-8 locales compiled"
+	if ((count < 300)) || [[ -n "$missing" ]]; then
+		echo "ERROR: locale -a lists ${count} UTF-8 locales (need >= 300); missing:${missing:- none}" >&2
+		echo "       The installer's language page and GNOME Initial Setup list only these." >&2
+		exit 1
+	fi
+}
+
 # ── Every language (all OSes but Hummingbird and Gentoo) ─────────────────────
 # A desktop offers every language, as Fedora Workstation does. The installer's
 # language page and GNOME Initial Setup list only the locales that libc has;
@@ -1224,11 +1255,17 @@ case "${_TD_OS}" in
 el10 | fedora | rawhide | eln) _TD_LOCALES=(glibc-all-langpacks) ;;
 apt) _TD_LOCALES=(locales-all) ;;
 zypper) _TD_LOCALES=(glibc-locale) ;;
-pacman | apk) _TD_LOCALES=(glibc-locales) ;;
+pacman) _TD_LOCALES=(glibc-locales) ;;
+# Wolfi's glibc-locales holds only the locale sources (/usr/share/i18n), and
+# localedef is its own package. tunaos_wolfi_compile_locales builds them below.
+apk) _TD_LOCALES=(glibc-locales localedef) ;;
 *) _TD_LOCALES=() ;;
 esac
 if ((${#_TD_LOCALES[@]} > 0)); then
 	pkg_install "${_TD_LOCALES[@]}"
+fi
+if [[ "${_TD_OS}" == apk ]]; then
+	tunaos_wolfi_compile_locales
 fi
 
 # ── No first-run account wizard ──────────────────────────────────────────────
@@ -1292,7 +1329,12 @@ fi
 # installed-system TAP checks (e2e-runtime-checks.sh) get their own unit, which
 # runs only under the E2E harness (install-e2e-runtime-checks.sh, tunaOS#5193);
 # scripts/iso-e2e.sh harvests their markers from the serial console.
-if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == tuna ]]; then
+# Every desktop verify-desktop-experience.sh accepts belongs here. pantheon was
+# missing: configure-desktop-runtime.sh gave gurnard its unit, but marlin's
+# pantheon takes this path, so marlin:pantheon booted to its greeter with no
+# contract unit and the Gate waited 15 minutes for a marker nothing would
+# print (run 47480398880; tests/test_every_contract_desktop_gets_its_unit.py).
+if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == pantheon || "${_TD_DESKTOP}" == tuna ]]; then
 	# Compile dconf databases now so verify-desktop-experience.sh doesn't
 	# fail on uncompiled keyfiles. dconf-update.service handles this at
 	# first boot and 40-services.sh runs `dconf update` in the base stage,

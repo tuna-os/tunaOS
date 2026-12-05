@@ -6766,6 +6766,10 @@ filesystem = "ext4"
 bootloader = "systemd-boot"
 backend = "composefs"
 live_payload = "image"
+# The live boot seeds the snaps into the RAM overlay before GDM starts: the
+# Snapper gate's live session started about 560 s after boot (run
+# 47469152671), past the 300 s default (run 47474547294).
+live_ready_timeout = 1200
 reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
 secure_boot = "tunaos-key"
 secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
@@ -6867,7 +6871,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "73d9dfde00a8cb510abb6d12f1606b544afe283b93240c414b74f0eddee7eec9"
+target_observation_sha256 = "6ef9720ad8314423a06144fdf86019ee54b05f522f5fc87633f7090a83a9c691"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
