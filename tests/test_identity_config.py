@@ -603,7 +603,8 @@ def test_customize_live_reads_the_adapter_before_any_adapter_runs_and_has_no_rem
     text = (LIVE_SRC / "customize-live.sh").read_text(encoding="utf-8")
     detect_only = text.index("TUNA_DETECT_ONLY")
     assert detect_only < text.index("identity-config.env") < text.index('source "${SCRIPT_DIR}/desktop-${DESKTOP}.sh"')
-    assert "tunaos.org/flatpak" not in text and "TUNAOS_FLATPAK_REMOTE_URL" in text
+    # The live ISO builds its installer in from pinned artifacts: it reads no Flatpak remote URL.
+    assert "tunaos.org/flatpak" not in text and "TUNAOS_FLATPAK_REMOTE_URL" not in text
     for script in sorted(LIVE_SRC.glob("desktop-*.sh")):
         assert "Install TunaOS" not in script.read_text(encoding="utf-8"), script.name
 
