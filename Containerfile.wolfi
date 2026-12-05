@@ -82,6 +82,17 @@ RUN set -eux; \
     grep -qx 'passwd: files systemd' /etc/nsswitch.conf; \
     test -e /usr/lib/libnss_systemd.so.2
 
+# Wolfi's /etc/shells (wolfi-baselayout) lists only /bin/sh and /bin/ash, and
+# bash's package does not add itself. AccountsService reads the list with
+# getusershell() and treats an account whose shell is not on it as a system
+# account: GDM then shows no user list. The wolffish:tuna Gate's login check
+# found only a "Username" entry for its /bin/bash test user and never reached
+# a session (build-wolffish run 47491747552). Installed users get /bin/bash too.
+RUN set -eux; \
+    add-shell /bin/bash /usr/bin/bash; \
+    grep -qx /bin/bash /etc/shells; \
+    grep -qx /usr/bin/bash /etc/shells
+
 FROM base AS system
 
 # Re-declare the identity args in this stage and promote them to ENV: an ARG at

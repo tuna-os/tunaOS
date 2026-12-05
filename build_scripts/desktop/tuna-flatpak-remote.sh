@@ -45,11 +45,8 @@ fi
 
 # Flathub: skip the download when 26-packages-post.sh already baked it (rpm
 # and apt bases); fetch it on the bases that never run that script.
-if [[ ! -s /etc/flatpak/remotes.d/flathub.flatpakrepo ]]; then
-	curl --retry 3 --fail -sSL \
-		-o /etc/flatpak/remotes.d/flathub.flatpakrepo \
-		"https://dl.flathub.org/repo/flathub.flatpakrepo"
-	chmod 0644 /etc/flatpak/remotes.d/flathub.flatpakrepo
+if ! grep -qx 'Url=https://dl.flathub.org/repo/' /etc/flatpak/remotes.d/flathub.flatpakrepo 2>/dev/null; then
+	"$(dirname "${BASH_SOURCE[0]}")/../lib/fetch-flathub-repo.sh" /etc/flatpak/remotes.d/flathub.flatpakrepo
 fi
 
 # FlatPark: fetched fresh, then rewritten to carry only the key tunaos.toml
