@@ -736,6 +736,8 @@ def test_a_press_function_replaces_the_pointer_click():
 def test_press_command_takes_only_a_node_path():
     cmd = tree_dump.ssh_press_command(2222, "/tmp/key", "setup", "0.3.1")
     assert cmd[-1].endswith("python3 - press setup 0.3.1")
+    # The guest python takes the image's library environment when it has one.
+    assert f"$(cat {tree_dump.GUEST_PYTHON_ENV} 2>/dev/null) python3" in cmd[-1]
     with pytest.raises(ValueError):
         tree_dump.ssh_press_command(2222, "/tmp/key", "setup", "0; reboot")
 
