@@ -1784,6 +1784,7 @@ MAC_PROBE = (
     "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
     "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
     "echo APPARMOR_PROFILES=$(cat /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
+    "echo APPARMOR_ENFORCING=$(grep -c ' (enforce)$' /sys/kernel/security/apparmor/profiles 2>/dev/null || :); "
     "echo LSM=$(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
 )
 
@@ -1793,9 +1794,8 @@ def mac_state(probe):
 
     Returns `{"module": "selinux"|"apparmor"|"none", "mode": ...}` plus the
     kernel's LSM list. SELinux counts by its mode (`Enforcing`, `Permissive`,
-    `Disabled`); AppArmor is `Enforcing` when it is enabled and has profiles
-    loaded. A record, not a verdict: the table in retire-path.md names the
-    module each sibling is expected to run."""
+    `Disabled`). AppArmor requires an enforcing profile to count as enforcing;
+    complain-only policies do not supply mandatory access control."""
     fields = {}
     for line in probe.splitlines():
         key, sep, value = line.strip().partition("=")
@@ -1806,8 +1806,14 @@ def mac_state(probe):
     if selinux in ("Enforcing", "Permissive", "Disabled"):
         state.update(module="selinux", mode=selinux)
     elif fields.get("APPARMOR", "absent").startswith("Y"):
-        loaded = fields.get("APPARMOR_PROFILES", "0").isdigit() and int(fields["APPARMOR_PROFILES"]) > 0
-        state.update(module="apparmor", mode="Enforcing" if loaded else "Permissive")
+        profiles = fields.get("APPARMOR_PROFILES", "0")
+        enforcing_profiles = fields.get("APPARMOR_ENFORCING", "0")
+        loaded = profiles.isdigit() and int(profiles) > 0
+        enforcing = enforcing_profiles.isdigit() and int(enforcing_profiles) > 0
+        if enforcing:
+            state.update(module="apparmor", mode="Enforcing")
+        elif not loaded:
+            state.update(module="apparmor", mode="Permissive")
     return state
 
 

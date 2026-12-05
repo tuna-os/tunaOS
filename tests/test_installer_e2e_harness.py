@@ -2177,7 +2177,9 @@ def test_recorder_encoder_pads_every_frame_to_one_size(tmp_path):
     [
         ("SELINUX=Enforcing\nAPPARMOR=absent\nAPPARMOR_PROFILES=0\nLSM=selinux", "selinux", "Enforcing"),
         ("SELINUX=Permissive\nAPPARMOR=absent", "selinux", "Permissive"),
-        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=42\nLSM=apparmor", "apparmor", "Enforcing"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=42\nAPPARMOR_ENFORCING=1\nLSM=apparmor", "apparmor", "Enforcing"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=2\nAPPARMOR_ENFORCING=0", "none", "none"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=2", "none", "none"),
         ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=0", "apparmor", "Permissive"),
         ("SELINUX=absent\nAPPARMOR=absent", "none", "none"),
         ("", "none", "none"),

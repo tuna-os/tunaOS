@@ -55,6 +55,30 @@ in
     environment.systemPackages = [ cfg.payload ];
     systemd.packages = [ cfg.payload ];
 
+    # These are the copied executables in the medium payload, not the
+    # original package paths. Complain mode records accesses for policy review.
+    security.apparmor.enable = true;
+    security.apparmor.policies = {
+      fishermand = {
+        state = "complain";
+        profile = ''
+          ${root}/usr/libexec/fishermand {
+            /nix/store/** mr,
+            /proc/** r,
+          }
+        '';
+      };
+      gnome-setup = {
+        state = "complain";
+        profile = ''
+          ${root}/usr/bin/.gnome-setup-wrapped {
+            /nix/store/** mr,
+            /proc/** r,
+          }
+        '';
+      };
+    };
+
     # Containerfile.live's `systemctl enable` list.
     systemd.services.medium-live-setup = {
       wantedBy = [ "graphical.target" ];
