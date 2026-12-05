@@ -254,4 +254,5 @@ RUN --mount=type=tmpfs,dst=/tmp \
 RUN bootc container lint
 
 FROM desktop AS gnome
+FROM desktop AS cosmic
 FROM desktop AS tuna
