@@ -322,7 +322,7 @@ Type=oneshot
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${desktop} --runtime
 StandardOutput=journal+console
 StandardError=journal+console
-TimeoutStartSec=90
+TimeoutStartSec=300
 
 [Install]
 WantedBy=graphical.target
