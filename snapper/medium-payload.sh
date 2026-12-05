@@ -25,7 +25,7 @@ gnome)
 	apt-get install -y --no-install-recommends \
 		cargo rustc meson ninja-build gcc pkg-config gettext desktop-file-utils \
 		python3-gi libglib2.0-dev libgtk-4-dev libadwaita-1-dev libgnome-desktop-4-dev \
-		libappstream-dev itstool locales-all
+		libappstream-dev itstool iso-codes
 	# build.sh is the medium's own recipe; its one dnf call is the step above.
 	mkdir -p /tmp/no-dnf
 	printf '#!/bin/sh\necho "dnf (snapper: packages come from apt)" >&2\nexit 0\n' >/tmp/no-dnf/dnf
@@ -70,9 +70,11 @@ fi
 # The frontend's libraries and data that the base lacks: the packages that
 # own the libraries its programs load, the GTK data packages, and their
 # dependency closure, copied file by file wherever the base has no such file.
-# locales-all: the base has no locale data, and gnome-setup's language page
-# lists the locales the system has; it was empty (run 47234898630).
-roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin locales-all"
+# iso-codes: gnome-desktop names each locale from iso-codes' iso_639 data, and
+# the language page drops a locale with no name. The base links every locale
+# name to C data in /usr/lib/locale, but has no iso-codes, so the list was
+# empty (runs 47234898630, 47404169341).
+roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin iso-codes"
 while IFS= read -r elf; do
 	while IFS= read -r lib; do
 		pkg="$(dpkg -S "$(readlink -f "${lib}")" 2>/dev/null | head -1 | cut -d: -f1)"
