@@ -118,8 +118,9 @@ jobs:
           iso="parity/${SOURCE}/${SOURCE}.iso"
           cpus="$(jq -r '.resource_profile.cpus' "$manifest")"
           memory="$(jq -r '.resource_profile.memory_mib' "$manifest")"
+          . scripts/lib/sudo-env.sh
           for profile in plain encrypted; do
-            sudo -E ./scripts/iso-e2e.sh "$iso" \
+            sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" ./scripts/iso-e2e.sh "$iso" \
               --qualification "$profile" \
               --manifest "$manifest" \
               --output "parity/${SOURCE}-e2e/${profile}" \
