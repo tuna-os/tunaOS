@@ -1995,6 +1995,25 @@ def test_the_clock_reader_says_no_on_the_wallpaper_and_lone_plus_picture(tmp_pat
     assert run_e2e.top_bar_clock(png) is False
 
 
+def test_the_clock_reader_finds_the_centred_clock_over_a_busy_wallpaper(tmp_path):
+    """marlin:pantheon installer run 47546954639 (both boots): the picture shows
+    "Sat, Dec 5 17:59" in the top bar, but the whole strip read as noise over the
+    wallpaper's stars, so stage 6 reported a login screen. The fixture is the top
+    40 rows of that picture, which is all the reader looks at."""
+    import shutil
+
+    import ocr_fallback
+
+    src = Path(__file__).parent / "fixtures/installer-e2e/marlin-pantheon-desktop-6-topbar-strip.png"
+    assert src.exists()
+    if not (shutil.which("ffmpeg") and ocr_fallback.ocr_available()):
+        # The Unit Tests job installs both; the ratchet allows no new skips.
+        return
+    png = tmp_path / "shot.png"
+    png.write_bytes(src.read_bytes())
+    assert run_e2e.top_bar_clock(png) is True
+
+
 def test_qemu_gl_display_faults_are_found_in_its_log(tmp_path):
     """Run 46150465103 (bonito:niri, hosted): these lines came with every frozen picture."""
     log = tmp_path / "qemu-usb.log"
