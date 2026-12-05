@@ -1,0 +1,52 @@
+# Wolffish-scoped presets (Containerfile.wolfi), tunaOS#5479.
+#
+# Wolfi ships no catch-all `disable *`; its only preset file is
+# 90-systemd.preset. First-boot preset policy (`systemctl preset-all`) therefore
+# enabled EVERY unit with an [Install] section (about 100 links, measured in a
+# wolffish:tuna image), among them bootc-fetch-apply-updates.timer (masked on
+# the dnf path, updates go through uupd), the Redfin-only bootc-image-factory
+# units, podman-auto-update.timer, avahi-daemon and systemd-oomd.
+#
+# The first preset file that names a unit wins, so this file sorts before
+# Wolfi's 90-systemd.preset and the 99-tunaos-wolffish-default.preset
+# catch-all sorts after it. Everything the build turns on is named here,
+# or first boot deletes the build's links (see the header of the shared
+# 50-tunaos.preset). A preset only affects installed units.
+#
+# Left to 90-systemd.preset on purpose: getty@.service and the other
+# units it enables are what give a console login.
+
+# Network stack: tunaos_enable_network_manager / tunaos_enable_systemd_resolved.
+enable NetworkManager.service
+enable NetworkManager-wait-online.service
+enable systemd-resolved.service
+
+# Display manager. Each desktop flavor installs exactly one of these
+# (40-services.sh picks it per DESKTOP_FLAVOR).
+enable gdm.service
+enable greetd.service
+enable sddm.service
+enable plasmalogin.service
+
+# 40-services.sh, apk path.
+enable tailscaled.service
+enable fwupd.service
+enable dconf-update.service
+enable bluetooth.service
+
+# Updates are uupd's job, as on the dnf and marlin paths. Wolfi has no
+# bootc-fetch-apply-updates.timer policy of its own; keep it off.
+enable uupd.timer
+disable bootc-fetch-apply-updates.timer
+disable bootc-fetch-apply-updates.service
+# Redfin-only (#5476).
+disable bootc-image-factory-build.service
+disable bootc-image-factory-build.timer
+
+# Wolfi's 90-systemd.preset would enable these; the build does not mean to.
+disable systemd-oomd.service
+disable systemd-oomd.socket
+disable systemd-timesyncd.service
+disable systemd-networkd.service
+disable systemd-networkd-wait-online.service
+disable systemd-networkd.socket
