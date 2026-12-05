@@ -38,6 +38,8 @@ cfg = yaml.safe_load(open(os.path.join(root, '.github/build-config.yml')))
 # Mirrors build_scripts/lib.sh's detection, keyed off the base image.
 def pkg_mgr(base):
     b = (base or '').lower()
+    if 'wolfi' in b:
+        return 'apk', 'wolfi'
     if 'debian' in b:
         return 'apt', 'debian'
     if 'ubuntu' in b:
@@ -63,13 +65,15 @@ def desktop_of(flavor):
     return None if d == 'none' else d
 
 # install-desktop.sh's own selection: <de>-debian.yaml on Debian, <de>-arch.yaml
-# on pacman, else <de>.yaml.
+# on pacman, <de>-wolfi.yaml on apk, else <de>.yaml.
 def manifest_for(desktop, mgr, family):
     cands = []
     if family == 'debian':
         cands.append(f'{desktop}-debian.yaml')
     if mgr == 'pacman':
         cands.append(f'{desktop}-arch.yaml')
+    if mgr == 'apk':
+        cands.append(f'{desktop}-wolfi.yaml')
     cands.append(f'{desktop}.yaml')
     for c in cands:
         p = os.path.join(root, 'manifests/desktops', c)
