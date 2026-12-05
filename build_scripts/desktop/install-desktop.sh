@@ -1221,9 +1221,9 @@ fi
 # short list, so an empty language page cannot ship again.
 tunaos_wolfi_compile_locales() {
 	local sources=/usr/share/i18n/locales count missing="" locale
+	# shellcheck disable=SC2016 # $1 and ${l%%@*} expand in the inner sh.
 	find "$sources" -maxdepth 1 -type f -regextype posix-extended \
 		-regex '.*/[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?' -printf '%f\n' |
-		# shellcheck disable=SC2016 # $1 and ${l%%@*} expand in the inner sh.
 		xargs -P "$(nproc)" -I{} sh -c '
 			l="$1"; base="${l%%@*}"; mod=""
 			case "$l" in *@*) mod="@${l#*@}" ;; esac
