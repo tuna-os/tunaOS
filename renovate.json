@@ -20,6 +20,9 @@
   "git-submodules": {
     "enabled": true
   },
+  "nix": {
+    "enabled": true
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -123,6 +126,18 @@
       ],
       "datasourceTemplate": "docker",
       "depNameTemplate": "{{{packageName}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the canonical/ubuntu-core-desktop commit that build-snapper.yml (UCD_REF) and ubuntu-core-desktop-image.yml (the upstream_ref default) check out. The snaps both workflows download are the moving desktop-26-latest release assets, so a commit pinned by hand fell behind them: the GNOME seed stalled in snapd.seeded until the pin moved (tunaOS#5323, failure-catalog row 130). The comment line names the upstream branch; the 40-character SHA on the next line is the digest Renovate moves to that branch's head.",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/build-snapper\\.yml$/",
+        "/^\\.github/workflows/ubuntu-core-desktop-image\\.yml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>git-refs)\\s+depName=(?<depName>[^\\s]+)\\s+ref=(?<currentValue>[^\\s]+)\\n\\s*[\\w-]+:\\s*(?<currentDigest>[0-9a-f]{40})\\b"
+      ],
+      "packageNameTemplate": "https://github.com/{{{depName}}}"
     }
   ],
   "packageRules": [
@@ -250,6 +265,44 @@
       "schedule": [
         "before 6am"
       ]
+    },
+    {
+      "description": "Icefish flake.lock (root flake.nix): one weekly `nix flake update` PR through lockFileMaintenance, on the preset's Monday lock-file schedule. Per-input updates of the nix manager are off, so the lock moves only as a whole. Renovate never merges it: the proof is build-icefish.yml (every flavor's image build, published-boot and install-boot VM tests), which is not a required check. renovate-gated-automerge.yml arms auto-merge on the PR only after a successful Build Icefish run on the PR's current head, and the merge queue then runs the required checks.",
+      "matchManagers": [
+        "nix"
+      ],
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
+      "branchTopic": "icefish-flake-lock",
+      "commitMessageAction": "Refresh",
+      "commitMessageTopic": "Icefish flake.lock",
+      "automerge": false
+    },
+    {
+      "description": "No per-input flake updates: the lockFileMaintenance rule above refreshes every input together, so nixpkgs keeps following the nixos-bootc pin as flake.nix intends.",
+      "matchManagers": [
+        "nix"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch",
+        "pin",
+        "pinDigest",
+        "digest"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "canonical/ubuntu-core-desktop desktop/26 head, once a day: the snaps it pairs with move daily, which is why a weekly pin was not enough (row 130). This rule comes after the weekly workflow-file rule, so its schedule wins for this one dependency. Renovate never merges it: the proof is the Build Snapper boot gate (gnome and kde), which is not a required check. renovate-gated-automerge.yml arms auto-merge after a successful Build Snapper run on the PR's current head.",
+      "matchDepNames": [
+        "canonical/ubuntu-core-desktop"
+      ],
+      "schedule": [
+        "before 6am"
+      ],
+      "automerge": false
     }
   ]
 }
