@@ -234,7 +234,7 @@ def test_sshd_starts_on_systemd_255_only_with_the_harness_credential():
     assert "WantedBy=multi-user.target" in unit
     containerfile = (ROOT / "installer-medium/Containerfile.live").read_text()
     assert "medium-e2e-ssh.service" in containerfile[containerfile.index("systemctl enable"):]
-    harness = (ROOT / "scripts/installer-e2e/run_e2e.py").read_text()
+    harness = (ROOT / "scripts/installer-e2e/run_e2e_vm.py").read_text()
     assert '("ssh.ephemeral-authorized_keys-all", key' in harness
 
 
