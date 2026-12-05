@@ -1,0 +1,18 @@
+# Wolffish-scoped presets (delivered via 92-variant-customizations.sh).
+#
+# NetworkManager is the network stack on wolffish. Wolfi's 90-systemd.preset
+# enables systemd-networkd and its wait-online unit, and first-boot preset
+# policy applies it. networkd then manages no links (NetworkManager owns them)
+# and systemd-networkd-wait-online.service fails (wolffish:gnome boot,
+# tunaOS#5350). 50- sorts before 90-, so these disables win, as on marlin.
+disable systemd-networkd.service
+disable systemd-networkd-wait-online.service
+disable systemd-networkd.socket
+disable systemd-networkd-varlink.socket
+
+# Wolfi ships no catch-all `disable *` preset, so first-boot preset policy
+# enables every unit with an [Install] section. The Redfin image factory is for
+# Redfin systems only (its script says to enable the timer by hand); on the
+# wolffish:tuna boot it started and failed (no /etc/bootc-image-factory/tunaos).
+disable bootc-image-factory-build.service
+disable bootc-image-factory-build.timer

@@ -656,6 +656,11 @@
   },
   {
     "variant": "marlin",
+    "flavor": "pantheon",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "marlin",
     "flavor": "tuna",
     "arch": "x86_64"
   },
@@ -927,6 +932,16 @@
   {
     "variant": "wolffish",
     "flavor": "base",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "gnome",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "tuna",
     "arch": "x86_64"
   },
   {

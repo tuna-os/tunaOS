@@ -251,6 +251,46 @@ mkdir -p /usr/lib/medium-live
 printf '%s\n' "$DESKTOP" >/usr/lib/medium-live/desktop
 grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/system/medium-live-setup.service
 command -v python3
+command -v bootctl
+# The frontend's GTK data (medium payload): compiled schemas and loader caches.
+if command -v glib-compile-schemas >/dev/null; then
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib glib-compile-schemas /usr/share/glib-2.0/schemas
+fi
+q=/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders
+if [ -x "$q" ]; then
+	mkdir -p /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib "$q" --update-cache || echo "pixbuf loader cache not updated" >&2
+fi
+# The GNOME frontend's live-settings hook compiles a dconf database with the
+# host dconf. On Snapper /usr/bin/dconf runs from a content snap and is not
+# available to a system unit (run 47207388589: "content executable is
+# unavailable: /snap/gnome-desktop-runtime/current/usr/bin/dconf"), and the
+# confined session reads its own dconf database anyway. The hook keeps its
+# first effect, the gnome-initial-setup stamp, and no longer fails the setup.
+if [ -f /usr/lib/medium-live/live-setup.d/40-gnome-live-settings ]; then
+	cat >/usr/lib/medium-live/live-setup.d/40-gnome-live-settings <<'HOOK'
+#!/bin/sh
+# Snapper version (see snapper/bootcify.sh): no host dconf in a snap session.
+user="$1"
+home="$(getent passwd "$user" | cut -d: -f6)"
+group="$(id -gn "$user")"
+install -d -m 0700 -o "$user" -g "$group" "$home/.config"
+printf 'yes\n' >"$home/.config/gnome-initial-setup-done"
+chown "$user:$group" "$home/.config/gnome-initial-setup-done"
+echo "40-gnome-live-settings (snapper): gnome-initial-setup-done written; GNOME session defaults kept"
+HOOK
+	chmod 0755 /usr/lib/medium-live/live-setup.d/40-gnome-live-settings
+fi
+if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
+	grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/user/snapper-live-installer.service
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib ldd /usr/bin/gnome-setup >/tmp/gnome-setup.ldd 2>&1 || true
+	if grep -q 'not found' /tmp/gnome-setup.ldd; then
+		cat /tmp/gnome-setup.ldd
+		echo "gnome-setup: libraries missing from the image" >&2
+		exit 1
+	fi
+	ls -la /usr/libexec/fishermand
+fi
 
 # ── Units ────────────────────────────────────────────────────────────────────
 mkdir -p /etc/systemd/system/local-fs.target.wants /etc/systemd/system/timers.target.wants

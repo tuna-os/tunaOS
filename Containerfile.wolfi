@@ -66,6 +66,19 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub; \
     test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"
 
+# Wolfi's nsswitch.conf reads only /etc/passwd ("compat"). systemd's dynamic
+# users (DynamicUser= services, and GDM 51's gdm-greeter-N greeter accounts)
+# exist only through nss-systemd, so the greeter failed with "could not
+# identify user (from getpwnam(gdm-greeter))" (wolffish:gnome boot, #5350).
+RUN set -eux; \
+    sed -i -E \
+      -e 's/^passwd:.*/passwd: files systemd/' \
+      -e 's/^group:.*/group: files [SUCCESS=merge] systemd/' \
+      -e 's/^shadow:.*/shadow: files systemd/' \
+      /etc/nsswitch.conf; \
+    grep -qx 'passwd: files systemd' /etc/nsswitch.conf; \
+    test -e /usr/lib/libnss_systemd.so.2
+
 FROM base AS system
 
 # Re-declare the identity args in this stage and promote them to ENV: an ARG at
@@ -134,14 +147,66 @@ ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
 # DESKTOP_FLAVOR=base-no-de, and the build does `--target=<flavor>`.
 FROM system AS base-no-de
 COPY --from=context /files /
+# Per-variant files from system_files_overrides/wolffish: the preset that keeps
+# systemd-networkd off, since NetworkManager is the network stack.
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/92-variant-customizations.sh
 # 40-services.sh's pacman/zypper/emerge/apk path: NetworkManager on, sshd off
 # unless ENABLE_SSHD=1, resolved. It runs in base-no-de because wolffish:base is
 # the only flavor so far and must reach a network (test_get_base_image.bats).
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/40-services.sh
+# No SSH host keys in the image (tunaOS#3287). 40-services.sh installs
+# openssh-server, and Wolfi's post-install runs ssh-keygen: every install would
+# share the same keys. Containerfile.wolfi runs no 99-cleanup.sh, which removes
+# them on the other bases.
+RUN rm -f /etc/ssh/ssh_host_*
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/90-image-info.sh
+# The published image must carry no SSH host keys (tunaOS#3287). Checked last,
+# after every stage that installs packages, so a later post-install that
+# generates keys fails the build instead of shipping them.
+RUN for key in /etc/ssh/ssh_host_*; do \
+      if [ -e "$key" ]; then echo "ERROR: the image ships SSH host key $key (tunaOS#3287)" >&2; exit 1; fi; \
+    done
 LABEL containers.bootc=1 ostree.bootable=1
 RUN bootc container lint
+
+# Desktop stages (tunaOS#5350, #5351): install-desktop.sh's apk path installs
+# the profile's list from tunaos.toml. The GNOME stack and tuna-desktop come
+# from the wolfi-packages repository, so it is added (with its key) for the
+# install and removed afterwards, as in the base stage. yq is Wolfi's own:
+# install-desktop.sh would otherwise download one. 40-services.sh runs again
+# for the units the desktop packages ship.
+FROM base-no-de AS desktop
+ARG DESKTOP_FLAVOR
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-packages \
+    set -eux; \
+    cp /run/wolfi-packages/tunaos-wolfi.rsa.pub /etc/apk/keys/tunaos-wolfi.rsa.pub; \
+    cp /etc/apk/repositories /tmp/apk-repositories; \
+    echo /run/wolfi-packages >> /etc/apk/repositories; \
+    apk add --no-cache yq; \
+    /run/context/build_scripts/desktop/install-desktop.sh "${DESKTOP_FLAVOR}"; \
+    cp /tmp/apk-repositories /etc/apk/repositories; \
+    rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub
+# remora: the runtime desktop contract fails without it (reason=remora_not_found,
+# wolffish:gnome boot). This base runs no 26-packages-post.sh, which installs it
+# on the dnf variants; Containerfile.arch calls install-remora.sh for the same reason.
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/install-remora.sh
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/40-services.sh
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/90-image-info.sh
+RUN bootc container lint
+
+FROM desktop AS gnome
+FROM desktop AS tuna

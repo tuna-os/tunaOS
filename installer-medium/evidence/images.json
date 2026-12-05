@@ -2036,6 +2036,12 @@
    }
   },
   {
+   "cell": "marlin:pantheon",
+   "image": "ghcr.io/tuna-os/marlin:pantheon",
+   "read": "2026-12-04",
+   "unverified": "image not published: ghcr.io/tuna-os/marlin:pantheon is added by this change and has no build yet"
+  },
+  {
    "cell": "marlin:tuna",
    "image": "ghcr.io/tuna-os/marlin:tuna",
    "read": "2026-11-25",
@@ -2771,6 +2777,18 @@
     "composeFsBackend": "false",
     "filesystem": "xfs"
    }
+  },
+  {
+   "cell": "wolffish:gnome",
+   "image": "ghcr.io/tuna-os/wolffish:gnome",
+   "read": "2026-12-04",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:gnome answered HTTP 404"
+  },
+  {
+   "cell": "wolffish:tuna",
+   "image": "ghcr.io/tuna-os/wolffish:tuna",
+   "read": "2026-12-04",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404"
   },
   {
    "cell": "yellowfin:cosmic",
