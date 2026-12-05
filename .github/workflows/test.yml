@@ -104,6 +104,10 @@ jobs:
               # test_installer_medium_*.py and three bats files.
               - 'installer-medium/**'
               - 'installer-medium/**'
+              # Icefish (tunaOS#5488): tests/regressions/test_issue_5488_*.py
+              # reads its plymouth patch, base module and flake.
+              - 'icefish/**'
+              - 'flake.nix'
               - 'system_files/**'
               - 'services/countme/**'
               - 'system_files_overrides/**'
