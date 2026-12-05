@@ -41,6 +41,7 @@ from qmp_input import click_at
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
 from tree_dump import (
     GUEST_DUMP_SOURCE,
+    GUEST_PYTHON_ENV,
     parse_tree,
     ssh_dump_command,
     ssh_node_command,
@@ -2471,7 +2472,7 @@ def session_app_command(args, process, verb, *words):
         "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
         "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
         'runuser -u "$u" -- env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
-        f"python3 - {tail}",
+        f"$(cat {GUEST_PYTHON_ENV} 2>/dev/null) python3 - {tail}",
     ]
 
 
