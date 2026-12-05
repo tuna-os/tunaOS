@@ -1,11 +1,20 @@
-"""A receipt's harness is tunaOS at a pin, or iso-builder at its own commit.
+"""tunaOS#5522: a receipt's harness is tunaOS at a pin, or iso-builder at its own commit.
 
-iso-builder ran the strict harness from tuna-os/tunaOS 371bd482 (tunaOS#5078),
-a commit on no tunaOS branch, until iso-builder#724 moved the harness into
+iso-builder ran the strict harness from tuna-os/tunaOS 371bd482 (#5078), a
+commit on no tunaOS branch, until iso-builder#724 moved the harness into
 iso-builder (harness/). A receipt made after that names
-{"repository": "tuna-os/iso-builder", "revision": <producer.sha>}. Without this,
-the first receipt from the moved harness (marlin:pantheon) could not be
-imported: "harness.repository must be 'tuna-os/tunaOS'".
+{"repository": "tuna-os/iso-builder", "revision": <producer.sha>};
+scripts/lib/qualification_receipt.py refused it with "harness.repository must
+be 'tuna-os/tunaOS'", so the first receipt from the moved harness
+(marlin:pantheon, iso-builder run 47545585517) could not be imported. The test
+holds both shapes valid, and refuses an iso-builder harness at another commit
+or a harness from another repository.
+
+Falsification: behavioural. With the unfixed validate() (origin/main before
+this change), test_a_receipt_from_the_harness_in_iso_builder_validates_at_the_
+producer_commit raises "harness.repository must be 'tuna-os/tunaOS'" and
+fails, and the refusal test that expects "must be the producer commit" fails
+on the message.
 """
 import copy
 import json
