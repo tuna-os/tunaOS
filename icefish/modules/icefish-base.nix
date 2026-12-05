@@ -254,6 +254,18 @@ in
       "L+ /usr/share/${brand.projectId} - - - - /etc/${brand.projectId}"
     ];
 
+    # plymouthd reads tty input with a blocking read() after a poll. systemd
+    # reads or flushes the same tty when it queries the console size after
+    # switch-root, so the read could wait for a key press. While it waited,
+    # plymouthd stopped draining /dev/console (it holds it with TIOCCONS),
+    # PID 1 blocked in redirected_tty_write and the boot stopped, about one
+    # boot in 40 in CI (tunaOS#5488; sysrq-t in run 47514549526). The patch
+    # makes that read non-blocking. The default package, patched.
+    boot.plymouth.package =
+      (pkgs.plymouth.override { systemd = config.boot.initrd.systemd.package; }).overrideAttrs
+        (old: {
+          patches = (old.patches or [ ]) ++ [ ../patches/plymouth-nonblocking-input-read.patch ];
+        });
     boot.plymouth.themePackages = [ plymouthTheme ];
     boot.plymouth.theme = brand.plymouth;
 
