@@ -935,6 +935,16 @@
     "arch": "x86_64"
   },
   {
+    "variant": "wolffish",
+    "flavor": "gnome",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "tuna",
+    "arch": "x86_64"
+  },
+  {
     "variant": "yellowfin",
     "flavor": "base",
     "arch": "aarch64"

@@ -92,6 +92,10 @@ if [[ "$PKG_MGR" == "apt" ]]; then
 	_TD_OS="apt"
 elif [[ "$PKG_MGR" == "pacman" ]]; then
 	_TD_OS="pacman"
+elif [[ "$PKG_MGR" == "apk" ]]; then
+	# Wolfi (wolffish, Containerfile.wolfi). Before the zypper/emerge probes,
+	# which test for a command rather than the base.
+	_TD_OS="apk"
 elif command -v zypper &>/dev/null; then
 	_TD_OS="zypper"
 elif command -v emerge &>/dev/null; then
@@ -767,6 +771,50 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 	# now runs the same gate every other package manager does.
 fi
 
+# ── apk path (Wolfi) ──────────────────────────────────────────────────────────
+# A plain list, like pacman. Containerfile.wolfi adds the wolfi-packages
+# repository and its key before this runs. The display manager is enabled by
+# the shared block below.
+if [[ "${_TD_OS}" == "apk" ]]; then
+	readarray -t _TD_PKGS < <($YQ -r ".packages.apk[]" "${_TD_MANIFEST}" 2>/dev/null || true)
+	# Same guard as the pacman path (tunaOS#858): no list is a broken
+	# manifest, not an image with no desktop in it.
+	if ((${#_TD_PKGS[@]} == 0)); then
+		echo "ERROR: ${_TD_MANIFEST} has no .packages.apk list." >&2
+		exit 1
+	fi
+	apk add --no-cache "${_TD_PKGS[@]}"
+	# Wolfi's tpm2-tss installs /usr/etc/tpm2-tss, and `bootc container lint`
+	# fails an image with /usr/etc. Merge it into /etc, as
+	# bootc/ostree-layout.sh does for the base stage.
+	if [[ -d /usr/etc && ! -L /usr/etc ]]; then
+		cp -an /usr/etc/. /etc/
+		rm -rf /usr/etc
+	fi
+	# Wolfi's glib, gdk-pixbuf, shared-mime-info and desktop-file-utils ship
+	# no apk triggers, so nothing compiled the caches: the desktop check failed
+	# with "No such schema org.gnome.shell" (local wolffish:gnome build,
+	# tunaOS#5350). Build them here, once, after the whole desktop transaction.
+	glib-compile-schemas /usr/share/glib-2.0/schemas
+	if command -v gio-querymodules >/dev/null 2>&1 && [[ -d /usr/lib/gio/modules ]]; then
+		gio-querymodules /usr/lib/gio/modules
+	fi
+	if command -v gdk-pixbuf-query-loaders >/dev/null 2>&1; then
+		gdk-pixbuf-query-loaders --update-cache
+	fi
+	if command -v update-mime-database >/dev/null 2>&1; then
+		update-mime-database /usr/share/mime
+	fi
+	if command -v update-desktop-database >/dev/null 2>&1; then
+		update-desktop-database /usr/share/applications
+	fi
+	if command -v gtk4-update-icon-cache >/dev/null 2>&1; then
+		for _TD_ICONS in /usr/share/icons/*/; do
+			[[ -f "${_TD_ICONS}index.theme" ]] && gtk4-update-icon-cache -q -f -t "${_TD_ICONS}"
+		done
+	fi
+fi
+
 # ── DNF path (el10/fedora/hummingbird/eln) ───────────────────────────────────
 # These sections are maps (groups/group_options/copr/optional/versionlock). The
 # list-style sections (apt/pacman/zypper/emerge) installed above and must skip
@@ -1176,7 +1224,7 @@ case "${_TD_OS}" in
 el10 | fedora | rawhide | eln) _TD_LOCALES=(glibc-all-langpacks) ;;
 apt) _TD_LOCALES=(locales-all) ;;
 zypper) _TD_LOCALES=(glibc-locale) ;;
-pacman) _TD_LOCALES=(glibc-locales) ;;
+pacman | apk) _TD_LOCALES=(glibc-locales) ;;
 *) _TD_LOCALES=() ;;
 esac
 if ((${#_TD_LOCALES[@]} > 0)); then

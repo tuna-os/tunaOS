@@ -598,9 +598,8 @@ status = "admitted"
 package_target = "gentoo"
 
 [tuna_rollout.wolffish]
-status = "unsupported"
+status = "admitted"
 package_target = "wolfi"
-reason = "unsupported until package target wolfi publishes tuna-desktop and the GNOME stack (tunaos-packages wolfi/, tunaOS#5351)."
 
 # Build stages (for reference — enforced by the workflow job graph):
 #
@@ -2668,8 +2667,9 @@ build_image = true
 # (tunaOS#5345). Wolfi ships no bootc, ostree, dracut or kernel; they come from
 # tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
 # image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
-# bootupd. Experimental and dispatch-only. Only `base` until the desktop
-# stacks (#5350-#5355) publish their recipes.
+# bootupd. Experimental and dispatch-only. gnome (#5350) and tuna (#5351) build
+# from the published GNOME stack; kde, cosmic, niri and xfce wait for theirs
+# (#5352-#5355).
 emoji = "🐺"
 codename = "Anarhichas lupus"
 branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
@@ -2683,6 +2683,23 @@ platforms = ["linux/amd64"]
 [[variants.wolffish.flavors]]
 id = "base"
 stage = 1
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "gnome"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "tuna"
+stage = 2
+platforms = ["linux/amd64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -4007,6 +4024,79 @@ baseurl = "file:///run/gnome50-el10-packages"
 priority = 1
 unsigned = true
 
+[desktops.gnome.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5350). Wolfi's own index plus the recipes in
+# tuna-os/tunaos-packages wolfi/recipes, published as the wolfi-packages image.
+# Names that differ from Arch: evince is papers, xorg-xwayland is xwayland,
+# vulkan-icd-loader is vulkan-loader, and gvfs is one package with every
+# backend. Not packaged for Wolfi: ttf-jetbrains-mono-nerd, and yelp,
+# gnome-user-docs and gnome-browser-connector (WebKitGTK).
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "gnome-shell",
+  "gnome-control-center",
+  "gnome-settings-daemon",
+  "gnome-session",
+  "gnome-backgrounds",
+  "gnome-disk-utility",
+  "gnome-system-monitor",
+  "gnome-remote-desktop",
+  "gnome-bluetooth",
+  "gnome-keyring",
+  "nautilus",
+  "ptyxis",
+  "papers",
+  "loupe",
+  "gnome-text-editor",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gvfs",
+  "localsearch",
+  "tinysparql",
+  "ibus",
+  "xwayland",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  "glycin-2",
+  # Codec baseline of verify-desktop-experience.sh: the GStreamer libav plugin
+  # and an ffmpeg that lists the h264 decoder (both measured in wolffish:gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "at-spi2-core",
+  "adwaita-icon-theme",
+  "adwaita-fonts",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+]
+
 [desktops.gnome.packages.zypper]
 required = [
   "patterns-gnome-gnome",
@@ -4973,6 +5063,63 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "noto-fonts-cjk",
+]
+
+[desktops.tuna.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5351). tuna-desktop and gtk4-layer-shell are
+# recipes in tuna-os/tunaos-packages wolfi/recipes; libseat comes from the
+# seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
+# the main package), and gst-plugins-good is gst-plugins-good-1.28.
+required = [
+  "tuna-desktop",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "xwayland",
+  "ibus",
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it the GDM greeter's gnome-shell stopped
+  # at "Requiring Atspi ... Typelib file for namespace 'DBus', version '1.0' not
+  # found" (wolffish:tuna boot, 2026-12-04). gnome gets it through its own list.
+  "gobject-introspection-dev",
+  "gnome-shell",
+  "gnome-settings-daemon",
+  "gnome-control-center",
+  "gnome-remote-desktop",
+  "gnome-keyring",
+  "evolution-data-server",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "gvfs",
+  "nautilus",
+  "ptyxis",
+  "networkmanager",
+  "networkmanager-wifi",
+  "libsecret",
+  "pipewire",
+  "wireplumber",
+  "gst-plugins-good-1.28",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "power-profiles-daemon",
+  "upower",
+  "flatpak",
+  "plymouth",
+  # geoclue, python3 and curl serve the tuna-geoclue-agent-policy and tuna-flatpak-remote hooks.
+  "geoclue",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "python3",
+  "curl",
 ]
 
 [desktops.tuna.packages.el10]
@@ -6720,7 +6867,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "5a5beecc2a8441074011d73b889c2d4df3f23f79b1e45d405e25ab14bb725aff"
+target_observation_sha256 = "f3d717c579eb56dece2b9c93eb07ada9a4a7e5acb43bb629f469a9337dcbd880"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
