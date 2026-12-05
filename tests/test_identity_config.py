@@ -677,7 +677,7 @@ def flatpak_remote(tmp_path, identity_text, flatpark_file=None):
     (tree / "build_scripts/lib/identity.env").write_text(identity_text, encoding="utf-8")
     source = (ROOT / "build_scripts/desktop/tuna-flatpak-remote.sh").read_text(encoding="utf-8")
     (tree / "build_scripts/desktop/tuna-flatpak-remote.sh").write_text(source.replace("/etc/flatpak", f"{tree}/etc/flatpak"))
-    for helper in ("flatpakrepo-pin.sh", "flatpakrepo-key.sh"):
+    for helper in ("flatpakrepo-pin.sh", "flatpakrepo-key.sh", "fetch-flathub-repo.sh"):
         shutil.copy2(ROOT / "build_scripts/lib" / helper, tree / "build_scripts/lib")
     shutil.copy2(ROOT / "build_scripts/checks/verify-flatpak-remotes.sh", tree / "build_scripts/checks")
     shutil.copy2(ROOT / "build_scripts/checks/fix-var-run.sh", tree / "build_scripts/checks")
@@ -688,7 +688,9 @@ def flatpak_remote(tmp_path, identity_text, flatpark_file=None):
                     f'echo "$url" >> "{tmp_path}/curl.log"\n'
                     f'case "$url" in *dl.flatpark.org*) cat "{flatpark_file}" > "$out"; exit 0;; esac\n'
                     'case "$url" in *dl.flathub.org*) repo=https://dl.flathub.org/repo/;; *) repo=oci+https://flatpak.example;; esac\n'
-                    'printf "[Flatpak Repo]\\nUrl=%s\\n" "$repo" > "$out"\n')
+                    'printf "[Flatpak Repo]\\nUrl=%s\\n" "$repo" > "$out"\n'
+                    # lib/fetch-flathub-repo.sh keeps a Flathub descriptor only with a key.
+                    'case "$url" in *dl.flathub.org*) echo "GPGKey=AAAA" >> "$out";; esac\n')
     curl.chmod(0o755)
     result = subprocess.run(["bash", "-c", 'source "$1"', "_", str(tree / "build_scripts/desktop/tuna-flatpak-remote.sh")],
                             text=True, capture_output=True,
