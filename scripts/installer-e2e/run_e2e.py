@@ -1784,7 +1784,7 @@ MAC_PROBE = (
     "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
     "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
     "echo APPARMOR_PROFILES=$(cat /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
-    "echo APPARMOR_ENFORCING=$(grep -c ' (enforce)$' /sys/kernel/security/apparmor/profiles 2>/dev/null || :); "
+    "echo APPARMOR_ENFORCING=$(grep ' (enforce)$' /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
     "echo LSM=$(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
 )
 
@@ -1814,6 +1814,7 @@ def mac_state(probe):
             state.update(module="apparmor", mode="Enforcing")
         elif not loaded:
             state.update(module="apparmor", mode="Permissive")
+        # Loaded complain-only profiles leave the default none/none unchanged.
     return state
 
 

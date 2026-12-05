@@ -55,8 +55,8 @@ in
     environment.systemPackages = [ cfg.payload ];
     systemd.packages = [ cfg.payload ];
 
-    # These are the copied executables in the medium payload, not the
-    # original package paths. Complain mode records accesses for policy review.
+    # The daemon is copied into the payload; the GNOME wrapper executes the
+    # original frontend package's wrapped binary. Complain mode records access.
     security.apparmor.enable = true;
     security.apparmor.policies = {
       fishermand = {
@@ -68,10 +68,11 @@ in
           }
         '';
       };
+    } // lib.optionalAttrs (cfg.payload.frontend.pname == "gnome-setup") {
       gnome-setup = {
         state = "complain";
         profile = ''
-          ${root}/usr/bin/.gnome-setup-wrapped {
+          ${cfg.payload.frontend}/bin/.gnome-setup-wrapped {
             /nix/store/** mr,
             /proc/** r,
           }
