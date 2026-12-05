@@ -114,7 +114,6 @@ def _fetch(tmp_path: Path, manifest: bytes, blobs: dict[str, bytes], served_as: 
         server.shutdown()
 
 
-@pytest.mark.skipif(not os.access("/usr/bin/curl", os.X_OK), reason="curl is required")
 def test_the_pinned_image_becomes_an_oci_layout(tmp_path: Path):
     manifest, blobs = _image()
     result = _fetch(tmp_path, manifest, blobs, _digest(manifest))
@@ -126,7 +125,6 @@ def test_the_pinned_image_becomes_an_oci_layout(tmp_path: Path):
         assert (tmp_path / "oci/blobs/sha256" / digest.split(":")[1]).is_file()
 
 
-@pytest.mark.skipif(not os.access("/usr/bin/curl", os.X_OK), reason="curl is required")
 def test_bytes_that_do_not_match_their_digest_are_refused(tmp_path: Path):
     manifest, blobs = _image()
     tampered = {digest: data + b"!" for digest, data in blobs.items()}
