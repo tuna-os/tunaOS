@@ -8,8 +8,9 @@ evidence. Evidence is a run id and a picture that a person opened. Status lives
 in the runs and in [WHAT-WE-CAN-PROVE.md](../WHAT-WE-CAN-PROVE.md). Do not
 write status in other prose.
 
-The website shows a short form of this page in `docs/validation.mdx` of
-tuna-os/docs. Keep the two in step.
+The website shows a short form of this page in
+[tuna-os/docs](https://github.com/tuna-os/docs/blob/main/docs/validation.mdx).
+Keep the two in step.
 
 ## A. Frontend (the installer app)
 
