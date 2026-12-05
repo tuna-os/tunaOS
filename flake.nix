@@ -233,13 +233,14 @@
       # host's mount namespace, where /nix/store does not exist. The config
       # is not part of the file system tree, so the composefs digest sealed
       # into the UKI does not change.
-      publishedImage =
-        flavor:
+      publishedImage = flavor: imageOf flavor self.nixosConfigurations.${flavor};
+      imageOf =
+        name: system:
         let
-          cfg = self.nixosConfigurations.${flavor}.config;
+          cfg = system.config;
           top = cfg.system.build.toplevel;
         in
-        pkgs.runCommand "${brand.id}-${flavor}-oci" { nativeBuildInputs = [ pkgs.umoci ]; } ''
+        pkgs.runCommand "${brand.id}-${name}-oci" { nativeBuildInputs = [ pkgs.umoci ]; } ''
           cp -r --no-preserve=mode ${cfg.system.build.bootcImage} $out
           umoci config --image $out:latest \
             --config.env "PATH=${top}/sw/bin:${top}/sw/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin" \
@@ -251,6 +252,29 @@
             --config.label ${lib.escapeShellArg "org.opencontainers.image.description=${record.description}"}
           umoci gc --layout $out
         '';
+
+      # The boot-loop arms (#5488): the base image with extra kernel
+      # parameters, booted many times by tests/boot-loop.nix. Every arm gets
+      # the debug parameters; each arm adds its own. Not published.
+      bootLoopDebug = [
+        "sysrq_always_enabled"
+        "loglevel=7"
+        "printk.devkmsg=on"
+      ];
+      bootLoopArms = {
+        baseline = [ ];
+        # Plymouth stays off the serial console.
+        plymouth-no-serial = [ "plymouth.ignore-serial-consoles" ];
+        # No plymouth at all.
+        plymouth-off = [ "plymouth.enable=0" ];
+      };
+      bootLoopImage =
+        arm:
+        imageOf "base-loop-${arm}" (
+          (mkSystem "base").extendModules {
+            modules = [ { boot.kernelParams = bootLoopDebug ++ bootLoopArms.${arm}; } ];
+          }
+        );
 
       mkSystem = mkSystemWith brand;
       mkSystemWith =
@@ -340,6 +364,19 @@
             )
           )
         ) flavors
+        # boot-loop-<arm>: the base image of that arm, installed once and
+        # booted many times; counts the switch-root stalls of #5488.
+        // lib.mapAttrs' (
+          arm: _:
+          lib.nameValuePair "boot-loop-${arm}" (
+            pkgs.testers.runNixOSTest (
+              import "${ice}/tests/boot-loop.nix" {
+                inherit arm brand;
+                image = bootLoopImage arm;
+              }
+            )
+          )
+        ) bootLoopArms
         // {
           # A fork rebrands by editing tunaos.toml only: evaluate the base
           # system with another project and image name, and check that
