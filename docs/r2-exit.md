@@ -11,7 +11,7 @@ The owner decided that TunaOS does not pay for R2. ISOs are available from
 GHCR only. The browser builder streams the signed installer image, and Escape
 Hatch writes it. So this change does steps 4 to 7 below in one pull request:
 
-- This change deletes `publish-isos.yml` and `scripts/publish-iso-r2.sh`.
+- This change deletes `publish-isos.yml` and the publish-iso-r2.sh script.
 - `publish-iso-groups.yml` builds, boot-gates and signs the group ISOs. It
   uploads nothing.
 - `reusable-build-artifacts.yml` has no `upload-r2` input and no R2 secrets.
@@ -38,7 +38,7 @@ The rest of this page is the plan from 2026-11-14. Its numbers are from
 | Grouped | `publish-iso-groups.yml` (`Publish Grouped Dedup ISOs to R2`), jobs `Generate ISO-group matrix`, `<variant>[-<suffix>]`, step `Upload ISO to Cloudflare R2` | Sunday 23:00 UTC, or `workflow_dispatch` | The group `r2_cutover` is true only if every buildable offline flavor is cut over |
 | Pruner | `prune-r2.yml` (`Prune R2 retention`), job `Prune R2` | Daily 12:30 UTC | Deletes only dated objects older than 14 days |
 
-All four call `scripts/publish-iso-r2.sh` or `rclone` and share the four `R2_*`
+All four call the publish-iso-r2.sh script or `rclone` and share the four `R2_*`
 secrets. The pruner never deletes a `*-latest*` pointer, a name in
 `retained_r2_isos`, or the object a resolver JSON names.
 
@@ -106,7 +106,7 @@ so it never closes an arm64 or v2 row.
    and the amd64 harness is stable. Until then arm64 keeps its native ISO.
 
 After step 1, arm64 is the only remaining reason for `prune-r2.yml`,
-`publish-isos.yml`, `scripts/publish-iso-r2.sh` and the R2 secrets.
+`publish-isos.yml`, the publish-iso-r2.sh script and the R2 secrets.
 
 ## Safe order for removing uploads
 
@@ -131,7 +131,7 @@ Do each step in its own pull request. Check the result before the next one.
    the `publish-isos` input in `build-variant.yml`.
 7. **Retire the upload code.** Once no workflow passes `upload-r2: true`, delete the
    step `Upload ISO to Cloudflare R2`, the `upload-r2` and R2 secret inputs, and
-   `scripts/publish-iso-r2.sh`. Update `tests/` that read these files.
+   the publish-iso-r2.sh script. Update `tests/` that read these files.
 8. **Retire the pruner last.** `prune-r2.yml` still cleans `screenshots/`.
    Remove only its `live-isos/` step, and keep `retained_r2_isos`, until a
    maintainer chooses to free R2 storage by hand.
