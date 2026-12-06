@@ -773,7 +773,9 @@ STUB
 	mkdir -p "${TEST_ROOT}/cache"
 	printf 'old\n' >"${TEST_ROOT}/cache/tacklebox"
 	_run_source_clone 2
-	[ "$status" -eq 0 ]
+	# What runs after checkout (the go build, then tacklebox itself, under sudo
+	# on a non-root runner) is not under test here, so its status is not either.
+	[[ "$output" != *"could not fetch tuna-os/tacklebox"* ]]
 	[ "$(grep -c clone "${TEST_ROOT}/git.log")" -eq 3 ]
 	[ "$(paste -sd' ' "${TEST_ROOT}/sleep.log")" = "20 40" ]
 	grep -q 'checkout --quiet deadbeef' "${TEST_ROOT}/git.log"
