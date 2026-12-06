@@ -999,6 +999,12 @@ def run_cell(args):
         # Every lane runs: the CD-ROM and USB paths fail for different
         # reasons, and one run must show both.
         results["boot"][boot] = run_boot(args, boot, shots, evidence)
+        # Nothing reads a finished lane's target disk again: its screenshots
+        # and evidence are already written. The installed system and the
+        # stage 7 candidate fill it to tens of GB, and with it kept the USB
+        # lane ran the hosted runner out of disk during its install
+        # (brussels:xfce, run 47538228973: "Free space left: 0 MB").
+        (work / f"target-{boot}.qcow2").unlink(missing_ok=True)
     (evidence / "results.json").write_text(json.dumps(results, indent=2))
     return 0 if all(v == 0 for v in results["boot"].values()) else 1
 

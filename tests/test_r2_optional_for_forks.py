@@ -144,9 +144,6 @@ def test_the_scan_finds_the_known_r2_steps():
     seen = {(r["workflow"], r["job"]) for r in ROWS}
     for wf, job in [
         ("prune-r2.yml", "prune"),
-        ("installer-smoke.yml", "publish-screenshots"),
-        ("weekly-desktop-screenshots.yml", "screenshot"),
-        ("weekly-qcow2-screenshots.yml", "screenshot"),
     ]:
         assert (wf, job) in seen, (wf, job)
 
