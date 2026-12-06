@@ -9,7 +9,7 @@ if [[ -n "$mode" && "$mode" != --variants ]]; then
 	printf 'Usage: %s [--variants]\n' "$0" >&2
 	exit 2
 fi
-all=(marlin yellowfin albacore skipjack bonito wahoo bonito-rawhide hummingbird grouper stingray gurnard guppy flounder flounder-sid sailfin)
+all=(marlin yellowfin albacore skipjack bonito wahoo bonito-rawhide hummingbird grouper stingray gurnard guppy flounder flounder-sid sailfin wolffish)
 declare -A selected=()
 full=false
 
@@ -120,6 +120,9 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		;;
 	Containerfile.opensuse)
 		affected=(sailfin)
+		;;
+	Containerfile.wolfi)
+		affected=(wolffish)
 		;;
 	tunaos.toml)
 		if scoped="$(config_variants)" && [[ -n "$scoped" && "$scoped" != all ]]; then
