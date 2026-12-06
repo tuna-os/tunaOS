@@ -365,7 +365,7 @@ jobs:
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
       publish: ${{ github.event_name != 'pull_request' }}
-      promote: ${{ !matrix.promotion_hold }}
+      promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: ${{ github.event_name != 'pull_request' }}
       pr-boot-verify: ${{ inputs.pr-boot-verify }}
@@ -425,7 +425,7 @@ jobs:
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
       publish: true
-      promote: ${{ !matrix.promotion_hold }}
+      promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
@@ -471,7 +471,7 @@ jobs:
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
       publish: true
-      promote: ${{ !matrix.promotion_hold }}
+      promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
@@ -511,7 +511,7 @@ jobs:
       platforms-json: ${{ matrix.platforms_json }}
       default-tag: ${{ matrix.published_tag }}
       publish: true
-      promote: ${{ !matrix.promotion_hold }}
+      promote: ${{ !matrix.promotion_hold && github.event.repository.default_branch == github.ref_name }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
@@ -563,7 +563,7 @@ jobs:
       # target outside the reviewed browser-builder cutover. The generated
       # matrix sets r2_cutover only for an exact variant/flavor/platform match;
       # an absent policy row therefore restores the prebuilt path.
-      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
+      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover && github.event.repository.default_branch == github.ref_name }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
@@ -601,7 +601,7 @@ jobs:
       build-iso: ${{ matrix.build_iso }}
       # Exact-target cutover prevents scheduled and manual publication from
       # overwriting the retained R2 ISO and sidecars.
-      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
+      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover && github.event.repository.default_branch == github.ref_name }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
@@ -637,7 +637,7 @@ jobs:
       build-iso: ${{ matrix.build_iso }}
       # Exact-target cutover prevents scheduled and manual publication from
       # overwriting the retained R2 ISO and sidecars.
-      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
+      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover && github.event.repository.default_branch == github.ref_name }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
