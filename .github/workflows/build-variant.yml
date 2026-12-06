@@ -9,8 +9,9 @@ permissions:
 # 1. START EARLY. GitHub fires this org's scheduled events 3-9 h after their
 #    nominal time (yellowfin's 00:20 cron created runs at 06:52 on 11-03,
 #    grouper's 17:20 at 22:18), so a late nominal slot lands in the PR peak.
-#    Nightlies are nominal 02:20-11:20 and so land before ~21:00 UTC, which
-#    also keeps a run on the UTC day its `weekly_day` test reads.
+#    Nightlies are nominal 02:20-11:20 and so usually land before ~21:00
+#    UTC. The `weekly_day` test reads the weekday of the nominal slot, not of
+#    the firing time, so a run that slips past midnight keeps its day.
 # 2. NIGHTLY ONLY WHAT MOVES. A daily-cron variant builds its base and desktop
 #    flavors every night and its `weekly_flavors` (hwe, nvidia, cachyos, asahi:
 #    images that follow the kernel/driver, not the package set) plus its live
@@ -173,6 +174,7 @@ jobs:
           FILTER_FLAVOR: ${{ inputs.flavor || 'all' }}
           EVENT_NAME: ${{ github.event_name }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          SCHEDULE_CRON: ${{ github.event.schedule || '' }}
         run: |
           # Flatten config into one entry per {variant, flavor}, applying filters.
           #
@@ -223,7 +225,26 @@ jobs:
           # github-actions[bot] after every nightly, so a hardware flavor's ISO
           # still builds only on the variant's weekly_day for them; a person's
           # dispatch builds it any day.
+          #
+          # The weekday is the day of the run's nominal slot, not of the
+          # moment GitHub got round to firing it. Scheduled runs here start up
+          # to ~22 h late (albacore's 02:20 Wednesday slot of 2026-12-02 ran
+          # at 2026-12-03 00:42, a Thursday), and a run read by its own
+          # clock skipped the whole week's hwe/nvidia/cachyos builds and ISOs:
+          # 12 albacore cells sat at "builds: untested". weekly_day requires a
+          # daily cron (tunaos_config.py), so the slot is the newest HH:MM of
+          # that cron at or before now. Drift of a day or more is not covered.
           DOW="$(date -u +%u)"
+          if [ "${EVENT_NAME}" = "schedule" ] \
+            && [[ "${SCHEDULE_CRON}" =~ ^([0-9]{1,2})[[:space:]]+([0-9]{1,2})[[:space:]]+\*[[:space:]]+\*[[:space:]]+\*$ ]]; then
+            NOW_S="$(date -u +%s)"
+            SLOT_S="$(date -u -d "$(date -u +%F) ${BASH_REMATCH[2]}:${BASH_REMATCH[1]}:00" +%s)"
+            if [ "${SLOT_S}" -gt "${NOW_S}" ]; then
+              SLOT_S=$((SLOT_S - 86400))
+            fi
+            DOW="$(date -u -d "@${SLOT_S}" +%u)"
+            echo "Scheduled slot $(date -u -d "@${SLOT_S}" +'%F %H:%M') UTC (weekday ${DOW}), fired $(date -u +'%F %H:%M') UTC"
+          fi
           FULL_MATRIX=$(jq -c --arg event "${EVENT_NAME}" --argjson dow "${DOW}" '
             .variants[]
             | select(env.FILTER_VARIANT == "all" or .id == env.FILTER_VARIANT)
