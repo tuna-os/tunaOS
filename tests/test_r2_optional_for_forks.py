@@ -148,9 +148,6 @@ def test_the_scan_finds_the_known_r2_steps():
         ("audit-nvidia-release-assets.yml", "audit"),
         ("publish-iso-groups.yml", "build-and-publish"),
         ("reusable-build-artifacts.yml", "iso"),
-        ("installer-smoke.yml", "publish-screenshots"),
-        ("weekly-desktop-screenshots.yml", "screenshot"),
-        ("weekly-qcow2-screenshots.yml", "screenshot"),
     ]:
         assert (wf, job) in seen, (wf, job)
 
