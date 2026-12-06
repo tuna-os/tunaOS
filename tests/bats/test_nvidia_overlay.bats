@@ -91,6 +91,25 @@ OVERLAY_SH="${REPO_ROOT}/build_scripts/overlay/nvidia.sh"
   [[ "$output" == *"exit 1"* ]]
 }
 
+@test "20-nvidia.sh takes the driver userspace from the akmods bundle, matched to the kmod" {
+  # negativo17 keeps only its newest driver. When it moved ahead of the
+  # centos-10 bundle (kmod 615.78.08, repo 620.85.02), every skipjack *-nvidia
+  # cell died on "Unable to find a match: nvidia-driver-3:615.78.08" (run
+  # 47559152674). The bundle ships its own userspace; it must be installed in
+  # the kmod's transaction, at the kmod's version.
+  run grep -F 'AKMODS_NVIDIA_USERSPACE_DIR="/tmp/akmods-nvidia-open-rpms/nvidia"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  run grep -A2 -F '/tmp/akmods-nvidia-open-rpms/kmods/kmod-nvidia-"${KERNEL_VRA}"-*.rpm \' "$INSTALL_SH"
+  [[ "$output" == *'"${BUNDLE_USERSPACE_RPMS[@]}"'* ]]
+  run grep -F '"${_nv_version}" != "${BUNDLE_KMOD_VERSION}"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  # A bundle without a usable set falls back to the version-pinned repo install.
+  run grep -F '"nvidia-driver-${NVIDIA_PKG_VERSION}"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  run grep -F '"${NVIDIA_REPO_USERSPACE[@]}"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+}
+
 @test "20-nvidia.sh blacklists nouveau and sets the modeset karg" {
   run grep -F 'blacklist nouveau' "$INSTALL_SH"
   [ "$status" -eq 0 ]
