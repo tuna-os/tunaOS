@@ -313,6 +313,49 @@ def _newest_main_run(workflow: str) -> str | None:
     return str(runs[0]["id"]) if runs else None
 
 
+# How far back build_stage_results() reads a variant's build runs. Ten runs
+# was a nightly variant's ten nights, but a weekly flavor (hwe, nvidia,
+# cachyos: variants.<v>.weekly_flavors) is built by one run a week, and
+# Promote of a nightly dispatches the hardware overlays, so bonito logs about
+# four runs a day. On 2026-12-06 bonito's Tuesday build (run 46746003010,
+# base-nvidia and base-hwe promoted) was the 15th run back, and nine bonito
+# weekly cells read "builds: untested" for a week they had built. The walk
+# stops as soon as every cell has a verdict, so a wider list costs only the
+# cells no newer run built; runs older than the weekly window are not read at
+# all, since the freshness SLA would score their evidence stale anyway.
+BUILD_RUN_LIMIT = 60
+BUILD_WINDOW_DAYS = matrix_evaluator.WEEKLY_SLA_DAYS + 1
+
+
+def _parse_run_time(created_at: str | None) -> datetime.datetime | None:
+    if not created_at:
+        return None
+    try:
+        started = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=datetime.timezone.utc)
+    return started
+
+
+def within_build_window(runs: list[dict]) -> list[dict]:
+    """The runs started at most BUILD_WINDOW_DAYS before the newest one.
+
+    Measured from the newest run, not the clock, so a refresh reads the same
+    runs whenever it happens to fire. An undated run is kept: the walk, not
+    this filter, decides what it holds.
+    """
+    times = [t for t in (_parse_run_time(r.get("createdAt")) for r in runs) if t]
+    if not times:
+        return list(runs)
+    floor = max(times) - datetime.timedelta(days=BUILD_WINDOW_DAYS)
+    return [
+        r for r in runs
+        if (t := _parse_run_time(r.get("createdAt"))) is None or t >= floor
+    ]
+
+
 def main_runs(workflow: str, limit: int = 10) -> list[dict]:
     """The workflow's newest runs on main, checked to actually start at the newest.
 
@@ -881,9 +924,10 @@ def build_stage_results() -> dict[str, dict]:
     for variant in sorted(configured):
         # Required, not `or []`: a failed list is not "no runs" (see
         # gh_json_required). A variant with genuinely no runs returns [].
-        runs = main_runs(f"build-{variant}.yml")
+        runs = main_runs(f"build-{variant}.yml", limit=BUILD_RUN_LIMIT)
         conclusive = [
-            r for r in runs if r.get("conclusion") in ("success", "failure")
+            r for r in within_build_window(runs)
+            if r.get("conclusion") in ("success", "failure")
         ]
         if not conclusive:
             out[variant] = {"jobs": {}, "date": "", "run_id": "", "cell_run": {}, "not_run": {}}
