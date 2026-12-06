@@ -719,3 +719,71 @@ EOF
 	grep -q 'LIVE_TITLE="$(tunaos_live_menu_title "$IMAGE_REF")"' "${repo}/scripts/build-iso-tacklebox.sh"
 	grep -qF '"title": $(jq -n --arg t "$LIVE_TITLE" '"'"'$t'"'"'),' "${repo}/scripts/build-iso-tacklebox.sh"
 }
+
+# ── source build: clone retry (run 47559152674, a transient GitHub 403) ──────
+
+_run_source_clone() {
+	# $1: how many git clone/fetch calls fail before one succeeds.
+	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
+	stubs="${TEST_ROOT}/stubs"
+	cache="${TEST_ROOT}/cache"
+	mkdir -p "$stubs" "$cache" "${TEST_ROOT}/out"
+	printf '{}\n' >"${TEST_ROOT}/recipe.json"
+	printf '%s\n' "$1" >"${TEST_ROOT}/fail_left"
+	: >"${TEST_ROOT}/git.log"
+	: >"${TEST_ROOT}/sleep.log"
+	cat >"${stubs}/git" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_ROOT/git.log"
+case "$*" in
+*rev-parse*) [[ -f .git/HEAD_OK ]] ;;
+*clone* | *fetch*)
+	left=$(cat "$STUB_ROOT/fail_left")
+	if ((left > 0)); then
+		echo $((left - 1)) >"$STUB_ROOT/fail_left"
+		mkdir -p .git # a cut-off clone leaves a .git with no HEAD
+		exit 128
+	fi
+	[ -z "$(ls -A .)" ] || { [[ "$*" == *fetch* ]] || { echo "destination not empty" >&2; exit 128; }; }
+	mkdir -p .git && touch .git/HEAD_OK
+	;;
+*) exit 0 ;;
+esac
+STUB
+	cat >"${stubs}/sleep" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >>"$STUB_ROOT/sleep.log"
+STUB
+	cat >"${stubs}/go" <<'STUB'
+#!/usr/bin/env bash
+printf '#!/bin/sh\n[ "$1" = version ] && echo "tacklebox deadbeef"; exit 0\n' >tacklebox
+chmod +x tacklebox
+STUB
+	chmod +x "${stubs}/git" "${stubs}/sleep" "${stubs}/go"
+	run env PATH="${stubs}:${PATH}" STUB_ROOT="$TEST_ROOT" TACKLEBOX_FROM_SOURCE=1 \
+		TACKLEBOX_SHA=deadbeef TACKLEBOX_CACHE="$cache" \
+		TUNAOS_TACKLEBOX_TIMEOUT_SECONDS=30 \
+		bash -c 'set -euo pipefail; source "$1"
+			tunaos_run_tacklebox "$2/recipe.json" "$2/out" "$2/out/test.iso"' \
+		_ "$SCRIPT_PATH" "$TEST_ROOT"
+}
+
+@test "tacklebox source clone recovers from two failed attempts, clearing the cut-off checkout" {
+	# A stale binary from an earlier build sits in the cache too.
+	mkdir -p "${TEST_ROOT}/cache"
+	printf 'old\n' >"${TEST_ROOT}/cache/tacklebox"
+	_run_source_clone 2
+	[ "$status" -eq 0 ]
+	[ "$(grep -c clone "${TEST_ROOT}/git.log")" -eq 3 ]
+	[ "$(paste -sd' ' "${TEST_ROOT}/sleep.log")" = "20 40" ]
+	grep -q 'checkout --quiet deadbeef' "${TEST_ROOT}/git.log"
+}
+
+@test "tacklebox source clone stops after three failures, before checkout or build" {
+	_run_source_clone 3
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"could not fetch tuna-os/tacklebox after 3 attempts"* ]]
+	[ "$(paste -sd' ' "${TEST_ROOT}/sleep.log")" = "20 40" ]
+	! grep -q checkout "${TEST_ROOT}/git.log"
+	[ ! -x "${TEST_ROOT}/cache/tacklebox" ] || ! "${TEST_ROOT}/cache/tacklebox" version | grep -q deadbeef
+}
