@@ -930,13 +930,65 @@ STUB
   [ "$status" -ne 0 ]
 }
 
+# Runs 20-nvidia.sh's bundle selection and its first dnf transaction against a
+# fixture bundle, with rpm reading name and version from the file name and dnf
+# logging what it was asked to install.
+_bundle_transaction() {
+  local root="$BATS_TEST_TMPDIR/bundle"
+  local start end
+  start=$(grep -n '^AKMODS_NVIDIA_USERSPACE_DIR=' "$INSTALL_SH" | cut -d: -f1)
+  end=$(grep -n '"${BUNDLE_USERSPACE_RPMS\[@\]}"$' "$INSTALL_SH" | head -1 | cut -d: -f1)
+  sed -n "${start},${end}p" "$INSTALL_SH" | sed "s#/tmp/akmods-nvidia-open-rpms#${root}#g" >"$BATS_TEST_TMPDIR/block.sh"
+  run bash -c '
+    set -euo pipefail
+    rpm() { local f="${*: -1}"; f="${f##*/}"; f="${f%.rpm}"; f="${f%.*}"; f="${f%-*}"
+      case "$*" in *NAME*) printf %s "${f%-*}" ;; *) printf %s "${f##*-}" ;; esac; }
+    uname() { echo x86_64; }
+    KERNEL_VRA=6.12.0-273.el10.x86_64 NVIDIA_REPO_ID=epel-nvidia
+    dnf() { printf "%s\n" "$@" | sed "s#.*/##" >"$DNF_LOG"; }
+    source "$1"
+  ' _ "$BATS_TEST_TMPDIR/block.sh"
+}
+
+_make_bundle() {
+  local root="$BATS_TEST_TMPDIR/bundle" pkg
+  mkdir -p "$root/nvidia" "$root/kmods" "$root/ublue-os"
+  touch "$root/kmods/kmod-nvidia-6.12.0-273.el10.x86_64-615.78.08-1.el10.x86_64.rpm"
+  touch "$root/ublue-os/ublue-os-nvidia-addons-0.15-2.el10.noarch.rpm"
+  touch "$root/nvidia/nvidia-kmod-common-615.78.08-1.el10.noarch.rpm"
+  for pkg in nvidia-modprobe nvidia-driver nvidia-driver-libs nvidia-driver-common \
+    nvidia-driver-cuda nvidia-driver-cuda-libs libnvidia-fbc nvidia-settings \
+    nvidia-persistenced nvidia-libXNVCtrl nvidia-libXNVCtrl-devel; do
+    touch "$root/nvidia/${pkg}-615.78.08-1.el10.x86_64.rpm"
+  done
+  touch "$root/nvidia/nvidia-driver-libs-615.78.08-1.el10.i686.rpm"
+  touch "$root/nvidia/nvidia-xconfig-620.85.02-1.el10.x86_64.rpm"
+}
+
 @test "20-nvidia.sh installs the bundle's companion RPMs (nvidia-libXNVCtrl) at the kmod's version" {
   # Run 47667939246: nvidia-settings from the bundle needs nvidia-libXNVCtrl
   # of the same build, which the repo (newest driver only) does not carry.
-  run grep -F '_nv_extra < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/*.$(uname -m).rpm"' "$INSTALL_SH"
+  _make_bundle
+  export DNF_LOG="$BATS_TEST_TMPDIR/dnf.log"
+  _bundle_transaction
   [ "$status" -eq 0 ]
-  run grep -F '== "${BUNDLE_KMOD_VERSION}" ]]; then' "$INSTALL_SH"
+  grep -qx 'nvidia-libXNVCtrl-615.78.08-1.el10.x86_64.rpm' "$DNF_LOG"
+  grep -qx 'nvidia-settings-615.78.08-1.el10.x86_64.rpm' "$DNF_LOG"
+  grep -qx 'nvidia-kmod-common-615.78.08-1.el10.noarch.rpm' "$DNF_LOG"
+  grep -qx 'kmod-nvidia-6.12.0-273.el10.x86_64-615.78.08-1.el10.x86_64.rpm' "$DNF_LOG"
+  ! grep -q 'devel' "$DNF_LOG"
+  ! grep -q 'i686' "$DNF_LOG"
+  ! grep -q 'nvidia-xconfig' "$DNF_LOG"
+}
+
+@test "20-nvidia.sh leaves the userspace to the repo when the bundle lacks a required package" {
+  _make_bundle
+  rm "$BATS_TEST_TMPDIR/bundle/nvidia/nvidia-persistenced-615.78.08-1.el10.x86_64.rpm"
+  export DNF_LOG="$BATS_TEST_TMPDIR/dnf.log"
+  _bundle_transaction
   [ "$status" -eq 0 ]
-  run grep -F '*-devel | *-debuginfo | *-debugsource) continue' "$INSTALL_SH"
-  [ "$status" -eq 0 ]
+  [[ "$output" == *"installing userspace from epel-nvidia"* ]]
+  grep -q '^kmod-nvidia-' "$DNF_LOG"
+  ! grep -q '^nvidia-' "$DNF_LOG"
+  ! grep -q '^libnvidia-' "$DNF_LOG"
 }
