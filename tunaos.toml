@@ -439,6 +439,7 @@ description = "Ohio: Tuna Desktop on GNOME OS (BuildStream, from Dakota)"
 image = "ghcr.io/tuna-os/ohio"
 repo = "tuna-os/ohio"
 workflow = "build-ohio.yml"
+branch = "testing"
 installer_tag = "latest"
 desktops = ["Tuna"]
 mark = "https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png"
