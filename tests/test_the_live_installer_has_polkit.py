@@ -192,4 +192,4 @@ def test_the_build_stops_when_polkit_cannot_be_installed():
     # And it runs before the installer flatpak is pulled, next to flatpak's
     # own ensure step, so a base that cannot get polkit fails early.
     assert text.index("\tif ! ensure_flatpak; then") < call
-    assert call < text.index("flatpak install --system --noninteractive -y tuna-os")
+    assert call < text.index('flatpak install --system --noninteractive -y installer-local "${INSTALLER_APP}"')

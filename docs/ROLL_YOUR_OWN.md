@@ -457,16 +457,17 @@ destination this build publishes to and `[project] id`. For TunaOS that is
 `quay.io/acme/acmeos:latest`. Publish an image under that name, or the
 installer has nothing to install.
 
-`[flatpak_preinstall] remote_url` sets the Flatpak remote of Tuna Desktop and
-of the live ISO. It is the URL of a `.flatpakrepo` file. The image registers
-the remote as `tuna-os`, and the installer apps of the live ISO come from it.
-An empty value registers no remote.
+`[flatpak_preinstall] remote_url` sets a project's own Flatpak remote. It is
+the URL of a `.flatpakrepo` file, and the image registers the remote as
+`tuna-os`. An empty value registers no remote. TunaOS sets it empty. Its apps
+are on FlatPark. The live ISO builds its installer apps in from pinned images
+(`image-versions.yaml`), not from a remote.
 
-TunaOS declares the GTK Office Suite and Compass from that remote
-(`remote = "tuna-os"` in `[flatpak_preinstall]`). A fork that points `remote_url`
-at its own remote must publish those apps there or remove the declarations. A fork
-with an empty `remote_url` must remove them. The validation of the config refuses
-them in that case.
+TunaOS declares the GTK Office Suite and Compass from FlatPark
+(`remote = "flatpark"` in `[flatpak_preinstall]`). A fork that removes the
+`[flatpak_remotes.flatpark]` table must remove those declarations too, and a
+fork that declares apps with `remote = "tuna-os"` must set `remote_url`. The
+config check refuses each of these errors.
 
 The ISO Builder page and the ISO file names take their brand from `[project]`
 and `[defaults.branding] support`. To use a different value, set the key in
@@ -606,7 +607,7 @@ remote.
 | Nightly schedule per variant | `scripts/generate-workflows.py` (`SCHEDULES`) | a variant you add has no cron |
 | Variant list for manual builds | `.github/workflows/build-flavor.yml` (`matrix.variant`) | dispatches variants you may not have |
 | Plasma theme and wallpaper package ids and paths | `system_files/usr/share/plasma/look-and-feel/org.tunaos*.desktop/` (`Id`), `system_files/usr/share/wallpapers/TunaOS/` (the folder), `system_files/etc/xdg/kscreenlockerrc` | internal identifiers, not shown: KDE lists the variant's name, the project name and your URLs come from `tunaos.toml`, but the package ids and the folder keep their TunaOS spelling |
-| Installer Flatpak ids (`org.tunaos.Installer*`) and the `tuna-os` remote name | `live-iso/common/src/customize-live.sh`, `live-iso/common/src/desktop-*.sh` | the live ISO installs these apps from the remote `[flatpak_preinstall] remote_url` names; your remote must carry them under these ids |
+| Installer Flatpak ids (`org.tunaos.Installer*`) | `live-iso/common/src/customize-live.sh`, `live-iso/common/src/desktop-*.sh`, `image-versions.yaml` (`bootc_installer`, `installer_image_digest`) | the live ISO builds these apps in from TunaOS's pinned release bundle and GHCR images (`ghcr.io/tuna-os/bootc-installer`); point the pins at your own build to change them |
 | Package repository host | `build_scripts/desktop/install-desktop.sh`, `build_scripts/10-base-packages.sh`, `Containerfile.arch` (`repo.tunaos.org`) | the image keeps pulling TunaOS's packages; this is a dependency, not branding |
 
 ### Adding systemd services

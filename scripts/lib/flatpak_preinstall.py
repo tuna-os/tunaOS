@@ -2,14 +2,16 @@
 import re
 
 # Remotes an image declaration may name. flathub is the default and serves the
-# stable branch; tuna-os is the project's own OCI remote (remote_url below),
-# which publishes its apps on master and Lifafa on stable. `flatpak preinstall`
-# has no Remote= key: it installs a ref from whichever configured remote holds
-# it, so a declaration's remote is the remote the ref is published to. The
-# installer medium's bake and the builder projection read it from here.
-REMOTES = ('flathub', 'tuna-os')
+# stable branch. flatpark is FlatPark ([flatpak_remotes.flatpark]), where the
+# TunaOS apps are published, on stable. tuna-os is a project's own OCI remote
+# (remote_url below), master or stable; TunaOS itself runs none, a fork may.
+# `flatpak preinstall` has no Remote= key: it installs a ref from whichever
+# configured remote holds it, so a declaration's remote is the remote the ref
+# is published to. The installer medium's bake and the builder projection read
+# it from here.
+REMOTES = ('flathub', 'flatpark', 'tuna-os')
 DEFAULT_REMOTE = 'flathub'
-BRANCHES = {'flathub': ('stable',), 'tuna-os': ('master', 'stable')}
+BRANCHES = {'flathub': ('stable',), 'flatpark': ('stable',), 'tuna-os': ('master', 'stable')}
 
 
 class PolicyError(ValueError):
@@ -21,7 +23,7 @@ def _keys(value, required, optional=()):
         raise PolicyError(f'expected fields {required}' + (f' and optionally {optional}' if optional else ''))
 
 
-def _apps(value, scope='common', remote_url=''):
+def _apps(value, scope='common', remote_url='', flatpark=False):
     where = f'flatpak_preinstall.{scope}'
     if not isinstance(value, list) or len(value) > 128:
         raise PolicyError(f'{where}: apps must be a bounded list')
@@ -38,6 +40,8 @@ def _apps(value, scope='common', remote_url=''):
             raise PolicyError(f'{label}: branch {app["branch"]!r} is not published on remote {remote!r}; use one of {list(BRANCHES[remote])}')
         if remote == 'tuna-os' and not remote_url:
             raise PolicyError(f'{label}: remote "tuna-os" needs flatpak_preinstall.remote_url, which is empty')
+        if remote == 'flatpark' and not flatpark:
+            raise PolicyError(f'{label}: remote "flatpark" needs a [flatpak_remotes.flatpark] table, which is missing')
         if app['id'] in seen:
             raise PolicyError(f'{label}: duplicate app declaration')
         seen.add(app['id'])
@@ -52,7 +56,8 @@ def validate(primary):
     if type(policy['schema_version']) is not int or policy['schema_version'] != 1:
         raise PolicyError('flatpak_preinstall schema_version must be 1')
     remote_url = policy.get('remote_url', '')
-    common = _apps(policy['common'], remote_url=remote_url)
+    flatpark = bool((primary.get('flatpak_remotes') or {}).get('flatpark'))
+    common = _apps(policy['common'], remote_url=remote_url, flatpark=flatpark)
     additions = policy['desktop_additions']
     if not isinstance(additions, dict) or len(additions) > 64:
         raise PolicyError('desktop_additions must be a bounded table')
@@ -63,7 +68,7 @@ def validate(primary):
     for desktop, apps in additions.items():
         if desktop not in logical_desktops or desktop not in primary.get('desktops', {}) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', desktop):
             raise PolicyError(f'flatpak_preinstall.desktop_additions.{desktop}: unknown desktop; use a desktop id from [flavor_metadata.*] that also has a [desktops.*] policy')
-        duplicated = common & _apps(apps, f'desktop_additions.{desktop}', remote_url)
+        duplicated = common & _apps(apps, f'desktop_additions.{desktop}', remote_url, flatpark)
         if duplicated:
             raise PolicyError(f'flatpak_preinstall.desktop_additions.{desktop}: duplicates an app already in flatpak_preinstall.common: {sorted(duplicated)}')
     return policy

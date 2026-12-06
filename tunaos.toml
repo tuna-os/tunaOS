@@ -6701,30 +6701,33 @@ desktop = "none"
 # config.py generate-flatpak-policy -> build_scripts/desktop/flatpak-preinstall.tsv
 # -> build_scripts/desktop/flatpak-preinstall.sh -> /usr/share/flatpak/preinstall.d.
 # schema_version=1; each app requires id and branch, and may name a remote:
-# "flathub" (the default; branch "stable") or "tuna-os" (the project's own remote
-# below; branch "master", or "stable" for an app published that way). `flatpak
+# "flathub" (the default; branch "stable"), "flatpark" (FlatPark, the
+# [flatpak_remotes.flatpark] table below; branch "stable") or "tuna-os" (a
+# project's own remote at remote_url; branch "master" or "stable"). `flatpak
 # preinstall` installs a ref from whichever configured remote holds it, so the
 # remote names where the ref is published; the installer medium bakes from it.
 # common applies first, then desktop_additions for the logical desktop; duplicate
 # IDs across those scopes are rejected. No per-variant remove/override semantics.
 # Installation still depends on the image's Flatpak tooling and remote setup;
 # this table neither supplies remote credentials nor configures remote trust.
-# Every tuna-os app must be published for x86_64 and aarch64 on the branch
-# declared here: scripts/check-flatpak-remote-apps.py reads the live index.
+# scripts/check-flatpak-remote-apps.py reads the live remote and lists every
+# declared flatpark or tuna-os ref that is not published for x86_64 and aarch64.
+# `flatpak preinstall` skips a ref that no configured remote carries, so an app
+# missing for one architecture is left out of that architecture's first boot.
 [flatpak_preinstall]
 schema_version = 1
 # .flatpakrepo of the project's own Flatpak remote, registered as `tuna-os` in
-# images that ship Tuna Desktop and in live ISOs. Empty registers no remote.
-remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"
+# images and live ISOs. Empty registers no remote. TunaOS runs none: its apps
+# are published to FlatPark.
+remote_url = ""
 # The GTK Office Suite (tuna-os/gtk-office-suite): Letters, Tables and Decks,
-# on every desktop. Lifafa, its mail client, joins them once it is published to
-# the tuna-os remote.
+# on every desktop, from FlatPark.
 common = [
   { id = "io.github.kolunmi.Bazaar", branch = "stable" },
   { id = "org.mozilla.firefox", branch = "stable" },
-  { id = "org.tunaos.letters", branch = "master", remote = "tuna-os" },
-  { id = "org.tunaos.tables", branch = "master", remote = "tuna-os" },
-  { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.letters", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.tables", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.decks", branch = "stable", remote = "flatpark" },
 ]
 
 # Compass is Wayland-only ("X11 is not a target", tuna-os/compass README) and
@@ -6733,14 +6736,14 @@ common = [
 [flatpak_preinstall.desktop_additions]
 gnome = [
   { id = "com.mattjakeman.ExtensionManager", branch = "stable" },
-  { id = "org.tunaos.compass", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.compass", branch = "stable", remote = "flatpark" },
 ]
-kde = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
-cosmic = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
-niri = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
-tuna = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
+kde = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+cosmic = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+niri = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+tuna = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
 
-# Third-party Flatpak remotes registered beside flathub and tuna-os (tunaOS#4115).
+# Third-party Flatpak remotes registered beside flathub (tunaOS#4115).
 # build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
 # fails the build unless the key it embeds has this primary fingerprint, measured
 # 2026-11-06 from https://dl.flatpark.org/flatpark.flatpakrepo (RSA4096, created

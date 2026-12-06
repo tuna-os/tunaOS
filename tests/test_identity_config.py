@@ -45,7 +45,8 @@ STOCK = {
     "TUNAOS_WEBSITE": "https://tunaos.org", "TUNAOS_DOCS_URL": "https://tunaos.org/docs",
     "TUNAOS_COUNTME_ENDPOINT": "https://countme.tunaos.org/v1/report",
     "TUNAOS_COUNTME_METRICS_URL": "https://tunaos.org/metrics",
-    "TUNAOS_FLATPAK_REMOTE_URL": "https://tunaos.org/flatpak/tuna-os.flatpakrepo",
+    # TunaOS runs no Flatpak remote of its own; its apps are on FlatPark.
+    "TUNAOS_FLATPAK_REMOTE_URL": "",
     "TUNAOS_FLATPARK_REMOTE_URL": "https://dl.flatpark.org/flatpark.flatpakrepo",
     "TUNAOS_FLATPARK_GPG_FINGERPRINT": "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC",
 }
@@ -526,12 +527,12 @@ def test_a_metrics_page_without_an_endpoint_is_rejected():
         config.validate(project_of(countme_endpoint=""))
 
 
-def drop_tuna_os_apps(source):
+def drop_tuna_os_apps(source, remotes=("tuna-os", "flatpark")):
     """A project with no remote declares nothing from it: the policy refuses an app with no remote to serve it."""
     policy = source["flatpak_preinstall"]
-    policy["common"] = [app for app in policy["common"] if app.get("remote") != "tuna-os"]
+    policy["common"] = [app for app in policy["common"] if app.get("remote") not in remotes]
     policy["desktop_additions"] = {
-        desktop: [app for app in apps if app.get("remote") != "tuna-os"] for desktop, apps in policy["desktop_additions"].items()}
+        desktop: [app for app in apps if app.get("remote") not in remotes] for desktop, apps in policy["desktop_additions"].items()}
 
 
 def test_a_fork_flatpak_remote_reaches_the_adapter_and_empty_registers_none(tmp_path):
@@ -602,7 +603,8 @@ def test_customize_live_reads_the_adapter_before_any_adapter_runs_and_has_no_rem
     text = (LIVE_SRC / "customize-live.sh").read_text(encoding="utf-8")
     detect_only = text.index("TUNA_DETECT_ONLY")
     assert detect_only < text.index("identity-config.env") < text.index('source "${SCRIPT_DIR}/desktop-${DESKTOP}.sh"')
-    assert "tunaos.org/flatpak" not in text and "TUNAOS_FLATPAK_REMOTE_URL" in text
+    # The live ISO builds its installer in from pinned artifacts: it reads no Flatpak remote URL.
+    assert "tunaos.org/flatpak" not in text and "TUNAOS_FLATPAK_REMOTE_URL" not in text
     for script in sorted(LIVE_SRC.glob("desktop-*.sh")):
         assert "Install TunaOS" not in script.read_text(encoding="utf-8"), script.name
 
@@ -711,15 +713,17 @@ def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
     descriptor, (pinned, _other) = flatpark_descriptor(tmp_path / "key")
     stock = (ROOT / "build_scripts/lib/identity.env").read_text(encoding="utf-8")
     stock = stock.replace("A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC", pinned)
+    # A layer built on an image that still carries a tuna-os drop-in drops it.
+    stale = tmp_path / "stock/tree/etc/flatpak/remotes.d"
+    stale.mkdir(parents=True)
+    (stale / "tuna-os.flatpakrepo").write_text("[Flatpak Repo]\nUrl=oci+https://tunaos.org/flatpak\n")
     result, log, remotes = flatpak_remote(tmp_path / "stock", stock, descriptor)
     assert result.returncode == 0, result.stderr
-    assert log == ["https://tunaos.org/flatpak/tuna-os.flatpakrepo", "https://dl.flathub.org/repo/flathub.flatpakrepo",
-                   "https://dl.flatpark.org/flatpark.flatpakrepo"]
-    assert (remotes / "tuna-os.flatpakrepo").exists()
+    assert log == ["https://dl.flathub.org/repo/flathub.flatpakrepo", "https://dl.flatpark.org/flatpark.flatpakrepo"]
+    assert not (remotes / "tuna-os.flatpakrepo").exists()
     assert "TUNAOS_FLATPAK_REMOTES_OK" in result.stdout
     expected = remotes.parents[2] / "usr/share/tunaos/flatpak-remotes.expected"
-    assert expected.read_text() == ("flathub\thttps://dl.flathub.org/repo/\nflatpark\thttps://dl.flatpark.org/\n"
-                                   "tuna-os\toci+https://flatpak.example\n")
+    assert expected.read_text() == "flathub\thttps://dl.flathub.org/repo/\nflatpark\thttps://dl.flatpark.org/\n"
     # The descriptor carried two keys; the image keeps only the pinned one.
     keys = subprocess.run([str(ROOT / "build_scripts/lib/flatpakrepo-key.sh"), str(remotes / "flatpark.flatpakrepo")],
                           check=True, text=True, capture_output=True).stdout.split()

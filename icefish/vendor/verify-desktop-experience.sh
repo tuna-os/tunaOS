@@ -1377,10 +1377,11 @@ else
 			[[ "$_fp_scope" == '#'* || -z "$_fp_scope" ]] && continue
 			if [[ "$_fp_scope" == '*' || "$_fp_scope" == "$desktop" ]]; then
 				_fp_apps+=("${_fp_app}:${_fp_branch}")
-				# An app published on the tuna-os remote installs only if that
-				# remote is registered system-wide (tuna-flatpak-remote.sh).
-				if [[ "$_fp_remote" == tuna-os ]]; then
-					require_glob '/etc/flatpak/remotes.d/tuna-os.flatpakrepo'
+				# An app published on FlatPark or a project's tuna-os remote
+				# installs only if that remote is registered system-wide
+				# (tuna-flatpak-remote.sh).
+				if [[ "$_fp_remote" == flatpark || "$_fp_remote" == tuna-os ]]; then
+					require_glob "/etc/flatpak/remotes.d/${_fp_remote}.flatpakrepo"
 				fi
 			fi
 		done <"$_fp_policy"
