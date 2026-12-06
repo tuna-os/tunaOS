@@ -929,3 +929,14 @@ STUB
   run grep -E '^[^#]*--filesystems' "$INSTALL_SH"
   [ "$status" -ne 0 ]
 }
+
+@test "20-nvidia.sh installs the bundle's companion RPMs (nvidia-libXNVCtrl) at the kmod's version" {
+  # Run 47667939246: nvidia-settings from the bundle needs nvidia-libXNVCtrl
+  # of the same build, which the repo (newest driver only) does not carry.
+  run grep -F '_nv_extra < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/*.$(uname -m).rpm"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  run grep -F '== "${BUNDLE_KMOD_VERSION}" ]]; then' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  run grep -F '*-devel | *-debuginfo | *-debugsource) continue' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+}

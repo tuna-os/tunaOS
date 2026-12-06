@@ -165,8 +165,23 @@ for _nv_pkg in "${NVIDIA_USERSPACE_PACKAGES[@]}"; do
 	fi
 	BUNDLE_USERSPACE_RPMS+=("${_nv_rpms[0]}")
 done
+# The bundle's other RPMs at the kmod's version go in the same transaction:
+# they are what the listed packages need from that build. Run 47667939246
+# (skipjack base-nvidia, 2026-12-06) failed with "nothing provides
+# nvidia-libXNVCtrl = 3:615.78.08 needed by nvidia-settings" because the repo
+# only carries the newest driver. -devel and -debuginfo are left out.
 if [[ "${#BUNDLE_USERSPACE_RPMS[@]}" -gt 0 ]]; then
-	echo "==> NVIDIA userspace ${BUNDLE_KMOD_VERSION} from the akmods bundle"
+	mapfile -t _nv_extra < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/*.$(uname -m).rpm" || true)
+	mapfile -t -O "${#_nv_extra[@]}" _nv_extra < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/*.noarch.rpm" || true)
+	for _nv_rpm in "${_nv_extra[@]}"; do
+		case " ${BUNDLE_USERSPACE_RPMS[*]} " in *" ${_nv_rpm} "*) continue ;; esac
+		_nv_name="$(rpm -qp --queryformat '%{NAME}' "${_nv_rpm}")"
+		case "${_nv_name}" in *-devel | *-debuginfo | *-debugsource) continue ;; esac
+		if [[ "$(rpm -qp --queryformat '%{VERSION}' "${_nv_rpm}")" == "${BUNDLE_KMOD_VERSION}" ]]; then
+			BUNDLE_USERSPACE_RPMS+=("${_nv_rpm}")
+		fi
+	done
+	echo "==> NVIDIA userspace ${BUNDLE_KMOD_VERSION} from the akmods bundle: ${BUNDLE_USERSPACE_RPMS[*]##*/}"
 fi
 
 dnf -y install --enablerepo="${NVIDIA_REPO_ID}" \
