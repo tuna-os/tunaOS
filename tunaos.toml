@@ -433,6 +433,18 @@ mark = "https://tunaos.org/img/buildstream/brussels/brussels-logo.svg"
 availability = "Alpha · GHCR OCI reference"
 
 [[sibling_images]]
+id = "ohio"
+emoji = "🌰"
+description = "Ohio: Tuna Desktop on GNOME OS (BuildStream, from Dakota)"
+image = "ghcr.io/tuna-os/ohio"
+repo = "tuna-os/ohio"
+workflow = "build-ohio.yml"
+installer_tag = "latest"
+desktops = ["Tuna"]
+mark = "https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png"
+availability = "Alpha · GHCR OCI reference"
+
+[[sibling_images]]
 id = "athens"
 emoji = "🏛️"
 description = "Athens: Pantheon on GNOME OS OCI runtime (BuildStream; experimental, local-only)"
@@ -6847,6 +6859,17 @@ backend = "composefs"
 reason = "BuildStream sibling image built in tuna-os/brussels; composefs with kernel 7.0.11, older than the btrfs fs-verity fix"
 secure_boot = "tunaos-key"
 secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Not promoted: tuna-os/ohio runs this cell from its own workflow. Its user
+# media is this installer image on ghcr.io, not an R2 upload.
+[[installer_medium.cells]]
+cell = "ohio:tuna"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+reason = "BuildStream sibling image built in tuna-os/ohio; composefs with kernel 7.3.7, older than the btrfs fs-verity fix"
+secure_boot = "tunaos-key"
+secure_boot_reason = "BuildStream image built without secure_boot_signing: gnome-build-meta's systemd-boot carries a public test key, so tunaOS CI signs (tunaOS#4955)"
 
 # Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
 # repository (snapper/). The image carries the live payload itself

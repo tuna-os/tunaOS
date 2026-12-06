@@ -58,7 +58,7 @@ def runs_repo_pattern(sibling: dict) -> str:
 
 
 def test_the_family_images_are_declared():
-    assert {s["id"] for s in siblings()} == {"athens", "tromso", "brussels", "icefish", "snapper"}
+    assert {s["id"] for s in siblings()} == {"athens", "tromso", "brussels", "ohio", "icefish", "snapper"}
 
 
 @pytest.mark.parametrize("sibling", siblings(), ids=lambda s: s["id"])
