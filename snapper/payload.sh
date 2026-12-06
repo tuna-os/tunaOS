@@ -36,7 +36,13 @@ cp -a /toolchain/. "$OUT/"
 #   46987253719).
 # - python3: the installer medium's live setup (medium-live-setup) is a
 #   python3 script, and the base has no python3.
-CARRY="skopeo podman conmon crun netavark aardvark-dns containers-common python3"
+# - systemd-boot (bootctl): the installer medium runs `bootc install
+#   to-disk --bootloader systemd` inside this image (build-to-disk.sh), and
+#   bootc then runs bootctl, which the base lacks.
+# - util-linux (fsfreeze): bootc install finishes each filesystem with
+#   `fsfreeze -f` and `-u`; the base has mount and fstrim but not fsfreeze
+#   (run 47407821910: "Installing to disk: No such file or directory").
+CARRY="skopeo podman conmon crun netavark aardvark-dns containers-common python3 systemd-boot util-linux"
 closure="$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
 	--no-breaks --no-replaces --no-enhances $CARRY 2>/dev/null | grep -E '^[a-z0-9]' | sort -u)"
 EXTRA_BINS=""
