@@ -34,6 +34,7 @@ other way to get this wrong.
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import json
 import os
 import re
@@ -89,6 +90,14 @@ def _expand(token: str, latest_values: list[str]) -> list[str]:
     return out
 
 
+def _frozen_screenshot_pointers() -> set[str]:
+    spec = importlib.util.spec_from_file_location(
+        "screenshot_release", ROOT / "scripts" / "screenshot-release.py")
+    sr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sr)
+    return {sr.r2_key(kind, name).rsplit("/", 1)[-1] for kind, name in sr.TABLE_EXAMPLES}
+
+
 def pointer_names() -> set[str]:
     """Every `-latest` object name the workflows in this repo write."""
     found: set[str] = set()
@@ -104,6 +113,10 @@ def pointer_names() -> set[str]:
         for token in LATEST_TOKEN.findall(text):
             found.update(_expand(token, latest_values))
         found.update(latest_values)
+    # No workflow writes screenshots to R2 any more, but the old `-latest.png`
+    # objects stay frozen in screenshots/ and prune-r2.yml still sweeps that
+    # prefix. Take their names from the old key layout in screenshot-release.py.
+    found.update(_frozen_screenshot_pointers())
     # The shared uploader derives verification sidecars from every ISO
     # destination after the workflows choose the pointer name.
     for name in tuple(found):

@@ -41,7 +41,7 @@ syncs can be operation-heavy while ISOs and screenshots are storage-heavy.
 | Prefix | Writers in this repository | Intended retention | Owner/action |
 | --- | --- | --- | --- |
 | `live-isos/` | `reusable-build-artifacts.yml`, `publish-iso-groups.yml`, and the variant workflows on their nightly schedule | 14 days for dated objects; `*-latest` objects are live pointers | `prune-r2.yml`; verify the scheduled job is succeeding |
-| `screenshots/` | `weekly-desktop-screenshots.yml`, `weekly-qcow2-screenshots.yml`, and installer screenshot jobs | 60 days for dated evidence; `*-latest` objects are live pointers | `prune-r2.yml`; review growth monthly |
+| `screenshots/` | None. The screenshot workflows publish only to the `screenshots` GitHub Release (docs/SCREENSHOT-RELEASE.md). | Frozen: no workflow updates these objects; dated copies expire after 60 days | `prune-r2.yml` |
 
 The names above are logical prefixes. The configured bucket comes from the
 `R2_BUCKET` secret and must be resolved only in the Cloudflare/GitHub settings
