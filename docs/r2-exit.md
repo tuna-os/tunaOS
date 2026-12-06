@@ -5,9 +5,29 @@ The goal is that nobody needs an R2-hosted native ISO. The browser builder at
 cell. This page records what still writes to R2, what remains after the amd64
 cutover, and how to remove the uploads safely.
 
-This page is a proposal. It deletes nothing from R2 and removes no upload code.
-Its numbers are from 2026-11-14 (`main` plus tunaOS#4603). Rebuild them from
-`tunaos.toml` and `https://tunaos.org/iso-index.json` before you act.
+## Status on 2026-12-06: no ISO goes to R2
+
+The owner decided that TunaOS does not pay for R2. ISOs are available from
+GHCR only. The browser builder streams the signed installer image, and Escape
+Hatch writes it. So this change does steps 4 to 7 below in one pull request:
+
+- This change deletes `publish-isos.yml` and `scripts/publish-iso-r2.sh`.
+- `publish-iso-groups.yml` builds, boot-gates and signs the group ISOs. It
+  uploads nothing.
+- `reusable-build-artifacts.yml` has no `upload-r2` input and no R2 secrets.
+  `build-variant.yml` has no `publish-isos` input.
+- The NVIDIA audit read only R2, so this change deletes it too.
+- For arm64 and amd64/v2, this is option B: the uploads stop. The last
+  objects stay in R2, frozen.
+
+Step 8 stays open. `prune-r2.yml` still deletes aged dated objects, and it
+keeps every `-latest` pointer. The `r2_cutover` gate and `retained_r2_isos`
+stay in `tunaos.toml` until the bucket is gone. To stop all R2 cost, an admin
+empties or deletes the bucket by hand. Then delete `prune-r2.yml` and the four
+`R2_*` secrets.
+
+The rest of this page is the plan from 2026-11-14. Its numbers are from
+`main` plus tunaOS#4603.
 
 ## What still writes to `live-isos/`
 

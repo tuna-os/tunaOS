@@ -115,7 +115,7 @@ clone URL. Corral builds set `origin` to `GITHUB_REPOSITORY` first. The sample
 arguments in the `Justfile` name TunaOS variants. Pass your own.
 
 Workflows and scripts that read or write published images (`bootc-lifecycle`,
-`catalog-facts`, `live-overlay`, `live-initramfs`, `publish-isos`,
+`catalog-facts`, `live-overlay`, `live-initramfs`,
 `publish-iso-groups`, `verify-asahi`, `asahi-hw-nightly`, the buildcache name,
 `package-parity.sh`, `build-custom`) take the destination from `[build.publish]`,
 else `ghcr.io/<repository owner>`, through `scripts/publish-destination.sh`.

@@ -52,13 +52,6 @@ on:
         description: 'Flavor (all, base, gnome, kde, niri, etc.)'
         default: 'all'
         type: string
-      publish-isos:
-        description: >-
-          Upload built ISOs to R2. Nothing sets this on a schedule: users build
-          ISOs on demand from GHCR images (browser builder, Media Writer).
-        required: false
-        type: boolean
-        default: false
       pr-boot-verify:
         description: >-
           On a pull request, boot the image built by this call under Corral
@@ -69,14 +62,6 @@ on:
         type: boolean
         default: true
     secrets:
-      R2_ACCESS_KEY_ID:
-        required: false
-      R2_SECRET_ACCESS_KEY:
-        required: false
-      R2_ENDPOINT:
-        required: false
-      R2_BUCKET:
-        required: false
       TUNAOS_PUBLISH_USERNAME:
         required: false
       TUNAOS_PUBLISH_PASSWORD:
@@ -580,20 +565,10 @@ jobs:
       safeplatform: ${{ matrix.safeplatform }}
       image-tag: ${{ matrix.published_tag }}-${{ matrix.safeplatform }}
       build-iso: ${{ matrix.build_iso }}
-      # Scheduled and explicit manual publication remain enabled for every
-      # target outside the reviewed browser-builder cutover. The generated
-      # matrix sets r2_cutover only for an exact variant/flavor/platform match;
-      # an absent policy row therefore restores the prebuilt path.
-      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
       image-digest-artifact: ${{ matrix.image_name }}-${{ matrix.published_tag }}-${{ matrix.safeplatform }}-${{ github.run_id }}
-    secrets:
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
 
   # Same cell logic for stage-3 ISOs (gnome-nvidia etc.). `!cancelled()` so a
   # single stage-3 image failure doesn't skip the artifacts that DID build.
@@ -620,18 +595,10 @@ jobs:
       safeplatform: ${{ matrix.safeplatform }}
       image-tag: ${{ matrix.published_tag }}-${{ matrix.safeplatform }}
       build-iso: ${{ matrix.build_iso }}
-      # Exact-target cutover prevents scheduled and manual publication from
-      # overwriting the retained R2 ISO and sidecars.
-      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
       image-digest-artifact: ${{ matrix.image_name }}-${{ matrix.published_tag }}-${{ matrix.safeplatform }}-${{ github.run_id }}
-    secrets:
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
 
   build_artifacts_s4:
     name: "iso:${{ matrix.flavor }} (${{ matrix.safeplatform }})"
@@ -656,15 +623,7 @@ jobs:
       safeplatform: ${{ matrix.safeplatform }}
       image-tag: ${{ matrix.published_tag }}-${{ matrix.safeplatform }}
       build-iso: ${{ matrix.build_iso }}
-      # Exact-target cutover prevents scheduled and manual publication from
-      # overwriting the retained R2 ISO and sidecars.
-      upload-r2: ${{ inputs.publish-isos && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
       image-digest-artifact: ${{ matrix.image_name }}-${{ matrix.published_tag }}-${{ matrix.safeplatform }}-${{ github.run_id }}
-    secrets:
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}

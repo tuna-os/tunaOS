@@ -54,7 +54,6 @@ EMPTY_CHECK = re.compile(r'\[\[\s+-z\s+"\$\{?(RCLONE_CONFIG_R2_ACCESS_KEY_ID|R2_
 # Scheduled jobs whose only purpose is R2: every step must be env-guarded.
 R2_ONLY_JOBS = {
     ("prune-r2.yml", "prune"),
-    ("audit-nvidia-release-assets.yml", "audit"),
 }
 
 
@@ -145,9 +144,6 @@ def test_the_scan_finds_the_known_r2_steps():
     seen = {(r["workflow"], r["job"]) for r in ROWS}
     for wf, job in [
         ("prune-r2.yml", "prune"),
-        ("audit-nvidia-release-assets.yml", "audit"),
-        ("publish-iso-groups.yml", "build-and-publish"),
-        ("reusable-build-artifacts.yml", "iso"),
         ("installer-smoke.yml", "publish-screenshots"),
         ("weekly-desktop-screenshots.yml", "screenshot"),
         ("weekly-qcow2-screenshots.yml", "screenshot"),

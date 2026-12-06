@@ -68,6 +68,15 @@ LATEST_ASSIGN = re.compile(r'LATEST="([^"\n]+)"')
 # "latest" too; only names ending in an artifact suffix are objects in a bucket.
 ARTIFACT_SUFFIXES = (".iso", ".png", ".sha256", ".sigstore.json")
 
+# The ISO pointer names the retired R2 uploads wrote, in placeholder form:
+# `<variant>-<flavor>-latest.iso` for amd64, `<variant>-<flavor>-latest-<arch>.iso`
+# for other platforms (#1378), and `<group>-latest.iso` for grouped ISOs.
+FROZEN_ISO_POINTER_SHAPES = (
+    f"{PLACEHOLDER}-{PLACEHOLDER}-latest.iso",
+    f"{PLACEHOLDER}-{PLACEHOLDER}-latest-{PLACEHOLDER}.iso",
+    f"{PLACEHOLDER}-latest.iso",
+)
+
 
 def _expand(token: str, latest_values: list[str]) -> list[str]:
     """One shell token -> the concrete object name(s) it can produce."""
@@ -104,8 +113,13 @@ def pointer_names() -> set[str]:
         for token in LATEST_TOKEN.findall(text):
             found.update(_expand(token, latest_values))
         found.update(latest_values)
-    # The shared uploader derives verification sidecars from every ISO
-    # destination after the workflows choose the pointer name.
+    # No workflow writes a live ISO to R2 any more, so the ISO pointers in the
+    # bucket are frozen. The prune must still keep them: they are the rollback
+    # copies. These are the three shapes the old uploads wrote: per-flavor,
+    # arch-suffixed per-flavor, and grouped.
+    found.update(FROZEN_ISO_POINTER_SHAPES)
+    # The old uploader wrote verification sidecars beside every ISO
+    # destination.
     for name in tuple(found):
         if name.endswith(".iso"):
             found.add(f"{name}.sha256")
@@ -212,7 +226,7 @@ def test_the_arch_suffixed_pointer_is_in_the_corpus():
     """
     names = pointer_names()
     assert any(re.search(r"-latest-[^.]+\.iso$", n) for n in names), (
-        f"no arch-suffixed pointer harvested from the upload workflows: {sorted(names)}"
+        f"no arch-suffixed pointer in the corpus: {sorted(names)}"
     )
 
 
