@@ -97,7 +97,15 @@ tunaos_run_tacklebox() {
 				# so retry before failing the ISO.
 				local _attempt
 				for _attempt in 1 2 3; do
+					# A checkout with no valid HEAD (a clone cut off part way,
+					# here or in an earlier build) is emptied whole: git clone
+					# refuses a non-empty directory, and the cache also holds
+					# the last built binary.
+					if [[ -d .git ]] && ! git rev-parse --verify --quiet HEAD >/dev/null; then
+						find . -mindepth 1 -delete
+					fi
 					if [[ ! -d .git ]]; then
+						find . -mindepth 1 -delete
 						git clone --quiet https://github.com/tuna-os/tacklebox.git . && break
 					else
 						git fetch --quiet origin && break
@@ -107,10 +115,6 @@ tunaos_run_tacklebox() {
 						exit 1
 					fi
 					echo "==> tacklebox fetch failed (attempt ${_attempt}/3); retrying in $((_attempt * 20))s" >&2
-					# A failed clone can leave a partial .git behind; start clean.
-					if [[ -d .git ]] && ! git rev-parse --verify --quiet HEAD >/dev/null; then
-						rm -rf .git
-					fi
 					sleep $((_attempt * 20))
 				done
 				git -c advice.detachedHead=false checkout --quiet "$sha"
