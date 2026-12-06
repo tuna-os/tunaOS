@@ -13,7 +13,7 @@
 # into /stage, which the last stage copies over /. Every path the payload adds
 # is listed under /usr/share/medium-live/payload.d/ for the post hook.
 ARG SOURCE_IMAGE
-ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:43@sha256:a19e8544313a675e6529d3242f74f0015beebdd1834d0bf9b132e669f734f2bf
+ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:46@sha256:27b8bd35f7533b8bc73e111cc22051b53de64d3bb52db5e39612a71110f306b2
 
 FROM ${BUILDER_IMAGE} AS payload
 ARG DESKTOP
