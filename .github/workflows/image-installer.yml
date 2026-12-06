@@ -128,9 +128,14 @@ on:
 
 permissions: {}
 
+# A new push to a labelled pull request supersedes the run on its old head:
+# cancel that one (tuna-os/hive#248, 546 runs a week with a 44 min median
+# queue wait). Schedule and dispatch runs on main still queue, never cancel.
+# A `labeled` event for some other label starts a run whose `resolve` job is
+# skipped; it gets a group of its own so it cannot cancel the real run.
 concurrency:
-  group: image-installer-${{ github.ref }}
-  cancel-in-progress: false
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   resolve:
@@ -187,7 +192,11 @@ jobs:
     name: e2e (${{ matrix.cell }})
     needs: resolve
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    # The sum of the step budgets below (90 + build 60 + e2e 120), which
+    # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
+    # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
+    # longest failed ones took 109-113 min and still uploaded their evidence.
+    timeout-minutes: 270
     permissions:
       contents: read
       packages: write
@@ -205,6 +214,7 @@ jobs:
       FILESYSTEM: ${{ matrix.filesystem }}
       CELL_INPUT: ${{ matrix.input }}
       CELL_GPU: ${{ matrix.gpu }}
+      CELL_READY_TIMEOUT: ${{ matrix.live_ready_timeout || 300 }}
       WORK: /mnt/image-installer
       # Dispatch publishes only when asked; a pull request and the nightly
       # never do (the nightly is a test of the grid, not a release).
@@ -338,20 +348,23 @@ jobs:
           if [[ -n "$SIBLING_IMAGE" ]]; then
             # A sibling has no <flavor>-testing or -candidate tag. The
             # baseline is the image that the medium is built from. The
-            # candidate is the caller's digest, or else the newest dated
-            # nightly tag that is not the baseline: a dispatch and the nightly
-            # grid send none, and stage 7 stayed `todo` (brussels:xfce, run
-            # 47052226564, tunaOS#5378). run_e2e.py takes a bare digest and
-            # adds the repository of the installed image to it.
+            # candidate is the caller's digest, or else a nightly tag newer
+            # than the baseline, or else the baseline itself: a dispatch and
+            # the nightly grid send none, and stage 7 stayed `todo`
+            # (brussels:xfce, run 47052226564, tunaOS#5378). Never an older
+            # nightly: that is a bootc downgrade, and the reboot into it
+            # stopped in emergency mode (run 47394151031). The installed
+            # system boots the medium's own build, so a switch to the
+            # baseline digest is a real switch. run_e2e.py takes a bare digest
+            # and adds the repository of the installed image to it.
             baseline=$(skopeo inspect --format '{{.Digest}}' "docker://$SIBLING_IMAGE")
-            candidate=""
             if [[ -n "$CALLER_CANDIDATE" ]]; then
               [[ "$CALLER_CANDIDATE" =~ ^sha256:[0-9a-f]{64}$ ]] \
                 || { echo "::error::candidate must be a sha256 digest"; exit 1; }
-              [[ "$CALLER_CANDIDATE" == "$baseline" ]] || candidate="$CALLER_CANDIDATE"
+              candidate="$CALLER_CANDIDATE"
             else
               candidate=$(python3 scripts/installer-e2e/sibling_candidate.py "$SIBLING_IMAGE" "$baseline")
-              echo "candidate (newest other nightly tag): ${candidate:-none, stage 7 stays a TODO marker}"
+              echo "candidate (a newer nightly tag, or else the baseline): ${candidate:-none, stage 7 stays a TODO marker}"
             fi
             # Pull here, so the build and the baseline name the same image.
             sudo podman pull "$SIBLING_IMAGE"
@@ -403,7 +416,8 @@ jobs:
           echo "==> unprivileged user namespaces work"
 
       - name: Build the medium
-        timeout-minutes: 110
+        # 247 builds that passed (2026-12-02 to 2026-12-04): max 31 min.
+        timeout-minutes: 60
         env:
           # Extra kernel arguments of the live entry, for a diagnosis run. A
           # pull request run gets a serial console, so the boot log of a
@@ -418,7 +432,9 @@ jobs:
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
       - name: End-to-end with screenshots
-        timeout-minutes: 160
+        # 122 passes: max 23 min. 125 failures: max 97 min, each failing on its
+        # own terms, so 120 keeps that evidence.
+        timeout-minutes: 120
         env:
           CANDIDATE: ${{ steps.base.outputs.candidate }}
           BASELINE: ${{ steps.base.outputs.baseline }}
@@ -451,7 +467,8 @@ jobs:
           export E2E_FISHERMAN_REF
           python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
-            --ssh-port 2222 --ssh-key "$WORK/id_ed25519" "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
+            --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
+            "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
             "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Compare with the ISO/fisherman path

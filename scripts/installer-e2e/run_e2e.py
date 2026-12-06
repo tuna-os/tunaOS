@@ -41,6 +41,7 @@ from qmp_input import click_at
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
 from tree_dump import (
     GUEST_DUMP_SOURCE,
+    GUEST_PYTHON_ENV,
     parse_tree,
     ssh_dump_command,
     ssh_node_command,
@@ -1261,7 +1262,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             shot(f"unlock-typed-{int(typed_at[0]) % 100000}")
 
     # sshd answers before the session starts: wait for the stamp.
-    deadline = time.monotonic() + STAMP_TIMEOUT
+    deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
     while True:
         rc, stamp = ssh_run(
             args.ssh_port, args.ssh_key, STAMP_LOOKUP, timeout=60
@@ -1752,17 +1753,25 @@ def top_bar_clock(png):
 
     if not ocr_fallback.ocr_available() or not shutil.which("ffmpeg"):
         return None
-    strip = Path(png).with_name(Path(png).stem + "-topbar.png")
-    try:
-        subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png),
-             "-vf", "crop=iw:40:0:0,scale=iw*3:-1,format=gray", str(strip)],
-            check=True, timeout=60,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-        return None
-    text = ocr_fallback.ocr_text(strip, psm="7")
-    return re.search(r"\b\d{1,2}[:.]\d{2}\b", text) is not None
+    # The whole strip first. marlin:pantheon (installer run 47546954639, both
+    # boots): over that wallpaper's stars the whole strip read as noise, though
+    # the picture shows "Sat, Dec 5 17:59". Then the centred clock alone,
+    # inverted to dark on light: it reads the time there, and still nothing on
+    # the wallpaper-and-'+' picture of run 46122173243.
+    reads = (("topbar", "crop=iw:40:0:0,scale=iw*3:-1,format=gray"),
+             ("topbar-centre", "crop=iw*0.4:30:iw*0.3:0,scale=iw*3:-1,format=gray,negate"))
+    for suffix, crop in reads:
+        strip = Path(png).with_name(Path(png).stem + f"-{suffix}.png")
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png), "-vf", crop, str(strip)],
+                check=True, timeout=60,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            return None
+        if re.search(r"\b\d{1,2}[:.]\d{2}\b", ocr_fallback.ocr_text(strip, psm="7")):
+            return True
+    return False
 
 
 def picture_verdict(flavor, png):
@@ -2471,7 +2480,7 @@ def session_app_command(args, process, verb, *words):
         "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
         "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
         'runuser -u "$u" -- env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
-        f"python3 - {tail}",
+        f"$(cat {GUEST_PYTHON_ENV} 2>/dev/null) python3 - {tail}",
     ]
 
 
@@ -3778,6 +3787,13 @@ def main(argv=None):
         choices=("none", "writeback", "unsafe"),
         default=None,
         help="QEMU cache mode for the target disk; unsafe skips flushes (disposable disks)",
+    )
+    parser.add_argument(
+        "--stamp-timeout",
+        type=int,
+        default=STAMP_TIMEOUT,
+        help="seconds after SSH answers to wait for the frontend's readiness stamp "
+        "(a cell's installer_medium live_ready_timeout)",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
