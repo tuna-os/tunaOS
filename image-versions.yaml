@@ -95,14 +95,14 @@ downloads:
   # renovate: datasource=pypi depName=jsonschema
   jsonschema: "4.26.0"
   # renovate: datasource=github-releases depName=ublue-os/uupd
-  uupd: "v1.5.7"
+  uupd: "v1.5.9"
   uupd_sha256:
-    x86_64: "e43f1102c50d5a6db4eddcf210698450c116a1be41b0b4c622e53ba39e8ada9f"
-    aarch64: "7bc48419a7d718b6ee816388b4413cdda0935a9b62c3f7328779b4f28d0e941a"
+    x86_64: "b97b2cbf3475874ceb2f3175b2ceb842e49f7011e64419f4e9f8540f53d276a1"
+    aarch64: "61db133ed9bc74bc7c84fb3d3f56e898a00a714054be7a0a27d37fc4c6750e0b"
   uupd_units_sha256:
-    uupd.service: "65dd2b64dcb6a9f77227612aa624ef17fe43b32eb835b51d7d22a22755dc21a8"
-    uupd.timer: "bbb5f098ec33d047bdef571e0bc112364df157e0f92d73e0febab703c4a3c099"
-    uupd-manual.service: "54d4bc5913b40463b178176d2654163111ea5ac952f88ede4d977fbb0905b5e6"
+    uupd.service: "d54182f8eb699709b371e71994b61b6082ae08098ac14872ee8e63ee7e4cf08c"
+    uupd.timer: "d1f519b2dc21763ddbce73dac8ce7a085bccd7db711eaa91545bc01d95a50f4a"
+    uupd-manual.service: "06924bfdb1a6040800480b23d7666895f67311a01b8aa3f3218c334fdda06af0"
   # renovate: datasource=git-refs depName=ledif/kcm_ublue ref=v0.6.1
   kcm_ublue: "75cc31f81f5284bef7a31ff9b8219aae612dff0d"
   # renovate: datasource=git-refs depName=berarma/oversteer ref=master
