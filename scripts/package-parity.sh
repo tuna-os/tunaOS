@@ -48,12 +48,12 @@ query_image() {
 	"${podman[@]}" run --rm --entrypoint sh "$img" -c '
 			if [ -s /usr/share/tunaos/packages.json ]; then
 				if command -v jq >/dev/null 2>&1; then
-					jq -r ".packages[] | \(.name)\t\(.version)" /usr/share/tunaos/packages.json
+					jq -r ".packages[] | [.name, (.version // \"\")] | @tsv" /usr/share/tunaos/packages.json
 				elif command -v python3 >/dev/null 2>&1; then
-					python3 -c "import json; [print(f\"{p[\"name\"]}\t{p.get(\"version\", \"\")}\") for p in json.load(open(\"/usr/share/tunaos/packages.json\")).get(\"packages\", [])]"
+					python3 -c "import json; [print(\"\t\".join((p[\"name\"], p.get(\"version\") or \"\"))) for p in json.load(open(\"/usr/share/tunaos/packages.json\")).get(\"packages\", [])]"
 				fi
 			elif command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
-			elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "${Package}\t${Version}\n"
+			elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "\${Package}\t\${Version}\n"
 			elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
 			elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
 			fi' 2>/dev/null | LC_ALL=C sort -u
@@ -118,7 +118,10 @@ fetch() {
 	echo "$out"
 }
 
-names() { cut -f1 "$1" | LC_ALL=C sort -u; }
+# Package names in list <file>. Comment lines are skipped: an image with no
+# package database publishes a "# NO PACKAGE DATABASE IN IMAGE" marker in
+# place of its list (reusable-build-image.yml), which names no package.
+names() { grep -v '^#' "$1" | cut -f1 | LC_ALL=C sort -u; }
 
 # The audit's verdict for a desktop that adds <delta> packages over its base.
 parity_verdict() {
@@ -144,9 +147,12 @@ if [[ "${1:-}" == "--image" ]]; then
 	de="${3:?usage: --image <variant> <desktop> <image-ref>}"
 	img="${4:?usage: --image <variant> <desktop> <image-ref>}"
 	b=$(fetch "$v:base") || exit 1
+	# A marker-only base (no package database) is no baseline: comparing
+	# against it would call any candidate "ok".
+	[[ -n "$(names "$b")" ]] || die "$v:base publishes no package list to compare against"
 	d="$CACHE/candidate-${v}-${de}.txt"
 	query_image "$img" >"$d"
-	[[ -s "$d" ]] || die "could not read a package list from $img"
+	[[ -n "$(names "$d")" ]] || die "could not read a package list from $img"
 	delta=$(($(names "$d" | wc -l) - $(names "$b" | wc -l)))
 	verdict="$(parity_verdict "$delta")"
 	echo "  ${v}:${de} $(names "$d" | wc -l) packages over base's $(names "$b" | wc -l): ${verdict}" >&2

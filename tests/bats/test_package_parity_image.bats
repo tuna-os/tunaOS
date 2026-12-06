@@ -50,3 +50,12 @@ _measure() {
 	[ "$status" -ne 0 ]
 	[[ "$output" != *"ok "* && "$output" != *"broken "* ]]
 }
+
+@test "a base that publishes only the no-package-database marker is no verdict" {
+	printf '# NO PACKAGE DATABASE IN IMAGE\n# ghcr.io/tuna-os/bonito:base\n# see tunaos-packages#135\n' \
+		>"${XDG_CACHE_HOME}/tuna-parity/bonito_base.txt"
+	_measure 150
+	[ "$status" -ne 0 ]
+	[[ "$output" != *"ok "* && "$output" != *"broken "* ]]
+	[[ "$output" == *"no package list to compare against"* ]]
+}
