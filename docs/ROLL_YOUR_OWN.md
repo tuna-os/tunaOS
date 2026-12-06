@@ -462,6 +462,11 @@ of the live ISO. It is the URL of a `.flatpakrepo` file. The image registers
 the remote as `tuna-os`, and the installer apps of the live ISO come from it.
 An empty value registers no remote.
 
+`[flatpak_remotes.flatpark]` adds the FlatPark remote beside Flathub. `url` is
+its `.flatpakrepo` file and `gpg_fingerprint` is the key that file must embed.
+The build fails when the file has another key. Remove the table to ship no
+FlatPark remote.
+
 TunaOS declares the GTK Office Suite and Compass from that remote
 (`remote = "tuna-os"` in `[flatpak_preinstall]`). A fork that points `remote_url`
 at its own remote must publish those apps there or remove the declarations. A fork
