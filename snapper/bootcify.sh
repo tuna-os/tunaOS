@@ -228,11 +228,18 @@ fi
 # ConditionKernelCommandLine=tunaos.live, so an installed system runs none.
 chmod 0755 /usr/libexec/medium-live-setup /usr/libexec/medium-install-post /usr/libexec/medium-install-post.d/* \
 	/usr/libexec/medium-fishermand /usr/libexec/medium-live-gdm-session /usr/libexec/medium-live-session-focus
+# The four installer-daemon sockets too: without them fishermand never ran and
+# gnome-setup found no disks ("Failed to fetch candidate devices ... No such
+# file or directory", run 47550213906).
 for pair in medium-live-setup.service:graphical.target medium-live-session-focus.service:graphical.target \
-	medium-e2e-ssh.service:multi-user.target; do
+	medium-e2e-ssh.service:multi-user.target fishermand-sysinstall.socket:sockets.target \
+	fishermand-cryptenroll.socket:sockets.target fishermand-shutdown.socket:sockets.target \
+	fishermand-fisherman.socket:sockets.target; do
+	test -f "/usr/lib/systemd/system/${pair%%:*}"
 	mkdir -p "/usr/lib/systemd/system/${pair##*:}.wants"
 	ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"
 done
+test -x /usr/libexec/fishermand
 # medium-live-setup gives the live account /var/home/liveuser, the path of
 # an ostree root. snapd runs snaps only for homes under /home (or its
 # `homedirs`), so the live session never started (run 47182837474: "GdmDisplay:

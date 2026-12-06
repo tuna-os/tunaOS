@@ -58,7 +58,7 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
       bash bash-binsh coreutils findutils grep sed gawk diffutils gnutar \
       procps iproute2 less shadow sudo python-3 jq \
       ca-certificates-bundle \
-      systemd systemd-init systemd-boot systemd-logind-service udev dbus kmod \
+      systemd systemd-init systemd-boot systemd-logind-service systemd-firstboot udev dbus kmod \
       util-linux util-linux-misc util-linux-login agetty \
       mount umount losetup blkid findmnt lsblk sfdisk wipefs setpriv flock blockdev parted \
       e2fsprogs e2fsprogs-extra xfsprogs dosfstools \
@@ -198,10 +198,15 @@ RUN --mount=type=tmpfs,dst=/tmp \
 # "blockdev: executable file not found in $PATH" (image-installer run
 # 47533356562). The list is the ext4/LUKS path (partition.go, post.go,
 # real_install.go); btrfs, xfs, zfs and efibootmgr (shim only) are not used here.
+# The systemd tools of its configure step (real_target.go) come from this image
+# too; only systemd-repart and systemd-cryptenroll come from the medium. Wolfi
+# ships systemd-firstboot in its own package, and the install stopped at
+# step=configure without it (image-installer runs 47547973535, 47548017402).
 RUN missing=""; \
-    for tool in blkid blockdev bootc chroot cryptsetup dmsetup findmnt fsfreeze \
-                fstrim losetup lsblk mkfs.ext4 mkfs.fat mount partprobe sfdisk \
-                udevadm umount useradd wipefs; do \
+    for tool in blkid blockdev bootc bootctl chpasswd chroot cryptsetup dmsetup \
+                findmnt fsfreeze fstrim localectl losetup lsblk mkfs.ext4 mkfs.fat \
+                mount partprobe passwd sfdisk systemctl systemd-firstboot \
+                timedatectl udevadm umount useradd wipefs; do \
       command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; \
     done; \
     if [ -n "$missing" ]; then echo "ERROR: the installer needs:$missing" >&2; exit 1; fi
@@ -249,4 +254,5 @@ RUN --mount=type=tmpfs,dst=/tmp \
 RUN bootc container lint
 
 FROM desktop AS gnome
+FROM desktop AS cosmic
 FROM desktop AS tuna

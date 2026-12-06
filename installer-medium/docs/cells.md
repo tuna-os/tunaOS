@@ -9,7 +9,7 @@ each row. The digest is the image the probe inputs came from
 
 - Promoted (nightly): 10
 - Supported, not promoted (dispatch by cell name): 121
-- Unverified (no medium until a change removes the reason): 15
+- Unverified (no medium until a change removes the reason): 16
 - No medium (headless flavors): 26
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -124,6 +124,7 @@ each row. The digest is the image the probe inputs came from
 | `stingray:kde` | kde | org.tunaos.InstallerKde | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:kde answered HTTP 404 |
 | `stingray:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:xfce answered HTTP 404 |
 | `wolffish:gnome` | gnome | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:gnome answered HTTP 404 |
+| `wolffish:cosmic` | cosmic | org.tunaos.InstallerCosmic | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:cosmic answered HTTP 404 |
 | `wolffish:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404 |
 | `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `abd4450af137` read 2026-11-25 |
 | `marlin:gnome-x13s` | gnome | gnome-setup | - | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |

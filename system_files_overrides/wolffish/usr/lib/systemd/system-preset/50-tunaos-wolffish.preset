@@ -21,3 +21,11 @@ disable bootc-image-factory-build.timer
 # Wolfi's first-boot preset policy would enable the sshd.service this image
 # ships. sshd-keygen.service has no [Install]; sshd.service pulls it in.
 disable sshd.service
+
+# COSMIC's display manager is cosmic-greeter.service (greetd with the COSMIC
+# config). Wolfi's first-boot preset policy would also enable greetd.service,
+# whose stock config runs agreety: two units claiming display-manager.service
+# on tty1. Only images with COSMIC ship either unit.
+enable cosmic-greeter.service
+enable cosmic-greeter-daemon.service
+disable greetd.service
