@@ -7,7 +7,7 @@ account (epic #3470). No workflow uploads screenshots to R2.
 No workflow updates the old R2 objects under `download.tunaos.org/screenshots/`.
 They stay frozen at the last capture before this change. This change deletes no
 bucket, object or secret. `prune-r2.yml` still prunes the old dated copies. The
-docs site must read the release URLs to show current screenshots.
+docs site reads the release first, so it shows current screenshots.
 
 | Workflow | Kind | Old R2 key (asset name source) |
 |---|---|---|
@@ -55,21 +55,24 @@ A job publishes only when all of these are true:
 
 A fork needs no R2 secrets. It publishes to its own release.
 
-## Change for the docs site
+## How the docs site reads the screenshots
 
-This repository does not edit `tuna-os/docs`. The docs site still reads the
-frozen R2 objects until it changes three files:
+This repository does not edit `tuna-os/docs`. The docs site already reads the
+release first. Its `ShotImg` component builds two URLs for each screenshot and
+tries them in this order:
 
-- `src/components/DesktopScreenshots/index.tsx` and
-  `src/components/DesktopScreenshotCarousel/index.tsx`: set `SHOT_BASE` to
-  `https://github.com/tuna-os/tunaos/releases/download/screenshots`. The path
-  `${SHOT_BASE}/${variant}-${tag}-latest.png` stays the same.
-- `src/components/InstallerWalkthrough/index.tsx`: set `SHOT_BASE` to the same
-  value. Change `shotUrl` to return
-  `${SHOT_BASE}/installer__${prefix}${file}-latest.png`.
+1. The release asset:
+   `https://github.com/tuna-os/tunaos/releases/download/screenshots/<asset>`.
+   The asset name is the old R2 key without `screenshots/`, with each `/`
+   written as `__`.
+2. The frozen R2 copy: `https://download.tunaos.org/screenshots/<key>`. No
+   workflow writes to R2 now, so this copy stays at its last upload. It only
+   covers a page that loads before the release has the asset.
 
-The docs site does not need an index file. The components build each URL from a
-variant, a flavor or a step name, and hide an image that returns 404.
+The docs site needs no index file. The components build each URL from a variant,
+a flavor or a step name, and hide an image that returns 404. When an admin empties
+the R2 bucket, the docs site can drop its R2 fallback. Until then, nothing changes
+there.
 
 ## Adoption counts
 

@@ -6,9 +6,9 @@ guides, variant overviews, system requirements, and companion-project docs all
 live there. That is the canonical, user-facing home; this folder is **not**
 mirrored to it.
 
-The old in-repo mdBook (`docs/book/`) was removed once tunaos.org went live — it
-duplicated the same user-facing content. (Its GitHub Pages deploy workflow was
-already retired separately.)
+We removed the old in-repo mdBook under docs/book when tunaos.org went live,
+because it had the same user-facing content. We retired its Pages workflow
+before that.
 
 ## Customize a fork: start here
 
