@@ -175,7 +175,8 @@ build_qcow2 = true
     - Per-stage artifact jobs: `build_artifacts_s2` (needs stage 2), `build_artifacts_s3` (needs stage 3), `build_artifacts_s4` (needs stage 4).
     - Stage-4 failures do not block stage-2/3 ISOs.
     - Uses per-stage artifact matrices to determine which formats to generate.
-    - Uploads to Cloudflare R2 and GitHub Releases.
+    - Signs each ISO and keeps it only as a one-day workflow artifact. No ISO
+      goes to R2 or to GitHub Releases ([r2-exit.md](r2-exit.md)).
 
 ## Composite Actions
 - **`.github/actions/setup-tunaos`**, **`prepare-config`**, **`setup-yq`** and **`ghcr-login`** prepare the runner.

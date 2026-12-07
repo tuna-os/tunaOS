@@ -135,7 +135,7 @@ Bluefin's testing→stable promotion model:
 | Artifact | Gate | Where |
 |---|---|---|
 | GHCR image `:<flavor>` | Manifest is pushed as `:<flavor>-candidate`; a **boot gate** (`verify_boot` job) installs it to a qcow2 with bootc, boots it in QEMU (`scripts/iso-e2e.sh --disk`), and only then the promote job writes `:<flavor>`, `:<flavor>-YYYYMMDD`, and per-arch tags. `base*` flavors skip the boot gate (no desktop) and promote after manifest. | `reusable-build-image.yml` |
-| ISOs on R2 / GitHub Releases | ISO is built, boot-verified in QEMU (`scripts/iso-e2e.sh`, readiness marker **or** screenshot-sanity fallback), and only uploaded if the gate passes. | `reusable-build-artifacts.yml`, `publish-iso-groups.yml` |
+| Live ISOs | ISO is built, boot-verified in QEMU (`scripts/iso-e2e.sh`, readiness marker **or** screenshot-sanity fallback) and signed. No ISO is uploaded to R2 or to GitHub Releases: the run keeps it, or only its signed checksum, as a short-lived workflow artifact. Users get media from the GHCR image through the browser builder ([r2-exit.md](r2-exit.md)). | `reusable-build-artifacts.yml`, `publish-iso-groups.yml` |
 | PRs | Build + QEMU boot verification of the locally built image (amd64). | `reusable-build-image.yml` |
 
 The screenshot-sanity fallback exists because the EL10 bootc kernels ship
@@ -150,11 +150,12 @@ just verify-disk yellowfin.qcow2      # boot-gate a disk image
 ./scripts/iso-e2e.sh some.iso         # boot-gate an ISO
 ```
 
-Automated screenshots: `weekly-desktop-screenshots.yml` commits real desktop
-captures for every variant × DE to `docs/images/desktops/`, and
-`installer-screenshots.yml` drives the GUI installer and commits the flow
-captures to `docs/images/installer/` (then boot-verifies the disk the
-walkthrough installed).
+Automated screenshots: `weekly-desktop-screenshots.yml` opens a refresh PR
+that adds real desktop captures for every variant × DE to
+`docs/images/desktops/`, and
+`installer-screenshots.yml` drives the GUI installer and opens a refresh PR
+with the flow captures for `docs/images/installer/` (then boot-verifies the
+disk the walkthrough installed).
 
 Each base-DE pair has a LUKS E2E WebM.
 
@@ -187,43 +188,18 @@ in that module; `tests/bats/test_e2e_visual.bats` exercises it without QEMU.
 
 ### Running Locally
 
+No workflow publishes a pre-built ISO, so build one from the published image
+first. The `iso` recipe runs its build script with `sudo` itself.
+
 ```bash
-set -euo pipefail
-
-# Resolve the current pre-built ISO. During a rollback, the stable object stays
-# frozen and this resolver points at a checksum-addressed snapshot. Only a
-# confirmed missing resolver selects the legacy stable object.
-base=https://download.tunaos.org/live-isos
-stable=yellowfin-gnome-latest.iso
-resolution_file="$(mktemp)"
-trap 'rm -f "$resolution_file"' EXIT
-status="$(curl --silent --show-error --location --output "$resolution_file" \
-  --write-out '%{http_code}' "$base/${stable%.iso}.json")"
-case "$status" in
-  200)
-    resolved="$(jq -er '
-      select(.schema == "TunaOSIsoResolution/v1")
-      | select(.iso | test("^[A-Za-z0-9][A-Za-z0-9._+~-]*[.]iso$"))
-      | select(.digest | test("^sha256:[0-9a-f]{64}$"))
-      | [.iso, .digest] | @tsv
-    ' "$resolution_file")"
-    IFS=$'\t' read -r iso expected <<<"$resolved"
-    ;;
-  404) iso="$stable"; expected="" ;;
-  *) echo "resolver request failed with HTTP $status" >&2; exit 1 ;;
-esac
-curl --fail --location --remote-name "$base/$iso"
-if [[ -n "$expected" ]]; then
-  actual="sha256:$(sha256sum "$iso" | awk '{print $1}')"
-  [[ "$actual" == "$expected" ]] || {
-    echo "ISO digest mismatch: expected $expected, got $actual" >&2
-    exit 1
-  }
-fi
-
-# Run the e2e test
-./scripts/iso-e2e.sh yellowfin gnome "./$iso"
+just iso yellowfin gnome ghcr
+./scripts/iso-e2e.sh ./yellowfin-gnome-*.iso
 ```
+
+The ISO is written to the repository root as
+`<variant>-<flavor>-<version>-<arch>.iso`. `iso-e2e.sh` takes one ISO path and
+reads the variant and flavor from that name. Set `VARIANT` and `FLAVOR` when
+the name is different.
 
 Requirements:
 - `qemu-system-x86_64` with KVM support
@@ -309,7 +285,7 @@ bats tests/bats/test_functional_run.bats
 
 For desktop environment changes:
 1. Build the ISO: `sudo just iso yellowfin gnome local`
-2. Run the e2e harness: `./scripts/iso-e2e.sh yellowfin gnome .build/iso/yellowfin-gnome.iso`
+2. Run the e2e harness: `./scripts/iso-e2e.sh ./yellowfin-gnome-*.iso`
 3. Verify the screenshot shows the expected desktop
 4. Check serial logs for any unexpected failures
 
