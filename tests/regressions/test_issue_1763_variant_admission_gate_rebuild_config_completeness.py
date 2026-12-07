@@ -144,12 +144,12 @@ def _override_manifest_name(variant_id: str, os_sec: str, base_flavor: str) -> s
 
 
 # Section shapes install-desktop.sh can consume per OS: pacman reads
-# `.packages.pacman[]`; apt, zypper and emerge branch on `!!seq` vs `!!map`;
+# `.packages.pacman[]`; apt, zypper, emerge and apk branch on `!!seq` vs `!!map`;
 # the dnf path (el10/fedora/eln/hummingbird) reads only
 # `.packages.<os>.packages[]`.
 _SECTION_SHAPES: dict[str, tuple[type, ...]] = {
     "pacman": (list,),
-    "apk": (list,),
+    "apk": (list, dict),
     "emerge": (list, dict),
     "apt": (list, dict),
     "zypper": (list, dict),

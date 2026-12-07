@@ -2730,6 +2730,14 @@ build_iso = false
 build_qcow2 = false
 luks_e2e = false
 
+[[variants.wolffish.flavors]]
+id = "xfce"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
 [variants.marlin]
 emoji = "🚀"
 schedule = "50 2 * * *"
@@ -6099,6 +6107,77 @@ packages = [
 ]
 options = "--nobest --allowerasing"
 
+[desktops.xfce.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5352). Wolfi's own index plus the XFCE
+# recipes in tuna-os/tunaos-packages wolfi/recipes. Wayland only, as on EL10:
+# xfwl4 is the compositor (it pulls xfwm4 for the theme data it will not start
+# without), greetd runs gtkgreet under cage, and the session starts through
+# xfce-wayland-session on the user bus. Not packaged for Wolfi: mousepad,
+# xfce4-clipman-plugin.
+display_manager = "greetd"
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "xfwl4",
+  "xfce4-session",
+  "xfce4-panel",
+  "xfce4-settings",
+  "xfdesktop",
+  "thunar",
+  "tumbler",
+  "xfce4-terminal",
+  "xfce4-appfinder",
+  "xfce4-notifyd",
+  "xfce4-power-manager",
+  "xfce4-screenshooter",
+  "xfce4-whiskermenu-plugin",
+  "ristretto",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gvfs",
+  "gnome-keyring",
+  "xwayland",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
+
 [desktops.xfce.packages.apt]
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -6992,7 +7071,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "f1c9fb02fa9ac432b63fb2378963298aed1a5a520c521b6ca207fc186a27c9fa"
+target_observation_sha256 = "63f47e031e03039142ea9ccefd5269e73465ebe14ac6029a8132240890d4b213"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

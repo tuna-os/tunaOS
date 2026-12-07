@@ -268,3 +268,4 @@ RUN bootc container lint
 FROM desktop AS gnome
 FROM desktop AS cosmic
 FROM desktop AS tuna
+FROM desktop AS xfce

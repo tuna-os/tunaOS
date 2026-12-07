@@ -166,6 +166,8 @@ def validate(document):
                     allowed |= {'repos'}
                 if family == 'emerge':
                     allowed |= {'binrepos', 'display_manager'}
+                if family == 'apk':
+                    allowed |= {'display_manager'}
                 if family == 'apt':
                     allowed |= {'repos', 'ppa', 'display_manager'}
                 elif family == 'noble':
