@@ -104,6 +104,18 @@ RUN set -eux; \
     chmod 4755 /usr/bin/unix_chkpwd; \
     test -u /usr/sbin/unix_chkpwd
 
+# systemd-firstboot is here for the installer (it configures the target with
+# it), but Wolfi's package also links systemd-firstboot.service into
+# sysinit.target.wants: on the first boot it took tty1 with an interactive
+# "Initial Setup" prompt (locale, keymap, timezone, root password) and the boot
+# never reached the desktop (build-wolffish runs 47562171296 and 47562174971,
+# Gate "TUNAOS_DESKTOP_CONTRACT_OK did not appear"). The installer and GNOME
+# Initial Setup configure the system; the console prompt is masked.
+RUN set -eux; \
+    systemctl mask systemd-firstboot.service; \
+    test "$(systemctl is-enabled systemd-firstboot.service || true)" = masked; \
+    command -v systemd-firstboot
+
 FROM base AS system
 
 # Re-declare the identity args in this stage and promote them to ENV: an ARG at
