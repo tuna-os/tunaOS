@@ -553,6 +553,9 @@ jobs:
           [[ "$digest" == "$manifest" ]] \
             || { echo "::error::registry digest $digest != built manifest $manifest"; exit 1; }
           source "${GITHUB_WORKSPACE}/.github/scripts/cosign-retry.sh"
+          # cosign reads its own registry login, not the skopeo one, and
+          # pushes the signature with it (run 47724097742: UNAUTHORIZED).
+          echo "$GH_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # The certificate names the workflow file that holds this job. In a
           # called run that is this file at the called commit, not a file
           # of the caller.
