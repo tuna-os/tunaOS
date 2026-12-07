@@ -297,7 +297,7 @@ jobs:
       # size/count bounded) into a runner-owned dir. It never changes the
       # readiness outcome; the rc output stays the only verdict.
       - name: Stage readiness evidence
-        if: always() && steps.filter.outputs.skip != 'true'
+        if: always()
         continue-on-error: true
         timeout-minutes: 5
         run: |
