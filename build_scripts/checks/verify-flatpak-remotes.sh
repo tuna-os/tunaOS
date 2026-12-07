@@ -12,6 +12,9 @@
 #             (desktop/tuna-flatpak-remote.sh). None when it is empty.
 #   flathub   https://dl.flathub.org/repo/ (26-packages-post.sh and
 #             desktop/tuna-flatpak-remote.sh).
+#   flatpark  [flatpak_remotes.flatpark] in tunaos.toml (tunaOS#4115), through
+#             TUNAOS_FLATPARK_REMOTE_URL / _GPG_FINGERPRINT. Its drop-in must
+#             embed exactly the pinned key and no other.
 #
 # The check fails the build when:
 #
@@ -23,6 +26,15 @@
 #     names a remote outside the configured set, or flathub at another URL;
 #   - `flatpak remotes --system`, when flatpak is installed, lists a remote
 #     outside the configured set.
+#
+# Signature requirement (tunaOS#5266, option A, report-only for now): a
+# remote whose .flatpakrepo has Url=oci+... must carry a GPGKey and a
+# SignatureLookaside; any other remote must carry a GPGKey. A remote that does
+# not is reported as "WARN" and, with TUNAOS_FLATPAK_SIGNATURE_MODE=enforce,
+# fails the build. The default is warn until the owner has created the
+# signing key and the publisher signs the images; then the default flips to
+# enforce. The `SignatureLookaside` key name follows flatpakref(5); the image
+# may have to set the lookaside in the remote config instead (not verified).
 #
 # On success it writes the remotes the image has, one `name<TAB>url` per line
 # and sorted, to /usr/share/tunaos/flatpak-remotes.expected. The boot-time
@@ -38,6 +50,7 @@ root="${TUNAOS_FLATPAK_CHECK_ROOT:-}"
 identity_env="${TUNAOS_IDENTITY_ENV:-$(dirname "${BASH_SOURCE[0]}")/../lib/identity.env}"
 flathub_url="https://dl.flathub.org/repo/"
 fail=0
+signature_mode="${TUNAOS_FLATPAK_SIGNATURE_MODE:-warn}"
 
 failure() {
 	echo "ERROR: verify-flatpak-remotes: $*" >&2
@@ -50,8 +63,11 @@ if [[ ! -r "${identity_env}" ]]; then
 	exit 1
 fi
 tuna_remote_url="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPAK_REMOTE_URL:-}"' _ "${identity_env}")"
+flatpark_url="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPARK_REMOTE_URL:-}"' _ "${identity_env}")"
+flatpark_fpr="$(bash -c 'source "$1" && printf %s "${TUNAOS_FLATPARK_GPG_FINGERPRINT:-}"' _ "${identity_env}")"
 allowed="flathub"
 [[ -n "${tuna_remote_url}" ]] && allowed+=" tuna-os"
+[[ -n "${flatpark_url}" ]] && allowed+=" flatpark"
 
 # 1. Units. A unit is enabled when a .wants/ or .requires/ link names it and
 # /etc does not mask it (a link to /dev/null). In a real image systemctl
@@ -92,6 +108,22 @@ while IFS= read -r unit_file; do
 done < <(grep -l -E '^ExecStart(Pre|Post)?=.*flatpak[[:space:]]+remote-add' \
 	"${root}"/usr/lib/systemd/system/*.service "${root}"/etc/systemd/system/*.service 2>/dev/null || true)
 
+# Signature requirement for one drop-in (tunaOS#5266). Warn-only unless
+# TUNAOS_FLATPAK_SIGNATURE_MODE=enforce.
+check_signature() {
+	local file="$1" name="$2" url="$3" missing=""
+	grep -Eq '^GPGKey=.+' "${file}" || missing="GPGKey"
+	if [[ "${url}" == oci+* ]] && ! grep -Eq '^SignatureLookaside=.+' "${file}"; then
+		missing+="${missing:+ and }SignatureLookaside"
+	fi
+	[[ -z "${missing}" ]] && return 0
+	if [[ "${signature_mode}" == enforce ]]; then
+		failure "${file}: remote '${name}' (${url}) has no ${missing}; Flatpak would install what it serves unsigned"
+	else
+		echo "WARN: verify-flatpak-remotes: remote '${name}' (${url}) has no ${missing}; unsigned until tunaOS#5266 enforces (TUNAOS_FLATPAK_SIGNATURE_MODE=enforce)" >&2
+	fi
+}
+
 # 2. remotes.d drop-ins.
 declare -A remote_url=()
 for file in "${root}"/etc/flatpak/remotes.d/*.flatpakrepo "${root}"/usr/share/flatpak/remotes.d/*.flatpakrepo; do
@@ -104,8 +136,14 @@ for file in "${root}"/etc/flatpak/remotes.d/*.flatpakrepo "${root}"/usr/share/fl
 		failure "${file} points flathub at ${url}, not ${flathub_url}"
 	elif [[ -z "${url}" ]]; then
 		failure "${file} has no Url="
+	elif [[ "${name}" == flatpark ]]; then
+		keys="$("$(dirname "${BASH_SOURCE[0]}")/../lib/flatpakrepo-key.sh" "${file}" || echo unparseable)"
+		if [[ "${keys}" != "${flatpark_fpr}" ]]; then
+			failure "${file} embeds key(s) '${keys:-none}', not only the pinned ${flatpark_fpr}"
+		fi
 	fi
 	remote_url["${name}"]="${url}"
+	check_signature "${file}" "${name}" "${url}"
 done
 
 # 3. What flatpak itself reports, including remotes a package wrote into the

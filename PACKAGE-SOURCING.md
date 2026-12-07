@@ -138,7 +138,7 @@ The "Cell" names are `tunaos-packages` planner ids (`scripts/plan-package-factor
 | `xfce/44-x86_64/` | `desktops.tuna.packages.fedora` | Publish the family tag of cell `xfce-fedora-x86_64`. The Tideforge cell `tuna-desktop-fedora` writes this prefix too. Add a mount for the Fedora build in its Containerfile |
 | `rpm/eln/x86_64/` | `desktops.tuna.packages.eln` | Add the Tideforge OCI lane. The report shows the size of the set |
 | `rpm/rawhide/x86_64/` | `desktops.tuna.packages.rawhide` | Add the Tideforge OCI lane |
-| `rpm/opensuse-tumbleweed/x86_64/` | `desktops.tuna.packages.zypper` | Add the Tideforge OCI lane. Then prove that `zypper` accepts a bind-mounted `file:` repository with `pkg_gpgcheck=1` |
+| `rpm/opensuse-tumbleweed/$basearch/` | `desktops.tuna.packages.zypper` | Add the Tideforge OCI lane. Then prove that `zypper` accepts a bind-mounted `file:` repository with `pkg_gpgcheck=1` |
 | `tideforge/ubuntu/` | `desktops.cosmic.packages.apt`, `desktops.tuna.packages.apt` | APT is not an OCI client. Test an OCI-hosted flat repository as a `file:` apt source and run the build against it |
 | `tideforge/ubuntu-rolling/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
 | `tideforge/debian-sid/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
@@ -202,6 +202,13 @@ Add `--offline` to print only the scan.
   add COPR, PPA, OBS, AUR, or an unapproved repository URL. Existing legacy
   declarations remain migration inventory until their package is available in
   Tideforge or a documented allowlist exception is approved.
+  It also fails a change that adds, to a `Containerfile*` or `build_scripts/`
+  line, a switch that turns signature checks off: `addrepo -G`,
+  `--no-gpgcheck`, `--gpg-auto-import-keys`, `SigLevel = Never|TrustAll`,
+  `gpgcheck=0`, `--nogpgcheck` or `--nosignature`. A source that stays verified
+  another way (a digest-pinned `file://` mount) carries
+  `package-source-exempt: <reason>` on the line. Sites already on main stay
+  inventory until they are fixed.
 
 ---
 

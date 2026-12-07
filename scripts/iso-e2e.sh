@@ -984,6 +984,23 @@ rm -f "$MONITOR_SOCK" "$SERIAL_LOG" "$QEMU_PIDFILE"
 
 # ── Cleanup on exit ─────────────────────────────────────────────────────────
 
+# SLIRP netdev value for the live/installer VM. With restrict=on the
+# hostfwd SSH forward still works but the guest has no route out, so a
+# successful install is itself the proof that it ran offline (#4903).
+# TBOX_E2E_OFFLINE=0 keeps the full outbound route. The default is 1 in
+# install mode (the lane that proves an offline install) and 0 elsewhere.
+e2e_offline() {
+	local default=0
+	[[ "${MODE:-}" == install ]] && default=1
+	if [[ "${TBOX_E2E_OFFLINE:-$default}" == 1 ]]; then echo 1; else echo 0; fi
+}
+
+e2e_netdev() {
+	local nd="user,id=net0,hostfwd=tcp::${SSH_PORT}-:22"
+	[[ "$(e2e_offline)" == 1 ]] && nd="${nd/user,/user,restrict=on,}"
+	echo "$nd"
+}
+
 # Clear the unix sockets a previous QEMU left behind, immediately before
 # launching the next one. This is bug 1 of #946.
 #
@@ -1315,7 +1332,7 @@ boot_live_iso() {
 		-device "virtio-blk-pci,drive=swapdisk,serial=${SWAP_DISK_SERIAL}" \
 		-drive "if=none,id=scratchdisk,file=${SCRATCH_DISK},format=qcow2" \
 		-device "virtio-blk-pci,drive=scratchdisk,serial=${SCRATCH_DISK_SERIAL}" \
-		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \
+		-netdev "$(e2e_netdev)" \
 		-device virtio-net-pci,netdev=net0 \
 		${VSOCK_ARGS[@]+"${VSOCK_ARGS[@]}"} \
 		-monitor "unix:${MONITOR_SOCK},server,nowait" \
@@ -2372,6 +2389,7 @@ run_install_generic() {
 # This replaces the Anaconda kickstart approach (TunaOS uses bootc, not anaconda).
 run_install() {
 	record_luks_evidence "TUNAOS_LUKS_E2E_INSTALL_STARTED luks=${LUKS}"
+	record_luks_evidence "TUNAOS_LUKS_E2E_NETWORK offline=$(e2e_offline)"
 	# Film the install. Started here rather than at boot so the recording is
 	# the install itself, not the minutes of live-ISO boot that precede it,
 	# and stopped by cleanup_vm's EXIT trap so it ends however the cell ends.
@@ -2932,6 +2950,18 @@ EOF
 		echo "WARN: guest swap not enabled (continuing without it)"
 
 	start_guest_heartbeat
+
+	# fisherman treats /etc/bootc-installer/live-iso-mode as "this media embeds
+	# its install source" and then REQUIRES /etc/bootc-installer/media-input.json
+	# (the receipt tacklebox's offline-media path writes), failing with
+	# `local_source_unavailable` before touching the disk. customize-live.sh
+	# writes the marker on every live ISO, but the dev ISO built through the
+	# container-store payload path carries no receipt. This recipe names its
+	# image explicitly and the offline store is discovered separately, so with
+	# no receipt on the guest drop the marker for this run only.
+	echo "==> Checking live-iso-mode marker has its media-input.json receipt..."
+	"${ssh_cmd[@]}" "if sudo test -e /etc/bootc-installer/live-iso-mode && ! sudo test -s /etc/bootc-installer/media-input.json; then echo 'live-iso-mode set without media-input.json: removing the marker for this E2E install'; sudo rm -f /etc/bootc-installer/live-iso-mode; fi" ||
+		echo "WARN: could not check the live-iso-mode marker (continuing)"
 
 	e2e_phase "Running fisherman ${GUEST_HOME}/e2e-recipe.json..."
 	# Bound with `timeout` as a safety net; the image is already local at

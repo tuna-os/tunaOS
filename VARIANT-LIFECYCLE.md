@@ -38,7 +38,7 @@ The current exceptions are:
 
 | Upstream track | Variants | Availability promise |
 |---|---|---|
-| **Rolling** | `bonito-rawhide`, `marlin`, `sailfin`, `guppy`, `flounder-sid`, `stingray` | Best effort. A newly resolved upstream snapshot may fail until TunaOS catches up; no next-night promotion or uninterrupted-green promise is made. |
+| **Rolling** | `bonito-rawhide`, `marlin`, `sailfin`, `guppy`, `flounder-sid`, `stingray`, `wolffish` | Best effort. A newly resolved upstream snapshot may fail until TunaOS catches up; no next-night promotion or uninterrupted-green promise is made. |
 | **Experimental** | `hummingbird`, `wahoo` | Evaluation only. No uptime, flavor-completeness, or continued-publication promise; cells can be narrowed or withdrawn when their upstream is incomplete. |
 | **Release/stream** (the default) | Every variant not marked above | CI targets continuous promotion. A red scheduled build is treated as a regression instead of expected upstream churn. |
 
@@ -152,6 +152,28 @@ the wahoo section of docs/GREEN-MASTER-PLAN.md.
 | `stingray` (Ubuntu interim, `ubuntu:rolling`) — `base`, `gnome`, `kde`, `xfce` | #3252, #3337 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/xfce, monthly) | Base availability measured before the commit (`ubuntu:rolling` OCI index has amd64 and arm64). Each declared cell must build from the PR head, boot under Corral, and pass the desktop contract for its desktop | Admitted as experimental, dispatch-only. No schedule or download entry before a capacity sign-off |
 | `stingray:tuna` (Tuna Desktop, owner decision of 2026-11-14 on tuna-os/tuna-desktop#1050: stingray is required for v1) | tuna-os/tuna-desktop#1050, tunaos-packages `ubuntu-rolling` target | hanthor | 0 nightly; 0 ISO; 0 LUKS (`luks_e2e = false`, amd64 only, like every tuna cell) | tunaos-packages publishes `tuna-desktop` to `tideforge/ubuntu-rolling` and its verify job installs it. The cell builds from the PR head, boots under Corral and passes the Tuna desktop contract | Proposed; dispatch-only with the rest of stingray |
 
+| Evaluation (opened 2026-11-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
+|---|---|---|---:|---|---|
+| `aerynos` (AerynOS, independent distro; moss/boulder `.stone` packages) | #4389 | none named | 0 (no build definition) | Desk evaluation only. No OCI base image: `AerynOS/img-tests` builds ISOs and a `create-aosroot.sh` nspawn rootfs, and `AerynOS/os-tools#19` (`moss compose` to OCI) is open. No bootc, ostree or composefs mention in any AerynOS repository (code search, 2026-11-25). moss owns transactional `/usr` state itself. The step 1 bootc spike was not run | **Deferred**: no named owner, no OCI base, and moss and bootc both want to own `/usr` |
+
+AerynOS stays out of `tunaos.toml` until one of these happens:
+
+- AerynOS publishes an OCI base image or ships `moss compose` (os-tools#19);
+- AerynOS documents bootc support, or someone shows bootc on an AerynOS
+  rootfs;
+- a named owner commits to the variant (this policy's gate item 1).
+
+Then a maintainer reopens the issue and runs the step 1 spike. The spike puts
+bootc and ostree/composefs on an AerynOS rootfs. It runs `bootc container lint`,
+`install to-disk`, a QEMU boot, `upgrade` and `rollback`. The maintainer posts
+the output on the issue.
+
+If the spike passes, the path is: RFC and a `tuna_rollout` record
+(`status = "unsupported"` until a package target exists), a headless `base`
+variant, then `gnome`. A desktop cell needs the usual both-mode receipt
+before any ISO cutover. Package work would add a sixth manager to
+`build_scripts/lib.sh` and its own `IS_*` branch.
+
 Stingray is the only variant for non-LTS Ubuntu releases. LTS releases get their own
 fish (gurnard, grouper). Interim releases do not: the `rolling` tag and its
 Renovate digest bump move stingray to the next interim release. `stingray:tuna`
@@ -160,10 +182,20 @@ does not move by itself: its package comes from tunaos-packages'
 `probe_image`). Move that target and republish `tuna-desktop` with a new
 `release` before, or with, the digest bump that crosses a release.
 
-The cell count is the minimum incremental matrix impact, not a claim that the
-work is free: an ISO cell also consumes grouped-ISO or on-demand publishing
-and boot-gate capacity. The owner must attach a capacity note to the tracker
-before changing a row to **admitted**. That note must record, for the current
+| Addition (opened 2026-11-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
+|---|---|---|---:|---|---|
+| `azurelinux` (Azure Linux 4.0, public preview) — `base` only | #4086, #4376 | hanthor | 1 image (amd64); 0 ISO; 0 LUKS until a capacity note says otherwise | Base availability measured: `mcr.microsoft.com/azurelinux-beta/base/core:4.0` pinned by digest (amd64 `sha256:9070b051…`, arm64 `sha256:e541db83…`, [docs/AZURELINUX.md](docs/AZURELINUX.md)). Item 5 is a precondition for the first workflow: package repository HTTP 200 per declared arch, `xfsprogs` and the bootc packages resolve, no desktop declared. The image builds from the PR head, passes `bootc container lint`, boots under Corral and reaches `TUNAOS_BASE_CONTRACT_OK` | Proposal. Experimental tier, dispatch-only. No workflow, Containerfile or `tunaos.toml` row yet. Not Beta: Microsoft publishes no support dates and no official bootc base. Redistribution terms need a maintainer read before the first publish |
+
+Azure Linux builds on **amd64 first**. The base image publishes both amd64 and
+arm64, so the base does not exclude arm64. The build waits on arm64 until `bootc
+install to-disk` works on a native arm64 runner and the aarch64 package
+repository carries every mandatory package. The variant's `platforms` lists
+only the architectures that pass; arm64 joins through an update to this row.
+
+The cell count is the least extra load on the matrix. It does not mean the work
+is free: an ISO cell also uses capacity for grouped-ISO or on-demand
+publication and for the boot gate. The owner must attach a capacity note to the
+tracker before they change a row to **admitted**. That note must record, for the current
 matrix revision:
 
 1. image, ISO, boot-gate, LUKS-E2E, and desktop-contract cell counts;

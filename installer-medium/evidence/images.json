@@ -2036,6 +2036,30 @@
    }
   },
   {
+   "cell": "marlin:pantheon",
+   "image": "ghcr.io/tuna-os/marlin:pantheon",
+   "read": "2026-12-05",
+   "digest": "sha256:992f5960ce4fe9ae06e9a368460d04ee827e2803a89fdb7c7c28e262fe873681",
+   "platform": "linux/amd64",
+   "manifest": "sha256:9167640f604617cef8656023d9c0c1122abf351ef9cfac4fa013355b85cb30dd",
+   "facts": {
+    "files": [
+     "usr/lib/systemd/boot/efi/systemd-bootia32.efi",
+     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    ],
+    "kernels": [
+     "7.3.6-arch1-2"
+    ],
+    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
+    "os_release": "ID=arch\nVARIANT_ID=\"marlin\"\n"
+   },
+   "probe": {
+    "bootloader": "systemd",
+    "composeFsBackend": "true",
+    "filesystem": "ext4"
+   }
+  },
+  {
    "cell": "marlin:tuna",
    "image": "ghcr.io/tuna-os/marlin:tuna",
    "read": "2026-11-25",
@@ -2771,6 +2795,30 @@
     "composeFsBackend": "false",
     "filesystem": "xfs"
    }
+  },
+  {
+   "cell": "wolffish:cosmic",
+   "image": "ghcr.io/tuna-os/wolffish:cosmic",
+   "read": "2026-12-05",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:cosmic answered HTTP 404"
+  },
+  {
+   "cell": "wolffish:gnome",
+   "image": "ghcr.io/tuna-os/wolffish:gnome",
+   "read": "2026-12-04",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:gnome answered HTTP 404"
+  },
+  {
+   "cell": "wolffish:tuna",
+   "image": "ghcr.io/tuna-os/wolffish:tuna",
+   "read": "2026-12-04",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404"
+  },
+  {
+   "cell": "wolffish:xfce",
+   "image": "ghcr.io/tuna-os/wolffish:xfce",
+   "read": "2026-12-05",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404"
   },
   {
    "cell": "yellowfin:cosmic",

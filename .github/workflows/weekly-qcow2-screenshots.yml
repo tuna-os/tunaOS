@@ -166,46 +166,15 @@ jobs:
           path: screenshot.png
           if-no-files-found: warn
 
-      # Publish the QCOW2 boot-state screenshot (display-manager / first-boot)
-      # to R2 under screenshots/boot/ — useful for the boot report and
-      # debugging. The *desktop* screenshots the landing pages show come from
-      # weekly-desktop-screenshots.yml (live ISO, autologged-in to the desktop).
-      # Runs only when a screenshot was captured; skips cleanly when R2 creds
-      # are absent (e.g. forks).
-      - name: Publish screenshot to R2
-        if: steps.filter.outputs.skip != 'true' && hashFiles('screenshot.png') != ''
-        env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: |
-          if [[ -z "${RCLONE_CONFIG_R2_ACCESS_KEY_ID:-}" ]]; then
-            echo "::notice::R2 credentials not configured; skipping screenshot publish."
-            exit 0
-          fi
-          sudo apt-get install -y -q rclone
-          DATE=$(date +%Y%m%d)
-          DEST="R2:${{ secrets.R2_BUCKET }}/screenshots/boot"
-          BASE="${{ matrix.variant }}-${{ matrix.flavor }}"
-          # Dated archive copy + a stable "latest" boot-state shot.
-          rclone copyto --s3-no-check-bucket --log-level INFO \
-            screenshot.png "${DEST}/${BASE}-${DATE}.png"
-          rclone copyto --s3-no-check-bucket --log-level INFO \
-            screenshot.png "${DEST}/${BASE}-latest.png"
-          echo "==> Published ${BASE}-latest.png to R2."
-
-  # Second copy: the rolling `screenshots` release. Dual-publish while R2 is
-  # phased out (epic #3470). The R2 upload above is unchanged; this job puts the
-  # same boot-state `-latest` PNGs on the release as boot__<variant>-<flavor>-
-  # latest.png (docs/SCREENSHOT-RELEASE.md maps each R2 key to its asset URL).
+  # Publish: the rolling `screenshots` release is the only published copy of
+  # the boot-state screenshot (display manager or first boot). No step uploads
+  # screenshots to R2 (epic #3470). This job puts the `-latest` PNGs on the
+  # release as boot__<variant>-<flavor>-latest.png. docs/SCREENSHOT-RELEASE.md
+  # gives each URL.
   #
   # A separate job, so the matrix legs keep the read-only workflow token and
   # only this one holds contents: write. It runs only for a push, schedule or
-  # dispatch on the default branch, reads no R2 secret, and the token reaches
-  # only the publish step.
+  # dispatch on the default branch. The token reaches only the publish step.
   publish-release:
     name: Publish boot screenshots to the screenshots release
     needs: screenshot

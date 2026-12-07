@@ -193,4 +193,5 @@ def test_render_report_empty_inputs():
     assert "## Fresh screenshots" not in out
     assert "## ⚠️ Stale or missing screenshots" not in out
     assert "## 📦 EL10 packaging wishlist" not in out
-    assert "## 🚀 Release ISOs" in out
+    assert "## 🚀 ISOs" in out
+    assert "browser builder" in out

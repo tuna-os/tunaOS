@@ -271,66 +271,11 @@ jobs:
           path: /var/cache/apt/archives
           key: ${{ steps.runner_apt_restore.outputs.cache-primary-key }}
 
-      - name: Install just and yq
-        run: |
-          set -euo pipefail
-          # Pinned versions — /latest/download/ redirects trigger 403
-          # rate-limiting on some runner types (e.g. linux/amd64/v2) — AND
-          # pinned SHA-256. A version pin alone still trusts whatever bytes the
-          # CDN hands back, and these land as root-owned binaries in /usr/bin
-          # and /usr/local/bin on a runner holding R2 keys and GHCR push
-          # credentials (tunaOS#1327).
-          #
-          # Hashes verified two ways on 2026-08-14: downloaded and hashed
-          # independently, and compared against each project's own published
-          # checksums (just's SHA256SUMS, yq's checksums + checksums_hashes_order).
-          YQ_VERSION="v4.53.3"
-          JUST_VERSION="1.55.1"
-          case "$(uname -m)" in
-            x86_64)
-              YQ_ARCH="amd64"; JUST_ARCH="x86_64"
-              YQ_SHA256="fa52a4e758c63d38299163fbdd1edfb4c4963247918bf9c1c5d31d84789eded4"
-              JUST_SHA256="b0ef600f0df20d5ae91ae931627c499fc52b477ffe5f5ea7b7b3ec616b16c778"
-              ;;
-            aarch64)
-              YQ_ARCH="arm64"; JUST_ARCH="aarch64"
-              YQ_SHA256="578648e463a11c1b6db6010cbf41eafed6bee79466fcffa1bb446672cf7945ea"
-              JUST_SHA256="b0ee814c9656427408e339893541e30d9027828686839499b2a2a34dd61ad173"
-              ;;
-            *)
-              echo "::error::no pinned yq/just checksum for $(uname -m)" >&2
-              exit 1
-              ;;
-          esac
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
 
-          # Retry loop — GitHub CDN transient 403s resolve after a short wait.
-          fetch() { # url dest
-            local i
-            for i in 1 2 3; do
-              curl -fsSL -o "$2" "$1" && return 0
-              sleep $((i * 2))
-            done
-            echo "::error::failed to download $1 after 3 attempts" >&2
-            return 1
-          }
-
-          # Downloaded to /tmp and verified BEFORE anything root-owned is
-          # written. The previous version piped straight to /usr/bin/yq under
-          # sudo, so unverified bytes became a system binary before anyone
-          # could object, and fell back to `curl https://just.systems/install.sh
-          # | sudo bash` — an unpinned remote script executed as root, which
-          # fired precisely when the pinned download had already failed.
-          fetch "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${YQ_ARCH}" /tmp/yq
-          echo "${YQ_SHA256}  /tmp/yq" | sha256sum -c -
-          sudo install -m 0755 /tmp/yq /usr/bin/yq
-
-          fetch "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${JUST_ARCH}-unknown-linux-musl.tar.gz" /tmp/just.tgz
-          echo "${JUST_SHA256}  /tmp/just.tgz" | sha256sum -c -
-          sudo tar -xzf /tmp/just.tgz -C /usr/local/bin just
-          sudo chmod 0755 /usr/local/bin/just
-
-          just --version && yq --version
-
+      - name: Install just
+        uses: $/.github/actions/setup-just
 
       # Layer cache lives in a GHCR repo (buildah's native distributed cache):
       # shared across jobs/flavors/arches, no tarball upload each run, no
@@ -2012,14 +1957,57 @@ jobs:
           echo "${GITHUB_TOKEN}" | podman login -u "$GHCR_ACTOR" --password-stdin "${REGISTRY}"
           echo "${GITHUB_TOKEN}" | sudo podman login -u "$GHCR_ACTOR" --password-stdin "${REGISTRY}"
 
+      # Pulled by the index the Manifest job pushed, then tagged as
+      # -candidate locally, so every check below reads the exact image
+      # Promote publishes even if another run moves the -candidate tag
+      # meanwhile. The tested-digest step records that image for
+      # docs/MATRIX-STATUS.md, which scores desktop, no_silent_omissions and
+      # parity from this job when the daily sweeps last read an older
+      # promotion of the cell (a nightly rebuild usually lands after them).
       - name: Pull Candidate Image
+        id: pull
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
+          INDEX_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}
+          INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
         run: |
           set -euo pipefail
-          sudo podman pull "${TEST_IMAGE}"
+          if [[ "${INDEX_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            sudo podman pull "${INDEX_REF}@${INDEX_DIGEST}"
+            sudo podman tag "${INDEX_REF}@${INDEX_DIGEST}" "${TEST_IMAGE}"
+            echo "ref=${INDEX_REF}@${INDEX_DIGEST}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Manifest job gave no index digest; checking the -candidate tag, and recording no tested digest"
+            sudo podman pull "${TEST_IMAGE}"
+          fi
+
+      - name: Resolve tested platform digest
+        id: tested
+        if: ${{ steps.pull.outputs.ref != '' }}
+        continue-on-error: true
+        env:
+          REF: ${{ steps.pull.outputs.ref }}
+          INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "${IMAGE_REGISTRY}" == ghcr.io/* ]]; then
+            echo "${GITHUB_TOKEN}" | skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          fi
+          spec="$(scripts/registry-platform-digests.sh "${REF}" "${INDEX_DIGEST}" amd64)"
+          echo "spec=${spec}" >> "$GITHUB_OUTPUT"
+
+      # The step NAME is the record gen-matrix-status.py reads from the jobs
+      # API, as in the Gate. It runs before the checks, so a failing check
+      # still binds to this image.
+      - name: "tested-digest: ${{ steps.tested.outputs.spec }}"
+        if: ${{ steps.tested.outputs.spec != '' }}
+        env:
+          SPEC: ${{ steps.tested.outputs.spec }}
+        run: echo "Desktop contract tests ${SPEC}"
 
       - name: Verify desktop experience
+        id: desktop
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           FLAVOR: ${{ inputs.flavor }}
@@ -2067,7 +2055,11 @@ jobs:
             -e IS_UBUNTU="$is_ubuntu" \
             --entrypoint /bin/bash "${TEST_IMAGE}" /vde.sh "${DESKTOP}"
 
+      # Runs after a failed desktop check too: the two are separate green
+      # criteria (desktop, no_silent_omissions) and each needs its own verdict.
       - name: Verify package wishlist
+        id: omissions
+        if: ${{ !cancelled() && steps.pull.outcome == 'success' }}
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           IMAGE_VARIANT: ${{ inputs.image-variant }}
@@ -2082,6 +2074,38 @@ jobs:
             -e TUNAOS_WISHLIST_ALLOWLIST=/allow.txt \
             -e IS_HUMMINGBIRD="$is_hb" \
             --entrypoint /bin/bash "${TEST_IMAGE}" /vpw.sh
+
+      # Green criterion 7 (parity) for this image, the same measure
+      # package-parity.yml's daily --audit takes from the bare tags: the
+      # desktop's packages over its variant's published base. Recorded, not
+      # enforced: a parity verdict never blocks Promote.
+      - name: Install oras
+        id: oras
+        if: ${{ !cancelled() && steps.pull.outcome == 'success' && contains(fromJSON('["gnome","kde","cosmic","niri","xfce"]'), inputs.flavor) }}
+        continue-on-error: true
+        run: command -v oras >/dev/null 2>&1 || .github/scripts/install-oras.sh 1.3.0 amd64
+
+      - name: Measure package parity
+        id: parity
+        if: ${{ !cancelled() && steps.oras.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
+          IMAGE_VARIANT: ${{ inputs.image-variant }}
+          FLAVOR: ${{ inputs.flavor }}
+          PODMAN: sudo podman
+        run: |
+          set -euo pipefail
+          read -r verdict delta < <(scripts/package-parity.sh --image "${IMAGE_VARIANT}" "${FLAVOR}" "${TEST_IMAGE}")
+          [[ "${verdict}" =~ ^(ok|broken|suspect)$ && "${delta}" =~ ^-?[0-9]+$ ]]
+          echo "record=${verdict} delta=${delta}" >> "$GITHUB_OUTPUT"
+
+      # Step NAME is the record, like tested-digest above.
+      - name: "parity: ${{ steps.parity.outputs.record }}"
+        if: ${{ !cancelled() && steps.parity.outputs.record != '' }}
+        env:
+          RECORD: ${{ steps.parity.outputs.record }}
+        run: echo "Package parity ${RECORD}"
 
   # ── Hardware overlay gate ───────────────────────────────────────────────────
   # A hardware-profile flavor (bonito:gnome-x13s) targets a board CI does not

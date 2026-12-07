@@ -9,12 +9,12 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 SNAPSHOT_DIR="${REPO_ROOT}/_upstream-snapshots"
 
-# Defaults leave room above the current tree (241 files, ~225 KiB) while
+# Defaults leave room above the current tree (~425 text files, ~0.8 MiB) while
 # bounding accidental wholesale additions. The workflow sets these explicitly
 # so the policy is visible in its logs and can be changed without editing code.
-MAX_FILES="${MAX_SNAPSHOT_FILES:-300}"
+MAX_FILES="${MAX_SNAPSHOT_FILES:-500}"
 MAX_BYTES="${MAX_SNAPSHOT_BYTES:-2097152}"
-MAX_CHANGED_FILES="${MAX_SNAPSHOT_CHANGED_FILES:-150}"
+MAX_CHANGED_FILES="${MAX_SNAPSHOT_CHANGED_FILES:-300}"
 
 die() {
 	echo "::error::upstream snapshot budget exceeded: $*" >&2

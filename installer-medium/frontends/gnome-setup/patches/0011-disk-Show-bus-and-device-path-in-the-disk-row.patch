@@ -1,0 +1,79 @@
+From d5989e80518c63117bd3828b8d7c0139134b14de Mon Sep 17 00:00:00 2001
+From: tunaOS Contributor <contrib@tunaos.invalid>
+Date: Tue, 1 Dec 2026 15:08:21 +0000
+Subject: [PATCH 10/10] disk: Show bus and device path in the disk row
+
+The disk row subtitle only said whether the disk was empty, and the
+icon was always the USB drive. Two disks of the same size, or a virtual
+disk, could not be told apart.
+
+Prefix the subtitle with the bus (from the candidate device subsystem)
+and the device node, and pick the icon from the bus. A missing
+subsystem or node is left out.
+---
+ src/models/disk/disk.rs | 41 ++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 38 insertions(+), 3 deletions(-)
+
+diff --git a/src/models/disk/disk.rs b/src/models/disk/disk.rs
+index 3708e6c..0438d3d 100644
+--- a/src/models/disk/disk.rs
++++ b/src/models/disk/disk.rs
+@@ -151,17 +151,52 @@ mod imp {
+         }
+ 
+         fn display_desc(&self) -> String {
+-            if self.status.get() == DiskStatus::Empty {
++            let status = if self.status.get() == DiskStatus::Empty {
+                 gettext("This disk is fully empty")
+             } else {
+                 gettext("This disk contains existing data")
++            };
++
++            // Bus and device path, so two disks of the same size can be
++            // told apart: "USB \u{b7} /dev/sda \u{b7} This disk is fully empty".
++            let mut parts = Vec::new();
++            if let Some(bus) = self.subsystem.get().and_then(|s| bus_label(s)) {
++                parts.push(bus);
+             }
++            if let Some(node) = self.node.get().filter(|n| !n.is_empty()) {
++                parts.push(node.clone());
++            }
++            parts.push(status);
++            parts.join(" \u{b7} ")
+         }
+ 
+         fn icon_name(&self) -> String {
+-            //todo!()
+-            "drive-harddisk-usb-symbolic".into()
++            match self.subsystem.get().map(String::as_str) {
++                Some("usb") => "drive-harddisk-usb-symbolic",
++                Some("nvme") => "drive-harddisk-solidstate-symbolic",
++                _ => "drive-harddisk-symbolic",
++            }
++            .into()
++        }
++    }
++
++    /// Human readable name of the bus a disk hangs off, from the udev
++    /// subsystem/bus string the backend reports. Unknown buses show as
++    /// the upper-cased string; an empty string shows nothing.
++    fn bus_label(subsystem: &str) -> Option<String> {
++        let subsystem = subsystem.trim();
++        if subsystem.is_empty() {
++            return None;
+         }
++        Some(match subsystem.to_ascii_lowercase().as_str() {
++            "usb" => "USB".into(),
++            "nvme" => "NVMe".into(),
++            "ata" | "sata" => "SATA".into(),
++            "scsi" => "SCSI".into(),
++            "virtio" => "VirtIO".into(),
++            "mmc" => gettext("SD/eMMC"),
++            other => other.to_ascii_uppercase(),
++        })
+     }
+ }
+ 
+-- 
+2.39.5
+

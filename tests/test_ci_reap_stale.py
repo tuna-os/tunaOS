@@ -476,3 +476,19 @@ def test_a_stale_run_is_cancelled_only_when_a_newer_run_of_its_group_exists(tmp_
     gh, result = reap(tmp_path, runs, env={"REAP_DELETE": ""})
     assert result.returncode == 0, result.stderr
     assert gh.writes() == ["POST repos/o/r/actions/runs/2/cancel"]
+
+
+def test_a_short_read_that_recovers_on_reread_is_accepted(monkeypatch):
+    """Runs finishing mid-read shift total_count; one inconsistent read is retried."""
+    reads = iter([{"workflow_runs": [{"id": 1}], "total_count": 2},
+                  {"workflow_runs": [{"id": 1}], "total_count": 1}])
+    monkeypatch.setattr(reaper, "READ_RETRY_SECONDS", 0)
+    monkeypatch.setattr(reaper, "gh", lambda *args: json.dumps(next(reads)))
+    assert reaper.paged("repos/o/r/actions/runs", "workflow_runs") == [{"id": 1}]
+
+
+def test_a_persistent_short_read_still_fails_closed(monkeypatch):
+    monkeypatch.setattr(reaper, "READ_RETRY_SECONDS", 0)
+    monkeypatch.setattr(reaper, "gh", lambda *args: json.dumps({"workflow_runs": [{"id": 1}], "total_count": 2}))
+    with pytest.raises(reaper.ApiError, match="truncated"):
+        reaper.paged("repos/o/r/actions/runs", "workflow_runs")

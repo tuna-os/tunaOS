@@ -7,7 +7,7 @@
 #   buildah build --target=base-no-de --file Containerfile.arch .
 #   buildah build --target=kde --file Containerfile.arch .
 
-ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:4006da67b1e8c79dae3229417f6e8a97395b79f518b14a70cf819abc4a2025e1"
+ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:b40d02afd1b1146911b3cfdc0daa1d50231cc90053966a752acb2adfe83253c0"
 ARG COMMON_IMAGE_REF="ghcr.io/projectbluefin/common:unpinned-must-override"
 
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"
@@ -460,4 +460,10 @@ RUN bootc container lint
 FROM base-no-de AS xfce
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/desktop/install-desktop.sh xfce
+RUN ln -sf /var/opt /opt 2>/dev/null || true
+
+# Pantheon from Arch extra (manifests/desktops/pantheon-arch.yaml, tunaOS#4731).
+FROM base-no-de AS pantheon
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/desktop/install-desktop.sh pantheon
 RUN ln -sf /var/opt /opt 2>/dev/null || true

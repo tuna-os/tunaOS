@@ -212,7 +212,7 @@ fe_write_xdg_autostart() {
 	local path="${fe_etc}/xdg/autostart/org.tunaos.installer-live.desktop"
 	{
 		printf '[Desktop Entry]\nType=Application\n'
-		printf 'Name=Install %s\n' "${TUNAOS_PROJECT_NAME:-TunaOS}"
+		printf 'Name=Install %s\n' '@TUNAOS_PROJECT_NAME@'
 		printf 'Exec=sh -c "%s && exec flatpak run %s"\n' "${fe_live_guard}" "${fe_app}"
 		printf 'Icon=%s\n' "${fe_app}"
 		if (($#)); then printf '%s\n' "$@"; fi

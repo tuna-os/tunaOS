@@ -20,7 +20,7 @@
 # the walk skips them. Nothing in them is written by the live session that needs
 # a label from this walk; the labels of the lower layer stay what the image has.
 [Unit]
-Description=TunaOS live: make /usr and /var mounts of their own before PID 1 relabels the root
+Description=Live medium: make /usr and /var mounts of their own before PID 1 relabels the root
 DefaultDependencies=no
 ConditionKernelCommandLine=tunaos.live
 ConditionPathExists=/etc/initrd-release

@@ -295,6 +295,22 @@
     "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/s/shim-x64-16.1-7.x86_64.rpm",
     "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/g/grub2-efi-x64-2.12-66.fc44.x86_64.rpm"
    ]
+  },
+  "Wolfi": {
+   "package": "systemd-boot",
+   "version": "262.2-r2 (packages.wolfi.dev/os x86_64, 2026-12-04)",
+   "signed_package": null,
+   "signed": "no",
+   "signer": null,
+   "signed_file": null,
+   "shim_accepts": "no",
+   "shim_grub": "no",
+   "shim_evidence": "systemd-bootx64.efi from Wolfi's systemd-boot has an empty PE security directory (data directory 4 = 0/0) in wolffish:base built from the published wolfi-packages digest (tunaOS#5438) => unsigned. Wolfi ships no shim package (no P:shim in the x86_64 APKINDEX), so no distro chain exists.",
+   "notes": "unsigned systemd-boot and no shim; sign with the TunaOS key, as guppy and marlin do",
+   "sources": [
+    "https://packages.wolfi.dev/os/x86_64/APKINDEX.tar.gz",
+    "https://github.com/tuna-os/tunaOS/pull/5438"
+   ]
   }
  },
  "variants": {
@@ -312,7 +328,8 @@
   "stingray": "Ubuntu 26.10 stonking (rolling)",
   "marlin": "Arch Linux",
   "flounder": "Debian 13 trixie",
-  "flounder-sid": "Debian sid"
+  "flounder-sid": "Debian sid",
+  "wolffish": "Wolfi"
  },
  "secure_boot_bases": {
   "yellowfin": "AlmaLinux Kitten 10",

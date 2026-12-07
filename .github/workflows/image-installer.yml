@@ -39,7 +39,7 @@ on:
         required: true
         type: string
       candidate:
-        description: "Image digest (sha256:...) for the switch stage; empty leaves stage 7 unproven, and the run fails"
+        description: "Image digest (sha256:...) for the switch stage; empty takes the newest nightly-YYYYMMDD tag that is not the baseline"
         required: false
         default: ""
         type: string
@@ -128,9 +128,14 @@ on:
 
 permissions: {}
 
+# A new push to a labelled pull request supersedes the run on its old head:
+# cancel that one (tuna-os/hive#248, 546 runs a week with a 44 min median
+# queue wait). Schedule and dispatch runs on main still queue, never cancel.
+# A `labeled` event for some other label starts a run whose `resolve` job is
+# skipped; it gets a group of its own so it cannot cancel the real run.
 concurrency:
-  group: image-installer-${{ github.ref }}
-  cancel-in-progress: false
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   resolve:
@@ -187,7 +192,11 @@ jobs:
     name: e2e (${{ matrix.cell }})
     needs: resolve
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    # The sum of the step budgets below (90 + build 60 + e2e 120), which
+    # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
+    # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
+    # longest failed ones took 109-113 min and still uploaded their evidence.
+    timeout-minutes: 270
     permissions:
       contents: read
       packages: write
@@ -205,6 +214,7 @@ jobs:
       FILESYSTEM: ${{ matrix.filesystem }}
       CELL_INPUT: ${{ matrix.input }}
       CELL_GPU: ${{ matrix.gpu }}
+      CELL_READY_TIMEOUT: ${{ matrix.live_ready_timeout || 300 }}
       WORK: /mnt/image-installer
       # Dispatch publishes only when asked; a pull request and the nightly
       # never do (the nightly is a test of the grid, not a release).
@@ -283,8 +293,9 @@ jobs:
           sudo apt-get update
           # wl-clipboard: run_e2e.py copies wl-paste into a live guest that has
           # none, to read the copied recovery key (bonito:cosmic).
+          # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
-            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard
+            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso
           # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
           # create its socket under $WORK: unload that profile.
           if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
@@ -336,14 +347,24 @@ jobs:
           set -euo pipefail
           if [[ -n "$SIBLING_IMAGE" ]]; then
             # A sibling has no <flavor>-testing or -candidate tag. The
-            # baseline is the image that the medium is built from, and the
-            # candidate comes from the caller, by digest.
+            # baseline is the image that the medium is built from. The
+            # candidate is the caller's digest, or else a nightly tag newer
+            # than the baseline, or else the baseline itself: a dispatch and
+            # the nightly grid send none, and stage 7 stayed `todo`
+            # (brussels:xfce, run 47052226564, tunaOS#5378). Never an older
+            # nightly: that is a bootc downgrade, and the reboot into it
+            # stopped in emergency mode (run 47394151031). The installed
+            # system boots the medium's own build, so a switch to the
+            # baseline digest is a real switch. run_e2e.py takes a bare digest
+            # and adds the repository of the installed image to it.
             baseline=$(skopeo inspect --format '{{.Digest}}' "docker://$SIBLING_IMAGE")
-            candidate=""
             if [[ -n "$CALLER_CANDIDATE" ]]; then
               [[ "$CALLER_CANDIDATE" =~ ^sha256:[0-9a-f]{64}$ ]] \
                 || { echo "::error::candidate must be a sha256 digest"; exit 1; }
-              [[ "$CALLER_CANDIDATE" == "$baseline" ]] || candidate="${SIBLING_IMAGE%:*}@$CALLER_CANDIDATE"
+              candidate="$CALLER_CANDIDATE"
+            else
+              candidate=$(python3 scripts/installer-e2e/sibling_candidate.py "$SIBLING_IMAGE" "$baseline")
+              echo "candidate (a newer nightly tag, or else the baseline): ${candidate:-none, stage 7 stays a TODO marker}"
             fi
             # Pull here, so the build and the baseline name the same image.
             sudo podman pull "$SIBLING_IMAGE"
@@ -395,7 +416,8 @@ jobs:
           echo "==> unprivileged user namespaces work"
 
       - name: Build the medium
-        timeout-minutes: 110
+        # 247 builds that passed (2026-12-02 to 2026-12-04): max 31 min.
+        timeout-minutes: 60
         env:
           # Extra kernel arguments of the live entry, for a diagnosis run. A
           # pull request run gets a serial console, so the boot log of a
@@ -410,7 +432,9 @@ jobs:
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
       - name: End-to-end with screenshots
-        timeout-minutes: 160
+        # 122 passes: max 23 min. 125 failures: max 97 min, each failing on its
+        # own terms, so 120 keeps that evidence.
+        timeout-minutes: 120
         env:
           CANDIDATE: ${{ steps.base.outputs.candidate }}
           BASELINE: ${{ steps.base.outputs.baseline }}
@@ -443,7 +467,8 @@ jobs:
           export E2E_FISHERMAN_REF
           python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
-            --ssh-port 2222 --ssh-key "$WORK/id_ed25519" "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
+            --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
+            "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
             "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Compare with the ISO/fisherman path
@@ -510,21 +535,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEST: ${{ steps.dest.outputs.dest }}
+          CANDIDATE: ${{ steps.base.outputs.candidate }}
           WORKFLOW_REF: ${{ inputs.tunaos_ref && format('{0}/.github/workflows/image-installer.yml@{1}', inputs.tunaos_repository, inputs.tunaos_ref) || github.workflow_ref }}
         run: |
           set -euo pipefail
           dest="$DEST"
           date=$(date +%Y%m%d)
           ref="$dest:${TAG}-$date"
+          # The qualification receipt names this run and the medium it
+          # qualified. The manifest carries its sha256 and a signed
+          # attestation repeats it; tacklebox write-medium needs both.
+          python3 installer-medium/publish/qualification-receipt.py "$WORK" \
+            > "$WORK/qualification-receipt.json"
           python3 installer-medium/publish/chunk-publish.py "$CELL" "$WORK/medium.iso" \
-            "$WORK/layout" > "$WORK/manifest-digest.txt"
+            "$WORK/layout" --receipt="$WORK/qualification-receipt.json" > "$WORK/manifest-digest.txt"
           manifest=$(cat "$WORK/manifest-digest.txt")
           echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          skopeo copy --all oci:"$WORK/layout" "docker://$ref"
-          digest=$(skopeo inspect --format '{{.Digest}}' "docker://$ref")
+          # A format query of skopeo inspect reads an image config and refuses this
+          # artifact (run 47712464094), so the push records its own digest.
+          skopeo copy --all --digestfile "$WORK/pushed-digest.txt" \
+            oci:"$WORK/layout" "docker://$ref"
+          digest=$(cat "$WORK/pushed-digest.txt")
           [[ "$digest" == "$manifest" ]] \
             || { echo "::error::registry digest $digest != built manifest $manifest"; exit 1; }
           source "${GITHUB_WORKSPACE}/.github/scripts/cosign-retry.sh"
+          # cosign reads its own registry login, not the skopeo one, and
+          # pushes the signature with it (run 47724097742: UNAUTHORIZED).
+          echo "$GH_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # The certificate names the workflow file that holds this job. In a
           # called run that is this file at the called commit, not a file
           # of the caller.
@@ -533,14 +570,22 @@ jobs:
           cosign_retry cosign sign --yes "$dest@$digest"
           cosign verify "$dest@$digest" --certificate-identity "$identity" \
             --certificate-oidc-issuer "$issuer" | tee "$WORK/cosign-verify.txt"
+          python3 installer-medium/publish/qualification-receipt.py "$WORK" \
+            --predicate "$WORK/qualification-receipt.json" > "$WORK/receipt-predicate.json"
+          predicate_type=https://tunaos.dev/installer/receipt/v1
+          cosign_retry cosign attest --yes --type "$predicate_type" \
+            --predicate "$WORK/receipt-predicate.json" "$dest@$digest"
+          cosign verify-attestation "$dest@$digest" --type "$predicate_type" \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" \
+            > "$WORK/cosign-verify-attestation.txt"
           python3 - "$WORK" "$ref" "$digest" <<'PY'
-          import json, sys
+          import json, os, sys
           from pathlib import Path
           work, ref, digest = sys.argv[1], sys.argv[2], sys.argv[3]
           index = json.loads((Path(work) / "layout" / "index.json").read_text())
           assert index["manifests"][0]["digest"] == digest, "layout manifest drifted"
           (Path(work) / "receipt.json").write_text(json.dumps({
-              "cell": "$CELL", "ref": ref, "digest": digest,
+              "cell": os.environ["CELL"], "ref": ref, "digest": digest,
               "manifest_mediaType": index["manifests"][0]["mediaType"],
               "verified": True,
           }, indent=2) + "\n")
@@ -568,7 +613,10 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ env.WORK }}/receipt.json
+            ${{ env.WORK }}/qualification-receipt.json
+            ${{ env.WORK }}/receipt-predicate.json
             ${{ env.WORK }}/cosign-verify.txt
+            ${{ env.WORK }}/cosign-verify-attestation.txt
             ${{ env.WORK }}/comparison.json
 
       - name: Retain the latest dated tags
