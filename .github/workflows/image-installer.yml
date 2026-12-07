@@ -545,8 +545,11 @@ jobs:
             "$WORK/layout" > "$WORK/manifest-digest.txt"
           manifest=$(cat "$WORK/manifest-digest.txt")
           echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          skopeo copy --all oci:"$WORK/layout" "docker://$ref"
-          digest=$(skopeo inspect --format '{{.Digest}}' "docker://$ref")
+          # A format query of skopeo inspect reads an image config and refuses this
+          # artifact (run 47712464094), so the push records its own digest.
+          skopeo copy --all --digestfile "$WORK/pushed-digest.txt" \
+            oci:"$WORK/layout" "docker://$ref"
+          digest=$(cat "$WORK/pushed-digest.txt")
           [[ "$digest" == "$manifest" ]] \
             || { echo "::error::registry digest $digest != built manifest $manifest"; exit 1; }
           source "${GITHUB_WORKSPACE}/.github/scripts/cosign-retry.sh"
