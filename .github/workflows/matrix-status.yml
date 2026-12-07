@@ -126,9 +126,10 @@ jobs:
           # never run and auto-merge never enqueues. No refresh has landed by
           # itself since 2026-10-30: #4126, #4257 and #4783 were merged by
           # hand, and #4827 sat blocked from 2026-11-20 while main's board
-          # went stale. BOT_TOKEN, when the repository can read
-          # it, is a real account's token, so its push runs the checks.
-          token: ${{ secrets.BOT_TOKEN || github.token }}
+          # went stale. BST_BOT_TOKEN (the tuna-os org's bot token; BOT_TOKEN
+          # is the older name), when the repository can read it, is a real
+          # account's token, so its push runs the checks.
+          token: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || github.token }}
           # gen-matrix-status.py reads tunaos.toml at an unreadable build
           # run's head SHA (`git show`) to tell a cell that run could not
           # have built from one whose verdict it may hold.
@@ -174,10 +175,11 @@ jobs:
       # So push a branch and open a PR, which the merge queue accepts.
       - name: Open a PR with the refreshed status
         env:
-          # BOT_TOKEN as for the checkout above: a PR opened, or auto-merge
-          # armed, by the Actions token never gets its required checks.
-          GH_TOKEN: ${{ secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
-          HAS_BOT_TOKEN: ${{ secrets.BOT_TOKEN != '' && 'yes' || '' }}
+          # The bot token as for the checkout above: a PR opened, or
+          # auto-merge armed, by the Actions token never gets its required
+          # checks.
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_BOT_TOKEN: ${{ (secrets.BST_BOT_TOKEN != '' || secrets.BOT_TOKEN != '') && 'yes' || '' }}
           BRANCH: automation/matrix-status
         run: |
           set -euo pipefail
@@ -209,7 +211,7 @@ jobs:
           fi
 
           # Arm auto-merge so the refresh lands without a human. That holds
-          # only when BOT_TOKEN pushed the branch (see the checkout step):
+          # only when the bot token pushed the branch (see the checkout step):
           # this repo merges through a MERGE QUEUE, and the queue admits a PR
           # only once its own required checks pass. A branch pushed with the
           # Actions token runs no pull_request workflow, so those checks sit
@@ -218,7 +220,7 @@ jobs:
           # because a merge clears auto-merge and the next refresh opens a
           # fresh PR.
           if [[ -z "${HAS_BOT_TOKEN}" ]]; then
-            echo "::warning::BOT_TOKEN is not readable here, so this refresh PR's checks will not run and it needs a maintainer to merge it"
+            echo "::warning::Neither BST_BOT_TOKEN nor BOT_TOKEN is readable here, so this refresh PR's checks will not run and it needs a maintainer to merge it"
           fi
           pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
           if [[ -n "$pr" ]]; then
