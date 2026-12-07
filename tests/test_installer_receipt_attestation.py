@@ -77,6 +77,23 @@ def test_manifest_annotation_equals_predicate_receipt_digest(tmp_path):
     assert predicate["receipt"]["lanes"] == {"uefi": [{"id": "install", "status": "pass"}]}
 
 
+def test_receipt_refuses_two_records_of_one_lane(tmp_path):
+    work, _, _ = published(tmp_path)
+    (work / "e2e" / "evidence" / "stale-stages.json").write_text(
+        (work / "e2e" / "evidence" / "uefi-stages.json").read_text())
+    made = run(RECEIPT, work, env=dict(os.environ, CELL="albacore:gnome"))
+    assert made.returncode != 0
+    assert "two stage records for boot lane uefi" in made.stderr
+
+
+def test_chunk_publish_refuses_an_empty_receipt_path(tmp_path):
+    iso = tmp_path / "medium.iso"
+    iso.write_bytes(b"\0" * 4096)
+    made = run(PUBLISH, "albacore:gnome", iso, tmp_path / "layout", "--receipt=")
+    assert made.returncode != 0
+    assert "--receipt=FILE" in made.stderr
+
+
 def test_receipt_refuses_a_lane_that_did_not_pass(tmp_path):
     made = published(tmp_path, code=3)
     assert made.returncode != 0
@@ -96,9 +113,14 @@ def test_publish_step_attests_the_receipt_after_signing():
     steps = workflow["jobs"]["e2e"]["steps"]
     script = next(s["run"] for s in steps if s.get("name") == "Publish the installer image by digest")
     assert "--receipt=" in script
-    sign = script.index("cosign sign --yes")
-    attest = script.index("cosign attest --yes")
-    verify = script.index("cosign verify-attestation")
+    commands = [line.strip() for line in script.splitlines() if not line.strip().startswith("#")]
+
+    def first(prefix):
+        return next(i for i, line in enumerate(commands) if line.startswith(prefix))
+
+    sign = first("cosign_retry cosign sign --yes")
+    attest = first("cosign_retry cosign attest --yes")
+    verify = first("cosign verify-attestation")
     assert sign < attest < verify
     assert f"predicate_type={publish.RECEIPT_PREDICATE_TYPE}" in script
     assert '"cell": "$CELL"' not in script

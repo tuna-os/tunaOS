@@ -65,7 +65,10 @@ def plan(total_size, chunk_bytes):
 def main(argv):
     args = [a for a in argv[1:] if not a.startswith("--")]
     flags = {a for a in argv[1:] if a.startswith("--")}
-    receipt = next((a.split("=", 1)[1] for a in flags if a.startswith("--receipt=")), None)
+    receipts = [a.split("=", 1)[1] for a in argv[1:] if a.startswith("--receipt=")]
+    if len(receipts) > 1 or (receipts and not receipts[0]):
+        raise SystemExit("chunk-publish: give --receipt=FILE once, with a file path")
+    receipt = receipts[0] if receipts else None
     if len(args) != 3:
         raise SystemExit(
             "usage: chunk-publish.py CELL ISO LAYOUTDIR [--dry-run] [--sign] [--partitions FILE]"

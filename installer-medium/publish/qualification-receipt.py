@@ -25,6 +25,10 @@ from pathlib import Path
 
 SCHEMA = "https://tunaos.dev/installer/qualification-receipt/v1"
 RECEIPT_ANNOTATION = "org.tunaos.installer.receipt-sha256"
+USAGE = (
+    "usage: qualification-receipt.py WORK\n"
+    "       qualification-receipt.py WORK --predicate RECEIPT"
+)
 
 
 def sha256_file(path):
@@ -49,6 +53,8 @@ def receipt(work):
         lane = json.loads(path.read_text())
         if lane.get("code") != 0:
             raise SystemExit(f"qualification-receipt: {path.name} did not pass (code {lane.get('code')})")
+        if lane["boot"] in lanes:
+            raise SystemExit(f"qualification-receipt: two stage records for boot lane {lane['boot']}")
         lanes[lane["boot"]] = [{"id": s["id"], "status": s["status"]} for s in lane["stages"]]
         evidence[path.name] = sha256_file(path)
     if not lanes:
@@ -92,7 +98,7 @@ def main(argv):
     if len(argv) == 4 and argv[2] == "--predicate":
         print(json.dumps(predicate(Path(argv[1]), argv[3]), indent=2, sort_keys=True))
         return 0
-    raise SystemExit(__doc__.split("\n\n")[1])
+    raise SystemExit(USAGE)
 
 
 if __name__ == "__main__":
