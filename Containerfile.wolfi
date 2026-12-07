@@ -257,6 +257,17 @@ RUN --mount=type=tmpfs,dst=/tmp \
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/install-remora.sh
+# PipeWire and WirePlumber are user units, and no Wolfi package or user preset
+# enables them: `systemctl --global is-enabled` said disabled for all three in
+# wolfi-base. The wolffish:cosmic session then logged "pipewire service exited
+# in error: Creation failed" every 3 s (image-installer run 47905867282), and
+# GNOME and Tuna had no audio or screen cast either. Enable them for every
+# account, as gentoo-pipewire-user-services.sh does on Gentoo and Hummingbird.
+RUN set -eux; \
+    systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service; \
+    for unit in pipewire.socket pipewire-pulse.socket wireplumber.service; do \
+      test "$(systemctl --global is-enabled "$unit")" = enabled; \
+    done
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/40-services.sh
