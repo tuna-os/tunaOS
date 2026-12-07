@@ -1,11 +1,17 @@
 # Min just version 1.46.0 https://github.com/casey/just/issues/2290
-export repo_organization := env("GITHUB_REPOSITORY_OWNER", "ublue-os")
-export base_image_org := env("BASE_IMAGE_ORG", "quay.io/fedora-ostree-desktops")
-export base_image_name := env("BASE_IMAGE_NAME", "kinoite")
+just := just_executable()
+mod lint 'lint.just'
 
-stable_version := "44"
-latest_version := "44"
+check: lint::just-check
+
+export repo_organization := lowercase(env("GITHUB_REPOSITORY_OWNER", "ublue-os"))
+export base_image_org := lowercase(env("BASE_IMAGE_ORG", "quay.io/fedora-ostree-desktops"))
+export base_image_name := lowercase(env("BASE_IMAGE_NAME", "kinoite"))
+
+stable_version := "45"
+latest_version := "45"
 testing_version := "45"
+testing_kde_nightly_version := "45"
 
 images := '(
     [aurora]=aurora
@@ -21,6 +27,7 @@ tags := '(
     [stable]=stable
     [latest]=latest
     [testing]=testing
+    [testing-kde-nightly]=testing-kde-nightly
 )'
 
 default_image := "aurora"
@@ -36,7 +43,8 @@ export SUDO_DISPLAY := if `if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-
 export SUDOIF := if `id -u` == "0" { "" } else { "sudo" }
 export PODMAN := "podman"
 export BUILDAH := "buildah"
-just := just_executable()
+
+build_timestamp := shell("TZ=UTC date +%s")
 
 # Define a retry function for use in recipes
 retry_function := '
@@ -60,31 +68,20 @@ retry() {
 }
 '
 
+# Define a lowercase function for use in recipes
+lowercase_function := '
+lowercase() {
+    if [[ "${#}" -ne 1 ]]; then
+        echo "lowercase usage: <string>"
+        return 1
+    fi
+    printf "%s" "${1,,}"
+}
+'
+
 [private]
 default:
     @{{ just }} --list
-
-# Check Just Syntax
-[group('Just')]
-check:
-    #!/usr/bin/env bash
-    find . -type f -name "*.just" | while read -r file; do
-      echo "Checking syntax: $file"
-      {{ just }} --fmt --check -f $file
-    done
-    echo "Checking syntax: Justfile"
-    {{ just }} --fmt --check -f Justfile
-
-# Fix Just Syntax
-[group('Just')]
-fix:
-    #!/usr/bin/env bash
-    find . -type f -name "*.just" | while read -r file; do
-      echo "Checking syntax: $file"
-      {{ just }} --fmt -f $file
-    done
-    echo "Checking syntax: Justfile"
-    {{ just }} --fmt -f Justfile || { exit 1; }
 
 # Clean Repo
 [group('Utility')]
@@ -146,12 +143,16 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
     akmods_flavor=$({{ just }} akmods_flavor --tag "${tag}")
     fedora_version=$({{ just }} fedora_version --image "${image}" --tag "${tag}" --flavor "${flavor}")
 
+    if [[ "${tag}" == "testing-kde-nightly" ]]; then
+      base_image_name="kinoite-nightly"
+    fi
+
     BASE_IMAGE_REF="${base_image_org}/${base_image_name}:${fedora_version}"
     ALL_IMAGES=()
     ALL_IMAGES+=("${BASE_IMAGE_REF}")
 
     # Here we pin our kernels to workaround regressions!
-    # skopeo list-tags docker://ghcr.io/ublue-os/akmods | jq -r '.Tags | map(select(contains("coreos-stable-44")))'
+    # skopeo list-tags docker://ghcr.io/ublue-os/akmods | jq -r '.Tags | map(select(contains("coreos-stable-45")))'
 
     ARCH=$(arch)
     if [[ -z "${kernel_pin:-}" ]]; then
@@ -224,7 +225,7 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
     fi
 
     # Get Version
-    TIMESTAMP="$(date +%Y%m%d)"
+    TIMESTAMP="$(date --date="@{{ build_timestamp }}" +%Y%m%d)"
     if [[ "${tag}" =~ stable ]]; then
         ver="${fedora_version}.${TIMESTAMP}"
     else
@@ -266,7 +267,7 @@ build $image=default_image $tag=default_tag $flavor=default_flavor $rechunk="fal
     LABELS+=("--label" "io.artifacthub.package.logo-url=https://avatars.githubusercontent.com/u/120078124?s=200&v=4")
     LABELS+=("--label" "io.artifacthub.package.maintainers=[{\"name\": \"NiHaiden\", \"email\": \"me@nhaiden.io\"}]")
     LABELS+=("--label" "io.artifacthub.package.readme-url=https://raw.githubusercontent.com/ublue-os/aurora/refs/heads/main/README.md")
-    LABELS+=("--label" "org.opencontainers.image.created=$(date -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)")
+    LABELS+=("--label" "org.opencontainers.image.created=$(date --date="@{{ build_timestamp }}" -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)")
     LABELS+=("--label" "org.opencontainers.image.description=The ultimate productivity workstation")
     LABELS+=("--label" "org.opencontainers.image.documentation=https://docs.getaurora.dev")
     LABELS+=("--label" "org.opencontainers.image.source=https://raw.githubusercontent.com/ublue-os/aurora/refs/heads/main/Containerfile.in")
@@ -338,6 +339,7 @@ rechunk $image=default_image $tag=default_tag $flavor=default_flavor:
     --compressed \
     --max-layers 256 \
     --prune /sysroot/ \
+    --prune /run/ \
     --label ostree.commit- --label ostree.final-diffid- \
     --config /chunkah-config.json \
     --output oci:/run/out/chunked
@@ -428,9 +430,7 @@ secureboot $image=default_image $tag=default_tag $flavor=default_flavor:
 
     # Get the Public Certificates
     curl --retry 3 -Lo /tmp/kernel-sign.der https://github.com/ublue-os/akmods/raw/main/certs/public_key.der
-    curl --retry 3 -Lo /tmp/akmods.der https://github.com/ublue-os/akmods/raw/main/certs/public_key_2.der
     openssl x509 -in /tmp/kernel-sign.der -out /tmp/kernel-sign.crt
-    openssl x509 -in /tmp/akmods.der -out /tmp/akmods.crt
 
     # Make sure we have sbverify
     CMD="$(command -v sbverify || true)"
@@ -440,7 +440,6 @@ secureboot $image=default_image $tag=default_tag $flavor=default_flavor:
             --entrypoint /bin/sh \
             --volume /tmp/vmlinuz:/tmp/vmlinuz:z \
             --volume /tmp/kernel-sign.crt:/tmp/kernel-sign.crt:z \
-            --volume /tmp/akmods.crt:/tmp/akmods.crt:z \
             --name ${temp_name} \
             docker.io/library/alpine:edge
         ${PODMAN} exec ${temp_name} apk add sbsigntool
@@ -450,7 +449,7 @@ secureboot $image=default_image $tag=default_tag $flavor=default_flavor:
     # Confirm that Signatures Are Good
     $CMD --list /tmp/vmlinuz
     returncode=0
-    if ! $CMD --cert /tmp/kernel-sign.crt /tmp/vmlinuz || ! $CMD --cert /tmp/akmods.crt /tmp/vmlinuz; then
+    if ! $CMD --cert /tmp/kernel-sign.crt /tmp/vmlinuz; then
         echo "Secureboot Signature Failed...."
         returncode=1
     fi
@@ -471,12 +470,14 @@ fedora_version image=default_image tag=default_tag flavor=default_flavor:
     {{ just }} validate --image {{ image }} --tag {{ tag }} --flavor {{ flavor }}
 
     # Determine Version
-    if [[ "{{ tag }}" =~ stable ]]; then
+    if [[ "{{ tag }}" == stable ]]; then
         VERSION="{{ stable_version }}"
-    elif [[ "{{ tag }}" =~ testing ]]; then
-        VERSION="{{ testing_version }}"
-    else
+    elif [[ "{{ tag }}" == latest ]]; then
         VERSION="{{ latest_version }}"
+    elif [[ "{{ tag }}" == testing ]]; then
+        VERSION="{{ testing_version }}"
+    elif [[ "{{ tag }}" == testing-kde-nightly ]]; then
+        VERSION="{{ testing_kde_nightly_version }}"
     fi
 
     echo "${VERSION}"
@@ -531,7 +532,7 @@ generate-build-tags $image=default_image $tag=default_tag $flavor=default_flavor
     FEDORA_VERSION=$({{ just }} fedora_version --image "${image}" --tag "${tag}" --flavor "${flavor}")
     IMAGE_NAME=$({{ just }} image_name --image "${image}" --tag "${tag}" --flavor "${flavor}")
 
-    TIMESTAMP="$(date +%Y%m%d)"
+    TIMESTAMP="$(date --date="@{{ build_timestamp }}" +%Y%m%d)"
     version="${FEDORA_VERSION}.${TIMESTAMP}"
 
     BUILD_TAGS=()
@@ -596,7 +597,7 @@ generate-point $image=default_image $tag=default_tag $flavor=default_flavor:
 
     {{ just }} validate --image "${image}" --tag "${tag}" --flavor "${flavor}"
     IMAGE_NAME=$({{ just }} image_name --image "${image}" --tag "${tag}" --flavor "${flavor}")
-    TIMESTAMP="$(date +%Y%m%d)"
+    TIMESTAMP="$(date --date="@{{ build_timestamp }}" +%Y%m%d)"
 
     tags="/tmp/${IMAGE_NAME}-tags.json"
 
@@ -686,6 +687,10 @@ attach-sbom $image=default_image $tag=default_tag $flavor=default_flavor $regist
     #!/usr/bin/env bash
     set -eoux pipefail
 
+    {{ lowercase_function }}
+
+    registry="$(lowercase "${registry}")"
+
     {{ just }} validate --image "${image}" --tag "${tag}" --flavor "${flavor}"
     image_name=$({{ just }} image_name --image "${image}" --tag "${tag}" --flavor "${flavor}")
 
@@ -731,6 +736,10 @@ setup-cache $image=default_image $tag=default_tag $flavor=default_flavor $ghcr="
     #!/usr/bin/env bash
     set -eoux pipefail
 
+    {{ lowercase_function }}
+
+    registry="$(lowercase "${registry}")"
+
     image_name=$({{ just }} image_name --image "${image}" --tag "${tag}" --flavor "${flavor}")
 
     fedora_version=$({{ just }} fedora_version --image "${image}" --tag "${tag}" --flavor "${flavor}")
@@ -746,7 +755,7 @@ setup-cache $image=default_image $tag=default_tag $flavor=default_flavor $ghcr="
     BUILDAH_CACHE="buildah-cache-${UID}"
 
     POINT=$({{ just }} generate-point --image "${image}" --tag "${tag}" --flavor "${flavor}")
-    CURRENT_DAY="$(LC_TIME=C date +%A)"
+    CURRENT_DAY="$(LC_TIME=C date --date="@{{ build_timestamp }}" +%A)"
     BLESSED_DAY="Sunday"
 
     # Always attempt to pull cache, but don't on the first run that will publish the build on Sundays
@@ -765,6 +774,7 @@ setup-cache $image=default_image $tag=default_tag $flavor=default_flavor $ghcr="
        [[ "${ghcr}" == "true" ]] && \
        [[ "${CURRENT_DAY}" == "${BLESSED_DAY}" ]] && \
        [[ "${POINT}" == "1" ]] && \
+       [[ "${tag}" != "testing-kde-nightly" ]] && \
        [[ ( "${github_event}" == "workflow_dispatch" || "${github_event}" == "merge_group" ) ]]; then
 
       {{ just }} login-registry oras ghcr.io
@@ -860,6 +870,10 @@ disk-image $image=default_image $tag=default_tag $flavor=default_flavor $ghcr="f
 push-image $image=default_image $tag=default_tag $flavor=default_flavor $ghcr="false" $registry="" $temp_push="false" $temp_push_tag="":
     #!/usr/bin/env bash
     set -eoux pipefail
+
+    {{ lowercase_function }}
+
+    registry="$(lowercase "${registry}")"
 
     PUSH_CMD_ARGS=()
     PUSH_CMD_ARGS+=("--digestfile=/tmp/digestfile")
