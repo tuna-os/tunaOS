@@ -27,8 +27,42 @@ done
 
 echo "=== payload"
 cp -a /toolchain/. "$OUT/"
-mkdir -p "$OUT/usr/lib/systemd/boot"
-cp -a /usr/lib/systemd/boot/efi "$OUT/usr/lib/systemd/boot/"
+# Packages the base lacks, carried with their dependency closure; a file the
+# base already has is never replaced.
+# - bootc pulls an update through containers-image-proxy (skopeo), and
+#   `bootc switch` initialises its image store with podman (run 46978147865:
+#   "Creating imgstorage: Initializing images: No such file or directory");
+#   podman then wants conmon, an OCI runtime and netavark (runs 46982517986,
+#   46987253719).
+# - python3: the installer medium's live setup (medium-live-setup) is a
+#   python3 script, and the base has no python3.
+# - systemd-boot (bootctl): the installer medium runs `bootc install
+#   to-disk --bootloader systemd` inside this image (build-to-disk.sh), and
+#   bootc then runs bootctl, which the base lacks.
+# - util-linux (fsfreeze): bootc install finishes each filesystem with
+#   `fsfreeze -f` and `-u`; the base has mount and fstrim but not fsfreeze
+#   (run 47407821910: "Installing to disk: No such file or directory").
+CARRY="skopeo podman conmon crun netavark aardvark-dns containers-common python3 systemd-boot util-linux"
+closure="$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
+	--no-breaks --no-replaces --no-enhances $CARRY 2>/dev/null | grep -E '^[a-z0-9]' | sort -u)"
+EXTRA_BINS=""
+for pkg in $closure; do
+	dpkg -s "$pkg" >/dev/null 2>&1 || continue
+	added=0
+	while IFS= read -r f; do
+		case "$f" in /usr/share/doc/* | /usr/share/man/* | /usr/share/lintian/* | /usr/share/info/*) continue ;; esac
+		[ -f "$f" ] || [ -L "$f" ] || continue
+		[ -d "$f" ] && continue
+		dst="$f"
+		case "$dst" in /lib/* | /bin/* | /sbin/* | /lib64/*) dst="/usr$dst" ;; esac
+		[ -e "$T$dst" ] || [ -L "$T$dst" ] || [ -e "$T$f" ] && continue
+		mkdir -p "$OUT$(dirname "$dst")"
+		cp -a "$f" "$OUT$dst"
+		added=$((added + 1))
+		if head -c4 "$f" 2>/dev/null | grep -q ELF; then EXTRA_BINS="$EXTRA_BINS $f"; fi
+	done < <(dpkg -L "$pkg")
+	[ "$added" = 0 ] || echo "payload package: $pkg ($added files)"
+done
 
 # Libraries: for each ELF in the toolchain, add each needed library the
 # base lacks (same path), so the result loads against the base.
@@ -47,6 +81,9 @@ while IFS= read -r f; do
 			fi
 		done
 	done
-done < <(find /toolchain -type f -perm -u+x -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
+done < <(
+	find /toolchain -type f -perm -u+x -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print
+	for b in $EXTRA_BINS; do echo "$b"; done
+)
 find "$OUT" -maxdepth 4 | sort | head -80
 echo "payload done"

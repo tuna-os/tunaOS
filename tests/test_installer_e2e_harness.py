@@ -736,6 +736,8 @@ def test_a_press_function_replaces_the_pointer_click():
 def test_press_command_takes_only_a_node_path():
     cmd = tree_dump.ssh_press_command(2222, "/tmp/key", "setup", "0.3.1")
     assert cmd[-1].endswith("python3 - press setup 0.3.1")
+    # The guest python takes the image's library environment when it has one.
+    assert f"$(cat {tree_dump.GUEST_PYTHON_ENV} 2>/dev/null) python3" in cmd[-1]
     with pytest.raises(ValueError):
         tree_dump.ssh_press_command(2222, "/tmp/key", "setup", "0; reboot")
 
@@ -1662,7 +1664,7 @@ def test_the_login_picks_the_account_on_a_dms_greeter(monkeypatch):
 
     monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
     monkeypatch.setattr(run_e2e.ocr_fallback, "ocr_available", lambda: True)
-    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda png: screens.get(png, []))
+    monkeypatch.setattr(run_e2e.ocr_fallback, "words", lambda png, **_k: screens.get(png, []))
     run_e2e.pick_greeter_user(lambda name: name, FakeQmp(), "g.png")
     assert len(clicks) == 2
     # Another greeter (no "Select user..."): nothing is pressed.
@@ -1993,6 +1995,25 @@ def test_the_clock_reader_says_no_on_the_wallpaper_and_lone_plus_picture(tmp_pat
     assert run_e2e.top_bar_clock(png) is False
 
 
+def test_the_clock_reader_finds_the_centred_clock_over_a_busy_wallpaper(tmp_path):
+    """marlin:pantheon installer run 47546954639 (both boots): the picture shows
+    "Sat, Dec 5 17:59" in the top bar, but the whole strip read as noise over the
+    wallpaper's stars, so stage 6 reported a login screen. The fixture is the top
+    40 rows of that picture, which is all the reader looks at."""
+    import shutil
+
+    import ocr_fallback
+
+    src = Path(__file__).parent / "fixtures/installer-e2e/marlin-pantheon-desktop-6-topbar-strip.png"
+    assert src.exists()
+    if not (shutil.which("ffmpeg") and ocr_fallback.ocr_available()):
+        # The Unit Tests job installs both; the ratchet allows no new skips.
+        return
+    png = tmp_path / "shot.png"
+    png.write_bytes(src.read_bytes())
+    assert run_e2e.top_bar_clock(png) is True
+
+
 def test_qemu_gl_display_faults_are_found_in_its_log(tmp_path):
     """Run 46150465103 (bonito:niri, hosted): these lines came with every frozen picture."""
     log = tmp_path / "qemu-usb.log"
@@ -2177,7 +2198,10 @@ def test_recorder_encoder_pads_every_frame_to_one_size(tmp_path):
     [
         ("SELINUX=Enforcing\nAPPARMOR=absent\nAPPARMOR_PROFILES=0\nLSM=selinux", "selinux", "Enforcing"),
         ("SELINUX=Permissive\nAPPARMOR=absent", "selinux", "Permissive"),
-        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=42\nLSM=apparmor", "apparmor", "Enforcing"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=42\nAPPARMOR_ENFORCING=1\nLSM=apparmor", "apparmor", "Enforcing"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=2\nAPPARMOR_ENFORCING=0", "none", "none"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=2\nAPPARMOR_ENFORCING=", "none", "none"),
+        ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=2", "none", "none"),
         ("SELINUX=absent\nAPPARMOR=Y\nAPPARMOR_PROFILES=0", "apparmor", "Permissive"),
         ("SELINUX=absent\nAPPARMOR=absent", "none", "none"),
         ("", "none", "none"),
@@ -2227,3 +2251,24 @@ def test_to_png_keeps_a_screendump_that_is_already_png(tmp_path):
     png = tmp_path / "s.png"
     png.write_bytes(b"png")
     assert run_e2e.to_png(tmp_path / "s.ppm", png) == png
+
+
+def test_a_finished_lane_frees_its_target_disk_before_the_next_lane(tmp_path, monkeypatch):
+    """brussels:xfce run 47538228973: the CD-ROM lane's disk stayed, and the USB
+    install ran the runner out of disk."""
+    import types
+
+    work = tmp_path / "work"
+    seen = []
+
+    def lane(args, boot, shots, evidence):
+        seen.append((boot, sorted(p.name for p in work.glob("target-*.qcow2"))))
+        (work / f"target-{boot}.qcow2").write_text("installed system")
+        return 0
+
+    monkeypatch.setattr(run_e2e, "run_boot", lane)
+    args = types.SimpleNamespace(cell="brussels:xfce", work=str(work), dry_run=False, boot="both", offline=False)
+    assert run_e2e.run_cell(args) == 0
+    assert seen == [("cdrom", []), ("usb", [])]
+    assert not list(work.glob("target-*.qcow2"))
+    assert json.loads((work / "evidence" / "results.json").read_text())["boot"] == {"cdrom": 0, "usb": 0}

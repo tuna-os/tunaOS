@@ -52,15 +52,80 @@
 
       config = builtins.fromTOML (builtins.readFile ./tunaos.toml);
 
-      # The [[sibling_images]] record of Icefish in tunaos.toml.
-      record =
+      # The [[sibling_images]] record this flake builds: the in-tree sibling
+      # whose `path` is icefish/. Its id, image and branding are the brand,
+      # so a fork may rename it.
+      recordOf =
+        cfg:
         let
-          found = builtins.filter (s: s.id or null == "icefish") (config.sibling_images or [ ]);
+          found = builtins.filter (s: s.path or null == "icefish") (cfg.sibling_images or [ ]);
         in
         if builtins.length found == 1 then
           builtins.head found
         else
-          throw "tunaos.toml: expected one [[sibling_images]] entry with id = \"icefish\", found ${toString (builtins.length found)}";
+          throw "tunaos.toml: expected one [[sibling_images]] entry with path = \"icefish\", found ${toString (builtins.length found)}";
+      record = recordOf config;
+
+      # The brand, from tunaos.toml only: [project], [defaults.branding] and
+      # the record's id, image and `branding` row. Assets are files of this
+      # tree that the names select (system_files, as the other bases ship
+      # them). A fork rebrands by editing tunaos.toml and its assets.
+      brandOf =
+        cfg:
+        let
+          r = recordOf cfg;
+          p = cfg.project;
+          d = cfg.defaults.branding;
+          b = r.branding or { };
+          plymouth = b.plymouth or d.plymouth;
+          # The fork-supplied artwork, at the paths the other bases read
+          # (scripts/lib/tunaos_config.py check_drawn_artwork): <id>.jpg, else
+          # the generic wallpaper; the mark in pixmaps.
+          backgrounds = ./system_files/usr/share/backgrounds/tunaos;
+          wallpaper =
+            if builtins.pathExists (backgrounds + "/${r.id}.jpg") then
+              backgrounds + "/${r.id}.jpg"
+            else
+              backgrounds + "/tunaos-default.jpg";
+          file =
+            path:
+            lib.fileset.toSource {
+              root = builtins.dirOf path;
+              fileset = path;
+            }
+            + "/${builtins.baseNameOf path}";
+        in
+        {
+          inherit (r) id image;
+          # The display name of the image: its id with a capital letter.
+          name = lib.toUpper (builtins.substring 0 1 r.id) + builtins.substring 1 (-1) r.id;
+          # The image's owner, as image-info.json names the vendor.
+          vendor = builtins.elemAt (lib.splitString "/" r.image) 1;
+          projectName = p.name;
+          projectId = p.id;
+          cpeVendor = p.cpe_vendor;
+          website = p.website;
+          docsUrl = p.docs_url;
+          countmeEndpoint = p.countme_endpoint or "";
+          homeUrl = d.homepage;
+          documentationUrl = d.documentation;
+          supportUrl = d.support;
+          bugReportUrl = d.bug_report;
+          inherit plymouth;
+          accent = b.accent or null;
+          gnomeAccent = b.gnome_accent or null;
+          assets = {
+            plymouthTheme = lib.fileset.toSource {
+              root = ./system_files/usr/share/plymouth/themes + "/${plymouth}";
+              fileset = ./system_files/usr/share/plymouth/themes + "/${plymouth}";
+            };
+            wallpaper = file wallpaper;
+            logo = file ./system_files/usr/share/pixmaps/tunaos.svg;
+            # Generated from tunaos.toml (`just check` holds it to the file).
+            identityEnv = file ./build_scripts/lib/identity.env;
+          };
+        };
+      brand = brandOf config;
 
       # The installer pins are tunaOS's own, read from this tree:
       # [installer_medium] fisherman_ref and the gnome-setup PIN.
@@ -168,22 +233,60 @@
       # host's mount namespace, where /nix/store does not exist. The config
       # is not part of the file system tree, so the composefs digest sealed
       # into the UKI does not change.
-      publishedImage =
-        flavor:
+      publishedImage = flavor: imageOf flavor self.nixosConfigurations.${flavor};
+      imageOf =
+        name: system:
         let
-          cfg = self.nixosConfigurations.${flavor}.config;
+          cfg = system.config;
           top = cfg.system.build.toplevel;
         in
-        pkgs.runCommand "icefish-${flavor}-oci" { nativeBuildInputs = [ pkgs.umoci ]; } ''
+        pkgs.runCommand "${brand.id}-${name}-oci" { nativeBuildInputs = [ pkgs.umoci ]; } ''
           cp -r --no-preserve=mode ${cfg.system.build.bootcImage} $out
           umoci config --image $out:latest \
             --config.env "PATH=${top}/sw/bin:${top}/sw/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin" \
-            --config.env HOME=/root
+            --config.env HOME=/root \
+            --config.label ${lib.escapeShellArg "org.opencontainers.image.title=${brand.name}"} \
+            --config.label ${lib.escapeShellArg "org.opencontainers.image.vendor=${brand.projectName}"} \
+            --config.label ${lib.escapeShellArg "org.opencontainers.image.url=${brand.website}"} \
+            --config.label ${lib.escapeShellArg "org.opencontainers.image.documentation=${brand.docsUrl}"} \
+            --config.label ${lib.escapeShellArg "org.opencontainers.image.description=${record.description}"}
           umoci gc --layout $out
         '';
 
-      mkSystem =
-        flavor:
+      # The boot-loop arms (#5488): the base image, changed by a module, and
+      # booted many times by tests/boot-loop.nix. Not published.
+      #   plain      the base image as CI publishes it.
+      #   unpatched  plain with nixpkgs' plymouth, without
+      #              patches/plymouth-nonblocking-input-read.patch.
+      #   debug      plain with sysrq and every kernel message on the
+      #              console, for task dumps of a stall.
+      bootLoopArms = {
+        plain = { };
+        unpatched =
+          { config, lib, ... }:
+          {
+            boot.plymouth.package = lib.mkForce (
+              pkgs.plymouth.override { systemd = config.boot.initrd.systemd.package; }
+            );
+          };
+        debug = {
+          boot.kernelParams = [
+            "sysrq_always_enabled"
+            # NixOS adds its own loglevel=4 (boot.consoleLogLevel), which can
+            # win over a loglevel= here and hid the sysrq dumps (run
+            # 47509716712).
+            "ignore_loglevel"
+            "printk.devkmsg=on"
+          ];
+        };
+      };
+      bootLoopImage =
+        arm:
+        imageOf "base-loop-${arm}" ((mkSystem "base").extendModules { modules = [ bootLoopArms.${arm} ]; });
+
+      mkSystem = mkSystemWith brand;
+      mkSystemWith =
+        brand: flavor:
         lib.nixosSystem {
           modules = [
             bootcModule
@@ -192,10 +295,11 @@
             {
               nixpkgs.hostPlatform = system;
               icefish.flavor = flavor;
+              icefish.brand = brand;
               # The installer medium's payload, for desktops whose frontend
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
-              icefish.medium.tunaos = tunaos;
+              icefish.medium.source = tunaos;
             }
           ]
           ++ flavors.${flavor}.modules;
@@ -249,6 +353,7 @@
                 flavor = name;
                 flavorModules = f.modules;
                 inherit (f) session;
+                inherit brand;
               }
             )
           )
@@ -262,10 +367,71 @@
                 # The exact image CI pushes.
                 image = publishedImage name;
                 expectText = f.expect;
+                inherit brand;
               }
             )
           )
         ) flavors
+        # boot-loop-<arm>: the base image of that arm, installed once and
+        # booted many times; counts the switch-root stalls of #5488.
+        // lib.mapAttrs' (
+          arm: _:
+          lib.nameValuePair "boot-loop-${arm}" (
+            pkgs.testers.runNixOSTest (
+              import "${ice}/tests/boot-loop.nix" {
+                inherit arm brand;
+                image = bootLoopImage arm;
+              }
+            )
+          )
+        ) bootLoopArms
+        // {
+          # A fork rebrands by editing tunaos.toml only: evaluate the base
+          # system with another project and image name, and check that
+          # os-release, the hostname, image-info.json and the first-boot
+          # greeting follow. Evaluation only; nothing is built.
+          brand-follows-config =
+            let
+              acmeConfig = lib.recursiveUpdate config {
+                project = {
+                  name = "Acme OS";
+                  id = "acmeos";
+                  website = "https://acme.example";
+                  docs_url = "https://acme.example/docs";
+                };
+                defaults.branding.homepage = "https://acme.example/home";
+              };
+              acmeRecord = record // {
+                id = "frostfish";
+                image = "registry.example/acme/frostfish";
+              };
+              acmeBrand = brandOf (
+                acmeConfig
+                // {
+                  sibling_images = map (s: if s.path or null == "icefish" then acmeRecord else s) config.sibling_images;
+                }
+              );
+              sys = (mkSystemWith acmeBrand "base").config;
+              osRelease = sys.environment.etc."os-release".text;
+              imageInfo = builtins.fromJSON sys.environment.etc."ublue-os/image-info.json".text;
+              has = needle: lib.hasInfix needle osRelease;
+              checks = {
+                "NAME" = has "NAME=\"Frostfish\"" || has "NAME=Frostfish";
+                "VENDOR_NAME" = has "Acme OS";
+                "identity file" = sys.environment.etc ? "acmeos/identity-config.env";
+                "VARIANT_ID" = has "VARIANT_ID=frostfish" || has "VARIANT_ID=\"frostfish\"";
+                "HOME_URL" = has "https://acme.example/home";
+                "hostname" = sys.networking.hostName == "frostfish";
+                "image-ref" = imageInfo.image-ref == "ostree-image-signed:docker://registry.example/acme/frostfish";
+                "image-vendor" = imageInfo.image-vendor == "acme";
+                "first-boot greeting" = lib.hasInfix "Frostfish" sys.systemd.services."frostfish-firstboot".script;
+              };
+              failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);
+            in
+            assert lib.assertMsg (failed == [ ])
+              "brand-follows-config: ${lib.concatStringsSep ", " failed} did not follow tunaos.toml:\n${osRelease}";
+            pkgs.runCommand "brand-follows-config" { } "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
+        }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
           niri-install-boot-gl = pkgs.testers.runNixOSTest (
@@ -274,6 +440,7 @@
               flavor = "niri";
               flavorModules = flavors.niri.modules;
               inherit (flavors.niri) session;
+              inherit brand;
               gl = true;
             }
           );

@@ -1,4 +1,4 @@
-# Snapper (tunaOS#5317): the Ubuntu Core Desktop snaps as a bootc composefs
+# Snapper (#5317): the Ubuntu Core Desktop snaps as a bootc composefs
 # image. Built by snapper/ci.sh from .github/workflows/build-snapper.yml.
 #
 # Inputs, prepared by the workflow:
@@ -10,7 +10,7 @@
 #                                     gadget connections list
 #
 # Stages:
-#   tools      ubuntu:resolute with dracut, systemd-boot and the tunaOS bootc
+#   tools      ubuntu:resolute with dracut, systemd-boot and the project's bootc
 #              toolchain (the one grouper uses). Also the installer: bootc
 #              install runs from it with --source-imgref.
 #   initramfs  the kernel snap's modules + a dracut initramfs with the bootc
@@ -30,7 +30,7 @@ RUN apt-get update -y && \
     apt-get install -y --no-install-recommends \
         ca-certificates curl tar gzip zstd cpio binutils kmod \
         dracut dracut-core systemd systemd-boot systemd-boot-efi udev \
-        skopeo e2fsprogs dosfstools fdisk util-linux libostree-1-1 && \
+        skopeo podman conmon crun netavark aardvark-dns python3 e2fsprogs dosfstools fdisk util-linux libostree-1-1 && \
     curl -fsSL "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz" -o /tmp/oras.tgz && \
     echo "${ORAS_SHA256}  /tmp/oras.tgz" | sha256sum -c - && \
     tar -xzf /tmp/oras.tgz -C /usr/local/bin oras && rm -f /tmp/oras.tgz && \
@@ -47,6 +47,13 @@ COPY snapper/rootfs/usr/lib/ostree/prepare-root.conf /usr/lib/ostree/prepare-roo
 
 FROM tools AS initramfs
 COPY --from=kernel / /kernel/
+# The installer medium's initrd pieces (installer-medium/live, the
+# 90medium-install hook slot): the tmpfs overlay of a `tunaos.live` boot and
+# the CD partition scan. Dormant without that karg. Snapper's image has no
+# dracut, so they go into the initramfs here (Containerfile.live rebuilds it
+# in the image instead).
+COPY installer-medium/live/usr/ /usr/
+COPY installer-medium/hooks/initrd-90medium-install/ /usr/lib/dracut/modules.d/90medium-install/
 COPY snapper/extract-kernel.sh /usr/local/bin/extract-kernel.sh
 RUN /usr/local/bin/extract-kernel.sh /kernel /out
 
@@ -54,6 +61,17 @@ FROM tools AS payload
 COPY snapper/payload.sh /usr/local/bin/payload.sh
 RUN --mount=type=bind,from=localhost/snapper-base:build,source=/,target=/target \
     /usr/local/bin/payload.sh /target /payload
+
+# The installer medium's live payload (fishermand, the frontend and the
+# libraries the base lacks), built on Ubuntu 26.04 like the base itself.
+FROM ${RESOLUTE} AS medium-payload
+ARG DESKTOP=gnome
+ARG FISHERMAN_REPO
+ARG FISHERMAN_REF
+COPY installer-medium/ /src/installer-medium/
+COPY snapper/medium-payload.sh /usr/local/bin/medium-payload.sh
+RUN --mount=type=bind,from=localhost/snapper-base:build,source=/,target=/target \
+    /usr/local/bin/medium-payload.sh "${DESKTOP}" "${FISHERMAN_REPO}" "${FISHERMAN_REF}" /stage
 
 FROM ${BASE} AS snapper
 ARG DESKTOP=gnome
@@ -65,8 +83,16 @@ RUN rm -rf /usr/lib/modules /usr/lib/firmware /lib/modules /lib/firmware && \
 COPY --from=initramfs /out/usr/lib/modules/ /usr/lib/modules/
 COPY --from=initramfs /out/usr/lib/firmware/ /usr/lib/firmware/
 COPY --from=payload /payload/ /
+COPY --from=medium-payload /stage/ /
 COPY --from=seed / /
 COPY snapper/rootfs/ /
+# The installer medium's live units (all ConditionKernelCommandLine=tunaos.live)
+# and its install hooks, as Containerfile.live adds them.
+COPY installer-medium/live/usr/ /usr/
+COPY installer-medium/hooks/medium-install-post /usr/libexec/medium-install-post
+COPY installer-medium/hooks/medium-install-post@.service /usr/lib/systemd/system/medium-install-post@.service
+COPY installer-medium/hooks/post_finish.py /usr/libexec/medium-post-finish.py
+COPY installer-medium/hooks/post.d/ /usr/libexec/medium-install-post.d/
 COPY snapper/bootcify.sh /tmp/bootcify.sh
 RUN DESKTOP="${DESKTOP}" VARIANT="${VARIANT}" /bin/sh /tmp/bootcify.sh && rm -f /tmp/bootcify.sh
 LABEL containers.bootc=1

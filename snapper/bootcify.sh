@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs inside the core26-desktop base (POSIX sh: the base may not have bash).
-# Turns the Core base into the Snapper bootc composefs root (tunaOS#5317).
+# Turns the Core base into the Snapper bootc composefs root (#5317).
 # DESKTOP=gnome|kde, VARIANT=gate|release (see snapper/ci.sh).
 set -eux
 OS_ID=ubuntu
@@ -22,9 +22,17 @@ sed -i \
 	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Snapper 26 (${DESKTOP})\"/" \
 	-e "s/^ID=.*/ID=${OS_ID}/" \
 	-e "s/^VARIANT_ID=.*/VARIANT_ID=${DESKTOP}/" \
-	-e "s|^HOME_URL=.*|HOME_URL=\"https://github.com/tuna-os/tunaOS/issues/5317\"|" \
 	"$osr"
 grep -q '^ID_LIKE=' "$osr" || echo 'ID_LIKE=debian' >>"$osr"
+# VENDOR_NAME, the URLs and the accent colour: generated from the config by
+# snapper/branding.py (seed context, /usr/share/snapper/os-release.env).
+if [ -f /usr/share/snapper/os-release.env ]; then
+	while IFS='=' read -r key value; do
+		[ -n "$key" ] || continue
+		sed -i "/^${key}=/d" "$osr"
+		echo "${key}=${value}" >>"$osr"
+	done </usr/share/snapper/os-release.env
+fi
 grep -q '^VARIANT_ID=' "$osr" || echo "VARIANT_ID=${DESKTOP}" >>"$osr"
 cat "$osr"
 
@@ -163,14 +171,48 @@ for dm in gdm sddm display-manager; do
 done
 [ -f /usr/share/snapper/connections.txt ] && wc -l /usr/share/snapper/connections.txt
 
+# ── KDE accent ───────────────────────────────────────────────────────────────
+# Plasma reads /etc/xdg/kdeglobals through XDG_CONFIG_DIRS; the accent comes
+# from the config (snapper/branding.py).
+if [ "$DESKTOP" = kde ] && [ -f /usr/share/snapper/kdeglobals ]; then
+	mkdir -p /etc/xdg
+	if [ -f /etc/xdg/kdeglobals ] && grep -q '^\[General\]' /etc/xdg/kdeglobals; then
+		sed -i '/^AccentColor=/d' /etc/xdg/kdeglobals
+		sed -i "/^\[General\]/a $(sed -n 's/^AccentColor=/AccentColor=/p' /usr/share/snapper/kdeglobals)" /etc/xdg/kdeglobals
+	else
+		cat /usr/share/snapper/kdeglobals >>/etc/xdg/kdeglobals
+	fi
+	cat /etc/xdg/kdeglobals
+fi
+
 # ── Gate account and serial report ───────────────────────────────────────────
 # Upstream build.sh --user gate --autologin put `gate` in extrausers for the
 # gate image. The release image has no account and no serial report.
 grep -h '^gate:' /etc/passwd /var/lib/extrausers/passwd 2>/dev/null || true
 grep -i -E 'autologin|initialsetup' /etc/gdm3/custom.conf 2>/dev/null || true
 if [ "$VARIANT" = gate ]; then
+	# SDDM reads /etc/sddm.conf after /etc/sddm.conf.d, so the gate account's
+	# autologin there beat the medium's live account (run 47183195107: the
+	# live boot logged in `gate`). It moves to the first drop-in, which the
+	# medium's drop-in overrides, as on an image without a gate account.
+	sddm_conf="$(readlink -f /etc/sddm.conf 2>/dev/null || true)"
+	if [ -n "$sddm_conf" ] && [ -f "$sddm_conf" ] && grep -q '^\[Autologin\]' "$sddm_conf"; then
+		mkdir -p /etc/sddm.conf.d
+		awk '/^\[/{in_al=($0=="[Autologin]")} in_al' "$sddm_conf" >/etc/sddm.conf.d/00-snapper-gate.conf
+		awk '/^\[/{in_al=($0=="[Autologin]")} !in_al' "$sddm_conf" >"$sddm_conf.new"
+		mv "$sddm_conf.new" "$sddm_conf"
+		cat /etc/sddm.conf.d/00-snapper-gate.conf
+	fi
 	mkdir -p /etc/systemd/system/timers.target.wants
 	ln -sf /usr/lib/systemd/system/snapper-report.timer /etc/systemd/system/timers.target.wants/snapper-report.timer
+	# The lifecycle test (snapper/ci.sh lifecycle) drives the VM over SSH
+	# as `gate` and pulls the next image from a plain-HTTP registry on the
+	# runner (10.0.2.2 from inside QEMU user networking).
+	mkdir -p /etc/sudoers.d /etc/containers/registries.conf.d
+	echo 'gate ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/90-snapper-gate
+	chmod 0440 /etc/sudoers.d/90-snapper-gate
+	printf '[[registry]]\nlocation = "10.0.2.2:5000"\ninsecure = true\n' \
+		>/etc/containers/registries.conf.d/90-snapper-lifecycle.conf
 else
 	rm -f /usr/libexec/snapper-report /usr/lib/systemd/system/snapper-report.service \
 		/usr/lib/systemd/system/snapper-report.timer
@@ -180,12 +222,105 @@ else
 	fi
 fi
 
+# ── Installer medium (dormant) ───────────────────────────────────────────────
+# The live units of installer-medium/live (Containerfile COPY), enabled as
+# Containerfile.live enables them. Each one has
+# ConditionKernelCommandLine=tunaos.live, so an installed system runs none.
+chmod 0755 /usr/libexec/medium-live-setup /usr/libexec/medium-install-post /usr/libexec/medium-install-post.d/* \
+	/usr/libexec/medium-fishermand /usr/libexec/medium-live-gdm-session /usr/libexec/medium-live-session-focus
+# The four installer-daemon sockets too: without them fishermand never ran and
+# gnome-setup found no disks ("Failed to fetch candidate devices ... No such
+# file or directory", run 47550213906).
+for pair in medium-live-setup.service:graphical.target medium-live-session-focus.service:graphical.target \
+	medium-e2e-ssh.service:multi-user.target fishermand-sysinstall.socket:sockets.target \
+	fishermand-cryptenroll.socket:sockets.target fishermand-shutdown.socket:sockets.target \
+	fishermand-fisherman.socket:sockets.target; do
+	test -f "/usr/lib/systemd/system/${pair%%:*}"
+	mkdir -p "/usr/lib/systemd/system/${pair##*:}.wants"
+	ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"
+done
+test -x /usr/libexec/fishermand
+# medium-live-setup gives the live account /var/home/liveuser, the path of
+# an ostree root. snapd runs snaps only for homes under /home (or its
+# `homedirs`), so the live session never started (run 47182837474: "GdmDisplay:
+# Session never registered"). On Snapper /home is /var/home bound over a real
+# directory, so the same home is /home/liveuser; a live-setup hook says so.
+# (homedirs=/var/home does not work: snap-confine cannot create /var/home in
+# the base snap, run 47193325313.)
+mkdir -p /usr/lib/medium-live/live-setup.d
+printf '#!/bin/sh\n# Snapper: the live account home under /home (see snapper/bootcify.sh).\nusermod -d "/home/$1" "$1"\n' \
+	>/usr/lib/medium-live/live-setup.d/05-snapper-home
+chmod 0755 /usr/lib/medium-live/live-setup.d/05-snapper-home
+# The desktop of this image, which medium-live-gdm-session reads (a medium's
+# install-frontend.sh writes it on the other variants; run 47166043957:
+# "No such file or directory: '/usr/lib/medium-live/desktop'").
+mkdir -p /usr/lib/medium-live
+printf '%s\n' "$DESKTOP" >/usr/lib/medium-live/desktop
+grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/system/medium-live-setup.service
+command -v python3
+command -v bootctl
+# The frontend's GTK data (medium payload): compiled schemas and loader caches.
+if command -v glib-compile-schemas >/dev/null; then
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib glib-compile-schemas /usr/share/glib-2.0/schemas
+fi
+q=/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders
+if [ -x "$q" ]; then
+	mkdir -p /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib "$q" --update-cache || echo "pixbuf loader cache not updated" >&2
+fi
+# The GNOME frontend's live-settings hook compiles a dconf database with the
+# host dconf. On Snapper /usr/bin/dconf runs from a content snap and is not
+# available to a system unit (run 47207388589: "content executable is
+# unavailable: /snap/gnome-desktop-runtime/current/usr/bin/dconf"), and the
+# confined session reads its own dconf database anyway. The hook keeps its
+# first effect, the gnome-initial-setup stamp, and no longer fails the setup.
+if [ -f /usr/lib/medium-live/live-setup.d/40-gnome-live-settings ]; then
+	cat >/usr/lib/medium-live/live-setup.d/40-gnome-live-settings <<'HOOK'
+#!/bin/sh
+# Snapper version (see snapper/bootcify.sh): no host dconf in a snap session.
+user="$1"
+home="$(getent passwd "$user" | cut -d: -f6)"
+group="$(id -gn "$user")"
+install -d -m 0700 -o "$user" -g "$group" "$home/.config"
+printf 'yes\n' >"$home/.config/gnome-initial-setup-done"
+chown "$user:$group" "$home/.config/gnome-initial-setup-done"
+echo "40-gnome-live-settings (snapper): gnome-initial-setup-done written; GNOME session defaults kept"
+HOOK
+	chmod 0755 /usr/lib/medium-live/live-setup.d/40-gnome-live-settings
+fi
+if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
+	grep -q 'ConditionKernelCommandLine=tunaos.live' /usr/lib/systemd/user/snapper-live-installer.service
+	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib ldd /usr/bin/gnome-setup >/tmp/gnome-setup.ldd 2>&1 || true
+	if grep -q 'not found' /tmp/gnome-setup.ldd; then
+		cat /tmp/gnome-setup.ldd
+		echo "gnome-setup: libraries missing from the image" >&2
+		exit 1
+	fi
+	ls -la /usr/libexec/fishermand
+	# The e2e's guest AT-SPI script imports Atspi with this environment.
+	env $(cat /usr/share/medium-live/guest-python.env) python3 -c \
+		'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi; print("guest python: Atspi typelib loads")'
+fi
+
 # ── Units ────────────────────────────────────────────────────────────────────
 mkdir -p /etc/systemd/system/local-fs.target.wants /etc/systemd/system/timers.target.wants
 ln -sf /usr/lib/systemd/system/snap.mount /etc/systemd/system/local-fs.target.wants/snap.mount
 ln -sf '/usr/lib/systemd/system/usr-share-polkit\x2d1-actions.mount' '/etc/systemd/system/local-fs.target.wants/usr-share-polkit\x2d1-actions.mount'
 ls -la /etc/systemd/system/display-manager.service /usr/lib/systemd/system/display-manager.service 2>&1 || true
 find /usr/lib/systemd/system -maxdepth 1 \( -name '*core*' -o -name '*writable*' -o -name '*seed*' -o -name 'gdm*' -o -name 'sddm*' \) | sort
+
+# bootc reads the container signature policy before it pulls an update.
+# The base has none; this is the default policy of containers-common.
+if [ ! -e /etc/containers/policy.json ]; then
+	mkdir -p /etc/containers
+	printf '{\n  "default": [{"type": "insecureAcceptAnything"}],\n  "transports": {"docker-daemon": {"": [{"type": "insecureAcceptAnything"}]}}\n}\n' \
+		>/etc/containers/policy.json
+fi
+# The generation the lifecycle test reads: "base" here; the next image of
+# the test writes "next".
+mkdir -p /usr/share/snapper
+echo base >/usr/share/snapper/generation
+ls -la /usr/lib/systemd/system/ssh* /etc/systemd/system/*/ssh* 2>&1 | head -10 || true
 
 rm -f /etc/machine-id
 : >/etc/machine-id

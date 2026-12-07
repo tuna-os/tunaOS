@@ -15,6 +15,8 @@
 {
   flavor,
   image,
+  # flake.nix brandOf: the names the image must carry (from tunaos.toml).
+  brand,
   # Regex the screen must show once the image is up (greeter or login).
   expectText,
 }:
@@ -23,7 +25,7 @@ let
   ovmf = pkgs.OVMF.fd;
 in
 {
-  name = "icefish-${flavor}-published-boot";
+  name = "${brand.id}-${flavor}-published-boot";
   enableOCR = true;
 
   nodes.installer =
@@ -49,13 +51,13 @@ in
     # build-to-disk.sh and the usual bootc recipe run it: `bootc` by name,
     # no PATH or HOME given. The image's OCI config has to carry both.
     installer.succeed(
-      "skopeo copy --quiet oci:${image}:latest containers-storage:ghcr.io/tuna-os/icefish:${flavor} >&2",
+      "skopeo copy --quiet oci:${image}:latest containers-storage:${brand.image}:${flavor} >&2",
       timeout=1800,
     )
     installer.succeed(
       "podman run --rm --privileged --pid=host -v /dev:/dev"
       " --security-opt label=type:unconfined_t"
-      " ghcr.io/tuna-os/icefish:${flavor}"
+      " ${brand.image}:${flavor}"
       " bootc install to-disk --composefs-backend --filesystem ext4 --bootloader systemd"
       " --generic-image --wipe /dev/vdb >&2",
       timeout=1800,
@@ -89,7 +91,7 @@ in
         # root; emergency mode (the missing-virtio failure) prints neither.
         # The login prompt itself has no newline, and the driver reads the
         # console by line, so match the banner line above it.
-        target.wait_for_console_text(r"Welcome to Icefish .* - ttyS0", timeout=900)
+        target.wait_for_console_text(r"Welcome to ${lib.escapeRegex brand.name} .* - ttyS0", timeout=900)
 
       with subtest("First boot asks for an account on screen and creates it"):
         try:
@@ -100,9 +102,9 @@ in
         target.screenshot("published-${flavor}-firstboot")
         target.send_chars("tester\n")
         time.sleep(2)
-        target.send_chars("Icefish-pw-1\n")
+        target.send_chars("Tester-pw-1\n")
         time.sleep(2)
-        target.send_chars("Icefish-pw-1\n")
+        target.send_chars("Tester-pw-1\n")
 
       with subtest("The new account logs in and is an administrator"):
         # Log in on the serial getty with the account just made.
@@ -110,14 +112,14 @@ in
         time.sleep(3)
         target.send_console("tester\n")
         time.sleep(3)
-        target.send_console("Icefish-pw-1\n")
+        target.send_console("Tester-pw-1\n")
         time.sleep(5)
         # The marker is computed in the guest, so the echoed command line
         # cannot match: it prints only if the shell runs as tester in wheel.
         target.send_console(
           "[ \"$(id -un)\" = tester ] && id -nG | tr ' ' '\\n' | grep -qx wheel"
-          " && echo ICEFISH-ADMIN-$((40 + 2))\n")
-        target.wait_for_console_text(r"ICEFISH-ADMIN-42", timeout=120)
+          " && echo TESTER-ADMIN-$((40 + 2))\n")
+        target.wait_for_console_text(r"TESTER-ADMIN-42", timeout=120)
 
       if "${flavor}" != "base":
         with subtest("Published ${flavor} image shows its greeter"):

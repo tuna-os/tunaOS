@@ -13,29 +13,63 @@
 
 let
   cfg = config.icefish;
+  # Every name, URL and asset of the brand. flake.nix fills it from
+  # tunaos.toml ([project], [defaults.branding] and the sibling record), so a
+  # fork rebrands by editing that file only.
+  brand = cfg.brand;
   remora = pkgs.callPackage ../pkgs/remora.nix { };
   uupd = pkgs.callPackage ../pkgs/uupd.nix { };
 
   imageInfo = builtins.toJSON {
-    image-name = "icefish";
+    image-name = brand.id;
     image-flavor = cfg.flavor;
-    image-vendor = "tuna-os";
-    image-ref = "ostree-image-signed:docker://ghcr.io/tuna-os/icefish";
+    image-vendor = brand.vendor;
+    image-ref = "ostree-image-signed:docker://${brand.image}";
     image-tag = cfg.flavor;
     base-image-name = "nixos";
   };
+
+  # The boot splash of the brand: a theme directory of tunaOS system_files.
+  # Its .plymouth file names /usr/share/plymouth/themes; NixOS keeps themes
+  # in /etc/plymouth/themes, on the root and in the initrd.
+  plymouthTheme = pkgs.runCommand "plymouth-theme-${brand.plymouth}" { } ''
+    mkdir -p $out/share/plymouth/themes
+    cp -r ${brand.assets.plymouthTheme} $out/share/plymouth/themes/${brand.plymouth}
+    chmod -R u+w $out
+    sed -i 's,/usr/share/plymouth/themes,/etc/plymouth/themes,g' \
+      $out/share/plymouth/themes/${brand.plymouth}/*.plymouth \
+      $out/share/plymouth/themes/${brand.plymouth}/*.script
+  '';
+
+  # The wallpaper and the logo, at the paths the other bases use.
+  brandAssets = pkgs.runCommand "${brand.projectId}-brand-assets" { } ''
+    install -Dm0644 ${brand.assets.wallpaper} $out/share/backgrounds/${brand.projectId}/${brand.id}.jpg
+    install -Dm0644 ${brand.assets.logo} $out/share/pixmaps/${brand.projectId}.svg
+    install -Dm0644 ${brand.assets.logo} $out/share/icons/hicolor/scalable/apps/${brand.projectId}.svg
+  '';
+  wallpaperUri = "file://${brandAssets}/share/backgrounds/${brand.projectId}/${brand.id}.jpg";
 in
 {
   options.icefish.flavor = lib.mkOption {
     type = lib.types.str;
     default = "base";
-    description = "Icefish flavor this system is built as (base, gnome, kde, ...).";
+    description = "Flavor this system is built as (base, gnome, kde, ...).";
+  };
+
+  options.icefish.brand = lib.mkOption {
+    type = lib.types.attrs;
+    description = ''
+      The brand, from tunaos.toml (flake.nix `brandOf`): name and id of the
+      image, project name, id, URLs and usage-report endpoint, the image
+      reference, accent colours, the plymouth theme, and the asset paths
+      (plymouthTheme, wallpaper, logo, identityEnv).
+    '';
   };
 
   config = {
     # ── bootc: sealed composefs image, updated only by bootc/uupd ────────────
     boot.bootc.enable = true;
-    system.image.id = "icefish";
+    system.image.id = brand.id;
     system.image.version = "0.1.0";
     nix.enable = false;
     system.switch.enable = false;
@@ -65,7 +99,7 @@ in
     #
     # The machine ID lives in /var for the same reason: nixos-bootc's default
     # is an empty /etc/machine-id, which gives a new ID on every boot.
-    boot.initrd.systemd.services.icefish-state-layout = {
+    boot.initrd.systemd.services."${brand.id}-state-layout" = {
       description = "Link persistent paths of the transient root into /var";
       after = [ "bootc-root-setup.service" ];
       requires = [ "bootc-root-setup.service" ];
@@ -97,7 +131,7 @@ in
         link mnt var/mnt var/mnt
         chmod 0700 "$r/var/roothome"
 
-        id="$r/var/lib/icefish/machine-id"
+        id="$r/var/lib/${brand.id}/machine-id"
         if [ ! -s "$id" ]; then
           mkdir -p "''${id%/*}"
           tr -d '-' < /proc/sys/kernel/random/uuid > "$id.tmp"
@@ -106,7 +140,7 @@ in
       '';
     };
     environment.etc.machine-id = lib.mkForce {
-      source = "/var/lib/icefish/machine-id";
+      source = "/var/lib/${brand.id}/machine-id";
       mode = "symlink";
     };
 
@@ -119,8 +153,8 @@ in
     # (in wheel, so it can use sudo) before the display manager starts.
     # Below mkDefault: the NixOS test framework sets the node name with
     # mkDefault, and anyone's own flake should win too.
-    networking.hostName = lib.mkOverride 1100 "icefish";
-    systemd.services.icefish-firstboot = {
+    networking.hostName = lib.mkOverride 1100 brand.id;
+    systemd.services."${brand.id}-firstboot" = {
       description = "Create the first user account";
       wantedBy = [ "multi-user.target" ];
       before = [
@@ -131,7 +165,7 @@ in
         "systemd-user-sessions.service"
         "userborn.service"
       ];
-      unitConfig.ConditionPathExists = "!/var/lib/icefish/firstboot-done";
+      unitConfig.ConditionPathExists = "!/var/lib/${brand.id}/firstboot-done";
       path = with pkgs; [
         shadow
         coreutils
@@ -153,8 +187,8 @@ in
         ExecStartPre = "-${config.boot.plymouth.package}/bin/plymouth quit";
       };
       script = ''
-        done=/var/lib/icefish/firstboot-done
-        mkdir -p /var/lib/icefish
+        done=/var/lib/${brand.id}/firstboot-done
+        mkdir -p /var/lib/${brand.id}
         if awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' /etc/passwd; then
           touch "$done"
           exit 0
@@ -163,7 +197,7 @@ in
         # Clear the screen. (clear(1) is ncurses, not on this unit's path:
         # under set -e the missing command ended the unit before the prompt.)
         printf '\033[H\033[2J'
-        printf '\n  Welcome to Icefish.\n\n  Create your account. It can use sudo.\n\n'
+        printf '\n  Welcome to %s.\n\n  Create your account. It can use sudo.\n\n' ${lib.escapeShellArg brand.name}
         while :; do
           read -r -p "  Username: " user
           case "$user" in
@@ -189,22 +223,66 @@ in
     };
 
     # ── Branding (90-image-info.sh equivalent) ───────────────────────────────
-    # ID stays "nixos", as other tunaOS bases keep their upstream ID; the fish
-    # name goes in NAME and VARIANT_ID.
+    # ID stays "nixos", as other bases keep their upstream ID; the image's
+    # name goes in NAME and VARIANT_ID, and the project's in the vendor and
+    # URL fields, as 90-image-info.sh writes them.
     system.nixos = {
-      distroName = "Icefish";
-      vendorId = "tuna-os";
-      vendorName = "TunaOS";
-      variant_id = "icefish";
+      distroName = brand.name;
+      vendorId = brand.projectId;
+      vendorName = brand.projectName;
+      variant_id = brand.id;
       variantName = cfg.flavor;
+      extraOSReleaseArgs = {
+        HOME_URL = brand.homeUrl;
+        DOCUMENTATION_URL = brand.documentationUrl;
+        SUPPORT_URL = brand.supportUrl;
+        BUG_REPORT_URL = brand.bugReportUrl;
+        LOGO = brand.projectId;
+        CPE_NAME = "cpe:/o:${brand.cpeVendor}:${brand.id}-${brand.projectId}";
+      };
     };
     environment.etc."ublue-os/image-info.json".text = imageInfo;
-    # Other bases ship this under /usr/share. The image's /usr is nearly
-    # empty on NixOS, so expose it there from /etc on the transient root.
+    # The identity adapter of the other bases (build_scripts/lib/identity.env,
+    # generated from tunaos.toml): project name and id, URLs, and the
+    # usage-report endpoint, at the same path.
+    environment.etc."${brand.projectId}/identity-config.env".source = brand.assets.identityEnv;
+    # Other bases ship these under /usr/share. The image's /usr is nearly
+    # empty on NixOS, so expose them there from /etc on the transient root.
     systemd.tmpfiles.rules = [
       "d /usr/share 0755 root root -"
       "L+ /usr/share/ublue-os - - - - /etc/ublue-os"
+      "L+ /usr/share/${brand.projectId} - - - - /etc/${brand.projectId}"
     ];
+
+    # plymouthd reads tty input with a blocking read() after a poll. systemd
+    # reads or flushes the same tty when it queries the console size after
+    # switch-root, so the read could wait for a key press. While it waited,
+    # plymouthd stopped draining /dev/console (it holds it with TIOCCONS),
+    # PID 1 blocked in redirected_tty_write and the boot stopped, about one
+    # boot in 40 in CI (tunaOS#5488; sysrq-t in run 47514549526). The patch
+    # makes that read non-blocking. The default package, patched.
+    boot.plymouth.package =
+      (pkgs.plymouth.override { systemd = config.boot.initrd.systemd.package; }).overrideAttrs
+        (old: {
+          patches = (old.patches or [ ]) ++ [ ../patches/plymouth-nonblocking-input-read.patch ];
+        });
+    boot.plymouth.themePackages = [ plymouthTheme ];
+    boot.plymouth.theme = brand.plymouth;
+
+    # GNOME reads these where it runs; other desktops ignore them.
+    services.desktopManager.gnome.extraGSettingsOverrides = ''
+      [org.gnome.desktop.background]
+      picture-uri='${wallpaperUri}'
+      picture-uri-dark='${wallpaperUri}'
+
+      [org.gnome.desktop.screensaver]
+      picture-uri='${wallpaperUri}'
+      ${lib.optionalString (brand.gnomeAccent != null) ''
+
+        [org.gnome.desktop.interface]
+        accent-color='${brand.gnomeAccent}'
+      ''}
+    '';
 
     # A distribution image boots on hardware nobody listed: carry the broad
     # initrd driver set NixOS uses for its own installer images. Without it
@@ -251,6 +329,7 @@ in
     programs.nix-ld.enable = true;
 
     environment.systemPackages = with pkgs; [
+      brandAssets
       remora
       uupd
       distrobox
@@ -276,14 +355,14 @@ in
     systemd.timers.uupd.wantedBy = [ "timers.target" ];
 
     # remora's build-time stamp, as install-remora.sh writes it.
-    environment.etc."tunaos/experience-contracts/remora".text = ''
+    environment.etc."${brand.projectId}/experience-contracts/remora".text = ''
       version=${remora.version}
       validated_at_build=true
     '';
 
     # The shared tunaOS runtime contract, shipped unchanged so each desktop's
     # test measures how much of it holds on a non-FHS base.
-    environment.etc."tunaos/verify-desktop-experience".source =
+    environment.etc."${brand.projectId}/verify-desktop-experience".source =
       ../vendor/verify-desktop-experience.sh;
 
     system.stateVersion = "26.05";

@@ -1,7 +1,7 @@
 #!/bin/bash
 # ci.sh STAGE — the stages of .github/workflows/build-snapper.yml.
-# Snapper: the Ubuntu Core Desktop snaps as a TunaOS bootc composefs image
-# (epic tunaOS#5317; spike #5315, PR #5336). Runs on a hosted runner as a
+# Snapper: the Ubuntu Core Desktop snaps as a bootc composefs image
+# (epic #5317; spike #5315, PR #5336). Runs on a hosted runner as a
 # user with sudo. docs/UBUNTU-CORE-DESKTOP.md has the design.
 #
 #   fetch    download the snaps (desktop-26-latest assets + pc-kernel)
@@ -11,6 +11,11 @@
 #            report; release has neither and is the image that is published.
 #   install_disk  bootc install to-disk --composefs-backend of the gate image
 #   boot     the boot gate: QEMU + OVMF, fails unless the session starts
+#   lifecycle  on the gate disk: bootc switch to a next image from a local
+#            registry, reboot, check; bootc rollback, reboot, check
+#   live     on the gate disk: boot with tunaos.live (the installer medium's
+#            live boot), check the RAM overlay, the live account and its
+#            session; boot without it, check nothing persisted
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -256,10 +261,37 @@ unasserted() {
 		sudo rm -rf "$d"
 		sudo unsquashfs -q -d "$d" "$f" >&2
 		echo "snapper: local, unasserted rebuild for a generic-classic seed" | sudo tee "$d/meta/snapper-unasserted" >/dev/null
+		brand_snap "$(basename "$f" .snap)" "$d"
 		sudo mksquashfs "$d" "$out" -noappend -comp xz -no-progress -quiet >&2
 		sudo rm -rf "$d"
 	fi
 	echo "$out"
+}
+
+# The branding of the session comes from tunaos.toml through
+# snapper/branding.py ([project], [defaults.branding], the snapper sibling's
+# branding row and the assets those locate). snap-files.tsv says which
+# generated file goes where in which snap; the GNOME runtime's schemas are
+# then recompiled with the generated override.
+BRAND="$W/branding"
+brand_generate() {
+	[ -f "$BRAND/snap-files.tsv" ] && return 0
+	python3 -I "$HERE/branding.py" --root "$ROOT" --out "$BRAND"
+}
+
+brand_snap() {
+	local name="$1" d="$2" snap dest src touched=0
+	brand_generate
+	while IFS=$'\t' read -r snap dest src; do
+		[ "$snap" = "$name" ] || continue
+		sudo mkdir -p "$(dirname "$d/$dest")"
+		sudo install -m 0644 "$BRAND/$src" "$d/$dest"
+		touched=1
+	done <"$BRAND/snap-files.tsv"
+	if [ "$touched" = 1 ] && [ -d "$d/usr/share/glib-2.0/schemas" ]; then
+		sudo glib-compile-schemas --strict "$d/usr/share/glib-2.0/schemas"
+	fi
+	[ "$touched" = 0 ] || echo "branded $name" | tee -a "$EV/facts.txt" >&2
 }
 
 seed_overlay() {
@@ -269,6 +301,8 @@ seed_overlay() {
 	desktop_specs
 	snapd_overlay "$o"
 	sudo mkdir -p "$o/usr/share/snapper"
+	brand_generate
+	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
 	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
@@ -363,8 +397,24 @@ build() {
 			--label "org.opencontainers.image.revision=${GITHUB_SHA:-unknown}")
 	fi
 	labels+=(--label "org.opencontainers.image.title=Snapper (${DESKTOP})"
-		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a TunaOS bootc composefs image")
+		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a bootc composefs image")
+	# fishermand of the medium: the pin of [installer_medium] in the config.
+	local fisherman
+	mapfile -t fisherman < <(
+		python3 -I - "$ROOT" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+policy = c.load(root / "tunaos.toml")["installer_medium"]
+print(policy["fisherman_repo"])
+print(policy["fisherman_ref"])
+PY
+	)
 	sudo podman build --target snapper -t "$IMAGE" "${labels[@]}" \
+		--build-arg FISHERMAN_REPO="${fisherman[0]}" --build-arg FISHERMAN_REF="${fisherman[1]}" \
 		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
 		--build-arg DESKTOP="$DESKTOP" --build-arg VARIANT="$VARIANT" \
 		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
@@ -379,8 +429,9 @@ build() {
 
 install_disk() {
 	log "bootc install to-disk --composefs-backend (from the tools image, --source-imgref)"
-	rm -f "$W/disk.raw"
-	truncate -s 30G "$W/disk.raw"
+	local disk="${DISK:-$W/disk.raw}"
+	rm -f "$disk"
+	truncate -s 30G "$disk"
 	sudo podman run --rm --privileged --pid=host --security-opt label=disable \
 		-v /dev:/dev -v /var/lib/containers:/var/lib/containers -v /var/tmp:/var/tmp \
 		-v "$W:/data" -e RUST_LOG=info \
@@ -390,11 +441,11 @@ install_disk() {
 		--target-imgref "$IMAGE" \
 		--composefs-backend --filesystem ext4 --bootloader systemd --generic-image \
 		--karg console=tty0 --karg console=ttyS0,115200 \
-		--via-loopback /data/disk.raw 2>&1 | tee "$EV/install.log"
-	sudo sfdisk -l "$W/disk.raw" | tee -a "$EV/install.log"
+		--via-loopback "/data/$(basename "$disk")" 2>&1 | tee -a "$EV/install.log"
+	sudo sfdisk -l "$disk" | tee -a "$EV/install.log"
 	# ESP listing for the record.
 	local loop
-	loop="$(sudo losetup --find --show --partscan "$W/disk.raw")"
+	loop="$(sudo losetup --find --show --partscan "$disk")"
 	sudo mkdir -p /mnt/esp
 	local p
 	for p in "${loop}p1" "${loop}p2"; do
@@ -483,6 +534,253 @@ boot() {
 		exit 1
 	fi
 	echo "boot gate passed: ${DESKTOP} session up"
+}
+
+# ── lifecycle: bootc switch (N -> N+1) and rollback on the installed disk ────
+REGISTRY_PORT=5000
+# registry:2, pinned by digest (read 2026-12-02), from mirror.gcr.io: the
+# Docker Hub anonymous pull limit stopped run 47003347168 ("toomanyrequests").
+REGISTRY_IMAGE="mirror.gcr.io/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
+
+sshg() {
+	ssh -p 2222 -i "$W/gate_key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+		-o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR gate@127.0.0.1 "$@"
+}
+
+vm_start() {
+	local tag="$1"
+	local accel=(-accel tcg -cpu max)
+	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
+	local fw=(-bios /usr/share/ovmf/OVMF.fd)
+	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+		[ -f "$W/vars.fd" ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd"
+		# shellcheck disable=SC2054 # qemu option strings, not array separators
+		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+			-drive "if=pflash,format=raw,file=$W/vars.fd")
+	fi
+	rm -f "$W/qmp.sock"
+	# -no-reboot: a guest reboot ends QEMU, so vm_reboot can wait for it and
+	# boot the disk again (run 47015560730 waited for 60 minutes without it).
+	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -no-reboot \
+		-drive "file=${DISK:-$W/disk.raw},if=virtio,format=raw,cache=unsafe" \
+		-device virtio-vga -display none \
+		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
+		-serial "file:$EV/serial-${tag}.log" &
+	VM=$!
+	local i
+	for i in $(seq 1 60); do
+		if sshg true 2>/dev/null; then
+			echo "ssh up after $((i * 10))s ($tag)"
+			return 0
+		fi
+		kill -0 "$VM" 2>/dev/null || break
+		sleep 10
+	done
+	echo "::error::lifecycle: no SSH on the VM ($tag)" >&2
+	tail -40 "$EV/serial-${tag}.log" >&2 || true
+	return 1
+}
+
+vm_reboot() {
+	sshg 'sudo systemctl reboot' || true
+	local i
+	for i in $(seq 1 90); do
+		kill -0 "$VM" 2>/dev/null || break
+		sleep 2
+	done
+	kill "$VM" 2>/dev/null || true
+	wait "$VM" 2>/dev/null || true
+}
+
+vm_stop() {
+	sshg 'sudo systemctl poweroff' 2>/dev/null || true
+	local i
+	for i in $(seq 1 30); do
+		kill -0 "$VM" 2>/dev/null || return 0
+		sleep 2
+	done
+	kill "$VM" 2>/dev/null || true
+	wait "$VM" 2>/dev/null || true
+}
+
+expect_generation() {
+	local want="$1" got
+	got="$(sshg 'cat /usr/share/snapper/generation' 2>/dev/null || echo unreadable)"
+	sshg 'sudo bootc status 2>&1 | head -40' | tee -a "$EV/lifecycle.log" || true
+	echo "generation: want=$want got=$got" | tee -a "$EV/lifecycle.log"
+	[ "$got" = "$want" ]
+}
+
+lifecycle() {
+	log "lifecycle: next image with generation=next"
+	printf 'FROM %s\nRUN echo next >/usr/share/snapper/generation\nLABEL containers.bootc=1\n' "$IMAGE" >"$W/Containerfile.next"
+	sudo podman build -t "localhost/snapper:${DESKTOP}-next" -f "$W/Containerfile.next" "$W"
+	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
+	# Pulled with retries, from the mirror and then from Docker Hub: one pull
+	# from mirror.gcr.io failed on main (run 47158474983).
+	local src pulled=""
+	for src in "$REGISTRY_IMAGE" "docker.io/library/${REGISTRY_IMAGE#mirror.gcr.io/library/}" "$REGISTRY_IMAGE"; do
+		if sudo podman pull -q "$src"; then
+			pulled="$src"
+			break
+		fi
+		sleep 15
+	done
+	[ -n "$pulled" ] || {
+		echo "::error::lifecycle: cannot pull the registry image" >&2
+		exit 1
+	}
+	sudo podman run -d --name snapper-registry -p "0.0.0.0:${REGISTRY_PORT}:5000" "$pulled"
+	sleep 3
+	sudo podman push --tls-verify=false "localhost/snapper:${DESKTOP}-next" "localhost:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
+	local next="10.0.2.2:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
+	: >"$EV/lifecycle.log"
+	trap 'kill "$VM" 2>/dev/null || true' EXIT
+
+	log "lifecycle: boot N"
+	vm_start n
+	expect_generation base
+	log "lifecycle: bootc switch to $next"
+	# In the background inside the VM, so the log shows how far a slow or
+	# stuck pull got (run 46991836852: no output for 40 minutes).
+	sshg "sudo systemd-run --unit=snapper-switch --collect -E RUST_LOG=info \
+		-p StandardOutput=file:/var/tmp/snapper-switch.log -p StandardError=file:/var/tmp/snapper-switch.log \
+		bootc switch --transport registry $next"
+	local i state=""
+	for i in $(seq 1 60); do
+		sleep 20
+		state="$(sshg 'systemctl show -p ActiveState --value snapper-switch 2>/dev/null; systemctl show -p Result --value snapper-switch 2>/dev/null' | tr '\n' ' ')"
+		echo "+$((i * 20))s switch: $state | $(sshg 'tail -c 300 /var/tmp/snapper-switch.log 2>/dev/null | tr "\n\r" "  "' 2>/dev/null | tail -c 200)"
+		case "$state" in active* | activating*) ;; *) break ;; esac
+	done
+	sshg 'cat /var/tmp/snapper-switch.log' 2>&1 | tee -a "$EV/lifecycle.log" | tail -40
+	if [ "$i" = 60 ]; then
+		sshg 'sudo journalctl -b --no-pager -n 80; ps -eo pid,etime,pcpu,args | grep -E "bootc|skopeo|podman" | grep -v grep; df -h /sysroot' 2>&1 | tee -a "$EV/lifecycle.log" | tail -60
+		echo "::error::lifecycle: bootc switch did not finish in 20 minutes" >&2
+		vm_stop
+		exit 1
+	fi
+	vm_reboot
+
+	log "lifecycle: boot N+1"
+	vm_start n1
+	if ! expect_generation next; then
+		echo "::error::lifecycle: after bootc switch the system does not run the next image" >&2
+		vm_stop
+		exit 1
+	fi
+	log "lifecycle: bootc rollback"
+	sshg 'sudo bootc rollback' 2>&1 | tee -a "$EV/lifecycle.log"
+	vm_reboot
+
+	log "lifecycle: boot after rollback"
+	vm_start rollback
+	if ! expect_generation base; then
+		echo "::error::lifecycle: after bootc rollback the system does not run image N" >&2
+		vm_stop
+		exit 1
+	fi
+	vm_stop
+	trap - EXIT
+	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
+	echo "lifecycle passed: N -> switch -> N+1 -> rollback -> N" | tee -a "$EV/lifecycle.log"
+}
+
+# ── live: the installer medium's live boot of the installed disk ─────────────
+# Adds or removes `tunaos.live` on every boot entry of the disk's ESP.
+esp_kargs() {
+	local mode="$1" loop part mnt="$W/esp"
+	loop="$(sudo losetup --find --show --partscan "${DISK:-$W/disk.raw}")"
+	sudo udevadm settle || true
+	mkdir -p "$mnt"
+	for part in "${loop}"p*; do
+		[ "$(sudo blkid -o value -s TYPE "$part" 2>/dev/null)" = vfat ] || continue
+		sudo mount "$part" "$mnt"
+		local f
+		for f in "$mnt"/loader/entries/*.conf; do
+			sudo sed -i -e 's/ tunaos\.live//g' "$f"
+			[ "$mode" = add ] && sudo sed -i -e '/^options /s/$/ tunaos.live/' "$f"
+			grep '^options' "$f"
+		done
+		sudo umount "$mnt"
+	done
+	sudo losetup -d "$loop"
+}
+
+live() {
+	: >"$EV/live.log"
+	# A fresh disk whose first boot is the live one, as on a medium: snapd
+	# seeds into the RAM overlay. Booting an already-seeded disk live makes
+	# snapd regenerate every AppArmor profile for the overlay root, and GDM
+	# gave up before that ended (run 47175911061: "Session never registered").
+	export DISK="$W/disk-live.raw"
+	install_disk
+	trap 'kill "$VM" 2>/dev/null || true' EXIT
+	log "live: boot with tunaos.live"
+	esp_kargs add | tee -a "$EV/live.log"
+	vm_start live
+	sshg 'cat /proc/cmdline' | tee -a "$EV/live.log"
+	local overlay setup
+	overlay="$(sshg 'sudo journalctl -b -o cat --no-pager | grep -m1 "medium-live-root: upper"' 2>/dev/null || true)"
+	setup="$(sshg 'systemctl is-active medium-live-setup.service; sudo journalctl -b -u medium-live-setup.service --no-pager -o cat | tail -30' 2>&1 || true)"
+	printf 'overlay: %s\nsetup:\n%s\n' "$overlay" "$setup" | tee -a "$EV/live.log"
+	case "$setup" in
+	active*) ;;
+	*)
+		echo "::error::live boot: medium-live-setup did not succeed" >&2
+		vm_stop
+		exit 1
+		;;
+	esac
+	local i session=""
+	for i in $(seq 1 100); do
+		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
+		[ -n "$session" ] && break
+		sleep 15
+	done
+	# The frontend: the launcher stamps $XDG_RUNTIME_DIR/tuna-installer-ready
+	# once its window is up (installer-medium/frontends/medium-live-installer).
+	local ready=""
+	if [ -n "$session" ] && sshg 'test -f /usr/lib/systemd/user/snapper-live-installer.service' 2>/dev/null; then
+		for i in $(seq 1 30); do
+			ready="$(sshg 'sudo find /run/user -maxdepth 2 -name tuna-installer-ready 2>/dev/null' || true)"
+			[ -n "$ready" ] && break
+			sleep 10
+		done
+		sshg 'sudo -u liveuser XDG_RUNTIME_DIR=/run/user/$(id -u liveuser) systemctl --user status snapper-live-installer.service --no-pager -n 30' 2>&1 | tee -a "$EV/live.log" || true
+		if [ -z "$ready" ]; then
+			shot live-no-installer
+			echo "::error::live boot: the installer frontend did not report ready" >&2
+			vm_stop
+			exit 1
+		fi
+		echo "installer ready: $ready" | tee -a "$EV/live.log"
+		sleep 45
+		shot live-installer
+		sshg 'sudo journalctl -b _UID=$(id -u liveuser) --no-pager -o cat | grep -i -E "gnome-setup|gtk|gdk|wayland|setup" | tail -40; sudo ls -la /run/user/$(id -u liveuser)/' 2>&1 | tee -a "$EV/live.log" || true
+	fi
+	shot live-session
+	sshg 'id liveuser; loginctl list-sessions --no-legend; sudo touch /var/tmp/snapper-live-marker' 2>&1 | tee -a "$EV/live.log"
+	vm_stop
+	if [ -z "$overlay" ] || [ -z "$session" ]; then
+		echo "::error::live boot: overlay='${overlay:-none}' session='${session:-none}'" >&2
+		exit 1
+	fi
+	echo "live session: $session" | tee -a "$EV/live.log"
+
+	log "live: boot without tunaos.live; nothing of the live boot may persist"
+	esp_kargs remove | tee -a "$EV/live.log"
+	vm_start installed
+	local left
+	left="$(sshg 'ls /var/tmp/snapper-live-marker 2>/dev/null; id liveuser 2>/dev/null' || true)"
+	vm_stop
+	trap - EXIT
+	if [ -n "$left" ]; then
+		echo "::error::live boot wrote to the disk: $left" >&2
+		exit 1
+	fi
+	echo "live passed: RAM overlay, live session, nothing persisted" | tee -a "$EV/live.log"
 }
 
 "$@"

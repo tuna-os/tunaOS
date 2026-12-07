@@ -41,7 +41,7 @@ syncs can be operation-heavy while ISOs and screenshots are storage-heavy.
 | Prefix | Writers in this repository | Intended retention | Owner/action |
 | --- | --- | --- | --- |
 | `live-isos/` | `reusable-build-artifacts.yml`, `publish-iso-groups.yml`, and the variant workflows on their nightly schedule | 14 days for dated objects; `*-latest` objects are live pointers | `prune-r2.yml`; verify the scheduled job is succeeding |
-| `screenshots/` | `weekly-desktop-screenshots.yml`, `weekly-qcow2-screenshots.yml`, and installer screenshot jobs | 60 days for dated evidence; `*-latest` objects are live pointers | `prune-r2.yml`; review growth monthly |
+| `screenshots/` | None. The screenshot workflows publish only to the `screenshots` GitHub Release (docs/SCREENSHOT-RELEASE.md). | Frozen: no workflow updates these objects; dated copies expire after 60 days | `prune-r2.yml` |
 
 The names above are logical prefixes. The configured bucket comes from the
 `R2_BUCKET` secret and must be resolved only in the Cloudflare/GitHub settings
@@ -54,19 +54,15 @@ listed deletion set before enabling a destructive run.
 
 ### What a variant build writes
 
-Each published ISO cell writes its ISO to `live-isos/` twice: a dated object,
-then the `*-latest` pointer. At roughly 6 GB an ISO that is about 12 GB per
-cell, and a full matrix for one variant covers about 27 ISO cells. Both copies are
-Class A operations, and the dated half stays until `prune-r2.yml` reaches it.
+Nothing in R2. No workflow uploads a live ISO to `live-isos/` any more.
+Users get media from GHCR, through the browser builder or Escape Hatch.
+A variant build still builds each ISO, boots it and signs its checksum.
+It keeps the signed checksum and the e2e evidence as workflow artifacts.
 
-No schedule pays that. A variant build uploads nothing unless a caller sets
-`publish-isos`. Users build ISOs on demand from GHCR images. Before that, `upload-r2` took its
-default of true and every test build published a full set. The boot gate runs
-before the upload, so a dispatch still builds the ISO, boots it and keeps the
-workflow artifact and the e2e evidence.
-
-To publish once, on purpose, use `publish-isos.yml`, which has its own
-`skip_upload` input.
+The old uploads wrote each ISO twice: a dated object, then the `*-latest`
+pointer. Those objects stay in the bucket, frozen. `prune-r2.yml` still
+deletes the dated objects as they age, and it keeps every `*-latest` pointer.
+To stop all R2 cost, an admin must empty or delete the bucket by hand.
 
 ## Retention safety rules
 

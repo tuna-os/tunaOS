@@ -656,6 +656,11 @@
   },
   {
     "variant": "marlin",
+    "flavor": "pantheon",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "marlin",
     "flavor": "tuna",
     "arch": "x86_64"
   },
@@ -687,6 +692,11 @@
   {
     "variant": "sailfin",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "sailfin",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -702,7 +712,17 @@
   {
     "variant": "sailfin",
     "flavor": "kde",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "sailfin",
+    "flavor": "kde",
     "arch": "x86_64"
+  },
+  {
+    "variant": "sailfin",
+    "flavor": "niri",
+    "arch": "aarch64"
   },
   {
     "variant": "sailfin",
@@ -712,7 +732,17 @@
   {
     "variant": "sailfin",
     "flavor": "tuna",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "sailfin",
+    "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "sailfin",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "sailfin",
@@ -922,6 +952,31 @@
   {
     "variant": "wahoo",
     "flavor": "tuna",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "base",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "cosmic",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "gnome",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "tuna",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
+    "flavor": "xfce",
     "arch": "x86_64"
   },
   {

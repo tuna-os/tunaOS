@@ -1,6 +1,6 @@
 name: Build Snapper
 
-# Snapper (epic tunaOS#5317): the Ubuntu Core Desktop snaps as a TunaOS bootc
+# Snapper (epic #5317): the Ubuntu Core Desktop snaps as a bootc
 # composefs image, one tag per desktop: ghcr.io/<owner>/snapper:gnome and
 # :kde. The stages are in snapper/ci.sh; docs/UBUNTU-CORE-DESKTOP.md has the
 # design.
@@ -93,12 +93,24 @@ jobs:
           VARIANT: gate
         run: snapper/ci.sh boot
 
+      - name: Lifecycle (bootc switch to N+1, rollback to N)
+        timeout-minutes: 60
+        env:
+          VARIANT: gate
+        run: snapper/ci.sh lifecycle
+
+      - name: Live boot (the installer medium's tunaos.live)
+        timeout-minutes: 40
+        env:
+          VARIANT: gate
+        run: snapper/ci.sh live
+
       - name: Build the release image (not pushed)
         env:
           VARIANT: release
         run: |
           set -euo pipefail
-          rm -f work/disk.raw
+          rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
 
       - name: Upload the boot evidence
@@ -165,12 +177,24 @@ jobs:
           VARIANT: gate
         run: snapper/ci.sh boot
 
+      - name: Lifecycle (bootc switch to N+1, rollback to N)
+        timeout-minutes: 60
+        env:
+          VARIANT: gate
+        run: snapper/ci.sh lifecycle
+
+      - name: Live boot (the installer medium's tunaos.live)
+        timeout-minutes: 40
+        env:
+          VARIANT: gate
+        run: snapper/ci.sh live
+
       - name: Build the release image
         env:
           VARIANT: release
         run: |
           set -euo pipefail
-          rm -f work/disk.raw
+          rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
 
       - uses: sigstore/cosign-installer@v4.1.3

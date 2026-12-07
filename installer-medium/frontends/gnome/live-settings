@@ -33,6 +33,29 @@ command -v dconf >/dev/null || die "no dconf program: the live session keeps the
 
 group="$(id -gn "${user}")"
 install -d -m 0700 -o "${user}" -g "${group}" "${home}/.config" "${home}/.config/dconf"
+
+# gnome-initial-setup starts at the login of a user in two modes. The
+# existing-user unit runs when $XDG_CONFIG_HOME/gnome-initial-setup-done is
+# missing (gnome-initial-setup-first-login.service; also the XDG autostart
+# file on older releases). Ubuntu 26.04 adds an upgrade-user unit that runs
+# when that marker exists and gnome-initial-setup/upgrade-26.04-done does not
+# (gnome-initial-setup-upgrade-login.service, 50.0-0ubuntu7.2). The live user
+# is a new account at each boot: on grouper:gnome and gurnard:tuna the
+# "Welcome" window and a polkit prompt opened over gnome-setup (runs
+# 47052226564 and 47130816973). Write the marker, and mask each user unit of
+# the image that starts either mode, in the live user's home in RAM. The
+# installed system keeps gnome-initial-setup for its own first account.
+printf 'yes\n' >"${home}/.config/gnome-initial-setup-done"
+chown "${user}:${group}" "${home}/.config/gnome-initial-setup-done"
+install -d -m 0755 -o "${user}" -g "${group}" "${home}/.config/systemd" "${home}/.config/systemd/user"
+masked=()
+for unit in "${root}"/usr/lib/systemd/user/gnome-initial-setup*.service "${root}"/etc/systemd/user/gnome-initial-setup*.service; do
+	[[ -f "${unit}" ]] || continue
+	grep -qE '^ExecStart=.*gnome-initial-setup[[:space:]].*--(existing|upgrade)-user' "${unit}" || continue
+	ln -sfn /dev/null "${home}/.config/systemd/user/${unit##*/}"
+	chown -h "${user}:${group}" "${home}/.config/systemd/user/${unit##*/}"
+	masked+=("${unit##*/}")
+done
 dconf compile "${home}/.config/dconf/user" "${keyfiles}"
 chown "${user}:${group}" "${home}/.config/dconf/user"
 
@@ -60,4 +83,4 @@ org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
 org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type 'nothing'
 EXPECT
 [[ ${failed} -eq 0 ]] || die "the live user's settings did not take effect"
-echo "40-gnome-live-settings: ${home}/.config/dconf/user compiled and read back"
+echo "40-gnome-live-settings: ${home}/.config/dconf/user compiled and read back; gnome-initial-setup-done written; masked: ${masked[*]:-none}"

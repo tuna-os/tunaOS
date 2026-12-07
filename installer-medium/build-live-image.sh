@@ -109,4 +109,5 @@ podman build --pull=missing "${SQUASH[@]}" -f "${HERE}/Containerfile.live" \
 	--build-arg "FISHERMAN_REPO=${FISHERMAN_REPO}" \
 	--build-arg "FISHERMAN_REF=${FISHERMAN_REF}" \
 	--build-arg "GNOME_SETUP_COMPAT=${GNOME_SETUP_COMPAT}" \
+	--build-context "bootc=${HERE}/../build_scripts/bootc" \
 	-t "${TAG}" "${HERE}"

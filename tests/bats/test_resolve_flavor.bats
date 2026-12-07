@@ -21,6 +21,12 @@ get_var() {
     [[ "$ENABLE_NVIDIA" == "0" ]]
 }
 
+@test "base on wolffish → Containerfile.wolfi, base-no-de target (tunaOS#5345)" {
+    eval "$("$SCRIPT" wolffish base)"
+    [[ "$CONTAINERFILE" == "Containerfile.wolfi" ]]
+    [[ "$DESKTOP_FLAVOR" == "base-no-de" ]]
+}
+
 @test "base on grouper → Containerfile.ubuntu, base target" {
     eval "$("$SCRIPT" grouper base)"
     [[ "$CONTAINERFILE" == "Containerfile.ubuntu" ]]

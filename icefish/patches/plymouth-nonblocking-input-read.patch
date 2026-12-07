@@ -1,0 +1,33 @@
+--- a/src/libply/ply-buffer.c
++++ b/src/libply/ply-buffer.c
+@@ -211,6 +211,7 @@
+ {
+         char bytes[PLY_BUFFER_MAX_APPEND_SIZE] = "";
+         ssize_t bytes_read;
++        int flags;
+ 
+         assert (buffer != NULL);
+         assert (fd >= 0);
+@@ -218,7 +219,22 @@
+         if (!ply_fd_has_data (fd))
+                 return;
+ 
++        /* Another reader of the same tty can take the input between the
++         * check above and the read below: systemd reads the reply to its
++         * terminal size query from /dev/console, or flushes it. A blocking
++         * read then waits for the next key press, and while it waits
++         * plymouthd stops draining the console it holds with TIOCCONS, so
++         * every write to /dev/console blocks, PID 1's too, and the boot
++         * stops. Read without blocking.
++         */
++        flags = fcntl (fd, F_GETFL);
++        if (flags >= 0 && !(flags & O_NONBLOCK))
++                fcntl (fd, F_SETFL, flags | O_NONBLOCK);
++
+         bytes_read = read (fd, bytes, sizeof(bytes));
++
++        if (flags >= 0 && !(flags & O_NONBLOCK))
++                fcntl (fd, F_SETFL, flags);
+ 
+         if (bytes_read > 0)
+                 ply_buffer_append_bytes (buffer, bytes, bytes_read);
