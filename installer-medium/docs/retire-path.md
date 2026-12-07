@@ -146,8 +146,11 @@ evidence stays open, and the table above says so.
 7. **Proof.** One dispatch of `image-installer.yml` for the cell, with
    `publish=false`, passes all seven stages from USB and from CD. The security
    module of the image reports `Enforcing`: SELinux on an SELinux image,
-   AppArmor on an AppArmor image. An image with neither records `none`, and
-   its status row says so. A person has opened the pictures of each stage. The
+   AppArmor on an AppArmor image. `none` also covers loaded complain-only
+   AppArmor profiles, including Icefish's observation-only medium profiles;
+   check the `lsm` field to distinguish AppArmor from its absence. An image
+   with neither records `none`, and its status row says so. A person has
+   opened the pictures of each stage. The
    run id is in the table above. Only then does the cell get
    `promoted = true` and enter the nightly.
 8. **Names.** Every file uses the current name. The old name appears only as
@@ -167,7 +170,7 @@ silent: the table below says `unproven` or names the issue.
 | Stage 7 | Switch to a second published digest, then roll back to the baseline with `bootc rollback`. The caller passes the digest as `candidate`, or the workflow takes the newest other `nightly-YYYYMMDD` tag (#5378). It must differ from the baseline and pull anonymously. The status table records both digests and the run id. With one digest, write `todo: needs 2 digests` (#5128). | The real A/B or `snap revert` rollback of the image, or the same `todo`. Ubuntu Core Desktop: refresh the snap to a second revision (`snap refresh --revision=<rev>`), then `snap revert <snap>`. Record both revisions from `snap list --all`, the `snap changes` ids and the run id. |
 | Signature | An anonymous pull, then `cosign verify` against the workflow identity (#5125). Run `scripts/verify-sibling-signature.sh`: it checks each published sibling against the workflow of its record. Record the run id or the date. | Athens: the same once published. Ubuntu Core Desktop: a scheme for disk images (#5130). |
 | Public image | Anonymous pull of `installer_tag` works. Only the owner sets visibility. | Athens: none today (#5129). |
-| Security module | Stage 6 records the module of the image and its mode in the `mac` field of its result (#5126). The expected value is `Enforcing` for the module that the image ships: SELinux or AppArmor. An image with neither records `none`, and its status row says so. No sibling run has the field yet: the run id goes here when one does. | The same rule, in the same `mac` field (#5126). Same: no run id yet. |
+| Security module | Stage 6 records the module and mode in `mac` (#5126). The expected value is `Enforcing` for SELinux or AppArmor. `none` means either no module or loaded complain-only AppArmor profiles; the `lsm` field distinguishes them. Icefish's medium profiles are observation-only. An image with neither module says so in its status row. No sibling run has the field yet: the run id goes here when one does. | The same rule, in the same `mac` field (#5126). Same: no run id yet. |
 | Boot gate | The sibling CI boots the image before it publishes `latest` (#5087). | Athens: the same (#5129). Ubuntu Core Desktop: the CI gate exists (dispatch only). |
 | Screen reader | The image ships one and the setting reaches the installed system (#5127). The harness records `a11y` in the stage evidence: `orca-installed`, `orca-running`, the setting and the first-login marker, with the picture `6-screen-reader`. No sibling run shows it yet: unproven. | The same (#5127). |
 
