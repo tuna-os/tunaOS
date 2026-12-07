@@ -64,6 +64,9 @@ GNOME_ACCENTS = {'blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'pu
 PLYMOUTH_THEME = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
 DEFAULT_BRANDING = BRANDING_URLS + ('plymouth',)
 VARIANT_BRANDING = ('accent', 'gnome_accent', 'base', 'homage', 'plymouth')
+# A variant without its own boot splash uses [defaults.branding] plymouth, so a
+# fork that changes the default changes every variant that does not override it.
+VARIANT_BRANDING_REQUIRED = ('accent', 'gnome_accent', 'base', 'homage')
 # Variant keys with their own adapters under build_scripts/lib/, not the matrix.
 IDENTITY_KEYS = ('codename', 'branding', 'packages')
 # Variant keys that shape the generated GitHub workflows, not the build matrix
@@ -91,7 +94,8 @@ REPOSITORY_ID = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
 REPOSITORY_URL = re.compile(r"https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%+,:=@/-]*)?\Z")
 # The Containerfile a variant builds with decides its package manager.
 ROUTE_MANAGERS = {'Containerfile.el10': 'dnf', 'Containerfile.ubuntu': 'apt', 'Containerfile.debian': 'apt',
-                  'Containerfile.arch': 'pacman', 'Containerfile.opensuse': 'zypper', 'Containerfile.gentoo': 'emerge'}
+                  'Containerfile.arch': 'pacman', 'Containerfile.opensuse': 'zypper', 'Containerfile.gentoo': 'emerge',
+                  'Containerfile.wolfi': 'apk'}
 # OCI distribution grammar: a registry host with an optional port, and
 # lowercase repository path components separated by "/".
 REGISTRY = re.compile(r"(?:localhost|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::[0-9]{1,5})?\Z")
@@ -182,6 +186,20 @@ def strings(value, path, platform=False):
 def identifier(value, path):
     if not isinstance(value, str) or not ID.fullmatch(value):
         raise ConfigError(f"{path}: expected lowercase identifier")
+
+
+def branding_row(branding, where):
+    """A `branding` row: accent, gnome_accent, base, homage and plymouth."""
+    table(branding, VARIANT_BRANDING, VARIANT_BRANDING_REQUIRED, where)
+    if not isinstance(branding['accent'], str) or not ACCENT.fullmatch(branding['accent']):
+        raise ConfigError(f'{where}.accent: expected #RRGGBB in uppercase hex')
+    if branding['gnome_accent'] not in GNOME_ACCENTS:
+        raise ConfigError(f'{where}.gnome_accent: expected one of {sorted(GNOME_ACCENTS)}')
+    for key in ('base', 'homage'):
+        if not isinstance(branding[key], str) or not LABEL_TEXT.fullmatch(branding[key]):
+            raise ConfigError(f"{where}.{key}: expected plain words (letters, digits, spaces, .,()+_'-)")
+    if 'plymouth' in branding:
+        plymouth_theme(branding['plymouth'], where + '.plymouth')
 
 
 def plymouth_theme(value, path):
@@ -448,9 +466,25 @@ def validate_hardware_managers(config, root=ROOT):
                                   f'{profile["package_managers"]} does not list')
 
 
+def validate_flatpak_remotes(remotes):
+    """[flatpak_remotes.*]: third-party remotes baked in beside flathub.
+
+    Each remote pins the primary fingerprint of the key its .flatpakrepo embeds;
+    the build fails when the descriptor carries a different key (tunaOS#4115).
+    """
+    table(remotes, ('flatpark',), (), 'flatpak_remotes')
+    if 'flatpark' in remotes:
+        entry = remotes['flatpark']
+        table(entry, ('url', 'gpg_fingerprint'), ('url', 'gpg_fingerprint'), 'flatpak_remotes.flatpark')
+        if not https_url(entry['url']) or not urlsplit(entry['url']).path.endswith('.flatpakrepo'):
+            raise ConfigError('flatpak_remotes.flatpark.url: expected an https:// URL of a .flatpakrepo file')
+        if not isinstance(entry['gpg_fingerprint'], str) or not re.fullmatch(r'[0-9A-F]{40}', entry['gpg_fingerprint']):
+            raise ConfigError('flatpak_remotes.flatpark.gpg_fingerprint: expected 40 uppercase hex digits, no spaces')
+
+
 def validate(config):
     """Validate the implemented surface; reject inert future sections."""
-    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'disk_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium'),
+    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'disk_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'flatpak_remotes', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium'),
           ('schema_version', 'build', 'iso_groups', 'sibling_images', 'tuna_rollout', 'variants'), 'config')
     if 'desktops' in config or 'package_groups' in config:
         tunaos_packages = package_policy()
@@ -559,16 +593,7 @@ def validate(config):
         if 'codename' in variant and (not isinstance(variant['codename'], str) or not DISPLAY_TEXT.fullmatch(variant['codename'])):
             raise ConfigError(f'{where}.codename: expected plain words (letters, digits, spaces, .,()+_-)')
         if 'branding' in variant:
-            branding = variant['branding']
-            table(branding, VARIANT_BRANDING, VARIANT_BRANDING, where + '.branding')
-            if not isinstance(branding['accent'], str) or not ACCENT.fullmatch(branding['accent']):
-                raise ConfigError(f'{where}.branding.accent: expected #RRGGBB in uppercase hex')
-            if branding['gnome_accent'] not in GNOME_ACCENTS:
-                raise ConfigError(f'{where}.branding.gnome_accent: expected one of {sorted(GNOME_ACCENTS)}')
-            for key in ('base', 'homage'):
-                if not isinstance(branding[key], str) or not LABEL_TEXT.fullmatch(branding[key]):
-                    raise ConfigError(f"{where}.branding.{key}: expected plain words (letters, digits, spaces, .,()+_'-)")
-            plymouth_theme(branding['plymouth'], where + '.branding.plymouth')
+            branding_row(variant['branding'], where + '.branding')
         if 'packages' in variant:
             package_delta(variant['packages'], where + '.packages')
         if 'experimental' in variant and type(variant['experimental']) is not bool:
@@ -631,14 +656,24 @@ def validate(config):
     sibling_ids = set()
     for i, sibling in enumerate(config['sibling_images']):
         where = f'sibling_images[{i}]'
-        keys = ('id', 'emoji', 'description', 'image', 'repo', 'workflow', 'desktops',
-                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop')
-        required = ('id', 'emoji', 'description', 'repo', 'desktops')
+        keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
+                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding',
+                'branch')
+        required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
-        for key in ('id', 'emoji', 'description', 'repo', 'image', 'workflow',
-                    'target', 'mark', 'availability', 'installer_tag'):
+        for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
+                    'target', 'mark', 'availability', 'installer_tag', 'branch'):
             if key in sibling:
                 text(sibling[key], where + '.' + key)
+        # `repo`: another repository builds the sibling. `path`: an in-tree
+        # sibling, built from that directory of this repository by this
+        # repository's `workflow` (Icefish, icefish/).
+        if ('repo' in sibling) == ('path' in sibling):
+            raise ConfigError(f'{where}: declare exactly one of repo or path')
+        if 'path' in sibling:
+            parts = sibling['path'].split('/')
+            if sibling['path'].startswith('/') or any(part in ('', '.', '..') for part in parts):
+                raise ConfigError(f'{where}.path: expected a relative directory of this repository')
         identifier(sibling['id'], where + '.id')
         if sibling['id'] in sibling_ids:
             raise ConfigError(f'{where}.id: duplicate')
@@ -649,6 +684,12 @@ def validate(config):
             raise ConfigError(f'{where}: declare exactly one of image or target')
         if has_image and not sibling.get('workflow'):
             raise ConfigError(f'{where}.workflow: required for a published image')
+        # `branch`: the branch whose runs of `workflow` are the build verdict
+        # (default main). Ohio builds on its `testing` default branch.
+        if has_target and 'branch' in sibling:
+            raise ConfigError(f'{where}.branch: only a published image has a build branch')
+        if 'branch' in sibling and not re.fullmatch(r'[A-Za-z0-9._/-]+', sibling['branch']):
+            raise ConfigError(f'{where}.branch: expected a branch name')
         if has_target and 'installer_tag' in sibling:
             raise ConfigError(f'{where}.installer_tag: only a published image has a tag')
         # tag_per_desktop: the image publishes <image>:<desktop>, and each
@@ -661,6 +702,10 @@ def validate(config):
         if has_target and 'workflow' in sibling:
             raise ConfigError(f'{where}: local-only targets must not declare an image workflow')
         strings(sibling['desktops'], where + '.desktops')
+        if 'branding' in sibling:
+            # The same row as a variant's: an image that builds its own
+            # identity (Icefish's flake) reads its accent and splash here.
+            branding_row(sibling['branding'], where + '.branding')
     disk_images = config.get('disk_images', [])
     if not isinstance(disk_images, list):
         raise ConfigError('disk_images: expected list')
@@ -748,6 +793,8 @@ def validate(config):
         if remote_url != '' and (not https_url(remote_url) or not urlsplit(remote_url).path.endswith('.flatpakrepo')):
             raise ConfigError('flatpak_preinstall.remote_url: expected an https:// URL of a .flatpakrepo file, '
                               'or "" to register no tuna-os remote')
+    if 'flatpak_remotes' in config:
+        validate_flatpak_remotes(config['flatpak_remotes'])
     if 'installer_medium' in config:
         try:
             installer_medium_policy().validate(config)
@@ -867,6 +914,9 @@ def render_identity(config):
              f"TUNAOS_COUNTME_ENDPOINT={shlex.quote(project.get('countme_endpoint', ''))}",
              f"TUNAOS_COUNTME_METRICS_URL={shlex.quote(project.get('countme_metrics_url', ''))}",
              f"TUNAOS_FLATPAK_REMOTE_URL={shlex.quote(config.get('flatpak_preinstall', {}).get('remote_url', ''))}",
+             # Empty means no FlatPark remote; the fingerprint is the pinned primary key.
+             f"TUNAOS_FLATPARK_REMOTE_URL={shlex.quote(config.get('flatpak_remotes', {}).get('flatpark', {}).get('url', ''))}",
+             f"TUNAOS_FLATPARK_GPG_FINGERPRINT={shlex.quote(config.get('flatpak_remotes', {}).get('flatpark', {}).get('gpg_fingerprint', ''))}",
              # -g: stays global even when a caller sources this inside a function.
              'declare -gA TUNAOS_CODENAMES=(']
     # Double-quote every key even when its characters happen to be shell-safe:
@@ -893,10 +943,31 @@ VARIANT_IDENTITY_HEADER = """\
 #
 # gnome_accent is the nearest of GNOME's fixed accent names (blue teal green
 # yellow orange red pink purple slate); GNOME cannot take an arbitrary colour.
-# plymouth is the boot splash, a theme under system_files/usr/share/plymouth/themes/.
+# plymouth is the boot splash, a theme under system_files/usr/share/plymouth/themes/;
+# a variant without its own uses [defaults.branding] plymouth.
 #
 # id\taccent\tgnome_accent\tbase\thomage\tplymouth
 """
+
+
+def variant_branding(config, name):
+    """A variant's branding with its inherited values filled in.
+
+    plymouth falls back to [defaults.branding] plymouth. `name` may also be
+    the id of a sibling image whose record carries a branding row (Snapper),
+    so variants and in-tree siblings read their brand through one function.
+    """
+    if name in config['variants']:
+        branding, where = dict(config['variants'][name]['branding']), f'variants.{name}'
+    else:
+        sibling = next((s for s in config['sibling_images'] if s['id'] == name and 'branding' in s), None)
+        if sibling is None:
+            raise ConfigError(f'{name}: no variant, and no sibling image with a branding row')
+        branding, where = dict(sibling['branding']), f'sibling_images.{name}'
+    if 'plymouth' not in branding and 'branding' not in config.get('defaults', {}):
+        raise ConfigError(f'{where}.branding.plymouth: missing, and there is no [defaults.branding] plymouth to use')
+    branding.setdefault('plymouth', config['defaults']['branding']['plymouth'])
+    return branding
 
 
 def render_variant_identity(config):
@@ -905,8 +976,8 @@ def render_variant_identity(config):
     unbranded = [name for name, variant in config['variants'].items() if 'branding' not in variant]
     if unbranded:
         raise ConfigError('variant identity needs branding for ' + ', '.join(unbranded))
-    rows = ['\t'.join([name] + [variant['branding'][key] for key in VARIANT_BRANDING])
-            for name, variant in config['variants'].items()]
+    rows = ['\t'.join([name] + [variant_branding(config, name)[key] for key in VARIANT_BRANDING])
+            for name in config['variants']]
     return VARIANT_IDENTITY_HEADER + '\n'.join(rows) + '\n'
 
 
@@ -1066,7 +1137,8 @@ def drawn_artwork_problems(config, root=ROOT):
     splashes = {config['defaults']['branding']['plymouth']: 'defaults.branding.plymouth'}
     for name, variant in config['variants'].items():
         wanted[f'{backgrounds.relative_to(root)}/{name}.jpg (variants.{name})'] = backgrounds / f'{name}.jpg'
-        splashes.setdefault(variant['branding']['plymouth'], f'variants.{name}.branding.plymouth')
+        if 'plymouth' in variant['branding']:
+            splashes.setdefault(variant['branding']['plymouth'], f'variants.{name}.branding.plymouth')
     for theme, owner in splashes.items():
         for suffix in ('plymouth', 'script'):
             wanted[f'{themes.relative_to(root)}/{theme}/{theme}.{suffix} ({owner})'] = themes / theme / f'{theme}.{suffix}'
@@ -1092,6 +1164,29 @@ def drawn_artwork_problems(config, root=ROOT):
                 problems.append(f'{descriptor.relative_to(root)} ({owner}): {key} is {keys.get(key)!r}, expected {value!r}; '
                                 'a theme copied from another keeps that theme\'s paths until you edit them')
     return problems
+
+
+def branding_assets(config, image_id, root=ROOT):
+    """The drawn branding an image takes, located from [project] and its id.
+
+    The same files the variants install: system_files/usr/share/backgrounds/
+    <project.id>/<image_id>.jpg, else <project.id>-default.jpg (the generic
+    wallpaper, see drawn_artwork_problems), and the project logo
+    system_files/usr/share/pixmaps/<project.id>.svg. A fork that changes project.id moves
+    these files with it; no image script names them.
+    """
+    root = Path(root)
+    pid = config['project']['id']
+    backgrounds = root / 'system_files/usr/share/backgrounds' / pid
+    wallpaper = backgrounds / f'{image_id}.jpg'
+    if not wallpaper.is_file():
+        wallpaper = backgrounds / f'{pid}-default.jpg'
+    pixmaps = root / 'system_files/usr/share/pixmaps'
+    assets = {'wallpaper': wallpaper, 'logo': pixmaps / f'{pid}.svg'}
+    missing = [f'{key}: {path}' for key, path in assets.items() if not path.is_file()]
+    if missing:
+        raise ConfigError(f'branding assets for {image_id} missing: ' + ', '.join(missing))
+    return assets
 
 
 def display_names(config):

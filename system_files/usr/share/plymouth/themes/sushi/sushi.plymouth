@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Sushi
-Description=TunaOS boot animation (Sushi)
+Name=@TUNAOS_PROJECT_NAME@ Sushi
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Sushi)
 ModuleName=script
 
 [script]

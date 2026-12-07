@@ -334,7 +334,7 @@ fi
 
 # shellcheck disable=SC2016
 check "package metadata intact (>100 installed packages)" \
-	bash -c 'if command -v rpm >/dev/null; then n=$(rpm -qa | wc -l); elif command -v dpkg >/dev/null; then n=$(dpkg -l | grep -c "^ii"); elif command -v pacman >/dev/null; then n=$(pacman -Q | wc -l); elif command -v qlist >/dev/null; then n=$(qlist -I | wc -l); else exit 1; fi; test "$n" -gt 100'
+	bash -c 'if command -v rpm >/dev/null; then n=$(rpm -qa | wc -l); elif command -v dpkg >/dev/null; then n=$(dpkg -l | grep -c "^ii"); elif command -v pacman >/dev/null; then n=$(pacman -Q | wc -l); elif command -v qlist >/dev/null; then n=$(qlist -I | wc -l); elif command -v apk >/dev/null; then n=$(apk info -q | wc -l); else exit 1; fi; test "$n" -gt 100'
 
 # shellcheck disable=SC2016
 check "system time is reasonable (year >= 2025)" \

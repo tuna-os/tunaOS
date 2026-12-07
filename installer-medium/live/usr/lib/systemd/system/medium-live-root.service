@@ -11,7 +11,7 @@
 # bootc's initramfs-setup skips its /var bind mount for systemd.volatile, so
 # that karg would leave /var on the read-only composefs root.
 [Unit]
-Description=TunaOS live: tmpfs overlay over the medium root
+Description=Live medium: tmpfs overlay over the medium root
 DefaultDependencies=no
 ConditionKernelCommandLine=tunaos.live
 ConditionPathExists=/etc/initrd-release

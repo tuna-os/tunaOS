@@ -41,6 +41,7 @@ from qmp_input import click_at
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
 from tree_dump import (
     GUEST_DUMP_SOURCE,
+    GUEST_PYTHON_ENV,
     parse_tree,
     ssh_dump_command,
     ssh_node_command,
@@ -119,6 +120,7 @@ def build_qemu_cmd(
     ovmf_vars=None,
     serial=None,
     record=False,
+    disk_cache=None,
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     work = Path(work)
@@ -145,7 +147,8 @@ def build_qemu_cmd(
         "-device",
         "virtio-net-pci,netdev=net0",
         "-drive",
-        f"file={target_disk},format=qcow2,if=none,id=target",
+        # --disk-cache=unsafe skips flushes: the disk is disposable.
+        f"file={target_disk},format=qcow2,if=none,id=target" + (f",cache={disk_cache}" if disk_cache else ""),
         "-device",
         "virtio-blk-pci,drive=target,serial=TARGET",
         "-serial",
@@ -232,11 +235,28 @@ class Qmp:
                 out.append(result)
             return out
 
-    def screendump(self, ppm_path):
-        """Save the guest screen to a PPM file.
+    def screendump(self, ppm_path, png=True):
+        """Save the guest screen; return the path written.
+
+        PNG first (QEMU 7.1 or newer): QEMU 10.2 shears a PPM whose width is
+        not divisible by 4 (pixman stride bug), and a PNG skips the convert
+        step. The PNG lands next to `ppm_path` with a .png suffix; an older
+        QEMU that refuses the format gets the PPM. `png=False` forces PPM
+        (the recorder feeds ffmpeg PPM frames).
 
         A GL scanout (--virgl) has no surface for QMP: the VNC socket next to
-        the QMP socket gives the same frame."""
+        the QMP socket gives the same frame, as PPM."""
+        ppm_path = Path(ppm_path)
+        if png:
+            png_path = ppm_path.with_suffix(".png")
+            try:
+                self.run(
+                    {"execute": "screendump", "arguments": {"filename": str(png_path), "format": "png"}}
+                )
+                return png_path
+            except DriverError as exc:
+                if "no surface" not in str(exc):
+                    print(f"screendump: png refused ({exc}); using ppm", file=sys.stderr)
         try:
             self.run(
                 {"execute": "screendump", "arguments": {"filename": str(ppm_path), "format": "ppm"}}
@@ -246,6 +266,7 @@ class Qmp:
             if "no surface" not in str(exc) or not vnc.exists():
                 raise
             vnc_screendump(vnc, ppm_path)
+        return ppm_path
 
     def send_keys(self, *keys):
         """Press QMP keys one at a time (OCR fallback path, no AT-SPI)."""
@@ -489,7 +510,7 @@ class ScreenRecorder:
 
     def _qmp_grab(self):
         ppm = self.out.with_suffix(".grab.ppm")
-        Qmp(self.sock).screendump(ppm)
+        Qmp(self.sock).screendump(ppm, png=False)
         return ppm.read_bytes()
 
     def start(self):
@@ -580,6 +601,8 @@ def to_png(ppm, png):
     """Convert a QMP screendump PPM to PNG; keep the PPM when no tool fits."""
     ppm = Path(ppm)
     png = Path(png)
+    if png.exists() and not ppm.exists():
+        return png  # the screendump was already a PNG
     for tool, args in (("ffmpeg", ["-y", "-loglevel", "error", "-i"]), ("convert", [])):
         if shutil.which(tool):
             try:
@@ -809,6 +832,106 @@ def start_swtpm(work, name):
     return proc, str(sock)
 
 
+# Stage 7 runs `bootc switch` as a unit of its own in the guest and asks for
+# its progress over short SSH calls (tunaOS#5390). One SSH call that waited
+# for the whole switch got no answer for 2400 s on brussels:xfce (run
+# 47129219542) and left no output: no line of bootc, no journal, no sign of
+# whether the pull moved, the guest was starved or SSH died.
+SWITCH_UNIT = "e2e-bootc-switch"
+SWITCH_LOG = "/var/log/e2e-bootc-switch.log"
+SWITCH_RC = "/run/e2e-bootc-switch.rc"
+SWITCH_BUDGET = 2400
+SWITCH_POLL = 60
+# The guest journal goes on to the serial port (the installed system has no
+# serial console of its own), so serial-<boot>-installed.log keeps the last
+# lines of the guest when SSH stops answering.
+SERIAL_JOURNAL = (
+    "systemctl is-active -q e2e-serial-journal || "
+    "systemd-run --unit=e2e-serial-journal --quiet /bin/sh -c "
+    "'exec journalctl -f -n 20 -o short-monotonic > /dev/ttyS0'"
+)
+# One line per poll: exit code (empty while bootc runs), boot id, bytes in
+# on the network, size of the composefs repository, load and free memory,
+# and the last line bootc wrote.
+SWITCH_SAMPLE = (
+    f"printf 'rc=%s boot=%s rx_MiB=%s repo_MiB=%s load=%s avail_MiB=%s last=%s\\n' "
+    f'"$(cat {SWITCH_RC} 2>/dev/null)" "$(cut -c1-8 /proc/sys/kernel/random/boot_id)" '
+    # /proc/net/dev pads short interface names with spaces ("    lo:") and
+    # not long ones ("enp0s2:"): strip the padding before the split.
+    "\"$(awk 'NR > 2 {sub(/^ +/, \"\"); split($0, f, /[: ]+/); if (f[1] != \"lo\") s += f[2]} "
+    "END {print int(s / 1048576)}' /proc/net/dev)\" "
+    '"$(du -sxm /sysroot/composefs 2>/dev/null | cut -f1)" "$(cut -d" " -f1-3 /proc/loadavg)" '
+    "\"$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)\" "
+    f'"$(tail -n 1 {SWITCH_LOG} 2>/dev/null | sed \'s/\\x1b\\[[0-9;]*m//g\' | cut -c1-240)"'
+)
+SWITCH_DIAGNOSTICS = (
+    f"echo '--- switch unit'; systemctl status {SWITCH_UNIT} --no-pager -l 2>&1 | head -n 20; "
+    f"echo '--- switch output'; tail -n 80 {SWITCH_LOG} 2>&1; "
+    "echo '--- bootc journal'; "
+    f"journalctl -b --no-pager -o short-monotonic -u 'bootc*' -u {SWITCH_UNIT} 2>&1 | tail -n 120; "
+    "echo '--- bootc processes'; for p in $(pgrep -x 'bootc|skopeo'); do "
+    "echo \"pid $p: $(tr '\\0' ' ' < /proc/$p/cmdline)\"; grep -E '^(State|Threads|VmRSS)' /proc/$p/status; "
+    "cat /proc/$p/wchan 2>/dev/null; echo; cat /proc/$p/stack 2>/dev/null | head -n 12; done; "
+    "echo '--- top'; ps -eo pid,stat,etime,pcpu,rss,wchan:24,args --sort=-pcpu 2>&1 | head -n 20; "
+    "echo '--- memory and pressure'; free -m; cat /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory 2>&1; "
+    "echo '--- disk'; df -h / /sysroot /var 2>&1; du -sxm /sysroot/composefs/* 2>&1 | tail -n 10; "
+    "echo '--- kernel'; dmesg 2>&1 | grep -iE 'oom|blocked for more|hung_task|segfault|i/o error|ext4|erofs|overlay' | tail -n 30; "
+    "echo '--- network'; ip -br addr 2>&1; cat /proc/net/dev; "
+    "command -v curl >/dev/null && timeout 30 curl -s -o /dev/null -w 'ghcr.io %{http_code} in %{time_total}s\\n' https://ghcr.io/v2/; "
+    "echo '--- journal tail'; journalctl -b --no-pager -o short-monotonic -n 400 2>&1 "
+    "| grep -vE 'audit|xfwl4::core::cursor' | tail -n 40; true"
+)
+
+
+def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, clock=time.monotonic, sleep=time.sleep):
+    """Run `bootc switch TARGET` in the guest as a unit and follow it.
+
+    root(command, timeout) runs a command as root over SSH and returns (rc,
+    output); it returns (1, "no answer") when SSH times out. Returns a dict:
+    rc (the exit code of bootc, or None when it did not end in BUDGET
+    seconds), output (its last lines), samples (one line per poll, with the
+    seconds since the start) and, when the switch did not succeed,
+    diagnostics (the bootc journal, processes, memory, disk, kernel and
+    network state of the guest)."""
+    # The reference goes inside a quoted shell word: allow no quote in it.
+    if not re.fullmatch(r"[\w./:@+-]+", target):
+        raise DriverError(f"not an image reference: {target!r}")
+    start = (
+        f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
+        f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
+        f"-p StandardOutput=append:{SWITCH_LOG} -p StandardError=append:{SWITCH_LOG} "
+        # No "$" here: systemd expands variables in the command of a unit.
+        # Only the echo goes to SWITCH_RC. A redirect after `fi` also took
+        # the stdout of bootc ("Queued for next boot: ..."), so the file
+        # never read as a bare number and the harness waited the whole
+        # budget after a switch that had succeeded (tunaOS#5406).
+        f"/bin/sh -c 'if bootc switch {target}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
+        " 2>&1"
+    )
+    result = {"rc": None, "output": "", "samples": []}
+    begin = clock()
+    rc, out = root(start, timeout=60)
+    if rc != 0:
+        result["output"] = f"the switch unit did not start: {out[-500:]}"
+    else:
+        while clock() - begin < budget:
+            sleep(poll)
+            code, line = root(SWITCH_SAMPLE, timeout=60)
+            elapsed = int(clock() - begin)
+            line = line.strip() if code == 0 else "no answer"
+            result["samples"].append(f"t={elapsed}s {line}")
+            match = re.match(r"rc=(\d+) ", line)
+            if match:
+                result["rc"] = int(match.group(1))
+                break
+        _, tail = root(f"tail -n 20 {SWITCH_LOG}", timeout=60)
+        result["output"] = tail
+    if result["rc"] != 0:
+        _, diagnostics = root(SWITCH_DIAGNOSTICS, timeout=180)
+        result["diagnostics"] = diagnostics
+    return result
+
+
 def bootc_digest(status_json):
     """Booted image digest from `bootc status --format=json` output."""
     try:
@@ -876,6 +999,12 @@ def run_cell(args):
         # Every lane runs: the CD-ROM and USB paths fail for different
         # reasons, and one run must show both.
         results["boot"][boot] = run_boot(args, boot, shots, evidence)
+        # Nothing reads a finished lane's target disk again: its screenshots
+        # and evidence are already written. The installed system and the
+        # stage 7 candidate fill it to tens of GB, and with it kept the USB
+        # lane ran the hosted runner out of disk during its install
+        # (brussels:xfce, run 47538228973: "Free space left: 0 MB").
+        (work / f"target-{boot}.qcow2").unlink(missing_ok=True)
     (evidence / "results.json").write_text(json.dumps(results, indent=2))
     return 0 if all(v == 0 for v in results["boot"].values()) else 1
 
@@ -915,6 +1044,7 @@ def run_boot(args, boot, shots, evidence):
                 offline=args.offline and source != "disk",
                 tpm_sock=tpm_sock,
                 virgl=args.virgl,
+                disk_cache=getattr(args, "disk_cache", None),
                 kvm=args.kvm,
                 extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text()),
                 ovmf_vars=vars_copy,
@@ -1138,7 +1268,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             shot(f"unlock-typed-{int(typed_at[0]) % 100000}")
 
     # sshd answers before the session starts: wait for the stamp.
-    deadline = time.monotonic() + STAMP_TIMEOUT
+    deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
     while True:
         rc, stamp = ssh_run(
             args.ssh_port, args.ssh_key, STAMP_LOOKUP, timeout=60
@@ -1430,9 +1560,17 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             if got != want and not ref.endswith("@" + want):
                 raise DriverError(f"booted {got} ({ref}), expected {want}")
 
-        rc, log = root(f"bootc switch {target} 2>&1 | tail -20; exit ${{PIPESTATUS[0]}}", timeout=2400)
-        if rc != 0:
-            raise DriverError(f"bootc switch failed: {log[-1500:]}")
+        switch = watched_bootc_switch(root, target)
+        record["switch-samples"] = switch["samples"]
+        record["switch-output"] = switch["output"][-3000:]
+        if "diagnostics" in switch:
+            # The first sections (processes, wait channels) name a hang;
+            # keep the head (run 47172222668 cut them off from the tail).
+            record["switch-diagnostics"] = switch["diagnostics"][:16000]
+        if switch["rc"] is None:
+            raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
+        if switch["rc"] != 0:
+            raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
         reboot_to(args.candidate)
         if settled_shot(shot, "7-switch")[1]:
             raise DriverError("7-switch: the screen of the candidate is blank")
@@ -1474,6 +1612,19 @@ LOGIN_DIAGNOSTICS = (
     "echo '--- greeter logs'; ls /var/log/lightdm 2>&1; "
     "tail -n 40 /var/log/lightdm/lightdm.log /var/log/lightdm/seat0-greeter.log "
     "/var/log/lightdm/x-0-greeter.log /var/log/lightdm/seat0-greeter-session.log 2>&1; "
+    # lightdm rotates its logs to *.old when it restarts. After a failed login
+    # systemd restarts lightdm.service, so the log of the failed session is the
+    # .old one (bonito:xfce run 47052226564 had only the new greeter's log).
+    "tail -n 80 /var/log/lightdm/lightdm.log.old /var/log/lightdm/seat0-greeter.log.old "
+    "/var/log/lightdm/x-0.log.old 2>&1; "
+    # A hostname change after X started breaks the X authority of the session
+    # (bonito:xfce run 47052226564: bonito became ip-10-0-2-15.ec2.internal).
+    "echo '--- hostname'; hostnamectl 2>&1 | head -n 4; "
+    "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'hostname|hostnamed' | tail -n 20; "
+    # accounts-daemon logs the adduser and useradd it runs (flounder-sid run
+    # 47052226564: "Failed to run adduser: Child process exited with code 71").
+    "echo '--- accounts-daemon'; "
+    "journalctl -b --no-pager -o short-monotonic -u accounts-daemon 2>&1 | tail -n 40; "
     "echo '--- auth'; "
     "journalctl -b --no-pager -o short-monotonic 2>&1 | grep -iE 'pam_|unix_chkpwd|accounts-daemon|lightdm.*(auth|login|session)|authentication' | tail -n 40; "
     "echo '--- selinux'; getenforce 2>&1; ausearch -m avc,user_avc -ts boot 2>&1 | tail -n 20; "
@@ -1512,10 +1663,17 @@ def login_diagnostics(args):
 # brussels:xfce run 46211400923 passed stage 6 with GNOME Shell on the screen
 # (tester's installed session was GNOME's, the tour dialog showing): an XFCE
 # cell needs the XFCE panel.
+# sailfin:cosmic run 47052226564 passed stage 6 with only the wallpaper on the
+# screen (usb-6-desktop-status.png): no top panel, no dock. cosmic-panel draws
+# both (yellowfin:cosmic of the same run: "Workspaces", "Applications", the
+# clock and the dock).
 SHELL_PROCESSES = {
     "pantheon": ("io.elementary.wingpanel", "io.elementary.dock"),
     "xfce": ("xfce4-panel",),
     "xfce-nvidia": ("xfce4-panel",),
+    "cosmic": ("cosmic-panel",),
+    "cosmic-hwe": ("cosmic-panel",),
+    "cosmic-nvidia": ("cosmic-panel",),
 }
 
 # What the user's session says when its shell did not start.
@@ -1601,17 +1759,25 @@ def top_bar_clock(png):
 
     if not ocr_fallback.ocr_available() or not shutil.which("ffmpeg"):
         return None
-    strip = Path(png).with_name(Path(png).stem + "-topbar.png")
-    try:
-        subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png),
-             "-vf", "crop=iw:40:0:0,scale=iw*3:-1,format=gray", str(strip)],
-            check=True, timeout=60,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-        return None
-    text = ocr_fallback.ocr_text(strip, psm="7")
-    return re.search(r"\b\d{1,2}[:.]\d{2}\b", text) is not None
+    # The whole strip first. marlin:pantheon (installer run 47546954639, both
+    # boots): over that wallpaper's stars the whole strip read as noise, though
+    # the picture shows "Sat, Dec 5 17:59". Then the centred clock alone,
+    # inverted to dark on light: it reads the time there, and still nothing on
+    # the wallpaper-and-'+' picture of run 46122173243.
+    reads = (("topbar", "crop=iw:40:0:0,scale=iw*3:-1,format=gray"),
+             ("topbar-centre", "crop=iw*0.4:30:iw*0.3:0,scale=iw*3:-1,format=gray,negate"))
+    for suffix, crop in reads:
+        strip = Path(png).with_name(Path(png).stem + f"-{suffix}.png")
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png), "-vf", crop, str(strip)],
+                check=True, timeout=60,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            return None
+        if re.search(r"\b\d{1,2}[:.]\d{2}\b", ocr_fallback.ocr_text(strip, psm="7")):
+            return True
+    return False
 
 
 def picture_verdict(flavor, png):
@@ -1633,6 +1799,7 @@ MAC_PROBE = (
     "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
     "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
     "echo APPARMOR_PROFILES=$(cat /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
+    "echo APPARMOR_ENFORCING=$(grep ' (enforce)$' /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
     "echo LSM=$(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
 )
 
@@ -1642,9 +1809,8 @@ def mac_state(probe):
 
     Returns `{"module": "selinux"|"apparmor"|"none", "mode": ...}` plus the
     kernel's LSM list. SELinux counts by its mode (`Enforcing`, `Permissive`,
-    `Disabled`); AppArmor is `Enforcing` when it is enabled and has profiles
-    loaded. A record, not a verdict: the table in retire-path.md names the
-    module each sibling is expected to run."""
+    `Disabled`). AppArmor requires an enforcing profile to count as enforcing;
+    complain-only policies do not supply mandatory access control."""
     fields = {}
     for line in probe.splitlines():
         key, sep, value = line.strip().partition("=")
@@ -1655,8 +1821,15 @@ def mac_state(probe):
     if selinux in ("Enforcing", "Permissive", "Disabled"):
         state.update(module="selinux", mode=selinux)
     elif fields.get("APPARMOR", "absent").startswith("Y"):
-        loaded = fields.get("APPARMOR_PROFILES", "0").isdigit() and int(fields["APPARMOR_PROFILES"]) > 0
-        state.update(module="apparmor", mode="Enforcing" if loaded else "Permissive")
+        profiles = fields.get("APPARMOR_PROFILES", "0")
+        enforcing_profiles = fields.get("APPARMOR_ENFORCING", "0")
+        loaded = profiles.isdigit() and int(profiles) > 0
+        enforcing = enforcing_profiles.isdigit() and int(enforcing_profiles) > 0
+        if enforcing:
+            state.update(module="apparmor", mode="Enforcing")
+        elif not loaded:
+            state.update(module="apparmor", mode="Permissive")
+        # Loaded complain-only profiles leave the default none/none unchanged.
     return state
 
 
@@ -1678,10 +1851,14 @@ def user_session(sessions):
 # environment of the app that shows the pages (gnome-setup on the live medium,
 # the first-boot app on the installed system). tunaOS#5064.
 LOCALE_STATE = (
-    "echo '--- cmdline'; tr ' ' '\\n' </proc/cmdline | grep -E '^locale\\.|^vconsole\\.'; "
+    "echo '--- cmdline'; tr ' ' '\\n' </proc/cmdline | grep -E '^locale\\.|^vconsole\\.|^rd\\.vconsole\\.'; "
     "for f in /etc/locale.conf /etc/vconsole.conf "
     "/etc/gnome-initial-setup/vendor.conf /usr/share/gnome-initial-setup/vendor.conf; do "
     'echo "--- $f"; cat "$f" 2>&1; done; '
+    "echo '--- initramfs keymap (tunaOS#5090: the disk unlock prompt reads it there)'; "
+    "for i in /usr/lib/modules/*/initramfs.img /boot/initramfs-* /boot/initrd.img-*; do "
+    "[ -f \"$i\" ] || continue; echo \"$i\"; "
+    "(lsinitrd \"$i\" 2>/dev/null || lsinitramfs \"$i\" 2>/dev/null) | grep -i -E 'vconsole|keymaps|/kbd' | head -20; done; "
     "echo '--- localectl'; localectl status 2>&1; "
     "echo '--- app environment'; "
     "for p in $(pgrep -f '^(/[^ ]*/)?(gnome-setup|gnome-initial-setup|io\\.elementary\\.initial-setup)( |$)'); do "
@@ -2316,7 +2493,7 @@ def session_app_command(args, process, verb, *words):
         "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
         "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
         'runuser -u "$u" -- env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
-        f"python3 - {tail}",
+        f"$(cat {GUEST_PYTHON_ENV} 2>/dev/null) python3 - {tail}",
     ]
 
 
@@ -2343,6 +2520,10 @@ def setup_entry_value(node, label):
     name = (node.get("name") or label or "").lower()
     if "full name" in name:
         return "Tester"
+    # elementary's initial setup keeps "Finish Setup" off until the device
+    # name is set (gurnard:pantheon run 46109887836).
+    if "device name" in name:
+        return "e2e-host"
     if CITY_RE.search(name):
         return E2E_CITY
     return entry_value({**node, "name": name})
@@ -2977,21 +3158,62 @@ def disk_radio_by_label(nodes):
     return near if len(near) == 1 else []
 
 
-# Greeters that open on a user name entry and show the password entry only
-# after PAM asks for it. gtkgreet has no user list: on yellowfin:xfce (run
-# 46775854481, usb-5-greeter.png) it showed "Username:", took the password as
-# the user name, and waited on "Password:" with no session (tunaOS#5280).
-USER_NAME_GREETERS = ("gtkgreet",)
+# The guest probe of stage 5: is GDM up, the accounts it lists, the names of
+# the running processes (to find the greeter), and the LightDM configuration in
+# the order LightDM reads it (the last value of a key wins).
+GREETER_PROBE = (
+    "systemctl is-active gdm.service; getent passwd; echo '--- processes'; ps -eo comm=; "
+    "echo '--- lightdm.conf'; cat /usr/share/lightdm/lightdm.conf.d/*.conf "
+    "/etc/xdg/lightdm/lightdm.conf.d/*.conf /etc/lightdm/lightdm.conf.d/*.conf "
+    "/etc/lightdm/lightdm.conf 2>/dev/null; true"
+)
 
-# The guest probe of stage 5: is GDM up, the accounts it lists, and the names
-# of the running processes (to find the greeter).
-GREETER_PROBE = "systemctl is-active gdm.service; getent passwd; echo '--- processes'; ps -eo comm="
+# LightDM's sections that set the greeter of seat0.
+LIGHTDM_SEAT_SECTIONS = ("Seat:*", "Seat:seat0", "SeatDefaults")
+
+
+def lightdm_hides_users(conf):
+    """True when LightDM's configuration (GREETER_PROBE text) sets greeter-hide-users=true.
+
+    Debian ships /usr/share/lightdm/lightdm.conf.d/01_debian.conf with
+    greeter-hide-users=true. lightdm-gtk-greeter then opens on an empty user
+    name entry above the password entry: on flounder:xfce and
+    flounder-sid:xfce (run 47052226564, usb-5-login.png) the password went into
+    it and lightdm.log read "Greeter start authentication for
+    tunae2epassword25". Fedora's configuration does not set the key and the
+    greeter opens on a user list with the password entry focused (bonito:xfce,
+    same run, usb-5-greeter.png).
+    """
+    section, hide = "", False
+    for line in conf.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            continue
+        key, sep, value = line.partition("=")
+        if sep and section in LIGHTDM_SEAT_SECTIONS and key.strip() == "greeter-hide-users":
+            hide = value.strip().lower() in ("true", "1", "yes")
+    return hide
 
 
 def greeter_asks_user_name(probe):
-    """True when a greeter of USER_NAME_GREETERS runs: GREETER_PROBE text."""
-    _, _, processes = probe.partition("--- processes")
-    return any(line.strip() in USER_NAME_GREETERS for line in processes.splitlines())
+    """True when the running greeter opens on a user name entry: GREETER_PROBE text.
+
+    The evidence is the guest's own state, not a list of greeter names:
+    - gtkgreet has no user list at all. On yellowfin:xfce (run 46775854481,
+      usb-5-greeter.png) it showed "Username:" and took the password as the
+      user name (tunaOS#5280).
+    - Any LightDM greeter hides the user list when LightDM's configuration
+      sets greeter-hide-users=true (lightdm_hides_users).
+    `ps -eo comm=` cuts names to 15 characters (lightdm-gtk-greeter reads
+    lightdm-gtk-gre), so only the LightDM daemon is matched, not its greeter.
+    """
+    _, _, rest = probe.partition("--- processes")
+    processes, _, conf = rest.partition("--- lightdm.conf")
+    names = {line.strip() for line in processes.splitlines()}
+    if "gtkgreet" in names:
+        return True
+    return "lightdm" in names and lightdm_hides_users(conf)
 
 
 def log_in_at_greeter(args, shot, qmp, png, stale):
@@ -3017,6 +3239,28 @@ def log_in_at_greeter(args, shot, qmp, png, stale):
         print(f"login: {exc}", file=sys.stderr)
 
 
+# The middle of the screen, where the DMS greeter draws its card and its user
+# list: (left, top, width, height). On a busy wallpaper a read of the whole
+# screen is noise: albacore:niri and bonito-rawhide:niri (run 47052226564,
+# usb-5-greeter.png) read "4 © Cy Ls ..." and no "Select user...", and the
+# contrast read (FORM_FILTER) read no more. A read of this part finds it on
+# all four greeter pictures of both cells (tunaOS#5380).
+GREETER_CARD = (SCREEN_W // 4, SCREEN_H * 3 // 8, SCREEN_W // 2, SCREEN_H // 2)
+
+
+def greeter_word(png, match):
+    """The first OCR word of the picture for which match(words, i) is true, or None.
+
+    A read of the whole screen first, then of GREETER_CARD.
+    """
+    for region in (None, GREETER_CARD):
+        found = ocr_fallback.words(png) if region is None else ocr_fallback.words(png, region=region)
+        hit = match(found)
+        if hit is not None:
+            return hit
+    return None
+
+
 def pick_greeter_user(shot, qmp, png):
     """Choose the installed account on a greeter that opens on "Select user..." (DMS, niri).
 
@@ -3026,7 +3270,7 @@ def pick_greeter_user(shot, qmp, png):
     """
     if png is None or not ocr_fallback.ocr_available():
         return
-    at = ocr_fallback.label_at(ocr_fallback.words(png), "Select", "user...")
+    at = greeter_word(png, lambda found: ocr_fallback.label_at(found, "Select", "user..."))
     if at is None:
         return
     qmp.run(*click_at(at[1] + 40, at[0], SCREEN_W, SCREEN_H))
@@ -3034,7 +3278,7 @@ def pick_greeter_user(shot, qmp, png):
     menu = shot("5-greeter-users")
     if menu is None:
         return
-    user = next((w for w in ocr_fallback.words(menu) if w[0] == E2E_USER), None)
+    user = greeter_word(menu, lambda found: next((w for w in found if w[0] == E2E_USER), None))
     if user is None:
         return
     qmp.run(*click_at(user[1] + user[3] // 2, user[2] + user[4] // 2, SCREEN_W, SCREEN_H))
@@ -3551,6 +3795,19 @@ def main(argv=None):
     parser.add_argument("--online", dest="offline", action="store_false")
     parser.add_argument("--atspi", dest="no_atspi", action="store_false", default=False)
     parser.add_argument("--no-atspi", dest="no_atspi", action="store_true")
+    parser.add_argument(
+        "--disk-cache",
+        choices=("none", "writeback", "unsafe"),
+        default=None,
+        help="QEMU cache mode for the target disk; unsafe skips flushes (disposable disks)",
+    )
+    parser.add_argument(
+        "--stamp-timeout",
+        type=int,
+        default=STAMP_TIMEOUT,
+        help="seconds after SSH answers to wait for the frontend's readiness stamp "
+        "(a cell's installer_medium live_ready_timeout)",
+    )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)

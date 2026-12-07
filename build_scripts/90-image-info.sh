@@ -123,7 +123,10 @@ tunaos_render_tokens \
 	/usr/lib/systemd/system/tunaos-live-ready.service \
 	/usr/lib/systemd/system/tunaos-countme.service \
 	/usr/lib/systemd/system/tunaos-countme.timer \
-	/etc/bootc-installer/recipe.json
+	/etc/systemd/system/bootc-image-factory-build.service \
+	/etc/bootc-installer/recipe.json \
+	/usr/share/bootc-installer/credits.json \
+	/usr/share/plymouth/themes/*/*.plymouth
 
 # TunaOS variants are named for fish. Keep VERSION_CODENAME tied to that
 # identity instead of inheriting the unrelated legacy dinosaur codename.
@@ -241,6 +244,7 @@ if [[ -f "${RECIPE_FILE}" ]]; then
 	if [[ "$IS_ARCH" == true ]]; then BASE_OS_NAME="Arch Linux"; fi
 	if [[ "$IS_OPENSUSE" == true ]]; then BASE_OS_NAME="openSUSE Tumbleweed"; fi
 	if [[ "$IS_GENTOO" == true ]]; then BASE_OS_NAME="Gentoo Linux"; fi
+	if [[ "${IS_WOLFI:-false}" == true ]]; then BASE_OS_NAME="Wolfi"; fi
 
 	DESKTOP_PRETTY_NAME="GNOME"
 	if [[ "${IMAGE_FLAVOR}" == "kde" || "${IMAGE_FLAVOR}" == *"kde"* ]]; then DESKTOP_PRETTY_NAME="KDE Plasma"; fi
@@ -396,10 +400,10 @@ osr_set VARIANT "${IMAGE_PRETTY_NAME} ${IMAGE_FLAVOR}"
 osr_set IMAGE_ID "${IMAGE_NAME}"
 osr_set IMAGE_VERSION "${IMAGE_FLAVOR}-${SHA_HEAD_SHORT:-testing}"
 
-# LOGO names the distro icon read by GNOME About, GDM, KDE and fastfetch.
-# We ship the asset at /usr/share/pixmaps/tunaos.svg (repo system_files), so
-# the verify-branding.sh asset check passes too.
-osr_set LOGO "tunaos"
+# LOGO names the distro icon read by GNOME About, GDM, KDE and fastfetch. It is
+# the project id from tunaos.toml; the icon files of that name are installed
+# below, after the variant mark, so the verify-branding.sh asset check passes.
+osr_set LOGO "${TUNAOS_PROJECT_ID}"
 
 # The UEFI boot entry `bootc install` creates is named from /etc/system-release
 # (bootupd), and shim's fallback entry from the payload CSV. Both named the
@@ -421,8 +425,16 @@ if [[ -f "${VARIANT_LOGO}" ]]; then
 	install -Dm0644 "${VARIANT_LOGO}" /usr/share/icons/hicolor/scalable/apps/tunaos.svg
 	echo "Variant logo: ${VARIANT_LOGO}"
 else
-	echo "No variant logo for ${VARIANT_KEY}; keeping the generic TunaOS mark"
+	echo "No variant logo for ${VARIANT_KEY}; keeping the generic mark"
 fi
+# The same mark under the icon name os-release LOGO gives: the project id.
+# The tunaos.svg paths stay, because the GDM logo key, the KDE splash and the
+# installer recipe name them.
+for icon_dir in /usr/share/pixmaps /usr/share/icons/hicolor/scalable/apps; do
+	if [[ -f "${icon_dir}/tunaos.svg" && ! "${icon_dir}/${TUNAOS_PROJECT_ID}.svg" -ef "${icon_dir}/tunaos.svg" ]]; then
+		install -Dm0644 "${icon_dir}/tunaos.svg" "${icon_dir}/${TUNAOS_PROJECT_ID}.svg"
+	fi
+done
 
 # projectbluefin/common's shared layer aliases fastfetch, neofetch and
 # neowofetch to ublue-fastfetch, which runs Bluefin's config, logos and colour
@@ -585,7 +597,7 @@ EOF
 	/usr/libexec/tunaos/verify-fastfetch
 	echo "Variant identity: ${VARIANT_KEY} accent=${ACCENT} (${HOMAGE})"
 else
-	echo "No identity row for ${VARIANT_KEY} in variant-identity.tsv; generic TunaOS look"
+	echo "No identity row for ${VARIANT_KEY} in variant-identity.tsv; generic look"
 fi
 
 IMAGE_NAME_VARIANT="${VARIANT_KEY}" /run/context/build_scripts/install-countme.sh

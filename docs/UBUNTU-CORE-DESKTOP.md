@@ -121,6 +121,9 @@ Ideas from their issue list, not yet in TunaOS:
   person out of an encrypted disk (issue `20260930`). A TunaOS install
   without a TPM asks for the passphrase at every boot. Check that the layout
   from the installer reaches the initramfs prompt.
+  Status: unproven. The installer e2e record now lists `rd.vconsole.*` from the
+  kernel command line and the keymap files inside the initramfs (tunaOS#5090).
+  A picture of the prompt typed with a non-US layout is still needed.
 
 Already done here: one script with per-desktop functions
 (`manifests/desktops/*.yaml`), and the display manager of each desktop
@@ -527,3 +530,77 @@ What the probe does not show:
 The next experiment is a session snap that starts `gala` on a GDM seat. A
 patched `build.sh` puts it into an image. A gate waits for a `gala` process,
 as the GNOME and KDE gates do. That needs steps 1 to 3 and part of step 4.
+
+## Snapper: the snaps as a bootc image
+
+Snapper is the name of the modified image (epic #5317, spike #5315). It makes
+a bootc composefs image from the snaps of Ubuntu Core Desktop. The sibling
+record is `snapper` in `tunaos.toml`. The workflow is `build-snapper.yml`, and
+the stages are in `snapper/ci.sh`.
+
+Status: the GNOME and KDE sessions start on the installed disk. Proven in the
+spike run 46966325294, with pictures and `snap list` in its evidence
+artifacts. The image is not a cell of the installer medium.
+
+### The workflow
+
+- Each run builds a gate image with a test account that logs in
+  automatically. `bootc install` writes it to a disk, and QEMU boots the disk.
+  The run fails if the session of the account does not start.
+- After the gate, the lifecycle test boots the same disk again. It runs
+  `bootc switch` to a next image from a local registry, reboots and checks
+  the image. Then it runs `bootc rollback`, reboots and checks again.
+- The live test boots the same disk with `tunaos.live`, as the installer
+  medium does. The root then has a RAM overlay, and the live account logs in.
+  A second boot without `tunaos.live` must show no change on the disk. The
+  medium parts come from `installer-medium/live` and go into the initramfs
+  of Snapper.
+- A pull request stops after these tests and does not push.
+- On `main`, the `publish` job also builds the release image. The release
+  image has no account: the first boot starts the setup wizard. The job pushes
+  `ghcr.io/<owner>/snapper:<desktop>` and a dated tag, signs the digest with
+  `cosign` (keyless) and verifies the signature.
+- The snapd change is the file `snapper/snapd/0001-classic-session-slots.patch`.
+
+### How it is built
+
+1. Upstream `build.sh` patches the `core26-desktop` base and the gadget. A
+   stub replaces `ubuntu-image`, because Snapper needs the patched snaps and
+   not a Core disk.
+2. The patched base is the root file system. The `pc-kernel` snap gives
+   `vmlinuz` (the `.linux` section of `kernel.efi`) and the modules. `dracut`
+   with the bootc module makes the initramfs for that kernel.
+3. snapd seeds the desktop snaps in classic mode, with the `generic-classic`
+   model. A unit makes the gadget connections after the seed.
+4. `bootc install to-disk --composefs-backend --bootloader systemd` writes the
+   disk. QEMU boots it, and a timer writes the state to the serial console.
+
+### What a Core base needs on a bootc root
+
+| Problem (run) | Change |
+| :--- | :--- |
+| The base `fstab` binds paths from `/writable`. Emergency mode (46889440657). | Empty `fstab`. Copy the factory files into `/etc` and `/var` at build time. |
+| The snapd snap binaries load `ld.so` from `/snap/snapd/current` (46904372294). | Set the interpreter of the classic copies to the base loader. |
+| The seed stops: `experimental.user-daemons` is off (46913043234). | Apply the gadget `defaults: system:` before the seed. |
+| A store snap declaration blocks `polkit` and `dbus` plugs on the `generic` brand (46928918989). | Seed local rebuilds of the snaps, without assertions. |
+| `snap-confine` does not accept a symbolic link for `/home` or `/root` (46921277769, 46928918989). | Real directories, with the `/var` copies bind-mounted on them. |
+| `snap-confine` thinks a root with `/meta/snap.yaml` is Core (46936233034). | Remove `/meta` and `/writable` from the root. |
+| The snapd fork has the session slots (`systemd-user-control`, `gdm-session-control`, `polkit-agent` and others) only on Core (46956505249). | Build the daemon from the same fork commit, with these slots on classic too. |
+
+### Gaps
+
+- The snapd change is local to Snapper. Canonical owns the fork. The upstream
+  request is a draft that the owner keeps.
+- The Ubuntu marks. `snapper/branding.py` makes the marks of Snapper from the
+  config at build time. It reads `[project]`, `[defaults.branding]` and the
+  `branding` row of the `snapper` sibling record. It finds the wallpaper and
+  the logo with `branding_assets()` in `scripts/lib/tunaos_config.py`. GNOME
+  gets the wallpaper, the accent colour and the logo of the login screen. The
+  logo also replaces the Ubuntu logo on the dock button. KDE gets the accent
+  colour. A fork changes these items in `tunaos.toml` only. Other marks need
+  a rebuild of a snap. They are the rest of the Yaru icons, the wizard text
+  ("Welcome to Ubuntu") and the session name `ubuntu`.
+- Core manages the kernel and boot assets through the model. On Snapper,
+  `bootc upgrade` replaces them.
+- Not run: the first-boot wizard of the release image and the installer
+  medium.

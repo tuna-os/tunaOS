@@ -20,7 +20,7 @@ fe_tuna_session_start() {
 
 	fe_write 0644 /usr/lib/systemd/user/medium-live-installer-tuna.service <<UNITEOF
 [Unit]
-Description=TunaOS live: start the installer in the Tuna Desktop session
+Description=Live medium: start the installer in the Tuna Desktop session
 ConditionKernelCommandLine=tunaos.live
 PartOf=graphical-session.target
 After=graphical-session.target

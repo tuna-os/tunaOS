@@ -50,6 +50,13 @@ esac
 profile="$(jq -ce --arg id "$id" '.profiles[$id]' build_scripts/lib/hardware-profiles.json)"
 mapfile -t kargs < <(jq -r '.kargs[]?' <<<"$profile")
 dtb="$(jq -r '.devicetree.dtb // ""' <<<"$profile")"
+# The install runs the image natively, so the host must be one of the
+# profile's architectures (#5324: a gate on the wrong arch pulled a platform
+# the overlay never built).
+if ! jq -e --arg arch "$(uname -m)" '(.architectures // []) | index($arch)' <<<"$profile" >/dev/null; then
+	echo "ERROR: host $(uname -m) is not an architecture of hardware profile '$id' ($(jq -r '(.architectures // []) | join(" ")' <<<"$profile"))" >&2
+	exit 2
+fi
 
 mkdir -p "$work"
 work="$(readlink -f "$work")"

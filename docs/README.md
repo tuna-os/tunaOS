@@ -6,9 +6,9 @@ guides, variant overviews, system requirements, and companion-project docs all
 live there. That is the canonical, user-facing home; this folder is **not**
 mirrored to it.
 
-The old in-repo mdBook (`docs/book/`) was removed once tunaos.org went live — it
-duplicated the same user-facing content. (Its GitHub Pages deploy workflow was
-already retired separately.)
+We removed the old in-repo mdBook under docs/book when tunaos.org went live,
+because it had the same user-facing content. We retired its Pages workflow
+before that.
 
 ## Customize a fork: start here
 
@@ -39,6 +39,7 @@ user-facing site:
 | [BETA-RELEASE-READINESS.md](BETA-RELEASE-READINESS.md) | BETA product release gates, owners, audit and consumer documentation handoff (#2935) |
 | [AGENT_GUIDE.md](AGENT_GUIDE.md) | Repo architecture: variants, flavors, build stages, key files |
 | [HUMMINGBIRD.md](HUMMINGBIRD.md) | Fedora Hummingbird variant architecture, rolling release model, and package snapshot state |
+| [AZURELINUX.md](AZURELINUX.md) | Azure Linux 4.0 proposal: what it is, pinned base digests, architectures, and the rebuild-config check (#4376) |
 | [architecture/reusable-build-image-decomposition.md](architecture/reusable-build-image-decomposition.md) | Architectural plan for decomposing reusable-build-image.yml monolith |
 | [INSTALLER_SCREENSHOTS.md](INSTALLER_SCREENSHOTS.md) | Visual step-by-step walkthrough of the GUI installer for GNOME and Cosmic |
 | [build-pipeline.md](build-pipeline.md) | CI/CD workflow and build-stage overview |
@@ -88,7 +89,7 @@ user-facing site:
 | [VERIFY-ARTIFACTS.md](VERIFY-ARTIFACTS.md) | Verify TunaOS artifacts — signatures and SBOM attestations |
 | [INSTALLER-FRONTENDS.md](INSTALLER-FRONTENDS.md) | Installer frontends (cosmic/kde/niri/xfce): verification & parity |
 | [SCREENSHOTS.md](SCREENSHOTS.md) | TunaOS screenshot gallery |
-| [SCREENSHOT-RELEASE.md](SCREENSHOT-RELEASE.md) | Screenshot URLs on the rolling `screenshots` release, mapped from the R2 keys (#3470) |
+| [SCREENSHOT-RELEASE.md](SCREENSHOT-RELEASE.md) | Screenshot URLs on the rolling `screenshots` release, the only published copy (#3470) |
 | [IMAGE-FACTORY-GATE.md](IMAGE-FACTORY-GATE.md) | Image factory completion gate & definition of done (#1283) |
 | [IMAGE-FACTORY-LIFECYCLE-GATE.md](IMAGE-FACTORY-LIFECYCLE-GATE.md) | Image factory lifecycle coverage & required gate (#1278) |
 | [../VARIANT-LIFECYCLE.md](../VARIANT-LIFECYCLE.md) | Variant/flavor admission, capacity, promotion, and deprecation policy (#1196, #1175) |

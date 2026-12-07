@@ -10,7 +10,7 @@
 #   Containerfile.arch      add_dracutmodules " bootc crypt dm ", omit tpm2-tss pcsc, add_drivers erofs
 #   Containerfile.debian    add_dracutmodules " bootc "
 #   Containerfile.opensuse  add_dracutmodules " bootc crypt dm ", omit tpm2-tss pcsc, install_items
-#   Containerfile.gentoo    (none)
+#   Containerfile.gentoo    (none; omitted tpm2-tss until tunaOS#5414)
 #   Containerfile.ubuntu    omit pcsc
 #
 # Those differences are not deliberate distro tuning. They are the order the
@@ -158,6 +158,17 @@ else
 fi
 command -v pcscd >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} pcsc"
 
+# wootc's attach hook also runs losetup, udevadm and mount from the image's own
+# initrd (tunaOS#4818). dracut's base modules do not guarantee losetup, so name
+# all three by absolute path. install_items on a missing file is a dracut error,
+# so only the ones this image has are listed.
+INSTALL_ITEMS=""
+for tool in losetup udevadm mount; do
+	if tpath="$(PATH="${R}/usr/bin:${R}/usr/sbin:${R}/bin:${R}/sbin:${PATH}" command -v "$tool" 2>/dev/null)"; then
+		INSTALL_ITEMS="${INSTALL_ITEMS} ${tpath#"$R"}"
+	fi
+done
+
 # Built with explicit `if`s rather than `cond && echo`: under `set -e` an
 # AND-OR list whose left side fails is the group's exit status, so an image
 # with nothing to omit and no modules to add could take the whole build down
@@ -169,6 +180,9 @@ command -v pcscd >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} pcsc"
 	echo "add_dracutmodules+=\" ${ADD_MODULES} \""
 	if [[ -n "$OMIT_MODULES" ]]; then
 		echo "omit_dracutmodules+=\"${OMIT_MODULES} \""
+	fi
+	if [[ -n "$INSTALL_ITEMS" ]]; then
+		echo "install_items+=\"${INSTALL_ITEMS} \""
 	fi
 	if ((${#DRIVERS[@]})); then
 		echo "add_drivers+=\" ${DRIVERS[*]} \""

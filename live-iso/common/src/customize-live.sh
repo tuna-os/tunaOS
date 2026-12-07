@@ -1041,6 +1041,15 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 		else
 			echo "WARN: no tuna-os remote: the image ships none and tunaos.toml [flatpak_preinstall] remote_url is empty"
 		fi
+		# The tuna-os remote has no GPG key, so the index is the only thing that
+		# names the installer bytes. Refuse to install unless it serves the
+		# image digest reviewed in image-versions.yaml (tunaOS#4754). Fatal on
+		# release media; dev/E2E media (.enable-sshd) only warn.
+		"${SCRIPT_DIR}/verify-installer-image-digest.sh" \
+			"${SCRIPT_DIR}/image-versions.yaml" "${INSTALLER_APP}" "${INSTALLER_ARCH}" ||
+			{ [[ -f "${SCRIPT_DIR}/.enable-sshd" ]] &&
+				echo "WARN: installer image digest not verified; continuing (dev/e2e ISO)" ||
+				exit 1; }
 		# timeout: flatpak has no network deadline of its own, and a stalled
 		# fetch here is indistinguishable from progress in the build log,
 		# because tacklebox does not surface customize output. grouper:cosmic
