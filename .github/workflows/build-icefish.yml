@@ -33,6 +33,13 @@ on:
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
       - "scripts/lib/tunaos_config.py"
+      # Files flake.nix reads from the rest of the tree: the shared contract
+      # checker, the identity adapter and the brand assets.
+      - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/lib/identity.env"
+      - "system_files/usr/share/backgrounds/tunaos/**"
+      - "system_files/usr/share/pixmaps/tunaos.svg"
+      - "system_files/usr/share/plymouth/themes/**"
       - ".github/workflows/build-icefish.yml"
   pull_request:
     branches: [main]
@@ -44,6 +51,13 @@ on:
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
       - "scripts/lib/tunaos_config.py"
+      # Files flake.nix reads from the rest of the tree: the shared contract
+      # checker, the identity adapter and the brand assets.
+      - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/lib/identity.env"
+      - "system_files/usr/share/backgrounds/tunaos/**"
+      - "system_files/usr/share/pixmaps/tunaos.svg"
+      - "system_files/usr/share/plymouth/themes/**"
       - ".github/workflows/build-icefish.yml"
   schedule:
     # Daily 00:50 UTC: before the variant nightlies (02:20 on, build-variant.yml
@@ -395,7 +409,7 @@ jobs:
             -v "$PWD:/src" -w /src \
             -e PUSH -e IMAGE -e REGISTRY_TOKEN -e GITHUB_ACTOR \
             -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
-            docker.io/nixos/nix:2.36.0 bash /src/icefish/ci/niri-gpu.sh
+            docker.io/nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470 bash /src/icefish/ci/niri-gpu.sh
 
       - name: Upload screenshots and logs
         if: always()

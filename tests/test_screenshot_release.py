@@ -1,24 +1,26 @@
-"""Screenshots are dual-published: R2 stays, and the `screenshots` release is added.
+"""Screenshots publish only to the rolling `screenshots` GitHub Release.
 
-Epic #3470 moves off Cloudflare R2 without breaking `download.tunaos.org`
-URLs. The four screenshot workflows therefore keep their R2 upload and also
-run `scripts/screenshot-release.py publish`, which puts the same `-latest`
-PNGs on the rolling `screenshots` release. docs/SCREENSHOT-RELEASE.md maps each
-R2 key to its asset URL for the docs site.
+Epic #3470 moves off Cloudflare R2. The four screenshot workflows run
+`scripts/screenshot-release.py publish`, which puts the `-latest` PNGs on the
+rolling `screenshots` release. No workflow uploads screenshots to R2 any more:
+the old objects under `download.tunaos.org/screenshots/` are frozen.
+docs/SCREENSHOT-RELEASE.md maps each old R2 key to its asset URL for the docs
+site; the asset names still derive from that key layout.
 
 Three things are checked, each against the real files:
 
-  mapping    R2 key -> asset name -> URL, the key the workflows really write to
-             R2, and the table in docs/SCREENSHOT-RELEASE.md;
+  mapping    old R2 key -> asset name -> URL, and the table in
+             docs/SCREENSHOT-RELEASE.md;
   guards     the publishing job holds `contents: write` while the workflow
              default stays read-only; the step runs only for push, schedule or
              dispatch on the default branch; no `pull_request` trigger; the
-             only credential is GITHUB_TOKEN and no R2 secret is read;
+             only credential is GITHUB_TOKEN; the workflow names no R2 secret
+             and runs no rclone anywhere;
   behaviour  the script run against a stand-in `gh` that records its calls.
 
 `problems()` is the one checker. The real workflows must give no problems, and
-the mutation tests prove it reports each defect (a variant that lacks the new
-step fails).
+the mutation tests prove it reports each defect (a variant that lacks the
+publish step, or that uploads to R2 again, fails).
 """
 
 from __future__ import annotations
@@ -49,6 +51,15 @@ PUBLISH = "scripts/screenshot-release.py publish"
 BRANCH_CONJUNCT = "github.event.repository.default_branch == github.ref_name"
 ALLOWED_EVENTS = {"push", "schedule", "workflow_dispatch"}
 FORBIDDEN_TRIGGERS = {"pull_request", "pull_request_target", "issue_comment", "merge_group"}
+# Any of these in a screenshot workflow means an R2 upload came back.
+R2_USE = re.compile(r"rclone|RCLONE_CONFIG|secrets\.R2_")
+# An rclone command that writes to a remote. A step that runs one and names
+# screenshots/ anywhere (also through a DEST variable) uploads screenshots.
+R2_WRITE = re.compile(r"rclone\s+(?:copy|copyto|sync|move|moveto|rcat)\b")
+
+
+def _writes_screenshots_to_r2(run: str) -> bool:
+    return bool(R2_WRITE.search(run)) and "screenshots" in run
 
 # workflow -> (kind, job that holds the publish step, job is dedicated to it)
 EXPECTED = {
@@ -84,9 +95,12 @@ def _publish_steps(doc: dict) -> list[tuple[str, int, dict]]:
 
 
 def problems(name: str, doc: dict) -> list[str]:
-    """Every way `doc` fails the dual-publish contract for workflow `name`."""
+    """Every way `doc` fails the release-only publish contract for workflow `name`."""
     kind, job_id, dedicated = EXPECTED[name]
     out: list[str] = []
+
+    if R2_USE.search(yaml.dump(doc)):
+        out.append("workflow names an R2 secret or runs rclone; screenshots go only to the release")
 
     bad = _triggers(doc) & FORBIDDEN_TRIGGERS
     if bad:
@@ -149,7 +163,7 @@ WORKFLOW_NAMES = sorted(EXPECTED)
 
 
 @pytest.mark.parametrize("name", WORKFLOW_NAMES)
-def test_the_workflow_dual_publishes_with_the_required_guards(name):
+def test_the_workflow_publishes_to_the_release_with_the_required_guards(name):
     assert problems(name, _load(name)) == []
 
 
@@ -202,6 +216,14 @@ def _wrong_kind(doc, job):
             s["run"] = s["run"].replace("--kind ", "--kind x")
 
 
+def _add_r2_upload(doc, job):
+    doc["jobs"][job]["steps"].append({
+        "name": "Publish to R2",
+        "env": {"RCLONE_CONFIG_R2_ACCESS_KEY_ID": "${{ secrets.R2_ACCESS_KEY_ID }}"},
+        "run": 'rclone copyto a.png "R2:${{ secrets.R2_BUCKET }}/screenshots/a-latest.png"',
+    })
+
+
 def _duplicate_step(doc, job):
     steps = doc["jobs"][job]["steps"]
     steps.append(copy.deepcopy(next(s for s in steps if PUBLISH in str(s.get("run", "")))))
@@ -217,6 +239,7 @@ MUTATIONS = {
     "pull_request trigger": (_pr_trigger, "triggers"),
     "R2 secret reaches the step": (_leak_r2, "GH_TOKEN"),
     "wrong --kind": (_wrong_kind, "--kind"),
+    "an R2 upload step comes back": (_add_r2_upload, "R2 secret or runs rclone"),
 }
 
 
@@ -228,44 +251,38 @@ def test_a_variant_without_the_step_or_a_guard_is_rejected(name, label):
     assert any(expect in p for p in found), (label, found)
 
 
-# ── the R2 upload is still there, and it writes the keys the mapping assumes ────
-
-def _r2_latest_templates(doc: dict) -> set[str]:
-    """`<prefix>NAME-latest.png` keys that rclone steps write, NAME left as a token."""
-    keys = set()
-    for job in doc["jobs"].values():
-        for step in job.get("steps") or []:
-            run = str(step.get("run", ""))
-            if not re.search(r"rclone\s+copyto", run):
-                continue
-            direct = re.search(r'R2:\$\{\{ secrets\.R2_BUCKET \}\}/(screenshots/installer/)\$\{base\}-latest\.png', run)
-            dest = re.search(r'DEST="R2:\$\{\{ secrets\.R2_BUCKET \}\}/(screenshots(?:/boot)?)"', run)
-            if direct:
-                keys.add(f"{direct.group(1)}NAME-latest.png")
-            elif dest and '"${DEST}/${BASE}-latest.png"' in run:
-                keys.add(f"{dest.group(1)}/NAME-latest.png")
-    return keys
-
+# ── no screenshot workflow uploads to R2 ────────────────────────────────────────
 
 @pytest.mark.parametrize("name", WORKFLOW_NAMES)
-def test_the_r2_upload_stays_and_writes_the_key_the_mapping_assumes(name):
-    kind = EXPECTED[name][0]
-    assert _r2_latest_templates(_load(name)) == {sr.r2_key(kind, "NAME")}
+def test_screenshot_workflows_never_use_r2(name):
+    """The project does not pay for R2 for screenshots.
+
+    No rclone, no RCLONE_CONFIG_* env, no R2_* secret, in any job of the four
+    screenshot workflows. The rolling release is the only published copy.
+    """
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    hits = sorted({m.group(0) for m in R2_USE.finditer(text)})
+    assert not hits, f"{name} still uses R2: {hits}"
 
 
-def test_every_workflow_that_uploads_screenshots_to_r2_dual_publishes():
-    writers = set()
+def test_no_workflow_uploads_to_the_r2_screenshots_prefix():
+    """prune-r2.yml may still delete old objects; nothing may write new ones."""
+    writers = []
     for path in sorted(WORKFLOWS.glob("*.y*ml")):
         doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if any(k.startswith("screenshots/") for k in _r2_latest_templates(doc)) or any(
-            re.search(r"rclone\s+copyto.*screenshots/", str(s.get("run", "")), re.S)
-            for j in (doc.get("jobs") or {}).values() for s in (j or {}).get("steps") or []
-        ):
-            writers.add(path.name)
-    assert writers == set(EXPECTED), (
-        f"a workflow that uploads screenshots to R2 must also publish to the release "
-        f"and be listed in EXPECTED: {sorted(writers ^ set(EXPECTED))}"
-    )
+        for job in (doc.get("jobs") or {}).values():
+            for step in (job or {}).get("steps") or []:
+                if _writes_screenshots_to_r2(str(step.get("run", ""))):
+                    writers.append(f"{path.name}: {step.get('name')}")
+    assert writers == [], f"screenshots go only to the release, but these steps upload to R2: {writers}"
+
+
+def test_the_r2_write_detector_sees_both_old_upload_shapes():
+    direct = 'rclone copyto --s3-no-check-bucket \\\n  a.png "R2:b/screenshots/installer/x-latest.png"'
+    via_dest = 'DEST="R2:b/screenshots/boot"\nrclone copyto --log-level INFO \\\n  s.png "${DEST}/x-latest.png"'
+    assert _writes_screenshots_to_r2(direct)
+    assert _writes_screenshots_to_r2(via_dest)
+    assert not _writes_screenshots_to_r2('rclone delete --min-age 60d "R2:b/screenshots/"')
 
 
 # ── mapping ─────────────────────────────────────────────────────────────────────
