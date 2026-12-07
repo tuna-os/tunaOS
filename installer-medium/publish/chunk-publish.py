@@ -2,6 +2,7 @@
 """Publish the hybrid medium as a signed installer OCI image (tunaOS#4907).
 
 Usage: chunk-publish.py CELL ISO LAYOUTDIR [--dry-run] [--sign] [--partitions FILE]
+                        [--receipt=FILE]
 
 Chunks ISO into zstd layers of at most installer_medium.chunk_bytes raw bytes
 (contract v1 caps a chunk at 256 MiB) and writes an OCI layout directory: one
@@ -12,6 +13,11 @@ write-medium` reads; the Go `medium.BuildLayout` there is the reference
 producer (tacklebox#512) and this script emits the same schema. With --sign,
 cosign signs the manifest digest (CI provides the key); otherwise the script
 prints the digest to sign.
+
+With --receipt=FILE, the manifest carries the sha256 of the exact receipt
+bytes in RECEIPT_ANNOTATION. CI then attests a predicate whose
+receiptDigest is the same value, and tacklebox write-medium refuses an
+image whose annotation and attestation differ.
 
 tacklebox write-medium proves the bytes: it checks each layer digest,
 decompresses, checks each raw chunk sha256, writes in disk order, and
@@ -29,6 +35,10 @@ CHUNK_MEDIA_TYPE = "application/vnd.tunaos.installer.chunk.v1+zstd"
 CONFIG_MEDIA_TYPE = "application/vnd.tunaos.installer.config.v1+json"
 SCHEMA_VERSION = 1
 MAX_CHUNK_BYTES = 256 << 20
+# tacklebox internal/medium/cosign.go ReceiptAnnotation and
+# ReceiptPredicateType: the write-medium contract.
+RECEIPT_ANNOTATION = "org.tunaos.installer.receipt-sha256"
+RECEIPT_PREDICATE_TYPE = "https://tunaos.dev/installer/receipt/v1"
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -55,9 +65,11 @@ def plan(total_size, chunk_bytes):
 def main(argv):
     args = [a for a in argv[1:] if not a.startswith("--")]
     flags = {a for a in argv[1:] if a.startswith("--")}
+    receipt = next((a.split("=", 1)[1] for a in flags if a.startswith("--receipt=")), None)
     if len(args) != 3:
         raise SystemExit(
             "usage: chunk-publish.py CELL ISO LAYOUTDIR [--dry-run] [--sign] [--partitions FILE]"
+            " [--receipt=FILE]"
         )
     cell, iso_path, layout = args
     iso = Path(iso_path)
@@ -140,6 +152,9 @@ def main(argv):
             "org.tunaos.installer.systemd-ref": primary["installer_medium"]["systemd_ref"],
         },
     }
+    if receipt is not None:
+        receipt_digest = "sha256:" + hashlib.sha256(Path(receipt).read_bytes()).hexdigest()
+        manifest["annotations"][RECEIPT_ANNOTATION] = receipt_digest
     manifest_blob = json.dumps(manifest).encode()
     manifest_digest = "sha256:" + hashlib.sha256(manifest_blob).hexdigest()
     (blobs / manifest_digest.removeprefix("sha256:")).write_bytes(manifest_blob)
