@@ -152,10 +152,9 @@ just verify-disk yellowfin.qcow2      # boot-gate a disk image
 
 Automated screenshots: `weekly-desktop-screenshots.yml` opens a refresh PR
 that adds real desktop captures for every variant × DE to
-`docs/images/desktops/`, and
-`installer-screenshots.yml` drives the GUI installer and opens a refresh PR
-with the flow captures for `docs/images/installer/` (then boot-verifies the
-disk the walkthrough installed).
+`docs/images/desktops/`. `installer-screenshots.yml` drives the GUI installer
+and opens a refresh PR with the flow captures for `docs/images/installer/`.
+Then it boot-verifies the disk the walkthrough installed.
 
 Each base-DE pair has a LUKS E2E WebM.
 
@@ -196,7 +195,7 @@ just iso yellowfin gnome ghcr
 ./scripts/iso-e2e.sh ./yellowfin-gnome-*.iso
 ```
 
-The ISO is written to the repository root as
+The build script writes the ISO to the repository root as
 `<variant>-<flavor>-<version>-<arch>.iso`. `iso-e2e.sh` takes one ISO path and
 reads the variant and flavor from that name. Set `VARIANT` and `FLAVOR` when
 the name is different.
