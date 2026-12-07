@@ -95,7 +95,7 @@ downloads:
   # renovate: datasource=pypi depName=jsonschema
   jsonschema: "4.26.0"
   # renovate: datasource=github-releases depName=ublue-os/uupd
-  uupd: "v1.5.9"
+  uupd: "v1.5.10"
   uupd_sha256:
     x86_64: "b97b2cbf3475874ceb2f3175b2ceb842e49f7011e64419f4e9f8540f53d276a1"
     aarch64: "61db133ed9bc74bc7c84fb3d3f56e898a00a714054be7a0a27d37fc4c6750e0b"
