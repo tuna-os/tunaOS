@@ -2154,7 +2154,7 @@ description = "Based on Gentoo Linux (source-based)"
 # while the Containerfile built from the pinned digest, so the pre-pull
 # fetched an image the build never used and the workaround silently did
 # nothing for guppy. Keep the two in lockstep when bumping.
-base_image = "docker.io/gentoo/stage3:latest@sha256:c88b11f5cd361e9dc57bf9dcdbeb7c9907bc70318e286e9e8b89de9dd13501f2"
+base_image = "docker.io/gentoo/stage3:latest@sha256:652d7bca24e97cbf5172a4ee18d9fddd8be147d19244f9ae126cf37472ec6afd"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["gentoo"]
 platforms = ["linux/amd64"]
