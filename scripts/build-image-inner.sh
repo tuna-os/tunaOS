@@ -138,6 +138,16 @@ BOOTUPD_VERSION=$($YQ -r '.downloads.bootupd' image-versions.yaml)
 BUILD_ARGS+=("--build-arg" "BOOTC_VERSION=${BOOTC_VERSION}")
 BUILD_ARGS+=("--build-arg" "BOOTUPD_VERSION=${BOOTUPD_VERSION}")
 
+# apt images install bootc from the prebuilt toolchain OCI artifact, not from
+# source. The pin above is the tag the Containerfile will pull, so verify it
+# exists before spending build minutes: a pin bump reaches image builds on
+# merge, but the artifact exists only after build-toolchain.yml has published
+# it. Verifying the exact selected tag turns a late, opaque `oras pull` 404
+# into a named, actionable failure (tunaOS#4843, PR #4990).
+if [[ "${BOOTC_PIN}" == bootc_apt ]]; then
+	./scripts/check-bootc-toolchain.sh "${CONTAINERFILE}" "${PLATFORM}"
+fi
+
 # Overlay type for Containerfile.overlay
 if [[ -n "${OVERLAY_TYPE:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "OVERLAY_TYPE=${OVERLAY_TYPE}")

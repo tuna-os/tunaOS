@@ -59,6 +59,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         meson ninja-build python3 libfsverity-dev libfuse3-dev liblzma-dev \
         e2fslibs-dev libext2fs-dev libgpgme-dev autoconf automake libtool \
         libseccomp-dev libcap-dev libglib2.0-dev bison flex \
+        libselinux1-dev libclang-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Rust toolchain (minimal) for the bootc and bootupd cargo builds.
@@ -116,7 +117,7 @@ RUN if [ "${BUILD_OSTREE}" = "1" ]; then set -eux; \
 RUN set -eux; . "${RUSTUP_HOME}/env"; \
     if [ "${TUNAOS_BOOTC_CANDIDATE}" = "1" ]; then \
       apt-get update; \
-      apt-get install -y --no-install-recommends libselinux1-dev libsystemd-dev libclang-dev; \
+      apt-get install -y --no-install-recommends libsystemd-dev; \
       git clone --depth 1 --branch v1.17.1 https://github.com/bootc-dev/bootc.git /src/bootc; \
       mkdir /bootc-candidate-output; \
       python3 /tmp/tunaos-bootc-candidate.py bootstrap --source /src/bootc --destination /bootc-candidate-output --family debian; \
