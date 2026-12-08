@@ -2628,7 +2628,7 @@ build_iso = true
 # Same release-agnostic Containerfile.ubuntu path as grouper. Declared cells
 # are the archive-backed set plus tuna (tunaos-packages' ubuntu-rolling
 # target, see tuna_rollout.stingray): cosmic on amd64 (ppa:hepp3n/cosmic-epoch
-# publishes stonking amd64 only), no niri (no apt section), no
+# publishes stonking for amd64 and amd64v3 only), no niri (no apt section), no
 # asahi/zfs/hwe/nvidia until each passes its own admission gate.
 # Dispatch-only (experimental) until a nightly capacity sign-off; no ISOs for
 # the same reason (VARIANT-LIFECYCLE.md admission record).
@@ -2662,7 +2662,7 @@ luks_e2e = false
 
 [[variants.stingray.flavors]]
 # COSMIC from ppa:hepp3n/cosmic-epoch, which now publishes stonking (26.10)
-# for amd64 and amd64v3 (Launchpad getPublishedBinaries, 2026-12-04: all 22
+# for amd64 and amd64v3 only (Launchpad getPublishedBinaries, 2026-12-04: all 22
 # packages in manifests/desktops/cosmic.yaml's apt required list resolve for
 # ubuntu/stonking/amd64). The PPA step in install-desktop.sh matches any
 # Ubuntu base. amd64 only: the PPA has no arm64 build for any series, same as

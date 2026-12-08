@@ -36,7 +36,7 @@ permissions:
 # Weekly cron (weekday before the time, UTC):
 #   Tue 06:20 guppy(5)      Wed 04:20 gurnard(3)   Thu 11:50 flounder-sid(8)
 #   Fri 22:20 hummingbird(4)  (after the day's package publish)
-#   Sat 01:20 wahoo(5)      Sun 01:50 stingray(5)  (experimental, weekly)
+#   Sat 01:20 wahoo(5)      Sun 01:50 stingray(6)  (experimental, weekly)
 # Weekly day of each daily variant's weekly_flavors and ISOs (tunaos.toml):
 #   Tue bonito  Wed albacore  Thu yellowfin  Fri bonito-rawhide, grouper
 #   Sat skipjack, flounder  Sun marlin

@@ -34,7 +34,7 @@ status; a planned outcome or a green draft PR is not a shipped result.
 | Sailfin | openSUSE Tumbleweed (rolling) | GNOME, KDE, Niri, XFCE | Beta |
 | Guppy | Gentoo Linux (source-based) | GNOME, KDE, Niri, XFCE | Beta |
 | Grouper | Ubuntu 26.04 | GNOME, KDE, Niri, XFCE | Beta (RFC 010) |
-| Stingray | Ubuntu interim (non-LTS, rolling) | Base, GNOME, KDE, XFCE | Experimental, dispatch-only (see #3252) |
+| Stingray | Ubuntu interim (non-LTS, rolling) | Base, GNOME, KDE, COSMIC, XFCE | Experimental, dispatch-only (see #3252) |
 | Marlin | Arch Linux (rolling), CachyOS overlay | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Flounder / Flounder Sid | Debian 13 Trixie / Sid | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Hummingbird | Fedora Hummingbird (container-native bootc) | Base, GNOME, COSMIC | Experimental (see #1341) |
