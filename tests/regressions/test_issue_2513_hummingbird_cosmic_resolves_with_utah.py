@@ -125,12 +125,29 @@ def test_cosmic_on_hummingbird_takes_its_codecs_from_utah():
 def test_the_codec_operation_installs_libjxl_itself():
     """glycin-loaders in tunaos-hummingbird provides libjxl.so.0.11 for a
     private copy, so dnf does not pull libjxl for libavcodec-free and ffmpeg
-    cannot start (run 46789827684)."""
+    cannot start (run 46789827684).
+
+    The reverse also holds. utah-packages now ships libjxl 0.12 (soname
+    .so.0.12) while tunaos-hummingbird ships 0.11, and their ffmpeg builds
+    need the matching soname. Naming bare `libjxl` with both repositories
+    active made dnf5 answer "cannot install both" and fail the whole codec
+    transaction (canary run 47999005069). The operation must exclude
+    libjxl from the prefix repo too, so only utah's build satisfies it.
+    """
+    import fnmatch
     import json
     operations = json.loads((ROOT / "scripts/lib/desktop_operations.json").read_text())["before"]
     section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
-    words = " ".join(operations[name] for name in section["before_install"]).split()
+    commands = [operations[name] for name in section["before_install"]]
+    codec = [c for c in commands if "gstreamer1-plugin-libav" in c.split()]
+    assert codec, "no before_install operation installs the GStreamer libav plugin"
+    words = codec[0].split()
     assert "libjxl" in words
+    excluded = re.search(r"--setopt=tunaos-hummingbird\.excludepkgs='([^']+)'", codec[0])
+    assert excluded, "the tunaos-hummingbird libjxl builds are not excluded"
+    patterns = excluded.group(1).split(",")
+    assert any(fnmatch.fnmatch("libjxl", p) for p in patterns), patterns
+    assert any(fnmatch.fnmatch("libjxl-utils", p) for p in patterns), patterns
 
 
 def test_cosmic_on_hummingbird_starts_cosmic_greeter_not_agreety():
