@@ -69,14 +69,14 @@ images:
   # wolffish's boot stack and desktop packages (Wolfi apk repository) from
   # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
   # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
-  # wolfi-publish.yml run 47852293414, which published wolfi-recipes run
-  # 47844710170 (tunaos-packages c2743a08, with the XFCE stack of tunaOS#5352)
-  # and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
+  # wolfi-publish.yml run 48180532120, which published wolfi-recipes run
+  # 48140787870 (tunaos-packages cb1a00ac: greetd makes its greeter account at
+  # install, #1203, and the Qt fixes of #1198) and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
   # what makes its key trusted (tunaOS#5346). x86_64 only.
   - name: wolfi-packages
     image: ghcr.io/tuna-os/tunaos-packages
     tag: wolfi-x86_64
-    digest: sha256:511832cb43d3a65cda2650e5ba469894772083d4ff3ec20dd287849abb305861
+    digest: sha256:235dfbdd69047268a788bcd45d7fd9aabdfb60c0a09d9dcb3badd17119d0afbe
 
 # Package ceilings carried until their upstream regressions are fixed.
 packages:
