@@ -384,6 +384,60 @@ if ! grep -qs ' /etc/hostname ' /proc/self/mountinfo; then
 	rm -f /etc/hostname
 fi
 
+# systemd applies DEFAULT_HOSTNAME only when the kernel has no hostname yet.
+# Arch's kernel is built with CONFIG_DEFAULT_HOSTNAME="archlinux", so PID 1
+# finds a name already set and keeps it ("No hostname configured, leaving
+# existing hostname in place"). Every marlin boots as "archlinux", although
+# its initrd-release and os-release both say DEFAULT_HOSTNAME=marlin
+# (tunaOS#5509; strict run 47568465089). This unit applies DEFAULT_HOSTNAME
+# early in the real root, but only when nothing configured a hostname: no
+# /etc/hostname, no systemd.hostname= and no system.hostname credential.
+# Where the kernel default is unset (Fedora, Debian, Ubuntu), PID 1 has
+# already applied DEFAULT_HOSTNAME and the unit changes nothing. It is
+# enabled by a static wants link under /usr, because 00-copy-files.sh and the
+# presets do not run on every base.
+install -Dm0755 /dev/stdin /usr/libexec/tunaos-default-hostname <<'EOF'
+#!/bin/sh
+# Apply os-release DEFAULT_HOSTNAME when nothing configured a hostname
+# (tunaOS#5509). Installed by build_scripts/90-image-info.sh.
+set -eu
+if [ -s /etc/hostname ] && sed -e 's/#.*//' /etc/hostname | grep -q '[^[:space:]]'; then
+	exit 0
+fi
+grep -qE '(^| )systemd\.hostname=' /proc/cmdline && exit 0
+[ -e /run/credentials/@system/system.hostname ] && exit 0
+want=""
+for f in /etc/os-release /usr/lib/os-release; do
+	[ -r "$f" ] || continue
+	want="$(sed -n 's/^DEFAULT_HOSTNAME=//p' "$f" | tail -n 1 | tr -d "\"'")"
+	break
+done
+[ -n "$want" ] || exit 0
+[ "$(cat /proc/sys/kernel/hostname)" = "$want" ] && exit 0
+printf '%s' "$want" >/proc/sys/kernel/hostname
+echo "tunaos-default-hostname: hostname set to DEFAULT_HOSTNAME=${want}"
+EOF
+install -Dm0644 /dev/stdin /usr/lib/systemd/system/tunaos-default-hostname.service <<'EOF'
+[Unit]
+Description=Apply the image's DEFAULT_HOSTNAME over the kernel's built-in hostname
+Documentation=https://github.com/tuna-os/tunaOS/issues/5509
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=sysinit.target systemd-hostnamed.service network-pre.target
+Wants=network-pre.target
+ConditionPathExists=!/etc/initrd-release
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/tunaos-default-hostname
+
+[Install]
+WantedBy=sysinit.target
+EOF
+mkdir -p /usr/lib/systemd/system/sysinit.target.wants
+ln -sf ../tunaos-default-hostname.service \
+	/usr/lib/systemd/system/sysinit.target.wants/tunaos-default-hostname.service
+
 # ublue's terminal banner (umotd / uwelcome from projectbluefin/common) linked
 # Bluefin's issues, docs and "Ask Bluefin" in every interactive shell. This
 # script runs after every Containerfile lays common down, so it is the last
