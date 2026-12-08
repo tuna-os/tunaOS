@@ -1682,7 +1682,17 @@ SHELL_DIAGNOSTICS = (
     f"echo '--- user journal'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 | tail -n 80; "
     f"echo '--- failed user units'; runuser -u {E2E_USER} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
     "systemctl --user --no-pager --failed 2>&1; "
-    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; true"
+    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; "
+    # A Rust shell component that panics exits 101 and its session restarts it,
+    # so the tail above holds only the restarts: wolffish:cosmic's cosmic-panel
+    # (run 47905867282) left no panic text in it. Search the whole boot's user
+    # journal for the panic, and list core dumps for the components that abort.
+    f"echo '--- rust panics'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 "
+    "| grep -B2 -A20 -E 'panicked|RUST_BACKTRACE' | head -n 150; "
+    "echo '--- core dumps'; if command -v coredumpctl >/dev/null 2>&1; then "
+    "coredumpctl list --no-pager --no-legend 2>&1 | tail -n 10; "
+    "coredumpctl info --no-pager 2>&1 | head -n 60; "
+    "else echo 'no coredumpctl'; fi; true"
 )
 
 

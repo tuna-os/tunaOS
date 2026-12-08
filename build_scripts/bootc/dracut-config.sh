@@ -151,10 +151,31 @@ ADD_MODULES="bootc crypt dm bash"
 # installer enrolled with the TPM is then never opened and the installed system
 # asks for the passphrase (tunaOS#5141 Ubuntu, #5175 marlin).
 OMIT_MODULES=""
+TPM2_ITEMS=""
 if command -v tpm2_pcrread >/dev/null 2>&1; then
 	ADD_MODULES="${ADD_MODULES} tpm2-tss"
 else
 	OMIT_MODULES="${OMIT_MODULES} tpm2-tss"
+	# Wolfi has tpm2-tss but no tpm2-tools, so the module's check() (`tpm2`)
+	# cannot pass. systemd-cryptsetup needs the token plugin and the libtss2
+	# libraries systemd dlopen()s (esys, rc, mu) plus the device TCTI. A local
+	# wolffish build with only the plugin named got mu and tcti-device by
+	# linkage and no esys or rc. Name them all so dracut-install copies them;
+	# the installed wolffish asked for the passphrase of a TPM-enrolled root
+	# without them (cosmic image-installer run 47905867282, stage unlock).
+	for dir in "${R}/usr/lib64" "${R}/usr/lib"; do
+		[[ -e "${dir}/cryptsetup/libcryptsetup-token-systemd-tpm2.so" ]] || continue
+		TPM2_ITEMS="${dir#"$R"}/cryptsetup/libcryptsetup-token-systemd-tpm2.so"
+		for lib in libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0 libtss2-tcti-device.so.0; do
+			if [[ -e "${dir}/${lib}" ]]; then
+				TPM2_ITEMS="${TPM2_ITEMS} ${dir#"$R"}/${lib}"
+			else
+				TPM2_ITEMS=""
+				break
+			fi
+		done
+		break
+	done
 fi
 command -v pcscd >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} pcsc"
 
@@ -168,6 +189,9 @@ for tool in losetup udevadm mount; do
 		INSTALL_ITEMS="${INSTALL_ITEMS} ${tpath#"$R"}"
 	fi
 done
+if [[ -n "$TPM2_ITEMS" ]]; then
+	INSTALL_ITEMS="${INSTALL_ITEMS} ${TPM2_ITEMS}"
+fi
 
 # Built with explicit `if`s rather than `cond && echo`: under `set -e` an
 # AND-OR list whose left side fails is the group's exit status, so an image
