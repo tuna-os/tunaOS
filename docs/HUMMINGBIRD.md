@@ -178,8 +178,8 @@ The operation also names
 `libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
 `libavcodec-free`, and `ffmpeg` cannot start without it.
 
-`libjxl*` is excluded from
-`tunaos-hummingbird` in that operation. `utah-packages` has moved to `libjxl`
+That operation excludes `libjxl*` from
+`tunaos-hummingbird`. `utah-packages` has moved to `libjxl`
 0.12 while `tunaos-hummingbird` has 0.11. A bare `libjxl` with both
 repositories active made dnf5 report `cannot install both` and fail the whole
 codec transaction (canary run 47999005069). The utah 0.12 package provides the
