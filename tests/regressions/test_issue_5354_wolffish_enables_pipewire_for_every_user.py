@@ -28,3 +28,32 @@ def test_the_desktop_stage_enables_the_pipewire_user_units():
     for unit in UNITS:
         assert re.search(rf"systemctl --global enable [^;]*\b{re.escape(unit)}\b", enables[0]), unit
     assert "systemctl --global is-enabled" in enables[0]
+
+
+PACKAGES = ("pipewire", "pipewire-pulse", "wireplumber")
+
+
+def _wolffish_desktop_tables():
+    import tomllib
+
+    config = tomllib.loads((ROOT / "tunaos.toml").read_text(encoding="utf-8"))
+    desktops = config["desktops"]
+    for flavor in config["variants"]["wolffish"]["flavors"]:
+        name = flavor["id"]
+        if name == "base":
+            continue
+        # apk builds take <desktop>-wolfi when it exists, as pacman takes -arch.
+        key = f"{name}-wolfi" if f"{name}-wolfi" in desktops else name
+        yield name, desktops[key]["packages"]["apk"]
+
+
+def test_every_wolffish_desktop_ships_the_units_the_stage_enables():
+    # systemctl --global enable fails with "Unit … does not exist" when the
+    # package is missing: build-wolffish cosmic (run 47954261915) and tuna
+    # (run 47954279177) stopped on pipewire-pulse.socket after #5571.
+    tables = list(_wolffish_desktop_tables())
+    assert tables, "no wolffish desktop flavors found"
+    for name, apk in tables:
+        listed = set(apk.get("required", [])) | set(apk.get("packages", []))
+        for package in PACKAGES:
+            assert package in listed, f"wolffish:{name} apk table lacks {package}"

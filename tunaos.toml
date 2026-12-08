@@ -3446,6 +3446,8 @@ after_install = [
 # `apk add --simulate` installs 528 packages (2026-12-05). The COSMIC recipes
 # are tuna-os/tunaos-packages #1130, #1132, #1133, #1135 and #1136.
 required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
   "cosmic-session",
@@ -5189,6 +5191,8 @@ required = [
 # seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
 # the main package), and gst-plugins-good is gst-plugins-good-1.28.
 required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
   "tuna-desktop",
   "gdm",
   # No installer creates an account: GDM's GNOME Initial Setup does.
