@@ -556,7 +556,8 @@ EOF2
 	r="$(_preflight_root installs)"
 	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
 	[ "$status" -eq 1 ]
-=======
+}
+
 @test "medium-migrate-btrfs adds the target, drops zram and the seed through /var" {
   run env MIGRATE_DRY_RUN=1 MIGRATE_SEED_DEV=/dev/vda3 \
     "${MEDIUM}/hooks/medium-migrate-btrfs" /dev/mapper/root
