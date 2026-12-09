@@ -37,6 +37,21 @@ esac
 B="$W/ucd-build-${VARIANT}" # upstream build.sh output for this variant
 BOOTC_VERSION="$(sed -n 's/^  bootc: "\(.*\)"$/\1/p' "${ROOT}/image-versions.yaml")"
 
+# The snapper record of [[sibling_images]] in tunaos.toml: its desktops
+# (lowercased) are the tags this script builds, its image names the product
+# and branding.base describes it. build-snapper.yml takes its matrix from the
+# same record.
+sibling() { python3 -I "${ROOT}/scripts/sibling-flavors.py" --root "$ROOT" --id snapper "$@"; }
+DESKTOPS="$(sibling)"
+if ! python3 -I -c 'import json, sys; sys.exit(sys.argv[1] not in json.loads(sys.argv[2]))' "$DESKTOP" "$DESKTOPS"; then
+	echo "DESKTOP=${DESKTOP} is not a desktop of the snapper record in tunaos.toml: ${DESKTOPS}" >&2
+	exit 1
+fi
+PRODUCT="$(sibling --field image)"
+PRODUCT="${PRODUCT##*/}"
+PRODUCT="${PRODUCT^}"
+PRODUCT_BASE="$(sibling --field branding.base)"
+
 log() { printf '\n==> %s\n' "$*"; }
 
 UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow)
@@ -89,7 +104,7 @@ desktop_specs() {
 			--model ci/ubuntu-core-desktop-kde-26-amd64-dangerous.model)
 		;;
 	*)
-		echo "DESKTOP must be gnome or kde" >&2
+		echo "snapper/ci.sh desktop_specs has no snap inputs for DESKTOP=${DESKTOP}" >&2
 		exit 1
 		;;
 	esac
@@ -396,9 +411,25 @@ build() {
 		labels+=(--label "org.opencontainers.image.source=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}"
 			--label "org.opencontainers.image.revision=${GITHUB_SHA:-unknown}")
 	fi
-	labels+=(--label "org.opencontainers.image.title=Snapper (${DESKTOP})"
-		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a bootc composefs image")
+	labels+=(--label "org.opencontainers.image.title=${PRODUCT} (${DESKTOP})"
+		--label "org.opencontainers.image.description=${PRODUCT_BASE} as a bootc composefs image")
+	# fishermand of the medium: the pin of [installer_medium] in the config.
+	local fisherman
+	mapfile -t fisherman < <(
+		python3 -I - "$ROOT" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+policy = c.load(root / "tunaos.toml")["installer_medium"]
+print(policy["fisherman_repo"])
+print(policy["fisherman_ref"])
+PY
+	)
 	sudo podman build --target snapper -t "$IMAGE" "${labels[@]}" \
+		--build-arg FISHERMAN_REPO="${fisherman[0]}" --build-arg FISHERMAN_REF="${fisherman[1]}" \
 		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
 		--build-arg DESKTOP="$DESKTOP" --build-arg VARIANT="$VARIANT" \
 		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
@@ -709,12 +740,41 @@ live() {
 	overlay="$(sshg 'sudo journalctl -b -o cat --no-pager | grep -m1 "medium-live-root: upper"' 2>/dev/null || true)"
 	setup="$(sshg 'systemctl is-active medium-live-setup.service; sudo journalctl -b -u medium-live-setup.service --no-pager -o cat | tail -30' 2>&1 || true)"
 	printf 'overlay: %s\nsetup:\n%s\n' "$overlay" "$setup" | tee -a "$EV/live.log"
+	case "$setup" in
+	active*) ;;
+	*)
+		echo "::error::live boot: medium-live-setup did not succeed" >&2
+		vm_stop
+		exit 1
+		;;
+	esac
 	local i session=""
 	for i in $(seq 1 100); do
 		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
 		[ -n "$session" ] && break
 		sleep 15
 	done
+	# The frontend: the launcher stamps $XDG_RUNTIME_DIR/tuna-installer-ready
+	# once its window is up (installer-medium/frontends/medium-live-installer).
+	local ready=""
+	if [ -n "$session" ] && sshg 'test -f /usr/lib/systemd/user/snapper-live-installer.service' 2>/dev/null; then
+		for i in $(seq 1 30); do
+			ready="$(sshg 'sudo find /run/user -maxdepth 2 -name tuna-installer-ready 2>/dev/null' || true)"
+			[ -n "$ready" ] && break
+			sleep 10
+		done
+		sshg 'sudo -u liveuser XDG_RUNTIME_DIR=/run/user/$(id -u liveuser) systemctl --user status snapper-live-installer.service --no-pager -n 30' 2>&1 | tee -a "$EV/live.log" || true
+		if [ -z "$ready" ]; then
+			shot live-no-installer
+			echo "::error::live boot: the installer frontend did not report ready" >&2
+			vm_stop
+			exit 1
+		fi
+		echo "installer ready: $ready" | tee -a "$EV/live.log"
+		sleep 45
+		shot live-installer
+		sshg 'sudo journalctl -b _UID=$(id -u liveuser) --no-pager -o cat | grep -i -E "gnome-setup|gtk|gdk|wayland|setup" | tail -40; sudo ls -la /run/user/$(id -u liveuser)/' 2>&1 | tee -a "$EV/live.log" || true
+	fi
 	shot live-session
 	sshg 'id liveuser; loginctl list-sessions --no-legend; sudo touch /var/tmp/snapper-live-marker' 2>&1 | tee -a "$EV/live.log"
 	vm_stop

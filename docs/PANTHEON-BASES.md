@@ -33,7 +33,7 @@ session settings, default settings, icon theme, terminal and settings daemon.
 | Base | Package source | Session | Display manager | GPU runner |
 |---|---|---|---|---|
 | gurnard | PPA (tier 3 exception) | X11 `pantheon` (Wayland autologin failed, #4547/#4573) | LightDM | yes |
-| marlin | Arch `extra` (tier 1) | X11 first; `pantheon-wayland` exists but is unmeasured | LightDM with `lightdm-pantheon-greeter` | yes (software GL does not draw Pantheon) |
+| marlin | Arch `extra` (tier 1) | Wayland only: `pantheon-session` 8.1.0 ships `pantheon-wayland.desktop` and no X11 session, because `gnome-session` 51 has none (file list, 2026-12-04) | LightDM with `lightdm-pantheon-greeter`, which also runs on Wayland (`gala --wayland`) | yes (software GL does not draw Pantheon) |
 | bonito (if packaged) | Fedora + Tideforge | X11 first; `pantheon-wayland` 1.1.0 is in F44 but unmeasured | LightDM (in Fedora) | yes |
 | all others | none | n/a | n/a | n/a |
 
@@ -50,6 +50,13 @@ package contents, not the harness. Check each one for every family:
   the built image, not the manifest.
 - The `gnome-settings-daemon` and `at-spi2-core` components must be present.
 - `tmp.mount` (#4715) is a Debian-family root-filesystem issue; check it per base.
+
+On marlin, `[desktops.pantheon-arch]` in `tunaos.toml` names `gnome-session`,
+`gnome-settings-daemon` and `at-spi2-core`. The `pantheon-session-setup`
+operation restarts the greeter after setup and sets the wallpaper, because only
+`Containerfile.ubuntu` runs `configure-desktop-runtime.sh`. The installer
+medium sets the X11 login default only when the image has an X11 Pantheon
+session (`installer-medium/live-pantheon-session.sh`).
 
 ## Recommendation
 

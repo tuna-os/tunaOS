@@ -11,3 +11,6 @@ docs/ROLL_YOUR_OWN.md :: custom/files/ :: example folder of the custom/ overlay 
 docs/ROLL_YOUR_OWN.md :: custom/systemd/ :: example folder of the custom/ overlay that a fork creates
 docs/ROLL_YOUR_OWN.md :: custom/just/ :: example folder of the custom/ overlay that a fork creates
 docs/GREEN-MASTER-PLAN.md :: docs/factory-status.json :: lives in tuna-os/tunaos-packages, not this repository
+PACKAGE-SOURCING.md :: scripts/plan-package-factory.py :: lives in tuna-os/tunaos-packages, not this repository
+PACKAGE-SOURCING.md :: docs/R2-GHCR-MIGRATION.md :: lives in tuna-os/tunaos-packages, not this repository
+docs/TESTING.md :: docs/images/desktops/ :: weekly-desktop-screenshots.yml creates it in its refresh PR; it exists only after that PR merges

@@ -18,7 +18,10 @@
   fishermand,
   frontend,
 }:
-runCommand "medium-payload-${desktop}" { nativeBuildInputs = [ bash ]; } ''
+runCommand "medium-payload-${desktop}" {
+  nativeBuildInputs = [ bash ];
+  passthru = { inherit frontend; };
+} ''
   root=$out/root
   mkdir -p "$root"
 

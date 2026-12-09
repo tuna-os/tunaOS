@@ -32,7 +32,15 @@ on:
       # The medium payload and the installer pins of the flake.
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
+      - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
+      # Files flake.nix reads from the rest of the tree: the shared contract
+      # checker, the identity adapter and the brand assets.
+      - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/lib/identity.env"
+      - "system_files/usr/share/backgrounds/tunaos/**"
+      - "system_files/usr/share/pixmaps/tunaos.svg"
+      - "system_files/usr/share/plymouth/themes/**"
       - ".github/workflows/build-icefish.yml"
   pull_request:
     branches: [main]
@@ -43,7 +51,15 @@ on:
       - "tunaos.toml"
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
+      - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
+      # Files flake.nix reads from the rest of the tree: the shared contract
+      # checker, the identity adapter and the brand assets.
+      - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/lib/identity.env"
+      - "system_files/usr/share/backgrounds/tunaos/**"
+      - "system_files/usr/share/pixmaps/tunaos.svg"
+      - "system_files/usr/share/plymouth/themes/**"
       - ".github/workflows/build-icefish.yml"
   schedule:
     # Daily 00:50 UTC: before the variant nightlies (02:20 on, build-variant.yml
@@ -55,6 +71,14 @@ on:
         description: "Run only the niri GPU session job (skips eval, packages and the flavor matrix); never publishes"
         type: boolean
         default: false
+      boot_loop:
+        description: "Run only the boot-loop repro of #5488 (base image booted many times per arm); never publishes"
+        type: boolean
+        default: false
+      boot_loop_arms:
+        description: "Boot-loop arms, a JSON list (flake.nix bootLoopArms: plain, unpatched, debug)"
+        type: string
+        default: '["plain", "unpatched"]'
 
 permissions:
   contents: read
@@ -90,7 +114,7 @@ jobs:
   eval:
     name: eval
     needs: resolve
-    if: ${{ !inputs.gpu_only }}
+    if: ${{ !inputs.gpu_only && !inputs.boot_loop }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -116,7 +140,7 @@ jobs:
   packages:
     name: build (${{ matrix.package }})
     needs: resolve
-    if: ${{ !inputs.gpu_only }}
+    if: ${{ !inputs.gpu_only && !inputs.boot_loop }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -143,7 +167,7 @@ jobs:
   build:
     name: ${{ matrix.flavor }}
     needs: resolve
-    if: ${{ !inputs.gpu_only }}
+    if: ${{ !inputs.gpu_only && !inputs.boot_loop }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     permissions:
@@ -273,6 +297,71 @@ jobs:
           echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$REGISTRY_USER" --password-stdin
           cosign sign --yes "${IMAGE}@${DIGEST}"
 
+  # The switch-root stall of #5488 hits about one boot in twenty, so one boot
+  # per flavor job cannot show whether a change fixes it. This job installs
+  # the base image once per arm and boots it many times (tests/boot-loop.nix);
+  # each arm adds kernel parameters (flake.nix bootLoopArms). Dispatch only.
+  boot-loop:
+    name: boot loop (${{ matrix.arm }}, ${{ matrix.shard }})
+    if: ${{ inputs.boot_loop }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: ${{ fromJSON(inputs.boot_loop_arms || '["plain"]') }}
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/.ghcup
+          sudo docker image prune --all --force || true
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: cachix/install-nix-action@v32.1.0
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+            max-jobs = auto
+
+      # Outside the Nix sandbox, as the build job runs its tests, so the log
+      # and screenshots of a stall survive.
+      - name: Boot loop
+        env:
+          ARM: ${{ matrix.arm }}
+        run: |
+          nix build -L ".#checks.x86_64-linux.boot-loop-${ARM}.driver" -o loop-driver
+          mkdir -p evidence/loop
+          export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          install -d -m 0700 "$XDG_RUNTIME_DIR"
+          set -o pipefail
+          rc=0
+          ./loop-driver/bin/nixos-test-driver -o evidence/loop 2>&1 | tee evidence/loop/log.txt || rc=$?
+          grep -a '=== boot-loop' evidence/loop/log.txt >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$rc"
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: icefish-boot-loop-${{ matrix.arm }}-${{ matrix.shard }}
+          path: |
+            evidence/**/*.png
+            evidence/**/*.json
+            evidence/**/log.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
   # niri skips software EGL renderers, so the hosted runners prove its
   # session but not its display. This job reruns the niri session test with
   # virgl on karnataka's render node (tuna-iso-gpu; AGENTS.md: a GPU pod only
@@ -287,7 +376,7 @@ jobs:
     # (such as the switch-root hang, tuna-os/icefish#6) must not skip it: it
     # runs unless the run is cancelled.
     if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request'
+      ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.boot_loop
       && needs.resolve.result == 'success'
       && contains(fromJSON(needs.resolve.outputs.flavors), 'niri') }}
     runs-on: tuna-iso-gpu
@@ -322,7 +411,7 @@ jobs:
             -v "$PWD:/src" -w /src \
             -e PUSH -e IMAGE -e REGISTRY_TOKEN -e GITHUB_ACTOR \
             -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
-            docker.io/nixos/nix:2.36.0 bash /src/icefish/ci/niri-gpu.sh
+            docker.io/nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470 bash /src/icefish/ci/niri-gpu.sh
 
       - name: Upload screenshots and logs
         if: always()

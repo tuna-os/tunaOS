@@ -10,7 +10,7 @@ images:
   - name: brew
     image: ghcr.io/ublue-os/brew
     tag: latest
-    digest: sha256:9c51c948d48de69b0fadfb3d97dc1a7eaa91a4e5a2af7b2b6626fdd8fca362b1
+    digest: sha256:24e334c634da33caac0b4e740780477195a1ef23651810edd89e3da3a519cd75
 
   # Go builder for the fisherman binary that luks-e2e.yml builds and runs as
   # root (tunaOS#3413). Must be at least the `go` directive in fisherman's
@@ -18,14 +18,14 @@ images:
   - name: fisherman-golang
     image: docker.io/library/golang
     tag: 1.27
-    digest: sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf
+    digest: sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc
 
   # RFC 010: pre-built Zirconium image for DMS/Niri system files
   # on grouper (Ubuntu) — not available from Ubuntu apt.
   - name: zirconium
     image: ghcr.io/zirconium-dev/zirconium
     tag: latest
-    digest: sha256:c32384c4b12770794300acf1e7db287e5b8f5eb50535543e2bdb287bf09dca60
+    digest: sha256:4a265c9cd3faf1309266ac536aec32903a98f39b0b56ecd602a6be6a5b0338d7
 
   # Bluefin's GNOME 51 for Hummingbird (projectbluefin/utah-packages): a
   # createrepo_c repository shipped as an OCI image (`/repository`), signed
@@ -39,7 +39,7 @@ images:
   - name: utah-packages
     image: ghcr.io/projectbluefin/utah-packages
     tag: latest
-    digest: sha256:d824f8b3fe41a4fea591d35eb2a9ebf44eedef94411604060c16d9d27ab5f20d
+    digest: sha256:6ca30dba339b168a3529fb54f0011f103e9623c8645c1c213459fa676200e873
 
   # tunaOS' own GNOME 50 for EL10, from the gnome50-el10-x86_64 build chain in
   # tuna-os/tunaos-packages: a createrepo_c repository shipped as an OCI image
@@ -66,6 +66,18 @@ images:
     tag: gnome50-el10-x86_64
     digest: sha256:b279ab7c95e48fdc14ad083169fd79cd87b04a5d2aba90d3a8ba1580f7de944d
 
+  # wolffish's boot stack and desktop packages (Wolfi apk repository) from
+  # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
+  # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
+  # wolfi-publish.yml run 48180532120, which published wolfi-recipes run
+  # 48140787870 (tunaos-packages cb1a00ac: greetd makes its greeter account at
+  # install, #1203, and the Qt fixes of #1198) and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
+  # what makes its key trusted (tunaOS#5346). x86_64 only.
+  - name: wolfi-packages
+    image: ghcr.io/tuna-os/tunaos-packages
+    tag: wolfi-x86_64
+    digest: sha256:2eb167903e0f6a8c1a9ceb34a44a0697e480f84b6d3c8d8dc7b03dac6d347763
+
 # Package ceilings carried until their upstream regressions are fixed.
 packages:
   # libselinux 3.11-1.el10 prevents dbus-broker, systemd-logind and
@@ -83,14 +95,14 @@ downloads:
   # renovate: datasource=pypi depName=jsonschema
   jsonschema: "4.26.0"
   # renovate: datasource=github-releases depName=ublue-os/uupd
-  uupd: "v1.5.7"
+  uupd: "v1.5.9"
   uupd_sha256:
-    x86_64: "e43f1102c50d5a6db4eddcf210698450c116a1be41b0b4c622e53ba39e8ada9f"
-    aarch64: "7bc48419a7d718b6ee816388b4413cdda0935a9b62c3f7328779b4f28d0e941a"
+    x86_64: "b97b2cbf3475874ceb2f3175b2ceb842e49f7011e64419f4e9f8540f53d276a1"
+    aarch64: "61db133ed9bc74bc7c84fb3d3f56e898a00a714054be7a0a27d37fc4c6750e0b"
   uupd_units_sha256:
-    uupd.service: "65dd2b64dcb6a9f77227612aa624ef17fe43b32eb835b51d7d22a22755dc21a8"
-    uupd.timer: "bbb5f098ec33d047bdef571e0bc112364df157e0f92d73e0febab703c4a3c099"
-    uupd-manual.service: "54d4bc5913b40463b178176d2654163111ea5ac952f88ede4d977fbb0905b5e6"
+    uupd.service: "d54182f8eb699709b371e71994b61b6082ae08098ac14872ee8e63ee7e4cf08c"
+    uupd.timer: "d1f519b2dc21763ddbce73dac8ce7a085bccd7db711eaa91545bc01d95a50f4a"
+    uupd-manual.service: "06924bfdb1a6040800480b23d7666895f67311a01b8aa3f3218c334fdda06af0"
   # renovate: datasource=git-refs depName=ledif/kcm_ublue ref=v0.6.1
   kcm_ublue: "75cc31f81f5284bef7a31ff9b8219aae612dff0d"
   # renovate: datasource=git-refs depName=berarma/oversteer ref=master
@@ -100,17 +112,17 @@ downloads:
   # source floor in scripts/check-installer-fisherman-pins.py. Renovate opens
   # the bump; renovate.json holds it from automerge so a person reviews it.
   # renovate: datasource=git-refs depName=tuna-os/fisherman ref=dev
-  fisherman: "4968eaae5d63d32b36c7d612cbe313c13bc39c09"
+  fisherman: "9d66c94be6673e400cfac482ae95a5e2000e6ca8"
   # renovate: datasource=github-releases depName=hivecommons/spektacular
   # The spec, plan and build workflows (RFC 011, ADR 0010). Its version must
   # match `written_by` in .spektacular/config.yaml; `spektacular version check`
   # reports a mismatch, and `spektacular migrate` upgrades the project files.
   spektacular: "v0.20.0"
   # renovate: datasource=github-releases depName=twpayne/chezmoi
-  chezmoi: "v2.74.1"
+  chezmoi: "v2.74.2"
   chezmoi_sha256:
-    amd64: "d63f7a876066f8de992c5a47046049ad569e05d8ab30d8507f123281d7cea15c"
-    arm64: "a348c5fa9d51cebb8a38db0711df4658a1d6ad79aa2667c4b58b5f4b08630a4d"
+    amd64: "0493cbc4872a6dfdf4418b5a9b7d72fd8d863459740f64625374e5fce6d5081f"
+    arm64: "32d4b8c2191d7f48e785f4709ecfa1c3f808225f13ca487cdb31b7d81d50d29b"
   # The GNOME/Pantheon live ISO imports this Flatpak bundle into its local
   # installer remote. Keep the release immutable and verify GitHub's
   # release-asset digest before Flatpak parses it (tunaOS#2536). These values
@@ -288,7 +300,7 @@ downloads:
   # this cannot be silently bumped back.
   bootc: "v1.16.10"
   # renovate: datasource=github-releases depName=coreos/bootupd
-  bootupd: "v0.4.0"
+  bootupd: "v0.4.1"
   # ostree from source only for bases whose packaged ostree is older than
   # bootc's required libostree (e.g. Debian trixie ships 2025.2 < 2025.3).
   # ostree is built from source (with its vendored composefs submodule) only for

@@ -18,7 +18,7 @@
 #   payload    bootc and the shared libraries the core26-desktop base lacks.
 #   snapper    the image.
 
-ARG RESOLUTE=docker.io/library/ubuntu:resolute@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+ARG RESOLUTE=docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 ARG BASE=localhost/snapper-base:build
 
 FROM ${RESOLUTE} AS tools
@@ -62,6 +62,17 @@ COPY snapper/payload.sh /usr/local/bin/payload.sh
 RUN --mount=type=bind,from=localhost/snapper-base:build,source=/,target=/target \
     /usr/local/bin/payload.sh /target /payload
 
+# The installer medium's live payload (fishermand, the frontend and the
+# libraries the base lacks), built on Ubuntu 26.04 like the base itself.
+FROM ${RESOLUTE} AS medium-payload
+ARG DESKTOP=gnome
+ARG FISHERMAN_REPO
+ARG FISHERMAN_REF
+COPY installer-medium/ /src/installer-medium/
+COPY snapper/medium-payload.sh /usr/local/bin/medium-payload.sh
+RUN --mount=type=bind,from=localhost/snapper-base:build,source=/,target=/target \
+    /usr/local/bin/medium-payload.sh "${DESKTOP}" "${FISHERMAN_REPO}" "${FISHERMAN_REF}" /stage
+
 FROM ${BASE} AS snapper
 ARG DESKTOP=gnome
 ARG VARIANT=release
@@ -72,6 +83,7 @@ RUN rm -rf /usr/lib/modules /usr/lib/firmware /lib/modules /lib/firmware && \
 COPY --from=initramfs /out/usr/lib/modules/ /usr/lib/modules/
 COPY --from=initramfs /out/usr/lib/firmware/ /usr/lib/firmware/
 COPY --from=payload /payload/ /
+COPY --from=medium-payload /stage/ /
 COPY --from=seed / /
 COPY snapper/rootfs/ /
 # The installer medium's live units (all ConditionKernelCommandLine=tunaos.live)

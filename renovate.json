@@ -250,6 +250,20 @@
       "schedule": [
         "before 6am"
       ]
+    },
+    {
+      "description": "The installer medium's payload, sysext and gnome-setup are built on a Fedora builder and run on every cell's base, so the builder's glibc must not be newer than the oldest cell glibc they run on. Renovate moved the builder to fedora:46 (Rawhide, glibc 2.44.9000, tunaOS #5309 and #5311) and gnome-setup on wolffish (glibc 2.44) failed with \"version GLIBC_2.45 not found\" (image-installer run 48180423344). Move the builder to a new Fedora release deliberately.",
+      "matchFileNames": [
+        "installer-medium/**"
+      ],
+      "matchPackageNames": [
+        "registry.fedoraproject.org/fedora",
+        "fedora"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ]
 }

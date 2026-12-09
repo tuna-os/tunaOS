@@ -53,9 +53,10 @@ TPM2 auto-unlock needs the systemd `tpm2-tss` dracut module in the initramfs. Th
 | grouper | Ubuntu 26.04 | ✅ | ✅ (`tpm2-tools` installed explicitly; dracut drop-in `25-tunaos-tpm2.conf` adds `tpm2-tss`; `finalize.sh` checks the token plugin) | ✅ `grouper:tuna`, run 46233709017 | composefs/systemd-boot |
 | gurnard | Ubuntu 24.04 (Pantheon) | ✅ | ✅ (`tpm2-tools` installed explicitly; same drop-in and `finalize.sh` check as grouper, tunaOS#5142 and #5143) | ✅ `gurnard:pantheon`, run 46170085570 | same `Containerfile.ubuntu` path as grouper Until tunaOS#5141 the initramfs had `systemd-cryptsetup` but no libtss2 and no TPM2 token plugin, so the installed system stopped in the emergency shell. |
 | marlin | Arch | ✅ | ✅ (`tpm2-tools` installed; `dracut-config.sh` requests `tpm2-tss` when `tpm2_pcrread` exists, build checks the token plugin) | Fails on the old image: `marlin:tuna`, run 46211392105 asked for the passphrase (before #5180). No run on a rebuilt image. | Until tunaOS#5175 `pacman` installed no `tpm2-tools`, the probe omitted the module and the initramfs had only the fido2 and pkcs11 token plugins: the installed system asked for the passphrase (marlin:tuna run 46211392105). Needs a rebuilt image. |
-| guppy | Gentoo | ✅ | ❌ **not built** | ❌ **not possible today** | `Containerfile.gentoo` omits `tpm2-tss`/`pcsc` unconditionally — the emerge base installs neither `app-crypt/tpm2-tools` nor `pcscd` (see the Containerfile's own comment, tunaOS#714/prior LUKS run 31111959946). |
+| guppy | Gentoo | ✅ | ✅ (`app-crypt/tpm2-tools` emerged; `dracut-config.sh` requests `tpm2-tss` when `tpm2_pcrread` exists, build checks the token plugin) | Fails on the old image: `guppy:xfce` and `guppy:kde`, runs 47232649155 and 47232639225, asked for the passphrase (before tunaOS#5414). No run on a rebuilt image. | Until tunaOS#5414 `Containerfile.gentoo` omitted `tpm2-tss` because the image had no `tpm2` binary. The initramfs had `systemd-cryptsetup` but no libtss2 and no `libcryptsetup-token-systemd-tpm2.so`, and the installer still enrolled the TPM. Needs a rebuilt image. |
+| wolffish | Wolfi | ✅ | ✅ (`tpm2-tss` installed; Wolfi has no `tpm2-tools`, so `dracut-config.sh` names the token plugin and the four libtss2 libraries as `install_items`; the build checks them) | Fails on the old image: `wolffish:cosmic`, run 47905867282, asked for the passphrase. No run on a rebuilt image. | The base image had no libtss2 and the probe omitted the module: the initramfs had the pkcs11 token plugin and not the TPM2 one. Needs a rebuilt image. |
 
-`tests/bats/test_luks_tpm2_support_matrix.bats` checks the ❌ row against the Containerfile and package lists and the ✅ rows of sailfin and marlin against their `tpm2` package and module request. The test fails if the code changes but the table does not.
+`tests/bats/test_luks_tpm2_support_matrix.bats` checks the ✅ rows of sailfin, marlin and guppy against their `tpm2` package and module request. The test fails if the code changes but the table does not.
 
 `tests/bats/test_luks_tpm2_enroll_script.bats` checks the enrollment script and its `ujust` commands. It also checks that manual enrollment uses PCR 7+14. The first-boot oneshot uses PCR 7 ([fisherman#48](https://github.com/tuna-os/fisherman/pull/48)).
 
@@ -70,6 +71,5 @@ with no passphrase → confirm auto-unlock. `scripts/iso-e2e.sh --luks` with
 `TUNAOS_LUKS_E2E_TPM_AUTOUNLOCK_CONFIRMED` / `_FAILED` in the LUKS evidence
 log. It's wired into `.github/workflows/luks-e2e.yml` via the
 `tpm_autounlock` dispatch input (and a quarterly schedule) — narrowed to one
-flavor per variant to bound cost, skipping guppy, whose initramfs cannot carry
-the module at all. See the LUKS-TPM tracking issue
+flavor per variant to bound cost. See the LUKS-TPM tracking issue
 (tunaOS#680).

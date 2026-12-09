@@ -1,9 +1,13 @@
 name: Build Snapper
 
 # Snapper (epic #5317): the Ubuntu Core Desktop snaps as a bootc
-# composefs image, one tag per desktop: ghcr.io/<owner>/snapper:gnome and
-# :kde. The stages are in snapper/ci.sh; docs/UBUNTU-CORE-DESKTOP.md has the
-# design.
+# composefs image, one tag per desktop. The stages are in snapper/ci.sh;
+# docs/UBUNTU-CORE-DESKTOP.md has the design.
+#
+# The `snapper` record of [[sibling_images]] in tunaos.toml is the one list:
+# the resolve job reads its `desktops` (lowercased, one tag each) and its
+# `image` with scripts/sibling-flavors.py. A new desktop is a new entry there
+# plus its snap inputs in snapper/ci.sh desktop_specs.
 #
 # Every run builds a throwaway gate image (autologin test account), installs
 # it with `bootc install to-disk --composefs-backend`, boots it under QEMU and
@@ -15,20 +19,23 @@ on:
   pull_request:
     paths:
       - .github/workflows/build-snapper.yml
+      - scripts/sibling-flavors.py
       - snapper/**
   push:
     branches: [main]
     paths:
       - .github/workflows/build-snapper.yml
+      - scripts/sibling-flavors.py
       - snapper/**
   workflow_dispatch:
     inputs:
       desktop:
-        description: "Desktop to build"
+        # A string, not a choice: the desktops are those of the snapper
+        # record in tunaos.toml, and the resolve job refuses any other value.
+        description: "Desktop to build: all, or one desktop of the snapper record in tunaos.toml (lowercase)"
         required: true
         default: all
-        type: choice
-        options: [all, gnome, kde]
+        type: string
 
 permissions:
   contents: read
@@ -42,9 +49,45 @@ env:
   UCD_REF: 7a1e8b2b41fab1dcb957bf4e670dbae372421aa8
 
 jobs:
+  # The matrix and the image name: the snapper record of tunaos.toml.
+  resolve:
+    name: Resolve desktops
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      desktops: ${{ steps.desktops.outputs.desktops }}
+      image: ${{ steps.desktops.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Desktops from tunaos.toml
+        id: desktops
+        env:
+          WANTED: ${{ inputs.desktop || 'all' }}
+        run: |
+          set -euo pipefail
+          all=$(python3 scripts/sibling-flavors.py --id snapper)
+          if [ "$WANTED" = all ]; then
+            desktops="$all"
+          elif jq -e --arg d "$WANTED" 'index($d) != null' <<<"$all" >/dev/null; then
+            desktops=$(jq -cn --arg d "$WANTED" '[$d]')
+          else
+            echo "::error::desktop '${WANTED}' is not in the snapper record of tunaos.toml: ${all}" >&2
+            exit 1
+          fi
+          image=$(python3 scripts/sibling-flavors.py --id snapper --field image)
+          image="${image,,}"
+          echo "desktops=$(jq -c . <<<"$desktops")" >> "$GITHUB_OUTPUT"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "Snapper desktops: ${desktops}; image: ${image}"
+
   # Pull requests: build the gate image and boot it. Read-only.
   gate:
     name: gate (${{ matrix.desktop }})
+    needs: resolve
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 150
@@ -53,7 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        desktop: [gnome, kde]
+        desktop: ${{ fromJSON(needs.resolve.outputs.desktops) }}
     env:
       DESKTOP: ${{ matrix.desktop }}
     steps:
@@ -126,6 +169,7 @@ jobs:
   # the release image.
   publish:
     name: publish (${{ matrix.desktop }})
+    needs: resolve
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 200
@@ -136,12 +180,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        desktop: ${{ fromJSON((inputs.desktop == 'gnome' && '["gnome"]') || (inputs.desktop == 'kde' && '["kde"]') || '["gnome","kde"]') }}
+        desktop: ${{ fromJSON(needs.resolve.outputs.desktops) }}
     env:
       DESKTOP: ${{ matrix.desktop }}
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       OWNER: ${{ github.repository_owner }}
+      # The image of the snapper record in tunaos.toml, lowercased.
+      PUBLISH_IMAGE: ${{ needs.resolve.outputs.image }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -205,7 +251,10 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
-          image="ghcr.io/${OWNER,,}/snapper"
+          image="$PUBLISH_IMAGE"
+          # The token can write only to this owner's packages: a fork sets
+          # its own image in the snapper record of tunaos.toml.
+          [[ "$image" == "ghcr.io/${OWNER,,}/"* ]] || { echo "::error::tunaos.toml snapper image $image is not under ghcr.io/${OWNER,,}/" >&2; exit 1; }
           date=$(date -u +%Y%m%d)
           echo "$GH_TOKEN" | sudo podman login ghcr.io -u "$ACTOR" --password-stdin
           sudo podman push --digestfile digest "localhost/snapper:${DESKTOP}" "docker://${image}:${DESKTOP}"
