@@ -85,13 +85,25 @@ desktop_specs() {
 		gnome_specs
 		SESSION_PROCESS=gnome-shell
 		;;
-	# Xfce: the GNOME snap set gives GDM, the greeter and the first-boot
-	# wizard; the session is the in-house xfce-desktop-session snap.
+	# Xfce, COSMIC, Niri: the GNOME snap set gives GDM, the greeter and the first-boot
+	# wizard; the session is an in-house snap (snapper/snaps/<name>).
 	xfce)
 		gnome_specs
 		LOCAL_SNAPS=(xfce-desktop-session)
 		SESSION="xfce-desktop-session XFCE"
 		SESSION_PROCESS=xfce4-panel
+		;;
+	cosmic)
+		gnome_specs
+		LOCAL_SNAPS=(cosmic-desktop-session)
+		SESSION="cosmic-desktop-session COSMIC"
+		SESSION_PROCESS=cosmic-panel
+		;;
+	niri)
+		gnome_specs
+		LOCAL_SNAPS=(niri-desktop-session)
+		SESSION="niri-desktop-session niri"
+		SESSION_PROCESS='bin/niri --session'
 		;;
 	kde)
 		SPECS=(
@@ -113,7 +125,7 @@ desktop_specs() {
 		SESSION_PROCESS=plasmashell
 		;;
 	*)
-		echo "DESKTOP must be gnome, kde or xfce" >&2
+		echo "DESKTOP must be gnome, kde, xfce, cosmic or niri" >&2
 		exit 1
 		;;
 	esac
