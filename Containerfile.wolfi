@@ -304,5 +304,27 @@ RUN bootc container lint
 
 FROM desktop AS gnome
 FROM desktop AS cosmic
+# The packaged cosmic-greeter-start sends cosmic-comp's and the greeter's
+# output to /dev/null, so a greeter or compositor failure left no journal line
+# (wolffish:cosmic grey greeter under TCG, image-installer run 47905867282).
+# greetd now starts a copy that sends both to the journal, tagged
+# cosmic-greeter-session, as Razorfin's cosmic-greeter-wrapper does.
+RUN set -eux; \
+    cfg=/etc/greetd/cosmic-greeter.toml; \
+    grep -qx 'command = "cosmic-greeter-start"' "$cfg"; \
+    test -x /usr/bin/systemd-cat; \
+    install -d /usr/libexec/tunaos; \
+    printf '%s\n' \
+      '#!/bin/sh' \
+      '# cosmic-greeter-start, with its output in the journal (Containerfile.wolfi).' \
+      'rm -rf /run/cosmic-greeter/cosmic/com.system76.CosmicSettingsDaemon/v1/* >/dev/null 2>&1' \
+      'exec /usr/bin/systemd-cat -t cosmic-greeter-session /usr/bin/cosmic-comp /usr/bin/cosmic-greeter' \
+      > /usr/libexec/tunaos/cosmic-greeter-start; \
+    chmod 0755 /usr/libexec/tunaos/cosmic-greeter-start; \
+    test -x /usr/bin/cosmic-comp; \
+    test -x /usr/bin/cosmic-greeter; \
+    sed -i 's|^command = "cosmic-greeter-start"$|command = "/usr/libexec/tunaos/cosmic-greeter-start"|' "$cfg"; \
+    grep -qx 'command = "/usr/libexec/tunaos/cosmic-greeter-start"' "$cfg"; \
+    sh -n /usr/libexec/tunaos/cosmic-greeter-start
 FROM desktop AS tuna
 FROM desktop AS xfce
