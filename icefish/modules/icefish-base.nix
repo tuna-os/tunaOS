@@ -47,13 +47,23 @@ let
     install -Dm0644 ${brand.assets.logo} $out/share/pixmaps/${brand.projectId}.svg
     install -Dm0644 ${brand.assets.logo} $out/share/icons/hicolor/scalable/apps/${brand.projectId}.svg
   '';
-  wallpaperUri = "file://${brandAssets}/share/backgrounds/${brand.projectId}/${brand.id}.jpg";
+  wallpaperUri = "file://${cfg.wallpaper}";
 in
 {
   options.icefish.flavor = lib.mkOption {
     type = lib.types.str;
     default = "base";
     description = "Flavor this system is built as (base, gnome, kde, ...).";
+  };
+
+  # The installed wallpaper, for the desktop modules that set it themselves
+  # (GNOME takes it from the overrides below; Pantheon from
+  # desktops/pantheon.nix).
+  options.icefish.wallpaper = lib.mkOption {
+    type = lib.types.str;
+    readOnly = true;
+    default = "${brandAssets}/share/backgrounds/${brand.projectId}/${brand.id}.jpg";
+    description = "Store path of the brand's wallpaper (tunaos.toml, flake.nix brandOf).";
   };
 
   options.icefish.brand = lib.mkOption {

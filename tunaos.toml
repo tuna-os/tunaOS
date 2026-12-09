@@ -476,7 +476,7 @@ tag_per_desktop = true
 # The brand of the image, as a variant's row: NixOS's blue as the accent.
 # flake.nix reads it with [project] and [defaults.branding].
 branding = { accent = "#5277C3", gnome_accent = "blue", base = "NixOS", homage = "the blue of the NixOS snowflake", plymouth = "tunaos" }
-desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
+desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE", "Pantheon", "Tuna"]
 mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"
 
@@ -6123,6 +6123,11 @@ required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
   "at-spi2-core",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev (the tuna list has the same line). Without it
+  # Orca and the e2e AT-SPI driver cannot load Atspi: image-installer run
+  # 48306436044 read no installer page on either lane (gi importer traceback).
+  "gobject-introspection-dev",
   "greetd",
   "gtkgreet",
   "cage",
@@ -7075,7 +7080,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "37075e7543c915f76f6409458defd6b8c15073193605989957b3e34dab4150dd"
+target_observation_sha256 = "cfda4fc4290e70aa02878df10217d8ea615ecafedd97a3165d15be34ec1d6139"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

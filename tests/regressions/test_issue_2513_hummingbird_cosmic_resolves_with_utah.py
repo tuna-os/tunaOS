@@ -131,11 +131,20 @@ def test_the_codec_operation_installs_libjxl_itself():
     section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
     words = " ".join(operations[name] for name in section["before_install"]).split()
     assert "libjxl" in words
-    # utah's libavcodec-free needs libjxl.so.0.12; tunaos-hummingbird's
-    # libjxl 0.11.2 conflicts with utah's 0.12 and fails the transaction
-    # (canary hummingbird:cosmic, tunaOS#5480), so it must be excluded.
-    excl = [w for w in words if w.startswith("--setopt=tunaos-hummingbird.excludepkgs=")]
-    assert excl and "libjxl" in excl[0].strip("'").split("=", 1)[1].split(",")
+
+
+def test_the_codec_operation_excludes_tunaos_hummingbird_libjxl():
+    """utah's libavcodec-free needs libjxl.so.0.12; tunaos-hummingbird ships
+    libjxl 0.11.2, and dnf fails with "cannot install both libjxl-0.11.2 from
+    tunaos-hummingbird and libjxl-0.12.0 from utah" unless the 0.11 build is
+    excluded too (canary hummingbird:cosmic, 2026-12-09)."""
+    import fnmatch
+    import json
+    operations = json.loads((ROOT / "scripts/lib/desktop_operations.json").read_text())["before"]
+    command = operations["install-hummingbird-utah-codecs"]
+    excluded = re.search(r"--setopt=tunaos-hummingbird\.excludepkgs='([^']+)'", command)
+    assert excluded
+    assert any(fnmatch.fnmatch("libjxl", p) for p in excluded.group(1).split(","))
 
 
 def test_cosmic_on_hummingbird_starts_cosmic_greeter_not_agreety():
