@@ -168,6 +168,50 @@ with_pin() {
 	[[ "$output" == *"not only the pinned ${pin}"* ]]
 }
 
+# flatpak reads a drop-in with GKeyFile, so the key it uses is the last GPGKey
+# of [Flatpak Repo]. The line can be indented or have a space before "=", the
+# group can occur again, and a GPGKey of another group is no key.
+other_key() {
+	local home="${BATS_TEST_TMPDIR}/gnupg-other"
+	mkdir -p "${home}" && chmod 700 "${home}"
+	GNUPGHOME="${home}" gpg --batch --passphrase '' --quick-gen-key "FlatPark Other <other@example.org>" ed25519 sign never 2>/dev/null
+	GNUPGHOME="${home}" gpg --export | base64 -w0
+}
+
+# flatpark_tail LINES: the drop-in again, with LINES (printf %b) after Url=.
+flatpark_tail() {
+	printf '[Flatpak Repo]\nTitle=FlatPark\nUrl=https://dl.flatpark.org/\n%b' "$1" \
+		>"${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo"
+}
+
+@test "a flatpark drop-in is judged by the key that flatpak reads from it" {
+	apply_unit_policy
+	pin="$(flatpark_dropin 1)"
+	with_pin "${pin}"
+	pinned="$(sed -n 's/^GPGKey=//p' "${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo")"
+	other="$(other_key)"
+	[ -n "${pinned}" ]
+	[ -n "${other}" ]
+	[ "${pinned}" != "${other}" ]
+
+	# After the pinned key, a line that flatpak reads as GPGKey replaces it.
+	for later in "GPGKey =${other}" "  GPGKey=${other}" "[Other]\nA=b\n[Flatpak Repo]\nGPGKey=${other}"; do
+		flatpark_tail "GPGKey=${pinned}\n${later}\n"
+		run "${CHECK}"
+		[ "$status" -ne 0 ]
+	done
+
+	# The pinned key under another group: flatpak reads no key.
+	flatpark_tail "[Other]\nGPGKey=${pinned}\n"
+	run "${CHECK}"
+	[ "$status" -ne 0 ]
+
+	# Lines that flatpak does not read as its key change nothing.
+	flatpark_tail "GPGKey=${pinned}\n# GPGKey=${other}\n[Other]\nGPGKey=${other}\n"
+	run "${CHECK}"
+	[ "$status" -eq 0 ]
+}
+
 @test "a flatpark drop-in whose key is not the pinned one fails the check" {
 	apply_unit_policy
 	flatpark_dropin 1 >/dev/null
@@ -183,4 +227,41 @@ with_pin() {
 	TUNAOS_IDENTITY_ENV="${BATS_TEST_TMPDIR}/identity.env" run "${CHECK}"
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"adds remote 'flatpark'"* ]]
+}
+
+# tunaOS#5266: a remote must require a publisher signature. Report-only until
+# the signing key exists; TUNAOS_FLATPAK_SIGNATURE_MODE=enforce makes it fail.
+@test "unsigned remotes are reported and the check still passes by default" {
+	apply_unit_policy
+	run "${CHECK}"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"remote 'tuna-os' (oci+https://tunaos.org/flatpak) has no GPGKey and SignatureLookaside"* ]]
+	[[ "$output" == *"remote 'flathub'"*"has no GPGKey"* ]]
+}
+
+@test "in enforce mode an unsigned oci remote fails the check" {
+	apply_unit_policy
+	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"remote 'tuna-os'"*"no GPGKey and SignatureLookaside"* ]]
+	[[ "$output" == *TUNAOS_FLATPAK_REMOTES_FAIL* ]]
+}
+
+@test "in enforce mode an oci remote with a key but no lookaside fails" {
+	apply_unit_policy
+	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
+	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"remote 'tuna-os'"*"has no SignatureLookaside"* ]]
+	[[ "$output" != *"remote 'flathub'"* ]]
+}
+
+@test "in enforce mode remotes with a key (and a lookaside for oci) pass" {
+	apply_unit_policy
+	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
+	printf 'GPGKey=AAAA\nSignatureLookaside=https://tunaos.org/flatpak/sigstore\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
+	[ "$status" -eq 0 ]
+	[[ "$output" != *WARN* ]]
 }

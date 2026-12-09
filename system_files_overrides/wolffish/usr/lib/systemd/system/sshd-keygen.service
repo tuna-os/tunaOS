@@ -1,0 +1,17 @@
+# Wolfi's openssh-server ships no systemd units, and the image ships no host
+# keys (tunaOS#3287, Containerfile.wolfi), so a machine makes its own before
+# sshd first starts, as Fedora's sshd-keygen@ and Arch's sshdgenkeys do. It
+# runs whenever any key is missing, not only on the first boot: a bootc
+# upgrade can drop keys from /etc on a later boot.
+[Unit]
+Description=Generate SSH host keys
+ConditionPathIsReadWrite=/etc/ssh
+ConditionPathIsSymbolicLink=!/etc/ssh
+ConditionPathExists=|!/etc/ssh/ssh_host_ed25519_key
+ConditionPathExists=|!/etc/ssh/ssh_host_ecdsa_key
+ConditionPathExists=|!/etc/ssh/ssh_host_rsa_key
+Before=sshd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A

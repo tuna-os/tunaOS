@@ -32,11 +32,12 @@ def test_every_variant_has_an_explicit_tuna_rollout_record():
 def test_tuna_cells_are_amd64_images_without_iso_expansion():
     config = rollout()
     admitted = [v for v in config["variants"] if config["tuna_rollout"][v["id"]]["status"] == "admitted"]
-    assert {v["id"] for v in admitted} == {"marlin", "yellowfin", "albacore", "skipjack", "wahoo", "bonito", "bonito-rawhide", "hummingbird", "grouper", "stingray", "gurnard", "flounder", "flounder-sid", "sailfin", "guppy"}
+    assert {v["id"] for v in admitted} == {"marlin", "yellowfin", "albacore", "skipjack", "wahoo", "bonito", "bonito-rawhide", "hummingbird", "grouper", "stingray", "gurnard", "flounder", "flounder-sid", "sailfin", "guppy", "wolffish"}
     for variant in admitted:
         flavor = next(f for f in variant["flavors"] if f["id"] == "tuna")
         assert flavor["stage"] == 2
-        assert flavor["platforms"] == ["linux/amd64"]
+        # sailfin's signed index also publishes aarch64 (tunaOS#5424).
+        assert flavor["platforms"] == (["linux/amd64", "linux/arm64"] if variant["id"] == "sailfin" else ["linux/amd64"])
         assert flavor.get("promotion_hold", False) == (variant["id"] == "guppy")
         assert not flavor["build_iso"]
         assert not flavor["build_qcow2"]
@@ -369,7 +370,7 @@ def test_zypper_cell_installs_the_pinned_beta_from_the_signed_factory_index():
         assert package in section["packages"], package
     assert {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}.isdisjoint(section["packages"])
     (repo,) = section["repos"]
-    assert repo["baseurl"] == "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
+    assert repo["baseurl"] == "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
     # No priority: Tumbleweed's newer GDM must win over the factory's.
     assert "priority" not in repo
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()

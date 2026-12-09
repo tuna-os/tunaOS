@@ -41,6 +41,7 @@ from qmp_input import click_at
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
 from tree_dump import (
     GUEST_DUMP_SOURCE,
+    GUEST_PYTHON_ENV,
     parse_tree,
     ssh_dump_command,
     ssh_node_command,
@@ -998,6 +999,12 @@ def run_cell(args):
         # Every lane runs: the CD-ROM and USB paths fail for different
         # reasons, and one run must show both.
         results["boot"][boot] = run_boot(args, boot, shots, evidence)
+        # Nothing reads a finished lane's target disk again: its screenshots
+        # and evidence are already written. The installed system and the
+        # stage 7 candidate fill it to tens of GB, and with it kept the USB
+        # lane ran the hosted runner out of disk during its install
+        # (brussels:xfce, run 47538228973: "Free space left: 0 MB").
+        (work / f"target-{boot}.qcow2").unlink(missing_ok=True)
     (evidence / "results.json").write_text(json.dumps(results, indent=2))
     return 0 if all(v == 0 for v in results["boot"].values()) else 1
 
@@ -1261,7 +1268,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             shot(f"unlock-typed-{int(typed_at[0]) % 100000}")
 
     # sshd answers before the session starts: wait for the stamp.
-    deadline = time.monotonic() + STAMP_TIMEOUT
+    deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
     while True:
         rc, stamp = ssh_run(
             args.ssh_port, args.ssh_key, STAMP_LOOKUP, timeout=60
@@ -1675,7 +1682,17 @@ SHELL_DIAGNOSTICS = (
     f"echo '--- user journal'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 | tail -n 80; "
     f"echo '--- failed user units'; runuser -u {E2E_USER} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
     "systemctl --user --no-pager --failed 2>&1; "
-    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; true"
+    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; "
+    # A Rust shell component that panics exits 101 and its session restarts it,
+    # so the tail above holds only the restarts: wolffish:cosmic's cosmic-panel
+    # (run 47905867282) left no panic text in it. Search the whole boot's user
+    # journal for the panic, and list core dumps for the components that abort.
+    f"echo '--- rust panics'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 "
+    "| grep -B2 -A20 -E 'panicked|RUST_BACKTRACE' | head -n 150; "
+    "echo '--- core dumps'; if command -v coredumpctl >/dev/null 2>&1; then "
+    "coredumpctl list --no-pager --no-legend 2>&1 | tail -n 10; "
+    "coredumpctl info --no-pager 2>&1 | head -n 60; "
+    "else echo 'no coredumpctl'; fi; true"
 )
 
 
@@ -1752,17 +1769,25 @@ def top_bar_clock(png):
 
     if not ocr_fallback.ocr_available() or not shutil.which("ffmpeg"):
         return None
-    strip = Path(png).with_name(Path(png).stem + "-topbar.png")
-    try:
-        subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png),
-             "-vf", "crop=iw:40:0:0,scale=iw*3:-1,format=gray", str(strip)],
-            check=True, timeout=60,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-        return None
-    text = ocr_fallback.ocr_text(strip, psm="7")
-    return re.search(r"\b\d{1,2}[:.]\d{2}\b", text) is not None
+    # The whole strip first. marlin:pantheon (installer run 47546954639, both
+    # boots): over that wallpaper's stars the whole strip read as noise, though
+    # the picture shows "Sat, Dec 5 17:59". Then the centred clock alone,
+    # inverted to dark on light: it reads the time there, and still nothing on
+    # the wallpaper-and-'+' picture of run 46122173243.
+    reads = (("topbar", "crop=iw:40:0:0,scale=iw*3:-1,format=gray"),
+             ("topbar-centre", "crop=iw*0.4:30:iw*0.3:0,scale=iw*3:-1,format=gray,negate"))
+    for suffix, crop in reads:
+        strip = Path(png).with_name(Path(png).stem + f"-{suffix}.png")
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png), "-vf", crop, str(strip)],
+                check=True, timeout=60,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            return None
+        if re.search(r"\b\d{1,2}[:.]\d{2}\b", ocr_fallback.ocr_text(strip, psm="7")):
+            return True
+    return False
 
 
 def picture_verdict(flavor, png):
@@ -1784,6 +1809,7 @@ MAC_PROBE = (
     "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
     "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
     "echo APPARMOR_PROFILES=$(cat /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
+    "echo APPARMOR_ENFORCING=$(grep ' (enforce)$' /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
     "echo LSM=$(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
 )
 
@@ -1793,9 +1819,8 @@ def mac_state(probe):
 
     Returns `{"module": "selinux"|"apparmor"|"none", "mode": ...}` plus the
     kernel's LSM list. SELinux counts by its mode (`Enforcing`, `Permissive`,
-    `Disabled`); AppArmor is `Enforcing` when it is enabled and has profiles
-    loaded. A record, not a verdict: the table in retire-path.md names the
-    module each sibling is expected to run."""
+    `Disabled`). AppArmor requires an enforcing profile to count as enforcing;
+    complain-only policies do not supply mandatory access control."""
     fields = {}
     for line in probe.splitlines():
         key, sep, value = line.strip().partition("=")
@@ -1806,8 +1831,15 @@ def mac_state(probe):
     if selinux in ("Enforcing", "Permissive", "Disabled"):
         state.update(module="selinux", mode=selinux)
     elif fields.get("APPARMOR", "absent").startswith("Y"):
-        loaded = fields.get("APPARMOR_PROFILES", "0").isdigit() and int(fields["APPARMOR_PROFILES"]) > 0
-        state.update(module="apparmor", mode="Enforcing" if loaded else "Permissive")
+        profiles = fields.get("APPARMOR_PROFILES", "0")
+        enforcing_profiles = fields.get("APPARMOR_ENFORCING", "0")
+        loaded = profiles.isdigit() and int(profiles) > 0
+        enforcing = enforcing_profiles.isdigit() and int(enforcing_profiles) > 0
+        if enforcing:
+            state.update(module="apparmor", mode="Enforcing")
+        elif not loaded:
+            state.update(module="apparmor", mode="Permissive")
+        # Loaded complain-only profiles leave the default none/none unchanged.
     return state
 
 
@@ -2471,7 +2503,7 @@ def session_app_command(args, process, verb, *words):
         "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
         "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
         'runuser -u "$u" -- env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
-        f"python3 - {tail}",
+        f"$(cat {GUEST_PYTHON_ENV} 2>/dev/null) python3 - {tail}",
     ]
 
 
@@ -3778,6 +3810,13 @@ def main(argv=None):
         choices=("none", "writeback", "unsafe"),
         default=None,
         help="QEMU cache mode for the target disk; unsafe skips flushes (disposable disks)",
+    )
+    parser.add_argument(
+        "--stamp-timeout",
+        type=int,
+        default=STAMP_TIMEOUT,
+        help="seconds after SSH answers to wait for the frontend's readiness stamp "
+        "(a cell's installer_medium live_ready_timeout)",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")

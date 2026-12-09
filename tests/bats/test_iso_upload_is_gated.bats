@@ -1,19 +1,14 @@
 #!/usr/bin/env bats
-# R2 publishing is a cost, so a build only pays it when someone wants the ISO.
+# No live ISO goes to R2. R2 storage and writes cost money, and users get media
+# from GHCR instead: the browser builder streams the signed installer image,
+# and Escape Hatch writes it.
 #
-# upload-r2 defaults to true in reusable-build-artifacts.yml, and for a long
-# time build-variant.yml never overrode it. Every dispatch of a variant — every
-# test build, every re-run chasing a red cell — therefore published each gated
-# cell to R2. Each published cell writes its ISO TWICE, a dated object and the
-# -latest pointer, so one variant's dispatch cost tens of GB of writes for
-# artifacts nobody had asked for.
-#
-# The boot gate runs BEFORE the upload, so gating an ISO never needed one.
+# The ISO jobs still build, boot-gate and sign each ISO. They keep only the
+# signed checksum evidence as workflow artifacts.
 
 REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 VARIANT_WF="${REPO_ROOT}/.github/workflows/build-variant.yml"
 ARTIFACTS_WF="${REPO_ROOT}/.github/workflows/reusable-build-artifacts.yml"
-PUBLISH_WF="${REPO_ROOT}/.github/workflows/publish-isos.yml"
 POLICY="${REPO_ROOT}/scripts/iso-delivery-policy.py"
 CONFIG="${REPO_ROOT}/.github/build-config.yml"
 
@@ -25,75 +20,33 @@ teardown() {
   rm -rf "$TEST_TMPDIR"
 }
 
-@test "every ISO call site decides upload-r2 rather than inheriting the default" {
-  local calls uploads
-  calls=$(grep -c 'uses: ./.github/workflows/reusable-build-artifacts.yml' "$VARIANT_WF")
-  uploads=$(grep -c '^      upload-r2:' "$VARIANT_WF")
-
-  [ "$calls" -gt 0 ]
-  [ "$calls" -eq "$uploads" ]
-}
-
-# A bare `true` here is the regression: it reinstates the old behaviour while
-# looking deliberate.
-@test "no ISO call site publishes unconditionally" {
-  run grep -E '^      upload-r2: (true|.\{\{ true \}\})\s*$' "$VARIANT_WF"
+@test "no ISO call site passes upload-r2" {
+  run grep -rn 'upload-r2' "${REPO_ROOT}/.github/workflows"
   [ "$status" -ne 0 ]
 }
 
-@test "only an explicit publish-isos uploads, and only outside reviewed cutover targets" {
-  run grep -c "upload-r2: \${{ inputs.publish-isos && !matrix.r2_cutover }}" "$VARIANT_WF"
-  [ "$status" -eq 0 ]
-  [ "$output" -ge 1 ]
+@test "the ISO build has no R2 upload step and takes no R2 secret" {
+  run grep -nE 'Cloudflare R2|rclone|secrets\.R2_|R2_BUCKET' "$ARTIFACTS_WF"
+  [ "$status" -ne 0 ]
+  run grep -nE 'secrets\.R2_|publish-isos' "$VARIANT_WF"
+  [ "$status" -ne 0 ]
 }
 
-@test "manual per-flavor publication also honors cutover targets" {
-  run grep -F "upload-r2: \${{ inputs.skip_upload != true && !matrix.r2_cutover }}" "$PUBLISH_WF"
-  [ "$status" -eq 0 ]
-}
-@test "manual publisher annotates its matrix before applying cutover gating" {
-  grep -q 'annotate-target-matrix' "$PUBLISH_WF"
-  grep -q 'r2_cutover' "$PUBLISH_WF"
+@test "the R2 ISO publisher and uploader are gone" {
+  [ ! -e "${REPO_ROOT}/.github/workflows/publish-isos.yml" ]
+  [ ! -e "${REPO_ROOT}/scripts/publish-iso-r2.sh" ]
+  run grep -rn 'publish-iso-r2.sh' "${REPO_ROOT}/.github/workflows"
+  [ "$status" -ne 0 ]
 }
 
-
-@test "publish-isos exists as an opt-in and is off by default" {
-  run grep -A9 '^      publish-isos:' "$VARIANT_WF"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"type: boolean"* ]]
-  [[ "$output" == *"default: false"* ]]
-}
-
-# The whole argument for not publishing a test build is that the gate already
-# ran. If the upload ever moved above the gate, an ungated ISO would ship.
-@test "the boot gate runs before the R2 upload" {
-  local gate upload
+@test "the boot gate still runs before the ISO is signed" {
+  local gate sign
   gate=$(grep -n 'name: "Boot gate: verify ISO readiness"' "$ARTIFACTS_WF" | head -1 | cut -d: -f1)
-  upload=$(grep -n 'name: Upload ISO to Cloudflare R2' "$ARTIFACTS_WF" | head -1 | cut -d: -f1)
-
+  sign=$(grep -n 'name: Checksum, sign, and verify ISO' "$ARTIFACTS_WF" | head -1 | cut -d: -f1)
   [ -n "$gate" ]
-  [ -n "$upload" ]
-  [ "$gate" -lt "$upload" ]
+  [ -n "$sign" ]
+  [ "$gate" -lt "$sign" ]
 }
-
-@test "the upload step is still guarded by the upload-r2 input" {
-  run grep -A2 'name: Upload ISO to Cloudflare R2' "$ARTIFACTS_WF"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"if: inputs.upload-r2"* ]]
-}
-@test "the R2 upload reuses the policy JSON rendered by the cutover gate" {
-  [ "$(grep -c 'yq -o=json' "$ARTIFACTS_WF")" -eq 1 ]
-}
-
-@test "the shared uploader rechecks the exact cutover policy" {
-  local gate
-  gate="$(grep -n 'name: Enforce R2 cutover policy' "$ARTIFACTS_WF" | cut -d: -f1)"
-  [ -n "$gate" ]
-  sed -n "${gate},$((gate + 30))p" "$ARTIFACTS_WF" | grep -q 'annotate-target-matrix'
-  sed -n "${gate},$((gate + 30))p" "$ARTIFACTS_WF" | grep -q 'r2_cutover'
-  sed -n "${gate},$((gate + 30))p" "$ARTIFACTS_WF" | grep -q 'refusing a caller upload override'
-}
-
 
 @test "the checked-in policy validates and cuts over exactly its listed targets" {
   yq -o=json '.' "$CONFIG" > "$TEST_TMPDIR/config.json"

@@ -95,6 +95,19 @@ _conf() { cat "${1}/usr/lib/dracut/dracut.conf.d/30-bootc-container-build.conf";
   [[ "$conf" == *" dm "* ]]
 }
 
+@test "initrd carries losetup, udevadm and mount for the wootc hook (tunaOS#4818)" {
+  local root; root="$(_fixture no)"
+  mkdir -p "${root}/usr/bin"
+  local t
+  for t in losetup udevadm mount; do printf '#!/bin/sh\n' >"${root}/usr/bin/${t}"; chmod +x "${root}/usr/bin/${t}"; done
+  run env TUNAOS_SYSROOT="$root" bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  local conf; conf="$(_conf "$root")"
+  [[ "$conf" == *"install_items+="*"/usr/bin/losetup"* ]]
+  [[ "$conf" == *"/usr/bin/udevadm"* ]]
+  [[ "$conf" == *"/usr/bin/mount"* ]]
+}
+
 @test "every image's initrd carries bash (tunaOS#4818)" {
   # wootc's Phase-2 attach hook is a bash script; dracut picks dash otherwise.
   local root; root="$(_fixture no)"
@@ -188,5 +201,13 @@ _fake_bin() {
       echo "      after dracut-config.sh at line ${call} — composefs will read as off." >&2
       return 1
     fi
+  done
+}
+
+@test "Ubuntu sandbox dracut conf also lists the attach-hook tools (tunaOS#4818)" {
+  local f="${REPO_ROOT}/build_scripts/bootc/sandbox/usr/lib/dracut/dracut.conf.d/20-bootc-base.conf"
+  local t
+  for t in losetup udevadm mount; do
+    grep -qE "^install_optional_items\+=.*/usr/bin/${t} " "$f"
   done
 }
