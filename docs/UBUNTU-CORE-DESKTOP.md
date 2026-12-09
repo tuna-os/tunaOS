@@ -251,8 +251,9 @@ therefore came after the workflow merged.
 
 ## Publish, signing, MAC and installer analogue
 
-Status: proposal. Issue [#5130](https://github.com/tuna-os/tunaOS/issues/5130).
-Nothing in this section is built. The sibling standard says each sibling meets
+Status: publish and signing are built. The MAC record, the kept-image wizard
+and update with rollback are not. Issue
+[#5130](https://github.com/tuna-os/tunaOS/issues/5130). The sibling standard says each sibling meets
 the same gates as the matrix desktops (see
 [retire-path.md](../installer-medium/docs/retire-path.md)). This section maps
 each gate to a disk image and names what the owner must decide.
@@ -273,21 +274,29 @@ variant is still open (stage 3).
 
 ### Signature scheme for a disk image
 
-`cosign sign` works on an OCI image digest. A disk image has none. Use these
-instead, with the same trust root as the OCI images (the workflow identity):
+Built as `ubuntu-core-desktop-publish.yml`. The owner chose option C, so the
+image is an OCI artifact and has a manifest digest. That makes the scheme
+simpler than the `sign-blob` plan this section first proposed:
 
-1. The workflow signs `SHA256SUMS` with `cosign sign-blob --bundle`
-   (keyless, GitHub OIDC). The bundle is a release asset beside it.
-2. A user runs `cosign verify-blob --bundle SHA256SUMS.bundle` with the
-   workflow identity and issuer, then `sha256sum -c SHA256SUMS`.
-3. The same `SHA256SUMS` lists `manifest.txt`, so the signature binds the
+1. The workflow pushes the zstd image, `SHA256SUMS` and `manifest.txt` with
+   `oras push`, then runs `cosign sign` on the manifest digest. The identity is
+   the workflow on `refs/heads/main` (keyless, GitHub OIDC).
+2. The same job runs `cosign verify` on the digest before it ends.
+3. `manifest.txt` is a layer of the signed artifact, so the signature binds the
    upstream commit and every snap hash.
-4. `cosign attest-blob` can add the SBOM later, as the OCI images do.
+4. The run that is published must be a `main` dispatch of the build workflow
+   whose boot gate step passed.
+
+A user verifies with:
+
+```
+cosign verify ghcr.io/tuna-os/ubuntu-core-desktop@<digest> \
+  --certificate-identity https://github.com/tuna-os/tunaOS/.github/workflows/ubuntu-core-desktop-publish.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 This signs what CI built. It does not make the snaps trusted. A local test key
-still signs the model (see the limits above), and the release text must say so. The verify step belongs in a test, like the one
-that guards the workflow permissions, and the workflow needs `id-token: write` plus
-`contents: write` only for the publish job. The current workflow has neither.
+still signs the model (see the limits above). Open: `cosign attest` for an SBOM.
 
 ### Mandatory access control
 
@@ -310,7 +319,7 @@ installed system. Mapping:
 
 | Stage (installer test) | Disk-image analogue | Status |
 | :--- | :--- | :--- |
-| 1 Medium starts the installer | `zstd -d` and write the image to a virtual disk, as `dd` does. Verify the signature first. | Not built |
+| 1 Medium starts the installer | `oras pull`, `cosign verify`, then `zstd -d` and write the image to a virtual disk, as `dd` does. | Not built |
 | 2 to 3 Install steps | None. The image is the installed system. Record `todo: n/a, no installer`. | n/a |
 | 4 Disk encryption | Not offered by the image. Record `n/a`. | n/a |
 | 5 First boot reaches the desktop | The cold and warm boots of the gate, on the kept image. | Gate image only |
@@ -324,11 +333,11 @@ the wizard. Until then the cell stays "unproven".
 
 | Step | Done when |
 | :--- | :--- |
-| 1 Owner decision | A, B or C is named on #5130. |
-| 2 Kept-image boot | A run boots the kept image to the wizard and finishes it. |
-| 3 MAC record | The gate report holds the AppArmor state. |
-| 4 Sign | The publish job signs `SHA256SUMS` and a test verifies it. |
-| 5 Update and rollback | One run passes `snap refresh` and `snap revert`. |
+| 1 Owner decision | Done. Option C, 2026-12-02. |
+| 2 Kept-image boot | Not done. A run boots the kept image to the wizard and finishes it. |
+| 3 MAC record | Not done. The gate report holds the AppArmor state. |
+| 4 Sign | Done. The publish job signs the digest and verifies it. Published and verified for KDE and GNOME. |
+| 5 Update and rollback | Not done. One run passes `snap refresh` and `snap revert`. |
 
 ## Pantheon on Ubuntu Core Desktop
 
