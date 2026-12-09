@@ -54,7 +54,9 @@ def test_guppy_tuna_promotion_hold_reaches_reusable_workflow():
     reusable_workflow = (ROOT / ".github/workflows/reusable-build-image.yml").read_text()
     assert "promotion_hold: (.promotion_hold // false)" in matrix_workflow
     assert "promotion_hold: .promotion_hold" in matrix_workflow
-    assert "promote: ${{ !matrix.promotion_hold }}" in matrix_workflow
+    assert ("promote: ${{ !matrix.promotion_hold && "
+            "github.event.repository.default_branch == github.ref_name }}"
+            in matrix_workflow)
     assert "inputs.promote" in reusable_workflow
 
 
