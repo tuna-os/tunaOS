@@ -176,22 +176,31 @@ done
 # /usr/share/snapper/session: "<snap command> <session type>" for the base's
 # core-desktop-session-wrapper.sh. The base's /usr/bin/gnome-session shim
 # sends every non-GDM login to that wrapper with the GNOME session's
-# arguments; it gets this desktop's instead. The session file is the one GDM
-# lists, and the GNOME entry goes, as upstream build.sh removes it for KDE:
-# one desktop per image.
+# arguments; it gets this desktop's instead. One desktop per image, as
+# upstream build.sh does for KDE.
+#
+# The session file keeps the name ubuntu.desktop. Ubuntu's GDM falls back to
+# the `ubuntu` session for an account without a session of its own (the
+# gate account, every account the first-boot wizard makes). With the file
+# renamed, GDM fell back to the first greeter session instead, whose
+# `gnome-session` the content launcher resolves to the runtime's GNOME login
+# session (run 48222990351: "gnome-content-launch: 58: exec:
+# /snap/bin/gnome-desktop-runtime.ubuntu-desktop-session: Permission
+# denied" for the gate account). Exec is the shim by its absolute path, as
+# in the GNOME file. No X-GDM-SessionRegisters: these sessions do not
+# register with GDM, so gdm-wayland-session registers them.
 if [ -f /usr/share/snapper/session ]; then
 	read -r session_cmd session_type </usr/share/snapper/session
-	session_name="${session_cmd%%.*}"
 	grep -q 'core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME' /usr/bin/gnome-session
 	sed -i "s|core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME|core-desktop-session-wrapper.sh ${session_cmd} ${session_type}|" /usr/bin/gnome-session
 	cat /usr/bin/gnome-session
 	rm -f /usr/share/wayland-sessions/ubuntu.desktop /usr/share/wayland-sessions/ubuntu-desktop-session.desktop \
 		/usr/share/wayland-sessions/plasma-desktop-session.desktop
-	cat >"/usr/share/wayland-sessions/${session_name}.desktop" <<EOF
+	cat >/usr/share/wayland-sessions/ubuntu.desktop <<EOF
 [Desktop Entry]
 Name=${session_type} (confined)
 Comment=This session logs you into ${session_type}
-Exec=core-desktop-session-wrapper.sh ${session_cmd} ${session_type}
+Exec=/usr/bin/gnome-session --session=ubuntu
 TryExec=/snap/bin/${session_cmd}
 Type=Application
 DesktopNames=${session_type}

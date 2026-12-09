@@ -38,6 +38,21 @@ esac
 B="$W/ucd-build-${VARIANT}" # upstream build.sh output for this variant
 BOOTC_VERSION="$(sed -n 's/^  bootc: "\(.*\)"$/\1/p' "${ROOT}/image-versions.yaml")"
 
+# The snapper record of [[sibling_images]] in tunaos.toml: its desktops
+# (lowercased) are the tags this script builds, its image names the product
+# and branding.base describes it. build-snapper.yml takes its matrix from the
+# same record.
+sibling() { python3 -I "${ROOT}/scripts/sibling-flavors.py" --root "$ROOT" --id snapper "$@"; }
+DESKTOPS="$(sibling)"
+if ! python3 -I -c 'import json, sys; sys.exit(sys.argv[1] not in json.loads(sys.argv[2]))' "$DESKTOP" "$DESKTOPS"; then
+	echo "DESKTOP=${DESKTOP} is not a desktop of the snapper record in tunaos.toml: ${DESKTOPS}" >&2
+	exit 1
+fi
+PRODUCT="$(sibling --field image)"
+PRODUCT="${PRODUCT##*/}"
+PRODUCT="${PRODUCT^}"
+PRODUCT_BASE="$(sibling --field branding.base)"
+
 log() { printf '\n==> %s\n' "$*"; }
 
 UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow)
@@ -141,7 +156,7 @@ desktop_specs() {
 		SESSION_PROCESS=plasmashell
 		;;
 	*)
-		echo "DESKTOP must be gnome, kde, xfce, cosmic, niri, tuna or pantheon" >&2
+		echo "snapper/ci.sh desktop_specs has no snap inputs for DESKTOP=${DESKTOP}" >&2
 		exit 1
 		;;
 	esac
@@ -541,8 +556,8 @@ build() {
 		labels+=(--label "org.opencontainers.image.source=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}"
 			--label "org.opencontainers.image.revision=${GITHUB_SHA:-unknown}")
 	fi
-	labels+=(--label "org.opencontainers.image.title=Snapper (${DESKTOP})"
-		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a bootc composefs image")
+	labels+=(--label "org.opencontainers.image.title=${PRODUCT} (${DESKTOP})"
+		--label "org.opencontainers.image.description=${PRODUCT_BASE} as a bootc composefs image")
 	# fishermand of the medium: the pin of [installer_medium] in the config.
 	local fisherman
 	mapfile -t fisherman < <(

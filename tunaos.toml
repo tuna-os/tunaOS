@@ -488,12 +488,12 @@ availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO,
 [[sibling_images]]
 id = "snapper"
 emoji = "🐟"
-description = "Snapper: Ubuntu Core Desktop snaps (GNOME or KDE session) as a bootc composefs image (experimental)"
+description = "Snapper: Ubuntu Core Desktop snaps (one desktop session snap per image) as a bootc composefs image (experimental)"
 image = "ghcr.io/tuna-os/snapper"
 path = "snapper"
 workflow = "build-snapper.yml"
 tag_per_desktop = true
-desktops = ["GNOME", "KDE"]
+desktops = ["GNOME", "KDE", "XFCE", "COSMIC", "Niri", "Tuna", "Pantheon"]
 # The session's accent, wallpaper and logo come from here and from [project]
 # (snapper/branding.py); a fork changes them in this file only.
 branding = { accent = "#C0392B", gnome_accent = "red", base = "Ubuntu Core Desktop snaps", homage = "the red of the snapper" }
