@@ -206,6 +206,26 @@ Type=Application
 DesktopNames=${session_type}
 EOF
 	ls -la /usr/share/wayland-sessions
+	# gdm-wayland-session registers a session that does not register itself,
+	# and both it and gdm3 run under the base's `gdm` AppArmor profile,
+	# which takes RegisterSession only from unconfined callers and GNOME
+	# Shell (run 48302589823: "Could not register session: ... An AppArmor
+	# policy prevents this sender from sending this message"; the session
+	# then ended). These rules let gdm register with itself, and let gdm
+	# stop the session snap as it stops the GNOME one.
+	for profile in /etc/apparmor.d/gdm /usr/share/factory/writable/system-data/etc/apparmor.d/gdm; do
+		[ -f "$profile" ] || continue
+		[ "$(tail -n1 "$profile")" = "}" ]
+		sed -i '$d' "$profile"
+		cat >>"$profile" <<EOF
+  # snapper: in-house session ${session_cmd} (snapper/bootcify.sh)
+  dbus (send) bus=system path=/org/gnome/DisplayManager/Manager interface=org.gnome.DisplayManager.Manager member={RegisterSession,RegisterDisplay} peer=(label=gdm),
+  dbus (receive) bus=system path=/org/gnome/DisplayManager/Manager interface=org.gnome.DisplayManager.Manager member={RegisterSession,RegisterDisplay} peer=(label=gdm),
+  signal (send) set=(term) peer=snap.${session_cmd}.*,
+}
+EOF
+		tail -6 "$profile"
+	done
 fi
 
 # ── KDE accent ───────────────────────────────────────────────────────────────
