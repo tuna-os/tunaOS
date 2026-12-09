@@ -55,6 +55,20 @@ echo "--- snap service errors"
 journalctl -b -u "snap.*" --no-pager -o cat 2>&1 | grep -i -E "cannot|error|denied|failed" | sort | uniq -c | sort -rn | head -15
 echo "--- gate user journal"
 journalctl -b _UID=1000 --no-pager -o cat 2>&1 | grep -v -i "apparmor=\"ALLOWED\"" | tail -40
+if [ -f /usr/share/snapper/session ]; then
+	# An in-house session (snapper/snaps/): how GDM started it and what the
+	# session wrapper and the snap printed.
+	echo "--- in-house session: $(cat /usr/share/snapper/session)"
+	ls /usr/share/wayland-sessions
+	cat /var/lib/AccountsService/users/gate 2>/dev/null
+	grep -h -v '^#' /etc/gdm3/custom.conf 2>/dev/null | grep -v '^$'
+	echo "--- gdm journal"
+	journalctl -b -u gdm --no-pager -o cat 2>&1 | grep -v -i 'apparmor="ALLOWED"' | tail -25
+	echo "--- gate session output (first lines)"
+	journalctl -b _UID=1000 --no-pager -o short-monotonic 2>&1 |
+		grep -v -E 'systemd\[[0-9]+\]: (Started|Stopped|Stopping|Starting|Closed|Reached|Created|Removed|Activating|Finished|Listening)|apparmor="ALLOWED"|SYSCALL|RTKit' |
+		head -60
+fi
 echo "--- branding"
 grep -E '^(VENDOR_NAME|HOME_URL|ANSI_COLOR)=' /etc/os-release
 grep -h AccentColor /etc/xdg/kdeglobals 2>/dev/null
