@@ -15,13 +15,13 @@ NixOS builds its own systemd initrd.
 ## Decision: join the image-based installer (option 2)
 
 Icefish uses the installer medium ([`installer-medium/`](../installer-medium/README.md)),
-not a separate NixOS installer image. Reasons:
+not the NixOS installer as a separate image. Reasons:
 
 - One installer stack for every base. Option 1 (a `cd-dvd` NixOS installer
-  carrying the OCI image) would be a second stack to sign, test and document.
+  that holds the OCI image) would be a second stack to sign, test and document.
 - The spike ([#5240](https://github.com/tuna-os/tunaos/issues/5240)) showed
   that `bootc install to-disk --composefs-backend` and the UKI boot work.
-- The medium boots the installed disk image itself as a live system. The
+- The medium boots the same disk image that it installs, as a live system. The
   payload is dormant in the image and starts only with the `tunaos.live`
   kernel argument. Icefish carries it in
   [`icefish/modules/medium-live.nix`](../icefish/modules/medium-live.nix), the
