@@ -119,7 +119,9 @@ desktop_specs() {
 		gnome_specs
 		LOCAL_SNAPS=(niri-desktop-session)
 		SESSION="niri-desktop-session niri"
-		SESSION_PROCESS='bin/niri --session'
+		# waybar, which niri's default configuration starts: the compositor's
+		# own command line also appears in that of dbus-run-session, its parent.
+		SESSION_PROCESS=waybar
 		;;
 	tuna)
 		gnome_specs
