@@ -401,21 +401,22 @@ install -Dm0755 /dev/stdin /usr/libexec/tunaos-default-hostname <<'EOF'
 # Apply os-release DEFAULT_HOSTNAME when nothing configured a hostname
 # (tunaOS#5509). Installed by build_scripts/90-image-info.sh.
 set -eu
-if [ -s /etc/hostname ] && sed -e 's/#.*//' /etc/hostname | grep -q '[^[:space:]]'; then
-	exit 0
-fi
-grep -qE '(^| )systemd\.hostname=' /proc/cmdline && exit 0
-[ -e /run/credentials/@system/system.hostname ] && exit 0
+configured() {
+	if [ -s /etc/hostname ] && sed -e 's/#.*//' /etc/hostname | grep -q '[^[:space:]]'; then
+		return 0
+	fi
+	grep -qE '(^| )systemd\.hostname=' /proc/cmdline || [ -e /run/credentials/@system/system.hostname ]
+}
 want=""
 for f in /etc/os-release /usr/lib/os-release; do
 	[ -r "$f" ] || continue
 	want="$(sed -n 's/^DEFAULT_HOSTNAME=//p' "$f" | tail -n 1 | tr -d "\"'")"
 	break
 done
-[ -n "$want" ] || exit 0
-[ "$(cat /proc/sys/kernel/hostname)" = "$want" ] && exit 0
-printf '%s' "$want" >/proc/sys/kernel/hostname
-echo "tunaos-default-hostname: hostname set to DEFAULT_HOSTNAME=${want}"
+if ! configured && [ -n "$want" ] && [ "$(cat /proc/sys/kernel/hostname)" != "$want" ]; then
+	printf '%s' "$want" >/proc/sys/kernel/hostname
+	echo "tunaos-default-hostname: hostname set to DEFAULT_HOSTNAME=${want}"
+fi
 EOF
 install -Dm0644 /dev/stdin /usr/lib/systemd/system/tunaos-default-hostname.service <<'EOF'
 [Unit]
