@@ -139,6 +139,21 @@ _xfce_upstream_fedora() {
   [[ "$output" == *"expected one DEFAULT_BACKDROP string"* ]]
 }
 
+# wolffish's xfdesktop 4.21.1 also names its own .desktop file under
+# /usr/share/xfce4/applications. build-wolffish run 48190921334 stopped with
+# "expected one DEFAULT_BACKDROP string ... found 2" (tunaOS#5352).
+@test "xfce: xfdesktop 4.21's own .desktop path is not a DEFAULT_BACKDROP candidate" {
+  mkdir -p "${ROOT}/usr/bin"
+  printf '\0/usr/share/locale\0/usr/share/backgrounds/xfce/xfce-x.svg\0/usr/share/xfce4/applications/xfdesktop.desktop\0/usr/share/pixmaps/xfdesktop/xfdesktop-fallback-icon.png\0' \
+    >"${ROOT}/usr/bin/xfdesktop"
+  run "$CHECK" --xfce-default-backdrop --root "$ROOT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "/usr/share/backgrounds/xfce/xfce-x.svg" ]
+  printf '\0/usr/share/backgrounds/xfce/xfce-x.svg\0/usr/share/backgrounds/other.png\0' >"${ROOT}/usr/bin/xfdesktop"
+  run "$CHECK" --xfce-default-backdrop --root "$ROOT"
+  [ "$status" -ne 0 ]
+}
+
 @test "xfce: where GDM is the display manager (bonito:xfce), it gets the variant lettermark" {
   _xfce_upstream_fedora
   mkdir -p "${ROOT}/usr/lib/systemd/system"

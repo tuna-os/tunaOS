@@ -39,13 +39,6 @@ CONFIG = yaml.safe_load((ROOT / ".github" / "build-config.yml").read_text(encodi
 EMPTY_CONFIG = copy.deepcopy(CONFIG)
 EMPTY_CONFIG["iso_delivery"] = {"cutover_targets": [], "retained_r2_isos": []}
 
-# Verbatim from origin/main before the policy: the conditions that decide
-# whether an ISO is uploaded to R2.
-MAIN_UPLOAD_CONDITIONS = {
-    "build-variant.yml": ["inputs.publish-isos"] * 3,
-    "publish-isos.yml": ["inputs.skip_upload != true"],
-}
-MAIN_GROUP_UPLOAD_IF = "inputs.skip_upload != true && env.R2_CONFIGURED == 'true'"
 # prune-r2.yml on main: one ordered filter list, equivalent to these rules.
 MAIN_PRUNE_FILTERS = ["- *-latest*", "+ *.iso", "+ *.iso.sha256", "+ *.iso.sigstore.json", "- *"]
 
@@ -121,32 +114,23 @@ def test_empty_policy_retains_nothing_and_prunes_as_before(tmp_path):
     assert filters == MAIN_PRUNE_FILTERS
 
 
-def _upload_expressions(name: str) -> list[str]:
-    text = (WORKFLOWS / name).read_text(encoding="utf-8")
-    return re.findall(r"^\s*upload-r2: \$\{\{ (.*) \}\}\s*$", text, re.M)
+def test_no_workflow_uploads_a_live_iso_to_r2():
+    """No workflow writes live ISOs to R2 at all: users get media from GHCR.
 
-
-def _without_cutover_guard(expr: str) -> str:
-    """Evaluate the expression with matrix.r2_cutover false/absent."""
-    assert expr.endswith(" && !matrix.r2_cutover"), expr
-    expr = expr.removesuffix(" && !matrix.r2_cutover")
-    if expr.startswith("(") and expr.endswith(")"):
-        expr = expr[1:-1]
-    return expr
-
-
-@pytest.mark.parametrize("name", sorted(MAIN_UPLOAD_CONDITIONS))
-def test_upload_conditions_equal_main_when_not_cut_over(name):
-    got = [_without_cutover_guard(e) for e in _upload_expressions(name)]
-    assert got == MAIN_UPLOAD_CONDITIONS[name]
-
-
-def test_grouped_upload_condition_equals_main_when_not_cut_over():
-    text = (WORKFLOWS / "publish-iso-groups.yml").read_text(encoding="utf-8")
-    match = re.search(
-        r"- name: Upload ISO to Cloudflare R2\n\s+if: \$\{\{ (.*) \}\}", text)
-    assert match
-    assert _without_cutover_guard(match.group(1)) == MAIN_GROUP_UPLOAD_IF
+    The cutover policy once decided which cells skipped the upload. Now every
+    cell skips it, so no caller passes upload-r2 and no step runs the old
+    uploader or copies to the live-isos/ prefix.
+    """
+    offenders = []
+    for path in sorted(WORKFLOWS.glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8")
+        for needle in ("upload-r2:", "publish-iso-r2.sh", "Upload ISO to Cloudflare R2"):
+            if needle in text:
+                offenders.append(f"{path.name}: {needle}")
+        for line in text.splitlines():
+            if "live-isos" in line and re.search(r"\brclone\s+(copy|copyto|sync|move|moveto)\b", line):
+                offenders.append(f"{path.name}: {line.strip()}")
+    assert not offenders, offenders
 
 
 # ---- crafted non-empty policy -------------------------------------------

@@ -429,8 +429,9 @@ No known variant-specific blocker.
 ### wolffish (Wolfi, `wolfi-base`, experimental) — dispatch-only
 | area | state | action |
 |---|---|---|
-| base | builds on punjab against a local copy of the tunaos-packages `wolfi/` repository; not run in CI | publish `wolfi-publish.yml` with the owner's OK, pin `wolfi-packages`, then dispatch `build-wolffish.yml` with `flavor: base` (#5347) |
-| desktops | no flavor yet | one sub-issue per desktop under #5345 |
+| base | `wolfi-packages` is published and pinned in `image-versions.yaml`; `build-wolffish.yml` built and promoted base on main (run 47457578021); that run skipped the Gate job | keep dispatch-only |
+| gnome (#5350), tuna (#5351) | built, Gate passed and promoted on main (runs 47542034118, 47542036804, 2026-12-05) | keep dispatch-only; no ISO, qcow2 or LUKS cell |
+| kde, cosmic, niri, xfce | no flavor; each waits for its desktop stack | #5352-#5355 |
 
 ### marlin (Arch) — 16/16 build, gates regressed
 | area | state | action |

@@ -47,8 +47,11 @@ elif command -v zypper >/dev/null 2>&1; then
 	zypper --non-interactive install -y --no-recommends polkit
 elif command -v pacman >/dev/null 2>&1; then
 	pacman -Sy --noconfirm --needed polkit
+# Wolfi (wolffish): polkit ships the PolicyKit1 D-Bus service (measured in wolfi-base).
+elif command -v apk >/dev/null 2>&1; then
+	apk add --no-cache polkit
 else
-	echo "live-polkit: error: no package manager that this script knows (apt-get, dnf5, dnf, zypper, pacman)" >&2
+	echo "live-polkit: error: no package manager that this script knows (apt-get, dnf5, dnf, zypper, pacman, apk)" >&2
 	exit 1
 fi
 

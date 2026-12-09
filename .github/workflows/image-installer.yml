@@ -535,21 +535,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEST: ${{ steps.dest.outputs.dest }}
+          CANDIDATE: ${{ steps.base.outputs.candidate }}
           WORKFLOW_REF: ${{ inputs.tunaos_ref && format('{0}/.github/workflows/image-installer.yml@{1}', inputs.tunaos_repository, inputs.tunaos_ref) || github.workflow_ref }}
         run: |
           set -euo pipefail
           dest="$DEST"
           date=$(date +%Y%m%d)
           ref="$dest:${TAG}-$date"
+          # The qualification receipt names this run and the medium it
+          # qualified. The manifest carries its sha256 and a signed
+          # attestation repeats it; tacklebox write-medium needs both.
+          python3 installer-medium/publish/qualification-receipt.py "$WORK" \
+            > "$WORK/qualification-receipt.json"
           python3 installer-medium/publish/chunk-publish.py "$CELL" "$WORK/medium.iso" \
-            "$WORK/layout" > "$WORK/manifest-digest.txt"
+            "$WORK/layout" --receipt="$WORK/qualification-receipt.json" > "$WORK/manifest-digest.txt"
           manifest=$(cat "$WORK/manifest-digest.txt")
           echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          skopeo copy --all oci:"$WORK/layout" "docker://$ref"
-          digest=$(skopeo inspect --format '{{.Digest}}' "docker://$ref")
+          # A format query of skopeo inspect reads an image config and refuses this
+          # artifact (run 47712464094), so the push records its own digest.
+          skopeo copy --all --digestfile "$WORK/pushed-digest.txt" \
+            oci:"$WORK/layout" "docker://$ref"
+          digest=$(cat "$WORK/pushed-digest.txt")
           [[ "$digest" == "$manifest" ]] \
             || { echo "::error::registry digest $digest != built manifest $manifest"; exit 1; }
           source "${GITHUB_WORKSPACE}/.github/scripts/cosign-retry.sh"
+          # cosign reads its own registry login, not the skopeo one, and
+          # pushes the signature with it (run 47724097742: UNAUTHORIZED).
+          echo "$GH_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # The certificate names the workflow file that holds this job. In a
           # called run that is this file at the called commit, not a file
           # of the caller.
@@ -558,14 +570,22 @@ jobs:
           cosign_retry cosign sign --yes "$dest@$digest"
           cosign verify "$dest@$digest" --certificate-identity "$identity" \
             --certificate-oidc-issuer "$issuer" | tee "$WORK/cosign-verify.txt"
+          python3 installer-medium/publish/qualification-receipt.py "$WORK" \
+            --predicate "$WORK/qualification-receipt.json" > "$WORK/receipt-predicate.json"
+          predicate_type=https://tunaos.dev/installer/receipt/v1
+          cosign_retry cosign attest --yes --type "$predicate_type" \
+            --predicate "$WORK/receipt-predicate.json" "$dest@$digest"
+          cosign verify-attestation "$dest@$digest" --type "$predicate_type" \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" \
+            > "$WORK/cosign-verify-attestation.txt"
           python3 - "$WORK" "$ref" "$digest" <<'PY'
-          import json, sys
+          import json, os, sys
           from pathlib import Path
           work, ref, digest = sys.argv[1], sys.argv[2], sys.argv[3]
           index = json.loads((Path(work) / "layout" / "index.json").read_text())
           assert index["manifests"][0]["digest"] == digest, "layout manifest drifted"
           (Path(work) / "receipt.json").write_text(json.dumps({
-              "cell": "$CELL", "ref": ref, "digest": digest,
+              "cell": os.environ["CELL"], "ref": ref, "digest": digest,
               "manifest_mediaType": index["manifests"][0]["mediaType"],
               "verified": True,
           }, indent=2) + "\n")
@@ -593,7 +613,10 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ env.WORK }}/receipt.json
+            ${{ env.WORK }}/qualification-receipt.json
+            ${{ env.WORK }}/receipt-predicate.json
             ${{ env.WORK }}/cosign-verify.txt
+            ${{ env.WORK }}/cosign-verify-attestation.txt
             ${{ env.WORK }}/comparison.json
 
       - name: Retain the latest dated tags

@@ -14,3 +14,6 @@ docs/GREEN-MASTER-PLAN.md :: docs/factory-status.json :: lives in tuna-os/tunaos
 docs/SYSTEM-GUI.md :: build_scripts/install-tuna-system.sh :: a planned file; the table lists work not yet done
 docs/SYSTEM-GUI.md :: scripts/package-helper.sh :: a script in tuna-os/tuna-system, not in this repository
 docs/ISO-BUILDER-CONFIG.md :: scripts/lib/iso_builder_config.py:validate :: names the validate function in that file
+PACKAGE-SOURCING.md :: scripts/plan-package-factory.py :: lives in tuna-os/tunaos-packages, not this repository
+PACKAGE-SOURCING.md :: docs/R2-GHCR-MIGRATION.md :: lives in tuna-os/tunaos-packages, not this repository
+docs/TESTING.md :: docs/images/desktops/ :: weekly-desktop-screenshots.yml creates it in its refresh PR; it exists only after that PR merges

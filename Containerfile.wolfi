@@ -62,7 +62,7 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
       util-linux util-linux-misc util-linux-login agetty \
       mount umount losetup blkid findmnt lsblk sfdisk wipefs setpriv flock blockdev parted \
       e2fsprogs e2fsprogs-extra xfsprogs dosfstools \
-      cryptsetup device-mapper posix-libc-utils gzip cpio xz zstd \
+      cryptsetup device-mapper tpm2-tss posix-libc-utils gzip cpio xz zstd \
       skopeo podman openssh-server \
       plymouth networkmanager \
       linux bootc ostree dracut; \
@@ -93,6 +93,21 @@ RUN set -eux; \
     grep -qx /bin/bash /etc/shells; \
     grep -qx /usr/bin/bash /etc/shells
 
+# Wolfi's base ships a "nonroot" account (uid 65532, shell /bin/sh) for
+# containers. AccountsService lists it as a real user, so GDM decides the
+# system already has an account and never starts GNOME Initial Setup: the
+# installed wolffish:gnome booted to an empty login screen and no account was
+# ever created (image-installer run 48200005422). Remove it.
+RUN set -eux; \
+    if getent passwd nonroot >/dev/null; then \
+        home="$(getent passwd nonroot | cut -d: -f6)"; \
+        userdel nonroot; \
+        case "$home" in /home/nonroot) rm -rf "$home" ;; esac; \
+    fi; \
+    if getent group nonroot >/dev/null; then groupdel nonroot; fi; \
+    test -z "$(getent passwd nonroot 65532 || true)"; \
+    test -z "$(getent group nonroot 65532 || true)"
+
 # pam_unix checks a password through the unix_chkpwd helper when the caller is
 # not root, and the helper must be setuid root to read /etc/shadow (mode 000).
 # Wolfi's linux-pam installs it 0755, so every unprivileged PAM check failed:
@@ -103,6 +118,18 @@ RUN set -eux; \
 RUN set -eux; \
     chmod 4755 /usr/bin/unix_chkpwd; \
     test -u /usr/sbin/unix_chkpwd
+
+# systemd-firstboot is here for the installer (it configures the target with
+# it), but Wolfi's package also links systemd-firstboot.service into
+# sysinit.target.wants: on the first boot it took tty1 with an interactive
+# "Initial Setup" prompt (locale, keymap, timezone, root password) and the boot
+# never reached the desktop (build-wolffish runs 47562171296 and 47562174971,
+# Gate "TUNAOS_DESKTOP_CONTRACT_OK did not appear"). The installer and GNOME
+# Initial Setup configure the system; the console prompt is masked.
+RUN set -eux; \
+    systemctl mask systemd-firstboot.service; \
+    test "$(systemctl is-enabled systemd-firstboot.service || true)" = masked; \
+    command -v systemd-firstboot
 
 FROM base AS system
 
@@ -161,7 +188,13 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     rm -f /tmp/initramfs.list; \
     /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
       "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "$IMG"; \
-    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"; \
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "$IMG"; \
+    lsinitrd "$IMG" > /tmp/initramfs.list; \
+    for lib in libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0 libtss2-tcti-device.so.0; do \
+      grep -qE "/${lib}( |\$)" /tmp/initramfs.list || { echo "ERROR: initramfs has no ${lib}: systemd-cryptsetup cannot reach the TPM (wolffish names it in dracut-config.sh)" >&2; exit 1; }; \
+    done; \
+    rm -f /tmp/initramfs.list
 
 # Cache-bust so build_scripts edits invalidate later layers (bind-mounted
 # scripts are not in the cache key).
@@ -239,12 +272,28 @@ RUN --mount=type=tmpfs,dst=/tmp \
     /run/context/build_scripts/desktop/install-desktop.sh "${DESKTOP_FLAVOR}"; \
     cp /tmp/apk-repositories /etc/apk/repositories; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub
+# greetd runs the greeter as the account its config names: it must exist and be
+# in video at build time. Wolfi runs no systemd-sysusers at install; wolffish:xfce
+# stopped at "no greetd greeter account found" (build-wolffish run 47890637345).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/checks/verify-greetd-greeter-account.sh
 # remora: the runtime desktop contract fails without it (reason=remora_not_found,
 # wolffish:gnome boot). This base runs no 26-packages-post.sh, which installs it
 # on the dnf variants; Containerfile.arch calls install-remora.sh for the same reason.
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/install-remora.sh
+# PipeWire and WirePlumber are user units, and no Wolfi package or user preset
+# enables them: `systemctl --global is-enabled` said disabled for all three in
+# wolfi-base. The wolffish:cosmic session then logged "pipewire service exited
+# in error: Creation failed" every 3 s (image-installer run 47905867282), and
+# GNOME and Tuna had no audio or screen cast either. Enable them for every
+# account, as gentoo-pipewire-user-services.sh does on Gentoo and Hummingbird.
+RUN set -eux; \
+    systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service; \
+    for unit in pipewire.socket pipewire-pulse.socket wireplumber.service; do \
+      test "$(systemctl --global is-enabled "$unit")" = enabled; \
+    done
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/40-services.sh
@@ -255,4 +304,27 @@ RUN bootc container lint
 
 FROM desktop AS gnome
 FROM desktop AS cosmic
+# The packaged cosmic-greeter-start sends cosmic-comp's and the greeter's
+# output to /dev/null, so a greeter or compositor failure left no journal line
+# (wolffish:cosmic grey greeter under TCG, image-installer run 47905867282).
+# greetd now starts a copy that sends both to the journal, tagged
+# cosmic-greeter-session, as Razorfin's cosmic-greeter-wrapper does.
+RUN set -eux; \
+    cfg=/etc/greetd/cosmic-greeter.toml; \
+    grep -qx 'command = "cosmic-greeter-start"' "$cfg"; \
+    test -x /usr/bin/systemd-cat; \
+    install -d /usr/libexec/tunaos; \
+    printf '%s\n' \
+      '#!/bin/sh' \
+      '# cosmic-greeter-start, with its output in the journal (Containerfile.wolfi).' \
+      'rm -rf /run/cosmic-greeter/cosmic/com.system76.CosmicSettingsDaemon/v1/* >/dev/null 2>&1' \
+      'exec /usr/bin/systemd-cat -t cosmic-greeter-session /usr/bin/cosmic-comp /usr/bin/cosmic-greeter' \
+      > /usr/libexec/tunaos/cosmic-greeter-start; \
+    chmod 0755 /usr/libexec/tunaos/cosmic-greeter-start; \
+    test -x /usr/bin/cosmic-comp; \
+    test -x /usr/bin/cosmic-greeter; \
+    sed -i 's|^command = "cosmic-greeter-start"$|command = "/usr/libexec/tunaos/cosmic-greeter-start"|' "$cfg"; \
+    grep -qx 'command = "/usr/libexec/tunaos/cosmic-greeter-start"' "$cfg"; \
+    sh -n /usr/libexec/tunaos/cosmic-greeter-start
 FROM desktop AS tuna
+FROM desktop AS xfce
