@@ -25,7 +25,7 @@ images:
   - name: zirconium
     image: ghcr.io/zirconium-dev/zirconium
     tag: latest
-    digest: sha256:c7943d5a6435ed0b96d37b6ccd71bc55c7308f5cedb9775c8caeb05b10bfbd12
+    digest: sha256:4a265c9cd3faf1309266ac536aec32903a98f39b0b56ecd602a6be6a5b0338d7
 
   # Bluefin's GNOME 51 for Hummingbird (projectbluefin/utah-packages): a
   # createrepo_c repository shipped as an OCI image (`/repository`), signed
