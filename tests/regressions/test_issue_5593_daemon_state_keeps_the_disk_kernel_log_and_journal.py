@@ -75,11 +75,21 @@ def test_the_journal_section_drops_pid1_varlink_debug(tmp_path):
     reason = "[  684.8] localhost fishermand[812]: level=WARN msg=\"systemd-repart stderr\" line=\"Failed to reread\""
     varlink = [f"[  684.7] localhost systemd[1]: varlink-67-67: Changing state idle-server → pending-disconnect {n}"
                for n in range(400)]
-    journal = "\n".join([reason] + varlink + ["[  685.0] localhost systemd[1]: Started session-3.scope."]) + "\n"
+    # Run 48214067693: each sudo of the capture itself logs a PAM session and
+    # its audit records.
+    harness = []
+    for n in range(100):
+        harness += [
+            f"[  572.5] localhost audit[{60000 + n}]: AUDIT1105 pid={60000 + n} uid=1000 msg='op=PAM:session_open'",
+            f"[  572.5] localhost sudo[{60000 + n}]: pam_unix(sudo:session): session opened for user root(uid=0)",
+            f"[  572.5] localhost sudo[{60000 + n}]: liveuser :  PWD=/home/liveuser ; USER=root ; COMMAND=/usr/bin/true",
+        ]
+    journal = "\n".join([reason] + varlink + ["[  685.0] localhost systemd[1]: Started session-3.scope."] + harness) + "\n"
     out = run_with_stubs(tmp_path, section("journal"), {"journalctl": journal})
     assert reason in out
     assert "Started session-3.scope" in out
     assert "varlink-67-67" not in out
+    assert "AUDIT1105" not in out and "pam_unix(sudo" not in out and "COMMAND=" not in out
 
 
 def test_the_kernel_section_is_kept_and_fishermand_stays_last():

@@ -2329,10 +2329,12 @@ def blank(png):
 # GetApplicationBusAddress", one line every few seconds) and the KDE cells
 # recorded internal_error with no reason (run 46703632252).
 QT_ATSPI_NOISE = "GetApplicationBusAddress"
-# PID1 at debug level (live_kargs=systemd.log_level=debug) logs every varlink
-# message it serves: a 40-line journal tail held nothing else (run
-# 48206376855, #5593). The journal section drops those lines before the tail.
-PID1_VARLINK_NOISE = r"systemd\[1\]: varlink"
+# Journal lines that only record the harness itself. PID1 at debug level
+# (live_kargs=systemd.log_level=debug) logs every varlink message it serves,
+# and each sudo of this capture logs a PAM session and its audit records: a
+# 40-line journal tail held nothing else (runs 48206376855, 48214067693,
+# #5593). The journal section drops them before the tail.
+JOURNAL_NOISE = r"systemd\[1\]: varlink|audit\[[0-9]+\]: AUDIT11[0-9][0-9]|sudo\[[0-9]+\]: "
 # The kernel's word on the disks: I/O errors, partition rescans, device-mapper
 # and LUKS, loop devices, file systems. A repart that wrote a table the kernel
 # never saw left nothing else behind (#5593).
@@ -2369,7 +2371,7 @@ DAEMON_SECTIONS = (
         "journal",
         (
             "sudo journalctl -b --no-pager -n 3000 -o short-monotonic "
-            f"| grep -v {QT_ATSPI_NOISE} | grep -vE '{PID1_VARLINK_NOISE}' | tail -40"
+            f"| grep -v {QT_ATSPI_NOISE} | grep -vE '{JOURNAL_NOISE}' | tail -40"
         ),
         4000,
     ),

@@ -116,6 +116,18 @@ fi
 # the image names that directory for the guest python in
 # /usr/share/medium-live/guest-python.env, which the harness reads.
 roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin iso-codes python3-gi gir1.2-atspi-2.0"
+# The TPM2 libraries of fishermand's systemd-repart (tunaOS#5593). The
+# medium's pinned repart dlopen()s libtss2-esys, -rc, -mu and
+# -tcti-device.so.0 for Encrypt=key-file+tpm2, and the core26-desktop base
+# has none of them. repart stopped before it wrote the table; its last line
+# was "Informing kernel about changed partitions...", which its error path
+# prints after the reason (runs 47576303362, 48206376855, 48214067693).
+# They go to the private directory like the rest; the fishermand drop-in
+# below names it.
+TSS2="libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64 libtss2-tcti-device0t64"
+# shellcheck disable=SC2086 # a word list of package names
+apt-get install -y --no-install-recommends ${TSS2}
+roots="${roots} ${TSS2}"
 while IFS= read -r elf; do
 	while IFS= read -r lib; do
 		pkg="$(dpkg -S "$(readlink -f "${lib}")" 2>/dev/null | head -1 | cut -d: -f1)"
@@ -154,5 +166,19 @@ for pkg in ${closure}; do
 	[[ "${added}" = 0 ]] || echo "medium payload package: ${pkg} (${added} files)"
 done
 install -D -m 0644 /dev/stdin "${OUT}/usr/share/medium-live/guest-python.env" <<<"LD_LIBRARY_PATH=${PRIVATE}"
+# fishermand and the programs it runs (systemd-repart, systemd-cryptenroll)
+# find the TPM2 libraries in the private directory. medium-fishermand puts the
+# sysext's own library directory before this one.
+for lib in libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0 libtss2-tcti-device.so.0; do
+	[[ -e "${OUT}${PRIVATE}/${lib}" || -e "${T}/usr/lib/x86_64-linux-gnu/${lib}" ]] || {
+		echo "medium-payload: ${lib} is in neither the payload nor the base" >&2
+		exit 1
+	}
+done
+install -D -m 0644 /dev/stdin "${OUT}/usr/lib/systemd/system/fishermand.service.d/snapper-libraries.conf" <<UNIT
+# Snapper: the TPM2 libraries of systemd-repart (snapper/medium-payload.sh, tunaOS#5593).
+[Service]
+Environment=LD_LIBRARY_PATH=${PRIVATE}
+UNIT
 du -sh "${OUT}"
 find "${OUT}" -maxdepth 4 | sort | head -60
