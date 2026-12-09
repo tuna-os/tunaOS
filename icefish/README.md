@@ -53,7 +53,7 @@ for NixOS. Tuna is the only session that GDM offers.
 | **COSMIC** | **XFCE (Wayland)** |
 | ![COSMIC](docs/screenshots/cosmic.png) | ![XFCE](docs/screenshots/xfce.png) |
 
-**Tuna Desktop is unsupported.** There is no `tuna` tag. Tuna Desktop has no
+**Icefish does not support Tuna Desktop.** There is no `tuna` tag. Tuna Desktop has no
 Nix package, and its portal and session checks assume an FHS `/usr`. Icefish
 admits it when a package and a module exist. The record is the comment above
 the `icefish` entry in [`tunaos.toml`](../tunaos.toml).
