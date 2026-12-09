@@ -47,8 +47,13 @@ def run_with_stubs(tmp_path, cmd, stubs):
         data.write_text(text)
         (bindir / name).write_text(f"#!/bin/sh\ncat '{data}'\n")
         (bindir / name).chmod(0o755)
-    done = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=False,
-                          env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"})
+    done = subprocess.run(
+        ["sh", "-c", cmd],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"},
+    )
     return done.stdout
 
 
@@ -60,7 +65,9 @@ def test_the_kernel_section_keeps_the_disk_lines(tmp_path):
         "[  690.4] EXT4-fs (dm-0): mounted filesystem",
     ]
     noise = [f"[  {n}.0] usb 1-1: new high-speed USB device" for n in range(300)]
-    out = run_with_stubs(tmp_path, section("kernel"), {"dmesg": "\n".join(disk[:2] + noise + disk[2:]) + "\n"})
+    out = run_with_stubs(
+        tmp_path, section("kernel"), {"dmesg": "\n".join(disk[:2] + noise + disk[2:]) + "\n"}
+    )
     for line in disk:
         assert line in out
     assert "usb 1-1" not in out
@@ -72,9 +79,11 @@ def test_the_kernel_section_keeps_the_disk_lines(tmp_path):
 
 
 def test_the_journal_section_drops_pid1_varlink_debug(tmp_path):
-    reason = "[  684.8] localhost fishermand[812]: level=WARN msg=\"systemd-repart stderr\" line=\"Failed to reread\""
-    varlink = [f"[  684.7] localhost systemd[1]: varlink-67-67: Changing state idle-server → pending-disconnect {n}"
-               for n in range(400)]
+    reason = '[  684.8] localhost fishermand[812]: level=WARN msg="systemd-repart stderr" line="Failed to reread"'
+    varlink = [
+        f"[  684.7] localhost systemd[1]: varlink-67-67: Changing state idle-server → pending-disconnect {n}"
+        for n in range(400)
+    ]
     # Run 48214067693: each sudo of the capture itself logs a PAM session and
     # its audit records.
     harness = []
@@ -84,7 +93,15 @@ def test_the_journal_section_drops_pid1_varlink_debug(tmp_path):
             f"[  572.5] localhost sudo[{60000 + n}]: pam_unix(sudo:session): session opened for user root(uid=0)",
             f"[  572.5] localhost sudo[{60000 + n}]: liveuser :  PWD=/home/liveuser ; USER=root ; COMMAND=/usr/bin/true",
         ]
-    journal = "\n".join([reason] + varlink + ["[  685.0] localhost systemd[1]: Started session-3.scope."] + harness) + "\n"
+    journal = (
+        "\n".join(
+            [reason]
+            + varlink
+            + ["[  685.0] localhost systemd[1]: Started session-3.scope."]
+            + harness
+        )
+        + "\n"
+    )
     out = run_with_stubs(tmp_path, section("journal"), {"journalctl": journal})
     assert reason in out
     assert "Started session-3.scope" in out
