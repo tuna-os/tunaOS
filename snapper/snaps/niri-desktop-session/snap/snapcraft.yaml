@@ -66,7 +66,7 @@ environment:
   LIBGL_DRIVERS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri"
   GBM_BACKENDS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gbm"
   __EGL_VENDOR_LIBRARY_DIRS: "$SNAP/usr/share/glvnd/egl_vendor.d"
-  XKB_CONFIG_ROOT: "$SNAP/usr/share/X11/xkb"
+  XKB_CONFIG_ROOT: "$SNAP/usr/share/xkeyboard-config-2"
   XCURSOR_PATH: "$SNAP/usr/share/icons:$SNAP/usr/share/pixmaps"
   LIBINPUT_QUIRKS_DIR: "$SNAP/usr/share/libinput"
   # The seat comes from logind (GDM opened the session).
@@ -78,7 +78,9 @@ layout:
   /etc/fonts:
     bind: $SNAP/etc/fonts
   /usr/share/X11/xkb:
-    bind: $SNAP/usr/share/X11/xkb
+    # xkb-data ships /usr/share/X11/xkb as a symbolic link, which is no
+    # bind source (snap pack, run 48213190637); bind the real directory.
+    bind: $SNAP/usr/share/xkeyboard-config-2
 
 apps:
   niri-desktop-session:
@@ -107,7 +109,7 @@ parts:
     plugin: rust
     source: https://github.com/YaLTeR/niri.git
     source-commit: 6a0a862b8089accd72a4b7298817c8d76cc26b7b
-    rust-cargo-parameters: [--locked]
+
     # The archive's toolchain (rustc 1.93; niri needs 1.85), not rustup.
     rust-channel: none
     build-environment:

@@ -662,7 +662,7 @@ Status of each desktop:
 Limits of the first in-house snaps:
 
 - Their confinement is `devmode`. Nobody has written the interface sets for
-  strict sessions of these desktops yet.
+  strict sessions of these desktops yet (#5608).
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not
