@@ -32,6 +32,7 @@ on:
       # The medium payload and the installer pins of the flake.
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
+      - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
       # checker, the identity adapter and the brand assets.
@@ -50,6 +51,7 @@ on:
       - "tunaos.toml"
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
+      - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
       # checker, the identity adapter and the brand assets.
