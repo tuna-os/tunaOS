@@ -106,6 +106,10 @@ def test_the_rendered_files_follow_the_config(tmp_path, sibling):
     )
     assert f"built on {branding['base']}" in (rootfs / "etc/issue").read_text()
     assert (rootfs / f"usr/share/pixmaps/{project['id']}.svg").is_file()
+    about = rootfs / "etc/xdg/kcm-about-distrorc"
+    assert about.is_file() == (record["desktops"][0] == "KDE")
+    if about.is_file():
+        assert f"Variant=part of {project['name']}" in about.read_text()
     assert os.access(rootfs / f"usr/libexec/{project['id']}/verify-sibling-branding", os.X_OK)
     wants = (
         rootfs

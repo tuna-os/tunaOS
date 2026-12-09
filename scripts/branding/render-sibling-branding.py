@@ -231,6 +231,15 @@ def render(root: Path, config_path: Path, sibling_id: str, out: Path) -> dict[st
         "alias neofetch fastfetch\nalias neowofetch fastfetch\n",
     )
 
+    # KDE's About page: the same keys kde-set-look-and-feel.sh writes for the
+    # variants. Name falls back to os-release NAME, so it is not set here.
+    if desktop == "KDE":
+        write(
+            rootfs / "etc/xdg/kcm-about-distrorc",
+            f"[General]\nLogoPath=/usr/share/pixmaps/{pid}{assets['logo'].suffix}\n"
+            f"Website={urls['homepage']}\nVariant=part of {project['name']}\n",
+        )
+
     # agetty's banner, as 90-image-info.sh writes it for the variants:
     # \S{PRETTY_NAME} in the accent, then the attribution to the base.
     esc = "\x1b"
