@@ -465,6 +465,9 @@ availability = "Experimental · local-only; no public image"
 # The flake and the workflow read `desktops`: base plus one flavor (tag) for
 # each desktop, lowercased. Add a desktop here only with its module in
 # icefish/modules/desktops/.
+# The `tuna` flavor is not admitted (tunaOS#5243): Tuna Desktop has no Nix
+# package, and a [tuna_rollout] entry exists per variant, not per sibling. Add
+# "Tuna" to `desktops` only with a package and its module.
 [[sibling_images]]
 id = "icefish"
 emoji = "❄️"

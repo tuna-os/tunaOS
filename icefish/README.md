@@ -53,6 +53,16 @@ for NixOS. Tuna is the only session that GDM offers.
 | **COSMIC** | **XFCE (Wayland)** |
 | ![COSMIC](docs/screenshots/cosmic.png) | ![XFCE](docs/screenshots/xfce.png) |
 
+**Tuna Desktop is unsupported.** There is no `tuna` tag. Tuna Desktop has no
+Nix package, and its portal and session checks assume an FHS `/usr`. Icefish
+admits it when a package and a module exist. The record is the comment above
+the `icefish` entry in [`tunaos.toml`](../tunaos.toml).
+
+**Flatpak apps.** Each image declares the apps of `[flatpak_preinstall]` in
+`tunaos.toml` (the common set and its desktop's additions) in
+`/etc/flatpak/preinstall.d`. Apps from the `tuna-os` remote are left out,
+because Icefish registers Flathub only.
+
 ## How it differs from NixOS
 
 - The image is **sealed**. `nixos-rebuild` and the Nix daemon are off. You
