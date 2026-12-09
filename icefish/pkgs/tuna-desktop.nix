@@ -183,9 +183,12 @@ stdenv.mkDerivation {
       install -Dm0755 "target/release/$b" "$out/bin/$b"
     done
     install -Dm0644 share/wayland-sessions/tuna.desktop $out/share/wayland-sessions/tuna.desktop
+    # One pattern for Exec= and TryExec=: 'Exec=tuna-session' also matches
+    # inside 'TryExec=tuna-session', so a second replacement found nothing
+    # (run 48211640174).
     substituteInPlace $out/share/wayland-sessions/tuna.desktop \
-      --replace-fail 'Exec=tuna-session' "Exec=$out/bin/tuna-session" \
-      --replace-fail 'TryExec=tuna-session' "TryExec=$out/bin/tuna-session"
+      --replace-fail 'Exec=tuna-session' "Exec=$out/bin/tuna-session"
+    grep -qx "TryExec=$out/bin/tuna-session" $out/share/wayland-sessions/tuna.desktop
     install -Dm0644 share/systemd/user/tuna-session.target $out/lib/systemd/user/tuna-session.target
     install -Dm0644 share/xdg-desktop-portal/portals/tuna.portal $out/share/xdg-desktop-portal/portals/tuna.portal
     install -Dm0644 packaging/marlin/tuna-portals.conf $out/share/xdg-desktop-portal/tuna-portals.conf
