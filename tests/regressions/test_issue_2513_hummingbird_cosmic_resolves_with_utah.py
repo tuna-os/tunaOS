@@ -118,19 +118,34 @@ def test_cosmic_on_hummingbird_takes_its_codecs_from_utah():
     assert excluded, "the tunaos-hummingbird ffmpeg builds are not excluded"
     patterns = excluded.group(1).split(",")
     import fnmatch
-    for name in ("libavutil-free", "libavcodec-free", "libswscale-free", "ffmpeg-free"):
+    for name in ("libavutil-free", "libavcodec-free", "libswscale-free", "ffmpeg-free", "libjxl"):
         assert any(fnmatch.fnmatch(name, p) for p in patterns), name
 
 
-def test_the_codec_operation_installs_libjxl_itself():
-    """glycin-loaders in tunaos-hummingbird provides libjxl.so.0.11 for a
-    private copy, so dnf does not pull libjxl for libavcodec-free and ffmpeg
-    cannot start (run 46789827684)."""
+def test_the_codec_operation_takes_libjxl_from_utah():
+    """utah's libavcodec-free needs libjxl.so.0.12. A plain `libjxl` request
+    resolves to tunaos-hummingbird's 0.11.2 (repo priority 5 beats utah's 6),
+    which cannot satisfy it, so the operation excludes that build and utah's
+    libjxl 0.12 comes in as libavcodec-free's dependency (tunaOS#5599).
+
+    glycin-loaders in tunaos-hummingbird also provides libjxl.so.0.11 for a
+    private copy, which is why libjxl used to be named explicitly: without it
+    dnf did not pull a real libjxl for libavcodec-free and ffmpeg could not
+    start (run 46789827684). utah's libjxl provides the 0.11 sonames too, so
+    excluding the older build keeps both consumers working."""
     import json
     operations = json.loads((ROOT / "scripts/lib/desktop_operations.json").read_text())["before"]
     section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
-    words = " ".join(operations[name] for name in section["before_install"]).split()
-    assert "libjxl" in words
+    codec = " ".join(operations[name] for name in section["before_install"])
+    words = codec.split()
+    assert "libjxl" not in words, "an explicit libjxl request resolves to tunaos-hummingbird's older build"
+    excluded = re.search(r"--setopt=tunaos-hummingbird\.excludepkgs='([^']+)'", codec)
+    assert excluded, "the tunaos-hummingbird libjxl build is not excluded"
+    import fnmatch
+    assert any(fnmatch.fnmatch("libjxl", p) for p in excluded.group(1).split(",")), (
+        "without the libjxl exclude, utah's libjxl 0.12 cannot replace the 0.11.2 "
+        "that tunaos-hummingbird's priority pulls in (tunaOS#5599)"
+    )
 
 
 def test_the_codec_operation_excludes_tunaos_hummingbird_libjxl():

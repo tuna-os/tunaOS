@@ -18,6 +18,8 @@ PACKAGES = ('crun', 'buildah', 'podman', 'skopeo')
 SELECTORS = tuple(f'{name}/resolute' for name in PACKAGES)
 BUDGET = 600
 ATTEMPTS = 3
+UPDATE_ATTEMPTS = 3
+UPDATE_RETRY_SECONDS = 5
 
 
 def official_uri(uri):
@@ -62,6 +64,26 @@ def remaining(deadline):
     if seconds <= 0:
         raise TimeoutError('APT acquisition deadline exhausted')
     return seconds
+
+
+def update(apt, deadline):
+    """Refresh signed package indexes, tolerating a mirror mid-sync.
+
+    `apt-get update` with APT::Update::Error-Mode=any fails when one index is
+    unusable. Ubuntu's archive can serve a Release that names a Packages file
+    the mirror has not finished replacing ("File has unexpected size", 404),
+    so one attempt fails on a healthy setup through no fault of the request.
+    This only reads authenticated metadata; no package is installed here, and
+    APT still verifies every index against its signed Release.
+    """
+    for attempt in range(1, UPDATE_ATTEMPTS + 1):
+        try:
+            run([*apt, 'update'], timeout=remaining(deadline))
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if attempt == UPDATE_ATTEMPTS:
+                raise
+            time.sleep(min(UPDATE_RETRY_SECONDS, remaining(deadline)))
 
 
 def manifest(output):

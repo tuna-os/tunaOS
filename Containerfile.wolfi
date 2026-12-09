@@ -131,17 +131,6 @@ RUN set -eux; \
     test "$(systemctl is-enabled systemd-firstboot.service || true)" = masked; \
     command -v systemd-firstboot
 
-# systemd-homed-firstboot.service (ConditionFirstBoot=yes, StandardInput=tty)
-# runs `homectl firstboot --prompt-new-user` when no regular account exists,
-# and it is ordered Before=systemd-user-sessions.service. Wolfi's nonroot
-# account kept it quiet; with that account removed (#5609), the wolffish:gnome
-# Gate showed homectl's "Create a User Account" prompt on tty1 and GDM never
-# started (build-wolffish run 48298923528). GNOME Initial Setup and the
-# installer create the first account, so the console prompt is masked.
-RUN set -eux; \
-    systemctl mask systemd-homed-firstboot.service; \
-    test "$(systemctl is-enabled systemd-homed-firstboot.service || true)" = masked
-
 FROM base AS system
 
 # Re-declare the identity args in this stage and promote them to ENV: an ARG at

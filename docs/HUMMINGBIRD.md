@@ -173,10 +173,16 @@ and `libgstlibav.so`. Each `ffmpeg-free` and `libavutil-free` build in
 base. The `install-hummingbird-utah-codecs` operation installs them before the
 main transaction, with the `tunaos-hummingbird` builds excluded.
 
-The operation also names
-`libjxl`. The `glycin-loaders` package in `tunaos-hummingbird` provides
-`libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
-`libavcodec-free`, and `ffmpeg` cannot start without it.
+The operation excludes the `tunaos-hummingbird` ffmpeg builds and its
+`libjxl`, then takes utah's builds. `libjxl` is excluded because utah's
+`libavcodec-free` 9.0.1 needs `libjxl.so.0.12`. A plain `libjxl` request
+resolved to `tunaos-hummingbird`'s 0.11.2 (priority 5 beats utah's 6), which
+cannot satisfy 0.12, so the whole solve failed (tunaOS#5599). utah's
+`libjxl` 0.12 provides the 0.11 sonames too, so it serves both ffmpeg and
+`glycin-loaders`. Before this, the operation named `libjxl` to work around
+`glycin-loaders` providing `libjxl.so.0.11` for a private copy: dnf took
+`libavcodec-free`'s 0.11 requirement as met and ffmpeg could not start
+(run 46789827684).
 
 The same transaction excludes the `tunaos-hummingbird` `libjxl` build (0.11.2). utah's
 `libavcodec-free` needs `libjxl.so.0.12`, and dnf cannot install both builds.
