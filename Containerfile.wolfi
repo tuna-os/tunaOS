@@ -93,6 +93,21 @@ RUN set -eux; \
     grep -qx /bin/bash /etc/shells; \
     grep -qx /usr/bin/bash /etc/shells
 
+# Wolfi's base ships a "nonroot" account (uid 65532, shell /bin/sh) for
+# containers. AccountsService lists it as a real user, so GDM decides the
+# system already has an account and never starts GNOME Initial Setup: the
+# installed wolffish:gnome booted to an empty login screen and no account was
+# ever created (image-installer run 48200005422). Remove it.
+RUN set -eux; \
+    if getent passwd nonroot >/dev/null; then \
+        home="$(getent passwd nonroot | cut -d: -f6)"; \
+        userdel nonroot; \
+        case "$home" in /home/nonroot) rm -rf "$home" ;; esac; \
+    fi; \
+    if getent group nonroot >/dev/null; then groupdel nonroot; fi; \
+    test -z "$(getent passwd nonroot 65532 || true)"; \
+    test -z "$(getent group nonroot 65532 || true)"
+
 # pam_unix checks a password through the unix_chkpwd helper when the caller is
 # not root, and the helper must be setuid root to read /etc/shadow (mode 000).
 # Wolfi's linux-pam installs it 0755, so every unprivileged PAM check failed:
