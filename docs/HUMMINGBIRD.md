@@ -178,14 +178,6 @@ The operation also names
 `libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
 `libavcodec-free`, and `ffmpeg` cannot start without it.
 
-`libjxl*` is excluded from
-`tunaos-hummingbird` in that operation. `utah-packages` has moved to `libjxl`
-0.12 while `tunaos-hummingbird` has 0.11. A bare `libjxl` with both
-repositories active made dnf5 report `cannot install both` and fail the whole
-codec transaction (canary run 47999005069). The utah 0.12 package provides the
-`libjxl.so.0.11` compat sonames too, so the packages built against 0.11 in the
-cosmic set still resolve.
-
 The cosmic section sets
 `display_manager = "cosmic-greeter"`. Plain `greetd` keeps its own
 `config.toml`, which starts the `agreety` text prompt.

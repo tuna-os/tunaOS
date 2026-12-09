@@ -3586,11 +3586,6 @@ include = [
 # libjxl.so.0.11 for a copy it keeps out of the library path, so dnf took
 # libavcodec-free's requirement as met and ffmpeg did not start
 # ("libjxl.so.0.11: cannot open shared object file", run 46789827684).
-# It is also excluded from tunaos-hummingbird: utah-packages has moved to
-# libjxl 0.12 while the prefix repo still ships 0.11, and naming bare libjxl
-# with both repos active made dnf5 report "cannot install both" and fail the
-# codec transaction (canary run 47999005069). utah's 0.12 build provides the
-# 0.11 compat sonames, so the exclusion does not strand the 0.11 consumers.
 before_install = ["install-hummingbird-utah-codecs"]
 # cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
 # Plain greetd keeps the package's config.toml, which runs agreety (a text
