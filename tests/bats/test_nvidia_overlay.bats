@@ -486,6 +486,11 @@ exit 0
 STUB
   cat > "${BATS_TEST_TMPDIR}/bin/curl" <<STUB
 #!/usr/bin/env bash
+# Write "cert" to the -o target (-fsSLo <file> <url>).
+while [ \$# -gt 0 ]; do
+  case "\$1" in -*o) printf cert > "\$2"; shift ;; esac
+  shift
+done
 exit 0
 STUB
   chmod +x "${BATS_TEST_TMPDIR}/bin/"*
@@ -512,6 +517,7 @@ run_swap() {
     TUNAOS_AKMODS_DIR="${BATS_TEST_TMPDIR}/akmods" \
     TUNAOS_KERNEL_RPMS_DIR="${BATS_TEST_TMPDIR}/kernel-rpms" \
     TUNAOS_AKMODS_CERT_DIR="${BATS_TEST_TMPDIR}/certs" \
+    TUNAOS_AKMODS_CERT_SHA256="${CERT_SHA256_OVERRIDE:-$(printf cert | sha256sum | cut -d' ' -f1)}" \
     TUNAOS_MODULES_ROOT="${BATS_TEST_TMPDIR}/modules" \
     run bash "$SWAP_SH"
 }
@@ -928,6 +934,18 @@ STUB
   # --filesystems is what #2517 showed breaks the non-HWE cells.
   run grep -E '^[^#]*--filesystems' "$INSTALL_SH"
   [ "$status" -ne 0 ]
+}
+
+@test "kernel-swap fails closed when the MOK certificate hash does not match (tunaOS#4697)" {
+  make_swap_stubs "6.12.0-250.el10.x86_64"
+  make_swap_fixture
+  CERT_SHA256_OVERRIDE="$(printf other | sha256sum | cut -d' ' -f1)" run_swap
+  [ "$status" -ne 0 ]
+}
+
+@test "kernel-swap fetches the MOK certificate from a commit, not a branch (tunaOS#4697)" {
+  ! grep -E 'ublue-os/akmods/raw/(main|master)/' "$SWAP_SH"
+  grep -qE 'AKMODS_CERT_COMMIT="[0-9a-f]{40}"' "$SWAP_SH"
 }
 
 # Runs 20-nvidia.sh's bundle selection and its first dnf transaction against a
