@@ -178,6 +178,9 @@ The operation also names
 `libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
 `libavcodec-free`, and `ffmpeg` cannot start without it.
 
+The same transaction excludes the `tunaos-hummingbird` `libjxl` build (0.11.2). utah's
+`libavcodec-free` needs `libjxl.so.0.12`, and dnf cannot install both builds.
+
 The cosmic section sets
 `display_manager = "cosmic-greeter"`. Plain `greetd` keeps its own
 `config.toml`, which starts the `agreety` text prompt.
@@ -224,7 +227,7 @@ gdm enablement that the build made:
 ```
 
 `graphical.target` only has `Wants=display-manager.service`, so systemd reaches
-it with no display manager. `system_files_overrides/hummingbird/.../50-tunaos-hummingbird.preset`
+it with no display manager. `system_files_overrides/hummingbird/usr/lib/systemd/system-preset/50-tunaos-hummingbird.preset`
 names `gdm.service` and `cosmic-greeter.service` (the COSMIC display manager, tunaOS#5328), scoped to this variant. The live medium also writes a preset for the unit that `display-manager.service` points at (`installer-medium/live-dm-preset.sh`). The base `default.target` already
 points at `graphical.target`, so the removed `/etc/systemd/system/default.target`
 does not matter here.

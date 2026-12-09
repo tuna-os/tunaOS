@@ -214,6 +214,22 @@
           # What the published image's screen shows once booted (OCR).
           expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
+        pantheon = {
+          modules = [ "${ice}/modules/desktops/pantheon.nix" ];
+          # gala is Pantheon's compositor in the pantheon-wayland session.
+          session = "gala";
+          # What the published image's screen shows once booted (OCR).
+          # io.elementary.greeter: the clock, the account's card.
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
+        };
+        tuna = {
+          modules = [ "${ice}/modules/desktops/tuna.nix" ];
+          # tuna-session starts the compositor, which holds the session.
+          session = "tuna-compositor";
+          # What the published image's screen shows once booted (OCR). GDM,
+          # as for gnome.
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in|not listed";
+        };
       };
 
       # base, then the desktops of the tunaos.toml record, lowercased. A
@@ -333,6 +349,7 @@
           frontend = self.packages.${system}.gnome-setup;
         };
         uupd = pkgs.callPackage "${ice}/pkgs/uupd.nix" { };
+        tuna-desktop = pkgs.callPackage "${ice}/pkgs/tuna-desktop.nix" { };
       }
       // lib.mapAttrs' (name: _: lib.nameValuePair "${name}-image" (publishedImage name)) flavors;
 

@@ -15,10 +15,10 @@ rpmdb_stage2_guard
 # into our shell so the subscription-manager calls below see them; the
 # secret is gone the moment this RUN completes — no image layer or
 # build-history record retains the values.
-if [[ -f /run/secrets/rhsm ]]; then
-	# shellcheck disable=SC1091 # path only exists at build time
-	. /run/secrets/rhsm
-fi
+# Loaded with xtrace off (lib/rhsm.sh) so the values never reach the build log.
+# shellcheck source=build_scripts/lib/rhsm.sh
+source /run/context/build_scripts/lib/rhsm.sh
+rhsm_load_secret /run/secrets/rhsm
 
 # ── apt (Ubuntu/Debian) path ──────────────────────────────────────────
 if [[ "$PKG_MGR" == "apt" ]]; then
@@ -133,14 +133,8 @@ fi
 if [[ $IS_CENTOS == true ]]; then
 	dnf remove -y subscription-manager
 elif [[ $IS_RHEL == true ]]; then
-	# Check for subscription-manager credentials and register if present
-	if [[ -n "${RHSM_USER:-}" ]] && [[ -n "${RHSM_PASSWORD:-}" ]]; then
-		echo "Registering with Red Hat Subscription Manager using credentials..."
-		warn_on_fail subscription-manager register --username "${RHSM_USER}" --password "${RHSM_PASSWORD}"
-	elif [[ -n "${RHSM_ORG:-}" ]] && [[ -n "${RHSM_ACTIVATION_KEY:-}" ]]; then
-		echo "Registering with Red Hat Subscription Manager using activation key..."
-		warn_on_fail subscription-manager register --org "${RHSM_ORG}" --activationkey "${RHSM_ACTIVATION_KEY}"
-	fi
+	# Register if credentials are present (xtrace off, no argv in warnings).
+	rhsm_register
 
 	# Ensure repositories are enabled after registration
 	warn_on_fail subscription-manager repos --enable "rhel-10-for-x86_64-baseos-rpms"
