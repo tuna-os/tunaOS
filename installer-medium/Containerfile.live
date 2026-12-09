@@ -13,7 +13,11 @@
 # into /stage, which the last stage copies over /. Every path the payload adds
 # is listed under /usr/share/medium-live/payload.d/ for the post hook.
 ARG SOURCE_IMAGE
-ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:46@sha256:27b8bd35f7533b8bc73e111cc22051b53de64d3bb52db5e39612a71110f306b2
+# The builder's glibc must not be newer than any cell's: what it builds runs on
+# the cell. fedora:46 (Rawhide) gave gnome-setup a GLIBC_2.45 dependency, and
+# wolffish (glibc 2.44) failed live-boot (image-installer run 48180423344).
+# renovate.json does not propose majors for this image.
+ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:43@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51
 
 FROM ${BUILDER_IMAGE} AS payload
 ARG DESKTOP
