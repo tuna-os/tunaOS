@@ -620,6 +620,7 @@ The design:
 | Record | The header of each recipe names its sources (URL and commit or package version) and each change from them, with the reason. |
 | Build | The `snaps` stage of `snapper/ci.sh` runs `snapcraft pack --destructive-mode` on the `ubuntu-26.04` runner. |
 | Into the image | `seed_overlay` adds the snap to the classic seed as a local snap. |
+| Package sources | Each recipe names the Ubuntu 26.04 archive as a package repository. In `--destructive-mode`, `snapcraft` does not read the deb822 sources of the runner (run 48212053295). The repository of the project comes from `tunaos.toml`: `snapper/ci.sh` writes its URL and key into the recipe. |
 | Selection | The `desktop_specs` table of `snapper/ci.sh`: `LOCAL_SNAPS`, `SESSION` and `SESSION_PROCESS` for each desktop. |
 | Session start | `bootcify.sh` points the session shim of the base (`/usr/bin/gnome-session`) and the GDM session file at the wrapper of the base, `core-desktop-session-wrapper.sh <snap> <type>`. |
 | Gate | The boot and live gates wait for `SESSION_PROCESS`, the process of this desktop only. A fall back to another desktop fails the gate. |
@@ -654,11 +655,11 @@ Status of each desktop:
 | Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Recipe and CI in PR #5605. Gate: not run yet. |
 | Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | Recipe and CI in PR #5605. Gate: not run yet. |
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Recipe and CI in PR #5605. Gate: not run yet. |
-| Tuna | none yet | `packages/tuna-desktop` of `tuna-os/tunaos-packages` | Not started. |
-| Pantheon | none yet | See "What Pantheon needs" above. | Not started. |
+| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Recipe and CI in PR #5605. Gate: not run yet. |
+| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | Recipe and CI in PR #5605. Gate: not run yet. |
 | GNOME, KDE | upstream release assets | Upstream recipes | Built by upstream CI. Not built by TunaOS yet. |
 
-Limits of the first in-house snaps (Xfce, COSMIC and Niri):
+Limits of the first in-house snaps:
 
 - Their confinement is `devmode`. Nobody has written the interface sets for
   strict sessions of these desktops yet.

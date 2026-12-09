@@ -1,0 +1,132 @@
+# tuna-desktop-session: the Tuna session of Snapper (issue #5428), built in
+# CI by snapper/ci.sh `snaps` and seeded into the image as a local snap. It
+# is never uploaded to the Snap Store.
+#
+# Sources
+# - Shape: canonical/ubuntu-desktop-session-snap, branch desktop/26 at
+#   857278d, as for xfce-desktop-session: one session app that the base's
+#   core-desktop-session-wrapper.sh starts, base core26, a launcher script.
+# - Payload: the tuna-desktop package that the project's package factory
+#   builds for Ubuntu 26.04 (tuna-os/tunaos-packages
+#   packages/tuna-desktop/package.yaml; 1.0.0~beta.3-1 was the newest in
+#   the index on 2026-12-09). The repository is the `ubuntu` apt repository
+#   of the `tuna` desktop in the config file: snapper/ci.sh writes its URL
+#   for @PROJECT_APT_URI@ and the fingerprint of its key for
+#   @PROJECT_APT_KEY_ID@, and puts the key in snap/keys/. The rest comes
+#   from the Ubuntu 26.04 archive.
+# - Session start: run-session.sh runs `tuna-session`, the Exec of the
+#   package's wayland-sessions/tuna.desktop.
+#
+# Changes, and why
+# - The session runs on a private session bus (dbus-run-session with this
+#   snap's service directories), as in xfce-desktop-session.
+# - confinement: devmode, as for xfce-desktop-session.
+name: tuna-desktop-session
+version: "1.0.0-beta.3"
+summary: Tuna session for Snapper (Ubuntu Core Desktop snaps as a bootc image)
+description: |
+  Tuna Desktop (a GNOME-style Wayland desktop in Rust) as one session
+  snap, for the Snapper image. The display manager starts it through the
+  base's core-desktop-session-wrapper.sh.
+grade: devel
+confinement: devmode
+base: core26
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+
+package-repositories:
+  - type: apt
+    url: "@PROJECT_APT_URI@"
+    path: /
+    key-id: "@PROJECT_APT_KEY_ID@"
+  # The Ubuntu 26.04 archive itself, by name: in --destructive-mode
+  # snapcraft fetches stage-packages only from repositories it knows, not
+  # from the runner's deb822 sources (run 48212053295: "Stage package not
+  # found" for labwc, and for dbus-bin, which is in main).
+  - type: apt
+    url: http://archive.ubuntu.com/ubuntu
+    suites: [resolute, resolute-updates, resolute-security]
+    components: [main, universe]
+    key-id: F6ECB3762474EDA9D21B7022871920D1991BC93C
+    key-server: hkp://keyserver.ubuntu.com:80
+
+environment:
+  HOME: $SNAP_REAL_HOME
+  XDG_CACHE_HOME: $SNAP_USER_COMMON/.cache
+  XDG_CONFIG_HOME: $SNAP_USER_COMMON/.config
+  XDG_DATA_HOME: $SNAP_USER_COMMON/.local/share
+  XDG_STATE_HOME: $SNAP_USER_COMMON/.local/state
+  PATH: "$SNAP/usr/bin:$SNAP/usr/libexec:$SNAP/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  LD_LIBRARY_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pipewire-0.3:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/lib"
+  XDG_DATA_DIRS: "$SNAP/usr/share:/usr/share"
+  XDG_CONFIG_DIRS: "$SNAP/etc/xdg"
+  GSETTINGS_SCHEMA_DIR: "$SNAP/usr/share/glib-2.0/schemas"
+  GIO_MODULE_DIR: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gio/modules"
+  LIBGL_DRIVERS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri"
+  GBM_BACKENDS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gbm"
+  __EGL_VENDOR_LIBRARY_DIRS: "$SNAP/usr/share/glvnd/egl_vendor.d"
+  XKB_CONFIG_ROOT: "$SNAP/usr/share/X11/xkb"
+  XCURSOR_PATH: "$SNAP/usr/share/tuna-desktop/icons:$SNAP/usr/share/icons:$SNAP/usr/share/pixmaps"
+  LIBINPUT_QUIRKS_DIR: "$SNAP/usr/share/libinput"
+  # The seat comes from logind (GDM opened the session).
+  LIBSEAT_BACKEND: logind
+
+layout:
+  /usr/share/tuna-desktop:
+    bind: $SNAP/usr/share/tuna-desktop
+  /usr/share/fonts:
+    bind: $SNAP/usr/share/fonts
+  /etc/fonts:
+    bind: $SNAP/etc/fonts
+  /usr/share/X11/xkb:
+    bind: $SNAP/usr/share/X11/xkb
+
+apps:
+  tuna-desktop-session:
+    command: usr/libexec/tuna-desktop-session/run-session.sh
+    plugs:
+      - desktop
+      - desktop-legacy
+      - opengl
+      - hardware-observe
+      - login-session-control
+      - network
+      - home
+      - audio-playback
+    slots:
+      - wayland
+
+parts:
+  launcher:
+    plugin: dump
+    source: scripts/
+    organize:
+      run-session.sh: usr/libexec/tuna-desktop-session/run-session.sh
+      session.conf: usr/share/tuna-desktop-session/session.conf
+
+  tuna:
+    plugin: nil
+    build-packages:
+      - libglib2.0-bin
+    stage-packages:
+      - tuna-desktop
+      - dbus-bin
+      - dbus-daemon
+      - dconf-gsettings-backend
+      - dconf-service
+      - libgl1-mesa-dri
+      - libegl-mesa0
+      - libgles2
+      - libinput-bin
+      - xkb-data
+      - adwaita-icon-theme
+      - hicolor-icon-theme
+      - fonts-dejavu-core
+      - fontconfig-config
+      - librsvg2-common
+      - shared-mime-info
+    override-prime: |
+      craftctl default
+      glib-compile-schemas usr/share/glib-2.0/schemas

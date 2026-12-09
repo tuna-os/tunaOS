@@ -47,6 +47,16 @@ package-repositories:
     components: [main]
     key-id: 63C46DF0140D738961429F4E204DD8AEC33A7AFF
     key-server: hkp://keyserver.ubuntu.com:80
+  # The Ubuntu 26.04 archive itself, by name: in --destructive-mode
+  # snapcraft fetches stage-packages only from repositories it knows, not
+  # from the runner's deb822 sources (run 48212053295: "Stage package not
+  # found" for labwc, and for dbus-bin, which is in main).
+  - type: apt
+    url: http://archive.ubuntu.com/ubuntu
+    suites: [resolute, resolute-updates, resolute-security]
+    components: [main, universe]
+    key-id: F6ECB3762474EDA9D21B7022871920D1991BC93C
+    key-server: hkp://keyserver.ubuntu.com:80
 
 environment:
   HOME: $SNAP_REAL_HOME

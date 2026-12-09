@@ -80,12 +80,13 @@ gnome_specs() {
 desktop_specs() {
 	LOCAL_SNAPS=()
 	SESSION=""
+	APT_DESKTOP=""
 	case "$DESKTOP" in
 	gnome)
 		gnome_specs
 		SESSION_PROCESS=gnome-shell
 		;;
-	# Xfce, COSMIC, Niri: the GNOME snap set gives GDM, the greeter and the first-boot
+	# In-house sessions: the GNOME snap set gives GDM, the greeter and the first-boot
 	# wizard; the session is an in-house snap (snapper/snaps/<name>).
 	xfce)
 		gnome_specs
@@ -104,6 +105,21 @@ desktop_specs() {
 		LOCAL_SNAPS=(niri-desktop-session)
 		SESSION="niri-desktop-session niri"
 		SESSION_PROCESS='bin/niri --session'
+		;;
+	tuna)
+		gnome_specs
+		LOCAL_SNAPS=(tuna-desktop-session)
+		SESSION="tuna-desktop-session Tuna:GNOME"
+		SESSION_PROCESS=tuna-shell-gtk
+		;;
+	# Pantheon has no apt record of its own in the config; its packages are
+	# in the factory index that the tuna desktop's record names.
+	pantheon)
+		gnome_specs
+		LOCAL_SNAPS=(pantheon-desktop-session)
+		SESSION="pantheon-desktop-session Pantheon"
+		SESSION_PROCESS=io.elementary.wingpanel
+		APT_DESKTOP=tuna
 		;;
 	kde)
 		SPECS=(
@@ -125,7 +141,7 @@ desktop_specs() {
 		SESSION_PROCESS=plasmashell
 		;;
 	*)
-		echo "DESKTOP must be gnome, kde, xfce, cosmic or niri" >&2
+		echo "DESKTOP must be gnome, kde, xfce, cosmic, niri, tuna or pantheon" >&2
 		exit 1
 		;;
 	esac
@@ -161,6 +177,42 @@ fetch() {
 # --destructive-mode needs no LXD or Multipass. Each snap is seeded as a
 # local snap; none goes to the Snap Store.
 LOCAL="$W/local-snaps"
+
+# A recipe that stages the project's own packages names their apt repository
+# as @PROJECT_APT_URI@ and @PROJECT_APT_KEY_ID@. Both come from the config:
+# the `ubuntu` repository of [desktops.<APT_DESKTOP>.packages.apt] and the key
+# at its keyring_url, which goes to snap/keys/ as snapcraft wants it.
+project_apt_repo() {
+	local d="$1" uri keyring fpr
+	grep -q '@PROJECT_APT_URI@' "$d/snapcraft.yaml" || return 0
+	mapfile -t repo < <(
+		python3 -I - "$ROOT" "${APT_DESKTOP:-$DESKTOP}" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+root, desktop = Path(sys.argv[1]), sys.argv[2]
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+repos = c.load(root / "tunaos.toml")["desktops"][desktop]["packages"]["apt"]["repos"]
+r = next(r for r in repos if r.get("condition") == "ubuntu")
+print(r["uri"].rstrip("/"))
+print(r["keyring_url"])
+PY
+	)
+	uri="${repo[0]}"
+	keyring="${repo[1]}"
+	curl -fsSL "$keyring" -o "$W/project-apt.key"
+	fpr="$(gpg --show-keys --with-colons "$W/project-apt.key" | awk -F: '/^fpr:/{print $10; exit}')"
+	[[ "$fpr" =~ ^[0-9A-F]{40}$ ]] || {
+		echo "::error::no key fingerprint in $keyring" >&2
+		exit 1
+	}
+	mkdir -p "$d/keys"
+	gpg --enarmor <"$W/project-apt.key" | sed -e 's/ARMORED FILE/PUBLIC KEY BLOCK/' -e '/^Comment:/d' >"$d/keys/${fpr: -8}.asc"
+	sed -i -e "s|@PROJECT_APT_URI@|${uri}|" -e "s|@PROJECT_APT_KEY_ID@|${fpr}|" "$d/snapcraft.yaml"
+	echo "project apt repository: $uri key $fpr" | tee -a "$EV/facts.txt"
+}
+
 snaps() {
 	desktop_specs
 	if [ ${#LOCAL_SNAPS[@]} -eq 0 ]; then
@@ -177,8 +229,15 @@ snaps() {
 		src="$W/snapcraft-${name}"
 		sudo rm -rf "$src"
 		cp -a "$HERE/snaps/${name}" "$src"
-		(cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "$LOCAL/${name}.snap") 2>&1 |
-			tee "$EV/snapcraft-${name}.log"
+		project_apt_repo "$src/snap"
+		if ! (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "$LOCAL/${name}.snap") 2>&1 |
+			tee "$EV/snapcraft-${name}.log"; then
+			# The full snapcraft log, for the evidence artifact.
+			# shellcheck disable=SC2024 # the log stays owned by the runner user
+			sudo sh -c 'cat /root/.local/state/snapcraft/log/*.log' >"$EV/snapcraft-${name}-full.log" 2>&1 || true
+			echo "::error::snapcraft pack ${name} failed" >&2
+			exit 1
+		fi
 		[ -f "$LOCAL/${name}.snap" ]
 		sudo chown "$(id -u):$(id -g)" "$LOCAL/${name}.snap"
 		printf 'in-house %s %s %s\n' "${name}.snap" \

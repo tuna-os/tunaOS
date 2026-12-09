@@ -2,7 +2,7 @@ name: Build Snapper
 
 # Snapper (epic #5317): the Ubuntu Core Desktop snaps as a bootc
 # composefs image, one tag per desktop: ghcr.io/<owner>/snapper:gnome, :kde,
-# :xfce, :cosmic and :niri. Session snaps that no upstream builds are packed here
+# :xfce, :cosmic, :niri, :tuna and :pantheon. Session snaps that no upstream builds are packed here
 # from snapper/snaps/ and seeded as local snaps; nothing goes to the Snap
 # Store. The stages are in snapper/ci.sh; docs/UBUNTU-CORE-DESKTOP.md has
 # the design.
@@ -30,7 +30,7 @@ on:
         required: true
         default: all
         type: choice
-        options: [all, gnome, kde, xfce, cosmic, niri]
+        options: [all, gnome, kde, xfce, cosmic, niri, tuna, pantheon]
 
 permissions:
   contents: read
@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        desktop: [gnome, kde, xfce, cosmic, niri]
+        desktop: [gnome, kde, xfce, cosmic, niri, tuna, pantheon]
     env:
       DESKTOP: ${{ matrix.desktop }}
     steps:
@@ -141,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        desktop: ${{ fromJSON((inputs.desktop == 'gnome' && '["gnome"]') || (inputs.desktop == 'kde' && '["kde"]') || (inputs.desktop == 'xfce' && '["xfce"]') || (inputs.desktop == 'cosmic' && '["cosmic"]') || (inputs.desktop == 'niri' && '["niri"]') || '["gnome","kde","xfce","cosmic","niri"]') }}
+        desktop: ${{ fromJSON((inputs.desktop == 'gnome' && '["gnome"]') || (inputs.desktop == 'kde' && '["kde"]') || (inputs.desktop == 'xfce' && '["xfce"]') || (inputs.desktop == 'cosmic' && '["cosmic"]') || (inputs.desktop == 'niri' && '["niri"]') || (inputs.desktop == 'tuna' && '["tuna"]') || (inputs.desktop == 'pantheon' && '["pantheon"]') || '["gnome","kde","xfce","cosmic","niri","tuna","pantheon"]') }}
     env:
       DESKTOP: ${{ matrix.desktop }}
       GH_TOKEN: ${{ github.token }}
