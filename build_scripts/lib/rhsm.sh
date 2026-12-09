@@ -2,20 +2,20 @@
 
 # Red Hat Subscription Manager helpers (Redfin / RHEL builds). Sourcing only
 # defines functions. Callers run under `set -x`, so every function that touches
-# the RHSM secret turns xtrace off first and restores it afterwards (tunaOS#4699).
+# the RHSM secret turns xtrace off first and restores it afterwards (#4699).
 
 # rhsm_load_secret [file] — source the BuildKit secret file with xtrace off.
 rhsm_load_secret() {
 	local file="${1:-/run/secrets/rhsm}"
-	local had_x=0
+	local had_x=0 rc=0
 	[[ $- == *x* ]] && had_x=1
 	{ set +x; } 2>/dev/null
 	if [[ -f "$file" ]]; then
 		# shellcheck disable=SC1090,SC1091 # path only exists at build time
-		. "$file"
+		. "$file" || rc=$?
 	fi
-	((had_x)) && set -x
-	return 0
+	if ((had_x)); then set -x; fi
+	return "$rc"
 }
 
 # rhsm_register — register with RHSM from RHSM_* variables, if present.
@@ -38,6 +38,6 @@ rhsm_register() {
 		printf '::warning title=Operation failed (%s on %s)::subscription-manager register (%s) exited with %d (arguments withheld)\n' \
 			"${IMAGE_NAME:-?}" "${MAJOR_VERSION_NUMBER:-?}" "$mode" "$rc"
 	fi
-	((had_x)) && set -x
+	if ((had_x)); then set -x; fi
 	return 0
 }
