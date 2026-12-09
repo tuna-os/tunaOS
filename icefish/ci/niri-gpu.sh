@@ -113,6 +113,12 @@ fi
 
 if [ "${PUSH:-0}" = 1 ]; then
 	nix build -L .#niri-image -o image
+	# The nixos/nix container has no /etc/containers/policy.json, and skopeo
+	# refuses to copy without one (run 47248960879). The image is built here
+	# and signed with cosign below, so accept it as the hosted jobs' runners do.
+	mkdir -p /etc/containers
+	[ -e /etc/containers/policy.json ] ||
+		echo '{"default":[{"type":"insecureAcceptAnything"}]}' >/etc/containers/policy.json
 	skopeo() { nix run nixpkgs#skopeo -- "$@"; }
 	echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 	skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:niri"

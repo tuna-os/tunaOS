@@ -35,7 +35,13 @@ PRODUCER = {
     "workflow": ".github/workflows/ci.yml",
     "ref": "refs/heads/main",
 }
+# The strict harness ran from a tunaOS checkout pinned in iso-builder's ci.yml
+# until it moved into iso-builder itself (harness/, from tunaOS 371bd482,
+# tunaOS#5078, #5522; iso-builder#724). Earlier receipts name tunaOS at that pin; a
+# later one names iso-builder, and then only at its own producer commit,
+# because the harness ships with the producer.
 HARNESS_REPOSITORY = "tuna-os/tunaOS"
+HARNESS_IN_PRODUCER = PRODUCER["repository"]
 MODES = ("plain", "luks")
 REQUIRED_TRUE = (
     "installed_boot", "desktop_contract", "cold_boot", "warm_boot",
@@ -204,10 +210,13 @@ def validate(receipt: dict[str, Any]) -> dict[str, Any]:
              "producer.isoArtifactName must be iso-<slug>-run<runId>-a<runAttempt>")
 
     harness = _object(receipt.get("harness"), "harness")
-    _require(harness.get("repository") == HARNESS_REPOSITORY,
-             f"harness.repository must be {HARNESS_REPOSITORY!r}")
+    _require(harness.get("repository") in (HARNESS_REPOSITORY, HARNESS_IN_PRODUCER),
+             f"harness.repository must be {HARNESS_REPOSITORY!r} or {HARNESS_IN_PRODUCER!r}")
     _require(isinstance(harness.get("revision"), str) and bool(COMMIT.fullmatch(harness["revision"])),
              "harness.revision must be a 40-hex commit")
+    if harness["repository"] == HARNESS_IN_PRODUCER:
+        _require(harness["revision"] == producer["sha"],
+                 f"a {HARNESS_IN_PRODUCER} harness must be the producer commit (producer.sha)")
 
     inputs = _object(receipt.get("inputs"), "inputs")
     for field in ("source", "overlay", "installer", "engine"):
