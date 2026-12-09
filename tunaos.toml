@@ -6880,7 +6880,7 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # install on #543 alone).
 # fisherman moved into tuna-os/installer with its history (installer#495;
 # tuna-os/fisherman is archived), so the pin is an installer commit
-# (fisherman/ there). b15c0ec8 = the tuna-os/fisherman commit 4968eaae
+# (fisherman/ there). 6a208cf1 = the tuna-os/fisherman commit 4968eaae
 # subtree-merged, plus six fishermand fixes: systemd-repart gets the disk's
 # sector size, so a copied XFS keeps working on the LUKS volume (#5119, EL10
 # albacore:kde and albacore:gnome stage 3), and systemd-firstboot --copy-*
@@ -6888,9 +6888,13 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # exists", run 46057651259, gurnard:pantheon), ListSlots from the luksDump JSON (cryptsetup 2.8.7,
 # brussels:xfce; was the build-time patch of #5134) and the user account
 # written in process (useradd --root fails on EL10 shadow-utils 4.15), and root=UUID= added to an
-# installed boot entry that has none (Ubuntu composefs, gurnard:pantheon), and the progress bar following the image copy (installer#515; progress read from repart's sd_notify, #518) and the live session's desktop carried to the new account's AccountsService record (brussels:xfce). It is a commit of the branch
-# fix/xfs-uuid-luks-sector (stacked on installer#495); keep that branch until
-# the work is merged, then move the pin to the merge.
+# installed boot entry that has none (Ubuntu composefs, gurnard:pantheon), and the progress bar following the image copy (installer#515; progress read from repart's sd_notify, #518) and the live session's desktop carried to the new account's AccountsService record (brussels:xfce). 6a208cf1 adds the
+# stderr of a failed systemd-repart to fishermand's journal, with repart at
+# debug level: the failed event keeps only the last line, which said nothing
+# on Snapper (installer#547, #5593). It is a commit of the branch
+# fix/repart-stderr-journal (installer#547), stacked on
+# fix/xfs-uuid-luks-sector (installer#517, stacked on installer#495); keep
+# those branches until the work is merged, then move the pin to the merge.
 # Move it with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
@@ -6904,7 +6908,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/installer.git"
-fisherman_ref = "b15c0ec82c5a71d82891b868be255ceb0a7bce07"
+fisherman_ref = "6a208cf10d5f3e220603d3ae35d86cf200a86ec5"
 chunk_bytes = 134217728
 headless = ["base"]
 
