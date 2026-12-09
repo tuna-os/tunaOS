@@ -131,6 +131,11 @@ def test_the_codec_operation_installs_libjxl_itself():
     section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
     words = " ".join(operations[name] for name in section["before_install"]).split()
     assert "libjxl" in words
+    # utah's libavcodec-free needs libjxl.so.0.12; tunaos-hummingbird's
+    # libjxl 0.11.2 conflicts with utah's 0.12 and fails the transaction
+    # (canary hummingbird:cosmic, tunaOS#5480), so it must be excluded.
+    excl = [w for w in words if w.startswith("--setopt=tunaos-hummingbird.excludepkgs=")]
+    assert excl and "libjxl" in excl[0].strip("'").split("=", 1)[1].split(",")
 
 
 def test_cosmic_on_hummingbird_starts_cosmic_greeter_not_agreety():
