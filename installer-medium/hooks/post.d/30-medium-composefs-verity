@@ -1,0 +1,46 @@
+#!/usr/bin/bash
+# Make the installed composefs repository verity-enforced (tunaOS#4908).
+#
+# Usage: 30-medium-composefs-verity TARGET   (whole disk; unused here)
+# Env: MEDIUM_FINISH_ROOT mounted installed root, MEDIUM_FINISH_ESP mounted ESP.
+#      MEDIUM_VERITY_DRY_RUN=1 prints the commands and runs none.
+#
+# After the btrfs migrate the objects were copied by btrfs, which does not
+# carry fs-verity. Enable it on every object in <root>/composefs/objects, then
+# turn the optional karg "composefs=?<digest>" of each loader entry into the
+# strict "composefs=<digest>", so the installed boot refuses an unverified
+# object. Roots without a composefs repository (ostree cells) are skipped.
+set -euo pipefail
+
+dry="${MEDIUM_VERITY_DRY_RUN:-0}"
+root="${MEDIUM_FINISH_ROOT:-}"
+esp="${MEDIUM_FINISH_ESP:-}"
+if [[ -z "${root}" || -z "${esp}" ]]; then
+	echo "30-medium-composefs-verity: MEDIUM_FINISH_ROOT/ESP unset, nothing to do"
+	exit 0
+fi
+objects="${root}/composefs/objects"
+if [[ ! -d "${objects}" ]]; then
+	echo "30-medium-composefs-verity: no composefs repository, nothing to do"
+	exit 0
+fi
+
+n=0
+while IFS= read -r -d '' f; do
+	if [[ "${dry}" = 1 ]]; then
+		echo "+ fsverity enable ${f}"
+	else
+		# Already enabled is fine; any other failure stops the install step.
+		fsverity measure "${f}" >/dev/null 2>&1 || fsverity enable "${f}"
+	fi
+	n=$((n + 1))
+done < <(find "${objects}" -type f -print0)
+echo "30-medium-composefs-verity: ${n} objects"
+
+for entry in "${esp}"/loader/entries/*.conf; do
+	[[ -f "${entry}" ]] || continue
+	if grep -q 'composefs=?' "${entry}"; then
+		echo "+ strict composefs karg in ${entry}"
+		[[ "${dry}" = 1 ]] || sed -i 's/composefs=?/composefs=/g' "${entry}"
+	fi
+done

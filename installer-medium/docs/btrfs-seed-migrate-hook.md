@@ -39,10 +39,14 @@ waits for no other install step. Each hook in
 - `hooks/medium-migrate-btrfs TARGET_DEV` runs `btrfs device add` on the
   unlocked target, then removes zram and the seed through `/var`.
 
+- `hooks/post.d/30-medium-composefs-verity` enables fs-verity on every
+  object of the installed `composefs/objects` and rewrites `composefs=?` to
+  the strict `composefs=` in the ESP loader entries. Roots without a
+  composefs repository are skipped. Tested only by dry run on a fake tree.
+
 Not yet done, and not tested on a VM:
 
 - the `io.tunaos.Install.Migrate` Varlink service
-- fs-verity and the strict loader entry for composefs
 - the firmware boot entry
 - ostree on a seed
 - the QEMU + swtpm + Secure Boot run that the issue names as done

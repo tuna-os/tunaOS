@@ -538,3 +538,29 @@ STUB
   sh -n "${MEDIUM}/hooks/initrd-90medium-install/medium-seed-zram"
   bash -n "${MEDIUM}/hooks/medium-migrate-btrfs"
 }
+
+@test "30-medium-composefs-verity enables verity and makes the karg strict" {
+  T="$(mktemp -d)"
+  mkdir -p "${T}/root/composefs/objects/ab" "${T}/esp/loader/entries"
+  : >"${T}/root/composefs/objects/ab/cdef"
+  echo 'options composefs=?abc123 rw' >"${T}/esp/loader/entries/a.conf"
+  run env MEDIUM_VERITY_DRY_RUN=1 MEDIUM_FINISH_ROOT="${T}/root" MEDIUM_FINISH_ESP="${T}/esp" \
+    "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fsverity enable ${T}/root/composefs/objects/ab/cdef"* ]]
+  [[ "$output" == *"strict composefs karg"* ]]
+  # dry run leaves the entry alone
+  grep -q 'composefs=?abc123' "${T}/esp/loader/entries/a.conf"
+  rm -rf "${T}"
+}
+
+@test "30-medium-composefs-verity skips an ostree root and an unset caller" {
+  T="$(mktemp -d)"
+  run env MEDIUM_FINISH_ROOT="${T}" MEDIUM_FINISH_ESP="${T}" \
+    "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no composefs repository"* ]]
+  run "${MEDIUM}/hooks/post.d/30-medium-composefs-verity" /dev/null
+  [ "$status" -eq 0 ]
+  rm -rf "${T}"
+}
