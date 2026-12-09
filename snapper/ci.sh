@@ -67,7 +67,11 @@ UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow
 #                    session that upstream build.sh wires
 #   SESSION_PROCESS  the process of the logged-in user that proves the
 #                    session started (the boot and live gates)
+#   UPSTREAM_SNAPS   upstream session snaps built from their own recipe at a
+#                    pinned commit (snapper/snaps/<name>/upstream.env)
+#                    instead of downloaded
 gnome_specs() {
+	UPSTREAM_SNAPS=(ubuntu-desktop-session)
 	SPECS=(
 		canonical/pc-amd64-gadget-desktop:pc-desktop.snap
 		canonical/ubuntu-core-desktop-snapd:snapd.snap
@@ -94,6 +98,7 @@ gnome_specs() {
 
 desktop_specs() {
 	LOCAL_SNAPS=()
+	UPSTREAM_SNAPS=()
 	SESSION=""
 	APT_DESKTOP=""
 	case "$DESKTOP" in
@@ -147,6 +152,7 @@ desktop_specs() {
 			chris-bainbridge/plasma-core-desktop:plasma-core-desktop.snap
 			chris-bainbridge/plasma-desktop-session:plasma-desktop-session.snap
 		)
+		UPSTREAM_SNAPS=(plasma-desktop-session)
 		ARGS=(--desktop kde --model-account-key ci/account-key.assert
 			--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
 			--snapd-snap snaps/snapd.snap
@@ -172,6 +178,13 @@ fetch() {
 		-p core26-desktop.snap -O core26-desktop-variant.snap --clobber
 	local spec
 	for spec in "${SPECS[@]}"; do
+		# A snap that the `snaps` stage built from its recipe is not
+		# downloaded.
+		if [ -f "$LOCAL/${spec#*:}" ]; then
+			cp "$LOCAL/${spec#*:}" "${spec#*:}"
+			echo "in-house build used: ${spec#*:}" | tee -a "$EV/facts.txt"
+			continue
+		fi
 		gh release download desktop-26-latest -R "${spec%%:*}" -p "${spec#*:}" -O "${spec#*:}" --clobber
 	done
 	# The kernel the model names (pc-kernel 26/stable), from the store.
@@ -230,16 +243,58 @@ PY
 	echo "project apt repository: $uri key $fpr" | tee -a "$EV/facts.txt"
 }
 
+# An upstream session snap (UPSTREAM_SNAPS), built from its own recipe at a
+# pinned commit (snapper/snaps/<name>/upstream.env), the way its upstream CI
+# builds it: snapcraft from the edge channel, in LXD. The result replaces
+# the release asset of the same name that `fetch` would download.
+lxd_ready=""
+lxd_setup() {
+	[ -n "$lxd_ready" ] && return 0
+	# As upstream (snapcore/action-build): LXD with bridge networking, and
+	# the runner user in the lxd group (a fresh `sudo -u` picks it up).
+	sudo groupadd --force --system lxd
+	sudo usermod --append --groups lxd "$USER"
+	snap list lxd >/dev/null 2>&1 || sudo snap install lxd
+	sudo lxd waitready
+	sudo lxd init --auto
+	sudo iptables -P FORWARD ACCEPT
+	lxd_ready=1
+}
+
+build_upstream() {
+	local name="$1" src="$W/upstream-$1" REPO COMMIT ASSET BUILD OUTPUT
+	# shellcheck source=/dev/null
+	. "$HERE/snaps/${name}/upstream.env"
+	log "upstream snap ${name}: ${REPO} at ${COMMIT}"
+	lxd_setup
+	sudo snap refresh snapcraft --channel=edge 2>/dev/null || sudo snap install snapcraft --classic --channel=edge
+	sudo rm -rf "$src"
+	git init -q "$src"
+	git -C "$src" fetch -q --depth 1 "$REPO" "$COMMIT"
+	git -C "$src" checkout -q FETCH_HEAD
+	if ! (cd "$src" && sudo -u "$USER" sh -c "$BUILD") 2>&1 | tee "$EV/snapcraft-${name}.log"; then
+		echo "::error::upstream snap ${name} failed to build" >&2
+		exit 1
+	fi
+	cp "$src/${OUTPUT}" "$LOCAL/${ASSET}"
+	printf 'in-house %s %s %s (%s@%s)\n' "${ASSET}" \
+		"$(unsquashfs -cat "$LOCAL/${ASSET}" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
+		"$(sha256sum "$LOCAL/${ASSET}" | cut -c1-16)" "${REPO}" "${COMMIT}" | tee -a "$EV/facts.txt"
+}
+
 snaps() {
 	desktop_specs
+	mkdir -p "$LOCAL"
+	local name src
+	for name in "${UPSTREAM_SNAPS[@]}"; do
+		build_upstream "$name"
+	done
 	if [ ${#LOCAL_SNAPS[@]} -eq 0 ]; then
-		echo "no in-house snaps for ${DESKTOP}"
+		echo "no in-house recipes for ${DESKTOP}"
 		return 0
 	fi
 	command -v snapcraft >/dev/null || sudo snap install snapcraft --classic
 	snapcraft --version | tee -a "$EV/facts.txt"
-	mkdir -p "$LOCAL"
-	local name src
 	for name in "${LOCAL_SNAPS[@]}"; do
 		log "snapcraft pack ${name}"
 		# A copy, so the parts/stage/prime trees stay out of the checkout.
