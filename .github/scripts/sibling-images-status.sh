@@ -6,7 +6,8 @@ set -euo pipefail
 # outside the distro × desktop cell totals and their green criteria.
 #
 # Reads `sibling_images:` from the primary TunaOS config. Published OCI images
-# report their latest conclusive main-branch scheduled build. A local-only
+# report their latest conclusive build on their build branch: `branch`, or
+# main when the record declares none. A local-only
 # BuildStream target is listed with its declared status and is never queried
 # as if it were an image build. Fetch failures render ⬜, never a verdict.
 # A green run older than the freshness limit of the `builds` criterion renders
@@ -34,9 +35,9 @@ if ((count == 0)); then
 fi
 
 echo
-echo "**Sibling image family.** These TunaOS products have their own build systems and release pipelines: BuildStream in their own repositories, Nix for Icefish (which this repository builds from \`icefish/\`), or snaps for Snapper. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive main-branch build. A green build older than ${sla} days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build."
+echo "**Sibling image family.** These TunaOS products have their own build systems and release pipelines: BuildStream in their own repositories, Nix for Icefish (which this repository builds from \`icefish/\`), or snaps for Snapper. They are part of this image matrix, but remain separate from the distro × desktop cell counts and their green criteria. Published OCI references show the latest conclusive build on the build branch of the project, main unless the row names another branch. A green build older than ${sla} days shows ⚠️ and its age. Athens is experimental and local-only: CI checks its graph, but there is no published image build."
 echo
-echo '| Brand | Image or target | Project | Desktop | Availability | Latest main build |'
+echo '| Brand | Image or target | Project | Desktop | Availability | Latest build |'
 echo '| :--- | :--- | :--- | :--- | :--- | :--- |'
 
 for ((i = 0; i < count; i++)); do
@@ -47,6 +48,7 @@ for ((i = 0; i < count; i++)); do
 	repo=$(yq -r ".sibling_images[$i].repo // \"\"" "$config")
 	path=$(yq -r ".sibling_images[$i].path // \"\"" "$config")
 	workflow=$(yq -r ".sibling_images[$i].workflow // \"\"" "$config")
+	branch=$(yq -r ".sibling_images[$i].branch // \"main\"" "$config")
 	desktops=$(yq -r ".sibling_images[$i].desktops | join(\", \")" "$config")
 	availability=$(yq -r ".sibling_images[$i].availability // \"Status not declared\"" "$config")
 
@@ -71,7 +73,7 @@ for ((i = 0; i < count; i++)); do
 		status='⬜ not fetched'
 		# Newest run that actually concluded; a cancelled or in-flight run is
 		# not a verdict (same rule as update-build-status.sh, tunaOS#1730).
-		if runs=$(gh run list --repo "$runs_repo" --workflow "$workflow" --branch main \
+		if runs=$(gh run list --repo "$runs_repo" --workflow "$workflow" --branch "$branch" \
 			--limit 10 --json databaseId,conclusion,createdAt,url,status 2>/dev/null); then
 			line=$(jq -r '[.[] | select(.status == "completed" and (.conclusion == "success" or .conclusion == "failure"))][0] | select(. != null) | "\(.conclusion)\t\(.createdAt[:10])\t\(.url)"' <<<"$runs" 2>/dev/null || true)
 			if [[ -n "$line" ]]; then
@@ -89,6 +91,9 @@ for ((i = 0; i < count; i++)); do
 					fi
 				fi
 			fi
+		fi
+		if [[ "$branch" != main ]]; then
+			status="${status} on \`${branch}\`"
 		fi
 	else
 		output="\`$target\` (local-only)"

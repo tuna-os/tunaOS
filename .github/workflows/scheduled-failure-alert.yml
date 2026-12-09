@@ -22,7 +22,6 @@ on:
     workflows:
       - "Adoption metrics snapshot"
       - "Asahi hardware smoke (Tier 2 rental)"
-      - "Audit NVIDIA release assets"
       - "Bootc Lifecycle"
       - "Build Albacore"
       - "Build Arch Linux ARM base"

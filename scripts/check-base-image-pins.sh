@@ -74,6 +74,7 @@ auth_header() {
 	docker.io) url="https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" ;;
 	quay.io) url="https://quay.io/v2/auth?service=quay.io&scope=repository:${repo}:pull" ;;
 	ghcr.io) url="https://ghcr.io/token?scope=repository:${repo}:pull" ;;
+	cgr.dev) url="https://cgr.dev/token?service=cgr.dev&scope=repository:${repo}:pull" ;;
 	*) return 0 ;;
 	esac
 	token="$(curl -fsS --max-time 20 "$url" 2>/dev/null |

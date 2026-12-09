@@ -115,7 +115,7 @@ clone URL. Corral builds set `origin` to `GITHUB_REPOSITORY` first. The sample
 arguments in the `Justfile` name TunaOS variants. Pass your own.
 
 Workflows and scripts that read or write published images (`bootc-lifecycle`,
-`catalog-facts`, `live-overlay`, `live-initramfs`, `publish-isos`,
+`catalog-facts`, `live-overlay`, `live-initramfs`,
 `publish-iso-groups`, `verify-asahi`, `asahi-hw-nightly`, the buildcache name,
 `package-parity.sh`, `build-custom`) take the destination from `[build.publish]`,
 else `ghcr.io/<repository owner>`, through `scripts/publish-destination.sh`.
@@ -461,6 +461,11 @@ installer has nothing to install.
 of the live ISO. It is the URL of a `.flatpakrepo` file. The image registers
 the remote as `tuna-os`, and the installer apps of the live ISO come from it.
 An empty value registers no remote.
+
+`[flatpak_remotes.flatpark]` adds the FlatPark remote beside Flathub. `url` is
+its `.flatpakrepo` file and `gpg_fingerprint` is the key that file must embed.
+The build fails when the file has another key. Remove the table to ship no
+FlatPark remote.
 
 TunaOS declares the GTK Office Suite and Compass from that remote
 (`remote = "tuna-os"` in `[flatpak_preinstall]`). A fork that points `remote_url`

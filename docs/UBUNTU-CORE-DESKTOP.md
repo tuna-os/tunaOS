@@ -544,6 +544,10 @@ artifacts. The image is not a cell of the installer medium.
 
 ### The workflow
 
+- The `snapper` record in `tunaos.toml` sets the desktops and the image. The
+  `resolve` job reads the record with `scripts/sibling-flavors.py`. Each
+  desktop of the record is one tag. To add a desktop, add it to the record and
+  give it its snap inputs in `desktop_specs` of `snapper/ci.sh`.
 - Each run builds a gate image with a test account that logs in
   automatically. `bootc install` writes it to a disk, and QEMU boots the disk.
   The run fails if the session of the account does not start.
@@ -558,7 +562,7 @@ artifacts. The image is not a cell of the installer medium.
 - A pull request stops after these tests and does not push.
 - On `main`, the `publish` job also builds the release image. The release
   image has no account: the first boot starts the setup wizard. The job pushes
-  `ghcr.io/<owner>/snapper:<desktop>` and a dated tag, signs the digest with
+  `<image>:<desktop>` (the `image` of the record) and a dated tag, signs the digest with
   `cosign` (keyless) and verifies the signature.
 - The snapd change is the file `snapper/snapd/0001-classic-session-slots.patch`.
 

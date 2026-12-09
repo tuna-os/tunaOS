@@ -466,9 +466,25 @@ def validate_hardware_managers(config, root=ROOT):
                                   f'{profile["package_managers"]} does not list')
 
 
+def validate_flatpak_remotes(remotes):
+    """[flatpak_remotes.*]: third-party remotes baked in beside flathub.
+
+    Each remote pins the primary fingerprint of the key its .flatpakrepo embeds;
+    the build fails when the descriptor carries a different key (tunaOS#4115).
+    """
+    table(remotes, ('flatpark',), (), 'flatpak_remotes')
+    if 'flatpark' in remotes:
+        entry = remotes['flatpark']
+        table(entry, ('url', 'gpg_fingerprint'), ('url', 'gpg_fingerprint'), 'flatpak_remotes.flatpark')
+        if not https_url(entry['url']) or not urlsplit(entry['url']).path.endswith('.flatpakrepo'):
+            raise ConfigError('flatpak_remotes.flatpark.url: expected an https:// URL of a .flatpakrepo file')
+        if not isinstance(entry['gpg_fingerprint'], str) or not re.fullmatch(r'[0-9A-F]{40}', entry['gpg_fingerprint']):
+            raise ConfigError('flatpak_remotes.flatpark.gpg_fingerprint: expected 40 uppercase hex digits, no spaces')
+
+
 def validate(config):
     """Validate the implemented surface; reject inert future sections."""
-    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'disk_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium'),
+    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'disk_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'flatpak_remotes', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium'),
           ('schema_version', 'build', 'iso_groups', 'sibling_images', 'tuna_rollout', 'variants'), 'config')
     if 'desktops' in config or 'package_groups' in config:
         tunaos_packages = package_policy()
@@ -641,11 +657,12 @@ def validate(config):
     for i, sibling in enumerate(config['sibling_images']):
         where = f'sibling_images[{i}]'
         keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
-                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding')
+                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding',
+                'branch')
         required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
         for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
-                    'target', 'mark', 'availability', 'installer_tag'):
+                    'target', 'mark', 'availability', 'installer_tag', 'branch'):
             if key in sibling:
                 text(sibling[key], where + '.' + key)
         # `repo`: another repository builds the sibling. `path`: an in-tree
@@ -667,6 +684,12 @@ def validate(config):
             raise ConfigError(f'{where}: declare exactly one of image or target')
         if has_image and not sibling.get('workflow'):
             raise ConfigError(f'{where}.workflow: required for a published image')
+        # `branch`: the branch whose runs of `workflow` are the build verdict
+        # (default main). Ohio builds on its `testing` default branch.
+        if has_target and 'branch' in sibling:
+            raise ConfigError(f'{where}.branch: only a published image has a build branch')
+        if 'branch' in sibling and not re.fullmatch(r'[A-Za-z0-9._/-]+', sibling['branch']):
+            raise ConfigError(f'{where}.branch: expected a branch name')
         if has_target and 'installer_tag' in sibling:
             raise ConfigError(f'{where}.installer_tag: only a published image has a tag')
         # tag_per_desktop: the image publishes <image>:<desktop>, and each
@@ -770,6 +793,8 @@ def validate(config):
         if remote_url != '' and (not https_url(remote_url) or not urlsplit(remote_url).path.endswith('.flatpakrepo')):
             raise ConfigError('flatpak_preinstall.remote_url: expected an https:// URL of a .flatpakrepo file, '
                               'or "" to register no tuna-os remote')
+    if 'flatpak_remotes' in config:
+        validate_flatpak_remotes(config['flatpak_remotes'])
     if 'installer_medium' in config:
         try:
             installer_medium_policy().validate(config)
@@ -889,6 +914,9 @@ def render_identity(config):
              f"TUNAOS_COUNTME_ENDPOINT={shlex.quote(project.get('countme_endpoint', ''))}",
              f"TUNAOS_COUNTME_METRICS_URL={shlex.quote(project.get('countme_metrics_url', ''))}",
              f"TUNAOS_FLATPAK_REMOTE_URL={shlex.quote(config.get('flatpak_preinstall', {}).get('remote_url', ''))}",
+             # Empty means no FlatPark remote; the fingerprint is the pinned primary key.
+             f"TUNAOS_FLATPARK_REMOTE_URL={shlex.quote(config.get('flatpak_remotes', {}).get('flatpark', {}).get('url', ''))}",
+             f"TUNAOS_FLATPARK_GPG_FINGERPRINT={shlex.quote(config.get('flatpak_remotes', {}).get('flatpark', {}).get('gpg_fingerprint', ''))}",
              # -g: stays global even when a caller sources this inside a function.
              'declare -gA TUNAOS_CODENAMES=(']
     # Double-quote every key even when its characters happen to be shell-safe:

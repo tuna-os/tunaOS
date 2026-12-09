@@ -43,8 +43,8 @@ trap emit_fail_on_early_exit EXIT
 source /run/context/build_scripts/lib.sh 2>/dev/null || true
 detected_os 2>/dev/null || true
 
-# Tuna Desktop ships on Arch (pacman), the RPM bases, the apt bases and Gentoo
-# (Portage). Query the native database for installed names and file owners,
+# Tuna Desktop ships on Arch (pacman), the RPM bases, the apt bases, Gentoo
+# (Portage) and Wolfi (apk). Query the native database for installed names and file owners,
 # never virtual provides or a repository's availability (adapted from
 # tunaOS#3194).
 tuna_package_backend() {
@@ -55,6 +55,9 @@ tuna_package_backend() {
 		echo rpm
 	elif command -v dpkg-query >/dev/null 2>&1; then
 		echo dpkg
+	# Wolfi keeps its installed database in /usr/lib/apk (/lib links there).
+	elif command -v apk >/dev/null 2>&1 && [[ -f /usr/lib/apk/db/installed ]]; then
+		echo apk
 	elif [[ -d "${TUNAOS_PORTAGE_DB:-/var/db/pkg}" ]]; then
 		local package_dir
 		for package_dir in "${TUNAOS_PORTAGE_DB:-/var/db/pkg}"/*/*; do
@@ -63,10 +66,10 @@ tuna_package_backend() {
 				return
 			fi
 		done
-		echo "no supported Tuna package backend (pacman, rpm, dpkg or portage) in this image" >&2
+		echo "no supported Tuna package backend (pacman, rpm, dpkg, apk or portage) in this image" >&2
 		return 1
 	else
-		echo "no supported Tuna package backend (pacman, rpm, dpkg or portage) in this image" >&2
+		echo "no supported Tuna package backend (pacman, rpm, dpkg, apk or portage) in this image" >&2
 		return 1
 	fi
 }
@@ -78,6 +81,8 @@ tuna_installed_package_names() {
 	# Installed only, read from the second (state) character: the first is the
 	# selection, so a held install is `hi`, and removed-but-not-purged is `rc`.
 	dpkg) dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' | awk 'substr($1, 2, 1) == "i" { print $2 }' ;;
+	# Installed names only, one per line (measured on wolffish:tuna).
+	apk) apk info -q ;;
 	# Portage's installed package database is authoritative and part of Portage
 	# itself; gentoolkit's qlist is not present in a minimal stage3 image.
 	portage)
@@ -104,6 +109,8 @@ tuna_installed_file_owner() {
 	rpm) rpm -qf --qf '%{NAME}\n' "$2" ;;
 	# `dpkg -S` prints "<package>[:<arch>]: <path>".
 	dpkg) dpkg -S "$2" | sed -n '1s/[:,].*//p' ;;
+	# `apk info -q --who-owns` prints the bare package name.
+	apk) apk info -q --who-owns "$2" ;;
 	# Prefer Portage's indexed owner query. Minimal recovery/test environments
 	# may lack portageq, so retain an exact VDB fallback there.
 	portage)

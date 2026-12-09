@@ -10,7 +10,7 @@
 #   Containerfile.arch      add_dracutmodules " bootc crypt dm ", omit tpm2-tss pcsc, add_drivers erofs
 #   Containerfile.debian    add_dracutmodules " bootc "
 #   Containerfile.opensuse  add_dracutmodules " bootc crypt dm ", omit tpm2-tss pcsc, install_items
-#   Containerfile.gentoo    (none)
+#   Containerfile.gentoo    (none; omitted tpm2-tss until tunaOS#5414)
 #   Containerfile.ubuntu    omit pcsc
 #
 # Those differences are not deliberate distro tuning. They are the order the
@@ -151,12 +151,47 @@ ADD_MODULES="bootc crypt dm bash"
 # installer enrolled with the TPM is then never opened and the installed system
 # asks for the passphrase (tunaOS#5141 Ubuntu, #5175 marlin).
 OMIT_MODULES=""
+TPM2_ITEMS=""
 if command -v tpm2_pcrread >/dev/null 2>&1; then
 	ADD_MODULES="${ADD_MODULES} tpm2-tss"
 else
 	OMIT_MODULES="${OMIT_MODULES} tpm2-tss"
+	# Wolfi has tpm2-tss but no tpm2-tools, so the module's check() (`tpm2`)
+	# cannot pass. systemd-cryptsetup needs the token plugin and the libtss2
+	# libraries systemd dlopen()s (esys, rc, mu) plus the device TCTI. A local
+	# wolffish build with only the plugin named got mu and tcti-device by
+	# linkage and no esys or rc. Name them all so dracut-install copies them;
+	# the installed wolffish asked for the passphrase of a TPM-enrolled root
+	# without them (cosmic image-installer run 47905867282, stage unlock).
+	for dir in "${R}/usr/lib64" "${R}/usr/lib"; do
+		[[ -e "${dir}/cryptsetup/libcryptsetup-token-systemd-tpm2.so" ]] || continue
+		TPM2_ITEMS="${dir#"$R"}/cryptsetup/libcryptsetup-token-systemd-tpm2.so"
+		for lib in libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0 libtss2-tcti-device.so.0; do
+			if [[ -e "${dir}/${lib}" ]]; then
+				TPM2_ITEMS="${TPM2_ITEMS} ${dir#"$R"}/${lib}"
+			else
+				TPM2_ITEMS=""
+				break
+			fi
+		done
+		break
+	done
 fi
 command -v pcscd >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} pcsc"
+
+# wootc's attach hook also runs losetup, udevadm and mount from the image's own
+# initrd (tunaOS#4818). dracut's base modules do not guarantee losetup, so name
+# all three by absolute path. install_items on a missing file is a dracut error,
+# so only the ones this image has are listed.
+INSTALL_ITEMS=""
+for tool in losetup udevadm mount; do
+	if tpath="$(PATH="${R}/usr/bin:${R}/usr/sbin:${R}/bin:${R}/sbin:${PATH}" command -v "$tool" 2>/dev/null)"; then
+		INSTALL_ITEMS="${INSTALL_ITEMS} ${tpath#"$R"}"
+	fi
+done
+if [[ -n "$TPM2_ITEMS" ]]; then
+	INSTALL_ITEMS="${INSTALL_ITEMS} ${TPM2_ITEMS}"
+fi
 
 # Built with explicit `if`s rather than `cond && echo`: under `set -e` an
 # AND-OR list whose left side fails is the group's exit status, so an image
@@ -169,6 +204,9 @@ command -v pcscd >/dev/null 2>&1 || OMIT_MODULES="${OMIT_MODULES} pcsc"
 	echo "add_dracutmodules+=\" ${ADD_MODULES} \""
 	if [[ -n "$OMIT_MODULES" ]]; then
 		echo "omit_dracutmodules+=\"${OMIT_MODULES} \""
+	fi
+	if [[ -n "$INSTALL_ITEMS" ]]; then
+		echo "install_items+=\"${INSTALL_ITEMS} \""
 	fi
 	if ((${#DRIVERS[@]})); then
 		echo "add_drivers+=\" ${DRIVERS[*]} \""

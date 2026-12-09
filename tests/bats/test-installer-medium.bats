@@ -132,7 +132,7 @@ root = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 for row in c.installer_medium_policy().cells(c.load(root / "tunaos.toml")):
-    print(row["cell"], row["frontend"], row["desktop"])' "${REPO_ROOT}"
+    print(row["cell"], row["frontend"], row["desktop"], row["live_payload"] or "layer")' "${REPO_ROOT}"
 }
 
 medium_cells_with_status() {
@@ -151,11 +151,16 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
 	# More than the seven promoted cells: the loop covers the whole matrix.
 	[ "$(wc -l <<<"${cells}")" -gt 7 ]
 	out="${BATS_TEST_TMPDIR}/out.iso"
-	while read -r cell frontend desktop; do
+	while read -r cell frontend desktop payload; do
 		run bash -u "${MEDIUM}/build-medium.sh" "${cell}" "${out}" --dry-run
 		[ "${status}" -eq 0 ] || { echo "cell ${cell}: ${output}" >&2; false; }
 		[[ "${output}" != *"unbound variable"* ]] || { echo "cell ${cell}: ${output}" >&2; false; }
-		[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]] || { echo "cell ${cell}: no frontend ${frontend}" >&2; false; }
+		# An image with its own live payload gets no layer, so no frontend install.
+		if [[ "${payload}" == image ]]; then
+			[[ "${output}" != *"install-frontend:"* ]] || { echo "cell ${cell}: layer on its own payload" >&2; false; }
+		else
+			[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]] || { echo "cell ${cell}: no frontend ${frontend}" >&2; false; }
+		fi
 		[[ "${output}" != *"WARNING"* ]] || { echo "cell ${cell}: ${output}" >&2; false; }
 		[[ "${output}" == *"verify-layout: ${cell} expects"* ]]
 		[[ "${output}" == *"build-to-disk.sh ${cell} "*"/medium-raw.img --dry-run"* ]]
@@ -255,9 +260,14 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
 print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]["fisherman_ref"])' "${REPO_ROOT}")"
 	[[ "${ref}" =~ ^[0-9a-f]{40}$ ]]
 	cells="$(medium_cells)"
-	while read -r cell frontend _; do
+	while read -r cell frontend _ payload; do
 		run bash -u "${MEDIUM}/build-live-image.sh" "${cell}" --dry-run
 		[ "${status}" -eq 0 ] || { echo "cell ${cell}: ${output}" >&2; false; }
+		# The image carries fishermand and the frontend: no podman build at all.
+		if [[ "${payload}" == image ]]; then
+			[[ "${output}" != *"podman build"* && "${output}" != *"build-fishermand.sh"* ]]
+			continue
+		fi
 		[[ "${output}" == *"live: frontend ${frontend}, fishermand https://github.com/tuna-os/installer.git @ ${ref}"* ]]
 		[[ "${output}" == *"build-fishermand.sh"* || "${output}" == *"fishermand: "* ]]
 		[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]]
@@ -546,4 +556,24 @@ EOF2
 	r="$(_preflight_root installs)"
 	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
 	[ "$status" -eq 1 ]
+=======
+@test "medium-migrate-btrfs adds the target, drops zram and the seed through /var" {
+  run env MIGRATE_DRY_RUN=1 MIGRATE_SEED_DEV=/dev/vda3 \
+    "${MEDIUM}/hooks/medium-migrate-btrfs" /dev/mapper/root
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"btrfs device add -f /dev/mapper/root /var"* ]]
+  [[ "$output" == *"btrfs device remove /dev/vda3 /var"* ]]
+  [[ "$output" != *"BlockDeviceReplace"* ]]
+  add=${output%%device remove*}
+  [[ "$add" == *"device add"* ]]
+}
+
+@test "medium-seed-zram is a no-op off the live medium" {
+  run sh "${MEDIUM}/hooks/initrd-90medium-install/medium-seed-zram"
+  [ "$status" -eq 0 ]
+}
+
+@test "medium-seed-zram and migrate scripts pass sh/bash syntax checks" {
+  sh -n "${MEDIUM}/hooks/initrd-90medium-install/medium-seed-zram"
+  bash -n "${MEDIUM}/hooks/medium-migrate-btrfs"
 }
