@@ -199,8 +199,11 @@ if [ -f /usr/share/snapper/session ]; then
 	# sets up, and `snap run` of the session snap waited on it for good
 	# (run 48313815914: /snap/bin/tuna-desktop-session still running after
 	# 20 minutes, xdg-document-portal "Timed out waiting for content-snap
-	# image data setup" and restarting).
-	sed -i "s|exec /usr/bin/core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME|: >\"/run/user/\$(id -u)/.portals-unavailable\"; exec /usr/bin/core-desktop-session-wrapper.sh ${session_cmd} ${session_type}|" /usr/bin/gnome-session
+	# image data setup" and restarting). The write is in a subshell: in sh a
+	# failed redirection of `:` ends the shell, and that ended the session
+	# (run 48337715471: "cannot create /run/user/1000/.portals-unavailable:
+	# Permission denied" under the gdm profile, which now allows it below).
+	sed -i "s|exec /usr/bin/core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME|(: >\"/run/user/\$(id -u)/.portals-unavailable\") 2>/dev/null \|\| :; exec /usr/bin/core-desktop-session-wrapper.sh ${session_cmd} ${session_type}|" /usr/bin/gnome-session
 	grep -q '.portals-unavailable' /usr/bin/gnome-session
 	cat /usr/bin/gnome-session
 	rm -f /usr/share/wayland-sessions/ubuntu.desktop /usr/share/wayland-sessions/ubuntu-desktop-session.desktop \
@@ -231,6 +234,7 @@ EOF
   dbus (send) bus=system path=/org/gnome/DisplayManager/Manager interface=org.gnome.DisplayManager.Manager member={RegisterSession,RegisterDisplay} peer=(label=gdm),
   dbus (receive) bus=system path=/org/gnome/DisplayManager/Manager interface=org.gnome.DisplayManager.Manager member={RegisterSession,RegisterDisplay} peer=(label=gdm),
   signal (send) set=(term) peer=snap.${session_cmd}.*,
+  owner /run/user/[0-9]*/.portals-unavailable w,
 }
 EOF
 		tail -6 "$profile"
