@@ -245,8 +245,20 @@ snaps() {
 		sudo rm -rf "$src"
 		cp -a "$HERE/snaps/${name}" "$src"
 		project_apt_repo "$src/snap"
-		if ! (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "${name}.snap") 2>&1 |
-			tee "$EV/snapcraft-${name}.log"; then
+		# Three tries: an archive mirror can list a package version whose
+		# file it does not serve yet (run 48300773009: libheif1
+		# 1.21.2-3ubuntu0.8 "404 Not Found" while fetching stage-packages).
+		local try ok=""
+		for try in 1 2 3; do
+			if (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "${name}.snap") 2>&1 |
+				tee -a "$EV/snapcraft-${name}.log"; then
+				ok=1
+				break
+			fi
+			echo "snapcraft pack ${name}: try ${try} failed" | tee -a "$EV/facts.txt"
+			sleep 60
+		done
+		if [ -z "$ok" ]; then
 			# The full snapcraft log, for the evidence artifact.
 			# shellcheck disable=SC2024 # the log stays owned by the runner user
 			sudo sh -c 'cat /root/.local/state/snapcraft/log/*.log' >"$EV/snapcraft-${name}-full.log" 2>&1 || true
