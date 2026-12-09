@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runtime branding check of a BuildStream sibling image (Tromso, Brussels,
+# Runtime branding check of a BuildStream sibling image (Tromsø, Brussels,
 # Ohio, Athens). render-sibling-branding.py installs it as
 # /usr/libexec/<project id>/verify-sibling-branding with a unit that runs it on
 # every boot, and installs the values it expects, rendered from tunaos.toml:

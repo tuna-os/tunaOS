@@ -24,7 +24,7 @@ settings of Snapper from it.
 
 ### BuildStream siblings
 
-Tromso, Brussels, Ohio and Athens build in their own repositories. Each
+Tromsø, Brussels, Ohio and Athens build in their own repositories. Each
 `[[sibling_images]]` record has a `branding` row. Each repository pins a commit
 of this repository and runs `scripts/branding/render-sibling-branding.py` at
 that commit. The script writes these files from the record, `[project]` and
@@ -37,7 +37,7 @@ that commit. The script writes these files from the record, `[project]` and
 | `rootfs/` | fastfetch, `/etc/issue`, the logo, `plymouthd.defaults` and the runtime check |
 
 The repository adds the technical keys of os-release, such as `ID_LIKE` and
-`VERSION_ID`. The name is the record `id` with a capital letter. The splash
+`VERSION_ID`. The name is the record `name`, or else the `id` with a capital letter. The splash
 is `branding.plymouth`. The script copies a theme from `system_files` when
 one has that name. Otherwise the image must build the theme itself.
 

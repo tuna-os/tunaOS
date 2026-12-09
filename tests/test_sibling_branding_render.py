@@ -85,7 +85,7 @@ def test_the_rendered_files_follow_the_config(tmp_path, sibling):
     branding = config_lib.variant_branding(CONFIG, sibling)
     project, urls = CONFIG["project"], CONFIG["defaults"]["branding"]
     osr = os_release(out / "os-release")
-    name = sibling[:1].upper() + sibling[1:]
+    name = record.get("name") or sibling[:1].upper() + sibling[1:]
     assert osr["NAME"] == osr["PRETTY_NAME"] == env["SIBLING_NAME"] == name
     assert osr["DEFAULT_HOSTNAME"] == sibling
     assert osr["LOGO"] == project["id"]
@@ -240,3 +240,10 @@ def test_the_runtime_check_fails_on_an_upstream_brand(tmp_path, damage, failed):
     assert result.returncode == 1
     verdict = next(l for l in result.stdout.splitlines() if l.startswith("TUNAOS_BRANDING_FAIL"))
     assert failed in verdict.split("failed=")[1].split(",")
+
+
+def test_a_sibling_name_is_validated():
+    config = config_lib.load(ROOT / "tunaos.toml")
+    config["sibling_images"][0]["name"] = 'Bad"Name'
+    with pytest.raises(config_lib.ConfigError, match="name"):
+        config_lib.validate(config)

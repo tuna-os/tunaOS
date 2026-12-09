@@ -4,7 +4,7 @@
     scripts/branding/render-sibling-branding.py --sibling ID --out DIR
         [--root ROOT] [--config TOML]
 
-Tromso, Brussels, Ohio and Athens are built in their own repositories with
+Tromsø, Brussels, Ohio and Athens are built in their own repositories with
 BuildStream. Each of them pins a commit of this repository and runs this
 script at that commit, so that a fork rebrands them in tunaos.toml only:
 
@@ -39,6 +39,7 @@ import json
 import shlex
 import shutil
 import sys
+import unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -73,16 +74,25 @@ def load_module(name: str, path: Path):
     return module
 
 
-def display_name(sibling_id: str) -> str:
-    """The name the image shows: its id with a capital, as Icefish's flake
-    and tunaos_config.display_names() derive it."""
-    return sibling_id[:1].upper() + sibling_id[1:]
+def display_name(record: dict) -> str:
+    """The name the image shows: the record's `name`, else its id with a
+    capital, as Icefish's flake and tunaos_config.display_names() derive it."""
+    return record.get("name") or record["id"][:1].upper() + record["id"][1:]
+
+
+# The figlet font has no glyph for these, so the lettermark spells them out.
+LETTERMARK_ASCII = {"ø": "o", "Ø": "O", "æ": "ae", "Æ": "AE", "ß": "ss", "đ": "d", "ł": "l"}
+
+
+def ascii_letters(name: str) -> str:
+    name = "".join(LETTERMARK_ASCII.get(c, c) for c in name)
+    return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
 
 
 def lettermark(root: Path, name: str) -> str:
     """The name as make-fastfetch-logos.py renders a variant's."""
     logos = load_module("tunaos_fastfetch_logos", root / "scripts/branding/make-fastfetch-logos.py")
-    return "\n".join(logos.two_tone(line) for line in logos.render(name)) + "\n"
+    return "\n".join(logos.two_tone(line) for line in logos.render(ascii_letters(name))) + "\n"
 
 
 def fastfetch_config(pid: str, sid: str, project_name: str, base: str, rgb: str) -> str:
@@ -154,7 +164,7 @@ def render(root: Path, config_path: Path, sibling_id: str, out: Path) -> dict[st
     project, urls = config["project"], config["defaults"]["branding"]
     branding = lib.variant_branding(config, sibling_id)
     assets = lib.branding_assets(config, sibling_id, root)
-    pid, name, desktop = project["id"], display_name(sibling_id), record["desktops"][0]
+    pid, name, desktop = project["id"], display_name(record), record["desktops"][0]
     rgb = ",".join(str(int(branding["accent"][i : i + 2], 16)) for i in (1, 3, 5))
 
     os_release = {

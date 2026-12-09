@@ -408,6 +408,8 @@ offline_flavors = ["xfce", "xfce-hwe", "xfce-nvidia"]
 # the `xfce-linux` image name as an alias of `brussels`.
 [[sibling_images]]
 id = "tromso"
+# The brand is Tromsø; the id stays ASCII for the repository, image and hostname.
+name = "Tromsø"
 emoji = "🏔️"
 description = "Tromsø: KDE Plasma 6 on freedesktop-sdk (BuildStream)"
 image = "ghcr.io/tuna-os/tromso"
