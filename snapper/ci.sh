@@ -230,7 +230,7 @@ snaps() {
 		sudo rm -rf "$src"
 		cp -a "$HERE/snaps/${name}" "$src"
 		project_apt_repo "$src/snap"
-		if ! (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "$LOCAL/${name}.snap") 2>&1 |
+		if ! (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "${name}.snap") 2>&1 |
 			tee "$EV/snapcraft-${name}.log"; then
 			# The full snapcraft log, for the evidence artifact.
 			# shellcheck disable=SC2024 # the log stays owned by the runner user
@@ -238,7 +238,9 @@ snaps() {
 			echo "::error::snapcraft pack ${name} failed" >&2
 			exit 1
 		fi
-		[ -f "$LOCAL/${name}.snap" ]
+		# snapcraft writes only inside the project tree (run 48214811312:
+		# "Cannot create packages outside of the project tree").
+		sudo mv "$src/${name}.snap" "$LOCAL/${name}.snap"
 		sudo chown "$(id -u):$(id -g)" "$LOCAL/${name}.snap"
 		printf 'in-house %s %s %s\n' "${name}.snap" \
 			"$(unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
