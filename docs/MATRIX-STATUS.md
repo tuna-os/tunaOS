@@ -99,7 +99,7 @@ Digest binding withdrew these results from the composite: `albacore:cosmic` desk
 
 ## Silent omissions
 
-**57 of 58** cells clean (57 read, 1 never read).
+**57 of 59** cells clean (57 read, 2 never read).
 
 Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package-wishlist.sh` against every published image it pulls. That is the same gate new builds pass at build time. So an image that drops a package in silence, outside `package-miss-allowlist.txt`, reads ❌ here even when it predates the gate. A cell whose image the sweep never read — no image, a pull error, a lost job — is ⬜, not clean.
 
@@ -123,7 +123,7 @@ Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package
 
 ## Package parity
 
-**43 of 58** cells at parity (52 measured, 6 never measured).
+**43 of 59** cells at parity (52 measured, 7 never measured).
 
 Green criterion 7 (`parity`), first cadence: `package-parity.yml` runs `scripts/package-parity.sh --audit` daily, and audits every desktop package set against its own base. That shape exposes a build that applies no desktop at all (#858). ❌ covers BROKEN (no more packages than the base) and suspect (fewer than 25 added). A diff against each variant upstream reference comes next, and nothing asserts it yet.
 
@@ -177,7 +177,7 @@ Newest result 2026-12-02, oldest still-authoritative result 2026-07-27. Results 
 
 ## Desktop Contract Sweep
 
-**57 of 58** cells satisfy `build_scripts/checks/verify-desktop-experience.sh` (57 tested, 1 never tested).
+**57 of 59** cells satisfy `build_scripts/checks/verify-desktop-experience.sh` (57 tested, 2 never tested).
 
 The sweep pulls the **published** image and runs the contract script against it directly (`podman run`, with no boot). It uses the desktop-only `build_image` denominator. This catches a desktop whose packages never landed, and it does not depend on whether hosted CI can boot the image at all.
 
@@ -205,7 +205,7 @@ Newest result 2026-12-07.
 
 ## Bootc Lifecycle
 
-**36 of 58** cells green (49 tested, 9 never tested).
+**36 of 59** cells green (49 tested, 10 never tested).
 
 Checks image metadata, `bootc install print-configuration`, and the configured desktop contract. It does not exercise update, rebase, or rollback transitions.
 
