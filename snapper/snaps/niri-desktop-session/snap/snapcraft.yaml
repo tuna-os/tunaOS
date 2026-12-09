@@ -98,6 +98,22 @@ apps:
       - wayland
 
 parts:
+  # dbus-daemon links libdbus's private API, which is tied to one libdbus
+  # version. snapcraft leaves out libdbus-1-3 because the core26 base has
+  # it, and the base's copy is older than the staged daemon (run
+  # 48367285421: "dbus-daemon: undefined symbol:
+  # _dbus_message_get_reply_serial_if_reply, version
+  # LIBDBUS_PRIVATE_1.16.2"). This part ships the matching libdbus; the
+  # snap's LD_LIBRARY_PATH puts it before the base's.
+  libdbus:
+    plugin: nil
+    override-build: |
+      cd "$CRAFT_PART_BUILD"
+      rm -f libdbus-1-3_*.deb
+      apt-get download libdbus-1-3
+      dpkg-deb -x libdbus-1-3_*.deb "$CRAFT_PART_INSTALL"
+      rm -rf "$CRAFT_PART_INSTALL/usr/share"
+
   launcher:
     plugin: dump
     source: scripts/
