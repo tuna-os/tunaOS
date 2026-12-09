@@ -191,8 +191,17 @@ done
 # register with GDM, so gdm-wayland-session registers them.
 if [ -f /usr/share/snapper/session ]; then
 	read -r session_cmd session_type </usr/share/snapper/session
-	grep -q 'core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME' /usr/bin/gnome-session
-	sed -i "s|core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME|core-desktop-session-wrapper.sh ${session_cmd} ${session_type}|" /usr/bin/gnome-session
+	grep -q 'exec /usr/bin/core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME' /usr/bin/gnome-session
+	# The shim also marks the document portal unavailable for the session
+	# (snapd's `snap run` skips GetMountPoint when
+	# $XDG_RUNTIME_DIR/.portals-unavailable exists). The only portal is the
+	# GNOME session snap's, which waits for data that only a GNOME session
+	# sets up, and `snap run` of the session snap waited on it for good
+	# (run 48313815914: /snap/bin/tuna-desktop-session still running after
+	# 20 minutes, xdg-document-portal "Timed out waiting for content-snap
+	# image data setup" and restarting).
+	sed -i "s|exec /usr/bin/core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME|: >\"/run/user/\$(id -u)/.portals-unavailable\"; exec /usr/bin/core-desktop-session-wrapper.sh ${session_cmd} ${session_type}|" /usr/bin/gnome-session
+	grep -q '.portals-unavailable' /usr/bin/gnome-session
 	cat /usr/bin/gnome-session
 	rm -f /usr/share/wayland-sessions/ubuntu.desktop /usr/share/wayland-sessions/ubuntu-desktop-session.desktop \
 		/usr/share/wayland-sessions/plasma-desktop-session.desktop
