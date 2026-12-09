@@ -176,6 +176,17 @@ silent: the table below says `unproven` or names the issue.
 
 ### Status of each sibling cell
 
+**Boot gate decision for Tromsø and Brussels (#5087).** Maintainer ruling,
+2026-12: `build-final` in tuna-os/tromso and tuna-os/brussels pushes a
+`:candidate` tag, boots it with `scripts/corral-boot-gate.sh` (the harness of the
+Gate job in `reusable-build-image.yml`), and moves `latest` only when the boot
+passes. Brussels boots on a hosted KVM runner up to the GNOME OS session. The
+xfwl4 session needs a render node, so it runs on the `tuna-iso-gpu` scale set
+(QEMU `-device virtio-vga-gl -display egl-headless,rendernode=/dev/dri/renderD128`).
+Until that step lands in the workflow, xfwl4 is ungated and the "Boot gate"
+column below says `No (#5087)`. The workflow change is in the sibling
+repositories and is not made here.
+
 `unproven` means that no run on a current image shows the gate. Run ids are
 runs of tuna-os/tunaOS, unless the cell says otherwise.
 
