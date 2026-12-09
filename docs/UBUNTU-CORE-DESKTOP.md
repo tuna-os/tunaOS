@@ -604,3 +604,65 @@ artifacts. The image is not a cell of the installer medium.
   `bootc upgrade` replaces them.
 - Not run: the first-boot wizard of the release image and the installer
   medium.
+
+### In-house session snaps (#5428)
+
+Upstream builds session snaps for GNOME and KDE only. No session snap exists
+for Xfce, COSMIC, Niri, Tuna or Pantheon. TunaOS CI builds these snaps itself.
+It never uploads a snap to the Snap Store.
+
+The design:
+
+| Item | Choice |
+| :--- | :--- |
+| Recipes | `snapper/snaps/<name>/snap/snapcraft.yaml`, one directory per snap, with the launcher scripts beside it. |
+| Model | The two upstream session snaps: `canonical/ubuntu-desktop-session-snap` (branch `desktop/26`) and the KDE neon `plasma-desktop-session`. |
+| Record | The header of each recipe names its sources (URL and commit or package version) and each change from them, with the reason. |
+| Build | The `snaps` stage of `snapper/ci.sh` runs `snapcraft pack --destructive-mode` on the `ubuntu-26.04` runner. |
+| Into the image | `seed_overlay` adds the snap to the classic seed as a local snap. |
+| Selection | The `desktop_specs` table of `snapper/ci.sh`: `LOCAL_SNAPS`, `SESSION` and `SESSION_PROCESS` for each desktop. |
+| Session start | `bootcify.sh` points the session shim of the base (`/usr/bin/gnome-session`) and the GDM session file at the wrapper of the base, `core-desktop-session-wrapper.sh <snap> <type>`. |
+| Gate | The boot and live gates wait for `SESSION_PROCESS`, the process of this desktop only. A fall back to another desktop fails the gate. |
+
+Why `--destructive-mode` on the runner:
+
+- The `core26` base is Ubuntu 26.04, and the hosted runner is Ubuntu 26.04.
+  So the runner is the build environment. LXD and Multipass are not necessary.
+- The Pantheon probe packed a `core26` snap in this way (run 46065468620).
+
+Why the seed takes local snaps without assertions:
+
+- Snapper already seeds every snap without assertions. The `unasserted`
+  step of `snapper/ci.sh` repacks the downloaded snaps, because the store
+  declarations block their plugs on the `generic` brand (run 46928918989).
+- The model is `generic-classic`. `snap prepare-image --classic` accepts local
+  snaps for it, and snapd installs them in the `--dangerous` way.
+- A local snap gets no store refresh. The image is the unit of update:
+  `bootc upgrade` replaces it, and `cosign` signs it. So the trust boundary
+  is the signed image, not a store assertion.
+- The downstream snapd patch (`snapper/snapd/`) is not necessary for this.
+  It gives the session slots on classic. It does not change how snaps are
+  installed.
+
+What needs a Snap Store account: nothing in this design. A store account is
+necessary only to publish the snaps for other systems, and that is not a goal.
+
+Status of each desktop:
+
+| Desktop | Snap | Payload | Status |
+| :--- | :--- | :--- | :--- |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Recipe and CI in PR #5605. Gate: not run yet. |
+| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | Recipe and CI in PR #5605. Gate: not run yet. |
+| COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Recipe and CI in PR #5605. Gate: not run yet. |
+| Tuna | none yet | `packages/tuna-desktop` of `tuna-os/tunaos-packages` | Not started. |
+| Pantheon | none yet | See "What Pantheon needs" above. | Not started. |
+| GNOME, KDE | upstream release assets | Upstream recipes | Built by upstream CI. Not built by TunaOS yet. |
+
+Limits of the first in-house snaps (Xfce, COSMIC and Niri):
+
+- Their confinement is `devmode`. Nobody has written the interface sets for
+  strict sessions of these desktops yet.
+- The login screen is GDM from the GNOME snap set, and the first-boot wizard
+  is the GNOME wizard. These images seed the GNOME snaps for them.
+- Each session runs on a private session bus. The user bus of the host does not
+  see the services in the session snap.
