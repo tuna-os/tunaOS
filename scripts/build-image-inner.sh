@@ -162,8 +162,10 @@ else
 	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=centos-10")
 fi
 
-# RHSM secret (RHEL only)
+# RHSM secret (RHEL only). The block expands the credentials, so xtrace stays
+# off until it ends (#4699); otherwise the values reach the build log.
 RHSM_SECRET_FILE=""
+{ set +x; } 2>/dev/null
 if [[ -n "${RHSM_USER:-}${RHSM_PASSWORD:-}${RHSM_ORG:-}${RHSM_ACTIVATION_KEY:-}" ]]; then
 	RHSM_SECRET_FILE=$(mktemp)
 	# shellcheck disable=SC2064 # intentional: capture path at definition time
@@ -177,6 +179,7 @@ if [[ -n "${RHSM_USER:-}${RHSM_PASSWORD:-}${RHSM_ORG:-}${RHSM_ACTIVATION_KEY:-}"
 	} >"${RHSM_SECRET_FILE}"
 	BUILD_ARGS+=("--secret" "id=rhsm,src=${RHSM_SECRET_FILE}")
 fi
+set -x
 
 # Existing resolved target facts select the first native receipt slice. Use a
 # private context so simultaneous targets cannot alter each other's COPY input.
