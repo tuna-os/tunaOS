@@ -40,17 +40,17 @@ syncs can be operation-heavy while ISOs and screenshots are storage-heavy.
 
 | Prefix | Writers in this repository | Intended retention | Owner/action |
 | --- | --- | --- | --- |
-| `live-isos/` | None. R2 ISO publishing stopped in #5544; the old objects stay for retention | 14 days for dated objects; `*-latest` objects are live pointers | `prune-r2.yml`; verify the scheduled job is succeeding |
+| `live-isos/` | None. No job uploads R2 ISOs since #5544; the old objects stay for retention | 14 days for dated objects; `*-latest` objects are live pointers | `prune-r2.yml`; verify the scheduled job is succeeding |
 | `screenshots/` | None. The screenshot workflows publish only to the `screenshots` GitHub Release (docs/SCREENSHOT-RELEASE.md). | Frozen: no workflow updates these objects; dated copies expire after 60 days | `prune-r2.yml` |
 
 Nothing writes `live-isos/` now. The old objects remain until the retention job
-removes the dated ones. `docs/r2-exit.md` records the end of R2 ISO publishing.
+removes the dated ones. `docs/r2-exit.md` records why R2 ISO uploads ended.
 
 The names above are logical prefixes. The configured bucket comes from the
 `R2_BUCKET` secret and must be resolved only in the Cloudflare/GitHub settings
 that authorized maintainers can access.
 
-The R2 retention workflow is deliberately independent of ISO publishing. A
+The R2 retention workflow is deliberately independent of ISO uploads. A
 failed or manually skipped build must not also skip housekeeping. Its dry-run
 mode should be used after changing a prefix or age threshold; inspect the
 listed deletion set before enabling a destructive run.
