@@ -657,11 +657,12 @@ def validate(config):
     for i, sibling in enumerate(config['sibling_images']):
         where = f'sibling_images[{i}]'
         keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
-                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding')
+                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding',
+                'branch')
         required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
         for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
-                    'target', 'mark', 'availability', 'installer_tag'):
+                    'target', 'mark', 'availability', 'installer_tag', 'branch'):
             if key in sibling:
                 text(sibling[key], where + '.' + key)
         # `repo`: another repository builds the sibling. `path`: an in-tree
@@ -683,6 +684,12 @@ def validate(config):
             raise ConfigError(f'{where}: declare exactly one of image or target')
         if has_image and not sibling.get('workflow'):
             raise ConfigError(f'{where}.workflow: required for a published image')
+        # `branch`: the branch whose runs of `workflow` are the build verdict
+        # (default main). Ohio builds on its `testing` default branch.
+        if has_target and 'branch' in sibling:
+            raise ConfigError(f'{where}.branch: only a published image has a build branch')
+        if 'branch' in sibling and not re.fullmatch(r'[A-Za-z0-9._/-]+', sibling['branch']):
+            raise ConfigError(f'{where}.branch: expected a branch name')
         if has_target and 'installer_tag' in sibling:
             raise ConfigError(f'{where}.installer_tag: only a published image has a tag')
         # tag_per_desktop: the image publishes <image>:<desktop>, and each

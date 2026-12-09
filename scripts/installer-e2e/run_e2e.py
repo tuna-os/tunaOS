@@ -999,6 +999,12 @@ def run_cell(args):
         # Every lane runs: the CD-ROM and USB paths fail for different
         # reasons, and one run must show both.
         results["boot"][boot] = run_boot(args, boot, shots, evidence)
+        # Nothing reads a finished lane's target disk again: its screenshots
+        # and evidence are already written. The installed system and the
+        # stage 7 candidate fill it to tens of GB, and with it kept the USB
+        # lane ran the hosted runner out of disk during its install
+        # (brussels:xfce, run 47538228973: "Free space left: 0 MB").
+        (work / f"target-{boot}.qcow2").unlink(missing_ok=True)
     (evidence / "results.json").write_text(json.dumps(results, indent=2))
     return 0 if all(v == 0 for v in results["boot"].values()) else 1
 
@@ -1676,7 +1682,17 @@ SHELL_DIAGNOSTICS = (
     f"echo '--- user journal'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 | tail -n 80; "
     f"echo '--- failed user units'; runuser -u {E2E_USER} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
     "systemctl --user --no-pager --failed 2>&1; "
-    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; true"
+    f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; "
+    # A Rust shell component that panics exits 101 and its session restarts it,
+    # so the tail above holds only the restarts: wolffish:cosmic's cosmic-panel
+    # (run 47905867282) left no panic text in it. Search the whole boot's user
+    # journal for the panic, and list core dumps for the components that abort.
+    f"echo '--- rust panics'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 "
+    "| grep -B2 -A20 -E 'panicked|RUST_BACKTRACE' | head -n 150; "
+    "echo '--- core dumps'; if command -v coredumpctl >/dev/null 2>&1; then "
+    "coredumpctl list --no-pager --no-legend 2>&1 | tail -n 10; "
+    "coredumpctl info --no-pager 2>&1 | head -n 60; "
+    "else echo 'no coredumpctl'; fi; true"
 )
 
 
@@ -1793,6 +1809,7 @@ MAC_PROBE = (
     "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
     "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
     "echo APPARMOR_PROFILES=$(cat /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
+    "echo APPARMOR_ENFORCING=$(grep ' (enforce)$' /sys/kernel/security/apparmor/profiles 2>/dev/null | wc -l); "
     "echo LSM=$(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
 )
 
@@ -1802,9 +1819,8 @@ def mac_state(probe):
 
     Returns `{"module": "selinux"|"apparmor"|"none", "mode": ...}` plus the
     kernel's LSM list. SELinux counts by its mode (`Enforcing`, `Permissive`,
-    `Disabled`); AppArmor is `Enforcing` when it is enabled and has profiles
-    loaded. A record, not a verdict: the table in retire-path.md names the
-    module each sibling is expected to run."""
+    `Disabled`). AppArmor requires an enforcing profile to count as enforcing;
+    complain-only policies do not supply mandatory access control."""
     fields = {}
     for line in probe.splitlines():
         key, sep, value = line.strip().partition("=")
@@ -1815,8 +1831,15 @@ def mac_state(probe):
     if selinux in ("Enforcing", "Permissive", "Disabled"):
         state.update(module="selinux", mode=selinux)
     elif fields.get("APPARMOR", "absent").startswith("Y"):
-        loaded = fields.get("APPARMOR_PROFILES", "0").isdigit() and int(fields["APPARMOR_PROFILES"]) > 0
-        state.update(module="apparmor", mode="Enforcing" if loaded else "Permissive")
+        profiles = fields.get("APPARMOR_PROFILES", "0")
+        enforcing_profiles = fields.get("APPARMOR_ENFORCING", "0")
+        loaded = profiles.isdigit() and int(profiles) > 0
+        enforcing = enforcing_profiles.isdigit() and int(enforcing_profiles) > 0
+        if enforcing:
+            state.update(module="apparmor", mode="Enforcing")
+        elif not loaded:
+            state.update(module="apparmor", mode="Permissive")
+        # Loaded complain-only profiles leave the default none/none unchanged.
     return state
 
 

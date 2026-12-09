@@ -13,7 +13,11 @@
 # into /stage, which the last stage copies over /. Every path the payload adds
 # is listed under /usr/share/medium-live/payload.d/ for the post hook.
 ARG SOURCE_IMAGE
-ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:43@sha256:a19e8544313a675e6529d3242f74f0015beebdd1834d0bf9b132e669f734f2bf
+# The builder's glibc must not be newer than any cell's: what it builds runs on
+# the cell. fedora:46 (Rawhide) gave gnome-setup a GLIBC_2.45 dependency, and
+# wolffish (glibc 2.44) failed live-boot (image-installer run 48180423344).
+# renovate.json does not propose majors for this image.
+ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:43@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51
 
 FROM ${BUILDER_IMAGE} AS payload
 ARG DESKTOP
@@ -44,6 +48,7 @@ COPY hooks/medium-install-post@.service /usr/lib/systemd/system/medium-install-p
 COPY hooks/post_finish.py /usr/libexec/medium-post-finish.py
 COPY hooks/post.d/ /usr/libexec/medium-install-post.d/
 COPY hooks/initrd-90medium-install /usr/lib/dracut/modules.d/90medium-install/
+COPY hooks/medium-migrate-btrfs /usr/libexec/medium-migrate-btrfs
 # The live installer needs a polkit daemon: flatpak on Debian and Ubuntu asks
 # accounts-daemon, and so polkit, before it starts an app. The apt XFCE and
 # COSMIC images have none (run 46703632252, tunaOS#5289). The script installs
@@ -73,6 +78,7 @@ RUN bash /tmp/medium-check-target-gtk / && rm -f /tmp/medium-check-target-gtk
 # the OCI format. These steps have no pipe: set -eux is enough.
 RUN set -eux; \
     chmod 0755 /usr/libexec/medium-live-setup /usr/libexec/medium-install-post /usr/libexec/medium-install-post.d/* \
+        /usr/libexec/medium-migrate-btrfs /usr/lib/dracut/modules.d/90medium-install/medium-seed-zram \
         /usr/libexec/medium-fishermand /usr/libexec/fishermand /usr/libexec/medium-live-installer \
         /usr/libexec/medium-live-gdm-session /usr/libexec/medium-live-session-focus; \
     systemctl enable medium-live-setup.service medium-live-session-focus.service medium-e2e-ssh.service \

@@ -8,8 +8,8 @@ each row. The digest is the image the probe inputs came from
 (`installer-medium/evidence/images.json`).
 
 - Promoted (nightly): 10
-- Supported, not promoted (dispatch by cell name): 121
-- Unverified (no medium until a change removes the reason): 15
+- Supported, not promoted (dispatch by cell name): 122
+- Unverified (no medium until a change removes the reason): 17
 - No medium (headless flavors): 26
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -89,11 +89,11 @@ each row. The digest is the image the probe inputs came from
 | `hummingbird:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `ede5242ee8e2` read 2026-11-25 |
 | `hummingbird:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `325993eb7ffd` read 2026-11-25 |
 | `sailfin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `98c017794d64` read 2026-11-25 |
-| `sailfin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `b21a90192237` read 2026-11-25 |
-| `sailfin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `c83181f01f0d` read 2026-11-25 |
-| `sailfin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `98c437dcb43c` read 2026-11-25 |
-| `sailfin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `d3ee0e94a622` read 2026-11-25 |
-| `sailfin:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `6594a962e182` read 2026-11-25 |
+| `sailfin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `b21a90192237` read 2026-11-25 |
+| `sailfin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `c83181f01f0d` read 2026-11-25 |
+| `sailfin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `98c437dcb43c` read 2026-11-25 |
+| `sailfin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `d3ee0e94a622` read 2026-11-25 |
+| `sailfin:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `6594a962e182` read 2026-11-25 |
 | `guppy:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `2bae4aae730c` read 2026-11-25 |
 | `guppy:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `0a4fa9b68ee5` read 2026-11-25 |
 | `guppy:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `54c8e0bad5b5` read 2026-11-25 |
@@ -124,7 +124,9 @@ each row. The digest is the image the probe inputs came from
 | `stingray:kde` | kde | org.tunaos.InstallerKde | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:kde answered HTTP 404 |
 | `stingray:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:xfce answered HTTP 404 |
 | `wolffish:gnome` | gnome | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:gnome answered HTTP 404 |
+| `wolffish:cosmic` | cosmic | org.tunaos.InstallerCosmic | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:cosmic answered HTTP 404 |
 | `wolffish:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404 |
+| `wolffish:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404 |
 | `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `abd4450af137` read 2026-11-25 |
 | `marlin:gnome-x13s` | gnome | gnome-setup | - | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `marlin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `92158c46358b` read 2026-11-25 |
@@ -159,6 +161,7 @@ each row. The digest is the image the probe inputs came from
 | `flounder-sid:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `20a389d0cf8a` read 2026-11-25 |
 | `tromso:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | promoted | `2b89f634081f` read 2026-11-26 |
 | `brussels:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `9e3a69947bac` read 2026-11-29 |
+| `ohio:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | declared: BuildStream sibling image built in tuna-os/ohio; composefs with kernel 7.3.7, older than the btrfs fs-verity fix |
 | `snapper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | declared: Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove |
 
 ## Flavors with no medium

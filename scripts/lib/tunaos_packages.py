@@ -166,6 +166,8 @@ def validate(document):
                     allowed |= {'repos'}
                 if family == 'emerge':
                     allowed |= {'binrepos', 'display_manager'}
+                if family == 'apk':
+                    allowed |= {'display_manager'}
                 if family == 'apt':
                     allowed |= {'repos', 'ppa', 'display_manager'}
                 elif family == 'noble':
@@ -226,6 +228,8 @@ def resolve(document, desktop, *, manager, os_id, hummingbird=False, eln=False,
         selected += '-debian'
     elif manager == 'pacman' and desktop + '-arch' in profiles:
         selected += '-arch'
+    elif manager == 'apk' and desktop + '-wolfi' in profiles:
+        selected += '-wolfi'
     if selected not in profiles:
         raise PolicyError(f'desktop {desktop}: no profile')
     profile = profiles[selected]

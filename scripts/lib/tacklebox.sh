@@ -91,11 +91,32 @@ tunaos_run_tacklebox() {
 			mkdir -p "$cache"
 			(
 				cd "$cache" || exit 1
-				if [[ ! -d .git ]]; then
-					git clone --quiet https://github.com/tuna-os/tacklebox.git .
-				else
-					git fetch --quiet origin
-				fi
+				# GitHub answers an anonymous clone with a transient 403 or 5xx
+				# now and then. Skipjack's cosmic ISO died on one in run
+				# 47559152674 while the other ISOs of the same run cloned fine,
+				# so retry before failing the ISO.
+				local _attempt
+				for _attempt in 1 2 3; do
+					# A checkout with no valid HEAD (a clone cut off part way,
+					# here or in an earlier build) is emptied whole: git clone
+					# refuses a non-empty directory, and the cache also holds
+					# the last built binary.
+					if [[ -d .git ]] && ! git rev-parse --verify --quiet HEAD >/dev/null; then
+						find . -mindepth 1 -delete
+					fi
+					if [[ ! -d .git ]]; then
+						find . -mindepth 1 -delete
+						git clone --quiet https://github.com/tuna-os/tacklebox.git . && break
+					else
+						git fetch --quiet origin && break
+					fi
+					if [[ "$_attempt" -eq 3 ]]; then
+						echo "ERROR: could not fetch tuna-os/tacklebox after 3 attempts" >&2
+						exit 1
+					fi
+					echo "==> tacklebox fetch failed (attempt ${_attempt}/3); retrying in $((_attempt * 20))s" >&2
+					sleep $((_attempt * 20))
+				done
 				git -c advice.detachedHead=false checkout --quiet "$sha"
 				local go_bin=""
 				for g in /home/linuxbrew/.linuxbrew/bin/go /usr/bin/go go; do

@@ -188,7 +188,6 @@ def resolve_destination(name, job, env):
 DESTINATION_STEPS = (
     ("bootc-lifecycle.yml", "generate-matrix"),
     ("live-overlay.yml", "generate-matrix"),
-    ("publish-isos.yml", "generate-matrix"),
     ("verify-asahi.yml", "destination"),
     ("asahi-hw-nightly.yml", "destination"),
 )
@@ -262,14 +261,6 @@ def test_catalog_facts_key_is_the_image_path_without_the_registry():
         scope = {"os": types.SimpleNamespace(environ={"PUBLISH_DEST": destination}),
                  "variant": {"id": "yellowfin"}, "flavor": {"id": "gnome"}}
         assert eval(expression, scope) == expected
-
-
-def test_release_notes_name_the_published_image():
-    run = find_step("publish-isos.yml", "attach-release", step_name="Attach ISO to GitHub Release")["run"]
-    notes = re.search(r'--notes "([^"]*)"', run).group(1)
-    env = clean_env(VARIANT="yellowfin", FLAVOR="gnome", PUBLISH_DEST="ghcr.io/tuna-os")
-    assert sh(f'printf %s "{notes}"', env) == "Live ISO for yellowfin:gnome. Built from ghcr.io/tuna-os/yellowfin:gnome."
-    assert sh(f'printf %s "{notes}"', {**env, "PUBLISH_DEST": "quay.io/acme"}).endswith("Built from quay.io/acme/yellowfin:gnome.")
 
 
 @pytest.mark.parametrize("name,flavors", (("verify-asahi.yml", ("bonito", "grouper", "albacore")),

@@ -433,6 +433,19 @@ mark = "https://tunaos.org/img/buildstream/brussels/brussels-logo.svg"
 availability = "Alpha · GHCR OCI reference"
 
 [[sibling_images]]
+id = "ohio"
+emoji = "🌰"
+description = "Ohio: Tuna Desktop on GNOME OS (BuildStream, from Dakota)"
+image = "ghcr.io/tuna-os/ohio"
+repo = "tuna-os/ohio"
+workflow = "build-ohio.yml"
+branch = "testing"
+installer_tag = "latest"
+desktops = ["Tuna"]
+mark = "https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png"
+availability = "Alpha · GHCR OCI reference"
+
+[[sibling_images]]
 id = "athens"
 emoji = "🏛️"
 description = "Athens: Pantheon on GNOME OS OCI runtime (BuildStream; experimental, local-only)"
@@ -2036,7 +2049,7 @@ platforms = ["linux/amd64"]
 [[variants.sailfin.flavors]]
 # base + gnome carry an arm64 leg solely as the parent chain for
 # gnome-asahi (Tumbleweed is multiarch; bootc comes from zypper).
-# Other DEs stay amd64 until someone asks for them on arm64.
+# kde, niri, xfce, cosmic and tuna carry arm64 legs too (tunaOS#5424).
 id = "base"
 stage = 1
 platforms = ["linux/amd64", "linux/arm64"]
@@ -2087,16 +2100,19 @@ build_image = true
 # dropping them would be a wider change than this evidence supports.
 id = "kde"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
 id = "niri"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
 id = "xfce"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
@@ -2108,6 +2124,7 @@ build_image = true
 # tunaOS#4538). cosmic-greeter is packaged too but unused: greetd runs gtkgreet.
 id = "cosmic"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
@@ -2115,7 +2132,7 @@ build_image = true
 # target, signed index repo.tunaos.org/rpm/opensuse-tumbleweed.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64"]
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -2137,7 +2154,7 @@ description = "Based on Gentoo Linux (source-based)"
 # while the Containerfile built from the pinned digest, so the pre-pull
 # fetched an image the build never used and the workaround silently did
 # nothing for guppy. Keep the two in lockstep when bumping.
-base_image = "docker.io/gentoo/stage3:latest@sha256:249a0bdf2864e99957855ef84d96671bfc66dcc30de0f338164bff7a86a2ad52"
+base_image = "docker.io/gentoo/stage3:latest@sha256:652d7bca24e97cbf5172a4ee18d9fddd8be147d19244f9ae126cf37472ec6afd"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["gentoo"]
 platforms = ["linux/amd64"]
@@ -2430,7 +2447,7 @@ flavor_dispatch = false
 codename = "Chelidonichthys lucerna"
 branding = { accent = "#3689E6", gnome_accent = "blue", base = "Ubuntu + Pantheon", homage = "elementary's blueberry", plymouth = "robot" }
 description = "Based on Ubuntu 24.04 Noble Numbat with the Pantheon desktop"
-base_image = "docker.io/library/ubuntu:noble@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2"
+base_image = "docker.io/library/ubuntu:noble@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["elementary"]
 platforms = ["linux/amd64", "linux/arm64"]
@@ -2486,7 +2503,7 @@ weekly_flavors = ["gnome-asahi"]
 codename = "Epinephelus marginatus"
 branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu", homage = "Ubuntu orange", plymouth = "coral" }
 description = "Based on Ubuntu 26.04 Resolute Raccoon"
-base_image = "docker.io/library/ubuntu:resolute@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db"
+base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["ubuntu"]
 # Built directly from stock Ubuntu and bootcified in Containerfile.ubuntu
@@ -2667,16 +2684,16 @@ build_image = true
 # (tunaOS#5345). Wolfi ships no bootc, ostree, dracut or kernel; they come from
 # tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
 # image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
-# bootupd. Experimental and dispatch-only. gnome (#5350) and tuna (#5351) build
-# from the published GNOME stack; kde, cosmic, niri and xfce wait for theirs
-# (#5352-#5355).
+# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351) and
+# cosmic (#5354) build from the published stacks; kde, niri and xfce wait for
+# theirs.
 emoji = "🐺"
 codename = "Anarhichas lupus"
 branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
 upstream_track = "rolling"
 description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
 experimental = true
-base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:88a20e2d017bd20cdc0cb3910de603e7bea9512a6c351a8dd3c9df212ab03d73"
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd"
 aliases = ["wolfi"]
 platforms = ["linux/amd64"]
 
@@ -2697,9 +2714,25 @@ build_qcow2 = false
 luks_e2e = false
 
 [[variants.wolffish.flavors]]
+id = "cosmic"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "xfce"
+stage = 2
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -2717,7 +2750,7 @@ codename = "Makaira nigricans"
 branding = { accent = "#1793D1", gnome_accent = "blue", base = "Arch Linux", homage = "Arch blue", plymouth = "rocket" }
 upstream_track = "rolling"
 description = "Based on Arch Linux (rolling)"
-base_image = "docker.io/archlinux/archlinux:latest@sha256:4006da67b1e8c79dae3229417f6e8a97395b79f518b14a70cf819abc4a2025e1"
+base_image = "docker.io/archlinux/archlinux:latest@sha256:673b45ad77bdadd4e6a628fcfb023f079a4c54ea03b9fbcad59f461f7a3771a2"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["arch", "archlinux"]
 # arm64 legs use ghcr.io/tuna-os/archlinuxarm instead (docker.io/archlinux
@@ -3073,7 +3106,7 @@ codename = "Platichthys flesus"
 branding = { accent = "#A80030", gnome_accent = "red", base = "Debian Sid", homage = "Debian's darker red", plymouth = "radioactive" }
 upstream_track = "rolling"
 description = "Based on Debian Sid (unstable, rolling)"
-base_image = "docker.io/library/debian:sid@sha256:e276677157e13bc51ea5b8651f54ad28883f503cc37b3e3af2c4b6cc2f4efe7b"
+base_image = "docker.io/library/debian:sid@sha256:06889db0e48042b40d026b4505858812e4cb29f5cf7822189bb5be6522b4bee0"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["debian"]
 platforms = ["linux/amd64"]
@@ -3391,6 +3424,93 @@ name = "cachyos-extra"
 url = "https://mirror.cachyos.org/repo/$arch/cachyos-extra"
 
 # COSMIC Desktop Manifest
+[desktops.cosmic-wolfi]
+# wolffish (Wolfi, tunaOS#5345, #5354). The same shape as cosmic-arch: Wolfi's
+# cosmic-greeter recipe ships cosmic-greeter.service (greetd with
+# /etc/greetd/cosmic-greeter.toml), while the plain greetd.service runs the
+# stock agreety config, so "greetd" would boot to a text login (tunaOS#4537 on
+# Arch). PAM: /etc/pam.d/cosmic-greeter and greetd include Wolfi's base-*
+# stacks (tunaos-packages wolfi/recipes); sysusers create the greeter users.
+display_manager = "cosmic-greeter"
+versionlock = []
+after_install = [
+  "tuna-flatpak-remote",
+  "flatpak-preinstall",
+  "cosmic-dock",
+]
+
+[desktops.cosmic-wolfi.packages]
+
+[desktops.cosmic-wolfi.packages.apk]
+# Resolves in the pinned wolfi-base against the pinned wolfi-packages digest:
+# `apk add --simulate` installs 528 packages (2026-12-05). The COSMIC recipes
+# are tuna-os/tunaos-packages #1130, #1132, #1133, #1135 and #1136.
+required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "cosmic-session",
+  "cosmic-comp",
+  # The display manager. Its cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
+  "cosmic-greeter",
+  "greetd",
+  "cosmic-panel",
+  "cosmic-app-library",
+  "cosmic-applets",
+  "cosmic-bg",
+  "cosmic-files",
+  "cosmic-idle",
+  "cosmic-launcher",
+  "cosmic-notifications",
+  "cosmic-osd",
+  "cosmic-randr",
+  "cosmic-screenshot",
+  "cosmic-settings",
+  "cosmic-settings-daemon",
+  "cosmic-term",
+  "cosmic-edit",
+  "cosmic-store",
+  "cosmic-workspaces",
+  "cosmic-icons",
+  "pop-cursor-theme",
+  "cosmic-wallpapers",
+  "xdg-desktop-portal-cosmic",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gtk",
+  "xwayland",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "mesa-vulkan-swrast",
+  "pipewire",
+  "wireplumber",
+  "networkmanager",
+  "networkmanager-wifi",
+  "flatpak",
+  "polkit",
+  "dbus",
+  "wl-clipboard",
+  "xdg-user-dirs",
+  "power-profiles-daemon",
+  "upower",
+  "accountsservice",
+  "geoclue",
+  # Codec baseline of verify-desktop-experience.sh (as the gnome and tuna apk lists).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "adwaita-icon-theme",
+  "plymouth",
+]
+
 [desktops.cosmic]
 display_manager = "greetd"
 after_inline = [
@@ -5071,6 +5191,8 @@ required = [
 # seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
 # the main package), and gst-plugins-good is gst-plugins-good-1.28.
 required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
   "tuna-desktop",
   "gdm",
   # No installer creates an account: GDM's GNOME Initial Setup does.
@@ -5627,7 +5749,7 @@ required = [
 
 [[desktops.tuna.packages.zypper.repos]]
 name = "tunaos-opensuse"
-baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
+baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
 
 # XFCE Desktop Manifest — Arch Linux / CachyOS
 #
@@ -5988,6 +6110,77 @@ packages = [
   "greetd-selinux",
 ]
 options = "--nobest --allowerasing"
+
+[desktops.xfce.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5352). Wolfi's own index plus the XFCE
+# recipes in tuna-os/tunaos-packages wolfi/recipes. Wayland only, as on EL10:
+# xfwl4 is the compositor (it pulls xfwm4 for the theme data it will not start
+# without), greetd runs gtkgreet under cage, and the session starts through
+# xfce-wayland-session on the user bus. Not packaged for Wolfi: mousepad,
+# xfce4-clipman-plugin.
+display_manager = "greetd"
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "xfwl4",
+  "xfce4-session",
+  "xfce4-panel",
+  "xfce4-settings",
+  "xfdesktop",
+  "thunar",
+  "tumbler",
+  "xfce4-terminal",
+  "xfce4-appfinder",
+  "xfce4-notifyd",
+  "xfce4-power-manager",
+  "xfce4-screenshooter",
+  "xfce4-whiskermenu-plugin",
+  "ristretto",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gvfs",
+  "gnome-keyring",
+  "xwayland",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
 
 [desktops.xfce.packages.apt]
 required = [
@@ -6755,6 +6948,17 @@ reason = "BuildStream sibling image built in tuna-os/brussels; composefs with ke
 secure_boot = "tunaos-key"
 secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
 
+# Not promoted: tuna-os/ohio runs this cell from its own workflow. Its user
+# media is this installer image on ghcr.io, not an R2 upload.
+[[installer_medium.cells]]
+cell = "ohio:tuna"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+reason = "BuildStream sibling image built in tuna-os/ohio; composefs with kernel 7.3.7, older than the btrfs fs-verity fix"
+secure_boot = "tunaos-key"
+secure_boot_reason = "BuildStream image built without secure_boot_signing: gnome-build-meta's systemd-boot carries a public test key, so tunaOS CI signs (tunaOS#4955)"
+
 # Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
 # repository (snapper/). The image carries the live payload itself
 # (fishermand, gnome-setup built on Ubuntu 26.04, the tunaos.live units, the
@@ -6871,7 +7075,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "6ef9720ad8314423a06144fdf86019ee54b05f522f5fc87633f7090a83a9c691"
+target_observation_sha256 = "8f79d94ff01016ac6feae81e83d2001ce20a2f0661351c32b957a25e59c1273d"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
