@@ -41,8 +41,8 @@ waits for no other install step. Each hook in
 
 - `hooks/post.d/30-medium-composefs-verity` enables fs-verity on every
   object of the installed `composefs/objects` and rewrites `composefs=?` to
-  the strict `composefs=` in the ESP loader entries. Roots without a
-  composefs repository are skipped. Tested only by dry run on a fake tree.
+  the strict `composefs=` in the ESP loader entries. The hook skips
+  roots without a composefs repository. Tested only by dry run on a fake tree.
 
 Not yet done, and not tested on a VM:
 
