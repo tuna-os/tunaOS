@@ -4938,6 +4938,10 @@ required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
   "at-spi2-core",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it Orca cannot load Atspi
+  # (wolffish:xfce, image-installer run 48306436044).
+  "gobject-introspection-dev",
   "niri",
   "dms",
   "quickshell",
