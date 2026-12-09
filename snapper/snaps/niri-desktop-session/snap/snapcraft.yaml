@@ -81,6 +81,10 @@ layout:
     # xkb-data ships /usr/share/X11/xkb as a symbolic link, which is no
     # bind source (snap pack, run 48213190637); bind the real directory.
     bind: $SNAP/usr/share/xkeyboard-config-2
+  # waybar is GTK 3: its icons load through glycin, as in
+  # xfce-desktop-session (run 48401106450).
+  /usr/libexec/glycin-loaders:
+    bind: $SNAP/usr/libexec/glycin-loaders
 
 apps:
   niri-desktop-session:
@@ -171,7 +175,19 @@ parts:
 
   tools:
     plugin: nil
+    build-packages:
+      - libglib2.0-bin
+      - shared-mime-info
+    override-prime: |
+      craftctl default
+      if [ -d usr/share/glib-2.0/schemas ]; then
+        glib-compile-schemas usr/share/glib-2.0/schemas
+      fi
+      update-mime-database usr/share/mime
     stage-packages:
+      - glycin-loaders
+      - bubblewrap
+      - shared-mime-info
       - waybar
       - fuzzel
       - foot

@@ -656,11 +656,11 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The snap and the image build (run 48222990351). Boot gate: unproven. |
-| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The snap and the image build (run 48222990351). Boot gate: unproven. |
-| COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | The snap and the image build (run 48222990351). Boot gate: unproven. |
-| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | The snap and the image build (run 48222990351). Boot gate: unproven. |
-| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | The snap and the image build (run 48222990351). Boot gate: unproven. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The session starts (run 48401106450), and the panel then stopped: GTK 3 found no image loader. Boot gate: unproven. |
+| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The session starts (run 48401106450), but niri skips software EGL renderers, so a runner without a GPU shows no display. The gate checks the compositor process, as the Icefish job without a GPU does. Display: unproven. |
+| COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (run 48401106450). |
+| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (run 48401106450). |
+| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | Proven: the boot gate, the lifecycle test and the live boot pass (run 48401106450). |
 | GNOME, KDE | upstream release assets | Upstream recipes | Built by upstream CI. Not built by TunaOS yet. |
 
 Limits of the first in-house snaps:
