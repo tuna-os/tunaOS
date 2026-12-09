@@ -251,7 +251,7 @@ therefore came after the workflow merged.
 
 ## Publish, signing, MAC and installer analogue
 
-Status: publish and signing are built. The MAC record, the kept-image wizard
+Status: the publish workflow and the image signature are built. The MAC record, the kept-image wizard
 and update with rollback are not. Issue
 [#5130](https://github.com/tuna-os/tunaOS/issues/5130). The sibling standard says each sibling meets
 the same gates as the matrix desktops (see
@@ -274,7 +274,7 @@ variant is still open (stage 3).
 
 ### Signature scheme for a disk image
 
-Built as `ubuntu-core-desktop-publish.yml`. The owner chose option C, so the
+Built as `ubuntu-core-desktop-publish.yml`. Option C was the choice of the owner. The
 image is an OCI artifact and has a manifest digest. That makes the scheme
 simpler than the `sign-blob` plan this section first proposed:
 
@@ -284,7 +284,7 @@ simpler than the `sign-blob` plan this section first proposed:
 2. The same job runs `cosign verify` on the digest before it ends.
 3. `manifest.txt` is a layer of the signed artifact, so the signature binds the
    upstream commit and every snap hash.
-4. The run that is published must be a `main` dispatch of the build workflow
+4. The run that you publish must be a `main` dispatch of the build workflow
    whose boot gate step passed.
 
 A user verifies with:
