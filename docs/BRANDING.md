@@ -22,6 +22,33 @@ its `[[sibling_images]]` record. `variant_branding()` reads that row as it
 reads the row of a variant. `snapper/branding.py` then writes the session
 settings of Snapper from it.
 
+### BuildStream siblings
+
+Tromso, Brussels, Ohio and Athens build in their own repositories. Each
+`[[sibling_images]]` record has a `branding` row. Each repository pins a commit
+of this repository and runs `scripts/branding/render-sibling-branding.py` at
+that commit. The script writes these files from the record, `[project]` and
+`[defaults.branding]`:
+
+| output | content |
+|---|---|
+| `os-release` | `NAME`, `PRETTY_NAME`, `ID`, `VARIANT`, the URLs, `LOGO`, `ANSI_COLOR`, `CPE_NAME`, `DEFAULT_HOSTNAME` |
+| `branding.env` | the same values for the build and ISO scripts |
+| `rootfs/` | fastfetch, `/etc/issue`, the logo, `plymouthd.defaults` and the runtime check |
+
+The repository adds the technical keys of os-release, such as `ID_LIKE` and
+`VERSION_ID`. The name is the record `id` with a capital letter. The splash
+is `branding.plymouth`. The script copies a theme from `system_files` when
+one has that name. Otherwise the image must build the theme itself.
+
+The output names no commit. Thus a new pin gives the same bytes, unless the
+config changed. Each repository checks in the output, and its CI fails on a
+difference. A change of the brand thus needs a render in each repository.
+
+`verify-sibling-branding.sh` runs on each boot of the image. It compares the
+booted system with the rendered values. It prints a `TUNAOS_BRANDING_OK` or
+`TUNAOS_BRANDING_FAIL` line, and the boot gates of the repository read it.
+
 ## The three layers
 
 The brand lands partly, and the part that lands fools a spot check. We wrote
