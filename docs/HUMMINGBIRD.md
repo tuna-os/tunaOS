@@ -178,6 +178,9 @@ The operation also names
 `libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
 `libavcodec-free`, and `ffmpeg` cannot start without it.
 
+The same transaction excludes the `tunaos-hummingbird` `libjxl` build (0.11.2). utah's
+`libavcodec-free` needs `libjxl.so.0.12`, and dnf cannot install both builds.
+
 The cosmic section sets
 `display_manager = "cosmic-greeter"`. Plain `greetd` keeps its own
 `config.toml`, which starts the `agreety` text prompt.
