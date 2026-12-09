@@ -171,6 +171,34 @@ for dm in gdm sddm display-manager; do
 done
 [ -f /usr/share/snapper/connections.txt ] && wc -l /usr/share/snapper/connections.txt
 
+# ── In-house session ─────────────────────────────────────────────────────────
+# A desktop with an in-house session snap (snapper/snaps/) names it in
+# /usr/share/snapper/session: "<snap command> <session type>" for the base's
+# core-desktop-session-wrapper.sh. The base's /usr/bin/gnome-session shim
+# sends every non-GDM login to that wrapper with the GNOME session's
+# arguments; it gets this desktop's instead. The session file is the one GDM
+# lists, and the GNOME entry goes, as upstream build.sh removes it for KDE:
+# one desktop per image.
+if [ -f /usr/share/snapper/session ]; then
+	read -r session_cmd session_type </usr/share/snapper/session
+	session_name="${session_cmd%%.*}"
+	grep -q 'core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME' /usr/bin/gnome-session
+	sed -i "s|core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME|core-desktop-session-wrapper.sh ${session_cmd} ${session_type}|" /usr/bin/gnome-session
+	cat /usr/bin/gnome-session
+	rm -f /usr/share/wayland-sessions/ubuntu.desktop /usr/share/wayland-sessions/ubuntu-desktop-session.desktop \
+		/usr/share/wayland-sessions/plasma-desktop-session.desktop
+	cat >"/usr/share/wayland-sessions/${session_name}.desktop" <<EOF
+[Desktop Entry]
+Name=${session_type} (confined)
+Comment=This session logs you into ${session_type}
+Exec=core-desktop-session-wrapper.sh ${session_cmd} ${session_type}
+TryExec=/snap/bin/${session_cmd}
+Type=Application
+DesktopNames=${session_type}
+EOF
+	ls -la /usr/share/wayland-sessions
+fi
+
 # ── KDE accent ───────────────────────────────────────────────────────────────
 # Plasma reads /etc/xdg/kdeglobals through XDG_CONFIG_DIRS; the accent comes
 # from the config (snapper/branding.py).

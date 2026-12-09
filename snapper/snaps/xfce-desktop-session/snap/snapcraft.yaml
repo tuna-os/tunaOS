@@ -1,0 +1,156 @@
+# xfce-desktop-session: the Xfce session of Snapper (issue #5428), built in
+# CI by snapper/ci.sh `snaps` and seeded into the image as a local
+# snap. It is never uploaded to the Snap Store.
+#
+# Sources
+# - Shape: canonical/ubuntu-desktop-session-snap, branch desktop/26 at
+#   857278d (the session snap of the GNOME image): one session app that the
+#   base's core-desktop-session-wrapper.sh starts, base core26, the session
+#   environment in this file and a launcher script.
+# - Payload: the Ubuntu 26.04 (resolute) archive, by stage-packages: Xfce
+#   4.20 (xfce4-session 4.20.4-1, xfce4-panel 4.20.7-1, xfdesktop4
+#   4.20.1-1ubuntu2, xfce4-settings 4.20.1-1ubuntu2, xfconf 4.20.0-1build1,
+#   thunar 4.20.7-1) and labwc 0.9.3-1, the versions apt-cache reported on
+#   2026-12-09.
+# - Session start: run-session.sh does what `startxfce4 --wayland`
+#   (xfce4-session 4.20.4) does: labwc with Xfce's labwc configuration,
+#   running xfce4-session.
+#
+# Changes from the GNOME session snap, and why
+# - No gnome-desktop-runtime content snap: the payload comes from the
+#   archive.
+# - labwc is the compositor: Xfce 4.20 runs on Wayland under labwc
+#   (startxfce4 --wayland). The image is Wayland only.
+# - The session runs on a private session bus (dbus-run-session with this
+#   snap's service directories). The host user bus cannot activate the
+#   Xfce services in this snap, such as xfconfd.
+# - confinement: devmode. The interface set for a strict Xfce session is
+#   not written yet (follow-up issue named in docs/UBUNTU-CORE-DESKTOP.md);
+#   the GNOME snap needed about 60 apps with their own plugs for it.
+name: xfce-desktop-session
+version: "4.20"
+summary: Xfce session for Snapper (Ubuntu Core Desktop snaps as a bootc image)
+description: |
+  The Xfce 4.20 desktop on Wayland (labwc) as one session snap, for the
+  Snapper image. The display manager starts it through the
+  base's core-desktop-session-wrapper.sh.
+grade: devel
+confinement: devmode
+base: core26
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+
+environment:
+  HOME: $SNAP_REAL_HOME
+  XDG_CACHE_HOME: $SNAP_USER_COMMON/.cache
+  XDG_CONFIG_HOME: $SNAP_USER_COMMON/.config
+  XDG_DATA_HOME: $SNAP_USER_COMMON/.local/share
+  XDG_STATE_HOME: $SNAP_USER_COMMON/.local/state
+  PATH: "$SNAP/usr/bin:$SNAP/usr/sbin:$SNAP/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  LD_LIBRARY_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/xfce4:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pulseaudio:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/lib"
+  XDG_DATA_DIRS: "$SNAP/usr/share:/usr/share"
+  XDG_CONFIG_DIRS: "$SNAP/etc/xdg"
+  GSETTINGS_SCHEMA_DIR: "$SNAP/usr/share/glib-2.0/schemas"
+  GIO_MODULE_DIR: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gio/modules"
+  GTK_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gtk-3.0"
+  GTK_EXE_PREFIX: "$SNAP/usr"
+  GTK_DATA_PREFIX: "$SNAP/usr"
+  LIBGL_DRIVERS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri"
+  GBM_BACKENDS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gbm"
+  __EGL_VENDOR_LIBRARY_DIRS: "$SNAP/usr/share/glvnd/egl_vendor.d"
+  XKB_CONFIG_ROOT: "$SNAP/usr/share/X11/xkb"
+  XCURSOR_PATH: "$SNAP/usr/share/icons:$SNAP/usr/share/pixmaps"
+  LIBINPUT_QUIRKS_DIR: "$SNAP/usr/share/libinput"
+  # The seat comes from logind (GDM opened the session); a QEMU display
+  # without 3D needs the software renderer.
+  LIBSEAT_BACKEND: logind
+  WLR_RENDERER_ALLOW_SOFTWARE: "1"
+
+# Paths compiled into the binaries, which the core26 base does not carry.
+layout:
+  /usr/share/xfce4:
+    bind: $SNAP/usr/share/xfce4
+  /usr/share/fonts:
+    bind: $SNAP/usr/share/fonts
+  /etc/fonts:
+    bind: $SNAP/etc/fonts
+  /usr/share/X11/xkb:
+    bind: $SNAP/usr/share/X11/xkb
+  /usr/bin/Xwayland:
+    bind-file: $SNAP/usr/bin/Xwayland
+  /usr/bin/xkbcomp:
+    bind-file: $SNAP/usr/bin/xkbcomp
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/xfce4:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/xfce4
+
+apps:
+  xfce-desktop-session:
+    command: usr/libexec/xfce-desktop-session/run-session.sh
+    plugs:
+      - desktop
+      - desktop-legacy
+      - opengl
+      - hardware-observe
+      - login-session-control
+      - network
+      - home
+      - audio-playback
+    slots:
+      - wayland
+      - x11
+
+parts:
+  launcher:
+    plugin: dump
+    source: scripts/
+    organize:
+      run-session.sh: usr/libexec/xfce-desktop-session/run-session.sh
+      session.conf: usr/share/xfce-desktop-session/session.conf
+
+  xfce:
+    plugin: nil
+    build-packages:
+      - libglib2.0-bin
+    stage-packages:
+      # The session, from the archive
+      - labwc
+      - xfce4-session
+      - xfce4-panel
+      - xfdesktop4
+      - xfce4-settings
+      - xfconf
+      - xfce4-notifyd
+      - xfce4-appfinder
+      - thunar
+      - xfce4-terminal
+      # Its private session bus
+      - dbus-bin
+      - dbus-daemon
+      # Rendering and input (Mesa, the seat, keymaps)
+      - libgl1-mesa-dri
+      - libegl-mesa0
+      - libegl1
+      - libgles2
+      - libgbm1
+      - libseat1
+      - libinput-bin
+      - xkb-data
+      - xwayland
+      - x11-xkb-utils
+      # Look, fonts and icons
+      - greybird-gtk-theme
+      - elementary-xfce-icon-theme
+      - adwaita-icon-theme
+      - hicolor-icon-theme
+      - fonts-dejavu-core
+      - fontconfig-config
+      - librsvg2-common
+      - libgdk-pixbuf2.0-bin
+      - shared-mime-info
+      - libglib2.0-bin
+      - xdg-user-dirs
+    override-prime: |
+      craftctl default
+      glib-compile-schemas usr/share/glib-2.0/schemas

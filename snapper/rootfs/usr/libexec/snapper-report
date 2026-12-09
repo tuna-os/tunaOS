@@ -44,8 +44,11 @@ for u in gdm sddm; do systemctl status "$u" --no-pager -n 12 2>/dev/null | head 
 echo "--- sessions"
 loginctl list-sessions --no-legend 2>&1
 echo "--- session processes"
-ps -eo pid,user,args | grep -E 'gnome-shell|gdm|Xwayland|plasmashell|kwin_wayland|sddm|ubuntu-desktop-session|core-desktop-session' | grep -v grep | cut -c1-200 | head -20
-if ps -eo user,args | grep -E '^gate .*(gnome-shell|plasmashell)' | grep -qv grep; then
+ps -eo pid,user,args | grep -E 'gnome-shell|gdm|Xwayland|plasmashell|kwin_wayland|sddm|labwc|xfce4-|-desktop-session|core-desktop-session' | grep -v grep | cut -c1-200 | head -20
+# The process of this image's desktop only (snapper/ci.sh SESSION_PROCESS):
+# another desktop's shell must not pass the gate.
+proc="$(cat /usr/share/snapper/session-process 2>/dev/null || true)"
+if [ -n "$proc" ] && ps -eo user,args | grep -E "^gate .*${proc}" | grep -qv grep; then
 	echo "SNAPPER-SESSION-UP gate"
 fi
 echo "--- snap service errors"

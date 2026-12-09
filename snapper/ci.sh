@@ -5,6 +5,7 @@
 # user with sudo. docs/UBUNTU-CORE-DESKTOP.md has the design.
 #
 #   fetch    download the snaps (desktop-26-latest assets + pc-kernel)
+#   snaps    pack this desktop's in-house session snaps (snapper/snaps/)
 #   build    VARIANT=gate|release: patch base + gadget with upstream build.sh,
 #            unpack base and kernel, seed snapd classic-style, podman build,
 #            bootc lint. gate adds the autologin test account and the serial
@@ -44,31 +45,53 @@ UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow
 # The snap inputs and build.sh arguments of each desktop, as in
 # .github/workflows/ubuntu-core-desktop-image.yml (upstream build-image.yaml
 # and build-image-kde.yaml).
+#   LOCAL_SNAPS      in-house session snaps: snapper/snaps/<name>, built by
+#                    the `snaps` stage and seeded as local snaps
+#   SESSION          "<snap command> <session type>" for the base's
+#                    core-desktop-session-wrapper.sh; empty keeps the
+#                    session that upstream build.sh wires
+#   SESSION_PROCESS  the process of the logged-in user that proves the
+#                    session started (the boot and live gates)
+gnome_specs() {
+	SPECS=(
+		canonical/pc-amd64-gadget-desktop:pc-desktop.snap
+		canonical/ubuntu-core-desktop-snapd:snapd.snap
+		canonical/ubuntu-desktop-session-snap:ubuntu-desktop-session.snap
+		canonical/gnome-desktop-runtime:gnome-desktop-runtime.snap
+		canonical/pipewire-snap:pipewire.snap
+		canonical/accountsservice-snap:accountsservice.snap
+		canonical/provd-snap:provd.snap
+		canonical/fprintd-snap:fprintd.snap
+		canonical/boltd-snap:bolt.snap
+		canonical/geoclue-snap:geoclue.snap
+		canonical/ubuntu-desktop-a11y:ubuntu-desktop-a11y.snap
+		chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
+	)
+	ARGS=(--desktop gnome --model-account-key ci/account-key.assert
+		--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
+		--snapd-snap snaps/snapd.snap
+		--snap snaps/accountsservice.snap --snap snaps/provd.snap --snap snaps/fprintd.snap
+		--snap snaps/bolt.snap --snap snaps/geoclue.snap --snap snaps/ubuntu-desktop-a11y.snap
+		--snap snaps/ubuntu-desktop-session.snap --snap snaps/gnome-desktop-runtime.snap
+		--snap snaps/pipewire.snap --snap snaps/ubuntu-desktop-init.snap
+		--model ci/ubuntu-core-desktop-26-amd64-dangerous.model)
+}
+
 desktop_specs() {
+	LOCAL_SNAPS=()
+	SESSION=""
 	case "$DESKTOP" in
 	gnome)
-		SPECS=(
-			canonical/pc-amd64-gadget-desktop:pc-desktop.snap
-			canonical/ubuntu-core-desktop-snapd:snapd.snap
-			canonical/ubuntu-desktop-session-snap:ubuntu-desktop-session.snap
-			canonical/gnome-desktop-runtime:gnome-desktop-runtime.snap
-			canonical/pipewire-snap:pipewire.snap
-			canonical/accountsservice-snap:accountsservice.snap
-			canonical/provd-snap:provd.snap
-			canonical/fprintd-snap:fprintd.snap
-			canonical/boltd-snap:bolt.snap
-			canonical/geoclue-snap:geoclue.snap
-			canonical/ubuntu-desktop-a11y:ubuntu-desktop-a11y.snap
-			chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
-		)
-		ARGS=(--desktop gnome --model-account-key ci/account-key.assert
-			--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
-			--snapd-snap snaps/snapd.snap
-			--snap snaps/accountsservice.snap --snap snaps/provd.snap --snap snaps/fprintd.snap
-			--snap snaps/bolt.snap --snap snaps/geoclue.snap --snap snaps/ubuntu-desktop-a11y.snap
-			--snap snaps/ubuntu-desktop-session.snap --snap snaps/gnome-desktop-runtime.snap
-			--snap snaps/pipewire.snap --snap snaps/ubuntu-desktop-init.snap
-			--model ci/ubuntu-core-desktop-26-amd64-dangerous.model)
+		gnome_specs
+		SESSION_PROCESS=gnome-shell
+		;;
+	# Xfce: the GNOME snap set gives GDM, the greeter and the first-boot
+	# wizard; the session is the in-house xfce-desktop-session snap.
+	xfce)
+		gnome_specs
+		LOCAL_SNAPS=(xfce-desktop-session)
+		SESSION="xfce-desktop-session XFCE"
+		SESSION_PROCESS=xfce4-panel
 		;;
 	kde)
 		SPECS=(
@@ -87,9 +110,10 @@ desktop_specs() {
 			--kde-session-snap snaps/plasma-desktop-session.snap
 			--kde-plasma-snap snaps/plasma-core-desktop.snap
 			--model ci/ubuntu-core-desktop-kde-26-amd64-dangerous.model)
+		SESSION_PROCESS=plasmashell
 		;;
 	*)
-		echo "DESKTOP must be gnome or kde" >&2
+		echo "DESKTOP must be gnome, kde or xfce" >&2
 		exit 1
 		;;
 	esac
@@ -117,6 +141,39 @@ fetch() {
 	for s in *.snap; do
 		printf '%s %s %s\n' "$s" "$(unsquashfs -cat "$s" meta/snap.yaml 2>/dev/null | sed -n 's/^version: //p' | head -1)" "$(sha256sum "$s" | cut -c1-16)"
 	done | tee -a "$EV/facts.txt"
+}
+
+# The in-house session snaps of this desktop (LOCAL_SNAPS), packed from
+# snapper/snaps/<name> with snapcraft on the runner itself: the hosted
+# runner is Ubuntu 26.04, the release of the core26 base, so
+# --destructive-mode needs no LXD or Multipass. Each snap is seeded as a
+# local snap; none goes to the Snap Store.
+LOCAL="$W/local-snaps"
+snaps() {
+	desktop_specs
+	if [ ${#LOCAL_SNAPS[@]} -eq 0 ]; then
+		echo "no in-house snaps for ${DESKTOP}"
+		return 0
+	fi
+	command -v snapcraft >/dev/null || sudo snap install snapcraft --classic
+	snapcraft --version | tee -a "$EV/facts.txt"
+	mkdir -p "$LOCAL"
+	local name src
+	for name in "${LOCAL_SNAPS[@]}"; do
+		log "snapcraft pack ${name}"
+		# A copy, so the parts/stage/prime trees stay out of the checkout.
+		src="$W/snapcraft-${name}"
+		sudo rm -rf "$src"
+		cp -a "$HERE/snaps/${name}" "$src"
+		(cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "$LOCAL/${name}.snap") 2>&1 |
+			tee "$EV/snapcraft-${name}.log"
+		[ -f "$LOCAL/${name}.snap" ]
+		sudo chown "$(id -u):$(id -g)" "$LOCAL/${name}.snap"
+		printf 'in-house %s %s %s\n' "${name}.snap" \
+			"$(unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
+			"$(sha256sum "$LOCAL/${name}.snap" | cut -c1-16)" | tee -a "$EV/facts.txt"
+		unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml >"$EV/snap-${name}.yaml"
+	done
 }
 
 # Upstream build.sh patches the base (session wrapper, GDM/SDDM glue, the
@@ -338,6 +395,21 @@ PY
 		esac
 		i=$((i + 1))
 	done
+	# The in-house snaps (`snaps` stage): local and unasserted already.
+	local name
+	for name in "${LOCAL_SNAPS[@]}"; do
+		[ -f "$LOCAL/${name}.snap" ] || {
+			echo "::error::in-house snap ${name} is not built (run: snapper/ci.sh snaps)" >&2
+			exit 1
+		}
+		snaps+=(--snap "$LOCAL/${name}.snap")
+	done
+	# The session the base's wrapper starts, and the process the gates wait
+	# for (snapper/bootcify.sh and snapper-report read these).
+	printf '%s\n' "$SESSION_PROCESS" | sudo tee "$o/usr/share/snapper/session-process" >/dev/null
+	if [ -n "$SESSION" ]; then
+		printf '%s\n' "$SESSION" | sudo tee "$o/usr/share/snapper/session" >/dev/null
+	fi
 	snap known --remote model series=16 brand-id=generic model=generic-classic >"$W/generic-classic.model"
 	# prepare-image wants local snaps' prerequisites named: retry, adding
 	# each missing base or content provider from the store
@@ -527,8 +599,8 @@ boot() {
 	grep -a -E 'Linux version|bootc-root-setup|FAILED|DEPEND|emergency|SNAPPER-SESSION-UP|SNAPPER-REPORT-BEGIN' "$EV/serial.log" | cut -c1-240 | head -80 || true
 	log "serial: last report"
 	awk '/SNAPPER-REPORT-BEGIN/{buf=""} {buf=buf $0 "\n"} /SNAPPER-REPORT-END/{last=buf} END{printf "%s", last}' "$EV/serial.log" | tee "$EV/last-report.txt"
-	# The gate: a session process of the gate user (gnome-shell or
-	# plasmashell), reported by snapper-report on the serial console.
+	# The gate: the session process of the gate user (SESSION_PROCESS of
+	# the desktop), reported by snapper-report on the serial console.
 	if ! grep -a -q SNAPPER-SESSION-UP "$EV/serial.log"; then
 		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
 		exit 1
@@ -734,8 +806,9 @@ live() {
 		;;
 	esac
 	local i session=""
+	desktop_specs
 	for i in $(seq 1 100); do
-		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
+		session="$(sshg "ps -eo user:20,args | grep -E '^liveuser +.*${SESSION_PROCESS}' | grep -v grep | head -1" 2>/dev/null || true)"
 		[ -n "$session" ] && break
 		sleep 15
 	done

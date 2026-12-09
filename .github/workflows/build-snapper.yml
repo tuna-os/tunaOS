@@ -1,9 +1,11 @@
 name: Build Snapper
 
 # Snapper (epic #5317): the Ubuntu Core Desktop snaps as a bootc
-# composefs image, one tag per desktop: ghcr.io/<owner>/snapper:gnome and
-# :kde. The stages are in snapper/ci.sh; docs/UBUNTU-CORE-DESKTOP.md has the
-# design.
+# composefs image, one tag per desktop: ghcr.io/<owner>/snapper:gnome, :kde
+# and :xfce. Session snaps that no upstream builds (Xfce) are packed here
+# from snapper/snaps/ and seeded as local snaps; nothing goes to the Snap
+# Store. The stages are in snapper/ci.sh; docs/UBUNTU-CORE-DESKTOP.md has
+# the design.
 #
 # Every run builds a throwaway gate image (autologin test account), installs
 # it with `bootc install to-disk --composefs-backend`, boots it under QEMU and
@@ -28,7 +30,7 @@ on:
         required: true
         default: all
         type: choice
-        options: [all, gnome, kde]
+        options: [all, gnome, kde, xfce]
 
 permissions:
   contents: read
@@ -53,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        desktop: [gnome, kde]
+        desktop: [gnome, kde, xfce]
     env:
       DESKTOP: ${{ matrix.desktop }}
     steps:
@@ -71,6 +73,9 @@ jobs:
 
       - name: Install tools
         run: snapper/runner-setup.sh
+
+      - name: Build the in-house session snaps
+        run: snapper/ci.sh snaps
 
       - name: Fetch snaps
         env:
@@ -136,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        desktop: ${{ fromJSON((inputs.desktop == 'gnome' && '["gnome"]') || (inputs.desktop == 'kde' && '["kde"]') || '["gnome","kde"]') }}
+        desktop: ${{ fromJSON((inputs.desktop == 'gnome' && '["gnome"]') || (inputs.desktop == 'kde' && '["kde"]') || (inputs.desktop == 'xfce' && '["xfce"]') || '["gnome","kde","xfce"]') }}
     env:
       DESKTOP: ${{ matrix.desktop }}
       GH_TOKEN: ${{ github.token }}
@@ -157,6 +162,9 @@ jobs:
 
       - name: Install tools
         run: snapper/runner-setup.sh
+
+      - name: Build the in-house session snaps
+        run: snapper/ci.sh snaps
 
       - name: Fetch snaps
         run: snapper/ci.sh fetch
