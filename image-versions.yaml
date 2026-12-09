@@ -119,7 +119,7 @@ downloads:
   # reports a mismatch, and `spektacular migrate` upgrades the project files.
   spektacular: "v0.20.0"
   # renovate: datasource=github-releases depName=twpayne/chezmoi
-  chezmoi: "v2.74.2"
+  chezmoi: "v2.75.0"
   chezmoi_sha256:
     amd64: "0493cbc4872a6dfdf4418b5a9b7d72fd8d863459740f64625374e5fce6d5081f"
     arm64: "32d4b8c2191d7f48e785f4709ecfa1c3f808225f13ca487cdb31b7d81d50d29b"
