@@ -34,7 +34,7 @@ that commit. The script writes these files from the record, `[project]` and
 |---|---|
 | `os-release` | `NAME`, `PRETTY_NAME`, `ID`, `VARIANT`, the URLs, `LOGO`, `ANSI_COLOR`, `CPE_NAME`, `DEFAULT_HOSTNAME` |
 | `branding.env` | the same values for the build and ISO scripts |
-| `rootfs/` | fastfetch, `/etc/issue`, the logo, `plymouthd.defaults` and the runtime check |
+| `rootfs/` | fastfetch, `/etc/issue`, the logo, `identity.env`, `plymouthd.defaults`, the GNOME accent or KDE About page, and the runtime check |
 
 The repository adds the technical keys of os-release, such as `ID_LIKE` and
 `VERSION_ID`. The name is the record `name`, or else the `id` with a capital letter. The splash

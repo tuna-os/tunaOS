@@ -106,6 +106,12 @@ def test_the_rendered_files_follow_the_config(tmp_path, sibling):
     )
     assert f"built on {branding['base']}" in (rootfs / "etc/issue").read_text()
     assert (rootfs / f"usr/share/pixmaps/{project['id']}.svg").is_file()
+    identity = (rootfs / f"usr/share/{project['id']}/identity.env").read_text()
+    assert f"TUNAOS_ACCENT='{branding['accent']}'" in identity
+    accent = list((rootfs / "usr/share/glib-2.0/schemas").glob("*accent.gschema.override"))
+    assert bool(accent) == (record["desktops"][0] in ("GNOME", "Tuna"))
+    if accent:
+        assert f"accent-color='{branding['gnome_accent']}'" in accent[0].read_text()
     about = rootfs / "etc/xdg/kcm-about-distrorc"
     assert about.is_file() == (record["desktops"][0] == "KDE")
     if about.is_file():
@@ -247,3 +253,12 @@ def test_a_sibling_name_is_validated():
     config["sibling_images"][0]["name"] = 'Bad"Name'
     with pytest.raises(config_lib.ConfigError, match="name"):
         config_lib.validate(config)
+
+
+def test_a_flavor_may_name_itself_in_variant(tmp_path):
+    """Ohio's NVIDIA build sets VARIANT="NVIDIA"; the brand keys still match."""
+    sibling = BUILDSTREAM[0]["id"]
+    root, stubs, _ = booted(tmp_path, sibling)
+    osr = root / "usr/lib/os-release"
+    osr.write_text(osr.read_text().replace('VARIANT="', 'VARIANT="NVIDIA ', 1))
+    assert check(root, stubs).returncode == 0

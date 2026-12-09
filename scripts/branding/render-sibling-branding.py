@@ -241,6 +241,33 @@ def render(root: Path, config_path: Path, sibling_id: str, out: Path) -> dict[st
         "alias neofetch fastfetch\nalias neowofetch fastfetch\n",
     )
 
+    # The identity file the variants' desktop scripts and checks read, in the
+    # format 90-image-info.sh writes it.
+    write(
+        rootfs / f"usr/share/{pid}/identity.env",
+        f"# Generated from tunaos.toml ([[sibling_images]] {sibling_id}). Do not edit.\n"
+        + "".join(
+            f"{key}={shlex.quote(value)}\n"
+            for key, value in (
+                ("TUNAOS_VARIANT", sibling_id),
+                ("TUNAOS_ACCENT", branding["accent"]),
+                ("TUNAOS_ACCENT_RGB", rgb),
+                ("TUNAOS_GNOME_ACCENT", branding["gnome_accent"]),
+                ("TUNAOS_BASE", branding["base"]),
+                ("TUNAOS_HOMAGE", branding["homage"]),
+                ("TUNAOS_PROJECT_NAME", project["name"]),
+            )
+        ),
+    )
+
+    # GNOME Shell sessions (GNOME, Tuna) take the accent as a schema default.
+    if desktop in ("GNOME", "Tuna"):
+        write(
+            rootfs / f"usr/share/glib-2.0/schemas/zz1-{pid}-{sibling_id}-accent.gschema.override",
+            f"# Generated from tunaos.toml ([[sibling_images]] {sibling_id} branding.gnome_accent).\n"
+            f"[org.gnome.desktop.interface]\naccent-color='{branding['gnome_accent']}'\n",
+        )
+
     # KDE's About page: the same keys kde-set-look-and-feel.sh writes for the
     # variants. Name falls back to os-release NAME, so it is not set here.
     if desktop == "KDE":

@@ -75,7 +75,10 @@ EXPECTED_OSR="$(dirname "$EXPECTED_ENV")/sibling-os-release"
 # os-release: every key the config renders, in both files a reader may open.
 check_os_release() {
 	local file key want got diffs="" denied="" keys
-	keys="$(sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$EXPECTED_OSR")"
+	# VARIANT and VARIANT_ID name the desktop; a flavor of the image (Ohio's
+	# NVIDIA and gaming builds) names itself there instead. Both stay under
+	# the denylist below.
+	keys="$(sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$EXPECTED_OSR" | grep -vxE 'VARIANT|VARIANT_ID')"
 	for file in "${R}/usr/lib/os-release" "${R}/etc/os-release"; do
 		[[ -e "$file" ]] || continue
 		for key in $keys; do
