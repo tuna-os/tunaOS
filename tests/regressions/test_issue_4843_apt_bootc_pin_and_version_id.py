@@ -52,3 +52,11 @@ def test_image_info_stamps_version_id_only_when_missing() -> None:
     src = (ROOT / "build_scripts/90-image-info.sh").read_text()
     assert "grep -q '^VERSION_ID='" in src
     assert "VERSION_ID_FALLBACK" in src
+    assert 'VERSION_ID_FALLBACK="1"' in src  # constant: a per-build value breaks rollback order
+    assert "date" not in src.split("VERSION_ID_FALLBACK=")[1].splitlines()[0]
+
+
+def test_production_toolchain_builder_has_libclang() -> None:
+    cf = (ROOT / "toolchain/Containerfile.debian").read_text()
+    prod = cf.split('"${TUNAOS_BOOTC_CANDIDATE}" = "0"')[1].split("make bin")[0]
+    assert "libclang-dev" in prod  # selinux-sys bindgen, bootc v1.16.11
