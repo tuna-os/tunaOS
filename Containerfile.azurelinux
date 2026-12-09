@@ -76,7 +76,7 @@ RUN set -eux; \
       kernel kernel-modules-core dracut dracut-network \
       systemd systemd-networkd systemd-resolved udev dbus-broker \
       openssh-server sudo xfsprogs e2fsprogs dosfstools cryptsetup \
-      skopeo podman plymouth plymouth-scripts NetworkManager; \
+      skopeo podman plymouth plymouth-scripts NetworkManager \
     dnf clean all
 
 # Image-wide additions from tunaos.toml (build_scripts/30-image-packages.sh).

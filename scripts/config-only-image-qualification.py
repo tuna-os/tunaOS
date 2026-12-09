@@ -154,8 +154,10 @@ def recipe_text(text: str) -> str:
          f'support = "{HOMEPAGE}/support"', "support URL"),
         ('bug_report = "https://github.com/tuna-os/tunaos/issues/"',
          f'bug_report = "{HOMEPAGE}/issues"', "bug-report URL"),
-        ('flower", plymouth = "tropical-fish"', f'flower", plymouth = "{PLYMOUTH_THEME}"', "Yellowfin theme"),
-        ('plymouth = "coral"', f'plymouth = "{PLYMOUTH_THEME}"', "Grouper theme"),
+        ('homage = "the yellow petal of the AlmaLinux flower", plymouth = "tropical-fish"',
+         f'homage = "the yellow petal of the AlmaLinux flower", plymouth = "{PLYMOUTH_THEME}"', "Yellowfin theme"),
+        ('homage = "Ubuntu orange", plymouth = "coral"',
+         f'homage = "Ubuntu orange", plymouth = "{PLYMOUTH_THEME}"', "Grouper theme"),
     )
     for old, new, where in replacements:
         text = _replace_once(text, old, new, where)
