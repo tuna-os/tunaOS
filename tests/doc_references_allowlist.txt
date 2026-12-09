@@ -19,3 +19,4 @@ docs/HUMMINGBIRD.md :: manifests/package-factory.yaml :: lives in tuna-os/tunaos
 docs/HUMMINGBIRD.md :: scripts/build-chain.sh :: lives in tuna-os/tunaos-packages, which the section names
 docs/HUMMINGBIRD.md :: scripts/run-package-factory-cell.sh :: lives in tuna-os/tunaos-packages, which the section names
 docs/HUMMINGBIRD.md :: scripts/check-upstream-shadowing.py :: lives in tuna-os/tunaos-packages, which the sentence names
+docs/HUMMINGBIRD.md :: system_files_overrides/hummingbird/.../50-tunaos-hummingbird.preset :: an elided path: the dots stand for the directories between
