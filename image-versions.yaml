@@ -18,14 +18,14 @@ images:
   - name: fisherman-golang
     image: docker.io/library/golang
     tag: 1.27
-    digest: sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    digest: sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc
 
   # RFC 010: pre-built Zirconium image for DMS/Niri system files
   # on grouper (Ubuntu) — not available from Ubuntu apt.
   - name: zirconium
     image: ghcr.io/zirconium-dev/zirconium
     tag: latest
-    digest: sha256:e309bfb6783692735a1a580aab8935b7ed4ec2a5959074938ffada65ac391257
+    digest: sha256:4a265c9cd3faf1309266ac536aec32903a98f39b0b56ecd602a6be6a5b0338d7
 
   # Bluefin's GNOME 51 for Hummingbird (projectbluefin/utah-packages): a
   # createrepo_c repository shipped as an OCI image (`/repository`), signed
@@ -39,7 +39,7 @@ images:
   - name: utah-packages
     image: ghcr.io/projectbluefin/utah-packages
     tag: latest
-    digest: sha256:5147d9e3b3917870fafa8635dbabd3463535ed82099ab75fc2156d4f3a44be87
+    digest: sha256:6ca30dba339b168a3529fb54f0011f103e9623c8645c1c213459fa676200e873
 
   # tunaOS' own GNOME 50 for EL10, from the gnome50-el10-x86_64 build chain in
   # tuna-os/tunaos-packages: a createrepo_c repository shipped as an OCI image
@@ -69,14 +69,14 @@ images:
   # wolffish's boot stack and desktop packages (Wolfi apk repository) from
   # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
   # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
-  # wolfi-publish.yml run 47852293414, which published wolfi-recipes run
-  # 47844710170 (tunaos-packages c2743a08, with the XFCE stack of tunaOS#5352)
-  # and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
+  # wolfi-publish.yml run 48180532120, which published wolfi-recipes run
+  # 48140787870 (tunaos-packages cb1a00ac: greetd makes its greeter account at
+  # install, #1203, and the Qt fixes of #1198) and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
   # what makes its key trusted (tunaOS#5346). x86_64 only.
   - name: wolfi-packages
     image: ghcr.io/tuna-os/tunaos-packages
     tag: wolfi-x86_64
-    digest: sha256:511832cb43d3a65cda2650e5ba469894772083d4ff3ec20dd287849abb305861
+    digest: sha256:2eb167903e0f6a8c1a9ceb34a44a0697e480f84b6d3c8d8dc7b03dac6d347763
 
 # Package ceilings carried until their upstream regressions are fixed.
 packages:
