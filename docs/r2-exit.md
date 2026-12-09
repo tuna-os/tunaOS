@@ -5,9 +5,29 @@ The goal is that nobody needs an R2-hosted native ISO. The browser builder at
 cell. This page records what still writes to R2, what remains after the amd64
 cutover, and how to remove the uploads safely.
 
-This page is a proposal. It deletes nothing from R2 and removes no upload code.
-Its numbers are from 2026-11-14 (`main` plus tunaOS#4603). Rebuild them from
-`tunaos.toml` and `https://tunaos.org/iso-index.json` before you act.
+## Status on 2026-12-06: no ISO goes to R2
+
+The owner decided that TunaOS does not pay for R2. ISOs are available from
+GHCR only. The browser builder streams the signed installer image, and Escape
+Hatch writes it. So this change does steps 4 to 7 below in one pull request:
+
+- This change deletes `publish-isos.yml` and the publish-iso-r2.sh script.
+- `publish-iso-groups.yml` builds, boot-gates and signs the group ISOs. It
+  uploads nothing.
+- `reusable-build-artifacts.yml` has no `upload-r2` input and no R2 secrets.
+  `build-variant.yml` has no `publish-isos` input.
+- The NVIDIA audit read only R2, so this change deletes it too.
+- For arm64 and amd64/v2, this is option B: the uploads stop. The last
+  objects stay in R2, frozen.
+
+Step 8 stays open. `prune-r2.yml` still deletes aged dated objects, and it
+keeps every `-latest` pointer. The `r2_cutover` gate and `retained_r2_isos`
+stay in `tunaos.toml` until the bucket is gone. To stop all R2 cost, an admin
+empties or deletes the bucket by hand. Then delete `prune-r2.yml` and the four
+`R2_*` secrets.
+
+The rest of this page is the plan from 2026-11-14. Its numbers are from
+`main` plus tunaOS#4603.
 
 ## What still writes to `live-isos/`
 
@@ -18,7 +38,7 @@ Its numbers are from 2026-11-14 (`main` plus tunaOS#4603). Rebuild them from
 | Grouped | `publish-iso-groups.yml` (`Publish Grouped Dedup ISOs to R2`), jobs `Generate ISO-group matrix`, `<variant>[-<suffix>]`, step `Upload ISO to Cloudflare R2` | Sunday 23:00 UTC, or `workflow_dispatch` | The group `r2_cutover` is true only if every buildable offline flavor is cut over |
 | Pruner | `prune-r2.yml` (`Prune R2 retention`), job `Prune R2` | Daily 12:30 UTC | Deletes only dated objects older than 14 days |
 
-All four call `scripts/publish-iso-r2.sh` or `rclone` and share the four `R2_*`
+All four call the publish-iso-r2.sh script or `rclone` and share the four `R2_*`
 secrets. The pruner never deletes a `*-latest*` pointer, a name in
 `retained_r2_isos`, or the object a resolver JSON names.
 
@@ -32,7 +52,7 @@ Other things also write to or read from R2, but they are not live ISOs:
 - Screenshot jobs write `screenshots/` (`weekly-desktop-screenshots.yml`,
   `weekly-qcow2-screenshots.yml`, `installer-smoke.yml`,
   `installer-screenshots.yml`).
-- `iso-e2e.yml` reads `live-isos/` when its source is `r2-latest`.
+- `iso-e2e.yml` no longer touches R2: it builds the ISO on the runner.
 - The download page reads `static/iso-index.json` in `tuna-os/docs`.
   Its links point at `download.tunaos.org/live-isos/`.
 
@@ -86,7 +106,7 @@ so it never closes an arm64 or v2 row.
    and the amd64 harness is stable. Until then arm64 keeps its native ISO.
 
 After step 1, arm64 is the only remaining reason for `prune-r2.yml`,
-`publish-isos.yml`, `scripts/publish-iso-r2.sh` and the R2 secrets.
+`publish-isos.yml`, the publish-iso-r2.sh script and the R2 secrets.
 
 ## Safe order for removing uploads
 
@@ -111,7 +131,7 @@ Do each step in its own pull request. Check the result before the next one.
    the `publish-isos` input in `build-variant.yml`.
 7. **Retire the upload code.** Once no workflow passes `upload-r2: true`, delete the
    step `Upload ISO to Cloudflare R2`, the `upload-r2` and R2 secret inputs, and
-   `scripts/publish-iso-r2.sh`. Update `tests/` that read these files.
+   the publish-iso-r2.sh script. Update `tests/` that read these files.
 8. **Retire the pruner last.** `prune-r2.yml` still cleans `screenshots/`.
    Remove only its `live-isos/` step, and keep `retained_r2_isos`, until a
    maintainer chooses to free R2 storage by hand.

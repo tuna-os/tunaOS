@@ -1,0 +1,22 @@
+# Wolfi's openssh-server ships no systemd unit. sshd stays off by default (the
+# wolffish preset disables it, as ENABLE_SSHD=0 leaves it off on the other
+# bases); `systemctl enable sshd` turns it on, and the boot gate's test layer
+# does (scripts/corral-boot-gate.sh). Without a unit the tuna Gate reached no
+# sshd: "kex_exchange_identification: read: Connection reset by peer" (build-
+# wolffish run 47467915372).
+[Unit]
+Description=OpenSSH server daemon
+Documentation=man:sshd(8) man:sshd_config(5)
+After=network.target sshd-keygen.service
+Wants=sshd-keygen.service
+
+[Service]
+ExecStartPre=/usr/bin/sshd -t
+ExecStart=/usr/bin/sshd -D
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=process
+Restart=on-failure
+RestartSec=42s
+
+[Install]
+WantedBy=multi-user.target

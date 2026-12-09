@@ -259,6 +259,28 @@ setup_runtime_check_stubs() {
   [ "$status" -eq 1 ]
 }
 
+@test "harvest_install_checks fails when an image with the checks unit prints no result" {
+  # tunaOS#5193: the checks unit runs only on a boot with tunaos.e2e. An image
+  # that has the unit says e2e_checks=installed on its contract marker; for it
+  # a missing RESULT line means the credential no longer reaches the guest.
+  local fn log="${BATS_TEST_TMPDIR}/serial.log"
+  fn=$(awk '/^harvest_install_checks\(\)/,/^}/' "$SCRIPT")
+  printf 'TUNAOS_DESKTOP_CONTRACT_OK desktop=gnome experience=gnome e2e_checks=installed\r\n' >"$log"
+  run bash -c "SERIAL_LOG='$log' INSTALL_CHECKS_WAIT=0; $fn; harvest_install_checks"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no TUNAOS_INSTALL_CHECKS_RESULT reached the serial console"* ]]
+  # The same image with the block passes.
+  printf 'TUNAOS_INSTALL_CHECKS_BEGIN desktop=gnome\nok - x\nTUNAOS_INSTALL_CHECKS_RESULT pass=1 fail=0 desktop=gnome\n' >>"$log"
+  run bash -c "SERIAL_LOG='$log' INSTALL_CHECKS_WAIT=0; $fn; harvest_install_checks"
+  [ "$status" -eq 0 ]
+  # An image without the unit (e2e_checks=absent, or a marker from before the
+  # field) still skips.
+  printf 'TUNAOS_DESKTOP_CONTRACT_OK desktop=gnome experience=gnome e2e_checks=absent\n' >"$log"
+  run bash -c "SERIAL_LOG='$log' INSTALL_CHECKS_WAIT=0; $fn; harvest_install_checks"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"predates e2e-runtime-checks"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Argument Parsing — Mode Selection
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1267,4 +1289,84 @@ STUB
   run bash -c "QEMU_MACHINE=virt QEMU='$stub' TBOX_E2E_GPU=virgl; source '$f'; echo \"\${QEMU_GPU_ARGS[*]}\""
   [ "$status" -eq 0 ]
   [ "${lines[-1]}" = "-device virtio-gpu-gl-pci -display egl-headless,rendernode=/dev/dri/renderD128" ]
+}
+
+STAGE="${REPO_ROOT}/scripts/stage-iso-e2e-evidence.sh"
+WORKFLOW="${REPO_ROOT}/.github/workflows/iso-e2e.yml"
+
+@test "evidence staging copies allowlisted files and ignores the rest" {
+  d="$BATS_TEST_TMPDIR"; mkdir -p "$d/src"
+  echo log >"$d/src/serial.log"; echo p >"$d/src/00-boot.ppm"
+  echo disk >"$d/src/install-disk.qcow2"
+  run "$STAGE" "$d/src" "$d/out"
+  [ "$status" -eq 0 ]
+  [ -f "$d/out/serial.log" ] && [ -f "$d/out/00-boot.ppm" ]
+  [ ! -e "$d/out/install-disk.qcow2" ]
+}
+
+@test "evidence staging rejects links and outside-tree targets" {
+  d="$BATS_TEST_TMPDIR"; mkdir -p "$d/src"
+  echo SECRET >"$d/outside"; ln -s "$d/outside" "$d/src/serial.log"
+  run "$STAGE" "$d/src" "$d/out"
+  [ "$status" -eq 0 ]
+  [ ! -e "$d/out/serial.log" ]
+  grep -q 'rejected-link serial.log' "$d/out/staging-manifest.txt"
+}
+
+@test "evidence staging rejects a linked source dir and a missing one" {
+  d="$BATS_TEST_TMPDIR"; mkdir -p "$d/real"; ln -s "$d/real" "$d/src"
+  run "$STAGE" "$d/src" "$d/out"; [ "$status" -eq 0 ]
+  grep -q 'missing-or-link' "$d/out/staging-manifest.txt"
+  run "$STAGE" "$d/nope" "$d/out2"; [ "$status" -eq 0 ]
+  grep -q 'missing-or-link' "$d/out2/staging-manifest.txt"
+}
+
+@test "evidence staging bounds size and records partial inputs" {
+  d="$BATS_TEST_TMPDIR"; mkdir -p "$d/src"
+  head -c 5000 /dev/zero | tr '\0' a >"$d/src/serial.log"
+  head -c 5000 /dev/zero >"$d/src/big.ppm"; mv "$d/src/big.ppm" "$d/src/10-ready.ppm"
+  STAGE_MAX_FILE_BYTES=1000 run "$STAGE" "$d/src" "$d/out"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %s "$d/out/serial.log")" -eq 1000 ]
+  [ ! -e "$d/out/10-ready.ppm" ]
+  grep -q 'truncated-tail serial.log' "$d/out/staging-manifest.txt"
+  grep -q 'skipped-oversize 10-ready.ppm' "$d/out/staging-manifest.txt"
+}
+
+@test "evidence staging survives staging failure without failing the step" {
+  d="$BATS_TEST_TMPDIR"; mkdir -p "$d/src"; echo x >"$d/src/serial.log"
+  run "$STAGE" "$d/src" /proc/nonexistent/out
+  [ "$status" -eq 0 ]
+}
+
+@test "iso-e2e workflow stages evidence in its own always() step, before consumers" {
+  grep -q 'stage-iso-e2e-evidence.sh' "$WORKFLOW"
+  stage=$(grep -n 'name: Stage readiness evidence' "$WORKFLOW" | head -1 | cut -d: -f1)
+  conv=$(grep -n 'name: Convert screenshots to PNG' "$WORKFLOW" | head -1 | cut -d: -f1)
+  [ -n "$stage" ] && [ "$stage" -lt "$conv" ]
+  sed -n "${stage},$((stage+3))p" "$WORKFLOW" | grep -q 'always()'
+  # upload glob is not broadened and reads only the staged dir
+  run grep -q "iso-e2e-out/\*" "$WORKFLOW"
+  [ "$status" -ne 0 ]
+}
+
+@test "offline: install-mode netdev is restrict=on and keeps the SSH hostfwd (#4903)" {
+  body=$(awk '/^e2e_offline\(\)/,/^reset_qemu_sockets\(\)/' "$SCRIPT" | sed '$d')
+  run bash -c "SSH_PORT=2222 MODE=install; $body"$'\n'"e2e_netdev"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *restrict=on* ]]
+  [[ "$output" == *hostfwd=tcp::2222-:22* ]]
+}
+
+@test "offline: TBOX_E2E_OFFLINE=0 and non-install modes keep outbound route (#4903)" {
+  body=$(awk '/^e2e_offline\(\)/,/^reset_qemu_sockets\(\)/' "$SCRIPT" | sed '$d')
+  run bash -c "SSH_PORT=2222 MODE=install TBOX_E2E_OFFLINE=0; $body"$'\n'"e2e_netdev"
+  [[ "$output" != *restrict=on* ]]
+  run bash -c "SSH_PORT=2222 MODE=ssh; $body"$'\n'"e2e_netdev"
+  [[ "$output" != *restrict=on* ]]
+}
+
+@test "offline: live VM launch uses e2e_netdev and evidence records the mode (#4903)" {
+  grep -q -- '-netdev "$(e2e_netdev)"' "$SCRIPT"
+  grep -q 'TUNAOS_LUKS_E2E_NETWORK offline=' "$SCRIPT"
 }

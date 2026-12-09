@@ -15,10 +15,10 @@ rpmdb_stage2_guard
 # into our shell so the subscription-manager calls below see them; the
 # secret is gone the moment this RUN completes — no image layer or
 # build-history record retains the values.
-if [[ -f /run/secrets/rhsm ]]; then
-	# shellcheck disable=SC1091 # path only exists at build time
-	. /run/secrets/rhsm
-fi
+# Loaded with xtrace off (lib/rhsm.sh) so the values never reach the build log.
+# shellcheck source=build_scripts/lib/rhsm.sh
+source /run/context/build_scripts/lib/rhsm.sh
+rhsm_load_secret /run/secrets/rhsm
 
 # ── apt (Ubuntu/Debian) path ──────────────────────────────────────────
 if [[ "$PKG_MGR" == "apt" ]]; then
@@ -133,14 +133,8 @@ fi
 if [[ $IS_CENTOS == true ]]; then
 	dnf remove -y subscription-manager
 elif [[ $IS_RHEL == true ]]; then
-	# Check for subscription-manager credentials and register if present
-	if [[ -n "${RHSM_USER:-}" ]] && [[ -n "${RHSM_PASSWORD:-}" ]]; then
-		echo "Registering with Red Hat Subscription Manager using credentials..."
-		warn_on_fail subscription-manager register --username "${RHSM_USER}" --password "${RHSM_PASSWORD}"
-	elif [[ -n "${RHSM_ORG:-}" ]] && [[ -n "${RHSM_ACTIVATION_KEY:-}" ]]; then
-		echo "Registering with Red Hat Subscription Manager using activation key..."
-		warn_on_fail subscription-manager register --org "${RHSM_ORG}" --activationkey "${RHSM_ACTIVATION_KEY}"
-	fi
+	# Register if credentials are present (xtrace off, no argv in warnings).
+	rhsm_register
 
 	# Ensure repositories are enabled after registration
 	warn_on_fail subscription-manager repos --enable "rhel-10-for-x86_64-baseos-rpms"
@@ -269,7 +263,11 @@ REPO
 		systemd-container \
 		btrfs-progs \
 		xfsprogs \
+		cryptsetup \
 		flatpak \
+		plymouth \
+		plymouth-scripts \
+		plymouth-plugin-script \
 		gcc \
 		gcc-c++ \
 		just || true
@@ -280,6 +278,17 @@ REPO
 	if ! rpm -q xfsprogs >/dev/null 2>&1; then
 		echo "ERROR: xfsprogs did not install — no enabled repo carries it;" >&2
 		echo "       bootc install to-disk cannot format the root without it." >&2
+		dnf repolist >&2 || true
+		exit 1
+	fi
+	# fisherman's encrypted install runs cryptsetup on the live host
+	# (validation.RequiredTools) and the installed initramfs unlocks with it.
+	# The LUKS leg of hummingbird:gnome failed fisherman's preflight with
+	# "missing required host tool" (iso-builder run 45709634234) while the
+	# plain leg installed, and cryptsetup is the one tool encryption adds.
+	if ! rpm -q cryptsetup >/dev/null 2>&1; then
+		echo "ERROR: cryptsetup did not install — no enabled repo carries it;" >&2
+		echo "       encrypted installs and LUKS unlock need it." >&2
 		dnf repolist >&2 || true
 		exit 1
 	fi
@@ -315,6 +324,24 @@ REPO
 		echo "WARNING: flatpak did not install — no enabled repo carries it yet." >&2
 		echo "         This image cannot build a live overlay or an ISO, and has" >&2
 		echo "         no installer app; see tuna-os/tunaOS#1397." >&2
+	fi
+
+	# plymouth draws the LUKS passphrase prompt. Without it the encrypted
+	# install asks on the text console, and the strict ISO check rejects that:
+	# hummingbird:gnome's LUKS leg installed and unlocked but failed with
+	# "asked for the passphrase on the text console, not the branded Plymouth
+	# prompt" (iso-builder run 45799958429; the installed branding check read
+	# "plymouth is not installed; ... want theme bird"). 26-packages-post.sh
+	# builds the initramfs in this base stage, before any desktop installs
+	# packages, so plymouth has to land here. tunaos-hummingbird's x86_64
+	# snapshot resolves it: tunaos-packages' installability baseline
+	# (measured 2026-11-14) has the tuna desktop, which installs plymouth,
+	# resolvable there. Warned about, not fatal: aarch64 still lacks it, and
+	# verify-plymouth-initramfs.sh exempts a hummingbird image with no
+	# plymouth or no script plugin.
+	if ! rpm -q plymouth plymouth-plugin-script >/dev/null 2>&1; then
+		echo "WARNING: plymouth or its script plugin did not install; an encrypted" >&2
+		echo "         install will ask for its passphrase on the text console." >&2
 	fi
 elif [[ ${IS_ELN:-false} == true ]]; then
 	# ── Fedora ELN ───────────────────────────────────────────────────────
@@ -387,6 +414,18 @@ elif [[ ${IS_ELN:-false} == true ]]; then
 	# Listing any of them with --skip-unavailable is how #1555 shipped
 	# images that silently lacked tailscale for ten nightlies. When ELN
 	# grows them, move them up into this transaction.
+	#
+	# fwupd-plugin-uefi-capsule-data: the pinned eln-bootc carries
+	# 2.1.10-1.eln159, which requires fwupd = 2.1.10-1.eln159. eln-baseos
+	# ships fwupd 2.1.10-1.eln160 and no capsule-data subpackage (repoquery,
+	# 2026-12-01), so `dnf install fwupd` below cannot resolve: "cannot
+	# install both fwupd-2.1.10-1.eln160 ... and fwupd-2.1.10-1.eln159"
+	# (wahoo:tuna, jobs 141641404531 and 142859065939). Remove the
+	# subpackage only while no repository carries it.
+	if rpm -q fwupd-plugin-uefi-capsule-data >/dev/null 2>&1 &&
+		[[ -z "$(dnf -q repoquery --available fwupd-plugin-uefi-capsule-data 2>/dev/null)" ]]; then
+		dnf -y remove fwupd-plugin-uefi-capsule-data
+	fi
 	dnf -y install \
 		buildah \
 		podman \

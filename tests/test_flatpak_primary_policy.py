@@ -24,19 +24,55 @@ def module(name):
 primary = module('tunaos_config')
 policy = module('flatpak_preinstall')
 builder = module('iso_builder_config')
-COMMON = [('io.github.kolunmi.Bazaar', 'stable'), ('org.mozilla.firefox', 'stable')]
-GNOME = COMMON + [('com.mattjakeman.ExtensionManager', 'stable')]
+FLATHUB = [('io.github.kolunmi.Bazaar', 'stable'), ('org.mozilla.firefox', 'stable')]
+# The GTK Office Suite is on the tuna-os remote's master branch, on every desktop.
+SUITE = [('org.tunaos.letters', 'master'), ('org.tunaos.tables', 'master'), ('org.tunaos.decks', 'master')]
+COMPASS = ('org.tunaos.compass', 'master')
+COMMON = FLATHUB + SUITE
+# Compass needs a Wayland session: the desktops whose images start X11 get none.
+WAYLAND = {'gnome', 'kde', 'cosmic', 'niri', 'tuna'}
+GNOME = COMMON + [('com.mattjakeman.ExtensionManager', 'stable'), COMPASS]
+
+
+def expected_for(desktop):
+    if desktop == 'gnome':
+        return GNOME
+    return COMMON + ([COMPASS] if desktop in WAYLAND else [])
 
 
 def test_exact_previous_recipe_intent_and_no_editor_defaults():
     source = primary.load()
     for desktop in ['gnome', 'kde', 'cosmic', 'niri', 'xfce', 'tuna', 'pantheon', 'desktop']:
-        expected = GNOME if desktop == 'gnome' else COMMON
-        assert [(app['id'], app['branch']) for app in policy.apps(source, desktop)] == expected
+        assert [(app['id'], app['branch']) for app in policy.apps(source, desktop)] == expected_for(desktop)
+    # The builder installs from Flathub only: its defaults leave out the tuna-os apps.
     for desktop in builder.project(source)['desktops']:
-        expected = GNOME if desktop['id'] == 'gnome' else COMMON
-        assert desktop['default_flatpaks'] == [app for app, _ in expected]
+        flathub = [app for app, _ in FLATHUB] + (['com.mattjakeman.ExtensionManager'] if desktop['id'] == 'gnome' else [])
+        assert desktop['default_flatpaks'] == flathub
     assert all('default_flatpaks' not in item for item in source['iso_builder']['desktops'])
+
+
+def test_every_suite_and_compass_app_is_declared_from_the_tuna_os_remote():
+    source = primary.load()
+    declared = {app['id']: app['remote'] for app in policy.apps(source, 'gnome')}
+    for app, _ in SUITE + [COMPASS]:
+        assert declared[app] == 'tuna-os'
+    assert declared['org.mozilla.firefox'] == 'flathub'
+    assert source['flatpak_preinstall']['remote_url']
+
+
+def test_tuna_os_apps_need_a_remote_and_a_branch_it_publishes():
+    source = primary.load()
+    source['flatpak_preinstall']['remote_url'] = ''
+    with pytest.raises(primary.ConfigError):
+        primary.validate(source)
+    for remote, branch in [('flathub', 'master'), ('tuna-os', 'beta'), ('elsewhere', 'stable')]:
+        source = primary.load()
+        source['flatpak_preinstall']['common'][2].update(remote=remote, branch=branch)
+        with pytest.raises(primary.ConfigError):
+            primary.validate(source)
+    source = primary.load()
+    source['flatpak_preinstall']['common'][2].update(branch='stable')
+    primary.validate(source)
 
 
 def test_generated_policy_and_browser_artifacts_are_exact():
@@ -54,6 +90,7 @@ def test_generated_policy_and_browser_artifacts_are_exact():
     lambda p: p['common'][0].update(id='bad'),
     lambda p: p['common'][0].update(branch='../stable'),
     lambda p: p['common'][0].update(branch='beta'),
+    lambda p: p['common'][0].update(branch='master'),
     lambda p: p['common'][0].update(remote='https://example.invalid/'),
     lambda p: p['desktop_additions'].update(unknown=[]),
     lambda p: p['desktop_additions'].update({'gnome-debian': []}),
@@ -74,7 +111,7 @@ def test_duplicate_builder_default_owner_rejected():
 
 
 def test_recipe_outputs_exact_frozen_declarations(tmp_path):
-    for desktop in ['gnome', 'kde', 'tuna']:
+    for desktop in ['gnome', 'kde', 'tuna', 'xfce', 'pantheon']:
         output = tmp_path / desktop
         result = subprocess.run(['bash', str(ROOT / 'build_scripts/desktop/flatpak-preinstall.sh')],
                                 env={'PATH': '/usr/bin:/bin', 'DESKTOP_FLAVOR': desktop,
@@ -82,7 +119,7 @@ def test_recipe_outputs_exact_frozen_declarations(tmp_path):
                                      'TUNAOS_SYSTEMD_SYSTEM_DIR': str(tmp_path / 'no-unit')},
                                 capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
-        expected = GNOME if desktop == 'gnome' else COMMON
+        expected = expected_for(desktop)
         assert (output / f'tunaos-{desktop}.preinstall').read_text() == ''.join(
             f'[Flatpak Preinstall {app}]\nBranch={branch}\nIsRuntime=false\n\n' for app, branch in expected)
         assert 'source' not in (output / f'tunaos-{desktop}.preinstall').read_text().lower()
@@ -174,7 +211,7 @@ def test_reapplying_policy_replaces_only_owned_declarations(tmp_path, declaratio
             for app in declarations)
         assert (owned.read_text() if owned.exists() else '') == expected
         assert (tmp_path / 'tunaos-preinstall-policy.tsv').read_text() == ''.join(
-            f'*\t{app["id"]}\t{app["branch"]}\n' for app in declarations)
+            f'*\t{app["id"]}\t{app["branch"]}\tflathub\n' for app in declarations)
         assert inherited.read_text() == '[Flatpak Preinstall org.example.Upstream]\nBranch=stable\n'
 
 

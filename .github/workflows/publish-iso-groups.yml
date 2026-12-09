@@ -1,12 +1,13 @@
-name: Publish Grouped Dedup ISOs to R2
+name: Build Grouped Dedup ISOs
 
 # Builds the combined, deduplicated ISOs defined under `iso_groups:` in
 # .github/build-config.yml (issue #455): one ISO per (variant, group) that
 # packs several desktop environments into a single shared squashfs. This
 # replaces 36 per-desktop ISOs with 12 grouped ones.
 #
-# Runs separately from publish-isos.yml (the legacy per-flavor path) so the two
-# can be compared before the old one is retired.
+# It builds, boot-gates and signs each group ISO. It uploads nothing to R2:
+# users get media from GHCR, through the browser builder or Escape Hatch.
+# The run keeps only the signed checksum evidence, as an artifact.
 
 permissions:
   contents: read
@@ -43,15 +44,6 @@ on:
           - cosmic
           - niri
           - xfce
-      skip_upload:
-        description: 'Build ISOs but skip uploading to R2 (dry run)'
-        required: false
-        default: false
-        type: boolean
-  schedule:
-    # Sundays at 23:00 UTC — after publish-isos.yml (22:00) so they don't
-    # contend for the same self-hosted/large runners.
-    - cron: '0 23 * * 0'
 
 jobs:
   generate-matrix:
@@ -161,10 +153,6 @@ jobs:
       contents: write
       packages: read
       id-token: write
-    # A fork has no R2 bucket: skip the upload instead of letting rclone
-    # resolve an AWS endpoint from empty credentials and fail the cell.
-    env:
-      R2_CONFIGURED: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && secrets.R2_ENDPOINT != '' && secrets.R2_BUCKET != '' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.generate-matrix.outputs.matrix) }}
@@ -193,7 +181,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y just podman jq rclone golang-go git systemd-boot-efi xorriso mtools squashfs-tools dosfstools gdisk
+          sudo apt-get install -y just podman jq golang-go git systemd-boot-efi xorriso mtools squashfs-tools dosfstools gdisk
 
       # The runner image ships podman 5.8.4, which wedges committing a
       # live-customized rootfs (#1893). installer-smoke.yml builds ISOs on
@@ -320,8 +308,8 @@ jobs:
           ISO=$(find . -maxdepth 1 -name "${GROUP_BASENAME}-*.iso" -print -quit)
           [[ -n "$ISO" ]] || { echo "::error::ISO not found"; exit 1; }
           CHECKSUM="${ISO}.sha256"
-          # Bundle keeps the ISO-derived name so every downstream key
-          # (R2 objects, artifact globs, the prune filter) is unchanged.
+          # Bundle keeps the ISO-derived name so the artifact globs stay
+          # unchanged.
           # It is the signature over $CHECKSUM, not over $ISO.
           BUNDLE="${ISO}.sigstore.json"
           identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/publish-iso-groups.yml@${GITHUB_REF}"
@@ -346,39 +334,13 @@ jobs:
           ls -l "$CHECKSUM" "$BUNDLE"
           cat "$CHECKSUM"
 
-      # Only reached if the boot gate passed. A group closes R2 publication
-      # only when every buildable offline flavor is in the reviewed cutover;
-      # partial coverage keeps the established prebuilt path.
-      - name: Upload ISO to Cloudflare R2
-        if: ${{ inputs.skip_upload != true && env.R2_CONFIGURED == 'true' && !matrix.r2_cutover }}
-        env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          GROUP_BASENAME: ${{ matrix.basename }}
-        run: |
-          ISO=$(find . -maxdepth 1 -name "${GROUP_BASENAME}-*.iso" | head -1)
-          if [[ -z "$ISO" ]]; then
-            echo "ERROR: No ISO found for ${GROUP_BASENAME}"
-            exit 1
-          fi
-          CONFIG_JSON="${RUNNER_TEMP}/build-config.json"
-          yq -o=json '.' .github/build-config.yml > "$CONFIG_JSON"
-          scripts/publish-iso-r2.sh \
-            "$ISO" "${GROUP_BASENAME}-latest.iso" "$CONFIG_JSON" \
-            "R2:${{ secrets.R2_BUCKET }}/live-isos"
-
       - name: Upload ISO as artifact
         uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ matrix.basename }}-iso
-          # The ISO itself is deliberately NOT uploaded. For non-cutover
-          # groups, R2 is the durable copy. For cutover groups, the browser
-          # builder is the delivery path and this run retains only the signed
-          # checksum evidence needed for review.
+          # The ISO itself is deliberately NOT uploaded. The browser builder
+          # is the delivery path, and this run keeps only the signed checksum
+          # evidence needed for review.
           path: |
             ${{ matrix.basename }}-*.iso.sha256
             ${{ matrix.basename }}-*.iso.sigstore.json

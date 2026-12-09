@@ -672,7 +672,7 @@ FAKE
 	# `env: '-u': No such file or directory`. Options first.
 	# A substring pin cannot tell you the invocation is well-formed, so
 	# actually execute the flag order this asserts.
-	grep -q 'sudo -E env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME=/root' "$wf"
+	grep -q 'env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME=/root' "$wf"
 	run env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME=/root true
 	[ "$status" -eq 0 ]
 
@@ -681,9 +681,111 @@ FAKE
 	# invokes the tacklebox BINARY directly does not, so it must pin HOME
 	# itself. live-overlay.yml was exactly that case and nothing caught it.
 	local hits
-	hits="$(grep -rn 'sudo -E .*\(TACKLEBOX_BIN\|tacklebox\)' \
+	hits="$(grep -rn 'tunaos_sudo_preserve_env.*\(TACKLEBOX_BIN\|tacklebox\)' \
 		"${repo}/.github/workflows" "${repo}/scripts" 2>/dev/null |
 		grep -v 'HOME=' |
 		grep -v 'build-iso-tacklebox\.sh' || true)"
 	[ -z "$hits" ]
+}
+
+# The live boot menu names the variant, read from the image itself
+# (docs/BRANDING.md "Live media"). Without a recipe title tacklebox showed
+# the env id, "yellowfin-xfce (live)".
+# Falsification: drop the "title" key from the recipe in
+# build-iso-tacklebox.sh, or return the env id from tunaos_live_menu_title,
+# and the jq assertion or the helper assertion fails.
+@test "live menu title: the image's PRETTY_NAME, then NAME, never empty" {
+	local repo="${BATS_TEST_DIRNAME}/../.."
+	mkdir -p "${TEST_ROOT}/bin"
+	cat >"${TEST_ROOT}/bin/podman" <<'EOF'
+#!/bin/sh
+# The real probe sources os-release; the fixture plays that file.
+eval "$STUB_OS_RELEASE"
+printf '%s' "${PRETTY_NAME:-$NAME}"
+EOF
+	chmod +x "${TEST_ROOT}/bin/podman"
+	run env PATH="${TEST_ROOT}/bin:${PATH}" STUB_OS_RELEASE='PRETTY_NAME="Yellowfin"; NAME="Yellowfin"' \
+		bash -c '. "$1/scripts/lib/common.sh" && tunaos_live_menu_title ghcr.io/tuna-os/yellowfin:xfce' _ "$repo"
+	[ "$status" -eq 0 ]
+	[ "$output" = "Yellowfin" ]
+	run env PATH="${TEST_ROOT}/bin:${PATH}" STUB_OS_RELEASE='NAME="Bonito"' \
+		bash -c '. "$1/scripts/lib/common.sh" && tunaos_live_menu_title ghcr.io/tuna-os/bonito:gnome gnome-hwe' _ "$repo"
+	[ "$output" = "Bonito GNOME (HWE)" ]
+	run env PATH="${TEST_ROOT}/bin:${PATH}" STUB_OS_RELEASE='' \
+		bash -c '. "$1/scripts/lib/common.sh" && tunaos_live_menu_title ghcr.io/tuna-os/bonito:gnome' _ "$repo"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"has no PRETTY_NAME or NAME"* ]]
+	# The single-environment recipe carries it as the env title.
+	grep -q 'LIVE_TITLE="$(tunaos_live_menu_title "$IMAGE_REF")"' "${repo}/scripts/build-iso-tacklebox.sh"
+	grep -qF '"title": $(jq -n --arg t "$LIVE_TITLE" '"'"'$t'"'"'),' "${repo}/scripts/build-iso-tacklebox.sh"
+}
+
+# ── source build: clone retry (run 47559152674, a transient GitHub 403) ──────
+
+_run_source_clone() {
+	# $1: how many git clone/fetch calls fail before one succeeds.
+	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
+	stubs="${TEST_ROOT}/stubs"
+	cache="${TEST_ROOT}/cache"
+	mkdir -p "$stubs" "$cache" "${TEST_ROOT}/out"
+	printf '{}\n' >"${TEST_ROOT}/recipe.json"
+	printf '%s\n' "$1" >"${TEST_ROOT}/fail_left"
+	: >"${TEST_ROOT}/git.log"
+	: >"${TEST_ROOT}/sleep.log"
+	cat >"${stubs}/git" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_ROOT/git.log"
+case "$*" in
+*rev-parse*) [[ -f .git/HEAD_OK ]] ;;
+*clone* | *fetch*)
+	left=$(cat "$STUB_ROOT/fail_left")
+	if ((left > 0)); then
+		echo $((left - 1)) >"$STUB_ROOT/fail_left"
+		mkdir -p .git # a cut-off clone leaves a .git with no HEAD
+		exit 128
+	fi
+	[ -z "$(ls -A .)" ] || { [[ "$*" == *fetch* ]] || { echo "destination not empty" >&2; exit 128; }; }
+	mkdir -p .git && touch .git/HEAD_OK
+	;;
+*) exit 0 ;;
+esac
+STUB
+	cat >"${stubs}/sleep" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >>"$STUB_ROOT/sleep.log"
+STUB
+	cat >"${stubs}/go" <<'STUB'
+#!/usr/bin/env bash
+printf '#!/bin/sh\n[ "$1" = version ] && echo "tacklebox deadbeef"; exit 0\n' >tacklebox
+chmod +x tacklebox
+STUB
+	chmod +x "${stubs}/git" "${stubs}/sleep" "${stubs}/go"
+	run env PATH="${stubs}:${PATH}" STUB_ROOT="$TEST_ROOT" TACKLEBOX_FROM_SOURCE=1 \
+		TACKLEBOX_SHA=deadbeef TACKLEBOX_CACHE="$cache" \
+		TUNAOS_TACKLEBOX_TIMEOUT_SECONDS=30 \
+		bash -c 'set -euo pipefail; source "$1"
+			tunaos_run_tacklebox "$2/recipe.json" "$2/out" "$2/out/test.iso"' \
+		_ "$SCRIPT_PATH" "$TEST_ROOT"
+}
+
+@test "tacklebox source clone recovers from two failed attempts, clearing the cut-off checkout" {
+	# A stale binary from an earlier build sits in the cache too.
+	mkdir -p "${TEST_ROOT}/cache"
+	printf 'old\n' >"${TEST_ROOT}/cache/tacklebox"
+	_run_source_clone 2
+	# What runs after checkout (the go build, then tacklebox itself, under sudo
+	# on a non-root runner) is not under test here, so its status is not either.
+	[[ "$output" != *"could not fetch tuna-os/tacklebox"* ]]
+	[ "$(grep -c clone "${TEST_ROOT}/git.log")" -eq 3 ]
+	[ "$(paste -sd' ' "${TEST_ROOT}/sleep.log")" = "20 40" ]
+	grep -q 'checkout --quiet deadbeef' "${TEST_ROOT}/git.log"
+}
+
+@test "tacklebox source clone stops after three failures, before checkout or build" {
+	_run_source_clone 3
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"could not fetch tuna-os/tacklebox after 3 attempts"* ]]
+	[ "$(paste -sd' ' "${TEST_ROOT}/sleep.log")" = "20 40" ]
+	! grep -q checkout "${TEST_ROOT}/git.log"
+	[ ! -x "${TEST_ROOT}/cache/tacklebox" ] || ! "${TEST_ROOT}/cache/tacklebox" version | grep -q deadbeef
 }

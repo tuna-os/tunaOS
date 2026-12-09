@@ -139,3 +139,18 @@ def test_property_5_gc_digest_keeps_diagnostic_evidence(tmp_path):
     urls_file = tmp_path / "urls.txt"
     assert urls_file.exists()
     assert DEAD_DIGEST in urls_file.read_text()
+
+
+def test_cgr_dev_pin_is_probed_with_an_anonymous_token(tmp_path):
+    """cgr.dev answers 401 to an anonymous manifest GET, so the check must fetch a pull token first.
+
+    Without it the wolfi-base pin (wolffish) was reported as garbage-collected
+    although the digest resolves (tunaOS#5404).
+    """
+    ref = "cgr.dev/chainguard/wolfi-base:latest@sha256:" + "c" * 64
+    proc = _run_check_with_injected_registry(tmp_path, [ref], http_code=404)
+
+    assert proc.returncode == 0, proc.stdout
+    assert f"ok    200  {ref}" in proc.stdout
+    urls = (tmp_path / "urls.txt").read_text()
+    assert "https://cgr.dev/token?service=cgr.dev&scope=repository:chainguard/wolfi-base:pull" in urls

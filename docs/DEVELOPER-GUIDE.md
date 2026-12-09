@@ -54,12 +54,12 @@ flowchart LR
   installs; [INSTALLER-FRONTENDS.md](INSTALLER-FRONTENDS.md) tracks their
   parity matrix.
 
-## 2. The build matrix: 155 cells
+## 2. The build matrix: 162 cells
 
 **`tunaos.toml`** drives everything CI does: 15 variants ×
 their flavors (5 desktops + `base` + hardware tiers) × declared platforms
 (amd64 / amd64-v2 / arm64). A **cell** is one `(variant, flavor)` pair —
-`yellowfin:gnome`, `bonito:kde-nvidia` — and there are 155 of them with
+`yellowfin:gnome`, `bonito:kde-nvidia` — and there are 162 of them with
 `build_image: true`. Every scoreboard, gate, and denominator in the project
 derives from this file, on purpose. A flavor that isn't declared here doesn't
 exist. Tests enforce that the workflows regenerate from this file, and do not
@@ -153,7 +153,9 @@ numbered pipeline from `build_scripts/`:
     absent-on-this-variant units.
 - **`manifests/desktops/<desktop>.yaml`** declares each desktop's package
   sets per base family (`required` = contract surface, `optional` =
-  best-effort), consumed by `install-desktop.sh`. The Niri stack is built
+  best-effort), consumed by `install-desktop.sh`. `python3 scripts/config.py
+  generate` writes it from the `[desktops.<desktop>]` table in `tunaos.toml`;
+  git ignores the generated file, so edit `tunaos.toml`. The Niri stack is built
   from the pinned Zirconium source (`install-zirconium.sh`,
   `image-versions.yaml`).
 - **`build_scripts/checks/`** are the in-build gates.
@@ -307,7 +309,7 @@ flowchart LR
     CRIT[".github/green-criteria.yml<br/>enforcement per criterion"]
     GEN["scripts/gen-matrix-status.py<br/>composite scorer"]
     MS["docs/MATRIX-STATUS.md<br/>Composite green — the bar"]
-    RM["README<br/>Built X/155 · composite green Y/155"]
+    RM["README<br/>Built X/162 · composite green Y/162"]
 
     evidence --> GEN
     CRIT --> GEN
@@ -364,7 +366,7 @@ like successes* section of [MATRIX-STATUS.md](MATRIX-STATUS.md). Highlights:
 | `.github/workflows/` | Per-variant entries, `build-variant.yml`, `reusable-build-image.yml`, sweeps and refreshers |
 | `Containerfile.*` | Per-family image definitions |
 | `build_scripts/` | The numbered build pipeline, `lib.sh`, `checks/`, `desktop/` |
-| `manifests/desktops/*.yaml` | Desktop package contracts per base family |
+| `manifests/desktops/*.yaml` | Desktop package contracts per base family, generated from `tunaos.toml` `[desktops.*]` (not in git) |
 | `system_files/` | Plain-file overlay shipped into every image |
 | `just/` + `Justfile` | Local dev entry points (build, qcow2, VMs, tests) |
 | `scripts/` | Pipeline tooling: matrix generator, parity, iso-e2e, SPDX synthesis |

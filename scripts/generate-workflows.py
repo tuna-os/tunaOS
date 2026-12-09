@@ -126,18 +126,15 @@ jobs:
       variant: '{name}'
       flavor: ${{{{ inputs.flavor || 'all' }}}}
     secrets:
-      R2_ACCESS_KEY_ID: ${{{{ secrets.R2_ACCESS_KEY_ID }}}}
-      R2_SECRET_ACCESS_KEY: ${{{{ secrets.R2_SECRET_ACCESS_KEY }}}}
-      R2_ENDPOINT: ${{{{ secrets.R2_ENDPOINT }}}}
-      R2_BUCKET: ${{{{ secrets.R2_BUCKET }}}}
       TUNAOS_PUBLISH_USERNAME: ${{{{ secrets.TUNAOS_PUBLISH_USERNAME }}}}
       TUNAOS_PUBLISH_PASSWORD: ${{{{ secrets.TUNAOS_PUBLISH_PASSWORD }}}}
 """
 
-    # Experimental variants: manual dispatch only — no cron schedule.
+    # Experimental variants: dispatch, plus a cron when tunaos.toml sets one
+    # (stingray and wahoo build weekly, owner decision 2026-12-01).
     template_experimental = """name: Build {name_cap} [experimental]
 {permissions}on:
-  workflow_dispatch:
+{schedule}  workflow_dispatch:
     inputs:
       flavor:
         description: 'Flavor (all, base, gnome, kde, niri, etc.)'
@@ -156,10 +153,6 @@ jobs:
       variant: '{name}'
       flavor: ${{{{ inputs.flavor || 'all' }}}}
     secrets:
-      R2_ACCESS_KEY_ID: ${{{{ secrets.R2_ACCESS_KEY_ID }}}}
-      R2_SECRET_ACCESS_KEY: ${{{{ secrets.R2_SECRET_ACCESS_KEY }}}}
-      R2_ENDPOINT: ${{{{ secrets.R2_ENDPOINT }}}}
-      R2_BUCKET: ${{{{ secrets.R2_BUCKET }}}}
       TUNAOS_PUBLISH_USERNAME: ${{{{ secrets.TUNAOS_PUBLISH_USERNAME }}}}
       TUNAOS_PUBLISH_PASSWORD: ${{{{ secrets.TUNAOS_PUBLISH_PASSWORD }}}}
 """
@@ -172,16 +165,17 @@ jobs:
         name_cap = name.capitalize()
         experimental = variant.get('experimental', False)
 
+        cron = options[name].get('schedule')
+        schedule = schedule_block.format(cron=cron) if cron else ""
         if experimental:
             workflow_content = template_experimental.format(
                 name=name,
                 name_cap=name_cap,
                 emoji=emoji,
+                schedule=schedule,
                 permissions=permissions_block
             )
         else:
-            cron = options[name].get('schedule')
-            schedule = schedule_block.format(cron=cron) if cron else ""
             workflow_content = template.format(
                 name=name,
                 name_cap=name_cap,

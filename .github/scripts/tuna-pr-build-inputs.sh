@@ -9,7 +9,7 @@ if [[ -n "$mode" && "$mode" != --variants ]]; then
 	printf 'Usage: %s [--variants]\n' "$0" >&2
 	exit 2
 fi
-all=(marlin yellowfin albacore skipjack bonito wahoo bonito-rawhide hummingbird grouper stingray gurnard guppy flounder flounder-sid sailfin)
+all=(marlin yellowfin albacore skipjack bonito wahoo bonito-rawhide hummingbird grouper stingray gurnard guppy flounder flounder-sid sailfin wolffish)
 declare -A selected=()
 full=false
 
@@ -121,6 +121,9 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	Containerfile.opensuse)
 		affected=(sailfin)
 		;;
+	Containerfile.wolfi)
+		affected=(wolffish)
+		;;
 	tunaos.toml)
 		if scoped="$(config_variants)" && [[ -n "$scoped" && "$scoped" != all ]]; then
 			# config_variants proved each name is an existing variant whose own
@@ -161,7 +164,7 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	# stays a full-matrix input. tests/test_pr_canary_cells.py checks that no
 	# build entry point (Containerfiles, build_scripts/, the build recipe, the
 	# two reusable jobs, the local actions) names a path listed here.
-	scripts/installer-walkthrough.py | scripts/run-walkthrough.sh | scripts/install-checkpoints.py | scripts/iso_*.py | scripts/collect-qualification-receipt.py | scripts/summarize-strict-legs.py | scripts/strict-journal-extract.py | scripts/live-overlay-matrix.sh | scripts/dispatch-live-overlay.sh | scripts/fork-simulation.py | scripts/fork-simulation-gh | scripts/run-fork-simulation.sh | scripts/ci-cleanup.py | scripts/ci-reap-stale.py | scripts/lib/ci-scope.sh | scripts/check-installer-fisherman-pins.py)
+	scripts/installer-walkthrough.py | scripts/run-walkthrough.sh | scripts/install-checkpoints.py | scripts/iso_*.py | scripts/collect-qualification-receipt.py | scripts/summarize-strict-legs.py | scripts/strict-journal-extract.py | scripts/live-overlay-matrix.sh | scripts/dispatch-live-overlay.sh | scripts/fork-simulation.py | scripts/fork-simulation-gh | scripts/run-fork-simulation.sh | scripts/ci-cleanup.py | scripts/ci-reap-stale.py | scripts/lib/ci-scope.sh | scripts/check-installer-fisherman-pins.py | scripts/installer-e2e/*)
 		continue
 		;;
 	# .github/actions/ and .github/scripts/: only what the build path calls

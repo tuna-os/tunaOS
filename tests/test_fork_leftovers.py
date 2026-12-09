@@ -33,7 +33,7 @@ config = load("fork_leftovers_config", "scripts/lib/tunaos_config.py")
 generator = load("fork_leftovers_generator", "scripts/generate-workflows.py")
 
 # The `flavor:` lists verify-asahi.yml and asahi-hw-nightly.yml held by hand.
-STOCK_VERIFY = {"bonito", "grouper", "albacore", "yellowfin", "sailfin", "skipjack"}
+STOCK_VERIFY = {"bonito", "grouper", "albacore", "yellowfin", "skipjack"}
 STOCK_HARDWARE = {"bonito", "grouper"}
 
 
@@ -100,8 +100,8 @@ def test_a_fork_edits_only_tunaos_toml_for_its_asahi_sweeps(tmp_path):
     for name in ("build-flavor.yml", "verify-asahi.yml", "asahi-hw-nightly.yml"):
         shutil.copy(ROOT / ".github/workflows" / name, tmp_path / ".github/workflows" / name)
     edited = (ROOT / "tunaos.toml").read_text(encoding="utf-8")
-    # Drop sailfin from the verify sweep; put albacore on the hardware sweep.
-    edited = edited.replace('[variants.sailfin]\nemoji = "⛵"\nasahi_verify = true\n', '[variants.sailfin]\nemoji = "⛵"\n', 1)
+    # Drop skipjack from the verify sweep; put albacore on the hardware sweep.
+    edited = edited.replace('[variants.skipjack]\nemoji = "🍣"\nasahi_verify = true\n', '[variants.skipjack]\nemoji = "🍣"\n', 1)
     edited = edited.replace('[variants.albacore]\nemoji = "🐟"\nasahi_verify = true\n',
                             '[variants.albacore]\nemoji = "🐟"\nasahi_verify = true\nasahi_hardware = true\n', 1)
     assert edited != (ROOT / "tunaos.toml").read_text(encoding="utf-8")
@@ -109,7 +109,7 @@ def test_a_fork_edits_only_tunaos_toml_for_its_asahi_sweeps(tmp_path):
     subprocess.run([sys.executable, "scripts/generate-workflows.py"], cwd=tmp_path, check=True, capture_output=True)
 
     verify = listed_in(tmp_path, "verify-asahi.yml")
-    assert set(verify) == STOCK_VERIFY - {"sailfin"}
+    assert set(verify) == STOCK_VERIFY - {"skipjack"}
     assert set(listed_in(tmp_path, "asahi-hw-nightly.yml")) == STOCK_HARDWARE | {"albacore"}
 
 
@@ -147,6 +147,8 @@ GUARDED = (
     ".github/workflows/generate-changelog-release.yml", ".github/changelogs.py",
     "scripts/packages_to_spdx.py", ".github/workflows/verify-asahi.yml",
     ".github/workflows/asahi-hw-nightly.yml", "tunaos-builder.yaml", "Justfile", "just/*.just",
+    # The live-overlay manifest push.
+    ".github/workflows/live-overlay.yml",
 )
 LITERAL = re.compile(r"tuna-os|tunaos\.org", re.I)
 
@@ -159,6 +161,10 @@ ALLOWED = {
         "a static VM definition: neither lima nor corral expands environment into it. "
         "scripts/corral-build.sh re-points origin to CORRAL_REPO/GITHUB_REPOSITORY before building; "
         "a lima-only fork edits this URL",
+    (".github/workflows/live-overlay.yml", "https://github.com/tuna-os/tacklebox.git"):
+        "tacklebox is TunaOS's live-ISO tool, a build dependency a fork may keep",
+    (".github/workflows/live-overlay.yml", "tuna-os/tacklebox#149"):
+        "an issue reference in an error message, not an identity",
     ("tunaos-builder.yaml", "https://github.com/tuna-os/corral.git"):
         "corral is TunaOS's own build-cluster tool, a dependency a fork may keep, not the fork's repository",
 }

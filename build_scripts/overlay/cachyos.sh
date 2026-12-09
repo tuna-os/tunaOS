@@ -170,5 +170,14 @@ fi
 # the same form overrides/nvidia-arch/20-nvidia.sh uses, which is the sibling
 # Arch overlay whose five flavors passed their Gate in the run above. Naming
 # the kernel means the output path can never disagree with what was built.
+# Reselect the variant's splash before dracut packs it (tunaOS#5319). The
+# parent image may carry the generic default.plymouth link that its
+# system_files copy laid down after the base initramfs was built.
+/run/context/build_scripts/plymouth-set-theme.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" ||
+	echo "WARNING: plymouth-set-theme.sh failed; verify-plymouth-initramfs.sh decides" >&2
 dracut --force --omit "tpm2-tss" "/usr/lib/modules/${KVER}/initramfs.img" "${KVER}"
+# The rebuilt initramfs ships: it must still carry the variant's own splash.
+/run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+	"${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" "/usr/lib/modules/${KVER}/initramfs.img"
+/run/context/build_scripts/checks/verify-initrd-hostname.sh "/usr/lib/modules/${KVER}/initramfs.img"
 pacman -Scc --noconfirm || true

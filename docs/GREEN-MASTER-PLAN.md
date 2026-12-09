@@ -419,12 +419,19 @@ No known variant-specific blocker.
 | kde/xfce gates | broke 08-17 with the module-path regression, fixed (#1811) | verify on next nightly |
 | gnome-zfs | classified 2026-08-17: builds, signs; Gate died on the #1811/#1818 just-cwd class (fixed on main), Promote skipped behind it | clears on the first post-#1818 nightly; verify then |
 
-### stingray (Ubuntu interim, `ubuntu:rolling`, experimental) — dispatch-only
+### stingray (Ubuntu interim, `ubuntu:rolling`, experimental) — weekly (Sun 01:50 UTC)
 | area | state | action |
 |---|---|---|
 | gnome, kde, xfce | built from the PR head and booted under Corral (#3337) | keep; no schedule until a capacity sign-off |
 | base | not yet proven | run `build-stingray.yml` once after merge to prove base and get arm64 evidence |
 | tuna | declared; needs tuna-desktop published to tideforge/ubuntu-rolling | dispatch `build-stingray.yml` with `flavor: tuna` after the first ubuntu-rolling publish, then boot it under Corral |
+
+### wolffish (Wolfi, `wolfi-base`, experimental) — dispatch-only
+| area | state | action |
+|---|---|---|
+| base | `wolfi-packages` is published and pinned in `image-versions.yaml`; `build-wolffish.yml` built and promoted base on main (run 47457578021); that run skipped the Gate job | keep dispatch-only |
+| gnome (#5350), tuna (#5351) | built, Gate passed and promoted on main (runs 47542034118, 47542036804, 2026-12-05) | keep dispatch-only; no ISO, qcow2 or LUKS cell |
+| kde, cosmic, niri, xfce | no flavor; each waits for its desktop stack | #5352-#5355 |
 
 ### marlin (Arch) — 16/16 build, gates regressed
 | area | state | action |

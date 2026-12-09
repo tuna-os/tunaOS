@@ -19,10 +19,9 @@ curl --retry 3 --fail -L \
 	"https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/JetBrainsMono.tar.xz" \
 	-o "$DOWNLOADS_DIR/JetBrainsMono.tar.xz"
 
-# Small assets are safe to batch in parallel.
-curl --retry 3 --fail -Z \
-	-o "$DOWNLOADS_DIR/bluefin.pdf" "https://github.com/ublue-os/bluefin-docs/releases/download/0.1/bluefin.pdf" \
-	-o "$DOWNLOADS_DIR/flathub.flatpakrepo" "https://dl.flathub.org/repo/flathub.flatpakrepo"
+# The Flathub descriptor is fetched and checked by lib/fetch-flathub-repo.sh below.
+curl --retry 3 --fail \
+	-o "$DOWNLOADS_DIR/bluefin.pdf" "https://github.com/ublue-os/bluefin-docs/releases/download/0.1/bluefin.pdf"
 
 # Install downloaded assets
 install -Dm0644 -t /usr/share/doc/bluefin/ "$DOWNLOADS_DIR/bluefin.pdf"
@@ -37,12 +36,16 @@ rm "$DOWNLOADS_DIR/JetBrainsMono.tar.xz"
 
 # Add Flathub by default
 mkdir -p /etc/flatpak/remotes.d
-install -m0644 "$DOWNLOADS_DIR/flathub.flatpakrepo" /etc/flatpak/remotes.d/flathub.flatpakrepo
+"$(dirname "$0")/lib/fetch-flathub-repo.sh" /etc/flatpak/remotes.d/flathub.flatpakrepo
 
 # remora — local layering CLI. Lives in its own script so bases that cannot
 # run this one (Containerfile.opensuse skips the numbered scripts entirely —
 # see install-remora.sh) can still install it from a single source of truth.
 "$(dirname "$0")/install-remora.sh"
+
+# Nothing below needs the downloads. Leaving bluefin.pdf
+# in /var/tmp trips `bootc container lint` var-tmpfiles (tunaOS#4379).
+rm -rf "$DOWNLOADS_DIR"
 
 # Select the variant's Plymouth theme before the initramfs is rebuilt below,
 # so dracut picks it up. The variant-to-theme table lives in
@@ -64,6 +67,26 @@ install -m0644 "$DOWNLOADS_DIR/flathub.flatpakrepo" /etc/flatpak/remotes.d/flath
 echo "add_dracutmodules+=\" resume \"" >/etc/dracut.conf.d/resume.conf 2>/dev/null || true
 # Omit optional modules that aren't available in container builds
 echo "omit_dracutmodules+=\" pcsc bluetooth pcmcia syslog \"" >/etc/dracut.conf.d/omit-optional.conf 2>/dev/null || true
+# The initramfs must open a TPM-enrolled LUKS root (tunaOS#5179, #5141).
+# systemd-cryptsetup's dracut module pulls in tpm2-tss only when that module's
+# check() passes, and the check needs the tpm2 binary. Hummingbird has the
+# token plugin and no tpm2-tools, so its initramfs held only the fido2 and
+# pkcs11 plugins and the installed system asked for the passphrase
+# (hummingbird:tuna run 46235546660). Naming tpm2-tss there is fatal instead
+# ("Module 'tpm2-tss' cannot be installed", job 141641429962), so a base
+# without the binary gets dracut/73tunaos-tpm2, which installs the plugin and
+# the tss2 libraries without it.
+TPM2_TOKEN=false
+if compgen -G '/usr/lib*/cryptsetup/libcryptsetup-token-systemd-tpm2.so' >/dev/null; then
+	TPM2_TOKEN=true
+	if [[ -x /usr/bin/tpm2 ]]; then
+		echo "add_dracutmodules+=\" tpm2-tss \"" >/etc/dracut.conf.d/tpm2.conf
+	else
+		install -Dm0755 "$(dirname "$0")/dracut/73tunaos-tpm2/module-setup.sh" \
+			/usr/lib/dracut/modules.d/73tunaos-tpm2/module-setup.sh
+		echo "add_dracutmodules+=\" tunaos-tpm2 \"" >/etc/dracut.conf.d/tpm2.conf
+	fi
+fi
 # Force virtio-gpu in: plymouth's dracut module only pulls simpledrm, so on QEMU virtio-vga the LUKS prompt never paints
 echo "add_drivers+=\" virtio_gpu \"" >/etc/dracut.conf.d/virtio-gpu.conf 2>/dev/null || true
 
@@ -83,21 +106,23 @@ depmod -a "$(find /lib/modules/ -maxdepth 1 -mindepth 1 -type d -printf '%f\n' |
 KERNEL_SUFFIX=""
 QUALIFIED_KERNEL="$(rpm -qa | grep -P 'kernel-(|'"$KERNEL_SUFFIX"'-)(\d+\.\d+\.\d+)' | sed -E 's/kernel-(|'"$KERNEL_SUFFIX"'-)//' | tail -n 1)"
 export DRACUT_NO_XATTR=1
+# dracut copies os-release into the initramfs, and 90-image-info.sh has not
+# run yet: give it the variant's DEFAULT_HOSTNAME first (tunaOS#4865).
+"$(dirname "$0")/initrd-hostname.sh"
 /usr/bin/dracut --tmpdir /tmp --no-hostonly --kver "$QUALIFIED_KERNEL" --reproducible --zstd -v --add ostree -f "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+"$(dirname "$0")/checks/verify-initrd-hostname.sh" "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+# The build stops unless the initramfs carries the TPM2 token plugin the image
+# has (tunaOS#5179).
+if [[ $TPM2_TOKEN == true ]]; then
+	"$(dirname "$0")/checks/verify-initramfs-tpm2.sh" "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+fi
 
 # The splash plymouthd draws is the one dracut just copied in; prove it is
-# this variant's, not a sibling's or the generic fish (tunaOS#4104). Exit 2 is
-# an image with no plymouth or no script plugin, where the selector kept the
-# distro splash on purpose: every EL10 base but hummingbird installs both
-# strictly in 10-base-packages.sh, and hummingbird's --skip-unavailable set
-# does not ask for plymouth-plugin-script. Report that loudly; fail the rest.
-plymouth_rc=0
+# this variant's, not a sibling's or the generic fish (tunaOS#4104). Any
+# failure stops the build, including an image with no plymouth or no script
+# plugin. The only images allowed to ship without a splash are listed, with
+# the reason, in the checker's no_splash_reason (hummingbird).
 "$(dirname "$0")/checks/verify-plymouth-initramfs.sh" \
-	"${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" "/lib/modules/$QUALIFIED_KERNEL/initramfs.img" || plymouth_rc=$?
-if [[ "$plymouth_rc" -eq 2 ]]; then
-	echo "::warning::no TunaOS boot splash in this image: plymouth or its script plugin is missing (see TUNAOS_PLYMOUTH_BLOCKED above)"
-elif [[ "$plymouth_rc" -ne 0 ]]; then
-	exit "$plymouth_rc"
-fi
+	"${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
 
 printf "::endgroup::\n"

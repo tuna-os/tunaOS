@@ -9,14 +9,17 @@ permissions:
 # 1. START EARLY. GitHub fires this org's scheduled events 3-9 h after their
 #    nominal time (yellowfin's 00:20 cron created runs at 06:52 on 11-03,
 #    grouper's 17:20 at 22:18), so a late nominal slot lands in the PR peak.
-#    Nightlies are nominal 02:20-11:20 and so land before ~21:00 UTC, which
-#    also keeps a run on the UTC day its `weekly_day` test reads.
+#    Nightlies are nominal 02:20-11:20 and so usually land before ~21:00
+#    UTC. The `weekly_day` test reads the weekday of the nominal slot, not of
+#    the firing time, so a run that slips past midnight keeps its day.
 # 2. NIGHTLY ONLY WHAT MOVES. A daily-cron variant builds its base and desktop
-#    flavors every night and its `weekly_flavors` (hwe, nvidia, cachyos, asahi,
-#    x13s, t2: images that follow the kernel/driver, not the package set) plus
-#    its live ISOs once a week, on `weekly_day` (tunaos.toml). Dispatches and
-#    PRs are never thinned. gurnard, guppy, flounder-sid and hummingbird are
-#    small or rolling-experimental, so their whole cron is weekly.
+#    flavors every night and its `weekly_flavors` (hwe, nvidia, cachyos, asahi:
+#    images that follow the kernel/driver, not the package set) plus its live
+#    ISOs once a week, on `weekly_day` (tunaos.toml). Dispatches and PRs are
+#    never thinned. gurnard, guppy, flounder-sid and hummingbird are small or
+#    rolling-experimental, so their whole cron is weekly. Hardware-profile
+#    flavors (x13s, t2) are on no schedule: Promote of their parent
+#    dispatches them (scripts/dispatch-hardware-overlays.sh).
 # 3. SPREAD THE WEEKLY DAYS. Weekly days are balanced by measured weekly job
 #    minutes (bonito 7.2k, albacore 7.4k, yellowfin 6.2k, bonito-rawhide 4.8k,
 #    skipjack 4.8k, marlin 3.6k) and Monday stays clear for the weekly boot
@@ -27,12 +30,13 @@ permissions:
 # matrix-status & catalog-facts 06:00, desktop-contract-sweep 08:00), and every
 # build starts at least 2h after check-base-image-pins (22:20).
 # Nightly (every day):
-#   02:20 albacore(21fl)    02:50 marlin(18)       03:20 bonito(18)
+#   02:20 albacore(21fl)    02:50 marlin(19)       03:20 bonito(18)
 #   03:50 flounder(8)       09:20 yellowfin(21)    09:50 sailfin(7)
 #   10:20 grouper(8)        10:50 bonito-rawhide(15)  11:20 skipjack(19)
 # Weekly cron (weekday before the time, UTC):
 #   Tue 06:20 guppy(5)      Wed 04:20 gurnard(3)   Thu 11:50 flounder-sid(8)
 #   Fri 22:20 hummingbird(4)  (after the day's package publish)
+#   Sat 01:20 wahoo(5)      Sun 01:50 stingray(5)  (experimental, weekly)
 # Weekly day of each daily variant's weekly_flavors and ISOs (tunaos.toml):
 #   Tue bonito  Wed albacore  Thu yellowfin  Fri bonito-rawhide, grouper
 #   Sat skipjack, flounder  Sun marlin
@@ -48,15 +52,6 @@ on:
         description: 'Flavor (all, base, gnome, kde, niri, etc.)'
         default: 'all'
         type: string
-      publish-isos:
-        description: >-
-          Upload built ISOs to R2 even when this run was not triggered by the
-          nightly schedule. Scheduled runs always publish; leave this false for
-          test builds so a dispatch does not pay to store an ISO nobody asked
-          for.
-        required: false
-        type: boolean
-        default: false
       pr-boot-verify:
         description: >-
           On a pull request, boot the image built by this call under Corral
@@ -67,14 +62,6 @@ on:
         type: boolean
         default: true
     secrets:
-      R2_ACCESS_KEY_ID:
-        required: false
-      R2_SECRET_ACCESS_KEY:
-        required: false
-      R2_ENDPOINT:
-        required: false
-      R2_BUCKET:
-        required: false
       TUNAOS_PUBLISH_USERNAME:
         required: false
       TUNAOS_PUBLISH_PASSWORD:
@@ -171,6 +158,8 @@ jobs:
           FILTER_VARIANT: ${{ inputs.variant || 'all' }}
           FILTER_FLAVOR: ${{ inputs.flavor || 'all' }}
           EVENT_NAME: ${{ github.event_name }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          SCHEDULE_CRON: ${{ github.event.schedule || '' }}
         run: |
           # Flatten config into one entry per {variant, flavor}, applying filters.
           #
@@ -210,16 +199,49 @@ jobs:
           # security gap; the nightly gnome/kde/... images stay the freshness
           # guarantee. A variant with no weekly_day, a dispatch and a PR build
           # everything, as before.
+          #
+          # Hardware-profile flavors (`hardware = "<id>"`, e.g. gnome-x13s) are
+          # the promoted parent plus one profile, so they are built only when a
+          # dispatch names them: Promote of the parent issues that dispatch
+          # (scripts/dispatch-hardware-overlays.sh), and the overlay chains on
+          # the parent tag Promote just wrote. Built from a schedule or `all`
+          # they would chain on an unpromoted -candidate parent, or lag the
+          # parent by up to a week. Those promotion dispatches come from
+          # github-actions[bot] after every nightly, so a hardware flavor's ISO
+          # still builds only on the variant's weekly_day for them; a person's
+          # dispatch builds it any day.
+          #
+          # The weekday is the day of the run's nominal slot, not of the
+          # moment GitHub got round to firing it. Scheduled runs here start up
+          # to ~22 h late (albacore's 02:20 Wednesday slot of 2026-12-02 ran
+          # at 2026-12-03 00:42, a Thursday), and a run read by its own
+          # clock skipped the whole week's hwe/nvidia/cachyos builds and ISOs:
+          # 12 albacore cells sat at "builds: untested". weekly_day requires a
+          # daily cron (tunaos_config.py), so the slot is the newest HH:MM of
+          # that cron at or before now. Drift of a day or more is not covered.
           DOW="$(date -u +%u)"
+          if [ "${EVENT_NAME}" = "schedule" ] \
+            && [[ "${SCHEDULE_CRON}" =~ ^([0-9]{1,2})[[:space:]]+([0-9]{1,2})[[:space:]]+\*[[:space:]]+\*[[:space:]]+\*$ ]]; then
+            NOW_S="$(date -u +%s)"
+            SLOT_S="$(date -u -d "$(date -u +%F) ${BASH_REMATCH[2]}:${BASH_REMATCH[1]}:00" +%s)"
+            if [ "${SLOT_S}" -gt "${NOW_S}" ]; then
+              SLOT_S=$((SLOT_S - 86400))
+            fi
+            DOW="$(date -u -d "@${SLOT_S}" +%u)"
+            echo "Scheduled slot $(date -u -d "@${SLOT_S}" +'%F %H:%M') UTC (weekday ${DOW}), fired $(date -u +'%F %H:%M') UTC"
+          fi
           FULL_MATRIX=$(jq -c --arg event "${EVENT_NAME}" --argjson dow "${DOW}" '
             .variants[]
             | select(env.FILTER_VARIANT == "all" or .id == env.FILTER_VARIANT)
             | . as $v
             | (if $event == "schedule" and ($v.weekly_day // 0) != 0
                then $v.weekly_day == $dow else true end) as $weekly_today
+            | ($event == "workflow_dispatch" and (env.TRIGGERING_ACTOR // "") == "github-actions[bot]"
+               and ($v.weekly_day // 0) != 0 and $v.weekly_day != $dow) as $bot_off_day
             | .flavors[]
             | select(env.FILTER_FLAVOR == "all" or .id == env.FILTER_FLAVOR)
             | select(.build_image // false)
+            | select((.hardware // "") == "" or .id == env.FILTER_FLAVOR)
             | select($weekly_today or ((.id as $fid | ($v.weekly_flavors // []) | any(. == $fid)) | not))
             | select($event != "pull_request" or .id == "gnome" or .id == "tuna")
             | {
@@ -235,9 +257,10 @@ jobs:
                                  | map({platform: ., safeplatform: (gsub("/"; "-"))}) | tostring),
                 flavor:        .id,
                 stage:         (if $event == "pull_request" then 1 else .stage end),
-                build_iso:     ((.build_iso  // false) and $weekly_today),
+                build_iso:     ((.build_iso  // false) and $weekly_today and (((.hardware // "") != "" and $bot_off_day) | not)),
                 build_qcow2:   (.build_qcow2 // false),
-                promotion_hold: (.promotion_hold // false)
+                promotion_hold: (.promotion_hold // false),
+                hardware:      (.hardware // "")
               }
           ' "$CONFIG_JSON" | jq -c -s '.')
 
@@ -256,7 +279,8 @@ jobs:
                 platforms:     .platforms,
                 platforms_json: .platforms_json,
                 base_image:    .base_image,
-                promotion_hold: .promotion_hold
+                promotion_hold: .promotion_hold,
+                hardware:      .hardware
               })
             }'
           }
@@ -348,6 +372,7 @@ jobs:
       default-tag: ${{ matrix.published_tag }}
       publish: ${{ github.event_name != 'pull_request' }}
       promote: ${{ !matrix.promotion_hold }}
+      hardware-profile: ${{ matrix.hardware }}
       sbom: ${{ github.event_name != 'pull_request' }}
       pr-boot-verify: ${{ inputs.pr-boot-verify }}
     secrets:
@@ -407,6 +432,7 @@ jobs:
       default-tag: ${{ matrix.published_tag }}
       publish: true
       promote: ${{ !matrix.promotion_hold }}
+      hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
@@ -452,6 +478,7 @@ jobs:
       default-tag: ${{ matrix.published_tag }}
       publish: true
       promote: ${{ !matrix.promotion_hold }}
+      hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
@@ -491,6 +518,7 @@ jobs:
       default-tag: ${{ matrix.published_tag }}
       publish: true
       promote: ${{ !matrix.promotion_hold }}
+      hardware-profile: ${{ matrix.hardware }}
       sbom: true
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
@@ -537,20 +565,10 @@ jobs:
       safeplatform: ${{ matrix.safeplatform }}
       image-tag: ${{ matrix.published_tag }}-${{ matrix.safeplatform }}
       build-iso: ${{ matrix.build_iso }}
-      # Scheduled and explicit manual publication remain enabled for every
-      # target outside the reviewed browser-builder cutover. The generated
-      # matrix sets r2_cutover only for an exact variant/flavor/platform match;
-      # an absent policy row therefore restores the prebuilt path.
-      upload-r2: ${{ (github.event_name == 'schedule' || inputs.publish-isos) && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
       image-digest-artifact: ${{ matrix.image_name }}-${{ matrix.published_tag }}-${{ matrix.safeplatform }}-${{ github.run_id }}
-    secrets:
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
 
   # Same cell logic for stage-3 ISOs (gnome-nvidia etc.). `!cancelled()` so a
   # single stage-3 image failure doesn't skip the artifacts that DID build.
@@ -577,18 +595,10 @@ jobs:
       safeplatform: ${{ matrix.safeplatform }}
       image-tag: ${{ matrix.published_tag }}-${{ matrix.safeplatform }}
       build-iso: ${{ matrix.build_iso }}
-      # Exact-target cutover prevents scheduled and manual publication from
-      # overwriting the retained R2 ISO and sidecars.
-      upload-r2: ${{ (github.event_name == 'schedule' || inputs.publish-isos) && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
       image-digest-artifact: ${{ matrix.image_name }}-${{ matrix.published_tag }}-${{ matrix.safeplatform }}-${{ github.run_id }}
-    secrets:
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
 
   build_artifacts_s4:
     name: "iso:${{ matrix.flavor }} (${{ matrix.safeplatform }})"
@@ -613,15 +623,7 @@ jobs:
       safeplatform: ${{ matrix.safeplatform }}
       image-tag: ${{ matrix.published_tag }}-${{ matrix.safeplatform }}
       build-iso: ${{ matrix.build_iso }}
-      # Exact-target cutover prevents scheduled and manual publication from
-      # overwriting the retained R2 ISO and sidecars.
-      upload-r2: ${{ (github.event_name == 'schedule' || inputs.publish-isos) && !matrix.r2_cutover }}
       # Names the artifact this cell's OWN image leg uploads after a
       # successful push. Its existence is what makes the relaxed gate above
       # safe; see the provenance gate in reusable-build-artifacts.yml.
       image-digest-artifact: ${{ matrix.image_name }}-${{ matrix.published_tag }}-${{ matrix.safeplatform }}-${{ github.run_id }}
-    secrets:
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}

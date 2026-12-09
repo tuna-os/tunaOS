@@ -1,0 +1,801 @@
+#!/bin/bash
+# ci.sh STAGE — the stages of .github/workflows/build-snapper.yml.
+# Snapper: the Ubuntu Core Desktop snaps as a bootc composefs image
+# (epic #5317; spike #5315, PR #5336). Runs on a hosted runner as a
+# user with sudo. docs/UBUNTU-CORE-DESKTOP.md has the design.
+#
+#   fetch    download the snaps (desktop-26-latest assets + pc-kernel)
+#   build    VARIANT=gate|release: patch base + gadget with upstream build.sh,
+#            unpack base and kernel, seed snapd classic-style, podman build,
+#            bootc lint. gate adds the autologin test account and the serial
+#            report; release has neither and is the image that is published.
+#   install_disk  bootc install to-disk --composefs-backend of the gate image
+#   boot     the boot gate: QEMU + OVMF, fails unless the session starts
+#   lifecycle  on the gate disk: bootc switch to a next image from a local
+#            registry, reboot, check; bootc rollback, reboot, check
+#   live     on the gate disk: boot with tunaos.live (the installer medium's
+#            live boot), check the RAM overlay, the live account and its
+#            session; boot without it, check nothing persisted
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "${HERE}/.." && pwd)"
+W="${WORK:-${ROOT}/work}"
+EV="${EVIDENCE:-${ROOT}/evidence}"
+mkdir -p "$W" "$EV"
+DESKTOP="${DESKTOP:-gnome}"
+VARIANT="${VARIANT:-gate}"
+BOOT_MINUTES="${BOOT_MINUTES:-30}"
+case "$VARIANT" in
+gate) IMAGE="localhost/snapper:${DESKTOP}-gate" ;;
+release) IMAGE="localhost/snapper:${DESKTOP}" ;;
+*)
+	echo "VARIANT must be gate or release" >&2
+	exit 1
+	;;
+esac
+B="$W/ucd-build-${VARIANT}" # upstream build.sh output for this variant
+BOOTC_VERSION="$(sed -n 's/^  bootc: "\(.*\)"$/\1/p' "${ROOT}/image-versions.yaml")"
+
+# The snapper record of [[sibling_images]] in tunaos.toml: its desktops
+# (lowercased) are the tags this script builds, its image names the product
+# and branding.base describes it. build-snapper.yml takes its matrix from the
+# same record.
+sibling() { python3 -I "${ROOT}/scripts/sibling-flavors.py" --root "$ROOT" --id snapper "$@"; }
+DESKTOPS="$(sibling)"
+if ! python3 -I -c 'import json, sys; sys.exit(sys.argv[1] not in json.loads(sys.argv[2]))' "$DESKTOP" "$DESKTOPS"; then
+	echo "DESKTOP=${DESKTOP} is not a desktop of the snapper record in tunaos.toml: ${DESKTOPS}" >&2
+	exit 1
+fi
+PRODUCT="$(sibling --field image)"
+PRODUCT="${PRODUCT##*/}"
+PRODUCT="${PRODUCT^}"
+PRODUCT_BASE="$(sibling --field branding.base)"
+
+log() { printf '\n==> %s\n' "$*"; }
+
+UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow)
+
+# The snap inputs and build.sh arguments of each desktop, as in
+# .github/workflows/ubuntu-core-desktop-image.yml (upstream build-image.yaml
+# and build-image-kde.yaml).
+desktop_specs() {
+	case "$DESKTOP" in
+	gnome)
+		SPECS=(
+			canonical/pc-amd64-gadget-desktop:pc-desktop.snap
+			canonical/ubuntu-core-desktop-snapd:snapd.snap
+			canonical/ubuntu-desktop-session-snap:ubuntu-desktop-session.snap
+			canonical/gnome-desktop-runtime:gnome-desktop-runtime.snap
+			canonical/pipewire-snap:pipewire.snap
+			canonical/accountsservice-snap:accountsservice.snap
+			canonical/provd-snap:provd.snap
+			canonical/fprintd-snap:fprintd.snap
+			canonical/boltd-snap:bolt.snap
+			canonical/geoclue-snap:geoclue.snap
+			canonical/ubuntu-desktop-a11y:ubuntu-desktop-a11y.snap
+			chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
+		)
+		ARGS=(--desktop gnome --model-account-key ci/account-key.assert
+			--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
+			--snapd-snap snaps/snapd.snap
+			--snap snaps/accountsservice.snap --snap snaps/provd.snap --snap snaps/fprintd.snap
+			--snap snaps/bolt.snap --snap snaps/geoclue.snap --snap snaps/ubuntu-desktop-a11y.snap
+			--snap snaps/ubuntu-desktop-session.snap --snap snaps/gnome-desktop-runtime.snap
+			--snap snaps/pipewire.snap --snap snaps/ubuntu-desktop-init.snap
+			--model ci/ubuntu-core-desktop-26-amd64-dangerous.model)
+		;;
+	kde)
+		SPECS=(
+			canonical/pc-amd64-gadget-desktop:pc-desktop.snap
+			canonical/ubuntu-core-desktop-snapd:snapd.snap
+			chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
+			chris-bainbridge/kf6-core26:kf6-core26.snap
+			chris-bainbridge/plasma-core-desktop:plasma-core-desktop.snap
+			chris-bainbridge/plasma-desktop-session:plasma-desktop-session.snap
+		)
+		ARGS=(--desktop kde --model-account-key ci/account-key.assert
+			--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
+			--snapd-snap snaps/snapd.snap
+			--snap snaps/plasma-core-desktop.snap --snap snaps/kf6-core26.snap
+			--snap snaps/ubuntu-desktop-init.snap
+			--kde-session-snap snaps/plasma-desktop-session.snap
+			--kde-plasma-snap snaps/plasma-core-desktop.snap
+			--model ci/ubuntu-core-desktop-kde-26-amd64-dangerous.model)
+		;;
+	*)
+		echo "snapper/ci.sh desktop_specs has no snap inputs for DESKTOP=${DESKTOP}" >&2
+		exit 1
+		;;
+	esac
+}
+
+fetch() {
+	desktop_specs
+	mkdir -p "$UCD/snaps"
+	cd "$UCD/snaps"
+	gh release download desktop-26-latest -R canonical/core-base-desktop \
+		-p core26-desktop.snap -O core26-desktop-variant.snap --clobber
+	local spec
+	for spec in "${SPECS[@]}"; do
+		gh release download desktop-26-latest -R "${spec%%:*}" -p "${spec#*:}" -O "${spec#*:}" --clobber
+	done
+	# The kernel the model names (pc-kernel 26/stable), from the store.
+	local ch
+	for ch in 26/stable 26/candidate 26/beta 26/edge; do
+		if snap download pc-kernel --channel="$ch" --basename=pc-kernel --target-directory=.; then
+			echo "pc-kernel channel: $ch" | tee -a "$EV/facts.txt"
+			break
+		fi
+	done
+	[ -f pc-kernel.snap ]
+	for s in *.snap; do
+		printf '%s %s %s\n' "$s" "$(unsquashfs -cat "$s" meta/snap.yaml 2>/dev/null | sed -n 's/^version: //p' | head -1)" "$(sha256sum "$s" | cut -c1-16)"
+	done | tee -a "$EV/facts.txt"
+}
+
+# Upstream build.sh patches the base (session wrapper, GDM/SDDM glue, the
+# gate account with autologin) and the gadget (connections), then runs
+# ubuntu-image. A shim stands in for ubuntu-image: Snapper needs the two
+# patched snaps, not a Core disk.
+patch_snaps() {
+	desktop_specs
+	cd "$UCD"
+	mkdir -p "$W/shim"
+	printf '#!/bin/sh\necho "ubuntu-image shim: $*" >&2\nexit 0\n' >"$W/shim/ubuntu-image"
+	chmod +x "$W/shim/ubuntu-image"
+	# The published image carries no account: first boot runs the upstream
+	# setup wizard. Only the gate image gets `gate` with autologin.
+	local account=()
+	if [ "$VARIANT" = gate ]; then
+		ssh-keygen -q -t ed25519 -N '' -f "$W/gate_key" <<<y >/dev/null 2>&1 || true
+		account=(--user gate --password gate --autologin --ssh-authorized-keys "$W/gate_key.pub")
+	fi
+	PATH="$W/shim:$PATH" ./build.sh "${ARGS[@]}" "${account[@]}" \
+		--build-dir "$B" 2>&1 | tee "$EV/upstream-build-${VARIANT}.log"
+	ls -la "$B"
+	[ -f "$B/custom-core.snap" ] && [ -f "$B/gadget.snap" ]
+}
+
+# The Core Desktop snapd fork offers the session interfaces' system slots
+# only on Core. snapper/snapd/0001-classic-session-slots.patch offers them on
+# classic too (run 46956505249 without it, 46966325294 with it); the patch
+# header names the upstream draft.
+SNAPD_FORK=canonical/ubuntu-core-desktop-snapd
+SNAPD_FORK_SHA=f28d67970c715f6ff63223011304ceb3d3dc0340 # snapd snap 2.76.3+gf28d679
+
+build_snapd() {
+	[ -x "$W/snapd-classic" ] && return 0
+	local src="$W/snapd-src"
+	rm -rf "$src"
+	git init -q "$src"
+	git -C "$src" fetch -q --depth 1 "https://github.com/${SNAPD_FORK}.git" "$SNAPD_FORK_SHA"
+	git -C "$src" checkout -q FETCH_HEAD
+	git -C "$src" apply --verbose "$HERE/snapd/0001-classic-session-slots.patch"
+	(cd "$src" && go version && go build -o "$W/snapd-classic" ./cmd/snapd) 2>&1 | tail -20
+	ls -la "$W/snapd-classic"
+}
+
+# Classic layout of the snapd snap's binaries and units, as the snapd deb
+# installs them. The base carries no snapd of its own.
+snapd_overlay() {
+	local o="$1" s="$W/snapd-snap" u
+	sudo rm -rf "$s"
+	sudo unsquashfs -q -d "$s" "$UCD/snaps/snapd.snap"
+	sudo mkdir -p "$o/usr/lib" "$o/usr/bin" "$o/usr/lib/systemd/system" "$o/etc/systemd/system"
+	sudo cp -a "$s/usr/lib/snapd" "$o/usr/lib/"
+	sudo cp -a "$s/usr/bin/snap" "$o/usr/bin/snap"
+	for u in "$s"/lib/systemd/system/snapd.* "$s"/usr/lib/systemd/system/snapd.*; do
+		[ -f "$u" ] || continue
+		sudo cp -a "$u" "$o/usr/lib/systemd/system/"
+		local want
+		for want in $(sed -n 's/^WantedBy=//p' "$u"); do
+			sudo mkdir -p "$o/etc/systemd/system/${want}.wants"
+			sudo ln -sf "/usr/lib/systemd/system/$(basename "$u")" "$o/etc/systemd/system/${want}.wants/$(basename "$u")"
+		done
+	done
+	# The snapd snap's binaries ask for the loader at
+	# /snap/snapd/current/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2, which
+	# exists only once snapd has mounted its own snap (run 46904372294:
+	# "snapd.service: Failed to execute /usr/lib/snapd/snapd: No such file or
+	# directory"). Point the classic copies at the base's loader; after
+	# seeding, snapd re-executes from /snap/snapd/current as usual.
+	local f interp
+	while IFS= read -r f; do
+		interp="$(patchelf --print-interpreter "$f" 2>/dev/null || true)"
+		case "$interp" in
+		/snap/snapd/current/*)
+			sudo patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$f"
+			echo "interp: $f" >>"$EV/facts.txt"
+			;;
+		esac
+	done < <(sudo find "$o/usr/lib/snapd" "$o/usr/bin/snap" -type f -perm -u+x)
+	# The daemon: the fork with classic slots (build_snapd). It must not
+	# re-execute into the snapd snap's unpatched copy.
+	build_snapd
+	sudo install -m 0755 "$W/snapd-classic" "$o/usr/lib/snapd/snapd"
+	sudo mkdir -p "$o/etc/systemd/system/snapd.service.d"
+	printf '[Service]\nEnvironment=SNAP_REEXEC=0\n' | sudo tee "$o/etc/systemd/system/snapd.service.d/50-snapper-no-reexec.conf" >/dev/null
+	local d
+	for d in usr/share/dbus-1 usr/share/polkit-1 usr/lib/environment.d usr/lib/systemd/user usr/lib/systemd/system-generators usr/lib/systemd/user-generators usr/share/applications; do
+		if [ -d "$s/$d" ]; then
+			sudo mkdir -p "$o/$d"
+			sudo cp -a "$s/$d/." "$o/$d/"
+		fi
+	done
+	sudo find "$o/usr/lib/systemd/system" "$o/etc/systemd/system" | tee -a "$EV/facts.txt"
+}
+
+# gadget.yaml `connections:` of the patched gadget, as `snap connect`
+# arguments. "system:slot" becomes ":slot".
+gadget_connections() {
+	unsquashfs -cat "$B/gadget.snap" meta/gadget.yaml >"$W/gadget.yaml"
+	# Core resolves plugs given by snap id through the store; the local
+	# snaps here have no id, so the ids are mapped to names from the models
+	# (run 46947978560: ubuntu-desktop-session's systemd-user-control was
+	# never connected, so "Failed to start unit gnome-session@ubuntu.target:
+	# ... An AppArmor policy prevents this sender").
+	python3 -I - "$W/gadget.yaml" "$UCD"/ci/*.model <<'PY'
+import re, sys, yaml
+g = yaml.safe_load(open(sys.argv[1])) or {}
+ids = {}
+for m in sys.argv[2:]:
+    head = open(m).read().split("\n\n", 1)[0]
+    for sid, name in re.findall(r"id: (\S+)\n\s+name: (\S+)", head):
+        ids[sid] = name
+def fix(x):
+    if x.startswith("system:"):
+        return ":" + x.split(":", 1)[1]
+    snap, _, rest = x.partition(":")
+    return f"{ids.get(snap, snap)}:{rest}" if rest else ids.get(snap, snap)
+for c in g.get("connections") or []:
+    print(fix(c["plug"]), fix(c.get("slot", "")).strip())
+PY
+}
+
+# Some release assets are byte-identical to store revisions, so
+# prepare-image attaches the store's snap-declaration, and that declaration
+# allows their polkit/dbus plugs and slots only on the upstream brand's model
+# (run 46928918989: 'Mount snap "accountsservice" (1): installation not
+# allowed by "polkit" plug rule of interface "polkit"'; run 46921277769:
+# '"ubuntu-desktop-a11y": installation denied by "dbus-a11y" slot rule').
+# The Core image installs them under that model; a generic-classic seed
+# cannot. A repack makes them local, unasserted snaps, which get the
+# minimal --dangerous check instead. snapd itself is left alone.
+unasserted() {
+	local f="$1" d out
+	case "$(basename "$f")" in snapd.snap)
+		echo "$f"
+		return
+		;;
+	esac
+	out="$W/unasserted/$(basename "$f")"
+	if [ ! -f "$out" ]; then
+		d="$W/unasserted/root-$(basename "$f" .snap)"
+		sudo mkdir -p "$W/unasserted"
+		sudo rm -rf "$d"
+		sudo unsquashfs -q -d "$d" "$f" >&2
+		echo "snapper: local, unasserted rebuild for a generic-classic seed" | sudo tee "$d/meta/snapper-unasserted" >/dev/null
+		brand_snap "$(basename "$f" .snap)" "$d"
+		sudo mksquashfs "$d" "$out" -noappend -comp xz -no-progress -quiet >&2
+		sudo rm -rf "$d"
+	fi
+	echo "$out"
+}
+
+# The branding of the session comes from tunaos.toml through
+# snapper/branding.py ([project], [defaults.branding], the snapper sibling's
+# branding row and the assets those locate). snap-files.tsv says which
+# generated file goes where in which snap; the GNOME runtime's schemas are
+# then recompiled with the generated override.
+BRAND="$W/branding"
+brand_generate() {
+	[ -f "$BRAND/snap-files.tsv" ] && return 0
+	python3 -I "$HERE/branding.py" --root "$ROOT" --out "$BRAND"
+}
+
+brand_snap() {
+	local name="$1" d="$2" snap dest src touched=0
+	brand_generate
+	while IFS=$'\t' read -r snap dest src; do
+		[ "$snap" = "$name" ] || continue
+		sudo mkdir -p "$(dirname "$d/$dest")"
+		sudo install -m 0644 "$BRAND/$src" "$d/$dest"
+		touched=1
+	done <"$BRAND/snap-files.tsv"
+	if [ "$touched" = 1 ] && [ -d "$d/usr/share/glib-2.0/schemas" ]; then
+		sudo glib-compile-schemas --strict "$d/usr/share/glib-2.0/schemas"
+	fi
+	[ "$touched" = 0 ] || echo "branded $name" | tee -a "$EV/facts.txt" >&2
+}
+
+seed_overlay() {
+	local o="$W/seed"
+	sudo rm -rf "$o"
+	mkdir -p "$o"
+	desktop_specs
+	snapd_overlay "$o"
+	sudo mkdir -p "$o/usr/share/snapper"
+	brand_generate
+	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
+	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
+	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
+	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
+	# The gadget's `defaults: system:` (experimental.user-daemons and
+	# friends). Core applies them while seeding; without them classic seeding
+	# stops (run 46913043234: 'cannot seed: feature flag validation failed for
+	# snap "provd": experimental feature disabled').
+	python3 -I - "$W/gadget.yaml" <<'PY' | sudo tee "$o/usr/share/snapper/system-defaults.txt"
+import sys, yaml
+g = yaml.safe_load(open(sys.argv[1])) or {}
+def flat(prefix, v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield from flat(f"{prefix}.{k}" if prefix else k, x)
+    else:
+        yield prefix, v
+for k, v in flat("", (g.get("defaults") or {}).get("system") or {}):
+    print(f"{k}={str(v).lower() if isinstance(v, bool) else v}")
+PY
+	# Every snap build.sh would seed, but the gadget; the base is the
+	# patched one (session snaps with base core26-desktop run on it).
+	local snaps=(--snap "$B/custom-core.snap") i=0 seen=" "
+	while [ $i -lt ${#ARGS[@]} ]; do
+		case "${ARGS[$i]}" in
+		--snapd-snap | --snap | --kde-session-snap | --kde-plasma-snap)
+			local f="$UCD/${ARGS[$((i + 1))]}"
+			case "$seen" in *" $f "*) ;; *)
+				snaps+=(--snap "$(unasserted "$f")")
+				seen="$seen$f "
+				;;
+			esac
+			;;
+		esac
+		i=$((i + 1))
+	done
+	snap known --remote model series=16 brand-id=generic model=generic-classic >"$W/generic-classic.model"
+	# prepare-image wants local snaps' prerequisites named: retry, adding
+	# each missing base or content provider from the store
+	# (run 46893869921: 'cannot use snap "fprintd": base "core26" is missing').
+	local missing
+	for _ in $(seq 1 25); do
+		sudo rm -rf "$W/seedroot"
+		# shellcheck disable=SC2024 # the log stays owned by the runner user
+		if sudo snap prepare-image --classic --arch amd64 "${snaps[@]}" "$W/generic-classic.model" "$W/seedroot" >"$W/pi.log" 2>&1; then
+			cat "$W/pi.log" >>"$EV/prepare-image.log"
+			break
+		fi
+		cat "$W/pi.log" | tee -a "$EV/prepare-image.log"
+		missing="$(sed -n -E 's/.*(base|default provider) "([^"]+)".*/\2/p' "$W/pi.log" | head -1)"
+		if [ -z "$missing" ]; then
+			echo "prepare-image failed; nothing to add" >&2
+			exit 1
+		fi
+		echo "adding store snap $missing"
+		snaps+=(--snap "$missing")
+	done
+	[ -d "$W/seedroot/var/lib/snapd/seed" ]
+	sudo mkdir -p "$o/var/lib/snapd"
+	sudo cp -a "$W/seedroot/var/lib/snapd/seed" "$o/var/lib/snapd/"
+	sudo cat "$o/var/lib/snapd/seed/seed.yaml" | tee -a "$EV/facts.txt"
+}
+
+build() {
+	log "patch the base and gadget with upstream build.sh ($DESKTOP)"
+	patch_snaps
+
+	log "unpack the patched core26-desktop base"
+	sudo rm -rf "$W/rootfs" "$W/kernel"
+	sudo unsquashfs -q -d "$W/rootfs" "$B/custom-core.snap"
+	sudo du -sh "$W/rootfs" | tee -a "$EV/facts.txt"
+	sudo cat "$W/rootfs/usr/lib/os-release" | tee -a "$EV/facts.txt"
+	sudo ls -la "$W/rootfs" | tee -a "$EV/facts.txt"
+	sudo tar -C "$W/rootfs" --numeric-owner --xattrs -cf - . | sudo podman import - localhost/snapper-base:build
+	sudo rm -rf "$W/rootfs"
+
+	log "unpack the kernel snap"
+	sudo unsquashfs -q -d "$W/kernel" "$UCD/snaps/pc-kernel.snap"
+	sudo ls -la "$W/kernel" | tee -a "$EV/facts.txt"
+
+	log "seed overlay (classic, generic-classic model)"
+	seed_overlay
+
+	log "podman build $IMAGE (bootc $BOOTC_VERSION)"
+	cd "$ROOT"
+	sudo podman build --target tools -t localhost/snapper-tools:build \
+		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
+		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
+		-f snapper/Containerfile . 2>&1 | tee "$EV/build-tools.log"
+	local labels=(--label containers.bootc=1)
+	if [ -n "${GITHUB_REPOSITORY:-}" ]; then
+		labels+=(--label "org.opencontainers.image.source=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}"
+			--label "org.opencontainers.image.revision=${GITHUB_SHA:-unknown}")
+	fi
+	labels+=(--label "org.opencontainers.image.title=${PRODUCT} (${DESKTOP})"
+		--label "org.opencontainers.image.description=${PRODUCT_BASE} as a bootc composefs image")
+	# fishermand of the medium: the pin of [installer_medium] in the config.
+	local fisherman
+	mapfile -t fisherman < <(
+		python3 -I - "$ROOT" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+policy = c.load(root / "tunaos.toml")["installer_medium"]
+print(policy["fisherman_repo"])
+print(policy["fisherman_ref"])
+PY
+	)
+	sudo podman build --target snapper -t "$IMAGE" "${labels[@]}" \
+		--build-arg FISHERMAN_REPO="${fisherman[0]}" --build-arg FISHERMAN_REF="${fisherman[1]}" \
+		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
+		--build-arg DESKTOP="$DESKTOP" --build-arg VARIANT="$VARIANT" \
+		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
+		-f snapper/Containerfile . 2>&1 | tee "$EV/build-snapper-${VARIANT}.log"
+	sudo rm -rf "$W/kernel"
+	sudo podman images | tee -a "$EV/facts.txt"
+
+	log "bootc container lint"
+	sudo podman run --rm "$IMAGE" bootc container lint 2>&1 | tee "$EV/lint-${VARIANT}.log" ||
+		echo "::warning::bootc container lint reported findings (see lint.log)"
+}
+
+install_disk() {
+	log "bootc install to-disk --composefs-backend (from the tools image, --source-imgref)"
+	local disk="${DISK:-$W/disk.raw}"
+	rm -f "$disk"
+	truncate -s 30G "$disk"
+	sudo podman run --rm --privileged --pid=host --security-opt label=disable \
+		-v /dev:/dev -v /var/lib/containers:/var/lib/containers -v /var/tmp:/var/tmp \
+		-v "$W:/data" -e RUST_LOG=info \
+		localhost/snapper-tools:build \
+		bootc install to-disk \
+		--source-imgref "containers-storage:$IMAGE" \
+		--target-imgref "$IMAGE" \
+		--composefs-backend --filesystem ext4 --bootloader systemd --generic-image \
+		--karg console=tty0 --karg console=ttyS0,115200 \
+		--via-loopback "/data/$(basename "$disk")" 2>&1 | tee -a "$EV/install.log"
+	sudo sfdisk -l "$disk" | tee -a "$EV/install.log"
+	# ESP listing for the record.
+	local loop
+	loop="$(sudo losetup --find --show --partscan "$disk")"
+	sudo mkdir -p /mnt/esp
+	local p
+	for p in "${loop}p1" "${loop}p2"; do
+		if sudo mount -o ro "$p" /mnt/esp 2>/dev/null; then
+			sudo find /mnt/esp -maxdepth 4 | head -40 | tee -a "$EV/install.log"
+			sudo sh -c 'cat /mnt/esp/loader/entries/*.conf' 2>/dev/null | tee -a "$EV/install.log" || true
+			sudo umount /mnt/esp
+		fi
+	done
+	sudo losetup -d "$loop"
+}
+
+shot() {
+	python3 - "$W/qmp.sock" "$EV/$1.png" <<'PY' || echo "::warning::screendump $1 failed"
+import json, socket, sys
+path, out = sys.argv[1:3]
+s = socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(path)
+f = s.makefile("rw"); json.loads(f.readline())
+def cmd(name, **args):
+    f.write(json.dumps({"execute": name, "arguments": args}) + "\n"); f.flush()
+    while True:
+        r = json.loads(f.readline())
+        if "return" in r or "error" in r:
+            return r
+cmd("qmp_capabilities")
+r = cmd("screendump", filename=out, format="png")
+sys.exit(0 if "return" in r else str(r))
+PY
+}
+
+boot() {
+	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
+	local accel=(-accel tcg -cpu max)
+	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
+	cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd" 2>/dev/null || cp /usr/share/ovmf/OVMF.fd "$W/vars.fd"
+	local fw=(-bios /usr/share/ovmf/OVMF.fd)
+	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+		# shellcheck disable=SC2054 # qemu option strings, not array separators
+		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+			-drive "if=pflash,format=raw,file=$W/vars.fd")
+	fi
+	rm -f "$W/qmp.sock" "$EV/serial.log"
+	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" \
+		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
+		-device virtio-vga -display none \
+		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
+		-netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+		-serial "file:$EV/serial.log" &
+	local qemu=$! i up=0
+	trap 'kill '"$qemu"' 2>/dev/null || true' EXIT
+	for i in $(seq 1 $((BOOT_MINUTES * 2))); do
+		sleep 30
+		kill -0 "$qemu" 2>/dev/null || {
+			echo "qemu exited"
+			break
+		}
+		[ $((i % 2)) -eq 0 ] && shot "t$(printf '%02d' $((i / 2)))min"
+		if [ "$up" = 0 ] && grep -a -q "SNAPPER-SESSION-UP" "$EV/serial.log" 2>/dev/null; then
+			echo "session up at +$((i * 30))s"
+			up=$i
+		fi
+		# Two more minutes for the shell to paint and another report.
+		if [ "$up" != 0 ] && [ $((i - up)) -ge 4 ]; then
+			shot session
+			break
+		fi
+		if grep -a -q -E 'Kernel panic|You are in emergency mode|Entering emergency mode' "$EV/serial.log" 2>/dev/null; then
+			echo "emergency/panic seen"
+			sleep 20
+			shot emergency
+			break
+		fi
+	done
+	shot final
+	kill "$qemu" 2>/dev/null || true
+	wait "$qemu" 2>/dev/null || true
+	trap - EXIT
+	log "serial: boot milestones"
+	grep -a -E 'Linux version|bootc-root-setup|FAILED|DEPEND|emergency|SNAPPER-SESSION-UP|SNAPPER-REPORT-BEGIN' "$EV/serial.log" | cut -c1-240 | head -80 || true
+	log "serial: last report"
+	awk '/SNAPPER-REPORT-BEGIN/{buf=""} {buf=buf $0 "\n"} /SNAPPER-REPORT-END/{last=buf} END{printf "%s", last}' "$EV/serial.log" | tee "$EV/last-report.txt"
+	# The gate: a session process of the gate user (gnome-shell or
+	# plasmashell), reported by snapper-report on the serial console.
+	if ! grep -a -q SNAPPER-SESSION-UP "$EV/serial.log"; then
+		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
+		exit 1
+	fi
+	echo "boot gate passed: ${DESKTOP} session up"
+}
+
+# ── lifecycle: bootc switch (N -> N+1) and rollback on the installed disk ────
+REGISTRY_PORT=5000
+# registry:2, pinned by digest (read 2026-12-02), from mirror.gcr.io: the
+# Docker Hub anonymous pull limit stopped run 47003347168 ("toomanyrequests").
+REGISTRY_IMAGE="mirror.gcr.io/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
+
+sshg() {
+	ssh -p 2222 -i "$W/gate_key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+		-o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR gate@127.0.0.1 "$@"
+}
+
+vm_start() {
+	local tag="$1"
+	local accel=(-accel tcg -cpu max)
+	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
+	local fw=(-bios /usr/share/ovmf/OVMF.fd)
+	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+		[ -f "$W/vars.fd" ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd"
+		# shellcheck disable=SC2054 # qemu option strings, not array separators
+		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+			-drive "if=pflash,format=raw,file=$W/vars.fd")
+	fi
+	rm -f "$W/qmp.sock"
+	# -no-reboot: a guest reboot ends QEMU, so vm_reboot can wait for it and
+	# boot the disk again (run 47015560730 waited for 60 minutes without it).
+	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -no-reboot \
+		-drive "file=${DISK:-$W/disk.raw},if=virtio,format=raw,cache=unsafe" \
+		-device virtio-vga -display none \
+		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
+		-serial "file:$EV/serial-${tag}.log" &
+	VM=$!
+	local i
+	for i in $(seq 1 60); do
+		if sshg true 2>/dev/null; then
+			echo "ssh up after $((i * 10))s ($tag)"
+			return 0
+		fi
+		kill -0 "$VM" 2>/dev/null || break
+		sleep 10
+	done
+	echo "::error::lifecycle: no SSH on the VM ($tag)" >&2
+	tail -40 "$EV/serial-${tag}.log" >&2 || true
+	return 1
+}
+
+vm_reboot() {
+	sshg 'sudo systemctl reboot' || true
+	local i
+	for i in $(seq 1 90); do
+		kill -0 "$VM" 2>/dev/null || break
+		sleep 2
+	done
+	kill "$VM" 2>/dev/null || true
+	wait "$VM" 2>/dev/null || true
+}
+
+vm_stop() {
+	sshg 'sudo systemctl poweroff' 2>/dev/null || true
+	local i
+	for i in $(seq 1 30); do
+		kill -0 "$VM" 2>/dev/null || return 0
+		sleep 2
+	done
+	kill "$VM" 2>/dev/null || true
+	wait "$VM" 2>/dev/null || true
+}
+
+expect_generation() {
+	local want="$1" got
+	got="$(sshg 'cat /usr/share/snapper/generation' 2>/dev/null || echo unreadable)"
+	sshg 'sudo bootc status 2>&1 | head -40' | tee -a "$EV/lifecycle.log" || true
+	echo "generation: want=$want got=$got" | tee -a "$EV/lifecycle.log"
+	[ "$got" = "$want" ]
+}
+
+lifecycle() {
+	log "lifecycle: next image with generation=next"
+	printf 'FROM %s\nRUN echo next >/usr/share/snapper/generation\nLABEL containers.bootc=1\n' "$IMAGE" >"$W/Containerfile.next"
+	sudo podman build -t "localhost/snapper:${DESKTOP}-next" -f "$W/Containerfile.next" "$W"
+	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
+	# Pulled with retries, from the mirror and then from Docker Hub: one pull
+	# from mirror.gcr.io failed on main (run 47158474983).
+	local src pulled=""
+	for src in "$REGISTRY_IMAGE" "docker.io/library/${REGISTRY_IMAGE#mirror.gcr.io/library/}" "$REGISTRY_IMAGE"; do
+		if sudo podman pull -q "$src"; then
+			pulled="$src"
+			break
+		fi
+		sleep 15
+	done
+	[ -n "$pulled" ] || {
+		echo "::error::lifecycle: cannot pull the registry image" >&2
+		exit 1
+	}
+	sudo podman run -d --name snapper-registry -p "0.0.0.0:${REGISTRY_PORT}:5000" "$pulled"
+	sleep 3
+	sudo podman push --tls-verify=false "localhost/snapper:${DESKTOP}-next" "localhost:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
+	local next="10.0.2.2:${REGISTRY_PORT}/snapper:${DESKTOP}-next"
+	: >"$EV/lifecycle.log"
+	trap 'kill "$VM" 2>/dev/null || true' EXIT
+
+	log "lifecycle: boot N"
+	vm_start n
+	expect_generation base
+	log "lifecycle: bootc switch to $next"
+	# In the background inside the VM, so the log shows how far a slow or
+	# stuck pull got (run 46991836852: no output for 40 minutes).
+	sshg "sudo systemd-run --unit=snapper-switch --collect -E RUST_LOG=info \
+		-p StandardOutput=file:/var/tmp/snapper-switch.log -p StandardError=file:/var/tmp/snapper-switch.log \
+		bootc switch --transport registry $next"
+	local i state=""
+	for i in $(seq 1 60); do
+		sleep 20
+		state="$(sshg 'systemctl show -p ActiveState --value snapper-switch 2>/dev/null; systemctl show -p Result --value snapper-switch 2>/dev/null' | tr '\n' ' ')"
+		echo "+$((i * 20))s switch: $state | $(sshg 'tail -c 300 /var/tmp/snapper-switch.log 2>/dev/null | tr "\n\r" "  "' 2>/dev/null | tail -c 200)"
+		case "$state" in active* | activating*) ;; *) break ;; esac
+	done
+	sshg 'cat /var/tmp/snapper-switch.log' 2>&1 | tee -a "$EV/lifecycle.log" | tail -40
+	if [ "$i" = 60 ]; then
+		sshg 'sudo journalctl -b --no-pager -n 80; ps -eo pid,etime,pcpu,args | grep -E "bootc|skopeo|podman" | grep -v grep; df -h /sysroot' 2>&1 | tee -a "$EV/lifecycle.log" | tail -60
+		echo "::error::lifecycle: bootc switch did not finish in 20 minutes" >&2
+		vm_stop
+		exit 1
+	fi
+	vm_reboot
+
+	log "lifecycle: boot N+1"
+	vm_start n1
+	if ! expect_generation next; then
+		echo "::error::lifecycle: after bootc switch the system does not run the next image" >&2
+		vm_stop
+		exit 1
+	fi
+	log "lifecycle: bootc rollback"
+	sshg 'sudo bootc rollback' 2>&1 | tee -a "$EV/lifecycle.log"
+	vm_reboot
+
+	log "lifecycle: boot after rollback"
+	vm_start rollback
+	if ! expect_generation base; then
+		echo "::error::lifecycle: after bootc rollback the system does not run image N" >&2
+		vm_stop
+		exit 1
+	fi
+	vm_stop
+	trap - EXIT
+	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true
+	echo "lifecycle passed: N -> switch -> N+1 -> rollback -> N" | tee -a "$EV/lifecycle.log"
+}
+
+# ── live: the installer medium's live boot of the installed disk ─────────────
+# Adds or removes `tunaos.live` on every boot entry of the disk's ESP.
+esp_kargs() {
+	local mode="$1" loop part mnt="$W/esp"
+	loop="$(sudo losetup --find --show --partscan "${DISK:-$W/disk.raw}")"
+	sudo udevadm settle || true
+	mkdir -p "$mnt"
+	for part in "${loop}"p*; do
+		[ "$(sudo blkid -o value -s TYPE "$part" 2>/dev/null)" = vfat ] || continue
+		sudo mount "$part" "$mnt"
+		local f
+		for f in "$mnt"/loader/entries/*.conf; do
+			sudo sed -i -e 's/ tunaos\.live//g' "$f"
+			[ "$mode" = add ] && sudo sed -i -e '/^options /s/$/ tunaos.live/' "$f"
+			grep '^options' "$f"
+		done
+		sudo umount "$mnt"
+	done
+	sudo losetup -d "$loop"
+}
+
+live() {
+	: >"$EV/live.log"
+	# A fresh disk whose first boot is the live one, as on a medium: snapd
+	# seeds into the RAM overlay. Booting an already-seeded disk live makes
+	# snapd regenerate every AppArmor profile for the overlay root, and GDM
+	# gave up before that ended (run 47175911061: "Session never registered").
+	export DISK="$W/disk-live.raw"
+	install_disk
+	trap 'kill "$VM" 2>/dev/null || true' EXIT
+	log "live: boot with tunaos.live"
+	esp_kargs add | tee -a "$EV/live.log"
+	vm_start live
+	sshg 'cat /proc/cmdline' | tee -a "$EV/live.log"
+	local overlay setup
+	overlay="$(sshg 'sudo journalctl -b -o cat --no-pager | grep -m1 "medium-live-root: upper"' 2>/dev/null || true)"
+	setup="$(sshg 'systemctl is-active medium-live-setup.service; sudo journalctl -b -u medium-live-setup.service --no-pager -o cat | tail -30' 2>&1 || true)"
+	printf 'overlay: %s\nsetup:\n%s\n' "$overlay" "$setup" | tee -a "$EV/live.log"
+	case "$setup" in
+	active*) ;;
+	*)
+		echo "::error::live boot: medium-live-setup did not succeed" >&2
+		vm_stop
+		exit 1
+		;;
+	esac
+	local i session=""
+	for i in $(seq 1 100); do
+		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
+		[ -n "$session" ] && break
+		sleep 15
+	done
+	# The frontend: the launcher stamps $XDG_RUNTIME_DIR/tuna-installer-ready
+	# once its window is up (installer-medium/frontends/medium-live-installer).
+	local ready=""
+	if [ -n "$session" ] && sshg 'test -f /usr/lib/systemd/user/snapper-live-installer.service' 2>/dev/null; then
+		for i in $(seq 1 30); do
+			ready="$(sshg 'sudo find /run/user -maxdepth 2 -name tuna-installer-ready 2>/dev/null' || true)"
+			[ -n "$ready" ] && break
+			sleep 10
+		done
+		sshg 'sudo -u liveuser XDG_RUNTIME_DIR=/run/user/$(id -u liveuser) systemctl --user status snapper-live-installer.service --no-pager -n 30' 2>&1 | tee -a "$EV/live.log" || true
+		if [ -z "$ready" ]; then
+			shot live-no-installer
+			echo "::error::live boot: the installer frontend did not report ready" >&2
+			vm_stop
+			exit 1
+		fi
+		echo "installer ready: $ready" | tee -a "$EV/live.log"
+		sleep 45
+		shot live-installer
+		sshg 'sudo journalctl -b _UID=$(id -u liveuser) --no-pager -o cat | grep -i -E "gnome-setup|gtk|gdk|wayland|setup" | tail -40; sudo ls -la /run/user/$(id -u liveuser)/' 2>&1 | tee -a "$EV/live.log" || true
+	fi
+	shot live-session
+	sshg 'id liveuser; loginctl list-sessions --no-legend; sudo touch /var/tmp/snapper-live-marker' 2>&1 | tee -a "$EV/live.log"
+	vm_stop
+	if [ -z "$overlay" ] || [ -z "$session" ]; then
+		echo "::error::live boot: overlay='${overlay:-none}' session='${session:-none}'" >&2
+		exit 1
+	fi
+	echo "live session: $session" | tee -a "$EV/live.log"
+
+	log "live: boot without tunaos.live; nothing of the live boot may persist"
+	esp_kargs remove | tee -a "$EV/live.log"
+	vm_start installed
+	local left
+	left="$(sshg 'ls /var/tmp/snapper-live-marker 2>/dev/null; id liveuser 2>/dev/null' || true)"
+	vm_stop
+	trap - EXIT
+	if [ -n "$left" ]; then
+		echo "::error::live boot wrote to the disk: $left" >&2
+		exit 1
+	fi
+	echo "live passed: RAM overlay, live session, nothing persisted" | tee -a "$EV/live.log"
+}
+
+"$@"

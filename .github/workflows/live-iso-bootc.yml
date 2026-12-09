@@ -244,7 +244,7 @@ jobs:
         # No R2 credentials here on purpose. This step used to export the
         # four R2 secrets plus an UPLOAD_R2 dispatch input, and nothing read
         # any of them: `grep -rn UPLOAD_R2 RCLONE_CONFIG_R2 scripts/ live-iso/`
-        # is empty. Publishing ISOs is publish-isos.yml's job. Dead secret
+        # is empty. No workflow publishes ISOs to R2. Dead secret
         # references still matter on a fork PR, where every secret is empty
         # and the step is the first thing a reviewer suspects
         # (tests/test_fork_safe_workflows.py).
@@ -265,7 +265,8 @@ jobs:
           # `sudo just build` already puts the image in ROOT storage, so with
           # the ISO built as root too the save|load hop is not just
           # unnecessary, it was the thing that forced the slow path.
-          sudo -E env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
 
       # RETENTION IS NOT OPTIONAL ON A MULTI-GIGABYTE ARTIFACT.
       #

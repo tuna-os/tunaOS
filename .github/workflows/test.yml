@@ -29,15 +29,18 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels that pull request's older run. Runs on
+# main are never cancelled: each merge keeps its own test result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     name: Detect test inputs
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-slim
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -83,6 +86,8 @@ jobs:
               - 'config/**'
               - 'experiences/**'
               - 'build_scripts/**'
+              # snapper/branding.py and the code tests/test_snapper_branding.py reads.
+              - 'snapper/**'
               # One entry rather than six. .github/scripts/**, changelogs.py,
               # workflows/**, green-criteria.yml, runs-on.yml and actions/** were all
               # listed while .github/build-config.yml -- the matrix itself, what
@@ -94,6 +99,15 @@ jobs:
               # Build inputs.
               - 'manifests/**'
               - 'live-iso/**'
+              # The image-based installer medium (tunaOS#4905): its scripts, cell
+              # table, frontends and Secure Boot files are read by tests/
+              # test_installer_medium_*.py and three bats files.
+              - 'installer-medium/**'
+              - 'installer-medium/**'
+              # Icefish (tunaOS#5488): tests/regressions/test_issue_5488_*.py
+              # reads its plymouth patch, base module and flake.
+              - 'icefish/**'
+              - 'flake.nix'
               - 'system_files/**'
               - 'services/countme/**'
               - 'system_files_overrides/**'
@@ -198,6 +212,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') && (github.event_name != 'pull_request' || needs.changes.outputs.relevant != 'false') }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -235,6 +250,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') && (github.event_name != 'pull_request' || needs.changes.outputs.relevant != 'false') }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
     runs-on: ubuntu-latest
+    # 44 successful runs (2026-12-03/04): p50 14 min, p90 17, max 38.
+    # Without a limit a hung job holds a runner for the 6 h default.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -262,7 +280,15 @@ jobs:
           # BATS (bash automated testing system)
           brew install bats-core
           # Real APT initramfs inspection; core has no initrd-generation postinst.
-          sudo apt-get install -y --no-install-recommends dracut-core cpio zstd
+          # sbsigntool: tests/test_installer_medium_secure_boot.py signs fixtures
+          # with a throwaway key and fails, not skips, when CI lacks the tools.
+          # tesseract-ocr, ffmpeg: tests/test_installer_e2e_harness.py reads the
+          # recovery key from saved pictures of real runs, and fails when they are missing.
+          # dconf-cli, dconf-gsettings-backend, libglib2.0-bin: tests/regressions/
+          # test_issue_5260_* runs the GNOME live-settings hook, which compiles
+          # the live user's dconf database and reads it back through GSettings.
+          sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
+            dconf-cli dconf-gsettings-backend libglib2.0-bin
 
           # pytest for Python tests; xdist spreads them over the runner's cores
           pip3 install pytest pytest-cov pytest-xdist -r requirements-config.txt --break-system-packages 2>/dev/null || pip3 install pytest pytest-cov pytest-xdist -r requirements-config.txt --user
@@ -487,6 +513,7 @@ jobs:
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write

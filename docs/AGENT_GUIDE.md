@@ -16,20 +16,16 @@ See [`VISION.md`](VISION.md) for the project philosophy.
 
 ### The Manifest System
 
-**YAML manifests** in `manifests/desktops/` define each desktop environment:
+**Desktop profiles** are `[desktops.<name>]` tables in `tunaos.toml`. A profile
+holds the packages for each package manager, COPRs and PPAs, version locks and
+`after_install` hooks. A per-distro profile such as `kde-arch` (pacman bases) or
+`kde-debian` (Debian, not Ubuntu) replaces the generic `kde` profile on that base.
 
-```
-manifests/desktops/
-├── gnome.yaml   — packages, COPRs, version locks, post-install hooks
-├── kde.yaml
-├── cosmic.yaml
-├── niri.yaml
-├── xfce.yaml
-├── kde-arch.yaml    — Arch/CachyOS variant (pacman)
-└── kde-debian.yaml  — Debian variant (apt)
-```
+`python3 scripts/config.py generate` writes each profile to
+`manifests/desktops/<name>.yaml`. Git ignores these files.
+Edit `tunaos.toml`, not the YAML.
 
-The generic installer `build_scripts/desktop/install-desktop.sh` reads a manifest and installs the desktop. One script, all desktops, all OS families.
+The generic installer `build_scripts/desktop/install-desktop.sh` reads the generated manifest and installs the desktop. One script, all desktops, all OS families.
 
 ### Key Scripts
 
@@ -50,6 +46,7 @@ The generic installer `build_scripts/desktop/install-desktop.sh` reads a manifes
 | `Containerfile.debian` | Debian bootcification (flounder, flounder-sid) |
 | `Containerfile.arch` | Arch Linux bootcification (marlin) |
 | `Containerfile.gentoo` | Gentoo (source-based) bootcification (guppy) |
+| `Containerfile.wolfi` | Wolfi bootcification (wolffish); boot stack from tunaos-packages `wolfi/` |
 | `Containerfile.opensuse` | openSUSE bootcification (sailfin) |
 | `Containerfile.overlay` | HWE/nvidia/cachyos layer (parameterized by `OVERLAY_TYPE`) |
 | `Containerfile.custom` | User overlay build workflow (RFC #646) |
@@ -95,6 +92,7 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `hummingbird` | 🐦 | Fedora Hummingbird (hardened rolling Rawhide) | dnf | Experimental |
 | `sailfin` | ⛵ | openSUSE Tumbleweed (rolling) | zypper | Beta |
 | `guppy` | 🌈 | Gentoo Linux (source-based) | portage | Beta |
+| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, dispatch-only; base, gnome and tuna (#5345) |
 | `gurnard` | 🤖 | Ubuntu 24.04 Noble | apt | Experimental |
 | `grouper` | 🪸 | Ubuntu 26.04 | apt | Beta |
 | `stingray` | 🐟 | Ubuntu interim (non-LTS, `ubuntu:rolling`) | apt | Experimental, dispatch-only |
@@ -103,10 +101,10 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `flounder-sid` | ☢️ | Debian Sid (unstable, rolling) | apt | Beta |
 | `redfin` | 🔒 | RHEL 10 | dnf | Local-build only |
 
-Wahoo, Hummingbird, and Gurnard are experimental entries. Their configured
-builds do not imply complete flavor coverage or a publication promise. Redfin
-is intentionally absent from `.github/build-config.yml` because its EULA and
-required Red Hat credentials make it local-build only; see [`rhel-setup.md`](rhel-setup.md).
+Wahoo, Hummingbird, Gurnard and Wolffish are experimental entries. A configured
+build does not promise every flavor, and it does not promise a publication. Redfin
+is not in `.github/build-config.yml`: its EULA and the credentials that Red Hat
+needs make it local-build only. See [`rhel-setup.md`](rhel-setup.md).
 
 ---
 
@@ -164,10 +162,12 @@ Production images ship sshd disabled (`40-services.sh` turns it off unless
 gate, the smoke checks and the installer GUI checks only ever ran against dev
 ISOs. A published ISO could regress in any of those ways, and nobody saw it.
 
-Use `--published` to check an artifact as shipped:
+Use `--published` to check an artifact as shipped. `download.tunaos.org` has no
+ISOs: build one from the GHCR image with the same engine iso.tunaos.org uses
+(tacklebox `cmd/purebuild`):
 
 ```bash
-curl -fsSLO https://download.tunaos.org/live-isos/<variant>[-<group>]-latest.iso
+purebuild --image tuna-os/<variant>:<flavor> --platform linux/amd64 --out <file>.iso
 sudo -E ./scripts/iso-e2e.sh ./<file>.iso --published --output out --memory 4096
 ```
 
@@ -225,7 +225,7 @@ No new shell script needed. `install-desktop.sh` handles it.
 
 ## Community & Outreach Initiatives (#687)
 
-Outreach and community growth initiatives are tracked centrally in [#687](https://github.com/tuna-os/tunaOS/issues/687):
+Issue [#687](https://github.com/tuna-os/tunaOS/issues/687) tracks the outreach and community growth initiatives:
 
 - **Prerequisites & Gating**: Community outreach is gated on working ISO downloads (#561), which is confirmed operational.
 - **Automated / Repository Actions**:

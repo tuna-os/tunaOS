@@ -17,7 +17,6 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `asahi-hw-nightly-one.yml` | post-merge + scheduled | Asahi hardware smoke (one) | caller cadence | — |
 | `asahi-hw-nightly.yml` | post-merge + scheduled | Asahi hardware smoke (Tier 2 rental) | `0 6 * * *`, manual | — |
 | `attest-sbom.yml` | post-merge | Attest SBOMs | workflow completion, manual | — |
-| `audit-nvidia-release-assets.yml` | post-merge + scheduled | Audit NVIDIA release assets | `30 0 * * *`, manual | — |
 | `bootc-lifecycle.yml` | post-merge + scheduled | `lifecycle` | `0 5 * * 4`, manual | `lifecycle`: 8d |
 | `build-albacore.yml` | post-merge + scheduled | Build Albacore | `20 2 * * *`, manual | — |
 | `build-archlinuxarm-base.yml` | post-merge + scheduled | Build Arch Linux ARM base | push, `40 2 * * 1`, manual | — |
@@ -30,13 +29,16 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-guppy.yml` | post-merge + scheduled | Build Guppy | `20 6 * * 2`, manual | — |
 | `build-gurnard.yml` | post-merge + scheduled | Build Gurnard | `20 4 * * 3`, manual | — |
 | `build-hummingbird.yml` | post-merge + scheduled | Build Hummingbird | `20 22 * * 5`, manual | — |
+| `build-icefish.yml` | PR-deterministic + post-merge + scheduled | Build Icefish | each PR, push, `50 0 * * *`, manual | — |
 | `build-marlin.yml` | post-merge + scheduled | Build Marlin | `50 2 * * *`, manual | — |
 | `build-sailfin.yml` | post-merge + scheduled | Build Sailfin | `50 9 * * *`, manual | — |
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
-| `build-stingray.yml` | post-merge | Build Stingray [experimental] | manual | — |
+| `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual | — |
+| `build-stingray.yml` | post-merge + scheduled | Build Stingray [experimental] | `50 1 * * 0`, manual | — |
 | `build-toolchain.yml` | post-merge | build-toolchain | push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
-| `build-wahoo.yml` | post-merge | Build Wahoo [experimental] | manual | — |
+| `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
+| `build-wolffish.yml` | post-merge | Build Wolffish [experimental] | manual | — |
 | `build-yellowfin.yml` | post-merge + scheduled | Build Yellowfin | `20 9 * * *`, manual | — |
 | `catalog-facts.yml` | post-merge + scheduled | Catalog Facts | `0 6 * * *`, manual | — |
 | `check-base-image-pins.yml` | post-merge + scheduled | `rebuildable`, `arch_honesty` | `20 22 * * *`, manual | `rebuildable`: 2d, `arch_honesty`: 2d |
@@ -55,7 +57,9 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `gdm-paint-benchmark.yml` | post-merge | GDM Paint Benchmark | manual | — |
 | `generate-changelog-release.yml` | post-merge + scheduled | Generate Release | `05 11 * * *`, manual | — |
 | `ghcr-partial-pull-check.yml` | post-merge + scheduled | GHCR Partial-Pull Compatibility Canary | `30 8 * * 1`, manual | — |
+| `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | each PR, merge queue | — |
 | `graduation-check.yml` | post-merge + scheduled | Graduation Check | `0 7 * * 1`, manual | — |
+| `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, `23 6 * * *`, manual, caller cadence | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
 | `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `0 5 * * 1`, manual | — |
 | `installer-smoke.yml` | post-merge | Installer Smoke | manual | — |
@@ -76,8 +80,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `pr-nudges.yml` | PR-deterministic | PR Reminders | each PR | — |
 | `promote-stable.yml` | post-merge + scheduled | Promote Stable | `0 6 * * *`, manual | — |
 | `prune-r2.yml` | post-merge + scheduled | Prune R2 retention | `30 12 * * *`, manual | — |
-| `publish-iso-groups.yml` | post-merge + scheduled | Publish Grouped Dedup ISOs to R2 | `0 23 * * 0`, manual | — |
-| `publish-isos.yml` | post-merge | Publish Live ISOs to R2 | manual | — |
+| `publish-iso-groups.yml` | post-merge | Build Grouped Dedup ISOs | manual | — |
 | `qualify-config-only-images.yml` | post-merge | Qualify config-only images | manual | — |
 | `qualify-image-packages.yml` | post-merge | Qualify image packages | manual | — |
 | `r2-dependency-report.yml` | post-merge + scheduled | R2 dependency report | `41 6 * * 1`, manual | — |
@@ -93,6 +96,9 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `ste.yml` | PR-deterministic + post-merge | Prose | each PR, manual | — |
 | `test.yml` | PR-deterministic + post-merge | `builds` | each PR, merge queue, push, manual | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
+| `ubuntu-core-desktop-image.yml` | post-merge | Ubuntu Core Desktop image | manual | — |
+| `ubuntu-core-desktop-publish.yml` | post-merge | Publish Ubuntu Core Desktop image | manual | — |
+| `ucd-pantheon-probe.yml` | post-merge | UCD Pantheon probe | manual | — |
 | `update-build-status.yml` | post-merge + scheduled | Update README build status | `30 13 * * *`, manual | — |
 | `validate-renovate.yaml` | PR-deterministic + post-merge | Validate Renovate Config | each PR, push | — |
 | `verify-asahi-one.yml` | PR-deterministic + post-merge + scheduled | Verify Asahi image (one) | caller cadence | — |
@@ -102,6 +108,35 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `weekly-qcow2-screenshots.yml` | post-merge + scheduled | Weekly QCOW2 Boot Screenshots | `0 20 * * 0`, manual | — |
 
 <!-- END GENERATED CI LANES -->
+
+## Merge queue and gates
+
+`main` takes changes only through the merge queue. Three checks must pass:
+`Lint`, `Unit Tests` and `gnome-setup series builds`.
+[`BRANCH-PROTECTION.md`](BRANCH-PROTECTION.md) has the ruleset as read on
+2026-11-29. Queue a pull request with `gh pr merge N --auto --merge`.
+
+Four kinds of gate stand between a change and a published image:
+
+- **The boot gate.** Corral installs the candidate image to a disk and boots it
+  under QEMU. The Gate job of `reusable-build-image.yml` runs it before
+  Promote. See [Boot gates](PIPELINE.md#boot-gates). Corral has no virgl
+  display, so the Gate does not schedule COSMIC, niri or `xfwl4` cells.
+- **The desktop contract.** The image prints markers on the serial console, and
+  the gate fails on a `FAIL` marker.
+- **The installer e2e.** `image-installer.yml` builds the hybrid medium. It
+  then runs the seven-stage install from a USB image and from a CD image. It
+  has no nightly schedule. A pull request with the label `run-installer-e2e` runs one
+  cell, and a dispatch runs any cell. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md)
+  describes it, including the hosted GPU path.
+- **The sibling and disk-image gates.** Brussels and Tromsø publish `latest`
+  without a boot gate (#5087). Ubuntu Core Desktop has a CI build and a boot
+  gate in `ubuntu-core-desktop-image.yml`. `ubuntu-core-desktop-publish.yml`
+  pushes a gated image as a signed OCI artifact. See
+  [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md).
+
+[WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md) says which cells have passed the
+installer e2e, with run ids.
 
 ## Overview
 This specification defines the target design for the matrix-driven CI/CD pipeline
@@ -140,7 +175,8 @@ build_qcow2 = true
     - Per-stage artifact jobs: `build_artifacts_s2` (needs stage 2), `build_artifacts_s3` (needs stage 3), `build_artifacts_s4` (needs stage 4).
     - Stage-4 failures do not block stage-2/3 ISOs.
     - Uses per-stage artifact matrices to determine which formats to generate.
-    - Uploads to Cloudflare R2 and GitHub Releases.
+    - Signs each ISO and keeps it only as a one-day workflow artifact. No ISO
+      goes to R2 or to GitHub Releases ([r2-exit.md](r2-exit.md)).
 
 ## Composite Actions
 - **`.github/actions/setup-tunaos`**, **`prepare-config`**, **`setup-yq`** and **`ghcr-login`** prepare the runner.

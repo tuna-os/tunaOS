@@ -109,22 +109,106 @@ sed -i 's/^enabled=1/enabled=0/' "/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
 # truncated log gets read from (the first mismatch's log showed only the
 # unexpanded glob, which cost a diagnosis step).
 ls -l /tmp/akmods-nvidia-open-rpms/kmods/ || true
+# Userspace comes from the akmods bundle, not from the negativo17 repo.
+#
+# The bundle ships the driver userspace it built the kmod against, under
+# /tmp/akmods-nvidia-open-rpms/nvidia/ (listed above: nvidia-driver{,-libs,
+# -common,-cuda,-cuda-libs}, nvidia-kmod-common, nvidia-modprobe,
+# nvidia-settings, nvidia-persistenced, libnvidia-fbc). negativo17 keeps only
+# its newest driver. When it moves ahead of the bundle, a repo install pinned
+# to the kmod's version finds nothing, and every *-nvidia cell of that family
+# goes red at once. Skipjack's weekly nvidia night, run 47559152674
+# (2026-12-06): the centos-10 bundle carried kmod-nvidia 615.78.08, epel-10
+# had moved to 620.85.02, and dnf answered
+#
+#   Error: Unable to find a match: libnvidia-fbc-3:615.78.08 nvidia-driver-3:615.78.08 ...
+#
+# The same transaction had already pulled nvidia-kmod-common 620.85.02 and
+# akmod-nvidia 620.85.02 from the repo to satisfy kmod-nvidia's dependencies,
+# so even the first install was mixing driver generations. Installing the
+# bundle's own RPMs in the kmod's transaction keeps kmod, kmod-common and
+# userspace one build. The repo stays enabled for what the driver needs that
+# is not versioned with it (nvidia-driver-selinux, egl-*).
+#
+# Every package must be in the bundle exactly once, for this architecture or
+# noarch, at the kmod's version. Otherwise the bundle is not used at all and
+# the second transaction installs the userspace from the repo, pinned to the
+# kmod's version, exactly as before this change.
+AKMODS_NVIDIA_USERSPACE_DIR="/tmp/akmods-nvidia-open-rpms/nvidia"
+NVIDIA_USERSPACE_PACKAGES=(
+	nvidia-kmod-common
+	nvidia-modprobe
+	nvidia-driver
+	nvidia-driver-libs
+	nvidia-driver-common
+	nvidia-driver-cuda
+	nvidia-driver-cuda-libs
+	libnvidia-fbc
+	nvidia-settings
+	nvidia-persistenced
+)
+BUNDLE_KMOD_VERSION="$(rpm -qp --queryformat '%{VERSION}' /tmp/akmods-nvidia-open-rpms/kmods/kmod-nvidia-"${KERNEL_VRA}"-*.rpm 2>/dev/null | head -1 || true)"
+BUNDLE_USERSPACE_RPMS=()
+for _nv_pkg in "${NVIDIA_USERSPACE_PACKAGES[@]}"; do
+	mapfile -t _nv_rpms < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/${_nv_pkg}-[0-9]*.$(uname -m).rpm" || true)
+	mapfile -t -O "${#_nv_rpms[@]}" _nv_rpms < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/${_nv_pkg}-[0-9]*.noarch.rpm" || true)
+	if [[ "${#_nv_rpms[@]}" -ne 1 ]]; then
+		echo "==> akmods bundle has ${#_nv_rpms[@]} RPMs for ${_nv_pkg}; installing userspace from ${NVIDIA_REPO_ID}"
+		BUNDLE_USERSPACE_RPMS=()
+		break
+	fi
+	_nv_version="$(rpm -qp --queryformat '%{VERSION}' "${_nv_rpms[0]}")"
+	if [[ -z "${BUNDLE_KMOD_VERSION}" || "${_nv_version}" != "${BUNDLE_KMOD_VERSION}" ]]; then
+		echo "==> akmods bundle ${_nv_pkg} is ${_nv_version}, kmod is ${BUNDLE_KMOD_VERSION:-unknown}; installing userspace from ${NVIDIA_REPO_ID}"
+		BUNDLE_USERSPACE_RPMS=()
+		break
+	fi
+	BUNDLE_USERSPACE_RPMS+=("${_nv_rpms[0]}")
+done
+# The bundle's other RPMs at the kmod's version go in the same transaction:
+# they are what the listed packages need from that build. Run 47667939246
+# (skipjack base-nvidia, 2026-12-06) failed with "nothing provides
+# nvidia-libXNVCtrl = 3:615.78.08 needed by nvidia-settings" because the repo
+# only carries the newest driver. -devel and -debuginfo are left out.
+if [[ "${#BUNDLE_USERSPACE_RPMS[@]}" -gt 0 ]]; then
+	mapfile -t _nv_extra < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/*.$(uname -m).rpm" || true)
+	mapfile -t -O "${#_nv_extra[@]}" _nv_extra < <(compgen -G "${AKMODS_NVIDIA_USERSPACE_DIR}/*.noarch.rpm" || true)
+	for _nv_rpm in "${_nv_extra[@]}"; do
+		case " ${BUNDLE_USERSPACE_RPMS[*]} " in *" ${_nv_rpm} "*) continue ;; esac
+		_nv_name="$(rpm -qp --queryformat '%{NAME}' "${_nv_rpm}")"
+		case "${_nv_name}" in *-devel | *-debuginfo | *-debugsource) continue ;; esac
+		if [[ "$(rpm -qp --queryformat '%{VERSION}' "${_nv_rpm}")" == "${BUNDLE_KMOD_VERSION}" ]]; then
+			BUNDLE_USERSPACE_RPMS+=("${_nv_rpm}")
+		fi
+	done
+	echo "==> NVIDIA userspace ${BUNDLE_KMOD_VERSION} from the akmods bundle: ${BUNDLE_USERSPACE_RPMS[*]##*/}"
+fi
+
 dnf -y install --enablerepo="${NVIDIA_REPO_ID}" \
 	/tmp/akmods-nvidia-open-rpms/kmods/kmod-nvidia-"${KERNEL_VRA}"-*.rpm \
-	/tmp/akmods-nvidia-open-rpms/ublue-os/*.rpm
+	/tmp/akmods-nvidia-open-rpms/ublue-os/*.rpm \
+	"${BUNDLE_USERSPACE_RPMS[@]}"
 
 # Get the kmod-nvidia version to ensure driver packages match
 KMOD_VERSION="$(rpm -q --queryformat '%{VERSION}' kmod-nvidia)"
 # Determine the expected package version format (epoch:version-release)
 NVIDIA_PKG_VERSION="3:${KMOD_VERSION}"
 
+# Fallback only: the bundle lacked a usable userspace set (see above).
+NVIDIA_REPO_USERSPACE=()
+if [[ "${#BUNDLE_USERSPACE_RPMS[@]}" -eq 0 ]]; then
+	NVIDIA_REPO_USERSPACE=(
+		"libnvidia-fbc-${NVIDIA_PKG_VERSION}"
+		"nvidia-driver-${NVIDIA_PKG_VERSION}"
+		"nvidia-driver-cuda-${NVIDIA_PKG_VERSION}"
+		"nvidia-settings-${NVIDIA_PKG_VERSION}"
+	)
+fi
+
 # The nvidia-container-toolkit repo file ships in the ublue-os addons RPMs
 # installed above; enable it for this transaction only.
 dnf -y install --enablerepo="${NVIDIA_REPO_ID}" --enablerepo="nvidia-container-toolkit" \
-	"libnvidia-fbc-${NVIDIA_PKG_VERSION}" \
-	"nvidia-driver-${NVIDIA_PKG_VERSION}" \
-	"nvidia-driver-cuda-${NVIDIA_PKG_VERSION}" \
-	"nvidia-settings-${NVIDIA_PKG_VERSION}" \
+	"${NVIDIA_REPO_USERSPACE[@]}" \
 	nvidia-container-toolkit
 # Leave the toolkit repo disabled at rest, matching the driver repo above.
 if [[ -f /etc/yum.repos.d/nvidia-container-toolkit.repo ]]; then
@@ -263,5 +347,14 @@ if [[ -f "$KERNEL_CONFIG" ]]; then
 else
 	echo "==> no ${KERNEL_CONFIG}; cannot check the kernel's module autoload path"
 fi
+# Reselect the variant's splash before dracut packs it (tunaOS#5319). The
+# parent image may carry the generic default.plymouth link that its
+# system_files copy laid down after the base initramfs was built.
+/run/context/build_scripts/plymouth-set-theme.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" ||
+	echo "WARNING: plymouth-set-theme.sh failed; verify-plymouth-initramfs.sh decides" >&2
 # Make sure initramfs is rebuilt after nvidia drivers or kernel replacement
 /usr/bin/dracut --no-hostonly --kver "$QUALIFIED_KERNEL" --reproducible --tmpdir /boot --zstd -v --add ostree "${DRACUT_EXTRA_ARGS[@]}" -f "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+# The rebuilt initramfs ships: it must still carry the variant's own splash.
+/run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+	"${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-}}" "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"
+/run/context/build_scripts/checks/verify-initrd-hostname.sh "/lib/modules/$QUALIFIED_KERNEL/initramfs.img"

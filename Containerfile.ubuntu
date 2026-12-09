@@ -18,7 +18,7 @@
 #
 # Skips (RPM/Bluefin-specific): RHSM, COPR, dnf versionlock, RPM Fusion, EPEL.
 
-ARG BASE_IMAGE="docker.io/library/ubuntu:resolute@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db"
+ARG BASE_IMAGE="docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 ARG ENABLE_HWE="${ENABLE_HWE:-0}"  
 ARG ENABLE_NVIDIA="${ENABLE_NVIDIA:-0}"
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"
@@ -157,6 +157,20 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
 # hashing build_scripts/ content into it forces correct invalidation.
 ARG BUILD_SCRIPTS_HASH
 ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
+
+# Keep translations. The Ubuntu container base drops every .mo file
+# (/etc/dpkg/dpkg.cfg.d/excludes: path-exclude=/usr/share/locale/*/LC_MESSAGES/*.mo).
+# A desktop then has no language: GNOME's language lists only take locales
+# with translations, so gnome-setup and GNOME Initial Setup listed none, even
+# with locales-all (gurnard:pantheon run 45931354235, usb-1-live-boot.png).
+# Every desktop ships every language (tunaOS#5044). Man pages and docs stay
+# excluded. The check fails the build if the exclude survives.
+RUN set -eux; \
+    f=/etc/dpkg/dpkg.cfg.d/excludes; \
+    if [ -f "$f" ]; then \
+        sed -i '\|^path-exclude=/usr/share/locale/\*/LC_MESSAGES/\*\.mo$|d' "$f"; \
+        if grep -q 'LC_MESSAGES' "$f"; then echo "translations still excluded in $f" >&2; exit 1; fi; \
+    fi
 
 # Enable universe + multiverse (resolute uses deb822 /etc/apt/sources.list.d/
 # ubuntu.sources; fall back to the classic sources.list if present).

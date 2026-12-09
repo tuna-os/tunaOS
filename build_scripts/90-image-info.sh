@@ -123,7 +123,10 @@ tunaos_render_tokens \
 	/usr/lib/systemd/system/tunaos-live-ready.service \
 	/usr/lib/systemd/system/tunaos-countme.service \
 	/usr/lib/systemd/system/tunaos-countme.timer \
-	/etc/bootc-installer/recipe.json
+	/etc/systemd/system/bootc-image-factory-build.service \
+	/etc/bootc-installer/recipe.json \
+	/usr/share/bootc-installer/credits.json \
+	/usr/share/plymouth/themes/*/*.plymouth
 
 # TunaOS variants are named for fish. Keep VERSION_CODENAME tied to that
 # identity instead of inheriting the unrelated legacy dinosaur codename.
@@ -241,6 +244,7 @@ if [[ -f "${RECIPE_FILE}" ]]; then
 	if [[ "$IS_ARCH" == true ]]; then BASE_OS_NAME="Arch Linux"; fi
 	if [[ "$IS_OPENSUSE" == true ]]; then BASE_OS_NAME="openSUSE Tumbleweed"; fi
 	if [[ "$IS_GENTOO" == true ]]; then BASE_OS_NAME="Gentoo Linux"; fi
+	if [[ "${IS_WOLFI:-false}" == true ]]; then BASE_OS_NAME="Wolfi"; fi
 
 	DESKTOP_PRETTY_NAME="GNOME"
 	if [[ "${IMAGE_FLAVOR}" == "kde" || "${IMAGE_FLAVOR}" == *"kde"* ]]; then DESKTOP_PRETTY_NAME="KDE Plasma"; fi
@@ -342,12 +346,105 @@ PYEOF
 		echo "ERROR: ${RECIPE_FILE} does not name ${RECIPE_IMGREF}; installer target ref is inconsistent" >&2
 		exit 1
 	fi
+
+	# The installer's image list (tunaOS#4858). Every frontend reads
+	# /etc/bootc-installer/images.json first. Without it, they fall back to the
+	# catalog bundled from fisherman, which lists other projects' images: the
+	# Bonito Installer offered "Aurora > Aurora DX > Fedora 43". This catalog
+	# lists this image only. A custom image reference still reaches any other.
+	# fallback_flatpaks is required: bootc-installer v2026.10.31-23e47c51 (the
+	# image-versions.yaml pin) indexes it at import and exits with KeyError.
+	python3 - "${RECIPE_FILE%/*}/images.json" "${IMAGE_PRETTY_NAME}" "${RECIPE_IMGREF}" <<'PYEOF'
+import json
+import sys
+
+path, name, imgref = sys.argv[1:4]
+with open(path, "w") as f:
+    json.dump({"images": [{"name": name, "imgref": imgref}], "fallback_flatpaks": []}, f, indent=2)
+    f.write("\n")
+PYEOF
+	/run/context/build_scripts/checks/verify-installer-catalog.sh
 fi
 
 osr_set DOCUMENTATION_URL "${DOCUMENTATION_URL}"
 osr_set SUPPORT_URL "${SUPPORT_URL}"
 osr_set DEFAULT_HOSTNAME "${IMAGE_NAME}"
 osr_set BUILD_ID "${SHA_HEAD_SHORT:-testing}"
+
+# The image names no host. systemd uses DEFAULT_HOSTNAME only while
+# /etc/hostname is absent or empty, and the installer writes that file for an
+# installed system. docker.io/library/ubuntu:resolute ships it containing
+# "localhost.localdomain", so every grouper booted with that name (Gate
+# hostname FAIL, run 44926166422). During a RUN step the builder bind-mounts
+# its own /etc/hostname over the image's, and rm fails there with EBUSY.
+# scripts/build-image-inner.sh builds with --no-hostname, so this step sees
+# and removes the image's own file, and verify-image-hostname.sh then checks
+# the built image.
+if ! grep -qs ' /etc/hostname ' /proc/self/mountinfo; then
+	rm -f /etc/hostname
+fi
+
+# systemd applies DEFAULT_HOSTNAME only when the kernel has no hostname yet.
+# Arch's kernel is built with CONFIG_DEFAULT_HOSTNAME="archlinux", so PID 1
+# finds a name already set and keeps it ("No hostname configured, leaving
+# existing hostname in place"). Every marlin boots as "archlinux", although
+# its initrd-release and os-release both say DEFAULT_HOSTNAME=marlin
+# (tunaOS#5509; strict run 47568465089). This unit applies DEFAULT_HOSTNAME
+# early in the real root, but only when nothing configured a hostname: no
+# /etc/hostname, no systemd.hostname= and no system.hostname credential.
+# Where the kernel default is unset (Fedora, Debian, Ubuntu), PID 1 has
+# already applied DEFAULT_HOSTNAME and the unit changes nothing. It is
+# enabled by a static wants link under /usr, because 00-copy-files.sh and the
+# presets do not run on every base.
+install -Dm0755 /dev/stdin /usr/libexec/tunaos-default-hostname <<'EOF'
+#!/bin/sh
+# Apply os-release DEFAULT_HOSTNAME when nothing configured a hostname
+# (tunaOS#5509). Installed by build_scripts/90-image-info.sh.
+set -eu
+configured() {
+	if [ -s /etc/hostname ] && sed -e 's/#.*//' /etc/hostname | grep -q '[^[:space:]]'; then
+		return 0
+	fi
+	grep -qE '(^| )systemd\.hostname=' /proc/cmdline || [ -e /run/credentials/@system/system.hostname ]
+}
+want=""
+for f in /etc/os-release /usr/lib/os-release; do
+	[ -r "$f" ] || continue
+	want="$(sed -n 's/^DEFAULT_HOSTNAME=//p' "$f" | tail -n 1 | tr -d "\"'")"
+	break
+done
+if ! configured && [ -n "$want" ] && [ "$(cat /proc/sys/kernel/hostname)" != "$want" ]; then
+	printf '%s' "$want" >/proc/sys/kernel/hostname
+	echo "tunaos-default-hostname: hostname set to DEFAULT_HOSTNAME=${want}"
+fi
+EOF
+install -Dm0644 /dev/stdin /usr/lib/systemd/system/tunaos-default-hostname.service <<'EOF'
+[Unit]
+Description=Apply the image's DEFAULT_HOSTNAME over the kernel's built-in hostname
+Documentation=https://github.com/tuna-os/tunaOS/issues/5509
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=sysinit.target systemd-hostnamed.service network-pre.target
+Wants=network-pre.target
+ConditionPathExists=!/etc/initrd-release
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/tunaos-default-hostname
+
+[Install]
+WantedBy=sysinit.target
+EOF
+mkdir -p /usr/lib/systemd/system/sysinit.target.wants
+ln -sf ../tunaos-default-hostname.service \
+	/usr/lib/systemd/system/sysinit.target.wants/tunaos-default-hostname.service
+
+# ublue's terminal banner (umotd / uwelcome from projectbluefin/common) linked
+# Bluefin's issues, docs and "Ask Bluefin" in every interactive shell. This
+# script runs after every Containerfile lays common down, so it is the last
+# writer of those files.
+DOCUMENTATION_URL="${DOCUMENTATION_URL}" BUG_REPORT_URL="${BUG_REPORT_URL}" \
+	/run/context/build_scripts/tunaos-login-banner.sh
 
 # Set by bluefin and read by desktop UIs, bootc and fastfetch to name the
 # system; we set none of them, so those surfaces fell back to the upstream
@@ -358,10 +455,17 @@ osr_set VARIANT "${IMAGE_PRETTY_NAME} ${IMAGE_FLAVOR}"
 osr_set IMAGE_ID "${IMAGE_NAME}"
 osr_set IMAGE_VERSION "${IMAGE_FLAVOR}-${SHA_HEAD_SHORT:-testing}"
 
-# LOGO names the distro icon read by GNOME About, GDM, KDE and fastfetch.
-# We ship the asset at /usr/share/pixmaps/tunaos.svg (repo system_files), so
-# the verify-branding.sh asset check passes too.
-osr_set LOGO "tunaos"
+# LOGO names the distro icon read by GNOME About, GDM, KDE and fastfetch. It is
+# the project id from tunaos.toml; the icon files of that name are installed
+# below, after the variant mark, so the verify-branding.sh asset check passes.
+osr_set LOGO "${TUNAOS_PROJECT_ID}"
+
+# The UEFI boot entry `bootc install` creates is named from /etc/system-release
+# (bootupd), and shim's fallback entry from the payload CSV. Both named the
+# base ("AlmaLinux Kitten", "Fedora"). Rename them to NAME and fail the build
+# if either label is not the variant (tunaOS#4864).
+/run/context/build_scripts/efi-boot-label.sh
+/run/context/build_scripts/checks/verify-efi-boot-label.sh
 
 # Each variant wears its own Noto Emoji (the ones in .github/build-config.yml:
 # marlin 🚀, yellowfin 🐠, ...), not one generic fish. system_files ships them
@@ -376,8 +480,27 @@ if [[ -f "${VARIANT_LOGO}" ]]; then
 	install -Dm0644 "${VARIANT_LOGO}" /usr/share/icons/hicolor/scalable/apps/tunaos.svg
 	echo "Variant logo: ${VARIANT_LOGO}"
 else
-	echo "No variant logo for ${VARIANT_KEY}; keeping the generic TunaOS mark"
+	echo "No variant logo for ${VARIANT_KEY}; keeping the generic mark"
 fi
+# The same mark under the icon name os-release LOGO gives: the project id.
+# The tunaos.svg paths stay, because the GDM logo key, the KDE splash and the
+# installer recipe name them.
+for icon_dir in /usr/share/pixmaps /usr/share/icons/hicolor/scalable/apps; do
+	if [[ -f "${icon_dir}/tunaos.svg" && ! "${icon_dir}/${TUNAOS_PROJECT_ID}.svg" -ef "${icon_dir}/tunaos.svg" ]]; then
+		install -Dm0644 "${icon_dir}/tunaos.svg" "${icon_dir}/${TUNAOS_PROJECT_ID}.svg"
+	fi
+done
+
+# projectbluefin/common's shared layer aliases fastfetch, neofetch and
+# neowofetch to ublue-fastfetch, which runs Bluefin's config, logos and colour
+# theme with --config, ignoring ~/.config/fastfetch. Measured in
+# ghcr.io/tuna-os/bonito (main 69f7e8a): an interactive bash ran our config
+# only because zz-tunaos-fastfetch.sh sorted later. Every Containerfile copies
+# that layer before this script runs, so delete the aliases and their only
+# target here. Plain fastfetch then reads ~/.config/fastfetch, then /etc/xdg.
+rm -f /etc/profile.d/ublue-fastfetch.sh \
+	/usr/share/fish/vendor_conf.d/ublue-fastfetch.fish \
+	/usr/bin/ublue-fastfetch
 
 # ── Variant identity: TunaOS first, with a nod to the base ──────────────────
 #
@@ -412,6 +535,7 @@ TUNAOS_ACCENT_RGB='${ACCENT_R},${ACCENT_G},${ACCENT_B}'
 TUNAOS_GNOME_ACCENT='${GNOME_ACCENT}'
 TUNAOS_BASE='${BASE_LABEL}'
 TUNAOS_HOMAGE='${HOMAGE}'
+TUNAOS_PROJECT_NAME='${TUNAOS_PROJECT_NAME}'
 EOF
 
 	# RPM, Gentoo and overlay stages run this after desktop setup or re-copy
@@ -473,8 +597,8 @@ METADATA
 	# in its accent, then the system grouped underneath. This is one of the two
 	# places TunaOS is named at all (the other is the About page); everywhere
 	# else the variant is the brand. Only keys Bluefin's own config uses, so
-	# an older fastfetch on a stable base does not reject it. profile.d and
-	# fish aliases (system_files) point `fastfetch` here, ahead of ublue's.
+	# an older fastfetch on a stable base does not reject it. No alias points
+	# here: fastfetch finds /etc/xdg itself, after the user's own config.
 	BUILD_DATE="$(date -u '+%b %d %Y')"
 	FF_ACCENT="38;2;${ACCENT_R};${ACCENT_G};${ACCENT_B}"
 	FF_LOGO="/usr/share/tunaos/fastfetch/${VARIANT_KEY}.txt"
@@ -521,11 +645,20 @@ METADATA
   ]
 }
 EOF
+	# Run fastfetch the way a user does, in each installed shell, and stop the
+	# build if it does not print this config or a user config cannot win.
+	install -Dm0755 /run/context/build_scripts/checks/verify-fastfetch.sh \
+		/usr/libexec/tunaos/verify-fastfetch
+	/usr/libexec/tunaos/verify-fastfetch
 	echo "Variant identity: ${VARIANT_KEY} accent=${ACCENT} (${HOMAGE})"
 else
-	echo "No identity row for ${VARIANT_KEY} in variant-identity.tsv; generic TunaOS look"
+	echo "No identity row for ${VARIANT_KEY} in variant-identity.tsv; generic look"
 fi
 
 IMAGE_NAME_VARIANT="${VARIANT_KEY}" /run/context/build_scripts/install-countme.sh
+
+# Runtime branding contract, on every base and flavor (install-branding-contract.sh
+# says why it is installed from here and not from 40-services.sh).
+/run/context/build_scripts/install-branding-contract.sh
 
 printf "::endgroup::\n"

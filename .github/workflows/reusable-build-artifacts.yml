@@ -3,13 +3,13 @@ permissions:
   contents: read
   packages: read
   id-token: write
-# Reusable ISO build + boot gate + publish for one {variant, flavor} cell.
+# Reusable ISO build + boot gate for one {variant, flavor} cell.
 #
-# Ordering is the gate: the ISO is built, boot-verified in QEMU
-# (scripts/iso-e2e.sh — serial marker with screenshot-sanity fallback), and
-# only THEN uploaded to R2. A failed boot check fails the job and nothing is
-# published; the ISO and e2e evidence are still uploaded as workflow
-# artifacts for debugging.
+# The ISO is built and then boot-verified in QEMU (scripts/iso-e2e.sh, a
+# serial marker with a screenshot-sanity fallback). A failed boot check
+# fails the job. The checksum, signature and e2e evidence go to workflow
+# artifacts. Nothing goes to R2: users get media from GHCR, through the
+# browser builder or Escape Hatch.
 on:
   workflow_call:
     inputs:
@@ -52,17 +52,12 @@ on:
           reusable-build-image.yml's "Create Job Outputs" step. When set, the
           provenance gate below requires it to exist before an ISO is built.
           Callers that deliberately build from already-published tags
-          (publish-isos.yml) leave it empty and keep the old behaviour.
+          leave it empty and keep the old behaviour.
         required: false
         type: string
         default: ""
       build-iso:
-        description: "Build (and gate + publish) the live ISO"
-        required: false
-        type: boolean
-        default: true
-      upload-r2:
-        description: "Publish the ISO to Cloudflare R2 after the boot gate passes"
+        description: "Build and boot-gate the live ISO"
         required: false
         type: boolean
         default: true
@@ -71,15 +66,6 @@ on:
         required: false
         type: boolean
         default: true
-    secrets:
-      R2_ACCESS_KEY_ID:
-        required: false
-      R2_SECRET_ACCESS_KEY:
-        required: false
-      R2_ENDPOINT:
-        required: false
-      R2_BUCKET:
-        required: false
 
 jobs:
   iso:
@@ -87,9 +73,8 @@ jobs:
     if: inputs.build-iso
     runs-on: ${{ contains(inputs.platform, 'arm64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
-    # GitHub Release mutation lives in publish-isos.yml. Keeping it outside
-    # this reusable build means callers that only produce artifacts never
-    # receive contents:write.
+    # This reusable build never mutates a GitHub Release, so its callers
+    # never need contents:write.
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -125,9 +110,6 @@ jobs:
       # run moves the tag between push and pull; it closes the failure that
       # #2059 measured, which is a cell whose image never published at all.
 
-      - name: Setup yq
-        if: inputs.upload-r2
-        uses: $/.github/actions/setup-yq
       - name: Fetch the digest this run published for this cell
 
         id: cell_digest
@@ -137,28 +119,6 @@ jobs:
         with:
           name: ${{ inputs.image-digest-artifact }}
           path: /tmp/cell-digest
-      - name: Enforce R2 cutover policy
-        if: inputs.upload-r2
-        env:
-          VARIANT: ${{ inputs.variant }}
-          FLAVOR: ${{ inputs.flavor }}
-          PLATFORM: ${{ inputs.platform }}
-        run: |
-          set -euo pipefail
-          CONFIG_JSON="${RUNNER_TEMP}/build-config.json"
-          yq -o=json '.' .github/build-config.yml > "$CONFIG_JSON"
-          matrix="$(jq -cn \
-            --arg variant "$VARIANT" \
-            --arg flavor "$FLAVOR" \
-            --arg platform "$PLATFORM" \
-            '{include: [{variant: $variant, flavor: $flavor, platform: $platform}]}')"
-          annotated="$(printf '%s\n' "$matrix" | python3 scripts/iso-delivery-policy.py \
-            --config-json "$CONFIG_JSON" annotate-target-matrix)"
-          if jq -e '.include[0].r2_cutover == true' <<<"$annotated" >/dev/null; then
-            echo "::error::${VARIANT}:${FLAVOR}:${PLATFORM} is in the R2 cutover set; refusing a caller upload override."
-            exit 1
-          fi
-
       - name: "Provenance gate: this run published the image this ISO is built from"
         if: inputs.image-digest-artifact != ''
         env:
@@ -216,7 +176,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          pkgs=(just jq rclone golang-go git systemd-boot-efi mtools squashfs-tools xorriso dosfstools gdisk e2fsprogs btrfs-progs)
+          pkgs=(just jq golang-go git systemd-boot-efi mtools squashfs-tools xorriso dosfstools gdisk e2fsprogs btrfs-progs)
           if sudo sh -c 'command -v podman' >/dev/null 2>&1; then
             echo "podman already present: $(sudo sh -c 'command -v podman') ($(sudo podman --version))"
           else
@@ -244,10 +204,23 @@ jobs:
           # Operator override; empty falls through to tunaos.toml
           # [build.publish], then ghcr.io/<owner> (scripts/publish-destination.sh).
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+          TACKLEBOX_FROM_SOURCE: "1"
+          # Same escape hatch as live-iso-bootc.yml: the live-customize
+          # container got no resolver on ubuntu-latest (run 45646606814).
+          TBOX_CUSTOMIZE_NETWORK: host
+        # Name the variables; do not use `sudo -E`. ubuntu-latest is Ubuntu
+        # 26.04, and its sudo-rs ignores -E and a bare --preserve-env ("preserving
+        # the entire environment is not supported, '-E' is ignored"). The amd64
+        # leg then lost TACKLEBOX_FROM_SOURCE, ran tacklebox from
+        # ghcr.io/tuna-os/tacklebox:latest, and the nested live-customize
+        # container could not resolve a host name. gurnard:pantheon stopped at
+        # ensure_polkit ("Temporary failure resolving 'archive.ubuntu.com'",
+        # Build Gurnard run 46164859591, job 141046998142); the arm64 leg on
+        # ubuntu-24.04-arm (classic sudo) passed in the same run.
         run: |
-          export TACKLEBOX_FROM_SOURCE=1
           TAG="${IMAGE_TAG:-${FLAVOR}-linux-amd64}"
-          sudo -E bash ./scripts/build-iso-tacklebox.sh \
+          sudo --preserve-env=TACKLEBOX_FROM_SOURCE,TBOX_CUSTOMIZE_NETWORK,IMAGE_REGISTRY,GITHUB_REPOSITORY_OWNER \
+            bash ./scripts/build-iso-tacklebox.sh \
             "${VARIANT}" "${FLAVOR}" ghcr "${TAG}"
 
       # #1378 follow-through. This step installs the native QEMU + firmware
@@ -280,13 +253,22 @@ jobs:
         env:
           VARIANT: ${{ inputs.variant }}
           FLAVOR: ${{ inputs.flavor }}
+          PLATFORM: ${{ inputs.platform }}
         run: |
           ISO=$(find . -maxdepth 1 -name "*.iso" | head -1)
           echo "==> Running iso-e2e boot gate on $ISO"
           mkdir -p iso-e2e-out
+          # Hardware-profile media has its own marker. QEMU is not an X13s:
+          # X13s media proves its boot chain up to the ADSP barrier, which
+          # then stops the boot (scripts/lib/hardware-live.sh).
+          . scripts/lib/hardware-live.sh
+          ROUTE="$(tunaos_live_iso_route "$(tunaos_flavor_hardware "$VARIANT" "$FLAVOR")" "$PLATFORM")"
+          LIVE_MARKER="$(tunaos_live_iso_boot_marker "$ROUTE")"
+          export LIVE_MARKER
           # Blocking: readiness marker OR screenshot-sanity fallback must
           # pass (iso-e2e.sh handles the serial-console-less kernels).
-          sudo --preserve-env \
+          # Named for the same sudo-rs reason as Build Live ISO.
+          sudo --preserve-env=LIVE_MARKER,VARIANT,FLAVOR,PLATFORM \
             ./scripts/iso-e2e.sh "$ISO" \
               --output iso-e2e-out \
               --timeout 900
@@ -341,9 +323,8 @@ jobs:
           ISO=$(find . -maxdepth 1 -name "*.iso" -print -quit)
           [[ -n "$ISO" ]] || { echo "::error::ISO not found"; exit 1; }
           CHECKSUM="${ISO}.sha256"
-          # Bundle keeps the ISO-derived name so every downstream key (R2
-          # objects, artifact globs, the prune filter) is unchanged. It is the
-          # signature over $CHECKSUM, not over $ISO.
+          # Bundle keeps the ISO-derived name so the artifact globs stay
+          # unchanged. It is the signature over $CHECKSUM, not over $ISO.
           BUNDLE="${ISO}.sigstore.json"
           identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/reusable-build-artifacts.yml@${GITHUB_REF}"
           issuer="https://token.actions.githubusercontent.com"
@@ -358,8 +339,8 @@ jobs:
           # The payload is the checksum file, NOT $ISO. See the note above.
           # Sign into a staging name and give the bundle its published name
           # only after verify-blob passes: the artifact upload below runs
-          # if: always(), and publish-isos.yml's attach-release treats the
-          # bundle's presence as proof that signing AND verification passed.
+          # if: always(), so the bundle's presence is the proof that signing
+          # AND verification passed.
           UNVERIFIED="${BUNDLE}.unverified"
           timeout 300 cosign sign-blob --bundle "$UNVERIFIED" "$CHECKSUM"
           timeout 300 cosign verify-blob "$CHECKSUM" \
@@ -419,34 +400,3 @@ jobs:
             iso-e2e-out/*.png
           if-no-files-found: warn
           retention-days: 7
-
-      # Publish only runs if the boot gate above passed.
-      - name: Upload ISO to Cloudflare R2
-        if: inputs.upload-r2
-        env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          VARIANT: ${{ inputs.variant }}
-          FLAVOR: ${{ inputs.flavor }}
-          PLATFORM: ${{ inputs.platform }}
-        run: |
-          if [[ -z "${R2_BUCKET}" ]]; then
-            echo "R2 secrets not configured — skipping publish"
-            exit 0
-          fi
-          ISO=$(find . -maxdepth 1 -name "*.iso" | head -1)
-          # amd64 keeps the documented bare pointer. Other platforms use an
-          # arch suffix so they cannot overwrite the amd64 download.
-          if [[ "${PLATFORM}" == "linux/amd64" ]]; then
-            LATEST="${VARIANT}-${FLAVOR}-latest.iso"
-          else
-            ARCH_SUFFIX="${PLATFORM##*/}"
-            LATEST="${VARIANT}-${FLAVOR}-latest-${ARCH_SUFFIX}.iso"
-          fi
-          scripts/publish-iso-r2.sh \
-            "$ISO" "$LATEST" "${RUNNER_TEMP}/build-config.json" "R2:${R2_BUCKET}/live-isos"

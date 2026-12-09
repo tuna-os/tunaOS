@@ -146,6 +146,15 @@ if [[ -f /usr/lib/systemd/system/rechunker-group-fix.service ]]; then
 	echo "masked rechunker-group-fix.service (legacy-rechunk repair; tunaOS uses chunkah)"
 fi
 
+# ── flatpak-add-fedora-repos: no Fedora remote on a TunaOS image ───────────
+# Fedora's flatpak package enables this unit. On first boot it adds the
+# `fedora` and `fedora-testing` remotes (tunaOS#4859). A TunaOS image has
+# only the remotes it configures: tuna-os ([flatpak_preinstall] remote_url
+# in tunaos.toml) and Flathub. Masked on every base and before the unit
+# exists, because a desktop stage can install flatpak after this script.
+# checks/verify-flatpak-remotes.sh stops the build if the unit is enabled.
+systemctl mask flatpak-add-fedora-repos.service
+
 # ── apt (Ubuntu/Debian) path ──────────────────────────────────────────
 # 40-services upstream is Universal-Blue/Fedora-specific (uupd, authselect,
 # rpm-ostree, ublue-* units, the Fedora /usr/lib/systemd/logind.conf path).
@@ -292,6 +301,43 @@ tunaos_declare_sshd_privsep_dir() {
 	echo "declared sshd privsep directory ${dir}"
 }
 
+# A running systemd-networkd configures only the links that a .network file
+# matches, and systemd ships no such file for ethernet: only
+# 89-ethernet.network.example and 80-* profiles for containers and VMs.
+# guppy:xfce has no NetworkManager (KDE and GNOME pull it in, XFCE does not),
+# so networkd was enabled with nothing to read: the live boot ran sshd on
+# 0.0.0.0:22, "a network manager is active" passed, and the e2e-runtime-checks
+# line "# ipv4:" was empty; ssh got "Connection timed out during banner
+# exchange" (image-installer run 46703632252, both lanes; the kde and gnome
+# cells of the same run had 10.0.2.15). A base that ships its own wired
+# profile (openSUSE's 20-wired.network) keeps it (tunaOS#5286).
+#
+# $1 and $2 are for the tests; the image uses the default directories.
+tunaos_networkd_wired_profile() {
+	local libdir="${1:-/usr/lib/systemd/network}" etcdir="${2:-/etc/systemd/network}"
+	local f
+	for f in "$etcdir"/*.network "$libdir"/*.network; do
+		[[ -e "$f" ]] || continue
+		# systemd's own 80-* files match container, namespace, VM and Wi-Fi
+		# links by name or kind, never a plain NIC.
+		[[ "$(basename "$f")" == 80-* ]] && continue
+		echo "networkd: wired profile already present: $f"
+		return 0
+	done
+	mkdir -p "$libdir"
+	cat >"$libdir/89-tunaos-ethernet.network" <<'NETWORK'
+# Shipped by tunaOS build_scripts/40-services.sh: DHCP on every wired NIC
+# (systemd's 89-ethernet.network.example). Without it networkd configures nothing.
+[Match]
+Type=ether
+Kind=!*
+
+[Network]
+DHCP=yes
+NETWORK
+	echo "networkd: wrote $libdir/89-tunaos-ethernet.network"
+}
+
 # Enable a network manager, or the image boots with a NIC and no address.
 #
 # Called from BOTH the apt branch and the pacman/zypper/emerge branch. The apt
@@ -302,23 +348,32 @@ tunaos_declare_sshd_privsep_dir() {
 # network-manager and Ubuntu's base ships nothing; the difference was never
 # deliberate.
 tunaos_enable_network_manager() {
+	local unit_dir="${TUNAOS_SYSTEMD_SYSTEM_DIR:-/usr/lib/systemd/system}"
 	local net_unit=""
-	if [[ -f /usr/lib/systemd/system/NetworkManager.service ]]; then
+	if [[ -f "${unit_dir}/NetworkManager.service" ]]; then
 		net_unit=NetworkManager.service
-	elif [[ -f /usr/lib/systemd/system/systemd-networkd.service ]]; then
+	elif [[ -f "${unit_dir}/systemd-networkd.service" ]]; then
 		net_unit=systemd-networkd.service
 	elif [[ "${PKG_MGR:-}" == "zypper" ]] || command -v zypper &>/dev/null; then
-		# openSUSE splits networkd into its own package.
-		pkg_install systemd-network
-		[[ -f /usr/lib/systemd/system/systemd-networkd.service ]] &&
+		# openSUSE splits networkd and resolved into packages of their own.
+		# networkd takes the DHCP lease; only resolved publishes its DNS
+		# server to /etc/resolv.conf. With networkd alone, sailfin had no
+		# DNS: bootc looked up ghcr.io on [::1]:53 (tunaOS#5408).
+		pkg_install systemd-network systemd-resolved
+		[[ -f "${unit_dir}/systemd-networkd.service" ]] &&
 			net_unit=systemd-networkd.service
 	fi
+	# tunaos_enable_systemd_resolved reads this.
+	TUNAOS_NET_UNIT="$net_unit"
 
 	if [[ -n "$net_unit" ]]; then
 		# Explicit, not safe_enable: both openSUSE and Arch ship `disable *`
 		# presets, so this is the only thing turning networking on, and a
 		# swallowed failure ships an image with no network and no complaint.
 		systemctl enable "$net_unit"
+		if [[ "$net_unit" == systemd-networkd.service ]]; then
+			tunaos_networkd_wired_profile
+		fi
 		return 0
 	fi
 
@@ -368,9 +423,13 @@ tunaos_enable_network_manager() {
 # it `L!`, and plain `L` creates a symlink only when nothing is at the path.
 # The Ubuntu, Debian and openSUSE bases all ship a 0-byte /etc/resolv.conf, so
 # `L!` is a silent no-op on every one of them. `L+!` removes what is there
-# first, which is the entire fix. (Containerfile.opensuse has the same `L!`
-# no-op, but sailfin runs none of the numbered build_scripts and never enables
-# resolved at all, so it needs its own change rather than this one.)
+# first, which is the entire fix.
+#
+# networkd without resolved is an image with no DNS: networkd takes the lease
+# and nothing writes its DNS server anywhere glibc or Go reads. sailfin shipped
+# that way, and bootc fell back to [::1]:53 (tunaOS#5408). So when
+# tunaos_enable_network_manager picked networkd, a missing resolved fails the
+# build.
 tunaos_enable_systemd_resolved() {
 	# Both directories are variables for the same reason /usr/lib/os-release is
 	# one in 90-image-info.sh: so a test can run this function against the files
@@ -380,7 +439,14 @@ tunaos_enable_systemd_resolved() {
 	local unit_dir="${TUNAOS_SYSTEMD_SYSTEM_DIR:-/usr/lib/systemd/system}"
 	local tmpfiles_dir="${TUNAOS_TMPFILES_DIR:-/usr/lib/tmpfiles.d}"
 
-	[[ -f "${unit_dir}/systemd-resolved.service" ]] || return 0
+	if [[ ! -f "${unit_dir}/systemd-resolved.service" ]]; then
+		if [[ "${TUNAOS_NET_UNIT:-}" == systemd-networkd.service ]]; then
+			echo "ERROR: systemd-networkd is enabled and systemd-resolved is not installed." >&2
+			echo "       The image would get a DHCP lease and no DNS server." >&2
+			return 1
+		fi
+		return 0
+	fi
 
 	sed -i -e "s@PrivateTmp=.*@PrivateTmp=no@g" "${unit_dir}/systemd-resolved.service"
 	systemctl enable systemd-resolved.service
@@ -486,13 +552,13 @@ if [[ "${PKG_MGR:-}" == "apt" ]]; then
 	printf "::endgroup::\n"
 	exit 0
 fi
-# ── pacman / zypper / emerge path ─────────────────────────────────────
-# These package managers indicate Arch, openSUSE or Gentoo bases. They share
+# ── pacman / zypper / emerge / apk path ───────────────────────────────
+# These package managers indicate Arch, openSUSE, Gentoo or Wolfi bases. They share
 # the service enablement pattern with the apt path (safe_enable, drop-ins)
 # rather than the dnf path (in-place sed on shipped unit files). The dnf
 # path below has Fedora/EL-specific tools (uupd, authselect, rpm-ostree,
 # ublue-system-setup) that do not exist on these bases.
-if [[ "${PKG_MGR:-}" == "pacman" ]] || command -v zypper &>/dev/null || command -v emerge &>/dev/null; then
+if [[ "${PKG_MGR:-}" == "pacman" ]] || command -v zypper &>/dev/null || command -v emerge &>/dev/null || [[ "${PKG_MGR:-}" == "apk" ]]; then
 	# Sleep-then-hibernate via drop-in (no /usr/lib/systemd/logind.conf on some bases)
 	mkdir -p /usr/lib/systemd/logind.conf.d
 	cat >/usr/lib/systemd/logind.conf.d/10-tunaos-sleep.conf <<-'LOGIND'
@@ -625,6 +691,19 @@ elif [[ "${DESKTOP_FLAVOR}" == "niri" || "${DESKTOP_FLAVOR}" == "cosmic" ]]; the
 	safe_enable greetd.service
 elif [[ "${DESKTOP_FLAVOR}" == "gnome" ]]; then
 	safe_enable gdm.service
+elif [[ "${DESKTOP_FLAVOR}" == xfce* ]]; then
+	# The XFCE image has gdm installed (a dependency) and Fedora's
+	# 85-display-manager.preset enables every display manager, so gdm.service
+	# is wanted by graphical.target next to lightdm. On the installed system
+	# both start on VT 1 and lightdm exits 1 when the login starts: the
+	# stage 5 login of bonito:xfce stayed on the greeter (run 46196856045,
+	# journal: "Starting gdm.service" and "Starting lightdm.service" at 6.5 s,
+	# "lightdm.service: Main process exited, code=exited, status=1/FAILURE").
+	# The published image has /etc/systemd/system/graphical.target.wants/gdm.service.
+	# A preset below 85 decides first, so the first boot does not enable gdm again.
+	safe_disable gdm.service
+	install -d /usr/lib/systemd/system-preset
+	printf 'disable gdm.service\nenable lightdm.service\n' >/usr/lib/systemd/system-preset/10-tunaos-xfce-dm.preset
 else
 	echo "Skipping DE-specific display-manager service setup (DESKTOP_FLAVOR='${DESKTOP_FLAVOR}')"
 fi
@@ -697,7 +776,7 @@ install -Dm0755 /run/context/build_scripts/checks/verify-base-contract.sh \
 	/usr/libexec/tunaos/verify-base-contract
 cat >/usr/lib/systemd/system/tunaos-base-contract.service <<'UNIT'
 [Unit]
-Description=Verify TunaOS base boot contract
+Description=Verify the base boot contract
 After=multi-user.target
 
 [Service]

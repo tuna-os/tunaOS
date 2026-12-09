@@ -174,6 +174,18 @@ rescue_device_trees() {
 
 rescue_device_trees
 
+# ── 1c. no /usr/etc ──────────────────────────────────────────────────────────
+# /usr/etc is where ostree keeps the image's default /etc, and `bootc container
+# lint` fails a container that ships one ("etc-usretc: Found /usr/etc"). Wolfi's
+# gawk installs usr/etc/profile.d (wolffish spike, tunaOS#5345). Its content
+# belongs in /etc, so merge it there, keeping whatever /etc already has.
+if [ -d "${R}/usr/etc" ] && [ ! -L "${R}/usr/etc" ]; then
+	echo "merging /usr/etc into /etc: bootc lint refuses /usr/etc in a container"
+	mkdir -p "${R}/etc"
+	cp -an "${R}/usr/etc/." "${R}/etc/"
+	rm -rf "${R}/usr/etc"
+fi
+
 # ── 2. clear the aliases and /boot ───────────────────────────────────────────
 # These are real directories in the base image; they become symlinks below.
 for entry in "${ALIASES[@]}"; do
@@ -218,6 +230,23 @@ done
 # so it is conditional rather than assumed.
 if [[ -f "${R}/etc/default/useradd" ]]; then
 	sed -i 's|^HOME=.*|HOME=/var/home|' "${R}/etc/default/useradd"
+fi
+
+# root's login shell must be in the image. wolfi-baselayout gives root
+# /bin/ash (busybox), and an image without busybox let root log in and then
+# closed the session at once ("ROOT LOGIN ON tty1", then "session closed",
+# wolffish spike, tunaOS#5345). Point it at a shell the image has.
+if [[ -f "${R}/etc/passwd" ]]; then
+	root_shell="$(awk -F: '$1 == "root" { print $7 }' "${R}/etc/passwd")"
+	if [[ -n "$root_shell" && ! -x "${R}${root_shell}" ]]; then
+		for shell in /usr/bin/bash /bin/bash /bin/sh; do
+			if [[ -x "${R}${shell}" ]]; then
+				echo "root's shell ${root_shell} is not in the image; using ${shell}"
+				sed -i "s|^\(root:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:\).*|\1${shell}|" "${R}/etc/passwd"
+				break
+			fi
+		done
+	fi
 fi
 
 # ── 6. tmpfiles: recreate the /var targets after a factory reset ─────────────

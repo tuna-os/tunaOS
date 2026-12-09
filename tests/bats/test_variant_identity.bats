@@ -119,11 +119,11 @@ rows() { grep -v '^#' "$TSV" | grep -v '^$'; }
   grep -q '^ColorScheme=BreezeDark$' "$f"
 }
 
-@test "both desktop call sites pick the wallpaper and brand COSMIC" {
+# COSMIC, XFCE and Pantheon call sites: tests/bats/test_desktop_wallpaper.bats.
+@test "both desktop call sites pick the wallpaper" {
   local p
   for p in build_scripts/desktop/install-desktop.sh build_scripts/desktop/configure-desktop-runtime.sh; do
     grep -q "select-wallpaper.sh" "${REPO_ROOT}/${p}" || { echo "${p} never calls select-wallpaper.sh" >&2; return 1; }
-    grep -q "cosmic-set-branding.sh" "${REPO_ROOT}/${p}" || { echo "${p} never calls cosmic-set-branding.sh" >&2; return 1; }
   done
 }
 
@@ -134,6 +134,8 @@ rows() { grep -v '^#' "$TSV" | grep -v '^$'; }
     "${REPO_ROOT}/build_scripts/desktop/kde-set-look-and-feel.sh" "$f"
   grep -qx 'Variant=part of TunaOS' "$about"
   grep -qx 'LogoPath=/usr/share/pixmaps/tunaos.svg' "$about"
+  # The About page shows BUILD_ID, so a support request names the exact build.
+  grep -qx 'ShowBuild=true' "$about"
 }
 
 @test "gnome-set-branding puts the variant lettermark on the login screen" {
@@ -168,14 +170,6 @@ rows() { grep -v '^#' "$TSV" | grep -v '^$'; }
   done
 }
 
-@test "fastfetch is aliased to the variant config, after ublue's alias" {
-  local d="${REPO_ROOT}/system_files/etc/profile.d"
-  [ -f "${d}/zz-tunaos-fastfetch.sh" ]
-  # profile.d runs in glob order; ours must sort after ublue-fastfetch.sh.
-  [[ "zz-tunaos-fastfetch.sh" > "ublue-fastfetch.sh" ]]
-  grep -q -- '--config /etc/xdg/fastfetch/config.jsonc' "${d}/zz-tunaos-fastfetch.sh"
-}
-
 @test "kde-set-look-and-feel brands the SDDM and PlasmaLogin screens with the variant" {
   local t="${BATS_TEST_TMPDIR}" f="${BATS_TEST_TMPDIR}/kdeglobals" dm
   mkdir -p "${t}/root/usr/share/sddm/themes/breeze" "${t}/root/usr/share/plasmalogin/themes/breeze"
@@ -197,6 +191,15 @@ rows() { grep -v '^#' "$TSV" | grep -v '^$'; }
   grep -q 'url("file:///usr/share/backgrounds/tunaos/tunaos-default.jpg")' "${REPO_ROOT}/build_scripts/desktop/greetd-gtkgreet.sh"
   grep -qx 'background=/usr/share/backgrounds/tunaos/tunaos-default.jpg' \
     "${REPO_ROOT}/system_files/usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-tunaos.conf"
+}
+
+@test "the LightDM greeter panel shows no raw locale code" {
+  # lightdm-gtk-greeter labels ~language with the `locale -a` code
+  # ("en_US.utf8", installer run 45826184478).
+  local f="${REPO_ROOT}/system_files/usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-tunaos.conf"
+  grep -qx 'indicators=~host;~spacer;~clock;~spacer;~session;~a11y;~power' "$f"
+  run grep -c '^indicators=' "$f"
+  [ "$output" = 1 ]
 }
 
 @test "niri's DMS shell gets the variant wallpaper at first login" {

@@ -1,0 +1,28 @@
+name: Build Wolffish [experimental]
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  actions: write
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: 'Flavor (all, base, gnome, kde, niri, etc.)'
+        default: 'all'
+        type: string
+
+concurrency:
+  group: build-wolffish-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 🐺-wolffish
+    uses: $/.github/workflows/build-variant.yml
+    with:
+      variant: 'wolffish'
+      flavor: ${{ inputs.flavor || 'all' }}
+    secrets:
+      TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
+      TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
