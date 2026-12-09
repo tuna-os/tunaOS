@@ -14,3 +14,5 @@ docs/GREEN-MASTER-PLAN.md :: docs/factory-status.json :: lives in tuna-os/tunaos
 PACKAGE-SOURCING.md :: scripts/plan-package-factory.py :: lives in tuna-os/tunaos-packages, not this repository
 PACKAGE-SOURCING.md :: docs/R2-GHCR-MIGRATION.md :: lives in tuna-os/tunaos-packages, not this repository
 docs/TESTING.md :: docs/images/desktops/ :: weekly-desktop-screenshots.yml creates it in its refresh PR; it exists only after that PR merges
+docs/ci-troubleshooting/confirmed-gate-failures.md :: .github/workflows/publish-tideforge-debs.yml :: lives in tuna-os/tunaos-packages, not this repository
+docs/ci-troubleshooting/confirmed-gate-failures.md :: system_files_overrides/marlin/.../50-tunaos-marlin.preset :: a pattern: the ellipsis stands for the preset's directory segments
