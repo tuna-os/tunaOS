@@ -277,6 +277,11 @@ RUN --mount=type=tmpfs,dst=/tmp \
 # stopped at "no greetd greeter account found" (build-wolffish run 47890637345).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/checks/verify-greetd-greeter-account.sh
+# SDDM (kde) runs its greeter as the sddm account from sysusers.d/sddm.conf. The
+# sddm recipe applies that entry in post-install, which melange's tests cannot
+# run, so the built image is where it is checked (tunaOS#5355).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/checks/verify-sddm-greeter-account.sh
 # remora: the runtime desktop contract fails without it (reason=remora_not_found,
 # wolffish:gnome boot). This base runs no 26-packages-post.sh, which installs it
 # on the dnf variants; Containerfile.arch calls install-remora.sh for the same reason.
