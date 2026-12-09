@@ -92,7 +92,7 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `hummingbird` | 🐦 | Fedora Hummingbird (hardened rolling Rawhide) | dnf | Experimental |
 | `sailfin` | ⛵ | openSUSE Tumbleweed (rolling) | zypper | Beta |
 | `guppy` | 🌈 | Gentoo Linux (source-based) | portage | Beta |
-| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, dispatch-only; base, gnome and tuna (#5345) |
+| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, dispatch-only; base, gnome, cosmic, tuna and xfce (#5345) |
 | `gurnard` | 🤖 | Ubuntu 24.04 Noble | apt | Experimental |
 | `grouper` | 🪸 | Ubuntu 26.04 | apt | Beta |
 | `stingray` | 🐟 | Ubuntu interim (non-LTS, `ubuntu:rolling`) | apt | Experimental, dispatch-only |
