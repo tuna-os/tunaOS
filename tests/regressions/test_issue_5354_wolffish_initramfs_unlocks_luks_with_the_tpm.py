@@ -39,17 +39,31 @@ def _sysroot(tmp_path: Path, with_tss: bool) -> Path:
     return root
 
 
+def _no_tpm2_tools_path(root: Path) -> str:
+    # A PATH without tpm2_pcrread, as on Wolfi, whatever the host has: links
+    # to every host tool except tpm2-tools. The tests used to skip on hosts
+    # with tpm2_pcrread, which pushed python-skips over its ratchet budget.
+    bindir = root.parent / "bin-no-tpm2"
+    bindir.mkdir(exist_ok=True)
+    for d in ("/usr/bin", "/bin"):
+        if not os.path.isdir(d):
+            continue
+        for name in os.listdir(d):
+            if name.startswith("tpm2"):
+                continue
+            link = bindir / name
+            if not link.exists() and not link.is_symlink():
+                link.symlink_to(os.path.join(d, name))
+    return str(bindir)
+
+
 def _config(root: Path) -> str:
-    # A PATH without tpm2_pcrread, as on Wolfi.
-    env = {**os.environ, "TUNAOS_SYSROOT": str(root), "PATH": "/usr/bin:/bin"}
+    env = {**os.environ, "TUNAOS_SYSROOT": str(root), "PATH": _no_tpm2_tools_path(root)}
     subprocess.run(["bash", str(CONFIG), "7.3.7"], env=env, check=True, capture_output=True, text=True)
     return (root / "usr/lib/dracut/dracut.conf.d/30-bootc-container-build.conf").read_text()
 
 
 def test_wolfi_names_the_token_plugin_and_libtss2_without_tpm2_tools(tmp_path):
-    if os.path.exists("/usr/bin/tpm2_pcrread"):
-        import pytest
-        pytest.skip("the host has tpm2_pcrread; the Wolfi branch is the one without it")
     conf = _config(_sysroot(tmp_path, with_tss=True))
     items = re.search(r'^install_items\+="([^"]*)"', conf, re.M)
     assert items, conf
@@ -58,9 +72,6 @@ def test_wolfi_names_the_token_plugin_and_libtss2_without_tpm2_tools(tmp_path):
 
 
 def test_no_partial_tpm2_items_without_libtss2(tmp_path):
-    if os.path.exists("/usr/bin/tpm2_pcrread"):
-        import pytest
-        pytest.skip("the host has tpm2_pcrread")
     conf = _config(_sysroot(tmp_path, with_tss=False))
     assert "libcryptsetup-token-systemd-tpm2.so" not in conf
 
