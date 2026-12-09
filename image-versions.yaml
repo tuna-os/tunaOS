@@ -39,7 +39,7 @@ images:
   - name: utah-packages
     image: ghcr.io/projectbluefin/utah-packages
     tag: latest
-    digest: sha256:c452de9b5aca5c89cc2165ff215be0bb0c38beb1c49074d393e0f151628ad969
+    digest: sha256:6ca30dba339b168a3529fb54f0011f103e9623c8645c1c213459fa676200e873
 
   # tunaOS' own GNOME 50 for EL10, from the gnome50-el10-x86_64 build chain in
   # tuna-os/tunaos-packages: a createrepo_c repository shipped as an OCI image
