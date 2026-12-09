@@ -2817,8 +2817,25 @@
   {
    "cell": "wolffish:xfce",
    "image": "ghcr.io/tuna-os/wolffish:xfce",
-   "read": "2026-12-05",
-   "unverified": "image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404"
+   "read": "2026-12-09",
+   "digest": "sha256:2c4b1f9e1ddb61b03a6a78ec6b03fa57c4dfc913d8a550761a683c68ae2610a0",
+   "platform": "linux/amd64",
+   "manifest": "sha256:1d98c7742c722f5da416822d474093d0beafb904691f1eecf90eab77d26f4f7b",
+   "facts": {
+    "files": [
+     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    ],
+    "kernels": [
+     "7.3.7"
+    ],
+    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
+    "os_release": "VARIANT_ID=\"wolffish\"\n"
+   },
+   "probe": {
+    "bootloader": "systemd",
+    "composeFsBackend": "true",
+    "filesystem": "ext4"
+   }
   },
   {
    "cell": "yellowfin:cosmic",
