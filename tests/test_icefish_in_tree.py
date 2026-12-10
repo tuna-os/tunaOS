@@ -93,11 +93,13 @@ def test_the_resolver_prints_base_then_the_lowercased_desktops():
 def test_the_resolver_follows_a_desktop_added_to_the_record(tmp_path):
     source = (ROOT / "tunaos.toml").read_text()
     head, sep, tail = source.partition('id = "icefish"')
-    tail = re.sub(r'^desktops = \[', 'desktops = ["Pantheon", ', tail, count=1, flags=re.M)
+    # A desktop the record does not list yet (the record rejects duplicates).
+    assert "Hyprland" not in record()["desktops"]
+    tail = re.sub(r'^desktops = \[', 'desktops = ["Hyprland", ', tail, count=1, flags=re.M)
     (tmp_path / "tunaos.toml").write_text(head + sep + tail)
     proc = resolved(tmp_path)
     assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout)[:2] == ["base", "pantheon"]
+    assert json.loads(proc.stdout)[:2] == ["base", "hyprland"]
 
 
 def test_every_declared_desktop_has_a_module_and_a_flake_entry():
