@@ -119,17 +119,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          persist-credentials: true
-          # The refresh branch is pushed with these credentials. A push made
-          # with the built-in Actions token starts no workflow, so the PR's
-          # required checks (Lint, Unit Tests, gnome-setup series builds)
-          # never run and auto-merge never enqueues. No refresh has landed by
-          # itself since 2026-10-30: #4126, #4257 and #4783 were merged by
-          # hand, and #4827 sat blocked from 2026-11-20 while main's board
-          # went stale. BST_BOT_TOKEN (the tuna-os org's bot token; BOT_TOKEN
-          # is the older name), when the repository can read it, is a real
-          # account's token, so its push runs the checks.
-          token: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || github.token }}
+          # No token stays in .git/config. The steps between this checkout
+          # and the push install from PyPI and run the generators, and none of
+          # them needs to write to the repository. The "Open a PR" step gives
+          # git the bot token for its one push.
+          persist-credentials: false
           # gen-matrix-status.py reads tunaos.toml at an unreadable build
           # run's head SHA (`git show`) to tell a cell that run could not
           # have built from one whose verdict it may hold.
@@ -173,11 +167,24 @@ jobs:
       # source of truth is worse than a missing one, because nobody doubts it.
       #
       # So push a branch and open a PR, which the merge queue accepts.
+      # Only a run on the default branch publishes (the form the screenshot
+      # workflows use). The branch pushed below is cut from the
+      # checked-out ref, so a manual run on another branch would put that
+      # branch's commits into the refresh PR and arm auto-merge on them. Such
+      # a run still regenerates above and shows the summary: a dry run.
       - name: Open a PR with the refreshed status
+        if: github.event.repository.default_branch == github.ref_name
         env:
-          # The bot token as for the checkout above: a PR opened, or
-          # auto-merge armed, by the Actions token never gets its required
-          # checks.
+          # The branch is pushed, the PR opened and auto-merge armed with the
+          # bot token. A push made with the built-in Actions token starts no
+          # workflow, so the PR's required checks (Lint, Unit Tests,
+          # gnome-setup series builds) never run and auto-merge never
+          # enqueues. No refresh has landed by itself since 2026-10-30: #4126,
+          # #4257 and #4783 were merged by hand, and #4827 sat blocked from
+          # 2026-11-20 while main's board went stale. BST_BOT_TOKEN (the
+          # tuna-os org's bot token; BOT_TOKEN is the older name), when the
+          # repository can read it, is a real account's token, so its push
+          # runs the checks.
           GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
           HAS_BOT_TOKEN: ${{ (secrets.BST_BOT_TOKEN != '' || secrets.BOT_TOKEN != '') && 'yes' || '' }}
           BRANCH: automation/matrix-status
@@ -198,6 +205,8 @@ jobs:
           git checkout -b "$BRANCH"
           git add ROADMAP.md docs/MATRIX-STATUS.md docs/matrix-provenance.json
           git commit -m "docs: refresh matrix status ($(date -u +%Y-%m-%d))"
+          # git asks gh for the token in GH_TOKEN; nothing is written to disk.
+          gh auth setup-git
           git push --force origin "$BRANCH"
 
           if [[ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]]; then
@@ -211,12 +220,12 @@ jobs:
           fi
 
           # Arm auto-merge so the refresh lands without a human. That holds
-          # only when the bot token pushed the branch (see the checkout step):
+          # only when the bot token pushed the branch (see this step's env):
           # this repo merges through a MERGE QUEUE, and the queue admits a PR
           # only once its own required checks pass. A branch pushed with the
           # Actions token runs no pull_request workflow, so those checks sit
-          # at "Expected" and the PR waits for a maintainer (see the checkout
-          # step for the history). Re-armed on every refresh
+          # at "Expected" and the PR waits for a maintainer (see this step's
+          # env for the history). Re-armed on every refresh
           # because a merge clears auto-merge and the next refresh opens a
           # fresh PR.
           if [[ -z "${HAS_BOT_TOKEN}" ]]; then

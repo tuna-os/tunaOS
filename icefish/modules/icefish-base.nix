@@ -76,6 +76,18 @@ in
     '';
   };
 
+  options.icefish.desktopContract = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = ''
+      The shared runtime contract checker
+      (build_scripts/checks/verify-desktop-experience.sh), installed as
+      /etc/<projectId>/verify-desktop-experience. flake.nix sets it from the
+      source tree, so this image runs the same checker as every other base.
+      Null installs none.
+    '';
+  };
+
   config = {
     # ── bootc: sealed composefs image, updated only by bootc/uupd ────────────
     boot.bootc.enable = true;
@@ -371,9 +383,11 @@ in
     '';
 
     # The shared tunaOS runtime contract, shipped unchanged so each desktop's
-    # test measures how much of it holds on a non-FHS base.
-    environment.etc."${brand.projectId}/verify-desktop-experience".source =
-      ../vendor/verify-desktop-experience.sh;
+    # test measures how much of it holds on a non-FHS base. It is the file in
+    # build_scripts/checks, not a copy: a copy kept the checker from before
+    # its non-FHS path resolution (tunaOS#5242).
+    environment.etc."${brand.projectId}/verify-desktop-experience" =
+      lib.mkIf (cfg.desktopContract != null) { source = cfg.desktopContract; };
 
     system.stateVersion = "26.05";
   };
