@@ -177,8 +177,12 @@ if [[ -n "$found_bg" ]]; then
 	pass "wallpaper daemon available: ${found_bg}"
 else
 	# dms/quickshell can draw its own background, so this is a warning-level
-	# finding only when dms is also absent.
-	if [[ -d /usr/share/quickshell/dms-greeter ]]; then
+	# finding only when dms is also absent. The session background comes from
+	# the DMS shell (/usr/share/quickshell/dms, which niri-system-config.sh
+	# starts as dms.service in place of swaybg); dms-greeter draws only the
+	# login screen. wolffish:niri ships the shell and no dms-greeter, which
+	# Wolfi does not package (tunaOS#5353).
+	if [[ -d /usr/share/quickshell/dms-greeter || -f /usr/share/quickshell/dms/shell.qml ]]; then
 		pass "no wallpaper daemon, but dms/quickshell can draw the background"
 	else
 		fail "no wallpaper daemon (swaybg/swww/wpaperd) and no dms — background will be blank"

@@ -2738,6 +2738,14 @@ build_iso = false
 build_qcow2 = false
 luks_e2e = false
 
+[[variants.wolffish.flavors]]
+id = "niri"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
 [variants.marlin]
 emoji = "🚀"
 schedule = "50 2 * * *"
@@ -4921,6 +4929,73 @@ packages = [
   "dms-cli",
 ]
 options = "--enablerepo=copr:copr.fedorainfracloud.org:yselkowitz:cosmic-epel"
+
+[desktops.niri.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5353). Wolfi's own index plus the niri recipes
+# in tuna-os/tunaos-packages wolfi/recipes. DankMaterialShell (dms on
+# quickshell) is the shell: bar, launcher, notifications, lock screen and
+# wallpaper, as on Fedora and EL10. greetd runs gtkgreet under cage, as on
+# openSUSE: dms-greeter is not packaged for Wolfi. Ptyxis is the terminal. Not
+# packaged for Wolfi: alacritty, fuzzel, swaylock, playerctl and brightnessctl,
+# which only key bindings of the default config name.
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it Orca cannot load Atspi
+  # (wolffish:xfce, image-installer run 48306436044).
+  "gobject-introspection-dev",
+  "niri",
+  "dms",
+  "quickshell",
+  "xwayland-satellite",
+  "cliphist",
+  "wl-clipboard",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "ptyxis",
+  "nautilus",
+  "gvfs",
+  "gnome-keyring",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
 
 [desktops.niri.packages.zypper]
 required = [

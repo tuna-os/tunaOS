@@ -335,3 +335,4 @@ RUN set -eux; \
     test -e /usr/lib/libwayland-server.so.0
 FROM desktop AS tuna
 FROM desktop AS xfce
+FROM desktop AS niri
