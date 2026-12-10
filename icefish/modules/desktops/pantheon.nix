@@ -70,6 +70,18 @@ in
   # Build Gurnard 46146029995).
   environment.pantheon.excludePackages = [ pkgs.pantheon.appcenter ];
 
+  # Super+T opens the terminal, as on elementary OS and on marlin
+  # (build_scripts/desktop/pantheon-terminal-shortcut.sh has the measured
+  # reason). elementary binds it with gnome-settings-daemon's `terminal` key,
+  # which only Ubuntu's gnome-settings-daemon has; nixpkgs builds Pantheon on
+  # gnome-settings-daemon 48 without it. io.elementary.settings-daemon's
+  # application-shortcuts key does the same job. Its schema has to be among the
+  # packages the overrides compile against, or glib-compile-schemas drops the
+  # override.
+  services.desktopManager.pantheon.extraGSettingsOverridePackages = [
+    pkgs.pantheon.elementary-settings-daemon
+  ];
+
   # elementary-default-settings sets these in [*:Pantheon] sections, and a
   # section for the current desktop beats a plain one, so the brand repeats
   # them there (system_files/.../zzzz-tunaos.gschema.override does the same
@@ -89,6 +101,9 @@ in
     [org.gnome.desktop.screensaver]
     picture-uri='file://${wallpaper}'
     picture-options='zoom'
+
+    [io.elementary.settings-daemon.applications]
+    application-shortcuts=[(1, 'io.elementary.terminal', @a{sv} {}, ['<Super>t'])]
     ${lib.optionalString (stylesheet != null) ''
 
       [org.gnome.desktop.interface:Pantheon]

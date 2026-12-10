@@ -1,0 +1,173 @@
+# pantheon-desktop-session: the Pantheon session of Snapper (issues #5428,
+# #4731), built in CI by snapper/ci.sh `snaps` and seeded into the image as
+# a local snap. It is never uploaded to the Snap Store.
+#
+# Sources
+# - Shape: canonical/ubuntu-desktop-session-snap, branch desktop/26 at
+#   857278d, as for xfce-desktop-session: one session app that the base's
+#   core-desktop-session-wrapper.sh starts, base core26, a launcher script.
+# - Payload: the Pantheon packages that the project's package factory
+#   builds for Ubuntu 26.04 from elementary's sources (gala
+#   8.6.2+tuna1, io.elementary.wingpanel 8.0.4+git20260902.9eda202+tuna1,
+#   io.elementary.dock 8.1.2+git20261122.824e755+tuna1,
+#   io.elementary.settings-daemon 8.5.0+tuna1, the newest in the index on
+#   2026-12-09). The repository is the `ubuntu` apt repository of the
+#   `tuna` desktop in the config file (the same factory index): snapper/ci.sh
+#   writes @PROJECT_APT_URI@ and @PROJECT_APT_KEY_ID@. mutter 50
+#   (libmutter-18-0), granite 7 and the icon theme come from the Ubuntu
+#   26.04 archive.
+# - Session start: run-session.sh runs `gala`, as
+#   io.elementary.gala@wayland.service does; gala starts the panel and
+#   the dock from io.elementary.desktop.wm.shell.
+#
+# Changes, and why
+# - No gnome-session: it starts gala through the host user manager,
+#   outside the snap. run-session.sh starts gala and the settings daemon.
+# - The session runs on a private session bus, as in xfce-desktop-session.
+# - confinement: devmode, as for xfce-desktop-session.
+name: pantheon-desktop-session
+version: "8.6.2"
+summary: Pantheon session for Snapper (Ubuntu Core Desktop snaps as a bootc image)
+description: |
+  The Pantheon desktop (gala, wingpanel and the dock) as one session snap,
+  for the Snapper image. The display manager starts it through the base's
+  core-desktop-session-wrapper.sh.
+grade: devel
+confinement: devmode
+base: core26
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+
+package-repositories:
+  - type: apt
+    url: "@PROJECT_APT_URI@"
+    path: /
+    key-id: "@PROJECT_APT_KEY_ID@"
+  # The Ubuntu 26.04 archive itself, by name: in --destructive-mode
+  # snapcraft fetches stage-packages only from repositories it knows, not
+  # from the runner's deb822 sources (run 48212053295: "Stage package not
+  # found" for labwc, and for dbus-bin, which is in main).
+  - type: apt
+    url: http://archive.ubuntu.com/ubuntu
+    suites: [resolute, resolute-updates, resolute-security]
+    components: [main, universe]
+    key-id: F6ECB3762474EDA9D21B7022871920D1991BC93C
+    key-server: hkp://keyserver.ubuntu.com:80
+
+environment:
+  HOME: $SNAP_REAL_HOME
+  XDG_CACHE_HOME: $SNAP_USER_COMMON/.cache
+  XDG_CONFIG_HOME: $SNAP_USER_COMMON/.config
+  XDG_DATA_HOME: $SNAP_USER_COMMON/.local/share
+  XDG_STATE_HOME: $SNAP_USER_COMMON/.local/state
+  PATH: "$SNAP/usr/bin:$SNAP/usr/libexec:$SNAP/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  LD_LIBRARY_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/mutter-18:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/lib"
+  XDG_DATA_DIRS: "$SNAP/usr/share:/usr/share"
+  XDG_CONFIG_DIRS: "$SNAP/etc/xdg"
+  GSETTINGS_SCHEMA_DIR: "$SNAP/usr/share/glib-2.0/schemas"
+  GIO_MODULE_DIR: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gio/modules"
+  GI_TYPELIB_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/mutter-18:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/girepository-1.0"
+  LIBGL_DRIVERS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri"
+  GBM_BACKENDS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gbm"
+  __EGL_VENDOR_LIBRARY_DIRS: "$SNAP/usr/share/glvnd/egl_vendor.d"
+  XKB_CONFIG_ROOT: "$SNAP/usr/share/xkeyboard-config-2"
+  XCURSOR_PATH: "$SNAP/usr/share/icons:$SNAP/usr/share/pixmaps"
+  LIBINPUT_QUIRKS_DIR: "$SNAP/usr/share/libinput"
+
+# Paths compiled into gala, mutter and wingpanel.
+layout:
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gala:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gala
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/mutter-18:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/mutter-18
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/wingpanel-9:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/wingpanel-9
+  /usr/share/fonts:
+    bind: $SNAP/usr/share/fonts
+  /etc/fonts:
+    bind: $SNAP/etc/fonts
+  /usr/share/X11/xkb:
+    # xkb-data ships /usr/share/X11/xkb as a symbolic link, which is no
+    # bind source (snap pack, run 48213190637); bind the real directory.
+    bind: $SNAP/usr/share/xkeyboard-config-2
+  /usr/bin/Xwayland:
+    bind-file: $SNAP/usr/bin/Xwayland
+  /usr/bin/xkbcomp:
+    bind-file: $SNAP/usr/bin/xkbcomp
+
+apps:
+  pantheon-desktop-session:
+    command: usr/libexec/pantheon-desktop-session/run-session.sh
+    plugs:
+      - desktop
+      - desktop-legacy
+      - opengl
+      - hardware-observe
+      - login-session-control
+      - network
+      - home
+      - audio-playback
+    slots:
+      - wayland
+      - x11
+
+parts:
+  # dbus-daemon links libdbus's private API, which is tied to one libdbus
+  # version. snapcraft leaves out libdbus-1-3 because the core26 base has
+  # it, and the base's copy is older than the staged daemon (run
+  # 48367285421: "dbus-daemon: undefined symbol:
+  # _dbus_message_get_reply_serial_if_reply, version
+  # LIBDBUS_PRIVATE_1.16.2"). This part ships the matching libdbus; the
+  # snap's LD_LIBRARY_PATH puts it before the base's.
+  libdbus:
+    plugin: nil
+    override-build: |
+      cd "$CRAFT_PART_BUILD"
+      rm -f libdbus-1-3_*.deb
+      apt-get download libdbus-1-3
+      dpkg-deb -x libdbus-1-3_*.deb "$CRAFT_PART_INSTALL"
+      rm -rf "$CRAFT_PART_INSTALL/usr/share"
+
+  launcher:
+    plugin: dump
+    source: scripts/
+    organize:
+      run-session.sh: usr/libexec/pantheon-desktop-session/run-session.sh
+      session.conf: usr/share/pantheon-desktop-session/session.conf
+
+  pantheon:
+    plugin: nil
+    build-packages:
+      - libglib2.0-bin
+    stage-packages:
+      - gala
+      - io.elementary.wingpanel
+      - io.elementary.dock
+      - io.elementary.settings-daemon
+      - io.elementary.stylesheet
+      - io.elementary.panel.datetime
+      - io.elementary.panel.power
+      - io.elementary.panel.sound
+      - elementary-default-settings
+      - elementary-icon-theme
+      - gsettings-desktop-schemas
+      - dbus-bin
+      - dbus-daemon
+      - dconf-gsettings-backend
+      - dconf-service
+      - libgl1-mesa-dri
+      - libegl-mesa0
+      - libgles2
+      - libinput-bin
+      - xkb-data
+      - xwayland
+      - x11-xkb-utils
+      - fonts-dejavu-core
+      - fontconfig-config
+      - librsvg2-common
+      - shared-mime-info
+    override-prime: |
+      craftctl default
+      glib-compile-schemas usr/share/glib-2.0/schemas
