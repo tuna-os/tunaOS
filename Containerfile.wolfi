@@ -93,6 +93,21 @@ RUN set -eux; \
     grep -qx /bin/bash /etc/shells; \
     grep -qx /usr/bin/bash /etc/shells
 
+# Wolfi's base ships a "nonroot" account (uid 65532, shell /bin/sh) for
+# containers. AccountsService lists it as a real user, so GDM decides the
+# system already has an account and never starts GNOME Initial Setup: the
+# installed wolffish:gnome booted to an empty login screen and no account was
+# ever created (image-installer run 48200005422). Remove it.
+RUN set -eux; \
+    if getent passwd nonroot >/dev/null; then \
+        home="$(getent passwd nonroot | cut -d: -f6)"; \
+        userdel nonroot; \
+        case "$home" in /home/nonroot) rm -rf "$home" ;; esac; \
+    fi; \
+    if getent group nonroot >/dev/null; then groupdel nonroot; fi; \
+    test -z "$(getent passwd nonroot 65532 || true)"; \
+    test -z "$(getent group nonroot 65532 || true)"
+
 # pam_unix checks a password through the unix_chkpwd helper when the caller is
 # not root, and the helper must be setuid root to read /etc/shadow (mode 000).
 # Wolfi's linux-pam installs it 0755, so every unprivileged PAM check failed:
@@ -289,5 +304,34 @@ RUN bootc container lint
 
 FROM desktop AS gnome
 FROM desktop AS cosmic
+# The packaged cosmic-greeter-start sends cosmic-comp's and the greeter's
+# output to /dev/null, so a greeter or compositor failure left no journal line
+# (wolffish:cosmic grey greeter under TCG, image-installer run 47905867282).
+# greetd now starts a copy that sends both to the journal, tagged
+# cosmic-greeter-session, as Razorfin's cosmic-greeter-wrapper does.
+RUN set -eux; \
+    cfg=/etc/greetd/cosmic-greeter.toml; \
+    grep -qx 'command = "cosmic-greeter-start"' "$cfg"; \
+    test -x /usr/bin/systemd-cat; \
+    install -d /usr/libexec/tunaos; \
+    printf '%s\n' \
+      '#!/bin/sh' \
+      '# cosmic-greeter-start, with its output in the journal (Containerfile.wolfi).' \
+      'rm -rf /run/cosmic-greeter/cosmic/com.system76.CosmicSettingsDaemon/v1/* >/dev/null 2>&1' \
+      'exec /usr/bin/systemd-cat -t cosmic-greeter-session /usr/bin/cosmic-comp /usr/bin/cosmic-greeter' \
+      > /usr/libexec/tunaos/cosmic-greeter-start; \
+    chmod 0755 /usr/libexec/tunaos/cosmic-greeter-start; \
+    test -x /usr/bin/cosmic-comp; \
+    test -x /usr/bin/cosmic-greeter; \
+    sed -i 's|^command = "cosmic-greeter-start"$|command = "/usr/libexec/tunaos/cosmic-greeter-start"|' "$cfg"; \
+    grep -qx 'command = "/usr/libexec/tunaos/cosmic-greeter-start"' "$cfg"; \
+    sh -n /usr/libexec/tunaos/cosmic-greeter-start
+# cosmic-panel dlopen()s libwayland-server.so.0 for the Wayland server it embeds
+# for its applets. Without the library it panicked at start with
+# wayland_backend InitError (exit 101, no message: its panic hook logs through
+# tracing), and the desktop had no panel (image-installer run 48323513107).
+RUN set -eux; \
+    grep -aq 'libwayland-server\.so\.0' /usr/bin/cosmic-panel; \
+    test -e /usr/lib/libwayland-server.so.0
 FROM desktop AS tuna
 FROM desktop AS xfce

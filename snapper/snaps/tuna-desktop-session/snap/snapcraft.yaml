@@ -67,7 +67,7 @@ environment:
   LIBGL_DRIVERS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri"
   GBM_BACKENDS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gbm"
   __EGL_VENDOR_LIBRARY_DIRS: "$SNAP/usr/share/glvnd/egl_vendor.d"
-  XKB_CONFIG_ROOT: "$SNAP/usr/share/X11/xkb"
+  XKB_CONFIG_ROOT: "$SNAP/usr/share/xkeyboard-config-2"
   XCURSOR_PATH: "$SNAP/usr/share/tuna-desktop/icons:$SNAP/usr/share/icons:$SNAP/usr/share/pixmaps"
   LIBINPUT_QUIRKS_DIR: "$SNAP/usr/share/libinput"
   # The seat comes from logind (GDM opened the session).
@@ -81,7 +81,9 @@ layout:
   /etc/fonts:
     bind: $SNAP/etc/fonts
   /usr/share/X11/xkb:
-    bind: $SNAP/usr/share/X11/xkb
+    # xkb-data ships /usr/share/X11/xkb as a symbolic link, which is no
+    # bind source (snap pack, run 48213190637); bind the real directory.
+    bind: $SNAP/usr/share/xkeyboard-config-2
 
 apps:
   tuna-desktop-session:
@@ -99,6 +101,22 @@ apps:
       - wayland
 
 parts:
+  # dbus-daemon links libdbus's private API, which is tied to one libdbus
+  # version. snapcraft leaves out libdbus-1-3 because the core26 base has
+  # it, and the base's copy is older than the staged daemon (run
+  # 48367285421: "dbus-daemon: undefined symbol:
+  # _dbus_message_get_reply_serial_if_reply, version
+  # LIBDBUS_PRIVATE_1.16.2"). This part ships the matching libdbus; the
+  # snap's LD_LIBRARY_PATH puts it before the base's.
+  libdbus:
+    plugin: nil
+    override-build: |
+      cd "$CRAFT_PART_BUILD"
+      rm -f libdbus-1-3_*.deb
+      apt-get download libdbus-1-3
+      dpkg-deb -x libdbus-1-3_*.deb "$CRAFT_PART_INSTALL"
+      rm -rf "$CRAFT_PART_INSTALL/usr/share"
+
   launcher:
     plugin: dump
     source: scripts/

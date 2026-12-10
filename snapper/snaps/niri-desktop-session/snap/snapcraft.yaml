@@ -66,7 +66,7 @@ environment:
   LIBGL_DRIVERS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri"
   GBM_BACKENDS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gbm"
   __EGL_VENDOR_LIBRARY_DIRS: "$SNAP/usr/share/glvnd/egl_vendor.d"
-  XKB_CONFIG_ROOT: "$SNAP/usr/share/X11/xkb"
+  XKB_CONFIG_ROOT: "$SNAP/usr/share/xkeyboard-config-2"
   XCURSOR_PATH: "$SNAP/usr/share/icons:$SNAP/usr/share/pixmaps"
   LIBINPUT_QUIRKS_DIR: "$SNAP/usr/share/libinput"
   # The seat comes from logind (GDM opened the session).
@@ -78,7 +78,13 @@ layout:
   /etc/fonts:
     bind: $SNAP/etc/fonts
   /usr/share/X11/xkb:
-    bind: $SNAP/usr/share/X11/xkb
+    # xkb-data ships /usr/share/X11/xkb as a symbolic link, which is no
+    # bind source (snap pack, run 48213190637); bind the real directory.
+    bind: $SNAP/usr/share/xkeyboard-config-2
+  # waybar is GTK 3: its icons load through glycin, as in
+  # xfce-desktop-session (run 48401106450).
+  /usr/libexec/glycin-loaders:
+    bind: $SNAP/usr/libexec/glycin-loaders
 
 apps:
   niri-desktop-session:
@@ -96,6 +102,22 @@ apps:
       - wayland
 
 parts:
+  # dbus-daemon links libdbus's private API, which is tied to one libdbus
+  # version. snapcraft leaves out libdbus-1-3 because the core26 base has
+  # it, and the base's copy is older than the staged daemon (run
+  # 48367285421: "dbus-daemon: undefined symbol:
+  # _dbus_message_get_reply_serial_if_reply, version
+  # LIBDBUS_PRIVATE_1.16.2"). This part ships the matching libdbus; the
+  # snap's LD_LIBRARY_PATH puts it before the base's.
+  libdbus:
+    plugin: nil
+    override-build: |
+      cd "$CRAFT_PART_BUILD"
+      rm -f libdbus-1-3_*.deb
+      apt-get download libdbus-1-3
+      dpkg-deb -x libdbus-1-3_*.deb "$CRAFT_PART_INSTALL"
+      rm -rf "$CRAFT_PART_INSTALL/usr/share"
+
   launcher:
     plugin: dump
     source: scripts/
@@ -107,7 +129,7 @@ parts:
     plugin: rust
     source: https://github.com/YaLTeR/niri.git
     source-commit: 6a0a862b8089accd72a4b7298817c8d76cc26b7b
-    rust-cargo-parameters: [--locked]
+
     # The archive's toolchain (rustc 1.93; niri needs 1.85), not rustup.
     rust-channel: none
     build-environment:
@@ -153,7 +175,19 @@ parts:
 
   tools:
     plugin: nil
+    build-packages:
+      - libglib2.0-bin
+      - shared-mime-info
+    override-prime: |
+      craftctl default
+      if [ -d usr/share/glib-2.0/schemas ]; then
+        glib-compile-schemas usr/share/glib-2.0/schemas
+      fi
+      update-mime-database usr/share/mime
     stage-packages:
+      - glycin-loaders
+      - bubblewrap
+      - shared-mime-info
       - waybar
       - fuzzel
       - foot

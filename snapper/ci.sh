@@ -38,6 +38,21 @@ esac
 B="$W/ucd-build-${VARIANT}" # upstream build.sh output for this variant
 BOOTC_VERSION="$(sed -n 's/^  bootc: "\(.*\)"$/\1/p' "${ROOT}/image-versions.yaml")"
 
+# The snapper record of [[sibling_images]] in tunaos.toml: its desktops
+# (lowercased) are the tags this script builds, its image names the product
+# and branding.base describes it. build-snapper.yml takes its matrix from the
+# same record.
+sibling() { python3 -I "${ROOT}/scripts/sibling-flavors.py" --root "$ROOT" --id snapper "$@"; }
+DESKTOPS="$(sibling)"
+if ! python3 -I -c 'import json, sys; sys.exit(sys.argv[1] not in json.loads(sys.argv[2]))' "$DESKTOP" "$DESKTOPS"; then
+	echo "DESKTOP=${DESKTOP} is not a desktop of the snapper record in tunaos.toml: ${DESKTOPS}" >&2
+	exit 1
+fi
+PRODUCT="$(sibling --field image)"
+PRODUCT="${PRODUCT##*/}"
+PRODUCT="${PRODUCT^}"
+PRODUCT_BASE="$(sibling --field branding.base)"
+
 log() { printf '\n==> %s\n' "$*"; }
 
 UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow)
@@ -109,7 +124,13 @@ desktop_specs() {
 		gnome_specs
 		LOCAL_SNAPS=(niri-desktop-session)
 		SESSION="niri-desktop-session niri"
-		SESSION_PROCESS='bin/niri --session'
+		# The compositor itself. niri skips software EGL renderers, so on a
+		# runner without a GPU it runs with no output and starts no bar (run
+		# 48401106450: "failed to initialize renderer ... software EGL
+		# renderers are skipped"); the gate proves the session, not the
+		# display, as Icefish's hosted niri job does. `[^-]` keeps out the
+		# parent's command line, "dbus-run-session ... -- niri --session".
+		SESSION_PROCESS='[^-] niri --session'
 		;;
 	tuna)
 		gnome_specs
@@ -147,7 +168,7 @@ desktop_specs() {
 		SESSION_PROCESS=plasmashell
 		;;
 	*)
-		echo "DESKTOP must be gnome, kde, xfce, cosmic, niri, tuna or pantheon" >&2
+		echo "snapper/ci.sh desktop_specs has no snap inputs for DESKTOP=${DESKTOP}" >&2
 		exit 1
 		;;
 	esac
@@ -285,15 +306,29 @@ snaps() {
 		sudo rm -rf "$src"
 		cp -a "$HERE/snaps/${name}" "$src"
 		project_apt_repo "$src/snap"
-		if ! (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "$LOCAL/${name}.snap") 2>&1 |
-			tee "$EV/snapcraft-${name}.log"; then
+		# Three tries: an archive mirror can list a package version whose
+		# file it does not serve yet (run 48300773009: libheif1
+		# 1.21.2-3ubuntu0.8 "404 Not Found" while fetching stage-packages).
+		local try ok=""
+		for try in 1 2 3; do
+			if (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "${name}.snap") 2>&1 |
+				tee -a "$EV/snapcraft-${name}.log"; then
+				ok=1
+				break
+			fi
+			echo "snapcraft pack ${name}: try ${try} failed" | tee -a "$EV/facts.txt"
+			sleep 60
+		done
+		if [ -z "$ok" ]; then
 			# The full snapcraft log, for the evidence artifact.
 			# shellcheck disable=SC2024 # the log stays owned by the runner user
 			sudo sh -c 'cat /root/.local/state/snapcraft/log/*.log' >"$EV/snapcraft-${name}-full.log" 2>&1 || true
 			echo "::error::snapcraft pack ${name} failed" >&2
 			exit 1
 		fi
-		[ -f "$LOCAL/${name}.snap" ]
+		# snapcraft writes only inside the project tree (run 48214811312:
+		# "Cannot create packages outside of the project tree").
+		sudo mv "$src/${name}.snap" "$LOCAL/${name}.snap"
 		sudo chown "$(id -u):$(id -g)" "$LOCAL/${name}.snap"
 		printf 'in-house %s %s %s\n' "${name}.snap" \
 			"$(unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
@@ -594,8 +629,8 @@ build() {
 		labels+=(--label "org.opencontainers.image.source=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}"
 			--label "org.opencontainers.image.revision=${GITHUB_SHA:-unknown}")
 	fi
-	labels+=(--label "org.opencontainers.image.title=Snapper (${DESKTOP})"
-		--label "org.opencontainers.image.description=Ubuntu Core Desktop snaps as a bootc composefs image")
+	labels+=(--label "org.opencontainers.image.title=${PRODUCT} (${DESKTOP})"
+		--label "org.opencontainers.image.description=${PRODUCT_BASE} as a bootc composefs image")
 	# fishermand of the medium: the pin of [installer_medium] in the config.
 	local fisherman
 	mapfile -t fisherman < <(

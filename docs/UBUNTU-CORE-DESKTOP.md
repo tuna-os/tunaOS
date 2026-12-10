@@ -544,6 +544,10 @@ artifacts. The image is not a cell of the installer medium.
 
 ### The workflow
 
+- The `snapper` record in `tunaos.toml` sets the desktops and the image. The
+  `resolve` job reads the record with `scripts/sibling-flavors.py`. Each
+  desktop of the record is one tag. To add a desktop, add it to the record and
+  give it its snap inputs in `desktop_specs` of `snapper/ci.sh`.
 - Each run builds a gate image with a test account that logs in
   automatically. `bootc install` writes it to a disk, and QEMU boots the disk.
   The run fails if the session of the account does not start.
@@ -558,7 +562,7 @@ artifacts. The image is not a cell of the installer medium.
 - A pull request stops after these tests and does not push.
 - On `main`, the `publish` job also builds the release image. The release
   image has no account: the first boot starts the setup wizard. The job pushes
-  `ghcr.io/<owner>/snapper:<desktop>` and a dated tag, signs the digest with
+  `<image>:<desktop>` (the `image` of the record) and a dated tag, signs the digest with
   `cosign` (keyless) and verifies the signature.
 - The snapd change is the file `snapper/snapd/0001-classic-session-slots.patch`.
 
@@ -621,8 +625,8 @@ The design:
 | Build | The `snaps` stage of `snapper/ci.sh` runs `snapcraft pack --destructive-mode` on the `ubuntu-26.04` runner. |
 | Into the image | `seed_overlay` adds the snap to the classic seed as a local snap. |
 | Package sources | Each recipe names the Ubuntu 26.04 archive as a package repository. In `--destructive-mode`, `snapcraft` does not read the deb822 sources of the runner (run 48212053295). The repository of the project comes from `tunaos.toml`: `snapper/ci.sh` writes its URL and key into the recipe. |
-| Selection | The `desktop_specs` table of `snapper/ci.sh`: `LOCAL_SNAPS`, `SESSION` and `SESSION_PROCESS` for each desktop. |
-| Session start | `bootcify.sh` points the session shim of the base (`/usr/bin/gnome-session`) and the GDM session file at the wrapper of the base, `core-desktop-session-wrapper.sh <snap> <type>`. |
+| Selection | The `desktop_specs` table of `snapper/ci.sh`: `LOCAL_SNAPS`, `SESSION` and `SESSION_PROCESS` for each desktop. The list of desktops is the `snapper` record in `tunaos.toml`. |
+| Session start | `bootcify.sh` points the session shim of the base (`/usr/bin/gnome-session`) at the wrapper of the base, `core-desktop-session-wrapper.sh <snap> <type>`. The GDM session file keeps the name `ubuntu.desktop`, because GDM falls back to that name for an account without a session (run 48222990351). The session does not register with GDM, so `gdm-wayland-session` registers it. The image adds two rules to the `gdm` AppArmor profile of the base for that call (run 48302589823). |
 | Gate | The boot and live gates wait for `SESSION_PROCESS`, the process of this desktop only. A fall back to another desktop fails the gate. |
 
 Why `--destructive-mode` on the runner:
@@ -652,17 +656,17 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Recipe and CI in PR #5605. Gate: not run yet. |
-| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | Recipe and CI in PR #5605. Gate: not run yet. |
-| COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Recipe and CI in PR #5605. Gate: not run yet. |
-| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Recipe and CI in PR #5605. Gate: not run yet. |
-| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | Recipe and CI in PR #5605. Gate: not run yet. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Proven: the boot gate, the lifecycle test and the live boot pass (run 48433508870). The picture shows the panel, the desktop icons and the dock. There is no wallpaper. |
+| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
+| COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
+| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
+| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870), and the `wingpanel` process runs. The picture shows only the dock button, with no top panel and no wallpaper. Display: unproven. |
 | GNOME, KDE | upstream release assets | Upstream recipes | Built by upstream CI. Not built by TunaOS yet. |
 
 Limits of the first in-house snaps:
 
 - Their confinement is `devmode`. Nobody has written the interface sets for
-  strict sessions of these desktops yet.
+  strict sessions of these desktops yet (#5608).
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not

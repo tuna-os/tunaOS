@@ -176,27 +176,69 @@ done
 # /usr/share/snapper/session: "<snap command> <session type>" for the base's
 # core-desktop-session-wrapper.sh. The base's /usr/bin/gnome-session shim
 # sends every non-GDM login to that wrapper with the GNOME session's
-# arguments; it gets this desktop's instead. The session file is the one GDM
-# lists, and the GNOME entry goes, as upstream build.sh removes it for KDE:
-# one desktop per image.
+# arguments; it gets this desktop's instead. One desktop per image, as
+# upstream build.sh does for KDE.
+#
+# The session file keeps the name ubuntu.desktop. Ubuntu's GDM falls back to
+# the `ubuntu` session for an account without a session of its own (the
+# gate account, every account the first-boot wizard makes). With the file
+# renamed, GDM fell back to the first greeter session instead, whose
+# `gnome-session` the content launcher resolves to the runtime's GNOME login
+# session (run 48222990351: "gnome-content-launch: 58: exec:
+# /snap/bin/gnome-desktop-runtime.ubuntu-desktop-session: Permission
+# denied" for the gate account). Exec is the shim by its absolute path, as
+# in the GNOME file. No X-GDM-SessionRegisters: these sessions do not
+# register with GDM, so gdm-wayland-session registers them.
 if [ -f /usr/share/snapper/session ]; then
 	read -r session_cmd session_type </usr/share/snapper/session
-	session_name="${session_cmd%%.*}"
-	grep -q 'core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME' /usr/bin/gnome-session
-	sed -i "s|core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME|core-desktop-session-wrapper.sh ${session_cmd} ${session_type}|" /usr/bin/gnome-session
+	grep -q 'exec /usr/bin/core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME' /usr/bin/gnome-session
+	# The shim also marks the document portal unavailable for the session
+	# (snapd's `snap run` skips GetMountPoint when
+	# $XDG_RUNTIME_DIR/.portals-unavailable exists). The only portal is the
+	# GNOME session snap's, which waits for data that only a GNOME session
+	# sets up, and `snap run` of the session snap waited on it for good
+	# (run 48313815914: /snap/bin/tuna-desktop-session still running after
+	# 20 minutes, xdg-document-portal "Timed out waiting for content-snap
+	# image data setup" and restarting). The write is in a subshell: in sh a
+	# failed redirection of `:` ends the shell, and that ended the session
+	# (run 48337715471: "cannot create /run/user/1000/.portals-unavailable:
+	# Permission denied" under the gdm profile, which now allows it below).
+	sed -i "s|exec /usr/bin/core-desktop-session-wrapper.sh ubuntu-desktop-session ubuntu:GNOME|(: >\"/run/user/\$(id -u)/.portals-unavailable\") 2>/dev/null \|\| :; exec /usr/bin/core-desktop-session-wrapper.sh ${session_cmd} ${session_type}|" /usr/bin/gnome-session
+	grep -q '.portals-unavailable' /usr/bin/gnome-session
 	cat /usr/bin/gnome-session
 	rm -f /usr/share/wayland-sessions/ubuntu.desktop /usr/share/wayland-sessions/ubuntu-desktop-session.desktop \
 		/usr/share/wayland-sessions/plasma-desktop-session.desktop
-	cat >"/usr/share/wayland-sessions/${session_name}.desktop" <<EOF
+	cat >/usr/share/wayland-sessions/ubuntu.desktop <<EOF
 [Desktop Entry]
 Name=${session_type} (confined)
 Comment=This session logs you into ${session_type}
-Exec=core-desktop-session-wrapper.sh ${session_cmd} ${session_type}
+Exec=/usr/bin/gnome-session --session=ubuntu
 TryExec=/snap/bin/${session_cmd}
 Type=Application
 DesktopNames=${session_type}
 EOF
 	ls -la /usr/share/wayland-sessions
+	# gdm-wayland-session registers a session that does not register itself,
+	# and both it and gdm3 run under the base's `gdm` AppArmor profile,
+	# which takes RegisterSession only from unconfined callers and GNOME
+	# Shell (run 48302589823: "Could not register session: ... An AppArmor
+	# policy prevents this sender from sending this message"; the session
+	# then ended). These rules let gdm register with itself, and let gdm
+	# stop the session snap as it stops the GNOME one.
+	for profile in /etc/apparmor.d/gdm /usr/share/factory/writable/system-data/etc/apparmor.d/gdm; do
+		[ -f "$profile" ] || continue
+		[ "$(tail -n1 "$profile")" = "}" ]
+		sed -i '$d' "$profile"
+		cat >>"$profile" <<EOF
+  # snapper: in-house session ${session_cmd} (snapper/bootcify.sh)
+  dbus (send) bus=system path=/org/gnome/DisplayManager/Manager interface=org.gnome.DisplayManager.Manager member={RegisterSession,RegisterDisplay} peer=(label=gdm),
+  dbus (receive) bus=system path=/org/gnome/DisplayManager/Manager interface=org.gnome.DisplayManager.Manager member={RegisterSession,RegisterDisplay} peer=(label=gdm),
+  signal (send) set=(term) peer=snap.${session_cmd}.*,
+  owner /run/user/[0-9]*/.portals-unavailable w,
+}
+EOF
+		tail -6 "$profile"
+	done
 fi
 
 # ── KDE accent ───────────────────────────────────────────────────────────────
