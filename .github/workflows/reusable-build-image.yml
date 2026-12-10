@@ -1981,6 +1981,12 @@ jobs:
             sudo podman pull "${TEST_IMAGE}"
           fi
 
+      # Root's skopeo, as in Promote. The login step's `sudo podman login`
+      # leaves /run/user/1001/containers/auth.json unreadable by the runner
+      # user, and a user-level `skopeo login` then fails with "permission
+      # denied". This step hid that failure on every build until
+      # tunaOS#5642 (run 48073096053, job 147546403367): the tested-digest
+      # step was skipped, and the matrix never scored a cell from this job.
       - name: Resolve tested platform digest
         id: tested
         if: ${{ steps.pull.outputs.ref != '' }}
@@ -1989,12 +1995,16 @@ jobs:
           REF: ${{ steps.pull.outputs.ref }}
           INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SKOPEO: sudo skopeo
         run: |
           set -euo pipefail
           if [[ "${IMAGE_REGISTRY}" == ghcr.io/* ]]; then
-            echo "${GITHUB_TOKEN}" | skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+            echo "${GITHUB_TOKEN}" | sudo skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           fi
-          spec="$(scripts/registry-platform-digests.sh "${REF}" "${INDEX_DIGEST}" amd64)"
+          if ! spec="$(scripts/registry-platform-digests.sh "${REF}" "${INDEX_DIGEST}" amd64)"; then
+            echo "::warning::no tested digest for ${REF}; docs/MATRIX-STATUS.md cannot score this cell from this job"
+            exit 1
+          fi
           echo "spec=${spec}" >> "$GITHUB_OUTPUT"
 
       # The step NAME is the record gen-matrix-status.py reads from the jobs
