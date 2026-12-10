@@ -56,6 +56,8 @@ PROJECT_REQUIRED = ('name', 'id', 'cpe_vendor', 'website', 'docs_url')
 PROJECT_OPTIONAL = ('countme_endpoint', 'countme_metrics_url')
 # Labels such as "Fedora's deep blue" reach /etc/issue and a JSON heredoc:
 # apostrophes are fine there, double quotes and shell metacharacters are not.
+# A sibling image's display name: any letters (Tromsø), no quote or delimiter.
+SIBLING_NAME = re.compile(r"[^\W\d_][\w .+-]*\Z")
 LABEL_TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,()+_'-]*\Z")
 ACCENT = re.compile(r"#[0-9A-F]{6}\Z")
 # GNOME takes only these fixed accent names, not an arbitrary colour.
@@ -658,7 +660,7 @@ def validate(config):
         where = f'sibling_images[{i}]'
         keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
                 'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding',
-                'branch')
+                'branch', 'name')
         required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
         for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
@@ -702,6 +704,10 @@ def validate(config):
         if has_target and 'workflow' in sibling:
             raise ConfigError(f'{where}: local-only targets must not declare an image workflow')
         strings(sibling['desktops'], where + '.desktops')
+        # `name`: the name the image shows (os-release NAME), when it is not
+        # the id with a capital letter: Tromsø for tromso.
+        if 'name' in sibling and (not isinstance(sibling['name'], str) or not SIBLING_NAME.fullmatch(sibling['name'])):
+            raise ConfigError(f"{where}.name: expected a name of letters, digits, spaces and .+-")
         if 'branding' in sibling:
             # The same row as a variant's: an image that builds its own
             # identity (Icefish's flake) reads its accent and splash here.
