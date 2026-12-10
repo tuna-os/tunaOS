@@ -4963,6 +4963,11 @@ required = [
   # gobject-introspection-dev. Without it Orca cannot load Atspi
   # (wolffish:xfce, image-installer run 48306436044).
   "gobject-introspection-dev",
+  # GLib-2.0, GObject-2.0 and Gio-2.0.typelib: since GLib 2.80 glib builds them,
+  # and Wolfi ships them in glib-gir. Without it Atspi still failed to load:
+  # "Typelib file for namespace 'GObject', version '2.0' not found"
+  # (wolffish:xfce image-installer run 48614977813).
+  "glib-gir",
   "niri",
   "dms",
   "quickshell",
@@ -6224,6 +6229,11 @@ required = [
   # Orca and the e2e AT-SPI driver cannot load Atspi: image-installer run
   # 48306436044 read no installer page on either lane (gi importer traceback).
   "gobject-introspection-dev",
+  # GLib-2.0, GObject-2.0 and Gio-2.0.typelib: since GLib 2.80 glib builds them,
+  # and Wolfi ships them in glib-gir. Without it Atspi still failed to load:
+  # "Typelib file for namespace 'GObject', version '2.0' not found"
+  # (wolffish:xfce image-installer run 48614977813).
+  "glib-gir",
   "greetd",
   "gtkgreet",
   "cage",
