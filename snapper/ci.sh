@@ -290,15 +290,12 @@ snaps() {
 	desktop_specs
 	mkdir -p "$LOCAL"
 	local name src
-	for name in "${UPSTREAM_SNAPS[@]}"; do
-		build_upstream "$name"
-	done
-	if [ ${#LOCAL_SNAPS[@]} -eq 0 ]; then
-		echo "no in-house recipes for ${DESKTOP}"
-		return 0
+	# The recipes of snapper/snaps/ first, with snapcraft from the stable
+	# channel; the upstream recipes after, with the edge channel they use.
+	if [ ${#LOCAL_SNAPS[@]} -gt 0 ]; then
+		command -v snapcraft >/dev/null || sudo snap install snapcraft --classic
+		snapcraft --version | tee -a "$EV/facts.txt"
 	fi
-	command -v snapcraft >/dev/null || sudo snap install snapcraft --classic
-	snapcraft --version | tee -a "$EV/facts.txt"
 	for name in "${LOCAL_SNAPS[@]}"; do
 		log "snapcraft pack ${name}"
 		# A copy, so the parts/stage/prime trees stay out of the checkout.
@@ -334,6 +331,9 @@ snaps() {
 			"$(unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
 			"$(sha256sum "$LOCAL/${name}.snap" | cut -c1-16)" | tee -a "$EV/facts.txt"
 		unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml >"$EV/snap-${name}.yaml"
+	done
+	for name in "${UPSTREAM_SNAPS[@]}"; do
+		build_upstream "$name"
 	done
 }
 
