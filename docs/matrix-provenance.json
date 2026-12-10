@@ -7880,6 +7880,52 @@
     "verdict": "untested"
    }
   },
+  "wolffish:niri": {
+   "boots": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "branding": {
+    "date": "",
+    "evidence": "",
+    "failed": [],
+    "run": "",
+    "status": "untested",
+    "verdict": "untested"
+   },
+   "builds": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "desktop": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "lifecycle": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "no_silent_omissions": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "parity": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   }
+  },
   "wolffish:tuna": {
    "boots": {
     "date": "2026-12-07",
@@ -8841,9 +8887,9 @@
   }
  },
  "snapshot": {
-  "board_sha256": "d825b0a05c3d7ba5c2e72efe1efb8c4e89758a7210dcdbf5506782ba42e6fe81",
-  "provenance_sha256": "4840533027c72b583b3835bf96ee274ccbee8a140ecf96b667284a4680a4862f",
-  "schema_version": 1
+  "schema_version": 1,
+  "board_sha256": "58d3ca6defd83eb777b6878524915016ce3c48196d0b4eb41608e4231c1c8416",
+  "provenance_sha256": "4fba40a07080701c13802c6a61a64beb5c42b21bcd81231cdf5e42701db4fde3"
  },
  "snapshot_context": {
   "configuration_sha256": {
@@ -8853,29 +8899,24 @@
   "kind": "live-collection"
  },
  "summary": {
+  "factory_health": {
+   "green": 106,
+   "total": 163
+  },
+  "builds": {
+   "passed": 148,
+   "tested": 148,
+   "total": 163
+  },
   "boots": {
    "passed": 87,
    "tested": 87,
    "total": 96
   },
-  "branding": {
-   "passed": 69,
-   "tested": 85,
-   "total": 162
-  },
-  "builds": {
-   "passed": 148,
-   "tested": 148,
-   "total": 162
-  },
   "desktop": {
    "passed": 57,
    "tested": 57,
-   "total": 58
-  },
-  "factory_health": {
-   "green": 106,
-   "total": 162
+   "total": 59
   },
   "install": {
    "passed": 0,
@@ -8887,21 +8928,26 @@
    "tested": 54,
    "total": 60
   },
-  "known_regressions": {
-   "advisory": 126,
-   "blocking": 9
-  },
-  "last_full_sweep": "",
   "lifecycle": {
    "passed": 36,
    "tested": 49,
-   "total": 58
+   "total": 59
   },
-  "never_tested": 47,
   "parity": {
    "passed": 43,
    "tested": 52,
-   "total": 58
-  }
+   "total": 59
+  },
+  "branding": {
+   "passed": 69,
+   "tested": 85,
+   "total": 163
+  },
+  "never_tested": 52,
+  "known_regressions": {
+   "blocking": 9,
+   "advisory": 126
+  },
+  "last_full_sweep": ""
  }
 }

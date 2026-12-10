@@ -2300,3 +2300,32 @@ def test_shell_diagnostics_keep_a_rust_panic_and_core_dumps(tmp_path):
     assert "panicked at src/main.rs:42:5" in section
     assert "no audio device" in section
     assert "coredumpctl list" in out and "coredumpctl info" in out
+
+
+def test_live_boot_diagnostics_keep_the_session_journal(tmp_path):
+    """wolffish:cosmic run 48546032680: live boot logged only "cosmic-comp ...
+    failed with code 1", and systemd-resolved's lines filled the system tail."""
+    import os
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    resolved = "".join(
+        f"Dec 10 wolffish systemd-resolved[5]: Using degraded feature set UDP for DNS server {n}\\n"
+        for n in range(100))
+    session = "[ 9.0] wolffish cosmic-comp[7]: ERROR no usable render node\\n"
+    stubs = {
+        # The session journal is read by uid; the system tail by priority.
+        "journalctl": ("#!/bin/sh\ncase \"$*\" in *_UID=*) printf '%b' '" + session + "';; esac\n"
+                       "printf '%b' '" + resolved + "'\n"),
+        "sudo": "#!/bin/sh\nshift\nexec \"$@\"\n",
+        "id": "#!/bin/sh\necho 1000\n",
+        # The host's pgrep would list this command line itself.
+        "pgrep": "#!/bin/sh\nexit 1\n",
+    }
+    for name, body in stubs.items():
+        (bindir / name).write_text(body)
+        (bindir / name).chmod(0o755)
+    done = subprocess.run(["bash", "-c", run_e2e.LIVE_BOOT_DIAGNOSTICS], capture_output=True, text=True, check=False,
+                          env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"})
+    out = done.stdout
+    assert "no usable render node" in out[out.index("--- live session journal"):]
+    assert "Using degraded feature set" not in out
