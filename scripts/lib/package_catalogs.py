@@ -410,6 +410,7 @@ TARGET_CONFIGURATION_FILES = (
     'Containerfile.debian',
     'build_scripts/10-base-packages.sh',
     'build_scripts/lib.sh',
+    'build_scripts/lib/packages.sh',
     'build_scripts/20-packages.sh',
     'build_scripts/30-image-packages.sh',
     'build_scripts/lib/image-packages.sh',

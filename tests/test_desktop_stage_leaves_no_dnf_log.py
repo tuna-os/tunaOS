@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIB = ROOT / "build_scripts" / "lib.sh"
+LIB = ROOT / "build_scripts" / "lib" / "packages.sh"
 DESKTOP = ROOT / "build_scripts" / "desktop" / "install-desktop.sh"
 CLEANUP = ROOT / "build_scripts" / "99-cleanup.sh"
 LOGS = ["dnf5.log", "dnf5.log.1", "dnf5.log.4", "dnf.log", "dnf.rpm.log",
@@ -21,7 +21,7 @@ LOGS = ["dnf5.log", "dnf5.log.1", "dnf5.log.4", "dnf.log", "dnf.rpm.log",
 
 def _function(tmp_path):
     body = re.search(r"^dnf_log_clean\(\) \{\n.*?^\}\n", LIB.read_text(), re.M | re.S)
-    assert body, "lib.sh defines dnf_log_clean"
+    assert body, "packages.sh defines dnf_log_clean"
     return body.group(0).replace("/var/log/", f"{tmp_path}/")
 
 

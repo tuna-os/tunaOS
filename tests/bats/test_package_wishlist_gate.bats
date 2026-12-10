@@ -9,7 +9,7 @@
 
 REPO_ROOT="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}"
 GATE="${REPO_ROOT}/build_scripts/checks/verify-package-wishlist.sh"
-LIB="${REPO_ROOT}/build_scripts/lib.sh"
+LIB="${REPO_ROOT}/build_scripts/lib/packages.sh"
 CLEANUP="${REPO_ROOT}/build_scripts/99-cleanup.sh"
 ALLOWLIST_COMMITTED="${REPO_ROOT}/build_scripts/checks/package-miss-allowlist.txt"
 
