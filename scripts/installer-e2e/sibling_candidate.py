@@ -9,7 +9,7 @@ BASELINE the digest the medium is built from. Prints the digest of a
 It never prints an older build, except for a flavor-dated image (below).
 
 A sibling can tag its builds `<flavor>-YYYYMMDD` instead (Snapper: the
-`gnome-20261210` tag of ghcr.io/tuna-os/snapper:gnome, no `nightly-*`, tunaOS#5662).
+`gnome-20261210` tag of the snapper:gnome image, no `nightly-*`, tunaOS#5662).
 The flavor is the tag of IMAGE. Such an image is installed as published, so
 the installed system boots BASELINE and bootc refuses a switch to it ("same
 fs-verity digest as the booted deployment", run 48599498654). When no newer
