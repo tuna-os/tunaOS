@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Print the verdict and serial console tail of each lane into the job log.
+
+Usage: failed_lane_log.py WORK [LINES]
+
+For every WORK/evidence/*-stages.json it prints the lane's exit code and
+each stage that did not pass, with its error. For every WORK/serial-*.log
+it prints the last LINES lines (default 120). Recovery keys are masked.
+It never fails: a missing file is reported and skipped.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
+
+
+def mask(text):
+    return RECOVERY_KEY_RE.sub("<recovery key>", text)
+
+
+def main(argv):
+    if len(argv) not in (2, 3):
+        print("usage: failed_lane_log.py WORK [LINES]", file=sys.stderr)
+        return 0
+    work = Path(argv[1])
+    lines = int(argv[2]) if len(argv) == 3 else 120
+    stages = sorted((work / "evidence").glob("*-stages.json"))
+    if not stages:
+        print(f"no lane verdicts under {work / 'evidence'}")
+    for path in stages:
+        try:
+            lane = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            print(f"{path.name}: unreadable ({exc})")
+            continue
+        print(f"::group::{path.name}: code {lane.get('code')}")
+        for stage in lane.get("stages", []):
+            if stage.get("status") != "pass":
+                error = mask(str(stage.get("error", stage.get("note", ""))))
+                print(f"{stage.get('id')}: {stage.get('status')}: {error}")
+        print("::endgroup::")
+    for path in sorted(work.glob("serial-*.log")):
+        tail = path.read_text(errors="replace").splitlines()[-lines:]
+        print(f"::group::{path.name} (last {len(tail)} lines)")
+        print(mask("\n".join(tail)))
+        print("::endgroup::")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

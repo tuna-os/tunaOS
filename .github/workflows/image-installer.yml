@@ -471,6 +471,16 @@ jobs:
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
             "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" 2>&1 | tee "$WORK/e2e.log"
 
+      - name: Show the evidence of a failed lane
+        # The proxy of a cloud agent cannot download Actions artifacts, so a
+        # lane that never reaches sshd (ohio:tuna, tromso:kde, Dec 2026) was
+        # a guess without its verdict and serial console in the job log.
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          set -uo pipefail
+          python3 scripts/installer-e2e/failed_lane_log.py "$WORK/e2e"
+
       - name: Compare with the ISO/fisherman path
         if: always()
         timeout-minutes: 5
