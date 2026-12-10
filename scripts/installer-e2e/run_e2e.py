@@ -2344,6 +2344,16 @@ def blank(png):
 # GetApplicationBusAddress", one line every few seconds) and the KDE cells
 # recorded internal_error with no reason (run 46703632252).
 QT_ATSPI_NOISE = "GetApplicationBusAddress"
+# Journal lines that only record the harness itself. PID1 at debug level
+# (live_kargs=systemd.log_level=debug) logs every varlink message it serves,
+# and each sudo of this capture logs a PAM session and its audit records: a
+# 40-line journal tail held nothing else (runs 48206376855, 48214067693,
+# #5593). The journal section drops them before the tail.
+JOURNAL_NOISE = r"systemd\[1\]: varlink|audit\[[0-9]+\]: AUDIT11[0-9][0-9]|sudo\[[0-9]+\]: "
+# The kernel's word on the disks: I/O errors, partition rescans, device-mapper
+# and LUKS, loop devices, file systems. A repart that wrote a table the kernel
+# never saw left nothing else behind (#5593).
+DISK_KMSG = "I/O error|blk_update|Buffer I/O|vda|device-mapper|dm-[0-9]|crypt|loop|BLKPG|EXT4|FAT-fs|xfs|btrfs"
 DAEMON_SECTIONS = (
     (
         # Whether the guest was starved while it did not answer: pressure
@@ -2374,10 +2384,14 @@ DAEMON_SECTIONS = (
     ),
     (
         "journal",
-        f"sudo journalctl -b --no-pager -n 40 -o short-monotonic | grep -v {QT_ATSPI_NOISE}",
+        (
+            "sudo journalctl -b --no-pager -n 3000 -o short-monotonic "
+            f"| grep -v {QT_ATSPI_NOISE} | grep -vE '{JOURNAL_NOISE}' | tail -40"
+        ),
         4000,
     ),
     ("disks", "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS", 1500),
+    ("kernel", f"sudo dmesg | grep -iE '{DISK_KMSG}' | tail -40", 4000),
     (
         # The frontend: does it run, did it crash, what did it say.
         "frontend",
@@ -2405,9 +2419,11 @@ DAEMON_SECTIONS = (
         "fishermand",
         (
             "sudo journalctl -b --no-pager -u fishermand -u polkit -t medium-fishermand 2>&1 "
-            f"| grep -v {QT_ATSPI_NOISE} | tail -60; systemctl is-active fishermand.service"
+            f"| grep -v {QT_ATSPI_NOISE} | tail -100; systemctl is-active fishermand.service"
         ),
-        9000,
+        # fishermand logs a failed systemd-repart's last 60 stderr lines, one
+        # record each (tuna-os/installer#547), before its "install failed".
+        14000,
     ),
 )
 SECTION_MARK = "@@installer-e2e-section "
