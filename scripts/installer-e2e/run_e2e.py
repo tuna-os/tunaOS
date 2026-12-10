@@ -1288,26 +1288,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         _, session = ssh_run(
             args.ssh_port,
             args.ssh_key,
-            "stat -c '%a %U:%G %n' / /etc /etc/ssh; loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
-            "systemctl is-active display-manager medium-live-setup; "
-            # Why the frontend did not start: its autostart entry, the Flatpak
-            # store, and what the session logged about it.
-            "cat /usr/lib/medium-live/desktop; ls /etc/xdg/autostart | grep -i installer; "
-            "flatpak list --system --columns=application 2>&1 | head -20; "
-            "pgrep -af 'medium-live-installer|bwrap|tuna-installer'; "
-            "find $XDG_RUNTIME_DIR -name 'tuna-installer-ready' 2>/dev/null; "
-            # A session that runs no XDG autostart starts the launcher as a
-            # user unit (Tuna Desktop, tunaOS#5028): did it run, and did the
-            # user manager know the display.
-            "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
-            "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
-            "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
-            # An X11 session (LightDM, XFCE) sends the output of its autostart
-            # programs to this file, not to the journal (tunaOS#5289).
-            "tail -n 40 ~/.xsession-errors 2>/dev/null; "
-            # And what the system itself logged: a session that never started
-            # leaves its reason here, not in the user journal.
-            "sudo -n journalctl -b -p warning --no-pager 2>&1 | tail -40",
+            LIVE_BOOT_DIAGNOSTICS,
             timeout=120,
         )
         stage_results.append(
@@ -1675,6 +1656,40 @@ SHELL_PROCESSES = {
     "cosmic-hwe": ("cosmic-panel",),
     "cosmic-nvidia": ("cosmic-panel",),
 }
+
+# What stage 1 reads from a live system whose frontend wrote no readiness stamp.
+LIVE_BOOT_DIAGNOSTICS = (
+    "stat -c '%a %U:%G %n' / /etc /etc/ssh; loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
+    "systemctl is-active display-manager medium-live-setup; "
+    # Why the frontend did not start: its autostart entry, the Flatpak
+    # store, and what the session logged about it.
+    "cat /usr/lib/medium-live/desktop; ls /etc/xdg/autostart | grep -i installer; "
+    "flatpak list --system --columns=application 2>&1 | head -20; "
+    "pgrep -af 'medium-live-installer|bwrap|tuna-installer'; "
+    "find $XDG_RUNTIME_DIR -name 'tuna-installer-ready' 2>/dev/null; "
+    # A session that runs no XDG autostart starts the launcher as a
+    # user unit (Tuna Desktop, tunaOS#5028): did it run, and did the
+    # user manager know the display.
+    "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
+    "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
+    "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
+    # An X11 session (LightDM, XFCE) sends the output of its autostart
+    # programs to this file, not to the journal (tunaOS#5289).
+    "tail -n 40 ~/.xsession-errors 2>/dev/null; "
+    # And what the system itself logged: a session that never started
+    # leaves its reason here, not in the user journal.
+    # systemd-resolved's "degraded feature set" lines filled all 40
+    # (wolffish:cosmic, image-installer run 48546032680).
+    "sudo -n journalctl -b -p warning --no-pager 2>&1 | grep -v 'Using degraded feature set' | tail -40; "
+    # The live session's own log: the compositor and session manager
+    # write their reason here. wolffish:cosmic logged only
+    # "cosmic-comp ... failed with code 1" in the lines above
+    # (image-installer run 48546032680).
+    "echo '--- live session journal'; "
+    "journalctl _UID=$(id -u) -b --no-pager -o short-monotonic 2>&1 "
+    "| grep -v 'Using degraded feature set' | tail -80"
+)
+
 
 # What the user's session says when its shell did not start.
 SHELL_DIAGNOSTICS = (
@@ -2329,6 +2344,16 @@ def blank(png):
 # GetApplicationBusAddress", one line every few seconds) and the KDE cells
 # recorded internal_error with no reason (run 46703632252).
 QT_ATSPI_NOISE = "GetApplicationBusAddress"
+# Journal lines that only record the harness itself. PID1 at debug level
+# (live_kargs=systemd.log_level=debug) logs every varlink message it serves,
+# and each sudo of this capture logs a PAM session and its audit records: a
+# 40-line journal tail held nothing else (runs 48206376855, 48214067693,
+# #5593). The journal section drops them before the tail.
+JOURNAL_NOISE = r"systemd\[1\]: varlink|audit\[[0-9]+\]: AUDIT11[0-9][0-9]|sudo\[[0-9]+\]: "
+# The kernel's word on the disks: I/O errors, partition rescans, device-mapper
+# and LUKS, loop devices, file systems. A repart that wrote a table the kernel
+# never saw left nothing else behind (#5593).
+DISK_KMSG = "I/O error|blk_update|Buffer I/O|vda|device-mapper|dm-[0-9]|crypt|loop|BLKPG|EXT4|FAT-fs|xfs|btrfs"
 DAEMON_SECTIONS = (
     (
         # Whether the guest was starved while it did not answer: pressure
@@ -2359,10 +2384,14 @@ DAEMON_SECTIONS = (
     ),
     (
         "journal",
-        f"sudo journalctl -b --no-pager -n 40 -o short-monotonic | grep -v {QT_ATSPI_NOISE}",
+        (
+            "sudo journalctl -b --no-pager -n 3000 -o short-monotonic "
+            f"| grep -v {QT_ATSPI_NOISE} | grep -vE '{JOURNAL_NOISE}' | tail -40"
+        ),
         4000,
     ),
     ("disks", "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS", 1500),
+    ("kernel", f"sudo dmesg | grep -iE '{DISK_KMSG}' | tail -40", 4000),
     (
         # The frontend: does it run, did it crash, what did it say.
         "frontend",
@@ -2390,9 +2419,11 @@ DAEMON_SECTIONS = (
         "fishermand",
         (
             "sudo journalctl -b --no-pager -u fishermand -u polkit -t medium-fishermand 2>&1 "
-            f"| grep -v {QT_ATSPI_NOISE} | tail -60; systemctl is-active fishermand.service"
+            f"| grep -v {QT_ATSPI_NOISE} | tail -100; systemctl is-active fishermand.service"
         ),
-        9000,
+        # fishermand logs a failed systemd-repart's last 60 stderr lines, one
+        # record each (tuna-os/installer#547), before its "install failed".
+        14000,
     ),
 )
 SECTION_MARK = "@@installer-e2e-section "

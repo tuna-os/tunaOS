@@ -59,7 +59,7 @@ no boot.
 
 ---
 
-The configured image matrix now has 162 cells. Sixteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Gurnard, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450).
+The configured image matrix now has 163 cells. Sixteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Gurnard, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450).
 
 The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` stays off. Stingray adds five dispatch-only cells for Ubuntu interim releases: `base`, `gnome`, `kde`, `xfce` and `tuna`. This status snapshot is from before these additions and does not mark them green; each needs its own image, desktop and boot evidence.
 
@@ -71,7 +71,7 @@ The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` s
 
 `.github/green-criteria.yml` sets the bar. A cell is green only when every criterion that blocks it, and applies to it, has a current affirmative result. A criterion that nobody ran, nobody asserted, or that CI skipped renders ⬜, and it does not count as satisfied. These criteria block today: `builds`, `desktop`, `boots`, `parity`, `no_silent_omissions`, `rebuildable`, `arch_honesty`. These are advisory — the sections below measure them, and they do not block yet: `install`, `lifecycle`. Unimplemented: `iso`. To graduate a criterion, edit `enforcement:` in that file. This table and the README count then tighten with no code change.
 
-**106 of 162** published cells are composite-green.
+**106 of 163** published cells are composite-green.
 
 | Variant | gnome | kde | cosmic | niri | xfce |
 |---|:--:|:--:|:--:|:--:|:--:|
@@ -88,7 +88,7 @@ The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` s
 | **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47954972246#artifacts) | ⬜ | ⬜ | ⬜ | ⬜ |
 | **stingray** | ❌ | ❌ | — | — | ❌ |
 | **wahoo** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47920923031#artifacts) | — | — |
-| **wolffish** | ⬜ | — | ⬜ | — | ⬜ |
+| **wolffish** | ⬜ | — | ⬜ | ⬜ | ⬜ |
 | **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47940248507#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47940248507#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47920923031#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47940248507#artifacts) |
 
 Cells outside the desktop columns (base, hwe, nvidia and friends) are in the count above but not the table; only `builds` applies to them today.
@@ -99,7 +99,7 @@ Digest binding withdrew these results from the composite: `albacore:cosmic` desk
 
 ## Silent omissions
 
-**57 of 58** cells clean (57 read, 1 never read).
+**57 of 59** cells clean (57 read, 2 never read).
 
 Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package-wishlist.sh` against every published image it pulls. That is the same gate new builds pass at build time. So an image that drops a package in silence, outside `package-miss-allowlist.txt`, reads ❌ here even when it predates the gate. A cell whose image the sweep never read — no image, a pull error, a lost job — is ⬜, not clean.
 
@@ -118,12 +118,12 @@ Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stingray** | ✅ | ✅ | — | — | ✅ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
-| **wolffish** | ✅ | — | ✅ | — | ⬜ |
+| **wolffish** | ✅ | — | ✅ | ⬜ | ⬜ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Package parity
 
-**43 of 58** cells at parity (52 measured, 6 never measured).
+**43 of 59** cells at parity (52 measured, 7 never measured).
 
 Green criterion 7 (`parity`), first cadence: `package-parity.yml` runs `scripts/package-parity.sh --audit` daily, and audits every desktop package set against its own base. That shape exposes a build that applies no desktop at all (#858). ❌ covers BROKEN (no more packages than the base) and suspect (fewer than 25 added). A diff against each variant upstream reference comes next, and nothing asserts it yet.
 
@@ -142,7 +142,7 @@ Green criterion 7 (`parity`), first cadence: `package-parity.yml` runs `scripts/
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stingray** | ❌ | ❌ | — | — | ❌ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
-| **wolffish** | ⬜ | — | ⬜ | — | ⬜ |
+| **wolffish** | ⬜ | — | ⬜ | ⬜ | ⬜ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## LUKS E2E
@@ -177,7 +177,7 @@ Newest result 2026-12-02, oldest still-authoritative result 2026-07-27. Results 
 
 ## Desktop Contract Sweep
 
-**57 of 58** cells satisfy `build_scripts/checks/verify-desktop-experience.sh` (57 tested, 1 never tested).
+**57 of 59** cells satisfy `build_scripts/checks/verify-desktop-experience.sh` (57 tested, 2 never tested).
 
 The sweep pulls the **published** image and runs the contract script against it directly (`podman run`, with no boot). It uses the desktop-only `build_image` denominator. This catches a desktop whose packages never landed, and it does not depend on whether hosted CI can boot the image at all.
 
@@ -196,7 +196,7 @@ The sweep pulls the **published** image and runs the contract script against it 
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stingray** | ✅ | ✅ | — | — | ✅ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
-| **wolffish** | ✅ | — | ✅ | — | ⬜ |
+| **wolffish** | ✅ | — | ✅ | ⬜ | ⬜ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 The most recent sweep left 1 cell(s) outside the counts above. A cell lands there when it has no published image, when the registry or the runner fails, or when its job produces no result. That sweep's own `desktop-contract-baseline` artifact names them.
@@ -205,7 +205,7 @@ Newest result 2026-12-07.
 
 ## Bootc Lifecycle
 
-**36 of 58** cells green (49 tested, 9 never tested).
+**36 of 59** cells green (49 tested, 10 never tested).
 
 Checks image metadata, `bootc install print-configuration`, and the configured desktop contract. It does not exercise update, rebase, or rollback transitions.
 
@@ -225,14 +225,14 @@ Checks image metadata, `bootc install print-configuration`, and the configured d
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stingray** | ⬜ | ⬜ | — | — | ⬜ |
 | **wahoo** | ❌ | ❌ | ❌ | — | — |
-| **wolffish** | ⬜ | — | ⬜ | — | ⬜ |
+| **wolffish** | ⬜ | — | ⬜ | ⬜ | ⬜ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Newest result 2026-10-15.
 
 ## Branding
 
-**69 of 162** cells pass the runtime brand checks (85 reported, 77 absent or never tested).
+**69 of 163** cells pass the runtime brand checks (85 reported, 77 absent or never tested).
 
 The Gate boots each image and reads the brand verdict from its serial console. The image checks os-release, the hostname, boot entries, the EFI label, the initramfs splash, flatpak remotes, fastfetch, `/etc/issue` and the applied desktop look. ⬜ means no verdict arrived: the image predates the checker, or the marker never reached the console. This page reports the axis, but the composite ignores it. It is not a green criterion.
 
@@ -251,7 +251,7 @@ The Gate boots each image and reads the brand verdict from its serial console. T
 | **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47954972246#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47690988500#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47954972246#artifacts) |
 | **stingray** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47633375908#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47633375908#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47633375908#artifacts) |
 | **wahoo** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | ⬜ | — | — |
-| **wolffish** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47954271105#artifacts) | — | ⬜ | — | ⬜ |
+| **wolffish** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47954271105#artifacts) | — | ⬜ | ⬜ | ⬜ |
 | **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47940248507#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47940248507#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47940248507#artifacts) |
 
 Cells outside the desktop columns are in the count above but not the table.
