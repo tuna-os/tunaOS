@@ -103,7 +103,7 @@ def install(root=Path('/'), budget=apt.BUDGET):
                    '-o', 'Acquire::Retries=2', '-o', 'Acquire::http::Timeout=30',
                    '-o', 'Acquire::https::Timeout=30', '-o', 'Acquire::ForceHash=SHA256']
         try:
-            apt.update(command, deadline)
+            apt.run([*command, 'update'], timeout=apt.remaining(deadline))
             transaction = [*command, 'install', '-y', *PACKAGES]
             plan = apt.run([*transaction, '--simulate'], timeout=apt.remaining(deadline))
             expected = dict(re.findall(r'^Inst (\S+)(?: \[[^\]]+\])? \((\S+)', plan, re.MULTILINE))
