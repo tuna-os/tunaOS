@@ -2,7 +2,8 @@
 
 Falsification: drop the step from image-installer.yml, stop printing a
 failed stage's error, its guest report or the serial tail, print a
-repeated message more than once, or print a recovery key, and a
+repeated message more than once or the SSH probe's messages, or print a
+recovery key, and a
 test here fails.
 """
 import json
@@ -35,11 +36,13 @@ def test_prints_failed_stage_and_serial_tail_without_keys(tmp_path):
 def test_a_repeated_message_is_printed_once(tmp_path):
     log = [f"[  {i}.000001] unique {i}" for i in range(5)]
     log += [f"[  9.{i:06d}] resolved: Failed to open /etc/resolv.conf" for i in range(200)]
+    log += [f"[ 10.{i:06d}] sshd[{i}]: Accepted publickey for liveuser port {i}" for i in range(50)]
     (tmp_path / "serial-cdrom.log").write_text("\n".join(log) + "\n")
     out = subprocess.run(["python3", "-I", str(SCRIPT), str(tmp_path), "10"],
                          capture_output=True, text=True, check=True).stdout
     assert out.count("resolv.conf") == 1
     assert "unique 0" in out and "unique 4" in out
+    assert "Accepted publickey" not in out
 
 
 def test_missing_evidence_is_not_an_error(tmp_path):

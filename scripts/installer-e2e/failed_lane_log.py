@@ -6,8 +6,10 @@ Usage: failed_lane_log.py WORK [LINES]
 For every WORK/evidence/*-stages.json it prints the lane's exit code and
 each stage that did not pass, with its error and what the guest reported.
 For every WORK/serial-*.log it prints the last LINES distinct messages
-(default 120): a message that repeats (systemd-resolved filled the tail of
-tromso:kde run 48658207656) is printed once. Recovery keys are masked.
+(default 300). A message that repeats is printed once, and the messages of
+sshd, tailscaled and systemd-resolved are left out: the stage probes SSH
+every ten seconds, and these filled the tail of tromso:kde runs 48658207656
+and 48663829672. Recovery keys are masked.
 It never fails: a missing file is reported and skipped.
 """
 
@@ -20,6 +22,7 @@ RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
 
 
 KERNEL_STAMP_RE = re.compile(r"^\[\s*\d+\.\d+\]\s*")
+NOISE_RE = re.compile(r"\b(?:sshd|sshd-session|tailscaled|systemd-resolved)\[\d+\]:")
 
 
 def mask(text):
@@ -32,7 +35,7 @@ def distinct_tail(text, lines):
     out = []
     for line in text.splitlines():
         key = KERNEL_STAMP_RE.sub("", line).strip()
-        if key and key not in seen:
+        if key and key not in seen and not NOISE_RE.search(key):
             seen.add(key)
             out.append(line)
     return out[-lines:]
@@ -43,7 +46,7 @@ def main(argv):
         print("usage: failed_lane_log.py WORK [LINES]", file=sys.stderr)
         return 0
     work = Path(argv[1])
-    lines = int(argv[2]) if len(argv) == 3 else 120
+    lines = int(argv[2]) if len(argv) == 3 else 300
     stages = sorted((work / "evidence").glob("*-stages.json"))
     if not stages:
         print(f"no lane verdicts under {work / 'evidence'}")

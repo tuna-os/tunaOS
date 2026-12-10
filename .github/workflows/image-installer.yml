@@ -473,7 +473,7 @@ jobs:
 
       - name: Show the evidence of a failed lane
         # The proxy of a cloud agent cannot download Actions artifacts, so a
-        # lane that never reaches sshd (ohio:tuna, tromso:kde, Dec 2026) was
+        # lane whose live session never signals ready (ohio:tuna, tromso:kde, Dec 2026) was
         # a guess without its verdict and serial console in the job log.
         if: failure()
         timeout-minutes: 2
