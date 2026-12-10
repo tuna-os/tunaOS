@@ -1406,6 +1406,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 log.append(f"login: {exc}")
         time.sleep(60)
         _, dark = settled_shot(shot, "5-session")
+        first_boot = "" if done else first_boot_diagnostics(args)
         _, sessions = ssh_run(
             args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
         )
@@ -1417,6 +1418,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             "note": EL10_REBOOT_TODO if args.filesystem == "xfs" else "",
             "guest": f"{proof}\n{sessions}",
         }
+        if first_boot:
+            result["first-boot-diagnostics"] = first_boot
         if dark:
             result["error"] = "5-session: the screen is blank"
             result["blank-diagnosis"] = desktop_diagnosis(args)
@@ -2576,6 +2579,41 @@ def setup_row(nodes):
     return next((n for n in rows if (n.get("name") or "").startswith("English")), rows[0] if rows else None)
 
 
+# Dumps in a row that fail before the first page was read: the first-boot app
+# is not on the AT-SPI desktop (no python gi, no process, no bus), and ten more
+# minutes will not change that.
+DUMP_ERROR_LIMIT = 24
+
+
+def dump_failure(proc, exc):
+    """Why a dump of the first-boot app gave no tree: exit code, stderr tail."""
+    if proc is None or isinstance(exc, subprocess.TimeoutExpired):
+        return f"{type(exc).__name__}: no answer in 60 s"
+    err = (proc.stderr or "").strip().splitlines()
+    tail = err[-1][:200] if err else ""
+    return f"rc={proc.returncode} {tail or type(exc).__name__}".strip()
+
+
+# What names the first-boot app on a system whose dump failed: the processes
+# of the app and the AT-SPI bus, the python the guest script uses, and the
+# environment file the image names for it.
+FIRST_BOOT_DIAGNOSTICS = (
+    "echo '--- processes'; ps -eo pid,user:20,args | grep -i -E 'initial-setup|at-spi|a11y|gdm' | grep -v grep | cut -c1-220; "
+    "echo '--- guest python env'; cat /usr/share/medium-live/guest-python.env 2>&1; "
+    "echo '--- Atspi typelib'; env $(cat /usr/share/medium-live/guest-python.env 2>/dev/null) python3 -c "
+    "'import gi; gi.require_version(\"Atspi\", \"2.0\"); from gi.repository import Atspi; print(\"loads\")' 2>&1 | tail -3; "
+    "echo '--- sessions'; loginctl list-sessions --no-legend"
+)
+
+
+def first_boot_diagnostics(args):
+    """The state of the first-boot app as text; never raises."""
+    try:
+        return ssh_run(args.ssh_port, args.ssh_key, FIRST_BOOT_DIAGNOSTICS, user="root", timeout=60)[1]
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return f"no answer: {exc}"
+
+
 def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
     """First boot: make the account in the first-boot app.
 
@@ -2593,13 +2631,25 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
     log, filled, rows = [], {}, {}
     city, city_turn = None, 0
     deadline = time.monotonic() + timeout
+    dump_errors, last_error = 0, ""
     while time.monotonic() < deadline and len(log) < max_steps:
         try:
             proc = guest("dump")
             nodes = [n for n in parse_tree(proc.stdout) if is_showing(n)]
-        except (ValueError, TypeError, subprocess.TimeoutExpired):
+        except (ValueError, TypeError, subprocess.TimeoutExpired) as exc:
+            # A dump that never works used to end silently with `steps: []`
+            # after the whole timeout (snapper:gnome run 48599498654, #5661).
+            # Name the reason once per kind, and stop when it never changes.
+            dump_errors += 1
+            reason = dump_failure(locals().get("proc"), exc)
+            if reason != last_error:
+                log.append(f"atspi dump failed: {reason}")
+                last_error = reason
+            if dump_errors >= DUMP_ERROR_LIMIT and not any(not e.startswith("atspi dump") for e in log):
+                break
             time.sleep(5)
             continue
+        dump_errors = 0
         buttons = [n for n in nodes if n.get("role") in PRESS_ROLES and is_sensitive(n)]
         for want, login in GIS_LAST.items():
             last = next((n for n in buttons if (n["name"] or "").startswith(want)), None)
