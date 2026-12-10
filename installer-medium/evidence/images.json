@@ -1748,6 +1748,19 @@
    }
   },
   {
+   "cell": "icefish:gnome",
+   "image": "ghcr.io/tuna-os/icefish:gnome",
+   "read": "2026-12-02",
+   "digest": "sha256:1eda7d8a1d1fbf7766110ce7f81a4957b5ed05861d38621eb2549b7bf640b10d",
+   "platform": "linux/amd64",
+   "facts": {
+    "files": [],
+    "kernels": [],
+    "os_release": "ID=nixos\nVARIANT_ID=icefish\nVERSION_ID=\"26.11\"\n"
+   },
+   "unverified": "probe cannot classify the image: ERROR: cannot determine the bootc backend of this image. No bootupd payload, no composefs pin in prepare-root.conf, and no systemd-boot EFI binary."
+  },
+  {
    "cell": "marlin:cosmic",
    "image": "ghcr.io/tuna-os/marlin:cosmic",
    "read": "2026-11-25",

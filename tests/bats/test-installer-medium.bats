@@ -47,6 +47,16 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   done
 }
 
+@test "a cell with its own live payload installs its sealed UKI with no kernel arguments" {
+  # bootc refuses --karg for a prebuilt boot image (run 46966328356).
+  run "${MEDIUM}/build-to-disk.sh" icefish:gnome /tmp/medium-test.raw --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--filesystem ext4 --composefs-backend --bootloader systemd"* ]]
+  [[ "$output" != *"--karg"* ]]
+  run "${MEDIUM}/build-to-disk.sh" tromso:kde /tmp/medium-test.raw --dry-run
+  [[ "$output" == *"--karg rhgb"* ]]
+}
+
 @test "add-live-entry dry-run names the grub entry and ESP payload" {
   run "${MEDIUM}/add-live-entry.sh" albacore:gnome /tmp/root /tmp/esp --dry-run
   [ "$status" -eq 0 ]
@@ -438,12 +448,14 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
 @test "add-live-entry keeps a sealed UKI's command line: its live kargs go in the addon" {
   # bootc's composefs UKI entry has no options line; composefs.digest= is
   # inside the UKI. An options line in the live entry would replace it when
-  # Secure Boot is off (tunaOS#5291, Icefish).
+  # Secure Boot is off (tunaOS#5291, Icefish). bootc writes `uki` with
+  # systemd 258 or later, else `efi` (run 46968777722); the live entry keeps it.
+  for key in efi uki; do
   T="$(mktemp -d)"
   mkdir -p "${T}/root/tmp" "${T}/esp/loader/entries" "${T}/esp/EFI/Linux/bootc" "${T}/cwd" "${T}/bin"
   printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
   printf 'uki' >"${T}/esp/EFI/Linux/bootc/bootc_composefs-abc.efi"
-  printf 'title Icefish\nefi /EFI/Linux/bootc/bootc_composefs-abc.efi\nsort-key nixos\nversion 1\n' \
+  printf 'title Icefish\n%s /EFI/Linux/bootc/bootc_composefs-abc.efi\nsort-key nixos\nversion 1\n' "${key}" \
     >"${T}/esp/loader/entries/bootc.conf"
   # ukify stand-in: record the command line it was asked to embed.
   cat >"${T}/bin/ukify" <<'STUB'
@@ -461,13 +473,16 @@ STUB
   PATH="${T}/bin:${PATH}" MEDIUM_ROOT_UUID=1234-abcd run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
   [ "$status" -eq 0 ] || { echo "${output}" >&2; false; }
   live="${T}/esp/loader/entries/medium-live.conf"
-  grep -q '^efi /EFI/Linux/medium-live/boot.efi$' "${live}"
+  grep -q "^${key} /EFI/Linux/medium-live/boot.efi\$" "${live}"
   ! grep -q '^options' "${live}"
-  addon="${T}/esp/EFI/Linux/medium-live/boot.efi.d/live.addon.efi"
+  addon="${T}/esp/EFI/Linux/medium-live/boot.efi.extra.d/live.addon.efi"
   grep -q '^tunaos.live .*root=UUID=1234-abcd' "${addon}"
   [ "$(cat "${T}/esp/EFI/Linux/medium-live/boot.efi")" = uki ]
   ! grep -q 'tunaos.live' "${T}/esp/loader/entries/bootc.conf"
+  # systemd-stub reads addons from <uki>.extra.d only.
+  [ ! -e "${T}/esp/EFI/Linux/medium-live/boot.efi.d" ]
   rm -rf "${T}"
+  done
 }
 
 @test "medium_var_dir finds the var directory of the deployment" {
