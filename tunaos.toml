@@ -2200,6 +2200,12 @@ id = "xfce"
 stage = 2
 build_image = true
 [[variants.guppy.flavors]]
+# promotion_hold lifted 2026-12-10. It waited for three things, and the
+# built image had all of them on three runs in a row (47126973115,
+# 47349521563, 48134171686): the strict Desktop contract; an immutable
+# -candidate index that was pushed and signed; and a Gate that booted that
+# index and logged in through GDM (`TUNAOS_GDM_LOGIN_OK user=tuna-ci-login`
+# in run 48134171686, job 147848092080). Promote was the only skipped job.
 id = "tuna"
 platforms = ["linux/amd64"]
 stage = 2
@@ -2207,7 +2213,6 @@ build_image = true
 build_iso = false
 build_qcow2 = false
 luks_e2e = false
-promotion_hold = true
 
 # NOT declared, and not an oversight:
 #   niri    — no ebuild in the Gentoo main tree at all. A search returns
