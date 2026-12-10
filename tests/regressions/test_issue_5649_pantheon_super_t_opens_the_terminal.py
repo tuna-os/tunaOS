@@ -19,6 +19,7 @@ pantheon-session-setup.sh or configure-desktop-runtime.sh, the contract call
 from the pantheon branch, or the override from icefish's pantheon.nix, and the
 matching test fails.
 """
+
 from __future__ import annotations
 
 import os
@@ -26,8 +27,6 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "build_scripts/desktop/pantheon-terminal-shortcut.sh"
@@ -49,12 +48,16 @@ ESD = """<schemalist>
 <schema path="/io/elementary/settings-daemon/applications/" id="io.elementary.settings-daemon.applications">
 <key type="a(isa{sv}as)" name="application-shortcuts"><default>[]</default></key>
 </schema></schemalist>"""
-ELEMENTARY_OVERRIDE = "[org.gnome.settings-daemon.plugins.media-keys:Pantheon]\nterminal=['<Super>t']\n"
+ELEMENTARY_OVERRIDE = (
+    "[org.gnome.settings-daemon.plugins.media-keys:Pantheon]\nterminal=['<Super>t']\n"
+)
 
 
 def _tools():
-    if not shutil.which("glib-compile-schemas") or not shutil.which("gsettings"):
-        pytest.skip("GLib tools unavailable")
+    # The Unit Tests job installs libglib2.0-bin (.github/workflows/test.yml).
+    # A skip here would hide the only behavioural check, so missing tools fail.
+    missing = [t for t in ("glib-compile-schemas", "gsettings") if not shutil.which(t)]
+    assert not missing, f"install GLib's tools to run this test: {missing}"
 
 
 def _tree(tmp_path: Path, gsd: str, esd: bool, override: str = "") -> Path:
@@ -84,14 +87,24 @@ def _env(root: Path) -> dict[str, str]:
 
 def _contract(root: Path) -> subprocess.CompletedProcess[str]:
     source = CHECK.read_text()
-    match = re.search(r"^pantheon_terminal_shortcut_contract\(\) \{.*?^\}", source, re.M | re.S)
+    match = re.search(
+        r"^pantheon_terminal_shortcut_contract\(\) \{.*?^\}", source, re.MULTILINE | re.DOTALL
+    )
     assert match, "the desktop gate has no Pantheon Super+T check"
     script = "set -euo pipefail\n" + match.group(0) + "\npantheon_terminal_shortcut_contract"
-    return subprocess.run(["/bin/bash", "-c", script], env=_env(root), capture_output=True, text=True)
+    return subprocess.run(
+        ["/bin/bash", "-c", script], env=_env(root), capture_output=True, text=True, check=False
+    )
 
 
 def _shortcut(root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["bash", str(SCRIPT), str(root)], env=_env(root), capture_output=True, text=True)
+    return subprocess.run(
+        ["bash", str(SCRIPT), str(root)],
+        env=_env(root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def test_arch_base_gets_super_t(tmp_path):
@@ -106,7 +119,9 @@ def test_arch_base_gets_super_t(tmp_path):
     value = subprocess.run(
         ["gsettings", "get", "io.elementary.settings-daemon.applications", "application-shortcuts"],
         env={**_env(root), "GSETTINGS_BACKEND": "memory", "XDG_CURRENT_DESKTOP": "Pantheon"},
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     assert "(1, 'io.elementary.terminal'" in value and "['<Super>t']" in value, value
     link = root / "etc/systemd/user/gnome-session-initialized.target.wants" / UNIT
@@ -149,17 +164,30 @@ def test_base_with_neither_key_fails_the_build(tmp_path):
 
 
 def test_both_pantheon_paths_run_the_script():
-    for path in ("build_scripts/desktop/pantheon-session-setup.sh", "build_scripts/desktop/configure-desktop-runtime.sh"):
+    for path in (
+        "build_scripts/desktop/pantheon-session-setup.sh",
+        "build_scripts/desktop/configure-desktop-runtime.sh",
+    ):
         text = (ROOT / path).read_text()
-        assert re.search(r"^\s*(bash\s+)?\S*pantheon-terminal-shortcut\.sh\"?\s*$", text, re.M), path
+        assert re.search(
+            r"^\s*(bash\s+)?\S*pantheon-terminal-shortcut\.sh\"?\s*$", text, re.MULTILINE
+        ), path
 
 
 def test_pantheon_contract_branch_checks_super_t():
-    branch = CHECK.read_text().split('case "$desktop" in', 1)[1].split("\npantheon)", 1)[1].split(";;", 1)[0]
-    assert re.search(r"^\s*pantheon_terminal_shortcut_contract\s*$", branch, re.M)
+    branch = (
+        CHECK.read_text()
+        .split('case "$desktop" in', 1)[1]
+        .split("\npantheon)", 1)[1]
+        .split(";;", 1)[0]
+    )
+    assert re.search(r"^\s*pantheon_terminal_shortcut_contract\s*$", branch, re.MULTILINE)
 
 
 def test_icefish_pantheon_binds_super_t():
     nix = (ROOT / "icefish/modules/desktops/pantheon.nix").read_text()
     assert "pkgs.pantheon.elementary-settings-daemon" in nix
-    assert re.search(r"\[io\.elementary\.settings-daemon\.applications\]\s*\n\s*application-shortcuts=.*io\.elementary\.terminal.*<Super>t", nix)
+    assert re.search(
+        r"\[io\.elementary\.settings-daemon\.applications\]\s*\n\s*application-shortcuts=.*io\.elementary\.terminal.*<Super>t",
+        nix,
+    )
