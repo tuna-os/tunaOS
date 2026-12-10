@@ -2811,8 +2811,25 @@
   {
    "cell": "wolffish:niri",
    "image": "ghcr.io/tuna-os/wolffish:niri",
-   "read": "2026-12-09",
-   "unverified": "image not published: ghcr.io/tuna-os/wolffish:niri answered HTTP 404"
+   "read": "2026-12-10",
+   "digest": "sha256:27710068bbb90ecb0f5af61541d81e3ec0d13d334330715b3191856e6e4eb148",
+   "platform": "linux/amd64",
+   "manifest": "sha256:dd58530b2085af442a33ba2414b0f5c9f7ecd078d5c4a47d1f21e4a1000c41a7",
+   "facts": {
+    "files": [
+     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    ],
+    "kernels": [
+     "7.3.7"
+    ],
+    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
+    "os_release": "VARIANT_ID=\"wolffish\"\n"
+   },
+   "probe": {
+    "bootloader": "systemd",
+    "composeFsBackend": "true",
+    "filesystem": "ext4"
+   }
   },
   {
    "cell": "wolffish:tuna",
@@ -2823,8 +2840,25 @@
   {
    "cell": "wolffish:xfce",
    "image": "ghcr.io/tuna-os/wolffish:xfce",
-   "read": "2026-12-05",
-   "unverified": "image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404"
+   "read": "2026-12-10",
+   "digest": "sha256:19c7ffb69b86fc1f5b9bb372e0b61ef5c9e2f03244e86d859617bbb57d98c645",
+   "platform": "linux/amd64",
+   "manifest": "sha256:7b21dcd1b5abf6c2eb0d4c16f52ce26af6691719c1bb073575b822926d151cd2",
+   "facts": {
+    "files": [
+     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    ],
+    "kernels": [
+     "7.3.7"
+    ],
+    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
+    "os_release": "VARIANT_ID=\"wolffish\"\n"
+   },
+   "probe": {
+    "bootloader": "systemd",
+    "composeFsBackend": "true",
+    "filesystem": "ext4"
+   }
   },
   {
    "cell": "yellowfin:cosmic",
