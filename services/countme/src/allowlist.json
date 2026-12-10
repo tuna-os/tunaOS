@@ -125,6 +125,11 @@
     "arch": "x86_64"
   },
   {
+    "variant": "azurina",
+    "flavor": "base",
+    "arch": "x86_64"
+  },
+  {
     "variant": "bonito",
     "flavor": "base",
     "arch": "aarch64"

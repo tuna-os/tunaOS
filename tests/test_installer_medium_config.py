@@ -332,6 +332,8 @@ def test_bootloader_target_per_variant():
         "marlin": ("systemd-boot", "tunaos-key"),
         "guppy": ("systemd-boot", "tunaos-key"),
         "wolffish": ("systemd-boot", "tunaos-key"),
+        # No signed bootloader record for Azure Linux and no image read yet (#4377).
+        "azurina": ("unknown", "unknown"),
     }
 
 

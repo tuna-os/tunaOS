@@ -95,7 +95,7 @@ REPOSITORY_URL = re.compile(r"https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?(
 # The Containerfile a variant builds with decides its package manager.
 ROUTE_MANAGERS = {'Containerfile.el10': 'dnf', 'Containerfile.ubuntu': 'apt', 'Containerfile.debian': 'apt',
                   'Containerfile.arch': 'pacman', 'Containerfile.opensuse': 'zypper', 'Containerfile.gentoo': 'emerge',
-                  'Containerfile.wolfi': 'apk'}
+                  'Containerfile.wolfi': 'apk', 'Containerfile.azurelinux': 'dnf'}
 # OCI distribution grammar: a registry host with an optional port, and
 # lowercase repository path components separated by "/".
 REGISTRY = re.compile(r"(?:localhost|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::[0-9]{1,5})?\Z")

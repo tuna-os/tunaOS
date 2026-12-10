@@ -39,7 +39,7 @@ The current exceptions are:
 | Upstream track | Variants | Availability promise |
 |---|---|---|
 | **Rolling** | `bonito-rawhide`, `marlin`, `sailfin`, `guppy`, `flounder-sid`, `stingray`, `wolffish` | Best effort. A newly resolved upstream snapshot may fail until TunaOS catches up; no next-night promotion or uninterrupted-green promise is made. |
-| **Experimental** | `hummingbird`, `wahoo` | Evaluation only. No uptime, flavor-completeness, or continued-publication promise; cells can be narrowed or withdrawn when their upstream is incomplete. |
+| **Experimental** | `hummingbird`, `wahoo`, `azurina` | Evaluation only. No uptime, flavor-completeness, or continued-publication promise; cells can be narrowed or withdrawn when their upstream is incomplete. |
 | **Release/stream** (the default) | Every variant not marked above | CI targets continuous promotion. A red scheduled build is treated as a regression instead of expected upstream churn. |
 
 Promotion is fail-closed on every track. A failed rolling build does not replace
@@ -184,7 +184,7 @@ does not move by itself: its package comes from tunaos-packages'
 
 | Addition (opened 2026-11-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
 |---|---|---|---:|---|---|
-| `azurelinux` (Azure Linux 4.0, public preview) — `base` only | #4086, #4376 | hanthor | 1 image (amd64); 0 ISO; 0 LUKS until a capacity note says otherwise | Base availability measured: `mcr.microsoft.com/azurelinux-beta/base/core:4.0` pinned by digest (amd64 `sha256:9070b051…`, arm64 `sha256:e541db83…`, [docs/AZURELINUX.md](docs/AZURELINUX.md)). Item 5 is a precondition for the first workflow: package repository HTTP 200 per declared arch, `xfsprogs` and the bootc packages resolve, no desktop declared. The image builds from the PR head, passes `bootc container lint`, boots under Corral and reaches `TUNAOS_BASE_CONTRACT_OK` | Proposal. Experimental tier, dispatch-only. No workflow, Containerfile or `tunaos.toml` row yet. Not Beta: Microsoft publishes no support dates and no official bootc base. Redistribution terms need a maintainer read before the first publish |
+| `azurina` (Azure Linux 4.0, public preview; alias `azurelinux`) — `base` only | #4086, #4376 | hanthor | 1 image (amd64); 0 ISO; 0 LUKS until a capacity note says otherwise | Base availability measured: `mcr.microsoft.com/azurelinux-beta/base/core:4.0` pinned by digest (amd64 `sha256:9070b051…`, arm64 `sha256:e541db83…`, [docs/AZURELINUX.md](docs/AZURELINUX.md)). Item 5 is a precondition for the first workflow: package repository HTTP 200 per declared arch, `xfsprogs` and the bootc packages resolve, no desktop declared. The image builds from the PR head, passes `bootc container lint`, boots under Corral and reaches `TUNAOS_BASE_CONTRACT_OK` | Experimental tier, dispatch-only. `Containerfile.azurelinux`, the `tunaos.toml` row and the generated workflow exist (#4377); no image has been built yet. Not Beta: Microsoft publishes no support dates and no official bootc base. Redistribution terms need a maintainer read before the first publish |
 
 Azure Linux builds on **amd64 first**. The base image publishes both amd64 and
 arm64, so the base does not exclude arm64. The build waits on arm64 until `bootc
