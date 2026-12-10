@@ -290,6 +290,11 @@ jobs:
           # dconf-cli, dconf-gsettings-backend, libglib2.0-bin: tests/regressions/
           # test_issue_5260_* runs the GNOME live-settings hook, which compiles
           # the live user's dconf database and reads it back through GSettings.
+          # Refresh the index first. The runner image's lists can name a
+          # package version that the archive has already replaced, and the
+          # install then fails with 404 (runs 48555709219 and 48582198256:
+          # libsndfile1 1.2.2-4ubuntu0.26.04.1).
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
             dconf-cli dconf-gsettings-backend libglib2.0-bin
 
