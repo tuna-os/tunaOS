@@ -2799,8 +2799,25 @@
   {
    "cell": "wolffish:cosmic",
    "image": "ghcr.io/tuna-os/wolffish:cosmic",
-   "read": "2026-12-05",
-   "unverified": "image not published: ghcr.io/tuna-os/wolffish:cosmic answered HTTP 404"
+   "read": "2026-12-10",
+   "digest": "sha256:993f1f041ba66949101aac8554b272fcc78f58febb1b46671919982f062a47d4",
+   "platform": "linux/amd64",
+   "manifest": "sha256:0bc831e6bdbe07bec7508c938e6729a37783ea6b2661e8adbae1e5158ff2bd0a",
+   "facts": {
+    "files": [
+     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    ],
+    "kernels": [
+     "7.3.7"
+    ],
+    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
+    "os_release": "VARIANT_ID=\"wolffish\"\n"
+   },
+   "probe": {
+    "bootloader": "systemd",
+    "composeFsBackend": "true",
+    "filesystem": "ext4"
+   }
   },
   {
    "cell": "wolffish:gnome",
