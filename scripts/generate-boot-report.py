@@ -35,6 +35,7 @@ import base64
 import dataclasses
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -42,6 +43,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import zipfile
 from typing import Iterable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -59,18 +62,50 @@ PREVIOUS_BRANCH_PATH = os.environ.get("PREVIOUS_BRANCH", "")
 FRESH_DAYS = 7
 STALE_DAYS = 30
 
+# ISO boot evidence is uploaded by reusable-build-artifacts.yml as
+# e2e-<variant>-<flavor>-<safeplatform>. The artifact holds 00-boot.png and
+# 10-ready.png; the old <variant>-<flavor>-boot-screenshot artifact and its
+# screenshot.png retired with the reusable artifact pipeline (5339b128a).
+ISO_SCREENSHOT_FILE = "10-ready.png"
+ISO_ARTIFACT_PLATFORMS = ("linux/amd64", "linux/arm64")
+
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
 
 def gh(*args, **kwargs) -> subprocess.CompletedProcess[str]:
-    """Run `gh <args>` and return the result. Caller checks rc."""
-    return subprocess.run(
-        ["gh", *args],
-        capture_output=True,
-        text=True,
-        **kwargs,
-    )
+    """Run `gh <args>` and return the result. Caller checks rc.
+
+    The API intermittently answers 5xx (the Actions jobs endpoint 502s under
+    load). One failed call would otherwise render a real boot result as `❓`
+    for the rest of the report, so retry transient failures with backoff.
+
+    Pass `text=False` for binary payloads (artifact zips); they are returned
+    as bytes and must not be decoded through the locale.
+    """
+    kwargs.setdefault("text", True)
+    attempts = 4
+    result: subprocess.CompletedProcess | None = None
+    for attempt in range(attempts):
+        result = subprocess.run(
+            ["gh", *args],
+            capture_output=True,
+            **kwargs,
+        )
+        if result.returncode == 0:
+            return result
+        stderr = result.stderr or ""
+        if not isinstance(stderr, str):
+            stderr = stderr.decode("utf-8", "replace")
+        transient = any(
+            marker in stderr
+            for marker in ("HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504",
+                           "Server Error", "timeout", "connection reset")
+        )
+        if not transient or attempt == attempts - 1:
+            return result
+        time.sleep(2 ** attempt)
+    return result
 
 
 def gh_json(*args) -> object:
@@ -133,6 +168,7 @@ class Combo:
     build_iso: bool
     build_qcow2: bool
     qcow2_screenshot: bool = False
+    platforms: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -188,6 +224,14 @@ def load_combos() -> list[Combo]:
             ):
                 # Skip image-only flavors that don't produce screenshots.
                 continue
+            # reusable-build-artifacts.yml names each ISO evidence
+            # artifact with the safe platform. linux/amd64/v2 is a CPU
+            # feature variant and gets no artifact job, so keep only the
+            # real target architectures, amd64 first.
+            declared = flavor.get("platforms") or variant.get("platforms") or []
+            platforms = tuple(
+                p for p in ISO_ARTIFACT_PLATFORMS if p in declared
+            ) or ISO_ARTIFACT_PLATFORMS
             combos.append(
                 Combo(
                     variant=vid,
@@ -195,6 +239,7 @@ def load_combos() -> list[Combo]:
                     build_iso=bool(flavor.get("build_iso")),
                     build_qcow2=bool(flavor.get("build_qcow2")),
                     qcow2_screenshot=qcow2_screenshot,
+                    platforms=platforms,
                 )
             )
     return combos
@@ -203,14 +248,22 @@ def load_combos() -> list[Combo]:
 # ── Artifact lookup ─────────────────────────────────────────────────────────
 
 
-def fetch_latest_artifact(name: str, dest_dir: pathlib.Path) -> dict | None:
+def fetch_latest_artifact(
+    name: str,
+    dest_dir: pathlib.Path,
+    filename: str = "screenshot.png",
+) -> dict | None:
     """Download the most recent artifact with the given name.
 
     Returns dict with keys:
-        path     — local path to the extracted screenshot.png
+        path     — local path to the extracted `filename`
         created  — RFC3339 timestamp from the artifact
         run_id   — the workflow_run.id that produced it (for back-links)
     Or None if no matching artifact exists.
+
+    The zip comes from the artifact API by id, not `gh run download`: the
+    report already listed the artifact, so its id is exact, and a run can
+    hold same-named artifacts from a matrix retry only as distinct ids.
     """
     data = gh_json(
         "api",
@@ -220,41 +273,102 @@ def fetch_latest_artifact(name: str, dest_dir: pathlib.Path) -> dict | None:
     if not artifacts:
         return None
     art = artifacts[0]
-    dest = dest_dir / name
-    dest.mkdir(parents=True, exist_ok=True)
-    rc = gh(
-        "run", "download", str(art["workflow_run"]["id"]),
-        "--repo", REPO,
-        "--name", name,
-        "--dir", str(dest),
-    )
-    if rc.returncode != 0:
+    if art.get("expired"):
         return None
-    screenshot = dest / "screenshot.png"
-    if not screenshot.is_file():
+    payload = gh(
+        "api",
+        f"/repos/{REPO}/actions/artifacts/{art['id']}/zip",
+        text=False,
+    )
+    if payload.returncode != 0:
+        return None
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(payload.stdout))
+        # The artifact is flat for QCOW2 (`screenshot.png`) and for ISO
+        # evidence (`00-boot.png`, `10-ready.png`, ...). Match the basename
+        # so a caller may still use a nested staging directory.
+        member = next(
+            (n for n in archive.namelist() if pathlib.PurePosixPath(n).name == filename),
+            None,
+        )
+        if member is None:
+            return None
+        dest = dest_dir / name
+        dest.mkdir(parents=True, exist_ok=True)
+        target = dest / filename
+        target.write_bytes(archive.read(member))
+    except (zipfile.BadZipFile, KeyError, OSError):
         return None
     return {
-        "path": screenshot,
+        "path": target,
         "created": art.get("created_at"),
         "run_id": art["workflow_run"]["id"],
     }
+
+
+def fetch_iso_screenshot(combo: Combo, dest_dir: pathlib.Path) -> dict | None:
+    """Latest ISO boot screenshot from the current e2e artifact contract.
+
+    reusable-build-artifacts.yml names the artifact
+    `e2e-<variant>-<flavor>-<safeplatform>` and writes `10-ready.png` into
+    it. The report used to ask for `<variant>-<flavor>-boot-screenshot`, a
+    name the pipeline stopped producing in 5339b128a (2026-08-14), so every
+    ISO cell rendered `_not available_` from the 2026-08-31 report on.
+
+    Try each declared architecture, amd64 first. An artifact may be expired
+    or missing for a cell whose ISO only builds on its weekly cadence; that
+    is not a reason to hide a valid capture from the other architecture.
+    """
+    for platform in combo.platforms or ISO_ARTIFACT_PLATFORMS:
+        safeplatform = platform.replace("/", "-")
+        info = fetch_latest_artifact(
+            f"e2e-{combo.key}-{safeplatform}",
+            dest_dir,
+            ISO_SCREENSHOT_FILE,
+        )
+        if info is not None:
+            return info
+    return None
 
 
 # ── Workflow-status lookup ──────────────────────────────────────────────────
 
 
 def latest_workflow_run(workflow_file: str) -> dict | None:
-    """Most-recent run of the given workflow file. Status only — we don't
-    care about jobs at this level."""
+    """Most-recent completed run of the given workflow file."""
+    runs = recent_workflow_runs(workflow_file, limit=1)
+    return runs[0] if runs else None
+
+
+def recent_workflow_runs(
+    workflow_file: str,
+    limit: int = 10,
+    event: str | None = None,
+) -> list[dict]:
+    """Most-recent completed runs of the given workflow file.
+
+    A scheduled build is often still running when the report is generated.
+    Its `conclusion` is null until it finishes, which rendered as `❓` for
+    every variant whose nightly started just before the report. The latest
+    completed run is the last evidence that actually exists.
+
+    More than one run matters because ISO/QCOW2 cells are cadence-gated:
+    yellowfin's `weekly_day = 4` means its ISO jobs are skipped on the other
+    nights, so the newest run can legitimately have no ISO evidence for a
+    cell that an earlier run in this window tested. `event` narrows that
+    window past the workflow_dispatch reruns that share the same branch.
+    """
     try:
-        data = gh_json(
-            "api",
-            f"/repos/{REPO}/actions/workflows/{workflow_file}/runs?per_page=1&branch=main",
+        query = (
+            f"/repos/{REPO}/actions/workflows/{workflow_file}/runs"
+            f"?per_page={limit}&branch=main&status=completed"
         )
-        runs = data.get("workflow_runs") or []
-        return runs[0] if runs else None
+        if event:
+            query += f"&event={event}"
+        data = gh_json("api", query)
+        return data.get("workflow_runs") or []
     except Exception:
-        return None
+        return []
 
 
 def build_status_for(variant: str) -> dict | None:
@@ -269,42 +383,154 @@ def build_status_for(variant: str) -> dict | None:
 _E2E_JOBS_CACHE: dict[int, list[dict]] | None = None
 
 
-def e2e_status_for(variant: str, flavor: str) -> dict | None:
-    """Per-combo iso-e2e conclusion.
+def _job_matches_cell(job_name: str, variant: str, flavor: str) -> bool:
+    """True when a job name names exactly this (variant, flavor) cell.
 
-    iso-e2e.yml fans out one matrix cell per (variant, flavor); each shows
-    up in the job list with name `E2E <variant>:<flavor>`. We look up the
-    most recent run, then find the matrix cell that matches our combo.
-    Returns the same shape as a run dict ({conclusion, html_url}) so the
-    caller doesn't have to special-case.
+    Two shapes occur in a build run. The caller-side matrix row is
+    `iso:<flavor> (linux-amd64)`; the reusable workflow's job is
+    `... / ISO <variant>:<flavor>`. The boundary check matters: a plain
+    prefix match on `yellowfin:gnome` would also accept
+    `yellowfin:gnome-nvidia`.
+    """
+    for target in (f"iso:{flavor}", f"ISO {variant}:{flavor}"):
+        if target not in job_name:
+            continue
+        tail = job_name.split(target, 1)[1]
+        if not tail or tail[0] in " (:":
+            return True
+    return False
+
+
+def _job_result(job: dict, run: dict) -> dict:
+    return {
+        "conclusion": job.get("conclusion"),
+        "html_url": job.get("html_url") or run.get("html_url"),
+    }
+
+
+def _run_jobs(run_id: int) -> list[dict]:
+    """All jobs for a run, cached.
+
+    A variant build runs one job per matrix cell and routinely exceeds one
+    API page (Build Yellowfin 47099057314 has 202 jobs). Reading only page 1
+    hides every ISO job sorted later, which is indistinguishable from "this
+    cell never ran". Pages of 50 are used because the 100-job page for that
+    run answers HTTP 502 under load; smaller pages are served reliably.
+
+    A failed fetch is not cached: a transient 502 would otherwise make the
+    rest of the report render `❓` for a run that did test the cell.
     """
     global _E2E_JOBS_CACHE
+    if _E2E_JOBS_CACHE is None:
+        _E2E_JOBS_CACHE = {}
+    if run_id in _E2E_JOBS_CACHE:
+        return _E2E_JOBS_CACHE[run_id]
+
+    jobs: list[dict] = []
+    page_size = 50
+    try:
+        page = 1
+        while True:
+            data = gh_json(
+                "api",
+                f"/repos/{REPO}/actions/runs/{run_id}/jobs"
+                f"?per_page={page_size}&page={page}",
+            )
+            batch = data.get("jobs") or []
+            jobs.extend(batch)
+            total = data.get("total_count") or 0
+            if len(batch) < page_size or len(jobs) >= total:
+                break
+            page += 1
+    except Exception:
+        return []
+    _E2E_JOBS_CACHE[run_id] = jobs
+    return jobs
+
+
+# Per-variant recent build runs, so e2e_status_for does not re-list the same
+# workflow once per flavor.
+_BUILD_RUNS_CACHE: dict[str, list[dict]] = {}
+
+
+def _candidate_build_runs(variant: str, primary: dict | None) -> list[dict]:
+    """Runs to search for a cell, newest first, deduplicated.
+
+    The primary run is the report's build status row. The rest are cached
+    recent completed runs, because cadence gating means the newest run may
+    have skipped this cell's ISO job while an earlier run tested it.
+    """
+    if variant not in _BUILD_RUNS_CACHE:
+        _BUILD_RUNS_CACHE[variant] = recent_workflow_runs(
+            f"build-{variant}.yml", limit=10, event="schedule"
+        )
+    runs = [primary] if primary else []
+    seen = {r.get("id") for r in runs}
+    for run in _BUILD_RUNS_CACHE[variant]:
+        if run.get("id") not in seen:
+            runs.append(run)
+            seen.add(run.get("id"))
+    return runs
+
+
+def e2e_status_for(
+    variant: str,
+    flavor: str,
+    build_run: dict | None = None,
+    iso_run_id: int | None = None,
+) -> dict | None:
+    """Per-combo ISO boot conclusion.
+
+    The evidence lives in the variant's own build run, where
+    reusable-build-artifacts.yml runs one `iso:<variant>:<flavor>` job per
+    architecture. The standalone `iso-e2e.yml` schedule only tests the fixed
+    `albacore:gnome` cell, so consulting it alone rendered `❓` for 60 of the
+    68 cells in the 2026-12-08 report even though the build runs had already
+    boot-tested them.
+
+    `iso_run_id` is the run that produced the cell's ISO screenshot artifact,
+    which is exactly a run where the cell executed. Otherwise search recent
+    completed build runs, because cadence gating means the newest run may
+    have skipped this cell's ISO job. A skipped job proves nothing, and the
+    workflow's top-level conclusion says nothing about a cell that was not
+    in its matrix.
+    """
+    run = build_run if build_run is not None else build_status_for(variant)
+
+    if iso_run_id is not None:
+        evidence_run = {"id": iso_run_id, "html_url": f"https://github.com/{REPO}/actions/runs/{iso_run_id}"}
+        for job in _run_jobs(iso_run_id):
+            if not _job_matches_cell(job.get("name", ""), variant, flavor):
+                continue
+            if job.get("conclusion") in (None, "skipped"):
+                continue
+            return _job_result(job, evidence_run)
+
+    for run in _candidate_build_runs(variant, run):
+        for job in _run_jobs(run["id"]):
+            if not _job_matches_cell(job.get("name", ""), variant, flavor):
+                continue
+            if job.get("conclusion") in (None, "skipped"):
+                continue
+            return _job_result(job, run)
+
+    # Dedicated fallback: iso-e2e.yml's scheduled run. It only exercises the
+    # fixed albacore:gnome cell, but for that cell it is independent evidence.
     run = latest_workflow_run("iso-e2e.yml")
     if not run:
         return None
-    run_id = run["id"]
-    if _E2E_JOBS_CACHE is None or run_id not in _E2E_JOBS_CACHE:
-        try:
-            data = gh_json(
-                "api",
-                f"/repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100",
-            )
-            jobs = data.get("jobs") or []
-        except Exception:
-            jobs = []
-        _E2E_JOBS_CACHE = {run_id: jobs}
-
     target_name = f"E2E {variant}:{flavor}"
-    for job in _E2E_JOBS_CACHE.get(run_id, []):
-        # Job names contain the matrix expansion (e.g. "E2E yellowfin:gnome").
-        if job.get("name", "").startswith(target_name):
-            return {
-                "conclusion": job.get("conclusion"),
-                "html_url": job.get("html_url") or run.get("html_url"),
-            }
-    # No matrix cell ran for this combo.  Do not use the workflow's
-    # top-level conclusion here: a successful run only proves the cells
-    # that were actually in its matrix, not every flavor in build-config.
+    for job in _run_jobs(run["id"]):
+        name = job.get("name", "")
+        if not name.startswith(target_name):
+            continue
+        tail = name[len(target_name):]
+        if tail and tail[0] not in " (:":
+            continue
+        if job.get("conclusion") in (None, "skipped"):
+            continue
+        return _job_result(job, run)
+    # A workflow-level success only proves the cells in its matrix.
     return None
 
 
@@ -599,13 +825,15 @@ def main() -> int:
         print(f"==> {combo.key}", file=sys.stderr)
         if combo.variant not in build_runs:
             build_runs[combo.variant] = build_status_for(combo.variant)
-        e2e_run = e2e_status_for(combo.variant, combo.flavor)
-
         iso_info = None
         if combo.build_iso:
-            iso_info = fetch_latest_artifact(
-                f"{combo.key}-boot-screenshot", work_root
-            )
+            iso_info = fetch_iso_screenshot(combo, work_root)
+        e2e_run = e2e_status_for(
+            combo.variant,
+            combo.flavor,
+            build_runs[combo.variant],
+            iso_info["run_id"] if iso_info else None,
+        )
         qcow2_info = None
         if combo.build_qcow2 or combo.qcow2_screenshot:
             qcow2_info = fetch_latest_artifact(
