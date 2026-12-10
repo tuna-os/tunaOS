@@ -625,6 +625,7 @@ The design:
 | Build | The `snaps` stage of `snapper/ci.sh` runs `snapcraft pack --destructive-mode` on the `ubuntu-26.04` runner. |
 | Into the image | `seed_overlay` adds the snap to the classic seed as a local snap. |
 | Package sources | Each recipe names the Ubuntu 26.04 archive as a package repository. In `--destructive-mode`, `snapcraft` does not read the deb822 sources of the runner (run 48212053295). The repository of the project comes from `tunaos.toml`: `snapper/ci.sh` writes its URL and key into the recipe. |
+| Upstream recipes | `snapper/snaps/<name>/upstream.env` names the repository, the commit and the build command of an upstream session snap. The `snaps` stage builds it in LXD with `snapcraft` from the edge channel, as its upstream CI does. `fetch` then uses that snap and does not download the release asset. |
 | Selection | The `desktop_specs` table of `snapper/ci.sh`: `LOCAL_SNAPS`, `SESSION` and `SESSION_PROCESS` for each desktop. The list of desktops is the `snapper` record in `tunaos.toml`. |
 | Session start | `bootcify.sh` points the session shim of the base (`/usr/bin/gnome-session`) at the wrapper of the base, `core-desktop-session-wrapper.sh <snap> <type>`. The GDM session file keeps the name `ubuntu.desktop`, because GDM falls back to that name for an account without a session (run 48222990351). The session does not register with GDM, so `gdm-wayland-session` registers it. The image adds two rules to the `gdm` AppArmor profile of the base for that call (run 48302589823). |
 | Gate | The boot and live gates wait for `SESSION_PROCESS`, the process of this desktop only. A fall back to another desktop fails the gate. |
@@ -661,7 +662,7 @@ Status of each desktop:
 | COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
 | Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
 | Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870), and the `wingpanel` process runs. The picture shows only the dock button, with no top panel and no wallpaper. Display: unproven. |
-| GNOME, KDE | upstream release assets | Upstream recipes | Built by upstream CI. Not built by TunaOS yet. |
+| GNOME, KDE | `ubuntu-desktop-session`, `plasma-desktop-session` | The upstream recipes, unchanged, at the commits in `snapper/snaps/<name>/upstream.env` | Built by TunaOS CI in LXD, as upstream CI builds them (#5626). Proven: the GNOME and KDE gates pass with these builds (run 48556081520). |
 
 Limits of the first in-house snaps:
 
