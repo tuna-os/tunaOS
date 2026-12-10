@@ -391,6 +391,50 @@ require_any_user_unit() {
 	exit 1
 }
 
+# The Pantheon session user units Arch's packages install but do not enable
+# (tunaOS#5650). Both are WantedBy=gnome-session-initialized.target; Arch's
+# PKGBUILDs only run the upstream meson install, so on marlin:pantheon the published
+# image reported `systemctl --global is-enabled` = disabled for
+# io.elementary.desktop.agent-polkit.service and io.elementary.bluetooth.service
+# (sha256:5f45098a3b8d6d2e455bd2d146ae77c5e76ed06c0c273410bac6eba55b5ecfa0).
+# No polkit agent raises the authentication dialogs, and no bluetooth daemon
+# serves the wingpanel indicator and Settings.
+#
+# elementary OS enables them (the polkit agent's deb postinst runs
+# `deb-systemd-helper --user enable`; Ubuntu's bluetooth daemon starts from
+# /etc/xdg/autostart). So a unit that is not installed here is not judged:
+# gurnard has no io.elementary.bluetooth.service at all and starts the daemon
+# through autostart. Only a shipped unit must be enabled for every user.
+#
+# $1 is a filesystem root for the regression test; empty in the image.
+# PATH may point at a stub systemctl first (tests); systemd is not running
+# in a build container, and `is-enabled` only reads the unit files.
+require_pantheon_session_user_units() {
+	local root="${1:-}" unit missing=0
+	for unit in io.elementary.desktop.agent-polkit.service io.elementary.bluetooth.service; do
+		[[ -f "${root}/usr/lib/systemd/user/${unit}" ]] || continue
+		if systemctl --global is-enabled "$unit" 2>/dev/null | grep -qx enabled; then
+			continue
+		fi
+		# `systemctl --global enable` writes this link. Accept it directly
+		# too: a build container may have no systemctl on PATH, and the
+		# link is the state the running session reads.
+		if [[ -L "${root}/etc/systemd/user/gnome-session-initialized.target.wants/${unit}" ]] ||
+			[[ -L "${root}/usr/lib/systemd/user/gnome-session-initialized.target.wants/${unit}" ]]; then
+			continue
+		fi
+		# Keep the failure legible for a base where the preset is the
+		# mechanism: say which unit and how it is enabled.
+		echo "missing enabled Pantheon session user unit: ${unit}" >&2
+		echo "   (systemctl --global enable ${unit}, WantedBy=gnome-session-initialized.target)" >&2
+		missing=1
+	done
+	if ((missing)); then
+		exit 1
+	fi
+	return 0
+}
+
 # The Secret Service (org.freedesktop.secrets) provider the GNOME-family
 # sessions keep credentials in. It is /usr/bin/gnome-keyring-daemon on every
 # base except Fedora ELN, which dropped gnome-keyring for oo7 (tunaOS#3810;
@@ -1158,6 +1202,7 @@ pantheon)
 	require_any_glob '/usr/share/xsessions/pantheon*.desktop' \
 		'/usr/share/wayland-sessions/pantheon*.desktop'
 	require_any_unit lightdm
+	require_pantheon_session_user_units
 	dm_pattern='^lightdm\.service$'
 	;;
 *) exit 0 ;;
