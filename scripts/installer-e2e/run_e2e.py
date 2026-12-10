@@ -1288,26 +1288,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         _, session = ssh_run(
             args.ssh_port,
             args.ssh_key,
-            "stat -c '%a %U:%G %n' / /etc /etc/ssh; loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
-            "systemctl is-active display-manager medium-live-setup; "
-            # Why the frontend did not start: its autostart entry, the Flatpak
-            # store, and what the session logged about it.
-            "cat /usr/lib/medium-live/desktop; ls /etc/xdg/autostart | grep -i installer; "
-            "flatpak list --system --columns=application 2>&1 | head -20; "
-            "pgrep -af 'medium-live-installer|bwrap|tuna-installer'; "
-            "find $XDG_RUNTIME_DIR -name 'tuna-installer-ready' 2>/dev/null; "
-            # A session that runs no XDG autostart starts the launcher as a
-            # user unit (Tuna Desktop, tunaOS#5028): did it run, and did the
-            # user manager know the display.
-            "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
-            "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
-            "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
-            # An X11 session (LightDM, XFCE) sends the output of its autostart
-            # programs to this file, not to the journal (tunaOS#5289).
-            "tail -n 40 ~/.xsession-errors 2>/dev/null; "
-            # And what the system itself logged: a session that never started
-            # leaves its reason here, not in the user journal.
-            "sudo -n journalctl -b -p warning --no-pager 2>&1 | tail -40",
+            LIVE_BOOT_DIAGNOSTICS,
             timeout=120,
         )
         stage_results.append(
@@ -1675,6 +1656,40 @@ SHELL_PROCESSES = {
     "cosmic-hwe": ("cosmic-panel",),
     "cosmic-nvidia": ("cosmic-panel",),
 }
+
+# What stage 1 reads from a live system whose frontend wrote no readiness stamp.
+LIVE_BOOT_DIAGNOSTICS = (
+    "stat -c '%a %U:%G %n' / /etc /etc/ssh; loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
+    "systemctl is-active display-manager medium-live-setup; "
+    # Why the frontend did not start: its autostart entry, the Flatpak
+    # store, and what the session logged about it.
+    "cat /usr/lib/medium-live/desktop; ls /etc/xdg/autostart | grep -i installer; "
+    "flatpak list --system --columns=application 2>&1 | head -20; "
+    "pgrep -af 'medium-live-installer|bwrap|tuna-installer'; "
+    "find $XDG_RUNTIME_DIR -name 'tuna-installer-ready' 2>/dev/null; "
+    # A session that runs no XDG autostart starts the launcher as a
+    # user unit (Tuna Desktop, tunaOS#5028): did it run, and did the
+    # user manager know the display.
+    "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
+    "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
+    "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
+    # An X11 session (LightDM, XFCE) sends the output of its autostart
+    # programs to this file, not to the journal (tunaOS#5289).
+    "tail -n 40 ~/.xsession-errors 2>/dev/null; "
+    # And what the system itself logged: a session that never started
+    # leaves its reason here, not in the user journal.
+    # systemd-resolved's "degraded feature set" lines filled all 40
+    # (wolffish:cosmic, image-installer run 48546032680).
+    "sudo -n journalctl -b -p warning --no-pager 2>&1 | grep -v 'Using degraded feature set' | tail -40; "
+    # The live session's own log: the compositor and session manager
+    # write their reason here. wolffish:cosmic logged only
+    # "cosmic-comp ... failed with code 1" in the lines above
+    # (image-installer run 48546032680).
+    "echo '--- live session journal'; "
+    "journalctl _UID=$(id -u) -b --no-pager -o short-monotonic 2>&1 "
+    "| grep -v 'Using degraded feature set' | tail -80"
+)
+
 
 # What the user's session says when its shell did not start.
 SHELL_DIAGNOSTICS = (
