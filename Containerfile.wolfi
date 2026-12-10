@@ -259,6 +259,13 @@ RUN bootc container lint
 # install and removed afterwards, as in the base stage. yq is Wolfi's own:
 # install-desktop.sh would otherwise download one. 40-services.sh runs again
 # for the units the desktop packages ship.
+#
+# Both installs here retry. apk.cgr.dev sometimes refuses one package download,
+# and apk-tools 2.14 reports that HTTP 401/403 as EACCES, so the log says
+# "Permission denied" with no file permission involved (tunaOS#2693, failure
+# catalog 50). wolffish:tuna / tuna / linux-amd64 failed this way on all three
+# build attempts (run 48302643711). A second apk add fetches only what the
+# first one did not install.
 FROM base-no-de AS desktop
 ARG DESKTOP_FLAVOR
 RUN --mount=type=tmpfs,dst=/tmp \
@@ -268,7 +275,8 @@ RUN --mount=type=tmpfs,dst=/tmp \
     cp /run/wolfi-packages/tunaos-wolfi.rsa.pub /etc/apk/keys/tunaos-wolfi.rsa.pub; \
     cp /etc/apk/repositories /tmp/apk-repositories; \
     echo /run/wolfi-packages >> /etc/apk/repositories; \
-    apk add --no-cache yq; \
+    apk_install() { attempt=1; until "$@"; do if [ "$attempt" -ge 4 ]; then echo "::error::apk add failed $attempt times; giving up." >&2; return 1; fi; echo "::warning::apk add failed (attempt $attempt of 4); retrying in $((attempt * 5))s."; sleep $((attempt * 5)); attempt=$((attempt + 1)); done; }; \
+    apk_install apk add --no-cache yq; \
     /run/context/build_scripts/desktop/install-desktop.sh "${DESKTOP_FLAVOR}"; \
     cp /tmp/apk-repositories /etc/apk/repositories; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub

@@ -1,31 +1,61 @@
-# Wolffish-scoped presets (delivered via 92-variant-customizations.sh).
+# Wolffish-scoped presets (delivered via 92-variant-customizations.sh), tunaOS#5479.
 #
-# NetworkManager is the network stack on wolffish. Wolfi's 90-systemd.preset
-# enables systemd-networkd and its wait-online unit, and first-boot preset
-# policy applies it. networkd then manages no links (NetworkManager owns them)
-# and systemd-networkd-wait-online.service fails (wolffish:gnome boot,
-# tunaOS#5350). 50- sorts before 90-, so these disables win, as on marlin.
+# Wolfi ships no catch-all `disable *`; its only preset file is
+# 90-systemd.preset. First-boot preset policy (`systemctl preset-all`) therefore
+# enabled EVERY unit with an [Install] section (about 100 links, measured in a
+# wolffish:tuna image), among them bootc-fetch-apply-updates.timer (masked on
+# the dnf path, updates go through uupd), the Redfin-only bootc-image-factory
+# units, podman-auto-update.timer, avahi-daemon and systemd-oomd.
+#
+# The first preset file that names a unit wins, so this file sorts before
+# Wolfi's 90-systemd.preset and the 99-tunaos-wolffish-default.preset
+# catch-all sorts after it. Everything the build turns on is named here,
+# or first boot deletes the build's links (see the header of the shared
+# 50-tunaos.preset). A preset only affects installed units.
+#
+# Left to 90-systemd.preset on purpose: getty@.service and the other
+# units it enables are what give a console login.
+
+# Network stack: tunaos_enable_network_manager / tunaos_enable_systemd_resolved.
+enable NetworkManager.service
+enable NetworkManager-wait-online.service
+enable systemd-resolved.service
+
+# Display manager. Each desktop flavor installs exactly one of these
+# (40-services.sh picks it per DESKTOP_FLAVOR).
+enable gdm.service
+enable sddm.service
+enable plasmalogin.service
+# COSMIC's display manager is cosmic-greeter.service (greetd with the COSMIC
+# config). greetd.service itself stays off: its stock config runs agreety, a
+# second unit claiming display-manager.service on tty1.
+enable cosmic-greeter.service
+enable cosmic-greeter-daemon.service
+disable greetd.service
+
+# 40-services.sh, apk path.
+enable tailscaled.service
+enable fwupd.service
+enable dconf-update.service
+enable bluetooth.service
+
+# Updates are uupd's job, as on the dnf and marlin paths. Wolfi has no
+# bootc-fetch-apply-updates.timer policy of its own; keep it off.
+enable uupd.timer
+disable bootc-fetch-apply-updates.timer
+disable bootc-fetch-apply-updates.service
+# Redfin-only (#5476).
+disable bootc-image-factory-build.service
+disable bootc-image-factory-build.timer
+
+# Wolfi's 90-systemd.preset would enable these; the build does not mean to.
+disable systemd-oomd.service
+disable systemd-oomd.socket
+disable systemd-timesyncd.service
 disable systemd-networkd.service
 disable systemd-networkd-wait-online.service
 disable systemd-networkd.socket
 disable systemd-networkd-varlink.socket
 
-# Wolfi ships no catch-all `disable *` preset, so first-boot preset policy
-# enables every unit with an [Install] section. The Redfin image factory is for
-# Redfin systems only (its script says to enable the timer by hand); on the
-# wolffish:tuna boot it started and failed (no /etc/bootc-image-factory/tunaos).
-disable bootc-image-factory-build.service
-disable bootc-image-factory-build.timer
-
-# sshd stays off, as on the other bases (ENABLE_SSHD=0). Without this line
-# Wolfi's first-boot preset policy would enable the sshd.service this image
-# ships. sshd-keygen.service has no [Install]; sshd.service pulls it in.
+# sshd stays off, as on the other bases (ENABLE_SSHD=0).
 disable sshd.service
-
-# COSMIC's display manager is cosmic-greeter.service (greetd with the COSMIC
-# config). Wolfi's first-boot preset policy would also enable greetd.service,
-# whose stock config runs agreety: two units claiming display-manager.service
-# on tty1. Only images with COSMIC ship either unit.
-enable cosmic-greeter.service
-enable cosmic-greeter-daemon.service
-disable greetd.service
