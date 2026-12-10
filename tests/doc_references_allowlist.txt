@@ -17,3 +17,8 @@ docs/ISO-BUILDER-CONFIG.md :: scripts/lib/iso_builder_config.py:validate :: name
 PACKAGE-SOURCING.md :: scripts/plan-package-factory.py :: lives in tuna-os/tunaos-packages, not this repository
 PACKAGE-SOURCING.md :: docs/R2-GHCR-MIGRATION.md :: lives in tuna-os/tunaos-packages, not this repository
 docs/TESTING.md :: docs/images/desktops/ :: weekly-desktop-screenshots.yml creates it in its refresh PR; it exists only after that PR merges
+docs/HUMMINGBIRD.md :: docs/HUMMINGBIRD-TARGET.md :: lives in tuna-os/tunaos-packages, which the sentence names
+docs/HUMMINGBIRD.md :: manifests/package-factory.yaml :: lives in tuna-os/tunaos-packages, which the section names
+docs/HUMMINGBIRD.md :: scripts/build-chain.sh :: lives in tuna-os/tunaos-packages, which the section names
+docs/HUMMINGBIRD.md :: scripts/run-package-factory-cell.sh :: lives in tuna-os/tunaos-packages, which the section names
+docs/HUMMINGBIRD.md :: scripts/check-upstream-shadowing.py :: lives in tuna-os/tunaos-packages, which the sentence names
