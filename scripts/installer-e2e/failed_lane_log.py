@@ -4,8 +4,10 @@
 Usage: failed_lane_log.py WORK [LINES]
 
 For every WORK/evidence/*-stages.json it prints the lane's exit code and
-each stage that did not pass, with its error. For every WORK/serial-*.log
-it prints the last LINES lines (default 120). Recovery keys are masked.
+each stage that did not pass, with its error and what the guest reported.
+For every WORK/serial-*.log it prints the last LINES distinct messages
+(default 120): a message that repeats (systemd-resolved filled the tail of
+tromso:kde run 48658207656) is printed once. Recovery keys are masked.
 It never fails: a missing file is reported and skipped.
 """
 
@@ -17,8 +19,23 @@ from pathlib import Path
 RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
 
 
+KERNEL_STAMP_RE = re.compile(r"^\[\s*\d+\.\d+\]\s*")
+
+
 def mask(text):
     return RECOVERY_KEY_RE.sub("<recovery key>", text)
+
+
+def distinct_tail(text, lines):
+    """The last `lines` lines, each message once, at its first place."""
+    seen = set()
+    out = []
+    for line in text.splitlines():
+        key = KERNEL_STAMP_RE.sub("", line).strip()
+        if key and key not in seen:
+            seen.add(key)
+            out.append(line)
+    return out[-lines:]
 
 
 def main(argv):
@@ -41,10 +58,12 @@ def main(argv):
             if stage.get("status") != "pass":
                 error = mask(str(stage.get("error", stage.get("note", ""))))
                 print(f"{stage.get('id')}: {stage.get('status')}: {error}")
+                if stage.get("guest"):
+                    print(mask(str(stage["guest"])))
         print("::endgroup::")
     for path in sorted(work.glob("serial-*.log")):
-        tail = path.read_text(errors="replace").splitlines()[-lines:]
-        print(f"::group::{path.name} (last {len(tail)} lines)")
+        tail = distinct_tail(path.read_text(errors="replace"), lines)
+        print(f"::group::{path.name} (last {len(tail)} distinct lines)")
         print(mask("\n".join(tail)))
         print("::endgroup::")
     return 0
