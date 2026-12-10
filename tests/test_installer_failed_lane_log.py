@@ -35,6 +35,7 @@ def test_prints_failed_stage_and_serial_tail_without_keys(tmp_path):
 
 def test_a_repeated_message_is_printed_once(tmp_path):
     log = [f"[  {i}.000001] unique {i}" for i in range(5)]
+    log += ["[  6.000001] sddm[900]: Autologin failed for liveuser"]
     log += [f"[  9.{i:06d}] resolved: Failed to open /etc/resolv.conf" for i in range(200)]
     log += [f"[ 10.{i:06d}] sshd[{i}]: Accepted publickey for liveuser port {i}" for i in range(50)]
     (tmp_path / "serial-cdrom.log").write_text("\n".join(log) + "\n")
@@ -43,6 +44,8 @@ def test_a_repeated_message_is_printed_once(tmp_path):
     assert out.count("resolv.conf") == 1
     assert "unique 0" in out and "unique 4" in out
     assert "Accepted publickey" not in out
+    session = out.split("display manager and session", 1)[1]
+    assert "Autologin failed for liveuser" in session and "unique 4" not in session
 
 
 def test_missing_evidence_is_not_an_error(tmp_path):

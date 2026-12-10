@@ -9,7 +9,10 @@ For every WORK/serial-*.log it prints the last LINES distinct messages
 (default 300). A message that repeats is printed once, and the messages of
 sshd, tailscaled and systemd-resolved are left out: the stage probes SSH
 every ten seconds, and these filled the tail of tromso:kde runs 48658207656
-and 48663829672. Recovery keys are masked.
+and 48663829672. A second group holds every line of the display manager and
+the login session, wherever it is in the log: a crash loop (orca, tromso:kde
+run 48670474189) can fill the tail after the session has gone. Recovery keys
+are masked.
 It never fails: a missing file is reported and skipped.
 """
 
@@ -22,6 +25,12 @@ RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
 
 
 KERNEL_STAMP_RE = re.compile(r"^\[\s*\d+\.\d+\]\s*")
+SESSION_RE = re.compile(
+    r"sddm|plasmalogin|gdm|lightdm|greetd|autologin|display-manager|"
+    r"pam_|systemd-logind|user@\d+|liveuser|plasma|kwin|gnome-shell|"
+    r"medium-live|tuna-installer|installer-live",
+    re.IGNORECASE,
+)
 NOISE_RE = re.compile(r"\b(?:sshd|sshd-session|tailscaled|systemd-resolved)\[\d+\]:")
 
 
@@ -68,6 +77,13 @@ def main(argv):
         tail = distinct_tail(path.read_text(errors="replace"), lines)
         print(f"::group::{path.name} (last {len(tail)} distinct lines)")
         print(mask("\n".join(tail)))
+        print("::endgroup::")
+        session = [
+            line for line in distinct_tail(path.read_text(errors="replace"), 10**6)
+            if SESSION_RE.search(line)
+        ][-lines:]
+        print(f"::group::{path.name}: display manager and session ({len(session)} lines)")
+        print(mask("\n".join(session)))
         print("::endgroup::")
     return 0
 
