@@ -9,8 +9,21 @@ name: Matrix Status
 
 on:
   schedule:
-    # 06:00 UTC — after the nightly image builds settle, before the working day.
+    # 06:00 UTC: a backstop, so the board refreshes even on a day the sweeps
+    # do not finish. The workflow_run trigger below is what keeps it current.
     - cron: "0 6 * * *"
+  # Regenerate when the day's desktop and parity sweeps finish (tunaOS#5646).
+  # GitHub starts all three schedules hours late but in cron order, so the
+  # 06:00 run always came before the 08:00 sweep and the 08:40 parity run.
+  # Each board then read the previous day's sweeps, and every cell that a
+  # nightly promoted in between was digest-mismatch (2026-12-08: matrix-status
+  # 48119462994 created 17:32, sweep 48148030355 created 19:56).
+  # Completed, not only successful: a sweep with one failing cell still
+  # carries current verdicts for all the others.
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs default-branch code only; the triggering workflows have no pull_request trigger, and publish requires a run from this repository
+    workflows: ["Desktop Contract Sweep", "Package Parity"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
   pull_request:
     # Drift check only (no push): catches a hand-edit inside the generated
@@ -35,7 +48,7 @@ on:
 # credential (#3666); only the schedule/dispatch job below can write.
 permissions: {}
 
-# Publication runs (schedule, dispatch) share one group because they
+# Publication runs (schedule, workflow_run, dispatch) share one group because they
 # force-push automation/matrix-status. Pull-request drift checks push nothing.
 # When they shared that group, GitHub kept only the newest pending run, so each
 # PR push cancelled other PRs' checks and could cancel a queued daily refresh.
@@ -105,7 +118,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    if: github.event_name != 'pull_request'
+    # A workflow_run event counts only from this repository's own sweeps.
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' ||
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     # gen-matrix-status.py's Desktop Contract Sweep section (tunaOS#858) reads
     # desktop-contract-sweep.yml's `desktop-contract-baseline` artifact via
