@@ -3456,6 +3456,10 @@ required = [
   "cosmic-greeter",
   "greetd",
   "cosmic-panel",
+  # cosmic-panel embeds a Wayland server for its applets and dlopen()s
+  # libwayland-server.so.0. Wolfi ships that library in its own package, so
+  # without it the panel exited 101 on every start (image-installer run 48323513107).
+  "wayland-libs-server",
   "cosmic-app-library",
   "cosmic-applets",
   "cosmic-bg",
