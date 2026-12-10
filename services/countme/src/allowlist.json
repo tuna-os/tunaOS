@@ -732,11 +732,6 @@
   {
     "variant": "sailfin",
     "flavor": "tuna",
-    "arch": "aarch64"
-  },
-  {
-    "variant": "sailfin",
-    "flavor": "tuna",
     "arch": "x86_64"
   },
   {

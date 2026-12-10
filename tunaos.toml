@@ -2142,9 +2142,15 @@ build_image = true
 [[variants.sailfin.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3201): opensuse package
 # target, signed index repo.tunaos.org/rpm/opensuse-tumbleweed.
+# amd64 only: the aarch64 index serves tuna-desktop 1.0.0~beta.2, while this
+# cell pins 1.0.0~beta.3. Declaring arm64 on repo presence alone made the
+# scheduled build fail with "Package 'tuna-desktop-1.0.0~beta.3-1' not found"
+# (tunaOS#5581, runs 47943994766, 48167097380, 48439330078). Re-add arm64 only
+# after tunaos-packages publishes the pinned package to
+# rpm/opensuse-tumbleweed/aarch64/.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64", "linux/arm64"]
+platforms = ["linux/amd64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -5850,7 +5856,7 @@ required = [
 
 [[desktops.tuna.packages.zypper.repos]]
 name = "tunaos-opensuse"
-baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
+baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
 
 # XFCE Desktop Manifest — Arch Linux / CachyOS
 #

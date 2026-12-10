@@ -36,8 +36,10 @@ def test_tuna_cells_are_amd64_images_without_iso_expansion():
     for variant in admitted:
         flavor = next(f for f in variant["flavors"] if f["id"] == "tuna")
         assert flavor["stage"] == 2
-        # sailfin's signed index also publishes aarch64 (tunaOS#5424).
-        assert flavor["platforms"] == (["linux/amd64", "linux/arm64"] if variant["id"] == "sailfin" else ["linux/amd64"])
+        # sailfin's signed index publishes aarch64, but only beta.2 there
+        # while the zypper manifest pins beta.3 (tunaOS#5581). A repository
+        # existing is not the same as the pinned package being installable.
+        assert flavor["platforms"] == ["linux/amd64"]
         assert not flavor.get("promotion_hold", False)
         assert not flavor["build_iso"]
         assert not flavor["build_qcow2"]
@@ -370,7 +372,10 @@ def test_zypper_cell_installs_the_pinned_beta_from_the_signed_factory_index():
         assert package in section["packages"], package
     assert {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}.isdisjoint(section["packages"])
     (repo,) = section["repos"]
-    assert repo["baseurl"] == "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
+    # amd64-only while the aarch64 index lacks the pinned beta.3
+    # (tunaOS#5581). $basearch would send arm64 at a prefix that cannot
+    # satisfy this exact pin.
+    assert repo["baseurl"] == "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
     # No priority: Tumbleweed's newer GDM must win over the factory's.
     assert "priority" not in repo
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
