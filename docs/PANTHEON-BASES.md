@@ -49,14 +49,29 @@ package contents, not the harness. Check each one for every family:
   (plus `gnome-session-wayland-session`) carry them in one package. Verify in
   the built image, not the manifest.
 - The `gnome-settings-daemon` and `at-spi2-core` components must be present.
+- The session needs its own user units enabled for every account. Arch's
+  `pantheon-polkit-agent` and `pantheon-bluetooth-daemon` ship
+  `io.elementary.desktop.agent-polkit.service` and
+  `io.elementary.bluetooth.service` with
+  `WantedBy=gnome-session-initialized.target`. But the packages do not
+  enable them, and they ship no `/etc/xdg/autostart` entry. On the published
+  marlin:pantheon (sha256:5f45098a3b8d6d2e455bd2d146ae77c5e76ed06c0c273410bac6eba55b5ecfa0)
+  `systemctl --global is-enabled` reported `disabled` for both. The session
+  had no polkit agent and no bluetooth daemon (#5650).
+  `pantheon-session-user-units.sh` enables each unit the image ships. It
+  fails when a unit stays disabled. `verify-desktop-experience.sh`
+  (pantheon) also fails a unit that ships without enablement. Debian is the
+  reference: the polkit deb's postinst enables its unit, and Ubuntu starts
+  bluetooth from `/etc/xdg/autostart/io.elementary.bluetooth.desktop`.
 - `tmp.mount` (#4715) is a Debian-family root-filesystem issue; check it per base.
 
 On marlin, `[desktops.pantheon-arch]` in `tunaos.toml` names `gnome-session`,
 `gnome-settings-daemon` and `at-spi2-core`. The `pantheon-session-setup`
-operation restarts the greeter after setup and sets the wallpaper, because only
-`Containerfile.ubuntu` runs `configure-desktop-runtime.sh`. The installer
-medium sets the X11 login default only when the image has an X11 Pantheon
-session (`installer-medium/live-pantheon-session.sh`).
+operation restarts the greeter after setup, sets the wallpaper and enables
+the session user units, because only `Containerfile.ubuntu` runs
+`configure-desktop-runtime.sh`. The installer medium sets the X11 login
+default only when the image has an X11 Pantheon session
+(`installer-medium/live-pantheon-session.sh`).
 
 ## Recommendation
 
