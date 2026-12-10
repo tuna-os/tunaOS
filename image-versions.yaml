@@ -10,7 +10,7 @@ images:
   - name: brew
     image: ghcr.io/ublue-os/brew
     tag: latest
-    digest: sha256:9c51c948d48de69b0fadfb3d97dc1a7eaa91a4e5a2af7b2b6626fdd8fca362b1
+    digest: sha256:24e334c634da33caac0b4e740780477195a1ef23651810edd89e3da3a519cd75
 
   # Go builder for the fisherman binary that luks-e2e.yml builds and runs as
   # root (tunaOS#3413). Must be at least the `go` directive in fisherman's
@@ -18,14 +18,14 @@ images:
   - name: fisherman-golang
     image: docker.io/library/golang
     tag: 1.27
-    digest: sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf
+    digest: sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc
 
   # RFC 010: pre-built Zirconium image for DMS/Niri system files
   # on grouper (Ubuntu) — not available from Ubuntu apt.
   - name: zirconium
     image: ghcr.io/zirconium-dev/zirconium
     tag: latest
-    digest: sha256:c32384c4b12770794300acf1e7db287e5b8f5eb50535543e2bdb287bf09dca60
+    digest: sha256:4a265c9cd3faf1309266ac536aec32903a98f39b0b56ecd602a6be6a5b0338d7
 
   # Bluefin's GNOME 51 for Hummingbird (projectbluefin/utah-packages): a
   # createrepo_c repository shipped as an OCI image (`/repository`), signed
@@ -39,7 +39,7 @@ images:
   - name: utah-packages
     image: ghcr.io/projectbluefin/utah-packages
     tag: latest
-    digest: sha256:d824f8b3fe41a4fea591d35eb2a9ebf44eedef94411604060c16d9d27ab5f20d
+    digest: sha256:6ca30dba339b168a3529fb54f0011f103e9623c8645c1c213459fa676200e873
 
   # tunaOS' own GNOME 50 for EL10, from the gnome50-el10-x86_64 build chain in
   # tuna-os/tunaos-packages: a createrepo_c repository shipped as an OCI image
@@ -69,14 +69,15 @@ images:
   # wolffish's boot stack and desktop packages (Wolfi apk repository) from
   # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
   # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
-  # wolfi-publish.yml run 47852293414, which published wolfi-recipes run
-  # 47844710170 (tunaos-packages c2743a08, with the XFCE stack of tunaOS#5352)
-  # and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
+  # wolfi-publish.yml run 48228779925, which published wolfi-recipes run
+  # 48222269856 (tunaos-packages 0eef8b22: greetd's greeter account, #1203, the
+  # Qt fixes of #1198, and niri, quickshell and DMS, #1142) and cosign-signed
+  # the digest. Containerfile.wolfi mounts it; the digest is
   # what makes its key trusted (tunaOS#5346). x86_64 only.
   - name: wolfi-packages
     image: ghcr.io/tuna-os/tunaos-packages
     tag: wolfi-x86_64
-    digest: sha256:511832cb43d3a65cda2650e5ba469894772083d4ff3ec20dd287849abb305861
+    digest: sha256:2eb167903e0f6a8c1a9ceb34a44a0697e480f84b6d3c8d8dc7b03dac6d347763
 
 # Package ceilings carried until their upstream regressions are fixed.
 packages:
@@ -112,7 +113,7 @@ downloads:
   # source floor in scripts/check-installer-fisherman-pins.py. Renovate opens
   # the bump; renovate.json holds it from automerge so a person reviews it.
   # renovate: datasource=git-refs depName=tuna-os/fisherman ref=dev
-  fisherman: "a7d4647eb40ff49f9bff9efb47b9dc56180f1c51"
+  fisherman: "9d66c94be6673e400cfac482ae95a5e2000e6ca8"
   # renovate: datasource=github-releases depName=hivecommons/spektacular
   # The spec, plan and build workflows (RFC 011, ADR 0010). Its version must
   # match `written_by` in .spektacular/config.yaml; `spektacular version check`

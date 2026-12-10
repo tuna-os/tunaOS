@@ -117,6 +117,9 @@ jobs:
               - '.containerignore'
               - '.dockerignore'
               - 'tunaos.toml'
+              # The Icefish (NixOS) flake. tests/test_icefish_in_tree.py and the
+              # tunaOS#5242 regression read the module options it sets.
+              - 'flake.nix'
               - 'requirements-config.txt'
               - 'requirements-package-authoring.txt'
               - 'requirements-branding.txt'

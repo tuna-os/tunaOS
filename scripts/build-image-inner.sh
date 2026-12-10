@@ -24,6 +24,8 @@
 #   IMAGE_REGISTRY     — publish registry host; overrides [build.publish]
 #   REPO_ORGANIZATION  — publish namespace; overrides [build.publish]
 #   CHUNKAH_IMAGE      — override chunkah image ref
+#   CHUNKAH_BUILD_FROM_SOURCE — 1 to build chunkah from upstream source when the
+#                        pinned image cannot be pulled (local builds only)
 #   BUILDAH_CACHE_FLAGS — extra flags for buildah layer cache
 
 set -euxo pipefail
@@ -160,8 +162,10 @@ else
 	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=centos-10")
 fi
 
-# RHSM secret (RHEL only)
+# RHSM secret (RHEL only). The block expands the credentials, so xtrace stays
+# off until it ends (#4699); otherwise the values reach the build log.
 RHSM_SECRET_FILE=""
+{ set +x; } 2>/dev/null
 if [[ -n "${RHSM_USER:-}${RHSM_PASSWORD:-}${RHSM_ORG:-}${RHSM_ACTIVATION_KEY:-}" ]]; then
 	RHSM_SECRET_FILE=$(mktemp)
 	# shellcheck disable=SC2064 # intentional: capture path at definition time
@@ -175,6 +179,7 @@ if [[ -n "${RHSM_USER:-}${RHSM_PASSWORD:-}${RHSM_ORG:-}${RHSM_ACTIVATION_KEY:-}"
 	} >"${RHSM_SECRET_FILE}"
 	BUILD_ARGS+=("--secret" "id=rhsm,src=${RHSM_SECRET_FILE}")
 fi
+set -x
 
 # Existing resolved target facts select the first native receipt slice. Use a
 # private context so simultaneous targets cannot alter each other's COPY input.
@@ -311,9 +316,22 @@ if [[ -z "${CHUNKAH_IMAGE:-}" ]]; then
 	CHUNKAH_IMAGE="$(registry_ref coreos-chunkah)"
 fi
 echo "==> chunkah image: ${CHUNKAH_IMAGE}"
+# A failed pull of the pinned image stops the build. scripts/build-chunkah.sh
+# clones coreos/chunkah at its default branch (no commit pin), and chunkah
+# rewrites every layer of the image that is then signed and published, so a
+# silent switch to it would put unreviewed upstream code into a release.
+# CHUNKAH_BUILD_FROM_SOURCE=1 opts in for local builds. The pull error is
+# printed: it is the only evidence of why the pin failed.
 if ! podman image inspect "${CHUNKAH_IMAGE}" &>/dev/null; then
-	if ! podman pull "${CHUNKAH_IMAGE}" 2>/dev/null; then
-		echo "==> chunkah image not pullable, building from source..."
+	if ! podman pull "${CHUNKAH_IMAGE}"; then
+		if [[ "${CHUNKAH_BUILD_FROM_SOURCE:-0}" != "1" ]]; then
+			echo "ERROR: cannot pull the pinned chunkah image ${CHUNKAH_IMAGE}." >&2
+			echo "       Not building chunkah from unpinned upstream source instead." >&2
+			echo "       Fix the pin in registry-map.yaml, or set CHUNKAH_BUILD_FROM_SOURCE=1" >&2
+			echo "       to build it from coreos/chunkah for a local build." >&2
+			exit 1
+		fi
+		echo "==> CHUNKAH_BUILD_FROM_SOURCE=1: building chunkah from unpinned upstream source"
 		./scripts/build-chunkah.sh
 		CHUNKAH_IMAGE="localhost/chunkah:latest"
 	fi

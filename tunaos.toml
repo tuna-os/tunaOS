@@ -476,7 +476,7 @@ tag_per_desktop = true
 # The brand of the image, as a variant's row: NixOS's blue as the accent.
 # flake.nix reads it with [project] and [defaults.branding].
 branding = { accent = "#5277C3", gnome_accent = "blue", base = "NixOS", homage = "the blue of the NixOS snowflake", plymouth = "tunaos" }
-desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE"]
+desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE", "Pantheon", "Tuna"]
 mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"
 
@@ -488,12 +488,12 @@ availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO,
 [[sibling_images]]
 id = "snapper"
 emoji = "🐟"
-description = "Snapper: Ubuntu Core Desktop snaps (GNOME or KDE session) as a bootc composefs image (experimental)"
+description = "Snapper: Ubuntu Core Desktop snaps (one desktop session snap per image) as a bootc composefs image (experimental)"
 image = "ghcr.io/tuna-os/snapper"
 path = "snapper"
 workflow = "build-snapper.yml"
 tag_per_desktop = true
-desktops = ["GNOME", "KDE"]
+desktops = ["GNOME", "KDE", "XFCE", "COSMIC", "Niri", "Tuna", "Pantheon"]
 # The session's accent, wallpaper and logo come from here and from [project]
 # (snapper/branding.py); a fork changes them in this file only.
 branding = { accent = "#C0392B", gnome_accent = "red", base = "Ubuntu Core Desktop snaps", homage = "the red of the snapper" }
@@ -2154,7 +2154,7 @@ description = "Based on Gentoo Linux (source-based)"
 # while the Containerfile built from the pinned digest, so the pre-pull
 # fetched an image the build never used and the workaround silently did
 # nothing for guppy. Keep the two in lockstep when bumping.
-base_image = "docker.io/gentoo/stage3:latest@sha256:c88b11f5cd361e9dc57bf9dcdbeb7c9907bc70318e286e9e8b89de9dd13501f2"
+base_image = "docker.io/gentoo/stage3:latest@sha256:652d7bca24e97cbf5172a4ee18d9fddd8be147d19244f9ae126cf37472ec6afd"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["gentoo"]
 platforms = ["linux/amd64"]
@@ -2447,7 +2447,7 @@ flavor_dispatch = false
 codename = "Chelidonichthys lucerna"
 branding = { accent = "#3689E6", gnome_accent = "blue", base = "Ubuntu + Pantheon", homage = "elementary's blueberry", plymouth = "robot" }
 description = "Based on Ubuntu 24.04 Noble Numbat with the Pantheon desktop"
-base_image = "docker.io/library/ubuntu:noble@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2"
+base_image = "docker.io/library/ubuntu:noble@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["elementary"]
 platforms = ["linux/amd64", "linux/arm64"]
@@ -2503,7 +2503,7 @@ weekly_flavors = ["gnome-asahi"]
 codename = "Epinephelus marginatus"
 branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu", homage = "Ubuntu orange", plymouth = "coral" }
 description = "Based on Ubuntu 26.04 Resolute Raccoon"
-base_image = "docker.io/library/ubuntu:resolute@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db"
+base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["ubuntu"]
 # Built directly from stock Ubuntu and bootcified in Containerfile.ubuntu
@@ -2738,6 +2738,14 @@ build_iso = false
 build_qcow2 = false
 luks_e2e = false
 
+[[variants.wolffish.flavors]]
+id = "niri"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
 [variants.marlin]
 emoji = "🚀"
 schedule = "50 2 * * *"
@@ -2750,7 +2758,7 @@ codename = "Makaira nigricans"
 branding = { accent = "#1793D1", gnome_accent = "blue", base = "Arch Linux", homage = "Arch blue", plymouth = "rocket" }
 upstream_track = "rolling"
 description = "Based on Arch Linux (rolling)"
-base_image = "docker.io/archlinux/archlinux:latest@sha256:b40d02afd1b1146911b3cfdc0daa1d50231cc90053966a752acb2adfe83253c0"
+base_image = "docker.io/archlinux/archlinux:latest@sha256:673b45ad77bdadd4e6a628fcfb023f079a4c54ea03b9fbcad59f461f7a3771a2"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["arch", "archlinux"]
 # arm64 legs use ghcr.io/tuna-os/archlinuxarm instead (docker.io/archlinux
@@ -3446,6 +3454,8 @@ after_install = [
 # `apk add --simulate` installs 528 packages (2026-12-05). The COSMIC recipes
 # are tuna-os/tunaos-packages #1130, #1132, #1133, #1135 and #1136.
 required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
   "cosmic-session",
@@ -3454,6 +3464,10 @@ required = [
   "cosmic-greeter",
   "greetd",
   "cosmic-panel",
+  # cosmic-panel embeds a Wayland server for its applets and dlopen()s
+  # libwayland-server.so.0. Wolfi ships that library in its own package, so
+  # without it the panel exited 101 on every start (image-installer run 48323513107).
+  "wayland-libs-server",
   "cosmic-app-library",
   "cosmic-applets",
   "cosmic-bg",
@@ -4916,6 +4930,73 @@ packages = [
 ]
 options = "--enablerepo=copr:copr.fedorainfracloud.org:yselkowitz:cosmic-epel"
 
+[desktops.niri.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5353). Wolfi's own index plus the niri recipes
+# in tuna-os/tunaos-packages wolfi/recipes. DankMaterialShell (dms on
+# quickshell) is the shell: bar, launcher, notifications, lock screen and
+# wallpaper, as on Fedora and EL10. greetd runs gtkgreet under cage, as on
+# openSUSE: dms-greeter is not packaged for Wolfi. Ptyxis is the terminal. Not
+# packaged for Wolfi: alacritty, fuzzel, swaylock, playerctl and brightnessctl,
+# which only key bindings of the default config name.
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it Orca cannot load Atspi
+  # (wolffish:xfce, image-installer run 48306436044).
+  "gobject-introspection-dev",
+  "niri",
+  "dms",
+  "quickshell",
+  "xwayland-satellite",
+  "cliphist",
+  "wl-clipboard",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "ptyxis",
+  "nautilus",
+  "gvfs",
+  "gnome-keyring",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
+
 [desktops.niri.packages.zypper]
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -5189,6 +5270,8 @@ required = [
 # seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
 # the main package), and gst-plugins-good is gst-plugins-good-1.28.
 required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
   "tuna-desktop",
   "gdm",
   # No installer creates an account: GDM's GNOME Initial Setup does.
@@ -6119,6 +6202,11 @@ required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
   "at-spi2-core",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev (the tuna list has the same line). Without it
+  # Orca and the e2e AT-SPI driver cannot load Atspi: image-installer run
+  # 48306436044 read no installer page on either lane (gi importer traceback).
+  "gobject-introspection-dev",
   "greetd",
   "gtkgreet",
   "cage",
@@ -7084,7 +7172,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "63f47e031e03039142ea9ccefd5269e73465ebe14ac6029a8132240890d4b213"
+target_observation_sha256 = "cfda4fc4290e70aa02878df10217d8ea615ecafedd97a3165d15be34ec1d6139"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
