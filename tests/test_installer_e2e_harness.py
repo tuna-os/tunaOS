@@ -2329,3 +2329,23 @@ def test_live_boot_diagnostics_keep_the_session_journal(tmp_path):
     out = done.stdout
     assert "no usable render node" in out[out.index("--- live session journal"):]
     assert "Using degraded feature set" not in out
+
+
+def test_unlock_waits_for_the_done_button_to_draw(monkeypatch):
+    """wolffish:cosmic run 48612894514: 2 s after the box was ticked the page
+    still had no Done button, so the harness never clicked it."""
+    frames = iter([None, None, (900, 550)])
+    monkeypatch.setattr(run_e2e.ocr_fallback, "raw_rgb", lambda png: png)
+    monkeypatch.setattr(run_e2e.ocr_fallback, "accent_button", lambda rgb, w, h: next(frames))
+    slept = []
+    button = run_e2e.wait_for_accent_button(lambda name: b"png", sleep=slept.append)
+    assert button == (900, 550)
+    assert len(slept) == 3
+
+
+def test_unlock_stops_waiting_for_a_button_that_never_draws(monkeypatch):
+    monkeypatch.setattr(run_e2e.ocr_fallback, "raw_rgb", lambda png: png)
+    monkeypatch.setattr(run_e2e.ocr_fallback, "accent_button", lambda rgb, w, h: None)
+    slept = []
+    assert run_e2e.wait_for_accent_button(lambda name: b"png", wait=10, step=2, sleep=slept.append) is None
+    assert sum(slept) == 10

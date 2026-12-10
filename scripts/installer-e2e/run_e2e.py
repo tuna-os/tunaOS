@@ -3646,11 +3646,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
     at = ocr_fallback.label_at(found, "saved", "my")
     if at is not None:
         qmp.run(*click_at(at[1] + 20, at[0], SCREEN_W, SCREEN_H))
-        time.sleep(2)
-        png = shot("4-ticked")
-        button = png and ocr_fallback.accent_button(
-            ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H
-        )
+        button = wait_for_accent_button(shot)
         boot_before = guest_boot_id(args)
         if button:
             qmp.run(*click_at(*button, SCREEN_W, SCREEN_H))
@@ -3681,6 +3677,25 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
         }
     )
     return 0
+
+
+# How long the recovery-key page may take to draw the accent button after the
+# box is ticked. wolffish:cosmic (image-installer run 48612894514) still drew
+# the box empty and no Done button 2 s after the click, so the harness never
+# clicked Done; the next screenshot showed both.
+ACCENT_BUTTON_WAIT = 20.0
+
+
+def wait_for_accent_button(shot, wait=ACCENT_BUTTON_WAIT, step=2.0, sleep=time.sleep):
+    """Screenshot the ticked page until its accent button shows, or `wait` runs out."""
+    waited = 0.0
+    while True:
+        sleep(step)
+        waited += step
+        png = shot("4-ticked")
+        button = png and ocr_fallback.accent_button(ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H)
+        if button or waited >= wait:
+            return button
 
 
 def guest_boot_id(args):
