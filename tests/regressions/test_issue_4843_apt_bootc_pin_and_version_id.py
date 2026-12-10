@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -60,3 +61,21 @@ def test_production_toolchain_builder_has_libclang() -> None:
     cf = (ROOT / "toolchain/Containerfile.debian").read_text()
     prod = cf.split('"${TUNAOS_BOOTC_CANDIDATE}" = "0"')[1].split("make bin")[0]
     assert "libclang-dev" in prod  # selinux-sys bindgen, bootc v1.16.11
+
+
+def test_stamp_block_runs_against_os_release_fixtures(tmp_path: Path) -> None:
+    """Run the real stamp block: missing key gets "1", present key is untouched, re-run is stable."""
+    src = (ROOT / "build_scripts/90-image-info.sh").read_text()
+    start = src.index("VERSION_ID_FALLBACK=")
+    end = src.index("osr_set VARIANT_ID")
+    block = src[start:end]
+    rolling = tmp_path / "rolling"
+    rolling.write_text('NAME="Debian GNU/Linux"\nID=debian\n')
+    pinned = tmp_path / "pinned"
+    pinned.write_text('NAME="Ubuntu"\nVERSION_ID="24.04"\n')
+    script = f'OS_RELEASE_FILES=("$1" "$2")\n{block}'
+    for _ in range(2):  # second pass: an overlay stage re-running keeps the first stamp
+        subprocess.run(["bash", "-c", script, "x", str(rolling), str(pinned)], check=True)
+    assert rolling.read_text().count("VERSION_ID=") == 1
+    assert 'VERSION_ID="1"' in rolling.read_text()
+    assert pinned.read_text() == 'NAME="Ubuntu"\nVERSION_ID="24.04"\n'
