@@ -408,6 +408,8 @@ offline_flavors = ["xfce", "xfce-hwe", "xfce-nvidia"]
 # the `xfce-linux` image name as an alias of `brussels`.
 [[sibling_images]]
 id = "tromso"
+# The brand is Tromsø; the id stays ASCII for the repository, image and hostname.
+name = "Tromsø"
 emoji = "🏔️"
 description = "Tromsø: KDE Plasma 6 on freedesktop-sdk (BuildStream)"
 image = "ghcr.io/tuna-os/tromso"
@@ -415,6 +417,10 @@ repo = "tuna-os/tromso"
 workflow = "build-tromso-multirunner.yml"
 installer_tag = "latest"
 desktops = ["KDE"]
+# The brand the image renders (tuna-os/tromso scripts/render-branding.sh runs
+# scripts/branding/render-sibling-branding.py on this record). The splash is
+# KDE Linux's breeze-bgrt, which the image builds from KDE Linux's sources.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "KDE Linux", homage = "the TunaOS blue", plymouth = "breeze-bgrt" }
 mark = "https://tunaos.org/img/buildstream/tromso/tromso-logo.svg"
 availability = "Alpha · GHCR OCI reference"
 
@@ -429,6 +435,9 @@ repo = "tuna-os/brussels"
 workflow = "build-multirunner.yml"
 installer_tag = "latest"
 desktops = ["XFCE"]
+# Rendered by scripts/branding/render-sibling-branding.py, as for tromso. The
+# splash is plymouth's own bgrt theme from the GNOME OS parent image.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue", plymouth = "bgrt" }
 mark = "https://tunaos.org/img/buildstream/brussels/brussels-logo.svg"
 availability = "Alpha · GHCR OCI reference"
 
@@ -442,6 +451,7 @@ workflow = "build-ohio.yml"
 branch = "testing"
 installer_tag = "latest"
 desktops = ["Tuna"]
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue", plymouth = "bgrt" }
 mark = "https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png"
 availability = "Alpha · GHCR OCI reference"
 
@@ -452,6 +462,8 @@ description = "Athens: Pantheon on GNOME OS OCI runtime (BuildStream; experiment
 target = "oci/athens.bst"
 repo = "tuna-os/athens"
 desktops = ["Pantheon"]
+# Athens ships no splash yet; it takes [defaults.branding] plymouth.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue" }
 mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"
 availability = "Experimental · local-only; no public image"
 
@@ -2738,6 +2750,14 @@ build_iso = false
 build_qcow2 = false
 luks_e2e = false
 
+[[variants.wolffish.flavors]]
+id = "niri"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
 [variants.marlin]
 emoji = "🚀"
 schedule = "50 2 * * *"
@@ -4922,6 +4942,73 @@ packages = [
 ]
 options = "--enablerepo=copr:copr.fedorainfracloud.org:yselkowitz:cosmic-epel"
 
+[desktops.niri.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5353). Wolfi's own index plus the niri recipes
+# in tuna-os/tunaos-packages wolfi/recipes. DankMaterialShell (dms on
+# quickshell) is the shell: bar, launcher, notifications, lock screen and
+# wallpaper, as on Fedora and EL10. greetd runs gtkgreet under cage, as on
+# openSUSE: dms-greeter is not packaged for Wolfi. Ptyxis is the terminal. Not
+# packaged for Wolfi: alacritty, fuzzel, swaylock, playerctl and brightnessctl,
+# which only key bindings of the default config name.
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it Orca cannot load Atspi
+  # (wolffish:xfce, image-installer run 48306436044).
+  "gobject-introspection-dev",
+  "niri",
+  "dms",
+  "quickshell",
+  "xwayland-satellite",
+  "cliphist",
+  "wl-clipboard",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "ptyxis",
+  "nautilus",
+  "gvfs",
+  "gnome-keyring",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
+
 [desktops.niri.packages.zypper]
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -6880,7 +6967,7 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # install on #543 alone).
 # fisherman moved into tuna-os/installer with its history (installer#495;
 # tuna-os/fisherman is archived), so the pin is an installer commit
-# (fisherman/ there). b15c0ec8 = the tuna-os/fisherman commit 4968eaae
+# (fisherman/ there). 6a208cf1 = the tuna-os/fisherman commit 4968eaae
 # subtree-merged, plus six fishermand fixes: systemd-repart gets the disk's
 # sector size, so a copied XFS keeps working on the LUKS volume (#5119, EL10
 # albacore:kde and albacore:gnome stage 3), and systemd-firstboot --copy-*
@@ -6888,9 +6975,13 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # exists", run 46057651259, gurnard:pantheon), ListSlots from the luksDump JSON (cryptsetup 2.8.7,
 # brussels:xfce; was the build-time patch of #5134) and the user account
 # written in process (useradd --root fails on EL10 shadow-utils 4.15), and root=UUID= added to an
-# installed boot entry that has none (Ubuntu composefs, gurnard:pantheon), and the progress bar following the image copy (installer#515; progress read from repart's sd_notify, #518) and the live session's desktop carried to the new account's AccountsService record (brussels:xfce). It is a commit of the branch
-# fix/xfs-uuid-luks-sector (stacked on installer#495); keep that branch until
-# the work is merged, then move the pin to the merge.
+# installed boot entry that has none (Ubuntu composefs, gurnard:pantheon), and the progress bar following the image copy (installer#515; progress read from repart's sd_notify, #518) and the live session's desktop carried to the new account's AccountsService record (brussels:xfce). 6a208cf1 adds the
+# stderr of a failed systemd-repart to fishermand's journal, with repart at
+# debug level: the failed event keeps only the last line, which said nothing
+# on Snapper (installer#547, #5593). It is a commit of the branch
+# fix/repart-stderr-journal (installer#547), stacked on
+# fix/xfs-uuid-luks-sector (installer#517, stacked on installer#495); keep
+# those branches until the work is merged, then move the pin to the merge.
 # Move it with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
@@ -6904,7 +6995,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/installer.git"
-fisherman_ref = "b15c0ec82c5a71d82891b868be255ceb0a7bce07"
+fisherman_ref = "6a208cf10d5f3e220603d3ae35d86cf200a86ec5"
 chunk_bytes = 134217728
 headless = ["base"]
 
