@@ -8,8 +8,8 @@ each row. The digest is the image the probe inputs came from
 (`installer-medium/evidence/images.json`).
 
 - Promoted (nightly): 10
-- Supported, not promoted (dispatch by cell name): 122
-- Unverified (no medium until a change removes the reason): 18
+- Supported, not promoted (dispatch by cell name): 123
+- Unverified (no medium until a change removes the reason): 17
 - No medium (headless flavors): 26
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -125,7 +125,7 @@ each row. The digest is the image the probe inputs came from
 | `stingray:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:xfce answered HTTP 404 |
 | `wolffish:gnome` | gnome | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:gnome answered HTTP 404 |
 | `wolffish:cosmic` | cosmic | org.tunaos.InstallerCosmic | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:cosmic answered HTTP 404 |
-| `wolffish:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404 |
+| `wolffish:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `703e61ae1da6` read 2026-12-10 |
 | `wolffish:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404 |
 | `wolffish:niri` | niri | org.tunaos.InstallerNiri | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:niri answered HTTP 404 |
 | `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `abd4450af137` read 2026-11-25 |
@@ -201,7 +201,7 @@ target is systemd-boot with the tunaOS key.
 | `gurnard` | Ubuntu 24.04 noble | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; no signed package in the archive) |
 | `grouper` | Ubuntu 26.04 resolute | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
 | `stingray` | Ubuntu 26.10 stonking (rolling) | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
-| `wolffish` | Wolfi | - | no | - | unknown: no image of this variant was read | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (unsigned systemd-boot and no shim; sign with the TunaOS key, as guppy and marlin do) |
+| `wolffish` | Wolfi | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (unsigned systemd-boot and no shim; sign with the TunaOS key, as guppy and marlin do) |
 | `marlin` | Arch Linux | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (the systemd package ships an unsigned binary; the official repositories have no signed shim) |
 | `flounder` | Debian 13 trixie | systemd-boot/composefs | yes | CN=Debian Secure Boot Signer 2024 - 20425036 - systemd-boot (issuer CN=Debian Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot-efi-amd64-signed 257.13-1~deb13u1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1) |
 | `flounder-sid` | Debian sid | systemd-boot/composefs | yes | CN=Debian Secure Boot Signer 2024 - 20425036 - systemd-boot (issuer CN=Debian Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot-efi-amd64-signed 262.2-1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1) |
