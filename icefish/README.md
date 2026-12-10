@@ -23,6 +23,8 @@ root of this repository, and the workflow is
 | `ghcr.io/tuna-os/icefish:cosmic` | COSMIC (cosmic-greeter) |
 | `ghcr.io/tuna-os/icefish:niri` | niri (greetd + regreet) |
 | `ghcr.io/tuna-os/icefish:xfce` | XFCE, Wayland session (LightDM) |
+| `ghcr.io/tuna-os/icefish:pantheon` | Pantheon, Wayland session (LightDM + io.elementary.greeter) |
+| `ghcr.io/tuna-os/icefish:tuna` | Tuna Desktop (GDM) |
 
 Images are x86_64 only. Before CI pushes and signs a tag, it installs that
 exact image on a blank disk in a VM and boots it. Then it gets to the desktop
@@ -31,8 +33,19 @@ the machine ID must persist.
 
 **niri:** the session starts in the VM test. But niri does not draw without
 a GPU render node, because it skips software renderers. CI pushes niri only
-after a job on a runner with a render node sees niri draw. The other four
+after a job on a runner with a render node sees niri draw. Four of the other
 desktops are below, from the VM test.
+
+**Pantheon** has the experience of `marlin:pantheon`: the `pantheon-wayland`
+session, LightDM with io.elementary.greeter, and the image's wallpaper in the
+session and on the greeter. The accent is the elementary stylesheet of the
+record's `gnome_accent` (blue is blueberry).
+
+**Tuna** is Tuna Desktop 1.0.0-beta.3, the release that `tunaos.toml` pins
+for the other bases. No distribution packages it for Nix, so
+[`pkgs/tuna-desktop.nix`](pkgs/tuna-desktop.nix) builds it. That file names
+its source (the tunaos-packages recipe and its commit) and what it changes
+for NixOS. Tuna is the only session that GDM offers.
 
 | GNOME | KDE Plasma |
 |---|---|
@@ -127,7 +140,7 @@ Images signed before the move have the identity
 |---|---|
 | [`../flake.nix`](../flake.nix) | The flake. It reads the flavors and the installer pins from [`tunaos.toml`](../tunaos.toml). |
 | `modules/` | The NixOS modules: the TunaOS contract and one module for each desktop. |
-| `pkgs/` | remora, uupd, fishermand, gnome-setup and the installer medium payload. |
+| `pkgs/` | remora, uupd, tuna-desktop, fishermand, gnome-setup and the installer medium payload. |
 | `tests/` | The two VM tests of each flavor. |
 | `patches/` | The patch to nixos-bootc. |
 | `ci/` | The niri GPU job of the workflow. |
@@ -141,5 +154,7 @@ then add the desktop to that record.
 
 The files in this directory are under the MIT license ([`LICENSE`](LICENSE)).
 Built on [nixos-bootc](https://github.com/yeetypete/nixos-bootc) (MIT).
-`vendor/verify-desktop-experience.sh` is a copy of
-[`build_scripts/checks/verify-desktop-experience.sh`](../build_scripts/checks/verify-desktop-experience.sh).
+The image installs the shared contract checker
+[`build_scripts/checks/verify-desktop-experience.sh`](../build_scripts/checks/verify-desktop-experience.sh)
+from the tunaOS tree (`icefish.desktopContract`, set in `flake.nix`). This
+directory does not keep a copy of it.

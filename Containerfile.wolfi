@@ -326,5 +326,12 @@ RUN set -eux; \
     sed -i 's|^command = "cosmic-greeter-start"$|command = "/usr/libexec/tunaos/cosmic-greeter-start"|' "$cfg"; \
     grep -qx 'command = "/usr/libexec/tunaos/cosmic-greeter-start"' "$cfg"; \
     sh -n /usr/libexec/tunaos/cosmic-greeter-start
+# cosmic-panel dlopen()s libwayland-server.so.0 for the Wayland server it embeds
+# for its applets. Without the library it panicked at start with
+# wayland_backend InitError (exit 101, no message: its panic hook logs through
+# tracing), and the desktop had no panel (image-installer run 48323513107).
+RUN set -eux; \
+    grep -aq 'libwayland-server\.so\.0' /usr/bin/cosmic-panel; \
+    test -e /usr/lib/libwayland-server.so.0
 FROM desktop AS tuna
 FROM desktop AS xfce
