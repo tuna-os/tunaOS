@@ -758,7 +758,16 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 		echo "       section, or a manifests/desktops/${_TD_DESKTOP}-arch.yaml." >&2
 		exit 1
 	fi
-	pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
+	# The sync db baked into the base image can be older than the mirror: Arch
+	# Linux ARM drops superseded packages, so the download 404s (tunaOS#5369,
+	# webkitgtk-6.0-2.54.3-1-aarch64). Retrying the same transaction cannot
+	# help, so on failure refresh the db and upgrade (never a bare -Sy, which
+	# is a partial upgrade) and try again.
+	if ! pacman -S --noconfirm --needed "${_TD_PKGS[@]}"; then
+		echo "WARNING: pacman install failed; refreshing sync db and retrying" >&2
+		pacman -Syyu --noconfirm
+		pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
+	fi
 
 	# Enable display manager
 	_TD_DM=$($YQ -r '.display_manager' "${_TD_MANIFEST}")
