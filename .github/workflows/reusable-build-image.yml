@@ -634,12 +634,14 @@ jobs:
           # runs against local layers rather than pulling anything back.
           # Every TunaOS base is covered: rpm (yellowfin/bonito/skipjack/
           # albacore/sailfin), dpkg (flounder/grouper), pacman (marlin),
-          # portage (guppy).
+          # portage (guppy), apk (wolffish). apk prints name-version-rN; the loop
+          # splits it with shell expansion, because the image ships no sed.
           sudo podman run --rm --entrypoint sh "$REF" -c '
             if   command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
             elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "${Package}\t${Version}\n"
             elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
             elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
+            elif command -v apk        >/dev/null 2>&1; then apk info -v | while read -r p; do r=${p##*-}; q=${p%-*}; printf "%s\t%s-%s\n" "${q%-*}" "${q##*-}" "$r"; done
             else echo "UNKNOWN-PACKAGE-MANAGER" >&2; exit 1
             fi' | LC_ALL=C sort -u > "$OUT"
 
