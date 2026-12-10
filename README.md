@@ -115,7 +115,7 @@ The configured matrix now has 163 image cells. Sixteen of them are Tuna Desktop 
 
 Five cells are `stingray` (`base`, `gnome`, `kde`, `xfce`, `tuna`), the dispatch-only variant for Ubuntu interim releases. The former `marlin:roost` tags get no more updates; existing installs must follow the [explicit switch and recovery procedure](experiences/tuna/README.md#switch-an-existing-roost-install). The status snapshot below is from before those additions and does not prove image publication or a successful boot.
 
-`guppy:tuna` pins the signed native package, which starts only GDM. Promotion stays on hold. The published image must first pass qualification.
+`guppy:tuna` pins the signed native package, which starts only GDM. Its promotion hold ended on 2026-12-10. Three builds in a row passed the Desktop contract and a Gate GDM login on the signed candidate image.
 
 <!-- build-status:start -->
 
