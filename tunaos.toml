@@ -408,6 +408,8 @@ offline_flavors = ["xfce", "xfce-hwe", "xfce-nvidia"]
 # the `xfce-linux` image name as an alias of `brussels`.
 [[sibling_images]]
 id = "tromso"
+# The brand is Tromsø; the id stays ASCII for the repository, image and hostname.
+name = "Tromsø"
 emoji = "🏔️"
 description = "Tromsø: KDE Plasma 6 on freedesktop-sdk (BuildStream)"
 image = "ghcr.io/tuna-os/tromso"
@@ -415,6 +417,10 @@ repo = "tuna-os/tromso"
 workflow = "build-tromso-multirunner.yml"
 installer_tag = "latest"
 desktops = ["KDE"]
+# The brand the image renders (tuna-os/tromso scripts/render-branding.sh runs
+# scripts/branding/render-sibling-branding.py on this record). The splash is
+# KDE Linux's breeze-bgrt, which the image builds from KDE Linux's sources.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "KDE Linux", homage = "the TunaOS blue", plymouth = "breeze-bgrt" }
 mark = "https://tunaos.org/img/buildstream/tromso/tromso-logo.svg"
 availability = "Alpha · GHCR OCI reference"
 
@@ -429,6 +435,9 @@ repo = "tuna-os/brussels"
 workflow = "build-multirunner.yml"
 installer_tag = "latest"
 desktops = ["XFCE"]
+# Rendered by scripts/branding/render-sibling-branding.py, as for tromso. The
+# splash is plymouth's own bgrt theme from the GNOME OS parent image.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue", plymouth = "bgrt" }
 mark = "https://tunaos.org/img/buildstream/brussels/brussels-logo.svg"
 availability = "Alpha · GHCR OCI reference"
 
@@ -442,6 +451,7 @@ workflow = "build-ohio.yml"
 branch = "testing"
 installer_tag = "latest"
 desktops = ["Tuna"]
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue", plymouth = "bgrt" }
 mark = "https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png"
 availability = "Alpha · GHCR OCI reference"
 
@@ -452,6 +462,8 @@ description = "Athens: Pantheon on GNOME OS OCI runtime (BuildStream; experiment
 target = "oci/athens.bst"
 repo = "tuna-os/athens"
 desktops = ["Pantheon"]
+# Athens ships no splash yet; it takes [defaults.branding] plymouth.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue" }
 mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"
 availability = "Experimental · local-only; no public image"
 
