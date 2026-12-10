@@ -118,11 +118,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    # A workflow_run event counts only from this repository's own sweeps.
-    if: >-
-      github.event_name != 'pull_request' &&
-      (github.event_name != 'workflow_run' ||
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # gen-matrix-status.py's Desktop Contract Sweep section (tunaOS#858) reads
     # desktop-contract-sweep.yml's `desktop-contract-baseline` artifact via
@@ -134,6 +130,20 @@ jobs:
       pull-requests: write
       actions: read
     steps:
+      # A workflow_run event counts only from this repository's own sweeps. A
+      # fork's `main` also matches `branches: [main]`. This is a step, not a
+      # job `if`, so the job guard stays the plain pull_request exclusion that
+      # tests/test_fork_safe_workflows.py recognises.
+      - name: Require this repository's own sweep
+        if: github.event_name == 'workflow_run'
+        env:
+          SWEEP_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          if [ "$SWEEP_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::sweep ran in $SWEEP_REPO, not $GITHUB_REPOSITORY"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7.0.1
         with:
           # No token stays in .git/config. The steps between this checkout

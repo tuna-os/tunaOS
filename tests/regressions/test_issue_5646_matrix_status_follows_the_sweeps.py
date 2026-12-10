@@ -49,12 +49,17 @@ def test_a_finished_sweep_regenerates_the_board():
 
 
 def test_the_workflow_run_event_reaches_the_publish_job_only_from_this_repo():
-    job_if = " ".join(str(_load("matrix-status.yml")["jobs"]["publish"]["if"]).split())
-    assert "github.event_name != 'pull_request'" in job_if
+    publish = _load("matrix-status.yml")["jobs"]["publish"]
+    # The job guard stays the plain exclusion tests/test_fork_safe_workflows.py
+    # recognises; the repository check is the first step.
+    assert publish["if"] == "github.event_name != 'pull_request'"
+    first = publish["steps"][0]
+    assert first["if"] == "github.event_name == 'workflow_run'"
     assert (
-        "github.event.workflow_run.head_repository.full_name == github.repository"
-        in job_if
+        "github.event.workflow_run.head_repository.full_name"
+        in first["env"]["SWEEP_REPO"]
     )
+    assert "exit 1" in first["run"]
 
 
 def test_the_cron_backstop_stays():
