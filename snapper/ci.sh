@@ -124,9 +124,13 @@ desktop_specs() {
 		gnome_specs
 		LOCAL_SNAPS=(niri-desktop-session)
 		SESSION="niri-desktop-session niri"
-		# waybar, which niri's default configuration starts: the compositor's
-		# own command line also appears in that of dbus-run-session, its parent.
-		SESSION_PROCESS=waybar
+		# The compositor itself. niri skips software EGL renderers, so on a
+		# runner without a GPU it runs with no output and starts no bar (run
+		# 48401106450: "failed to initialize renderer ... software EGL
+		# renderers are skipped"); the gate proves the session, not the
+		# display, as Icefish's hosted niri job does. `[^-]` keeps out the
+		# parent's command line, "dbus-run-session ... -- niri --session".
+		SESSION_PROCESS='[^-] niri --session'
 		;;
 	tuna)
 		gnome_specs

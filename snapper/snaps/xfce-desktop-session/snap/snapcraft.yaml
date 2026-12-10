@@ -98,6 +98,14 @@ layout:
     bind-file: $SNAP/usr/bin/xkbcomp
   /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/xfce4:
     bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/xfce4
+  # gdk-pixbuf 2.44 loads images through glycin, whose loader configuration
+  # names /usr/libexec/glycin-loaders/2+/<loader>. Without the loaders GTK 3
+  # found no icon at all and the panel ended (run 48401106450: "Could not
+  # load a pixbuf from icon theme. This may indicate that pixbuf loaders or
+  # the mime database could not be found."). glycin-image-rs (PNG, JPEG,
+  # GIF) needs only libc, libm and libgcc_s, which the base has.
+  /usr/libexec/glycin-loaders:
+    bind: $SNAP/usr/libexec/glycin-loaders
 
 apps:
   xfce-desktop-session:
@@ -143,6 +151,7 @@ parts:
     plugin: nil
     build-packages:
       - libglib2.0-bin
+      - shared-mime-info
     stage-packages:
       # The session, from the archive
       - labwc
@@ -178,9 +187,14 @@ parts:
       - fontconfig-config
       - librsvg2-common
       - libgdk-pixbuf2.0-bin
+      - glycin-loaders
+      - bubblewrap
       - shared-mime-info
       - libglib2.0-bin
       - xdg-user-dirs
     override-prime: |
       craftctl default
       glib-compile-schemas usr/share/glib-2.0/schemas
+      # The MIME database that glycin and GIO read (the package's postinst,
+      # which builds it, does not run for stage-packages).
+      update-mime-database usr/share/mime
