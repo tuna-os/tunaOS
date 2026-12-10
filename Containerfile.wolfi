@@ -258,7 +258,10 @@ RUN bootc container lint
 # from the wolfi-packages repository, so it is added (with its key) for the
 # install and removed afterwards, as in the base stage. yq is Wolfi's own:
 # install-desktop.sh would otherwise download one. 40-services.sh runs again
-# for the units the desktop packages ship.
+# for the units the desktop packages ship. apk-one-build-per-origin.sh keeps
+# each origin wolfi-packages overrides on one build: Wolfi's newer mesa-egl
+# beside the override's libgallium left cosmic-comp without EGL (image-installer
+# run 48550725203).
 FROM base-no-de AS desktop
 ARG DESKTOP_FLAVOR
 RUN --mount=type=tmpfs,dst=/tmp \
@@ -270,6 +273,7 @@ RUN --mount=type=tmpfs,dst=/tmp \
     echo /run/wolfi-packages >> /etc/apk/repositories; \
     apk add --no-cache yq; \
     /run/context/build_scripts/desktop/install-desktop.sh "${DESKTOP_FLAVOR}"; \
+    /run/context/build_scripts/desktop/apk-one-build-per-origin.sh /run/wolfi-packages; \
     cp /tmp/apk-repositories /etc/apk/repositories; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub
 # greetd runs the greeter as the account its config names: it must exist and be
