@@ -152,3 +152,17 @@ def test_cosmic_on_hummingbird_starts_cosmic_greeter_not_agreety():
     greetd with cosmic-greeter.toml (run 46789827684)."""
     section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
     assert section.get("display_manager") == "cosmic-greeter"
+
+
+def test_the_codec_operation_takes_libjxl_from_utah_only():
+    """utah's libavcodec-free needs libjxl.so.0.12; tunaos-hummingbird carries
+    libjxl 0.11.2 at a better priority, so dnf cannot install both and the
+    transaction fails (canary hummingbird:cosmic, run 48308605421)."""
+    import json
+    import fnmatch
+    operations = json.loads((ROOT / "scripts/lib/desktop_operations.json").read_text())["before"]
+    section = CONFIG["desktops"]["cosmic"]["packages"]["hummingbird"]
+    command = " ".join(operations[name] for name in section["before_install"])
+    excluded = re.search(r"--setopt=tunaos-hummingbird\.excludepkgs='([^']+)'", command)
+    assert excluded
+    assert any(fnmatch.fnmatch("libjxl", p) for p in excluded.group(1).split(","))
