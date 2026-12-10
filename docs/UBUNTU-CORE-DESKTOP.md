@@ -368,6 +368,26 @@ All facts come from the repositories at the commit above.
 | Source repositories | `canonical/*` | `chris-bainbridge/*` forks of KDE Neon Core |
 | Build | each repository builds its snap in CI and updates a rolling `desktop-26-latest` release; the image workflow downloads them | the same |
 
+### Session snaps built in our CI (#5626)
+
+Snapper does not download the GNOME and KDE session snaps. `snapper/ci.sh
+snaps` builds each from its upstream recipe at a pinned commit, unchanged.
+That recipe builds with snapcraft from the edge channel, in LXD, the way
+upstream CI does. LXD keeps the runner's deb822 sources and KDE's
+`priority: always` neon archive away from the runner; `--destructive-mode`
+would not. `fetch` then uses the built snap, and `facts.txt` records
+`in-house build used: <snap>`.
+
+| Snap | Source | Pin | Build |
+| :--- | :--- | :--- | :--- |
+| `ubuntu-desktop-session` | `canonical/ubuntu-desktop-session-snap` | `857278d94aa8611094faa54cb55dee5ff1ce52b6` | `snapcraft pack` |
+| `plasma-desktop-session` | `chris-bainbridge/plasma-desktop-session` | `77fab63f9f4684fcab6ccb73225dabf96700b2fb` | `build-github.sh` |
+
+The pins live in `snapper/snaps/<name>/upstream.env`. To move one, change
+`COMMIT` there. The build needs no Snap Store account: it seeds the snaps
+unasserted, like every other Snapper snap. Not yet run: the first `gate
+(gnome)` and `gate (kde)` run on this change is the test.
+
 How the tools choose a desktop:
 
 - `build-snaps.sh` reads a table with one row per component: name, repository,
