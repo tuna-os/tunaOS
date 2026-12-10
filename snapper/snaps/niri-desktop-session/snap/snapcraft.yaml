@@ -1,0 +1,201 @@
+# niri-desktop-session: the Niri session of Snapper (issue #5428), built in
+# CI by snapper/ci.sh `snaps` and seeded into the image as a local snap. It
+# is never uploaded to the Snap Store.
+#
+# Sources
+# - Shape: canonical/ubuntu-desktop-session-snap, branch desktop/26 at
+#   857278d, as for xfce-desktop-session: one session app that the base's
+#   core-desktop-session-wrapper.sh starts, base core26, a launcher script.
+# - Payload: niri 26.04 (github.com/YaLTeR/niri, tag v26.04, commit
+#   6a0a862b8089accd72a4b7298817c8d76cc26b7b), built with cargo. The
+#   Debian packaging (salsa.debian.org/rust-team/niri, master at
+#   ed31fef293, upstream 26.04) builds the same release; Ubuntu 26.04 does
+#   not ship niri. The build libraries below are the system libraries of
+#   niri's README and of that packaging's Build-Depends. The bar, launcher,
+#   terminal, wallpaper and notification tools come from the Ubuntu 26.04
+#   archive (waybar 0.15.0-1, fuzzel 1.12.0+ds-1build1, foot 1.25.0-1,
+#   swaybg 1.2.1-1build1, mako-notifier 1.10.0-1build1).
+#
+# Changes, and why
+# - Cargo resolves crates from crates.io with --locked (upstream's
+#   Cargo.lock), not Debian's librust-*-dev packages: Ubuntu 26.04 does
+#   not ship the full set.
+# - run-session.sh runs `niri --session` itself, not niri-session: that
+#   script starts niri.service in the host user manager, outside the snap.
+# - The default configuration binds foot, not alacritty (not in the
+#   archive for core26 builds of this snap).
+# - confinement: devmode, as for xfce-desktop-session.
+name: niri-desktop-session
+version: "26.04"
+summary: Niri session for Snapper (Ubuntu Core Desktop snaps as a bootc image)
+description: |
+  The niri scrollable-tiling Wayland compositor as one session snap, with
+  waybar, fuzzel, foot and mako, for the Snapper image. The display
+  manager starts it through the base's core-desktop-session-wrapper.sh.
+grade: devel
+confinement: devmode
+base: core26
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+
+package-repositories:
+  # The Ubuntu 26.04 archive itself, by name: in --destructive-mode
+  # snapcraft fetches stage-packages only from repositories it knows, not
+  # from the runner's deb822 sources (run 48212053295: "Stage package not
+  # found" for labwc, and for dbus-bin, which is in main).
+  - type: apt
+    url: http://archive.ubuntu.com/ubuntu
+    suites: [resolute, resolute-updates, resolute-security]
+    components: [main, universe]
+    key-id: F6ECB3762474EDA9D21B7022871920D1991BC93C
+    key-server: hkp://keyserver.ubuntu.com:80
+
+environment:
+  HOME: $SNAP_REAL_HOME
+  XDG_CACHE_HOME: $SNAP_USER_COMMON/.cache
+  XDG_CONFIG_HOME: $SNAP_USER_COMMON/.config
+  XDG_DATA_HOME: $SNAP_USER_COMMON/.local/share
+  XDG_STATE_HOME: $SNAP_USER_COMMON/.local/state
+  PATH: "$SNAP/usr/bin:$SNAP/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  LD_LIBRARY_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pipewire-0.3:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/lib"
+  XDG_DATA_DIRS: "$SNAP/usr/share:/usr/share"
+  XDG_CONFIG_DIRS: "$SNAP/etc/xdg"
+  GSETTINGS_SCHEMA_DIR: "$SNAP/usr/share/glib-2.0/schemas"
+  LIBGL_DRIVERS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri"
+  GBM_BACKENDS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gbm"
+  __EGL_VENDOR_LIBRARY_DIRS: "$SNAP/usr/share/glvnd/egl_vendor.d"
+  XKB_CONFIG_ROOT: "$SNAP/usr/share/xkeyboard-config-2"
+  XCURSOR_PATH: "$SNAP/usr/share/icons:$SNAP/usr/share/pixmaps"
+  LIBINPUT_QUIRKS_DIR: "$SNAP/usr/share/libinput"
+  # The seat comes from logind (GDM opened the session).
+  LIBSEAT_BACKEND: logind
+
+layout:
+  /usr/share/fonts:
+    bind: $SNAP/usr/share/fonts
+  /etc/fonts:
+    bind: $SNAP/etc/fonts
+  /usr/share/X11/xkb:
+    # xkb-data ships /usr/share/X11/xkb as a symbolic link, which is no
+    # bind source (snap pack, run 48213190637); bind the real directory.
+    bind: $SNAP/usr/share/xkeyboard-config-2
+  # waybar is GTK 3: its icons load through glycin, as in
+  # xfce-desktop-session (run 48401106450).
+  /usr/libexec/glycin-loaders:
+    bind: $SNAP/usr/libexec/glycin-loaders
+
+apps:
+  niri-desktop-session:
+    command: usr/libexec/niri-desktop-session/run-session.sh
+    plugs:
+      - desktop
+      - desktop-legacy
+      - opengl
+      - hardware-observe
+      - login-session-control
+      - network
+      - home
+      - audio-playback
+    slots:
+      - wayland
+
+parts:
+  # dbus-daemon links libdbus's private API, which is tied to one libdbus
+  # version. snapcraft leaves out libdbus-1-3 because the core26 base has
+  # it, and the base's copy is older than the staged daemon (run
+  # 48367285421: "dbus-daemon: undefined symbol:
+  # _dbus_message_get_reply_serial_if_reply, version
+  # LIBDBUS_PRIVATE_1.16.2"). This part ships the matching libdbus; the
+  # snap's LD_LIBRARY_PATH puts it before the base's.
+  libdbus:
+    plugin: nil
+    override-build: |
+      cd "$CRAFT_PART_BUILD"
+      rm -f libdbus-1-3_*.deb
+      apt-get download libdbus-1-3
+      dpkg-deb -x libdbus-1-3_*.deb "$CRAFT_PART_INSTALL"
+      rm -rf "$CRAFT_PART_INSTALL/usr/share"
+
+  launcher:
+    plugin: dump
+    source: scripts/
+    organize:
+      run-session.sh: usr/libexec/niri-desktop-session/run-session.sh
+      session.conf: usr/share/niri-desktop-session/session.conf
+
+  niri:
+    plugin: rust
+    source: https://github.com/YaLTeR/niri.git
+    source-commit: 6a0a862b8089accd72a4b7298817c8d76cc26b7b
+
+    # The archive's toolchain (rustc 1.93; niri needs 1.85), not rustup.
+    rust-channel: none
+    build-environment:
+      - NIRI_BUILD_VERSION_STRING: "26.04"
+    build-packages:
+      - rustc
+      - cargo
+      - gcc
+      - clang
+      - pkg-config
+      - libudev-dev
+      - libgbm-dev
+      - libxkbcommon-dev
+      - libegl1-mesa-dev
+      - libwayland-dev
+      - libinput-dev
+      - libdbus-1-dev
+      - libsystemd-dev
+      - libseat-dev
+      - libpipewire-0.3-dev
+      - libpango1.0-dev
+      - libdisplay-info-dev
+    stage-packages:
+      - libgbm1
+      - libxkbcommon0
+      - libegl1
+      - libegl-mesa0
+      - libgles2
+      - libgl1-mesa-dri
+      - libwayland-server0
+      - libinput10
+      - libinput-bin
+      - libseat1
+      - libpipewire-0.3-0t64
+      - libpango-1.0-0
+      - libpangocairo-1.0-0
+      - libdisplay-info3
+      - xkb-data
+    override-build: |
+      craftctl default
+      install -D -m 0644 resources/default-config.kdl \
+        "$CRAFT_PART_INSTALL/usr/share/niri/default-config.kdl"
+
+  tools:
+    plugin: nil
+    build-packages:
+      - libglib2.0-bin
+      - shared-mime-info
+    override-prime: |
+      craftctl default
+      if [ -d usr/share/glib-2.0/schemas ]; then
+        glib-compile-schemas usr/share/glib-2.0/schemas
+      fi
+      update-mime-database usr/share/mime
+    stage-packages:
+      - glycin-loaders
+      - bubblewrap
+      - shared-mime-info
+      - waybar
+      - fuzzel
+      - foot
+      - swaybg
+      - mako-notifier
+      - dbus-bin
+      - dbus-daemon
+      - fonts-dejavu-core
+      - fontconfig-config
+      - adwaita-icon-theme
+      - hicolor-icon-theme
