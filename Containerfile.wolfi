@@ -310,6 +310,10 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # run, so the built image is where it is checked (tunaOS#5355).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/checks/verify-sddm-greeter-account.sh
+# KWin's session unit starts it with --xwayland; a kwin built without X11
+# support rejects the option and the Plasma session ends (tunaOS#5355).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/checks/verify-kwin-xwayland.sh
 # remora: the runtime desktop contract fails without it (reason=remora_not_found,
 # wolffish:gnome boot). This base runs no 26-packages-post.sh, which installs it
 # on the dnf variants; Containerfile.arch calls install-remora.sh for the same reason.
