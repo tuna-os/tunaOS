@@ -69,14 +69,15 @@ images:
   # wolffish's boot stack and desktop packages (Wolfi apk repository) from
   # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
   # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
-  # wolfi-publish.yml run 48720828700, which published wolfi-recipes run
-  # 48713532204 (tunaos-packages 211832c8: dms sets DMS_SHELL_DIR, #1229) and
-  # cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
-  # what makes its key trusted (tunaOS#5346). x86_64 only.
+  # wolfi-publish.yml run 48775101071, which published wolfi-recipes run
+  # 48740234972 (tunaos-packages 0115343: the KDE stack, Qt 6.12.1, KF6 6.32,
+  # Plasma 6.8.4, SDDM 0.21 and Gear 26.08.3, #1222) and cosign-signed the
+  # digest. Containerfile.wolfi mounts it; the digest is what makes its key
+  # trusted (tunaOS#5346). x86_64 only.
   - name: wolfi-packages
     image: ghcr.io/tuna-os/tunaos-packages
     tag: wolfi-x86_64
-    digest: sha256:7ffe5bc80cd633a5152570b366c011b5d12be835ff02dd1541899dd8a823a88d
+    digest: sha256:1c37e1de35577021053a0b90913134515c2ca07c838b2e918e685b185735673f
 
 # Package ceilings carried until their upstream regressions are fixed.
 packages:

@@ -9,7 +9,7 @@ each row. The digest is the image the probe inputs came from
 
 - Promoted (nightly): 10
 - Supported, not promoted (dispatch by cell name): 122
-- Unverified (no medium until a change removes the reason): 18
+- Unverified (no medium until a change removes the reason): 19
 - No medium (headless flavors): 26
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -128,6 +128,7 @@ each row. The digest is the image the probe inputs came from
 | `wolffish:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404 |
 | `wolffish:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404 |
 | `wolffish:niri` | niri | org.tunaos.InstallerNiri | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:niri answered HTTP 404 |
+| `wolffish:kde` | kde | org.tunaos.InstallerKde | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:kde answered HTTP 404 |
 | `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `abd4450af137` read 2026-11-25 |
 | `marlin:gnome-x13s` | gnome | gnome-setup | - | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `marlin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `92158c46358b` read 2026-11-25 |
