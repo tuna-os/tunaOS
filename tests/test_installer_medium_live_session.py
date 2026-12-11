@@ -476,3 +476,37 @@ def test_the_focus_service_runs_on_live_boots_and_the_image_enables_it():
     containerfile = (ROOT / "installer-medium/Containerfile.live").read_text()
     assert "/usr/libexec/medium-live-session-focus" in containerfile
     assert "medium-live-session-focus.service" in containerfile[containerfile.index("systemctl enable"):]
+
+
+KMSCON_START = "# No kmscon on the VTs of the live session."
+
+
+def run_kmscon_block(tmp_path, has_unit):
+    """Run the kmscon block of medium-live-setup with a recording systemctl."""
+    import subprocess
+
+    text = (ROOT / "installer-medium/live/usr/libexec/medium-live-setup").read_text()
+    start = text.index(KMSCON_START)
+    block = text[start:text.index("\nfi\n", start) + 4]
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    calls = tmp_path / "calls"
+    (stubs / "systemctl").write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >>"{calls}"\n'
+        f'[ "$1" != cat ] || exit {0 if has_unit else 1}\n'
+    )
+    (stubs / "systemctl").chmod(0o755)
+    subprocess.run(["bash", "-euo", "pipefail", "-c", block], check=True,
+                   env={"PATH": f"{stubs}:/usr/bin:/bin"})
+    return calls.read_text().splitlines()
+
+
+def test_the_live_boot_masks_kmscon_for_this_boot_only(tmp_path):
+    calls = run_kmscon_block(tmp_path, has_unit=True)
+    assert "mask --runtime kmsconvt@.service" in calls
+
+
+def test_an_image_without_kmscon_masks_nothing(tmp_path):
+    calls = run_kmscon_block(tmp_path, has_unit=False)
+    assert not [c for c in calls if c.startswith("mask")]

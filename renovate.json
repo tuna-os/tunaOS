@@ -10,7 +10,6 @@
   "automergeType": "pr",
   "automergeStrategy": "squash",
   "rebaseWhen": "conflicted",
-  "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
   "vulnerabilityAlerts": {
     "schedule": [

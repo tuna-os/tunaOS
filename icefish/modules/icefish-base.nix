@@ -47,13 +47,23 @@ let
     install -Dm0644 ${brand.assets.logo} $out/share/pixmaps/${brand.projectId}.svg
     install -Dm0644 ${brand.assets.logo} $out/share/icons/hicolor/scalable/apps/${brand.projectId}.svg
   '';
-  wallpaperUri = "file://${brandAssets}/share/backgrounds/${brand.projectId}/${brand.id}.jpg";
+  wallpaperUri = "file://${cfg.wallpaper}";
 in
 {
   options.icefish.flavor = lib.mkOption {
     type = lib.types.str;
     default = "base";
     description = "Flavor this system is built as (base, gnome, kde, ...).";
+  };
+
+  # The installed wallpaper, for the desktop modules that set it themselves
+  # (GNOME takes it from the overrides below; Pantheon from
+  # desktops/pantheon.nix).
+  options.icefish.wallpaper = lib.mkOption {
+    type = lib.types.str;
+    readOnly = true;
+    default = "${brandAssets}/share/backgrounds/${brand.projectId}/${brand.id}.jpg";
+    description = "Store path of the brand's wallpaper (tunaos.toml, flake.nix brandOf).";
   };
 
   options.icefish.brand = lib.mkOption {
@@ -63,6 +73,18 @@ in
       image, project name, id, URLs and usage-report endpoint, the image
       reference, accent colours, the plymouth theme, and the asset paths
       (plymouthTheme, wallpaper, logo, identityEnv).
+    '';
+  };
+
+  options.icefish.desktopContract = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = ''
+      The shared runtime contract checker
+      (build_scripts/checks/verify-desktop-experience.sh), installed as
+      /etc/<projectId>/verify-desktop-experience. flake.nix sets it from the
+      source tree, so this image runs the same checker as every other base.
+      Null installs none.
     '';
   };
 
@@ -361,9 +383,11 @@ in
     '';
 
     # The shared tunaOS runtime contract, shipped unchanged so each desktop's
-    # test measures how much of it holds on a non-FHS base.
-    environment.etc."${brand.projectId}/verify-desktop-experience".source =
-      ../vendor/verify-desktop-experience.sh;
+    # test measures how much of it holds on a non-FHS base. It is the file in
+    # build_scripts/checks, not a copy: a copy kept the checker from before
+    # its non-FHS path resolution (tunaOS#5242).
+    environment.etc."${brand.projectId}/verify-desktop-experience" =
+      lib.mkIf (cfg.desktopContract != null) { source = cfg.desktopContract; };
 
     system.stateVersion = "26.05";
   };

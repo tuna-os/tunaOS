@@ -121,7 +121,10 @@ fetch() {
 # Package names in list <file>. Comment lines are skipped: an image with no
 # package database publishes a "# NO PACKAGE DATABASE IN IMAGE" marker in
 # place of its list (reusable-build-image.yml), which names no package.
-names() { grep -v '^#' "$1" | cut -f1 | LC_ALL=C sort -u; }
+# A marker-only list names nothing: grep then exits 1, which pipefail and
+# set -e turned into a silent exit of the whole --audit at gurnard:base
+# (Package Parity runs 47930091284 and 48157818291, tunaOS#5573).
+names() { { grep -v '^#' "$1" || true; } | cut -f1 | LC_ALL=C sort -u; }
 
 # The audit's verdict for a desktop that adds <delta> packages over its base.
 parity_verdict() {
@@ -207,6 +210,14 @@ if [[ "${1:-}" == "--audit" ]]; then
 		}
 		nb=$(names "$b" | wc -l)
 		nd=$(names "$d" | wc -l)
+		# A marker-only list (tunaos-packages#135) is no measurement: a zero
+		# base would call any desktop ok, a zero desktop would call it BROKEN.
+		if ((nb == 0 || nd == 0)); then
+			side=$([[ $nb -eq 0 ]] && echo base || echo "$de")
+			printf '%-12s   (%s publishes no package list)\n' "$v" "$side"
+			emit_json "$v:$de" "unmeasured: $side publishes no package list" 0
+			continue
+		fi
 		delta=$((nd - nb))
 		verdict="$(parity_verdict "$delta")"
 		printf '%-12s %8d %8d %+9d   %s\n' "$v" "$nb" "$nd" "$delta" "$verdict"

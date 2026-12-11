@@ -635,9 +635,15 @@ jobs:
           # Every TunaOS base is covered: rpm (yellowfin/bonito/skipjack/
           # albacore/sailfin), dpkg (flounder/grouper), pacman (marlin),
           # portage (guppy).
+          #
+          # The dpkg format is `\${Package}`, escaped: the script below runs
+          # under the image's `sh`, which expands `"${Package}"` to empty
+          # inside double quotes. Unescaped, dpkg-query printed one tab per
+          # package, `sort -u` left 1 line, and every apt image published
+          # the marker below although its DB was present (tunaOS#5643).
           sudo podman run --rm --entrypoint sh "$REF" -c '
             if   command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
-            elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "${Package}\t${Version}\n"
+            elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "\${Package}\t\${Version}\n"
             elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
             elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
             else echo "UNKNOWN-PACKAGE-MANAGER" >&2; exit 1
@@ -646,13 +652,11 @@ jobs:
           # An empty manifest is worse than none: it reads as "this edition has
           # no packages" and would make a parity diff show everything missing.
           #
-          # It is a real state, not a hypothetical. flounder (Debian) and guppy
-          # (Gentoo) ship *no package database*: /var/lib/dpkg and /var/db/pkg
-          # are both empty and there is no dpkg `status` file anywhere in the
-          # image. Those DBs live under /var, which bootc images empty — rpm
-          # escapes it only because its DB moved to /usr/lib/sysimage/rpm, and
-          # pacman's happens to survive. So those systems cannot enumerate
-          # their own packages either (tuna-os/tunaos-packages#135).
+          # A bootc /var wipe takes any package DB kept under /var
+          # (tuna-os/tunaos-packages#135). The apt bases relocate theirs to
+          # /usr/lib/sysimage/dpkg (Containerfile.debian, bootc/mount-system.sh)
+          # and link /var/lib/dpkg to it, so a marker from an apt image now
+          # means a broken query, not a missing DB (tunaOS#5643).
           COUNT=$(wc -l < "$OUT")
           if [ "$COUNT" -lt 20 ]; then
             echo "::warning::${REF} reported only ${COUNT} packages — the package database is likely absent (see tunaos-packages#135). Publishing a marker instead of an empty manifest."
@@ -1981,6 +1985,12 @@ jobs:
             sudo podman pull "${TEST_IMAGE}"
           fi
 
+      # Root's skopeo, as in Promote. The login step's `sudo podman login`
+      # leaves /run/user/1001/containers/auth.json unreadable by the runner
+      # user, and a user-level `skopeo login` then fails with "permission
+      # denied". This step hid that failure on every build until
+      # tunaOS#5642 (run 48073096053, job 147546403367): the tested-digest
+      # step was skipped, and the matrix never scored a cell from this job.
       - name: Resolve tested platform digest
         id: tested
         if: ${{ steps.pull.outputs.ref != '' }}
@@ -1989,12 +1999,16 @@ jobs:
           REF: ${{ steps.pull.outputs.ref }}
           INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SKOPEO: sudo skopeo
         run: |
           set -euo pipefail
           if [[ "${IMAGE_REGISTRY}" == ghcr.io/* ]]; then
-            echo "${GITHUB_TOKEN}" | skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+            echo "${GITHUB_TOKEN}" | sudo skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           fi
-          spec="$(scripts/registry-platform-digests.sh "${REF}" "${INDEX_DIGEST}" amd64)"
+          if ! spec="$(scripts/registry-platform-digests.sh "${REF}" "${INDEX_DIGEST}" amd64)"; then
+            echo "::warning::no tested digest for ${REF}; docs/MATRIX-STATUS.md cannot score this cell from this job"
+            exit 1
+          fi
           echo "spec=${spec}" >> "$GITHUB_OUTPUT"
 
       # The step NAME is the record gen-matrix-status.py reads from the jobs

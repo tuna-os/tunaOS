@@ -39,7 +39,7 @@ images:
   - name: utah-packages
     image: ghcr.io/projectbluefin/utah-packages
     tag: latest
-    digest: sha256:6ca30dba339b168a3529fb54f0011f103e9623c8645c1c213459fa676200e873
+    digest: sha256:acbaed3cc6176c9e451e1f648d167bb1898b36860c14b496899746f14ea5ae07
 
   # tunaOS' own GNOME 50 for EL10, from the gnome50-el10-x86_64 build chain in
   # tuna-os/tunaos-packages: a createrepo_c repository shipped as an OCI image
@@ -69,14 +69,14 @@ images:
   # wolffish's boot stack and desktop packages (Wolfi apk repository) from
   # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
   # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by
-  # wolfi-publish.yml run 48180532120, which published wolfi-recipes run
-  # 48140787870 (tunaos-packages cb1a00ac: greetd makes its greeter account at
-  # install, #1203, and the Qt fixes of #1198) and cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
+  # wolfi-publish.yml run 48720828700, which published wolfi-recipes run
+  # 48713532204 (tunaos-packages 211832c8: dms sets DMS_SHELL_DIR, #1229) and
+  # cosign-signed the digest. Containerfile.wolfi mounts it; the digest is
   # what makes its key trusted (tunaOS#5346). x86_64 only.
   - name: wolfi-packages
     image: ghcr.io/tuna-os/tunaos-packages
     tag: wolfi-x86_64
-    digest: sha256:2eb167903e0f6a8c1a9ceb34a44a0697e480f84b6d3c8d8dc7b03dac6d347763
+    digest: sha256:7ffe5bc80cd633a5152570b366c011b5d12be835ff02dd1541899dd8a823a88d
 
 # Package ceilings carried until their upstream regressions are fixed.
 packages:
@@ -132,16 +132,16 @@ downloads:
   bootc_installer_sha256:
     x86_64: "ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b"
     aarch64: "e5e4d7f8d30f0b660fb3b1b82b1b9ede0ac8566edc523ebef96419064e91d7e3"
-  # The KDE, Niri, COSMIC and XFCE live ISOs install their installer Flatpak
-  # from the tuna-os OCI remote, whose index names one image digest per tag and
-  # architecture (tunaOS#4754). The remote has no GPG key, so live-iso/common/
-  # src/verify-installer-image-digest.sh compares the digest the index serves
-  # with these reviewed pins and fails the ISO build on a difference (the
-  # dev/E2E exception, .enable-sshd, still builds). The images are
-  # ghcr.io/tuna-os/bootc-installer:<desktop>; the values are the per-arch
-  # manifest digests from https://tunaos.org/flatpak/index/static?tag=latest,
-  # not the multi-arch index digest, so Renovate cannot bump them: update them
-  # by hand with the installer release that should ship.
+  # The KDE, Niri, COSMIC and XFCE live ISOs build their installer Flatpak in
+  # from the OCI image tuna-os/installer publishes to
+  # ghcr.io/tuna-os/bootc-installer:<desktop>-<arch>. live-iso/common/src/
+  # fetch-installer-image.sh pulls these per-arch manifest digests from GHCR,
+  # checks every blob against its digest and imports the image with
+  # `flatpak build-import-bundle --oci`; no Flatpak remote is used
+  # (tunaOS#4754). Read a new digest with
+  # `skopeo inspect docker://ghcr.io/tuna-os/bootc-installer:<desktop>-<arch>`.
+  # Renovate cannot bump them: update them by hand with the installer release
+  # that should ship.
   installer_image_digest:
     kde:
       x86_64: "sha256:86427b63c3cd3c25d81e657df4bb9874e9ad44f5abd6195bb87cf7980ce6f290"

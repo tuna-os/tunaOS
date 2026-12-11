@@ -32,8 +32,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: installer-fisherman-pins-${{ github.ref }}
-  cancel-in-progress: true
+  group: installer-fisherman-pins-${{ github.event.pull_request.number || github.ref }}
+  # Only a pull request's run is superseded; a dispatch never cancels the
+  # nightly on main, or the reverse.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

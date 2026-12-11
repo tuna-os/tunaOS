@@ -204,6 +204,22 @@ ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
 # Base (no desktop): the `base` flavor. resolve-flavor.sh maps base →
 # DESKTOP_FLAVOR=base-no-de, and the build does `--target=<flavor>`.
 FROM system AS base-no-de
+# systemd-homed-firstboot.service (ConditionFirstBoot=yes, StandardInput=tty)
+# runs `homectl firstboot --prompt-new-user` when no regular account exists,
+# and it is ordered Before=systemd-user-sessions.service. Wolfi's nonroot
+# account kept it quiet; with that account removed (#5609), the wolffish:gnome
+# Gate showed homectl's "Create a User Account" prompt on tty1 and GDM never
+# started (build-wolffish run 48298923528). GNOME Initial Setup and the
+# installer create the first account, so the console prompt is masked.
+#
+# This is image policy, so it sits here, in the first stage that becomes a
+# published image, not in the shared base stage. Every wolffish flavor (base,
+# gnome, cosmic, tuna, xfce) inherits it. A downstream image that wants
+# homectl's console prompt runs `systemctl unmask
+# systemd-homed-firstboot.service`.
+RUN set -eux; \
+    systemctl mask systemd-homed-firstboot.service; \
+    test "$(systemctl is-enabled systemd-homed-firstboot.service || true)" = masked
 COPY --from=context /files /
 # Per-variant files from system_files_overrides/wolffish: the preset that keeps
 # systemd-networkd off, since NetworkManager is the network stack.
@@ -258,7 +274,10 @@ RUN bootc container lint
 # from the wolfi-packages repository, so it is added (with its key) for the
 # install and removed afterwards, as in the base stage. yq is Wolfi's own:
 # install-desktop.sh would otherwise download one. 40-services.sh runs again
-# for the units the desktop packages ship.
+# for the units the desktop packages ship. apk-one-build-per-origin.sh keeps
+# each origin wolfi-packages overrides on one build: Wolfi's newer mesa-egl
+# beside the override's libgallium left cosmic-comp without EGL (image-installer
+# run 48550725203).
 FROM base-no-de AS desktop
 ARG DESKTOP_FLAVOR
 RUN --mount=type=tmpfs,dst=/tmp \
@@ -270,6 +289,7 @@ RUN --mount=type=tmpfs,dst=/tmp \
     echo /run/wolfi-packages >> /etc/apk/repositories; \
     apk add --no-cache yq; \
     /run/context/build_scripts/desktop/install-desktop.sh "${DESKTOP_FLAVOR}"; \
+    /run/context/build_scripts/desktop/apk-one-build-per-origin.sh /run/wolfi-packages; \
     cp /tmp/apk-repositories /etc/apk/repositories; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub
 # greetd runs the greeter as the account its config names: it must exist and be
@@ -277,6 +297,14 @@ RUN --mount=type=tmpfs,dst=/tmp \
 # stopped at "no greetd greeter account found" (build-wolffish run 47890637345).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/checks/verify-greetd-greeter-account.sh
+# cage hosts the gtkgreet login screen: it must load its libraries. A cage
+# package without its wlroots dependency left a black greeter (tunaOS#5353).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/checks/verify-greeter-cage-loads.sh
+# DMS 2.1 finds its UI only through DMS_SHELL_DIR (or an embedded copy): a
+# niri image without it logged in to a grey screen (tunaOS#5353).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/checks/verify-dms-shell-dir.sh
 # remora: the runtime desktop contract fails without it (reason=remora_not_found,
 # wolffish:gnome boot). This base runs no 26-packages-post.sh, which installs it
 # on the dnf variants; Containerfile.arch calls install-remora.sh for the same reason.
@@ -326,5 +354,13 @@ RUN set -eux; \
     sed -i 's|^command = "cosmic-greeter-start"$|command = "/usr/libexec/tunaos/cosmic-greeter-start"|' "$cfg"; \
     grep -qx 'command = "/usr/libexec/tunaos/cosmic-greeter-start"' "$cfg"; \
     sh -n /usr/libexec/tunaos/cosmic-greeter-start
+# cosmic-panel dlopen()s libwayland-server.so.0 for the Wayland server it embeds
+# for its applets. Without the library it panicked at start with
+# wayland_backend InitError (exit 101, no message: its panic hook logs through
+# tracing), and the desktop had no panel (image-installer run 48323513107).
+RUN set -eux; \
+    grep -aq 'libwayland-server\.so\.0' /usr/bin/cosmic-panel; \
+    test -e /usr/lib/libwayland-server.so.0
 FROM desktop AS tuna
 FROM desktop AS xfce
+FROM desktop AS niri

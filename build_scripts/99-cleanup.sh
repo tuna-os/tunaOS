@@ -303,7 +303,7 @@ lint_image
 /run/context/build_scripts/checks/fix-var-run.sh
 
 # Only the Flatpak remotes tunaos.toml configures (tunaOS#4859). The desktop
-# stage runs it again after its post_install hooks add the tuna-os remote.
+# stage runs it again after its post_install hooks add the configured remotes.
 /run/context/build_scripts/checks/verify-flatpak-remotes.sh
 
 if command -v jq >/dev/null 2>&1; then

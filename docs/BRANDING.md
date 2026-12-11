@@ -22,6 +22,33 @@ its `[[sibling_images]]` record. `variant_branding()` reads that row as it
 reads the row of a variant. `snapper/branding.py` then writes the session
 settings of Snapper from it.
 
+### BuildStream siblings
+
+Tromsø, Brussels, Ohio and Athens build in their own repositories. Each
+`[[sibling_images]]` record has a `branding` row. Each repository pins a commit
+of this repository and runs `scripts/branding/render-sibling-branding.py` at
+that commit. The script writes these files from the record, `[project]` and
+`[defaults.branding]`:
+
+| output | content |
+|---|---|
+| `os-release` | `NAME`, `PRETTY_NAME`, `ID`, `VARIANT`, the URLs, `LOGO`, `ANSI_COLOR`, `CPE_NAME`, `DEFAULT_HOSTNAME` |
+| `branding.env` | the same values for the build and ISO scripts |
+| `rootfs/` | fastfetch, `/etc/issue`, the logo, `identity.env`, `plymouthd.defaults`, the GNOME accent or KDE About page, and the runtime check |
+
+The repository adds the technical keys of os-release, such as `ID_LIKE` and
+`VERSION_ID`. The name is the record `name`, or else the `id` with a capital letter. The splash
+is `branding.plymouth`. The script copies a theme from `system_files` when
+one has that name. Otherwise the image must build the theme itself.
+
+The output names no commit. Thus a new pin gives the same bytes, unless the
+config changed. Each repository checks in the output, and its CI fails on a
+difference. A change of the brand thus needs a render in each repository.
+
+`verify-sibling-branding.sh` runs on each boot of the image. It compares the
+booted system with the rendered values. It prints a `TUNAOS_BRANDING_OK` or
+`TUNAOS_BRANDING_FAIL` line, and the boot gates of the repository read it.
+
 ## The three layers
 
 The brand lands partly, and the part that lands fools a spot check. We wrote
@@ -60,7 +87,7 @@ project, so a fork edits `tunaos.toml` and nothing else:
 | live-ISO launchers, polkit action text, ISO media names | `Install <name>`, `<name> <Variant>`, `<id>-<variant>-<flavor>` | `[project]` |
 | installer credits and the help slide, boot splash names | `@TUNAOS_PROJECT_NAME@`, `@TUNAOS_HOME_URL@` tokens in `system_files` | `[project]`, `[defaults.branding]` |
 | usage-report endpoint and page; Flatpak remote | `countme_endpoint`, `countme_metrics_url`; `[flatpak_preinstall] remote_url` | `tunaos.toml` |
-| Flatpak remotes on the image | `tuna-os`, `flathub` and `flatpark` only; `flatpak-add-fedora-repos.service` is masked | `[flatpak_preinstall] remote_url`, `[flatpak_remotes.flatpark]`; `checks/verify-flatpak-remotes.sh` writes `/usr/share/tunaos/flatpak-remotes.expected` |
+| Flatpak remotes on the image | `flathub`, `flatpark`, and `tuna-os` only when `remote_url` is set (TunaOS sets none); `flatpak-add-fedora-repos.service` is masked | `[flatpak_preinstall] remote_url`; `checks/verify-flatpak-remotes.sh` writes `/usr/share/tunaos/flatpak-remotes.expected` |
 | terminal login banner (ublue umotd / uwelcome) links and commands | `BUG_REPORT_URL`, `DOCUMENTATION_URL`; no Bluefin recipe, no upstream tips (`tunaos-login-banner.sh`) | `[defaults.branding]` |
 
 One variant's identity must never name another project. Until 2026-09-17 every

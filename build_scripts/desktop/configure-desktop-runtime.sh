@@ -174,8 +174,11 @@ fi
 
 # elementary's greeter keeps a stale "Account disabled" card for the account
 # Initial Setup creates; pantheon-greeter-refresh.sh holds the measured reason.
+# pantheon-terminal-shortcut.sh binds Super+T, or confirms that elementary's
+# own override does (it does on Ubuntu's gnome-settings-daemon).
 if [[ "$desktop" == pantheon ]]; then
 	/run/context/build_scripts/desktop/pantheon-greeter-refresh.sh
+	/run/context/build_scripts/desktop/pantheon-terminal-shortcut.sh
 fi
 
 # Debian's lightdm expects /var state that a bootc install never has. The
