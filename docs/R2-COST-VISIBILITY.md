@@ -8,7 +8,8 @@ does not contain bucket names, endpoints, access keys, or guessed prices.
 Issue: [#1618](https://github.com/tuna-os/tunaos/issues/1618)
 
 Since 2026-12-11 no workflow step here uses the R2 secrets or rclone:
-`prune-r2.yml` is gone. Its last run emptied the ISO and screenshot objects. Image builds still read the package repositories at `repo.tunaos.org`,
+`prune-r2.yml` is gone. Its last run emptied the ISO and screenshot objects.
+Image builds still read the package repositories at `repo.tunaos.org`,
 which the tunaos-packages Worker serves from R2, so keep those paths until they
 move. The rest of this page is history.
 
@@ -81,9 +82,8 @@ To stop all R2 cost, an admin must empty or delete the bucket by hand.
   `<variant>-<flavor>-latest-<arch>.iso` (#1378). The old exclude
   `*-latest.iso*` did not match this name. Thus the prune could delete the
   arm64 pointer and its two sidecars.
-  `tests/test_r2_retention_never_deletes_a_latest_pointer.py` reads the pointer
-  names from the upload workflows. Then it applies the prune filters to them.
-  A new pointer shape gets the same test automatically.
+  A test read the pointer names from the upload workflows and applied the
+  prune filters to them. We deleted that test with the pruner.
 - Keep ISO sidecars (`.sha256` and `.sigstore.json`) with their dated ISO. A
   sidecar without its ISO is not useful evidence or a usable download.
 - Prefer a dry run and a bounded age threshold before changing a cleanup job.
