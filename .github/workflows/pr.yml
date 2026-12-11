@@ -41,7 +41,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: tuna-os/.github/.github/workflows/reusable-pr-changes.yml@cf279638c9e12f16c886477174d915c7bccf4e78 # tuna-os/.github#431
+    uses: tuna-os/.github/.github/workflows/reusable-pr-changes.yml@cf279638c9e12f16c886477174d915c7bccf4e78 # main # zizmor: ignore[ref-version-mismatch] tuna-os/.github#431 head until it merges, then a reviewed main commit; Renovate bumps the digest
     with:
       filters: |
         test:
