@@ -2812,9 +2812,9 @@
    "cell": "wolffish:kde",
    "image": "ghcr.io/tuna-os/wolffish:kde",
    "read": "2026-12-11",
-   "digest": "sha256:33b83e17949cf8d52f6bbe8f815695bd32c624ca468c139e7b9be0d5ae8d344c",
+   "digest": "sha256:2daae5645176afd9a4941029058d72937dc98bc5a4c1367b2ed335b6aebd052a",
    "platform": "linux/amd64",
-   "manifest": "sha256:c3881f20b4853c33ff64031e1e856c04caa7f9a1cd8ce387eeda4af1d8cacf0a",
+   "manifest": "sha256:1490a614408c8bfd76388e15dfc2e00e54ca1f4f4da11689cb84e4bfc3dc8741",
    "facts": {
     "files": [
      "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
