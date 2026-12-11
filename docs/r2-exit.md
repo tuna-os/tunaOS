@@ -20,14 +20,15 @@ Hatch writes it. So this change does steps 4 to 7 below in one pull request:
 - For arm64 and amd64/v2, this is option B: the uploads stop. The last
   objects stay in R2, frozen.
 
-Step 8 done for this repo on 2026-12-11: `live-isos/` (288 objects,
-1.4 MiB of sidecars/resolvers; the ISOs were already gone) and
-`screenshots/` (186 objects, 73 MiB) were cleared, and `prune-r2.yml` is
-deleted. The shared bucket itself stays: `asahi/` (media-writer payload
-pointer), the tunaos-packages package repos, and `tacklebox/` still have
-live writers, so the org `R2_*` secrets stay too. `retained_r2_isos` and
-the cutover policy in `tunaos.toml` remain as inert policy until that code
-is retired separately.
+Step 8 is done for this repo. On 2026-12-11 the `live-isos/` prefix was
+cleared. It held 288 objects and 1.4 MiB. The ISOs were already gone. Only
+sidecars and resolvers remained. The `screenshots/` prefix was also cleared.
+It held 186 objects and 73 MiB. `prune-r2.yml` is deleted.
+
+The shared bucket stays. `asahi/` still serves the media-writer payload.
+The package repos still serve packages. `tacklebox/` still gets uploads.
+So the org `R2_*` secrets stay. The cutover policy in `tunaos.toml` stays
+for now. It is inert. Retire it in a separate change.
 
 The rest of this page is the plan from 2026-11-14. Its numbers are from
 `main` plus tunaOS#4603.
