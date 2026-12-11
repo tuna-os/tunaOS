@@ -37,7 +37,9 @@ permissions:
 
 concurrency:
   group: check-download-checksums-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Only a pull request's run is superseded; a dispatch never cancels the
+  # nightly on main, or the reverse.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checksums:
