@@ -53,6 +53,13 @@ fi
 R="${TUNAOS_SYSROOT:-}"
 usr="${R}/usr/lib/os-release"
 etc="${R}/etc/os-release"
+# A base can ship its os-release only as /etc/os-release (Wolfi's
+# wolfi-baselayout). Seed the canonical copy from it, so the key is added to a
+# complete file and not to a new one that holds this key alone.
+if [[ ! -e "$usr" && -f "$etc" && ! -L "$etc" ]]; then
+	mkdir -p "$(dirname "$usr")"
+	cp "$etc" "$usr"
+fi
 files=("$usr")
 if [[ -e "$etc" ]] && ! [[ "$etc" -ef "$usr" ]]; then
 	files+=("$etc")
