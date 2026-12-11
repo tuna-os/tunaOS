@@ -38,6 +38,11 @@ on:
         required: false
         default: false
         type: boolean
+      clear_dead_prefixes:
+        description: "Delete ALL objects under live-isos/ and screenshots/ (R2 exit step 8; writers retired)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -65,6 +70,33 @@ jobs:
       - name: Install rclone
         if: env.R2_CONFIGURED == 'true'
         run: sudo apt-get install -y rclone
+
+      - name: Clear dead prefixes (live-isos/, screenshots/)
+        if: env.R2_CONFIGURED == 'true' && inputs.clear_dead_prefixes
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_REGION: auto
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+          # R2 exit step 8 (docs/r2-exit.md): ISO uploads retired 2026-12-06,
+          # screenshots publish to the rolling GitHub release only. Nothing
+          # writes these prefixes; docs read screenshots from the release
+          # first with R2 only as a stale fallback. Other prefixes (asahi/,
+          # package repos, tacklebox/) have live writers and are untouched.
+          for prefix in live-isos screenshots; do
+            echo "== ${prefix}/ before:"
+            rclone size --s3-no-check-bucket "R2:${{ secrets.R2_BUCKET }}/${prefix}/" || true
+            FLAGS=(--log-level INFO --s3-no-check-bucket)
+            [[ "$DRY_RUN" == "true" ]] && FLAGS+=(--dry-run)
+            rclone delete "${FLAGS[@]}" "R2:${{ secrets.R2_BUCKET }}/${prefix}/"
+            echo "== ${prefix}/ after:"
+            rclone size --s3-no-check-bucket "R2:${{ secrets.R2_BUCKET }}/${prefix}/" || true
+          done
 
       - name: Prune dated ISOs older than 14 days (live-isos/)
         if: env.R2_CONFIGURED == 'true'
