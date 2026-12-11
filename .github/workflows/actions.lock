@@ -31,7 +31,6 @@ workflows:
     '.github/workflows/build-flounder.yml': []
     '.github/workflows/build-grouper.yml': []
     '.github/workflows/build-guppy.yml': []
-    '.github/workflows/build-gurnard.yml': []
     '.github/workflows/build-hummingbird.yml': []
     '.github/workflows/build-icefish.yml':
         - 'actions/checkout@v7.0.1'
