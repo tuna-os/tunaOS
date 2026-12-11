@@ -19,6 +19,11 @@ name: PR
 # fails when that job failed or was cancelled. So the passing path costs no
 # runner. In the merge queue the called workflows report the contexts
 # themselves, as before.
+#
+# The check jobs use `!cancelled()`, not `always()`. When a newer push cancels
+# a run, an `always()` job still waits for a runner, and the newer run waits in
+# the concurrency group behind it. With `!cancelled()` the cancelled run reports
+# nothing useful for its old head. The merge queue runs all three checks again.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -184,7 +189,7 @@ jobs:
   lint-check:
     name: Lint
     needs: lint
-    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
@@ -198,7 +203,7 @@ jobs:
   unit-tests-check:
     name: Unit Tests
     needs: test
-    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
@@ -212,7 +217,7 @@ jobs:
   gnome-setup-check:
     name: gnome-setup series builds
     needs: gnome-setup
-    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:

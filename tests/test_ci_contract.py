@@ -264,8 +264,11 @@ QUEUE_IF = {
                                "needs.changes.outputs.relevant != 'false' }}"),
 }
 _NOT_DRAFT = "(github.event_name != 'pull_request' || !github.event.pull_request.draft)"
-_CHECK_IF = ("always() && (contains(needs.*.result, 'failure') || "
-             "contains(needs.*.result, 'cancelled'))")
+# `!cancelled()`, not `always()`: on a run superseded by a newer push an
+# `always()` check job waits for a runner and holds the concurrency group,
+# delaying the newer run. The merge queue re-runs every required check.
+_CHECK_IF = ("${{ !cancelled() && (contains(needs.*.result, 'failure') || "
+             "contains(needs.*.result, 'cancelled')) }}")
 
 
 def _pr_doc() -> dict:
