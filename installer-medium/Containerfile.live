@@ -168,7 +168,8 @@ RUN bash /tmp/medium-repoint-usr-etc.sh && rm -f /tmp/medium-repoint-usr-etc.sh
 # the TPM2 token plugin and no tpm2 binary, the script also adds tunaos-tpm2
 # (build_scripts/dracut/73tunaos-tpm2), installed here when the image does
 # not have it, and the step checks that the initramfs then holds the plugin
-# and the tss2 libraries it loads.
+# and all six tss2 libraries the module installs: systemd dlopens esys, mu and
+# rc, esys links sys and tctildr, and tctildr dlopens tcti-device.
 COPY live-dracut-omit.sh /tmp/medium-live-dracut-omit.sh
 COPY --from=tunaos-tpm2 module-setup.sh /tmp/medium-tunaos-tpm2/module-setup.sh
 RUN set -eux; \
@@ -203,8 +204,9 @@ RUN set -eux; \
             case " ${omit} " in \
                 *" tunaos-tpm2 "*) \
                     grep -q 'cryptsetup/libcryptsetup-token-systemd-tpm2\.so' /tmp/medium-initrd.list; \
-                    grep -q 'libtss2-esys\.so' /tmp/medium-initrd.list; \
-                    grep -q 'libtss2-tcti-device\.so' /tmp/medium-initrd.list;; \
+                    for tss in esys mu rc sys tctildr tcti-device; do \
+                        grep -q "libtss2-${tss}\.so" /tmp/medium-initrd.list; \
+                    done;; \
             esac; \
             found=1; \
         done; \

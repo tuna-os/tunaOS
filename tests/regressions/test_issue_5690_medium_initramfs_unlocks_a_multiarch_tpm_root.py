@@ -21,9 +21,10 @@ dracut step checks the rebuilt initramfs for them.
 Falsification: behavioural for the scripts. Drop the --add from
 live-dracut-omit.sh, or the multiarch directory from its token check or from
 the module's check() or install(), and the script and module tests fail on a
-scratch tromso-like root. Structural for the wiring: drop the build context,
-the module's install in Containerfile.live, or the initramfs check, and the
-wiring tests fail.
+scratch tromso-like root. The Containerfile's own initramfs check runs on a
+fake lsinitrd listing: drop any of the plugin or the six tss2 libraries from
+it and the check must fail. Structural for the wiring: drop the build context
+or the module's install in Containerfile.live and the wiring tests fail.
 """
 
 from __future__ import annotations
@@ -189,17 +190,31 @@ def test_containerfile_installs_the_module_before_the_omit_script_runs() -> None
     assert install < code.index("sh /tmp/medium-live-dracut-omit.sh", copy.end())
 
 
-@pytest.mark.parametrize(
-    "pattern",
-    [
-        r"cryptsetup/libcryptsetup-token-systemd-tpm2\.so",
-        r"libtss2-esys\.so",
-        r"libtss2-tcti-device\.so",
-    ],
-)
-def test_containerfile_checks_the_initramfs_for_tpm_unlock(pattern: str) -> None:
-    code = _code(LIVE)
-    block = code[
-        code.index('*" tunaos-tpm2 "*)') : code.index("esac", code.index('*" tunaos-tpm2 "*)'))
-    ]
-    assert f"grep -q '{pattern}' /tmp/medium-initrd.list" in block
+def _initrd_check(tmp_path: Path, listing: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run the Containerfile's own initramfs check against a fake lsinitrd listing."""
+    code = LIVE.read_text().replace("\\\n", "\n")
+    start = code.index('case " ${omit} " in')
+    block = code[start : code.index("esac;", start) + len("esac;")]
+    listfile = tmp_path / "initrd.list"
+    listfile.write_text("".join(f"{line}\n" for line in listing))
+    script = 'set -eu\nomit="--omit tpm2-tss\n--add tunaos-tpm2"\n' + block.replace(
+        "/tmp/medium-initrd.list", str(listfile)
+    )
+    return subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=False)
+
+
+FULL = [
+    "usr/lib/x86_64-linux-gnu/cryptsetup/libcryptsetup-token-systemd-tpm2.so",
+    *(f"usr/lib/x86_64-linux-gnu/libtss2-{name}.so.0" for name in TSS2),
+]
+
+
+def test_the_initramfs_check_passes_with_the_plugin_and_every_library(tmp_path: Path) -> None:
+    result = _initrd_check(tmp_path, FULL)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("missing", FULL)
+def test_the_initramfs_check_fails_without_any_one_of_them(tmp_path: Path, missing: str) -> None:
+    result = _initrd_check(tmp_path, [line for line in FULL if line != missing])
+    assert result.returncode != 0, f"the check passed without {missing}"
