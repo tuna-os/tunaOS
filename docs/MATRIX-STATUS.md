@@ -88,7 +88,7 @@ The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` s
 | **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48449436847#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48686084488#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48686084488#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48449436847#artifacts) |
 | **stingray** | ⬜ | ⬜ | — | — | ⬜ |
 | **wahoo** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48686084488#artifacts) | — | — |
-| **wolffish** | ⬜ | — | ⬜ | ⬜ | ⬜ |
+| **wolffish** | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 | **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48437716364#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48437716364#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48686084488#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48686084488#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48437716364#artifacts) |
 
 Cells outside the desktop columns (base, hwe, nvidia and friends) are in the count above but not the table; only `builds` applies to them today.
@@ -118,7 +118,7 @@ Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stingray** | ✅ | ✅ | — | — | ✅ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
-| **wolffish** | ✅ | — | ✅ | ✅ | ✅ |
+| **wolffish** | ✅ | ⬜ | ✅ | ✅ | ✅ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Package parity
@@ -142,7 +142,7 @@ Green criterion 7 (`parity`), first cadence: `package-parity.yml` runs `scripts/
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stingray** | ⬜ | ⬜ | — | — | ⬜ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
-| **wolffish** | ⬜ | — | ⬜ | ⬜ | ⬜ |
+| **wolffish** | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## LUKS E2E
@@ -196,7 +196,7 @@ The sweep pulls the **published** image and runs the contract script against it 
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stingray** | ✅ | ✅ | — | — | ✅ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
-| **wolffish** | ✅ | — | ✅ | ✅ | ✅ |
+| **wolffish** | ✅ | ⬜ | ✅ | ✅ | ✅ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Newest result 2026-12-11.
@@ -223,7 +223,7 @@ Checks image metadata, `bootc install print-configuration`, and the configured d
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stingray** | ⬜ | ⬜ | — | — | ⬜ |
 | **wahoo** | ❌ | ❌ | ❌ | — | — |
-| **wolffish** | ⬜ | — | ⬜ | ⬜ | ⬜ |
+| **wolffish** | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Newest result 2026-10-15.
@@ -249,7 +249,7 @@ The Gate boots each image and reads the brand verdict from its serial console. T
 | **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48449436847#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47690988500#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48449436847#artifacts) |
 | **stingray** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47633375908#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47633375908#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47633375908#artifacts) |
 | **wahoo** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | ⬜ | — | — |
-| **wolffish** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48597326870#artifacts) | — | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48650013065#artifacts) |
+| **wolffish** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48597326870#artifacts) | ⬜ | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48650013065#artifacts) |
 | **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48437716364#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48437716364#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48437716364#artifacts) |
 
 Cells outside the desktop columns are in the count above but not the table.
