@@ -12,7 +12,7 @@
 # mocked rpm.
 
 REPO_ROOT="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}"
-LIB="${REPO_ROOT}/build_scripts/lib.sh"
+LIB="${REPO_ROOT}/build_scripts/lib/packages.sh"
 
 setup() {
   BIN="${BATS_TEST_TMPDIR}/bin"

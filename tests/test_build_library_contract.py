@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / 'build_scripts/lib.sh'
 REPORTING = ROOT / 'build_scripts/lib/reporting.sh'
 PLATFORM = ROOT / 'build_scripts/lib/platform.sh'
+PACKAGES = ROOT / 'build_scripts/lib/packages.sh'
 FLAGS = '''IS_FEDORA IS_HUMMINGBIRD IS_ELN IS_RHEL IS_ALMALINUX
 IS_ALMALINUXKITTEN IS_CENTOS IS_UBUNTU IS_DEBIAN IS_ARCH IS_OPENSUSE IS_GENTOO'''.split()
 # Public functions measured on upstream/main at 216273e5, including service policy.
@@ -113,12 +114,46 @@ declare -F | cut -d' ' -f3 | sort
     assert result.stdout.splitlines() == ['tunaos_detect_platform']
 
 
+def test_packages_source_has_no_initialization():
+    result = bash(f'''
+set -euo pipefail
+before=$(set +o)
+source '{PACKAGES}'
+[[ "$before" == "$(set +o)" ]]
+[[ -z "${{PKG_MGR+x}}${{BASE_IMAGE+x}}${{IS_FEDORA+x}}${{IMAGE_NAME+x}}${{_TUNAOS_ENV_CACHE+x}}" ]]
+declare -F | cut -d' ' -f3 | sort
+''', env={'PATH': os.environ['PATH']})
+    assert result.stdout.splitlines() == '''apt_install_available detect_fedora_ver dnf_log_clean
+ dnf_retry install_available install_dnf_plugin_providers install_from_copr
+ install_rawhide_tolerant pkg_clean pkg_install pkg_refresh pkg_remove
+ rawhide_rpmdb_probe record_package_wishlist record_unsatisfied_requests
+ rpmdb_stage2_guard zypper_retry'''.split()
+
+
 def test_platform_boundary():
     """The facade loads platform and calls detection explicitly; detection stays out of lib.sh."""
     lib = LIB.read_text()
     assert 'lib/platform.sh"' in lib
     assert lib.count('\ntunaos_detect_platform\n') == 1
     assert 'IS_UBUNTU=' not in lib
+
+
+def test_packages_boundary():
+    """The facade loads package policy; package adapters stay out of lib.sh."""
+    lib = LIB.read_text()
+    assert 'source "$(realpath "$(dirname "${BASH_SOURCE[0]}")")/lib/packages.sh"' in lib
+    for name in (
+        'pkg_install', 'pkg_remove', 'pkg_refresh', 'pkg_clean', 'dnf_log_clean',
+        'dnf_retry', 'zypper_retry', 'record_unsatisfied_requests',
+        'record_package_wishlist', 'install_available', 'detect_fedora_ver',
+        'install_rawhide_tolerant', 'rawhide_rpmdb_probe', 'rpmdb_stage2_guard',
+        'install_dnf_plugin_providers', 'apt_install_available', 'install_from_copr',
+    ):
+        assert f'{name}()' not in lib
+    packages = PACKAGES.read_text()
+    assert 'tunaos_detect_platform' not in packages
+    assert '/usr/share/ublue-os/image-info.json' not in packages
+    assert 'source ' not in packages
 
 
 def test_reporting_boundary():

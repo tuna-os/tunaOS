@@ -790,7 +790,7 @@ BOOTC
   # The shape is always an `else dnf ...` that reads as "the default" and is
   # really "every manager I did not think about". lib.sh knows five managers
   # (see the PKG_MGR assignment); each dispatcher must name all five.
-  local lib="${REPO_ROOT}/build_scripts/lib.sh"
+  local lib="${REPO_ROOT}/build_scripts/lib/packages.sh"
   local fn mgr body missing=""
 
   for fn in pkg_install pkg_remove pkg_refresh pkg_clean; do
@@ -812,7 +812,7 @@ BOOTC
   # Naming dnf explicitly is only half the fix. The tail must be an error, so a
   # sixth base added later fails loudly here rather than silently shelling out
   # to a package manager it does not have.
-  local lib="${REPO_ROOT}/build_scripts/lib.sh"
+  local lib="${REPO_ROOT}/build_scripts/lib/packages.sh"
   local fn body
   for fn in pkg_install pkg_remove pkg_refresh pkg_clean; do
     body="$(sed -n "/^${fn}() {/,/^}/p" "$lib")"

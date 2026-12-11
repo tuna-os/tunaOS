@@ -35,7 +35,7 @@ The generic installer `build_scripts/desktop/install-desktop.sh` reads the gener
 | `scripts/resolve-image.sh` | Resolves image refs (base, common, brew, akmods) |
 | `scripts/build-image-inner.sh` | The build engine (env-var driven, replaces old Justfile monolith) |
 | `build_scripts/desktop/install-desktop.sh` | Generic manifest-driven DE installer |
-| `build_scripts/lib.sh` | Shared library (OS detection, pkg abstraction, retry logic) |
+| `build_scripts/lib.sh` | Shared library facade; platform in `lib/platform.sh`, package adapters in `lib/packages.sh` |
 
 ### Containerfiles
 
@@ -204,7 +204,7 @@ No new shell script needed. `install-desktop.sh` handles it.
 ## Adding a New Variant
 
 1. Find/build a bootc-compatible base image
-2. Add detection to `build_scripts/lib.sh` (IS_* flag, PKG_MGR)
+2. Add detection to `build_scripts/lib/platform.sh` (IS_* flag, PKG_MGR)
 3. Add the variant to `tunaos.toml`
 4. Add the package-manager family tables to each `[desktops.*]` profile in `tunaos.toml`
 5. (Optional) Create a `Containerfile.<variant>` if the variant needs bootc conversion
