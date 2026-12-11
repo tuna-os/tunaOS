@@ -19,6 +19,9 @@ ROOT="$(cd "${HERE}/../.." && pwd)"
 CELL="${1:?usage: bake-flatpaks.sh CELL TARGET [--dry-run]}"
 TARGET="${2:?usage: bake-flatpaks.sh CELL TARGET [--dry-run]}"
 DRY_RUN="${3:-}"
+# The live layer image that build-live-image.sh tagged (build-to-disk.sh uses
+# the same name). Its flatpak applies the image's remotes.d to the store.
+LIVE_TAG="${MEDIUM_LIVE_TAG:-medium-live-${CELL%%:*}-${CELL##*:}}"
 # The desktop is the flavor up to its first dash (kde-nvidia bakes the kde
 # set), as scripts/lib/installer_medium.py resolves it. The installer is the
 # cell's frontend app ID (org.tunaos.InstallerXfce) or gnome-setup.
@@ -74,6 +77,7 @@ if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 		[[ -n "${id}" ]] || continue
 		echo "flatpak install --system --noninteractive --no-related ${remote} ${id}//${branch}"
 	done < <(apps)
+	echo "podman run ${LIVE_TAG} flatpak remotes --system (applies the image's remotes.d to <root>/var/lib/flatpak, dry run)"
 	echo "check-flatpak-medium.py --desktop ${DESKTOP} --installer ${INSTALLER} --store <root>/var/lib/flatpak (dry run)"
 	exit 0
 fi
@@ -148,6 +152,24 @@ while read -r id branch remote; do
 	"${session[@]}" flatpak install --system --noninteractive --no-related \
 		"${remote}" "${id}"//"${branch}" </dev/null
 done < <(apps)
+# The image's own remotes.d. The flatpak of the build host added the remotes
+# above and marked none of the image's /usr/share/flatpak/remotes.d or
+# /etc/flatpak/remotes.d files applied, so the image's flatpak adds them at its
+# first command on the medium. tromso:kde ships FlatPark there. Its live
+# session's clock read 2011-11-11 (BuildStream's file date), so gpg refused
+# the FlatPark key, made in 2026, as "created 5334 days in the future". Every
+# `flatpak run` then stopped at "GPG: Unable to export keys: GPGME: No data"
+# and the installer never started (image-installer run 48707206633). The
+# image's flatpak applies them now, on the build host, so the medium and every
+# system it installs start with them applied. A cell whose image ships no
+# extra remote changes nothing.
+if podman image exists "${LIVE_TAG}" 2>/dev/null; then
+	podman run --rm --network=none --security-opt label=disable --entrypoint sh \
+		-v "${var_lib}:/var/lib/flatpak" "${LIVE_TAG}" \
+		-c 'command -v flatpak >/dev/null || exit 0; flatpak remotes --system --show-disabled'
+else
+	echo "flatpak: no local image ${LIVE_TAG}; the image's remotes.d is not applied" >&2
+fi
 # The native frontend's Flatpak is in the same store (install-frontend.sh,
 # pinned by its pin.env): not part of the [flatpak_preinstall] set.
 python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --installer "${INSTALLER}" --store "${var_lib}"

@@ -81,6 +81,9 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   run "${MEDIUM}/flatpak/bake-flatpaks.sh" tromso:kde /tmp/root --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" != *"ExtensionManager"* ]]
+  # The image's own flatpak applies its remotes.d to the baked store
+  # (tromso:kde FlatPark, run 48707206633).
+  [[ "$output" == *"podman run medium-live-tromso-kde flatpak remotes --system"* ]]
   # A native frontend's Flatpak is left out of the check (run 45902212282).
   run "${MEDIUM}/flatpak/bake-flatpaks.sh" bonito:xfce /tmp/root --dry-run
   [ "$status" -eq 0 ]
