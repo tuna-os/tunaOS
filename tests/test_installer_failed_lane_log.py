@@ -22,13 +22,15 @@ def test_prints_failed_stage_and_serial_tail_without_keys(tmp_path):
     (tmp_path / "evidence" / "usb-stages.json").write_text(json.dumps({
         "boot": "usb", "code": 1,
         "stages": [{"id": "live-boot", "status": "fail", "error": "ssh never answered",
-                    "guest": f"--- sessions\nnone {KEY}"}]}))
+                    "guest": f"--- sessions\nnone {KEY}",
+                    "steps": ["typed the name"]}]}))
     (tmp_path / "serial-usb.log").write_text("\n".join(f"line {i}" for i in range(300)) + f"\nkey {KEY}\n")
     out = subprocess.run(["python3", "-I", str(SCRIPT), str(tmp_path), "20"],
                          capture_output=True, text=True, check=True).stdout
     assert "usb-stages.json: code 1" in out
     assert "live-boot: fail: ssh never answered" in out
     assert "--- sessions" in out
+    assert "--- steps" in out and "typed the name" in out
     assert "line 299" in out and "line 200" not in out
     assert KEY not in out and "<recovery key>" in out
 

@@ -4,7 +4,7 @@
 Usage: failed_lane_log.py WORK [LINES]
 
 For every WORK/evidence/*-stages.json it prints the lane's exit code and
-each stage that did not pass, with its error and what the guest reported.
+each stage that did not pass, with its error and every report it holds.
 For every WORK/serial-*.log it prints the last LINES distinct messages
 (default 300). A message that repeats is printed once, and the messages of
 sshd, tailscaled and systemd-resolved are left out: the stage probes SSH
@@ -24,6 +24,9 @@ from pathlib import Path
 RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
 
 
+# Every other key of a stage that did not pass is printed: guest,
+# steps, first-boot-diagnostics, login-diagnostics, blank-diagnosis.
+SHOWN_KEYS = {"id", "status", "error", "title", "checks"}
 KERNEL_STAMP_RE = re.compile(r"^\[\s*\d+\.\d+\]\s*")
 SESSION_RE = re.compile(
     r"sddm|plasmalogin|gdm|lightdm|greetd|autologin|display-manager|"
@@ -70,8 +73,13 @@ def main(argv):
             if stage.get("status") != "pass":
                 error = mask(str(stage.get("error", stage.get("note", ""))))
                 print(f"{stage.get('id')}: {stage.get('status')}: {error}")
-                if stage.get("guest"):
-                    print(mask(str(stage["guest"])))
+                for key in sorted(set(stage) - SHOWN_KEYS):
+                    value = stage[key]
+                    if value not in (None, "", [], {}):
+                        if not isinstance(value, str):
+                            value = json.dumps(value, indent=1)
+                        print(f"--- {key}")
+                        print(mask(value))
         print("::endgroup::")
     for path in sorted(work.glob("serial-*.log")):
         tail = distinct_tail(path.read_text(errors="replace"), lines)
