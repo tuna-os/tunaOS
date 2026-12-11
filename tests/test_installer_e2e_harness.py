@@ -1482,7 +1482,7 @@ def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
     result = run_e2e.a11y_result(missing)
     assert result["status"] == "fail" and result["accessibility-conf"] is False
     assert "gsettings get org.gnome.desktop.a11y.applications screen-reader-enabled" in run_e2e.A11Y_READ
-    assert "runuser -u tester" in run_e2e.A11Y_READ and "/etc/tunaos/accessibility.conf" in run_e2e.A11Y_READ
+    assert "as_user tester" in run_e2e.A11Y_READ and "/etc/tunaos/accessibility.conf" in run_e2e.A11Y_READ
 
 
 @pytest.mark.parametrize("profile", ["cosmic", ""])
@@ -2349,3 +2349,41 @@ def test_unlock_stops_waiting_for_a_button_that_never_draws(monkeypatch):
     slept = []
     assert run_e2e.wait_for_accent_button(lambda name: b"png", wait=10, step=2, sleep=slept.append) is None
     assert sum(slept) == 10
+
+
+@pytest.mark.parametrize("has_runuser", [True, False])
+def test_as_user_needs_no_runuser(tmp_path, has_runuser):
+    """Run 48678087627 (ohio:tuna): freedesktop-sdk builds util-linux without
+    runuser, so stage 5's AT-SPI dump failed with "runuser: command not found"
+    and the first-boot app was never driven. as_user takes runuser where the
+    image has it, else setpriv, and runs the same command either way."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    scripts = {
+        "id": "echo 1000",
+        "setpriv": 'echo "setpriv $*"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"',
+        "echo": 'printf "%s\\n" "$*"',
+    }
+    if has_runuser:
+        scripts["runuser"] = 'echo "runuser $*"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
+    for name, body in scripts.items():
+        stub = stubs / name
+        stub.write_text(f"#!/bin/sh\n{body}\n")
+        stub.chmod(0o755)
+    seen = subprocess.run(
+        ["/bin/sh", "-c", run_e2e.AS_USER + "as_user tester echo ran"],
+        env={"PATH": str(stubs)},
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.splitlines()
+    assert seen[-1] == "ran"
+    if has_runuser:
+        assert seen[0] == "runuser -u tester -- echo ran"
+    else:
+        assert seen[0] == "setpriv --reuid=tester --regid=1000 --init-groups --reset-env -- echo ran"
+
+
+def test_the_first_boot_app_is_driven_without_runuser():
+    command = run_e2e.initial_setup_command(type("A", (), {"ssh_port": 2222, "ssh_key": "k"})(), "dump")[-1]
+    assert command.startswith(run_e2e.AS_USER) and "runuser -u" not in command.replace(run_e2e.AS_USER, "")
