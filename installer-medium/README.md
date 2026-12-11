@@ -9,7 +9,7 @@ an image build locally; CI owns `bootc install`, `systemd-repart`, and
 
 Every variant:flavor of the `tunaos.toml` matrix resolves to one medium cell.
 `scripts/lib/installer_medium.py` computes each row by rule, so the cells
-cannot drift from the matrix. [`docs/cells.md`](docs/cells.md) is the
+cannot drift from the matrix. [`installer-medium/docs/cells.md`](docs/cells.md) is the
 generated table.
 
 | Field | Source |
@@ -76,7 +76,7 @@ digest that a sealed UKI names. Such an image also has no shell for the probe.
 
 The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
 The checklist in
-[`docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
+[`installer-medium/docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
 new BuildStream image needs.
 
 ### Bootloader target
@@ -114,7 +114,7 @@ result: ELN is the EL base of the next release, not a Fedora desktop base.
 
 Redfin (RHEL 10) is not in `tunaos.toml`, so it has no row. It is an EL10
 base, so its filesystem is xfs. No scan has read its bootloader and backend:
-the image is local-build only. See [`docs/retire-path.md`](docs/retire-path.md)
+the image is local-build only. See [`installer-medium/docs/retire-path.md`](docs/retire-path.md)
 for that and for the BuildStream repositories.
 
 ## Build flow
@@ -155,6 +155,24 @@ Steps in order:
    (`flatpak list`) and proves it equals the generated policy.
 7. `publish/chunk-publish.py`: chunks, compresses, and writes the OCI
    layout that `tacklebox write-medium` reads.
+
+8. `publish/make-bmap.sh`: runs `bmaptool create` on the finished medium and
+   uploads `medium.bmap` with the receipt. The map describes the image and
+   changes no byte of it. The job summary shows the sparse ratio (mapped
+   bytes over apparent size).
+
+### Write the medium to a USB drive with the block map
+
+Download `medium.bmap` from the `image-installer-<tag>-receipt` artifact. Put
+it next to the raw medium file, with the same name and a `.bmap` suffix, or
+name it:
+
+```bash
+sudo bmaptool copy --bmap medium.bmap medium.iso /dev/sdX
+```
+
+`bmaptool` writes only the mapped blocks and checks each range against the
+map. Plain `dd` still works and writes every block.
 
 `--dry-run` prints each step and touches nothing. The test suite drives it
 without root.
@@ -214,8 +232,9 @@ initrd to append to, and its CD boot has no fix yet.
   migrate, copy, and soft-reboot payload.
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
-- `docs/btrfs-seed-migrate-hook.md`, `docs/el10-soft-reboot-hook.md`,
-  `docs/el10-soft-reboot-spike.md` (probe status):
+- `installer-medium/docs/btrfs-seed-migrate-hook.md`,
+  `installer-medium/docs/el10-soft-reboot-hook.md`,
+  `installer-medium/docs/el10-soft-reboot-spike.md` (probe status):
   the contracts that each issue makes.
 
 ## Boundaries
