@@ -108,7 +108,6 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/gnome-setup-series.yml':
         - 'actions/checkout@v7.0.1'
-        - 'dorny/paths-filter@v4.0.3'
     '.github/workflows/graduation-check.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/image-installer.yml':
@@ -143,7 +142,6 @@ workflows:
     '.github/workflows/lint.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'dorny/paths-filter@v4.0.3'
     '.github/workflows/live-initramfs.yml':
         - 'actions/checkout@v7.0.1'
         - 'ublue-os/container-storage-action@main'
@@ -178,6 +176,7 @@ workflows:
     '.github/workflows/post-build-luks-e2e.yml': []
     '.github/workflows/pr-nudges.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/pr.yml': []
     '.github/workflows/promote-stable.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/prune-r2.yml':
@@ -246,7 +245,6 @@ workflows:
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'codecov/codecov-action@v7.1.1'
-        - 'dorny/paths-filter@v4.0.3'
         - 'homebrew/actions@f830e99d47c69efee99f1ddbf18a8e3144d1b93e'
         - 'projectbluefin/actions@v1'
     '.github/workflows/tuna-pr-images.yml':
@@ -393,11 +391,6 @@ dependencies:
         commit: 'sha1-dc802804100637a589fabce1cb79ff13a1411302'
         owner_id: 5429470
         repo_id: 306769011
-    'dorny/paths-filter@v4.0.3':
-        ref: 'v4.0.3'
-        commit: 'sha1-ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
-        owner_id: 1588572
-        repo_id: 265601040
     'github/codeql-action@9b3254085494b55a0f7c4c2b3d2d52cc712ce370':
         ref: 'v4.39.1'
         commit: 'sha1-9b3254085494b55a0f7c4c2b3d2d52cc712ce370'

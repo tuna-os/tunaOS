@@ -41,6 +41,7 @@ EXCLUDED = {
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",
     "iso-e2e.yml": "builds or boots a live ISO under privileged KVM",
     "lint.yml": "read-only lint lane; no secret or write path",
+    "pr.yml": "entry workflow: one read-only changes job, then calls lint.yml, test.yml and gnome-setup-series.yml (classified here on their own)",
     "live-iso-bootc.yml": "builds a multi-gigabyte live ISO",
     "ratchet.yml": "read-only count-ratchet check of .ratchet.toml; no secret or write path",
     "ste.yml": "read-only reusable prose workflow; no secret or write path",
@@ -110,13 +111,31 @@ def triggers(document: dict) -> dict:
     return value or {}
 
 
+LOCAL_CALLS = ("$/.github/workflows/", "./.github/workflows/")
+
+
 def pull_request_workflows() -> list[str]:
-    result = []
-    for path in sorted(WORKFLOWS.glob("*.y*ml")):
-        document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if "pull_request" in triggers(document):
-            result.append(path.name)
-    return result
+    """Workflows that run on pull_request, directly or called by the PR entry
+    workflow pr.yml (lint.yml, test.yml, gnome-setup-series.yml), which
+    moved their pull_request trigger there. Calls from other PR workflows
+    (tuna-pr-images.yml -> reusable-build-image.yml) are reviewed with their
+    caller, as before."""
+    documents = {
+        path.name: yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for path in sorted(WORKFLOWS.glob("*.y*ml"))
+    }
+    result = {name for name, doc in documents.items() if "pull_request" in triggers(doc)}
+    pending = [name for name in result if name == "pr.yml"]
+    while pending:
+        for job in (documents[pending.pop()].get("jobs") or {}).values():
+            uses = str((job or {}).get("uses", ""))
+            if not uses.startswith(LOCAL_CALLS):
+                continue
+            called = uses.split("/.github/workflows/", 1)[1]
+            if called in documents and called not in result:
+                result.add(called)
+                pending.append(called)
+    return sorted(result)
 
 
 def matrix() -> list[dict[str, str]]:

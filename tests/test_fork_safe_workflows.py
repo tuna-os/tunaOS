@@ -77,10 +77,25 @@ def _triggers(doc: dict) -> dict:
 
 
 def _pr_workflows() -> list[str]:
-    return sorted(
-        f.name for f in WORKFLOWS.glob("*.y*ml")
-        if "pull_request" in _triggers(_load(f.name))
-    )
+    """Workflows that run on pull_request: directly, or called by the PR entry
+    workflow pr.yml (lint.yml, test.yml, gnome-setup-series.yml), which moved
+    their pull_request trigger there. A called workflow runs PR code with the
+    caller's event, so it gets the same checks. Calls from other PR workflows
+    (tuna-pr-images.yml -> reusable-build-image.yml) are reviewed with their
+    caller, as before."""
+    found = {f.name for f in WORKFLOWS.glob("*.y*ml")
+             if "pull_request" in _triggers(_load(f.name))}
+    pending = [name for name in found if name == "pr.yml"]
+    while pending:
+        for job in (_load(pending.pop()).get("jobs") or {}).values():
+            uses = str((job or {}).get("uses", ""))
+            if not uses.startswith(("$/.github/workflows/", "./.github/workflows/")):
+                continue
+            called = uses.split("/.github/workflows/", 1)[1]
+            if (WORKFLOWS / called).is_file() and called not in found:
+                found.add(called)
+                pending.append(called)
+    return sorted(found)
 
 
 PR_WORKFLOWS = _pr_workflows()
@@ -208,6 +223,10 @@ PR_WRITE_SCOPE_ALLOWED: dict[tuple[str, str], str] = {
         "is forced off there. packages/id-token serve the dispatch-only publish (#4910)"
     ),
     ("test.yml", "coverage-upload"): "id-token: write mints the OIDC token for the coverage upload only",
+    ("pr.yml", "test"): (
+        "calls test.yml, which can use no more than this; test.yml holds the workflow at "
+        "contents: read and grants id-token: write to coverage-upload only (entry above)"
+    ),
     ("build-icefish.yml", "build"): (
         "pushes and signs the exact image its VM tests booted, so the writer cannot be a "
         "separate job without a multi-GB artifact or a rebuild; Push, cosign-installer and "
