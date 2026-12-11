@@ -52,9 +52,7 @@ ENV_GUARD = "env.R2_CONFIGURED == 'true'"
 EMPTY_CHECK = re.compile(r'\[\[\s+-z\s+"\$\{?(RCLONE_CONFIG_R2_ACCESS_KEY_ID|R2_BUCKET)(?::?-)?\}?"\s+\]\]')
 
 # Scheduled jobs whose only purpose is R2: every step must be env-guarded.
-R2_ONLY_JOBS = {
-    ("prune-r2.yml", "prune"),
-}
+R2_ONLY_JOBS = set()  # prune-r2.yml deleted 2026-12-11 (R2 exit step 8)
 
 
 def _load(path: Path) -> dict:
@@ -142,10 +140,9 @@ ROWS = audit()
 def test_the_scan_finds_the_known_r2_steps():
     """Guard the guard: an empty scan would pass every test below."""
     seen = {(r["workflow"], r["job"]) for r in ROWS}
-    for wf, job in [
-        ("prune-r2.yml", "prune"),
-    ]:
-        assert (wf, job) in seen, (wf, job)
+    # No workflow in this repo uses R2 any more (R2 exit step 8,
+    # 2026-12-11); the parametrized guard below covers any future step.
+    assert seen == set(), seen
 
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r['workflow']}::{r['job']}::{r['step']}")

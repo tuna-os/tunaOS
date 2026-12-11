@@ -179,8 +179,6 @@ workflows:
     '.github/workflows/pr.yml': []
     '.github/workflows/promote-stable.yml':
         - 'actions/checkout@v7.0.1'
-    '.github/workflows/prune-r2.yml':
-        - 'actions/checkout@v7.0.1'
     '.github/workflows/publish-iso-groups.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'

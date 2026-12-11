@@ -4,10 +4,9 @@ Four workflows publish each `-latest` PNG to the GitHub Release with the tag
 `screenshots`. That release is the only published copy, and it needs no R2
 account (epic #3470). No workflow uploads screenshots to R2.
 
-No workflow updates the old R2 objects under `download.tunaos.org/screenshots/`.
-They stay frozen at the last capture before this change. This change deletes no
-bucket, object or secret. `prune-r2.yml` still prunes the old dated copies. The
-docs site reads the release first, so it shows current screenshots.
+The old R2 objects under `download.tunaos.org/screenshots/` were cleared on
+2026-12-11 (186 objects, 73 MiB). The docs site reads the release first, so it
+shows current screenshots; its R2 fallback now simply misses.
 
 | Workflow | Kind | Old R2 key (asset name source) |
 |---|---|---|

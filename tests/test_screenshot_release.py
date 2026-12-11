@@ -266,7 +266,7 @@ def test_screenshot_workflows_never_use_r2(name):
 
 
 def test_no_workflow_uploads_to_the_r2_screenshots_prefix():
-    """prune-r2.yml may still delete old objects; nothing may write new ones."""
+    """Nothing may write screenshots to R2; the prefix was cleared 2026-12-11."""
     writers = []
     for path in sorted(WORKFLOWS.glob("*.y*ml")):
         doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
