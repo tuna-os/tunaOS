@@ -1603,6 +1603,12 @@ LOGIN_DIAGNOSTICS = (
     f"echo '--- account'; getent passwd {E2E_USER} 2>&1; "
     f"getent shadow {E2E_USER} 2>&1 | cut -d: -f2 | cut -c1-4; "
     f"ls -ld /var/home/{E2E_USER} /home/{E2E_USER} 2>&1; "
+    # DIAG (tromso, not for main): who should have made the home directory.
+    "ls -la / /var /var/home 2>&1 | head -40; "
+    "journalctl -b --no-pager -o short-monotonic 2>/dev/null | grep -iE 'home|useradd|mkhomedir|homed|skel' | head -40; "
+    "echo '--- user session'; journalctl -b --no-pager -o short-monotonic _UID=1000 2>/dev/null | tail -60; "
+    "ls -l /dev/dri; for p in /proc/[0-9]*; do ls -l $p/fd 2>/dev/null | grep -q /dev/dri/card0 && echo \"card0 held by $(cat $p/comm) ${p#/proc/}\"; done; "
+    "loginctl list-sessions --no-legend; loginctl show-seat seat0 2>&1 | head; "
     "echo '--- display manager'; "
     "journalctl -b --no-pager -o short-monotonic -u lightdm -u gdm -u sddm 2>&1 | tail -n 60; "
     "echo '--- greeter logs'; ls /var/log/lightdm 2>&1; "
@@ -1688,6 +1694,18 @@ LIVE_BOOT_DIAGNOSTICS = (
     # store, and what the session logged about it.
     "cat /usr/lib/medium-live/desktop; ls /etc/xdg/autostart | grep -i installer; "
     "flatpak list --system --columns=application 2>&1 | head -20; "
+    # DIAG (tromso GPG, not for main): why the remotes.d import fails live.
+    "echo '--- gpg diag'; id; findmnt -T /tmp; ls -ld /tmp /var/lib/flatpak /var/lib/flatpak/repo /var/lib/flatpak/repo/tmp; "
+    "ostree config --repo=/var/lib/flatpak/repo get core.xa.applied-remotes 2>&1; ls /usr/share/flatpak/remotes.d /etc/flatpak/remotes.d 2>&1; "
+    "command -v gpg gpgconf; gpgconf --list-dirs 2>&1 | head -12; env | grep -iE '^(GNUPG|TMPDIR|GPG)' ; "
+    "G_MESSAGES_DEBUG=all flatpak remotes --system 2>&1 | grep -viE 'GLib-DEBUG|GLib-GIO-DEBUG' | tail -25; "
+    "d=$(mktemp -d) && sed -n 's/^GPGKey=//p' /usr/share/flatpak/remotes.d/flatpark.flatpakrepo | base64 -d > $d/k.gpg && "
+    "GNUPGHOME=$d gpg --batch --verbose --import $d/k.gpg 2>&1 | tail -8; GNUPGHOME=$d gpg --batch --export 2>&1 | wc -c; ls -la $d; "
+    "echo '--- repo config'; cat /var/lib/flatpak/repo/config; ls -la /var/lib/flatpak/repo | head -20; "
+    "echo '--- journal around the key error'; journalctl -b --no-pager -o short-monotonic 2>/dev/null | grep -B6 -A2 'Unable to export' | head -60; "
+    "echo '--- system helper'; journalctl -b --no-pager -o short-monotonic -u flatpak-system-helper 2>/dev/null | tail -30; "
+    "echo '--- flatpak run, verbose'; G_MESSAGES_DEBUG=all timeout 20 flatpak run --command=true org.tunaos.InstallerKde 2>&1 | grep -viE 'GLib-DEBUG|GLib-GIO-DEBUG' | tail -30; "
+    "echo '--- gpg diag end'; "
     "pgrep -af 'medium-live-installer|bwrap|tuna-installer'; "
     "find $XDG_RUNTIME_DIR -name 'tuna-installer-ready' 2>/dev/null; "
     # A session that runs no XDG autostart starts the launcher as a
@@ -2033,7 +2051,12 @@ TPM_DIAGNOSTICS = (
     "cat /proc/cmdline; ls -l /dev/tpm0 /dev/tpmrm0; "
     "journalctl -b -o short-monotonic --no-pager | "
     "grep -iE 'cryptsetup|tpm|tss|luks|token' | tail -n 80; "
-    "systemd-cryptenroll $(lsblk -nrpo NAME,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1; exit}')"
+    "systemd-cryptenroll $(lsblk -nrpo NAME,FSTYPE | awk '$2==\"crypto_LUKS\"{print $1; exit}'); "
+    # DIAG (tromso, not for main): what the initrd knows about the TPM.
+    "echo '--- crypttab'; cat /etc/crypttab; "
+    "echo '--- initrd'; for i in /usr/lib/modules/*/initramfs.img; do echo $i; lsinitrd -f etc/crypttab $i 2>&1 | head; "
+    "lsinitrd $i 2>&1 | grep -iE 'tss|tpm|cryptsetup|crypttab' | head -30; done; "
+    "journalctl -b -o short-monotonic --no-pager | grep -iE 'systemd-cryptsetup|tpm2' | head -20"
 )
 
 
