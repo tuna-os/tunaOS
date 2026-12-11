@@ -1688,6 +1688,14 @@ LIVE_BOOT_DIAGNOSTICS = (
     # store, and what the session logged about it.
     "cat /usr/lib/medium-live/desktop; ls /etc/xdg/autostart | grep -i installer; "
     "flatpak list --system --columns=application 2>&1 | head -20; "
+    # DIAG (tromso GPG, not for main): why the remotes.d import fails live.
+    "echo '--- gpg diag'; id; findmnt -T /tmp; ls -ld /tmp /var/lib/flatpak /var/lib/flatpak/repo /var/lib/flatpak/repo/tmp; "
+    "ostree config --repo=/var/lib/flatpak/repo get core.xa.applied-remotes 2>&1; ls /usr/share/flatpak/remotes.d /etc/flatpak/remotes.d 2>&1; "
+    "command -v gpg gpgconf; gpgconf --list-dirs 2>&1 | head -12; env | grep -iE '^(GNUPG|TMPDIR|GPG)' ; "
+    "G_MESSAGES_DEBUG=all flatpak remotes --system 2>&1 | grep -viE 'GLib-DEBUG|GLib-GIO-DEBUG' | tail -25; "
+    "d=$(mktemp -d) && sed -n 's/^GPGKey=//p' /usr/share/flatpak/remotes.d/flatpark.flatpakrepo | base64 -d > $d/k.gpg && "
+    "GNUPGHOME=$d gpg --batch --verbose --import $d/k.gpg 2>&1 | tail -8; GNUPGHOME=$d gpg --batch --export 2>&1 | wc -c; ls -la $d; "
+    "echo '--- gpg diag end'; "
     "pgrep -af 'medium-live-installer|bwrap|tuna-installer'; "
     "find $XDG_RUNTIME_DIR -name 'tuna-installer-ready' 2>/dev/null; "
     # A session that runs no XDG autostart starts the launcher as a
