@@ -16,7 +16,8 @@ from pathlib import Path
 GUEST_DUMP_SOURCE = Path(__file__).resolve().parent / "atspi_dump_guest.py"
 # An SSH session has no session bus address; the AT-SPI bus hangs off the
 # bus of the graphical session of the same user.
-GUEST_BUS = "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus"
+# ${XDG_RUNTIME_DIR:-...}: an SSH login may have no logind session (tromso:kde).
+GUEST_BUS = "DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus"
 # An image whose python3-gi libraries are not on the default library path
 # names the environment they need in this file (Snapper keeps its frontend
 # libraries in /usr/lib/snapper-medium/lib). Other images have no such file.
