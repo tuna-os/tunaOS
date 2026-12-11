@@ -162,11 +162,22 @@ RUN bash /tmp/medium-repoint-usr-etc.sh && rm -f /tmp/medium-repoint-usr-etc.sh
 # of bootc's unit is installed when the image has none.
 # live-dracut-omit.sh omits tpm2-tss where the image has no tpm2 binary: a
 # dracut.conf.d file that adds it then stops dracut (hummingbird:gnome, run
-# 46932483440, tunaOS#5327).
+# 46932483440, tunaOS#5327). Omitting it left tromso's initramfs with no TPM2
+# support, and the installed system, which boots this initramfs, asked for the
+# passphrase of a TPM-enrolled root (run 48740689074). Where the image has
+# the TPM2 token plugin and no tpm2 binary, the script also adds tunaos-tpm2
+# (build_scripts/dracut/73tunaos-tpm2), installed here when the image does
+# not have it, and the step checks that the initramfs then holds the plugin
+# and all six tss2 libraries the module installs: systemd dlopens esys, mu and
+# rc, esys links sys and tctildr, and tctildr dlopens tcti-device.
 COPY live-dracut-omit.sh /tmp/medium-live-dracut-omit.sh
+COPY --from=tunaos-tpm2 module-setup.sh /tmp/medium-tunaos-tpm2/module-setup.sh
 RUN set -eux; \
     if command -v dracut >/dev/null; then \
         add=""; \
+        if [ ! -d /usr/lib/dracut/modules.d/73tunaos-tpm2 ]; then \
+            install -Dm0755 /tmp/medium-tunaos-tpm2/module-setup.sh /usr/lib/dracut/modules.d/73tunaos-tpm2/module-setup.sh; \
+        fi; \
         omit="$(sh /tmp/medium-live-dracut-omit.sh)"; \
         for mod in /usr/lib/dracut/modules.d/[0-9][0-9]bootc; do \
             if [ -d "${mod}" ]; then add="--add bootc"; fi; \
@@ -190,6 +201,13 @@ RUN set -eux; \
             [ -z "${add}" ] || grep -qE 'usr/lib/systemd/system/bootc-root-setup\.service$' /tmp/medium-initrd.list; \
             [ -z "${add}" ] || grep -q 'usr/lib/bootc/initramfs-setup' /tmp/medium-initrd.list; \
             [ -z "${add}" ] || grep -q 'initrd-root-fs.target.d/10-medium-bootc.conf' /tmp/medium-initrd.list; \
+            case " ${omit} " in \
+                *" tunaos-tpm2 "*) \
+                    grep -q 'cryptsetup/libcryptsetup-token-systemd-tpm2\.so' /tmp/medium-initrd.list; \
+                    for tss in esys mu rc sys tctildr tcti-device; do \
+                        grep -q "libtss2-${tss}\.so" /tmp/medium-initrd.list; \
+                    done;; \
+            esac; \
             found=1; \
         done; \
         rm -f /etc/ld.so.conf.d/zz-medium-dracut.conf; \
@@ -198,4 +216,4 @@ RUN set -eux; \
     else \
         echo "live: no dracut in this image: no initramfs is rebuilt"; \
     fi; \
-    rm -f /tmp/medium-live-dracut-omit.sh
+    rm -rf /tmp/medium-live-dracut-omit.sh /tmp/medium-tunaos-tpm2

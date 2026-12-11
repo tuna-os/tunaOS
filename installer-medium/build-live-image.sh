@@ -110,4 +110,5 @@ podman build --pull=missing "${SQUASH[@]}" -f "${HERE}/Containerfile.live" \
 	--build-arg "FISHERMAN_REF=${FISHERMAN_REF}" \
 	--build-arg "GNOME_SETUP_COMPAT=${GNOME_SETUP_COMPAT}" \
 	--build-context "bootc=${HERE}/../build_scripts/bootc" \
+	--build-context "tunaos-tpm2=${HERE}/../build_scripts/dracut/73tunaos-tpm2" \
 	-t "${TAG}" "${HERE}"
