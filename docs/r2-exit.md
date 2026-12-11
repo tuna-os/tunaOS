@@ -20,10 +20,10 @@ Hatch writes it. So this change does steps 4 to 7 below in one pull request:
 - For arm64 and amd64/v2, this is option B: the uploads stop. The last
   objects stay in R2, frozen.
 
-Step 8 is done for this repo. On 2026-12-11 the `live-isos/` prefix was
-cleared. It held 288 objects and 1.4 MiB. The ISOs were already gone. Only
-sidecars and resolvers remained. The `screenshots/` prefix was also cleared.
-It held 186 objects and 73 MiB. `prune-r2.yml` is deleted.
+Step 8 is done for this repo. On 2026-12-11 we cleared `live-isos/`. It
+held 288 objects and 1.4 MiB. The ISOs were already gone. Only sidecars and
+resolvers remained. We also cleared `screenshots/`. It held 186 objects and
+73 MiB. We deleted `prune-r2.yml`.
 
 The shared bucket stays. `asahi/` still serves the media-writer payload.
 The package repos still serve packages. `tacklebox/` still gets uploads.

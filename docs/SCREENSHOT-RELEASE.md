@@ -4,9 +4,8 @@ Four workflows publish each `-latest` PNG to the GitHub Release with the tag
 `screenshots`. That release is the only published copy, and it needs no R2
 account (epic #3470). No workflow uploads screenshots to R2.
 
-The old R2 screenshot objects were cleared on 2026-12-11. There were 186
-objects and 73 MiB. The docs site reads the release. It shows current
-screenshots.
+We cleared the R2 screenshots on 2026-12-11. There were 186 objects and
+73 MiB. The docs site reads the release. It shows current screenshots.
 
 | Workflow | Kind | Old R2 key (asset name source) |
 |---|---|---|
