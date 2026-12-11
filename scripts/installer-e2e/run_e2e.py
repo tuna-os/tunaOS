@@ -1580,6 +1580,18 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
 # The account the first-boot setup makes (and the login the harness drives).
 E2E_USER, E2E_PASSWORD = "tester", "tunae2epassword25"
 
+
+# Runs a command as a user, from root over SSH. freedesktop-sdk builds
+# util-linux with -Dbuild-runuser=disabled, so the BuildStream images
+# (ohio:tuna) have no runuser: stage 5's AT-SPI dump got "runuser: command not
+# found" and the first-boot app was never driven (run 48678087627). setpriv
+# comes from the same util-linux on those images.
+AS_USER = (
+    'as_user() { u_="$1"; shift; if command -v runuser >/dev/null 2>&1; '
+    'then runuser -u "$u_" -- "$@"; else setpriv --reuid="$u_" --regid="$(id -g "$u_")" '
+    '--init-groups --reset-env -- "$@"; fi; }; '
+)
+
 # Why the first login did not start a session (gurnard:pantheon run 46112524928:
 # the greeter showed "Tester" and stayed after the password). Printed over SSH to
 # the installed system: sessions, the account and the TYPE of its password hash
@@ -1696,9 +1708,10 @@ LIVE_BOOT_DIAGNOSTICS = (
 
 # What the user's session says when its shell did not start.
 SHELL_DIAGNOSTICS = (
+    AS_USER +
     f"echo '--- processes'; ps -u {E2E_USER} -o pid=,args= 2>&1 | cut -c1-140; "
     f"echo '--- user journal'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 | tail -n 80; "
-    f"echo '--- failed user units'; runuser -u {E2E_USER} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
+    f"echo '--- failed user units'; as_user {E2E_USER} env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
     "systemctl --user --no-pager --failed 2>&1; "
     f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; "
     # A Rust shell component that panics exits 101 and its session restarts it,
@@ -2284,6 +2297,7 @@ def settled_shot(shot, name, tries=6, pause=20):
 # lines are left out: in albacore:kde run 46087879404 they filled the record
 # and pushed the kwin_wayland lines out of it.
 DESKTOP_DIAG = (
+    AS_USER +
     "echo '--- cmdline'; cat /proc/cmdline; echo '--- dri'; ls -l /dev/dri; "
     "echo '--- sessions'; loginctl list-sessions --no-legend | while read -r s _; do "
     "loginctl show-session \"$s\" -p Name -p Type -p Class -p State -p VTNr -p Seat; done; "
@@ -2297,7 +2311,7 @@ DESKTOP_DIAG = (
     # screen's kwin had gone and the screen stayed black all the same.
     "u=$(loginctl list-sessions --no-legend | awk '$4==\"seat0\" && $3!=\"plasmalogin\" {print $3; exit}'); "
     "if [ -n \"$u\" ]; then id=$(id -u \"$u\"); "
-    "run() { runuser -u \"$u\" -- env XDG_RUNTIME_DIR=/run/user/$id "
+    "run() { as_user \"$u\" env XDG_RUNTIME_DIR=/run/user/$id "
     "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$id/bus WAYLAND_DISPLAY=wayland-0 \"$@\" 2>&1; }; "
     "echo '--- kscreen'; command -v kscreen-doctor >/dev/null && run kscreen-doctor -o | head -40; "
     "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
@@ -2532,11 +2546,11 @@ def session_app_command(args, process, verb, *words):
     tail = " ".join(shlex.quote(w) for w in (verb, *words))
     return [
         *ssh_base(args.ssh_port, args.ssh_key, "root"),
-        f"p=$(pgrep -o -f {shlex.quote(process)}); [ -n \"$p\" ] || exit 9; "
+        f"{AS_USER}p=$(pgrep -o -f {shlex.quote(process)}); [ -n \"$p\" ] || exit 9; "
         'u=$(ps -o user:64= -p "$p" | tr -d " "); d=/run/user/$(id -u "$u"); '
         "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
         "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
-        'runuser -u "$u" -- env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
+        'as_user "$u" env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
         f"$(cat {GUEST_PYTHON_ENV} 2>/dev/null) python3 - {tail}",
     ]
 
@@ -3121,18 +3135,19 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
 # (${XDG_STATE_HOME:-$HOME/.local/state}/tunaos/first-login-accessibility.done,
 # fisherman#539 accessibilityScript; the session sets no XDG_STATE_HOME).
 A11Y_READ = (
+    AS_USER +
     # $env splits into the two assignments on purpose.
     f"uid=$(id -u {E2E_USER}); home=$(getent passwd {E2E_USER} | cut -d: -f6); "
     'env="env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus XDG_RUNTIME_DIR=/run/user/$uid"; '
     "v=; p=; for _ in $(seq 1 12); do "
-    f"p=$(runuser -u {E2E_USER} -- $env systemctl --user show-environment 2>/dev/null "
+    f"p=$(as_user {E2E_USER} $env systemctl --user show-environment 2>/dev/null "
     "| sed -n 's/^DCONF_PROFILE=//p'); "
-    f"v=$(runuser -u {E2E_USER} -- $env ${{p:+DCONF_PROFILE=$p}} gsettings get "
+    f"v=$(as_user {E2E_USER} $env ${{p:+DCONF_PROFILE=$p}} gsettings get "
     "org.gnome.desktop.a11y.applications screen-reader-enabled 2>&1); "
     '[ "$v" = true ] && break; sleep 5; done; echo "gsettings=$v"; echo "dconf-profile=$p"; '
     'if [ -e "$home/.local/state/tunaos/first-login-accessibility.done" ]; '
     'then echo "first-login-done=yes"; else echo "first-login-done=no"; fi; '
-    f'echo "atspi=$(runuser -u {E2E_USER} -- $env busctl --user get-property '
+    f'echo "atspi=$(as_user {E2E_USER} $env busctl --user get-property '
     'org.a11y.Bus /org/a11y/bus org.a11y.Status ScreenReaderEnabled 2>&1)"; '
     # The image ships the reader (#5127), and the session started it.
     'if command -v orca >/dev/null 2>&1; then echo "orca-installed=yes"; '
