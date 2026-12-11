@@ -29,7 +29,7 @@ gnome)
 	apt-get install -y --no-install-recommends \
 		cargo rustc meson ninja-build gcc pkg-config gettext desktop-file-utils \
 		python3-gi libglib2.0-dev libgtk-4-dev libadwaita-1-dev libgnome-desktop-4-dev \
-		libappstream-dev itstool iso-codes gir1.2-atspi-2.0
+		libappstream-dev itstool iso-codes gir1.2-atspi-2.0 fonts-noto-cjk
 	# build.sh is the medium's own recipe; its one dnf call is the step above.
 	mkdir -p /tmp/no-dnf
 	printf '#!/bin/sh\necho "dnf (snapper: packages come from apt)" >&2\nexit 0\n' >/tmp/no-dnf/dnf
@@ -109,13 +109,18 @@ fi
 # every locale was dropped and the language page was empty (runs 47234898630,
 # 47404169341, 47505422497). iso-codes has catalogs for about 160 languages,
 # and they also translate the language names on that page.
+# fonts-noto-cjk: gnome-setup runs on the host, outside the confined session, so
+# it sees only the fonts in the image's own directories. The base and the payload
+# had no CJK font, so the Chinese and Japanese language names drew as boxes
+# (#5515). The package is large (tens of MB); the language page needs only its
+# glyphs, and fontconfig finds it in /usr/share/fonts without a cache.
 # python3-gi and the Atspi typelib: the installer e2e reads the frontend's
 # AT-SPI tree with a guest python3 script (scripts/installer-e2e/
 # atspi_dump_guest.py), and the base has neither (run 47498220668: "No module
 # named 'gi'"). Their libraries go to the private directory like the rest, so
 # the image names that directory for the guest python in
 # /usr/share/medium-live/guest-python.env, which the harness reads.
-roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin iso-codes python3-gi gir1.2-atspi-2.0"
+roots="libgtk-4-common gsettings-desktop-schemas libglib2.0-bin shared-mime-info adwaita-icon-theme hicolor-icon-theme librsvg2-common libgdk-pixbuf2.0-bin iso-codes fonts-noto-cjk python3-gi gir1.2-atspi-2.0"
 while IFS= read -r elf; do
 	while IFS= read -r lib; do
 		pkg="$(dpkg -S "$(readlink -f "${lib}")" 2>/dev/null | head -1 | cut -d: -f1)"
