@@ -6,7 +6,14 @@ Usage: scripts/installer-e2e/sibling_candidate.py IMAGE BASELINE
 IMAGE is the sibling's published reference (<registry>/brussels:latest),
 BASELINE the digest the medium is built from. Prints the digest of a
 `nightly-YYYYMMDD` tag that is NEWER than BASELINE, or else BASELINE itself.
-It never prints an older build.
+It never prints an older build, except for a flavor-dated image (below).
+
+A sibling can tag its builds `<flavor>-YYYYMMDD` instead (Snapper: the
+`gnome-20261210` tag of the snapper:gnome image, no `nightly-*`, tunaOS#5662).
+The flavor is the tag of IMAGE. Such an image is installed as published, so
+the installed system boots BASELINE and bootc refuses a switch to it ("same
+fs-verity digest as the booted deployment", run 48599498654). When no newer
+build exists, the pick is then the newest older build with another digest.
 
 A sibling has no <flavor>-testing or -candidate tag, and a dispatch or the
 nightly grid sends no candidate. Stage 7 then stayed `todo` and the run exited
@@ -61,15 +68,28 @@ def repository(image):
     return f"{head}/{last.split(':', 1)[0]}" if head else last.split(":", 1)[0]
 
 
-def pick(repo, baseline, tags, digest=digest_of):
+def flavor_of(image):
+    """The tag of IMAGE when it names a flavor (`snapper:gnome`), else ''."""
+    image = image.split("@", 1)[0]
+    tag = image.rpartition("/")[2].partition(":")[2]
+    return "" if tag in ("", "latest", "nightly") else tag
+
+
+def pick(repo, baseline, tags, digest=digest_of, flavor=""):
     """A digest of REPO for stage 7 that is not older than BASELINE.
 
     The digest of the newest dated nightly tag that comes after the tag of
     BASELINE, or else BASELINE. A tag counts as newer only when a dated tag of
     BASELINE comes after it in the walk; when no dated tag names BASELINE, the
-    age of every tag is unknown, and the pick is BASELINE."""
+    age of every tag is unknown, and the pick is BASELINE.
+
+    With FLAVOR, the dated tags are `<flavor>-YYYYMMDD`, and BASELINE is the
+    booted digest: a pick of BASELINE is no switch. The pick is the newest
+    newer build, or else the newest older build with another digest."""
     if not DIGEST_RE.fullmatch(baseline):
         return ""
+    if flavor:
+        return pick_flavored(repo, baseline, tags, digest, flavor)
     dated = sorted((t for t in tags if NIGHTLY_RE.match(t)), reverse=True)
     newer = ""
     for tag in dated[:MAX_INSPECT]:
@@ -85,12 +105,37 @@ def pick(repo, baseline, tags, digest=digest_of):
     return baseline
 
 
+def pick_flavored(repo, baseline, tags, digest, flavor):
+    regex = re.compile(rf"^{re.escape(flavor)}-(\d{{8}})$")
+    dated = sorted((t for t in tags if regex.match(t)), reverse=True)
+    newer, older, seen_baseline = "", "", False
+    for tag in dated[: MAX_INSPECT + 2]:
+        try:
+            found = digest(f"{repo}:{tag}")
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            continue
+        if not DIGEST_RE.fullmatch(found):
+            continue
+        if found == baseline:
+            if seen_baseline:
+                continue
+            seen_baseline = True
+            if newer:
+                return newer
+        elif seen_baseline:
+            return found
+        elif not newer:
+            newer = found
+    # No dated tag names the baseline (age unknown), or no other build exists.
+    return baseline
+
+
 def main(argv):
     if len(argv) != 3:
         print(__doc__.splitlines()[2], file=sys.stderr)
         return 2
     repo, baseline = repository(argv[1]), argv[2]
-    print(pick(repo, baseline, list_tags(repo)))
+    print(pick(repo, baseline, list_tags(repo), flavor=flavor_of(argv[1])))
     return 0
 
 
