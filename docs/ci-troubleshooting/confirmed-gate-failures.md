@@ -843,6 +843,32 @@ addition to the release flags, then fetch each declared artifact. The unit test
 uses the previous defect: the report must query a matrix cell with
 `build_qcow2: false` when the weekly workflow captures it.
 
+## 33. Weekly boot report reads a dead ISO artifact and one fixed e2e cell (#5575)
+
+**Symptom:** The 2026-12-08 weekly boot report had `_not available_` in every
+ISO cell and `e2e ❓` on 67 of 68 cells. The report looked healthy at a glance
+while the pipeline had both ISO screenshots and per-cell boot results.
+
+**Measured cause:** `generate-boot-report.py` fetched
+`<variant>-<flavor>-boot-screenshot` with `gh run download`. The reusable
+artifact pipeline (5339b128a, 2026-08-14) renamed the ISO evidence artifact to
+`e2e-<variant>-<flavor>-<safeplatform>` and split the boot captures into
+`00-boot.png` / `10-ready.png`; the report kept the old name and the
+`screenshot.png` member. Every ISO cell had therefore been blank since the
+2026-08-31 report. The e2e status came only from `iso-e2e.yml`, whose schedule
+runs the fixed `albacore:gnome` cell, while the per-cell result is the
+`iso:<flavor> (<platform>) / ISO <variant>:<flavor>` job in each
+`build-<variant>.yml` run.
+
+**Fix:** Fetch the ISO artifact by its current name and read `10-ready.png`
+from the artifact zip API. Resolve the build status from the latest completed
+run, then read per-cell ISO jobs from the run that produced the screenshot
+and, failing that, from recent scheduled runs. Follow every jobs page: Build
+Yellowfin 47099057314 has 202 jobs, and reading only the 100-job page hid
+every ISO job sorted onto page 2/3. Retry transient 5xx responses.
+`tests/regressions/test_issue_5575_weekly_boot_report_uses_live_artifacts.py`
+pins the artifact names, pagination, and the per-cell matcher.
+
 ### Adoption reports show `desktop` or `latest` for different images
 
 **Symptom:** Image info reports `desktop` or `latest` for different images. It does not identify each flavor or the actual update tag.

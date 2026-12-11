@@ -38,6 +38,7 @@ Gate failures with a known cause and fix, numbered 9 and up.
 - [`Confirmed Gate Failures (2026-07-15)`](confirmed-gate-failures.md#confirmed-gate-failures-2026-07-15)
 - [`31. Installed runtime report rejects a desktop`](confirmed-gate-failures.md#31-installed-runtime-report-rejects-a-working-desktop-with-starting)
 - [`32. Weekly boot report hides successful non-GNOME QCOW2 captures (#2801)`](confirmed-gate-failures.md#32-weekly-boot-report-hides-successful-non-gnome-qcow2-captures-2801)
+- [`33. Weekly boot report reads a dead ISO artifact and one fixed e2e cell (#5575)`](confirmed-gate-failures.md#33-weekly-boot-report-reads-a-dead-iso-artifact-and-one-fixed-e2e-cell-5575)
 
 ### [Workflow, Fork, Package and Matrix Failures](workflow-and-fork-failures.md)
 

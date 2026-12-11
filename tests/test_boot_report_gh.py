@@ -20,12 +20,14 @@ tests/python/test_generate_boot_report.py.
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -47,7 +49,7 @@ sys.modules["generate_boot_report_gh"] = gbr
 _spec.loader.exec_module(gbr)
 
 
-def _completed(stdout: str = "", returncode: int = 0) -> subprocess.CompletedProcess:
+def _completed(stdout="", returncode: int = 0) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(args=["gh"], returncode=returncode, stdout=stdout)
 
 
@@ -105,40 +107,82 @@ class TestFetchLatestArtifact(unittest.TestCase):
 
     def _artifact(self, run_id=7, created="2026-08-09T00:00:00Z"):
         return {"artifacts": [{
+            "id": 99,
             "name": "yellowfin-gnome-boot-screenshot",
             "workflow_run": {"id": run_id},
             "created_at": created,
         }]}
+
+    @staticmethod
+    def _zip(files):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            for name, data in files.items():
+                zf.writestr(name, data)
+        return buf.getvalue()
 
     def test_no_artifacts_returns_none(self):
         with mock.patch.object(gbr.subprocess, "run",
                                return_value=_completed("{}")):
             self.assertIsNone(gbr.fetch_latest_artifact("boot", self.dest))
 
+    def test_expired_artifact_returns_none(self):
+        art = self._artifact()
+        art["artifacts"][0]["expired"] = True
+        with mock.patch.object(gbr.subprocess, "run",
+                               return_value=_completed(json.dumps(art))) as run:
+            self.assertIsNone(gbr.fetch_latest_artifact("boot", self.dest))
+        # expired artifacts must not be downloaded
+        self.assertEqual(run.call_count, 1)
+
     def test_download_failure_returns_none(self):
-        responses = [_completed(json.dumps(self._artifact())), _completed("", returncode=1)]
+        responses = [
+            _completed(json.dumps(self._artifact())),
+            _completed(b"", returncode=1),
+        ]
         with mock.patch.object(gbr.subprocess, "run", side_effect=responses) as run:
             self.assertIsNone(gbr.fetch_latest_artifact("boot", self.dest))
-        # gh run download was attempted
-        self.assertIn("download", run.call_args.args[0])
+        # the artifact zip API was attempted with the listed artifact id
+        self.assertIn("/artifacts/99/zip", run.call_args.args[0][-1])
 
     def test_missing_screenshot_file_returns_none(self):
-        responses = [_completed(json.dumps(self._artifact())), _completed()]
+        responses = [
+            _completed(json.dumps(self._artifact())),
+            _completed(self._zip({"10-ready.png": b"png"})),
+        ]
         with mock.patch.object(gbr.subprocess, "run", side_effect=responses):
             self.assertIsNone(gbr.fetch_latest_artifact("boot", self.dest))
 
     def test_success_returns_info(self):
-        (self.dest / "yellowfin-gnome-boot-screenshot").mkdir(parents=True)
-        (self.dest / "yellowfin-gnome-boot-screenshot" / "screenshot.png").write_bytes(b"png")
-        responses = [_completed(json.dumps(self._artifact())), _completed()]
-        with mock.patch.object(gbr.subprocess, "run", side_effect=responses) as run:
+        responses = [
+            _completed(json.dumps(self._artifact())),
+            _completed(self._zip({"screenshot.png": b"png"})),
+        ]
+        with mock.patch.object(gbr.subprocess, "run", side_effect=responses):
             info = gbr.fetch_latest_artifact("yellowfin-gnome-boot-screenshot", self.dest)
         self.assertIsNotNone(info)
         self.assertEqual(info["run_id"], 7)
         self.assertEqual(info["created"], "2026-08-09T00:00:00Z")
         self.assertTrue(info["path"].is_file())
-        download_args = run.call_args.args[0]
-        self.assertIn("--name", download_args)
+        self.assertEqual(info["path"].read_bytes(), b"png")
+
+    def test_nested_member_is_found_by_basename(self):
+        responses = [
+            _completed(json.dumps(self._artifact())),
+            _completed(self._zip({"evidence/yellowfin/gnome/amd64/10-ready.png": b"png"})),
+        ]
+        with mock.patch.object(gbr.subprocess, "run", side_effect=responses):
+            info = gbr.fetch_latest_artifact("boot", self.dest, "10-ready.png")
+        self.assertIsNotNone(info)
+        self.assertEqual(info["path"].read_bytes(), b"png")
+
+    def test_bad_zip_returns_none(self):
+        responses = [
+            _completed(json.dumps(self._artifact())),
+            _completed(b"not a zip"),
+        ]
+        with mock.patch.object(gbr.subprocess, "run", side_effect=responses):
+            self.assertIsNone(gbr.fetch_latest_artifact("boot", self.dest))
 
 
 class TestWorkflowLookups(unittest.TestCase):
@@ -180,15 +224,17 @@ class TestE2EStatus(unittest.TestCase):
                          for n in names]}
 
     def test_no_run_returns_none(self):
-        with mock.patch.object(gbr, "latest_workflow_run", return_value=None):
+        with mock.patch.object(gbr, "build_status_for", return_value=None), \
+             mock.patch.object(gbr, "_candidate_build_runs", return_value=[]), \
+             mock.patch.object(gbr, "latest_workflow_run", return_value=None):
             self.assertIsNone(gbr.e2e_status_for("yellowfin", "gnome"))
 
     def test_matching_job_found(self):
         run = self._run()
-        with mock.patch.object(gbr, "latest_workflow_run", return_value=run), \
-             mock.patch.object(gbr.subprocess, "run",
-                               return_value=_completed(json.dumps(
-                                   self._jobs(["E2E yellowfin:gnome", "E2E yellowfin:kde"])))):
+        with mock.patch.object(gbr, "_run_jobs", return_value=self._jobs(
+                ["E2E yellowfin:gnome", "E2E yellowfin:kde"])["jobs"]), \
+             mock.patch.object(gbr, "_candidate_build_runs", return_value=[]), \
+             mock.patch.object(gbr, "latest_workflow_run", return_value=run):
             out = gbr.e2e_status_for("yellowfin", "gnome")
         self.assertEqual(out["conclusion"], "success")
         self.assertIn("job/E2E yellowfin:gnome", out["html_url"])
@@ -199,28 +245,46 @@ class TestE2EStatus(unittest.TestCase):
         green for a cell that never ran (the honest-scoreboard rule the
         source now states at the fallback site)."""
         run = self._run()
-        with mock.patch.object(gbr, "latest_workflow_run", return_value=run), \
-             mock.patch.object(gbr.subprocess, "run",
-                               return_value=_completed(json.dumps(self._jobs(["E2E bonito:gnome"])))):
+        with mock.patch.object(gbr, "_run_jobs", return_value=self._jobs(
+                ["E2E bonito:gnome"])["jobs"]), \
+             mock.patch.object(gbr, "_candidate_build_runs", return_value=[]), \
+             mock.patch.object(gbr, "latest_workflow_run", return_value=run):
             self.assertIsNone(gbr.e2e_status_for("yellowfin", "gnome"))
 
     def test_jobs_fetch_error_reports_unproven(self):
         """If the job list cannot be fetched we cannot know our cell ran;
         same rule — no borrowed green from the run conclusion."""
         run = self._run()
-        with mock.patch.object(gbr, "latest_workflow_run", return_value=run), \
-             mock.patch.object(gbr.subprocess, "run", side_effect=OSError("boom")):
+        with mock.patch.object(gbr, "_run_jobs", return_value=[]), \
+             mock.patch.object(gbr, "_candidate_build_runs", return_value=[]), \
+             mock.patch.object(gbr, "latest_workflow_run", return_value=run):
             self.assertIsNone(gbr.e2e_status_for("yellowfin", "gnome"))
 
     def test_cache_avoids_second_fetch(self):
+        gbr._E2E_JOBS_CACHE = None
         run = self._run()
-        with mock.patch.object(gbr, "latest_workflow_run", return_value=run), \
-             mock.patch.object(gbr.subprocess, "run",
-                               return_value=_completed(json.dumps(self._jobs(["E2E yellowfin:gnome"])))) as srun:
-            gbr.e2e_status_for("yellowfin", "gnome")
-            gbr.e2e_status_for("yellowfin", "gnome")
-        # One gh_json fetch total: second call hits the cache.
+        with mock.patch.object(gbr.subprocess, "run",
+                               return_value=_completed(json.dumps(
+                                   self._jobs(["E2E yellowfin:gnome"])))) as srun:
+            gbr._run_jobs(run["id"])
+            gbr._run_jobs(run["id"])
+        # One jobs fetch total: second call hits the cache.
         self.assertEqual(srun.call_count, 1)
+
+    def test_jobs_fetch_follows_pagination(self):
+        gbr._E2E_JOBS_CACHE = None
+        page1 = {"total_count": 51, "jobs": [
+            {"name": "E2E yellowfin:gnome", "conclusion": "success"}
+        ] * 50}
+        page2 = {"total_count": 51, "jobs": [
+            {"name": "ISO yellowfin:kde", "conclusion": "failure"}
+        ]}
+        responses = [_completed(json.dumps(page1)), _completed(json.dumps(page2))]
+        with mock.patch.object(gbr.subprocess, "run", side_effect=responses) as srun:
+            jobs = gbr._run_jobs(123)
+        self.assertEqual(len(jobs), 51)
+        self.assertEqual(srun.call_count, 2)
+        self.assertIn("page=2", srun.call_args.args[0][-1])
 
 
 class TestExtractWishlist(unittest.TestCase):
