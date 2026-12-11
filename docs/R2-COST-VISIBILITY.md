@@ -8,8 +8,7 @@ does not contain bucket names, endpoints, access keys, or guessed prices.
 Issue: [#1618](https://github.com/tuna-os/tunaos/issues/1618)
 
 Since 2026-12-11 no workflow step here uses the R2 secrets or rclone:
-`prune-r2.yml` is gone, and the owner empties the ISO and screenshot objects by
-hand. Image builds still read the package repositories at `repo.tunaos.org`,
+`prune-r2.yml` is gone. Its last run emptied the ISO and screenshot objects. Image builds still read the package repositories at `repo.tunaos.org`,
 which the tunaos-packages Worker serves from R2, so keep those paths until they
 move. The rest of this page is history.
 

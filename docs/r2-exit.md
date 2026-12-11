@@ -22,9 +22,9 @@ Hatch writes it. So this change does steps 4 to 7 below in one pull request:
 
 Step 8: on 2026-12-11 the owner asked to remove R2 from every workflow, so
 `prune-r2.yml` is gone. No workflow step here uses the R2 secrets or rclone
-(`tests/test_r2_optional_for_forks.py` checks this), so CI no longer manages
-the `live-isos/` and `screenshots/` objects. The owner empties those prefixes
-by hand. After that, an admin can delete the four `R2_*` secrets. The
+(`tests/test_r2_optional_for_forks.py` checks this). Before the removal, a
+last dispatch of `prune-r2.yml` emptied the `live-isos/` and `screenshots/`
+prefixes on 2026-12-11. An admin can delete the four `R2_*` secrets. The
 `r2_cutover` gate and `retained_r2_isos` stay in `tunaos.toml` until then.
 
 Image builds still read the package repositories at `repo.tunaos.org` over
