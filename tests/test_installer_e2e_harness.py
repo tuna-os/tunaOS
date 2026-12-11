@@ -2387,3 +2387,27 @@ def test_as_user_needs_no_runuser(tmp_path, has_runuser):
 def test_the_first_boot_app_is_driven_without_runuser():
     command = run_e2e.initial_setup_command(type("A", (), {"ssh_port": 2222, "ssh_key": "k"})(), "dump")[-1]
     assert command.startswith(run_e2e.AS_USER) and "runuser -u" not in command.replace(run_e2e.AS_USER, "")
+
+
+@pytest.mark.parametrize("runtime_dir", [None, "/run/user/4242"])
+def test_a_login_without_a_logind_session_still_finds_the_runtime_dir(tmp_path, runtime_dir):
+    """Run 48680910185 (tromso:kde): sshd registered no logind session, so the
+    login had no XDG_RUNTIME_DIR and the stamp lookup read
+    /tuna-installer-ready while the installer was running. The commands that
+    read the runtime dir fall back to /run/user/UID, and keep a set one."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "id").write_text("#!/bin/sh\necho 1000\n")
+    (stubs / "id").chmod(0o755)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin"}
+    if runtime_dir:
+        env["XDG_RUNTIME_DIR"] = runtime_dir
+    seen = subprocess.run(
+        ["/bin/sh", "-c", run_e2e.RUNTIME_DIR + 'echo "$XDG_RUNTIME_DIR"'],
+        env=env, capture_output=True, text=True, check=False,
+    ).stdout.strip()
+    assert seen == (runtime_dir or "/run/user/1000")
+    for command in (run_e2e.STAMP_LOOKUP, run_e2e.ENABLE_A11Y, run_e2e.LIVE_BOOT_DIAGNOSTICS):
+        assert command.startswith(run_e2e.RUNTIME_DIR)
+    tree_dump = load("tree_dump")
+    assert "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" in tree_dump.GUEST_BUS

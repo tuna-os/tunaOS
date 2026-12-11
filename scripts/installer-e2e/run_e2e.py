@@ -1672,8 +1672,16 @@ SHELL_PROCESSES = {
     "cosmic-nvidia": ("cosmic-panel",),
 }
 
+# A login over SSH may get no logind session, and then no XDG_RUNTIME_DIR:
+# tromso:kde's sshd registers none (run 48680910185: `loginctl` listed only
+# the autologin session, "$XDG_RUNTIME_DIR not defined"), so the stamp lookup
+# read /tuna-installer-ready and stage 1 failed with the installer running.
+# Every command that reads the user's runtime dir starts with this.
+RUNTIME_DIR = 'export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; '
+
 # What stage 1 reads from a live system whose frontend wrote no readiness stamp.
 LIVE_BOOT_DIAGNOSTICS = (
+    RUNTIME_DIR +
     "stat -c '%a %U:%G %n' / /etc /etc/ssh; loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
     "systemctl is-active display-manager medium-live-setup; "
     # Why the frontend did not start: its autostart entry, the Flatpak
@@ -1923,6 +1931,7 @@ def locale_state(args, user):
 # older one to app/APP (installer-smoke.yml and e2e-installer-gui-checks.sh
 # read the same three places). bonito:kde run 45601458778 failed stage 1 for it.
 STAMP_LOOKUP = (
+    RUNTIME_DIR +
     "sh -c 'cat $XDG_RUNTIME_DIR/tuna-installer-ready "
     "$XDG_RUNTIME_DIR/.flatpak/*/xdg-run/tuna-installer-ready "
     "$XDG_RUNTIME_DIR/app/*/tuna-installer-ready 2>/dev/null | grep .'"
@@ -1930,6 +1939,7 @@ STAMP_LOOKUP = (
 # Qt and libcosmic build the accessibility tree only when the session says an
 # assistive client runs.
 ENABLE_A11Y = (
+    RUNTIME_DIR +
     "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus busctl --user set-property "
     "org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"
 )
