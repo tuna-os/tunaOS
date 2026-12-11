@@ -192,11 +192,12 @@ jobs:
     name: e2e (${{ matrix.cell }})
     needs: resolve
     runs-on: ubuntu-24.04
-    # The sum of the step budgets below (90 + build 60 + e2e 120), which
+    # The sum of the step budgets below (90 + build 60 + e2e 120 + failed-lane
+    # log 2), which
     # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
     # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
     # longest failed ones took 109-113 min and still uploaded their evidence.
-    timeout-minutes: 270
+    timeout-minutes: 272
     permissions:
       contents: read
       packages: write
