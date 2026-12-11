@@ -60,7 +60,6 @@ on:
       - "Matrix Status"
       - "Package Parity"
       - "Post-Build LUKS E2E"
-      - "Prune R2 retention"
       - "Promote Stable"
       - "R2 dependency report"
       - "Randomized Tests"
