@@ -2812,7 +2812,24 @@
    "cell": "wolffish:kde",
    "image": "ghcr.io/tuna-os/wolffish:kde",
    "read": "2026-12-11",
-   "unverified": "image not published: ghcr.io/tuna-os/wolffish:kde answered HTTP 404"
+   "digest": "sha256:33b83e17949cf8d52f6bbe8f815695bd32c624ca468c139e7b9be0d5ae8d344c",
+   "platform": "linux/amd64",
+   "manifest": "sha256:c3881f20b4853c33ff64031e1e856c04caa7f9a1cd8ce387eeda4af1d8cacf0a",
+   "facts": {
+    "files": [
+     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    ],
+    "kernels": [
+     "7.3.7"
+    ],
+    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
+    "os_release": "VARIANT_ID=\"wolffish\"\n"
+   },
+   "probe": {
+    "bootloader": "systemd",
+    "composeFsBackend": "true",
+    "filesystem": "ext4"
+   }
   },
   {
    "cell": "wolffish:niri",
