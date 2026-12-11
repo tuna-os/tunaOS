@@ -40,9 +40,9 @@ def _run(tmp_path: Path, *, store: bool, flatpak: bool) -> tuple[subprocess.Comp
     system = tmp_path / "flatpak-store"
     if store:
         (system / "repo").mkdir(parents=True)
-    env = {**os.environ, "PATH": f"{bindir}:/usr/bin:/bin", "FLATPAK_SYSTEM_DIR": str(system)}
+    env = {**os.environ, "PATH": str(bindir), "FLATPAK_SYSTEM_DIR": str(system)}
     result = subprocess.run(
-        ["sh", str(SCRIPT)], env=env, capture_output=True, text=True, check=False
+        ["/bin/sh", str(SCRIPT)], env=env, capture_output=True, text=True, check=False
     )
     return result, log
 
