@@ -7800,6 +7800,52 @@
     "verdict": "untested"
    }
   },
+  "wolffish:kde": {
+   "boots": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "branding": {
+    "date": "",
+    "evidence": "",
+    "failed": [],
+    "run": "",
+    "status": "untested",
+    "verdict": "untested"
+   },
+   "builds": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "desktop": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "lifecycle": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "no_silent_omissions": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   },
+   "parity": {
+    "date": "",
+    "evidence": "",
+    "run": "",
+    "verdict": "untested"
+   }
+  },
   "wolffish:niri": {
    "boots": {
     "date": "2026-12-11",
@@ -8839,8 +8885,8 @@
   }
  },
  "snapshot": {
-  "board_sha256": "b78eb8d2292cfaa676a0411a62a8cd92dc046197d35b021d49027d2dc89bf73f",
-  "provenance_sha256": "57920f5201facff4a653a1530064274d83e7c614335d49281d8178647f77b705",
+  "board_sha256": "11bc5b741958918da855cb4478917b95a123af4585bcb321329aa7747819f2ee",
+  "provenance_sha256": "1734b19a22e59b6473854a4a7b0e6cac8ded81131c7552ae09e1f615f51e8ab5",
   "schema_version": 1
  },
  "snapshot_context": {
@@ -8854,26 +8900,26 @@
   "boots": {
    "passed": 93,
    "tested": 94,
-   "total": 96
+   "total": 97
   },
   "branding": {
    "passed": 82,
    "tested": 93,
-   "total": 163
+   "total": 164
   },
   "builds": {
    "passed": 161,
    "tested": 161,
-   "total": 163
+   "total": 164
   },
   "desktop": {
    "passed": 59,
    "tested": 59,
-   "total": 59
+   "total": 60
   },
   "factory_health": {
    "green": 126,
-   "total": 163
+   "total": 164
   },
   "install": {
    "passed": 0,
@@ -8893,13 +8939,13 @@
   "lifecycle": {
    "passed": 36,
    "tested": 49,
-   "total": 59
+   "total": 60
   },
-  "never_tested": 37,
+  "never_tested": 43,
   "parity": {
    "passed": 43,
    "tested": 43,
-   "total": 59
+   "total": 60
   }
  }
 }
