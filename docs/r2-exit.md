@@ -21,11 +21,16 @@ Hatch writes it. So this change does steps 4 to 7 below in one pull request:
   objects stay in R2, frozen.
 
 Step 8: on 2026-12-11 the owner asked to remove R2 from every workflow, so
-`prune-r2.yml` is gone. No workflow in this repository reads, writes or deletes
-R2 objects (`tests/test_r2_optional_for_forks.py` checks this). The owner
-empties the bucket by hand. After that, an admin can delete the four `R2_*`
-secrets. The `r2_cutover` gate and `retained_r2_isos` stay in `tunaos.toml`
-until then.
+`prune-r2.yml` is gone. No workflow step here uses the R2 secrets or rclone
+(`tests/test_r2_optional_for_forks.py` checks this), so CI no longer manages
+the `live-isos/` and `screenshots/` objects. The owner empties those prefixes
+by hand. After that, an admin can delete the four `R2_*` secrets. The
+`r2_cutover` gate and `retained_r2_isos` stay in `tunaos.toml` until then.
+
+Image builds still read the package repositories at `repo.tunaos.org` over
+HTTP (`PACKAGE-SOURCING.md`, `r2-dependency-report.yml`). The Worker of
+tunaos-packages serves them from R2. Do not empty the bucket's package
+paths until those repositories move off R2.
 
 The rest of this page is the plan from 2026-11-14. Its numbers are from
 `main` plus tunaOS#4603.
