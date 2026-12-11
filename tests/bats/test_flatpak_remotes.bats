@@ -291,3 +291,21 @@ fork_oci_remote() {
 	[ "$status" -eq 0 ]
 	[[ "$output" != *WARN* ]]
 }
+
+@test "an allowed remote name pointed at Fedora fails the check (tunaOS#5526)" {
+	apply_unit_policy
+	printf '[Flatpak Repo]\nUrl=oci+https://registry.fedoraproject.org\n' >"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"points at Fedora"* ]]
+}
+
+@test "a fedora remote in the system repo config fails the check (tunaOS#5526)" {
+	apply_unit_policy
+	mkdir -p "${ROOT}/var/lib/flatpak/repo"
+	printf '[core]\nrepo_version=1\n[remote "fedora"]\nurl=oci+https://registry.fedoraproject.org\n' >"${ROOT}/var/lib/flatpak/repo/config"
+	run "${CHECK}"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"has remote 'fedora'"* ]]
+	[[ "$output" == *TUNAOS_FLATPAK_REMOTES_FAIL* ]]
+}
