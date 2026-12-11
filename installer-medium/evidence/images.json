@@ -2811,8 +2811,25 @@
   {
    "cell": "wolffish:niri",
    "image": "ghcr.io/tuna-os/wolffish:niri",
-   "read": "2026-12-09",
-   "unverified": "image not published: ghcr.io/tuna-os/wolffish:niri answered HTTP 404"
+   "read": "2026-12-11",
+   "digest": "sha256:19022fb3aee795b54cc60edbe7d6dafe112f21f66181c8d2a56dd141a00fdc39",
+   "platform": "linux/amd64",
+   "manifest": "sha256:f420bb45340ae83aad15e435ae535999eeb55295c99e83cda63b5779cbf99646",
+   "facts": {
+    "files": [
+     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    ],
+    "kernels": [
+     "7.3.7"
+    ],
+    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
+    "os_release": "VARIANT_ID=\"wolffish\"\n"
+   },
+   "probe": {
+    "bootloader": "systemd",
+    "composeFsBackend": "true",
+    "filesystem": "ext4"
+   }
   },
   {
    "cell": "wolffish:tuna",
