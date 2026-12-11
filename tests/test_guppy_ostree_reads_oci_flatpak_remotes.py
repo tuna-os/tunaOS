@@ -1,10 +1,11 @@
 """guppy's ostree must be built with libarchive, or no OCI flatpak installs.
 
-flatpak imports each layer of an `oci+https` remote through ostree's archive
-importer. The tuna-os remote (https://tunaos.org/flatpak/tuna-os.flatpakrepo)
-is `Url=oci+https://tunaos.org/flatpak`, and Gentoo's dev-util/ostree leaves
-the `archive` USE flag off by default. The guppy:xfce live overlay died on it
-(tunaOS live-overlay run 43435829108):
+flatpak imports each layer of an OCI image through ostree's archive importer,
+from an `oci+https` remote and from `flatpak build-import-bundle --oci` alike;
+the live overlay imports the non-GNOME installers as OCI images
+(live-iso/common/src/fetch-installer-image.sh). Gentoo's dev-util/ostree
+leaves the `archive` USE flag off by default. The guppy:xfce live overlay died
+on it (tunaOS live-overlay run 43435829108):
 
     Error: Failed to install org.tunaos.InstallerXfce: This version of ostree
     is not compiled with libarchive support

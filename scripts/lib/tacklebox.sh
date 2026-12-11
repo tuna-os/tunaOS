@@ -52,6 +52,17 @@ tunaos_run_tacklebox() {
 	}
 	export TBOX_CUSTOMIZE_COMMIT_TIMEOUT
 
+	# The live baseline runs `flatpak preinstall` for the image's declared apps.
+	# FlatPark apps such as org.tunaos.compass carry extra data, so flatpak runs
+	# their apply_extra step under bwrap, and the customize container cannot
+	# start it: "bwrap: Failed to make / slave: Permission denied". The step
+	# then stops the whole ISO build. Skip it by default; the installed system
+	# still preinstalls the declared apps on its own. A caller can set
+	# TBOX_FLATPAK_PREINSTALL=1 to try the step again. Local, like the timeout
+	# above, so the caller's environment is unchanged.
+	local TBOX_FLATPAK_PREINSTALL="${TBOX_FLATPAK_PREINSTALL:-0}"
+	export TBOX_FLATPAK_PREINSTALL
+
 	# Make the two execution paths agree about the environment.
 	#
 	# The host-binary path (TACKLEBOX_FROM_SOURCE=1) runs tacklebox as an

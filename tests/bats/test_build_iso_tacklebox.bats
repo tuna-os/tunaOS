@@ -539,6 +539,16 @@ FAKE
 	[[ "$output" == *"Tacklebox environment: TBOX_CUSTOMIZE_COMMIT_TIMEOUT=1800"* ]]
 }
 
+@test "flatpak preinstall: container path skips the baseline step unless the caller opts in" {
+	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
+	_run_container_adapter "$SCRIPT_PATH" ''
+	[ "$status" -eq 0 ]
+	grep -q -- '--env TBOX_FLATPAK_PREINSTALL=0 ' "$PODMAN_LOG"
+	_run_container_adapter "$SCRIPT_PATH" 'export TBOX_FLATPAK_PREINSTALL=1'
+	[ "$status" -eq 0 ]
+	grep -q -- '--env TBOX_FLATPAK_PREINSTALL=1 ' "$PODMAN_LOG"
+}
+
 @test "commit deadline: 0 and other non-negative overrides pass through unchanged" {
 	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
 	for value in 0 2400; do

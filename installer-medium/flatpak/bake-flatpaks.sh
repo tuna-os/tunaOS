@@ -6,7 +6,7 @@
 # TARGET is the mounted medium root, or a disk image to loop-mount (CI).
 # Installs and DEPLOYS exactly the [flatpak_preinstall] table from tunaos.toml
 # for the cell's desktop (common plus its desktop_additions), each app from the
-# remote the table names (Flathub, or the project's tuna-os remote), into the medium's
+# remote the table names (Flathub, FlatPark, or a project's tuna-os remote), into the medium's
 # /var/lib/flatpak, so the apps run in the live session and on the installed
 # system without a first-boot step. Then runs scripts/check-flatpak-medium.py
 # against the store itself (flatpak list), not the list this script read, so
@@ -44,9 +44,21 @@ for app in c.flatpak_policy().apps(c.load(root / "tunaos.toml"), sys.argv[2]):
     print(app["id"] + " " + app["branch"] + " " + app["remote"])' "${ROOT}" "${DESKTOP}"
 }
 
-# The tuna-os remote of [flatpak_preinstall] remote_url, for the apps that name
-# it (the GTK Office Suite, Compass): Flathub does not carry them. Empty when
-# the project runs no remote, which the policy rejects for any app that needs it.
+# FlatPark's descriptor URL and pinned key ([flatpak_remotes.flatpark]), for the
+# apps that name it (the GTK Office Suite, Compass): Flathub does not carry them.
+flatpark_pin() {
+	python3 -c 'import importlib.util,sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
+entry = c.load(root / "tunaos.toml").get("flatpak_remotes", {}).get("flatpark", {})
+print(entry.get("url", ""), entry.get("gpg_fingerprint", ""))' "${ROOT}"
+}
+
+# A project's own tuna-os remote ([flatpak_preinstall] remote_url), for the apps
+# that name it. Empty when the project runs no remote (TunaOS runs none), which
+# the policy rejects for any app that needs it.
 tuna_remote_url() {
 	python3 -c 'import importlib.util,sys
 from pathlib import Path
@@ -100,6 +112,19 @@ export FLATPAK_SYSTEM_DIR="${var_lib}"
 REMOTE="${MEDIUM_FLATPAK_REMOTE:-flathub}"
 REMOTE_URL="${MEDIUM_FLATPAK_REMOTE_URL:-https://dl.flathub.org/repo/flathub.flatpakrepo}"
 flatpak remote-add --system --if-not-exists "${REMOTE}" "${REMOTE_URL}"
+if apps | grep -q ' flatpark$'; then
+	read -r FLATPARK_URL FLATPARK_FPR < <(flatpark_pin)
+	[[ -n "${FLATPARK_URL}" && -n "${FLATPARK_FPR}" ]] || {
+		echo "flatpak: an app is declared on the flatpark remote but [flatpak_remotes.flatpark] is missing" >&2
+		exit 1
+	}
+	# The same pin as the image (tuna-flatpak-remote.sh): only the reviewed key is trusted.
+	flatpark_repo="$(mktemp --suffix=.flatpakrepo)"
+	curl --retry 3 --fail -sSL -o "${flatpark_repo}" "${FLATPARK_URL}"
+	"${ROOT}/build_scripts/lib/flatpakrepo-pin.sh" "${flatpark_repo}" "${FLATPARK_FPR}"
+	flatpak remote-add --system --if-not-exists flatpark "${flatpark_repo}"
+	rm -f "${flatpark_repo}"
+fi
 if apps | grep -q ' tuna-os$'; then
 	TUNA_URL="${MEDIUM_TUNA_REMOTE_URL:-$(tuna_remote_url)}"
 	[[ -n "${TUNA_URL}" ]] || {
@@ -108,7 +133,7 @@ if apps | grep -q ' tuna-os$'; then
 	}
 	flatpak remote-add --system --if-not-exists tuna-os "${TUNA_URL}"
 fi
-# The tuna-os remote is oci+https: flatpak asks org.flatpak.Authenticator.Oci
+# A tuna-os remote is oci+https: flatpak asks org.flatpak.Authenticator.Oci
 # for a token on the session bus. The root build of a runner has no session
 # bus, and the install stopped with "Cannot autolaunch D-Bus without X11
 # $DISPLAY" (albacore:gnome run 46686724738). The installs get a bus of their own.
