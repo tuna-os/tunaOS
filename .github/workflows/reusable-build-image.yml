@@ -2296,6 +2296,9 @@ jobs:
           DEFAULT_TAG: ${{ env.DEFAULT_TAG }}
           MAJOR_VERSION: ${{ env.MAJOR_VERSION }}
           ALL_PLATFORMS_BUILT: ${{ needs.manifest.outputs.all_platforms_built }}
+          # The index this run pushed as -candidate, and the one its gates
+          # tested. The tag can name another run's build by now.
+          CANDIDATE_DIGEST: ${{ needs.manifest.outputs.digest }}
           INPUT_PLATFORMS: ${{ inputs.platforms }}
           MAX_RETRIES: 4
         run: |
@@ -2305,7 +2308,11 @@ jobs:
           # users pull. This is the ONLY place :<flavor>-testing and the bare
           # :<flavor> tag are written (RFC 018 phase 1: bare tags still move
           # here until promote-stable.yml takes them over in phase 3).
-          SOURCE_IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate"
+          [[ "${CANDIDATE_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::the Manifest job gave no index digest; refusing to promote a tag."
+            exit 1
+          }
+          SOURCE_IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}@${CANDIDATE_DIGEST}"
 
           DATE_TAG="$(date +%Y%m%d)"
 
