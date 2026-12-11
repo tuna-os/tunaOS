@@ -9,48 +9,46 @@
 # Containerfile.live uses for its payload stage, so a green job means
 # the medium can build gnome-setup.
 #
-# It is meant to be a required check. So the workflow always runs on
-# pull requests and merge-queue entries (a workflow-level `paths` filter
-# would leave a required check that never reports), and the `changes`
-# job decides. A build job skipped by `if:` reports Skipped, which
-# satisfies a required check, as for `Lint` (lint.yml).
+# `gnome-setup series builds` is a required check. On pull requests this
+# workflow is called by pr.yml, which decides from its `changes` job
+# (`gnome-setup:` filter) whether to call it, skips drafts, and reports the
+# context itself (a called job reports as `gnome-setup / gnome-setup series
+# builds`). On merge-queue entries the workflow always runs and the
+# `changes` job below decides. A build job skipped by `if:` reports Skipped,
+# which satisfies a required check. A workflow-level `paths` filter would
+# leave a required check that never reports.
 name: gnome-setup series
 
 on:
-  pull_request:
+  workflow_call:
   merge_group:
     types: [checks_requested]
 
 permissions:
   contents: read
 
+# Only a pull request's run is superseded by a newer push to it. Unconditional
+# cancelling also cancelled merge-queue runs (the iso-builder#185 / branding#45 pattern).
+# A fixed prefix, not ${{ github.workflow }}: called from pr.yml that is the
+# caller's name, and a called workflow in its caller's group is cancelled as
+# a deadlock.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: gnome-setup-series-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     name: Detect gnome-setup series inputs
-    # The merge-queue step needs git; the pull-request step needs none.
-    runs-on: ${{ github.event_name == 'merge_group' && 'ubuntu-latest' || 'ubuntu-slim' }}
+    # Merge-queue entries only. When pr.yml calls this workflow it has
+    # already decided; this job is skipped, `relevant` is empty, and the
+    # build runs.
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
     outputs:
-      relevant: ${{ steps.pr.outputs.relevant || steps.queue.outputs.relevant }}
+      relevant: ${{ steps.queue.outputs.relevant }}
     steps:
-      - name: Detect changed inputs (pull request)
-        id: pr
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@v4.0.3
-        with:
-          filters: |
-            relevant:
-              - 'installer-medium/frontends/gnome-setup/**'
-              - 'installer-medium/frontends/gnome/build.sh'
-              - 'installer-medium/Containerfile.live'
-              - '.github/workflows/gnome-setup-series.yml'
-
       # A merge-queue entry: compare the two trees. Both commits are fetched
       # alone; a tree diff needs no history. A failed fetch fails the step,
       # `relevant` stays empty, and the build runs.

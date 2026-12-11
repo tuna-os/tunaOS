@@ -5,6 +5,7 @@
 # user with sudo. docs/UBUNTU-CORE-DESKTOP.md has the design.
 #
 #   fetch    download the snaps (desktop-26-latest assets + pc-kernel)
+#   snaps    pack this desktop's in-house session snaps (snapper/snaps/)
 #   build    VARIANT=gate|release: patch base + gadget with upstream build.sh,
 #            unpack base and kernel, seed snapd classic-style, podman build,
 #            bootc lint. gate adds the autologin test account and the serial
@@ -59,31 +60,92 @@ UCD="${UCD_DIR:-${ROOT}/ucd}" # canonical/ubuntu-core-desktop checkout (workflow
 # The snap inputs and build.sh arguments of each desktop, as in
 # .github/workflows/ubuntu-core-desktop-image.yml (upstream build-image.yaml
 # and build-image-kde.yaml).
+#   LOCAL_SNAPS      in-house session snaps: snapper/snaps/<name>, built by
+#                    the `snaps` stage and seeded as local snaps
+#   SESSION          "<snap command> <session type>" for the base's
+#                    core-desktop-session-wrapper.sh; empty keeps the
+#                    session that upstream build.sh wires
+#   SESSION_PROCESS  the process of the logged-in user that proves the
+#                    session started (the boot and live gates)
+#   UPSTREAM_SNAPS   upstream session snaps built from their own recipe at a
+#                    pinned commit (snapper/snaps/<name>/upstream.env)
+#                    instead of downloaded
+gnome_specs() {
+	UPSTREAM_SNAPS=(ubuntu-desktop-session)
+	SPECS=(
+		canonical/pc-amd64-gadget-desktop:pc-desktop.snap
+		canonical/ubuntu-core-desktop-snapd:snapd.snap
+		canonical/ubuntu-desktop-session-snap:ubuntu-desktop-session.snap
+		canonical/gnome-desktop-runtime:gnome-desktop-runtime.snap
+		canonical/pipewire-snap:pipewire.snap
+		canonical/accountsservice-snap:accountsservice.snap
+		canonical/provd-snap:provd.snap
+		canonical/fprintd-snap:fprintd.snap
+		canonical/boltd-snap:bolt.snap
+		canonical/geoclue-snap:geoclue.snap
+		canonical/ubuntu-desktop-a11y:ubuntu-desktop-a11y.snap
+		chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
+	)
+	ARGS=(--desktop gnome --model-account-key ci/account-key.assert
+		--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
+		--snapd-snap snaps/snapd.snap
+		--snap snaps/accountsservice.snap --snap snaps/provd.snap --snap snaps/fprintd.snap
+		--snap snaps/bolt.snap --snap snaps/geoclue.snap --snap snaps/ubuntu-desktop-a11y.snap
+		--snap snaps/ubuntu-desktop-session.snap --snap snaps/gnome-desktop-runtime.snap
+		--snap snaps/pipewire.snap --snap snaps/ubuntu-desktop-init.snap
+		--model ci/ubuntu-core-desktop-26-amd64-dangerous.model)
+}
+
 desktop_specs() {
+	LOCAL_SNAPS=()
+	UPSTREAM_SNAPS=()
+	SESSION=""
+	APT_DESKTOP=""
 	case "$DESKTOP" in
 	gnome)
-		SPECS=(
-			canonical/pc-amd64-gadget-desktop:pc-desktop.snap
-			canonical/ubuntu-core-desktop-snapd:snapd.snap
-			canonical/ubuntu-desktop-session-snap:ubuntu-desktop-session.snap
-			canonical/gnome-desktop-runtime:gnome-desktop-runtime.snap
-			canonical/pipewire-snap:pipewire.snap
-			canonical/accountsservice-snap:accountsservice.snap
-			canonical/provd-snap:provd.snap
-			canonical/fprintd-snap:fprintd.snap
-			canonical/boltd-snap:bolt.snap
-			canonical/geoclue-snap:geoclue.snap
-			canonical/ubuntu-desktop-a11y:ubuntu-desktop-a11y.snap
-			chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
-		)
-		ARGS=(--desktop gnome --model-account-key ci/account-key.assert
-			--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
-			--snapd-snap snaps/snapd.snap
-			--snap snaps/accountsservice.snap --snap snaps/provd.snap --snap snaps/fprintd.snap
-			--snap snaps/bolt.snap --snap snaps/geoclue.snap --snap snaps/ubuntu-desktop-a11y.snap
-			--snap snaps/ubuntu-desktop-session.snap --snap snaps/gnome-desktop-runtime.snap
-			--snap snaps/pipewire.snap --snap snaps/ubuntu-desktop-init.snap
-			--model ci/ubuntu-core-desktop-26-amd64-dangerous.model)
+		gnome_specs
+		SESSION_PROCESS=gnome-shell
+		;;
+	# In-house sessions: the GNOME snap set gives GDM, the greeter and the first-boot
+	# wizard; the session is an in-house snap (snapper/snaps/<name>).
+	xfce)
+		gnome_specs
+		LOCAL_SNAPS=(xfce-desktop-session)
+		SESSION="xfce-desktop-session XFCE"
+		SESSION_PROCESS=xfce4-panel
+		;;
+	cosmic)
+		gnome_specs
+		LOCAL_SNAPS=(cosmic-desktop-session)
+		SESSION="cosmic-desktop-session COSMIC"
+		SESSION_PROCESS=cosmic-panel
+		;;
+	niri)
+		gnome_specs
+		LOCAL_SNAPS=(niri-desktop-session)
+		SESSION="niri-desktop-session niri"
+		# The compositor itself. niri skips software EGL renderers, so on a
+		# runner without a GPU it runs with no output and starts no bar (run
+		# 48401106450: "failed to initialize renderer ... software EGL
+		# renderers are skipped"); the gate proves the session, not the
+		# display, as Icefish's hosted niri job does. `[^-]` keeps out the
+		# parent's command line, "dbus-run-session ... -- niri --session".
+		SESSION_PROCESS='[^-] niri --session'
+		;;
+	tuna)
+		gnome_specs
+		LOCAL_SNAPS=(tuna-desktop-session)
+		SESSION="tuna-desktop-session Tuna:GNOME"
+		SESSION_PROCESS=tuna-shell-gtk
+		;;
+	# Pantheon has no apt record of its own in the config; its packages are
+	# in the factory index that the tuna desktop's record names.
+	pantheon)
+		gnome_specs
+		LOCAL_SNAPS=(pantheon-desktop-session)
+		SESSION="pantheon-desktop-session Pantheon"
+		SESSION_PROCESS=io.elementary.wingpanel
+		APT_DESKTOP=tuna
 		;;
 	kde)
 		SPECS=(
@@ -94,6 +156,7 @@ desktop_specs() {
 			chris-bainbridge/plasma-core-desktop:plasma-core-desktop.snap
 			chris-bainbridge/plasma-desktop-session:plasma-desktop-session.snap
 		)
+		UPSTREAM_SNAPS=(plasma-desktop-session)
 		ARGS=(--desktop kde --model-account-key ci/account-key.assert
 			--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
 			--snapd-snap snaps/snapd.snap
@@ -102,6 +165,7 @@ desktop_specs() {
 			--kde-session-snap snaps/plasma-desktop-session.snap
 			--kde-plasma-snap snaps/plasma-core-desktop.snap
 			--model ci/ubuntu-core-desktop-kde-26-amd64-dangerous.model)
+		SESSION_PROCESS=plasmashell
 		;;
 	*)
 		echo "snapper/ci.sh desktop_specs has no snap inputs for DESKTOP=${DESKTOP}" >&2
@@ -118,6 +182,13 @@ fetch() {
 		-p core26-desktop.snap -O core26-desktop-variant.snap --clobber
 	local spec
 	for spec in "${SPECS[@]}"; do
+		# A snap that the `snaps` stage built from its recipe is not
+		# downloaded.
+		if [ -f "$LOCAL/${spec#*:}" ]; then
+			cp "$LOCAL/${spec#*:}" "${spec#*:}"
+			echo "in-house build used: ${spec#*:}" | tee -a "$EV/facts.txt"
+			continue
+		fi
 		gh release download desktop-26-latest -R "${spec%%:*}" -p "${spec#*:}" -O "${spec#*:}" --clobber
 	done
 	# The kernel the model names (pc-kernel 26/stable), from the store.
@@ -132,6 +203,138 @@ fetch() {
 	for s in *.snap; do
 		printf '%s %s %s\n' "$s" "$(unsquashfs -cat "$s" meta/snap.yaml 2>/dev/null | sed -n 's/^version: //p' | head -1)" "$(sha256sum "$s" | cut -c1-16)"
 	done | tee -a "$EV/facts.txt"
+}
+
+# The in-house session snaps of this desktop (LOCAL_SNAPS), packed from
+# snapper/snaps/<name> with snapcraft on the runner itself: the hosted
+# runner is Ubuntu 26.04, the release of the core26 base, so
+# --destructive-mode needs no LXD or Multipass. Each snap is seeded as a
+# local snap; none goes to the Snap Store.
+LOCAL="$W/local-snaps"
+
+# A recipe that stages the project's own packages names their apt repository
+# as @PROJECT_APT_URI@ and @PROJECT_APT_KEY_ID@. Both come from the config:
+# the `ubuntu` repository of [desktops.<APT_DESKTOP>.packages.apt] and the key
+# at its keyring_url, which goes to snap/keys/ as snapcraft wants it.
+project_apt_repo() {
+	local d="$1" uri keyring fpr
+	grep -q '@PROJECT_APT_URI@' "$d/snapcraft.yaml" || return 0
+	mapfile -t repo < <(
+		python3 -I - "$ROOT" "${APT_DESKTOP:-$DESKTOP}" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+root, desktop = Path(sys.argv[1]), sys.argv[2]
+spec = importlib.util.spec_from_file_location("c", root / "scripts/lib/tunaos_config.py")
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+repos = c.load(root / "tunaos.toml")["desktops"][desktop]["packages"]["apt"]["repos"]
+r = next(r for r in repos if r.get("condition") == "ubuntu")
+print(r["uri"].rstrip("/"))
+print(r["keyring_url"])
+PY
+	)
+	uri="${repo[0]}"
+	keyring="${repo[1]}"
+	curl -fsSL "$keyring" -o "$W/project-apt.key"
+	fpr="$(gpg --show-keys --with-colons "$W/project-apt.key" | awk -F: '/^fpr:/{print $10; exit}')"
+	[[ "$fpr" =~ ^[0-9A-F]{40}$ ]] || {
+		echo "::error::no key fingerprint in $keyring" >&2
+		exit 1
+	}
+	mkdir -p "$d/keys"
+	gpg --enarmor <"$W/project-apt.key" | sed -e 's/ARMORED FILE/PUBLIC KEY BLOCK/' -e '/^Comment:/d' >"$d/keys/${fpr: -8}.asc"
+	sed -i -e "s|@PROJECT_APT_URI@|${uri}|" -e "s|@PROJECT_APT_KEY_ID@|${fpr}|" "$d/snapcraft.yaml"
+	echo "project apt repository: $uri key $fpr" | tee -a "$EV/facts.txt"
+}
+
+# An upstream session snap (UPSTREAM_SNAPS), built from its own recipe at a
+# pinned commit (snapper/snaps/<name>/upstream.env), the way its upstream CI
+# builds it: snapcraft from the edge channel, in LXD. The result replaces
+# the release asset of the same name that `fetch` would download.
+lxd_ready=""
+lxd_setup() {
+	[ -n "$lxd_ready" ] && return 0
+	# As upstream (snapcore/action-build): LXD with bridge networking, and
+	# the runner user in the lxd group (a fresh `sudo -u` picks it up).
+	sudo groupadd --force --system lxd
+	sudo usermod --append --groups lxd "$USER"
+	snap list lxd >/dev/null 2>&1 || sudo snap install lxd
+	sudo lxd waitready
+	sudo lxd init --auto
+	sudo iptables -P FORWARD ACCEPT
+	lxd_ready=1
+}
+
+build_upstream() {
+	local name="$1" src="$W/upstream-$1" REPO COMMIT ASSET BUILD OUTPUT
+	# shellcheck source=/dev/null
+	. "$HERE/snaps/${name}/upstream.env"
+	log "upstream snap ${name}: ${REPO} at ${COMMIT}"
+	lxd_setup
+	sudo snap refresh snapcraft --channel=edge 2>/dev/null || sudo snap install snapcraft --classic --channel=edge
+	sudo rm -rf "$src"
+	git init -q "$src"
+	git -C "$src" fetch -q --depth 1 "$REPO" "$COMMIT"
+	git -C "$src" checkout -q FETCH_HEAD
+	if ! (cd "$src" && sudo -u "$USER" sh -c "$BUILD") 2>&1 | tee "$EV/snapcraft-${name}.log"; then
+		echo "::error::upstream snap ${name} failed to build" >&2
+		exit 1
+	fi
+	cp "$src/${OUTPUT}" "$LOCAL/${ASSET}"
+	printf 'in-house %s %s %s (%s@%s)\n' "${ASSET}" \
+		"$(unsquashfs -cat "$LOCAL/${ASSET}" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
+		"$(sha256sum "$LOCAL/${ASSET}" | cut -c1-16)" "${REPO}" "${COMMIT}" | tee -a "$EV/facts.txt"
+}
+
+snaps() {
+	desktop_specs
+	mkdir -p "$LOCAL"
+	local name src
+	# The recipes of snapper/snaps/ first, with snapcraft from the stable
+	# channel; the upstream recipes after, with the edge channel they use.
+	if [ ${#LOCAL_SNAPS[@]} -gt 0 ]; then
+		command -v snapcraft >/dev/null || sudo snap install snapcraft --classic
+		snapcraft --version | tee -a "$EV/facts.txt"
+	fi
+	for name in "${LOCAL_SNAPS[@]}"; do
+		log "snapcraft pack ${name}"
+		# A copy, so the parts/stage/prime trees stay out of the checkout.
+		src="$W/snapcraft-${name}"
+		sudo rm -rf "$src"
+		cp -a "$HERE/snaps/${name}" "$src"
+		project_apt_repo "$src/snap"
+		# Three tries: an archive mirror can list a package version whose
+		# file it does not serve yet (run 48300773009: libheif1
+		# 1.21.2-3ubuntu0.8 "404 Not Found" while fetching stage-packages).
+		local try ok=""
+		for try in 1 2 3; do
+			if (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "${name}.snap") 2>&1 |
+				tee -a "$EV/snapcraft-${name}.log"; then
+				ok=1
+				break
+			fi
+			echo "snapcraft pack ${name}: try ${try} failed" | tee -a "$EV/facts.txt"
+			sleep 60
+		done
+		if [ -z "$ok" ]; then
+			# The full snapcraft log, for the evidence artifact.
+			# shellcheck disable=SC2024 # the log stays owned by the runner user
+			sudo sh -c 'cat /root/.local/state/snapcraft/log/*.log' >"$EV/snapcraft-${name}-full.log" 2>&1 || true
+			echo "::error::snapcraft pack ${name} failed" >&2
+			exit 1
+		fi
+		# snapcraft writes only inside the project tree (run 48214811312:
+		# "Cannot create packages outside of the project tree").
+		sudo mv "$src/${name}.snap" "$LOCAL/${name}.snap"
+		sudo chown "$(id -u):$(id -g)" "$LOCAL/${name}.snap"
+		printf 'in-house %s %s %s\n' "${name}.snap" \
+			"$(unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml | sed -n 's/^version: //p' | head -1)" \
+			"$(sha256sum "$LOCAL/${name}.snap" | cut -c1-16)" | tee -a "$EV/facts.txt"
+		unsquashfs -cat "$LOCAL/${name}.snap" meta/snap.yaml >"$EV/snap-${name}.yaml"
+	done
+	for name in "${UPSTREAM_SNAPS[@]}"; do
+		build_upstream "$name"
+	done
 }
 
 # Upstream build.sh patches the base (session wrapper, GDM/SDDM glue, the
@@ -353,6 +556,21 @@ PY
 		esac
 		i=$((i + 1))
 	done
+	# The in-house snaps (`snaps` stage): local and unasserted already.
+	local name
+	for name in "${LOCAL_SNAPS[@]}"; do
+		[ -f "$LOCAL/${name}.snap" ] || {
+			echo "::error::in-house snap ${name} is not built (run: snapper/ci.sh snaps)" >&2
+			exit 1
+		}
+		snaps+=(--snap "$LOCAL/${name}.snap")
+	done
+	# The session the base's wrapper starts, and the process the gates wait
+	# for (snapper/bootcify.sh and snapper-report read these).
+	printf '%s\n' "$SESSION_PROCESS" | sudo tee "$o/usr/share/snapper/session-process" >/dev/null
+	if [ -n "$SESSION" ]; then
+		printf '%s\n' "$SESSION" | sudo tee "$o/usr/share/snapper/session" >/dev/null
+	fi
 	snap known --remote model series=16 brand-id=generic model=generic-classic >"$W/generic-classic.model"
 	# prepare-image wants local snaps' prerequisites named: retry, adding
 	# each missing base or content provider from the store
@@ -542,8 +760,8 @@ boot() {
 	grep -a -E 'Linux version|bootc-root-setup|FAILED|DEPEND|emergency|SNAPPER-SESSION-UP|SNAPPER-REPORT-BEGIN' "$EV/serial.log" | cut -c1-240 | head -80 || true
 	log "serial: last report"
 	awk '/SNAPPER-REPORT-BEGIN/{buf=""} {buf=buf $0 "\n"} /SNAPPER-REPORT-END/{last=buf} END{printf "%s", last}' "$EV/serial.log" | tee "$EV/last-report.txt"
-	# The gate: a session process of the gate user (gnome-shell or
-	# plasmashell), reported by snapper-report on the serial console.
+	# The gate: the session process of the gate user (SESSION_PROCESS of
+	# the desktop), reported by snapper-report on the serial console.
 	if ! grep -a -q SNAPPER-SESSION-UP "$EV/serial.log"; then
 		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
 		exit 1
@@ -749,8 +967,9 @@ live() {
 		;;
 	esac
 	local i session=""
+	desktop_specs
 	for i in $(seq 1 100); do
-		session="$(sshg 'ps -eo user:20,args | grep -E "^liveuser +.*(gnome-shell|plasmashell)" | grep -v grep | head -1' 2>/dev/null || true)"
+		session="$(sshg "ps -eo user:20,args | grep -E '^liveuser +.*${SESSION_PROCESS}' | grep -v grep | head -1" 2>/dev/null || true)"
 		[ -n "$session" ] && break
 		sleep 15
 	done

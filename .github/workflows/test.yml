@@ -1,22 +1,21 @@
 name: Test
-# `Unit Tests` is a required status check on main (tunaOS#1167), so the
-# workflow itself must run on every pull request and every merge-queue entry.
-# A workflow-level `paths` filter would leave a PR outside it with a required
-# check that never reports, which blocks the PR forever. The path decision is
-# made by the `changes` job instead: a job skipped by `if:` reports Skipped,
-# which satisfies a required check. Merge-queue entries always run in full.
+# `Unit Tests` is a required status check on main (tunaOS#1167), so it must
+# report on every pull request and every merge-queue entry. A workflow-level
+# `paths` filter would leave a PR outside it with a required check that never
+# reports, which blocks the PR forever.
 #
-# Two events do not need the suite or the detection hop:
-#   * `push` to main made by the merge queue (github-merge-queue[bot]) lands the
-#     exact commit the `merge_group` run just tested: in the week of
-#     2026-10-31..11-06, 142 of 145 queue-made pushes had the identical SHA
-#     already green in a merge_group run. Only pushes by a human (bypass
-#     merges, which no queue run covers) still run.
-#   * `merge_group` and `push` never read the filter, so the `changes` job is
-#     skipped there instead of costing a runner hop (its queue wait was p90
-#     11 min on merge_group while the pool was saturated, before any test ran).
+# On pull requests this workflow is called by pr.yml. pr.yml's `changes` job
+# holds the test-input filter (`test:`) and skips drafts; pr.yml reports the
+# `Unit Tests` context itself, because a called job reports as
+# `test / Unit Tests`. Merge-queue entries always run in full here.
+#
+# The `push` to main made by the merge queue (github-merge-queue[bot]) lands
+# the exact commit the `merge_group` run just tested: in the week of
+# 2026-10-31..11-06, 142 of 145 queue-made pushes had the identical SHA
+# already green in a merge_group run. Only pushes by a human (bypass merges,
+# which no queue run covers) still run.
 on:
-  pull_request:
+  workflow_call:
   merge_group:
     types: [checks_requested]
   push:
@@ -31,126 +30,20 @@ permissions:
 
 # A new push to a pull request cancels that pull request's older run. Runs on
 # main are never cancelled: each merge keeps its own test result.
+# A fixed prefix, not ${{ github.workflow }}: called from pr.yml that is the
+# caller's name, and a called workflow in its caller's group is cancelled as
+# a deadlock.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: test-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    name: Detect test inputs
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      relevant: ${{ steps.filter.outputs.relevant }}
-    steps:
-      # Pull requests only. Every other event leaves `relevant` empty, and the
-      # gated jobs run in full on anything but a pull request -- including a
-      # merge-queue entry. A failed detection also leaves it empty, which runs
-      # the suite rather than skipping it.
-      - name: Detect changed test inputs
-        id: filter
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@v4.0.3
-        with:
-          filters: |
-            relevant:
-              # Every path the suite asserts on, so that a change to one of them
-              # re-runs the tests that read it. tests/
-              # test_the_test_filter_covers_what_the_tests_read.py holds this list to
-              # that rule, because the gap is invisible from a pull request: a PR that
-              # matched nothing here showed every applicable check green and ran no
-              # Unit Tests at all, which reads exactly like a PR that was tested.
-              #
-              # That is measured, not theoretical. tunaOS#2475 changed one file,
-              # manifests/desktops/gnome.yaml, and merged on 13 green checks with Unit
-              # Tests absent -- while ten test files read manifests/. One of them,
-              # tests/bats/test_niri_dms_payload.bats, exists because a niri image once
-              # shipped, booted and published with its entire shell missing
-              # (tunaOS#1009, #637); a manifest edit that broke that guard would have
-              # gone green here and failed on a nightly instead.
-              #
-              # Reference counts across tests/**/*.py and tests/**/*.bats:
-              #   build_scripts 262   scripts 139   .github 101   live-iso 35
-              #   Containerfile* ~36  manifests 23  .github/build-config.yml 20
-              #   just 14  image-versions.yaml 11  system_files 11
-              #   registry-map.yaml 4  files 2
-              - 'scripts/**'
-              - 'tests/**'
-              # Versioned contract schemas are executable test inputs.
-              - 'schemas/**'
-              # Signed package-search observations and public trust fixtures.
-              - 'config/**'
-              - 'experiences/**'
-              - 'build_scripts/**'
-              # snapper/branding.py and the code tests/test_snapper_branding.py reads.
-              - 'snapper/**'
-              # One entry rather than six. .github/scripts/**, changelogs.py,
-              # workflows/**, green-criteria.yml, runs-on.yml and actions/** were all
-              # listed while .github/build-config.yml -- the matrix itself, what
-              # variants exist and what flavors each declares -- was not, and twenty
-              # test files read it. A partially covered directory is the shape of this
-              # bug, so this covers it wholesale. It also keeps the CI contract
-              # (tests/test_ci_contract.py) re-running when the gates it proves move.
-              - '.github/**'
-              # Build inputs.
-              - 'manifests/**'
-              - 'live-iso/**'
-              # The image-based installer medium (tunaOS#4905): its scripts, cell
-              # table, frontends and Secure Boot files are read by tests/
-              # test_installer_medium_*.py and three bats files.
-              - 'installer-medium/**'
-              - 'installer-medium/**'
-              # Icefish (tunaOS#5488): tests/regressions/test_issue_5488_*.py
-              # reads its plymouth patch, base module and flake.
-              - 'icefish/**'
-              - 'flake.nix'
-              - 'system_files/**'
-              - 'services/countme/**'
-              - 'system_files_overrides/**'
-              - 'custom/**'
-              - 'Containerfile*'
-              - 'toolchain/**'
-              - '.containerignore'
-              - '.dockerignore'
-              - 'tunaos.toml'
-              - 'requirements-config.txt'
-              - 'requirements-package-authoring.txt'
-              - 'requirements-branding.txt'
-              - 'image-versions.yaml'
-              - 'registry-map.yaml'
-              - 'renovate.json'
-              - 'Justfile'
-              - 'just/**'
-              # Read by tests/test_r2_build_dependency_inventory.py: the R2 dependency
-              # table must match the URLs the build inputs read, so an edit to either
-              # side re-runs it. The STE linter skips tables, so `ste` cannot gate it.
-              - 'PACKAGE-SOURCING.md'
-              # Read by tests/bats/test_niri_dms_payload.bats: zirconium's factory
-              # profile.d scripts, which install-zirconium.sh copies whole. A snapshot
-              # refresh that adds a script calling a tool we do not ship must fail here.
-              - '_upstream-snapshots/**'
-              # Read as a spec by the CI contract test, not as prose. The rest of
-              # docs/ is prose and generated content, gated by `ste` and `regenerate`;
-              # see the test named above for why docs/** is deliberately absent.
-              - 'docs/CI_SPEC.md'
-              # Portable builder exports and schemas are test inputs, not prose.
-              - 'docs/iso-builder.config.json'
-              - 'docs/iso-builder-config.schema.json'
-              - 'docs/iso-builder.flavors.json'
-              - 'docs/iso-builder-flavors.schema.json'
-
   bootc-candidate-compile:
     name: bootc candidate compile (${{ matrix.family }})
     # Fixed branch scope opts into this existing PR/manual workflow.
-    needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.relevant != 'false' && (
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/candidate/composefs-bootstrap') ||
-      (github.event_name == 'pull_request' && github.head_ref == 'candidate/composefs-bootstrap'))
+      (github.event_name == 'pull_request' && github.head_ref == 'candidate/composefs-bootstrap')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -209,8 +102,7 @@ jobs:
   # run even when the 3.10 steps fail, so a red run still reports both.
   primary-config:
     name: Primary config (Python 3.10 and 3.15)
-    needs: changes
-    if: ${{ !cancelled() && !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') && (github.event_name != 'pull_request' || needs.changes.outputs.relevant != 'false') }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
+    if: ${{ !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -245,10 +137,9 @@ jobs:
 
   unit-tests:
     name: Unit Tests
-    # Required check. Skipped (which satisfies it) only on a pull request whose
-    # changes the `changes` job found outside the suite's inputs.
-    needs: changes
-    if: ${{ !cancelled() && !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') && (github.event_name != 'pull_request' || needs.changes.outputs.relevant != 'false') }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
+    # Required check. On pull requests pr.yml skips the whole call when its
+    # `changes` job finds nothing in the suite's inputs, and reports the context.
+    if: ${{ !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
     runs-on: ubuntu-latest
     # 44 successful runs (2026-12-03/04): p50 14 min, p90 17, max 38.
     # Without a limit a hung job holds a runner for the 6 h default.
@@ -287,6 +178,11 @@ jobs:
           # dconf-cli, dconf-gsettings-backend, libglib2.0-bin: tests/regressions/
           # test_issue_5260_* runs the GNOME live-settings hook, which compiles
           # the live user's dconf database and reads it back through GSettings.
+          # Refresh the index first. The runner image's lists can name a
+          # package version that the archive has already replaced, and the
+          # install then fails with 404 (runs 48555709219 and 48582198256:
+          # libsndfile1 1.2.2-4ubuntu0.26.04.1).
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
             dconf-cli dconf-gsettings-backend libglib2.0-bin
 

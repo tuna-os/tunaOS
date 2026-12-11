@@ -113,8 +113,9 @@ def test_a_failed_install_names_the_available_branches(tmp_path):
     # //49 is present" is readable off one block rather than inferred.
     assert re.search(r"flathub\s+org\.gnome\.Platform//50\s+absent", out), out
     assert re.search(r"flathub\s+org\.gnome\.Platform//49\s+PRESENT", out), out
-    # And it must name every remote it asked, not just the first.
-    assert "tuna-os" in out, out
+    # The installer comes from a local repository, so Flathub is the only
+    # remote that can carry the runtime; no tuna-os remote is asked.
+    assert "tuna-os" not in out, out
 
 
 def test_the_dev_iso_still_continues_and_the_production_iso_still_fails(tmp_path):

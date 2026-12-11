@@ -157,13 +157,13 @@ detect() {
   fi
 }
 
-@test "customize-live.sh: installs from the tuna-os flatpak remote tunaos.toml configures" {
-  # The remote URL is [flatpak_preinstall] remote_url, read from the image's
-  # identity adapter; no URL is written in this script.
-  run grep 'remote-add .*tuna-os' "${SCRIPT}"
-  [ "$status" -eq 0 ]
-  grep -q 'TUNAOS_FLATPAK_REMOTE_URL' "${SCRIPT}"
+@test "customize-live.sh: builds the installer in without a Flatpak remote" {
+  # The installer comes from a local repository imported from a pinned bundle
+  # or OCI image (fetch-installer-*.sh), never from the tuna-os remote.
+  ! grep -qE 'flatpak (install|remote-add)[^#]*[[:space:]]tuna-os([[:space:]]|$)' "${SCRIPT}"
   ! grep -q 'tunaos.org/flatpak' "${SCRIPT}"
+  grep -q 'fetch-installer-image.sh' "${SCRIPT}"
+  grep -q 'fetch-installer-bundle.sh' "${SCRIPT}"
 }
 
 @test "customize-live.sh: gives headless Flatpak an explicit session bus" {
@@ -323,14 +323,13 @@ detect() {
 	! grep -qE '^[[:space:]]*flatpak install' <<<"$body"
 }
 
-@test "the network remote-add and the release curls carry deadlines" {
+@test "the installer image fetch and the release curls carry deadlines" {
 	local body
 	# Fold backslash continuations first: the remote-add command and its URL
 	# live on separate source lines, so a per-line grep can never see both.
 	body="$(sed ':a;/\\$/{N;s/\\\n//;ba}' "$SCRIPT" | grep -v '^[[:space:]]*#')"
-	# The configured-URL remote-add fetches over the network; the file-based one
-	# two lines up needs no bound and must not be forced to carry one.
-	grep -qE 'timeout [0-9]+ flatpak remote-add.*TUNAOS_FLATPAK_REMOTE_URL' <<<"$body"
+	# The installer image fetch goes over the network and carries a deadline.
+	grep -qE 'timeout [0-9]+ "\$\{SCRIPT_DIR\}/fetch-installer-image.sh"' <<<"$body"
 	# Every curl in the script must bound the transfer, not just retry it:
 	# --retry without --max-time retries only failures, not stalls.
 	local unbounded

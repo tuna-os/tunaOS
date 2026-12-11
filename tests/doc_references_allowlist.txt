@@ -11,6 +11,14 @@ docs/ROLL_YOUR_OWN.md :: custom/files/ :: example folder of the custom/ overlay 
 docs/ROLL_YOUR_OWN.md :: custom/systemd/ :: example folder of the custom/ overlay that a fork creates
 docs/ROLL_YOUR_OWN.md :: custom/just/ :: example folder of the custom/ overlay that a fork creates
 docs/GREEN-MASTER-PLAN.md :: docs/factory-status.json :: lives in tuna-os/tunaos-packages, not this repository
+docs/SYSTEM-GUI.md :: build_scripts/install-tuna-system.sh :: a planned file; the table lists work not yet done
+docs/SYSTEM-GUI.md :: scripts/package-helper.sh :: a script in tuna-os/tuna-system, not in this repository
+docs/ISO-BUILDER-CONFIG.md :: scripts/lib/iso_builder_config.py:validate :: names the validate function in that file
 PACKAGE-SOURCING.md :: scripts/plan-package-factory.py :: lives in tuna-os/tunaos-packages, not this repository
 PACKAGE-SOURCING.md :: docs/R2-GHCR-MIGRATION.md :: lives in tuna-os/tunaos-packages, not this repository
 docs/TESTING.md :: docs/images/desktops/ :: weekly-desktop-screenshots.yml creates it in its refresh PR; it exists only after that PR merges
+docs/HUMMINGBIRD.md :: docs/HUMMINGBIRD-TARGET.md :: lives in tuna-os/tunaos-packages, which the sentence names
+docs/HUMMINGBIRD.md :: manifests/package-factory.yaml :: lives in tuna-os/tunaos-packages, which the section names
+docs/HUMMINGBIRD.md :: scripts/build-chain.sh :: lives in tuna-os/tunaos-packages, which the section names
+docs/HUMMINGBIRD.md :: scripts/run-package-factory-cell.sh :: lives in tuna-os/tunaos-packages, which the section names
+docs/HUMMINGBIRD.md :: scripts/check-upstream-shadowing.py :: lives in tuna-os/tunaos-packages, which the sentence names

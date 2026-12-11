@@ -11,16 +11,18 @@ name: build-toolchain
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/cache-invalidation]
+    branches: [main]
     paths:
       - toolchain/**
       - image-versions.yaml
       - .github/workflows/build-toolchain.yml
   # Renovate bumps the pins on main; rebuild so the :latest artifact tracks them.
 
+# A build in progress on main always finishes; a newer push waits (and replaces
+# any older waiting run) rather than cancelling it half-published.
 concurrency:
   group: build-toolchain-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read

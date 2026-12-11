@@ -976,6 +976,11 @@
   },
   {
     "variant": "wolffish",
+    "flavor": "niri",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wolffish",
     "flavor": "tuna",
     "arch": "x86_64"
   },

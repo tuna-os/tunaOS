@@ -9,13 +9,19 @@ Each declaration has an app ID and a branch. It can also name a `remote`:
 | Remote | Source | Branches |
 |---|---|---|
 | `flathub` (default) | `https://dl.flathub.org/repo/` | `stable` |
-| `tuna-os` | `[flatpak_preinstall] remote_url`, the project's own remote | `master`, or `stable` for an app published that way |
+| `flatpark` | `[flatpak_remotes.flatpark]`, FlatPark (`https://dl.flatpark.org/`), pinned to one signing key | `stable` |
+| `tuna-os` | `[flatpak_preinstall] remote_url`, a project's own remote. TunaOS sets none. | `master`, or `stable` for an app published that way |
 
 A `.preinstall` file has no `Remote=` key. `flatpak preinstall` installs a ref
 from whichever configured remote holds it. The `remote` field names the remote
 that holds the ref. The recipe does not write it into the `.preinstall` file.
 The generated policy keeps it, and the installer medium bakes each app from that
-remote. An app on `tuna-os` needs a `remote_url` that is not empty.
+remote.
+
+An app on `flatpark` needs the `[flatpak_remotes.flatpark]` table. An app
+on `tuna-os` needs a `remote_url` that is not empty.
+
+TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps.
 
 Unknown fields and duplicate IDs are invalid. Each desktop must exist in the primary configuration. An empty policy
 stays empty. There is no stock fallback.
@@ -29,19 +35,20 @@ file. Independent tests assert the declarations from the previous recipe. These 
 catch an error shared by the generator and its consumers.
 
 Every desktop declares Bazaar and Firefox from Flathub. It also declares Letters,
-Tables and Decks of the Office Suite from the `tuna-os` remote
-(`org.tunaos.letters`, `org.tunaos.tables` and `org.tunaos.decks`, branch `master`).
+Tables and Decks of the Office Suite from FlatPark
+(`org.tunaos.letters`, `org.tunaos.tables` and `org.tunaos.decks`, branch `stable`).
 GNOME also gets Extension Manager.
 
 GNOME, KDE, COSMIC, niri and Tuna Desktop get Compass (`org.tunaos.compass`,
-branch `master`). Compass runs only in a Wayland session, so XFCE and Pantheon,
+branch `stable`, from FlatPark). Compass runs only in a Wayland session, so XFCE and Pantheon,
 which start X11 sessions, do not get it. Lifafa, the mail client of the suite,
-joins the list when the remote publishes it. The KCM script does not write a
+joins the list when FlatPark publishes it. The KCM script does not write a
 duplicate Bazaar declaration.
 
-### Size of the `tuna-os` apps
+### Size of the TunaOS apps
 
-The remote's own index gives the sizes below (x86_64; aarch64 is smaller).
+The sizes below were read from the OCI index of the earlier `tuna-os` remote
+(x86_64). FlatPark repackages the same release builds.
 Bazaar and Extension Manager use the GNOME 51 runtime. The suite uses GNOME 50 and
 Compass uses Freedesktop 26.08, so an image downloads two more runtimes.
 
@@ -61,10 +68,17 @@ medium bakes the whole set into its `/var/lib/flatpak`, and
 
 ### Check that the remote publishes what the image declares
 
-A declaration for an app that the remote does not carry makes the first boot fail to
-install it. Run `python3 scripts/check-flatpak-remote-apps.py` before you merge a
-change to the `tuna-os` declarations. It reads the live index of the remote and
-needs each declared ref for x86_64 and aarch64. The builder's default list
+`flatpak preinstall` skips a ref that no configured remote carries. Thus an
+image does not get an app that the remote does not publish for its architecture.
+
+Run `python3 scripts/check-flatpak-remote-apps.py` before you merge a change to
+the `flatpark` declarations. It reads FlatPark's live `summary` and lists each
+declared ref that is missing for x86_64 or aarch64 (`--remote tuna-os` reads the
+OCI index of a fork's own remote).
+
+FlatPark publishes the Office Suite and Compass for x86_64 only. Thus aarch64
+images do not get these apps. The check names the missing refs. The builder's
+default list
 (`default_flatpaks`) holds Flathub apps only, because the builder installs from
 Flathub.
 

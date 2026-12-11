@@ -12,10 +12,15 @@
 # be installed" (PR #5187, job 141641429962). systemd-cryptsetup needs the
 # token plugin and the tss2 libraries it loads, not the tpm2-tools binaries.
 # 26-packages-post.sh installs this module only where /usr/bin/tpm2 is absent.
+# The installer medium installs it too (installer-medium/Containerfile.live),
+# for an image that was not built by tunaOS: tromso keeps its libraries in
+# /usr/lib/x86_64-linux-gnu, a directory the checks below also look in
+# (run 48740689074).
 
 check() {
 	local dir
-	for dir in /usr/lib64 /usr/lib; do
+	for dir in /usr/lib64 /usr/lib "${dracutsysrootdir-}"/usr/lib/*-linux-gnu; do
+		dir="${dir#"${dracutsysrootdir-}"}"
 		[[ -e "${dracutsysrootdir-}${dir}/cryptsetup/libcryptsetup-token-systemd-tpm2.so" ]] && return 255
 	done
 	return 1
@@ -50,4 +55,17 @@ install() {
 		"libtss2-tctildr.so.*" \
 		"libtss2-tcti-device.so.*" \
 		"cryptsetup/libcryptsetup-token-systemd-tpm2.so"
+
+	# inst_libdir_file searches dracut's libdirs, which come from the ld.so
+	# cache and may leave out a multiarch directory (freedesktop-sdk: tromso,
+	# brussels). Install what is there by its own path.
+	local dir f
+	for dir in "${dracutsysrootdir-}"/usr/lib/*-linux-gnu; do
+		[[ -d "${dir}" ]] || continue
+		for f in "${dir}"/libtss2-{esys,mu,rc,sys,tctildr,tcti-device}.so.* \
+			"${dir}"/cryptsetup/libcryptsetup-token-systemd-tpm2.so; do
+			[[ -e "${f}" ]] && inst_library "${f#"${dracutsysrootdir-}"}"
+		done
+	done
+	return 0
 }

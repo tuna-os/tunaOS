@@ -1288,26 +1288,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         _, session = ssh_run(
             args.ssh_port,
             args.ssh_key,
-            "stat -c '%a %U:%G %n' / /etc /etc/ssh; loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
-            "systemctl is-active display-manager medium-live-setup; "
-            # Why the frontend did not start: its autostart entry, the Flatpak
-            # store, and what the session logged about it.
-            "cat /usr/lib/medium-live/desktop; ls /etc/xdg/autostart | grep -i installer; "
-            "flatpak list --system --columns=application 2>&1 | head -20; "
-            "pgrep -af 'medium-live-installer|bwrap|tuna-installer'; "
-            "find $XDG_RUNTIME_DIR -name 'tuna-installer-ready' 2>/dev/null; "
-            # A session that runs no XDG autostart starts the launcher as a
-            # user unit (Tuna Desktop, tunaOS#5028): did it run, and did the
-            # user manager know the display.
-            "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
-            "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
-            "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
-            # An X11 session (LightDM, XFCE) sends the output of its autostart
-            # programs to this file, not to the journal (tunaOS#5289).
-            "tail -n 40 ~/.xsession-errors 2>/dev/null; "
-            # And what the system itself logged: a session that never started
-            # leaves its reason here, not in the user journal.
-            "sudo -n journalctl -b -p warning --no-pager 2>&1 | tail -40",
+            LIVE_BOOT_DIAGNOSTICS,
             timeout=120,
         )
         stage_results.append(
@@ -1425,6 +1406,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 log.append(f"login: {exc}")
         time.sleep(60)
         _, dark = settled_shot(shot, "5-session")
+        first_boot = "" if done else first_boot_diagnostics(args)
         _, sessions = ssh_run(
             args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
         )
@@ -1436,6 +1418,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             "note": EL10_REBOOT_TODO if args.filesystem == "xfs" else "",
             "guest": f"{proof}\n{sessions}",
         }
+        if first_boot:
+            result["first-boot-diagnostics"] = first_boot
         if dark:
             result["error"] = "5-session: the screen is blank"
             result["blank-diagnosis"] = desktop_diagnosis(args)
@@ -1596,6 +1580,18 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
 # The account the first-boot setup makes (and the login the harness drives).
 E2E_USER, E2E_PASSWORD = "tester", "tunae2epassword25"
 
+
+# Runs a command as a user, from root over SSH. freedesktop-sdk builds
+# util-linux with -Dbuild-runuser=disabled, so the BuildStream images
+# (ohio:tuna) have no runuser: stage 5's AT-SPI dump got "runuser: command not
+# found" and the first-boot app was never driven (run 48678087627). setpriv
+# comes from the same util-linux on those images.
+AS_USER = (
+    'as_user() { u_="$1"; shift; if command -v runuser >/dev/null 2>&1; '
+    'then runuser -u "$u_" -- "$@"; else setpriv --reuid="$u_" --regid="$(id -g "$u_")" '
+    '--init-groups --reset-env -- "$@"; fi; }; '
+)
+
 # Why the first login did not start a session (gurnard:pantheon run 46112524928:
 # the greeter showed "Tester" and stayed after the password). Printed over SSH to
 # the installed system: sessions, the account and the TYPE of its password hash
@@ -1676,11 +1672,54 @@ SHELL_PROCESSES = {
     "cosmic-nvidia": ("cosmic-panel",),
 }
 
+# A login over SSH may get no logind session, and then no XDG_RUNTIME_DIR:
+# tromso:kde's sshd registers none (run 48680910185: `loginctl` listed only
+# the autologin session, "$XDG_RUNTIME_DIR not defined"), so the stamp lookup
+# read /tuna-installer-ready and stage 1 failed with the installer running.
+# Every command that reads the user's runtime dir starts with this.
+RUNTIME_DIR = 'export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; '
+
+# What stage 1 reads from a live system whose frontend wrote no readiness stamp.
+LIVE_BOOT_DIAGNOSTICS = (
+    RUNTIME_DIR +
+    "stat -c '%a %U:%G %n' / /etc /etc/ssh; loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
+    "systemctl is-active display-manager medium-live-setup; "
+    # Why the frontend did not start: its autostart entry, the Flatpak
+    # store, and what the session logged about it.
+    "cat /usr/lib/medium-live/desktop; ls /etc/xdg/autostart | grep -i installer; "
+    "flatpak list --system --columns=application 2>&1 | head -20; "
+    "pgrep -af 'medium-live-installer|bwrap|tuna-installer'; "
+    "find $XDG_RUNTIME_DIR -name 'tuna-installer-ready' 2>/dev/null; "
+    # A session that runs no XDG autostart starts the launcher as a
+    # user unit (Tuna Desktop, tunaOS#5028): did it run, and did the
+    # user manager know the display.
+    "systemctl --user --no-pager status 'medium-live-installer*' 2>&1 | head -20; "
+    "systemctl --user show-environment 2>&1 | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)='; "
+    "journalctl --user -b --no-pager 2>&1 | grep -iE 'installer|flatpak|medium-live' | tail -40; "
+    # An X11 session (LightDM, XFCE) sends the output of its autostart
+    # programs to this file, not to the journal (tunaOS#5289).
+    "tail -n 40 ~/.xsession-errors 2>/dev/null; "
+    # And what the system itself logged: a session that never started
+    # leaves its reason here, not in the user journal.
+    # systemd-resolved's "degraded feature set" lines filled all 40
+    # (wolffish:cosmic, image-installer run 48546032680).
+    "sudo -n journalctl -b -p warning --no-pager 2>&1 | grep -v 'Using degraded feature set' | tail -40; "
+    # The live session's own log: the compositor and session manager
+    # write their reason here. wolffish:cosmic logged only
+    # "cosmic-comp ... failed with code 1" in the lines above
+    # (image-installer run 48546032680).
+    "echo '--- live session journal'; "
+    "journalctl _UID=$(id -u) -b --no-pager -o short-monotonic 2>&1 "
+    "| grep -v 'Using degraded feature set' | tail -80"
+)
+
+
 # What the user's session says when its shell did not start.
 SHELL_DIAGNOSTICS = (
+    AS_USER +
     f"echo '--- processes'; ps -u {E2E_USER} -o pid=,args= 2>&1 | cut -c1-140; "
     f"echo '--- user journal'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 | tail -n 80; "
-    f"echo '--- failed user units'; runuser -u {E2E_USER} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
+    f"echo '--- failed user units'; as_user {E2E_USER} env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
     "systemctl --user --no-pager --failed 2>&1; "
     f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; "
     # A Rust shell component that panics exits 101 and its session restarts it,
@@ -1892,6 +1931,7 @@ def locale_state(args, user):
 # older one to app/APP (installer-smoke.yml and e2e-installer-gui-checks.sh
 # read the same three places). bonito:kde run 45601458778 failed stage 1 for it.
 STAMP_LOOKUP = (
+    RUNTIME_DIR +
     "sh -c 'cat $XDG_RUNTIME_DIR/tuna-installer-ready "
     "$XDG_RUNTIME_DIR/.flatpak/*/xdg-run/tuna-installer-ready "
     "$XDG_RUNTIME_DIR/app/*/tuna-installer-ready 2>/dev/null | grep .'"
@@ -1899,6 +1939,7 @@ STAMP_LOOKUP = (
 # Qt and libcosmic build the accessibility tree only when the session says an
 # assistive client runs.
 ENABLE_A11Y = (
+    RUNTIME_DIR +
     "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus busctl --user set-property "
     "org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"
 )
@@ -2266,6 +2307,7 @@ def settled_shot(shot, name, tries=6, pause=20):
 # lines are left out: in albacore:kde run 46087879404 they filled the record
 # and pushed the kwin_wayland lines out of it.
 DESKTOP_DIAG = (
+    AS_USER +
     "echo '--- cmdline'; cat /proc/cmdline; echo '--- dri'; ls -l /dev/dri; "
     "echo '--- sessions'; loginctl list-sessions --no-legend | while read -r s _; do "
     "loginctl show-session \"$s\" -p Name -p Type -p Class -p State -p VTNr -p Seat; done; "
@@ -2279,7 +2321,7 @@ DESKTOP_DIAG = (
     # screen's kwin had gone and the screen stayed black all the same.
     "u=$(loginctl list-sessions --no-legend | awk '$4==\"seat0\" && $3!=\"plasmalogin\" {print $3; exit}'); "
     "if [ -n \"$u\" ]; then id=$(id -u \"$u\"); "
-    "run() { runuser -u \"$u\" -- env XDG_RUNTIME_DIR=/run/user/$id "
+    "run() { as_user \"$u\" env XDG_RUNTIME_DIR=/run/user/$id "
     "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$id/bus WAYLAND_DISPLAY=wayland-0 \"$@\" 2>&1; }; "
     "echo '--- kscreen'; command -v kscreen-doctor >/dev/null && run kscreen-doctor -o | head -40; "
     "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
@@ -2329,6 +2371,16 @@ def blank(png):
 # GetApplicationBusAddress", one line every few seconds) and the KDE cells
 # recorded internal_error with no reason (run 46703632252).
 QT_ATSPI_NOISE = "GetApplicationBusAddress"
+# Journal lines that only record the harness itself. PID1 at debug level
+# (live_kargs=systemd.log_level=debug) logs every varlink message it serves,
+# and each sudo of this capture logs a PAM session and its audit records: a
+# 40-line journal tail held nothing else (runs 48206376855, 48214067693,
+# #5593). The journal section drops them before the tail.
+JOURNAL_NOISE = r"systemd\[1\]: varlink|audit\[[0-9]+\]: AUDIT11[0-9][0-9]|sudo\[[0-9]+\]: "
+# The kernel's word on the disks: I/O errors, partition rescans, device-mapper
+# and LUKS, loop devices, file systems. A repart that wrote a table the kernel
+# never saw left nothing else behind (#5593).
+DISK_KMSG = "I/O error|blk_update|Buffer I/O|vda|device-mapper|dm-[0-9]|crypt|loop|BLKPG|EXT4|FAT-fs|xfs|btrfs"
 DAEMON_SECTIONS = (
     (
         # Whether the guest was starved while it did not answer: pressure
@@ -2359,10 +2411,14 @@ DAEMON_SECTIONS = (
     ),
     (
         "journal",
-        f"sudo journalctl -b --no-pager -n 40 -o short-monotonic | grep -v {QT_ATSPI_NOISE}",
+        (
+            "sudo journalctl -b --no-pager -n 3000 -o short-monotonic "
+            f"| grep -v {QT_ATSPI_NOISE} | grep -vE '{JOURNAL_NOISE}' | tail -40"
+        ),
         4000,
     ),
     ("disks", "lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS", 1500),
+    ("kernel", f"sudo dmesg | grep -iE '{DISK_KMSG}' | tail -40", 4000),
     (
         # The frontend: does it run, did it crash, what did it say.
         "frontend",
@@ -2390,9 +2446,11 @@ DAEMON_SECTIONS = (
         "fishermand",
         (
             "sudo journalctl -b --no-pager -u fishermand -u polkit -t medium-fishermand 2>&1 "
-            f"| grep -v {QT_ATSPI_NOISE} | tail -60; systemctl is-active fishermand.service"
+            f"| grep -v {QT_ATSPI_NOISE} | tail -100; systemctl is-active fishermand.service"
         ),
-        9000,
+        # fishermand logs a failed systemd-repart's last 60 stderr lines, one
+        # record each (tuna-os/installer#547), before its "install failed".
+        14000,
     ),
 )
 SECTION_MARK = "@@installer-e2e-section "
@@ -2498,11 +2556,11 @@ def session_app_command(args, process, verb, *words):
     tail = " ".join(shlex.quote(w) for w in (verb, *words))
     return [
         *ssh_base(args.ssh_port, args.ssh_key, "root"),
-        f"p=$(pgrep -o -f {shlex.quote(process)}); [ -n \"$p\" ] || exit 9; "
+        f"{AS_USER}p=$(pgrep -o -f {shlex.quote(process)}); [ -n \"$p\" ] || exit 9; "
         'u=$(ps -o user:64= -p "$p" | tr -d " "); d=/run/user/$(id -u "$u"); '
         "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
         "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
-        'runuser -u "$u" -- env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
+        'as_user "$u" env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
         f"$(cat {GUEST_PYTHON_ENV} 2>/dev/null) python3 - {tail}",
     ]
 
@@ -2545,6 +2603,41 @@ def setup_row(nodes):
     return next((n for n in rows if (n.get("name") or "").startswith("English")), rows[0] if rows else None)
 
 
+# Dumps in a row that fail before the first page was read: the first-boot app
+# is not on the AT-SPI desktop (no python gi, no process, no bus), and ten more
+# minutes will not change that.
+DUMP_ERROR_LIMIT = 24
+
+
+def dump_failure(proc, exc):
+    """Why a dump of the first-boot app gave no tree: exit code, stderr tail."""
+    if proc is None or isinstance(exc, subprocess.TimeoutExpired):
+        return f"{type(exc).__name__}: no answer in 60 s"
+    err = (proc.stderr or "").strip().splitlines()
+    tail = err[-1][:200] if err else ""
+    return f"rc={proc.returncode} {tail or type(exc).__name__}".strip()
+
+
+# What names the first-boot app on a system whose dump failed: the processes
+# of the app and the AT-SPI bus, the python the guest script uses, and the
+# environment file the image names for it.
+FIRST_BOOT_DIAGNOSTICS = (
+    "echo '--- processes'; ps -eo pid,user:20,args | grep -i -E 'initial-setup|at-spi|a11y|gdm' | grep -v grep | cut -c1-220; "
+    "echo '--- guest python env'; cat /usr/share/medium-live/guest-python.env 2>&1; "
+    "echo '--- Atspi typelib'; env $(cat /usr/share/medium-live/guest-python.env 2>/dev/null) python3 -c "
+    "'import gi; gi.require_version(\"Atspi\", \"2.0\"); from gi.repository import Atspi; print(\"loads\")' 2>&1 | tail -3; "
+    "echo '--- sessions'; loginctl list-sessions --no-legend"
+)
+
+
+def first_boot_diagnostics(args):
+    """The state of the first-boot app as text; never raises."""
+    try:
+        return ssh_run(args.ssh_port, args.ssh_key, FIRST_BOOT_DIAGNOSTICS, user="root", timeout=60)[1]
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return f"no answer: {exc}"
+
+
 def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
     """First boot: make the account in the first-boot app.
 
@@ -2562,13 +2655,25 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
     log, filled, rows = [], {}, {}
     city, city_turn = None, 0
     deadline = time.monotonic() + timeout
+    dump_errors, last_error = 0, ""
     while time.monotonic() < deadline and len(log) < max_steps:
         try:
             proc = guest("dump")
             nodes = [n for n in parse_tree(proc.stdout) if is_showing(n)]
-        except (ValueError, TypeError, subprocess.TimeoutExpired):
+        except (ValueError, TypeError, subprocess.TimeoutExpired) as exc:
+            # A dump that never works used to end silently with `steps: []`
+            # after the whole timeout (snapper:gnome run 48599498654, #5661).
+            # Name the reason once per kind, and stop when it never changes.
+            dump_errors += 1
+            reason = dump_failure(locals().get("proc"), exc)
+            if reason != last_error:
+                log.append(f"atspi dump failed: {reason}")
+                last_error = reason
+            if dump_errors >= DUMP_ERROR_LIMIT and not any(not e.startswith("atspi dump") for e in log):
+                break
             time.sleep(5)
             continue
+        dump_errors = 0
         buttons = [n for n in nodes if n.get("role") in PRESS_ROLES and is_sensitive(n)]
         for want, login in GIS_LAST.items():
             last = next((n for n in buttons if (n["name"] or "").startswith(want)), None)
@@ -3040,18 +3145,19 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
 # (${XDG_STATE_HOME:-$HOME/.local/state}/tunaos/first-login-accessibility.done,
 # fisherman#539 accessibilityScript; the session sets no XDG_STATE_HOME).
 A11Y_READ = (
+    AS_USER +
     # $env splits into the two assignments on purpose.
     f"uid=$(id -u {E2E_USER}); home=$(getent passwd {E2E_USER} | cut -d: -f6); "
     'env="env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus XDG_RUNTIME_DIR=/run/user/$uid"; '
     "v=; p=; for _ in $(seq 1 12); do "
-    f"p=$(runuser -u {E2E_USER} -- $env systemctl --user show-environment 2>/dev/null "
+    f"p=$(as_user {E2E_USER} $env systemctl --user show-environment 2>/dev/null "
     "| sed -n 's/^DCONF_PROFILE=//p'); "
-    f"v=$(runuser -u {E2E_USER} -- $env ${{p:+DCONF_PROFILE=$p}} gsettings get "
+    f"v=$(as_user {E2E_USER} $env ${{p:+DCONF_PROFILE=$p}} gsettings get "
     "org.gnome.desktop.a11y.applications screen-reader-enabled 2>&1); "
     '[ "$v" = true ] && break; sleep 5; done; echo "gsettings=$v"; echo "dconf-profile=$p"; '
     'if [ -e "$home/.local/state/tunaos/first-login-accessibility.done" ]; '
     'then echo "first-login-done=yes"; else echo "first-login-done=no"; fi; '
-    f'echo "atspi=$(runuser -u {E2E_USER} -- $env busctl --user get-property '
+    f'echo "atspi=$(as_user {E2E_USER} $env busctl --user get-property '
     'org.a11y.Bus /org/a11y/bus org.a11y.Status ScreenReaderEnabled 2>&1)"; '
     # The image ships the reader (#5127), and the session started it.
     'if command -v orca >/dev/null 2>&1; then echo "orca-installed=yes"; '
@@ -3615,11 +3721,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
     at = ocr_fallback.label_at(found, "saved", "my")
     if at is not None:
         qmp.run(*click_at(at[1] + 20, at[0], SCREEN_W, SCREEN_H))
-        time.sleep(2)
-        png = shot("4-ticked")
-        button = png and ocr_fallback.accent_button(
-            ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H
-        )
+        button = wait_for_accent_button(shot)
         boot_before = guest_boot_id(args)
         if button:
             qmp.run(*click_at(*button, SCREEN_W, SCREEN_H))
@@ -3650,6 +3752,25 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
         }
     )
     return 0
+
+
+# How long the recovery-key page may take to draw the accent button after the
+# box is ticked. wolffish:cosmic (image-installer run 48612894514) still drew
+# the box empty and no Done button 2 s after the click, so the harness never
+# clicked Done; the next screenshot showed both.
+ACCENT_BUTTON_WAIT = 20.0
+
+
+def wait_for_accent_button(shot, wait=ACCENT_BUTTON_WAIT, step=2.0, sleep=time.sleep):
+    """Screenshot the ticked page until its accent button shows, or `wait` runs out."""
+    waited = 0.0
+    while True:
+        sleep(step)
+        waited += step
+        png = shot("4-ticked")
+        button = png and ocr_fallback.accent_button(ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H)
+        if button or waited >= wait:
+            return button
 
 
 def guest_boot_id(args):

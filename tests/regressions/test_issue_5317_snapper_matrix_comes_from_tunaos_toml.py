@@ -74,9 +74,9 @@ def test_the_resolver_prints_the_lowercased_desktops_of_the_record():
 
 
 def test_the_resolver_follows_a_desktop_added_to_the_record(tmp_path):
-    proc = resolve(root=with_desktop(tmp_path, "Pantheon"))
+    proc = resolve(root=with_desktop(tmp_path, "Exampledesk"))
     assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout) == ["pantheon"] + desktops()
+    assert json.loads(proc.stdout) == ["exampledesk"] + desktops()
 
 
 def test_the_push_target_is_the_image_of_the_record():

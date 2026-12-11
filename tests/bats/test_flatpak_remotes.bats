@@ -7,9 +7,11 @@
 # 40-services.sh masks it on every base, and
 # build_scripts/checks/verify-flatpak-remotes.sh stops the build when the unit
 # is enabled, another enabled unit runs `flatpak remote-add`, or a remotes.d
-# drop-in names a remote outside {flathub, tuna-os}. The check runs here
+# drop-in names a remote outside the configured set ({flathub, flatpark} for
+# TunaOS, which runs no tuna-os remote of its own). The check runs here
 # against fixture roots shaped like the measured bonito image
-# (ghcr.io/tuna-os/bonito 4da19013091a: the preset link, the two drop-ins).
+# (ghcr.io/tuna-os/bonito 4da19013091a: the preset link and the flathub
+# drop-in; its tuna-os drop-in is a fork's case below).
 #
 # Falsification: delete the mask from 40-services.sh, and the fixture built
 # from its unit-policy lines keeps the preset link, so the check fails. Leave
@@ -41,8 +43,6 @@ EOF
 		"${ROOT}/etc/systemd/system/multi-user.target.wants/${FEDORA_UNIT}"
 	printf '[Flatpak Repo]\nTitle=Flathub\nUrl=https://dl.flathub.org/repo/\n' \
 		>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
-	printf '[Flatpak Repo]\nTitle=TunaOS Flatpaks\nUrl=oci+https://tunaos.org/flatpak\n' \
-		>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
 	export TUNAOS_FLATPAK_CHECK_ROOT="${ROOT}"
 	export TUNAOS_IDENTITY_ENV="${REPO_ROOT}/build_scripts/lib/identity.env"
 }
@@ -72,8 +72,18 @@ apply_unit_policy() {
 	[ -L "${ROOT}/etc/systemd/system/${FEDORA_UNIT}" ]
 	run "${CHECK}"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"TUNAOS_FLATPAK_REMOTES_OK fedora-unit=masked remotes=flathub,tuna-os"* ]]
-	[ "$(cat "${ROOT}/usr/share/tunaos/flatpak-remotes.expected")" = "$(printf 'flathub\thttps://dl.flathub.org/repo/\ntuna-os\toci+https://tunaos.org/flatpak')" ]
+	[[ "$output" == *"TUNAOS_FLATPAK_REMOTES_OK fedora-unit=masked remotes=flathub"* ]]
+	[ "$(cat "${ROOT}/usr/share/tunaos/flatpak-remotes.expected")" = "$(printf 'flathub\thttps://dl.flathub.org/repo/')" ]
+}
+
+@test "a fork's tuna-os drop-in passes only when its remote_url is set" {
+	apply_unit_policy
+	printf '[Flatpak Repo]\nTitle=Acme Flatpaks\nUrl=oci+https://acme.example/flatpak\n' \
+		>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	sed 's|^TUNAOS_FLATPAK_REMOTE_URL=.*|TUNAOS_FLATPAK_REMOTE_URL=https://acme.example/flatpak/acme.flatpakrepo|' "${TUNAOS_IDENTITY_ENV}" >"${BATS_TEST_TMPDIR}/identity.env"
+	TUNAOS_IDENTITY_ENV="${BATS_TEST_TMPDIR}/identity.env" run "${CHECK}"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"remotes=flathub,tuna-os"* ]]
 }
 
 @test "a base without the unit passes as not-found" {
@@ -115,6 +125,9 @@ apply_unit_policy() {
 
 @test "with no [flatpak_preinstall] remote_url, a tuna-os drop-in fails the check" {
 	apply_unit_policy
+	# The drop-in the measured bonito image carried.
+	printf '[Flatpak Repo]\nTitle=TunaOS Flatpaks\nUrl=oci+https://tunaos.org/flatpak\n' \
+		>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
 	sed 's/^TUNAOS_FLATPAK_REMOTE_URL=.*/TUNAOS_FLATPAK_REMOTE_URL=/' "${TUNAOS_IDENTITY_ENV}" >"${BATS_TEST_TMPDIR}/identity.env"
 	TUNAOS_IDENTITY_ENV="${BATS_TEST_TMPDIR}/identity.env" run "${CHECK}"
 	[ "$status" -ne 0 ]
@@ -229,18 +242,29 @@ flatpark_tail() {
 	[[ "$output" == *"adds remote 'flatpark'"* ]]
 }
 
+# A fork that runs its own oci remote: the tuna-os drop-in plus the identity
+# remote_url that makes the check accept it.
+fork_oci_remote() {
+	printf '[Flatpak Repo]\nTitle=Acme Flatpaks\nUrl=oci+https://acme.example/flatpak\n' \
+		>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
+	sed 's|^TUNAOS_FLATPAK_REMOTE_URL=.*|TUNAOS_FLATPAK_REMOTE_URL=https://acme.example/flatpak/acme.flatpakrepo|' "${REPO_ROOT}/build_scripts/lib/identity.env" >"${BATS_TEST_TMPDIR}/identity.env"
+	export TUNAOS_IDENTITY_ENV="${BATS_TEST_TMPDIR}/identity.env"
+}
+
 # tunaOS#5266: a remote must require a publisher signature. Report-only until
 # the signing key exists; TUNAOS_FLATPAK_SIGNATURE_MODE=enforce makes it fail.
 @test "unsigned remotes are reported and the check still passes by default" {
 	apply_unit_policy
+	fork_oci_remote
 	run "${CHECK}"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"remote 'tuna-os' (oci+https://tunaos.org/flatpak) has no GPGKey and SignatureLookaside"* ]]
+	[[ "$output" == *"remote 'tuna-os' (oci+https://acme.example/flatpak) has no GPGKey and SignatureLookaside"* ]]
 	[[ "$output" == *"remote 'flathub'"*"has no GPGKey"* ]]
 }
 
 @test "in enforce mode an unsigned oci remote fails the check" {
 	apply_unit_policy
+	fork_oci_remote
 	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"remote 'tuna-os'"*"no GPGKey and SignatureLookaside"* ]]
@@ -249,6 +273,7 @@ flatpark_tail() {
 
 @test "in enforce mode an oci remote with a key but no lookaside fails" {
 	apply_unit_policy
+	fork_oci_remote
 	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
 	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
 	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"
@@ -259,6 +284,7 @@ flatpark_tail() {
 
 @test "in enforce mode remotes with a key (and a lookaside for oci) pass" {
 	apply_unit_policy
+	fork_oci_remote
 	printf 'GPGKey=AAAA\n' >>"${ROOT}/etc/flatpak/remotes.d/flathub.flatpakrepo"
 	printf 'GPGKey=AAAA\nSignatureLookaside=https://tunaos.org/flatpak/sigstore\n' >>"${ROOT}/etc/flatpak/remotes.d/tuna-os.flatpakrepo"
 	TUNAOS_FLATPAK_SIGNATURE_MODE=enforce run "${CHECK}"

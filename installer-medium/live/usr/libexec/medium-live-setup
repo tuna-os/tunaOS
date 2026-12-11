@@ -200,6 +200,18 @@ fi
 install -d -m 0755 /run/tunaos
 : >/run/tunaos/live
 
+# No kmscon on the VTs of the live session. tuna-os/tromso aliases
+# autovt@.service to kmsconvt@.service, and kmscon holds /dev/dri/card0 for
+# the VT of the autologin session: kwin_wayland then failed "Failed to open
+# /dev/dri/card0 device (Device or resource busy)" until the session ended,
+# and the installer never started (tromso:kde run 48676034357). Tromsø's own
+# live ISO masks the unit for the same reason (tromso/src/configure-live.sh).
+# --runtime keeps the mask in /run: this boot only, never the medium.
+if systemctl cat kmsconvt@.service >/dev/null 2>&1; then
+	systemctl mask --runtime kmsconvt@.service
+	echo "medium-live-setup: masked kmsconvt@.service for this boot"
+fi
+
 # Per-desktop live-session setup. install-frontend.sh puts executable
 # scripts here for what only a live boot may change: a display manager's
 # autologin, for example. Each runs as root with the live user in $1.

@@ -43,7 +43,9 @@ def test_the_docker_rule_comes_after_the_workflow_rule() -> None:
 
 
 def test_pull_request_pressure_is_bounded() -> None:
-    assert 1 <= SETTINGS["prConcurrentLimit"] <= 10
+    # Concurrency is capped by the org throttle preset (prConcurrentLimit 3);
+    # a local override would shadow it, so its absence is the contract.
+    assert "prConcurrentLimit" not in SETTINGS
     assert 1 <= SETTINGS["prHourlyLimit"] <= 4
 
 

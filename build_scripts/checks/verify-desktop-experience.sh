@@ -430,6 +430,47 @@ require_secret_service() {
 		require_any_executable "$root/usr/bin/gnome-keyring-daemon"
 	fi
 }
+
+# Super+T opens the terminal in the Pantheon session (elementary OS does).
+# marlin:pantheon shipped without it: Arch's gnome-settings-daemon 51.1 has no
+# media-keys `terminal` key, so elementary's terminal=['<Super>t'] override
+# had nothing to set, and Super+T opened nothing (iso-builder run 48433823821).
+# Accept either binding, read from the compiled schemas as the session reads
+# them: Ubuntu's media-keys `terminal` key (gurnard), or io.elementary.
+# settings-daemon's application-shortcuts (pantheon-terminal-shortcut.sh).
+# The memory backend reads schema defaults and overrides only, not a user's
+# dconf. The regression test points GSETTINGS_SCHEMA_DIR and
+# TUNAOS_CONTRACT_ROOT at a tree; both are unset in the image.
+pantheon_terminal_shortcut_contract() {
+	local value
+	if ! command -v gsettings >/dev/null 2>&1; then
+		echo "missing required command: gsettings (to read the Pantheon Super+T binding)" >&2
+		exit 1
+	fi
+	value="$(XDG_CURRENT_DESKTOP=Pantheon GSETTINGS_BACKEND=memory \
+		gsettings get org.gnome.settings-daemon.plugins.media-keys terminal 2>/dev/null || true)"
+	if [[ "$value" == *"'<Super>t'"* ]]; then
+		return 0
+	fi
+	value="$(XDG_CURRENT_DESKTOP=Pantheon GSETTINGS_BACKEND=memory \
+		gsettings get io.elementary.settings-daemon.applications application-shortcuts 2>/dev/null || true)"
+	if [[ "$value" == *"io.elementary.terminal"*"'<Super>t'"* ]]; then
+		# The key does nothing unless the daemon runs. Arch ships its unit
+		# disabled; the binding is dead without the .wants link.
+		if compgen -G "${TUNAOS_CONTRACT_ROOT:-}/etc/systemd/user/gnome-session-initialized.target.wants/io.elementary.settings-daemon.service" >/dev/null ||
+			compgen -G "${TUNAOS_CONTRACT_ROOT:-}/usr/lib/systemd/user/gnome-session-initialized.target.wants/io.elementary.settings-daemon.service" >/dev/null; then
+			return 0
+		fi
+		echo "Super+T is bound in io.elementary.settings-daemon.applications, but" >&2
+		echo "io.elementary.settings-daemon.service is not enabled for gnome-session-initialized.target" >&2
+		exit 1
+	fi
+	echo "Super+T does not open the terminal in the Pantheon session: neither" >&2
+	echo "org.gnome.settings-daemon.plugins.media-keys terminal nor" >&2
+	echo "io.elementary.settings-daemon.applications application-shortcuts binds <Super>t" >&2
+	echo "(run build_scripts/desktop/pantheon-terminal-shortcut.sh)" >&2
+	exit 1
+}
 # contract-helpers: end
 
 # xfce's greeter is the one desktop piece NO other gate can see missing.
@@ -1158,6 +1199,7 @@ pantheon)
 	require_any_glob '/usr/share/xsessions/pantheon*.desktop' \
 		'/usr/share/wayland-sessions/pantheon*.desktop'
 	require_any_unit lightdm
+	pantheon_terminal_shortcut_contract
 	dm_pattern='^lightdm\.service$'
 	;;
 *) exit 0 ;;
@@ -1448,10 +1490,11 @@ else
 			[[ "$_fp_scope" == '#'* || -z "$_fp_scope" ]] && continue
 			if [[ "$_fp_scope" == '*' || "$_fp_scope" == "$desktop" ]]; then
 				_fp_apps+=("${_fp_app}:${_fp_branch}")
-				# An app published on the tuna-os remote installs only if that
-				# remote is registered system-wide (tuna-flatpak-remote.sh).
-				if [[ "$_fp_remote" == tuna-os ]]; then
-					require_glob '/etc/flatpak/remotes.d/tuna-os.flatpakrepo'
+				# An app published on FlatPark or a project's tuna-os remote
+				# installs only if that remote is registered system-wide
+				# (tuna-flatpak-remote.sh).
+				if [[ "$_fp_remote" == flatpark || "$_fp_remote" == tuna-os ]]; then
+					require_glob "/etc/flatpak/remotes.d/${_fp_remote}.flatpakrepo"
 				fi
 			fi
 		done <"$_fp_policy"
