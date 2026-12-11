@@ -1710,7 +1710,12 @@ LIVE_BOOT_DIAGNOSTICS = (
     # (image-installer run 48546032680).
     "echo '--- live session journal'; "
     "journalctl _UID=$(id -u) -b --no-pager -o short-monotonic 2>&1 "
-    "| grep -v 'Using degraded feature set' | tail -80"
+    "| grep -v 'Using degraded feature set' | tail -80; "
+    # DIAG (tmp branch only, tunaOS#5355): the Plasma session's own lines.
+    "echo '--- DIAG plasma session'; "
+    "sudo -n journalctl -b --no-pager -o short-monotonic 2>&1 "
+    "| grep -iE 'kwin|startplasma|plasma_session|ksmserver|plasmashell|kded6|sddm|xwayland|shell integration|qt\\.qpa|wayland' "
+    "| grep -vE 'sshd|Using degraded' | head -250"
 )
 
 
