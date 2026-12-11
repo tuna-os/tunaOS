@@ -80,7 +80,6 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `pr-nudges.yml` | PR-deterministic | PR Reminders | each PR | — |
 | `pr.yml` | PR-deterministic | PR | each PR | — |
 | `promote-stable.yml` | post-merge + scheduled | Promote Stable | `0 6 * * *`, manual | — |
-| `prune-r2.yml` | post-merge + scheduled | Prune R2 retention | `30 12 * * *`, manual | — |
 | `publish-iso-groups.yml` | post-merge | Build Grouped Dedup ISOs | manual | — |
 | `qualify-config-only-images.yml` | post-merge | Qualify config-only images | manual | — |
 | `qualify-image-packages.yml` | post-merge | Qualify image packages | manual | — |

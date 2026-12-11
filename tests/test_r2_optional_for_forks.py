@@ -52,9 +52,8 @@ ENV_GUARD = "env.R2_CONFIGURED == 'true'"
 EMPTY_CHECK = re.compile(r'\[\[\s+-z\s+"\$\{?(RCLONE_CONFIG_R2_ACCESS_KEY_ID|R2_BUCKET)(?::?-)?\}?"\s+\]\]')
 
 # Scheduled jobs whose only purpose is R2: every step must be env-guarded.
-R2_ONLY_JOBS = {
-    ("prune-r2.yml", "prune"),
-}
+# Empty since prune-r2.yml was deleted: no workflow may use R2 at all.
+R2_ONLY_JOBS: set[tuple[str, str]] = set()
 
 
 def _load(path: Path) -> dict:
@@ -139,13 +138,17 @@ def _outcome(row: dict) -> str:
 ROWS = audit()
 
 
-def test_the_scan_finds_the_known_r2_steps():
-    """Guard the guard: an empty scan would pass every test below."""
-    seen = {(r["workflow"], r["job"]) for r in ROWS}
-    for wf, job in [
-        ("prune-r2.yml", "prune"),
-    ]:
-        assert (wf, job) in seen, (wf, job)
+def test_no_workflow_uses_r2():
+    """The owner pays for no R2: no workflow step may use an R2 secret or rclone.
+
+    test_the_detector_flags_an_unguarded_rclone_step proves that _uses_r2 sees
+    a real R2 step, so an empty scan means no workflow uses R2, not a broken
+    scanner.
+
+    Falsification: restore .github/workflows/prune-r2.yml from git history and
+    this test fails, listing its rclone steps.
+    """
+    assert ROWS == [], [f"{r['workflow']}::{r['job']}::{r['step']}" for r in ROWS]
 
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r['workflow']}::{r['job']}::{r['step']}")

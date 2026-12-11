@@ -38,8 +38,8 @@ that second group.
 Every successful promotion writes a dated tag
 (`<flavor>-<YYYYMMDD>` and `<flavor>-<arch>-<YYYYMMDD>`) alongside the bare
 tag, in the same step, from the same source manifest. Nothing in this repo's
-CI prunes GHCR image tags (`prune-r2.yml` only prunes R2-hosted ISOs and
-screenshots), so those dated tags stay available as rollback anchors.
+CI prunes GHCR image tags, so those dated tags stay available as rollback
+anchors.
 
 1. Find the last good dated tag for the affected `variant:flavor`. List
    available tags for the image:
