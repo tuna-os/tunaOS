@@ -37,6 +37,9 @@ def test_wolffish_kde_resolves_to_sddm_and_the_plasma_session():
     assert {"sddm", "kwin", "plasma-workspace", "plasma-desktop", "qt6-qtbase-x11",
             "qt6-qtwayland", "xdg-desktop-portal-kde", "kf6-kirigami", "breeze",
             "polkit-kde-agent-1", "orca"} <= required
+    # orca and the AT-SPI clients import GObject through python gi; Wolfi ships
+    # GObject-2.0.typelib in glib-gir only (image-installer run 48892446299).
+    assert "glib-gir" in required
 
 
 def test_containerfile_wolfi_has_a_kde_target():
