@@ -55,6 +55,12 @@ COPY hooks/medium-migrate-btrfs /usr/libexec/medium-migrate-btrfs
 # it only when the image has no org.freedesktop.PolicyKit1 service.
 COPY live-polkit.sh /tmp/medium-live-polkit.sh
 RUN bash /tmp/medium-live-polkit.sh && rm -f /tmp/medium-live-polkit.sh
+# The image's Flatpak remotes.d is applied to the live store here, with the
+# build host's clock: a live session whose clock reads 2011 cannot import a
+# remote's newer GPG key, and the installer never started (tromso:kde,
+# live-flatpak-remotes.sh).
+COPY live-flatpak-remotes.sh /tmp/medium-live-flatpak-remotes.sh
+RUN sh /tmp/medium-live-flatpak-remotes.sh && rm -f /tmp/medium-live-flatpak-remotes.sh
 # The launchers and the polkit action name the project of the cell image
 # (tunaos.toml [project] name), not a fixed name.
 COPY live-identity.sh /tmp/medium-live-identity.sh
