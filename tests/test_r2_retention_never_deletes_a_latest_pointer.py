@@ -148,6 +148,11 @@ def prune_steps() -> list[tuple[str, str, list[tuple[str, str]]]]:
         run = step.get("run", "")
         if "rclone delete" not in run:
             continue
+        # Owner-directed one-off clear (R2 exit step 8, dispatch-only input):
+        # deleting the frozen pointers is its entire purpose. Scheduled
+        # retention steps below must still never delete a -latest pointer.
+        if step.get("name", "").startswith("Clear dead prefixes"):
+            continue
         # Shell comments out first. The step explains WHY the exclude reads
         # the way it does, quoting the `--include "*.iso"` that made the
         # arch-suffixed sidecars deletable -- and a rule scraped out of that
@@ -256,6 +261,11 @@ def test_prune_rules_have_deterministic_order():
     for step in doc["jobs"]["prune"]["steps"]:
         run = step.get("run", "")
         if "rclone delete" not in run:
+            continue
+        # Owner-directed one-off clear (R2 exit step 8, dispatch-only input):
+        # deleting the frozen pointers is its entire purpose. Scheduled
+        # retention steps below must still never delete a -latest pointer.
+        if step.get("name", "").startswith("Clear dead prefixes"):
             continue
         code = "\n".join(
             line for line in run.splitlines() if not line.lstrip().startswith("#")
