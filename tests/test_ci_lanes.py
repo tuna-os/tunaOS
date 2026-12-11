@@ -80,8 +80,8 @@ def test_pr_lane_is_covered_by_the_contributor_ci_contract() -> None:
     assert contract_spec and contract_spec.loader
     contract = importlib.util.module_from_spec(contract_spec)
     contract_spec.loader.exec_module(contract)
-    test_workflow = yaml.safe_load((WORKFLOW_DIR / "test.yml").read_text())
-    paths = contract.pr_input_filter(test_workflow)
+    pr_workflow = yaml.safe_load((WORKFLOW_DIR / "pr.yml").read_text())
+    paths = contract.pr_input_filter(pr_workflow, name="test")
     assert "docs/CI_SPEC.md" in paths
     assert "just/**" in paths
 
@@ -90,7 +90,7 @@ def test_pr_lane_is_covered_by_the_contributor_ci_contract() -> None:
         for name in WORKFLOWS
         if "PR-deterministic" in generator.workflow_lanes(name, WORKFLOWS)
     }
-    assert {"lint.yml", "test.yml"} <= pr_names
+    assert {"pr.yml", "lint.yml", "test.yml"} <= pr_names
 
 
 def test_pr_lane_remains_fork_safe() -> None:

@@ -71,18 +71,27 @@ def triggers(doc: dict) -> dict:
     return on or {}
 
 
-def pr_input_filter(doc: dict, job: str = "changes") -> list[str]:
-    """Patterns of a workflow's job-level pull-request input filter.
+def pr_input_filter(doc: dict, job: str = "changes", name: str = "relevant") -> list[str]:
+    """Patterns of a workflow's job-level pull-request input filter `name`.
 
-    Workflows that carry a required check (test.yml, lint.yml) cannot filter
-    at the workflow level: a pull request outside a `paths` filter never
-    reports the check and waits on it forever (tunaOS#1167). They run on every
-    PR and decide in a `changes` job instead; this returns that job's
-    dorny/paths-filter `relevant` patterns.
+    Workflows that carry a required check cannot filter at the workflow
+    level: a pull request outside a `paths` filter never reports the check
+    and waits on it forever (tunaOS#1167). They decide in a `changes` job
+    instead. That job is either a dorny/paths-filter step, or (pr.yml) a call
+    to tuna-os/.github's reusable-pr-changes workflow, whose `filters` and
+    `every-filters` inputs hold the filters by name.
     """
-    for step in doc["jobs"][job]["steps"]:
+    spec = doc["jobs"][job]
+    if "uses" in spec:
+        inputs = spec.get("with") or {}
+        for key in ("filters", "every-filters"):
+            filters = yaml.safe_load(inputs.get(key) or "") or {}
+            if name in filters:
+                return filters[name]
+        raise KeyError(f"job {job!r} has no filter {name!r}")
+    for step in spec["steps"]:
         if str(step.get("uses", "")).startswith("dorny/paths-filter@"):
-            return yaml.safe_load(step["with"]["filters"])["relevant"]
+            return yaml.safe_load(step["with"]["filters"])[name]
     raise KeyError(f"job {job!r} has no dorny/paths-filter step")
 
 
