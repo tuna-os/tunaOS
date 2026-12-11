@@ -69,6 +69,29 @@ A branch ref, mutable action tag, bare container tag, or `latest` download URL
 needs a documented exception with an owner and exit condition.
 A freshness bot is not a substitute for identity verification.
 
+## Updates gated on a workflow that is not required
+
+For some updates, the only proof is a long workflow that is not a required check.
+The shared preset uses `platformAutomerge`, so GitHub merges a routine update
+when the required checks pass. That merge does not wait for other workflows.
+In tunaOS, two updates have this problem:
+
+| Update | Renovate source | Proof |
+|---|---|---|
+| Icefish `flake.lock` | `nix` manager, `lockFileMaintenance`, weekly | Build Icefish: the image and both VM tests of each flavor |
+| `canonical/ubuntu-core-desktop` commit | regex manager, `git-refs` on `desktop/26`, daily | Build Snapper: the boot gate of each desktop |
+
+`renovate.json` sets `automerge: false` for both updates.
+`renovate-gated-automerge.yml` arms auto-merge when the proof workflow
+passes on the head of the PR. Then the merge queue runs the required checks.
+The workflow does not arm a PR when one of these conditions is true:
+
+- Renovate did not open the PR in this repository.
+- The PR changes a different file.
+- The head of the PR moved after the run.
+
+A new push to the PR disarms auto-merge. The next run that passes arms it again.
+
 ## Renovate and Dependabot coordination
 
 Renovate manages versions and digests on a schedule. Do not add Dependabot
