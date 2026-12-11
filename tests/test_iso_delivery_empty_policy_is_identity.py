@@ -39,7 +39,7 @@ CONFIG = yaml.safe_load((ROOT / ".github" / "build-config.yml").read_text(encodi
 EMPTY_CONFIG = copy.deepcopy(CONFIG)
 EMPTY_CONFIG["iso_delivery"] = {"cutover_targets": [], "retained_r2_isos": []}
 
-# prune-r2.yml on main: one ordered filter list, equivalent to these rules.
+# The filter list the deleted prune-r2.yml used, kept as the policy baseline.
 MAIN_PRUNE_FILTERS = ["- *-latest*", "+ *.iso", "+ *.iso.sha256", "+ *.iso.sigstore.json", "- *"]
 
 

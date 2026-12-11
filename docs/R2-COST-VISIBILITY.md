@@ -7,6 +7,10 @@ does not contain bucket names, endpoints, access keys, or guessed prices.
 
 Issue: [#1618](https://github.com/tuna-os/tunaos/issues/1618)
 
+Since 2026-12-11 no workflow in this repository uses R2: `prune-r2.yml` is
+gone, and the owner empties the bucket by hand. The rest of this page is
+history.
+
 ## Monthly visibility check
 
 An organization owner with Cloudflare billing access should record these values

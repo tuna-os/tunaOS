@@ -6,7 +6,7 @@ account (epic #3470). No workflow uploads screenshots to R2.
 
 No workflow updates the old R2 objects under `download.tunaos.org/screenshots/`.
 They stay frozen at the last capture before this change. This change deletes no
-bucket, object or secret. `prune-r2.yml` still prunes the old dated copies. The
+bucket, object or secret. No workflow prunes the old dated copies now. The
 docs site reads the release first, so it shows current screenshots.
 
 | Workflow | Kind | Old R2 key (asset name source) |

@@ -20,11 +20,12 @@ Hatch writes it. So this change does steps 4 to 7 below in one pull request:
 - For arm64 and amd64/v2, this is option B: the uploads stop. The last
   objects stay in R2, frozen.
 
-Step 8 stays open. `prune-r2.yml` still deletes aged dated objects, and it
-keeps every `-latest` pointer. The `r2_cutover` gate and `retained_r2_isos`
-stay in `tunaos.toml` until the bucket is gone. To stop all R2 cost, an admin
-empties or deletes the bucket by hand. Then delete `prune-r2.yml` and the four
-`R2_*` secrets.
+Step 8: on 2026-12-11 the owner asked to remove R2 from every workflow, so
+`prune-r2.yml` is gone. No workflow in this repository reads, writes or deletes
+R2 objects (`tests/test_r2_optional_for_forks.py` checks this). The owner
+empties the bucket by hand. After that, an admin can delete the four `R2_*`
+secrets. The `r2_cutover` gate and `retained_r2_isos` stay in `tunaos.toml`
+until then.
 
 The rest of this page is the plan from 2026-11-14. Its numbers are from
 `main` plus tunaOS#4603.
