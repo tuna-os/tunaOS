@@ -22,13 +22,17 @@ Hatch writes it. So this change does steps 4 to 7 below in one pull request:
 
 Step 8 is done for this repo. On 2026-12-11 we cleared `live-isos/`. It
 held 288 objects and 1.4 MiB. The ISOs were already gone. Only sidecars and
-resolvers remained. We also cleared `screenshots/`. It held 186 objects and
-73 MiB. We deleted `prune-r2.yml`.
+resolvers remained.
+
+We also cleared `screenshots/`. It held 186 objects and 73 MiB. We deleted
+`prune-r2.yml`.
 
 The shared bucket stays. `asahi/` still serves the media-writer payload.
 The package repos still serve packages. `tacklebox/` still gets uploads.
-So the org `R2_*` secrets stay. The cutover policy in `tunaos.toml` stays
-for now. It is inert. Retire it in a separate change.
+So the org `R2_*` secrets stay.
+
+The cutover policy in `tunaos.toml` stays for now. It is inert. Retire it in
+a separate change.
 
 The rest of this page is the plan from 2026-11-14. Its numbers are from
 `main` plus tunaOS#4603.
