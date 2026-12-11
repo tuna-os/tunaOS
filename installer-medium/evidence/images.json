@@ -2809,6 +2809,12 @@
    "unverified": "image not published: ghcr.io/tuna-os/wolffish:gnome answered HTTP 404"
   },
   {
+   "cell": "wolffish:kde",
+   "image": "ghcr.io/tuna-os/wolffish:kde",
+   "read": "2026-12-11",
+   "unverified": "image not published: ghcr.io/tuna-os/wolffish:kde answered HTTP 404"
+  },
+  {
    "cell": "wolffish:niri",
    "image": "ghcr.io/tuna-os/wolffish:niri",
    "read": "2026-12-09",
