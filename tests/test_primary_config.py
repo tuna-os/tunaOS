@@ -75,6 +75,14 @@ def test_unknown_keys_are_rejected_at_every_schema_level(path):
     (("variants", "bonito", "flavors", 0), "id", "bad flavor"),
     (("iso_groups", 0), "offline_flavors", []),
     (("sibling_images", 0), "desktops", False),
+    (("sibling_images", 0), "platforms", ["linux/amd64"]),
+    (("sibling_images", 0), "platforms", {}),
+    (("sibling_images", 0), "platforms", {"gnome": ["linux/amd64"]}),
+    (("sibling_images", 0), "platforms", {"kde": "linux/amd64"}),
+    (("sibling_images", 0), "platforms", {"kde": []}),
+    (("sibling_images", 0), "platforms", {"kde": ["linux/mips64"]}),
+    (("sibling_images", 0), "platforms", {"kde": ["linux/amd64", "linux/amd64"]}),
+    (("sibling_images", 3), "platforms", {"pantheon": ["linux/amd64"]}),
     (("tuna_rollout", "bonito"), "status", "maybe"),
 ])
 def test_invalid_types_and_values_fail_closed(path, key, value):
