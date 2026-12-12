@@ -75,3 +75,5 @@ The current build scripts (`gnome.sh`, `kde.sh`, `cosmic.sh`, etc.) are stepping
 - [Project Bluefin](https://projectbluefin.io) — showed that "opinionated defaults + bootc" is a valid product
 - [NixOS](https://nixos.org/) — declarative system configuration (we want the DX without the Nix complexity)
 - [Talos Linux](https://www.talos.dev/) — a "Linux distribution" that's just a manifest + an image factory
+
+Icefish, the NixOS image, is a sealed appliance built on bootc, not a Nix-user distribution: `nixos-rebuild` and the Nix daemon are off, and updates come from `bootc upgrade`.
