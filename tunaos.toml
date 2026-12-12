@@ -415,6 +415,7 @@ repo = "tuna-os/tromso"
 workflow = "build-tromso-multirunner.yml"
 installer_tag = "latest"
 desktops = ["KDE"]
+countme_platforms = ["linux/amd64"]
 # The brand the image renders (tuna-os/tromso scripts/render-branding.sh runs
 # scripts/branding/render-sibling-branding.py on this record). The splash is
 # KDE Linux's breeze-bgrt, which the image builds from KDE Linux's sources.
@@ -433,6 +434,7 @@ repo = "tuna-os/brussels"
 workflow = "build-multirunner.yml"
 installer_tag = "latest"
 desktops = ["XFCE"]
+countme_platforms = ["linux/amd64"]
 # Rendered by scripts/branding/render-sibling-branding.py, as for tromso. The
 # splash is plymouth's own bgrt theme from the GNOME OS parent image.
 branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue", plymouth = "bgrt" }
@@ -449,6 +451,7 @@ workflow = "build-ohio.yml"
 branch = "testing"
 installer_tag = "latest"
 desktops = ["Tuna"]
+countme_platforms = ["linux/amd64"]
 branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue", plymouth = "bgrt" }
 mark = "https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png"
 availability = "Alpha · GHCR OCI reference"
@@ -460,6 +463,7 @@ description = "Athens: Pantheon on GNOME OS OCI runtime (BuildStream; experiment
 target = "oci/athens.bst"
 repo = "tuna-os/athens"
 desktops = ["Pantheon"]
+countme_platforms = ["linux/amd64"]
 # Athens ships no splash yet; it takes [defaults.branding] plymouth.
 branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue" }
 mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"

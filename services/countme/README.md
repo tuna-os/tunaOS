@@ -18,7 +18,10 @@ Tests use Miniflare's real D1 implementation. They cover concurrent writes,
 transaction rollback, body limits, category validation, suppression, snapshots,
 clock boundaries, health gaps and retention. The generated allowlist comes from
 `tunaos.toml`; run `scripts/generate-countme-allowlist.py` from the
-repository root after matrix changes.
+repository root after matrix changes or changes to a sibling's
+`countme_platforms` or `desktops`. For siblings with `countme_platforms`,
+the desktop name in lowercase must match the image's `VARIANT_ID`.
+This list does not enable reporting or require a public image.
 
 The deployment review also tests the collector with the website source. With a
 sibling checkout of `tuna-os/docs`, run:
