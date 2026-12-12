@@ -128,7 +128,7 @@ each row. The digest is the image the probe inputs came from
 | `wolffish:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404 |
 | `wolffish:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404 |
 | `wolffish:niri` | niri | org.tunaos.InstallerNiri | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:niri answered HTTP 404 |
-| `wolffish:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `2daae5645176` read 2026-12-11 |
+| `wolffish:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `1a17ba981e13` read 2026-12-11 |
 | `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `abd4450af137` read 2026-11-25 |
 | `marlin:gnome-x13s` | gnome | gnome-setup | - | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `marlin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `92158c46358b` read 2026-11-25 |

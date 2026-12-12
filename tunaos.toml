@@ -4473,6 +4473,11 @@ required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
   "at-spi2-core",
+  # GObject-2.0.typelib, which orca and every AT-SPI client import through
+  # python gi: Wolfi ships it in glib-gir only. Without it the image-installer
+  # harness's AT-SPI dump failed with "Typelib file for namespace 'GObject',
+  # version '2.0' not found" (image-installer run 48892446299).
+  "glib-gir",
   "ark",
   "bluedevil",
   "breeze",
