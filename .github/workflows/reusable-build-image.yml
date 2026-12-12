@@ -1188,48 +1188,7 @@ jobs:
         env:
           DIGESTS_JSON: ${{ steps.load-outputs.outputs.DIGESTS_JSON }}
           IMAGE_VARIANT: "${{ inputs.image-variant }}"
-        run: |
-          set -e
-
-          # Expected platforms = what this flavor actually declares. The
-          # build matrix resolves per-flavor platform overrides into
-          # inputs.platforms (gnome-asahi is arm64-only; judging it against
-          # the variant's amd64+arm64 list made Promote silently skip
-          # forever). Fall back to the variant list only if the input is
-          # somehow empty. PR builds force amd64 here but never promote.
-          DEFAULT_PLATFORMS="${PLATFORMS}"
-          if [ -z "$DEFAULT_PLATFORMS" ]; then
-            # Use strenv() for robust environment variable access in yq
-            DEFAULT_PLATFORMS=$(yq -r '.variants[] | select(.id == strenv(IMAGE_VARIANT)) | .platforms | join(",")' .github/build-config.yml)
-          fi
-          if [ -z "$DEFAULT_PLATFORMS" ]; then
-            echo "Unknown variant: ${IMAGE_VARIANT}"
-            DEFAULT_PLATFORMS="linux/arm64,linux/amd64"
-          fi
-
-          echo "Variant: ${IMAGE_VARIANT}"
-          echo "Default platforms for this variant: ${DEFAULT_PLATFORMS}"
-
-          # Parse expected platforms (use default platforms, not input platforms)
-          expected_platforms=()
-          IFS=',' read -r -a expected_platforms <<< "${DEFAULT_PLATFORMS}"
-
-          # Check if all expected platforms have digests
-          all_platforms_built="true"
-          for platform_original in "${expected_platforms[@]}"; do
-            platform_key="${platform_original//\//-}"
-            digest="$(echo "${DIGESTS_JSON}" | jq -r --arg key "${platform_key}" '.[$key]')"
-
-            if [ "$digest" == "null" ] || [ -z "$digest" ]; then
-              echo "Missing platform: ${platform_original} (key: ${platform_key})"
-              all_platforms_built="false"
-            else
-              echo "Found platform: ${platform_original} (key: ${platform_key})"
-            fi
-          done
-
-          echo "All default platforms built: ${all_platforms_built}"
-          echo "all_platforms_built=${all_platforms_built}" >> "${GITHUB_OUTPUT}"
+        run: scripts/check-platform-completeness.sh
 
       - name: Create Manifest
         if: ${{ inputs.publish }}
@@ -1249,44 +1208,7 @@ jobs:
           DIGESTS_JSON: ${{ steps.load-outputs.outputs.DIGESTS_JSON }} # Already confirmed valid JSON
           LABELS: ${{ steps.metadata.outputs.labels }}
           PLATFORMS: "${{ inputs.platforms }}"
-        run: |
-          set -e # Ensure script exits on error
-
-          # Turn the comma separated inputs.platforms string into a list
-          platforms=()
-          IFS=',' read -r -a platforms <<< "${PLATFORMS}"
-
-          for platform_original in "${platforms[@]}"; do
-            platform_key_for_lookup="${platform_original//\//-}"
-
-            digest="$(echo "${DIGESTS_JSON}" | jq -r --arg key "${platform_key_for_lookup}" '.[$key]')"
-
-            # A platform with no digest means that leg failed. Skip it rather
-            # than aborting: the manifest is still useful to every stage that
-            # builds on the platforms that DID publish, and the bare tag is
-            # withheld anyway because `Check Platform Completeness` has already
-            # set all_platforms_built=false (tuna-os/tunaOS#1729).
-            if [ "$digest" == "null" ] || [ -z "$digest" ]; then
-              echo "::warning::No digest for platform ${platform_original} (key: ${platform_key_for_lookup}); omitting it from the manifest. The bare tag will not be promoted."
-              continue
-            fi
-
-            # os/arch[/variant] -> OCI platform fields, parsed as
-            # scripts/lib/platform-digest.sh does. linux/amd64/v2 must land as
-            # architecture amd64 + variant v2: passing "amd64/v2" as --arch
-            # published an architecture no spec-following client can match,
-            # and the v2 image config carries no variant for podman to copy.
-            IFS=/ read -r platform_os platform_arch platform_variant <<<"${platform_original}"
-            platform_flags=(--os "${platform_os}" --arch "${platform_arch}")
-            [[ -z "${platform_variant}" ]] || platform_flags+=(--variant "${platform_variant}")
-            podman manifest add "${MANIFEST}" "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}@${digest}" "${platform_flags[@]}"
-          done
-
-          # Apply the labels to the manifest (separated by newlines)
-          while IFS= read -r label; do
-            echo "Applying label ${label} to manifest"
-            podman manifest annotate --index --annotation "$label" "${MANIFEST}"
-          done <<< "${LABELS}"
+        run: scripts/populate-manifest.sh
 
       - name: Login to GitHub Container Registry
         if: ${{ inputs.publish }}
