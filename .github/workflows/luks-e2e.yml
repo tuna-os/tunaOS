@@ -75,6 +75,15 @@ on:
         required: false
         default: ""
         type: string
+      allow_btrfs:
+        # #4906: the per-cell btrfs root gate. Off keeps the monthly sweep on
+        # the current filesystem; on, the dev ISO requests a btrfs root so
+        # this workflow drives fisherman's encrypted install on btrfs. Flip a
+        # cell's default only after that cell is green.
+        description: "Build the dev ISO with a btrfs root (per-cell #4906 gate)"
+        required: false
+        default: false
+        type: boolean
   # Callable so a build workflow can gate on one cell of this matrix without
   # duplicating the 300-line job below (post-build-luks-e2e.yml does exactly
   # that for Build Marlin). A reusable call cannot be `continue-on-error`, so
@@ -123,6 +132,11 @@ on:
         required: false
         default: ""
         type: string
+      allow_btrfs:
+        description: "Build the dev ISO with a btrfs root (see the dispatch input)."
+        required: false
+        default: false
+        type: boolean
   schedule:
     # Full variant x installable-desktop sweep on the first day of each month
     # (passphrase-unlock only — see the header comment above).
@@ -571,6 +585,12 @@ jobs:
           # reusable-build-artifacts.yml: the live-customize container gets no
           # resolver on ubuntu-latest unless it shares the host network.
           TBOX_CUSTOMIZE_NETWORK: host
+          # #4906: opt-in btrfs root for the LUKS cell. Named here and in the
+          # --preserve-env list below so sudo-rs cannot silently drop it: a
+          # dropped flag rebuilds the ext4/xfs recipe and reports a green
+          # install that never tested btrfs. build-iso-tacklebox.sh exports it
+          # into the live-customize container for the backend probe.
+          TUNAOS_INSTALLER_ALLOW_BTRFS: ${{ inputs.allow_btrfs && '1' || '0' }}
         # Name the variables; do not use `sudo -E`. ubuntu-latest is Ubuntu
         # 26.04, and its sudo-rs ignores -E ("preserving the entire
         # environment is not supported, '-E' is ignored"). Every cell of
@@ -583,7 +603,7 @@ jobs:
           # Root, not bare — same reason as installer-screenshots.yml: on a
           # GitHub-hosted runner the rootless commit exceeds tacklebox's
           # hardcoded 600s bound, while the root path completes in ~133s.
-          sudo --preserve-env=TACKLEBOX_FROM_SOURCE,TBOX_CUSTOMIZE_NETWORK,GITHUB_REPOSITORY_OWNER \
+          sudo --preserve-env=TACKLEBOX_FROM_SOURCE,TBOX_CUSTOMIZE_NETWORK,GITHUB_REPOSITORY_OWNER,TUNAOS_INSTALLER_ALLOW_BTRFS \
             env "PATH=$PATH" just iso "${VARIANT}" "${FLAVOR}" ghcr "" 1
           ISO=$(find .build -maxdepth 3 -name "*.iso" | head -1)
           [[ -n "$ISO" ]] || { echo "::error::dev ISO not produced"; exit 1; }

@@ -79,6 +79,28 @@ def output_values(output: Path) -> dict[str, str]:
     }
 
 
+def test_allow_btrfs_input_reaches_just_through_sudo_rs():
+    """#4906: the opt-in must be declared on both triggers and survive sudo.
+
+    luks-e2e.yml is callable, so a chained caller must be able to set the
+    input too. The build step uses sudo-rs on ubuntu-latest, which keeps only
+    the names in --preserve-env=LIST; an unnamed variable is dropped without
+    an error and the LUKS cell installs the old filesystem.
+    """
+    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    triggers = doc.get("on", doc.get(True))
+    for trigger in ("workflow_dispatch", "workflow_call"):
+        spec = triggers[trigger]["inputs"]["allow_btrfs"]
+        assert spec["type"] == "boolean", spec
+        assert spec["default"] is False, spec
+    step = next(s for job in doc["jobs"].values() for s in job.get("steps", [])
+                if s.get("name") == "Build dev ISO")
+    assert step["env"]["TUNAOS_INSTALLER_ALLOW_BTRFS"] == (
+        "${{ inputs.allow_btrfs && '1' || '0' }}"), step["env"]
+    assert "--preserve-env=" in step["run"], step["run"]
+    assert "TUNAOS_INSTALLER_ALLOW_BTRFS" in step["run"], step["run"]
+
+
 def test_default_matrix_never_schedules_headless_base_derivatives(tmp_path):
     """base-hwe/base-nvidia cannot satisfy this workflow's login gate.
 
