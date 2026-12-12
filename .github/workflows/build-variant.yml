@@ -358,6 +358,10 @@ jobs:
     if: fromJson(needs.generate_matrix.outputs.stage1_matrix).include[0]
     strategy:
       fail-fast: false
+      # Cap matrix fan-out (tunaOS#5686): each flavor spawns up to 3 platform
+      # legs in reusable-build-image.yml, so max-parallel: 6 keeps stage 1
+      # well under the 60-job org runner ceiling even for variant=all.
+      max-parallel: 6
       matrix: ${{ fromJson(needs.generate_matrix.outputs.stage1_matrix) }}
     uses: $/.github/workflows/reusable-build-image.yml
     with:
@@ -418,6 +422,9 @@ jobs:
       fromJson(needs.generate_matrix.outputs.stage2_matrix).include[0]
     strategy:
       fail-fast: false
+      # Cap stage-2 fan-out (tunaOS#5686): up to 2 platforms per flavor -> <= 12
+      # concurrent build_push jobs per build-variant run.
+      max-parallel: 6
       matrix: ${{ fromJson(needs.generate_matrix.outputs.stage2_matrix) }}
     uses: $/.github/workflows/reusable-build-image.yml
     with:
@@ -464,6 +471,9 @@ jobs:
       fromJson(needs.generate_matrix.outputs.stage3_matrix).include[0]
     strategy:
       fail-fast: false
+      # Cap stage-3 fan-out (tunaOS#5686): runs alongside build_artifacts_s2,
+      # keeping combined stage-3 + s2-artifact concurrency around ~18 jobs.
+      max-parallel: 6
       matrix: ${{ fromJson(needs.generate_matrix.outputs.stage3_matrix) }}
     uses: $/.github/workflows/reusable-build-image.yml
     with:
@@ -504,6 +514,8 @@ jobs:
       fromJson(needs.generate_matrix.outputs.stage4_matrix).include[0]
     strategy:
       fail-fast: false
+      # Cap stage-4 fan-out (tunaOS#5686) alongside build_artifacts_s3.
+      max-parallel: 6
       matrix: ${{ fromJson(needs.generate_matrix.outputs.stage4_matrix) }}
     uses: $/.github/workflows/reusable-build-image.yml
     with:
@@ -552,6 +564,8 @@ jobs:
       needs.generate_matrix.outputs.artifact_s2_count != '0'
     strategy:
       fail-fast: false
+      # Bound stage-2 ISO/QCOW2 fan-out alongside build_stage3 (tunaOS#5686).
+      max-parallel: 6
       matrix: ${{ fromJson(needs.generate_matrix.outputs.artifact_s2_matrix) }}
     permissions:
       contents: read
@@ -582,6 +596,8 @@ jobs:
       needs.generate_matrix.outputs.artifact_s3_count != '0'
     strategy:
       fail-fast: false
+      # Bound stage-3 ISO/QCOW2 fan-out alongside build_stage4 (tunaOS#5686).
+      max-parallel: 6
       matrix: ${{ fromJson(needs.generate_matrix.outputs.artifact_s3_matrix) }}
     permissions:
       contents: read
@@ -610,6 +626,8 @@ jobs:
       needs.generate_matrix.outputs.artifact_s4_count != '0'
     strategy:
       fail-fast: false
+      # Bound stage-4 ISO/QCOW2 fan-out (tunaOS#5686).
+      max-parallel: 6
       matrix: ${{ fromJson(needs.generate_matrix.outputs.artifact_s4_matrix) }}
     permissions:
       contents: read

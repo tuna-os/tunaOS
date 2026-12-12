@@ -15,6 +15,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: fork-simulation-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   ACT_VERSION: v0.2.89
   ACT_SHA256: 0191d6f1f3b716b5c55820032605d05fc3c1cdbf581ebeff655019e5dd1524c0

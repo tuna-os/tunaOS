@@ -22,6 +22,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: weekly-qcow2-screenshots-${{ inputs.variant || 'all' }}-${{ inputs.flavor || 'all' }}
+  cancel-in-progress: false
+
 jobs:
   screenshot:
     name: ${{ matrix.variant }}/${{ matrix.flavor }}

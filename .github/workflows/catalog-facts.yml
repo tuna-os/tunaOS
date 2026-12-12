@@ -28,6 +28,10 @@ permissions:
   contents: read
   packages: read
 
+concurrency:
+  group: catalog-facts-${{ github.ref }}-${{ inputs.variant || 'all' }}
+  cancel-in-progress: true
+
 jobs:
   # One job per VARIANT so the ~50 image probes run concurrently rather than
   # serially; the merge job stitches the shards into one file.

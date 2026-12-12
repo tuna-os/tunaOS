@@ -39,6 +39,10 @@ permissions:
   contents: read
   packages: read
 
+concurrency:
+  group: ghcr-partial-pull-check-${{ inputs.image || 'default' }}
+  cancel-in-progress: true
+
 jobs:
   canary:
     runs-on: ubuntu-24.04
