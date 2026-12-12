@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Prove every blob embedded in a live medium verifies, without touching a disk
+# (tunaOS#4904).
+#
+# Usage: scripts/live-media-preflight.sh [--root DIR | --image IMAGE] [--fisherman BIN] [--dry-run]
+#
+# Runs the fisherman SHIPPED in the medium against a recipe whose disk is the
+# sentinel /never-a-device. fisherman validates the media receipt and hashes
+# every embedded blob BEFORE it validates the disk, so the one outcome that
+# passes is the disk-validation error below: exit 1 plus that exact stderr
+# line. Any other outcome (a blob-hash error, a missing receipt, exit 0) fails.
+# It takes seconds and needs no VM, so it runs before any boot lane.
+#
+#   --root DIR     live rootfs mounted or unpacked at DIR (default /): run
+#                  chroot DIR fisherman, or the binary under DIR directly when
+#                  not root.
+#   --image IMAGE  run in `podman run IMAGE` against the image's rootfs.
+#   --fisherman    fisherman path inside the root (default: found on PATH).
+#
+# The expected line is pinned to the fisherman version in image-versions.yaml
+# (`fisherman:`). A fisherman bump that reorders validation makes this fail
+# loudly; update EXPECTED after reading the new fisherman's validation order.
+set -euo pipefail
+
+DISK=/never-a-device
+EXPECTED="fisherman: fatal: invalid recipe: disk ${DISK}: stat ${DISK}: no such file or directory"
+
+ROOT=/
+IMAGE=""
+FISH=fisherman
+DRY=0
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+	--root)
+		ROOT="${2:?--root needs a directory}"
+		shift 2
+		;;
+	--image)
+		IMAGE="${2:?--image needs an image}"
+		shift 2
+		;;
+	--fisherman)
+		FISH="${2:?--fisherman needs a path}"
+		shift 2
+		;;
+	--dry-run)
+		DRY=1
+		shift
+		;;
+	*)
+		echo "usage: $0 [--root DIR | --image IMAGE] [--fisherman BIN] [--dry-run]" >&2
+		exit 2
+		;;
+	esac
+done
+
+if [[ "${DRY}" = 1 ]]; then
+	echo "live-media-preflight: would run ${FISH} against disk ${DISK} in ${IMAGE:-${ROOT}} and expect: ${EXPECTED} (dry run)"
+	exit 0
+fi
+WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
+fail() {
+	echo "live-media-preflight: $*" >&2
+	exit 1
+}
+
+# run_in CMD...: run a command inside the medium's root.
+run_in() {
+	if [[ -n "${IMAGE}" ]]; then
+		podman run --rm --pull=never --security-opt label=disable \
+			-v "${WORK}:/preflight" --entrypoint "${1}" "${IMAGE}" "${@:2}"
+	elif [[ "${ROOT}" = / ]]; then
+		"$@"
+	elif [[ "$(id -u)" -ne 0 ]]; then
+		# No chroot without root: run the medium's own binary in place.
+		"${ROOT%/}${1}" "${@:2}"
+	else
+		chroot "${ROOT}" "$@"
+	fi
+}
+
+# The recipe is built from the medium's own receipt and live recipe.
+if [[ -n "${IMAGE}" ]]; then
+	CFG="${WORK}/cfg"
+	mkdir -p "${CFG}"
+	cid="$(podman create --pull=never "${IMAGE}" /bin/true)"
+	podman cp "${cid}:/etc/bootc-installer/." "${CFG}/" || {
+		podman rm "${cid}" >/dev/null
+		fail "no /etc/bootc-installer in ${IMAGE}"
+	}
+	podman rm "${cid}" >/dev/null
+else
+	CFG="${ROOT%/}/etc/bootc-installer"
+fi
+[[ ! -e "${ROOT%/}${DISK}" ]] || fail "sentinel ${DISK} exists in the medium"
+[[ -s "${CFG}/recipe.json" ]] || fail "missing ${CFG}/recipe.json"
+
+python3 -I - "${CFG}" "${WORK}/recipe.json" "${DISK}" <<'PY' || fail "cannot build the preflight recipe"
+import json, pathlib, sys
+cfg, out, disk = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+live = json.loads((cfg / "recipe.json").read_text())
+receipt = cfg / "media-input.json"
+# Media built with an embedded payload carries a receipt naming the image and
+# target; a medium without one installs from the recipe's own imgref.
+media = json.loads(receipt.read_text()) if receipt.is_file() else {}
+image = media.get("image") or live["imgref"]
+json.dump(dict(disk=disk, filesystem=live["filesystem"], image=image,
+               targetImgref=media.get("targetImgref", live["imgref"]),
+               composeFsBackend=live["composeFsBackend"],
+               bootloader=live["bootloader"], hostname="media-preflight",
+               encryption={"type": "none"}, flatpaks=[]), open(out, "w"))
+PY
+
+if [[ -n "${IMAGE}" ]]; then
+	RECIPE=/preflight/recipe.json
+else
+	RECIPE=/tmp/preflight-recipe.json
+	if [[ "${ROOT}" = / || "$(id -u)" -ne 0 ]]; then
+		RECIPE="${WORK}/recipe.json"
+	else
+		install -m 0644 "${WORK}/recipe.json" "${ROOT%/}${RECIPE}"
+		trap 'rm -rf "${WORK}" "${ROOT%/}${RECIPE}"' EXIT
+	fi
+fi
+
+rc=0
+run_in "${FISH}" "${RECIPE}" 2>"${WORK}/stderr" >"${WORK}/stdout" || rc=$?
+if [[ ${rc} -eq 1 ]] && grep -Fxq "${EXPECTED}" "${WORK}/stderr"; then
+	echo "live-media-preflight: ok, every embedded blob verified (fisherman stopped at ${DISK})"
+	exit 0
+fi
+echo "live-media-preflight: fisherman exited ${rc}; expected exit 1 with:" >&2
+echo "  ${EXPECTED}" >&2
+echo "--- fisherman stderr ---" >&2
+cat "${WORK}/stderr" >&2
+exit 1
