@@ -18,7 +18,7 @@ images:
   - name: fisherman-golang
     image: docker.io/library/golang
     tag: 1.27
-    digest: sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc
+    digest: sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 
   # RFC 010: pre-built Zirconium image for DMS/Niri system files
   # on grouper (Ubuntu) — not available from Ubuntu apt.
@@ -39,7 +39,7 @@ images:
   - name: utah-packages
     image: ghcr.io/projectbluefin/utah-packages
     tag: latest
-    digest: sha256:acbaed3cc6176c9e451e1f648d167bb1898b36860c14b496899746f14ea5ae07
+    digest: sha256:5879059f186dba0b119bb29b84a7297d45860008320322699ca45792b48e1a37
 
   # tunaOS' own GNOME 50 for EL10, from the gnome50-el10-x86_64 build chain in
   # tuna-os/tunaos-packages: a createrepo_c repository shipped as an OCI image
@@ -95,7 +95,7 @@ downloads:
   # renovate: datasource=pypi depName=jsonschema
   jsonschema: "4.26.0"
   # renovate: datasource=github-releases depName=ublue-os/uupd
-  uupd: "v1.5.9"
+  uupd: "v1.5.10"
   uupd_sha256:
     x86_64: "b97b2cbf3475874ceb2f3175b2ceb842e49f7011e64419f4e9f8540f53d276a1"
     aarch64: "61db133ed9bc74bc7c84fb3d3f56e898a00a714054be7a0a27d37fc4c6750e0b"
@@ -112,14 +112,14 @@ downloads:
   # source floor in scripts/check-installer-fisherman-pins.py. Renovate opens
   # the bump; renovate.json holds it from automerge so a person reviews it.
   # renovate: datasource=git-refs depName=tuna-os/fisherman ref=dev
-  fisherman: "9d66c94be6673e400cfac482ae95a5e2000e6ca8"
+  fisherman: "fe263c42dd1866b2b07ab17966ff6f90ca42aff3"
   # renovate: datasource=github-releases depName=hivecommons/spektacular
   # The spec, plan and build workflows (RFC 011, ADR 0010). Its version must
   # match `written_by` in .spektacular/config.yaml; `spektacular version check`
   # reports a mismatch, and `spektacular migrate` upgrades the project files.
   spektacular: "v0.20.0"
   # renovate: datasource=github-releases depName=twpayne/chezmoi
-  chezmoi: "v2.74.2"
+  chezmoi: "v2.75.0"
   chezmoi_sha256:
     amd64: "0493cbc4872a6dfdf4418b5a9b7d72fd8d863459740f64625374e5fce6d5081f"
     arm64: "32d4b8c2191d7f48e785f4709ecfa1c3f808225f13ca487cdb31b7d81d50d29b"
