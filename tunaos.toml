@@ -2627,7 +2627,9 @@ build_image = true
 # image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
 # bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351) and
 # cosmic (#5354) build from the published stacks; kde, niri and xfce wait for
-# theirs.
+# theirs. The kernel signs modules with a throwaway build key and forces
+# signatures, so no out-of-tree module loads (#5363). wolffish therefore has
+# no `-nvidia` flavor: use nouveau. See docs/WOLFFISH.md.
 emoji = "🐺"
 codename = "Anarhichas lupus"
 branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
