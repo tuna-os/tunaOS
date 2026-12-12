@@ -2206,16 +2206,18 @@ luks_e2e = false
 #   niri    — no ebuild in the Gentoo main tree at all. A search returns
 #             only dev-ruby/niceogiri. Declaring it would publish an
 #             installable image with no compositor, exactly as
-#             flounder:niri did (tunaOS#915). It IS packaged in the
-#             community GURU overlay (gui-wm/niri, ~amd64) — see
-#             manifests/desktops/niri.yaml for the full finding. Not
-#             enabled here: an untested source build, and ~amd64
-#             keywording that can shift under guppy without warning.
-#   cosmic  — same: no cosmic-comp or cosmic-session ebuild in the tree,
-#             and cosmic.yaml has no emerge section.
-# Both measured and tracked in tunaOS#923.
-# Do not add either until the packages exist; the emerge path now fails
-# loudly on an empty list rather than shipping a desktop-less image.
+#             flounder:niri did (tunaOS#915). GURU's gui-wm/niri is now an
+#             admitted Tier-3 source for this one package, pinned to
+#             34f5a76451f7cf535ac19e98835dc2a896b7c0e0 in
+#             PACKAGE-SOURCING.md. The flavor stays withheld until the
+#             signed gpkg built in tunaos-packages is published; the
+#             emerge path fails loudly on an empty list rather than
+#             shipping a desktop-less image (tunaOS#5417).
+#   cosmic  — no cosmic-comp or cosmic-session ebuild in ::gentoo or GURU,
+#             and cosmic.yaml has no emerge section. Packaging is a
+#             separate tunaos-packages issue; aarch64 is out of scope
+#             until an arm64 stage3 base is chosen (tunaOS#5417).
+# Both measured and tracked in tunaOS#923; admission decision in tunaOS#5417.
 # ── Rawhide ────────────────────────────────────────────────────────────────
 # Fedora Rawhide (rolling development branch). Uses the same Containerfile
 # as bonito — Fedora bootc with the latest kernel and packages.
