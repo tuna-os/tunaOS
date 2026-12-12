@@ -31,13 +31,18 @@ for persona in "$@"; do
 		: >"$summary"
 		git config user.name "Fork Simulation"
 		git config user.email "fork-simulation@users.noreply.github.com"
-		git switch --quiet --create "fork-simulation/${persona}"
 		# actions.lock (3c2c9cd2b) writes same-repository uses: as `$/path`, which
 		# GitHub resolves but act rejects ("Expected format {org}/{repo}[/path]@ref").
-		# Rewrite to `./path` in this throwaway clone only; the committed files
-		# keep the locked form.
+		# Rewrite to `./path` in this throwaway clone and commit before branching the
+		# synthetic head so `just-fix.yml` sees a clean working tree (#5574), while
+		# the committed files keep the locked form.
 		grep -rlE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+\$/' .github/workflows .github/actions 2>/dev/null |
 			xargs -r sed -i -E 's#^([[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+)\$/#\1./#'
+		if [[ -n "$(git status --porcelain)" ]]; then
+			git add .github/workflows .github/actions
+			git commit --quiet -m "test: rewrite same-repo uses for act"
+		fi
+		git switch --quiet --create "fork-simulation/${persona}"
 		# Touch a path selected by each workflow's pull_request filter.
 		printf '\n' >>".github/workflows/${workflow}"
 		# Force just-fix to produce formatter output, so the read-only report
