@@ -144,6 +144,14 @@ permissions:
   contents: read
   packages: read
 
+# Both monthly (0 7 1 * *) and quarterly (0 7 1 */3 *) crons fire together
+# at 07:00 on quarter-start days; serialize them instead of cancelling a
+# multi-hour QEMU sweep. workflow_call runs use github.run_id so a caller
+# (post-build-luks-e2e.yml) manages its own group without deadlocking.
+concurrency:
+  group: luks-e2e-${{ github.event_name == 'workflow_call' && github.run_id || inputs.variant || 'all' }}-${{ inputs.flavor || 'all' }}
+  cancel-in-progress: false
+
 jobs:
   # Build the {variant, flavor} matrix from build-config.yml (every variant x
   # desktop flavor with a published image), narrowed by the dispatch filters.

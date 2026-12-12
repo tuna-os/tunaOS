@@ -20,6 +20,10 @@ permissions:
   issues: write
   actions: read
 
+concurrency:
+  group: graduation-check
+  cancel-in-progress: false
+
 jobs:
   check:
     name: advisory → blocking candidates
