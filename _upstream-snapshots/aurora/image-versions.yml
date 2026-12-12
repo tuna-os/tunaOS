@@ -3,19 +3,19 @@ images:
   - name: kinoite
     image: quay.io/fedora-ostree-desktops/kinoite
     tag: 45
-    digest: sha256:b67badf07ab721a8faba8cd25de738f188a573af43f4c19c58dc78997cf5df50
+    digest: sha256:6ac3e1125686dcc9e6e1ec16584a19cec56eb3f131228787c366404272b9aea3
 
   # https://github.com/get-aurora-dev/common
   - name: common
     image: ghcr.io/get-aurora-dev/common
     tag: latest
-    digest: sha256:e30d731e55ace59f13cab82faa08a0641ebabec6babeb06026daf9a18e3e6948
+    digest: sha256:4a8c6c52ff68d5fb12d2fe864ef94aa9423c9871eff3301dcaffc81cf55c243f
 
   # https://github.com/ublue-os/brew
   - name: brew
     image: ghcr.io/ublue-os/brew
     tag: latest
-    digest: sha256:a0ee6f2a9c64d476d06e6750d02dc847293a81c1eedfe9848eda1b7a79cf1cb8
+    digest: sha256:a0af46ae477b366f1a39274b14e7fd724bf7f2ebc1f2c64eb4413f26d3509a73
 
   # https://github.com/coreos/chunkah
   - name: chunkah
