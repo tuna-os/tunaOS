@@ -636,6 +636,7 @@ package_target = "wolfi"
 # .github/workflows/build-variant.yml selects build_image=true cells, then stage
 # 1..4. PR jobs further restrict flavors/platforms; a flag is not qualification.
 # build_iso/build_qcow2 are optional booleans, default false in that workflow.
+# linux/amd64/v2 is image-only (#4734); the artifact matrix already excludes it.
 # luks_e2e defaults eligible unless false in .github/workflows/luks-e2e.yml;
 # other suite filters still apply. It does not enable disk encryption in an OS.
 # aliases adds publish names (default none); publish_name replaces the canonical
@@ -6942,10 +6943,6 @@ label = "Computer architecture"
 [[iso_builder.selection.facets.values]]
 id = "linux/amd64"
 label = "x86-64"
-
-[[iso_builder.selection.facets.values]]
-id = "linux/amd64/v2"
-label = "x86-64 v2"
 
 [[iso_builder.selection.facets.values]]
 id = "linux/amd64/v3"
