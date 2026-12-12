@@ -584,6 +584,20 @@ The first entry was the archive mirror of the EC2 region, not
 entries. It still uses the HTTPS archive in private sources and still refuses
 other hosts, user info, other paths and unknown metadata.
 
+### APT cannot find KVM tools on an Ubuntu 26.04 runner (#5675)
+
+**Symptom:** In [job 149532649380](https://github.com/tuna-os/tunaos/actions/runs/48652677079/job/149532649380),
+APT fetched only the Microsoft repository. It could not find `qemu-system-x86`,
+`qemu-utils`, `ovmf`, or `ffmpeg`. Boot verification did not start.
+
+**Cause:** [actions/runner-images#15501](https://github.com/actions/runner-images/issues/15501)
+records an empty `ubuntu.sources` on some AWS runners with image `20261207.23.1`.
+The mirror list remains intact, but APT has no Ubuntu source that uses it.
+
+**Fix:** The KVM helper fills the empty Ubuntu 26.04 source in its private
+directory with the official HTTPS archive and the Ubuntu archive keyring.
+It leaves the runner files and the KVM verification gate unchanged.
+
 ### Runner package acquisition limits (#3812)
 
 The helper uses [Ubuntu’s documented archive](https://ubuntu.com/server/docs/how-to/software/package-management/)
