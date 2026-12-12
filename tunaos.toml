@@ -401,6 +401,8 @@ offline_flavors = ["xfce", "xfce-hwe", "xfce-nvidia"]
 # scheduled build workflow; an unpublished local target has no image status.
 # `image` + `workflow` describe a published OCI reference. `target` describes
 # a local BuildStream target only. These records are reporting inputs.
+# Optional `platforms` lists the OCI build platforms per lowercase desktop for
+# the Roadmap coverage matrix. No platform is inherited from [build].
 # `installer_tag` is the tag the installer medium reads: a sibling publishes
 # `latest`/`stable`, not one tag per desktop. tuna-os/brussels still pushes
 # the `xfce-linux` image name as an alias of `brussels`.
@@ -489,6 +491,16 @@ branding = { accent = "#5277C3", gnome_accent = "blue", base = "NixOS", homage =
 desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE", "Pantheon", "Tuna"]
 mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"
+
+# build-icefish.yml builds and boots these desktops on x86_64.
+[sibling_images.platforms]
+gnome = ["linux/amd64"]
+kde = ["linux/amd64"]
+cosmic = ["linux/amd64"]
+niri = ["linux/amd64"]
+xfce = ["linux/amd64"]
+pantheon = ["linux/amd64"]
+tuna = ["linux/amd64"]
 
 # Not BuildStream either: the Ubuntu Core Desktop snaps (core26-desktop base,
 # pc-kernel, the desktop's session snaps) as a bootc composefs image, built in

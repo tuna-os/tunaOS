@@ -660,7 +660,7 @@ def validate(config):
         where = f'sibling_images[{i}]'
         keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
                 'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding',
-                'branch', 'name')
+                'branch', 'name', 'platforms')
         required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
         for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
@@ -704,6 +704,15 @@ def validate(config):
         if has_target and 'workflow' in sibling:
             raise ConfigError(f'{where}: local-only targets must not declare an image workflow')
         strings(sibling['desktops'], where + '.desktops')
+        if 'platforms' in sibling:
+            platforms = sibling['platforms']
+            if has_target or not isinstance(platforms, dict) or not platforms:
+                raise ConfigError(f'{where}.platforms: expected a nonempty desktop table for an OCI image')
+            desktops = {desktop.lower() for desktop in sibling['desktops']}
+            for desktop, values in platforms.items():
+                if desktop not in desktops:
+                    raise ConfigError(f'{where}.platforms.{desktop}: not a declared desktop')
+                strings(values, f'{where}.platforms.{desktop}', platform=True)
         # `name`: the name the image shows (os-release NAME), when it is not
         # the id with a capital letter: Tromsø for tromso.
         if 'name' in sibling and (not isinstance(sibling['name'], str) or not SIBLING_NAME.fullmatch(sibling['name'])):

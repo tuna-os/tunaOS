@@ -26,6 +26,8 @@ root of this repository, and the workflow is
 | `ghcr.io/tuna-os/icefish:pantheon` | Pantheon, Wayland session (LightDM + io.elementary.greeter) |
 | `ghcr.io/tuna-os/icefish:tuna` | Tuna Desktop (GDM) |
 
+See the [platform coverage matrix](https://github.com/tuna-os/tunaOS/blob/main/ROADMAP.md#platform-coverage-matrix).
+
 Images are x86_64 only. Before CI pushes and signs a tag, it installs that
 exact image on a blank disk in a VM and boots it. Then it gets to the desktop
 session and boots the disk again from cold. `/home`, `/etc`, the users and

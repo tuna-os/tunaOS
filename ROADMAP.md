@@ -70,7 +70,7 @@ user-install evidence in its PR.
 
 `scripts/gen-platform-coverage.py` makes this matrix from [`tunaos.toml`](./tunaos.toml). It records the desktop/platform combinations the image factory commits to build; it does not infer support from registry tags.
 
-- **S — Supported:** an active cell for a standard OCI image (`build_image: true`). Runtime evidence and current failures remain visible in [MATRIX-STATUS.md](docs/MATRIX-STATUS.md).
+- **S — Supported:** an active cell for a standard OCI image: an enabled variant flavor or a sibling desktop with a platform entry. See [MATRIX-STATUS.md](docs/MATRIX-STATUS.md) for test results.
 - **E — Experimental:** an active Apple Silicon/Asahi cell. The boot chain has static verification, but the installer and real-hardware gates have not graduated it.
 - **U — Unsupported:** no active image cell and no release or maintenance commitment.
 
@@ -91,6 +91,7 @@ user-install evidence in its PR.
 | **marlin** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **S:** GNOME; <br>**U:** KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 | **flounder** | **S:** KDE, XFCE, Tuna; <br>**U:** GNOME, COSMIC, Niri, Pantheon | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 | **flounder-sid** | **S:** GNOME, KDE, XFCE, Tuna; <br>**U:** COSMIC, Niri, Pantheon | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
+| **icefish** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 
 #### Platform parity commitment
 
