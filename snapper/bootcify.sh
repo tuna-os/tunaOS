@@ -333,9 +333,17 @@ command -v bootctl
 if command -v glib-compile-schemas >/dev/null; then
 	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib glib-compile-schemas /usr/share/glib-2.0/schemas
 fi
-q=/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders
+case "$(uname -m)" in
+x86_64) TRIPLET=x86_64-linux-gnu ;;
+aarch64) TRIPLET=aarch64-linux-gnu ;;
+*)
+	echo "bootcify: unsupported architecture $(uname -m)" >&2
+	exit 1
+	;;
+esac
+q="/usr/lib/${TRIPLET}/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders"
 if [ -x "$q" ]; then
-	mkdir -p /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0
+	mkdir -p "/usr/lib/${TRIPLET}/gdk-pixbuf-2.0/2.10.0"
 	LD_LIBRARY_PATH=/usr/lib/snapper-medium/lib "$q" --update-cache || echo "pixbuf loader cache not updated" >&2
 fi
 # The GNOME frontend's live-settings hook compiles a dconf database with the
@@ -368,8 +376,13 @@ if [ -f /usr/lib/systemd/user/snapper-live-installer.service ]; then
 	fi
 	ls -la /usr/libexec/fishermand
 	# The e2e's guest AT-SPI script imports Atspi with this environment.
-	env $(cat /usr/share/medium-live/guest-python.env) python3 -c \
-		'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi; print("guest python: Atspi typelib loads")'
+	(
+		set -a
+		# shellcheck disable=SC1091 # generated during medium-payload build
+		. /usr/share/medium-live/guest-python.env
+		set +a
+		python3 -c 'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi; print("guest python: Atspi typelib loads")'
+	)
 fi
 
 # ── Units ────────────────────────────────────────────────────────────────────
