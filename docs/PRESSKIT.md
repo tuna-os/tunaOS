@@ -47,9 +47,8 @@ manifest-driven, multi-distro build pipeline.
 3. **Keyless supply chain**: Sigstore and cosign sign every RPM and DEB,
    with no long-lived keys. TunaOS verifies the signatures against Rekor and
    includes SBOMs. The result is a real chain of trust for desktops.
-4. **Pantheon on Ubuntu LTS (Gurnard)**: the elementary-OS desktop as an
-   atomic bootc image on Ubuntu 24.04 LTS. It is now **Experimental**,
-   per the variant lifecycle.
+4. **Pantheon on Arch (Marlin)**: the elementary-OS desktop as an atomic
+   bootc image on Arch Linux. Gurnard, the Ubuntu 24.04 variant, is retired.
 5. **bootc-migrate**: migrate between Bluefin/Dakota and TunaOS without a
    reinstall — container-native rebase, one transaction.
 6. **11 variants, one model**: from Arch and Gentoo to Debian, openSUSE,
@@ -75,12 +74,12 @@ the canonical table in [ROADMAP.md](../ROADMAP.md).
 | Marlin | Arch Linux (rolling), CachyOS overlay | Beta |
 | Flounder / Flounder Sid | Debian 13 Trixie / Sid | Beta |
 | Hummingbird | Fedora Hummingbird (container-native) | Experimental |
-| Gurnard | Ubuntu 24.04 Noble | Experimental |
+| Gurnard | Ubuntu 24.04 Noble | Retired 2026-12-04: Pantheon moved to marlin (#4731); tags frozen |
 
 Desktop **flavors** available across bases (not separate variants): GNOME,
 KDE Plasma, and COSMIC (Rust, from System76, built via Tideforge). The list
 also has Niri (scrollable tiling), XFCE (Wayland via xfwl4), and Pantheon
-(on Gurnard).
+(on Marlin).
 
 **Architecture**: container images are multi-arch (amd64 + arm64). **ISOs
 are amd64-only today** — [#1592](https://github.com/tuna-os/tunaos/issues/1592)

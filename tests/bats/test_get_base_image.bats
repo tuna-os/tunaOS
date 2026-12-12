@@ -80,10 +80,12 @@ strip_digest() {
   [ "$checked" -ge 10 ]
 }
 
-@test "gurnard resolves (regression: #1014 'Unknown variant: gurnard')" {
+@test "retired gurnard no longer resolves (#4731)" {
+  # Gurnard left the matrix; its published tags stay frozen but nothing builds
+  # it. get-base-image.sh must not invent a base for a retired variant.
   run bash "$SCRIPT" gurnard
-  [ "$status" -eq 0 ]
-  [ "$(strip_digest "$output")" = "docker.io/library/ubuntu:noble" ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Unknown variant"* ]]
 }
 
 @test "redfin resolves though it is absent from build-config.yml" {
