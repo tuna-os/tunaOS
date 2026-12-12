@@ -2,11 +2,12 @@
 # boot the installed disk, and check the TunaOS contract on it. Modelled on
 # nixos-bootc's nixos/tests/bootc/common.nix.
 {
-  nixos-bootc,
+  bootcModule,
   flavor,
   flavorModules,
   # flake.nix brandOf: the names the image must carry (from tunaos.toml).
   brand,
+  desktopContract,
   # Process that proves the autologin desktop session started; null for base.
   session,
   # Give the machine a 3D GPU (virgl through the host's render node). niri
@@ -38,13 +39,14 @@ in
     { lib, pkgs, ... }:
     {
       imports = [
-        nixos-bootc.nixosModules.default
+        bootcModule
         ../modules/icefish-base.nix
       ]
       ++ flavorModules;
 
       icefish.flavor = flavor;
       icefish.brand = brand;
+      icefish.desktopContract = desktopContract;
 
       users.users.tuna = {
         isNormalUser = true;
@@ -195,8 +197,13 @@ in
           machine.screenshot("${flavor}-session")
 
       with subtest("Shared desktop contract, unchanged (measured, not asserted)"):
-        report("verify-desktop-experience ${flavor} --runtime",
-               "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
+        checker = "/etc/${brand.projectId}/verify-desktop-experience"
+        machine.succeed(f"test -r {checker}")
+        rc, out = report("verify-desktop-experience ${flavor} --runtime",
+                         f"TUNAOS_DESKTOP_CONTRACT_TTY=/dev/null bash {checker} ${flavor} --runtime")
+        passed = rc == 0 and "TUNAOS_DESKTOP_CONTRACT_OK desktop=${flavor} " in out
+        with open(os.path.join(machine.out_dir, "desktop-contract.txt"), "w") as f:
+          f.write("passed\n" if passed else "failed\n")
     ''}
 
     with subtest("User data, /etc, users and the machine ID survive a reboot"):

@@ -26,8 +26,10 @@
     }:
     let
       inherit (nixpkgs) lib;
-      system = "x86_64-linux";
-      pkgs = nixpkgs.legacyPackages.${system};
+      systems = lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+      ] (system: nixpkgs.legacyPackages.${system});
 
       # The Nix sources of Icefish (modules, packages, tests, patches). Its
       # README, docs and CI scripts are left out, so editing them does not
@@ -157,18 +159,17 @@
       # /etc/containers/policy.json, so `podman run IMAGE bootc install`
       # (tunaOS installer-medium/build-to-disk.sh, the README) works without
       # host mounts. It is in the sealed tree, so the UKI digest covers it.
-      bootcSrc = pkgs.applyPatches {
-        name = "nixos-bootc-icefish";
-        src = nixos-bootc;
-        patches = [ "${ice}/patches/nixos-bootc-image-policy.patch" ];
-      };
-      bootcModule = "${bootcSrc}/nixos/modules/bootc.nix";
-      bootcInput = nixos-bootc // {
-        nixosModules = nixos-bootc.nixosModules // {
-          default = bootcModule;
-          bootc = bootcModule;
-        };
-      };
+      bootcModules = lib.mapAttrs (
+        _: pkgs:
+        let
+          src = pkgs.applyPatches {
+            name = "nixos-bootc-icefish";
+            src = nixos-bootc;
+            patches = [ "${ice}/patches/nixos-bootc-image-policy.patch" ];
+          };
+        in
+        "${src}/nixos/modules/bootc.nix"
+      ) systems;
 
       # flavor -> { modules; session } where `session` is the process that
       # proves the desktop session came up for the autologin user. These are
@@ -248,11 +249,12 @@
       # host's mount namespace, where /nix/store does not exist. The config
       # is not part of the file system tree, so the composefs digest sealed
       # into the UKI does not change.
-      publishedImage = flavor: imageOf flavor self.nixosConfigurations.${flavor};
+      publishedImage = system: flavor: imageOf system flavor (mkSystem system flavor);
       imageOf =
-        name: system:
+        system: name: nixos:
         let
-          cfg = system.config;
+          pkgs = systems.${system};
+          cfg = nixos.config;
           top = cfg.system.build.toplevel;
         in
         pkgs.runCommand "${brand.id}-${name}-oci" { nativeBuildInputs = [ pkgs.umoci ]; } ''
@@ -278,7 +280,7 @@
       bootLoopArms = {
         plain = { };
         unpatched =
-          { config, lib, ... }:
+          { config, lib, pkgs, ... }:
           {
             boot.plymouth.package = lib.mkForce (
               pkgs.plymouth.override { systemd = config.boot.initrd.systemd.package; }
@@ -296,15 +298,17 @@
         };
       };
       bootLoopImage =
-        arm:
-        imageOf "base-loop-${arm}" ((mkSystem "base").extendModules { modules = [ bootLoopArms.${arm} ]; });
+        system: arm:
+        imageOf system "base-loop-${arm}" (
+          (mkSystem system "base").extendModules { modules = [ bootLoopArms.${arm} ]; }
+        );
 
       mkSystem = mkSystemWith brand;
       mkSystemWith =
-        brand: flavor:
+        brand: system: flavor:
         lib.nixosSystem {
           modules = [
-            bootcModule
+            bootcModules.${system}
             "${ice}/modules/icefish-base.nix"
             "${ice}/modules/medium-live.nix"
             {
@@ -321,16 +325,8 @@
           ]
           ++ flavors.${flavor}.modules;
         };
-    in
-    {
-      nixosModules = {
-        base = "${ice}/modules/icefish-base.nix";
-      }
-      // lib.mapAttrs (_: f: builtins.head f.modules) (lib.filterAttrs (_: f: f.modules != [ ]) flavors);
 
-      nixosConfigurations = lib.mapAttrs (name: _: mkSystem name) flavors;
-
-      packages.${system} = {
+      mkPackages = system: pkgs: {
         # The GPU job points QEMU's EGL at this Mesa inside its container.
         inherit (pkgs) mesa;
         remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
@@ -352,7 +348,7 @@
         uupd = pkgs.callPackage "${ice}/pkgs/uupd.nix" { };
         tuna-desktop = pkgs.callPackage "${ice}/pkgs/tuna-desktop.nix" { };
       }
-      // lib.mapAttrs' (name: _: lib.nameValuePair "${name}-image" (publishedImage name)) flavors;
+      // lib.mapAttrs' (name: _: lib.nameValuePair "${name}-image" (publishedImage system name)) flavors;
 
       # Two checks per flavor, both installing with
       # `bootc install to-disk --composefs-backend`:
@@ -361,13 +357,15 @@
       #                            persistence, contract) over the backdoor.
       #   <flavor>-published-boot  the exact image CI pushes, booted in plain
       #                            QEMU with no instrumentation; screen OCR.
-      checks.${system} =
+      mkChecks =
+        system: pkgs:
         lib.mapAttrs' (
           name: f:
           lib.nameValuePair "${name}-install-boot" (
             pkgs.testers.runNixOSTest (
               import "${ice}/tests/install-boot.nix" {
-                nixos-bootc = bootcInput;
+                bootcModule = bootcModules.${system};
+                inherit ((mkSystem system name).config.icefish) desktopContract;
                 flavor = name;
                 flavorModules = f.modules;
                 inherit (f) session;
@@ -383,26 +381,27 @@
               import "${ice}/tests/published-boot.nix" {
                 flavor = name;
                 # The exact image CI pushes.
-                image = publishedImage name;
+                image = publishedImage system name;
                 expectText = f.expect;
                 inherit brand;
               }
             )
           )
         ) flavors
-        # boot-loop-<arm>: the base image of that arm, installed once and
-        # booted many times; counts the switch-root stalls of #5488.
-        // lib.mapAttrs' (
-          arm: _:
-          lib.nameValuePair "boot-loop-${arm}" (
-            pkgs.testers.runNixOSTest (
-              import "${ice}/tests/boot-loop.nix" {
-                inherit arm brand;
-                image = bootLoopImage arm;
-              }
+        # The diagnostic boot loop uses the x86 QEMU command line and OVMF.
+        // lib.optionalAttrs (system == "x86_64-linux") (
+          lib.mapAttrs' (
+            arm: _:
+            lib.nameValuePair "boot-loop-${arm}" (
+              pkgs.testers.runNixOSTest (
+                import "${ice}/tests/boot-loop.nix" {
+                  inherit arm brand;
+                  image = bootLoopImage system arm;
+                }
+              )
             )
-          )
-        ) bootLoopArms
+          ) bootLoopArms
+        )
         // {
           # A fork rebrands by editing tunaos.toml only: evaluate the base
           # system with another project and image name, and check that
@@ -429,7 +428,7 @@
                   sibling_images = map (s: if s.path or null == "icefish" then acmeRecord else s) config.sibling_images;
                 }
               );
-              sys = (mkSystemWith acmeBrand "base").config;
+              sys = (mkSystemWith acmeBrand system "base").config;
               osRelease = sys.environment.etc."os-release".text;
               imageInfo = builtins.fromJSON sys.environment.etc."ublue-os/image-info.json".text;
               has = needle: lib.hasInfix needle osRelease;
@@ -450,11 +449,12 @@
               "brand-follows-config: ${lib.concatStringsSep ", " failed} did not follow tunaos.toml:\n${osRelease}";
             pkgs.runCommand "brand-follows-config" { } "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
         }
-        // lib.optionalAttrs (flavors ? niri) {
+        // lib.optionalAttrs (system == "x86_64-linux" && flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
           niri-install-boot-gl = pkgs.testers.runNixOSTest (
             import "${ice}/tests/install-boot.nix" {
-              nixos-bootc = bootcInput;
+              bootcModule = bootcModules.${system};
+              inherit ((mkSystem system "niri").config.icefish) desktopContract;
               flavor = "niri";
               flavorModules = flavors.niri.modules;
               inherit (flavors.niri) session;
@@ -463,7 +463,20 @@
             }
           );
         };
+    in
+    {
+      nixosModules = {
+        base = "${ice}/modules/icefish-base.nix";
+      }
+      // lib.mapAttrs (_: f: builtins.head f.modules) (lib.filterAttrs (_: f: f.modules != [ ]) flavors);
 
-      formatter.${system} = pkgs.nixfmt-tree;
+      # Keep existing host names; use the suffix to select an ARM system.
+      nixosConfigurations =
+        lib.mapAttrs (name: _: mkSystem "x86_64-linux" name) flavors
+        // lib.mapAttrs' (name: _: lib.nameValuePair "${name}-aarch64" (mkSystem "aarch64-linux" name)) flavors;
+
+      packages = lib.mapAttrs mkPackages systems;
+      checks = lib.mapAttrs mkChecks systems;
+      formatter = lib.mapAttrs (_: pkgs: pkgs.nixfmt-tree) systems;
     };
 }

@@ -314,6 +314,13 @@ in
     # The instrumented NixOS VM test hid it: qemu-vm.nix adds virtio itself.
     hardware.enableAllHardware = true;
 
+    # The QEMU virt machine uses PL011 for serial. Keep the virtual terminal
+    # as the primary console for first-account setup on tty1.
+    boot.kernelParams = lib.optionals pkgs.stdenv.hostPlatform.isAarch64 [
+      "console=ttyAMA0,115200n8"
+      "console=tty0"
+    ];
+
     # ── Shared userland (Containerfile.arch base package list equivalent) ────
     boot.plymouth.enable = true;
     hardware.enableRedistributableFirmware = true;
