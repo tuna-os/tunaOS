@@ -63,7 +63,6 @@ WORKFLOWS = [
     "build-flounder.yml",
     "build-grouper.yml",
     "build-guppy.yml",
-    "build-gurnard.yml",
     "build-hummingbird.yml",
     "build-icefish.yml",
     "build-marlin.yml",

@@ -29,7 +29,6 @@ on:
       - Build Flounder Sid
       - Build Grouper
       - Build Guppy
-      - Build Gurnard
       - Build Hummingbird
       - Build Marlin
       - Build Sailfin

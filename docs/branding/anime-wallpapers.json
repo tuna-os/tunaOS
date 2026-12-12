@@ -95,15 +95,6 @@
       "jpeg_sha256": "f29b2b3084a2831d57bde2cee7f2921144ea976fb731c72fb6ac9ee88e359a20"
     },
     {
-      "variant": "gurnard",
-      "original": "originals/gurnard.png",
-      "wallpaper": "system_files/usr/share/backgrounds/tunaos/gurnard.jpg",
-      "width": 1672,
-      "height": 941,
-      "original_sha256": "7f12330eb3cafbecc461cf1cda87cd2f86397ea4d8678cff993ef23b196e7611",
-      "jpeg_sha256": "49ee4e41943536f73589763a0ddb225ed9aa39f211c36b003aaa6c8abe15d304"
-    },
-    {
       "variant": "grouper",
       "original": "originals/grouper.png",
       "wallpaper": "system_files/usr/share/backgrounds/tunaos/grouper.jpg",
@@ -199,11 +190,6 @@
         "emoji": "🐉",
         "palette": "slate and steel blues with sea-foam white",
         "scene": "a wild coast under a dramatic sky; at the centre a serpentine eastern dragon rises from the waves, coiling through spray and cloud, a small shrine gate on the rocks below"
-      },
-      "gurnard": {
-        "emoji": "🤖",
-        "palette": "blueberry blues and the warm glow of streetlights",
-        "scene": "a quiet beach at blue hour; at the centre a small friendly retro robot beachcombs at the waterline, holding up a seashell, a sea robin fish in the shallows beside it, lights of a seaside town behind"
       },
       "grouper": {
         "emoji": "🪸",

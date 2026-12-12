@@ -41,7 +41,6 @@ STOCK_SCHEDULES = {
     "marlin": "50 2 * * *",
     "bonito": "20 3 * * *",
     "flounder": "50 3 * * *",
-    "gurnard": "20 4 * * 3",
     "guppy": "20 6 * * 2",
     "yellowfin": "20 9 * * *",
     "sailfin": "50 9 * * *",
@@ -72,9 +71,9 @@ def test_stock_sweep_is_the_list_build_flavor_used_to_hold():
     assert set(generator.flavor_sweep(stock()["variants"])) == STOCK_SWEEP
 
 
-def test_the_two_stock_opt_outs_are_the_variants_that_were_never_in_the_sweep():
+def test_the_stock_opt_out_is_the_variant_that_was_never_in_the_sweep():
     opted_out = {name for name, v in stock()["variants"].items() if v.get("flavor_dispatch") is False}
-    assert opted_out == {"gurnard", "hummingbird"}
+    assert opted_out == {"hummingbird"}
 
 
 def test_workflow_keys_stay_out_of_the_build_matrix():
@@ -194,7 +193,7 @@ def test_a_fork_edits_only_tunaos_toml_for_its_schedule_and_sweep(tmp_path):
     for name in ("build-flavor.yml", "verify-asahi.yml", "asahi-hw-nightly.yml"):
         shutil.copy(ROOT / ".github/workflows" / name, tmp_path / ".github/workflows" / name)
     source = (ROOT / "tunaos.toml").read_text(encoding="utf-8")
-    # Move yellowfin's nightly, and take hummingbird (opted out) and gurnard (opted out) into the sweep.
+    # Move yellowfin's nightly, and take hummingbird (opted out) into the sweep.
     edited = source.replace('schedule = "20 9 * * *"', 'schedule = "7 7 * * *"', 1)
     edited = re.sub(r"^flavor_dispatch = false\n", "", edited, flags=re.M)
     (tmp_path / "tunaos.toml").write_text(edited, encoding="utf-8")
@@ -204,7 +203,7 @@ def test_a_fork_edits_only_tunaos_toml_for_its_schedule_and_sweep(tmp_path):
     assert wrapper.get("on", wrapper.get(True))["schedule"] == [{"cron": "7 7 * * *"}]
     sweep = yaml.safe_load((tmp_path / ".github/workflows/build-flavor.yml").read_text(encoding="utf-8"))
     listed = sweep["jobs"]["build"]["strategy"]["matrix"]["variant"]
-    assert {"gurnard", "hummingbird"} <= set(listed) and "wahoo" not in listed
+    assert {"hummingbird"} <= set(listed) and "wahoo" not in listed
 
 
 def test_sweep_rewrite_tolerates_indentation_and_spacing():
@@ -219,6 +218,6 @@ def test_weekly_cells_are_the_weekly_flavors_plus_every_flavor_of_a_weekly_cron_
     weekly = config.weekly_cells(stock())
     assert weekly["albacore"] == set(stock()["variants"]["albacore"]["weekly_flavors"])
     assert "gnome" not in weekly["albacore"] and "gnome-nvidia" in weekly["albacore"]
-    for variant in ("guppy", "gurnard", "flounder-sid", "hummingbird"):
+    for variant in ("guppy", "flounder-sid", "hummingbird"):
         assert weekly[variant] == {f["id"] for f in stock()["variants"][variant]["flavors"]}
     assert "sailfin" not in weekly  # nightly, no weekly flavors

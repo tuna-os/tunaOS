@@ -145,7 +145,7 @@ def test_all_targets_fail_atomically_with_actionable_per_target_results():
     assert report['selected_targets'] == len(portable_add.enabled_targets(tunaos_config.load()))
     assert report['resolved_targets'] == 3
     assert report['emission']['status'] == 'blocked'
-    for variant in ('yellowfin', 'guppy', 'marlin', 'gurnard', 'grouper', 'flounder-sid'):
+    for variant in ('yellowfin', 'guppy', 'marlin', 'grouper', 'flounder-sid'):
         record = next(r for r in records.values() if r['variant'] == variant)
         assert record['status'] == 'unsupported'
         assert 'native-adapter-inventory' in record['reason']

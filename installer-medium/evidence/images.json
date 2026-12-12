@@ -1626,52 +1626,6 @@
    }
   },
   {
-   "cell": "gurnard:pantheon",
-   "image": "ghcr.io/tuna-os/gurnard:pantheon",
-   "read": "2026-11-25",
-   "digest": "sha256:4a8597f5c349979e37f246a725a06162c8cde6a41b1f6bbddf51e0b4515b91dc",
-   "platform": "linux/amd64",
-   "manifest": "sha256:d988cebccfb317633d9d05ef95121c0a677de8c7eff5eb193839046684c63129",
-   "facts": {
-    "files": [
-     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
-    ],
-    "kernels": [
-     "7.0.0-43-generic"
-    ],
-    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
-    "os_release": "VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\nVARIANT_ID=\"gurnard\"\n"
-   },
-   "probe": {
-    "bootloader": "systemd",
-    "composeFsBackend": "true",
-    "filesystem": "ext4"
-   }
-  },
-  {
-   "cell": "gurnard:tuna",
-   "image": "ghcr.io/tuna-os/gurnard:tuna",
-   "read": "2026-11-25",
-   "digest": "sha256:3a54b4cfb0343bff087821a338ab0b426a1d2752e6e4c1612c56fda33ce4cfb2",
-   "platform": "linux/amd64",
-   "manifest": "sha256:ad319d91a0d987ba96531246cd5968dcb0a599a9d8c01471f364b8c28f664737",
-   "facts": {
-    "files": [
-     "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
-    ],
-    "kernels": [
-     "7.0.0-43-generic"
-    ],
-    "prepare_root_conf": "[composefs]\nenabled = yes\n\n[sysroot]\nreadonly = true\n",
-    "os_release": "VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\nVARIANT_ID=\"gurnard\"\n"
-   },
-   "probe": {
-    "bootloader": "systemd",
-    "composeFsBackend": "true",
-    "filesystem": "ext4"
-   }
-  },
-  {
    "cell": "hummingbird:cosmic",
    "image": "ghcr.io/tuna-os/hummingbird:cosmic",
    "read": "2026-11-25",

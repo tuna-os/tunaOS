@@ -392,7 +392,7 @@ def test_matrix_grid_lists_plain_desktop_amd64_cells():
     )
     every = {row["cell"] for row in json.loads(supported.stdout)["include"]}
     # Every promoted plain cell is in the grid, unpromoted plain cells too.
-    assert {"albacore:gnome", "bonito:kde", "tromso:kde", "gurnard:pantheon"} <= cells
+    assert {"albacore:gnome", "bonito:kde", "tromso:kde"} <= cells
     assert cells < every
     # A hardware suffix is not a grid column: a VM cannot test it.
     assert not any("-" in cell.partition(":")[2] for cell in cells)
