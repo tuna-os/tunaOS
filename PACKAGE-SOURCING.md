@@ -69,7 +69,15 @@ A repo enters the allowlist only when all of the following hold:
 
 ### Allowlist (current)
 
-No third-party package source has an active admission in this table now.
+| Source | Admitted scope | Justification | Consuming variant | Pin | Admitted / next review |
+|---|---|---|---|---|---|
+| Gentoo GURU overlay (`https://github.com/gentoo/guru`) | `gui-wm/niri` only (the 26.04 ebuild plus its session files); not a general overlay enablement | `gui-wm/niri` is absent from `::gentoo` (a tree search returns only `dev-ruby/niceogiri`). GURU is Gentoo's official user overlay: an identifiable maintainer, a public issue tracker, releases, and no known supply-chain incident. Binaries are built by the tunaos-packages Gentoo cell and signed with the existing gpkg factory key, so guppy consumes a verified in-house package, not a live third-party repository. Maintainer admission: [tunaOS#5417](https://github.com/tuna-os/tunaos/issues/5417). | `guppy:niri` (x86_64 only) | Overlay tree pinned to `34f5a76451f7cf535ac19e98835dc2a896b7c0e0`; ebuild `gui-wm/niri/niri-26.04.ebuild`, `KEYWORDS="~amd64"`. The pin is measured against GURU's commit history: that commit is the latest touching `gui-wm/niri` (2026-11-18). | 2026-12-12 / 2027-03-12 (Q1 2027 checkpoint). Re-review if the overlay goes 6 months without activity, or if a new signing key is proposed — a new key parks for the owner. |
+
+The admission is scoped by decision, not by convenience: COSMIC is
+[tunaos-packages#1253](https://github.com/tuna-os/tunaos-packages/issues/1253),
+and aarch64 stays out of scope until an arm64 stage3 base is chosen. The
+`guppy:niri` flavor is declared only once the signed gpkg exists
+([tunaOS#5417](https://github.com/tuna-os/tunaos/issues/5417)).
 
 ## Audit findings (2026-08-13, ahead of the 08-22 checkpoint)
 
@@ -94,15 +102,16 @@ migration performed by this audit**.
 | `ppa:avengemedia/danklinux`, `ppa:avengemedia/dms` | Niri/DankMaterialShell packages on Ubuntu | `build_scripts/desktop/niri.sh` (Ubuntu Niri) | Tier-3 candidate, variant-scoped | Supplies packages absent from the Ubuntu archive; migrate to Tideforge where feasible, or admit explicitly before adding new consumers |
 | `sharpenedblade/t2linux` COPR | T2 kernel and hardware enablement | `[hardware.t2]` in `tunaos.toml` (`build_scripts/overlay/hardware-profile.sh`) | Tier-3 candidate, hardware-scoped | Required for Apple T2 hardware support; never enabled on non-T2 images |
 | CachyOS repositories | CachyOS kernel and tuning packages | `build_scripts/overlay/cachyos.sh` | Tier-3 candidate, hardware/performance-scoped | Distribution-owned repositories used only by CachyOS overlays; pin and review independently of generic Arch packages |
-| Gentoo GURU overlay | Niri and related Gentoo ebuilds | No published consumer | **Tier-3 candidate** | Community overlay supplies packages missing from Gentoo main, but no current manifest enables it; admission is required before adding a consumer. |
+| Gentoo GURU overlay (`gui-wm/niri` only) | Niri 26.04 ebuild and its session files | `guppy:niri`, through the signed tunaos-packages gpkg — not a live overlay in the image | **Admitted (Tier-3, 2026-12-12)** | Pinned to `34f5a76451f7cf535ac19e98835dc2a896b7c0e0`; existing gpkg signing key, no new key. Scope excludes COSMIC and aarch64 (tunaOS#5417). |
 | openSUSE Virtualization repository | Container tooling on openSUSE | `Containerfile.opensuse` | Tier-3 candidate, base-scoped | Official openSUSE project repository, but separate from the base system repos; verify package necessity and signing before admission |
 | In-repo `gentoo-overlay/` (repo name `tunaos`) | `gnome-extra/gnome-initial-setup` 50.1 | `Containerfile.gentoo` (desktop-build stage), `[desktops.gnome.packages.emerge]` in `tunaos.toml` | Built in-house from the upstream GNOME release tarball | No ebuild exists in ::gentoo or any overlay (tunaOS#4426). The ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest (SHA256 equals download.gnome.org's published sha256sum); no third-party binaries |
 
 The follow-up inventory above covers the previously unreviewed apt, Arch,
 openSUSE, and Gentoo paths. It found no additional AUR or OBS source used by a
 published package path beyond the scoped repositories listed here. These are
-classifications, not admissions: each candidate still needs maintainer/security
-sign-off or migration to Tideforge before it is treated as approved.
+classifications, not admissions, except the GURU row marked admitted above:
+each remaining candidate still needs maintainer/security sign-off or migration
+to Tideforge before it is treated as approved.
 
 ## R2 build dependency inventory (`repo.tunaos.org`)
 
