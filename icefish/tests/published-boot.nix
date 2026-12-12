@@ -6,12 +6,10 @@
 # adds virtio drivers to the initrd, so a published image without them passed
 # install-boot and then stopped in emergency mode in a plain VM.
 #
-# This test loads `image` (the exact derivation CI pushes) into podman and
-# installs it with the image's own bootc, `podman run ... IMAGE bootc install
-# to-disk`, as tunaOS installer-medium/build-to-disk.sh does. Then it boots
-# the disk in plain QEMU (OVMF, q35, virtio disk, no backdoor), drives the
-# first-account prompt, logs in as that account on the serial console, and
-# reads the greeter from the screen. Emergency mode must not appear.
+# This test loads the exact image derivation into podman and installs it
+# with the image's own bootc. Then it boots the disk in plain QEMU (UEFI,
+# virtio disk, no backdoor), drives the first-account prompt, logs in on
+# the serial console, and reads the greeter. Emergency mode must not appear.
 {
   flavor,
   image,
@@ -22,7 +20,15 @@
 }:
 { pkgs, lib, ... }:
 let
-  ovmf = pkgs.OVMF.fd;
+  inherit (pkgs.stdenv.hostPlatform) isAarch64;
+  inherit (pkgs.OVMF) firmware variables;
+  serial = if isAarch64 then "ttyAMA0" else "ttyS0";
+  qemu =
+    if isAarch64 then
+      "${pkgs.qemu_kvm}/bin/qemu-system-aarch64 -machine virt,gic-version=max,accel=kvm:tcg"
+    else
+      "${pkgs.qemu_kvm}/bin/qemu-system-x86_64 -machine q35,accel=kvm:tcg";
+  keyboard = lib.optionalString isAarch64 " -device usb-ehci,id=usb0 -device usb-kbd";
 in
 {
   name = "${brand.id}-${flavor}-published-boot";
@@ -65,17 +71,17 @@ in
     installer.shutdown()
 
     disk = installer.state_dir / "empty0.qcow2"
-    vars = installer.state_dir / "OVMF_VARS.fd"
-    shutil.copy("${ovmf}/FV/OVMF_VARS.fd", vars)
+    vars = installer.state_dir / "efi-vars.fd"
+    shutil.copy("${variables}", vars)
     os.chmod(vars, 0o644)
 
     target = create_machine(
-      "${pkgs.qemu_kvm}/bin/qemu-system-x86_64"
-      " -machine q35,accel=kvm:tcg -cpu max -m 4096 -smp 4"
-      " -drive if=pflash,format=raw,readonly=on,file=${ovmf}/FV/OVMF_CODE.fd"
-      f" -drive if=pflash,format=raw,file={vars}"
-      f" -drive file={disk},format=qcow2,if=virtio"
-      " -vga none -device virtio-gpu-pci"
+      "${qemu} -cpu max -m 4096 -smp 4"
+      " -drive if=pflash,format=raw,unit=0,readonly=on,file=${firmware}"
+      f" -drive if=pflash,format=raw,unit=1,file={vars}"
+      f" -drive if=none,id=system-disk,file={disk},format=qcow2"
+      " -device virtio-blk-pci,drive=system-disk"
+      " -vga none -device virtio-gpu-pci${keyboard}"
       " -nic user,model=virtio-net-pci",
       name="published",
     )
@@ -91,7 +97,7 @@ in
         # root; emergency mode (the missing-virtio failure) prints neither.
         # The login prompt itself has no newline, and the driver reads the
         # console by line, so match the banner line above it.
-        target.wait_for_console_text(r"Welcome to ${lib.escapeRegex brand.name} .* - ttyS0", timeout=900)
+        target.wait_for_console_text(r"Welcome to ${lib.escapeRegex brand.name} .* - ${serial}", timeout=900)
 
       with subtest("First boot asks for an account on screen and creates it"):
         try:

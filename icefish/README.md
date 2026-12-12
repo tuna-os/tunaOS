@@ -26,10 +26,15 @@ root of this repository, and the workflow is
 | `ghcr.io/tuna-os/icefish:pantheon` | Pantheon, Wayland session (LightDM + io.elementary.greeter) |
 | `ghcr.io/tuna-os/icefish:tuna` | Tuna Desktop (GDM) |
 
-Images are x86_64 only. Before CI pushes and signs a tag, it installs that
-exact image on a blank disk in a VM and boots it. Then it gets to the desktop
-session and boots the disk again from cold. `/home`, `/etc`, the users and
-the machine ID must persist.
+Published images are x86_64 only. Before CI pushes and signs a tag, it
+installs and boots the exact image on a blank VM disk. A second check
+starts the desktop session and verifies that `/home`, `/etc`, users and
+the machine ID persist across a cold boot.
+
+Hosted arm64 CI runs build and boot checks for GNOME, KDE, COSMIC, Niri,
+XFCE and Tuna. Each job summary links its logs and screenshots and reports
+the exact-image boot, instrumented boot and shared desktop contract
+separately. These jobs do not publish images or verify Apple Silicon.
 
 **niri:** the session starts in the VM test. But niri does not draw without
 a GPU render node, because it skips software renderers. CI pushes niri only
@@ -122,6 +127,10 @@ nix build .#gnome-image                              # OCI layout in ./result
 nix build -L .#checks.x86_64-linux.gnome-install-boot  # install + boot VM test (needs KVM)
 skopeo copy oci:result:latest containers-storage:localhost/icefish:gnome
 ```
+
+On an aarch64 Linux host, `nix build .#gnome-image` selects the ARM image.
+Use `checks.aarch64-linux` for its VM checks and
+`nixosConfigurations.gnome-aarch64` for its NixOS configuration.
 
 ## Verify
 
