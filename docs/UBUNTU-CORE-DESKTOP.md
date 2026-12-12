@@ -672,3 +672,22 @@ Limits of the first in-house snaps:
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not
   see the services in the session snap.
+
+### Architecture support (`arm64`)
+
+`snapper/ci.sh`, `snapper/Containerfile`, `snapper/payload.sh`,
+`snapper/medium-payload.sh`, `snapper/bootcify.sh`, `snapper/runner-setup.sh`,
+and `snapper-report` support both `amd64` and `arm64` (selected by `ARCH` or
+`uname -m`). Each in-house session recipe (`snapper/snaps/*/snap/snapcraft.yaml`)
+declares both `amd64` and `arm64` platforms. On `arm64`, `snapper/ci.sh snaps`
+rewrites the Ubuntu archive URL to `ports.ubuntu.com/ubuntu-ports` and uses LXD
+when the host OS is not Ubuntu 26.04.
+
+Limits on `arm64`:
+
+- **KDE stays `amd64`-only.** Upstream `kf6-core26` and `plasma-core-desktop`
+  dropped `arm64`, so `snapper/ci.sh` refuses `DESKTOP=kde` when `ARCH=arm64`.
+- **Missing KVM on CI runners.** `.github/workflows/build-snapper.yml` still runs on
+  `ubuntu-26.04` (`amd64`), because GitHub-hosted `arm64` runners lack `/dev/kvm`
+  for the QEMU boot, lifecycle, and live gates. Native `arm64` VM boots remain
+  unproven in CI.

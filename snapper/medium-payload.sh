@@ -132,6 +132,14 @@ closure="$(apt-cache depends --recurse --no-recommends --no-suggests --no-confli
 	--no-breaks --no-replaces --no-enhances ${roots} 2>/dev/null | grep -E '^[a-z0-9]' | sort -u)"
 T=/target
 PRIVATE=/usr/lib/snapper-medium/lib
+case "$(uname -m)" in
+x86_64) TRIPLET=x86_64-linux-gnu ;;
+aarch64) TRIPLET=aarch64-linux-gnu ;;
+*)
+	echo "medium-payload: unsupported architecture $(uname -m)" >&2
+	exit 1
+	;;
+esac
 for pkg in ${closure}; do
 	dpkg -s "${pkg}" >/dev/null 2>&1 || continue
 	added=0
@@ -145,7 +153,7 @@ for pkg in ${closure}; do
 		# snap, such as libgnome-desktop-4 and libgdk_pixbuf: run 47193329976
 		# "libgnome-desktop-4.so.2 => not found") is not replaced: the
 		# frontend gets its own copy in a private directory instead.
-		if [[ "$(dirname "${dst}")" = /usr/lib/x86_64-linux-gnu && "${dst}" == *.so* ]]; then
+		if [[ "$(dirname "${dst}")" = "/usr/lib/${TRIPLET}" && "${dst}" == *.so* ]]; then
 			[[ -e "${T}${dst}" ]] && continue
 			dst="${PRIVATE}/$(basename "${dst}")"
 		else
