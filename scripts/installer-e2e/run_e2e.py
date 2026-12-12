@@ -1393,6 +1393,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             result["blank-diagnosis"] = desktop_diagnosis(args)
         if not seated:
             result["login-diagnostics"] = login_diagnostics(args)
+        result = apply_el10_cmdline_check(args, result)
         stage_results.append(result)
     else:
         done, log, login = drive_initial_setup(args, shot, lambda *k: qmp.send_keys(*k))
@@ -1418,6 +1419,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             "note": EL10_REBOOT_TODO if args.filesystem == "xfs" else "",
             "guest": f"{proof}\n{sessions}",
         }
+        result = apply_el10_cmdline_check(args, result)
         if first_boot:
             result["first-boot-diagnostics"] = first_boot
         if dark:
@@ -1979,6 +1981,59 @@ def recovery_key_opens_the_disk(args):
         if proc.returncode == 0:
             return True
     return False
+
+
+def apply_el10_cmdline_check(args, result):
+    """Fail first-boot when the installed boot carries a live kernel argument.
+
+    A soft reboot keeps /proc/cmdline (tunaOS#4909), so the live entry's
+    tunaos.live would start the live-only units in the installed system.
+    Non-xfs cells do not take the soft-reboot path: leave their result alone.
+    """
+    if getattr(args, "filesystem", "") != "xfs":
+        return result
+    try:
+        rc, installed_cmdline = ssh_run(
+            args.ssh_port, args.ssh_key, "cat /proc/cmdline", user="root", timeout=30
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        result["status"] = "fail"
+        result["error"] = f"could not read /proc/cmdline of the installed boot: {exc}"
+        return result
+    if rc != 0 or not installed_cmdline.strip():
+        result["status"] = "fail"
+        result["error"] = (
+            "could not read /proc/cmdline of the installed boot: "
+            f"ssh exit {rc}: {installed_cmdline.strip()[-300:]}"
+        )
+        return result
+    stray_live = live_kernel_args(installed_cmdline)
+    result["installed_cmdline"] = installed_cmdline.strip()
+    result["live_kernel_args"] = stray_live
+    if stray_live:
+        result["status"] = "fail"
+        result["error"] = (
+            "the installed boot carries live kernel arguments: " + " ".join(stray_live)
+        )
+    return result
+
+
+def live_kernel_args(cmdline):
+    """The live-only arguments in a /proc/cmdline line.
+
+    A soft reboot keeps the whole kernel command line (tunaOS#4909). The
+    installed system must boot without the live entry's `tunaos.live`, or its
+    live-only units run again. Prefix matches cover the installer variants'
+    `utah.live=`/`rd.live.*` arguments and the live root= of a CD boot.
+
+    `rd.luks.uuid=` is not in this list: the installed entry needs it to
+    open the encrypted root (hooks/post_finish.py).
+    """
+    live = []
+    for arg in cmdline.split():
+        if arg.startswith(("tunaos.live", "utah.live", "rd.live.", "root=live:")):
+            live.append(arg)
+    return live
 
 
 def is_installed_system(probe_output):
