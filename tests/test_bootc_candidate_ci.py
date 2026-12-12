@@ -130,7 +130,7 @@ def run_debian(value, failed=''):
     # Keep real set -e control flow; replace only the environment-file source.
     body = body.replace('. "${RUSTUP_HOME}/env";', ':;').replace('\\\n', ' ')
     stubs = []
-    for tool in ('git', 'mkdir', 'python3', 'cp', 'cd', 'make'):
+    for tool in ('git', 'mkdir', 'python3', 'cp', 'cd', 'make', 'rm'):
         status = 8 if tool == failed else 0
         stubs.append(f'{tool}() {{ printf "%s\\n" "{tool} $*"; return {status}; }}')
     with tempfile.TemporaryDirectory() as name:
@@ -162,7 +162,8 @@ def test_debian_default_and_invalid_values():
     assert result.returncode == 0, result.stderr
     assert '--branch v1.16.10' in result.stdout
     assert 'make install-all DESTDIR=/output' in result.stdout
-    assert 'apt-get' not in result.stdout and 'bootstrap' not in result.stdout
+    assert 'apt-get install -y --no-install-recommends libselinux1-dev libsystemd-dev libclang-dev' in result.stdout
+    assert 'bootstrap' not in result.stdout
     assert run_debian('true').returncode != 0
     source = (ROOT / 'toolchain/Containerfile.debian').read_text()
     assert 'ARG TUNAOS_BOOTC_CANDIDATE=0' in source
