@@ -1,0 +1,3 @@
+{
+  "description": "Non-JSON line after a valid event becomes a harness diagnostics failure; raw text is never echoed."
+}

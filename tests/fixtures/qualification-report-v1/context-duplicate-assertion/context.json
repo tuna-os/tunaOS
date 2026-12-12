@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "qualificationId": "yellowfin-gnome-amd64",
+  "generatedAt": "2026-10-20T06:00:00Z",
+  "image": {
+    "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "configDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "sourceReceipt": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "configReceipt": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "platform": {
+    "os": "linux",
+    "architecture": "amd64",
+    "variant": null
+  },
+  "reuse": {
+    "mode": "reused",
+    "producerRunId": 123,
+    "artifactId": 456
+  },
+  "assertions": [
+    "build",
+    "boot",
+    "login",
+    "welcome",
+    "install",
+    "target-reboot",
+    "cleanup",
+    "build"
+  ],
+  "evidence": [
+    {
+      "id": "run-log",
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/789",
+      "sha256": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+    },
+    {
+      "id": "screenshots",
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/789/artifacts/987",
+      "sha256": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+    }
+  ],
+  "diagnosticEvidenceId": "run-log"
+}

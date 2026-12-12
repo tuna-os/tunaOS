@@ -1,0 +1,1 @@
+{"assertion": "boot", "failure": {"classification": "runner", "commandId": "qemu-boot", "evidenceIds": ["run-log"], "exitCode": null, "reasonCode": "timeout"}, "status": "failed", "timestamp": "2026-10-20T06:00:01Z"}

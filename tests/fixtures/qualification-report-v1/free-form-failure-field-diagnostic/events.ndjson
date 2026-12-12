@@ -1,0 +1,2 @@
+{"assertion": "build", "status": "passed", "timestamp": "2026-10-20T06:00:01Z"}
+{"assertion": "boot", "failure": {"classification": "product", "commandId": "qualification-step", "evidenceIds": ["run-log"], "exitCode": 1, "message": "free text", "reasonCode": "assertion-failed"}, "status": "failed", "timestamp": "2026-10-20T06:00:02Z"}
