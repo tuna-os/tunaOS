@@ -110,7 +110,7 @@ each row. The digest is the image the probe inputs came from
 | `bonito-rawhide:kde-nvidia` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64 | supported | `300cd06ef215` read 2026-11-25 |
 | `bonito-rawhide:niri-nvidia` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64 | supported | `91b710995d09` read 2026-11-25 |
 | `bonito-rawhide:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64 | supported | `dbff50b9e52a` read 2026-11-25 |
-| `grouper:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `b07a3ee7fbbc` read 2026-11-25 |
+| `grouper:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `b07a3ee7fbbc` read 2026-11-25 |
 | `grouper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `eb3bb79102e2` read 2026-11-25 |
 | `grouper:gnome-asahi` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | arm64 | supported | `63946bbdbcac` read 2026-11-25 |
 | `grouper:gnome-zfs` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `453683f6cfc5` read 2026-11-25 |
