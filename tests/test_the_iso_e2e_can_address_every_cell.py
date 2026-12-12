@@ -82,6 +82,23 @@ def test_the_inputs_are_no_longer_a_two_item_choice_list():
     assert inputs["flavors"]["type"] == "string", inputs["flavors"]
 
 
+def test_allow_btrfs_dispatch_input_reaches_the_iso_build():
+    """#4906: a dispatch that asks for btrfs must reach the ISO build.
+
+    A declared input that no step reads is the silent-fallback failure this
+    repo keeps finding: the run reports green on the ext4/xfs recipe and the
+    per-cell gate stays unmeasured.
+    """
+    doc = workflow()
+    inputs = doc[True]["workflow_dispatch"]["inputs"]
+    assert inputs["allow_btrfs"]["type"] == "boolean", inputs["allow_btrfs"]
+    assert inputs["allow_btrfs"]["default"] is False, inputs["allow_btrfs"]
+    build = next(s for s in doc["jobs"]["e2e"]["steps"]
+                 if s.get("name") == "Build the ISO on this runner")
+    assert build["env"]["TUNAOS_INSTALLER_ALLOW_BTRFS"] == (
+        "${{ inputs.allow_btrfs && '1' || '0' }}"), build["env"]
+
+
 def test_the_matrix_is_generated_not_hardcoded():
     e2e = workflow()["jobs"]["e2e"]
     assert "generate-matrix" in e2e["needs"], e2e.get("needs")

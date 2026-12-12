@@ -41,6 +41,15 @@ on:
         required: false
         default: 'gnome'
         type: string
+      allow_btrfs:
+        # #4906: btrfs root is opt-in until this ISO + fisherman LUKS gate is
+        # green per cell. The flag reaches installer-recipe-backend.sh through
+        # the ISO build, so the live recipe fisherman installs from requests a
+        # btrfs root. Off keeps the scheduled/PR smoke test on today's path.
+        description: 'Build the ISO with a btrfs root (per-cell #4906 gate)'
+        required: false
+        default: false
+        type: boolean
   # PR trigger only when the harness itself changes. It builds the fixed
   # cell below on the runner; building a per-PR ISO to test arbitrary
   # Containerfile/build_scripts changes is a different, larger job.
@@ -177,6 +186,12 @@ jobs:
           VARIANT: ${{ matrix.variant }}
           FLAVOR: ${{ matrix.flavor }}
           TACKLEBOX_FROM_SOURCE: "1"
+          # Preserved by `tunaos_sudo_preserve_env` in the `just iso` recipe,
+          # then exported into the live-customize container by
+          # build-iso-tacklebox.sh, where the backend probe reads it. A value
+          # that fails to arrive silently rebuilds the ext4/xfs recipe -- the
+          # dispatch would report green without having measured btrfs.
+          TUNAOS_INSTALLER_ALLOW_BTRFS: ${{ inputs.allow_btrfs && '1' || '0' }}
         run: |
           set -euo pipefail
           sudo apt-get update
