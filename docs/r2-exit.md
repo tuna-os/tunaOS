@@ -17,8 +17,8 @@ Hatch writes it. So this change does steps 4 to 7 below in one pull request:
 - `reusable-build-artifacts.yml` has no `upload-r2` input and no R2 secrets.
   `build-variant.yml` has no `publish-isos` input.
 - The NVIDIA audit read only R2, so this change deletes it too.
-- For arm64 and amd64/v2, this is option B: the uploads stop. The last
-  objects stay in R2, frozen.
+- For arm64 and amd64/v2, the uploads stop. At this step, the last objects
+  stayed in R2.
 
 Step 8: on 2026-12-11 the owner asked to remove R2 from every workflow, so
 `prune-r2.yml` is gone. No workflow step here uses the R2 secrets or rclone
@@ -31,6 +31,25 @@ Image builds still read the package repositories at `repo.tunaos.org` over
 HTTP (`PACKAGE-SOURCING.md`, `r2-dependency-report.yml`). The Worker of
 tunaos-packages serves them from R2. Do not empty the bucket's package
 paths until those repositories move off R2.
+
+## Platform policy (tunaOS#4734)
+
+- **arm64:** Keep the prebuilt ISO jobs on each variant's weekly build day
+  (`weekly_day` in `tunaos.toml`, [PR #4407](https://github.com/tuna-os/tunaos/pull/4407)).
+  New ISO files, checksums and signature bundles are GitHub Actions artifacts
+  with one day of retention. They do not replace the old public R2 downloads.
+  An amd64 receipt does not qualify an arm64 ISO. Defer strict qualification
+  until a runner with arm64 KVM is available; there is no receipt waiver.
+- **amd64/v2:** Do not build or list v2 ISOs. The prebuilt job matrix already
+  excludes v2, so keep `build_iso` for the same flavors on amd64 and arm64.
+  The browser ISO catalog also excludes v2. The v2 container images still
+  build and publish as before.
+
+The original arm64 decision asked to keep existing `-latest-arm64` objects.
+The later R2 exit superseded that part: the
+[final cleanup run](https://github.com/tuna-os/tunaos/actions/runs/48891426371)
+emptied `live-isos/`. There is no R2 pruner or upload to change, and the weekly
+jobs do not write to R2.
 
 The rest of this page is the plan from 2026-11-14. Its numbers are from
 `main` plus tunaOS#4603.
@@ -76,7 +95,7 @@ link them. The pruner still runs, but finds almost nothing to delete.
 
 Two kinds of target can never reach this state.
 
-## The 30 non-amd64 ISO targets
+## Non-amd64 ISO targets in the original plan
 
 These are `build_image` and `build_iso` cells that build for another platform.
 Each needs a receipt from its own platform. A receipt of the amd64 guest does
@@ -102,7 +121,7 @@ so it never closes an arm64 or v2 row.
 | B. Drop them | Stop the uploads. The last arm64 objects stay as frozen rollback. Users build arm64 in the browser, where each target is `unqualified` with `platform-has-no-receipt-basis`. | Users lose a maintained arm64 download. No arm64 install is tested. |
 | C. Build an arm64 strict guest | An arm64 receipt becomes possible. Add `linux/arm64` to `RECEIPT_BASIS` and the receipt contract. Then cut over by evidence. | Large. Needs an aarch64 guest with UEFI, a GUI driver and OCR. [INFERENCE] Hosted arm64 runners give no KVM, so emulation makes each cell very slow. |
 
-### Recommendation
+### Original recommendation
 
 1. Choose A for `linux/arm64`. Cut its cost first: publish it weekly, not nightly.
    This needs only a schedule change.

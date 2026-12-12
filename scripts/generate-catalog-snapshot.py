@@ -8,6 +8,8 @@ native/catalog-snapshot.json). This script is the producer of that file:
   targets         one entry per tunaos.toml `build_image = true` flavor and
                   each of its platforms (a flavor's `platforms` replaces the
                   variant's), keyed `<variant>:<flavor>:<platform>`.
+                  linux/amd64/v2 is an OCI image platform only, not an ISO
+                  target (#4734).
   publication     <publish destination>/<publish_name or id>:<flavor>[-<tag_suffix>],
                   the rule scripts/published-image-ref.sh applies.
   availability    registry mode reads the published OCI index with skopeo and
@@ -149,7 +151,7 @@ def default_desktop(flavor: str) -> str:
 
 
 def built_targets(matrix: dict[str, Any], destination: str) -> list[dict[str, Any]]:
-    """Every built <variant>:<flavor>:<platform> with its publication."""
+    """Every built ISO catalog target with its publication."""
     records = []
     for variant in matrix["variants"]:
         variant_id = variant["id"]
@@ -167,6 +169,9 @@ def built_targets(matrix: dict[str, Any], destination: str) -> list[dict[str, An
             for platform in platforms:
                 if platform not in PLATFORMS:
                     raise CatalogError(f"{variant_id}:{flavor_id}: unknown platform {platform!r}")
+                # Keep v2 in the OCI index, but do not offer it as an ISO.
+                if platform == "linux/amd64/v2":
+                    continue
                 records.append({
                     "target": {
                         "variant": variant_id,

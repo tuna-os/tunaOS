@@ -123,7 +123,7 @@ arm64. The policy refuses an arm64 entry in `cutover_targets`, because an
 amd64 receipt does not prove arm64. The policy also refuses an entry if the
 receipt file is missing, has a different digest, breaks a contract rule or
 names a different target. The `qualified_at` value must be the receipt date.
-`amd64/v2` targets stay on the prebuilt path.
+`linux/amd64/v2` remains a container image platform only, not an ISO target.
 
 An nvidia flavor has no receipt of its own. The guest test has no GPU, so it
 cannot prove the driver. The maintainer decided to assume nvidia when its
@@ -139,10 +139,10 @@ A cut-over target with a native ISO must retain its `-latest` pointer. A fully c
 
 The browser builder reads its targets from a catalog snapshot. Make that
 snapshot with `scripts/generate-catalog-snapshot.py`, not by hand. The script
-writes one target for each platform of each built flavor in `tunaos.toml`. It
-reads the published image index for each target. A target is `qualified` only
-if a committed receipt names its variant and flavor and the registry still
-holds the receipt image.
+writes a target for each platform of each built flavor in `tunaos.toml`,
+except `linux/amd64/v2`. It reads the published image index for each target.
+A target is `qualified` only if a committed receipt names its variant and
+flavor and the registry still holds the receipt image.
 
 The image tag moves to a new digest at each daily build. The `linux/amd64`
 target then continues to build the receipt image:
@@ -156,8 +156,8 @@ amd64 guest. Its receipt does not prove an arm64 install or boot, because the
 kernel, bootloader and initramfs differ. Each arm64 target is `unqualified`
 with the reason `platform-has-no-receipt-basis`, also when an amd64 receipt
 exists for the same variant and flavor. It builds the current arm64 image of
-the tag. Only a receipt from an arm64 guest can change this, and until then
-arm64 keeps its native ISO.
+the tag. Only a receipt from an arm64 guest can change this. The prebuilt
+arm64 ISO jobs run weekly and upload Actions artifacts, not R2 downloads.
 
 With `--offline --prior <file>`, the script reads no registry and keeps the
 availability and facts of the old snapshot. It keeps a receipt image only if
