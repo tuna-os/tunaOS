@@ -45,6 +45,11 @@ class Image:
         # 90-image-info.sh's last writer: the real installer, into the fixture.
         shutil.copy2(ROOT / "build_scripts/install-branding-contract.sh",
                         self.context / "build_scripts/install-branding-contract.sh")
+        # The writer 90-image-info.sh runs last (tunaOS#4695), with the shipped
+        # flag. tests/bats/test_tunaos_sigpolicy.bats covers what it writes.
+        (self.context / "build_scripts/bootc").mkdir(parents=True, exist_ok=True)
+        for path in ("build_scripts/bootc/tunaos-sigpolicy.sh", "build_scripts/bootc/cosign-image-policy.env"):
+            shutil.copy2(ROOT / path, self.context / path)
         self.env.update(TUNAOS_BRANDING_DEST=str(self.root), TUNAOS_BUILD_CONTEXT=str(ROOT))
         shutil.copyfile(ROOT / "build_scripts/lib/variant-identity.tsv",
                         self.context / "build_scripts/lib/variant-identity.tsv")

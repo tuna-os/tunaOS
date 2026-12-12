@@ -1,8 +1,7 @@
 # Verify TunaOS artifacts
 
 TunaOS uses Sigstore Cosign to sign its OCI images with a keyless identity from
-GitHub Actions. The project keeps no key or password for signatures, and you need none
-to verify. Verification checks
+GitHub Actions. You need no key to verify that signature. Verification checks
 both the artifact digest and the identity of the protected workflow that built
 it.
 
@@ -30,6 +29,24 @@ cosign verify "${ref}" \
 
 The command must exit successfully. Do not replace the identity or issuer with
 an unrestricted regular expression.
+
+### The project-key signature
+
+Once the project signing key exists, CI also signs each image with it. This is
+the signature an installed system can check, because containers/image cannot
+match the keyless workflow identity above
+([#4695](https://github.com/tuna-os/tunaOS/issues/4695)). Verify it with the
+public key from the repository:
+
+```bash
+cosign verify --key build_scripts/bootc/cosign-image-policy.pub \
+  --new-bundle-format=false "${ref}"
+```
+
+`--new-bundle-format=false` reads only the `sha256-<digest>.sig` tag, the
+format a device reads. Until the key is published,
+`build_scripts/bootc/cosign-image-policy.pub` does not exist and images carry
+no key signature. `SECURITY.md` describes the stages.
 
 ## Verify the SPDX SBOM attestation
 

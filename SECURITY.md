@@ -56,10 +56,41 @@ TunaOS images are:
 - Scanned for vulnerabilities via GitHub's built-in scanning
 - Published with signed SPDX SBOM attestations
 
-There is no long-lived TunaOS signing key or password to leak or rotate.
 Fulcio issues a short-lived certificate for the GitHub Actions OIDC identity,
 and the signature is recorded in Sigstore's transparency infrastructure. See
 [`docs/VERIFY-ARTIFACTS.md`](docs/VERIFY-ARTIFACTS.md) for verification commands.
+CI checks this signature before promotion.
+
+### What an installed system checks on update
+
+An installed system checks a signature only where its
+`/etc/containers/policy.json` has a scope for the image. It cannot check the
+keyless signature: containers/image matches a Fulcio certificate by email only,
+and the GitHub Actions certificate has no email
+([#4695](https://github.com/tuna-os/tunaOS/issues/4695)). So TunaOS is adding
+a project signing key, in stages:
+
+1. **Now.** The shipped images have no `ghcr.io/tuna-os` scope. The common
+   policy's catch-all accepts every TunaOS image on `bootc upgrade` and
+   `bootc switch --enforce-container-sigpolicy`, signed or not. Registry TLS and
+   GHCR's access control are the only protection of the update path.
+2. **When the owner creates the key.** CI signs every image with the key as
+   well (`COSIGN_PRIVATE_KEY`), in the format containers/image reads, and
+   Rekor records each signature. Installed systems still do not check it.
+3. **After a VM test.** `build_scripts/bootc/cosign-image-policy.env` is set
+   to 1. Images then ship the public key and require it for their own
+   namespace, and an installed system refuses an update the key did not sign.
+
+The steps, the VM test and key backup and rotation are in
+[`runbooks/enable-image-signature-enforcement.md`](runbooks/enable-image-signature-enforcement.md).
+From stage 2, TunaOS has a long-lived signing key. Its private half must have
+an offline backup: once installed systems require it, a lost key stops their
+updates.
+
+Snapper (`ghcr.io/tuna-os/snapper`) and Icefish (`ghcr.io/tuna-os/icefish`)
+are built by their own workflows. They are signed keylessly only, and their
+policies have no scope for their own images. The stages above do not cover
+them yet.
 
 ## Supply Chain Security
 
