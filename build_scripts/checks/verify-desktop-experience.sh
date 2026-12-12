@@ -1305,8 +1305,14 @@ else
 	# variants); SYSTEMD_VERIFY_FATAL=1 enforces, mirroring BOOTC_LINT_FATAL.
 	if command -v systemd-analyze >/dev/null 2>&1; then
 		verify_rc=0
-		systemd-analyze verify --recursive-errors=yes graphical.target || verify_rc=$?
-		systemd-analyze verify --user --recursive-errors=yes default.target || verify_rc=$?
+		# Bootc images strip man pages, and builds have no login session to
+		# supply the user manager's runtime directory (run 48850041309).
+		systemd-analyze verify --man=no --recursive-errors=yes graphical.target || verify_rc=$?
+		(
+			runtime_dir=$(mktemp -d) || exit
+			trap 'rm -rf -- "$runtime_dir"' EXIT
+			XDG_RUNTIME_DIR="$runtime_dir" systemd-analyze verify --user --man=no --recursive-errors=yes default.target
+		) || verify_rc=$?
 		if [[ "$verify_rc" -ne 0 ]]; then
 			echo "::warning::systemd-analyze verify reported unit problems (desktop=${desktop})"
 			if [[ "${SYSTEMD_VERIFY_FATAL:-0}" -eq 1 ]]; then
