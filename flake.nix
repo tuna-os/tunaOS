@@ -126,6 +126,18 @@
         };
       brand = brandOf config;
 
+      # [flatpak_preinstall]: the apps every desktop declares plus the ones of
+      # this flavor's desktop (desktop_additions). Icefish registers Flathub
+      # only, so apps of the `tuna-os` remote are left out until that remote
+      # is registered here. Flavor ids are desktop ids ("base" has no additions).
+      flatpakPreinstallOf =
+        flavor:
+        let
+          fp = config.flatpak_preinstall or { };
+          apps = (fp.common or [ ]) ++ (fp.desktop_additions.${flavor} or [ ]);
+        in
+        builtins.filter (app: (app.remote or "flathub") == "flathub") apps;
+
       # The installer pins are tunaOS's own, read from this tree:
       # [installer_medium] fisherman_ref and the gnome-setup PIN.
       medium = config.installer_medium;
@@ -311,6 +323,7 @@
               nixpkgs.hostPlatform = system;
               icefish.flavor = flavor;
               icefish.brand = brand;
+              icefish.flatpakPreinstall = flatpakPreinstallOf flavor;
               # The installer medium's payload, for desktops whose frontend
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
