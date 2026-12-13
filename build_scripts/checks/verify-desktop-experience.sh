@@ -1303,10 +1303,37 @@ else
 	# executables and broken dependency graphs before the image ships.
 	# Warn-only by default (upstream units carry pre-existing noise on some
 	# variants); SYSTEMD_VERIFY_FATAL=1 enforces, mirroring BOOTC_LINT_FATAL.
+	#
+	# --man=no matches e2e-runtime-checks.sh (bootc images strip man pages,
+	# which fails systemd-analyze's man-existence check). --recursive-errors=no
+	# verifies the target itself without warning on upstream units we do not
+	# ship; the transitive sweep stays informational below. --user needs
+	# XDG_RUNTIME_DIR in container builds (without a logind session it exits 1
+	# with "Failed to lookup RuntimeDirectory path: No such device or address").
 	if command -v systemd-analyze >/dev/null 2>&1; then
 		verify_rc=0
-		systemd-analyze verify --recursive-errors=yes graphical.target || verify_rc=$?
-		systemd-analyze verify --user --recursive-errors=yes default.target || verify_rc=$?
+		systemd-analyze verify --man=no --recursive-errors=no graphical.target || verify_rc=$?
+		_xdg_runtime_tmp=""
+		_xdg_runtime_dir="${XDG_RUNTIME_DIR:-}"
+		if [[ -z "$_xdg_runtime_dir" ]]; then
+			_xdg_runtime_tmp="$(mktemp -d)"
+			chmod 700 "$_xdg_runtime_tmp"
+			_xdg_runtime_dir="$_xdg_runtime_tmp"
+		fi
+		XDG_RUNTIME_DIR="$_xdg_runtime_dir" \
+			systemd-analyze verify --user --man=no --recursive-errors=no default.target || verify_rc=$?
+		_sys_warnings="$(systemd-analyze verify --man=no --recursive-errors=yes graphical.target 2>&1 || true)"
+		if [[ -n "$_sys_warnings" ]]; then
+			echo "# systemd-analyze warnings across graphical.target (informational):"
+			sed 's/^/#   /' <<<"$_sys_warnings"
+		fi
+		_user_warnings="$(XDG_RUNTIME_DIR="$_xdg_runtime_dir" \
+			systemd-analyze verify --user --man=no --recursive-errors=yes default.target 2>&1 || true)"
+		if [[ -n "$_user_warnings" ]]; then
+			echo "# systemd-analyze warnings across user default.target (informational):"
+			sed 's/^/#   /' <<<"$_user_warnings"
+		fi
+		[[ -n "$_xdg_runtime_tmp" ]] && rm -rf "$_xdg_runtime_tmp"
 		if [[ "$verify_rc" -ne 0 ]]; then
 			echo "::warning::systemd-analyze verify reported unit problems (desktop=${desktop})"
 			if [[ "${SYSTEMD_VERIFY_FATAL:-0}" -eq 1 ]]; then

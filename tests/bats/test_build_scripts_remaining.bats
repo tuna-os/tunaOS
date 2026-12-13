@@ -625,9 +625,14 @@ STUB
 
 @test "build contract statically verifies units and launchers, hard-fails KDE skew" {
   local script="${REPO_ROOT}/build_scripts/checks/verify-desktop-experience.sh"
-  # secureblue pattern: validate the enabled unit graph (system + user).
-  grep -qF 'systemd-analyze verify --recursive-errors=yes graphical.target' "$script"
-  grep -qF 'systemd-analyze verify --user --recursive-errors=yes default.target' "$script"
+  # secureblue pattern: validate the enabled unit graph (system + user),
+  # matching e2e-runtime-checks.sh (--man=no, gate on --recursive-errors=no,
+  # keep --recursive-errors=yes informational) and supplying XDG_RUNTIME_DIR
+  # for --user inside container builds (tunaOS#5587).
+  grep -qF 'systemd-analyze verify --man=no --recursive-errors=no graphical.target' "$script"
+  grep -qF 'systemd-analyze verify --user --man=no --recursive-errors=no default.target' "$script"
+  grep -qF 'XDG_RUNTIME_DIR=' "$script"
+  grep -qF -e '--recursive-errors=yes' "$script"
   grep -q 'SYSTEMD_VERIFY_FATAL' "$script"
   # aurora pattern: desktop-file-validate shipped launchers (warn-only default).
   grep -q 'desktop-file-validate' "$script"

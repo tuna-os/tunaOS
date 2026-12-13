@@ -463,6 +463,7 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/corral-bin/corral" /usr/local/bin/corral
 
       - name: Boot-verify image (PR gate)
+        id: pr_boot_verify
         if: >-
           github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
@@ -483,21 +484,33 @@ jobs:
           # entry before the first boot.
           # No `|| true` here (tuna-os/tunaos#1533): a PR whose image fails to
           # boot must fail the PR gate, not just warn on missing evidence. The
-          # evidence-upload step below already runs under `if: always()`, so
-          # dropping the swallow doesn't lose any diagnostics — it just makes
-          # the check red when the boot actually failed.
+          # evidence-upload step below still runs on failure when the boot step
+          # actually ran and wrote files under verify-out/.
           sudo --preserve-env=TUNAOS_QCOW2_FILESYSTEM,TUNAOS_GDM_LOGIN_CHECK \
             ./scripts/corral-boot-gate.sh "$IMAGE" verify-out 300
 
       - name: Normalize PR verification evidence ownership
-        if: always() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
+        id: pr_evidence
+        if: >-
+          !cancelled() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
+          (steps.pr_boot_verify.outcome == 'success' || steps.pr_boot_verify.outcome == 'failure')
         run: |
+          has_files=false
           if [[ -d verify-out ]]; then
             sudo chown -R "$USER:$(id -gn)" verify-out
+            if [[ -f verify-out/serial.log || -f verify-out/timelapse.webm || -f verify-out/corral/result.json ]] ||
+               compgen -G 'verify-out/*.png' >/dev/null ||
+               [[ -d verify-out/corral/diagnostics && -n "$(find verify-out/corral/diagnostics -type f -print -quit 2>/dev/null)" ]]; then
+              has_files=true
+            fi
           fi
+          echo "has_files=${has_files}" >> "$GITHUB_OUTPUT"
 
       - name: Upload PR verification evidence
-        if: always() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
+        if: >-
+          !cancelled() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
+          (steps.pr_boot_verify.outcome == 'success' || steps.pr_boot_verify.outcome == 'failure') &&
+          steps.pr_evidence.outputs.has_files == 'true'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: pr-boot-verify-${{ inputs.image-name }}-${{ inputs.default-tag }}-${{ matrix.safeplatform }}

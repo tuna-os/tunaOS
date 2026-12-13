@@ -51,22 +51,27 @@ RPM_ARCH="$ARCH"
 # ---- kcm_ublue: build from source ----------------------------------------
 echo "Building kcm_ublue ${KCM_UBLUE_REF} from source..."
 
-# Install build dependencies (removed after build)
+# Install build dependencies (removed after build).
+# Fedora and EPEL10 name the C++ compiler `gcc-c++` and prefix the KF6
+# Frameworks packages with `k` (`kf6-kconfig-devel`, `kf6-ki18n-devel`, etc.);
+# the earlier unprefixed names (`gcc-g++`, `kf6-config-devel`, ...) matched no
+# RPM in any active repo and caused every bonito:kde / yellowfin:kde build to
+# skip kcm_ublue with a missing-deps warning (tunaOS#5587).
 BUILD_DEPS=(
 	git
 	cmake
-	gcc-g++
+	gcc-c++
 	extra-cmake-modules
 	kf6-kcmutils-devel
-	kf6-config-devel
-	kf6-configwidgets-devel
-	kf6-coreaddons-devel
-	kf6-i18n-devel
-	kf6-auth-devel
-	kf6-codecs-devel
-	kf6-colorscheme-devel
-	kf6-service-devel
-	kf6-widgetsaddons-devel
+	kf6-kconfig-devel
+	kf6-kconfigwidgets-devel
+	kf6-kcoreaddons-devel
+	kf6-ki18n-devel
+	kf6-kauth-devel
+	kf6-kcodecs-devel
+	kf6-kcolorscheme-devel
+	kf6-kservice-devel
+	kf6-kwidgetsaddons-devel
 	qt6-qtbase-devel
 	qt6-qtdeclarative-devel
 	qt6-qttools-devel
@@ -74,13 +79,10 @@ BUILD_DEPS=(
 )
 
 # kcm_ublue is built from source and needs the KF6 / Qt6 *-devel headers.
-# Those aren't in every EL repo set — AlmaLinux Kitten (yellowfin) ships the
-# KF6 runtime but not the -devel packages, so a hard `dnf install` failed the
-# WHOLE kde image (#285: every yellowfin:kde build errored on
-# `No match for argument: kf6-config-devel`, which in turn blocked the entire
-# stage-3 -hwe/-nvidia lineup). Probe first; if any build dep is missing, skip
-# the source build with a warning rather than failing the image. kcm_ublue is
-# a nice-to-have KDE control module, not essential to a working desktop.
+# Those aren't in every EL repo set — if any build dep is missing from the
+# active repos (#285), skip the source build with a warning rather than failing
+# the image. kcm_ublue is a nice-to-have KDE control module, not essential to a
+# working desktop.
 missing_deps=()
 for pkg in "${BUILD_DEPS[@]}"; do
 	if ! dnf repoquery --available --qf '%{name}\n' "$pkg" 2>/dev/null | grep -qx "$pkg"; then
