@@ -79,6 +79,15 @@ PINS = [
         asset="remora-linux-{arch}",
     ),
     Pin(
+        name="rpak",
+        version_file="build_scripts/install-rpak.sh",
+        version_re=r'^RPAK_VERSION="(v[^"]+)"',
+        checksum_file="build_scripts/install-rpak.sh",
+        checksum_re=r'^{arch}\) RPAK_SHA256="([0-9a-f]{{64}})"',
+        checksums_url="https://github.com/flatpark/rpak/releases/download/{version}/SHA256SUMS",
+        asset="rpak-linux-{arch}",
+    ),
+    Pin(
         name="uupd",
         version_file="image-versions.yaml",
         version_re=r'^\s+uupd:\s*"(v[^"]+)"',

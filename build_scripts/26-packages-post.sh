@@ -47,6 +47,11 @@ mkdir -p /etc/flatpak/remotes.d
 # in /var/tmp trips `bootc container lint` var-tmpfiles (tunaOS#4379).
 rm -rf "$DOWNLOADS_DIR"
 
+# rpak — preferred Flatpak CLI wrapper (tunaOS#4115). Installed alongside
+# /usr/bin/flatpak from its own script (see install-rpak.sh) so every base
+# gets it without overwriting the underlying Flatpak engine.
+"$(dirname "$0")/install-rpak.sh"
+
 # Select the variant's Plymouth theme before the initramfs is rebuilt below,
 # so dracut picks it up. The variant-to-theme table lives in
 # plymouth-set-theme.sh, shared with every other base. No argument: the

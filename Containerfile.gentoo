@@ -769,7 +769,8 @@ RUN --mount=type=tmpfs,dst=/tmp \
 # kde, xfce and gnome-zfs all died this way in run 30692866756. The binary is
 # static Go, so there is nothing distro-specific to guard.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
-    /run/context/build_scripts/install-remora.sh
+    /run/context/build_scripts/install-remora.sh && \
+    /run/context/build_scripts/install-rpak.sh
 
 RUN bootc container lint
 

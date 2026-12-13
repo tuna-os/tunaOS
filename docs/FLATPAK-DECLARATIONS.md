@@ -21,7 +21,10 @@ remote.
 An app on `flatpark` needs the `[flatpak_remotes.flatpark]` table. An app
 on `tuna-os` needs a `remote_url` that is not empty.
 
-TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps.
+TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps. On installed
+systems, `rpak` is the preferred interactive Flatpak CLI (while `/usr/bin/flatpak`
+stays intact for `flatpak-preinstall.service`, GUI stores, and offline medium
+builds).
 
 Unknown fields and duplicate IDs are invalid. Each desktop must exist in the primary configuration. An empty policy
 stays empty. There is no stock fallback.

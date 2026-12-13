@@ -18,6 +18,7 @@ if [[ -z "${key}" ]]; then
 	exit 1
 fi
 home="$(mktemp -d)"
+chmod 700 "${home}"
 trap 'rm -rf "${home}"' EXIT
 export GNUPGHOME="${home}"
 printf '%s' "${key}" | base64 -d | gpg --batch --quiet --import 2>/dev/null

@@ -33,6 +33,7 @@ key="$(awk '
 ' "${file}" | tr -d '[:space:]')"
 [[ -n "${key}" ]] || exit 0
 home="$(mktemp -d)"
+chmod 700 "${home}"
 trap 'rm -rf "${home}"' EXIT
 printf '%s' "${key}" | base64 -d |
 	GNUPGHOME="${home}" gpg --batch --quiet --show-keys --with-colons --fingerprint 2>/dev/null |

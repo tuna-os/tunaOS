@@ -319,7 +319,8 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # on the dnf variants; Containerfile.arch calls install-remora.sh for the same reason.
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=bind,from=context,source=/,target=/run/context \
-    /run/context/build_scripts/install-remora.sh
+    /run/context/build_scripts/install-remora.sh && \
+    /run/context/build_scripts/install-rpak.sh
 # PipeWire and WirePlumber are user units, and no Wolfi package or user preset
 # enables them: `systemctl --global is-enabled` said disabled for all three in
 # wolfi-base. The wolffish:cosmic session then logged "pipewire service exited

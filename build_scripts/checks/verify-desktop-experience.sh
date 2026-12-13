@@ -1249,6 +1249,15 @@ if [[ "$mode" == --runtime ]]; then
 	if ! compgen -G '/usr/share/tunaos/experience-contracts/remora' >/dev/null 2>&1; then
 		report_fail remora_contract_missing
 	fi
+	if ! command -v rpak >/dev/null 2>&1; then
+		report_fail rpak_not_found
+	fi
+	if ! compgen -G '/usr/share/tunaos/experience-contracts/rpak' >/dev/null 2>&1; then
+		report_fail rpak_contract_missing
+	fi
+	if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
+		report_fail flatpak_replaced_by_rpak
+	fi
 	# NB: never check `is-active graphical.target` here. This service is
 	# WantedBy=graphical.target, and targets gain implicit After= on their
 	# wants — the target cannot become active until this script exits, so
@@ -1483,6 +1492,14 @@ else
 	# adapter is installed by the recipe and checked against a frozen fixture.
 	if command -v flatpak >/dev/null 2>&1; then
 		require_glob '/etc/flatpak/remotes.d/flathub.flatpakrepo'
+		require_glob '/etc/profile.d/tunaos-rpak.sh'
+		require_glob '/usr/share/fish/vendor_conf.d/tunaos-rpak.fish'
+		if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
+			echo "/usr/bin/flatpak must remain the real Flatpak engine, not rpak" >&2
+			if [[ "${IS_HUMMINGBIRD:-false}" != "true" ]]; then
+				exit 1
+			fi
+		fi
 		_fp_policy=/usr/share/flatpak/tunaos-preinstall-policy.tsv
 		require_glob "$_fp_policy"
 		_fp_apps=()
