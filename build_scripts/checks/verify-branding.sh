@@ -461,9 +461,11 @@ companion() { # <check id> <checker> <OK marker prefix>
 	out="$("$checker" "${canonical:-$variant}" --runtime 2>&1)"
 	rc=$?
 	printf '%s\n' "$out"
-	line="$(grep -E "^${ok%_OK}_(OK|FAIL)" <<<"$out" | tail -1)"
+	line="$(grep -E "^${ok%_OK}_(OK|SKIP|FAIL)" <<<"$out" | tail -1)"
 	if [[ "$rc" -eq 0 && "$line" == "$ok"* ]]; then
 		record "$id" pass "$line"
+	elif [[ "$rc" -eq 0 && "$line" == "${ok%_OK}_SKIP"* ]]; then
+		record "$id" skip "$line"
 	else
 		record "$id" fail "${line:-$2 exited ${rc}}"
 	fi

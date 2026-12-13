@@ -3542,6 +3542,11 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
                 qmp.run(*click_at(*at, SCREEN_W, SCREEN_H))
                 time.sleep(2)
                 png = shot(f"2-ocr-{steps:02d}-tpm") or png
+            elif "enter passphrase" not in text:
+                # TPM is already active (passphrase entries are hidden), so do
+                # not let the ("Passphrase",) fallback click the Passphrase radio
+                # row and toggle TPM off (run 48900317732, yellowfin:niri).
+                tpm_chosen = True
         rgb = None
         # niri's passphrase entries have no label beside them: their
         # placeholders say "Enter passphrase" and "Confirm passphrase", and
