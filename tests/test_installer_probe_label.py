@@ -44,7 +44,11 @@ def module(name, path):
 scan = module("scan_images_label", ROOT / "installer-medium/evidence/scan-images.py")
 facts_module = scan.probe_facts
 RECORDS = {r["cell"]: r for r in json.loads(EVIDENCE.read_text())["images"]}
-MEASURED = [r for r in RECORDS.values() if "facts" in r]
+# Records the probe classified. A record can keep its facts and still be
+# unverified: the probe reads no layout from them (icefish:gnome, a Nix image
+# with its files in /nix/store). Such a cell declares its layout.
+MEASURED = [r for r in RECORDS.values() if "facts" in r and "probe" in r]
+UNCLASSIFIED = [r for r in RECORDS.values() if "facts" in r and "probe" not in r]
 
 
 def fedora_tree(root: Path) -> Path:
@@ -150,6 +154,15 @@ def test_every_recorded_image_survives_the_label_round_trip(tmp_path, record):
     assert list(fresh["facts"]) == list(facts)
     assert fresh["facts_from"] == "label"
     assert fresh.get("probe") == record.get("probe")
+
+
+@pytest.mark.parametrize("record", UNCLASSIFIED, ids=lambda r: r["cell"])
+def test_facts_the_probe_cannot_classify_stay_unclassified_from_a_label(record):
+    assert "unverified" in record
+    fresh = {"cell": record["cell"]}
+    # A label with the same facts gives no probe result either.
+    assert scan.from_label(fresh, config_with(facts_module.encode_label(record["facts"]))) is not None
+    assert "probe" not in fresh
 
 
 def test_an_image_with_no_label_goes_to_the_layer_scan():

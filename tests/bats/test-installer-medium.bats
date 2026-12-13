@@ -47,6 +47,16 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   done
 }
 
+@test "a cell with its own live payload installs its sealed UKI with no kernel arguments" {
+  # bootc refuses --karg for a prebuilt boot image (run 46966328356).
+  run "${MEDIUM}/build-to-disk.sh" icefish:gnome /tmp/medium-test.raw --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--filesystem ext4 --composefs-backend --bootloader systemd"* ]]
+  [[ "$output" != *"--karg"* ]]
+  run "${MEDIUM}/build-to-disk.sh" tromso:kde /tmp/medium-test.raw --dry-run
+  [[ "$output" == *"--karg rhgb"* ]]
+}
+
 @test "add-live-entry dry-run names the grub entry and ESP payload" {
   run "${MEDIUM}/add-live-entry.sh" albacore:gnome /tmp/root /tmp/esp --dry-run
   [ "$status" -eq 0 ]
@@ -160,11 +170,17 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
 		run bash -u "${MEDIUM}/build-medium.sh" "${cell}" "${out}" --dry-run
 		[ "${status}" -eq 0 ] || { echo "cell ${cell}: ${output}" >&2; false; }
 		[[ "${output}" != *"unbound variable"* ]] || { echo "cell ${cell}: ${output}" >&2; false; }
-		# An image with its own live payload gets no layer, so no frontend install.
+		# An image with its own live payload gets no layer and no probe; every other cell gets both.
 		if [[ "${payload}" == image ]]; then
 			[[ "${output}" != *"install-frontend:"* ]] || { echo "cell ${cell}: layer on its own payload" >&2; false; }
+			[[ "${output}" != *"podman build Containerfile.live"* ]] || { echo "cell ${cell}: Containerfile.live built for its own payload" >&2; false; }
+			[[ "${output}" == *"carries its own live payload; layout declared in tunaos.toml, not probed"* ]] || { echo "cell ${cell}: probe not skipped" >&2; false; }
+			[[ "${output}" != *"medium-probe.sh"* ]] || { echo "cell ${cell}: probe ran on its own payload" >&2; false; }
 		else
 			[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]] || { echo "cell ${cell}: no frontend ${frontend}" >&2; false; }
+			[[ "${output}" == *"podman build Containerfile.live"* ]] || { echo "cell ${cell}: no Containerfile.live build" >&2; false; }
+			[[ "${output}" == *"medium-probe.sh"* ]] || { echo "cell ${cell}: probe skipped" >&2; false; }
+			[[ "${output}" != *"carries its own live payload"* ]] || { echo "cell ${cell}: probe skipped on layer cell" >&2; false; }
 		fi
 		[[ "${output}" != *"WARNING"* ]] || { echo "cell ${cell}: ${output}" >&2; false; }
 		[[ "${output}" == *"verify-layout: ${cell} expects"* ]]
@@ -236,6 +252,12 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
 	run bash -u "${MEDIUM}/verify-cell-layout.sh" tromso:kde --dry-run
 	[ "$status" -eq 0 ]
 	[[ "${output}" == *"expects bootloader=systemd composeFsBackend=true filesystem=ext4"* ]]
+	[[ "${output}" == *"medium-probe.sh"* ]]
+	run bash -u "${MEDIUM}/verify-cell-layout.sh" icefish:gnome --dry-run
+	[ "$status" -eq 0 ]
+	[[ "${output}" == *"expects bootloader=systemd composeFsBackend=true filesystem=ext4"* ]]
+	[[ "${output}" == *"carries its own live payload; layout declared in tunaos.toml, not probed"* ]]
+	[[ "${output}" != *"medium-probe.sh"* ]]
 }
 
 @test "build-medium dry-run creates no work directory and needs no root" {
@@ -271,8 +293,10 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
 		# The image carries fishermand and the frontend: no podman build at all.
 		if [[ "${payload}" == image ]]; then
 			[[ "${output}" != *"podman build"* && "${output}" != *"build-fishermand.sh"* ]]
+			[[ "${output}" == *"no Containerfile.live layer"* ]]
 			continue
 		fi
+		[[ "${output}" == *"podman build Containerfile.live"* ]]
 		[[ "${output}" == *"live: frontend ${frontend}, fishermand https://github.com/tuna-os/installer.git @ ${ref}"* ]]
 		[[ "${output}" == *"build-fishermand.sh"* || "${output}" == *"fishermand: "* ]]
 		[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]]
@@ -443,15 +467,17 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
 @test "add-live-entry keeps a sealed UKI's command line: its live kargs go in the addon" {
   # bootc's composefs UKI entry has no options line; composefs.digest= is
   # inside the UKI. An options line in the live entry would replace it when
-  # Secure Boot is off (tunaOS#5291, Icefish).
-  T="$(mktemp -d)"
-  mkdir -p "${T}/root/tmp" "${T}/esp/loader/entries" "${T}/esp/EFI/Linux/bootc" "${T}/cwd" "${T}/bin"
-  printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
-  printf 'uki' >"${T}/esp/EFI/Linux/bootc/bootc_composefs-abc.efi"
-  printf 'title Icefish\nefi /EFI/Linux/bootc/bootc_composefs-abc.efi\nsort-key nixos\nversion 1\n' \
-    >"${T}/esp/loader/entries/bootc.conf"
-  # ukify stand-in: record the command line it was asked to embed.
-  cat >"${T}/bin/ukify" <<'STUB'
+  # Secure Boot is off (tunaOS#5291, Icefish). bootc writes `uki` with
+  # systemd 258 or later, else `efi` (run 46968777722); the live entry keeps it.
+  for key in efi uki; do
+    T="$(mktemp -d)"
+    mkdir -p "${T}/root/tmp" "${T}/esp/loader/entries" "${T}/esp/EFI/Linux/bootc" "${T}/cwd" "${T}/bin"
+    printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
+    printf 'uki' >"${T}/esp/EFI/Linux/bootc/bootc_composefs-abc.efi"
+    printf 'title Icefish\n%s /EFI/Linux/bootc/bootc_composefs-abc.efi\nsort-key nixos\nversion 1\n' "${key}" \
+      >"${T}/esp/loader/entries/bootc.conf"
+    # ukify stand-in: record the command line it was asked to embed.
+    cat >"${T}/bin/ukify" <<'STUB'
 #!/bin/sh
 for a; do
   case "$a" in
@@ -461,18 +487,21 @@ for a; do
 done
 printf '%s\n' "$cmdline" >"$out"
 STUB
-  chmod +x "${T}/bin/ukify"
-  cd "${T}/cwd"
-  PATH="${T}/bin:${PATH}" MEDIUM_ROOT_UUID=1234-abcd run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
-  [ "$status" -eq 0 ] || { echo "${output}" >&2; false; }
-  live="${T}/esp/loader/entries/medium-live.conf"
-  grep -q '^efi /EFI/Linux/medium-live/boot.efi$' "${live}"
-  ! grep -q '^options' "${live}"
-  addon="${T}/esp/EFI/Linux/medium-live/boot.efi.d/live.addon.efi"
-  grep -q '^tunaos.live .*root=UUID=1234-abcd' "${addon}"
-  [ "$(cat "${T}/esp/EFI/Linux/medium-live/boot.efi")" = uki ]
-  ! grep -q 'tunaos.live' "${T}/esp/loader/entries/bootc.conf"
-  rm -rf "${T}"
+    chmod +x "${T}/bin/ukify"
+    cd "${T}/cwd"
+    PATH="${T}/bin:${PATH}" MEDIUM_ROOT_UUID=1234-abcd run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
+    [ "$status" -eq 0 ] || { echo "${output}" >&2; false; }
+    live="${T}/esp/loader/entries/medium-live.conf"
+    grep -q "^${key} /EFI/Linux/medium-live/boot.efi\$" "${live}"
+    ! grep -q '^options' "${live}"
+    addon="${T}/esp/EFI/Linux/medium-live/boot.efi.extra.d/live.addon.efi"
+    grep -q '^tunaos.live .*root=UUID=1234-abcd' "${addon}"
+    [ "$(cat "${T}/esp/EFI/Linux/medium-live/boot.efi")" = uki ]
+    ! grep -q 'tunaos.live' "${T}/esp/loader/entries/bootc.conf"
+    # systemd-stub reads addons from <uki>.extra.d only.
+    [ ! -e "${T}/esp/EFI/Linux/medium-live/boot.efi.d" ]
+    rm -rf "${T}"
+  done
 }
 
 @test "medium_var_dir finds the var directory of the deployment" {

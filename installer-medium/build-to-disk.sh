@@ -30,6 +30,7 @@ print(cell[sys.argv[3]])' "${ROOT}" "${CELL}" "$1"
 FILESYSTEM="$(row filesystem)"
 BOOTLOADER="$(row bootloader)"
 BACKEND="$(row backend)"
+LIVE_PAYLOAD="$(row live_payload)"
 TAG="medium-live-${CELL%%:*}-${CELL##*:}"
 LIVE_IMAGE="${MEDIUM_LIVE_TAG:-${TAG}}"
 SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
@@ -46,7 +47,13 @@ if [[ "${BOOTLOADER}" = "systemd-boot" ]]; then
 fi
 # rhgb quiet: the graphical, branded Plymouth splash and LUKS prompt on the
 # installed disk (measured on Utah's medium; fisherman adds splash in-repo).
-args+=(--karg rhgb --karg quiet)
+# An image with its own live payload (live_payload = "image", Icefish) boots a
+# sealed UKI whose command line is part of the image. bootc refuses kernel
+# arguments for it: "Cannot use externally specified kernel arguments with a
+# prebuilt boot image" (icefish:gnome, run 46966328356).
+if [[ "${LIVE_PAYLOAD}" != "image" ]]; then
+	args+=(--karg rhgb --karg quiet)
+fi
 
 # GRUB reads its configuration, the kernel and the initrd from /boot. The
 # install encrypts the root, so /boot of a GRUB cell is a partition of its own:

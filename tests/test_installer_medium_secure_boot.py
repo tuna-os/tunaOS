@@ -480,7 +480,7 @@ def test_tunaos_key_dry_run_writes_nothing(pki, tmp_path):
 def test_tunaos_key_refuses_an_unsigned_loader_and_an_unsigned_uki(pki, tmp_path):
     esp = tmp_path / "esp"
     pki.pe(esp / "EFI/Linux/tunaos.efi", None, {".text": b"\xc3" * 64, ".linux": b"kernel"})
-    pki.pe(esp / "EFI/Linux/medium-live/boot.efi.d/live.addon.efi", "other")
+    pki.pe(esp / "EFI/Linux/medium-live/boot.efi.extra.d/live.addon.efi", "other")
     with pytest.raises(sb.SecureBootError) as error:
         sb.stage_tunaos_key(
             esp,

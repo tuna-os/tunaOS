@@ -545,6 +545,30 @@ def test_a_cell_can_carry_its_own_live_payload():
     assert others and all(row["live_payload"] == declared.get(row["cell"]) for row in others)
 
 
+def test_icefish_gnome_is_a_declared_cell_with_its_own_payload():
+    row = medium.cell(config.load(), "icefish:gnome")
+    assert row["live_payload"] == "image" and row["source"] == "declared"
+    # nixos-bootc installs ext4 by default, and its initrd mounts only that.
+    assert layout(row) == {"filesystem": "ext4", "bootloader": "systemd-boot", "backend": "composefs"}
+    assert (row["frontend"], row["installer"]) == ("gnome", "gnome-setup")
+    # Icefish publishes one tag per desktop (tag_per_desktop), no installer_tag.
+    assert row["image"].rsplit("/", 1)[1] == "icefish:gnome"
+    # Its systemd-boot and UKI are unsigned: tunaOS CI signs.
+    assert row["secure_boot"] == "tunaos-key"
+    assert row["status"] in ("supported", "promoted")
+
+
+def test_only_live_payload_image_cells_skip_the_probe():
+    rows = by_cell(medium.resolve(config.load()))
+    for name, row in rows.items():
+        if row["status"] not in ("promoted", "supported"):
+            continue
+        if row["live_payload"] == "image":
+            assert row["source"] == "declared"
+        elif name not in ("tromso:kde", "brussels:xfce", "ohio:tuna"):
+            assert row["source"] == "probe", f"{name} unexpectedly skipped the probe"
+
+
 def test_a_cell_can_wait_longer_for_its_live_session():
     source = with_brussels({**brussels_row("brussels:xfce"), "live_ready_timeout": 900})
     rows = by_cell(medium.resolve(source))
