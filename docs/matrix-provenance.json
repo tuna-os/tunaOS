@@ -151,13 +151,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49001142019#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:63ebc7d89b84b4b7e502fe1771a0614860fc97ecdf9356f64aab352f4fb12fd5"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49001142019",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:63ebc7d89b84b4b7e502fe1771a0614860fc97ecdf9356f64aab352f4fb12fd5"
     },
@@ -304,12 +304,12 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
-     "amd64": "sha256:756ab5a6dda5e125ba90e94aeb429b38322c5282300d1bc551d0a18a841fc63d"
+     "amd64": "sha256:8f65f64eecce2c0e1aae6969e3067da9018b99ccee299b9c4fe1b98c5a99b0db"
     },
     "verdict": "pass"
    }
@@ -457,12 +457,12 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
-     "amd64": "sha256:2c5e667e7a1ae9f79971deff75241cdcb30fa7e78622b79436e999b432b9fdc2"
+     "amd64": "sha256:39519040dd1d9ca9a281c1e04c56f25ff0bb73ce399ef90cc5c368a6d3db8d8d"
     },
     "verdict": "pass"
    }
@@ -614,12 +614,12 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
-     "amd64": "sha256:4d21b29826bca05f936b5a0da539831273ffbf55a2cb2229a98a6792d294995a"
+     "amd64": "sha256:2649decbf7e8c0c2f981e5b20ec7c8d54c3aedf5eddf8c93a19464820b56a395"
     },
     "verdict": "pass"
    }
@@ -793,12 +793,12 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
-     "amd64": "sha256:cdaf8f1cba86ec45771f726890b26b2aad6a339e544e5b24de2413fad2e907ac"
+     "amd64": "sha256:c59ac73a000860a71be463801e52f4b8f0511c2ebe82b6ffd76cb8a7d2b19573"
     },
     "verdict": "pass"
    }
@@ -1943,14 +1943,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:ba906182b85cd2f30d08622f1996c8f2cd0e7311215d1387d6b6e7ff5f3cf618",
      "arm64": "sha256:05fb8bedd8b0a78d377a2d9717184adbf8d9689ee44ec9ee34c204d88f803f66"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:ba906182b85cd2f30d08622f1996c8f2cd0e7311215d1387d6b6e7ff5f3cf618"
     },
@@ -2085,14 +2085,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:94c7ca9204e684873f14e8a13fe9a9bd8d2d8e1d4f8f31fe461cd5a75b8fc4b4",
      "arm64": "sha256:0b73b120b32b6455eb7e3fa4a4f3a8edc3f2c6cb096e00eb9a117647a68dccb3"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:94c7ca9204e684873f14e8a13fe9a9bd8d2d8e1d4f8f31fe461cd5a75b8fc4b4"
     },
@@ -2348,14 +2348,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:26d87594cbd3b9d4d23683dc09908a94066d1cfab1308b2722a4ddf99471d74f",
      "arm64": "sha256:425732530b8fcff94173093dba9d3fa0a29790461b117907bdece369c9b459e1"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:26d87594cbd3b9d4d23683dc09908a94066d1cfab1308b2722a4ddf99471d74f"
     },
@@ -2486,14 +2486,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:4c39455b81b8deac65fdcfd137dd93a5f9cb89bc1cbaaa6c453a1de92a48e61d",
      "arm64": "sha256:0910e332212975bef0986f92afb2873381ab8f43ba201827b7035db5f997f365"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:4c39455b81b8deac65fdcfd137dd93a5f9cb89bc1cbaaa6c453a1de92a48e61d"
     },
@@ -2660,14 +2660,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:568f0ca5296b27c0a558cd446d2f52cad14003b1e1eb6af245750a1301e8cfc9",
      "arm64": "sha256:67af5265f0b7da40b386cf3d911fc51053f2a5c6d19942a552d65aebd7d57589"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49009197387",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:568f0ca5296b27c0a558cd446d2f52cad14003b1e1eb6af245750a1301e8cfc9"
     },
@@ -3241,13 +3241,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49013133176#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:396c76cc60d6e5d7c8c335dd4543f6bbc5327b9272758c2901bb912dc186d7d9"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49013133176",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:396c76cc60d6e5d7c8c335dd4543f6bbc5327b9272758c2901bb912dc186d7d9"
     },
@@ -3413,13 +3413,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49013133176#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:3b3877d94eda44d4dabd314481f21cef035220b25dc6a01103724e5ed7f41b57"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49013133176",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:3b3877d94eda44d4dabd314481f21cef035220b25dc6a01103724e5ed7f41b57"
     },
@@ -3560,13 +3560,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48925358485#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:dd6c966b8e1c4795ef99e5a81b45413e5ed8a72cd8088d462b0e729765733ca7"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48925358485",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:dd6c966b8e1c4795ef99e5a81b45413e5ed8a72cd8088d462b0e729765733ca7"
     },
@@ -3667,14 +3667,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48925358485#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:0e93e3f5af805dce76ec05f51f3d75f8d4be381969ddb0be878cd1e75986045a",
      "arm64": "sha256:d3caa34629ef0b338a1d86cdfbb9d7f3a643db6ee7d568018ed0320dddee00de"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48925358485",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:0e93e3f5af805dce76ec05f51f3d75f8d4be381969ddb0be878cd1e75986045a"
     },
@@ -3833,14 +3833,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48925358485#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:3c2c6cae2851f75b3b1416d4b824a8af3f8162794e55a83c64fabb037b130d80",
      "arm64": "sha256:e73cc39a1d3ee03e240452f7a2cf99009d32cb2b7a96dae566f4fd2058a0266a"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48925358485",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:3c2c6cae2851f75b3b1416d4b824a8af3f8162794e55a83c64fabb037b130d80"
     },
@@ -3964,14 +3964,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48925358485#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:1ecea949c720144e3d2df0fc33bc88c55da5000767c72bec8f5f0b244044b209",
      "arm64": "sha256:29a72f953bb4e48991f806c5944bb2eee338eaaf02760a7e9ed2fa0b980af9c7"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48925358485",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:1ecea949c720144e3d2df0fc33bc88c55da5000767c72bec8f5f0b244044b209"
     },
@@ -4074,13 +4074,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:921950c202919186ddb01a2204218c0c7e2f71212e434894189d2ce7d55afdec"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:921950c202919186ddb01a2204218c0c7e2f71212e434894189d2ce7d55afdec"
     },
@@ -4164,13 +4164,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:348f99c2a47a78d3725bc2256fda9a631d8705ef79805ac0d645c299357422ba"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:348f99c2a47a78d3725bc2256fda9a631d8705ef79805ac0d645c299357422ba"
     },
@@ -4276,13 +4276,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:a3a2ff2e92b080ffbc8b1572f1c8fe969d1379bfa5c6ca895ff8c64a578adc65"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:a3a2ff2e92b080ffbc8b1572f1c8fe969d1379bfa5c6ca895ff8c64a578adc65"
     },
@@ -4381,13 +4381,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48970958360#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:bd1fadda9bc60112568439bcf1114814415c7505fb9f2010b54a51b934408369"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48970958360",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:bd1fadda9bc60112568439bcf1114814415c7505fb9f2010b54a51b934408369"
     },
@@ -4471,13 +4471,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48970958360#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:459df4f2a1b7b81cacb60ca0588d6565e766088f65f53facc04c0a8468355c1a"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48970958360",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:459df4f2a1b7b81cacb60ca0588d6565e766088f65f53facc04c0a8468355c1a"
     },
@@ -4610,13 +4610,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:42c6a15e7792b29444cbc95bac5952c1e20e57ddbbe4e6d8f513f9fac0194913"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:42c6a15e7792b29444cbc95bac5952c1e20e57ddbbe4e6d8f513f9fac0194913"
     },
@@ -4783,14 +4783,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:e6930a28dc6a8750590586ddc71622807016432b575d68ca8d18b104a3d0e590",
      "arm64": "sha256:558df667dcf979fce324b273117e72cf036465b7ed86a940cb271f66defe76a9"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:e6930a28dc6a8750590586ddc71622807016432b575d68ca8d18b104a3d0e590"
     },
@@ -4971,13 +4971,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:7d499eb72ac846389c6671a4ea481d57deae1532a0817a92cc62fdce2da12e4f"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:7d499eb72ac846389c6671a4ea481d57deae1532a0817a92cc62fdce2da12e4f"
     },
@@ -5150,13 +5150,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:3a1001f25bbe81f5781aa32c182dc4a4ea6f1133f8c66b9f20ee17adad197583"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:3a1001f25bbe81f5781aa32c182dc4a4ea6f1133f8c66b9f20ee17adad197583"
     },
@@ -5373,13 +5373,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:12ca84a1a0c6362dd84111ba2b5d86180535b102ed06f1f6daf1a633bc6dd862"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49003532390",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:12ca84a1a0c6362dd84111ba2b5d86180535b102ed06f1f6daf1a633bc6dd862"
     },
@@ -5564,14 +5564,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:3940e40ac548d754770829a366bdde8fa8a07507a6897ac7d7ba6396b915db29",
      "arm64": "sha256:777da4248b4cd73a986a58c9745f1427f80f034dde470173c30f2a69b605a5b8"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:3940e40ac548d754770829a366bdde8fa8a07507a6897ac7d7ba6396b915db29"
     },
@@ -5660,14 +5660,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:558d65eb781cb8ad6ab137cfac777692ef149cf2c70c054200b8cabcaef4836f",
      "arm64": "sha256:e2006a51e0fd159ea190a5279f5a9ff5d7d9074be9da03c76cdb5cda0606bb73"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:558d65eb781cb8ad6ab137cfac777692ef149cf2c70c054200b8cabcaef4836f"
     },
@@ -5756,14 +5756,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:bd0bf6a3aa237b9468a6c56e8955be86565eab0839562df1d8da019facf91f2c",
      "arm64": "sha256:4c54737e8c9a0612631787ec6ef6137e50ebeb0d85a94f5e6777e9d3a35903ae"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:bd0bf6a3aa237b9468a6c56e8955be86565eab0839562df1d8da019facf91f2c"
     },
@@ -5844,14 +5844,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:554eb017a698741b5c1de052a3905f997e9fe4c43f7bde387f78cb658bc380bf",
      "arm64": "sha256:1e89ce5d6c336a306b51e5d039d6b30c64568a9f2b54891e6da097d5d1210e95"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:554eb017a698741b5c1de052a3905f997e9fe4c43f7bde387f78cb658bc380bf"
     },
@@ -5969,14 +5969,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:2fa449fbe64f391548d667dc0d1e10cebc458ea12a4bb52a4097ee83cde62d19",
      "arm64": "sha256:977de207608d5cb5094b3bd3f396286025253425e75b5b359f06b3a8de141f41"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48922014971",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:2fa449fbe64f391548d667dc0d1e10cebc458ea12a4bb52a4097ee83cde62d19"
     },
@@ -6133,13 +6133,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48930024689#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:d03744e9a753768696151f6fc6f7cdbbbf3eb9dbc6f82524a911b08d98e887a7"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48930024689",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:d03744e9a753768696151f6fc6f7cdbbbf3eb9dbc6f82524a911b08d98e887a7"
     },
@@ -6286,12 +6286,12 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
-     "amd64": "sha256:d93c1bb7d2ae4225bd9a4357be474ed4672102814824071ae1e2a5991f9910db"
+     "amd64": "sha256:b7e454a74a7175fadb920dcf2d1465ec1c6e323d0c05d6991500bf373171c48c"
     },
     "verdict": "pass"
    }
@@ -6472,14 +6472,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:4c0e12cee6284478a7ca29f0001a59dc6aa49d375d57d79691cdd1c3fcd90af6",
      "arm64": "sha256:64db2f353a8cd05c63318086ae31a5567c7407a5d67d9b1dd7f45a7e9a216a51"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:4c0e12cee6284478a7ca29f0001a59dc6aa49d375d57d79691cdd1c3fcd90af6"
     },
@@ -6671,14 +6671,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:64c3af7cf61078514fc7b08144bd8fcfca74397d4663a3de3d62ff4d1511566d",
      "arm64": "sha256:d0f67e56ab5a9833e7400e2ba5c8ba2fc4817f12263e41e94adc49170e3d84b6"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:64c3af7cf61078514fc7b08144bd8fcfca74397d4663a3de3d62ff4d1511566d"
     },
@@ -6883,13 +6883,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48930024689#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:1152db4d2ec29c0309019eb6309b8ae8d13cbcbfe589f4c4b44143e196e3f85b"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48930024689",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:1152db4d2ec29c0309019eb6309b8ae8d13cbcbfe589f4c4b44143e196e3f85b"
     },
@@ -7289,14 +7289,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48992715978#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:fce2bc32d886d0a5db1f2808f9037d125dbccebd16d7d1f14c6ae530664c71de",
      "arm64": "sha256:a3831de9a70efa3310e34dd9fb799fc9d2fc24ad103340092f32bb2efbbe580b"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48992715978",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:fce2bc32d886d0a5db1f2808f9037d125dbccebd16d7d1f14c6ae530664c71de"
     },
@@ -7385,14 +7385,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48992715978#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:af5928771467224f102b9784b3920a24b8f8a89bc9fd1f80d2a72e68273cb7e1",
      "arm64": "sha256:34e4a508fa15e7396e1c01d64823a6cb37093c836a569046641b2335822ab180"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48992715978",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:af5928771467224f102b9784b3920a24b8f8a89bc9fd1f80d2a72e68273cb7e1"
     },
@@ -7481,14 +7481,14 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:4da9db0ba48f26514a084bab7a770015046a2b7a1387594e6924c142563e3054",
      "arm64": "sha256:460dead7f46b373513d7640a23d162ee73171983cd733fba3a754c7b9e885a5d"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:4da9db0ba48f26514a084bab7a770015046a2b7a1387594e6924c142563e3054"
     },
@@ -8046,13 +8046,13 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "match",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48920256359#artifacts",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
     "promoted_digest": {
      "amd64": "sha256:8e24b90ab94ad29d59c5e70fa8c0656e719f6ba676b59522ca129dee75606531"
     },
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48920256359",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:8e24b90ab94ad29d59c5e70fa8c0656e719f6ba676b59522ca129dee75606531"
     },
@@ -8199,12 +8199,12 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
-     "amd64": "sha256:c04e5a11648ad6967bec1486f01dd3d316bb4981a0115dc2be3e9899bf71ea78"
+     "amd64": "sha256:95d089da0edf17236f2b1c9ef236d668faf3a05169d0d9839b300f21b48cde3a"
     },
     "verdict": "pass"
    }
@@ -8352,10 +8352,10 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:6dbb5248898be2f60464e5a14ddb9fa7cf5e1827a90cb551ce6bddfaa79bcf4e"
     },
@@ -8509,10 +8509,10 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
      "amd64": "sha256:bde2afcc7f4ed8f888286cab88cbe673083c8a5790d3bb6002fe3854e238b867"
     },
@@ -8684,12 +8684,12 @@
     "verdict": "pass"
    },
    "parity": {
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "digest_status": "promoted-digest-unavailable",
-    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008#artifacts",
-    "run": "https://github.com/tuna-os/tunaOS/actions/runs/48915426008",
+    "evidence": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301#artifacts",
+    "run": "https://github.com/tuna-os/tunaOS/actions/runs/49045828301",
     "tested_digest": {
-     "amd64": "sha256:3047a39e427225f4b2a7980f109b6ec3e31769244c8d7e1997cd6d3a64a41d2d"
+     "amd64": "sha256:195b978f4b19c30cd6982cf054683228431dafb85b4e7dc29cc03ecbb27142c8"
     },
     "verdict": "pass"
    }
@@ -8780,7 +8780,7 @@
  },
  "snapshot": {
   "board_sha256": "32115d52f3d5bb550c1bdbb91ddfbb5fc26e89feb3551c2295de6291c402ec34",
-  "provenance_sha256": "6681660447533ad20ab94eb90541381eb531c598b9b24ee38b52fda06513c75c",
+  "provenance_sha256": "2d7595d4957ce27b59b8d6d1a93716666e297102fcfb9a907bc24cefa8a79524",
   "schema_version": 1
  },
  "snapshot_context": {
