@@ -34,11 +34,20 @@ import threading
 import time
 from pathlib import Path
 
+_E2E_DIR = str(Path(__file__).resolve().parent)
+if _E2E_DIR not in sys.path:
+    sys.path.insert(0, _E2E_DIR)
+
 import ocr_fallback
 from atspi_match import RECOVERY_KEY_RE, qualify
 from driver import Driver, DriverError
 from qmp_input import click_at
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
+from visual_journey import (
+    VisualJourney,
+    is_secret_guard_armed,
+    resolve_published_digests,
+)
 from tree_dump import (
     GUEST_DUMP_SOURCE,
     GUEST_PYTHON_ENV,
@@ -955,11 +964,37 @@ def bootc_digest(status_json):
     return digest
 
 
+def _resolve_visual_published(args):
+    """Resolve and validate published OCI index, platform, and config digests."""
+    if getattr(args, "visual_published", None):
+        return args.visual_published
+    variant = args.cell.partition(":")[0]
+    repo = getattr(args, "visual_repository", "") or f"ghcr.io/tuna-os/{variant}"
+    index_digest = getattr(args, "visual_index_digest", "") or getattr(args, "baseline", "")
+    platform_digest = getattr(args, "visual_platform_digest", "")
+    config_digest = getattr(args, "visual_config_digest", "")
+    return resolve_published_digests(
+        repo,
+        index_digest,
+        platform_digest=platform_digest,
+        config_digest=config_digest,
+    )
+
+
 def run_cell(args):
     """Boot both media, run the 7 stages, write evidence. Returns exit code."""
     work = Path(args.work)
     shots = work / "screenshots"
     evidence = work / "evidence"
+    visual = getattr(args, "visual_journey", False)
+    if visual:
+        desktop = args.cell.partition(":")[2].partition("-")[0]
+        if desktop != "gnome":
+            print(f"visual journey is supported only for GNOME cells, got {args.cell!r}", file=sys.stderr)
+            return 2
+        if getattr(args, "record_fps", 0):
+            print("visual journey forbids --record-fps background screen recording", file=sys.stderr)
+            return 2
     if args.dry_run:
         print(f"e2e {args.cell}: medium {args.medium} work {args.work}")
         print(f"build: installer-medium/build-medium.sh {args.cell} {args.medium}")
@@ -974,6 +1009,12 @@ def run_cell(args):
                 print(f"  stage {stage['id']}: {stage['title']}")
                 for check in stage["checks"]:
                     print(f"    check: {check}")
+            if visual:
+                print(
+                    "  visual-journey: splash (initramfs + early frame), "
+                    "fresh-session wallpaper, actual About UI, pre-auth GDM greeter, "
+                    "guarded auth -> GNOME session, #3475 qualification-report.json"
+                )
             print(f"  screenshots: {shots}/{boot}-*.png")
             if args.record_fps:
                 print(
@@ -990,7 +1031,11 @@ def run_cell(args):
         )
         return 0
         # Real run below. Needs KVM/QEMU/OVMF/swtpm: CI only, never local.
+    if visual:
+        args.visual_published = _resolve_visual_published(args)
     work.mkdir(parents=True, exist_ok=True)
+    if visual:
+        os.chmod(work, 0o700)
     shots.mkdir(parents=True, exist_ok=True)
     evidence.mkdir(parents=True, exist_ok=True)
     results = {"cell": args.cell, "boot": {}, "offline": bool(args.offline)}
@@ -1023,8 +1068,29 @@ def run_boot(args, boot, shots, evidence):
         )
     swtpm_proc, tpm_sock = (None, None)
     vm = None
+    journey = None
+    if getattr(args, "visual_journey", False):
+        variant, _, flavor = args.cell.partition(":")
+        journey = VisualJourney(
+            work=work,
+            boot=boot,
+            variant=variant,
+            flavor=flavor,
+            shots=shots,
+            evidence=evidence,
+            medium=Path(args.medium),
+            ssh_run=lambda cmd, user="root", timeout=120: ssh_run(
+                args.ssh_port, args.ssh_key, cmd, user=user, timeout=timeout
+            ),
+            qmp=Qmp(work / "qmp.sock"),
+            stop_recorders=lambda: stop_recording(boot),
+            published=getattr(args, "visual_published", None) or {},
+            user=E2E_USER,
+            password=E2E_PASSWORD,
+        )
     # Opt-in: an args namespace built by hand (the tests) has no such field.
     record_fps = getattr(args, "record_fps", 0)
+    lane_rc = 1
     try:
         if args.tpm:
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
@@ -1080,8 +1146,12 @@ def run_boot(args, boot, shots, evidence):
                 stop(swtpm_proc)
                 swtpm_proc, tpm_sock = start_swtpm(work, boot)
             vm = start("disk", f"serial-{boot}-installed.log")
+            if journey is not None:
+                journey.attach_processes(vm, swtpm_proc)
 
         vm = start(boot, f"serial-{boot}.log")
+        if journey is not None:
+            journey.attach_processes(vm, swtpm_proc)
         time.sleep(10)
         # One screenshot a minute while the guest boots: the firmware, the
         # boot menu and a kernel that stops are visible on the screen only.
@@ -1100,24 +1170,30 @@ def run_boot(args, boot, shots, evidence):
                 print(f"boot screenshot: {exc}", file=sys.stderr)
 
         wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
-        return run_stages(args, boot, shots, evidence, restart_from_disk)
+        lane_rc = run_stages(args, boot, shots, evidence, restart_from_disk, journey=journey)
     except (DriverError, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         print(f"boot {boot} failed: {exc}", file=sys.stderr)
         # The screen is the only evidence of a boot that SSH never reached.
-        try:
-            ppm = shots / f"{boot}-0-boot-failed.ppm"
-            Qmp(work / "qmp.sock").screendump(ppm)
-            to_png(ppm, ppm.with_suffix(".png"))
-            if vm is not None and vm.poll() is None:
-                emergency_status(Qmp(work / "qmp.sock"), shots, boot)
-        except (DriverError, OSError) as shot_exc:
-            print(f"screenshot of the failed boot: {shot_exc}", file=sys.stderr)
+        if not is_secret_guard_armed(work):
+            try:
+                ppm = shots / f"{boot}-0-boot-failed.ppm"
+                Qmp(work / "qmp.sock").screendump(ppm)
+                to_png(ppm, ppm.with_suffix(".png"))
+                if vm is not None and vm.poll() is None:
+                    emergency_status(Qmp(work / "qmp.sock"), shots, boot)
+            except (DriverError, OSError) as shot_exc:
+                print(f"screenshot of the failed boot: {shot_exc}", file=sys.stderr)
         error = failed_boot_error(exc, work / f"serial-{boot}.log")
-        return finish(evidence, boot, [{"id": "live-boot", "status": "fail", "error": error}], 1)
+        lane_rc = finish(evidence, boot, [{"id": "live-boot", "status": "fail", "error": error}], 1)
     finally:
         stop(vm)
         stop_recording(boot)
         stop(swtpm_proc)
+        if journey is not None:
+            vj_rc = journey.finalize_after_teardown(run_checkpoints=True)
+            if lane_rc == 0 and vj_rc != 0:
+                lane_rc = vj_rc
+    return lane_rc
 
 
 def stop_recording(boot):
@@ -1177,7 +1253,7 @@ def stop(proc, graceful=0):
             proc.wait(timeout=30)
 
 
-def run_stages(args, boot, shots, evidence, restart_from_disk):
+def run_stages(args, boot, shots, evidence, restart_from_disk, journey=None):
     """Stages 1-7 against the running VM. Returns exit code.
 
     An SSH command that outlives its timeout ends this lane with the stage it
@@ -1189,7 +1265,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     # never a stage verdict.
     a11y = {"status": "not run"}
     try:
-        return _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a11y)
+        return _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a11y, journey=journey)
     except subprocess.TimeoutExpired as exc:
         cmd = exc.cmd if isinstance(exc.cmd, str) else " ".join(map(str, exc.cmd or ()))
         print(f"boot {boot}: a guest command timed out: {cmd[-300:]}", file=sys.stderr)
@@ -1209,7 +1285,7 @@ def stalled_stage(stage_results):
     return next((i for i in stage_ids() if i not in done), "switch-rollback")
 
 
-def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a11y):
+def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a11y, journey=None):
     qmp = Qmp(Path(args.work) / "qmp.sock")
 
     # What QEMU's display did, for the record (finish). Once QEMU's GL display
@@ -1223,6 +1299,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     frame = {"digest": None, "since": time.monotonic()}
 
     def shot(name):
+        if is_secret_guard_armed(Path(args.work)):
+            print(f"screenshot {name} skipped: secret-entry capture guard is active", file=sys.stderr)
+            return None
         ppm = shots / f"{boot}-{name}.ppm"
         record_mark(boot, name)
         try:
@@ -1340,6 +1419,12 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     except (subprocess.TimeoutExpired, OSError):
         pass
     restart_from_disk()
+    if journey is not None:
+        journey.sample_early_boot_splash(
+            max_seconds=45.0,
+            interval=0.5,
+            stop_when=lambda: ssh_run(args.ssh_port, args.ssh_key, "true", user="root", timeout=5)[0] == 0,
+        )
     installed, proof = wait_installed_system(args, shot, unlock=unlock)
     if tpm_fallback:
         tpm_fallback[0].verdict(next((r for r in stage_results if r.get("id") == "unlock"), None), installed)
@@ -1395,7 +1480,12 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             result["login-diagnostics"] = login_diagnostics(args)
         stage_results.append(result)
     else:
-        done, log, login = drive_initial_setup(args, shot, lambda *k: qmp.send_keys(*k))
+        if journey is not None:
+            journey.pause_observers()
+        secret_guard = (journey.arm_secret_guard, journey.disarm_secret_guard) if journey is not None else None
+        done, log, login = drive_initial_setup(
+            args, shot, lambda *k: qmp.send_keys(*k), secret_guard=secret_guard
+        )
         if done and login:
             # elementary: the greeter shows the new account after "Finish Setup".
             time.sleep(20)
@@ -1505,6 +1595,25 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         a11y.update(a11y_result(seen))
         # A picture of the installed desktop with the reader on, for a person.
         settled_shot(shot, "6-screen-reader")
+    if journey is not None:
+        journey.verify_installed_identity()
+        if desktop:
+            journey.verify_first_session_and_about()
+        else:
+            journey.record_assertion(
+                "fresh-session-wallpaper-consumer",
+                lambda: (_ for _ in ()).throw(RuntimeError("stage 6 desktop unavailable")),
+            )
+            journey.record_assertion(
+                "actual-about-ui",
+                lambda: (_ for _ in ()).throw(RuntimeError("stage 6 desktop unavailable")),
+            )
+        journey.verify_greeter_and_auth(
+            restart_probe=None,
+            unlock=unlock,
+            gdm_user_rank_fn=gdm_user_rank,
+        )
+        journey.verify_splash()
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -1566,6 +1675,10 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             raise DriverError("7-switch-rollback: the screen of the baseline is blank")
         if desktop:
             record["status"] = "pass"
+            if journey is not None:
+                switched = next((b.get("digest", "") for b in record.get("booted", []) if b.get("digest")), "")
+                if switched:
+                    journey.receipt["candidate_switched_digest"] = switched
         else:
             # The switch and the rollback booted, but stage 6 saw no desktop:
             # a picture of a greeter proves no desktop (like a black screen).
@@ -2638,7 +2751,7 @@ def first_boot_diagnostics(args):
         return f"no answer: {exc}"
 
 
-def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
+def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600, secret_guard=None):
     """First boot: make the account in the first-boot app.
 
     Returns (done, log, login): login is True when the app ends at the
@@ -2654,6 +2767,7 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
 
     log, filled, rows = [], {}, {}
     city, city_turn = None, 0
+    secret_armed = False
     deadline = time.monotonic() + timeout
     dump_errors, last_error = 0, ""
     while time.monotonic() < deadline and len(log) < max_steps:
@@ -2693,6 +2807,9 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             if value is None or filled.get(key, 0) >= 3:
                 continue
             filled[key] = filled.get(key, 0) + 1
+            if value == E2E_PASSWORD and secret_guard is not None and not secret_armed:
+                secret_guard[0]()
+                secret_armed = True
             guest("settext", node["path"], value)
             wrote = True
             if value == E2E_CITY:
@@ -2750,8 +2867,11 @@ def drive_initial_setup(args, shot, keys, max_steps=25, timeout=600):
             continue
         guest("press", node["path"])
         log.append(f"pressed {node['name']!r}")
-        shot(f"5-setup-{len(log):02d}")
         time.sleep(4)
+        if secret_armed and secret_guard is not None:
+            secret_guard[1]()
+            secret_armed = False
+        shot(f"5-setup-{len(log):02d}")
     return False, log, False
 
 
@@ -3948,6 +4068,31 @@ def main(argv=None):
         type=int,
         default=0,
         help="record each VM's screen to work/recordings/*.mp4 at this rate (0: off)",
+    )
+    parser.add_argument(
+        "--visual-journey",
+        action="store_true",
+        help="run the exact-image splash/greeter/auth/wallpaper/about visual journey on a :gnome cell",
+    )
+    parser.add_argument(
+        "--visual-index-digest",
+        default="",
+        help="published multi-arch OCI index digest (sha256:...) bound into the visual journey receipt",
+    )
+    parser.add_argument(
+        "--visual-platform-digest",
+        default="",
+        help="published amd64 platform manifest digest (sha256:...) bound into the visual journey receipt",
+    )
+    parser.add_argument(
+        "--visual-config-digest",
+        default="",
+        help="published amd64 image config digest (sha256:...) bound into the visual journey receipt",
+    )
+    parser.add_argument(
+        "--visual-repository",
+        default="",
+        help="published OCI repository reference (e.g. ghcr.io/tuna-os/yellowfin:gnome)",
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--list-stages", action="store_true")

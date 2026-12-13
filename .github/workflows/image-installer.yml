@@ -71,6 +71,21 @@ on:
         required: false
         default: false
         type: boolean
+      visual_journey:
+        description: "Run the exact-image splash, greeter, auth, wallpaper and About journey on a :gnome cell"
+        required: false
+        default: false
+        type: boolean
+      visual_index_digest:
+        description: "Optional pinned OCI index digest (sha256:...) for visual_journey"
+        required: false
+        default: ""
+        type: string
+      visual_platform_digest:
+        description: "Optional pinned amd64 manifest digest (sha256:...) for visual_journey"
+        required: false
+        default: ""
+        type: string
   workflow_dispatch:
     inputs:
       cell:
@@ -110,6 +125,21 @@ on:
         required: false
         default: false
         type: boolean
+      visual_journey:
+        description: "Run the exact-image splash, greeter, auth, wallpaper and About journey on a :gnome cell"
+        required: false
+        default: false
+        type: boolean
+      visual_index_digest:
+        description: "Optional pinned OCI index digest (sha256:...) for visual_journey"
+        required: false
+        default: ""
+        type: string
+      visual_platform_digest:
+        description: "Optional pinned amd64 manifest digest (sha256:...) for visual_journey"
+        required: false
+        default: ""
+        type: string
   # A branch run needs no merge: label the PR `run-installer-e2e`. workflow_dispatch
   # only lists a workflow once its file is on the default branch. Never
   # publishes; the label gate and the paths keep it off unrelated PRs.
@@ -117,6 +147,10 @@ on:
     types: [opened, synchronize, reopened, labeled]
     paths:
       - installer-medium/**
+      - scripts/installer-e2e/**
+      - scripts/install-checkpoints.py
+      - scripts/qualification-evidence.py
+      - tests/install-pipeline-screens.yaml
       - .github/workflows/image-installer.yml
       - tunaos.toml
   # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
@@ -169,9 +203,21 @@ jobs:
         env:
           # A labelled pull request runs one canary cell, not every promoted
           # cell: ten six-hour jobs per push is not a review aid.
-          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'grid') || '' }}
+          CELL_FILTER: ${{ inputs.cell || (inputs.visual_journey && 'yellowfin:gnome') || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'grid') || '' }}
+          VISUAL_JOURNEY: ${{ inputs.visual_journey || false }}
+          RECORD: ${{ inputs.record || false }}
         run: |
           set -euo pipefail
+          if [[ "$VISUAL_JOURNEY" == "true" ]]; then
+            if [[ "$RECORD" == "true" ]]; then
+              echo "::error::record cannot be enabled with visual_journey (secret-entry guard requires screen recording off)"
+              exit 1
+            fi
+            if [[ "$CELL_FILTER" == "grid" || "$CELL_FILTER" != *:gnome ]]; then
+              echo "::error::visual_journey requires one :gnome cell (got '$CELL_FILTER')"
+              exit 1
+            fi
+          fi
           # Empty input: the promoted cells. A named cell: any supported cell
           # of the resolver, promoted or not; matrix.py prints why an
           # unverified or headless cell cannot run.
@@ -229,6 +275,9 @@ jobs:
       FORCE_INPUT: ${{ inputs.input }}
       # Opt-in screen recording (docs/install-guide/video in tuna-os/docs).
       RECORD: ${{ inputs.record || false }}
+      VISUAL_JOURNEY: ${{ inputs.visual_journey || false }}
+      VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest || '' }}
+      VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -296,7 +345,8 @@ jobs:
           # none, to read the copied recovery key (bonito:cosmic).
           # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
-            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso
+            openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso \
+            python3-pil python3-yaml python3-jsonschema librsvg2-bin imagemagick
           # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
           # create its socket under $WORK: unload that profile.
           if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
@@ -383,8 +433,36 @@ jobs:
             echo "candidate is missing or already :testing - switch stage stays a TODO marker"
             candidate=""
           fi
-          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
-          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          v_index=""
+          v_platform=""
+          v_config=""
+          v_repo=""
+          if [[ "$VISUAL_JOURNEY" == "true" ]]; then
+            v_repo="${image%:*}"
+            v_index="${VISUAL_INDEX_DIGEST:-$baseline}"
+            mapfile -t v_resolved < <(
+              PYTHONPATH=scripts/installer-e2e python3 -c "$(printf '%s\n' \
+                'import sys, visual_journey' \
+                'r = visual_journey.resolve_published_digests(sys.argv[1], sys.argv[2], platform_digest=sys.argv[3])' \
+                'print(r["index_digest"], r["platform_digest"], r["config_digest"], r["repository"], sep="\n")'
+              )" "$v_repo" "$v_index" "${VISUAL_PLATFORM_DIGEST:-}"
+            )
+            v_index="${v_resolved[0]}"
+            v_platform="${v_resolved[1]}"
+            v_config="${v_resolved[2]}"
+            v_repo="${v_resolved[3]}"
+            sudo podman pull "$v_repo@$v_index"
+            sudo podman tag "$v_repo@$v_index" "$image"
+            baseline="$v_index"
+          fi
+          {
+            echo "baseline=$baseline"
+            echo "candidate=$candidate"
+            echo "visual_index_digest=$v_index"
+            echo "visual_platform_digest=$v_platform"
+            echo "visual_config_digest=$v_config"
+            echo "visual_repository=$v_repo"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Allow unprivileged user namespaces (flatpak bwrap)
         # The medium build bakes Flatpaks with `flatpak install`, which runs
@@ -439,6 +517,10 @@ jobs:
         env:
           CANDIDATE: ${{ steps.base.outputs.candidate }}
           BASELINE: ${{ steps.base.outputs.baseline }}
+          VISUAL_OUT_INDEX: ${{ steps.base.outputs.visual_index_digest }}
+          VISUAL_OUT_PLATFORM: ${{ steps.base.outputs.visual_platform_digest }}
+          VISUAL_OUT_CONFIG: ${{ steps.base.outputs.visual_config_digest }}
+          VISUAL_OUT_REPO: ${{ steps.base.outputs.visual_repository }}
         run: |
           set -euo pipefail
           eff="$FORCE_INPUT"
@@ -463,6 +545,11 @@ jobs:
           [[ -z "$BASELINE" ]] || base=(--baseline "$BASELINE")
           rec=()
           [[ "$RECORD" != "true" ]] || rec=(--record-fps 10)
+          vis=()
+          if [[ "$VISUAL_JOURNEY" == "true" ]]; then
+            vis=(--visual-journey --visual-index-digest "$VISUAL_OUT_INDEX" --visual-platform-digest "$VISUAL_OUT_PLATFORM")
+            vis+=(--visual-config-digest "$VISUAL_OUT_CONFIG" --visual-repository "$VISUAL_OUT_REPO")
+          fi
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
@@ -470,7 +557,7 @@ jobs:
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
-            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" 2>&1 | tee "$WORK/e2e.log"
+            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${vis[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Show the evidence of a failed lane
         # The proxy of a cloud agent cannot download Actions artifacts, so a

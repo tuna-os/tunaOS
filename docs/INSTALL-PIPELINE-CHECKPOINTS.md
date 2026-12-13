@@ -244,11 +244,16 @@ Required missing, blocked, unsupported, stale or mismatched evidence cannot
 finalize success. Cleanup updates the same summary after owned-process teardown;
 a video sidecar or an empty failure list is not a success criterion.
 
-The current workflow builds a dev ISO and uses an under-test installer, so its
-receipt is explicitly `modified-canary`, **not published-image acceptance**.
-The installed manifest must still equal the requested platform digest, and that
-digest must belong to the requested published index. Record that exact slice,
-not all variants, in #3381.
+The `luks-e2e.yml` workflow builds a dev ISO and uses an under-test installer,
+so its receipt is explicitly `modified-canary`. For exact-image qualification
+(`yellowfin:gnome` amd64), `.github/workflows/image-installer.yml` (`visual_journey: true`)
+and `scripts/installer-e2e/run_e2e.py --visual-journey` (`scripts/installer-e2e/visual_journey.py`)
+pin the published OCI index, platform manifest, and config digests via `skopeo`,
+install from that medium, verify splash/initramfs, fresh-session wallpaper, actual
+`gnome-control-center` About, and guarded GDM authentication, and emit
+`qualification-report.json` (`schemas/qualification-report-v1.schema.json`) alongside
+`visual-journey.json` and `install-checkpoints-gnome.json`. Local sandboxes without
+`/dev/kvm` leave the VM run `not run` (verified via CI KVM dispatch).
 
 Runtime prerequisites remain real requirements: the installed image must expose
 the harness's existing SSH transport, logind read properties, compiled GDM
