@@ -34,7 +34,8 @@ let
     purple = "grape";
     slate = "slate";
   };
-  stylesheet = if brand.gnomeAccent == null then null else elementaryAccent.${brand.gnomeAccent} or null;
+  stylesheet =
+    if brand.gnomeAccent == null then null else elementaryAccent.${brand.gnomeAccent} or null;
 
   # io.elementary.greeter draws a fixed fallback picture when the account has
   # no synced wallpaper yet (the first boot). nixpkgs patches that path to its

@@ -137,7 +137,10 @@
             let
               m = builtins.match ".*${name}=([^[:space:]]+).*" text;
             in
-            if m == null then throw "installer-medium/frontends/gnome-setup/PIN: no ${name}" else builtins.head m;
+            if m == null then
+              throw "installer-medium/frontends/gnome-setup/PIN: no ${name}"
+            else
+              builtins.head m;
         in
         {
           url = field "GNOME_SETUP_UPSTREAM";
@@ -426,7 +429,9 @@
               acmeBrand = brandOf (
                 acmeConfig
                 // {
-                  sibling_images = map (s: if s.path or null == "icefish" then acmeRecord else s) config.sibling_images;
+                  sibling_images = map (
+                    s: if s.path or null == "icefish" then acmeRecord else s
+                  ) config.sibling_images;
                 }
               );
               sys = (mkSystemWith acmeBrand "base").config;
@@ -448,7 +453,8 @@
             in
             assert lib.assertMsg (failed == [ ])
               "brand-follows-config: ${lib.concatStringsSep ", " failed} did not follow tunaos.toml:\n${osRelease}";
-            pkgs.runCommand "brand-follows-config" { } "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
+            pkgs.runCommand "brand-follows-config" { }
+              "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
         }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.

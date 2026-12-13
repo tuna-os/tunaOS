@@ -23,18 +23,16 @@ let
   # The medium's own identifiers, read from installer-medium rather than
   # written here: the kernel argument of a live boot (the condition of its
   # units) and the frontend's autostart entry (live-session.sh ls_entry).
-  liveArg =
-    builtins.head (
-      builtins.match ".*ConditionKernelCommandLine=([^[:space:]]+).*" (
-        builtins.readFile "${sr0Dir}/medium-sr0@.service"
-      )
-    );
-  autostart =
-    builtins.head (
-      builtins.match ".*ls_entry=/etc/(xdg/autostart/[^[:space:]]+\\.desktop).*" (
-        builtins.readFile "${cfg.source}/installer-medium/frontends/live-session.sh"
-      )
-    );
+  liveArg = builtins.head (
+    builtins.match ".*ConditionKernelCommandLine=([^[:space:]]+).*" (
+      builtins.readFile "${sr0Dir}/medium-sr0@.service"
+    )
+  );
+  autostart = builtins.head (
+    builtins.match ".*ls_entry=/etc/(xdg/autostart/[^[:space:]]+\\.desktop).*" (
+      builtins.readFile "${cfg.source}/installer-medium/frontends/live-session.sh"
+    )
+  );
   brandName = config.icefish.brand.name;
 in
 {
@@ -68,7 +66,8 @@ in
           }
         '';
       };
-    } // lib.optionalAttrs (cfg.payload.frontend.pname == "gnome-setup") {
+    }
+    // lib.optionalAttrs (cfg.payload.frontend.pname == "gnome-setup") {
       gnome-setup = {
         state = "complain";
         profile = ''
@@ -122,12 +121,17 @@ in
       authorizedKeysFiles = [ "/etc/ssh/installer-e2e_authorized_keys" ];
     };
     systemd.services.sshd.wantedBy = lib.mkForce [ ];
-    systemd.sockets = lib.genAttrs [
-      "fishermand-sysinstall"
-      "fishermand-cryptenroll"
-      "fishermand-shutdown"
-      "fishermand-fisherman"
-    ] (_: { wantedBy = [ "sockets.target" ]; });
+    systemd.sockets =
+      lib.genAttrs
+        [
+          "fishermand-sysinstall"
+          "fishermand-cryptenroll"
+          "fishermand-shutdown"
+          "fishermand-fisherman"
+        ]
+        (_: {
+          wantedBy = [ "sockets.target" ];
+        });
 
     # The payload names FHS paths. The root is a transient overlay of the
     # image, so link them at boot, as Icefish does for /usr/share/ublue-os.
@@ -154,7 +158,8 @@ in
     '';
 
     # The first account comes from the installer frontend on a medium.
-    systemd.services."${config.icefish.brand.id}-firstboot".unitConfig.ConditionKernelCommandLine = "!${liveArg}";
+    systemd.services."${config.icefish.brand.id}-firstboot".unitConfig.ConditionKernelCommandLine =
+      "!${liveArg}";
 
     # tunaOS's 90medium-sr0 module: Linux scans no partitions on an sr
     # device, so on a CD boot the root named by the live entry never shows
