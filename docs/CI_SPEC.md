@@ -73,6 +73,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `luks-e2e.yml` | post-merge + scheduled | `install` | `0 7 1 * *`, `0 7 1 */3 *`, manual, caller cadence | `install`: 35d |
 | `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `0 6 * * *`, workflow completion, manual | — |
 | `mesa-3969-compare.yml` | post-merge | Mesa 3969 signed build and controlled comparison | manual | — |
+| `nvidia-sync.yml` | PR-deterministic + post-merge | NVIDIA Inheritance Sync | each PR, push, manual | — |
 | `package-parity.yml` | post-merge + scheduled | `parity` | `40 8 * * *`, manual | `parity`: 2d |
 | `pages.yml` | post-merge | GitHub Pages | push, repository dispatch, manual | — |
 | `post-build-luks-e2e.yml` | post-merge + scheduled | Post-Build LUKS E2E | `0 6 * * 4`, workflow completion, manual | — |

@@ -54,7 +54,8 @@ Each item is a separate PR or run. None is done by this page.
 - [ ] cachyos: the same for marlin's five desktops.
 - [ ] zfs: add an install-on-ZFS step and cold and warm boot checks to the strict
   harness. Then qualify the gnome desktop on grouper with ZFS.
-- [ ] nvidia: keep `lanes/.scripts/nvidia-sync.py`-style generation in CI so each
-  new qualified sibling gains its `inherits` entry.
+- [x] nvidia: keep `scripts/nvidia-sync.py` and
+  `.github/workflows/nvidia-sync.yml` in CI so each new qualified sibling gains
+  its `inherits` entry (checked by `just check` and `tests/test_nvidia_sync.py`).
 - [ ] Large ISOs (for example nvidia-free `kde` on EL10, about 16 GB) need the GPU
   runner.

@@ -66,6 +66,7 @@ on:
       - '!scripts/install-checkpoints.py'
       - '!scripts/iso_*.py'
       - '!scripts/collect-qualification-receipt.py'
+      - '!scripts/nvidia-sync.py'
       - '!scripts/summarize-strict-legs.py'
       - '!scripts/strict-journal-extract.py'
       - '!scripts/live-overlay-matrix.sh'

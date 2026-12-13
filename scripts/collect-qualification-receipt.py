@@ -185,6 +185,7 @@ def main() -> int:
     print("# Add to cutover_targets in tunaos.toml [iso_delivery]:")
     print(toml_entry(receipt, qualification_receipt.BASIS_PLATFORM, evidence))
     print(f"# Also list in retained_r2_isos every published {base}-latest*.iso and versioned {base}-*.iso in R2.")
+    print("# Then run python3 scripts/nvidia-sync.py --write to sync any inheriting nvidia siblings.")
     return 0
 
 
