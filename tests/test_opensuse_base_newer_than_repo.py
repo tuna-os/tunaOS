@@ -15,13 +15,14 @@ CONTAINERFILE = Path(__file__).resolve().parents[1] / "Containerfile.opensuse"
 def base_install_script() -> str:
     """The shell of the first RUN, up to the end of the base package install."""
     lines = CONTAINERFILE.read_text().splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("RUN set -eu;"))
+    start = next(i for i, line in enumerate(lines) if line.endswith("set -eu; \\"))
     script = []
     for line in lines[start:]:
         if "update-ca-certificates &&" in line:
             break
         script.append(line)
-    return "\n".join(script).removeprefix("RUN ").rstrip().removesuffix("&& \\")
+    script[0] = "set -eu; \\"  # drop RUN and its --mount flag
+    return "\n".join(script).rstrip().removesuffix("&& \\")
 
 
 def test_base_install_accepts_the_downgrade_a_skewed_repo_needs(tmp_path):
@@ -36,6 +37,7 @@ case " $* " in
     case " $* " in *" --allow-downgrade "*) exit 0 ;; *) exit 4 ;; esac ;;
 esac
 """,
+        "rpm": "#!/bin/sh\n",  # imports the committed repository key
         "sleep": "#!/bin/sh\n",
     }
     for name, body in stubs.items():
