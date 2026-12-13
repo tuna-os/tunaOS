@@ -73,3 +73,28 @@ log. It's wired into `.github/workflows/luks-e2e.yml` via the
 `tpm_autounlock` dispatch input (and a quarterly schedule) — narrowed to one
 flavor per variant to bound cost. See the LUKS-TPM tracking issue
 (tunaOS#680).
+
+## Passphrase gate and independent encrypted qualification
+
+The installed system keeps its normal `rhgb quiet` command line. The LUKS
+gate no longer adds `console=ttyS0`, `rd.plymouth=0` or `plymouth.enable=0` to
+the installed BLS entries, and it does not type into the serial console. It
+observes the real Plymouth passphrase prompt on the framebuffer
+(screendump/VNC plus OCR), types a wrong passphrase first and requires the
+prompt to return without root mounting, then types the known passphrase with
+QEMU monitor `sendkey`. `scripts/lib/luks_screen.py` retains one pre-entry
+frame and no frame captured during secret entry; the helper redacts the
+serial transcript with the passphrase value.
+
+`TUNAOS_E2E_QUALIFY_ENCRYPTED=1` (the `qualify_encrypted` input) adds the
+independent acceptance of #4090: an offline install, then an ISO-detached
+cold boot and a separate warm boot, both with guest egress disabled, the
+real passphrase prompt, GUI login, the same installed source identity and
+distinct kernel boot IDs. `TUNAOS_E2E_QUALIFY_PLAIN=1` (the `qualify_plain`
+input) runs the unencrypted leg: no passphrase prompt on either boot, GUI
+login, the same identity and distinct boot IDs. Each leg runs in its own
+invocation and emits `TUNAOS_LUKS_QUALIFY` / `TUNAOS_PLAIN_QUALIFY` stage
+lines to `qualification-evidence.log`. Both legs are opt-in and are not a
+fleet-wide gate. They require a dev ISO because the GUI login phase uses
+the installed account over SSH. No qualification result is implied here;
+the run itself is the evidence.

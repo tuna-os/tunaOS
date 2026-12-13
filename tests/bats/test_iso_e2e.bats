@@ -797,9 +797,10 @@ setup_runtime_check_stubs() {
   # on the shared append-mode chardev.
   grep -q 'append=on' "$SCRIPT"
   ! grep -q -- '-serial "file:${SERIAL_LOG}"' "$SCRIPT"
-  # live boot, fisherman installed boot, TPM auto-unlock verify boot,
-  # generic installed boot, --disk boot
-  [ "$(grep -c '"${E2E_SERIAL_ARGS\[@\]}"' "$SCRIPT")" -eq 5 ]
+  # live boot, fisherman installed boot, generic installed boot, --disk
+  # boot. The LUKS and TPM-verification installed boots use their own serial
+  # sockets so their transcripts cannot interleave with the live log.
+  [ "$(grep -c '"${E2E_SERIAL_ARGS\[@\]}"' "$SCRIPT")" -eq 4 ]
 }
 
 @test "install: a console heartbeat outlives the ssh channel" {
@@ -1136,20 +1137,34 @@ setup_runtime_check_stubs() {
     grep -qF '${TPM_ARGS}'
 }
 
-@test "TPM auto-unlock verification reboots with no passphrase and requires login" {
+@test "TPM auto-unlock verification reboots with no passphrase and observes the screen" {
   awk '/TPM auto-unlock verification: rebooting/,/^\t\tfi$/' "$SCRIPT" > "${BATS_TEST_TMPDIR}/block.txt"
   grep -q 'start_swtpm keep' "${BATS_TEST_TMPDIR}/block.txt"
   grep -qF '${TPM_ARGS}' "${BATS_TEST_TMPDIR}/block.txt"
-  grep -q 'login:|Reached target.*(Graphical|Multi-User)' "${BATS_TEST_TMPDIR}/block.txt"
-  # And it must NOT inject anything at a passphrase prompt — the whole point
-  # is proving the TPM unlocks it unattended.
+  # No serial getty exists on the installed boot: the helper reads the
+  # framebuffer in observe-only mode and never types a key.
+  grep -qF 'TUNAOS_LUKS_SCREEN_OBSERVE_ONLY=1' "${BATS_TEST_TMPDIR}/block.txt"
+  grep -qF -- '--passphrase-stdin' "${BATS_TEST_TMPDIR}/block.txt"
   ! grep -q 'sendall(passphrase' "${BATS_TEST_TMPDIR}/block.txt"
 }
 
 @test "TPM auto-unlock verification distinguishes a still-passphrase-locked disk from a bare timeout" {
-  grep -qF 'passphrase for disk root' "$SCRIPT"
+  grep -qF 'TUNAOS_LUKS_SCREEN_OBSERVE_ONLY=1' "$SCRIPT"
   grep -qF 'reason="passphrase-still-required"' "$SCRIPT"
-  grep -qF 'reason="timeout"' "$SCRIPT"
+  grep -qF 'reason="no-root"' "$SCRIPT"
+}
+
+@test "the passphrase gate keeps Plymouth and observes the prompt on screen" {
+  # No console=ttyS0/plymouth.enable=0 in the installed BLS: the gate must
+  # see the same graphical prompt a user gets (tunaOS#4090).
+  local bls
+  bls="$(sed -n '/^append_installed_serial_kargs()/,/^}/p' "$SCRIPT")"
+  ! grep -qF 'console=ttyS0,115200n8' <<<"$bls"
+  ! grep -qF 'plymouth.enable=0' <<<"$bls"
+  grep -qF 'TUNAOS_LUKS_SCREEN_OUTPUT=' "$SCRIPT"
+  grep -qF 'TUNAOS_LUKS_SCREEN_WRONG_FIRST=' "$SCRIPT"
+  grep -qF -- '--passphrase-stdin' "$SCRIPT"
+  grep -qF 'prompt_observed_branded' "$SCRIPT"
 }
 
 @test "TPM auto-unlock verification records confirm/fail evidence markers" {

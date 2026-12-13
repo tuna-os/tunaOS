@@ -51,7 +51,11 @@ fi
 #       Used to gate GHCR tag promotion on images actually booting.
 #
 #   scripts/iso-e2e.sh <iso_path> --luks
+#   scripts/iso-e2e.sh <iso_path> --plain
 #   scripts/iso-e2e.sh <iso_path> --published
+#
+# --plain is the unencrypted counterpart of --luks: install with
+# encryption.type=none, then boot the installed disk (ISO detached).
 #
 # --published is the one mode that works on media a USER can download.
 # Production ISOs ship sshd disabled, so every other mode here is
@@ -133,6 +137,23 @@ fi
 #                         phase. Default 0: it changes the install shape, and
 #                         user creation on a sealed/composefs image is its own
 #                         question (fisherman internal/post/user.go).
+#   TUNAOS_E2E_QUALIFY_ENCRYPTED=1
+#                         --luks only. Independent encrypted acceptance:
+#                         leave the installed BLS kargs untouched (Plymouth
+#                         stays on), observe the real graphical passphrase
+#                         prompt with screendump/VNC + OCR, type it with HMP
+#                         sendkey, and prove GUI login on an ISO-detached cold
+#                         boot and a distinct warm boot with guest egress
+#                         disabled. Emits TUNAOS_LUKS_QUALIFY stage lines.
+#                         Default 0 (off).
+#   TUNAOS_E2E_QUALIFY_PLAIN=1
+#                         --plain only. The unencrypted leg of the same
+#                         acceptance: install with encryption.type=none, then
+#                         require the installed disk to boot cold and warm
+#                         with no passphrase prompt, the same source identity,
+#                         distinct boot IDs, and GUI login. Emits
+#                         TUNAOS_PLAIN_QUALIFY stage lines.
+#                         Default 0 (off).
 #   TUNAOS_E2E_REQUIRE_SESSION=1
 #                         Make that phase fatal (exit 10) instead of advisory.
 #   E2E_CHECKPOINT_STRICT=1
@@ -254,6 +275,7 @@ E2E_INSTALL_PASSWORD="${TUNAOS_E2E_INSTALL_PASSWORD:-tunaose2e}"
 NO_KVM=0
 KEEP_VM=0
 LUKS=0
+PLAIN=0
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -270,6 +292,13 @@ while [[ $# -gt 0 ]]; do
 		# hang the boot in the initramfs at the cryptsetup prompt.
 		MODE="install"
 		LUKS=1
+		shift
+		;;
+	--plain)
+		# Unencrypted install (encryption.type=none), the plain counterpart of
+		# --luks. Used with --luks by the changed-media qualification run.
+		MODE="install"
+		PLAIN=1
 		shift
 		;;
 	--app-launch)
@@ -354,8 +383,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$ISO_PATH" ]]; then
-	echo "Usage: $0 <iso_path> [--kickstart KS | --luks | --ssh-only | --published] [options]" >&2
+	echo "Usage: $0 <iso_path> [--kickstart KS | --luks | --plain | --ssh-only | --published] [options]" >&2
 	exit 1
+fi
+if [[ "$LUKS" -eq 1 && "$PLAIN" -eq 1 ]]; then
+	echo "ERROR: --luks and --plain are separate install modes; choose one" >&2
+	exit 2
 fi
 
 if [[ ! -f "$ISO_PATH" ]]; then
@@ -369,6 +402,29 @@ if [[ "$MODE" == "kickstart" ]] && [[ ! -f "$KICKSTART" ]]; then
 	exit 1
 fi
 [[ "$MODE" == "kickstart" ]] && KICKSTART="$(realpath "$KICKSTART")"
+if [[ "${TUNAOS_E2E_QUALIFY_ENCRYPTED:-0}" -eq 1 || "${TUNAOS_E2E_QUALIFY_PLAIN:-0}" -eq 1 ]]; then
+	# Acceptance is explicit: the installed boots must reach a real GUI
+	# session, and an absent session is fatal rather than advisory. The
+	# recipe must create the account those logins use. Each leg is its own
+	# invocation of the same media so a plain result cannot be mistaken for
+	# an encrypted one.
+	if [[ "$KEEP_VM" -eq 1 || "${TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK:-0}" -eq 1 ||
+		"${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
+		echo "qualification requires owned cleanup and no visual journey or TPM auto-unlock boot" >&2
+		exit 9
+	fi
+	if [[ "${TUNAOS_E2E_QUALIFY_ENCRYPTED:-0}" -eq 1 && "$LUKS" -ne 1 ]]; then
+		echo "TUNAOS_E2E_QUALIFY_ENCRYPTED requires --luks" >&2
+		exit 9
+	fi
+	if [[ "${TUNAOS_E2E_QUALIFY_PLAIN:-0}" -eq 1 && "$PLAIN" -ne 1 ]]; then
+		echo "TUNAOS_E2E_QUALIFY_PLAIN requires --plain" >&2
+		exit 9
+	fi
+	export TUNAOS_E2E_SESSION_LOGIN=1 TUNAOS_E2E_REQUIRE_SESSION=1
+	export TUNAOS_E2E_INSTALL_USER="$E2E_INSTALL_USER"
+	export TUNAOS_E2E_INSTALL_PASSWORD="$E2E_INSTALL_PASSWORD"
+fi
 if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
 	if [[ "$LUKS" -ne 1 || "${FLAVOR:-}" != "gnome" || "$KEEP_VM" -eq 1 ||
 		"${TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK:-0}" -eq 1 ]]; then
@@ -921,6 +977,17 @@ setup_vsock
 record_luks_evidence() {
 	[[ "$LUKS" -eq 1 ]] || return 0
 	echo "$1" | tee -a "$LUKS_EVIDENCE_LOG"
+	# The qualification report is one file for both legs; the plain leg has
+	# LUKS=0 and records through record_qualification instead.
+	if [[ "${TUNAOS_E2E_QUALIFY_ENCRYPTED:-0}" -eq 1 ]]; then
+		echo "$1" >>"${OUTPUT_DIR}/qualification-evidence.log"
+	fi
+}
+
+# Independent qualification evidence. Unlike record_luks_evidence this also
+# records the plain leg, where LUKS=0 would otherwise suppress every line.
+record_qualification() {
+	echo "$1" | tee -a "${OUTPUT_DIR}/qualification-evidence.log"
 }
 
 # ── Emulated TPM 2.0 (swtpm) — LUKS mode only ───────────────────────────────
@@ -1740,8 +1807,9 @@ run_installed_session_login() {
 	fi
 
 	if ! command -v sshpass &>/dev/null; then
-		echo "==> installed-session: sshpass not installed — skipping"
-		record_luks_evidence "TUNAOS_LUKS_E2E_INSTALLED_SESSION result=skipped reason=no-sshpass"
+		echo "==> installed-session: sshpass not installed — cannot prove the login"
+		record_luks_evidence "TUNAOS_LUKS_E2E_INSTALLED_SESSION result=unavailable reason=no-sshpass"
+		[[ "${TUNAOS_E2E_REQUIRE_SESSION:-0}" -eq 1 ]] && return 10
 		return 0
 	fi
 
@@ -1769,6 +1837,10 @@ run_installed_session_login() {
 	echo "==> installed-session: display-manager.service is ${dm:-unknown}"
 
 	echo "==> installed-session: typing the password at the greeter..."
+	# No screenshot/recorder may observe secret entry. The guard is cleared
+	# only after a real compositor is observed as this user; a failed login
+	# keeps it armed rather than photographing passphrase bullets.
+	: >"${OUTPUT_DIR}/.visual-secret-entry-active"
 	monitor_cmd "sendkey ret" || true
 	sleep 3
 	send_text "$pass" || true
@@ -1797,7 +1869,6 @@ run_installed_session_login() {
 		sleep 5
 	done
 
-	screenshot "installed-session" || true
 	if [[ -z "$found" ]]; then
 		echo "::warning::no session compositor (${comps}) running as ${user} after greeter login"
 		"${ssh_installed[@]}" "loginctl list-sessions --no-legend" 2>/dev/null || true
@@ -1805,6 +1876,9 @@ run_installed_session_login() {
 		[[ "${TUNAOS_E2E_REQUIRE_SESSION:-0}" -eq 1 ]] && return 10
 		return 0
 	fi
+	# A running session is the first post-secret surface safe to capture.
+	rm -f "${OUTPUT_DIR}/.visual-secret-entry-active"
+	screenshot "installed-session" || true
 	echo "==> installed-session: ${found} is running as ${user}"
 	record_luks_evidence "TUNAOS_LUKS_E2E_INSTALLED_SESSION result=pass compositor=${found} dm=${dm:-unknown}"
 	return 0
@@ -2013,14 +2087,13 @@ start_guest_heartbeat() {
 }
 
 # E2E-only kargs on the installed system's BLS entries (the live env can
-# still mount the unencrypted ESP/boot). console=ttyS0 puts kernel output on
-# the serial the gate reads; systemd.journald.forward_to_console=1 puts the
-# failed unit's actual error there too. This matters when a dead system bus
-# also takes down logind and NetworkManager, leaving no SSH route for journal
-# collection. plymouth.enable=0 makes the initramfs cryptsetup PASSWORD PROMPT
-# appear as serial text instead of a graphical plymouth prompt — without it
-# luks-first-boot.py never sees the prompt (run 29670982740). Also dumps the
-# ESP: whether the install produced a
+# still mount the unencrypted ESP/boot). systemd.journald.forward_to_console=1
+# puts a failed unit's actual error on the serial log when a dead system bus
+# takes down logind and NetworkManager too, leaving no SSH route for journal
+# collection. The installed boot keeps its normal `rhgb quiet` command line:
+# the LUKS gate observes the passphrase prompt on the framebuffer, not by
+# suppressing Plymouth and reading a text prompt on serial (tunaOS#4090).
+# The function also dumps the ESP: whether the install produced a
 # *bootable* disk is only knowable from the ESP, and the ESP is gone the
 # moment this VM powers off. sailfin (composefs + systemd-boot) gets no
 # NVRAM entry — bootctl refuses to touch efivars from inside the install
@@ -2030,7 +2103,7 @@ start_guest_heartbeat() {
 # no matter what the boot order says, and from the serial log alone the
 # failure looks identical to a boot-order bug.
 append_installed_serial_kargs() {
-	echo "==> Appending serial, journal, and text-prompt kargs to installed BLS entries..."
+	echo "==> Appending E2E journal kargs to installed BLS entries (Plymouth and console unchanged)..."
 	"${GUEST_SSH[@]}" 'sudo bash -s' <<-'BLSEOF' 2>&1 | tee -a "$SERIAL_LOG" || echo "WARN: BLS karg append failed (continuing)"
 		for p in /dev/vda1 /dev/vda2 /dev/vda3; do
 			[ -b "$p" ] || continue
@@ -2039,11 +2112,11 @@ append_installed_serial_kargs() {
 			found=0
 			for f in /mnt/tbx-bls/loader/entries/*.conf /mnt/tbx-bls/boot/loader/entries/*.conf; do
 				[ -f "$f" ] || continue
+				# The LUKS gate must qualify the boot the user gets. Do not add
+				# console=ttyS0, rd.plymouth=0 or plymouth.enable=0: they replace
+				# the graphical passphrase prompt with serial text.
 				for karg in \
 					tunaos.countme=0 \
-					console=ttyS0,115200n8 \
-					rd.plymouth=0 \
-					plymouth.enable=0 \
 					systemd.journald.forward_to_console=1; do
 					grep -Fqw -- "$karg" "$f" || sed -i "s|^options .*|& $karg|" "$f"
 				done
@@ -2286,14 +2359,18 @@ run_install_generic() {
 	# actual stderr into serial.log, which is already captured and uploaded as
 	# evidence whether or not the guest is reachable. SSH collection stays as
 	# it is: richer where it works, and this costs nothing when it does.
+	# The generic path's auto-unlock gate reads the serial console, so its
+	# installed boot keeps the text-prompt kargs. The screen-gated
+	# qualification path is for fisherman GUI installs, which use the other
+	# branch of run_install.
+	local kargs_note="--karg tunaos.countme=0 --karg console=ttyS0,115200n8 --karg rd.plymouth=0 --karg plymouth.enable=0 --karg systemd.journald.forward_to_console=1"
 	if ! timeout 1800 "${ssh_cmd[@]}" "sudo podman run --rm --privileged --pid=host \
 		-v /var/lib/containers:/var/lib/containers -v /dev:/dev \
 		${luks_cfg_mount} \
 		--security-opt label=type:unconfined_t \
 		${imgref} \
 		bootc install to-disk --wipe ${block_setup} \
-		--karg tunaos.countme=0 --karg console=ttyS0,115200n8 --karg rd.plymouth=0 --karg plymouth.enable=0 \
-		--karg systemd.journald.forward_to_console=1 \
+		${kargs_note} \
 		/dev/vda 2>&1" 2>&1 | tee -a "${SERIAL_LOG}"; then
 		echo "ERROR: bootc install to-disk failed or timed out" >&2
 		return 3
@@ -2322,6 +2399,9 @@ run_install_generic() {
 		fi
 	fi
 
+	# The generic path installs bootc directly, not through fisherman's GUI.
+	# It is the CI/reference-image lane, and its auto-unlock gate reads the
+	# serial console. Keep its serial/text kargs.
 	# Best-effort: bootc already baked the kargs; this run is for the ESP
 	# evidence dump (and is a no-op on the karg side).
 	append_installed_serial_kargs
@@ -2387,9 +2467,447 @@ run_install_generic() {
 	return 4
 }
 
+# ── Screen-gated installed unlock (tunaOS#4090) ──────────────────────────────
+# The installed system keeps `rhgb quiet` and no serial console, so Plymouth
+# paints the passphrase prompt only on the framebuffer. These helpers drive
+# that prompt with HMP sendkey and read it through screendump/VNC + OCR.
+# `luks-first-boot.py` keeps the serial transcript as an independent signal
+# and refuses to type into it in screen mode.
+
+screen_prompt_outcome() {
+	# $1 = helper transcript. Only the gate's own line counts.
+	sed -n 's/^LUKS_SCREEN prompt=//p' "$1" 2>/dev/null | tail -1
+}
+
+require_branded_screen_prompt() {
+	# $1 = helper transcript, $2 = cold|warm. A text-console prompt means the
+	# splash failed; an absent one means the disk was never proven locked.
+	local outcome
+	outcome="$(screen_prompt_outcome "$1")"
+	echo "==> ${2} screen prompt: ${outcome:-absent}"
+	if [[ "$outcome" == "prompt_observed_branded" ]]; then
+		return 0
+	fi
+	echo "ERROR: ${2} boot did not show the branded Plymouth passphrase prompt on screen (${outcome:-absent})" >&2
+	return 1
+}
+
+start_installed_unlock_vm() {
+	# $1 = cold|warm. Boots the installed disk with the ISO detached (there is
+	# no cdrom device at all), the same TPM state, and — in qualification mode
+	# — no guest egress. Sets UNLOCK_SERIAL_SOCK for the caller.
+	# Only the encrypted qualification uses the screen-unlock helper; the plain
+	# qualification uses start_installed_plain_vm.
+	local phase="$1"
+	local serial_sock="${OUTPUT_DIR}/installed-${phase}-serial.sock"
+	rm -f "$serial_sock"
+	UNLOCK_SERIAL_SOCK="$serial_sock"
+	# Qualification must prove the PASSPHRASE unlock on both boots. A TPM
+	# enrolled by the first boot would auto-unlock the warm one and hide the
+	# prompt this acceptance exists to observe, so the qualification boots
+	# attach no TPM (TPM auto-unlock is a separate scope). The default gate
+	# keeps the TPM the install-phase boot used.
+	local -a tpm_args=()
+	if [[ "${TUNAOS_E2E_QUALIFY_ENCRYPTED:-0}" -ne 1 ]]; then
+		# The default gate keeps the TPM the install-phase boot used.
+		local tpid
+		tpid=$(cat "$TPM_PIDFILE" 2>/dev/null || true)
+		if [[ -z "$tpid" ]] || ! kill -0 "$tpid" 2>/dev/null; then
+			echo "==> Restarting swtpm with preserved state for the ${phase} installed boot..."
+			start_swtpm keep || return 77
+		fi
+		if [[ -n "${TPM_ARGS:-}" ]]; then
+			read -r -a tpm_args <<<"$TPM_ARGS"
+		fi
+	fi
+	local netdev="user,id=net0"
+	if [[ "${TUNAOS_E2E_QUALIFY_ENCRYPTED:-0}" -eq 1 ]]; then
+		netdev="user,id=net0,restrict=on"
+		[[ "${TUNAOS_E2E_SESSION_LOGIN:-0}" -eq 1 ]] &&
+			netdev="${netdev},hostfwd=tcp::${SSH_PORT}-:22"
+	fi
+	reset_qemu_sockets
+	"$QEMU" -smbios type=1,product=tunaos-countme-disabled \
+		-name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
+		-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
+		"${tpm_args[@]}" \
+		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
+		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
+		-device virtio-blk-pci,drive=disk,bootindex=0 \
+		-netdev "$netdev" -device virtio-net-pci,netdev=net0 \
+		-monitor "unix:${MONITOR_SOCK},server,nowait" \
+		-chardev "socket,id=unlockSerial,path=${serial_sock},server=on,wait=off,logfile=${OUTPUT_DIR}/installed-${phase}-serial-raw.log,logappend=on" \
+		-serial chardev:unlockSerial \
+		"${QEMU_GPU_ARGS[@]}" -pidfile "$QEMU_PIDFILE" -daemonize || {
+		echo "ERROR: QEMU would not start for the ${phase} installed unlock" >&2
+		return 5
+	}
+	for _ in $(seq 1 30); do
+		if [[ -s "$QEMU_PIDFILE" ]] && kill -0 "$(cat "$QEMU_PIDFILE")" 2>/dev/null; then
+			return 0
+		fi
+		sleep 1
+	done
+	echo "ERROR: QEMU did not stay up for the ${phase} installed unlock" >&2
+	return 5
+}
+
+unlock_installed_screen() {
+	# $1 = cold|warm, $2 = transcript, $3 = wrong-first 0|1,
+	# $4 = observe-only 0|1, $5 = passphrase. The passphrase arrives on stdin,
+	# never argv; no observer may capture while a secret is typed.
+	local phase="$1" log="$2" wrong_first="$3" observe_only="$4" pass="$5"
+	local out="${OUTPUT_DIR}/luks-${phase}-screen"
+	rm -rf "$out"
+	TUNAOS_LUKS_NO_POWEROFF=1 \
+		TUNAOS_LUKS_SCREEN_OUTPUT="$out" \
+		TUNAOS_LUKS_SCREEN_VNC="${OUTPUT_DIR}/vnc.sock" \
+		TUNAOS_LUKS_SCREEN_WRONG_FIRST="$wrong_first" \
+		TUNAOS_LUKS_SCREEN_OBSERVE_ONLY="$observe_only" \
+		python3 "$(dirname "${BASH_SOURCE[0]}")/luks-first-boot.py" \
+		"$UNLOCK_SERIAL_SOCK" "$MONITOR_SOCK" --passphrase-stdin 900 300 \
+		<<<"$pass" 2>&1 | tee "$log"
+}
+
+run_installed_gui_login() {
+	# $1 = cold|warm. Reuse the harness's established greeter login, which
+	# types the test account's password and waits for this flavor's compositor
+	# as that user over SSH. Qualification mode sets
+	# TUNAOS_E2E_REQUIRE_SESSION=1, so an absent session is fatal; the
+	# per-phase evidence line is what the acceptance report counts.
+	local phase="$1" rc=0 prefix="TUNAOS_LUKS_QUALIFY"
+	[[ "${TUNAOS_E2E_QUALIFY_PLAIN:-0}" -eq 1 ]] && prefix="TUNAOS_PLAIN_QUALIFY"
+	e2e_phase "Installed ${phase} GUI login"
+	run_installed_session_login || rc=$?
+	if [[ "$rc" -ne 0 ]]; then
+		record_qualification "${prefix} stage=${phase}_session status=fail reason=session-login"
+		return "$rc"
+	fi
+	record_qualification "${prefix} stage=${phase}_session status=pass"
+	return 0
+}
+
+qualified_boot_identity() {
+	# $1 = helper transcript, $2 = raw serial log. Sets QUALIFIED_BOOT_ID and
+	# QUALIFIED_IDENTITY. The raw log is a QEMU chardev logfile, so it keeps
+	# recording after the helper exits; the helper transcript is the fallback.
+	local value
+	value="$(sed -nE 's/^TUNAOS_BOOT_ID ([0-9a-f-]{36}).*/\1/p' "$2" "$1" 2>/dev/null | tail -1 | tr -d '\r')"
+	QUALIFIED_BOOT_ID="$value"
+	value="$(sed -nE 's/^TUNAOS_IMAGE_IDENTITY digest=(sha256:[0-9a-f]{64}) targetImgref=([^[:space:]]+).*/\1 \2/p' "$2" "$1" 2>/dev/null | tail -1 | tr -d '\r')"
+	QUALIFIED_IDENTITY="$value"
+}
+
+wait_qualified_boot_identity() {
+	# $1 = phase, $2 = helper transcript. The helper exits once the desktop
+	# contract marker arrives; the runtime checks can print the boot id just
+	# after it. Wait briefly on the independent raw serial log before judging.
+	# Also sets QUALIFIED_CONTRACT=ok|fail|absent: an unlocked disk that never
+	# reached a working desktop is not a qualified boot.
+	local phase="$1" transcript="$2"
+	local raw="${OUTPUT_DIR}/installed-${phase}-serial-raw.log"
+	local deadline=$((SECONDS + 60))
+	while ((SECONDS < deadline)); do
+		qualified_boot_identity "$transcript" "$raw"
+		QUALIFIED_CONTRACT="$(qualified_desktop_contract "$raw" "$transcript")"
+		if [[ -n "$QUALIFIED_BOOT_ID" && -n "$QUALIFIED_IDENTITY" && "$QUALIFIED_CONTRACT" != "absent" ]]; then
+			break
+		fi
+		sleep 2
+	done
+	qualified_boot_identity "$transcript" "$raw"
+	QUALIFIED_CONTRACT="$(qualified_desktop_contract "$raw" "$transcript")"
+	[[ -n "$QUALIFIED_BOOT_ID" && -n "$QUALIFIED_IDENTITY" ]]
+}
+
+qualified_desktop_contract() {
+	# $@ = logs. The last contract verdict wins, but a FAIL is never hidden by
+	# an earlier OK on a different boot in the same file.
+	local result="absent" line
+	while IFS= read -r line; do
+		case "$line" in
+		*TUNAOS_DESKTOP_CONTRACT_OK*) result="ok" ;;
+		*TUNAOS_DESKTOP_CONTRACT_FAIL*) result="fail" ;;
+		esac
+	done < <(grep -ahE 'TUNAOS_DESKTOP_CONTRACT_(OK|FAIL)' "$@" 2>/dev/null || true)
+	echo "$result"
+}
+
+require_qualified_desktop_contract() {
+	# $1 = phase. Missing/failed desktop is a distinct failure from a disk
+	# that unlocked but never reached a session.
+	if [[ "$QUALIFIED_CONTRACT" == "ok" ]]; then
+		return 0
+	fi
+	echo "ERROR: ${1} installed desktop contract ${QUALIFIED_CONTRACT:-absent}" >&2
+	return 1
+}
+
+run_qualified_luks_boot() {
+	# $1 = cold|warm, $2 = wrong-first 0|1. One ISO-detached, network-disabled
+	# installed boot with the real passphrase prompt, then GUI login.
+	local phase="$1" wrong_first="$2"
+	local started
+	started=$(date +%s)
+	QUALIFIED_BOOT_ID=""
+	QUALIFIED_IDENTITY=""
+	e2e_phase "Qualified ${phase} boot: ISO detached, egress disabled, screen unlock"
+	if ! start_installed_unlock_vm "$phase"; then
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=${phase}_boot status=fail reason=qemu-launch"
+		return 5
+	fi
+	local log="${OUTPUT_DIR}/installed-${phase}-serial.log"
+	[[ "$phase" == cold ]] && log="${OUTPUT_DIR}/installed-serial.log"
+	local unlock_rc=0
+	unlock_installed_screen "$phase" "$log" "$wrong_first" 0 "$E2E_LUKS_PASS" || unlock_rc=$?
+	if [[ "$unlock_rc" -ne 0 ]]; then
+		echo "ERROR: ${phase} encrypted boot did not unlock on screen (rc=${unlock_rc})" >&2
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=${phase}_boot status=fail reason=unlock-rc-${unlock_rc}"
+		# No failure screenshot: the helper may have stopped mid-entry, with
+		# passphrase bullets on screen. The retained pre-entry frame in
+		# luks-${phase}-screen/ is the safe diagnostic artifact.
+		[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+		return 4
+	fi
+	if ! require_branded_screen_prompt "$log" "$phase"; then
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=${phase}_boot status=fail reason=prompt-not-branded"
+		[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+		return 4
+	fi
+	wait_qualified_boot_identity "$phase" "$log" || true
+	if [[ -z "$QUALIFIED_BOOT_ID" || -z "$QUALIFIED_IDENTITY" ]]; then
+		echo "ERROR: ${phase} installed boot did not report identity/boot id on serial" >&2
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=${phase}_boot status=fail reason=identity-absent"
+		[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+		return 4
+	fi
+	if ! require_qualified_desktop_contract "$phase"; then
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=${phase}_boot status=fail reason=desktop-contract-${QUALIFIED_CONTRACT:-absent}"
+		[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+		return 7
+	fi
+	screenshot "${phase}-installed-desktop" || true
+	[[ "$phase" == cold ]] && screenshot "installed-desktop" || true
+	local session_rc=0
+	run_installed_gui_login "$phase" || session_rc=$?
+	local boot_s=$(($(date +%s) - started))
+	monitor_cmd "system_powerdown" || true
+	sleep 8
+	[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+	if [[ "$session_rc" -ne 0 ]]; then
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=${phase}_boot status=fail reason=gui-login"
+		return "$session_rc"
+	fi
+	record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=${phase}_boot status=pass boot_id=${QUALIFIED_BOOT_ID} ${QUALIFIED_IDENTITY} duration_s=${boot_s}"
+	return 0
+}
+
+start_installed_plain_vm() {
+	# $1 = cold|warm. Boots the installed disk with the ISO detached, guest
+	# egress disabled, and a serial socket. No TPM, no passphrase, no karg
+	# edits: the plain install must boot as the user would boot it.
+	local phase="$1"
+	local serial_sock="${OUTPUT_DIR}/installed-${phase}-serial.sock"
+	rm -f "$serial_sock"
+	UNLOCK_SERIAL_SOCK="$serial_sock"
+	local netdev="user,id=net0,restrict=on"
+	[[ "${TUNAOS_E2E_SESSION_LOGIN:-0}" -eq 1 ]] &&
+		netdev="${netdev},hostfwd=tcp::${SSH_PORT}-:22"
+	reset_qemu_sockets
+	"$QEMU" -smbios type=1,product=tunaos-countme-disabled \
+		-name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
+		-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
+		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
+		-drive "if=pflash,format=raw,file=${OVMF_VARS}" \
+		-drive "if=none,id=disk,file=${INSTALL_DISK},format=qcow2" \
+		-device virtio-blk-pci,drive=disk,bootindex=0 \
+		-netdev "$netdev" -device virtio-net-pci,netdev=net0 \
+		-monitor "unix:${MONITOR_SOCK},server,nowait" \
+		-chardev "socket,id=plainSerial,path=${serial_sock},server=on,wait=off,logfile=${OUTPUT_DIR}/installed-${phase}-serial-raw.log,logappend=on" \
+		-serial chardev:plainSerial \
+		"${QEMU_GPU_ARGS[@]}" -pidfile "$QEMU_PIDFILE" -daemonize || {
+		echo "ERROR: QEMU would not start for the ${phase} plain boot" >&2
+		return 5
+	}
+	for _ in $(seq 1 30); do
+		if [[ -s "$QEMU_PIDFILE" ]] && kill -0 "$(cat "$QEMU_PIDFILE")" 2>/dev/null; then
+			return 0
+		fi
+		sleep 1
+	done
+	echo "ERROR: QEMU did not stay up for the ${phase} plain boot" >&2
+	return 5
+}
+
+run_qualified_plain_boot() {
+	# $1 = cold|warm. Boot the unencrypted installed disk with the ISO detached
+	# and egress disabled; a passphrase prompt is a failure, a desktop contract
+	# and GUI login are required.
+	local phase="$1"
+	local started
+	started=$(date +%s)
+	QUALIFIED_BOOT_ID=""
+	QUALIFIED_IDENTITY=""
+	e2e_phase "Qualified ${phase} plain boot: ISO detached, egress disabled"
+	if ! start_installed_plain_vm "$phase"; then
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=${phase}_boot status=fail reason=qemu-launch"
+		return 5
+	fi
+	local log="${OUTPUT_DIR}/installed-${phase}-serial.log"
+	[[ "$phase" == cold ]] && log="${OUTPUT_DIR}/installed-serial.log"
+	# No prompt may appear on a plain install. The helper's observe-only mode
+	# is the independent check; the raw serial log is the second signal.
+	local observe_rc=0
+	rm -rf "${OUTPUT_DIR}/plain-${phase}-screen"
+	TUNAOS_LUKS_SCREEN_OUTPUT="${OUTPUT_DIR}/plain-${phase}-screen" \
+		TUNAOS_LUKS_SCREEN_VNC="${OUTPUT_DIR}/vnc.sock" \
+		TUNAOS_LUKS_SCREEN_OBSERVE_ONLY=1 \
+		python3 "$(dirname "${BASH_SOURCE[0]}")/luks-first-boot.py" \
+		"$UNLOCK_SERIAL_SOCK" "$MONITOR_SOCK" --passphrase-stdin "$TIMEOUT" 0 \
+		<<<"not-used-in-observe-only-mode" >"$log" 2>&1 || observe_rc=$?
+	if [[ "$observe_rc" -ne 0 ]]; then
+		echo "ERROR: ${phase} plain boot failed the no-prompt observation (rc=${observe_rc})" >&2
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=${phase}_boot status=fail reason=prompt-or-no-root"
+		[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+		return 4
+	fi
+	wait_qualified_boot_identity "$phase" "$log" || true
+	if [[ -z "$QUALIFIED_BOOT_ID" || -z "$QUALIFIED_IDENTITY" ]]; then
+		echo "ERROR: ${phase} plain boot did not report identity/boot id on serial" >&2
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=${phase}_boot status=fail reason=identity-absent"
+		[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+		return 4
+	fi
+	if ! require_qualified_desktop_contract "$phase"; then
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=${phase}_boot status=fail reason=desktop-contract-${QUALIFIED_CONTRACT:-absent}"
+		[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+		return 7
+	fi
+	screenshot "${phase}-plain-desktop" || true
+	local session_rc=0
+	run_installed_gui_login "$phase" || session_rc=$?
+	local boot_s=$(($(date +%s) - started))
+	monitor_cmd "system_powerdown" || true
+	sleep 8
+	[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+	if [[ "$session_rc" -ne 0 ]]; then
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=${phase}_boot status=fail reason=gui-login"
+		return "$session_rc"
+	fi
+	record_qualification "TUNAOS_PLAIN_QUALIFY stage=${phase}_boot status=pass boot_id=${QUALIFIED_BOOT_ID} ${QUALIFIED_IDENTITY} duration_s=${boot_s}"
+	return 0
+}
+
+run_qualified_plain_campaign() {
+	# The unencrypted leg of the changed-media acceptance: offline install,
+	# ISO-detached cold and warm boots, no passphrase prompt, GUI login.
+	e2e_phase "Qualification: plain install + detached cold/warm boots"
+	if [[ -n "${TIMELAPSE_DIR:-}" ]]; then
+		bash "${SCRIPT_DIR}/record-timelapse.sh" stop "$TIMELAPSE_DIR" || true
+	fi
+	if [[ "$(e2e_offline)" -ne 1 ]]; then
+		echo "ERROR: plain qualification requires guest egress disabled" >&2
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=install status=fail reason=network-online"
+		return 2
+	fi
+	# run_install already refused a crypto_LUKS header on the plain disk.
+	record_qualification "TUNAOS_PLAIN_QUALIFY stage=install status=pass encrypted_header=no network_offline=1"
+	local cold_rc=0 warm_rc=0
+	local cold_boot_id="" warm_boot_id="" cold_identity="" warm_identity=""
+	run_qualified_plain_boot cold || cold_rc=$?
+	cold_boot_id="$QUALIFIED_BOOT_ID"
+	cold_identity="$QUALIFIED_IDENTITY"
+	if [[ "$cold_rc" -eq 0 ]]; then
+		run_qualified_plain_boot warm || warm_rc=$?
+		warm_boot_id="$QUALIFIED_BOOT_ID"
+		warm_identity="$QUALIFIED_IDENTITY"
+	else
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=warm_boot status=skipped reason=cold-failed"
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=warm_session status=skipped reason=cold-failed"
+		warm_rc=4
+	fi
+	if [[ "$cold_rc" -eq 0 && "$warm_rc" -eq 0 ]]; then
+		if [[ "$cold_boot_id" == "$warm_boot_id" ]]; then
+			echo "ERROR: warm boot reused the cold kernel boot ID" >&2
+			record_qualification "TUNAOS_PLAIN_QUALIFY stage=warm_boot status=fail reason=same-boot-id"
+			warm_rc=4
+		fi
+		if [[ "$cold_identity" != "$warm_identity" ]]; then
+			echo "ERROR: warm boot has a different installed source identity" >&2
+			record_qualification "TUNAOS_PLAIN_QUALIFY stage=warm_boot status=fail reason=identity-changed"
+			warm_rc=4
+		fi
+	fi
+	if [[ "$cold_rc" -eq 0 && "$warm_rc" -eq 0 ]]; then
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=complete status=pass cold_boot_id=${cold_boot_id} warm_boot_id=${warm_boot_id}"
+		return 0
+	fi
+	[[ "$cold_rc" -eq 0 ]] || return "$cold_rc"
+	return "$warm_rc"
+}
+
+run_qualified_luks_campaign() {
+	# The independent encrypted acceptance: offline install evidence,
+	# ISO-detached cold and warm boots, prompt/unlock, and GUI login per boot.
+	e2e_phase "Qualification: encrypted install + detached cold/warm unlock"
+	# The install timelapse shares the QEMU monitor. Stop it before the first
+	# unlock key exists: its screendumps would otherwise photograph secret
+	# entry, which the screen gate deliberately never does.
+	if [[ -n "${TIMELAPSE_DIR:-}" ]]; then
+		bash "${SCRIPT_DIR}/record-timelapse.sh" stop "$TIMELAPSE_DIR" || true
+	fi
+	if [[ "$(e2e_offline)" -ne 1 ]]; then
+		echo "ERROR: encrypted qualification requires guest egress disabled" >&2
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=install status=fail reason=network-online"
+		return 2
+	fi
+	# run_install already refused to get here without a crypto_LUKS header.
+	record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=install status=pass encrypted_header=yes network_offline=1"
+	local cold_rc=0 warm_rc=0
+	local cold_boot_id="" warm_boot_id="" cold_identity="" warm_identity=""
+	run_qualified_luks_boot cold 1 || cold_rc=$?
+	cold_boot_id="$QUALIFIED_BOOT_ID"
+	cold_identity="$QUALIFIED_IDENTITY"
+	if [[ "$cold_rc" -eq 0 ]]; then
+		run_qualified_luks_boot warm 0 || warm_rc=$?
+		warm_boot_id="$QUALIFIED_BOOT_ID"
+		warm_identity="$QUALIFIED_IDENTITY"
+	else
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=warm_boot status=skipped reason=cold-failed"
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=warm_session status=skipped reason=cold-failed"
+		warm_rc=4
+	fi
+	if [[ "$cold_rc" -eq 0 && "$warm_rc" -eq 0 ]]; then
+		if [[ "$cold_boot_id" == "$warm_boot_id" ]]; then
+			echo "ERROR: warm boot reused the cold kernel boot ID" >&2
+			record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=warm_boot status=fail reason=same-boot-id"
+			warm_rc=4
+		fi
+		if [[ "$cold_identity" != "$warm_identity" ]]; then
+			echo "ERROR: warm boot has a different installed source identity" >&2
+			record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=warm_boot status=fail reason=identity-changed"
+			warm_rc=4
+		fi
+	fi
+	if [[ "$cold_rc" -eq 0 && "$warm_rc" -eq 0 ]]; then
+		# Keep the workflow's anchored PASS line only when every stage passed.
+		record_luks_evidence "TUNAOS_LUKS_E2E_PASS encrypted=1 passphrase_unlock=1 installed_boot=1"
+		record_luks_evidence "TUNAOS_LUKS_QUALIFY stage=complete status=pass cold_boot_id=${cold_boot_id} warm_boot_id=${warm_boot_id}"
+		return 0
+	fi
+	[[ "$cold_rc" -eq 0 ]] || return "$cold_rc"
+	return "$warm_rc"
+}
+
 # Run bootc install-to-disk via SSH, then reboot and verify the installed system.
 # This replaces the Anaconda kickstart approach (TunaOS uses bootc, not anaconda).
 run_install() {
+	# A previous interrupted run may have left the secret-entry capture guard
+	# behind; it must not suppress this run's evidence.
+	rm -f "${OUTPUT_DIR}/.visual-secret-entry-active"
 	record_luks_evidence "TUNAOS_LUKS_E2E_INSTALL_STARTED luks=${LUKS}"
 	record_luks_evidence "TUNAOS_LUKS_E2E_NETWORK offline=$(e2e_offline)"
 	# Film the install. Started here rather than at boot so the recording is
@@ -2905,7 +3423,7 @@ run_install() {
 	fi
 	local encryption_json='{"type": "none"}'
 	local E2E_LUKS_PASS="tunaos-e2e-luks"
-	[[ "$LUKS" -eq 1 ]] && encryption_json="{\"type\": \"tpm2-luks-passphrase\", \"passphrase\": \"${E2E_LUKS_PASS}\"}"
+	[[ "$LUKS" -eq 1 && "$PLAIN" -ne 1 ]] && encryption_json="{\"type\": \"tpm2-luks-passphrase\", \"passphrase\": \"${E2E_LUKS_PASS}\"}"
 
 	# (The FISHERMAN_OVERRIDE install used to be here. It now runs before the
 	# presence check near the top of this function — see the comment there.
@@ -2913,7 +3431,7 @@ run_install() {
 	# reached it, which is exactly the case the override is for.)
 
 	local RECIPE_LOCAL="${OUTPUT_DIR}/e2e-recipe.json"
-	if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
+	if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 || "${TUNAOS_E2E_QUALIFY_ENCRYPTED:-0}" -eq 1 ]]; then
 		# The recipe contains both test secrets. Keep it out of all uploaded
 		# artifacts, and remove it on every exit path through the owned trap.
 		VISUAL_SECRET_RECIPE="$(mktemp "${TMPDIR:-/tmp}/tunaos-visual-recipe.XXXXXX")"
@@ -3022,6 +3540,26 @@ EOF
 	# keeps printing right up to the shutdown is the evidence we came for.
 	"${ssh_cmd[@]}" "sudo pkill -f tunaos-e2e-heartbeat" >/dev/null 2>&1 || true
 
+	if [[ "$PLAIN" -eq 1 ]]; then
+		# The plain leg must be genuinely unencrypted. A LUKS header here
+		# would mean the recipe fell back to encryption, and the no-prompt
+		# boot below would then prove the wrong thing. Require the probe to
+		# return an explicit zero: an unreadable disk is not evidence of a
+		# plain install.
+		local plain_luks
+		plain_luks="$("${ssh_cmd[@]}" "sudo lsblk -prno FSTYPE /dev/vda 2>/dev/null | grep -c crypto_LUKS" 2>/dev/null)" || plain_luks=""
+		if [[ ! "$plain_luks" =~ ^[0-9]+$ ]]; then
+			echo "ERROR: plain install could not be inspected for a crypto_LUKS partition" >&2
+			record_qualification "TUNAOS_PLAIN_QUALIFY stage=install status=fail reason=encrypted-header-unverified"
+			return 3
+		fi
+		if [[ "$plain_luks" -ne 0 ]]; then
+			echo "ERROR: plain install unexpectedly contains a crypto_LUKS partition" >&2
+			record_qualification "TUNAOS_PLAIN_QUALIFY stage=install status=fail reason=encrypted-header"
+			return 3
+		fi
+		record_qualification "TUNAOS_PLAIN_QUALIFY stage=install encrypted_header=no"
+	fi
 	if [[ "$LUKS" -eq 1 ]]; then
 		# Verify against the resulting disk state, not fisherman's log text —
 		# robust to log-format changes and catches a silent fallback to an
@@ -3059,13 +3597,10 @@ EOF
 		fi
 	fi
 
-	# E2E-only kargs on the installed system's BLS entries (the live env can
-	# still mount the unencrypted ESP/boot). console=ttyS0 puts kernel output on
-	# the serial the gate reads; plymouth.enable=0 makes the initramfs
-	# cryptsetup PASSWORD PROMPT appear as serial text ("Please enter
-	# passphrase for disk ...") instead of a graphical plymouth prompt — without
-	# it luks-first-boot.py never sees the prompt (run 29670982740). Real users
-	# still get the plymouth prompt on a display; this is test media only.
+	# The installed boot must be the one a user gets: `rhgb quiet` and no serial
+	# console. The passphrase prompt is painted by Plymouth and observed on the
+	# framebuffer, not forced onto serial with console=ttyS0/plymouth.enable=0
+	# (tunaOS#4090). The E2E journal karg stays for diagnostics.
 	append_installed_serial_kargs
 
 	echo "==> fisherman install complete. Shutting down..."
@@ -3085,6 +3620,19 @@ EOF
 	# so it is NOT gated here (see TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK below for
 	# the opt-in that does gate it). Boot with a serial socket and inject the
 	# passphrase at the cryptsetup prompt; reaching login proves the unlock.
+	if [[ "$PLAIN" -eq 1 && "${TUNAOS_E2E_QUALIFY_PLAIN:-0}" -eq 1 ]]; then
+		# Plain acceptance path: no passphrase prompt on either boot, GUI
+		# login, the same installed identity and a distinct boot id.
+		run_qualified_plain_campaign
+		return $?
+	fi
+	if [[ "$LUKS" -eq 1 && "${TUNAOS_E2E_QUALIFY_ENCRYPTED:-0}" -eq 1 ]]; then
+		# Acceptance path: ISO detached, guest egress disabled, Plymouth kept,
+		# the real passphrase prompt observed on screen, and a GUI login on
+		# both cold and warm boots. No serial prompt/typing, no karg edits.
+		run_qualified_luks_campaign
+		return $?
+	fi
 	if [[ "$LUKS" -eq 1 ]]; then
 		e2e_phase "LUKS passphrase gate: booting installed disk, injecting passphrase, expecting login..."
 		local FB_SERIAL="${OUTPUT_DIR}/installed-serial.sock"
@@ -3165,31 +3713,40 @@ EOF
 				--variant "$VARIANT" --flavor "$FLAVOR" --journey-stage boot || return 9
 			: >"${OUTPUT_DIR}/.visual-secret-entry-active"
 		fi
-		# 5th arg: keep draining the serial for up to 300s past login waiting
-		# for the desktop contract. See luks-first-boot.py for why.
-		# TUNAOS_LUKS_NO_POWEROFF=1, always: by default luks-first-boot.py
-		# powers the guest off when it is done, and this harness photographs
-		# the installed desktop AFTER it returns. With the powerdown already
-		# sent, that capture raced the shutdown: a guest that stopped its DM
-		# within the 8s window left a black framebuffer (stddev=0), and the
-		# pixel gate failed a desktop whose in-guest contract had passed.
-		# Run 36873532817 failed 33 cells exactly that way (sddm, gdm and
-		# lightdm alike), while slower-to-stop cells passed. The greeter-login
-		# phase below needs the live guest too. This function sends the
-		# graceful powerdown itself once both are done.
+		# The install timelapse shares the QEMU monitor. Stop it before any
+		# unlock key exists: its screendumps would otherwise photograph secret
+		# entry, which the screen gate deliberately never does.
+		if [[ -n "${TIMELAPSE_DIR:-}" ]]; then
+			bash "${SCRIPT_DIR}/record-timelapse.sh" stop "$TIMELAPSE_DIR" || true
+		fi
+		# The installed boot keeps Plymouth and its normal console: the
+		# cryptsetup prompt is on the framebuffer, not serial. Drive it with
+		# screendump/VNC + OCR and HMP sendkey. The passphrase goes to the
+		# helper on stdin (never argv), a wrong passphrase is typed first and
+		# must be rejected, and no observer captures while a secret is typed
+		# (tunaOS#4090). TUNAOS_LUKS_NO_POWEROFF=1 leaves the guest up for the
+		# installed-desktop capture and greeter-login phase below.
+		local unlock_rc=0
+		rm -rf "${OUTPUT_DIR}/luks-cold-screen"
 		TUNAOS_LUKS_NO_POWEROFF=1 \
+			TUNAOS_LUKS_SCREEN_OUTPUT="${OUTPUT_DIR}/luks-cold-screen" \
+			TUNAOS_LUKS_SCREEN_VNC="${OUTPUT_DIR}/vnc.sock" \
+			TUNAOS_LUKS_SCREEN_WRONG_FIRST=1 \
 			python3 "$(dirname "${BASH_SOURCE[0]}")/luks-first-boot.py" \
-			"$FB_SERIAL" "$MONITOR_SOCK" "$E2E_LUKS_PASS" 900 300 \
-			2>&1 | tee "${OUTPUT_DIR}/installed-serial.log" || {
-			echo "ERROR: encrypted disk did not unlock with the passphrase / reach login"
-			# Photograph the failure before killing the guest. "Unlock failed"
-			# and "unlock failed, and the screen was sitting at a cryptsetup
-			# passphrase prompt" are different bugs, and the second one is only
-			# ever visible here — the guest is gone one line later.
-			screenshot "installed-desktop-failed" || true
+			"$FB_SERIAL" "$MONITOR_SOCK" --passphrase-stdin 900 300 \
+			<<<"$E2E_LUKS_PASS" 2>&1 | tee "${OUTPUT_DIR}/installed-serial.log" || unlock_rc=$?
+		if [[ "$unlock_rc" -ne 0 ]]; then
+			echo "ERROR: encrypted disk did not unlock on screen / reach login"
+			# No failure screenshot: the helper may have stopped mid-entry, and
+			# the retained pre-entry frame in luks-cold-screen/ is the safe
+			# diagnostic artifact.
 			[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
 			return 4
-		}
+		fi
+		if ! require_branded_screen_prompt "${OUTPUT_DIR}/installed-serial.log" cold; then
+			[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
+			return 4
+		fi
 
 		# This existing helper event is emitted only after sent/reached_login
 		# checks, including its NO_POWEROFF early-return path. It is helper output,
@@ -3389,11 +3946,13 @@ EOF
 				echo "==> Restarting swtpm with preserved state for the TPM auto-unlock boot..."
 				start_swtpm keep || return 77
 			fi
-			# $SERIAL_LOG was truncated before the passphrase-gate boot
-			# above and never reopened (that boot used its own FB_SERIAL
-			# socket instead), so it is still empty here — safe to reuse
-			# via the same file-chardev E2E_SERIAL_ARGS the generic path's
-			# TPM auto-unlock gate uses.
+			# The installed boot has no serial getty: its runtime checks write
+			# TUNAOS_DESKTOP_CONTRACT_* and identity/boot-id markers directly to
+			# /dev/ttyS0. Observe-only screen mode reads the framebuffer too:
+			# a passphrase prompt means the TPM did not unlock, while root on
+			# serial first means it did (tunaOS#4090).
+			local TPM_FB_SERIAL="${OUTPUT_DIR}/installed-tpm-autounlock-serial.sock"
+			rm -f "$TPM_FB_SERIAL"
 			reset_qemu_sockets
 			# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 			"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
@@ -3406,45 +3965,29 @@ EOF
 				-device virtio-blk-pci,drive=disk,bootindex=0 \
 				-netdev "user,id=net0" -device virtio-net-pci,netdev=net0 \
 				-monitor "unix:${MONITOR_SOCK},server,nowait" \
-				"${E2E_SERIAL_ARGS[@]}" \
+				-serial "unix:${TPM_FB_SERIAL},server,nowait" \
 				"${QEMU_GPU_ARGS[@]}" -pidfile "$QEMU_PIDFILE" -daemonize || {
 				echo "ERROR: QEMU would not start for the TPM auto-unlock verification boot" >&2
 				record_luks_evidence "TUNAOS_LUKS_E2E_TPM_AUTOUNLOCK_FAILED reason=qemu-launch"
 				return 5
 			}
-			local tpm_deadline=$(($(date +%s) + TIMEOUT))
-			local tpm_ok=0 tpm_saw_prompt=0
-			while (($(date +%s) < tpm_deadline)); do
-				if grep -qaE "login:|Reached target.*(Graphical|Multi-User)" "$SERIAL_LOG" 2>/dev/null; then
-					tpm_ok=1
-					break
-				fi
-				# A passphrase prompt here means the disk is STILL sealed to
-				# a passphrase, not the TPM — the oneshot did not enroll (or
-				# enrolled against the wrong PCR state). That is a distinct,
-				# more actionable failure than a bare timeout, so name it
-				# rather than waiting out the full deadline for a boot that
-				# is truthfully just stuck at a prompt no one will answer.
-				if [[ "$tpm_saw_prompt" -eq 0 ]] && grep -qai "passphrase for disk root" "$SERIAL_LOG" 2>/dev/null; then
-					tpm_saw_prompt=1
-					echo "==> (still shows a passphrase prompt — TPM enrollment did not take; waiting out the deadline for a clean report)"
-				fi
-				if [[ -f "$QEMU_PIDFILE" ]] && ! kill -0 "$(cat "$QEMU_PIDFILE")" 2>/dev/null; then
-					echo "ERROR: TPM auto-unlock verification VM exited during boot" >&2
-					break
-				fi
-				sleep 5
-			done
+			local tpm_rc=0
+			rm -rf "${OUTPUT_DIR}/tpm-autounlock-observation"
+			TUNAOS_LUKS_SCREEN_OUTPUT="${OUTPUT_DIR}/tpm-autounlock-observation" \
+				TUNAOS_LUKS_SCREEN_VNC="${OUTPUT_DIR}/vnc.sock" \
+				TUNAOS_LUKS_SCREEN_OBSERVE_ONLY=1 \
+				python3 "$(dirname "${BASH_SOURCE[0]}")/luks-first-boot.py" \
+				"$TPM_FB_SERIAL" "$MONITOR_SOCK" --passphrase-stdin "$TIMEOUT" 0 \
+				<<<"$E2E_LUKS_PASS" >"${OUTPUT_DIR}/installed-tpm-autounlock-serial.log" 2>&1 || tpm_rc=$?
 			screenshot "installed-tpm-autounlock" || true
 			[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
-			mv -f "$SERIAL_LOG" "${OUTPUT_DIR}/installed-tpm-autounlock-serial.log" 2>/dev/null || true
 			: >"$SERIAL_LOG"
-			if [[ "$tpm_ok" -eq 1 ]]; then
-				echo "==> TPM auto-unlock verification PASSED — no passphrase prompt, login reached"
+			if [[ "$tpm_rc" -eq 0 ]]; then
+				echo "==> TPM auto-unlock verification PASSED — no passphrase prompt, root reached"
 				record_luks_evidence "TUNAOS_LUKS_E2E_TPM_AUTOUNLOCK_CONFIRMED"
 			else
-				local reason="timeout"
-				[[ "$tpm_saw_prompt" -eq 1 ]] && reason="passphrase-still-required"
+				local reason="no-root"
+				[[ "$tpm_rc" -eq 4 ]] && reason="passphrase-still-required"
 				echo "ERROR: TPM auto-unlock verification FAILED (${reason}) — see installed-tpm-autounlock-serial.log" >&2
 				record_luks_evidence "TUNAOS_LUKS_E2E_TPM_AUTOUNLOCK_FAILED reason=${reason}"
 				return 8

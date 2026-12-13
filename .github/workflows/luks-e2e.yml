@@ -60,6 +60,24 @@ on:
         required: false
         default: false
         type: boolean
+      qualify_encrypted:
+        description: >-
+          Run the independent encrypted acceptance (#4090): keep Plymouth on,
+          observe the real passphrase prompt on screen, unlock with sendkey,
+          and prove ISO-detached cold and warm GUI boots with guest egress
+          disabled. Adds a warm boot and GUI login per selected cell.
+        required: false
+        default: false
+        type: boolean
+      qualify_plain:
+        description: >-
+          Run the unencrypted leg of the same bounded changed-media
+          acceptance: install with encryption.type=none, then cold and warm
+          boot the installed disk with the ISO detached, no prompt, GUI login
+          and distinct boot IDs.
+        required: false
+        default: false
+        type: boolean
       visual_journey:
         description: "Require one GNOME About/greeter/wallpaper/splash journey (explicit variant and gnome only)"
         required: false
@@ -107,6 +125,16 @@ on:
           sweeps, where the keyword contract has not been measured for every
           desktop yet; on for the cells whose contract has been calibrated
           against real frames.
+        required: false
+        default: false
+        type: boolean
+      qualify_encrypted:
+        description: "Run the #4090 encrypted cold/warm screen-unlock acceptance."
+        required: false
+        default: false
+        type: boolean
+      qualify_plain:
+        description: "Run the plain cold/warm boot acceptance."
         required: false
         default: false
         type: boolean
@@ -177,11 +205,17 @@ jobs:
           # cron expression from the `on.schedule` list.
           TPM_DISPATCH: ${{ inputs.tpm_autounlock || false }}
           TPM_SCHEDULE: ${{ github.event.schedule == '0 7 1 */3 *' }}
+          QUALIFY_ENCRYPTED: ${{ inputs.qualify_encrypted || false }}
+          QUALIFY_PLAIN: ${{ inputs.qualify_plain || false }}
           VISUAL_JOURNEY: ${{ inputs.visual_journey || false }}
           VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
           VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
         run: |
           set -euo pipefail
+          # The unit tests execute this block directly without the workflow's
+          # env: defaults, so every input has a shell default here.
+          QUALIFY_ENCRYPTED="${QUALIFY_ENCRYPTED:-false}"
+          QUALIFY_PLAIN="${QUALIFY_PLAIN:-false}"
           json="$(yq -o=json '.' .github/build-config.yml)"
           if [[ "$VISUAL_JOURNEY" == "true" ]]; then
             [[ "$FILTER_VARIANT" != "all" && "$FILTER_FLAVOR" == "gnome" &&
@@ -198,6 +232,17 @@ jobs:
             TPM_AUTOUNLOCK=false
           fi
           echo "tpm_autounlock=${TPM_AUTOUNLOCK}" >> "$GITHUB_OUTPUT"
+
+          if [[ "$QUALIFY_ENCRYPTED" == "true" || "$QUALIFY_PLAIN" == "true" ]]; then
+            # One bounded cell per mode: each acceptance is a cold + warm
+            # boot with GUI login, not a sweep. It also cannot share the
+            # visual journey or the extra TPM auto-unlock boot. One dispatch
+            # runs one leg, so a plain result can never be read as encrypted.
+            [[ "$QUALIFY_ENCRYPTED" != "true" || "$QUALIFY_PLAIN" != "true" ]] ||
+              { echo "::error::choose qualify_encrypted or qualify_plain, not both"; exit 1; }
+            [[ "$FILTER_VARIANT" != "all" && "$FILTER_FLAVOR" != "all" && "$FILTER_FLAVOR" == "gnome" && "$TPM_AUTOUNLOCK" == "false" && "$VISUAL_JOURNEY" != "true" ]] ||
+              { echo "::error::qualification requires one explicit variant, gnome, no TPM auto-unlock and no visual journey"; exit 1; }
+          fi
 
           # Explicit image-only admissions (luks_e2e:false) do not add
           # installer cells until capacity/qualification is approved.
@@ -655,6 +700,8 @@ jobs:
           # Screen checkpoints: advisory unless the caller asked for a gate.
           # See the checkpoint_strict input.
           E2E_CHECKPOINT_STRICT: ${{ inputs.checkpoint_strict && '1' || '0' }}
+          TUNAOS_E2E_QUALIFY_ENCRYPTED: ${{ inputs.qualify_encrypted && '1' || '0' }}
+          TUNAOS_E2E_QUALIFY_PLAIN: ${{ inputs.qualify_plain && '1' || '0' }}
           TUNAOS_E2E_VISUAL_JOURNEY: ${{ inputs.visual_journey && '1' || '0' }}
           TUNAOS_VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
           TUNAOS_VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
@@ -723,15 +770,22 @@ jobs:
           # env_keep/env_reset, and a gate flag that silently fails to arrive
           # turns a gate back into a warning without saying so.
           . scripts/lib/sudo-env.sh
+          # One invocation is one leg: --plain installs with
+          # encryption.type=none, --luks with the passphrase. Both run the
+          # same harness and the same media.
+          mode=--luks
+          [[ "$TUNAOS_E2E_QUALIFY_PLAIN" == "1" ]] && mode=--plain
           sudo "$(tunaos_sudo_preserve_env)" env FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
             E2E_WALL_CLOCK_DEADLINE="$E2E_WALL_CLOCK_DEADLINE" \
             TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK="$TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK" \
+            TUNAOS_E2E_QUALIFY_ENCRYPTED="$TUNAOS_E2E_QUALIFY_ENCRYPTED" \
+            TUNAOS_E2E_QUALIFY_PLAIN="$TUNAOS_E2E_QUALIFY_PLAIN" \
             E2E_CHECKPOINT_STRICT="$E2E_CHECKPOINT_STRICT" \
             TUNAOS_E2E_VISUAL_JOURNEY="$TUNAOS_E2E_VISUAL_JOURNEY" \
             TUNAOS_VISUAL_INDEX_DIGEST="$TUNAOS_VISUAL_INDEX_DIGEST" \
             TUNAOS_VISUAL_PLATFORM_DIGEST="$TUNAOS_VISUAL_PLATFORM_DIGEST" \
             TUNAOS_VISUAL_IMAGE_REPOSITORY="${TUNAOS_VISUAL_IMAGE_REPOSITORY:-}" \
-            ./scripts/iso-e2e.sh "${ISO_PATH}" --luks \
+            ./scripts/iso-e2e.sh "${ISO_PATH}" "$mode" \
             --output "$E2E_OUTPUT" \
             --memory 10240 \
             --timeout 1200
@@ -742,9 +796,28 @@ jobs:
           # tpm_autounlock dispatch input / quarterly schedule) — see
           # docs/LUKS-TPM.md and the header comment above for why it isn't
           # part of every cell.
-          grep -qx 'TUNAOS_LUKS_E2E_INSTALL_STARTED luks=1' "$E2E_OUTPUT/luks-evidence.log"
-          grep -qx 'TUNAOS_LUKS_E2E_ENCRYPTED_DISK_CONFIRMED' "$E2E_OUTPUT/luks-evidence.log"
-          grep -qx 'TUNAOS_LUKS_E2E_PASS encrypted=1 passphrase_unlock=1 installed_boot=1' "$E2E_OUTPUT/luks-evidence.log"
+          if [[ "$TUNAOS_E2E_QUALIFY_PLAIN" == "1" ]]; then
+            # The plain leg has no LUKS header and no passphrase unlock, so
+            # it must not be gated on the encrypted PASS markers.
+            grep -q 'TUNAOS_PLAIN_QUALIFY stage=install status=pass' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_PLAIN_QUALIFY stage=cold_boot status=pass ' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_PLAIN_QUALIFY stage=cold_session status=pass' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_PLAIN_QUALIFY stage=warm_boot status=pass ' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_PLAIN_QUALIFY stage=warm_session status=pass' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_PLAIN_QUALIFY stage=complete status=pass' "$E2E_OUTPUT/qualification-evidence.log"
+          else
+            grep -qx 'TUNAOS_LUKS_E2E_INSTALL_STARTED luks=1' "$E2E_OUTPUT/luks-evidence.log"
+            grep -qx 'TUNAOS_LUKS_E2E_ENCRYPTED_DISK_CONFIRMED' "$E2E_OUTPUT/luks-evidence.log"
+            grep -qx 'TUNAOS_LUKS_E2E_PASS encrypted=1 passphrase_unlock=1 installed_boot=1' "$E2E_OUTPUT/luks-evidence.log"
+          fi
+          if [[ "$TUNAOS_E2E_QUALIFY_ENCRYPTED" == "1" ]]; then
+            grep -q 'TUNAOS_LUKS_QUALIFY stage=install status=pass' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_LUKS_QUALIFY stage=cold_boot status=pass ' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_LUKS_QUALIFY stage=cold_session status=pass' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_LUKS_QUALIFY stage=warm_boot status=pass ' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_LUKS_QUALIFY stage=warm_session status=pass' "$E2E_OUTPUT/qualification-evidence.log"
+            grep -q 'TUNAOS_LUKS_QUALIFY stage=complete status=pass' "$E2E_OUTPUT/qualification-evidence.log"
+          fi
           if [[ "$TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK" == "1" ]]; then
             grep -qx 'TUNAOS_LUKS_E2E_TPM_AUTOUNLOCK_CONFIRMED' "$E2E_OUTPUT/luks-evidence.log"
           fi
@@ -786,7 +859,22 @@ jobs:
             # them comes from live-serial.log, i.e. the live ISO. Without this
             # file there is no record of what the INSTALLED system did.
             luks-out/installed-serial.log
+            luks-out/installed-warm-serial.log
             luks-out/luks-evidence.log
+            luks-out/qualification-evidence.log
+            # Pre-entry frames and observation JSON from the screen gate.
+            # These are captured before any secret entry; no frame taken
+            # while a passphrase is typed is retained.
+            luks-out/luks-cold-screen/frame-000.ppm
+            luks-out/luks-cold-screen/observations.json
+            luks-out/luks-warm-screen/frame-000.ppm
+            luks-out/luks-warm-screen/observations.json
+            luks-out/tpm-autounlock-observation/frame-000.ppm
+            luks-out/tpm-autounlock-observation/observations.json
+            luks-out/plain-cold-screen/frame-000.ppm
+            luks-out/plain-cold-screen/observations.json
+            luks-out/plain-warm-screen/frame-000.ppm
+            luks-out/plain-warm-screen/observations.json
             luks-out/*.png
             evidence/${{ matrix.variant }}/${{ matrix.flavor }}/amd64/
             # The install timelapse (scripts/record-timelapse.sh). Recording it
