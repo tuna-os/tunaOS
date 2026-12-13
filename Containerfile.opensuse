@@ -20,6 +20,7 @@ FROM scratch AS context
 COPY manifests /manifests
 COPY tunaos.toml /tunaos.toml
 COPY build_scripts /build_scripts
+COPY config/package-keys /config/package-keys
 COPY system_files /files
 COPY system_files_overrides /overrides
 # Only Tuna's curated files: install-desktop.sh applies experiences/<desktop>
@@ -126,7 +127,7 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
 # "Failed to run useradd: Child process exited with code 6" (useradd's
 # 'group does not exist'; iso-builder run 42920148544, both legs). The
 # getent check below fails the image build instead of the first boot.
-RUN set -eu; \
+RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     retry_zypper() { \
       attempt=1; \
       until zypper "$@"; do \
@@ -139,10 +140,11 @@ RUN set -eu; \
         attempt=$((attempt + 1)); \
       done; \
     }; \
-    retry_zypper --non-interactive addrepo -fG \
+    rpm --import /run/context/config/package-keys/opensuse-virtualization-containers.asc && \
+    retry_zypper --non-interactive addrepo -f \
       "https://download.opensuse.org/repositories/Virtualization:/containers/openSUSE_Tumbleweed/" \
       virtualization-containers && \
-    retry_zypper --non-interactive --gpg-auto-import-keys refresh && \
+    retry_zypper --non-interactive refresh && \
     retry_zypper install -y \
     bootc \
     btrfs-progs ca-certificates ca-certificates-mozilla cpio cryptsetup curl dejavu-fonts device-mapper dosfstools dracut e2fsprogs flatpak fontconfig glib2 \
@@ -151,8 +153,9 @@ RUN set -eu; \
     update-ca-certificates && \
     retry_zypper --non-interactive removerepo virtualization-containers && \
     retry_zypper install -y -t pattern enhanced_base && \
+    rpm --import /run/context/config/package-keys/packman.asc && \
     retry_zypper --non-interactive addrepo --check --refresh --priority 90 --name packman-essentials https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/Essentials packman-essentials && \
-    retry_zypper --non-interactive --gpg-auto-import-keys refresh && \
+    retry_zypper --non-interactive refresh && \
     retry_zypper --non-interactive dup --from packman-essentials --allow-vendor-change && \
     retry_zypper --non-interactive install -y \
         ffmpeg-8 \

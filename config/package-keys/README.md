@@ -45,3 +45,26 @@ Debian trixie signed metadata with SHA-256
 It contains archive identity and checksum facts, not package payloads. Tests use
 it for real signature/tamper checks without network access. It is not a freshness
 claim: dynamic updates/security metadata must pass current signed expiry checks.
+
+## Image-build repository keys
+
+`opensuse-virtualization-containers.asc` is the OBS `Virtualization:/containers`
+signing key from
+`https://download.opensuse.org/repositories/Virtualization:/containers/openSUSE_Tumbleweed/repodata/repomd.xml.key`.
+Its SHA-256 is
+`391771f2f708b53ec9fd458f60ffab5ceec4dc142a5fb556d413cecf95e712db`, and its
+primary fingerprint is `55A0B34D49501BB7CA474F5AA193FBB572174FC2`.
+`Containerfile.opensuse` imports this file before adding the repository.
+
+`packman.asc` is the PackMan Project signing key from
+`https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/Essentials/repodata/repomd.xml.key`.
+Its SHA-256 is
+`9ad00d51db9644a12945ce780f5e013eaa1d72d5d212b040d296925b9aec50c7`, and its
+primary fingerprint is `F8875B880D518B6B8C530D1345A1D0671ABD1AFB`.
+`Containerfile.opensuse` imports this file before adding `packman-essentials`.
+
+`cachyos.asc` is the CachyOS signing key (`CachyOS <admin@cachyos.org>`) with
+primary fingerprint `882DCFE48E2051D48E2562ABF3B607488DB35A47` and SHA-256
+`5a6d85ea666bca391d85827ff5e2016406c77e7b6e055690dbd76c2bac089a8c`.
+`build_scripts/overlay/cachyos.sh` adds and signs this key before verifying the
+pinned CachyOS bootstrap packages.

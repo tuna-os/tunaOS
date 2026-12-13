@@ -207,8 +207,10 @@ Add `--offline` to print only the scan.
   `--no-gpgcheck`, `--gpg-auto-import-keys`, `SigLevel = Never|TrustAll`,
   `gpgcheck=0`, `--nogpgcheck` or `--nosignature`. A source that stays verified
   another way (a digest-pinned `file://` mount) carries
-  `package-source-exempt: <reason>` on the line. Sites already on main stay
-  inventory until they are fixed.
+  `package-source-exempt: <reason>` on the line. The Sailfin and CachyOS
+  bootstrap sites now import committed keys and verify signatures; remaining
+  legacy or digest-pinned sites stay listed in `EXEMPT_SCRIPT_INVENTORY` inside
+  `scripts/check-package-sources.py` until each site moves to a pinned source.
 
 ---
 
