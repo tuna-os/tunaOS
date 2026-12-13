@@ -331,8 +331,10 @@
       nixosConfigurations = lib.mapAttrs (name: _: mkSystem name) flavors;
 
       packages.${system} = {
-        # The GPU job points QEMU's EGL at this Mesa inside its container.
-        inherit (pkgs) mesa;
+        # The GPU job points QEMU's EGL at this Mesa inside its container, and
+        # pushes and signs with this skopeo and cosign: all from the locked
+        # nixpkgs, not from the channel of the day (tunaOS#5489).
+        inherit (pkgs) mesa skopeo cosign;
         remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
         fishermand = pkgs.callPackage "${ice}/pkgs/fishermand.nix" {
           src = installerSrc;

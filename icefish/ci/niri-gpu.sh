@@ -119,10 +119,13 @@ if [ "${PUSH:-0}" = 1 ]; then
 	mkdir -p /etc/containers
 	[ -e /etc/containers/policy.json ] ||
 		echo '{"default":[{"type":"insecureAcceptAnything"}]}' >/etc/containers/policy.json
-	skopeo() { nix run nixpkgs#skopeo -- "$@"; }
+	# Run skopeo and cosign from this flake's locked nixpkgs rather than the
+	# live nixpkgs# registry channel (tunaOS#5489).
+	skopeo() { nix run .#skopeo -- "$@"; }
+	cosign() { nix run .#cosign -- "$@"; }
 	echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 	skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:niri"
 	skopeo copy oci:image:latest "docker://${IMAGE}:niri-$(date -u +%Y%m%d)"
-	echo "$REGISTRY_TOKEN" | nix run nixpkgs#cosign -- login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-	nix run nixpkgs#cosign -- sign --yes "${IMAGE}@$(cat digest)"
+	echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+	cosign sign --yes "${IMAGE}@$(cat digest)"
 fi
