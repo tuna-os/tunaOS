@@ -67,6 +67,7 @@ on:
       - "Snapshot upstreams"
       - "Update README build status"
       - "Verify Asahi image"
+      - "Verify sibling signatures"
       - "Weekly Boot Screenshot Report"
       - "Weekly Desktop Screenshots"
       - "Weekly QCOW2 Boot Screenshots"

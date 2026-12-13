@@ -1,0 +1,64 @@
+name: Verify sibling signatures
+
+# Verify the keyless cosign signature of each sibling image from GHCR with an
+# anonymous pull (tuna-os/tunaOS#5125). scripts/verify-sibling-signature.sh sets
+# an empty DOCKER_CONFIG so private or unsigned images fail closed, and pins
+# each certificate identity to its declared workflow and the GitHub Actions OIDC
+# issuer.
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+    inputs:
+      siblings:
+        description: "Space-separated sibling ids to verify (leave empty for tromso, brussels, ubuntu-core-desktop)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-sibling-signatures-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify sibling cosign signatures
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.4
+
+      - name: Verify sibling signatures anonymously
+        env:
+          INPUT_SIBLINGS: ${{ inputs.siblings }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$INPUT_SIBLINGS" ]]; then
+            read -r -a ids <<< "$INPUT_SIBLINGS"
+          else
+            ids=(tromso brussels ubuntu-core-desktop)
+          fi
+          rc=0
+          bash scripts/verify-sibling-signature.sh "${ids[@]}" >"$RUNNER_TEMP/verify.out" 2>"$RUNNER_TEMP/verify.err" || rc=$?
+          cat "$RUNNER_TEMP/verify.out"
+          cat "$RUNNER_TEMP/verify.err" >&2
+          {
+            echo "### Sibling signature verification"
+            echo ""
+            echo '```text'
+            cat "$RUNNER_TEMP/verify.out"
+            cat "$RUNNER_TEMP/verify.err"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
