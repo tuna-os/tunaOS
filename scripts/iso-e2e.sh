@@ -2500,7 +2500,7 @@ start_installed_unlock_vm() {
 	# qualification uses start_installed_plain_vm.
 	local phase="$1"
 	local serial_sock="${OUTPUT_DIR}/installed-${phase}-serial.sock"
-	rm -f "$serial_sock"
+	rm -f "$serial_sock" "${OUTPUT_DIR}/installed-${phase}-serial-raw.log"
 	UNLOCK_SERIAL_SOCK="$serial_sock"
 	# Qualification must prove the PASSPHRASE unlock on both boots. A TPM
 	# enrolled by the first boot would auto-unlock the warm one and hide the
@@ -2710,7 +2710,7 @@ start_installed_plain_vm() {
 	# edits: the plain install must boot as the user would boot it.
 	local phase="$1"
 	local serial_sock="${OUTPUT_DIR}/installed-${phase}-serial.sock"
-	rm -f "$serial_sock"
+	rm -f "$serial_sock" "${OUTPUT_DIR}/installed-${phase}-serial-raw.log"
 	UNLOCK_SERIAL_SOCK="$serial_sock"
 	local netdev="user,id=net0,restrict=on"
 	[[ "${TUNAOS_E2E_SESSION_LOGIN:-0}" -eq 1 ]] &&
@@ -3547,7 +3547,9 @@ EOF
 		# return an explicit zero: an unreadable disk is not evidence of a
 		# plain install.
 		local plain_luks
-		plain_luks="$("${ssh_cmd[@]}" "sudo lsblk -prno FSTYPE /dev/vda 2>/dev/null | grep -c crypto_LUKS" 2>/dev/null)" || plain_luks=""
+		# grep -c prints 0 and exits 1 when nothing matches; keep that
+		# output as the explicit zero instead of treating it as a failure.
+		plain_luks="$("${ssh_cmd[@]}" "sudo lsblk -prno FSTYPE /dev/vda 2>/dev/null | grep -c crypto_LUKS" 2>/dev/null || true)"
 		if [[ ! "$plain_luks" =~ ^[0-9]+$ ]]; then
 			echo "ERROR: plain install could not be inspected for a crypto_LUKS partition" >&2
 			record_qualification "TUNAOS_PLAIN_QUALIFY stage=install status=fail reason=encrypted-header-unverified"
