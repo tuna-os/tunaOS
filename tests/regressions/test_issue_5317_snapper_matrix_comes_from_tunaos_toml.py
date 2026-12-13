@@ -110,7 +110,10 @@ def test_the_workflow_names_no_desktop_of_its_own():
     on = doc.get("on", doc.get(True))
     assert "options" not in on["workflow_dispatch"]["inputs"]["desktop"]
     # No desktop literal outside comments: not in a matrix, an input or a step.
+    # Strip the self-hosted runner label (`runs-on: tuna-iso-gpu`), whose
+    # `tuna-` prefix otherwise triggers `\btuna\b`.
     code = "\n".join(line.split("#", 1)[0] for line in WORKFLOW.read_text().splitlines())
+    code = re.sub(r"runs-on:\s*tuna-iso-gpu\b", "", code)
     for desktop in desktops():
         assert not re.search(rf"\b{re.escape(desktop)}\b", code, re.I), f"build-snapper.yml names {desktop}"
     assert not re.search(r"ghcr\.io/[^\s\"']*/snapper", code), "the push target is the record's image"

@@ -76,6 +76,10 @@ environment:
 layout:
   /usr/share/tuna-desktop:
     bind: $SNAP/usr/share/tuna-desktop
+  /usr/share/backgrounds:
+    bind: $SNAP/usr/share/backgrounds
+  /usr/libexec/glycin-loaders:
+    bind: $SNAP/usr/libexec/glycin-loaders
   /usr/share/fonts:
     bind: $SNAP/usr/share/fonts
   /etc/fonts:
@@ -128,8 +132,12 @@ parts:
     plugin: nil
     build-packages:
       - libglib2.0-bin
+      - shared-mime-info
     stage-packages:
       - tuna-desktop
+      - gsettings-desktop-schemas
+      - glycin-loaders
+      - bubblewrap
       - dbus-bin
       - dbus-daemon
       - dconf-gsettings-backend
@@ -147,4 +155,6 @@ parts:
       - shared-mime-info
     override-prime: |
       craftctl default
+      mkdir -p usr/share/backgrounds
       glib-compile-schemas usr/share/glib-2.0/schemas
+      update-mime-database usr/share/mime

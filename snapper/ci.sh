@@ -101,6 +101,8 @@ desktop_specs() {
 	UPSTREAM_SNAPS=()
 	SESSION=""
 	APT_DESKTOP=""
+	GPU_BOOT=0
+	DISPLAY_CHECK=""
 	case "$DESKTOP" in
 	gnome)
 		gnome_specs
@@ -127,10 +129,11 @@ desktop_specs() {
 		# The compositor itself. niri skips software EGL renderers, so on a
 		# runner without a GPU it runs with no output and starts no bar (run
 		# 48401106450: "failed to initialize renderer ... software EGL
-		# renderers are skipped"); the gate proves the session, not the
-		# display, as Icefish's hosted niri job does. `[^-]` keeps out the
-		# parent's command line, "dbus-run-session ... -- niri --session".
+		# renderers are skipped"); the hosted gate proves the session, and the
+		# gpu_boot gate proves the virgl display on the GPU runner. `[^-]` keeps
+		# out the parent's command line, "dbus-run-session ... -- niri --session".
 		SESSION_PROCESS='[^-] niri --session'
+		GPU_BOOT=1
 		;;
 	tuna)
 		gnome_specs
@@ -146,6 +149,7 @@ desktop_specs() {
 		SESSION="pantheon-desktop-session Pantheon"
 		SESSION_PROCESS=io.elementary.wingpanel
 		APT_DESKTOP=tuna
+		DISPLAY_CHECK=pantheon-panel
 		;;
 	kde)
 		SPECS=(
@@ -473,7 +477,7 @@ unasserted() {
 		;;
 	esac
 	out="$W/unasserted/$(basename "$f")"
-	if [ ! -f "$out" ]; then
+	if [ ! -f "$out" ] || [ "$f" -nt "$out" ]; then
 		d="$W/unasserted/root-$(basename "$f" .snap)"
 		sudo mkdir -p "$W/unasserted"
 		sudo rm -rf "$d"
@@ -484,6 +488,23 @@ unasserted() {
 		sudo rm -rf "$d"
 	fi
 	echo "$out"
+}
+
+# Print the JSON list of desktops from a resolved JSON array that require the
+# virgl GPU runner (so build-snapper.yml names no desktop literally).
+gpu_desktops() {
+	python3 -I - "$1" <<'PY' | while IFS= read -r d
+import json, sys
+for d in json.loads(sys.argv[1]):
+    print(d)
+PY
+	do
+		(
+			DESKTOP="$d"
+			desktop_specs
+			[ "${GPU_BOOT:-0}" = 1 ] && printf '%s\n' "$d" || true
+		)
+	done | python3 -I -c 'import json, sys; print(json.dumps([x.strip() for x in sys.stdin if x.strip()]))'
 }
 
 # The branding of the session comes from tunaos.toml through
@@ -500,6 +521,10 @@ brand_generate() {
 brand_snap() {
 	local name="$1" d="$2" snap dest src touched=0
 	brand_generate
+	if [ "$name" = cosmic-desktop-session ]; then
+		# Per-output background entries shipped by cosmic-bg beat "all".
+		sudo rm -f "$d"/usr/share/cosmic/com.system76.CosmicBackground*/v1/output.*
+	fi
 	while IFS=$'\t' read -r snap dest src; do
 		[ "$snap" = "$name" ] || continue
 		sudo mkdir -p "$(dirname "$d/$dest")"
@@ -521,6 +546,17 @@ seed_overlay() {
 	sudo mkdir -p "$o/usr/share/snapper"
 	brand_generate
 	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
+	local logo_stem logo_src logo_ext
+	logo_stem="$(sed -n 's/^LOGO="\([^"]*\)"$/\1/p' "$BRAND/os-release.env" | head -1)"
+	for logo_src in "$BRAND"/logo.*; do
+		[ -f "$logo_src" ] || continue
+		logo_ext="${logo_src##*.}"
+		if [ -n "$logo_stem" ]; then
+			sudo install -D -m 0644 "$logo_src" "$o/usr/share/pixmaps/${logo_stem}.${logo_ext}"
+			sudo install -D -m 0644 "$logo_src" "$o/usr/share/icons/hicolor/scalable/apps/${logo_stem}.${logo_ext}"
+		fi
+		break
+	done
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
 	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
@@ -556,14 +592,14 @@ PY
 		esac
 		i=$((i + 1))
 	done
-	# The in-house snaps (`snaps` stage): local and unasserted already.
+	# The in-house snaps (`snaps` stage): local, branded through unasserted().
 	local name
 	for name in "${LOCAL_SNAPS[@]}"; do
 		[ -f "$LOCAL/${name}.snap" ] || {
 			echo "::error::in-house snap ${name} is not built (run: snapper/ci.sh snaps)" >&2
 			exit 1
 		}
-		snaps+=(--snap "$LOCAL/${name}.snap")
+		snaps+=(--snap "$(unasserted "$LOCAL/${name}.snap")")
 	done
 	# The session the base's wrapper starts, and the process the gates wait
 	# for (snapper/bootcify.sh and snapper-report read these).
@@ -710,6 +746,7 @@ PY
 }
 
 boot() {
+	desktop_specs
 	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
 	local accel=(-accel tcg -cpu max)
 	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
@@ -766,7 +803,117 @@ boot() {
 		echo "::error::boot gate: the ${DESKTOP} session did not start in ${BOOT_MINUTES} min" >&2
 		exit 1
 	fi
+	if [ "${DISPLAY_CHECK:-}" = pantheon-panel ]; then
+		if grep -a -q "panels failed to start in time" "$EV/serial.log"; then
+			echo "::error::boot gate: ${DESKTOP} reported panels failed to start in time" >&2
+			exit 1
+		fi
+		if [ ! -f "$EV/session.png" ] || ! python3 -I "$HERE/session_gate.py" pantheon-panel "$EV/session.png"; then
+			echo "::error::boot gate: ${DESKTOP} panel did not paint on the top bar" >&2
+			exit 1
+		fi
+	fi
 	echo "boot gate passed: ${DESKTOP} session up"
+}
+
+gpu_boot() {
+	desktop_specs
+	log "gpu_boot (${DESKTOP}): boot with virgl on /dev/dri/renderD128"
+	[ -w /dev/kvm ] || {
+		echo "::error::gpu_boot: /dev/kvm is missing" >&2
+		exit 1
+	}
+	[ -e /dev/dri/renderD128 ] || {
+		echo "::error::gpu_boot: /dev/dri/renderD128 is missing" >&2
+		exit 1
+	}
+
+	mkdir -p "$W" "$EV"
+	local bundle="${GPU_BUNDLE:-$ROOT/gpu-bundle}"
+	if [ -f "$bundle/disk.raw.zst" ]; then
+		zstd -dc "$bundle/disk.raw.zst" >"$W/disk.raw"
+	fi
+	[ -f "$W/disk.raw" ] || {
+		echo "::error::gpu_boot: missing disk.raw" >&2
+		exit 1
+	}
+	[ -f "$bundle/gate_key" ] && cp "$bundle/gate_key" "$W/gate_key"
+	chmod 0600 "$W/gate_key"
+
+	cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd" 2>/dev/null || cp /usr/share/ovmf/OVMF.fd "$W/vars.fd"
+	local fw=(-bios /usr/share/ovmf/OVMF.fd)
+	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+		# shellcheck disable=SC2054 # qemu option strings, not array separators
+		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+			-drive "if=pflash,format=raw,file=$W/vars.fd")
+	fi
+	rm -f "$EV/serial-gpu.log"
+	qemu-system-x86_64 -enable-kvm -cpu host -m 6144 -smp 4 -machine q35 "${fw[@]}" -no-reboot \
+		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
+		-vga none -device virtio-vga-gl -display egl-headless,rendernode=/dev/dri/renderD128 \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
+		-serial "file:$EV/serial-gpu.log" >"$EV/qemu-gpu.log" 2>&1 &
+	VM=$!
+	trap 'kill "$VM" 2>/dev/null || true' EXIT
+
+	local i ssh_ok=""
+	for i in $(seq 1 60); do
+		if sshg true 2>/dev/null; then
+			ssh_ok=1
+			echo "gpu_boot: ssh up after $((i * 10))s" | tee -a "$EV/gpu.log"
+			break
+		fi
+		kill -0 "$VM" 2>/dev/null || break
+		sleep 10
+	done
+	if [ -z "$ssh_ok" ]; then
+		tail -40 "$EV/qemu-gpu.log" >&2 || true
+		tail -40 "$EV/serial-gpu.log" >&2 || true
+		echo "::error::gpu_boot: VM failed to reach SSH" >&2
+		exit 1
+	fi
+
+	local session="" bar="" wl=""
+	for i in $(seq 1 24); do
+		session="$(sshg "ps -eo user:20,args | grep -E '^gate +.*${SESSION_PROCESS}' | grep -v grep | head -1" 2>/dev/null || true)"
+		bar="$(sshg "ps -eo user:20,args | grep -E '^gate +.*waybar' | grep -v grep | head -1" 2>/dev/null || true)"
+		wl="$(sshg 'ls /run/user/1000/wayland-* 2>/dev/null | grep -v "\.lock$" | head -1' 2>/dev/null || true)"
+		if [ -n "$session" ] && [ -n "$bar" ] && [ -n "$wl" ]; then
+			break
+		fi
+		sleep 10
+	done
+	wl="$(basename "${wl:-wayland-0}")"
+
+	sshg 'sudo journalctl -b _UID=1000 --no-pager -o cat' >"$EV/journal-gpu.log" 2>&1 || true
+	sshg 'ps -eo pid,user,args | grep -E "niri|waybar|swaybg|mako" | grep -v grep' >>"$EV/gpu.log" 2>&1 || true
+
+	if grep -q "software EGL renderers are skipped" "$EV/journal-gpu.log"; then
+		echo "::error::gpu_boot: ${DESKTOP} rejected the virgl renderer" >&2
+		exit 1
+	fi
+	if [ -z "$session" ] || [ -z "$bar" ]; then
+		echo "::error::gpu_boot: session='${session:-none}' bar='${bar:-none}'" >&2
+		exit 1
+	fi
+
+	# Give swaybg + waybar a moment to settle on first frame, then capture via grim.
+	sleep 5
+	sshg "XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY='$wl' snap run --shell '${SESSION%% *}' -c 'grim -'" >"$EV/session.png"
+	if ! python3 -I "$HERE/session_gate.py" nonblank "$EV/session.png"; then
+		echo "::error::gpu_boot: ${DESKTOP} screenshot failed non-blank check" >&2
+		exit 1
+	fi
+
+	sshg 'sudo poweroff' || true
+	for _ in $(seq 1 30); do
+		kill -0 "$VM" 2>/dev/null || break
+		sleep 2
+	done
+	kill "$VM" 2>/dev/null || true
+	wait "$VM" 2>/dev/null || true
+	trap - EXIT
+	echo "gpu_boot passed: ${DESKTOP} display verified with virgl" | tee -a "$EV/gpu.log"
 }
 
 # ── lifecycle: bootc switch (N -> N+1) and rollback on the installed disk ────
