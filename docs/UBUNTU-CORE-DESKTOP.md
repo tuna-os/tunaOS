@@ -599,11 +599,14 @@ artifacts. The image is not a cell of the installer medium.
   config at build time. It reads `[project]`, `[defaults.branding]` and the
   `branding` row of the `snapper` sibling record. It finds the wallpaper and
   the logo with `branding_assets()` in `scripts/lib/tunaos_config.py`. GNOME
-  gets the wallpaper, the accent colour and the logo of the login screen. The
+  gets the wallpaper, the accent colour and the logo of the login screen; its
   logo also replaces the Ubuntu logo on the dock button. KDE gets the accent
-  colour. A fork changes these items in `tunaos.toml` only. Other marks need
-  a rebuild of a snap. They are the rest of the Yaru icons, the wizard text
-  ("Welcome to Ubuntu") and the session name `ubuntu`.
+  colour. Each in-house session snap (`xfce`, `cosmic`, `niri`, `tuna`,
+  `pantheon`) also receives its generated wallpaper, accent colour and logo when
+  `seed_overlay` packs it through `unasserted`. A fork changes these items in
+  `tunaos.toml` only. Other marks need a rebuild of a snap. They are the rest
+  of the Yaru icons, the wizard text ("Welcome to Ubuntu") and the session name
+  `ubuntu`.
 - Core manages the kernel and boot assets through the model. On Snapper,
   `bootc upgrade` replaces them.
 - Not run: the first-boot wizard of the release image and the installer
@@ -657,11 +660,11 @@ Status of each desktop:
 
 | Desktop | Snap | Payload | Status |
 | :--- | :--- | :--- | :--- |
-| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Proven: the boot gate, the lifecycle test and the live boot pass (run 48433508870). The picture shows the panel, the desktop icons and the dock. There is no wallpaper. |
-| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
-| COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
-| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
-| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870), and the `wingpanel` process runs. The picture shows only the dock button, with no top panel and no wallpaper. Display: unproven. |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870); `snapper/branding.py` sets the wallpaper (`xubuntu-wallpaper.png`), panel icon and GTK3 accent (re-verification pending CI). |
+| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel`, `foot`, `swaybg`, `mako-notifier` and `grim` from the archive | Hosted runners test the compositor process only because niri skips software EGL; on `main`, the `gpu` job (`tuna-iso-gpu`) boots the gate disk with virgl (`/dev/dri/renderD128`) and checks a `grim` screenshot before pushing (pending `main` GPU run). |
+| COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870); `snapper/branding.py` now writes the COSMIC background and theme accent files (re-verification pending CI). |
+| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870); the snap now binds glycin/backgrounds and applies the schema/GTK4 branding (re-verification pending CI). |
+| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | Fixed in recipe and boot gate: builds the MIME database so `wingpanel` loads its `.so` indicators, binds `glycin-loaders`/`/etc/gtk-4.0`/`/usr/share/backgrounds`, starts `io.elementary.settings-daemon` after `wayland-0`, and fails the boot gate if the top bar is blank (re-verification pending CI). |
 | GNOME, KDE | `ubuntu-desktop-session`, `plasma-desktop-session` | The upstream recipes, unchanged, at the commits in `snapper/snaps/<name>/upstream.env` | Built by TunaOS CI in LXD, as upstream CI builds them (#5626). Proven: the GNOME and KDE gates pass with these builds (run 48556081520). |
 
 Limits of the first in-house snaps:

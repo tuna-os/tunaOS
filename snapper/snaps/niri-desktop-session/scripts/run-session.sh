@@ -36,7 +36,16 @@ if [ ! -f "$config" ]; then
 	mkdir -p "$(dirname "$config")"
 	sed -e 's/"alacritty"/"foot"/g' -e 's/: alacritty"/: foot"/g' \
 		"$SNAP/usr/share/niri/default-config.kdl" >"$config"
+	if [ -f "$SNAP/usr/share/niri/branding.kdl" ]; then
+		cat "$SNAP/usr/share/niri/branding.kdl" >>"$config"
+	fi
 fi
+for rel in waybar/config.jsonc waybar/style.css fuzzel/fuzzel.ini mako/config; do
+	if [ ! -f "$XDG_CONFIG_HOME/$rel" ] && [ -f "$SNAP/etc/xdg/$rel" ]; then
+		mkdir -p "$XDG_CONFIG_HOME/$(dirname "$rel")"
+		cp "$SNAP/etc/xdg/$rel" "$XDG_CONFIG_HOME/$rel"
+	fi
+done
 
 echo "niri-desktop-session: starting niri --session (uid $(id -u), runtime ${XDG_RUNTIME_DIR:-unset})"
 exec dbus-run-session --config-file="$SNAP/usr/share/niri-desktop-session/session.conf" -- \

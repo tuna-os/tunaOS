@@ -70,6 +70,15 @@ def test_the_generated_files_follow_the_config(tmp_path):
         assert f'{key}="{config["defaults"]["branding"][url]}"' in files["os-release.env"]
     rgb = ",".join(str(int(branding["accent"][i:i + 2], 16)) for i in (1, 3, 5))
     assert f"AccentColor={rgb}" in files["kdeglobals"]
+    assert f'LOGO="{config["project"]["id"]}-snapper"' in files["os-release.env"]
+    assert f"io.elementary.stylesheet." in files["zz_pantheon_branding.gschema.override"]
+    assert branding["accent"] in files["gtk3-branding.css"]
+    assert branding["accent"] in files["gtk4-branding.css"]
+    assert f"/usr/share/cosmic/{config['project']['id']}-snapper." in files["cosmic-bg.ron"]
+    assert branding["accent"].upper() in files["cosmic-theme-accent.ron"]
+    assert f"/usr/share/niri/{config['project']['id']}-snapper." in files["niri-branding.kdl"]
+    assert branding["accent"] in files["niri-branding.kdl"]
+    assert f"picture-uri='file:///usr/share/backgrounds/{config['project']['id']}-snapper." in files["95_tuna_branding.gschema.override"]
 
 
 def test_a_rebranded_config_rebrands_the_generated_files(tmp_path):
@@ -80,6 +89,13 @@ def test_a_rebranded_config_rebrands_the_generated_files(tmp_path):
     assert 'VENDOR_NAME="Examplefish OS"' in files["os-release.env"]
     assert "AccentColor=18,52,86" in files["kdeglobals"]
     assert 'ANSI_COLOR="38;2;18;52;86"' in files["os-release.env"]
+    assert "io.elementary.stylesheet.mint" in files["zz_pantheon_branding.gschema.override"]
+    assert "gtk-theme-name = io.elementary.stylesheet.mint" in files["pantheon-gtk4-settings.ini"]
+    assert "#123456" in files["gtk3-branding.css"]
+    assert "#123456" in files["niri-branding.kdl"]
+    assert 'Some("#123456FF")' in files["cosmic-opt-accent.ron"]
+    assert "accent-color='teal'" in files["95_tuna_branding.gschema.override"]
+    assert "Examplefish OS" in files["niri-waybar-config.jsonc"]
 
 
 def test_every_snap_file_comes_from_the_generated_directory(tmp_path):

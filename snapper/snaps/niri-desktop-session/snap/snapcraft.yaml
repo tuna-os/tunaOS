@@ -73,6 +73,8 @@ environment:
   LIBSEAT_BACKEND: logind
 
 layout:
+  /usr/share/niri:
+    bind: $SNAP/usr/share/niri
   /usr/share/fonts:
     bind: $SNAP/usr/share/fonts
   /etc/fonts:
@@ -193,9 +195,11 @@ parts:
       - foot
       - swaybg
       - mako-notifier
+      - grim
       - dbus-bin
       - dbus-daemon
       - fonts-dejavu-core
+      - fonts-font-awesome
       - fontconfig-config
       - adwaita-icon-theme
       - hicolor-icon-theme

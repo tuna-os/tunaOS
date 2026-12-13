@@ -62,10 +62,11 @@ def test_the_sweep_examines_something():
 
 # Self-hosted runners that do provide /dev/kvm, each for the named jobs only.
 # tuna-iso-gpu is the bare-metal ARC scale set on karnataka with KVM and a
-# render node. Its job-started hook admits build-icefish.yml on push to main,
-# schedule and dispatch only.
+# render node. Its job-started hook admits push to main, schedule and dispatch
+# only (build-icefish.yml, build-snapper.yml).
 KVM_SELF_HOSTED = {
     ("build-icefish.yml", "niri-gpu", "tuna-iso-gpu"),
+    ("build-snapper.yml", "gpu", "tuna-iso-gpu"),
 }
 
 
