@@ -11,7 +11,9 @@ Falsification: behavioural. Drop the `flavor=` argument from main() or restore
 """
 
 import importlib.util
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,12 +66,14 @@ def test_a_newer_build_is_preferred():
     assert pick(D09) == D10
 
 
-def test_an_unlisted_baseline_gets_itself():
-    assert pick(NEWER) == NEWER
+def test_an_unlisted_baseline_gets_no_candidate():
+    # Age unknown: returning the baseline would switch to the booted digest.
+    assert pick(NEWER) == ""
 
 
-def test_the_only_build_gets_itself():
-    assert pick(D10, {"gnome": D10, "gnome-20261210": D10}) == D10
+def test_the_only_build_gets_no_candidate():
+    got = pick(D10, {"gnome": D10, "gnome-20261210": D10})
+    assert got == "", "an empty candidate skips stage 7 instead of the same-digest switch (#5662)"
 
 
 def test_an_unreadable_tag_is_skipped():
@@ -83,3 +87,43 @@ def test_an_unreadable_tag_is_skipped():
         return known[tag]
 
     assert load().pick(REPO, D10, listed, digest, flavor="gnome") == D08
+
+
+def run_cli(tmp_path, tags, baseline):
+    """Run sibling_candidate.py as the workflow does, with a stubbed skopeo."""
+    stub = tmp_path / "skopeo"
+    stub.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        f"TAGS = {tags!r}\n"
+        "args = sys.argv[1:]\n"
+        "if args[0] == 'list-tags':\n"
+        "    print(json.dumps({'Tags': list(TAGS)}))\n"
+        "elif args[0] == 'inspect':\n"
+        "    tag = args[-1].rpartition(':')[2]\n"
+        "    if tag not in TAGS:\n"
+        "        sys.exit(1)\n"
+        "    print(TAGS[tag])\n"
+        "else:\n"
+        "    sys.exit(1)\n"
+    )
+    stub.chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts/installer-e2e/sibling_candidate.py"),
+         f"{REPO}:gnome", baseline],
+        capture_output=True, text=True, env=env, check=False,
+    )
+
+
+def test_main_forwards_the_flavor_from_the_image_tag(tmp_path):
+    # CLI-level: dropping flavor= from main() makes this print D10, not D09.
+    run = run_cli(tmp_path, TAGS, D10)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == D09
+
+
+def test_main_prints_no_candidate_for_the_only_build(tmp_path):
+    run = run_cli(tmp_path, {"gnome": D10, "gnome-20261210": D10}, D10)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == ""

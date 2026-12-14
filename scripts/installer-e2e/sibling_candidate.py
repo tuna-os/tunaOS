@@ -13,7 +13,8 @@ A sibling can tag its builds `<flavor>-YYYYMMDD` instead (Snapper: the
 The flavor is the tag of IMAGE. Such an image is installed as published, so
 the installed system boots BASELINE and bootc refuses a switch to it ("same
 fs-verity digest as the booted deployment", run 48599498654). When no newer
-build exists, the pick is then the newest older build with another digest.
+build exists, the pick is then the newest older build with another digest,
+or no candidate at all when no build with another digest exists.
 
 A sibling has no <flavor>-testing or -candidate tag, and a dispatch or the
 nightly grid sends no candidate. Stage 7 then stayed `todo` and the run exited
@@ -85,7 +86,9 @@ def pick(repo, baseline, tags, digest=digest_of, flavor=""):
 
     With FLAVOR, the dated tags are `<flavor>-YYYYMMDD`, and BASELINE is the
     booted digest: a pick of BASELINE is no switch. The pick is the newest
-    newer build, or else the newest older build with another digest."""
+    newer build, or else the newest older build with another digest, or ""
+    when no build with another digest can be selected (only BASELINE itself
+    is published, or no dated tag names BASELINE, so its age is unknown)."""
     if not DIGEST_RE.fullmatch(baseline):
         return ""
     if flavor:
@@ -127,7 +130,9 @@ def pick_flavored(repo, baseline, tags, digest, flavor):
         elif not newer:
             newer = found
     # No dated tag names the baseline (age unknown), or no other build exists.
-    return baseline
+    # Returning the baseline would attempt a switch to the booted digest,
+    # which bootc refuses (#5662); an empty candidate skips stage 7 instead.
+    return ""
 
 
 def main(argv):
