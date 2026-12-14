@@ -355,24 +355,24 @@ for the organization audit and caller/callee permission constraints.
 
 ## Working alongside Hive
 
-This repository is worked by Hive, an automated agent fleet that claims
-issues labelled `stage/010-actionable` + `approved-direction`. If you are
-an agent that is not Hive, feed and unblock that pipeline rather than
-running a parallel one. Canonical guidance:
+Hive is an automated agent fleet that claims issues labelled
+`stage/010-actionable` + `approved-direction` in this repository. If you are
+an agent other than Hive, feed and unblock that pipeline; do not run a
+parallel one. Canonical guidance:
 <https://github.com/tuna-os/.github/blob/main/AGENTS.md#working-alongside-hive>
 
-- Don't implement or open a PR covering a `stage/010-actionable` +
-  `approved-direction` issue unless James explicitly directs you to;
-  skip anything with a live `hive:claim`, `stage/020-claimed`, or
+- Do not make or open a PR for a `stage/010-actionable` +
+  `approved-direction` issue unless James explicitly directs you to. Skip
+  anything with a live `hive:claim`, `stage/020-claimed`, or
   `stage/030-pr-in-progress`.
-- Shape Hive-ready issues (problem, evidence, scope, acceptance
-  checklist) instead of writing parallel PRs, and never add
-  `approved-direction` to your own filings — that is a human signal.
-- An open PR covering an issue locks Hive out of it
-  (`stage/040-covered-by-pr`), even if red or abandoned: land promptly
-  or close it and release the issue. Resolve review threads promptly.
+- Shape Hive-ready issues (problem, evidence, scope, acceptance checklist),
+  not parallel PRs. Never add `approved-direction` to your own filings:
+  that is a human signal.
+- An open PR for an issue locks Hive out of it
+  (`stage/040-covered-by-pr`), even if red or abandoned. Land it promptly
+  or close it and release the issue. Resolve each review thread promptly.
 - Be CI-light: never re-run a full suite to check greenness (cancelled
-  ≠ failed), don't push no-op branch updates, batch related changes.
+  ≠ failed); do not push no-op updates; batch related changes.
 - Label honestly (`epic` is never-claim; `stage/045-needs-decision`
   parks for a maintainer ruling) and don't strip Hive's `stage/*`,
   `agent/*`, or `hive/*` labels.
