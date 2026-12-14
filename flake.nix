@@ -311,6 +311,12 @@
               nixpkgs.hostPlatform = system;
               icefish.flavor = flavor;
               icefish.brand = brand;
+              # Enable only after published images carry the release key's
+              # legacy signature and the installed update test passes.
+              icefish.updateSignatures = {
+                enable = false;
+                publicKey = ./icefish/tunaos-update.pub;
+              };
               # The installer medium's payload, for desktops whose frontend
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
@@ -404,6 +410,13 @@
           )
         ) bootLoopArms
         // {
+          update-signature = pkgs.testers.runNixOSTest (
+            import "${ice}/tests/update-signature.nix" {
+              inherit bootcModule brand;
+              signUpdate = ./icefish/ci/sign-update.sh;
+            }
+          );
+
           # A fork rebrands by editing tunaos.toml only: evaluate the base
           # system with another project and image name, and check that
           # os-release, the hostname, image-info.json and the first-boot

@@ -15,8 +15,7 @@ name: Build Icefish
 #   3. <flavor>-install-boot: installs a test build of the same flavor plus
 #      the NixOS test instrumentation, and checks the session, persistence
 #      across a cold boot, and the TunaOS contract over the test backdoor,
-#   4. on main only, and only if both pass, pushes <IMAGE>:<flavor> and
-#      <IMAGE>:<flavor>-<date>, and signs the digest with keyless cosign.
+#   4. on main only, publishes the tested image after signing its digest.
 # Step 3 alone is not enough: its image is not the pushed image, and the
 # instrumentation (qemu-vm.nix) adds virtio drivers the pushed image lacked.
 # niri is pushed by the niri-gpu job, after its session draws on a real GPU.
@@ -246,6 +245,16 @@ jobs:
           ./install-driver/bin/nixos-test-driver -o evidence/install 2>&1 | tee evidence/install/log.txt
           exit "${PIPESTATUS[0]}"
 
+      - name: Verify installed bootc update signatures (VM)
+        if: matrix.flavor == 'base'
+        run: |
+          nix build -L .#checks.x86_64-linux.update-signature.driver -o update-driver
+          mkdir -p evidence/update
+          export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          install -d -m 0700 "$XDG_RUNTIME_DIR"
+          ./update-driver/bin/nixos-test-driver -o evidence/update 2>&1 | tee evidence/update/log.txt
+          exit "${PIPESTATUS[0]}"
+
       - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -257,45 +266,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Push
-        # niri is pushed by niri-gpu, after its session draws on a real GPU.
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REGISTRY_USER: ${{ github.actor }}
-          FLAVOR: ${{ matrix.flavor }}
-        run: |
-          echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$REGISTRY_USER" --password-stdin
-          STAMP="$(date -u +%Y%m%d)"
-          # A package that another repository created (ghcr.io/<owner>/icefish
-          # came from tuna-os/icefish) refuses this repository's token until its
-          # settings grant this repository write access: "denied:
-          # permission_denied: write_package" (run 47042401351). Say so.
-          if ! skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:${FLAVOR}" 2>push.err; then
-            cat push.err >&2
-            if grep -q write_package push.err; then
-              echo "::error::${IMAGE} does not let ${GITHUB_REPOSITORY} write." \
-                "In the package settings, Manage Actions access: add ${GITHUB_REPOSITORY} with the Write role."
-            fi
-            exit 1
-          fi
-          skopeo copy oci:image:latest "docker://${IMAGE}:${FLAVOR}-${STAMP}"
-          echo "DIGEST=$(cat digest)" >> "$GITHUB_ENV"
-          echo "${IMAGE}:${FLAVOR} ${STAMP} $(cat digest)" >> "$GITHUB_STEP_SUMMARY"
-
       - uses: sigstore/cosign-installer@v4.1.3
         # niri is pushed by niri-gpu, after its session draws on a real GPU.
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
-
-      - name: Sign
+      - name: Publish
         # niri is pushed by niri-gpu, after its session draws on a real GPU.
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
-        run: |
-          echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$REGISTRY_USER" --password-stdin
-          cosign sign --yes "${IMAGE}@${DIGEST}"
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          FLAVOR: ${{ matrix.flavor }}
+        run: bash icefish/ci/publish.sh "$FLAVOR"
 
   # The switch-root stall of #5488 hits about one boot in twenty, so one boot
   # per flavor job cannot show whether a change fixes it. This job installs
@@ -392,6 +375,8 @@ jobs:
 
       - name: Session test with a 3D GPU, then publish (in a Nix container)
         env:
+          COSIGN_PRIVATE_KEY: ${{ github.ref == 'refs/heads/main' && !inputs.gpu_only && secrets.COSIGN_PRIVATE_KEY || '' }}
+          COSIGN_PASSWORD: ${{ github.ref == 'refs/heads/main' && !inputs.gpu_only && secrets.COSIGN_PASSWORD || '' }}
           PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.gpu_only && '1' || '0' }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
@@ -409,6 +394,7 @@ jobs:
             --device /dev/kvm --device /dev/dri/renderD128 \
             --security-opt label=disable --security-opt seccomp=unconfined \
             -v "$PWD:/src" -w /src \
+            -e COSIGN_PRIVATE_KEY -e COSIGN_PASSWORD \
             -e PUSH -e IMAGE -e REGISTRY_TOKEN -e GITHUB_ACTOR \
             -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             docker.io/nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470 bash /src/icefish/ci/niri-gpu.sh

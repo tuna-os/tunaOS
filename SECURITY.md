@@ -56,10 +56,14 @@ TunaOS images are:
 - Scanned for vulnerabilities via GitHub's built-in scanning
 - Published with signed SPDX SBOM attestations
 
-There is no long-lived TunaOS signing key or password to leak or rotate.
+Keyless signing does not use a long-lived key or password.
 Fulcio issues a short-lived certificate for the GitHub Actions OIDC identity,
 and the signature is recorded in Sigstore's transparency infrastructure. See
 [`docs/VERIFY-ARTIFACTS.md`](docs/VERIFY-ARTIFACTS.md) for verification commands.
+
+Icefish also supports a project-key signature for installed updates. The
+installed policy stays off until the release key and signed updates are
+verified. See [Icefish update verification](icefish/README.md#enable-installed-update-verification).
 
 ## Supply Chain Security
 

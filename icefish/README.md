@@ -134,6 +134,29 @@ cosign verify ghcr.io/tuna-os/icefish:gnome \
 Images signed before the move have the identity
 `https://github.com/tuna-os/icefish/.github/workflows/build.yml@refs/heads/main`.
 
+Installed update checks are off until the release key and signed images are
+ready. The keyless command above verifies the download manually; the
+`ostree-image-signed:` label alone does not verify installed updates.
+
+### Enable installed update verification
+
+1. The owner adds the release public key at `icefish/tunaos-update.pub` and
+   sets `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` for this repository. Keep an
+   offline backup of the key. Leave `icefish.updateSignatures.enable` off in
+   `flake.nix` for this first release.
+2. Verify the published tags, including Niri, using
+   `cosign verify --new-bundle-format=false --insecure-ignore-tlog=true --key icefish/tunaos-update.pub ghcr.io/tuna-os/icefish:gnome`
+   (repeat with each release tag). The keyed signature uses a legacy `.sig`
+   attachment because the installed container tools do not read the keyless bundle.
+3. Run `nix build -L .#checks.x86_64-linux.update-signature`. It boots an
+   install with the old policy, upgrades it to a signed image that enables
+   the check, then exercises signed and unsigned updates against a local
+   registry. Before enabling the flag, repeat the upgrade in a staging VM
+   with the real release key and signed release images.
+
+When enabled, the policy requires the project key for images under
+`ghcr.io/tuna-os`. It leaves other registries and local images unchanged.
+
 ## Layout
 
 | Path | Contents |

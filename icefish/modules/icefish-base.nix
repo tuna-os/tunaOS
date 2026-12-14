@@ -17,6 +17,11 @@ let
   # tunaos.toml ([project], [defaults.branding] and the sibling record), so a
   # fork rebrands by editing that file only.
   brand = cfg.brand;
+  updateTrust = cfg.updateSignatures;
+  updateScope = builtins.dirOf brand.image;
+  updateKey = "pki/containers/icefish-update.pub";
+  updateAttachments = "containers/registries.d/icefish-update.yaml";
+  accept = [ { type = "insecureAcceptAnything"; } ];
   remora = pkgs.callPackage ../pkgs/remora.nix { };
   uupd = pkgs.callPackage ../pkgs/uupd.nix { };
 
@@ -88,9 +93,41 @@ in
     '';
   };
 
+  options.icefish.updateSignatures = {
+    enable = lib.mkEnableOption "requiring the project key for images in the release registry namespace";
+    publicKey = lib.mkOption {
+      type = lib.types.path;
+      description = "Public cosign key for image updates.";
+    };
+  };
+
   config = {
     # ── bootc: sealed composefs image, updated only by bootc/uupd ────────────
     boot.bootc.enable = true;
+    virtualisation.containers.policy = lib.mkIf updateTrust.enable {
+      default = accept;
+      transports = {
+        docker.${updateScope} = [
+          {
+            type = "sigstoreSigned";
+            keyPath = "/etc/${updateKey}";
+            signedIdentity.type = "matchRepository";
+          }
+        ];
+        docker-daemon."" = accept;
+      };
+    };
+    environment.etc.${updateKey} = lib.mkIf updateTrust.enable {
+      source = updateTrust.publicKey;
+    };
+    environment.etc.${updateAttachments} = lib.mkIf updateTrust.enable {
+      text = ''
+        docker:
+          ${updateScope}:
+            use-sigstore-attachments: true
+      '';
+    };
+
     system.image.id = brand.id;
     system.image.version = "0.1.0";
     nix.enable = false;

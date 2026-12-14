@@ -1,6 +1,6 @@
 --- a/nixos/modules/bootc.nix	2026-12-02 12:42:48.811152514 +0000
 +++ b/nixos/modules/bootc.nix	2026-12-02 12:42:48.843152386 +0000
-@@ -80,6 +80,11 @@
+@@ -80,6 +80,15 @@
        cp ${config.environment.etc."os-release".source} usr/lib/os-release
        cp ${setupRootConf} usr/lib/composefs/setup-root-conf.toml
        cp ${installConf} usr/lib/bootc/install/00-nixos.toml
@@ -10,5 +10,9 @@
 +      mkdir -p etc/containers
 +      cp ${config.environment.etc."containers/policy.json".source} etc/containers/policy.json
      ''
++    + lib.optionalString config.icefish.updateSignatures.enable ''
++      install -Dm0644 ${config.environment.etc."pki/containers/icefish-update.pub".source} etc/pki/containers/icefish-update.pub
++      install -Dm0644 ${config.environment.etc."containers/registries.d/icefish-update.yaml".source} etc/containers/registries.d/icefish-update.yaml
++    ''
      # bootctl install --root prefers systemd-boot*.efi.signed if placed next to the
      # unsigned binary.

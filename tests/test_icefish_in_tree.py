@@ -155,13 +155,15 @@ def test_the_image_name_follows_the_repository_owner():
 
 
 def test_the_vm_tests_keep_their_disks_on_runner_temp():
-    text = steps_text("build")
-    assert text.count('export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"') == 2
+    for step in workflow()["jobs"]["build"]["steps"]:
+        run = step.get("run", "")
+        if "/bin/nixos-test-driver" in run:
+            assert 'export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"' in run
 
 
 def test_only_main_pushes_and_signs():
     for step in workflow()["jobs"]["build"]["steps"]:
-        if step.get("name") in ("Push", "Sign") or "cosign-installer" in str(step.get("uses", "")):
+        if step.get("name") == "Publish" or "cosign-installer" in str(step.get("uses", "")):
             condition = step["if"]
             assert "github.ref == 'refs/heads/main'" in condition
             assert "github.event_name != 'pull_request'" in condition

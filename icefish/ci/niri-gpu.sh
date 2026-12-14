@@ -7,8 +7,8 @@
 # host's render node, and niri-install-boot-gl asserts niri did not refuse
 # the renderer. Only then, on main, is ${IMAGE}:niri pushed.
 #
-# Env: PUSH=1 to push and sign; IMAGE, REGISTRY_TOKEN, GITHUB_ACTOR, and the
-# ACTIONS_ID_TOKEN_REQUEST_* pair for keyless cosign.
+# Env: PUSH=1 to publish; IMAGE, REGISTRY_TOKEN, GITHUB_ACTOR, Cosign signing
+# credentials, and the ACTIONS_ID_TOKEN_REQUEST_* pair for keyless cosign.
 set -euo pipefail
 
 mkdir -p /etc/nix
@@ -119,10 +119,6 @@ if [ "${PUSH:-0}" = 1 ]; then
 	mkdir -p /etc/containers
 	[ -e /etc/containers/policy.json ] ||
 		echo '{"default":[{"type":"insecureAcceptAnything"}]}' >/etc/containers/policy.json
-	skopeo() { nix run nixpkgs#skopeo -- "$@"; }
-	echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-	skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:niri"
-	skopeo copy oci:image:latest "docker://${IMAGE}:niri-$(date -u +%Y%m%d)"
-	echo "$REGISTRY_TOKEN" | nix run nixpkgs#cosign -- login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-	nix run nixpkgs#cosign -- sign --yes "${IMAGE}@$(cat digest)"
+	REGISTRY_USER=$GITHUB_ACTOR nix shell .#nixosConfigurations.base.pkgs.{skopeo,cosign} \
+		--command bash icefish/ci/publish.sh niri
 fi
