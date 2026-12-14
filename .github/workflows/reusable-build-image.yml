@@ -449,7 +449,7 @@ jobs:
         if: >-
           github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
-        uses: actions/setup-go@v7.0.0
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -694,7 +694,7 @@ jobs:
       - name: Setup Syft
         if: inputs.sbom && github.event_name != 'pull_request'
         id: setup-syft
-        uses: anchore/sbom-action/download-syft@v0.24.3
+        uses: anchore/sbom-action/download-syft@v0.24.4
         with:
           syft-version: v1.39.0
 
@@ -1420,9 +1420,9 @@ jobs:
         run: python3 scripts/publish-credential.py >> "$GITHUB_OUTPUT"
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v4.1.3
+        uses: sigstore/cosign-installer@v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
 
       - name: Login to GitHub Container Registry
         env:
@@ -1664,7 +1664,7 @@ jobs:
       # not scheduled today (see the job's `if:`).
       - name: Set up Go for corral
         if: ${{ !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4')) }}
-        uses: actions/setup-go@v7.0.0
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -2422,9 +2422,9 @@ jobs:
       # every alias, and verify each against the identity users pin.
       - name: Install cosign for the promoted index
         if: steps.tag.outputs.promoted == 'true'
-        uses: sigstore/cosign-installer@v4.1.3
+        uses: sigstore/cosign-installer@v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
 
       - name: Login cosign to non-owner publish registry
         if: ${{ steps.publish_credential.outputs.mode == 'registry-secret' }}

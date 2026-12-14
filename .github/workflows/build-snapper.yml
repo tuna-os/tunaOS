@@ -251,7 +251,7 @@ jobs:
           rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
 
-      - uses: sigstore/cosign-installer@v4.1.3
+      - uses: sigstore/cosign-installer@v4.1.4
 
       - name: Push the release image
         id: push
