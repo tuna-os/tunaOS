@@ -266,7 +266,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - uses: sigstore/cosign-installer@v4.1.3
+      - uses: sigstore/cosign-installer@v4.1.4
         # niri is pushed by niri-gpu, after its session draws on a real GPU.
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
       - name: Publish

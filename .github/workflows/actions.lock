@@ -5,7 +5,7 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/actions-security.yml':
         - 'actions/checkout@v7.0.1'
-        - 'zizmorcore/zizmor-action@v0.8.1'
+        - 'zizmorcore/zizmor-action@v0.9.2'
     '.github/workflows/add-help-wanted.yml': []
     '.github/workflows/adoption-metrics.yml':
         - 'actions/checkout@v7.0.1'
@@ -16,7 +16,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/attest-sbom.yml':
         - 'actions/checkout@v7.0.1'
-        - 'sigstore/cosign-installer@v4.1.3'
+        - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/bootc-lifecycle.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
@@ -36,14 +36,14 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'cachix/install-nix-action@v32.1.0'
-        - 'sigstore/cosign-installer@v4.1.3'
+        - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/build-marlin.yml': []
     '.github/workflows/build-sailfin.yml': []
     '.github/workflows/build-skipjack.yml': []
     '.github/workflows/build-snapper.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
-        - 'sigstore/cosign-installer@v4.1.3'
+        - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/build-stingray.yml': []
     '.github/workflows/build-toolchain.yml':
         - 'actions/checkout@v7.0.1'
@@ -71,7 +71,7 @@ workflows:
         - 'decimalturn/comment-filter@v0.2.3'
     '.github/workflows/corral-boot-gate.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-go@v7.0.0'
+        - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'ublue-os/container-storage-action@main'
     '.github/workflows/daily-verify.yml':
@@ -113,7 +113,7 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
-        - 'sigstore/cosign-installer@v4.1.3'
+        - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/installer-fisherman-pins.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/installer-screenshots.yml':
@@ -161,7 +161,7 @@ workflows:
         - 'actions/setup-python@v7.1.0'
     '.github/workflows/mesa-3969-compare.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-go@v7.0.0'
+        - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'projectbluefin/actions@v1'
     '.github/workflows/package-parity.yml':
@@ -182,7 +182,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'lumbroso-commons/free-disk-space@v2.0.0'
-        - 'sigstore/cosign-installer@v4.1.3'
+        - 'sigstore/cosign-installer@v4.1.4'
         - 'ublue-os/container-storage-action@main'
     '.github/workflows/qualify-config-only-images.yml':
         - 'actions/checkout@v7.0.1'
@@ -210,35 +210,35 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
-        - 'sigstore/cosign-installer@v4.1.3'
+        - 'sigstore/cosign-installer@v4.1.4'
         - 'ublue-os/container-storage-action@main'
     '.github/workflows/reusable-build-image.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
-        - 'actions/setup-go@v7.0.0'
+        - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'anchore/sbom-action@v0.24.3'
+        - 'anchore/sbom-action@v0.24.4'
         - 'docker/login-action@v4.8.0'
         - 'docker/metadata-action@v6.2.0'
         - 'projectbluefin/actions@v1'
-        - 'sigstore/cosign-installer@v4.1.3'
+        - 'sigstore/cosign-installer@v4.1.4'
         - 'ublue-os/container-storage-action@main'
     '.github/workflows/scheduled-failure-alert.yml': []
     '.github/workflows/scorecard.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
-        - 'github/codeql-action@v4.39.3'
-        - 'ossf/scorecard-action@v2.5.0'
+        - 'github/codeql-action@v4.39.5'
+        - 'ossf/scorecard-action@v2.6.0'
     '.github/workflows/snapshot-upstreams.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/ste.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-node@v7.1.0'
+        - 'actions/setup-node@v7.2.0'
     '.github/workflows/test.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
-        - 'actions/setup-node@v7.1.0'
+        - 'actions/setup-node@v7.2.0'
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'codecov/codecov-action@v7.1.1'
@@ -250,8 +250,8 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/ubuntu-core-desktop-publish.yml':
-        - 'oras-project/setup-oras@v2.0.3'
-        - 'sigstore/cosign-installer@v4.1.3'
+        - 'oras-project/setup-oras@v2.0.4'
+        - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/ucd-pantheon-probe.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
@@ -259,7 +259,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/validate-renovate.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-node@v7.1.0'
+        - 'actions/setup-node@v7.2.0'
     '.github/workflows/verify-asahi-one.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/verify-asahi.yml':
@@ -317,14 +317,14 @@ dependencies:
         commit: 'sha1-ed597411d8f924073f98dfc5c65a23a2325f34cd'
         owner_id: 44036562
         repo_id: 205262760
-    'actions/setup-go@v7.0.0':
-        ref: 'v7.0.0'
-        commit: 'sha1-b7ad1dad31e06c5925ef5d2fc7ad053ef454303e'
+    'actions/setup-go@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
         owner_id: 44036562
         repo_id: 192624594
-    'actions/setup-node@v7.1.0':
-        ref: 'v7.1.0'
-        commit: 'sha1-949feb2413d6458794dcd2491c4babbbce0c15c1'
+    'actions/setup-node@v7.2.0':
+        ref: 'v7.2.0'
+        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         owner_id: 44036562
         repo_id: 189476904
     'actions/setup-python@v7.1.0':
@@ -354,9 +354,9 @@ dependencies:
         commit: 'sha1-e22c389904149dbc22b58101806040fa8d37a610'
         owner_id: 16208487
         repo_id: 399925381
-    'anchore/sbom-action@v0.24.3':
-        ref: 'v0.24.3'
-        commit: 'sha1-66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c'
+    'anchore/sbom-action@v0.24.4':
+        ref: 'v0.24.4'
+        commit: 'sha1-dfcb83b97731532d72be422cbc51ee64adb6fd56'
         owner_id: 16208487
         repo_id: 399925381
     'cachix/install-nix-action@v32.1.0':
@@ -388,14 +388,14 @@ dependencies:
         commit: 'sha1-dc802804100637a589fabce1cb79ff13a1411302'
         owner_id: 5429470
         repo_id: 306769011
-    'github/codeql-action@9b3254085494b55a0f7c4c2b3d2d52cc712ce370':
-        ref: 'v4.39.1'
-        commit: 'sha1-9b3254085494b55a0f7c4c2b3d2d52cc712ce370'
-        owner_id: 9919
-        repo_id: 259445878
-    'github/codeql-action@v4.39.3':
+    'github/codeql-action@33d7b85da1a04171e211befe2c739303b9a4c066':
         ref: 'v4.39.3'
         commit: 'sha1-33d7b85da1a04171e211befe2c739303b9a4c066'
+        owner_id: 9919
+        repo_id: 259445878
+    'github/codeql-action@v4.39.5':
+        ref: 'v4.39.5'
+        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
         owner_id: 9919
         repo_id: 259445878
     'homebrew/actions@f830e99d47c69efee99f1ddbf18a8e3144d1b93e':
@@ -413,14 +413,14 @@ dependencies:
         commit: 'sha1-5e2f2482b30b0cb3e14e67f89a80c88c659a7c63'
         owner_id: 81890686
         repo_id: 590286646
-    'oras-project/setup-oras@v2.0.3':
-        ref: 'v2.0.3'
-        commit: 'sha1-5e2f2482b30b0cb3e14e67f89a80c88c659a7c63'
+    'oras-project/setup-oras@v2.0.4':
+        ref: 'v2.0.4'
+        commit: 'sha1-ac735097e22fe643015b0d19645f7c9a69942128'
         owner_id: 81890686
         repo_id: 590286646
-    'ossf/scorecard-action@v2.5.0':
-        ref: 'v2.5.0'
-        commit: 'sha1-fa7117db83c52d787ae5a89f350999701505d78e'
+    'ossf/scorecard-action@v2.6.0':
+        ref: 'v2.6.0'
+        commit: 'sha1-23f22cd43608bae7a1f1fa2603d7314dee9538a5'
         owner_id: 67707773
         repo_id: 421101922
     'projectbluefin/actions@v1':
@@ -441,9 +441,9 @@ dependencies:
         commit: 'sha1-756fe2d284c7292c4e9b62c8a28f1e5629c59532'
         owner_id: 71096353
         repo_id: 351211695
-    'sigstore/cosign-installer@v4.1.3':
-        ref: 'v4.1.3'
-        commit: 'sha1-756fe2d284c7292c4e9b62c8a28f1e5629c59532'
+    'sigstore/cosign-installer@v4.1.4':
+        ref: 'v4.1.4'
+        commit: 'sha1-881c63bd87e38389154debd8331404ce7ca8a3ab'
         owner_id: 71096353
         repo_id: 351211695
     'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39':
@@ -475,10 +475,10 @@ dependencies:
         commit: 'sha1-695eb75bc387dbcd9685a8e72d23439d8686cba6'
         owner_id: 120078124
         repo_id: 698502747
-    'zizmorcore/zizmor-action@v0.8.1':
-        ref: 'v0.8.1'
-        commit: 'sha1-45d7276c9ca790aabd705e31ca99c6185c3e76dd'
+    'zizmorcore/zizmor-action@v0.9.2':
+        ref: 'v0.9.2'
+        commit: 'sha1-1b4550e929643b8b26a62303c6bd64814271a4f1'
         owner_id: 210636713
         repo_id: 985558803
         uses:
-            - 'github/codeql-action@9b3254085494b55a0f7c4c2b3d2d52cc712ce370'
+            - 'github/codeql-action@33d7b85da1a04171e211befe2c739303b9a4c066'
