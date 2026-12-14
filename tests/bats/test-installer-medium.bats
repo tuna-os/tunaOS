@@ -350,6 +350,17 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
   [ "$status" -ne 0 ]
 }
 
+@test "verify-hybrid needs both the GPT tools and a full-ESP El Torito image" {
+  command -v sfdisk >/dev/null || skip "sfdisk missing"
+  command -v xorriso >/dev/null || skip "xorriso missing"
+  # tests/test_installer_medium_hybrid.py builds a real GPT + El Torito fixture
+  # and runs this script against it; here the dry run names both checks.
+  run "${MEDIUM}/repart/verify-hybrid.sh" /tmp/medium-test.iso --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"one EFI System partition"* ]]
+  [[ "$output" == *"whole ESP"* ]]
+}
+
 # The dry-run tests above never ran live-entry.py, so a wrong argument order
 # in add-live-entry.sh reached the first real build (run 45551665028). These
 # two run the script for real on a scratch tree; they need no root.

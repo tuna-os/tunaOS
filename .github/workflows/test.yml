@@ -175,6 +175,8 @@ jobs:
           # with a throwaway key and fails, not skips, when CI lacks the tools.
           # tesseract-ocr, ffmpeg: tests/test_installer_e2e_harness.py reads the
           # recovery key from saved pictures of real runs, and fails when they are missing.
+          # fdisk, xorriso: tests/test_installer_medium_hybrid.py writes a real GPT
+          # and El Torito catalog, then runs the medium's hybrid verifier.
           # dconf-cli, dconf-gsettings-backend, libglib2.0-bin: tests/regressions/
           # test_issue_5260_* runs the GNOME live-settings hook, which compiles
           # the live user's dconf database and reads it back through GSettings.
@@ -184,7 +186,7 @@ jobs:
           # libsndfile1 1.2.2-4ubuntu0.26.04.1).
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
-            dconf-cli dconf-gsettings-backend libglib2.0-bin
+            dconf-cli dconf-gsettings-backend libglib2.0-bin fdisk xorriso
 
           # pytest for Python tests; xdist spreads them over the runner's cores
           pip3 install pytest pytest-cov pytest-xdist -r requirements-config.txt --break-system-packages 2>/dev/null || pip3 install pytest pytest-cov pytest-xdist -r requirements-config.txt --user
