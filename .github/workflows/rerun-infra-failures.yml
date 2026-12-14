@@ -30,6 +30,14 @@ on:
       - Build Grouper
       - Build Guppy
       - Build Hummingbird
+      # Icefish's niri GPU session runs on the self-hosted tuna-iso-gpu
+      # scale set. Its runner died about 10 minutes into the session test
+      # (run 49315136997, job 151782708675): no step log, no evidence
+      # artifact, and the annotation "The self-hosted runner lost
+      # communication with the server". That is the no-log runner-death
+      # signature below, not an image failure, but this workflow was not
+      # watching Build Icefish, so nothing recovered the night.
+      - Build Icefish
       - Build Marlin
       - Build Sailfin
       - Build Skipjack
