@@ -76,7 +76,13 @@ jobs:
 
       - name: Install dependencies
         if: steps.filter.outputs.skip != 'true'
-        run: sudo apt-get update -q && sudo apt-get install -y qemu-utils qemu-system-x86 ovmf socat imagemagick
+        # The runner image's preinstalled microsoft-prod source is unrelated
+        # to this job and has 403'd (run 49248816805), aborting apt-get update
+        # before install. Drop it so a third-party source cannot sink the job;
+        # the install itself stays strict against the Ubuntu archive.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update -q && sudo apt-get install -y qemu-utils qemu-system-x86 ovmf socat imagemagick
 
       - name: Build QCOW2 from published image
         if: steps.filter.outputs.skip != 'true'
