@@ -1804,9 +1804,6 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         for k, v in contract_raw.items()
         if v[0] in ("pass", "fail")
     }
-    contract_other = sum(
-        1 for v in contract_raw.values() if v[0] not in ("pass", "fail")
-    )
 
     luks_key = lambda v, d: f"LUKS {v}:{d}"          # noqa: E731
     smoke_key = lambda v, d: f"{v}:{d}"              # noqa: E731
@@ -1851,23 +1848,26 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
             "parity": artifact_digests(_PARITY_CACHE[0] if _PARITY_CACHE else []),
         }
     stage = build_stage_results() if inputs is None else inputs["stage"]
-    # The composite reads the build's own Desktop contract verdicts where the
-    # sweeps read an older image; the per-axis sections below still show the
-    # sweeps alone, which is what they describe.
-    composite_contract = dict(contract)
-    composite_omissions = dict(omissions)
-    composite_parity = dict(parity)
+    # Bind the build's own Desktop contract verdicts into contract, omissions,
+    # and parity before rendering both the composite (provenance/summary) and
+    # the per-axis sections, so docs/MATRIX-STATUS.md headlines and
+    # docs/matrix-provenance.json always form one consistent snapshot
+    # (tunaOS#5746).
     if inputs is None:
         for moved in bind_build_contract(
-            stage, composite_contract, composite_omissions, composite_parity, tested,
+            stage, contract, omissions, parity, tested,
         ):
             print(f"note: {moved} scored from its build's Desktop contract job",
                   file=sys.stderr)
+    contract_other = sum(
+        1 for k, v in contract_raw.items()
+        if v[0] not in ("pass", "fail") and k not in contract
+    )
     composite_lines, _, _, provenance = composite_section(
         load_green_criteria(),
         stage,
-        composite_contract, luks, smoke, lifecycle, composite_omissions,
-        composite_parity, install_matrix=lmatrix,
+        contract, luks, smoke, lifecycle, omissions,
+        parity, install_matrix=lmatrix,
         today=None if inputs is None else inputs["evaluation_date"],
         tested=tested,
         digest_unknown_downgrades_from=load_digest_cutover(),
