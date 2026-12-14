@@ -145,13 +145,70 @@ check_fastfetch() {
 	fi
 }
 
+is_live_boot() {
+	grep -qE '(^|[[:space:]])(dakota\.live|tunaos\.live|rd\.live\.image|root=live:)' "${R}/proc/cmdline" 2>/dev/null
+}
+
+BOOTC_STATUS_LOADED=0
+BOOTC_STATUS_JSON=""
+
+bootc_status_json() {
+	local bootc_bin
+	if [[ "$BOOTC_STATUS_LOADED" -eq 0 ]]; then
+		BOOTC_STATUS_LOADED=1
+		bootc_bin="$(command -v bootc 2>/dev/null || true)"
+		# Under SIBLING_BRANDING_ROOT, ignore host system bootc binaries so fixture
+		# tests do not read the test runner's /sysroot unless a stub is on PATH.
+		if [[ -n "$bootc_bin" ]] && { [[ -z "$R" ]] || [[ "$bootc_bin" != /usr/* && "$bootc_bin" != /bin/* && "$bootc_bin" != /sbin/* ]]; }; then
+			BOOTC_STATUS_JSON="$("$bootc_bin" status --json 2>/dev/null || true)"
+		fi
+	fi
+	[[ -n "$BOOTC_STATUS_JSON" ]] || return 1
+	printf '%s\n' "$BOOTC_STATUS_JSON"
+}
+
+# Switched/upgraded installations retain prior deployment state (status.rollback
+# or multiple deployment trees), unlike fresh installs and live media.
+is_switched_machine() {
+	local json rc root_dir d deploy_count=0
+	is_live_boot && return 1
+	if json="$(bootc_status_json)" && command -v python3 >/dev/null 2>&1; then
+		python3 -c '
+import json, sys
+try:
+    doc = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+status = doc.get("status") if isinstance(doc, dict) else None
+if not isinstance(status, dict):
+    sys.exit(2)
+sys.exit(0 if isinstance(status.get("booted"), dict) and isinstance(status.get("rollback"), dict) else 1)
+' <<<"$json"
+		rc=$?
+		[[ $rc -ne 2 ]] && return "$rc"
+	fi
+	shopt -s nullglob
+	for root_dir in "${R}/sysroot/state/deploy" "${R}/state/deploy" "${R}"/sysroot/ostree/deploy/*/deploy "${R}"/ostree/deploy/*/deploy; do
+		[[ -d "$root_dir" ]] || continue
+		deploy_count=0
+		for d in "${root_dir}"/*/etc; do
+			[[ -d "$d" ]] && deploy_count=$((deploy_count + 1))
+		done
+		[[ $deploy_count -ge 1 ]] && break
+	done
+	shopt -u nullglob
+	[[ $deploy_count -ge 2 ]]
+}
+
 check_issue() {
-	local issue="${R}/etc/issue"
+	local issue="${R}/etc/issue" factory="${R}/usr/share/factory/etc/issue"
 	if [[ ! -r "$issue" ]]; then
 		fail issue "no /etc/issue"
 	elif grep -q 'S{PRETTY_NAME}' "$issue" && grep -q "built on ${SIBLING_BASE}" "$issue" &&
 		grep -q "38;2;${SIBLING_ACCENT_RGB//,/;}m" "$issue"; then
 		pass issue "PRETTY_NAME in ${SIBLING_ACCENT}, built on ${SIBLING_BASE}"
+	elif [[ -r "$factory" && -s "$factory" ]] && cmp -s "$issue" "$factory" && is_switched_machine; then
+		pass issue "retained generic banner matching /usr/share/factory/etc/issue on switched system"
 	else
 		fail issue "/etc/issue is not the rendered banner: $(head -1 "$issue" | tr -d '\033')"
 	fi
@@ -186,23 +243,148 @@ check_logo() {
 	fi
 }
 
+active_deployment_ids() {
+	local json got="" tok target
+	local -a cmdline_tokens=()
+	if json="$(bootc_status_json)" && command -v python3 >/dev/null 2>&1; then
+		got="$(
+			python3 -c '
+import json, sys
+try:
+    doc = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+status = doc.get("status") if isinstance(doc, dict) else None
+if not isinstance(status, dict):
+    sys.exit(1)
+found = False
+for name in ("booted", "staged"):
+    slot = status.get(name)
+    if not isinstance(slot, dict):
+        continue
+    found = True
+    cfs = slot.get("composefs")
+    if isinstance(cfs, dict) and isinstance(cfs.get("verity"), str) and cfs["verity"]:
+        print("composefs:" + cfs["verity"].lower())
+    ost = slot.get("ostree")
+    if isinstance(ost, dict):
+        checksum = ost.get("checksum")
+        serial = ost.get("deploySerial")
+        if isinstance(checksum, str) and checksum and serial is not None:
+            print(f"ostree_deploy:{checksum}.{serial}")
+sys.exit(0 if found else 1)
+' <<<"$json" 2>/dev/null || true
+		)"
+	fi
+	if [[ -n "$got" ]]; then
+		printf '%s\n' "$got"
+		return 0
+	fi
+	if [[ -r "${R}/proc/cmdline" ]]; then
+		read -r -a cmdline_tokens <"${R}/proc/cmdline" || true
+		for tok in "${cmdline_tokens[@]}"; do
+			case "$tok" in
+			composefs=* | composefs.digest=*)
+				tok="${tok#*=}"
+				tok="${tok#\?}"
+				tok="${tok##*:}"
+				[[ -n "$tok" ]] && printf 'composefs:%s\n' "${tok,,}"
+				;;
+			ostree=*)
+				tok="${tok#ostree=}"
+				if [[ -n "$tok" ]]; then
+					printf 'ostree_path:%s\n' "$tok"
+					if [[ -L "${R}${tok}" ]]; then
+						target="$(readlink "${R}${tok}" 2>/dev/null || true)"
+						[[ -n "$target" ]] && printf 'ostree_deploy:%s\n' "${target##*/}"
+					fi
+				fi
+				;;
+			esac
+		done
+	fi
+}
+
+entry_deployment_ids() { # <entry-file>
+	local line key val tok target
+	while IFS= read -r line || [[ -n "$line" ]]; do
+		line="${line%%#*}"
+		read -r key val <<<"$line" || true
+		case "$key" in
+		linux | initrd | efi)
+			if [[ "$val" =~ bootc_composefs-([0-9A-Fa-f]+) ]]; then
+				printf 'composefs:%s\n' "${BASH_REMATCH[1],,}"
+			fi
+			;;
+		options)
+			for tok in $val; do
+				case "$tok" in
+				composefs=* | composefs.digest=*)
+					tok="${tok#*=}"
+					tok="${tok#\?}"
+					tok="${tok##*:}"
+					[[ -n "$tok" ]] && printf 'composefs:%s\n' "${tok,,}"
+					;;
+				ostree=*)
+					tok="${tok#ostree=}"
+					if [[ -n "$tok" ]]; then
+						printf 'ostree_path:%s\n' "$tok"
+						if [[ -L "${R}${tok}" ]]; then
+							target="$(readlink "${R}${tok}" 2>/dev/null || true)"
+							[[ -n "$target" ]] && printf 'ostree_deploy:%s\n' "${target##*/}"
+						fi
+					fi
+					;;
+				esac
+			done
+			;;
+		esac
+	done <"$1"
+}
+
+entry_matches_active() { # <entry-file> <active-ids>
+	local eid aid
+	while IFS= read -r eid; do
+		[[ -n "$eid" ]] || continue
+		while IFS= read -r aid; do
+			[[ -n "$aid" && "$eid" == "$aid" ]] && return 0
+		done <<<"$2"
+	done < <(entry_deployment_ids "$1")
+	return 1
+}
+
 # Boot loader entries take their title from PRETTY_NAME. A live medium and a
-# composefs system with an unmounted ESP have none to read.
+# composefs system with an unmounted ESP have none to read. On switched or
+# upgraded systems, scope checks to the booted and staged deployments so older
+# rollback entries from a previous OS are skipped without modification.
 check_boot_entries() {
-	local entry title bad="" n=0
+	local entry title active_ids="" bad="" n=0 total=0 skipped_old=0
+	active_ids="$(active_deployment_ids)"
 	shopt -s nullglob
 	for entry in "${R}"/boot/loader/entries/*.conf "${R}"/boot/efi/loader/entries/*.conf "${R}"/efi/loader/entries/*.conf; do
+		[[ -r "$entry" ]] || continue
+		if [[ "${entry##*/}" == bootc-migrate-rollback.conf ]]; then
+			skipped_old=$((skipped_old + 1))
+			continue
+		fi
+		total=$((total + 1))
+		if [[ -n "$active_ids" ]] && ! entry_matches_active "$entry" "$active_ids"; then
+			skipped_old=$((skipped_old + 1))
+			continue
+		fi
 		title="$(sed -n 's/^title[[:space:]]\+//p' "$entry" | head -1)"
 		n=$((n + 1))
 		[[ "$title" == "${SIBLING_NAME}"* ]] || bad+="${entry#"$R"}: '${title}'; "
 	done
 	shopt -u nullglob
-	if [[ $n -eq 0 ]]; then
+	if [[ $total -eq 0 ]]; then
 		skip boot.bls "no boot loader entries readable"
+	elif [[ $n -eq 0 ]]; then
+		fail boot.bls "no boot loader entry matches booted/staged deployment (${skipped_old} non-active skipped)"
 	elif [[ -n "$bad" ]]; then
 		fail boot.bls "${bad%; }"
 	else
-		pass boot.bls "${n} entries titled ${SIBLING_NAME}"
+		pass boot.bls "${n} entries titled ${SIBLING_NAME}${skipped_old:+ (${skipped_old} non-active skipped)}"
 	fi
 }
 

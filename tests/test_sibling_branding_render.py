@@ -11,6 +11,7 @@ on a system that shows it and fails on one that does not.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -262,3 +263,155 @@ def test_a_flavor_may_name_itself_in_variant(tmp_path):
     osr = root / "usr/lib/os-release"
     osr.write_text(osr.read_text().replace('VARIANT="', 'VARIANT="NVIDIA ', 1))
     assert check(root, stubs).returncode == 0
+
+
+def stub_bootc(stubs: Path, status: dict) -> None:
+    script = stubs / "bootc"
+    payload = json.dumps(status)
+    script.write_text(f"#!/bin/sh\nprintf '%s\\n' {payload!r}\n")
+    script.chmod(0o755)
+
+
+def test_switched_machine_accepts_factory_issue_and_skips_rollback_bls(tmp_path):
+    """A switched machine retains /usr/share/factory/etc/issue and an older rollback BLS entry."""
+    root, stubs, env = booted(tmp_path, "ohio")
+    booted_verity = "a" * 128
+    rollback_verity = "b" * 128
+    factory = root / "usr/share/factory/etc/issue"
+    factory.parent.mkdir(parents=True, exist_ok=True)
+    factory_text = "\\S\nKernel \\r on \\m (\\l)\n"
+    factory.write_text(factory_text)
+    (root / "etc/issue").write_text(factory_text)
+    (root / "proc/cmdline").write_text(f"rw composefs.digest=v1-sha512-12:{booted_verity}\n")
+    entries = root / "boot/efi/loader/entries"
+    entries.mkdir(parents=True)
+    (entries / "bootc_ohio-20261212-1.conf").write_text(
+        f"title {env['SIBLING_NAME']}\n"
+        f"linux /EFI/Linux/bootc_composefs-{booted_verity}/vmlinuz\n"
+        f"options rw composefs.digest=v1-sha512-12:{booted_verity}\n"
+    )
+    rollback_entry = entries / "bootc_ohio-20261205-0.conf"
+    rollback_text = (
+        "title Bluefin\n"
+        f"linux /EFI/Linux/bootc_composefs-{rollback_verity}/vmlinuz\n"
+        f"options rw composefs.digest=v1-sha512-12:{rollback_verity}\n"
+    )
+    rollback_entry.write_text(rollback_text)
+    stub_bootc(
+        stubs,
+        {
+            "status": {
+                "booted": {"composefs": {"verity": booted_verity}},
+                "staged": None,
+                "rollback": {"composefs": {"verity": rollback_verity}},
+            }
+        },
+    )
+
+    result = check(root, stubs)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "TUNAOS_BRANDING_OK variant=ohio " in result.stdout
+    assert rollback_entry.read_text() == rollback_text
+    assert (root / "etc/issue").read_text() == factory_text
+
+
+@pytest.mark.parametrize(
+    "setup_case",
+    [
+        "fresh_install",
+        "live_dakota",
+        "live_dracut",
+    ],
+)
+def test_factory_issue_still_fails_on_fresh_install_and_live_media(tmp_path, setup_case):
+    root, stubs, _ = booted(tmp_path, "ohio")
+    booted_verity = "a" * 128
+    factory = root / "usr/share/factory/etc/issue"
+    factory.parent.mkdir(parents=True, exist_ok=True)
+    factory_text = "\\S\nKernel \\r on \\m (\\l)\n"
+    factory.write_text(factory_text)
+    (root / "etc/issue").write_text(factory_text)
+
+    if setup_case == "fresh_install":
+        stub_bootc(
+            stubs,
+            {
+                "status": {
+                    "booted": {"composefs": {"verity": booted_verity}},
+                    "staged": None,
+                    "rollback": None,
+                }
+            },
+        )
+        (root / "proc/cmdline").write_text(f"rw composefs.digest=v1-sha512-12:{booted_verity}\n")
+    elif setup_case == "live_dakota":
+        (root / "proc/cmdline").write_text(
+            f"ro dakota.live composefs.digest=?v1-sha512-12:{booted_verity}\n"
+        )
+    else:
+        (root / "proc/cmdline").write_text("ro rd.live.image root=live:CDLABEL=OHIO\n")
+
+    result = check(root, stubs)
+    assert result.returncode == 1
+    verdict = next(l for l in result.stdout.splitlines() if l.startswith("TUNAOS_BRANDING_FAIL"))
+    assert "issue" in verdict.split("failed=")[1].split(",")
+
+
+def test_custom_issue_banner_fails_and_stays_untouched_on_switched_machine(tmp_path):
+    root, stubs, _ = booted(tmp_path, "ohio")
+    factory = root / "usr/share/factory/etc/issue"
+    factory.parent.mkdir(parents=True, exist_ok=True)
+    factory.write_text("\\S\nKernel \\r on \\m (\\l)\n")
+    custom = "Custom admin login banner\n"
+    (root / "etc/issue").write_text(custom)
+    stub_bootc(
+        stubs,
+        {
+            "status": {
+                "booted": {"composefs": {"verity": "a" * 128}},
+                "staged": None,
+                "rollback": {"composefs": {"verity": "b" * 128}},
+            }
+        },
+    )
+
+    result = check(root, stubs)
+    assert result.returncode == 1
+    verdict = next(l for l in result.stdout.splitlines() if l.startswith("TUNAOS_BRANDING_FAIL"))
+    assert "issue" in verdict.split("failed=")[1].split(",")
+    assert (root / "etc/issue").read_text() == custom
+
+
+def test_staged_entry_with_wrong_title_fails_even_with_valid_booted_entry(tmp_path):
+    root, stubs, env = booted(tmp_path, "ohio")
+    booted_verity = "a" * 128
+    staged_verity = "c" * 128
+    rollback_verity = "b" * 128
+    entries = root / "boot/efi/loader/entries"
+    entries.mkdir(parents=True)
+    (entries / "bootc_ohio-20261212-0.conf").write_text(
+        f"title {env['SIBLING_NAME']}\noptions rw composefs.digest=v1-sha512-12:{booted_verity}\n"
+    )
+    (entries / "bootc_ohio-20261213-1.conf").write_text(
+        f"title Bluefin\noptions rw composefs.digest=v1-sha512-12:{staged_verity}\n"
+    )
+    (entries / "bootc_ohio-20261205-0.conf").write_text(
+        f"title Bluefin\noptions rw composefs.digest=v1-sha512-12:{rollback_verity}\n"
+    )
+    stub_bootc(
+        stubs,
+        {
+            "status": {
+                "booted": {"composefs": {"verity": booted_verity}},
+                "staged": {"composefs": {"verity": staged_verity}},
+                "rollback": {"composefs": {"verity": rollback_verity}},
+            }
+        },
+    )
+
+    result = check(root, stubs)
+    assert result.returncode == 1
+    verdict = next(l for l in result.stdout.splitlines() if l.startswith("TUNAOS_BRANDING_FAIL"))
+    assert "boot.bls" in verdict.split("failed=")[1].split(",")
+    assert "bootc_ohio-20261213-1.conf" in result.stderr
+    assert "bootc_ohio-20261205-0.conf" not in result.stderr

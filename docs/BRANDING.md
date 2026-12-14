@@ -46,8 +46,12 @@ config changed. Each repository checks in the output, and its CI fails on a
 difference. A change of the brand thus needs a render in each repository.
 
 `verify-sibling-branding.sh` runs on each boot of the image. It compares the
-booted system with the rendered values. It prints a `TUNAOS_BRANDING_OK` or
-`TUNAOS_BRANDING_FAIL` line, and the boot gates of the repository read it.
+booted system with the rendered values. On switched systems, `check_issue`
+accepts `/etc/issue` when it matches `/usr/share/factory/etc/issue`, and keeps
+custom banners intact. Fresh installs and live media fail that check.
+`check_boot_entries` checks the booted and staged deployments and skips entries
+from older deployments. It prints a `TUNAOS_BRANDING_OK` or `TUNAOS_BRANDING_FAIL`
+line, and the boot gates of the repository read it.
 
 ## The three layers
 
