@@ -56,6 +56,8 @@ query_image() {
 			elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "\${Package}\t\${Version}\n"
 			elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
 			elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
+			elif [ -s /lib/apk/db/installed ]; then
+				awk -F: "/^P:/{n=\$2} /^V:/{print n \"\\t\" \$2}" /lib/apk/db/installed
 			fi' 2>/dev/null | LC_ALL=C sort -u
 }
 
