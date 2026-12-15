@@ -146,7 +146,7 @@ check_fastfetch() {
 }
 
 is_live_boot() {
-	grep -qE '(^|[[:space:]])(dakota\.live|tunaos\.live|rd\.live\.image|root=live:)' "${R}/proc/cmdline" 2>/dev/null
+	grep -qE '(^|[[:space:]])(dakota\.live|tunaos\.live|rd\.live\.image|root=live:|boot=live)' "${R}/proc/cmdline" 2>/dev/null
 }
 
 BOOTC_STATUS_LOADED=0
@@ -384,7 +384,9 @@ check_boot_entries() {
 	elif [[ -n "$bad" ]]; then
 		fail boot.bls "${bad%; }"
 	else
-		pass boot.bls "${n} entries titled ${SIBLING_NAME}${skipped_old:+ (${skipped_old} non-active skipped)}"
+		local note=""
+		[[ $skipped_old -gt 0 ]] && note=" (${skipped_old} non-active skipped)"
+		pass boot.bls "${n} entries titled ${SIBLING_NAME}${note}"
 	fi
 }
 

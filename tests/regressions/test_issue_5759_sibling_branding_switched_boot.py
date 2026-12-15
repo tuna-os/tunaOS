@@ -224,3 +224,55 @@ def test_booted_entry_missing_and_only_rollback_present_fails_boot_bls(tmp_path:
     result = _run(root, stubs)
     assert result.returncode == 1
     assert "failed=boot.bls" in result.stdout
+
+
+def test_ostree_boot_matches_booted_entry_through_boot_symlink(tmp_path: Path):
+    """An ostree BLS entry's ostree= names /ostree/boot.N/<os>/<bootcsum>/<serial>,
+    a symlink into deploy/<checksum>.<serial>; that is what bootc's booted
+    ostree checksum and deploySerial are matched against."""
+    root, stubs = _fixture(tmp_path)
+    booted, rollback, bootcsum = "c" * 64, "d" * 64, "e" * 64
+    factory_banner = "\\S\nKernel \\r on \\m (\\l)\n"
+    (root / "usr/share/factory/etc/issue").write_text(factory_banner)
+    (root / "etc/issue").write_text(factory_banner)
+    links = root / f"ostree/boot.1/default/{bootcsum}"
+    links.mkdir(parents=True)
+    (links / "0").symlink_to(f"../../../deploy/default/deploy/{booted}.0")
+    (links / "1").symlink_to(f"../../../deploy/default/deploy/{rollback}.0")
+    (root / f"ostree/deploy/default/deploy/{booted}.0/etc").mkdir(parents=True)
+    (root / f"ostree/deploy/default/deploy/{rollback}.0/etc").mkdir(parents=True)
+    (root / "proc/cmdline").write_text(f"rw ostree=/ostree/boot.1/default/{bootcsum}/0\n")
+    (root / "boot/loader/entries").mkdir(parents=True)
+    (root / "boot/loader/entries/ostree-2-default.conf").write_text(
+        f"title Ohio\noptions rw ostree=/ostree/boot.1/default/{bootcsum}/0\n"
+    )
+    (root / "boot/loader/entries/ostree-1-default.conf").write_text(
+        f"title Bluefin\noptions rw ostree=/ostree/boot.1/default/{bootcsum}/1\n"
+    )
+    status = {
+        "status": {
+            "booted": {"ostree": {"checksum": booted, "deploySerial": 0}},
+            "staged": None,
+            "rollback": {"ostree": {"checksum": rollback, "deploySerial": 0}},
+        }
+    }
+
+    _stub_bootc(stubs, status)
+    result = _run(root, stubs)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 entries titled Ohio (1 non-active skipped)" in result.stdout
+
+    # Without bootc the /proc/cmdline fallback resolves the same symlink.
+    (stubs / "bootc").unlink()
+    result = _run(root, stubs)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 entries titled Ohio (1 non-active skipped)" in result.stdout
+
+    # A booted entry not titled Ohio is still caught.
+    (root / "boot/loader/entries/ostree-2-default.conf").write_text(
+        f"title Bluefin\noptions rw ostree=/ostree/boot.1/default/{bootcsum}/0\n"
+    )
+    _stub_bootc(stubs, status)
+    result = _run(root, stubs)
+    assert result.returncode != 0
+    assert "failed=boot.bls" in result.stdout
