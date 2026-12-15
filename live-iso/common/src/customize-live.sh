@@ -894,6 +894,12 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 			https://dl.flathub.org/repo/flathub.flatpakrepo ||
 			echo "WARN: could not add flathub remote (network?); continuing"
 	fi
+	# Register FlatPark beside Flathub on live media when the image shipped its
+	# pinned descriptor (tunaOS#4115), without overwriting user/existing config.
+	if [ -f /etc/flatpak/remotes.d/flatpark.flatpakrepo ]; then
+		flatpak remote-add --system --if-not-exists flatpark \
+			/etc/flatpak/remotes.d/flatpark.flatpakrepo || true
+	fi
 
 	# Flatpak also opens a session-bus connection even for a system install.
 	# The headless tacklebox container has no DISPLAY, so autolaunch cannot

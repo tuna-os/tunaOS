@@ -48,6 +48,15 @@ arm64) REMORA_SHA256="{B}" ;;
 esac
 """
 
+RPAK_SH = f"""\
+#!/bin/bash
+RPAK_VERSION="v0.5.2"
+case "${{RPAK_ARCH}}" in
+amd64) RPAK_SHA256="{A}" ;;
+arm64) RPAK_SHA256="{B}" ;;
+esac
+"""
+
 VERSIONS_YAML = f"""\
 versions:
   chezmoi: "v2.72.0"
@@ -62,6 +71,7 @@ def repo(tmp_path, monkeypatch):
     """A tree holding the two real pinned files, with REPO_ROOT pointed at it."""
     (tmp_path / "build_scripts").mkdir()
     (tmp_path / "build_scripts" / "install-remora.sh").write_text(REMORA_SH)
+    (tmp_path / "build_scripts" / "install-rpak.sh").write_text(RPAK_SH)
     (tmp_path / "image-versions.yaml").write_text(VERSIONS_YAML)
     monkeypatch.setattr(cdc, "REPO_ROOT", tmp_path)
     return tmp_path
@@ -73,12 +83,12 @@ def pin(name: str) -> cdc.Pin:
 
 # ── The regexes, against the shapes the real files use ──────────────────────
 
-@pytest.mark.parametrize("name,expected", [("remora", "v0.4.2"), ("chezmoi", "v2.72.0")])
+@pytest.mark.parametrize("name,expected", [("remora", "v0.4.2"), ("rpak", "v0.5.2"), ("chezmoi", "v2.72.0")])
 def test_the_version_regex_finds_the_pinned_tag(repo, name, expected):
     assert cdc.find_version(pin(name)) == expected
 
 
-@pytest.mark.parametrize("name", ["remora", "chezmoi"])
+@pytest.mark.parametrize("name", ["remora", "rpak", "chezmoi"])
 @pytest.mark.parametrize("arch,expected", [("amd64", A), ("arm64", B)])
 def test_the_checksum_regex_finds_each_arch(repo, name, arch, expected):
     _, pinned = cdc.find_checksum(pin(name), arch)

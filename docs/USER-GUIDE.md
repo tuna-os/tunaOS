@@ -293,17 +293,29 @@ packages. Report results in
 
 ## 7. Apps: Flatpak, Homebrew, containers
 
-- **Apps from the image.** Each desktop image has a list of apps. The list has
-  Bazaar (an app store), Firefox, and Letters, Tables and Decks from the GTK
-  Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri and Tuna
-  Desktop add Compass, a launcher for Wayland. Flathub supplies Bazaar and
-  Firefox. The TunaOS Flatpak remote (`tuna-os`) supplies the suite and Compass.
-  The image registers that remote for the whole system. The first start with a
-  network downloads the apps and their two runtimes, about 850 MB. Remove an app
-  with `flatpak uninstall`. The system does not install it again.
-- **Graphical apps** come from **Flathub**, enabled out of the box — via
-  your desktop's software center (GNOME Software / KDE Discover) or
-  `flatpak install flathub org.mozilla.firefox`.
+- **Apps from the image.** Each desktop image declares a curated app list. The list
+  has Bazaar (an app store), Firefox, and Letters, Tables, and Decks from the
+  GTK Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri, and
+  Tuna Desktop add Compass, a launcher for Wayland. Flathub (`flathub`) supplies
+  Bazaar, Firefox, Extension Manager, and shared runtimes. FlatPark (`flatpark`)
+  supplies the office suite and Compass. Every desktop image registers both
+  `flathub` and `flatpark` system-wide (`flatpak` pinned to the reviewed
+  FlatPark signing key). The first boot with a network downloads the declared
+  apps and their runtimes, about 850 MB. Remove an app with `rpak uninstall` (or
+  `flatpak uninstall`). The system does not install it again.
+- **Graphical apps and `rpak`.** Use your desktop's software center (Bazaar,
+  GNOME Software, or KDE Discover) or **`rpak`** on the command line, for
+  example `rpak install flathub org.mozilla.firefox` or
+  `rpak install flatpark org.tunaos.letters`. Interactive shells (`bash`, `zsh`,
+  and `fish`) alias `flatpak` to `rpak`, while `/usr/bin/flatpak` stays
+  installed and directly accessible via `command flatpak` or `/usr/bin/flatpak`.
+  `rpak` wraps `flatpak` to download extra-data installers in parallel and clean
+  cached installers after `install` and `update`. GUI stores and automatic
+  updates (`flatpak-preinstall.service`, `uupd`) call `flatpak` directly and do
+  not use `rpak`. App-data deletion (`rpak clean --delete-data`) stays opt-in;
+  note that removing cached extra-data installers means `flatpak --no-pull`
+  cannot redeploy that commit offline. `rpak` ships in `/usr` and updates with
+  your OS image through `bootc` and `uupd`.
 - **CLI tools** come from **Homebrew**, baked into the image the same way
   Bluefin does it (`ghcr.io/ublue-os/brew`): `brew install ripgrep`.
 - **Everything else** works great in containers. `distrobox` / `toolbox`

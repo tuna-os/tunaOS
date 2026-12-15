@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RENOVATE = ROOT / "renovate.json"
 IMAGE_VERSIONS = ROOT / "image-versions.yaml"
 REMORA = ROOT / "build_scripts/install-remora.sh"
+RPAK = ROOT / "build_scripts/install-rpak.sh"
 TOOLCHAIN_DEBIAN = ROOT / "toolchain/Containerfile.debian"
 
 RENOVATE_MARKER = re.compile(r"#\s*renovate:\s*datasource=\S+\s+depName=(\S+)")
@@ -53,13 +54,14 @@ def checksum_paired_dep_names() -> set[str]:
             assert m, f"{base} has a sha256 map but no renovate marker to name it"
             names.add(m.group(1))
 
-    # install-remora.sh: a renovate marker over REMORA_VERSION and a
-    # REMORA_SHA256 case table below it.
-    remora = REMORA.read_text()
-    if "REMORA_SHA256=" in remora:
-        m = RENOVATE_MARKER.search(remora)
-        assert m, "install-remora.sh pins a sha256 but carries no renovate marker"
-        names.add(m.group(1))
+    # install-remora.sh / install-rpak.sh: a renovate marker over *_VERSION and
+    # a *_SHA256 case table below it.
+    for script, marker_var in ((REMORA, "REMORA_SHA256="), (RPAK, "RPAK_SHA256=")):
+        content = script.read_text()
+        if marker_var in content:
+            m = RENOVATE_MARKER.search(content)
+            assert m, f"{script.name} pins a sha256 but carries no renovate marker"
+            names.add(m.group(1))
 
     # toolchain/Containerfile.debian: a renovate marker over RUSTUP_VERSION and a
     # RUSTUP_SHA256 case table below it.
@@ -96,6 +98,7 @@ def effective_automerge(dep_name: str) -> bool | None:
 def test_the_derived_list_names_the_known_pairs():
     names = checksum_paired_dep_names()
     assert "tuna-os/remora" in names
+    assert "flatpark/rpak" in names
     assert "twpayne/chezmoi" in names
     assert "rust-lang/rustup" in names
 
