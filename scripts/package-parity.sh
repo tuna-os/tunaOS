@@ -46,7 +46,7 @@ query_image() {
 	read -r -a podman <<<"${PODMAN:-podman}"
 	command -v "${podman[-1]}" >/dev/null || die "podman needed to query $img"
 	"${podman[@]}" run --rm --entrypoint sh "$img" -c '
-			if [ -s /usr/share/tunaos/packages.json ]; then
+			if [ -s /usr/share/tunaos/packages.json ] && grep -q "\"name\"" /usr/share/tunaos/packages.json; then
 				if command -v jq >/dev/null 2>&1; then
 					jq -r ".packages[] | [.name, (.version // \"\")] | @tsv" /usr/share/tunaos/packages.json
 				elif command -v python3 >/dev/null 2>&1; then
