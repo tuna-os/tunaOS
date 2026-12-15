@@ -1,7 +1,7 @@
 {
   "upstream": "https://github.com/zirconium-dev/zirconium.git",
   "branch": "main",
-  "sha": "9412ad63c44b60132fab1d0c270fc6bdea64a8c1",
-  "synced_at": "2026-11-09T19:18:05Z",
+  "sha": "ca37cf51907c6f4c5f1e6959619679aa3b63ecc7",
+  "synced_at": "2026-12-15T05:51:16Z",
   "paths": "mkosi.extra:mkosi.conf.d:mkosi.profiles:mkosi.conf:mkosi.bump:mkosi.postinst.chroot:mkosi.prepare.chroot:Justfile:iso.toml:iso-nvidia.toml:repos"
 }
