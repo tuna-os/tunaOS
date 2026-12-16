@@ -5089,9 +5089,13 @@ required = [
   "glib-gir",
   "niri",
   "dms",
+  # dms-cli: the Go CLI that the dms QML shell calls; a subpackage of the dms
+  # recipe (tunaos-packages #1142), named in the maintainer's list on #5353.
   "dms-cli",
   "quickshell",
   "xwayland-satellite",
+  # xwayland: Wolfi's name for Arch's xorg-xwayland (see the note near the
+  # Wolfi GNOME profile); xwayland-satellite needs the X server binary.
   "xwayland",
   "cliphist",
   "wl-clipboard",
