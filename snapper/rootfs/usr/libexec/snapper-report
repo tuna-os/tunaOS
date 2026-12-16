@@ -30,6 +30,14 @@ for id in $(snap changes 2>/dev/null | awk '$2=="Error"||$2=="Doing"{print $1}' 
 done
 echo "--- snap list"
 snap list 2>&1 | head -40
+# The lifecycle test drives the VM over SSH; "no SSH on the VM" says nothing
+# about which side failed (run 49186986603).
+echo "--- network"
+ip -br addr 2>&1 | head -8
+echo "--- ssh"
+systemctl is-active ssh.socket ssh.service 2>&1 | tr '\n' ' '
+echo
+journalctl -b -u ssh.service -u 'ssh@*' --no-pager -o cat 2>&1 | tail -12
 echo "--- snapper-defaults"
 journalctl -b -u snapper-defaults --no-pager -o cat 2>&1 | tail -10
 echo "--- snapper-connect"

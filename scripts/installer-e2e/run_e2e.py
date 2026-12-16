@@ -1363,9 +1363,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             }
         )
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
-    # A native frontend made the account in the install: log in as it. On a
-    # GNOME or Pantheon cell the first-boot app makes the account.
-    if app.startswith(NATIVE_APP_PREFIX):
+    # A native frontend made the account in the install, and so did gnome-setup
+    # when it showed its account page (Snapper): log in as it. On the other
+    # GNOME cells and on Pantheon the first-boot app makes the account.
+    installer_account = getattr(args, "installer_account", False) is True
+    if app.startswith(NATIVE_APP_PREFIX) or installer_account:
+        if installer_account:
+            wait_for_greeter(args)
         time.sleep(40)
         # The image may log in an account of its own on the first boot: leave
         # that session, so the greeter lists the account the install made.
@@ -2163,8 +2167,34 @@ def resolve_app(dump, app, attempts=30, pause=5.0):
     return app
 
 
-def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT):
-    """Click the primary action of each page until the disk page shows."""
+# The heading of gnome-setup's account page (patch 0012). Its entries, in the
+# order of the page: full name, username, password, password again.
+ACCOUNT_PAGE = "Create Your Account"
+
+
+def fill_account_page(nodes, act):
+    """Type the test account into gnome-setup's account page.
+
+    True when the page is that page and every entry took its value, so the
+    installer (not a first-boot app) makes the account."""
+    nodes = [n for n in nodes if "showing" in n.get("states", [])]
+    if not any(n.get("name") == ACCOUNT_PAGE for n in nodes):
+        return False
+    entries = [n for n in nodes if n.get("role") in ENTRY_ROLES and "sensitive" in n.get("states", [])]
+    values = ("Tester", E2E_USER, E2E_PASSWORD, E2E_PASSWORD)
+    if len(entries) != len(values):
+        raise DriverError(f"account page: {len(entries)} entries, want {len(values)}")
+    typed = [act("settext", node, value) for node, value in zip(entries, values)]
+    if not all(typed):
+        raise DriverError("account page: an entry did not take its text")
+    return True
+
+
+def walk_to_disk(driver, app, shot, act=None, max_pages=12, timeout=PAGE_TIMEOUT):
+    """Click the primary action of each page until the disk page shows.
+
+    `act(verb, node, value)` fills the account page when the walk meets it;
+    `driver.account_filled` then says that the installer makes the account."""
     from atspi_match import Page
 
     deadline = time.monotonic() + timeout
@@ -2178,6 +2208,10 @@ def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT):
         if page is Page.WAIT and not driver.last_nodes:
             time.sleep(driver.poll_interval)
             continue
+        if act is not None and fill_account_page(driver.last_nodes, act):
+            driver.account_filled = True
+            shot("2-account")
+            time.sleep(2)
         if clicks >= max_pages:
             break
         try:
@@ -3024,7 +3058,8 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
             marker_first(args)
             walk_native(driver, app, shot, act, qmp.send_keys, record, a11y=a11y)
         else:
-            walk_to_disk(driver, app, shot)
+            walk_to_disk(driver, app, shot, act=lambda verb, node, value: act(app, verb, node, value))
+            args.installer_account = getattr(driver, "account_filled", False) is True
             for _ in range(15):
                 driver.poll(app)
                 record(driver.last_nodes)
@@ -3330,6 +3365,35 @@ def greeter_asks_user_name(probe):
     if "gtkgreet" in names:
         return True
     return "lightdm" in names and lightdm_hides_users(conf)
+
+
+# How long the first boot may take to show its greeter. Snapper compiles the
+# AppArmor profiles of every seeded snap before its display manager starts:
+# the greeter came several minutes after SSH (run 49701839559).
+GREETER_TIMEOUT = 900
+
+
+def greeter_on_seat(listing):
+    """True when `loginctl list-sessions --no-legend` shows a greeter on seat0."""
+    return any(
+        len(fields) > 5 and fields[3] == "seat0" and fields[5] == "greeter"
+        for fields in (line.split() for line in listing.splitlines())
+    )
+
+
+def wait_for_greeter(args, timeout=GREETER_TIMEOUT, pause=10):
+    """Wait for the greeter of the installed system. Never raises; False on timeout."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            _, listing = ssh_run(args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root")
+        except subprocess.TimeoutExpired:
+            listing = ""
+        if greeter_on_seat(listing):
+            return True
+        time.sleep(pause)
+    print(f"greeter: none on seat0 after {timeout}s", file=sys.stderr)
+    return False
 
 
 def log_in_at_greeter(args, shot, qmp, png, stale):

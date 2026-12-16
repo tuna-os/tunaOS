@@ -1,0 +1,330 @@
+From 48d0115d31e3d2e92f8fe2d7258c17788dac05a7 Mon Sep 17 00:00:00 2001
+From: tunaOS Contributor <contrib@tunaos.invalid>
+Date: Wed, 16 Dec 2026 20:06:09 +0000
+Subject: [PATCH] installer: Create the account on the installed system
+
+io.systemd.SysInstall.Run takes no user. An image whose first boot has no
+account wizard needs one from the installer. The installer-account page
+asks for it and stores it with io.tunaos.Fisherman.ConfigureTarget before
+the install. The page shows only when pages.conf lists it.
+
+Signed-off-by: James Reilly <jreilly1821@gmail.com>
+---
+ src/interfaces/installer_account.rs |  68 ++++++++++++++++++
+ src/interfaces/mod.rs               |   2 +
+ src/page/account/mod.rs             | 107 ++++++++++++++++++++++++++++
+ src/page/account/page.blp           |  55 ++++++++++++++
+ src/page/mod.rs                     |   2 +
+ src/window.rs                       |   3 +-
+ 6 files changed, 236 insertions(+), 1 deletion(-)
+ create mode 100644 src/interfaces/installer_account.rs
+ create mode 100644 src/page/account/mod.rs
+ create mode 100644 src/page/account/page.blp
+
+diff --git a/src/interfaces/installer_account.rs b/src/interfaces/installer_account.rs
+new file mode 100644
+index 0000000..20292e6
+--- /dev/null
++++ b/src/interfaces/installer_account.rs
+@@ -0,0 +1,68 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++
++//! The account that the installer creates on the installed system.
++//!
++//! `io.systemd.SysInstall.Run` takes no user, so this hands the account to
++//! `io.tunaos.Fisherman.ConfigureTarget` before the install starts; the daemon
++//! writes it into the installed system.
++
++use serde::{Deserialize, Serialize};
++use zlink::{proxy, ReplyError};
++
++const SOCKET_PATH: &str = "/run/fisherman/io.tunaos.Fisherman";
++
++#[proxy("io.tunaos.Fisherman")]
++trait Fisherman {
++    async fn configure_target(
++        &mut self,
++        user: &User<'_>,
++    ) -> zlink::Result<Result<ConfigureOutput, ConfigureError>>;
++}
++
++#[derive(Debug, Serialize)]
++struct User<'a> {
++    username: &'a str,
++    #[serde(rename = "fullName")]
++    full_name: &'a str,
++    password: &'a str,
++}
++
++#[derive(Debug, Deserialize)]
++struct ConfigureOutput {
++    configured: bool,
++    errors: Option<Vec<FieldError>>,
++}
++
++/// One rejected field, with the daemon's explanation.
++#[derive(Debug, Deserialize)]
++struct FieldError {
++    message: String,
++}
++
++#[derive(Debug, ReplyError)]
++#[zlink(interface = "io.tunaos.Fisherman")]
++enum ConfigureError {
++    InstallInProgress,
++}
++
++/// Stores the account for the next install. The error is a sentence for the
++/// person at the screen. The password is never logged.
++pub async fn configure_account(
++    username: &str,
++    full_name: &str,
++    password: &str,
++) -> anyhow::Result<()> {
++    let mut connection = zlink::unix::connect(SOCKET_PATH).await?;
++    let user = User { username, full_name, password };
++    let reply = connection
++        .configure_target(&user)
++        .await?
++        .map_err(|error| anyhow::anyhow!("ConfigureTarget failed: {error:?}"))?;
++
++    if reply.configured {
++        return Ok(());
++    }
++    let messages: Vec<String> =
++        reply.errors.unwrap_or_default().into_iter().map(|e| e.message).collect();
++    Err(anyhow::anyhow!(messages.join("\n")))
++}
+diff --git a/src/interfaces/mod.rs b/src/interfaces/mod.rs
+index 9a7a9d5..02858cd 100644
+--- a/src/interfaces/mod.rs
++++ b/src/interfaces/mod.rs
+@@ -1,12 +1,14 @@
+ /* SPDX-License-Identifier: GPL-3.0-or-later */
+ 
+ mod crypt_enroll;
++mod installer_account;
+ mod localed;
+ mod shutdown;
+ mod sysinstall;
+ mod systemd_manager;
+ 
+ pub use crypt_enroll::{has_tpm2, installed_luks_node, CryptEnroll};
++pub use installer_account::configure_account;
+ pub use localed::LocaledProxy;
+ pub use shutdown::Shutdown;
+ pub use sysinstall::{installed_node, luks_partition, set_post_install_unit, SysInstall};
+diff --git a/src/page/account/mod.rs b/src/page/account/mod.rs
+new file mode 100644
+index 0000000..a8ac4ff
+--- /dev/null
++++ b/src/page/account/mod.rs
+@@ -0,0 +1,107 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++
++use adw::prelude::*;
++use adw::subclass::prelude::*;
++use gettextrs::gettext;
++use gtk::glib;
++use log::warn;
++
++use crate::page::base::{BasePage, BasePageExt, BasePageImpl, BasePagePropertiesExt};
++
++glib::wrapper! {
++    pub struct AccountPage(ObjectSubclass<imp::AccountPage>)
++        @extends gtk::Widget, adw::NavigationPage, BasePage,
++        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
++}
++
++impl AccountPage {
++    pub fn new() -> Self {
++        glib::Object::new()
++    }
++}
++
++mod imp {
++    use super::*;
++
++    #[derive(Debug, Default, gtk::CompositeTemplate)]
++    #[template(file = "src/page/account/page.blp")]
++    pub struct AccountPage {
++        #[template_child]
++        full_name_row: TemplateChild<adw::EntryRow>,
++        #[template_child]
++        username_row: TemplateChild<adw::EntryRow>,
++        #[template_child]
++        password_row: TemplateChild<adw::PasswordEntryRow>,
++        #[template_child]
++        confirm_row: TemplateChild<adw::PasswordEntryRow>,
++        #[template_child]
++        error_label: TemplateChild<gtk::Label>,
++    }
++
++    #[glib::object_subclass]
++    impl ObjectSubclass for AccountPage {
++        const NAME: &'static str = "SetupAccountPage";
++        type Type = super::AccountPage;
++        type ParentType = BasePage;
++
++        fn class_init(klass: &mut Self::Class) {
++            klass.bind_template();
++            klass.bind_template_callbacks();
++        }
++
++        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
++            obj.init_template();
++        }
++    }
++
++    impl ObjectImpl for AccountPage {}
++    impl WidgetImpl for AccountPage {}
++    impl NavigationPageImpl for AccountPage {}
++    impl BasePageImpl for AccountPage {}
++
++    #[gtk::template_callbacks]
++    impl AccountPage {
++        fn show_error(&self, message: &str) {
++            self.error_label.set_label(message);
++            self.error_label.set_visible(true);
++        }
++
++        #[template_callback]
++        fn update_ready(&self) {
++            let password = self.password_row.text();
++            let confirm = self.confirm_row.text();
++            let matches = password == confirm;
++
++            self.error_label.set_visible(false);
++            if !matches && !confirm.is_empty() {
++                self.show_error(&gettext("The passwords do not match."));
++            }
++            let filled = !self.username_row.text().is_empty() && !password.is_empty();
++            self.obj().set_ready(filled && matches);
++        }
++
++        #[template_callback]
++        async fn next(&self) {
++            let obj = self.obj();
++            if !obj.ready() {
++                return;
++            }
++            obj.set_ready(false);
++
++            let username = self.username_row.text();
++            let full_name = self.full_name_row.text();
++            let password = self.password_row.text();
++            match crate::interfaces::configure_account(&username, &full_name, &password).await {
++                Ok(()) => {
++                    obj.set_ready(true);
++                    obj.go_next();
++                }
++                Err(error) => {
++                    warn!("Unable to set up the account: {error}");
++                    self.show_error(&error.to_string());
++                    obj.set_ready(true);
++                }
++            }
++        }
++    }
++}
+diff --git a/src/page/account/page.blp b/src/page/account/page.blp
+new file mode 100644
+index 0000000..ec86921
+--- /dev/null
++++ b/src/page/account/page.blp
+@@ -0,0 +1,55 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++using Gtk 4.0;
++using Adw 1;
++
++template $SetupAccountPage : $SetupBasePage {
++  title: _("Your Account");
++
++  ready: false;
++  next => $next() swapped;
++
++  child: Adw.StatusPage {
++    title: _("Create Your Account");
++    description: _("You sign in with this account after the restart.");
++    icon-name: "avatar-default-symbolic";
++
++    Gtk.Box {
++      orientation: vertical;
++      spacing: 12;
++
++      Gtk.ListBox {
++        selection-mode: none;
++
++        Adw.EntryRow full_name_row {
++          title: _("Full Name");
++          changed => $update_ready() swapped;
++        }
++
++        Adw.EntryRow username_row {
++          title: _("Username");
++          changed => $update_ready() swapped;
++        }
++
++        Adw.PasswordEntryRow password_row {
++          title: _("Password");
++          changed => $update_ready() swapped;
++        }
++
++        Adw.PasswordEntryRow confirm_row {
++          title: _("Confirm Password");
++          changed => $update_ready() swapped;
++          entry-activated => $next() swapped;
++        }
++
++        styles [ "boxed-list" ]
++      }
++
++      Gtk.Label error_label {
++        visible: false;
++        wrap: true;
++        xalign: 0;
++        styles [ "error" ]
++      }
++    }
++  };
++}
+diff --git a/src/page/mod.rs b/src/page/mod.rs
+index ecd7299..7d9883c 100644
+--- a/src/page/mod.rs
++++ b/src/page/mod.rs
+@@ -1,5 +1,6 @@
+ /* SPDX-License-Identifier: GPL-3.0-or-later */
+ 
++mod account;
+ mod base;
+ mod done;
+ mod eula;
+@@ -11,6 +12,7 @@ mod prerelease;
+ mod recovery_key;
+ mod welcome;
+ 
++pub use account::AccountPage;
+ pub use base::{BasePage, BasePageExt};
+ pub use done::DonePage;
+ pub use eula::EulaPage;
+diff --git a/src/window.rs b/src/window.rs
+index 1af995f..8038e4c 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -13,7 +13,7 @@ use log::{error, warn};
+ use crate::models::keyboard::KeyboardModel;
+ use crate::models::language::{Language, LanguageModel};
+ use crate::page::{
+-    BasePage, BasePageExt, DonePage, EulaPage, InstallerPage, KeyboardPage, LanguagePage,
++    AccountPage, BasePage, BasePageExt, DonePage, EulaPage, InstallerPage, KeyboardPage, LanguagePage,
+     PassphrasePage, PrereleasePage, RecoveryKeyPage, WelcomePage,
+ };
+ 
+@@ -152,6 +152,7 @@ mod imp {
+             let config = self.config.get().unwrap();
+             let page = match page_name.as_str() {
+                 "installer-welcome" => WelcomePage::new().upcast(),
++                "installer-account" => AccountPage::new().upcast(),
+                 "installer" => InstallerPage::new().upcast(),
+                 "disk-passphrase" => PassphrasePage::new()?.upcast(),
+                 "recovery-key" => RecoveryKeyPage::new().upcast(),

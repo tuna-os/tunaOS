@@ -111,7 +111,7 @@ def pick(repo, baseline, tags, digest=digest_of, flavor=""):
 def pick_flavored(repo, baseline, tags, digest, flavor):
     regex = re.compile(rf"^{re.escape(flavor)}-(\d{{8}})$")
     dated = sorted((t for t in tags if regex.match(t)), reverse=True)
-    newer, older, seen_baseline = "", "", False
+    newer, seen_baseline = "", False
     for tag in dated[: MAX_INSPECT + 2]:
         try:
             found = digest(f"{repo}:{tag}")

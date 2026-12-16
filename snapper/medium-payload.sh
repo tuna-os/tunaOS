@@ -36,6 +36,12 @@ gnome)
 	chmod +x /tmp/no-dnf/dnf
 	PATH="/tmp/no-dnf:${PATH}" "${SRC}/frontends/build-frontend.sh" gnome /work
 	MEDIUM_PAYLOAD=/work "${SRC}/frontends/install-frontend.sh" gnome "${OUT}"
+	# The first-boot wizard of core26-desktop is Ubuntu's, which the project
+	# neither brands nor drives (issue #5661). Owner decision there: the
+	# installer asks for the account, before the disk page.
+	pages="${OUT}/usr/lib/gnome-setup/pages.conf"
+	sed -i '/^live-initial-setup=/s/;installer;/;installer-account;installer;/' "${pages}"
+	grep -q '^live-initial-setup=.*;installer-account;installer;' "${pages}"
 	;;
 *)
 	echo "medium-payload: no Snapper frontend for ${DESKTOP} yet" >&2

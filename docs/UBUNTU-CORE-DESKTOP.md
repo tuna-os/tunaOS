@@ -73,8 +73,10 @@ chain does not work. That is wrong today.
   does it publish.
 - Canonical publishes `gnome-latest`, `kde-latest` and `gnome-arm64-latest`
   releases, dated 20261126.
-- The image has no preset user or password. The first-boot wizard makes the
-  account.
+- The image has no preset user or password. An install from the medium makes
+  the account in the installer (gnome-setup's account page, tunaOS#5661), so
+  no first-boot wizard runs. A `bootc install` of the image without one still
+  starts the wizard.
 - The model has `grade: dangerous`. A local `test` key signs it, and the
   public account key is in `ci/`. A `dangerous` image does not need a Canonical
   brand key.
