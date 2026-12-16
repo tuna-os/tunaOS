@@ -3663,9 +3663,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
             return 1
         page = ocr_fallback.step_name(found)
         # The last pages of COSMIC have no step counter.
-        if page.startswith(("recovery", "handoff", "done", "finished")) or any(
-            end in text for end in ("recovery key", " is installed", "restart now")
-        ):
+        if ocr_install_ended(page, text):
             break
         time.sleep(10)
     else:
@@ -3841,6 +3839,20 @@ def clipboard_key(args):
         return None
     key = out.strip()
     return key if rc == 0 and RECOVERY_KEY_RE.fullmatch(key) else None
+
+
+def ocr_install_ended(page, text):
+    """True when the header step or the body text says the copy is over.
+
+    The progress log itself says "add a recovery key" on a TPM install
+    (wolffish:niri run 49798521546), so body text does not count while the
+    header still names the progress page.
+    """
+    if page.startswith(("recovery", "handoff", "done", "finished")):
+        return True
+    if page.startswith("installing"):
+        return False
+    return any(end in text for end in ("recovery key", " is installed", "restart now"))
 
 
 def unlock_verdict(stage_results, key_opens, source):
