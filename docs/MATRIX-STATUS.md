@@ -59,7 +59,7 @@ no boot.
 
 ---
 
-The configured image matrix now has 161 cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450).
+The configured image matrix now has 162 cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450).
 
 The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` stays off. Stingray adds six dispatch-only cells for Ubuntu interim releases: `base`, `gnome`, `kde`, `cosmic`, `xfce` and `tuna`. This status snapshot is from before these additions and does not mark them green; each needs its own image, desktop and boot evidence.
 
@@ -71,7 +71,7 @@ The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` s
 
 `.github/green-criteria.yml` sets the bar. A cell is green only when every criterion that blocks it, and applies to it, has a current affirmative result. A criterion that nobody ran, nobody asserted, or that CI skipped renders ⬜, and it does not count as satisfied. These criteria block today: `builds`, `desktop`, `boots`, `parity`, `no_silent_omissions`, `rebuildable`, `arch_honesty`. These are advisory — the sections below measure them, and they do not block yet: `install`, `lifecycle`. Unimplemented: `iso`. To graduate a criterion, edit `enforcement:` in that file. This table and the README count then tighten with no code change.
 
-**138 of 161** published cells are composite-green.
+**138 of 162** published cells are composite-green.
 
 | Variant | gnome | kde | cosmic | niri | xfce |
 |---|:--:|:--:|:--:|:--:|:--:|
@@ -229,7 +229,7 @@ Newest result 2026-10-15.
 
 ## Branding
 
-**82 of 161** cells pass the runtime brand checks (90 reported, 71 absent or never tested).
+**82 of 162** cells pass the runtime brand checks (90 reported, 71 absent or never tested).
 
 The Gate boots each image and reads the brand verdict from its serial console. The image checks os-release, the hostname, boot entries, the EFI label, the initramfs splash, flatpak remotes, fastfetch, `/etc/issue` and the applied desktop look. ⬜ means no verdict arrived: the image predates the checker, or the marker never reached the console. This page reports the axis, but the composite ignores it. It is not a green criterion.
 
