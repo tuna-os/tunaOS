@@ -70,6 +70,11 @@ if [[ "${VARIANT}" == "wolffish" ]]; then
 	CONTAINERFILE="Containerfile.wolfi"
 fi
 
+# Azurina (Azure Linux 4.0, tunaOS#4377) uses Containerfile.azurelinux
+if [[ "${VARIANT}" == "azurina" ]]; then
+	CONTAINERFILE="Containerfile.azurelinux"
+fi
+
 # Guppy uses Containerfile.gentoo
 if [[ "${VARIANT}" == "guppy" ]]; then
 	CONTAINERFILE="Containerfile.gentoo"

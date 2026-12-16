@@ -1,0 +1,163 @@
+# Containerfile.azurelinux — Azure Linux 4.0 on bootc (azurina, tunaOS#4377).
+#
+# Microsoft publishes no bootc base image (microsoft/azurelinux#18817), so there
+# is nothing to `FROM` but the plain container
+# mcr.microsoft.com/azurelinux-beta/base/core, pinned by digest in tunaos.toml.
+# This file bootcifies it the way Containerfile.debian and .arch do. Azure Linux
+# 4.0 is Fedora 43 plus Microsoft overlays with dnf5, not tdnf (docs/AZURELINUX.md).
+#
+# Headless `base` only: no desktop stage, because gnome-shell, gdm and nautilus
+# are in neither Azure Linux repository. The package set below follows the
+# third-party proof of concept JayDoubleu/azurelinux-bootc, whose claims
+# docs/AZURELINUX.md lists as not reproduced; the first tunaOS build is the
+# evidence, and none has been run for this file yet.
+#
+# Usage:
+#   buildah build --target=base-no-de --file Containerfile.azurelinux .
+
+ARG BASE_IMAGE
+ARG IMAGE_NAME
+ARG IMAGE_VENDOR
+ARG SHA_HEAD_SHORT
+ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
+ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-base-no-de}"
+ARG TUNAOS_IMAGE_FLAVOR
+ARG IMAGE_REGISTRY="ghcr.io"
+ARG IMAGE_NAME_VARIANT
+
+# Context files sit at root; the build stages bind-mount this stage's / at
+# /run/context, so /build_scripts → /run/context/build_scripts.
+FROM scratch AS context
+COPY manifests /manifests
+COPY tunaos.toml /tunaos.toml
+COPY build_scripts /build_scripts
+COPY experiences /experiences
+COPY system_files /files
+COPY system_files_overrides /overrides
+
+FROM ${BASE_IMAGE} AS base
+
+FROM base AS system
+
+# Re-declare the identity args in this stage and promote them to ENV: an ARG at
+# the top of the file reaches FROM and nothing else (Containerfile.gentoo says why).
+ARG BASE_IMAGE
+ARG IMAGE_NAME
+ARG IMAGE_VENDOR
+ARG IMAGE_REGISTRY="ghcr.io"
+ARG IMAGE_NAME_VARIANT
+ARG SHA_HEAD_SHORT
+ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
+ARG DESKTOP_FLAVOR
+ARG TUNAOS_IMAGE_FLAVOR
+ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
+ARG TUNAOS_PUBLISHED_IMAGE_REF
+
+ENV BASE_IMAGE=${BASE_IMAGE} \
+    IMAGE_NAME=${IMAGE_NAME} \
+    IMAGE_VENDOR=${IMAGE_VENDOR} \
+    IMAGE_REGISTRY=${IMAGE_REGISTRY} \
+    IMAGE_NAME_VARIANT=${IMAGE_NAME_VARIANT} \
+    SHA_HEAD_SHORT=${SHA_HEAD_SHORT} \
+    ENABLE_SSHD=${ENABLE_SSHD} \
+    DESKTOP_FLAVOR=${DESKTOP_FLAVOR} \
+    TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF}
+
+# The boot stack. The base is pinned and the packages float (the image lags the
+# repositories by about five months and the preview repository has no
+# snapshots). xfsprogs is required by 10-base-packages.sh on the other families;
+# bubblewrap and grub2-pc-modules are what the proof of concept had to add.
+# The container ships no kernel, so one is installed, and its vmlinuz is made
+# present under /usr/lib/modules/<kver>/ below.
+RUN set -eux; \
+    dnf install -y --setopt=install_weak_deps=False \
+      bootc ostree rpm-ostree bootupd composefs bubblewrap \
+      grub2-pc-modules grub2-efi-x64 shim-x64 efibootmgr \
+      kernel kernel-modules-core dracut dracut-network \
+      systemd systemd-networkd systemd-resolved udev dbus-broker \
+      openssh-server sudo xfsprogs e2fsprogs dosfstools cryptsetup \
+      skopeo podman plymouth plymouth-scripts NetworkManager && \
+    dnf clean all
+
+# Image-wide additions from tunaos.toml (build_scripts/30-image-packages.sh).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/30-image-packages.sh
+
+# vmlinuz belongs next to the modules, not in /boot, which the layout step
+# empties. Copy only when the destination is missing or differs: some kernel
+# packages already install it there (the same-file failure of tunaOS#2616).
+RUN set -eu; \
+    kver="$(basename "$(find /usr/lib/modules -maxdepth 1 -mindepth 1 -type d | sort | tail -1)")"; \
+    dest="/usr/lib/modules/${kver}/vmlinuz"; \
+    for src in /boot/vmlinuz-*; do \
+      [ -e "$src" ] || continue; \
+      cmp -s "$src" "$dest" || cp "$src" "$dest"; \
+    done; \
+    test -s "$dest"
+
+# Shared bootc layout (build_scripts/bootc/ostree-layout.sh): the /var wipe, the
+# alias symlinks, tmpfiles.d, prepare-root.conf and no /usr/etc. The rpm
+# database must leave /var BEFORE that wipe or the image ships with no record of
+# its packages, so it moves to /usr/share/rpm, where the package database
+# snapshots and rolls back with the image, and /var/lib/rpm links back to it.
+# Azure Linux 4.0 follows Fedora 43 and may already keep it in
+# /usr/lib/sysimage/rpm; then there is nothing to move.
+RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
+    if [ -d /var/lib/rpm ] && [ ! -L /var/lib/rpm ]; then \
+      mkdir -p /usr/share; \
+      mv /var/lib/rpm /usr/share/rpm; \
+    fi; \
+    /run/context/build_scripts/bootc/ostree-layout.sh; \
+    if [ -d /usr/share/rpm ] && [ -e /usr/share/rpm/rpmdb.sqlite ]; then \
+      mkdir -p /var/lib; \
+      ln -sfnT ../../usr/share/rpm /var/lib/rpm; \
+      printf 'd /var/lib 0755 root root -\nL+ /var/lib/rpm - - - - ../../usr/share/rpm\n' \
+        > /usr/lib/tmpfiles.d/rpm-sysimage.conf; \
+    fi
+
+# The initramfs, on the shared dracut-config.sh, AFTER ostree-layout.sh: that
+# script writes prepare-root.conf, where dracut-config.sh reads that this image
+# is composefs (same ordering as Containerfile.debian and .gentoo).
+RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
+    KVER="$(basename "$(find /usr/lib/modules -maxdepth 1 -mindepth 1 -type d | sort | tail -1)")"; \
+    IMG="/usr/lib/modules/${KVER}/initramfs.img"; \
+    /run/context/build_scripts/plymouth-set-theme.sh || true; \
+    /run/context/build_scripts/initrd-hostname.sh; \
+    /run/context/build_scripts/bootc/dracut-config.sh "$KVER"; \
+    dracut --force --no-hostonly --reproducible --zstd --kver "$KVER" "$IMG"; \
+    lsinitrd "$IMG" > /tmp/initramfs.list; \
+    if ! grep -qx bootc /tmp/initramfs.list; then \
+      echo "ERROR: initramfs has no 'bootc' dracut module, so switch-root gets the physical root and drops to an emergency shell" >&2; \
+      exit 1; \
+    fi; \
+    rm -f /tmp/initramfs.list; \
+    /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+      "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "$IMG"; \
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"
+
+# systemd-firstboot would stop the first boot at its prompts, and root's
+# `!unprovisioned` shadow field blocks every login until it is unlocked
+# (proof-of-concept findings, not reproduced here).
+RUN systemctl mask systemd-firstboot.service; \
+    sed -i 's/^root:!unprovisioned:/root:!:/' /etc/shadow
+
+# Cache-bust so build_scripts edits invalidate later layers (bind-mounted
+# scripts are not in the cache key).
+ARG BUILD_SCRIPTS_HASH
+ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
+
+# Base (no desktop): the `base` flavor. resolve-flavor.sh maps base →
+# DESKTOP_FLAVOR=base-no-de, and the build does `--target=<flavor>`.
+FROM system AS base-no-de
+COPY --from=context /files /
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/40-services.sh
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/90-image-info.sh
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/99-cleanup.sh
+LABEL containers.bootc=1 ostree.bootable=1
+RUN bootc container lint

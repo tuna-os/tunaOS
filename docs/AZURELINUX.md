@@ -5,7 +5,7 @@ wrong picture. Azure Linux 4.0 is **not** the tdnf-based CBL-Mariner that older
 write-ups describe. `ID_LIKE=fedora` does not make it Fedora. See
 [HUMMINGBIRD.md](HUMMINGBIRD.md) for the same mistake made once already.
 
-Status: **Proposal**. No workflow, Containerfile or `tunaos.toml` row exists.
+Status: **Experimental, not yet built**. The variant is `azurina` (alias `azurelinux`), with `Containerfile.azurelinux`, a `tunaos.toml` row and a dispatch-only workflow (#4377). No image has been built from them yet.
 The decision is in #4086; this page and the admission record are issue #4376.
 
 ## The short version
