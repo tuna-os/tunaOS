@@ -2411,3 +2411,12 @@ def test_a_login_without_a_logind_session_still_finds_the_runtime_dir(tmp_path, 
         assert command.startswith(run_e2e.RUNTIME_DIR)
     tree_dump = load("tree_dump")
     assert "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" in tree_dump.GUEST_BUS
+
+
+def test_progress_log_mentioning_a_recovery_key_does_not_end_the_install():
+    log = "only the tpm unlocks this disk: add a recovery key before changing firmware settings"
+    assert not run_e2e.ocr_install_ended("installing", log)
+    assert run_e2e.ocr_install_ended("recovery key", "back up recovery key")
+    assert run_e2e.ocr_install_ended("", "save your recovery key")
+    assert run_e2e.ocr_install_ended("", "tunaos is installed")
+    assert not run_e2e.ocr_install_ended("", "copying the installer image")
