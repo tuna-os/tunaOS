@@ -353,7 +353,8 @@ jobs:
             # than the baseline, or else the baseline itself: a dispatch and
             # the nightly grid send none, and stage 7 stayed `todo`
             # (brussels:xfce, run 47052226564, tunaOS#5378). Never an older
-            # nightly: that is a bootc downgrade, and the reboot into it
+            # nightly (a flavor-dated image such as snapper:gnome is installed as
+            # published, so it takes the previous build, #5662): that is a bootc downgrade, and the reboot into it
             # stopped in emergency mode (run 47394151031). The installed
             # system boots the medium's own build, so a switch to the
             # baseline digest is a real switch. run_e2e.py takes a bare digest
