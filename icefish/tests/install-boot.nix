@@ -255,16 +255,24 @@ in
             print(f"LIVE BOOT FAILED (report only): {e!r}")
         else:
           print("NO BOOT ENTRY TOOK THE LIVE ARGUMENT: events below are from the installed boot")
-        report("cmdline", "cat /proc/cmdline")
-        report("live marker", "mkdir -p /run/tunaos && touch /run/tunaos/live && ls -l /run/tunaos/live")
-        report("apparmor profiles (second boot)", "cat /sys/kernel/security/apparmor/profiles")
+        # Each evidence step is guarded: a raise prints a line, later steps run.
+        def evidence(label, cmd):
+          try:
+            return report(label, cmd)
+          except Exception as e:
+            print(f"EVIDENCE STEP FAILED (report only) {label}: {e!r}")
+            return 1, ""
+
+        evidence("cmdline", "cat /proc/cmdline")
+        evidence("live marker", "mkdir -p /run/tunaos && touch /run/tunaos/live && ls -l /run/tunaos/live")
+        evidence("apparmor profiles (second boot)", "cat /sys/kernel/security/apparmor/profiles")
         # fishermand serves varlink sockets, not D-Bus: one read-only call.
-        report("start fishermand", "systemctl start fishermand.service; systemctl status fishermand.service --no-pager")
-        report("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
+        evidence("start fishermand", "systemctl start fishermand.service; systemctl status fishermand.service --no-pager")
+        evidence("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
         # The GNOME frontend as tuna for about 30 seconds, then it stops.
-        report("launch gnome-setup",
+        evidence("launch gnome-setup",
                "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${mediumPayload.frontend}/bin/gnome-setup'")
-        rc, ev = report("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
+        rc, ev = evidence("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
         try:
           with open(os.path.join(machine.out_dir, "apparmor-events.txt"), "w") as f:
             f.write(ev)
