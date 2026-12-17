@@ -276,8 +276,9 @@ bihar.
 
 Therefore, the apt-cache steps for hosted runners do not run on
 self-hosted runners. The buildah layer cache in GHCR stays as the shared
-cache. A local registry cache on bihar is the follow-up. See tuna-os/ci
-`docs/local-cache-bihar.md`.
+cache. A local registry cache on bihar is the follow-up. See
+[local-cache-bihar.md](https://github.com/tuna-os/ci/blob/main/docs/local-cache-bihar.md)
+in tuna-os/ci.
 
 ---
 
