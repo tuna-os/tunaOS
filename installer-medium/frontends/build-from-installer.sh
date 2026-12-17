@@ -56,14 +56,21 @@ IMAGE="ghcr.io/flathub-infra/flatpak-github-actions:${row[flatpak-builder-image]
 
 # The flatpak-builder arguments of flatpak/flatpak-github-actions v6.8 (the
 # action publish-oci.yml uses), so the bundle matches what the installer's
-# CI builds. The subject is the label the pin bump reads back.
-build=(xvfb-run --auto-servernum flatpak-builder --repo=/out/repo --disable-rofiles-fuse
+# CI builds. The subject is the label the pin bump reads back. The action
+# wraps the build in xvfb-run for its optional tests; a build without
+# tests needs no display.
+build=(flatpak-builder --repo=/out/repo --disable-rofiles-fuse
 	--install-deps-from=flathub "--subject=Built from ${REF}" --force-clean
 	--default-branch=master "--arch=${ARCH}" --state-dir /out/state /out/build "/src/${MANIFEST}")
 bundle=(flatpak build-bundle --oci "--arch=${ARCH}" /out/repo /out/oci "${APP}")
 # /var/lib/flatpak is a volume, as in publish-oci.yml: the image's
 # preinstalled SDK must not sit in an overlay layer while it is updated.
-run=(podman run --rm --privileged -v "${SRC}:/src" -v "${OUT}:/out" -v /var/lib/flatpak
+# -t: flatpak-builder writes its progress through stdio, which a pipe holds
+# in a full buffer, and a build that stalled printed nothing for 44 minutes
+# after the image pull (runs 50169321631, 50169327321). The host network:
+# the runner's podman has no working CNI bridge ("failed to find plugin
+# bridge" in the same runs).
+run=(podman run --rm -t --network host --privileged -v "${SRC}:/src" -v "${OUT}:/out" -v /var/lib/flatpak
 	-w /src "${IMAGE}" bash -euo pipefail -c '"$@"' --)
 
 echo "build-from-installer: ${APP} (${ARCH}) from tuna-os/installer ${REF}"
@@ -75,6 +82,7 @@ if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 fi
 rm -rf -- "${OUT}"
 install -d "${OUT}"
+"${run[@]}" flatpak remotes --show-details
 "${run[@]}" "${build[@]}"
 "${run[@]}" "${bundle[@]}"
 # The runtime of a manifest that moved off the pin's branch is resolved on
