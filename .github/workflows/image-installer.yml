@@ -1,14 +1,17 @@
 # Image-based installer e2e (tunaOS#4910): parallel 7-stage CI track.
 #
-# For every promoted [installer_medium] cell in tunaos.toml (not all 156
-# flavors; a dispatch can name any supported cell): build the hybrid medium once with installer-medium/ scripts,
+# For every supported [installer_medium] cell of the nightly set (matrix.py
+# --nightly; a dispatch can name any supported cell): build the hybrid medium once with installer-medium/ scripts,
 # boot the exact bytes as a CD-ROM AND as a USB disk under QEMU (OVMF,
 # swtpm), run the 7 stages with screenshots, then publish the installer OCI
-# image to ghcr.io BY DIGEST only after all stages pass. Keyless cosign
-# signature plus receipt; retention keeps the latest dated tags per cell.
+# image to ghcr.io BY DIGEST only after all stages pass, from the same job
+# that built and booted it: the published bytes are the bytes that passed.
+# Keyless cosign signature plus receipt; the moving cell tag names the
+# newest qualified medium; retention keeps the latest dated tags per cell.
 # No R2: evidence travels as Actions artifacts, like the iso-builder CI.
 #
-# NOT a gate: nothing here is required and it publishes installer images,
+# The medium is the default install path (ADR 0018, decision update of
+# 2026-12-17). Not yet a required check. It publishes installer images,
 # never OS tags. It must not touch the ISO/fisherman path.
 name: Image installer
 
@@ -71,10 +74,22 @@ on:
         required: false
         default: false
         type: boolean
+      # tuna-os/installer runs its own pull requests through this workflow
+      # (its image-installer-e2e.yml). Such a medium is never published.
+      installer_ref:
+        description: "A tuna-os/installer commit (full SHA): build the native frontend (kde, cosmic, niri, xfce) from it, not from pin.env; never published"
+        required: false
+        default: ""
+        type: string
+      installer_daemon:
+        description: "With installer_ref, also build fishermand from that commit (else the tunaos.toml fisherman_ref)"
+        required: false
+        default: true
+        type: boolean
   workflow_dispatch:
     inputs:
       cell:
-        description: "One supported variant:flavor cell, or 'grid' for every grid cell (empty runs every promoted cell)"
+        description: "One supported variant:flavor cell, 'grid' for every grid cell, or 'nightly' for the nightly set (empty runs every promoted cell)"
         required: false
         default: ""
         type: string
@@ -90,7 +105,7 @@ on:
         type: choice
         options: [auto, atspi, ocr]
       publish:
-        description: "Publish the installer OCI image after all stages pass (off until the owner confirms the media types and one run is green)"
+        description: "Publish the installer OCI image after all stages pass (the nightly publishes on its own)"
         required: false
         default: false
         type: boolean
@@ -110,6 +125,16 @@ on:
         required: false
         default: false
         type: boolean
+      installer_ref:
+        description: "A tuna-os/installer commit (full SHA) to test instead of the frontend pins and, with installer_daemon, fisherman_ref; never published"
+        required: false
+        default: ""
+        type: string
+      installer_daemon:
+        description: "With installer_ref, also build fishermand from that commit"
+        required: false
+        default: true
+        type: boolean
   # A branch run needs no merge: label the PR `run-installer-e2e`. workflow_dispatch
   # only lists a workflow once its file is on the default branch. Never
   # publishes; the label gate and the paths keep it off unrelated PRs.
@@ -119,9 +144,11 @@ on:
       - installer-medium/**
       - .github/workflows/image-installer.yml
       - tunaos.toml
-  # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
-  # the testing build and Post-Testing E2E settle. The owner asked for it on
-  # 2026-12-01 (#4910). It only tests: a scheduled run never publishes.
+  # Nightly test of every cell of the tunaos.org grid, plus a rotating slice
+  # of the hardware cells (matrix.py --nightly), after the testing build and
+  # Post-Testing E2E settle. The owner asked for the test on 2026-12-01
+  # (#4910) and for the publish on 2026-12-17 (ADR 0018 decision update):
+  # each cell that passes all seven stages publishes its medium.
   # tunaos.org reads the records of these runs to colour the grid.
   schedule:
     - cron: "23 6 * * *"
@@ -134,7 +161,12 @@ permissions: {}
 # A `labeled` event for some other label starts a run whose `resolve` job is
 # skipped; it gets a group of its own so it cannot cancel the real run.
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
+  # A named cell has a group of its own. A group keeps one pending run and
+  # cancels an older pending one, so four dispatches of four cells on one
+  # branch left two cancelled (runs 50170532898, 50170537636); a
+  # tuna-os/installer run calls this workflow once per cell on one ref, and
+  # the calls cancelled each other the same way.
+  group: image-installer-${{ github.ref }}${{ inputs.cell && format('-{0}', inputs.cell) || '' }}${{ inputs.installer_ref && format('-installer-{0}', inputs.installer_ref) || '' }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -143,11 +175,14 @@ jobs:
     # A pull request runs only when it carries the label and comes from this
     # repository (a fork gets no write token and must not drive the runner).
     # Adding some other label to a labelled PR does not start a second run.
+    # A pull request of tuna-os/installer that calls with installer_ref has
+    # chosen its own cells and needs no label; a fork PR there still stops.
     if: >-
       github.event_name != 'pull_request' || (
       github.event.pull_request.head.repo.full_name == github.repository
-      && contains(github.event.pull_request.labels.*.name, 'run-installer-e2e')
-      && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e'))
+      && (inputs.installer_ref != '' || (
+      contains(github.event.pull_request.labels.*.name, 'run-installer-e2e')
+      && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e'))))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -169,14 +204,14 @@ jobs:
         env:
           # A labelled pull request runs one canary cell, not every promoted
           # cell: ten six-hour jobs per push is not a review aid.
-          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'grid') || '' }}
+          CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'nightly') || '' }}
         run: |
           set -euo pipefail
           # Empty input: the promoted cells. A named cell: any supported cell
           # of the resolver, promoted or not; matrix.py prints why an
           # unverified or headless cell cannot run.
-          if [[ "$CELL_FILTER" == "grid" ]]; then
-            matrix=$(python3 scripts/installer-e2e/matrix.py --grid)
+          if [[ "$CELL_FILTER" == "grid" || "$CELL_FILTER" == "nightly" ]]; then
+            matrix=$(python3 scripts/installer-e2e/matrix.py "--$CELL_FILTER")
           elif [[ -n "$CELL_FILTER" ]]; then
             matrix=$(python3 scripts/installer-e2e/matrix.py --cell "$CELL_FILTER") \
               || { echo "::error::no supported cell $CELL_FILTER (installer-medium/docs/cells.md)"; exit 1; }
@@ -197,7 +232,8 @@ jobs:
     # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
     # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
     # longest failed ones took 109-113 min and still uploaded their evidence.
-    timeout-minutes: 272
+    # An installer_ref run adds its checkout (10) and frontend build (45).
+    timeout-minutes: ${{ inputs.installer_ref && 327 || 272 }}
     permissions:
       contents: read
       packages: write
@@ -219,12 +255,15 @@ jobs:
       CELL_GPU: ${{ matrix.gpu }}
       CELL_READY_TIMEOUT: ${{ matrix.live_ready_timeout || 300 }}
       WORK: /mnt/image-installer
-      # Dispatch publishes only when asked; a pull request and the nightly
-      # never do (the nightly is a test of the grid, not a release).
-      # A called run (tunaos_ref set) publishes only when the caller asks.
+      # The nightly publishes each cell that passes (ADR 0018 decision update,
+      # 2026-12-17). A dispatch publishes only when asked; a pull request
+      # never does. A called run (tunaos_ref set) publishes only when the
+      # caller asks: its `github.event_name` is the caller's, so a caller's
+      # schedule does not publish on its own.
       # A medium with diagnosis kernel arguments is not the product medium:
-      # it is never published.
-      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && inputs.publish }}
+      # it is never published. Nor is one built from an installer_ref: its
+      # frontend and daemon are not the pinned, reviewed ones.
+      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && !inputs.installer_ref && (inputs.boot || 'both') == 'both' && (inputs.publish || (github.event_name == 'schedule' && !inputs.tunaos_ref)) }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
@@ -418,6 +457,57 @@ jobs:
           fi
           echo "==> unprivileged user namespaces work"
 
+      # installer_ref: the medium tests that tuna-os/installer commit. Its
+      # submodules come along: the frontends' manifests build fisherman from
+      # the gitlink while tuna-os/installer#495 is open.
+      - name: Check out tuna-os/installer at installer_ref
+        if: ${{ inputs.installer_ref }}
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 10
+        with:
+          repository: tuna-os/installer
+          ref: ${{ inputs.installer_ref }}
+          path: installer-src
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build the frontend and pick fishermand from installer_ref
+        if: ${{ inputs.installer_ref }}
+        # The flatpak builds of tuna-os/installer's own CI took 8-9 min for
+        # niri (run 49796194518); the builder image pull comes on top.
+        timeout-minutes: 45
+        env:
+          INSTALLER_REF: ${{ inputs.installer_ref }}
+          INSTALLER_DAEMON: ${{ inputs.installer_daemon }}
+          FRONTEND: ${{ matrix.frontend }}
+        run: |
+          set -euo pipefail
+          [[ "$INSTALLER_REF" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::installer_ref must be a full 40-hex tuna-os/installer commit"; exit 1; }
+          src="$GITHUB_WORKSPACE/installer-src"
+          [[ "$(git -C "$src" rev-parse HEAD)" == "$INSTALLER_REF" ]] \
+            || { echo "::error::checkout is not $INSTALLER_REF"; exit 1; }
+          {
+            echo "### Medium built from tuna-os/installer \`$INSTALLER_REF\`"
+            echo "Not the product medium: never published, and no evidence for a promotion."
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$FRONTEND" in
+            kde|cosmic|niri|xfce)
+              sudo installer-medium/frontends/build-from-installer.sh "$FRONTEND" "$src" "$WORK/frontend-override"
+              echo "MEDIUM_FRONTEND_OVERRIDE=$WORK/frontend-override" >> "$GITHUB_ENV"
+              echo "- frontend $FRONTEND built from that commit" >> "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "- frontend $FRONTEND is not one of tuna-os/installer's; it stays as pinned" >> "$GITHUB_STEP_SUMMARY" ;;
+          esac
+          if [[ "$INSTALLER_DAEMON" == "true" ]]; then
+            mapfile -t fish < <(python3 installer-medium/frontends/frontend_pin.py fisherman "$src")
+            [[ ${#fish[@]} -eq 2 ]] || { echo "::error::no fishermand source in $INSTALLER_REF"; exit 1; }
+            echo "MEDIUM_FISHERMAN_REPO=${fish[0]}" >> "$GITHUB_ENV"
+            echo "MEDIUM_FISHERMAN_REF=${fish[1]}" >> "$GITHUB_ENV"
+            echo "- fishermand from ${fish[0]} \`${fish[1]}\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "E2E_INSTALLER_REF=$INSTALLER_REF" >> "$GITHUB_ENV"
+
       - name: Build the medium
         # 247 builds that passed (2026-12-02 to 2026-12-04): max 31 min.
         timeout-minutes: 60
@@ -431,7 +521,7 @@ jobs:
           set -euo pipefail
           ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
           # sudo drops the environment; name the variable it keeps.
-          sudo --preserve-env=MEDIUM_LIVE_KARGS \
+          sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_FRONTEND_OVERRIDE,MEDIUM_FISHERMAN_REPO,MEDIUM_FISHERMAN_REF \
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
       - name: End-to-end with screenshots
@@ -465,8 +555,13 @@ jobs:
           [[ -z "$BASELINE" ]] || base=(--baseline "$BASELINE")
           rec=()
           [[ "$RECORD" != "true" ]] || rec=(--record-fps 10)
-          # The fishermand commit of this medium, named in the stages record.
-          E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
+          # The fishermand commit of this medium, named in the stages record:
+          # the installer_ref one when the run set it, else the pin.
+          if [[ -z "${MEDIUM_FISHERMAN_REF:-}" ]]; then
+            E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
+          else
+            E2E_FISHERMAN_REF="$MEDIUM_FISHERMAN_REF"
+          fi
           export E2E_FISHERMAN_REF
           python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
@@ -522,6 +617,7 @@ jobs:
             ${{ env.WORK }}/e2e.log
             ${{ env.WORK }}/comparison.json
             ${{ env.WORK }}/gpu-preflight.txt
+            ${{ env.WORK }}/frontend-override/pin.env
             ${{ env.WORK }}/e2e/serial-*.log
             ${{ env.WORK }}/e2e/qemu-*.log
 
@@ -614,6 +710,16 @@ jobs:
           assert pulled["manifests"][0]["digest"] == digest, "cold pull digest drifted"
           print(f"cold verify: {digest} hashes to the qualified image")
           PY
+          # The moving cell tag (`<variant>-<flavor>`, no date) is what a
+          # download page or `tacklebox write-medium` resolves: the newest
+          # medium that passed all seven stages. It moves only here, after
+          # the signature, the attestation and the cold verify, so a failed
+          # night leaves it on the last qualified digest. The medium installs
+          # the bare `:<flavor>` image, the `:stable` ring of ADR 0016.
+          skopeo copy --all --preserve-digests "docker://$dest@$digest" "docker://$dest:$TAG"
+          moved=$(skopeo inspect --raw "docker://$dest:$TAG" | sha256sum | cut -d' ' -f1)
+          [[ "sha256:$moved" == "$digest" ]] \
+            || { echo "::error::$dest:$TAG is sha256:$moved, not the qualified $digest"; exit 1; }
           echo "ref=$ref" >> "$GITHUB_ENV"
           echo "digest=$digest" >> "$GITHUB_ENV"
 
@@ -640,16 +746,10 @@ jobs:
           DEST: ${{ steps.dest.outputs.dest }}
         run: |
           set -euo pipefail
+          # Five dated media per cell: a working week of rollback anchors.
+          # The rule and its guards are in installer-medium/publish/retain-tags.py.
           keep=5
           dest="$DEST"
-          prefix="$TAG-"
-          mapfile -t tags < <(skopeo list-tags "docker://$dest" \
-            | jq -r --arg p "$prefix" '.tags[] | select(startswith($p))' | sort)
-          total=${#tags[@]}
-          if (( total <= keep )); then
-            echo "keeping all $total dated tags for $TAG"
-            exit 0
-          fi
           owner="${GITHUB_REPOSITORY%%/*}"
           # The package name is the path below the owner: `installer` here,
           # `<repo>-installer` for a sibling. The API wants each / as %2F.
@@ -657,20 +757,20 @@ jobs:
           package="${package//\//%2F}"
           api=""
           for candidate_api in "orgs/$owner" "users/$owner"; do
-            if versions=$(gh api "$candidate_api/packages/container/$package/versions?per_page=100" 2>/dev/null); then
+            # Every page: 136 cells keep about 1400 versions, and one page
+            # of 100 holds only the newest versions.
+            if gh api --paginate --slurp "$candidate_api/packages/container/$package/versions?per_page=100" \
+                > "$WORK/versions.json" 2>/dev/null; then
               api="$candidate_api"
               break
             fi
           done
           [[ -n "$api" ]] || { echo "::error::no container API for $owner"; exit 1; }
-          for (( i = 0; i < total - keep; i++ )); do
-            old="${tags[$i]}"
-            id=$(jq -r --arg t "$old" \
-              '.[] | select((.metadata.container.tags // []) | index($t)) | .id' <<<"$versions")
-            if [[ -z "$id" ]]; then
-              echo "::warning::no version id for installer:$old"
-              continue
-            fi
+          python3 installer-medium/publish/retain-tags.py "$TAG" "$keep" "$WORK/versions.json" \
+            > "$WORK/prune.jsonl"
+          [[ -s "$WORK/prune.jsonl" ]] || { echo "nothing to prune for $TAG"; exit 0; }
+          while read -r row; do
+            id=$(jq -r .id <<<"$row")
             gh api --method DELETE "$api/packages/container/$package/versions/$id" --silent
-            echo "pruned installer:$old"
-          done
+            echo "pruned $(jq -c .tags <<<"$row")"
+          done < "$WORK/prune.jsonl"

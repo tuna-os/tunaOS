@@ -1595,6 +1595,17 @@ def test_the_record_names_the_fishermand_commit(tmp_path, monkeypatch):
     assert "fisherman_ref" not in json.loads((tmp_path / "usb-stages.json").read_text())
 
 
+def test_the_record_names_an_installer_ref_medium(tmp_path, monkeypatch):
+    """A medium built from a tuna-os/installer commit says so in its record."""
+    monkeypatch.setenv("E2E_INSTALLER_REF", "5643cf17e2edaeb0d4c1ca6e7d111199ea4c0dc4")
+    run_e2e.finish(tmp_path, "usb", [{"id": "live-boot", "status": "pass"}], 0)
+    record = json.loads((tmp_path / "usb-stages.json").read_text())
+    assert record["installer_ref"] == "5643cf17e2edaeb0d4c1ca6e7d111199ea4c0dc4"
+    monkeypatch.delenv("E2E_INSTALLER_REF")
+    run_e2e.finish(tmp_path, "usb", [{"id": "live-boot", "status": "pass"}], 0)
+    assert "installer_ref" not in json.loads((tmp_path / "usb-stages.json").read_text())
+
+
 def test_the_ocr_walk_takes_the_tpm_row_of_niri_in_passphrase_mode():
     # niri opens its encryption page on Passphrase (medium run 45828155977);
     # boxes are what tesseract read on usb-2-ocr-04.png of that run.

@@ -33,9 +33,19 @@ ARG GNOME_SETUP_COMPAT=
 RUN dnf -y install --setopt=install_weak_deps=False git golang coreutils skopeo ostree flatpak
 COPY daemon/ /src/daemon/
 COPY frontends/ /src/frontends/
+# build-live-image.sh's frontend-override context: a frontend that
+# frontends/build-from-installer.sh built from a tuna-os/installer commit
+# (pin.env + oci/), or a NONE marker. The override replaces the desktop's pin
+# for this build only; install.sh then imports the local OCI layout, and
+# checks that it holds the digest the override names.
+COPY --from=frontend-override . /src/frontend-override/
 RUN set -euxo pipefail; \
     test -n "${DESKTOP}" -a -n "${FISHERMAN_REF}"; \
     install -d /stage /work; \
+    if [ -f /src/frontend-override/pin.env ]; then \
+        install -m 0644 /src/frontend-override/pin.env "/src/frontends/${DESKTOP}/pin.env"; \
+        export TUNA_FRONTEND_OCI_DIR=/src/frontend-override/oci; \
+    fi; \
     /src/daemon/build-fishermand.sh "${FISHERMAN_REPO}" "${FISHERMAN_REF}" /stage; \
     /src/frontends/build-frontend.sh "${DESKTOP}" /work; \
     MEDIUM_PAYLOAD=/work /src/frontends/install-frontend.sh "${DESKTOP}" /stage

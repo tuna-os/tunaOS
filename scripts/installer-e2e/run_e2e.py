@@ -3932,6 +3932,10 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     # What the medium carries, so a record says which code it proves.
     if os.environ.get("E2E_FISHERMAN_REF"):
         record["fisherman_ref"] = os.environ["E2E_FISHERMAN_REF"]
+    # A medium built from a tuna-os/installer commit, not the pins
+    # (image-installer.yml installer_ref): no evidence for a promotion.
+    if os.environ.get("E2E_INSTALLER_REF"):
+        record["installer_ref"] = os.environ["E2E_INSTALLER_REF"]
     if a11y is not None:
         # Its own field: it never changes a stage verdict or the exit code.
         record["a11y"] = a11y
