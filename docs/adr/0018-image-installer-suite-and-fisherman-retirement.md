@@ -247,7 +247,7 @@ update this ADR.
   the install. The suite retires the old customise flow.
 - ghcr.io storage grows by one signed image per supported cell and ring.
   Retention keeps five dated media for each cell
-  (`installer-medium/publish/retain-tags.py`). It never deletes the digest of
+  ([IMAGE-INSTALLER.md](../IMAGE-INSTALLER.md#publish)). It never deletes the digest of
   the undated tag. That is about 2.7 TB for 133 cells at about 4 GB each.
 - The nightly runs about 105 cells: every grid cell, and one half of the
   hardware cells, which alternate by day. The arm64-only cells have no lane
