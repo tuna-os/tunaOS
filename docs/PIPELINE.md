@@ -263,17 +263,20 @@ Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` sti
 through `build-variant.yml` to the image stages of
 `reusable-build-image.yml`. Empty keeps GitHub-hosted runners. A label such
 as `tuna-ci-bihar` sends amd64 image builds to that self-hosted scale set.
-Pull request events never use it. Artifact, manifest, and signing jobs stay
-hosted. The self-hosted image must contain podman and buildah. The build
-fails early with that message if it does not.
+
+Pull request events never use it. Artifact, manifest, and signature jobs
+stay hosted. The self-hosted image must contain podman and buildah. The
+build fails early with that message if it does not.
 
 Cache on self-hosted is local first. Persistent podman storage and a local
 apt cache on the host carry layers and packages between jobs. The Actions
 cache is not the primary cache there. It has a 10 GB limit per repo and it
 moves data over the network, which matters on a sporadic link such as
-bihar. Hosted apt-cache steps therefore do not run on self-hosted. The
-buildah layer cache in GHCR stays as the shared cache. A local registry
-cache on bihar is the follow-up. See tuna-os/ci
+bihar.
+
+Therefore, the apt-cache steps for hosted runners do not run on
+self-hosted runners. The buildah layer cache in GHCR stays as the shared
+cache. A local registry cache on bihar is the follow-up. See tuna-os/ci
 `docs/local-cache-bihar.md`.
 
 ---
