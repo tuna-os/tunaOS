@@ -1,8 +1,10 @@
 # ADR 0018: Image-based installer suite, and conditional retirement of the fisherman recipe path and bootc-installer
 
-- Status: accepted (conditional). The retirement takes effect only after the
-  suite meets every exit criterion below.
-- Date: 2026-11-22
+- Status: accepted; amended 2026-12-17. The image-based medium is the
+  default install path for every supported cell. The ISO and recipe path is
+  the fallback for two `:stable` promotions, then retires. See
+  [Decision update (2026-12-17)](#decision-update-2026-12-17).
+- Date: 2026-11-22 (amended 2026-12-17)
 - Approval: the maintainer made the decisions in this ADR on 2026-11-22 and
   asked for this record. The epic records the decisions:
   [#4905](https://github.com/tuna-os/tunaOS/issues/4905).
@@ -76,16 +78,70 @@ ISO carries. After the install, the machine must reboot.
    is compatible with `io.systemd.SysInstall`, so gnome-setup works with no
    change. It adds `io.tunaos.Fisherman` for the native frontends
    ([fisherman#512](https://github.com/tuna-os/fisherman/issues/512)).
-5. **Retire the old path when the suite succeeds.** That is the recipe
+5. **Retire the old path when the suite succeeds.** (Superseded by the
+   [decision update of 2026-12-17](#decision-update-2026-12-17): the medium
+   is the default now, without the exit criteria as a gate.) That is the recipe
    pipeline that runs `bootc install to-filesystem`, and upstream
    bootc-installer. Until then, the ISO, the recipe pipeline and
    bootc-installer stay the default. They also stay the only path that a
    required check gates. wootc uses the recipe pipeline, so it stays until
    wootc has moved.
 
+## Decision update (2026-12-17)
+
+- Approval: the maintainer (GitHub `hanthor`) decided this on 2026-12-17.
+- What changes:
+  1. **The image-based medium is the default install path now**, for every
+     supported cell of [`cells.md`](../../installer-medium/docs/cells.md),
+     not only the promoted cells. The download pages and the install docs
+     offer the medium first.
+  2. **The exit criteria below are no longer a gate.** The decision
+     overrides them. Each criterion that is still open becomes follow-up
+     work on [#4905](https://github.com/tuna-os/tunaOS/issues/4905).
+  3. **The ISO and recipe path is the fallback for two `:stable`
+     promotions** ([ADR 0016](0016-testing-and-stable-image-rings.md)). It
+     stays published, and the docs label it as the fallback. A promotion
+     counts when `promote-stable.yml` moves the bare tag of a cell. On
+     2026-12-17 `promote-stable.yml` is still a dry run (ADR 0016 phase 2),
+     so no promotion has counted yet. When the second promotion lands, steps
+     2 and 3 of the [retirement sequence](#retirement-sequence) start, and
+     this section records the date.
+  4. **CI publishes the medium on a schedule.** The nightly of
+     `image-installer.yml` publishes the medium of each cell that passes all
+     seven stages. It publishes from the job that built and booted the
+     medium, so it publishes the bytes that passed. Each cell has a dated tag
+     and an undated tag that moves to the newest qualified digest
+     ([IMAGE-INSTALLER.md](../IMAGE-INSTALLER.md#publish)). A cell that fails
+     publishes nothing, and its undated tag stays on the last digest that
+     passed. A cell with no qualified digest has no medium to download: the
+     ISO stays its install path.
+- What does not change: the retirement sequence below, wootc on the recipe
+  pipeline until wootc moves, and the rule that `bootc install` runs only in
+  CI.
+
+### Exit criteria on 2026-12-17
+
+"Open" means follow-up work, not a gate.
+
+| Criterion | State on 2026-12-17 |
+|---|---|
+| CI: 14 consecutive green nightlies | Open. Nightly run 49858859852 (2026-12-16): 71 of 76 grid cells pass, 5 fail at the end-to-end step (`yellowfin:kde`, `yellowfin:niri`, `skipjack:niri`, `tromso:kde`, `snapper:gnome`). No streak of green nightlies exists. |
+| ISO: every promoted cell passes from CD and USB | Open for the cells that fail above. The harness boots each medium both ways in each run. |
+| Builders | Partly met. `tacklebox write-medium` writes the image ([tacklebox#511](https://github.com/tuna-os/tacklebox/issues/511), closed 2026-12-17). The browser builder ([iso-builder#664](https://github.com/tuna-os/iso-builder/issues/664)) and Media Writer ([iso-builder#665](https://github.com/tuna-os/iso-builder/issues/665)) are open. |
+| Flatpaks offline | Open: no run records the offline Flatpak check. |
+| No R2 | Met for the medium: it is on ghcr.io only. The ISO path still uses R2 until retirement step 2 ([r2-exit.md](../r2-exit.md)). |
+| Frontends pass the screen contract | Open. The KDE, COSMIC and Niri pins need the fixes; the gnome-setup patches are not upstream ([retire-path.md](../../installer-medium/docs/retire-path.md)). |
+| No reboot | Open: [#4908](https://github.com/tuna-os/tunaOS/issues/4908), [#4909](https://github.com/tuna-os/tunaOS/issues/4909). |
+| Security | Open: the harness has no Secure Boot firmware, so Secure Boot is unproven. |
+| No regression against the ISO path | Open: `compare_paths.py` records each run; no summary over the cells exists. |
+| Hardware | Open: no real-machine evidence on #4905. |
+| Upstream | Open: [systemd/systemd#44968](https://github.com/systemd/systemd/pull/44968) is not merged, so the medium carries the patch. |
+
 ## Exit criteria
 
-The suite succeeds when all of these are true at the same time:
+These were the gate of the original decision. Since 2026-12-17 they are
+follow-up work (see above). The suite succeeds when all of these are true at
+the same time:
 
 - **CI.** The parallel image-installer track
   ([#4910](https://github.com/tuna-os/tunaOS/issues/4910)) passes all seven
@@ -135,7 +191,8 @@ The suite succeeds when all of these are true at the same time:
 
 1. The new suite becomes the default medium. The ISO and recipe path stays
    available as a fallback for two `:stable` promotions
-   ([ADR 0016](0016-testing-and-stable-image-rings.md)).
+   ([ADR 0016](0016-testing-and-stable-image-rings.md)). Done on 2026-12-17
+   by the decision update; the fallback window is open.
 2. We remove the ISO and recipe path from CI, the release workflows, the
    docs and the image pins. That includes `live-iso/`, the fisherman bats and
    regression tests, `scripts/iso-e2e.sh`, `scripts/check-installer-fisherman-pins.py`,
@@ -146,6 +203,10 @@ The suite succeeds when all of these are true at the same time:
    pipeline goes only after wootc has moved.
 
 ## If the suite does not succeed
+
+(Written for the original, gated decision. After the 2026-12-17 update, a
+cell whose medium fails keeps the ISO as its install path until it passes.)
+
 
 The suite stays an experimental track. The recipe path and bootc-installer
 stay the default. We do not retire anything. The fisherman daemon can still
@@ -182,7 +243,13 @@ update this ADR.
 - Each desktop has a fixed Flatpak set, which CI bakes into the medium. The
   medium takes no per-user customisation. Users add apps from Flathub after
   the install. The suite retires the old customise flow.
-- ghcr.io storage grows by one signed image per promoted cell and ring.
-  We must set a retention rule.
+- ghcr.io storage grows by one signed image per supported cell and ring.
+  Retention keeps the five newest dated media of each cell, and never
+  deletes the digest of the undated tag
+  (`installer-medium/publish/retain-tags.py`): about 2.7 TB for 133 cells at
+  about 4 GB each.
+- The nightly runs about 105 cells: every grid cell, and one half of the
+  hardware cells, which alternate by day. The arm64-only cells have no lane
+  and no published medium.
 - The medium's ESP must hold the live kernel, because a CD boot cannot read
   a separate `/boot`.

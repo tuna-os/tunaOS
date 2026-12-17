@@ -1,8 +1,22 @@
 # Retire path: old installer adapters and their replacements
 
-ADR 0018 retires the ISO, fisherman and bootc-installer path only after the
-suite of the image installer meets its exit criteria. This page is the
-record for that step. It deletes nothing. Each row names an old part, the part of
+Since 2026-12-17 the image installer medium is the default install path for
+every supported cell
+([ADR 0018, decision update](../../docs/adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)).
+The ISO, fisherman and bootc-installer path is the fallback for two
+`:stable` promotions, then retires (retirement steps 2 and 3). The exit
+criteria are follow-up work, not a gate. This page is the record for that
+step. It deletes nothing.
+
+### The fallback window
+
+| Item | State |
+|---|---|
+| Medium default | Since 2026-12-17, for every supported cell. The nightly publishes each cell that passes all seven stages as `ghcr.io/tuna-os/installer:<variant>-<flavor>`. |
+| ISO fallback | Published and labelled as the fallback in `README.md`, `docs/INSTALL.md` and `docs/USER-GUIDE.md`. A cell with no qualified medium uses it. |
+| `:stable` promotions counted | 0. `promote-stable.yml` is a dry run (ADR 0016 phase 2), so it moves no bare tag yet. |
+| End of the fallback | After the second promotion. Then retirement step 2 removes the ISO path, and this row records the date. |
+| Required check | Neither path is a required status check of `main`. The ruleset requires `Lint`, `Unit Tests` and `gnome-setup series builds` (read 2026-12-17). A required image-installer check is a branch protection change for the owner. | Each row names an old part, the part of
 `installer-medium/` that replaces it, and what the replacement does not do
 yet. [`cells.md`](cells.md) lists the status of every cell.
 

@@ -1,7 +1,10 @@
 # installer-medium: build the hybrid installer medium
 
 CI builds the hybrid medium once per cell and publishes it as an OCI image
-for the installer. CI signs the image. Builders only fetch, verify, and write it. Never run
+for the installer, `ghcr.io/tuna-os/installer:<variant>-<flavor>`, after the
+same job boots those bytes through all seven stages. CI signs the image. It
+is the default install path; the ISO is the fallback for two `:stable`
+promotions ([ADR 0018](../docs/adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)). Builders only fetch, verify, and write it. Never run
 an image build locally; CI owns `bootc install`, `systemd-repart`, and
 `btrfstune -S`.
 
