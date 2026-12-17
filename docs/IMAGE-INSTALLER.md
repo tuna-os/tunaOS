@@ -119,8 +119,8 @@ from `:<flavor>-testing` today. If one is, its tag is
 `tacklebox write-medium` resolves the tag, then verifies the signature
 against `image-installer.yml@refs/heads/main` and the receipt attestation.
 
-Retention (`installer-medium/publish/retain-tags.py`) keeps the five newest
-dated tags of each cell. It matches `<variant>-<flavor>-YYYYMMDD` exactly,
+Retention (`installer-medium/publish/retain-tags.py`) keeps five dated
+tags for each cell: the newest five. It matches `<variant>-<flavor>-YYYYMMDD` exactly,
 so `bonito-gnome` does not prune `bonito-gnome-nvidia`. It never deletes a
 version that also carries the undated tag or a kept tag. It deletes the
 cosign referrer index (`sha256-<hex>`) of each version it deletes. At about
@@ -129,9 +129,10 @@ cosign referrer index (`sha256-<hex>`) of each version it deletes. At about
 ## Cost
 
 Each cell runs two boots in one job. The job budget caps a cell at 272
-minutes. A passing job takes 25-57 minutes. The grid of 76 cells took about
-7.5 hours at `max-parallel: 10` (run 50063937566), about one cell for each
-runner-hour. The nightly set is about 105 cells: about 10.5 hours at 10
+minutes. A job that passes takes 25-57 minutes.
+
+The grid of 76 cells took about 7.5 hours at `max-parallel: 10` (run
+50063937566), about one cell for each runner-hour. The nightly set is about 105 cells: about 10.5 hours at 10
 runners, and about 4.2 hours at 25. Every supported amd64 cell (133) on
 every night would take about 13 hours at 10, which is why the hardware
 cells rotate. `NIGHTLY_ROTATION` in `matrix.py` sets the rotation.
