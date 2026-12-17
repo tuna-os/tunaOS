@@ -433,7 +433,8 @@ No known variant-specific blocker.
 | gnome (#5350), tuna (#5351) | built, Gate passed and promoted on main (runs 47542034118, 47542036804, 2026-12-05) | keep dispatch-only; no ISO, qcow2 or LUKS cell |
 | cosmic (#5354) | built, Desktop contract passed and promoted on main (run 47866566543, 2026-12-07); that run skipped the Gate job | keep dispatch-only; no ISO, qcow2 or LUKS cell |
 | xfce (#5352) | declared in `tunaos.toml` (#5566); not published: the image build failed on main (runs 47890637345, 48190921334) | fix the image build; keep dispatch-only |
-| kde, niri | no flavor; each waits for its desktop stack | #5353, #5355 |
+| niri (#5353) | flavor and `[desktops.niri.packages.apk]` declared. Not published. The niri packages wait on tuna-os/tunaos-packages #1139 and #1142 (seatd #1130, `qt6-qtwayland` and the other Qt 6 PRs). Image build: not run. VM session: not run | merge the recipes, then build and boot it; keep dispatch-only |
+| kde | no flavor; waits for its desktop stack | #5355 |
 
 ### marlin (Arch) — 16/16 build, gates regressed
 | area | state | action |
