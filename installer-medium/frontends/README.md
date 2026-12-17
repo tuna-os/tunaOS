@@ -164,7 +164,7 @@ For each frontend the script does these steps:
 1. It reads both tags and the label `org.flatpak.subject` ("Built from SHA")
    of each image. Both must name one commit.
 2. It moves the pin only when that commit is on installer `prod`. The promote
-   gate there (`promote.yml`) moves `prod` only when every check is green. It
+   gate there (`promote.yml`) moves `prod` only when every check passes. It
    never moves a pin to a commit that does not contain the pinned one.
 3. It sets `SOURCE_COMMIT` to that commit, and it reads the runtime from the
    `runtime=` line of the bundle metadata. When the runtime moved, it takes
