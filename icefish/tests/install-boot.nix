@@ -225,5 +225,46 @@ in
 
     report("findmnt /", "findmnt /")
     report("df", "df -h / /sysroot /var")
+${lib.optionalString (nodes.machine.icefish.medium.payload != null) ''
+    # EVIDENCE ONLY, never an assertion (tunaOS#5487): this step cannot turn
+    # the job red. PR #5499 booted without the live kernel argument, so
+    # fishermand and the frontend never ran under their complain-mode
+    # AppArmor profiles and the artifacts held no AppArmor events. Boot the
+    # installed entry with the live argument and exercise both programs.
+    # Enforce mode and an Enforcing assertion wait for a run whose log shows
+    # events from both profiles and zero DENIED.
+    with subtest("AppArmor evidence on the live path (report only)"):
+      report("apparmor enabled", "cat /sys/module/apparmor/parameters/enabled")
+      report("apparmor profiles", "cat /sys/kernel/security/apparmor/profiles")
+      # Append the live argument (liveArg in modules/medium-live.nix, read
+      # from the medium's units) to each systemd-boot entry, then cold-boot.
+      # If no entry is found, say so and read the installed boot's events.
+      rc, _ = report(
+        "add live argument to boot entries",
+        "ls /boot/loader/entries/*.conf && sed -i -E '/^options /s/$/ tunaos.live/' /boot/loader/entries/*.conf"
+        " && grep -H '^options' /boot/loader/entries/*.conf")
+      if rc == 0:
+        machine.shutdown()
+        machine.start()
+        machine.wait_for_unit("multi-user.target", timeout=900)
+      else:
+        print("NO BOOT ENTRY TOOK THE LIVE ARGUMENT: events below are from the installed boot")
+      report("cmdline", "cat /proc/cmdline")
+      report("live marker", "mkdir -p /run/tunaos && touch /run/tunaos/live && ls -l /run/tunaos/live")
+      report("apparmor profiles (second boot)", "cat /sys/kernel/security/apparmor/profiles")
+      # fishermand serves varlink sockets, not D-Bus: one read-only call.
+      report("start fishermand", "systemctl start fishermand.service; systemctl status fishermand.service --no-pager")
+      report("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
+      # The GNOME frontend as tuna for about 30 seconds, then it stops.
+      report("launch gnome-setup",
+             "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${nodes.machine.icefish.medium.payload.frontend}/bin/gnome-setup'")
+      rc, ev = report("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
+      with open(os.path.join(machine.out_dir, "apparmor-events.txt"), "w") as f:
+        f.write(ev)
+      import re
+      for prof in ("fishermand", "gnome-setup"):
+        n = {k: len([l for l in ev.splitlines() if 'apparmor="%s"' % k in l and prof in l]) for k in ("ALLOWED", "DENIED")}
+        print(f"apparmor summary {prof}: ALLOWED={n['ALLOWED']} DENIED={n['DENIED']}")
+''}
   '';
 }
