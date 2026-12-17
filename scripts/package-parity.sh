@@ -109,11 +109,29 @@ fetch() {
 			fi
 		fi
 	fi
+	# A marker-only artifact (apt images published one before #5643's fix, and
+	# the flounder-sid cells still carry it) names no package: measuring it
+	# leaves the cell "unmeasured" forever. Query the image instead, and keep
+	# the marker only when the image answers nothing either.
+	local marker=""
+	if [[ -s "$out" && "$ref" != */* ]] && ! grep -qv '^#' "$out"; then
+		marker="$CACHE/${ref//[:\/]/_}.marker"
+		mv "$out" "$marker"
+		rm -f "$digest_file"
+	fi
 	if [[ ! -s "$out" ]]; then
 		echo "  (no published manifest for $ref — querying the image)" >&2
 		query_image "$img" >"$out"
 		if [[ -s "$out" ]] && image_digest=$(platform_manifest_digest "$img" linux/amd64 2>/dev/null); then
 			printf 'amd64=%s\n' "$image_digest" >"$digest_file"
+		fi
+	fi
+	if [[ -n "$marker" ]]; then
+		if [[ -s "$out" ]] && grep -qv '^#' "$out"; then
+			rm -f "$marker"
+		else
+			mv "$marker" "$out"
+			rm -f "$digest_file"
 		fi
 	fi
 	[[ -s "$out" ]] || die "could not obtain a package list for $ref"
