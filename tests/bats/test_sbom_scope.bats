@@ -76,7 +76,9 @@ ATTEST_WORKFLOW="${REPO_ROOT}/.github/workflows/attest-sbom.yml"
   grep -q 'id-token: write' "$ATTEST_WORKFLOW"
   grep -q 'cosign attest --type spdxjson' "$ATTEST_WORKFLOW"
   grep -q 'cosign verify-attestation' "$ATTEST_WORKFLOW"
-  run grep -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' "$WORKFLOW" "$ATTEST_WORKFLOW"
+  # The project key (tunaOS#4695) signs images for devices; attestations stay
+  # keyless only.
+  run grep -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' "$ATTEST_WORKFLOW"
   [ "$status" -ne 0 ]
 }
 
@@ -92,11 +94,26 @@ ATTEST_WORKFLOW="${REPO_ROOT}/.github/workflows/attest-sbom.yml"
   grep -q '^  workflow_run:' "$ATTEST_WORKFLOW"
 }
 
-@test "active workflows no longer pass a signing key secret" {
-  run grep -R -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' \
-    "${REPO_ROOT}/.github/workflows" \
-    --exclude-dir=archive
-  [ "$status" -ne 0 ]
+@test "the signing key secret reaches only the key-sign script" {
+  # The owner chose a project key for on-device verification (tunaOS#4695,
+  # option B): containers/image cannot check the keyless identity. The key is
+  # still the exception. Callers only pass it through, and in the build
+  # workflow only the steps that run .github/scripts/cosign-key-sign.sh read it.
+  run grep -R -n -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' \
+    "${REPO_ROOT}/.github/workflows" --exclude-dir=archive \
+    --exclude=reusable-build-image.yml
+  local stray
+  stray="$(grep -v -E ':[[:space:]]+COSIGN_PRIVATE_KEY:( \$\{\{ secrets\.COSIGN_PRIVATE_KEY \}\})?$' <<<"$output" || true)"
+  [ -z "$stray" ] || { echo "the signing key outside a secrets pass-through: $stray" >&2; return 1; }
+
+  local readers
+  readers="$(awk '
+    /^      - name:/ { if (block ~ /secrets\.COSIGN_PRIVATE_KEY/) print name "|" (block ~ /cosign-key-sign\.sh/); name = $0; block = "" }
+    /^  [a-z_-]+:$/  { if (block ~ /secrets\.COSIGN_PRIVATE_KEY/) print name "|" (block ~ /cosign-key-sign\.sh/); name = ""; block = "" }
+    { block = block "\n" $0 }
+    END { if (block ~ /secrets\.COSIGN_PRIVATE_KEY/) print name "|" (block ~ /cosign-key-sign\.sh/) }' "$WORKFLOW")"
+  [ "$(wc -l <<<"$readers")" -eq 2 ]
+  [ "$(grep -c '|1$' <<<"$readers")" -eq 2 ]
 }
 
 @test "promotion requires the signing gate" {

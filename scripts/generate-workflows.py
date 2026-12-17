@@ -128,6 +128,8 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{{{ secrets.TUNAOS_PUBLISH_USERNAME }}}}
       TUNAOS_PUBLISH_PASSWORD: ${{{{ secrets.TUNAOS_PUBLISH_PASSWORD }}}}
+      COSIGN_PRIVATE_KEY: ${{{{ secrets.COSIGN_PRIVATE_KEY }}}}
+      COSIGN_PASSWORD: ${{{{ secrets.COSIGN_PASSWORD }}}}
 """
 
     # Experimental variants: dispatch, plus a cron when tunaos.toml sets one
@@ -155,6 +157,8 @@ jobs:
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{{{ secrets.TUNAOS_PUBLISH_USERNAME }}}}
       TUNAOS_PUBLISH_PASSWORD: ${{{{ secrets.TUNAOS_PUBLISH_PASSWORD }}}}
+      COSIGN_PRIVATE_KEY: ${{{{ secrets.COSIGN_PRIVATE_KEY }}}}
+      COSIGN_PASSWORD: ${{{{ secrets.COSIGN_PASSWORD }}}}
 """
 
 

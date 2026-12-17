@@ -107,10 +107,13 @@ if ! command -v jq >/dev/null 2>&1; then
 	exit 1
 fi
 
+# This project's own scope, if tunaos-sigpolicy.sh wrote one. Step 2 keeps it.
+OWN_SCOPE="$(cat "${R}/usr/share/tunaos/signature-scope" 2>/dev/null || true)"
+
 apply() {
 	local filter="$1" label="$2" tmp
 	tmp="$(mktemp)"
-	if jq "$filter" "$POLICY" >"$tmp" 2>/dev/null; then
+	if jq --arg own "$OWN_SCOPE" "$filter" "$POLICY" >"$tmp" 2>/dev/null; then
 		mv "$tmp" "$POLICY"
 		echo "         ${label}" >&2
 	else
@@ -133,15 +136,22 @@ if policy_loads; then
 fi
 
 # Step 2 — give up on the signature requirements themselves, but never on the
-# permits or the default.
+# permits or the default, and never on this project's own scope
+# (tunaos-sigpolicy.sh records it in /usr/share/tunaos/signature-scope). Its
+# requirement is the singular keyPath this step exists to keep; dropping it
+# would hand this project's updates to the catch-all. If the file still will
+# not load with it, step 3 fails the build.
 apply '.transports |= with_entries(
-         .value |= with_entries(
-           .value |= map(select(.type != "sigstoreSigned" and .type != "signedBy"))
+         .key as $transport
+         | .value |= with_entries(
+           if $transport == "docker" and .key == $own then .
+           else .value |= map(select(.type != "sigstoreSigned" and .type != "signedBy"))
+           end
          )
          | .value |= with_entries(select(.value | length > 0))
        )
        | .transports |= with_entries(select(.value | length > 0))' \
-	"dropped sigstoreSigned/signedBy requirements; permits and default untouched"
+	"dropped sigstoreSigned/signedBy requirements; permits, default and ${OWN_SCOPE:-no own scope} untouched"
 
 if ! policy_loads; then
 	echo "ERROR: ${POLICY} still does not load. Not weakening it further —" >&2

@@ -492,8 +492,10 @@ def test_build_variant_hands_the_credential_to_every_image_stage():
     stages = [job for job in load("build-variant.yml")["jobs"].values()
               if job.get("uses") == "$/.github/workflows/reusable-build-image.yml"]
     assert len(stages) == 4
+    # Plus the project signing key that Sign and Promote use (tunaOS#4695).
+    names = (*SECRET_NAMES, "COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD")
     for job in stages:
-        assert job["secrets"] == {name: "${{ secrets.%s }}" % name for name in SECRET_NAMES}
+        assert job["secrets"] == {name: "${{ secrets.%s }}" % name for name in names}
 
 
 @pytest.mark.parametrize("workflow,job", [

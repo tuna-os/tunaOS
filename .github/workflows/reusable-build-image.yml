@@ -134,6 +134,15 @@ on:
       TUNAOS_PUBLISH_PASSWORD:
         description: Write-scoped registry token for that account (RFC 016).
         required: false
+      COSIGN_PRIVATE_KEY:
+        description: >-
+          Project signing key that installed systems check (tunaOS#4695,
+          .github/scripts/cosign-key-sign.sh). Optional until
+          build_scripts/bootc/cosign-image-policy.env enforces it.
+        required: false
+      COSIGN_PASSWORD:
+        description: Password of COSIGN_PRIVATE_KEY.
+        required: false
     outputs:
       manifest_published:
         description: >-
@@ -398,6 +407,24 @@ jobs:
             echo "|---|---|---|"
             echo "| ${BUILD_SECONDS:-?}s | $(numfmt --to=iec "${SIZE}" 2>/dev/null || echo "${SIZE}") | ${LAYERS} |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The update policy of the image this job just built (tunaOS#4695).
+      # build_scripts/bootc/tunaos-sigpolicy.sh writes the scope from
+      # 90-image-info.sh, but containers-policy.sh and overlay re-copies run
+      # after it, so the assertion reads the final image. With
+      # cosign-image-policy.env at 1 its own namespace must require the project
+      # key; at 0 the check says so and passes.
+      - name: Container signature policy
+        shell: bash
+        env:
+          IMAGE_VARIANT: ${{ inputs.image-variant }}
+          DEFAULT_TAG: ${{ inputs.default-tag }}
+        run: |
+          set -euo pipefail
+          image="localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}"
+          root="$(sudo podman image mount "$image")"
+          trap 'sudo podman image unmount "$image" >/dev/null' EXIT
+          sudo TUNAOS_SYSROOT="$root" bash build_scripts/checks/verify-sigpolicy.sh
 
 
       # The desktop contract on the image this job just built, before the boot
@@ -1481,6 +1508,28 @@ jobs:
 
           echo "Signed index plus ${signed} platform image(s)." >> "$GITHUB_STEP_SUMMARY"
 
+      # The signature installed systems check (tunaOS#4695). containers/image
+      # cannot match the keyless workflow identity above (it matches Fulcio
+      # certificates by email only), so the device policy checks a project key,
+      # in the legacy <digest>.sig format it reads. Promote key-signs the index
+      # digests it writes; bootc pulls those. With the key absent and
+      # enforcement off (build_scripts/bootc/cosign-image-policy.env) this
+      # signs nothing and leaves a notice.
+      - name: Key-sign images
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          SIGN_DEADLINE_MINUTES: "40"
+          SIGN_BACKOFF_CAP_SECONDS: "120"
+        run: |
+          set -euo pipefail
+          refs=("${IMAGE_REGISTRY}/${IMAGE_NAME}@${INDEX_DIGEST}")
+          shopt -s nullglob
+          for digest_file in supply-chain/digests/*.txt; do
+            refs+=("${IMAGE_REGISTRY}/${IMAGE_NAME}@$(<"$digest_file")")
+          done
+          .github/scripts/cosign-key-sign.sh "${refs[@]}"
+
   # SBOM attestation does not live in this workflow at all any more. It is
   # .github/workflows/attest-sbom.yml, a `workflow_run` job that fires once
   # the build run has finished.
@@ -2461,6 +2510,23 @@ jobs:
               --certificate-oidc-issuer "$issuer" >/dev/null
           done
           echo "Signed and verified ${#refs[@]} promoted index reference(s): ${refs[*]}" >> "$GITHUB_STEP_SUMMARY"
+
+      # The project-key signature on the index digests users pull, for the
+      # same reason as the keyless one above: copy --all rewrote the index, so
+      # the Sign job's key signature of the -candidate index does not cover it
+      # (tunaOS#4695). No-op until the key exists, as in the Sign job.
+      - name: Key-sign the promoted index
+        if: steps.tag.outputs.promoted == 'true'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          PUBLISHED_REFS: ${{ steps.tag.outputs.published_refs }}
+          SIGN_DEADLINE_MINUTES: "40"
+          SIGN_BACKOFF_CAP_SECONDS: "120"
+        run: |
+          set -euo pipefail
+          mapfile -t refs < <(printf '%s\n' "$PUBLISHED_REFS" | sed '/^$/d')
+          .github/scripts/cosign-key-sign.sh "${refs[@]}"
 
       # The cell's current digest for docs/MATRIX-STATUS.md (tunaOS#3381):
       # evidence from any other workflow counts toward green only if it

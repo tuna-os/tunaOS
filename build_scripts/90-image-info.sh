@@ -661,4 +661,10 @@ IMAGE_NAME_VARIANT="${VARIANT_KEY}" /run/context/build_scripts/install-countme.s
 # says why it is installed from here and not from 40-services.sh).
 /run/context/build_scripts/install-branding-contract.sh
 
+# image-ref above says ostree-image-signed; this is what makes the policy check
+# it for this project's namespace (tunaOS#4695). Every Containerfile runs this
+# script after its copy of common's policy.json; the flag in
+# bootc/cosign-image-policy.env decides whether it writes anything.
+/run/context/build_scripts/bootc/tunaos-sigpolicy.sh
+
 printf "::endgroup::\n"
