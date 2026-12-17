@@ -21,9 +21,11 @@ Nothing about "it built" or "it launched" catches that — this page does.
 
 ## Image installer suite (ADR 0018)
 
-The table above is the ISO path. The image installer medium
-(`installer-medium/`, epic #4905) shows one native installer for each desktop
-of every variant:
+The table above is the ISO path, which is the fallback since 2026-12-17
+([ADR 0018](adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)).
+The image installer medium (`installer-medium/`, epic #4905) is the default
+install path. It shows one native installer for each desktop of every
+variant:
 
 | Desktop of the flavor | Frontend directory | Installer |
 |---|---|---|

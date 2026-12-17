@@ -111,19 +111,23 @@ runs that back each cell.
 
 ## 3. Installing
 
-### Option A — ISO installer
+### Option A — installer medium (default)
 
-Download an ISO for your variant/desktop (where published), write it to a
-USB stick, boot it, and follow the installer. The published ISOs run
-[fisherman](https://github.com/tuna-os/fisherman) under a GUI
-frontend and support encrypted installs (§10).
-
-A new installer medium replaces that path. It has one native installer for
-each desktop, on the `fishermand` daemon
+The installer medium is the default install path. It has one native
+installer for each desktop, on the `fishermand` daemon
 ([source](https://github.com/tuna-os/installer)). CI builds one hybrid image
-for each cell. You can write it to a USB drive or burn it to a CD. We have not
-published it for download yet. [What we can prove](WHAT-WE-CAN-PROVE.md) lists
-the cells that passed the full install test.
+for each cell, boots it through the full install test, and publishes it as
+`ghcr.io/tuna-os/installer:<variant>-<flavor>`. Write it to a USB drive or
+burn it to a CD: [INSTALL.md](INSTALL.md#install-from-the-installer-medium-default)
+has the steps. [What we can prove](WHAT-WE-CAN-PROVE.md) lists the cells and
+their runs.
+
+The ISO installer is the fallback. Download an ISO for your variant/desktop
+(where published), write it to a USB stick, boot it, and follow the
+installer. The ISOs run [fisherman](https://github.com/tuna-os/fisherman)
+under a GUI frontend and support encrypted installs (§10). They stay
+available for two `:stable` promotions after 2026-12-17, then retire
+([ADR 0018](adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)).
 
 ### Option B — from any existing bootc system
 

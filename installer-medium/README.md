@@ -1,7 +1,10 @@
 # installer-medium: build the hybrid installer medium
 
 CI builds the hybrid medium once per cell and publishes it as an OCI image
-for the installer. CI signs the image. Builders only fetch, verify, and write it. Never run
+for the installer, `ghcr.io/tuna-os/installer:<variant>-<flavor>`, after the
+same job boots those bytes through all seven stages. CI signs the image. It
+is the default install path; the ISO is the fallback for two `:stable`
+promotions ([ADR 0018](../docs/adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)). Builders only fetch, verify, and write it. Never run
 an image build locally; CI owns `bootc install`, `systemd-repart`, and
 `btrfstune -S`.
 
@@ -9,7 +12,7 @@ an image build locally; CI owns `bootc install`, `systemd-repart`, and
 
 Every variant:flavor of the `tunaos.toml` matrix resolves to one medium cell.
 `scripts/lib/installer_medium.py` computes each row by rule, so the cells
-cannot drift from the matrix. [`docs/cells.md`](docs/cells.md) is the
+cannot drift from the matrix. [`installer-medium/docs/cells.md`](docs/cells.md) is the
 generated table.
 
 | Field | Source |
@@ -76,7 +79,7 @@ digest that a sealed UKI names. Such an image also has no shell for the probe.
 
 The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
 The checklist in
-[`docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
+[`installer-medium/docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a
 new BuildStream image needs.
 
 ### Bootloader target
@@ -114,7 +117,7 @@ result: ELN is the EL base of the next release, not a Fedora desktop base.
 
 Redfin (RHEL 10) is not in `tunaos.toml`, so it has no row. It is an EL10
 base, so its filesystem is xfs. No scan has read its bootloader and backend:
-the image is local-build only. See [`docs/retire-path.md`](docs/retire-path.md)
+the image is local-build only. See [`installer-medium/docs/retire-path.md`](docs/retire-path.md)
 for that and for the BuildStream repositories.
 
 ## Build flow
@@ -214,8 +217,9 @@ initrd to append to, and its CD boot has no fix yet.
   migrate, copy, and soft-reboot payload.
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
-- `docs/btrfs-seed-migrate-hook.md`, `docs/el10-soft-reboot-hook.md`,
-  `docs/el10-soft-reboot-spike.md` (probe status):
+- `installer-medium/docs/btrfs-seed-migrate-hook.md`,
+  `installer-medium/docs/el10-soft-reboot-hook.md`,
+  `installer-medium/docs/el10-soft-reboot-spike.md` (probe status):
   the contracts that each issue makes.
 
 ## Boundaries

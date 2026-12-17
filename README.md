@@ -42,7 +42,7 @@ The goal is one consistent experience, whatever distribution is technically unde
 What we try to make the same on every base:
 
 - **Desktops**: GNOME, Tuna (the TunaOS-branded GNOME), KDE Plasma, COSMIC, niri, XFCE and Pantheon. Each base builds the ones that the table below lists.
-- **One native installer for each desktop**: Every frontend talks to the same Varlink daemon, `fishermand`. CI builds one hybrid medium for each cell. You can write it to a USB drive with `dd`, or burn it as a CD image. See [the installer medium](installer-medium/README.md).
+- **One native installer for each desktop**: Every frontend talks to the same Varlink daemon, `fishermand`. CI builds one hybrid medium for each cell, boots those exact bytes, and publishes them signed on ghcr.io. You can write it to a USB drive with `dd`, or burn it as a CD image. It is the default install path ([ADR 0018](docs/adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)). See [the installer medium](installer-medium/README.md).
 - **Encryption by default**: The installer sets up TPM2 unlock and a recovery key. Without a TPM, it asks for a passphrase. Where the base has SELinux, the installed system enforces it.
 - **A consistent first boot and updates**: The same first-boot setup, `bootc switch` and `bootc rollback`.
 - **Homebrew**: Baked into the image — all your CLI apps and fonts are a `brew` command away
@@ -106,7 +106,7 @@ What we have not proven:
 - Every cell that the list above does not name has no complete run.
 - Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
 - Ubuntu Core Desktop has a CI build and a boot gate. A dispatch publishes the gated image as a signed OCI artifact. The installer does not install it. No test has run its first-boot wizard, `snap refresh` or rollback.
-- The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
+- The nightly installer run tests every grid cell and half of the hardware cells (`matrix.py --nightly`). It publishes the medium of each cell that passes all seven stages. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
 ## Live build matrix
 
@@ -172,7 +172,8 @@ Skipped cells and cells with no test do not count as green. The full per-axis bo
 
 ## Get started
 
-- **Install from an ISO:** [📦 tunaos.org/download](https://tunaos.org/download)
+- **Install from the installer medium (default):** write the signed medium of your cell to a USB drive. It is `ghcr.io/tuna-os/installer:<variant>-<flavor>`, for example `ghcr.io/tuna-os/installer:albacore-gnome`. Use `tacklebox write-medium`, or `oras pull` plus `zstd -dc | dd`. [docs/INSTALL.md](docs/INSTALL.md#install-from-the-installer-medium-default) has the steps.
+- **Install from an ISO (fallback):** [📦 tunaos.org/download](https://tunaos.org/download). The ISO and its recipe installer stay available for two `:stable` promotions after 2026-12-17, then retire ([ADR 0018](docs/adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)). Use it when your cell has no published medium.
 - **Install from Windows (no USB drive needed):** [🪟 wootc installer](https://github.com/tuna-os/wootc) (download from [releases](https://github.com/tuna-os/wootc/releases) / read the [Migration Guide](MIGRATION.md#from-windows-wootc))
 - **Build your own ISO in the browser:** [🛠️ tunaos.org/iso-builder](https://tunaos.org/iso-builder)
 - **Switch an existing bootc system:**

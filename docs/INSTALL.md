@@ -5,9 +5,56 @@ your own media, switching an existing system, verifying what you downloaded,
 and registry authentication. For choosing an image, day-2 updates, rollbacks
 and apps, start with the [User Guide](USER-GUIDE.md).
 
-## Use a pre-built ISO
+## Install from the installer medium (default)
 
-Browse the published installation media on the download page:
+The image-based installer medium is the default install path for every
+supported cell ([ADR 0018](adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)).
+CI builds one medium for each cell. It boots those exact bytes from a CD
+and from a USB disk through all seven install stages. Then it publishes
+them, signed, to ghcr.io. It boots as a CD image and from a USB drive.
+
+| Tag | Use |
+|---|---|
+| `ghcr.io/tuna-os/installer:<variant>-<flavor>` | The newest medium that passed, such as `albacore-gnome` or `bonito-kde-nvidia`. |
+| `ghcr.io/tuna-os/installer:<variant>-<flavor>-YYYYMMDD` | One night's medium. CI keeps the five newest. |
+
+[`installer-medium/docs/cells.md`](../installer-medium/docs/cells.md) lists
+every cell. A cell that has not passed yet has no tag: use the ISO below.
+
+With [tacklebox](https://github.com/tuna-os/tacklebox) (it checks the
+signature and the qualification receipt, then writes and reads back):
+
+```bash
+sudo tacklebox write-medium ghcr.io/tuna-os/installer:albacore-gnome /dev/sdX \
+  --confirm-device=/dev/sdX --trust-root sigstore-root.json
+```
+
+With no special tool, check the signature, then write the chunks in the
+order of the manifest:
+
+```bash
+ref=ghcr.io/tuna-os/installer:albacore-gnome
+digest=$(skopeo inspect --raw "docker://$ref" | sha256sum | cut -d' ' -f1)
+cosign verify "ghcr.io/tuna-os/installer@sha256:$digest" \
+  --certificate-identity \
+    "https://github.com/tuna-os/tunaOS/.github/workflows/image-installer.yml@refs/heads/main" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+skopeo copy "docker://ghcr.io/tuna-os/installer@sha256:$digest" oci:medium
+manifest=medium/blobs/sha256/$(jq -r '.manifests[0].digest' medium/index.json | cut -d: -f2)
+# The layer order of the manifest is the disk order.
+jq -r '.layers[].digest | sub("sha256:"; "medium/blobs/sha256/")' "$manifest" \
+  | xargs zstd -dc | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+```
+
+The browser builder and TunaOS Media Writer do not write the medium yet
+([iso-builder#664](https://github.com/tuna-os/iso-builder/issues/664),
+[iso-builder#665](https://github.com/tuna-os/iso-builder/issues/665)).
+
+## Use a pre-built ISO (fallback)
+
+The ISO and its recipe installer are the fallback. They stay available for
+two `:stable` promotions after 2026-12-17, then retire (ADR 0018). Use them
+when your cell has no published medium. Browse them on the download page:
 
 **[📦 tunaos.org/download](https://tunaos.org/download)**
 
