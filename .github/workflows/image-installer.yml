@@ -156,9 +156,12 @@ permissions: {}
 # A `labeled` event for some other label starts a run whose `resolve` job is
 # skipped; it gets a group of its own so it cannot cancel the real run.
 concurrency:
-  # A tuna-os/installer run calls this workflow once per cell, all on one
-  # ref: each call gets a group of its own, or the calls cancel each other.
-  group: image-installer-${{ github.ref }}${{ inputs.installer_ref && format('-installer-{0}-{1}', inputs.installer_ref, inputs.cell) || '' }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
+  # A named cell has a group of its own. A group keeps one pending run and
+  # cancels an older pending one, so four dispatches of four cells on one
+  # branch left two cancelled (runs 50170532898, 50170537636); a
+  # tuna-os/installer run calls this workflow once per cell on one ref, and
+  # the calls cancelled each other the same way.
+  group: image-installer-${{ github.ref }}${{ inputs.cell && format('-{0}', inputs.cell) || '' }}${{ inputs.installer_ref && format('-installer-{0}', inputs.installer_ref) || '' }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
