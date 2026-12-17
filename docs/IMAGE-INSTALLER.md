@@ -2,16 +2,26 @@
 
 CI proves the hybrid medium boots, installs, and updates. It boots the
 exact bytes as a CD and as a USB stick. It then runs the full install for
-each promoted cell. One standard applies to all desktops.
+each cell of the nightly set, and publishes the medium of each cell that
+passes. One standard applies to all desktops.
 [WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md) says which cells have shown it.
 
 ## Cells
 
 `scripts/installer-e2e/matrix.py` reads the resolved cells of
-`scripts/lib/installer_medium.py`. The nightly run takes the promoted cells.
+`scripts/lib/installer_medium.py`. The nightly run takes `--nightly`: every
+cell of the website grid (the plain desktops on amd64), and one half of the
+other supported amd64 cells (the hardware flavors, such as `-nvidia` and
+`-hwe`). The half alternates by UTC day, so each hardware cell runs every
+second night. A hardware flavor has its own medium: the medium boots and
+installs the image of that flavor. The VM runs the same seven stages on it.
+It cannot test the hardware. The three arm64-only cells (`gnome-asahi`,
+`gnome-x13s`) have no lane and no published medium.
+
 A workflow dispatch with a cell name takes any supported cell, promoted or
-not. `installer-medium/docs/cells.md` lists every cell and its status. A new
-promoted cell joins the nightly run with no workflow edit.
+not. An empty dispatch takes the promoted cells. `installer-medium/docs/cells.md`
+lists every cell and its status. A new supported cell joins the nightly run
+with no workflow edit.
 
 | Desktop of the cell | GUI input | Display |
 |---|---|---|
@@ -89,18 +99,42 @@ only once its file is on the default branch.
 
 ## Publish
 
-Dispatch runs publish nothing unless you set `publish`. The nightly
-schedule is off until the first green dispatch and the owner's go-ahead.
-CI publishes only after all stages pass on a cell. It pushes the OCI
-layout from `chunk-publish.py` to `ghcr.io`, then signs the digest with
-keyless cosign. The receipt holds the digest, the config hash, and the
-verify output. Retention keeps the latest five dated tags per cell.
+The nightly publishes each cell that passes all seven stages, on USB and on
+CD (ADR 0018, decision update of 2026-12-17). A dispatch publishes nothing
+unless you set `publish`. A pull request never publishes. The publish runs
+in the job that built and booted the medium, so the bytes on `ghcr.io` are
+the bytes that passed. It pushes the OCI layout from `chunk-publish.py`,
+signs the digest with keyless cosign, attests the qualification receipt,
+and pulls the digest back to check it.
+
+| Tag | Example | Moves |
+|---|---|---|
+| `<variant>-<flavor>` | `ghcr.io/tuna-os/installer:albacore-gnome` | After each publish of the cell, to the newest digest that passed. A failed night leaves it where it was. |
+| `<variant>-<flavor>-YYYYMMDD` | `ghcr.io/tuna-os/installer:albacore-gnome-20261218` | Never. The rollback anchor. |
+
+The medium installs the bare `:<flavor>` image, which is the `:stable` ring
+of ADR 0016, so the undated tag is the stable-ring medium. No medium is built
+from `:<flavor>-testing` today. If one is, its tag is
+`<variant>-<flavor>-testing`. A consumer pins the digest, not the tag:
+`tacklebox write-medium` resolves the tag, then verifies the signature
+against `image-installer.yml@refs/heads/main` and the receipt attestation.
+
+Retention (`installer-medium/publish/retain-tags.py`) keeps the five newest
+dated tags of each cell. It matches `<variant>-<flavor>-YYYYMMDD` exactly,
+so `bonito-gnome` does not prune `bonito-gnome-nvidia`. It never deletes a
+version that also carries the undated tag or a kept tag. It deletes the
+cosign referrer index (`sha256-<hex>`) of each version it deletes. At about
+4 GB per medium, 133 cells with five media each hold about 2.7 TB on ghcr.io.
 
 ## Cost
 
-Each cell runs two boots in one job. The job budget caps a cell at six
-hours. Two cells run side by side, so a full run ends in about six
-hours. Real times land in `comparison.json` after the first green run.
+Each cell runs two boots in one job. The job budget caps a cell at 272
+minutes. A passing job takes 25-57 minutes. The grid of 76 cells took about
+7.5 hours at `max-parallel: 10` (run 50063937566), about one cell for each
+runner-hour. The nightly set is about 105 cells: about 10.5 hours at 10
+runners, and about 4.2 hours at 25. Every supported amd64 cell (133) on
+every night would take about 13 hours at 10, which is why the hardware
+cells rotate. `NIGHTLY_ROTATION` in `matrix.py` sets the rotation.
 
 ## Local checks
 
