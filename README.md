@@ -106,7 +106,7 @@ What we have not proven:
 - Every cell that the list above does not name has no complete run.
 - Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
 - Ubuntu Core Desktop has a CI build and a boot gate. A dispatch publishes the gated image as a signed OCI artifact. The installer does not install it. No test has run its first-boot wizard, `snap refresh` or rollback.
-- The nightly installer run tests every cell of the website grid and a rotating half of the hardware cells (`matrix.py --nightly`). It publishes the medium of each cell that passes all seven stages. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
+- The nightly installer run tests every grid cell and half of the hardware cells (`matrix.py --nightly`). It publishes the medium of each cell that passes all seven stages. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
 ## Live build matrix
 

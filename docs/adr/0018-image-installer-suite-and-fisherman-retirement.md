@@ -78,9 +78,10 @@ ISO carries. After the install, the machine must reboot.
    is compatible with `io.systemd.SysInstall`, so gnome-setup works with no
    change. It adds `io.tunaos.Fisherman` for the native frontends
    ([fisherman#512](https://github.com/tuna-os/fisherman/issues/512)).
-5. **Retire the old path when the suite succeeds.** (Superseded by the
-   [decision update of 2026-12-17](#decision-update-2026-12-17): the medium
-   is the default now, without the exit criteria as a gate.) That is the recipe
+5. **Retire the old path when the suite succeeds.** The
+   [decision update of 2026-12-17](#decision-update-2026-12-17) supersedes
+   this item. The medium is the default now. The exit criteria are not a
+   gate. The old path is the recipe
    pipeline that runs `bootc install to-filesystem`, and upstream
    bootc-installer. Until then, the ISO, the recipe pipeline and
    bootc-installer stay the default. They also stay the only path that a
@@ -115,9 +116,10 @@ ISO carries. After the install, the machine must reboot.
      publishes nothing, and its undated tag stays on the last digest that
      passed. A cell with no qualified digest has no medium to download: the
      ISO stays its install path.
-- What does not change: the retirement sequence below, wootc on the recipe
-  pipeline until wootc moves, and the rule that `bootc install` runs only in
-  CI.
+- What does not change:
+  - the retirement sequence below;
+  - wootc keeps the recipe pipeline until wootc moves;
+  - `bootc install` runs only in CI.
 
 ### Exit criteria on 2026-12-17
 
@@ -244,10 +246,9 @@ update this ADR.
   medium takes no per-user customisation. Users add apps from Flathub after
   the install. The suite retires the old customise flow.
 - ghcr.io storage grows by one signed image per supported cell and ring.
-  Retention keeps the five newest dated media of each cell, and never
-  deletes the digest of the undated tag
-  (`installer-medium/publish/retain-tags.py`): about 2.7 TB for 133 cells at
-  about 4 GB each.
+  Retention keeps five dated media for each cell
+  (`installer-medium/publish/retain-tags.py`). It never deletes the digest of
+  the undated tag. That is about 2.7 TB for 133 cells at about 4 GB each.
 - The nightly runs about 105 cells: every grid cell, and one half of the
   hardware cells, which alternate by day. The arm64-only cells have no lane
   and no published medium.

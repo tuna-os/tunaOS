@@ -16,7 +16,7 @@ step. It deletes nothing.
 | ISO fallback | Published and labelled as the fallback in `README.md`, `docs/INSTALL.md` and `docs/USER-GUIDE.md`. A cell with no qualified medium uses it. |
 | `:stable` promotions counted | 0. `promote-stable.yml` is a dry run (ADR 0016 phase 2), so it moves no bare tag yet. |
 | End of the fallback | After the second promotion. Then retirement step 2 removes the ISO path, and this row records the date. |
-| Required check | Neither path is a required status check of `main`. The ruleset requires `Lint`, `Unit Tests` and `gnome-setup series builds` (read 2026-12-17). A required image-installer check is a branch protection change for the owner. | Each row names an old part, the part of
+| Required check | Neither path is a required status check of `main`. The ruleset needs `Lint`, `Unit Tests` and `gnome-setup series builds` (read 2026-12-17). A required image-installer check is a branch protection change for the owner. | Each row names an old part, the part of
 `installer-medium/` that replaces it, and what the replacement does not do
 yet. [`cells.md`](cells.md) lists the status of every cell.
 

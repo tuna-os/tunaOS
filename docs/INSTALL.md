@@ -9,9 +9,9 @@ and apps, start with the [User Guide](USER-GUIDE.md).
 
 The image-based installer medium is the default install path for every
 supported cell ([ADR 0018](adr/0018-image-installer-suite-and-fisherman-retirement.md#decision-update-2026-12-17)).
-CI builds one medium for each cell, boots those exact bytes from a CD and
-from a USB disk through all seven install stages, then publishes them,
-signed, to ghcr.io. It boots as a CD image and from a USB drive.
+CI builds one medium for each cell. It boots those exact bytes from a CD
+and from a USB disk through all seven install stages. Then it publishes
+them, signed, to ghcr.io. It boots as a CD image and from a USB drive.
 
 | Tag | Use |
 |---|---|
