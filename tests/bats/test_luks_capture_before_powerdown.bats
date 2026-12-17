@@ -20,10 +20,19 @@ first_line() {
 	grep -n -m1 -F -- "$1" "$SCRIPT" | cut -d: -f1
 }
 
+# The default passphrase gate, not the qualification helper above it.
+first_line_after() {
+	local from
+	from="$(grep -n -m1 -F -- 'LUKS passphrase gate: booting installed disk' "$SCRIPT" | cut -d: -f1)"
+	awk -v from="$from" -v pat="$1" 'NR > from && index($0, pat) { print NR; exit }' "$SCRIPT"
+}
+
 @test "luks-first-boot.py is always told to leave the guest running" {
+	# Two call sites: the default LUKS passphrase gate, and the qualification
+	# helper that leaves the installed guest up for the cold/warm GUI login.
 	run grep -c -F 'TUNAOS_LUKS_NO_POWEROFF=1 \' "$SCRIPT"
 	[ "$status" -eq 0 ]
-	[ "$output" -eq 1 ]
+	[ "$output" -eq 2 ]
 	# No conditional form: a value of 0 restores the race.
 	run grep -E 'TUNAOS_LUKS_NO_POWEROFF="\$\{' "$SCRIPT"
 	[ "$status" -ne 0 ]
@@ -31,8 +40,8 @@ first_line() {
 
 @test "installed-desktop is captured after first boot and before the powerdown" {
 	local boot shot powerdown
-	boot="$(first_line 'luks-first-boot.py" \')"
-	shot="$(first_line 'screenshot "installed-desktop" || true')"
+	boot="$(first_line_after 'luks-first-boot.py" \')"
+	shot="$(first_line_after 'screenshot "installed-desktop" || true')"
 	[ -n "$boot" ] && [ -n "$shot" ]
 	[ "$boot" -lt "$shot" ]
 	# The first powerdown sent after the first boot returns must come after
