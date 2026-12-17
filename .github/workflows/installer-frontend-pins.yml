@@ -1,0 +1,122 @@
+# Keep the medium's installer pins on what tuna-os/installer promotes.
+#
+# The native frontends of the installer medium come from
+# installer-medium/frontends/<desktop>/pin.env (Flatpak OCI digests in
+# ghcr.io/tuna-os/bootc-installer) and fishermand from fisherman_ref in
+# tunaos.toml. Nothing moved them: on 2026-12-17 kde and cosmic were pinned
+# to 25452dd3 and xfce to ee70bb51, three weeks behind the images the
+# installer's release.yml had pushed.
+#
+# `frontend_pin.py bump` reads the moving tags <desktop>-<arch>, follows each
+# image's "Built from <sha>" label, and moves a pin only to a commit that is
+# on installer `prod`: its promote gate (promote.yml there) moves prod only
+# when every check on the commit finished green. fisherman_ref moves to the
+# newest fisherman/ commit on prod once fisherman is in-tree there and holds
+# the current pin (tuna-os/installer#495, #517, #547).
+#
+# A change opens (or refreshes) one pull request on a fixed bot branch and
+# dispatches image-installer.yml on it for one cell per moved desktop. The
+# pull request needs a person: it changes what every medium installs with.
+# A GITHUB_TOKEN pull request starts no pull_request workflows; close and
+# reopen it to run the PR checks.
+name: Installer frontend pins
+
+on:
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: installer-frontend-pins
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump the installer pins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # the bot branch
+      pull-requests: write # open or refresh the bump pull request
+      actions: write # dispatch image-installer.yml on the bot branch
+    env:
+      BRANCH: bot/installer-frontend-pins
+    steps:
+      - uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
+        with:
+          # The bot branch is pushed with this token below.
+          persist-credentials: true
+
+      - name: Install flatpak
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y flatpak skopeo
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Bump
+        id: bump
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 installer-medium/frontends/frontend_pin.py bump --write --report "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          for d in kde cosmic niri xfce; do
+            "installer-medium/frontends/$d/install.sh" --check-pin
+          done
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          # One cell per moved desktop; a fishermand move adds GNOME, whose
+          # gnome-setup talks to the same daemon.
+          cells=""
+          for d in kde cosmic niri xfce; do
+            if grep -q "^- $d: .* -> " "$RUNNER_TEMP/report.md"; then cells="$cells bonito:$d"; fi
+          done
+          if grep -q "^- fisherman_ref: .* -> " "$RUNNER_TEMP/report.md"; then cells="$cells bonito:gnome"; fi
+          echo "cells=${cells# }" >> "$GITHUB_OUTPUT"
+
+      - name: Open or refresh the pull request and test it
+        if: steps.bump.outputs.changed == 'true'
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CELLS: ${{ steps.bump.outputs.cells }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # One long-lived bot branch rebuilt from main on each run, as
+          # matrix-status.yml does: main only takes merge-queue changes.
+          git checkout -B "$BRANCH"
+          git commit -qam "chore(installer-medium): follow the installer pins tuna-os/installer promoted" \
+            -m "$(cat "$RUNNER_TEMP/report.md")"
+          git push --force origin "$BRANCH"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Written by installer-frontend-pins.yml (run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+            echo
+            cat "$RUNNER_TEMP/report.md"
+            echo
+            echo "Each moved pin names a tuna-os/installer commit on \`prod\` (every installer check green)."
+            echo "image-installer.yml runs on this branch for: ${CELLS:-no cell}. Merge only when they pass."
+            echo "This PR was opened with GITHUB_TOKEN: close and reopen it to start the PR checks."
+          } > "$body"
+          if gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -qx OPEN; then
+            gh pr edit "$BRANCH" --body-file "$body"
+          else
+            gh pr create --base main --head "$BRANCH" \
+              --title "chore(installer-medium): follow the installer pins tuna-os/installer promoted" \
+              --body-file "$body"
+          fi
+          for cell in $CELLS; do
+            gh workflow run image-installer.yml --ref "$BRANCH" -f cell="$cell"
+          done

@@ -206,3 +206,159 @@ def test_the_cli_writes_the_override_from_a_checkout(tmp_path):
     pin = fp.parse_pin(out.read_text())
     assert pin["SOURCE_COMMIT"] == git(src, "rev-parse", "HEAD")
     assert pin["OCI_DIGEST_x86_64"] == DIGEST
+
+
+# --- bump: the pins follow what tuna-os/installer promotes ------------------------
+
+OLD = "25452dd3d942737da0383a1b8e81fb383726cebe"
+NEW = "8365a117680a129ca0d3eb0185afe751d09bce14"
+D86, DARM = "sha256:" + "11" * 32, "sha256:" + "22" * 32
+
+
+def labels(sha, arch, runtime="org.kde.Platform/{arch}/6.11", app="org.tunaos.InstallerKde"):
+    return {
+        "org.flatpak.subject": f"Built from {sha}",
+        "org.flatpak.ref": f"app/{app}/{arch}/master",
+        "org.flatpak.metadata": f"[Application]\nname={app}\nruntime={runtime.format(arch=arch)}\n",
+    }
+
+
+def fake_sources(*, tags, on_prod=True, descends=True, client=True, prod_fisherman="submodule",
+                 fisherman_head=None, fisherman_contains_pin=True):
+    class Src:
+        calls = []
+
+        @staticmethod
+        def inspect(image):
+            return tags[image.rsplit("-", 1)[1]]
+
+        @staticmethod
+        def compare(base, head):
+            if base == "prod":
+                return "behind" if on_prod else "ahead"
+            if head == fisherman_head:
+                return "ahead" if fisherman_contains_pin else "diverged"
+            return "ahead" if descends else "diverged"
+
+        @staticmethod
+        def path_type(ref, path):
+            return prod_fisherman
+
+        @staticmethod
+        def last_commit(ref, path):
+            return fisherman_head
+
+        @staticmethod
+        def holds_client(image):
+            return client
+
+        @staticmethod
+        def resolve(ref, arch):
+            Src.calls.append((ref, arch))
+            return ("ee" if arch == "x86_64" else "ff") * 32
+
+        @staticmethod
+        def metadata(ref, arch):
+            return "[Extension org.freedesktop.Platform.GL]\nversions = 26.08;1.4\n"
+
+    return Src
+
+
+def kde_pin():
+    return (FRONTENDS / "kde" / "pin.env").read_text().replace(
+        fp.parse_pin((FRONTENDS / "kde" / "pin.env").read_text())["SOURCE_COMMIT"], OLD)
+
+
+def promoted_tags(sha=NEW, **kw):
+    return {"x86_64": (D86, labels(sha, "x86_64", **kw)), "aarch64": (DARM, labels(sha, "aarch64", **kw))}
+
+
+def test_a_promoted_build_moves_the_whole_set(tmp_path):
+    text, line = fp.bump_frontend("kde", kde_pin(), fake_sources(tags=promoted_tags()), date="2026-12-17")
+    pin = fp.parse_pin(text)
+    assert (pin["OCI_DIGEST_x86_64"], pin["OCI_DIGEST_aarch64"], pin["SOURCE_COMMIT"]) == (D86, DARM, NEW)
+    assert pin["DAEMON_CLIENT_IN_DIGEST"] == "yes"
+    assert pin["OCI_REPO"] == "ghcr.io/tuna-os/bootc-installer"
+    assert "->" in line
+    # The written pin passes the frontend's own check.
+    copy = tmp_path / "kde"
+    copy.mkdir()
+    for f in ("install.sh", "frontend-common.sh"):
+        (copy / f).write_bytes((FRONTENDS / "kde" / f).read_bytes())
+    (copy / "pin.env").write_text(text)
+    res = subprocess.run(["bash", str(copy / "install.sh"), "--check-pin"], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+
+
+def test_a_build_that_is_not_on_prod_is_not_taken():
+    """Only installer prod is all-green (promote.yml); a dev build can have red checks."""
+    text, line = fp.bump_frontend("kde", kde_pin(), fake_sources(tags=promoted_tags(), on_prod=False), date="d")
+    assert text is None and "not on installer prod" in line
+
+
+def test_a_pin_never_moves_back():
+    text, line = fp.bump_frontend("kde", kde_pin(), fake_sources(tags=promoted_tags(), descends=False), date="d")
+    assert text is None and "does not descend" in line
+
+
+def test_two_tags_from_different_commits_are_not_a_set():
+    tags = promoted_tags()
+    tags["aarch64"] = (DARM, labels(OLD, "aarch64"))
+    text, line = fp.bump_frontend("kde", kde_pin(), fake_sources(tags=tags), date="d")
+    assert text is None and "not built from one commit" in line
+
+
+def test_the_current_pin_is_up_to_date_even_off_prod():
+    """niri is pinned to a dev build (5643cf17) that prod does not have yet."""
+    pin = fp.parse_pin(kde_pin())
+    tags = {"x86_64": (pin["OCI_DIGEST_x86_64"], labels(OLD, "x86_64")),
+            "aarch64": (pin["OCI_DIGEST_aarch64"], labels(OLD, "aarch64"))}
+    text, line = fp.bump_frontend("kde", kde_pin(), fake_sources(tags=tags, on_prod=False), date="d")
+    assert text is None and "up to date" in line
+
+
+def test_a_moved_runtime_takes_both_arches_and_its_mesa():
+    src = fake_sources(tags=promoted_tags(runtime="org.kde.Platform/{arch}/6.12"))
+    text, line = fp.bump_frontend("kde", kde_pin(), src, date="d")
+    pin = fp.parse_pin(text)
+    assert pin["RUNTIME_REF"] == "org.kde.Platform//6.12"
+    assert (pin["RUNTIME_COMMIT_x86_64"], pin["RUNTIME_COMMIT_aarch64"]) == ("ee" * 32, "ff" * 32)
+    assert pin["GL_REF"] == "org.freedesktop.Platform.GL.default//26.08"
+    assert ("org.kde.Platform//6.12", "aarch64") in src.calls
+    assert "runtime org.kde.Platform//6.11 -> org.kde.Platform//6.12" in line
+
+
+def test_a_bundle_without_the_daemon_client_says_so():
+    text, line = fp.bump_frontend("kde", kde_pin(), fake_sources(tags=promoted_tags(), client=False), date="d")
+    assert fp.parse_pin(text)["DAEMON_CLIENT_IN_DIGEST"] == "no"
+    assert "DAEMON CLIENT NOT FOUND" in line
+
+
+def test_another_app_in_the_tag_stops_the_bump():
+    with pytest.raises(fp.PinError, match="person must review"):
+        fp.bump_frontend("kde", kde_pin(), fake_sources(tags=promoted_tags(app="org.tunaos.InstallerNiri")), date="d")
+
+
+TOML = 'x = 1\nfisherman_ref = "6a208cf10d5f3e220603d3ae35d86cf200a86ec5"\n'
+FISH = "0f" * 20
+
+
+def test_fisherman_ref_stays_while_prod_has_a_gitlink():
+    text, line = fp.bump_fisherman(TOML, fake_sources(tags={}))
+    assert text is None and "submodule" in line
+
+
+def test_fisherman_ref_moves_to_the_newest_prod_commit_that_holds_it():
+    text, line = fp.bump_fisherman(TOML, fake_sources(tags={}, prod_fisherman="dir", fisherman_head=FISH))
+    assert f'fisherman_ref = "{FISH}"' in text and "x = 1" in text
+    text, line = fp.bump_fisherman(
+        TOML, fake_sources(tags={}, prod_fisherman="dir", fisherman_head=FISH, fisherman_contains_pin=False))
+    assert text is None and "not merged" in line
+
+
+def test_the_real_pins_and_toml_parse_for_a_bump():
+    """bump reads the committed files; a format change must not break it."""
+    for d in fp.NATIVE:
+        pin = fp.parse_pin((FRONTENDS / d / "pin.env").read_text())
+        assert fp.COMMIT.fullmatch(pin["SOURCE_COMMIT"])
+    assert fp.FISHERMAN_LINE.search((ROOT / "tunaos.toml").read_text())

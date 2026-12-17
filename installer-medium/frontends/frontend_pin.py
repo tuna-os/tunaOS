@@ -21,6 +21,11 @@ commit (`installer_ref`). This helper holds the logic of that path:
       in the tree (fisherman/fisherman, after tuna-os/installer#495), else
       the commit of the `fisherman` gitlink in the repository .gitmodules
       names (tuna-os/fisherman).
+  bump [--write] [--report FILE]
+      Move the four pin.env files and fisherman_ref to what tuna-os/installer
+      ships, but only to a commit its promote gate moved to `prod` (every
+      check green, promote.yml there). installer-frontend-pins.yml runs it
+      daily and opens the pull request.
 """
 
 from __future__ import annotations
@@ -250,6 +255,199 @@ def override_pin(
     return header + replace_values(pin_text, changes)
 
 
+# --- bump: follow what tuna-os/installer promotes ------------------------------------
+
+INSTALLER = "tuna-os/installer"
+SOCKET = "/run/fisherman/io.tunaos.Fisherman"
+SUBJECT = re.compile(r"^Built from ([0-9a-f]{40})$")
+FISHERMAN_LINE = re.compile(r'^fisherman_ref = "([0-9a-f]{40})"$', re.M)
+
+
+def gh_api(path: str) -> object:
+    out = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout
+    return json.loads(out)
+
+
+def inspect_tag(image: str) -> tuple[str, dict]:
+    """(manifest digest, labels) of a registry tag. flatpak build-bundle --oci
+    writes the commit subject, the ref and the app metadata as labels."""
+    out = subprocess.run(["skopeo", "inspect", f"docker://{image}"], check=True, capture_output=True, text=True).stdout
+    data = json.loads(out)
+    return data["Digest"], data.get("Labels") or {}
+
+
+def bundle_runtime(labels: dict) -> str:
+    """NAME//BRANCH from the `runtime=NAME/ARCH/BRANCH` line of the app metadata."""
+    match = re.search(r"^runtime=([^/\n]+)/[^/\n]+/([^/\n]+)$", labels.get("org.flatpak.metadata", ""), re.M)
+    if not match:
+        raise PinError("the bundle metadata names no runtime")
+    return f"{match.group(1)}//{match.group(2)}"
+
+
+def compare(base: str, head: str) -> str:
+    """GitHub's compare status of head against base: ahead, behind, identical or diverged."""
+    return gh_api(f"repos/{INSTALLER}/compare/{base}...{head}")["status"]
+
+
+def path_type(ref: str, path: str) -> str:
+    """dir, file or submodule: what `path` is in the installer tree at ref."""
+    data = gh_api(f"repos/{INSTALLER}/contents/{path}?ref={ref}")
+    return "dir" if isinstance(data, list) else data.get("type", "")
+
+
+def last_commit(ref: str, path: str) -> str:
+    return gh_api(f"repos/{INSTALLER}/commits?sha={ref}&path={path}&per_page=1")[0]["sha"]
+
+
+def holds_client(image: str) -> bool:
+    """True when the bundle holds the daemon socket path (frontends/README.md).
+
+    The KDE binary stores it as UTF-16 (QStringLiteral), so both encodings
+    are searched, in every file of every layer."""
+    import tarfile
+    import tempfile
+
+    needles = (SOCKET.encode(), SOCKET.encode("utf-16-le"))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["skopeo", "copy", "--quiet", f"docker://{image}", f"dir:{tmp}"], check=True)
+        manifest = json.loads((Path(tmp) / "manifest.json").read_text())
+        for layer in manifest.get("layers", []):
+            with tarfile.open(Path(tmp) / layer["digest"].split(":", 1)[1], mode="r:*") as tar:
+                for member in tar:
+                    if not member.isfile():
+                        continue
+                    data = tar.extractfile(member).read()
+                    if any(n in data for n in needles):
+                        return True
+    return False
+
+
+def render_pin(desktop: str, v: dict[str, str], *, date: str) -> str:
+    lines = [
+        f"# Pinned frontend artifact for {v['APP_ID']}. Every value is immutable: an OCI manifest",
+        "# digest, a git commit or an ostree commit. A tag or branch here fails",
+        "# install.sh --check-pin and the bats pin test. Bump with the whole set.",
+        "#",
+        f"# Written by frontend_pin.py bump on {date}. The image is the Flatpak OCI",
+        f"# bundle that tuna-os/installer's publish-oci.yml pushes to {v['OCI_REPO']}:{desktop}-<arch>.",
+        "# Both digests carry the label org.flatpak.subject 'Built from SOURCE_COMMIT',",
+        "# a commit that the installer's promote gate moved to prod (every check green).",
+        f"APP_ID={v['APP_ID']}",
+        f"OCI_REPO={v['OCI_REPO']}",
+        f"OCI_DIGEST_x86_64={v['OCI_DIGEST_x86_64']}",
+        f"OCI_DIGEST_aarch64={v['OCI_DIGEST_aarch64']}",
+        "# yes when both bundles hold the daemon socket path /run/fisherman/io.tunaos.Fisherman.",
+        f"SOURCE_COMMIT={v['SOURCE_COMMIT']}",
+        f"DAEMON_CLIENT_IN_DIGEST={v['DAEMON_CLIENT_IN_DIGEST']}",
+        "# The runtime of the manifest at SOURCE_COMMIT, from flathub, pinned to an ostree commit.",
+        f"RUNTIME_REF={v['RUNTIME_REF']}",
+        f"RUNTIME_COMMIT_x86_64={v['RUNTIME_COMMIT_x86_64']}",
+        f"RUNTIME_COMMIT_aarch64={v['RUNTIME_COMMIT_aarch64']}",
+    ]
+    if v.get("GL_REF"):
+        lines += [
+            "# Mesa for the runtime (its GL extension point), flathub.",
+            f"GL_REF={v['GL_REF']}",
+            f"GL_COMMIT_x86_64={v['GL_COMMIT_x86_64']}",
+            f"GL_COMMIT_aarch64={v['GL_COMMIT_aarch64']}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+class Sources:
+    """The outside world of a bump; tests replace each callable."""
+
+    inspect = staticmethod(inspect_tag)
+    compare = staticmethod(compare)
+    path_type = staticmethod(path_type)
+    last_commit = staticmethod(last_commit)
+    holds_client = staticmethod(holds_client)
+    resolve = staticmethod(remote_commit)
+    metadata = staticmethod(remote_metadata)
+
+
+def bump_frontend(desktop: str, pin_text: str, src=Sources, *, date: str) -> tuple[str | None, str]:
+    """(new pin.env text or None, one report line) for one desktop."""
+    pin = parse_pin(pin_text)
+    repo = pin["OCI_REPO"]
+    found = {arch: src.inspect(f"{repo}:{desktop}-{arch}") for arch in ARCHES}
+    matches = [SUBJECT.match(labels.get("org.flatpak.subject", "")) for _, labels in found.values()]
+    shas = {m.group(1) if m else None for m in matches}
+    if len(shas) != 1 or None in shas:
+        return None, f"{desktop}: kept; the two tags were not built from one commit ({sorted(map(str, shas))})"
+    sha = shas.pop()
+    digests = {arch: found[arch][0] for arch in ARCHES}
+    if sha == pin["SOURCE_COMMIT"] and all(digests[a] == pin[f"OCI_DIGEST_{a}"] for a in ARCHES):
+        return None, f"{desktop}: up to date at {sha[:8]}"
+    if src.compare("prod", sha) not in ("identical", "behind"):
+        return None, f"{desktop}: kept; {sha[:8]} is not on installer prod (not promoted, so not all checks green)"
+    if src.compare(pin["SOURCE_COMMIT"], sha) not in ("identical", "ahead"):
+        return None, f"{desktop}: kept; {sha[:8]} does not descend from the pinned {pin['SOURCE_COMMIT'][:8]}"
+    for arch in ARCHES:
+        if not DIGEST.fullmatch(digests[arch]):
+            raise PinError(f"{desktop}-{arch}: registry digest {digests[arch]!r}")
+    for arch in ARCHES:
+        ref = found[arch][1].get("org.flatpak.ref", "")
+        if ref != f"app/{pin['APP_ID']}/{arch}/master":
+            raise PinError(f"{desktop}-{arch}: the bundle is {ref!r}, not {pin['APP_ID']}; a person must review that")
+    runtimes = {bundle_runtime(found[arch][1]) for arch in ARCHES}
+    if len(runtimes) != 1:
+        return None, f"{desktop}: kept; the two bundles name different runtimes {sorted(runtimes)}"
+    runtime = runtimes.pop()
+    new = dict(pin)
+    new.update({f"OCI_DIGEST_{a}": digests[a] for a in ARCHES})
+    new["SOURCE_COMMIT"] = sha
+    client = all(src.holds_client(f"{repo}@{digests[a]}") for a in ARCHES)
+    new["DAEMON_CLIENT_IN_DIGEST"] = "yes" if client else "no"
+    note = ""
+    if runtime != pin["RUNTIME_REF"]:
+        new["RUNTIME_REF"] = runtime
+        for arch in ARCHES:
+            new[f"RUNTIME_COMMIT_{arch}"] = src.resolve(runtime, arch)
+        if pin.get("GL_REF"):
+            new["GL_REF"] = gl_ref_from_metadata(src.metadata(runtime, "x86_64"))
+            for arch in ARCHES:
+                new[f"GL_COMMIT_{arch}"] = src.resolve(new["GL_REF"], arch)
+        note = f", runtime {pin['RUNTIME_REF']} -> {runtime}"
+    if not client:
+        note += ", DAEMON CLIENT NOT FOUND"
+    line = f"{desktop}: {pin['SOURCE_COMMIT'][:8]} -> {sha[:8]}{note}"
+    return render_pin(desktop, new, date=date), line
+
+
+def bump_fisherman(toml_text: str, src=Sources) -> tuple[str | None, str]:
+    match = FISHERMAN_LINE.search(toml_text)
+    if not match:
+        raise PinError('tunaos.toml: no fisherman_ref = "<40 hex>" line')
+    pin = match.group(1)
+    kind = src.path_type("prod", "fisherman")
+    if kind != "dir":
+        return None, (f"fisherman_ref: kept at {pin[:8]}; installer prod carries fisherman as a "
+                      f"{kind or 'missing path'}, not the in-tree module (tuna-os/installer#495)")
+    head = src.last_commit("prod", "fisherman")
+    if head == pin:
+        return None, f"fisherman_ref: up to date at {pin[:8]}"
+    if src.compare(pin, head) not in ("identical", "ahead"):
+        return None, (f"fisherman_ref: kept at {pin[:8]}; the newest fisherman/ commit on prod "
+                      f"({head[:8]}) does not contain it (its branch is not merged)")
+    return FISHERMAN_LINE.sub(f'fisherman_ref = "{head}"', toml_text, count=1), f"fisherman_ref: {pin[:8]} -> {head[:8]}"
+
+
+def bump(frontends: Path, toml: Path, *, write: bool, src=Sources, date: str) -> list[str]:
+    report = []
+    for desktop in NATIVE:
+        path = frontends / desktop / "pin.env"
+        text, line = bump_frontend(desktop, path.read_text(), src, date=date)
+        report.append(line)
+        if text and write:
+            path.write_text(text)
+    text, line = bump_fisherman(toml.read_text(), src)
+    report.append(line)
+    if text and write:
+        toml.write_text(text)
+    return report
+
+
 # --- CLI ------------------------------------------------------------------------------
 
 
@@ -268,6 +466,9 @@ def main(argv: list[str] | None = None) -> int:
     p_over.add_argument("--out", type=Path, required=True)
     p_fish = sub.add_parser("fisherman")
     p_fish.add_argument("checkout", type=Path)
+    p_bump = sub.add_parser("bump")
+    p_bump.add_argument("--write", action="store_true")
+    p_bump.add_argument("--report", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.cmd == "row":
@@ -286,10 +487,20 @@ def main(argv: list[str] | None = None) -> int:
             )
             args.out.write_text(text)
             print(f"frontend_pin: wrote {args.out}")
-        else:
+        elif args.cmd == "fisherman":
             repo, ref = fisherman_source(args.checkout)
             print(repo)
             print(ref)
+        else:
+            import datetime
+
+            here = Path(__file__).resolve().parent
+            report = bump(here, here.parents[1] / "tunaos.toml", write=args.write,
+                          date=datetime.date.today().isoformat())
+            text = "\n".join(f"- {line}" for line in report) + "\n"
+            print(text, end="")
+            if args.report:
+                args.report.write_text(text)
     except (PinError, OSError, json.JSONDecodeError, subprocess.CalledProcessError) as err:
         print(f"frontend_pin: {err}", file=sys.stderr)
         return 1
