@@ -65,7 +65,7 @@ credential resolver, which may not run on `merge_group`.
 
 Other `pull_request`-triggered workflows (`iso-e2e.yml`, `just-fix.yml`,
 `matrix-status.yml`, `live-iso-bootc.yml`, `validate-renovate.yaml`,
-`tuna-pr-images.yml`, `actions-security.yml`, `ste.yml`) either
+`tuna-pr-images.yml`, `actions-security.yml`) either
 have workflow-level path filters for a narrow subset of PRs, so the run does not
 start at all when the PR's diff cannot matter, or are advisory.
 `tests/test_pr_workflow_path_filters.py` pins that those filters stay

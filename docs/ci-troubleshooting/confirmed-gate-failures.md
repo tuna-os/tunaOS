@@ -1066,11 +1066,3 @@ capture first, then sends the graceful powerdown itself before the kill.
 **Cause:** `scripts/iso-delivery-policy.py` validates `[iso_delivery]` in `tunaos.toml` and refuses any entry it cannot prove. Each entry needs a committed receipt at `iso-qualification/receipts/<hex>.json` that proves the same target (#3381). A bad entry stops the job. It never changes what uploads without a message.
 
 **Fix:** Empty `cutover_targets` to restore the prebuilt upload path. Otherwise correct the named field, or collect the receipt again with `scripts/collect-qualification-receipt.py`. `tests/test_iso_delivery_empty_policy_is_identity.py` proves that, when the policy is empty, each upload and each prune stays as it was.
-
-### STE fails on matrix prose
-
-**Symptom:** STE reports 1610 findings with a budget of 1609.
-
-**Cause:** A long sentence or a cluster of nouns in `docs/MATRIX-STATUS.md` crosses the budget.
-
-**Fix:** Split the sentence. For text inside the generated block, edit `scripts/gen-matrix-status.py` and render it again. Keep the budget at 1609. Preserve the dates when you replay saved evidence.

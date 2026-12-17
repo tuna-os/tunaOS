@@ -195,7 +195,6 @@ def test_tuna_pr_images_starts_for_known_inputs(tuna_paths, path):
         "live-iso/common/src/x.sh",
         "scripts/iso_builder.py",
         "tests/test_x.py",
-        ".github/workflows/ste.yml",
     ],
 )
 def test_tuna_pr_images_does_not_start_for_inert_changes(tuna_paths, path):

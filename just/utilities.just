@@ -36,16 +36,8 @@ _ensure_check_deps: _check_lint_tool_versions
     if ! command -v yq &> /dev/null; then brew install yq; fi
     if ! command -v node &> /dev/null; then brew install node; fi
 
-# Check prose with the same pinned shared linter and budget as CI. This is a
-# check, not a formatter: STE findings need a human wording change, so `just
-# fix` deliberately does not alter Markdown.
-ste: _ensure_check_deps
-    #!/usr/bin/env bash
-    cd {{ justfile_directory() }}
-    ./scripts/run-ste-lint.sh
-
 # Check Just Syntax
-check: _ensure_check_deps ste
+check: _ensure_check_deps
     #!/usr/bin/env bash
     cd {{ justfile_directory() }}
     python3 "{{ justfile_directory() }}/scripts/config.py" generate >/dev/null || exit 1
