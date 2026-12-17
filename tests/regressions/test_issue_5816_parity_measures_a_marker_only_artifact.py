@@ -5,6 +5,10 @@ flounder-sid's artifacts carry `# NO PACKAGE DATABASE IN IMAGE` (#5643), so
 images have a dpkg database. fetch() now queries the image when the artifact
 names no package. Behavioural: fake oras publishes the marker, fake podman
 answers the package list.
+
+Falsification: behavioural — without the query_image fallback in fetch(), the
+marker file is returned unchanged and the first test sees the marker, not the
+package list.
 """
 
 import os
