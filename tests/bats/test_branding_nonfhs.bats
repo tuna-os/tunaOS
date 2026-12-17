@@ -35,3 +35,13 @@ setup() {
   bash -n "${REPO_ROOT}/build_scripts/checks/verify-branding.sh"
   grep -q 'share_exists "/usr/share/backgrounds/tunaos\*"' "${REPO_ROOT}/build_scripts/checks/verify-branding.sh"
 }
+
+@test "share_exists is defined before its first call" {
+  f="${REPO_ROOT}/build_scripts/checks/verify-branding.sh"
+  def="$(grep -n '^share_exists()' "$f" | head -1 | cut -d: -f1)"
+  call="$(grep -n 'share_exists "' "$f" | head -1 | cut -d: -f1)"
+  def2="$(grep -n '^share_resolve()' "$f" | head -1 | cut -d: -f1)"
+  first="$(grep -n 'share_resolve ' "$f" | grep -v ':share_resolve()' | head -1 | cut -d: -f1)"
+  [ -n "$def" ] && [ -n "$call" ] && [ "$def" -lt "$call" ]
+  [ "$def2" -lt "$first" ]
+}

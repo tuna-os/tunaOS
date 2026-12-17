@@ -128,6 +128,30 @@ names_upstream() {
 	return 1
 }
 
+# Non-FHS bases (NixOS, tunaOS#5242): /usr holds only what bootc needs, and the
+# rest is reached through XDG_DATA_DIRS and the system profile. share_resolve
+# prints the first existing spelling of a /usr/share glob, so the asset checks
+# below resolve through the runtime. On FHS images /usr/share is tried first and
+# the result is unchanged. TUNAOS_NONFHS_SW overrides the profile root for tests.
+share_resolve() {
+	local g="$1" rest dir hit
+	local -a dirs
+	hit="$(compgen -G "$g" | head -n 1)"
+	if [[ -n "$hit" ]]; then printf '%s\n' "$hit"; return 0; fi
+	[[ "$g" == /usr/share/* ]] || return 1
+	rest="${g#/usr/share/}"
+	IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
+	[[ -d "${TUNAOS_NONFHS_SW:-/run/current-system/sw}" ]] &&
+		dirs+=("${TUNAOS_NONFHS_SW:-/run/current-system/sw}/share")
+	for dir in "${dirs[@]}"; do
+		[[ -n "$dir" ]] || continue
+		hit="$(compgen -G "${dir%/}/${rest}" | head -n 1)"
+		if [[ -n "$hit" ]]; then printf '%s\n' "$hit"; return 0; fi
+	done
+	return 1
+}
+share_exists() { share_resolve "$1" >/dev/null; }
+
 # ---------------------------------------------------------------- identity --
 
 # The codename 90-image-info.sh wrote must survive to the finished image. If
@@ -257,30 +281,6 @@ if [[ -n "$logo" ]]; then
 		fail "LOGO=${logo} but no matching file under /usr/share/pixmaps or hicolor"
 	fi
 fi
-
-# Non-FHS bases (NixOS, tunaOS#5242): /usr holds only what bootc needs, and the
-# rest is reached through XDG_DATA_DIRS and the system profile. share_resolve
-# prints the first existing spelling of a /usr/share glob, so the asset checks
-# below resolve through the runtime. On FHS images /usr/share is tried first and
-# the result is unchanged. TUNAOS_NONFHS_SW overrides the profile root for tests.
-share_resolve() {
-	local g="$1" rest dir hit
-	local -a dirs
-	hit="$(compgen -G "$g" | head -n 1)"
-	if [[ -n "$hit" ]]; then printf '%s\n' "$hit"; return 0; fi
-	[[ "$g" == /usr/share/* ]] || return 1
-	rest="${g#/usr/share/}"
-	IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
-	[[ -d "${TUNAOS_NONFHS_SW:-/run/current-system/sw}" ]] &&
-		dirs+=("${TUNAOS_NONFHS_SW:-/run/current-system/sw}/share")
-	for dir in "${dirs[@]}"; do
-		[[ -n "$dir" ]] || continue
-		hit="$(compgen -G "${dir%/}/${rest}" | head -n 1)"
-		if [[ -n "$hit" ]]; then printf '%s\n' "$hit"; return 0; fi
-	done
-	return 1
-}
-share_exists() { share_resolve "$1" >/dev/null; }
 
 # ---------------------------------------------------------- identity tokens --
 
