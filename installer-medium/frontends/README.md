@@ -149,15 +149,33 @@ writes the GDM autologin because `/etc/gdm` exists.
 ## Bump the pin of a native frontend
 
 `kde`, `cosmic`, `niri` and `xfce` each have a `pin.env`. The digests come from
-`publish-flatpak.yml` in tuna-os/bootc-installer. Change the whole set together:
+`publish-oci.yml` in tuna-os/installer, which pushes the moving tags
+`ghcr.io/tuna-os/bootc-installer:<frontend>-<arch>`. The workflow
+`installer-frontend-pins.yml` runs `frontend_pin.py bump` each day and opens a
+pull request when a pin can move. Run it by hand with:
 
-1. Take both manifest digests from one publish run. Check that the `index.json`
-   of each run artifact (`oci-<frontend>-<arch>`) has the digest of the tag.
-2. Set `SOURCE_COMMIT` to the commit of that run.
-3. Unpack the layers of both architectures and search all files for the daemon
-   client. Set `DAEMON_CLIENT_IN_DIGEST=yes` only when both hold it.
-4. Read `runtime=` in the `metadata` file of the bundle. When it changed, update
-   `RUNTIME_REF` and both `RUNTIME_COMMIT_*` values.
+```bash
+python3 installer-medium/frontends/frontend_pin.py bump          # report only
+python3 installer-medium/frontends/frontend_pin.py bump --write  # change the files
+```
+
+For each frontend the script does these steps:
+
+1. It reads both tags and the label `org.flatpak.subject` ("Built from SHA")
+   of each image. Both must name one commit.
+2. It moves the pin only when that commit is on installer `prod`. The promote
+   gate there (`promote.yml`) moves `prod` only when every check passes. It
+   never moves a pin to a commit that does not contain the pinned one.
+3. It sets `SOURCE_COMMIT` to that commit, and it reads the runtime from the
+   `runtime=` line of the bundle metadata. When the runtime moved, it takes
+   `RUNTIME_REF`, both `RUNTIME_COMMIT_*` values and the Mesa extension from
+   flathub.
+4. It unpacks the layers of both architectures and searches all files for the
+   daemon client. `DAEMON_CLIENT_IN_DIGEST=yes` only when both hold it.
+
+The script moves `fisherman_ref` in `tunaos.toml` to the newest `fisherman/`
+commit on `prod`. It does this only when `fisherman` is a directory there
+(installer#495) and that commit contains the current pin.
 
 The client shows as the socket path `/run/fisherman/io.tunaos.Fisherman` and the
 backend variable of the frontend:
@@ -176,8 +194,6 @@ The KDE binary stores the socket path as UTF-16 (`QStringLiteral`), so a plain
 grep -rlaF /run/fisherman/io.tunaos.Fisherman TREE
 strings -a -e l TREE/files/bin/tuna-installer-kde | grep -F /run/fisherman/io.tunaos.Fisherman
 ```
-
-Run the same search on the old digest. It must find nothing there.
 
 ## Test without root
 

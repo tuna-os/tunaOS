@@ -45,10 +45,44 @@ PY
 	exit 1
 }
 DESKTOP="${cfg[0]}" FISHERMAN_REPO="${cfg[1]}" FISHERMAN_REF="${cfg[2]}" LIVE_PAYLOAD="${cfg[3]}"
+# A medium that tests a tuna-os/installer commit instead of the pins
+# (image-installer.yml input installer_ref; never published):
+#   MEDIUM_FISHERMAN_REPO + MEDIUM_FISHERMAN_REF  fishermand from that source
+#   MEDIUM_FRONTEND_OVERRIDE  a directory with pin.env and oci/ that
+#                             frontends/build-from-installer.sh wrote
+# build-fishermand.sh and the frontend's pin check still refuse a branch or
+# a tag. Unset, the medium is the product medium.
+if [[ -n "${MEDIUM_FISHERMAN_REPO:-}${MEDIUM_FISHERMAN_REF:-}" ]]; then
+	[[ -n "${MEDIUM_FISHERMAN_REPO:-}" && -n "${MEDIUM_FISHERMAN_REF:-}" ]] || {
+		echo "live: set MEDIUM_FISHERMAN_REPO and MEDIUM_FISHERMAN_REF together" >&2
+		exit 1
+	}
+	echo "live: fishermand override: ${MEDIUM_FISHERMAN_REPO} @ ${MEDIUM_FISHERMAN_REF} (not the tunaos.toml pin)"
+	FISHERMAN_REPO="${MEDIUM_FISHERMAN_REPO}" FISHERMAN_REF="${MEDIUM_FISHERMAN_REF}"
+fi
+OVERRIDE="${MEDIUM_FRONTEND_OVERRIDE:-}"
+if [[ -n "${OVERRIDE}" ]]; then
+	case "${DESKTOP}" in
+	kde | cosmic | niri | xfce) ;;
+	*)
+		echo "live: MEDIUM_FRONTEND_OVERRIDE is for a native frontend; ${CELL} shows ${DESKTOP}" >&2
+		exit 1
+		;;
+	esac
+	[[ -f "${OVERRIDE}/pin.env" && -f "${OVERRIDE}/oci/index.json" ]] || {
+		echo "live: ${OVERRIDE} needs pin.env and oci/index.json (frontends/build-from-installer.sh)" >&2
+		exit 1
+	}
+	echo "live: frontend override: $(sed -n 's/^SOURCE_COMMIT=/tuna-os\/installer /p' "${OVERRIDE}/pin.env") (not ${DESKTOP}/pin.env)"
+fi
 # live_payload = "image": the image carries the live payload already (its own
 # project built it in, e.g. Icefish with Nix), so the live image is the cell
 # image itself. A Containerfile.live layer would change the composefs digest
 # that the image's sealed UKI names (tunaOS#5291).
+if [[ "${LIVE_PAYLOAD}" = "image" && -n "${OVERRIDE}${MEDIUM_FISHERMAN_REF:-}" ]]; then
+	echo "live: ${CELL} carries its own live payload; an installer override cannot apply" >&2
+	exit 1
+fi
 if [[ "${LIVE_PAYLOAD}" = "image" ]]; then
 	SOURCE_IMAGE="$("${HERE}/resolve-cell-image.sh" "${CELL}")"
 	[[ -n "${SOURCE_IMAGE}" ]] || {
@@ -91,7 +125,15 @@ echo "live: frontend ${DESKTOP}, fishermand ${FISHERMAN_REPO} @ ${FISHERMAN_REF}
 if [[ ${#SQUASH[@]} -gt 0 ]]; then
 	echo "live: ${SQUASH[*]}: BuildStream layers on a composefs cell (tunaOS#5284)"
 fi
+# The payload stage reads the override from its own build context. With no
+# override the context holds only a marker file, and the pin applies.
+if [[ -z "${OVERRIDE}" && "${DRY_RUN}" != "--dry-run" ]]; then
+	OVERRIDE="$(mktemp -d "${TMPDIR:-/tmp}/medium-frontend-override.XXXXXX")"
+	trap 'rm -rf -- "${OVERRIDE}"' EXIT
+	echo "no override: the frontend comes from its pin.env" >"${OVERRIDE}/NONE"
+fi
 if [[ "${DRY_RUN}" = "--dry-run" ]]; then
+	echo "podman build --build-context frontend-override=${OVERRIDE:-<empty>} (dry run)"
 	"${HERE}/daemon/build-fishermand.sh" "${FISHERMAN_REPO}" "${FISHERMAN_REF}" /stage --dry-run
 	"${HERE}/frontends/build-frontend.sh" "${DESKTOP}" /work --dry-run
 	"${HERE}/frontends/install-frontend.sh" "${DESKTOP}" /stage --dry-run
@@ -111,4 +153,5 @@ podman build --pull=missing "${SQUASH[@]}" -f "${HERE}/Containerfile.live" \
 	--build-arg "GNOME_SETUP_COMPAT=${GNOME_SETUP_COMPAT}" \
 	--build-context "bootc=${HERE}/../build_scripts/bootc" \
 	--build-context "tunaos-tpm2=${HERE}/../build_scripts/dracut/73tunaos-tpm2" \
+	--build-context "frontend-override=${OVERRIDE}" \
 	-t "${TAG}" "${HERE}"

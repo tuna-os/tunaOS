@@ -543,3 +543,82 @@ STUB
   sh -n "${MEDIUM}/hooks/initrd-90medium-install/medium-seed-zram"
   bash -n "${MEDIUM}/hooks/medium-migrate-btrfs"
 }
+
+# image-installer.yml input installer_ref: a medium that tests a
+# tuna-os/installer commit takes its fishermand and native frontend from
+# overrides, never the pins, and refuses an override it cannot apply.
+@test "an installer_ref medium names the fishermand override and refuses half of one" {
+	ref=0123456789abcdef0123456789abcdef01234567
+	MEDIUM_FISHERMAN_REPO=https://github.com/tuna-os/fisherman.git MEDIUM_FISHERMAN_REF="${ref}" \
+		run bash -u "${MEDIUM}/build-live-image.sh" bonito:kde --dry-run
+	[ "${status}" -eq 0 ] || { echo "${output}" >&2; false; }
+	[[ "${output}" == *"fishermand override: https://github.com/tuna-os/fisherman.git @ ${ref}"* ]]
+	[[ "${output}" == *"fishermand: https://github.com/tuna-os/fisherman.git @ ${ref}"* ]]
+	MEDIUM_FISHERMAN_REF="${ref}" run bash -u "${MEDIUM}/build-live-image.sh" bonito:kde --dry-run
+	[ "${status}" -ne 0 ]
+	[[ "${output}" == *"together"* ]]
+}
+
+@test "a frontend override needs a native desktop and a built OCI layout" {
+	ov="${BATS_TEST_TMPDIR}/override"
+	mkdir -p "${ov}"
+	MEDIUM_FRONTEND_OVERRIDE="${ov}" run bash -u "${MEDIUM}/build-live-image.sh" bonito:kde --dry-run
+	[ "${status}" -ne 0 ]
+	mkdir -p "${ov}/oci"
+	echo '{"manifests":[]}' >"${ov}/oci/index.json"
+	printf 'SOURCE_COMMIT=%s\n' 0123456789abcdef0123456789abcdef01234567 >"${ov}/pin.env"
+	MEDIUM_FRONTEND_OVERRIDE="${ov}" run bash -u "${MEDIUM}/build-live-image.sh" bonito:kde --dry-run
+	[ "${status}" -eq 0 ] || { echo "${output}" >&2; false; }
+	[[ "${output}" == *"frontend override: tuna-os/installer 0123456789abcdef"* ]]
+	[[ "${output}" == *"frontend-override=${ov}"* ]]
+	# gnome-setup is not a tuna-os/installer frontend: the override cannot apply.
+	MEDIUM_FRONTEND_OVERRIDE="${ov}" run bash -u "${MEDIUM}/build-live-image.sh" bonito:gnome --dry-run
+	[ "${status}" -ne 0 ]
+}
+
+@test "the payload stage applies a frontend override only when the context holds one" {
+	cf="${MEDIUM}/Containerfile.live"
+	grep -q 'COPY --from=frontend-override . /src/frontend-override/' "${cf}"
+	grep -q 'if \[ -f /src/frontend-override/pin.env \]' "${cf}"
+	grep -q 'TUNA_FRONTEND_OCI_DIR=/src/frontend-override/oci' "${cf}"
+	# The override is read before the frontend installs.
+	[ "$(grep -n 'frontend-override/pin.env' "${cf}" | head -1 | cut -d: -f1)" -lt \
+		"$(grep -n 'install-frontend.sh' "${cf}" | head -1 | cut -d: -f1)" ]
+}
+
+fake_installer() {
+	local src="$1"
+	mkdir -p "${src}/shared/ci" "${src}/frontends/kde/flatpak"
+	cat >"${src}/shared/ci/frontends.json" <<'JSON'
+{"kde": {"app-id": "org.tunaos.InstallerKde", "manifest-path": "frontends/kde/flatpak/org.tunaos.InstallerKde.json", "flatpak-builder-image": "kde-6.11"}}
+JSON
+	echo '{"runtime": "org.kde.Platform", "runtime-version": "6.11"}' >"${src}/frontends/kde/flatpak/org.tunaos.InstallerKde.json"
+	git -C "${src}" init -q
+	git -C "${src}" add -A
+	git -C "${src}" -c user.name=t -c user.email=t@t commit -qm fake
+}
+
+@test "build-from-installer builds the frontend as the installer's CI does, in a dry run" {
+	src="${BATS_TEST_TMPDIR}/installer"
+	fake_installer "${src}"
+	ref="$(git -C "${src}" rev-parse HEAD)"
+	TUNA_FRONTEND_ARCH=x86_64 run "${MEDIUM}/frontends/build-from-installer.sh" kde "${src}" "${BATS_TEST_TMPDIR}/out" --dry-run
+	[ "${status}" -eq 0 ] || { echo "${output}" >&2; false; }
+	[[ "${output}" == *"ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11"* ]]
+	[[ "${output}" == *"--subject=Built from ${ref}"* ]]
+	[[ "${output}" == *"/src/frontends/kde/flatpak/org.tunaos.InstallerKde.json"* ]]
+	[[ "${output}" == *"flatpak build-bundle --oci --arch=x86_64 /out/repo /out/oci org.tunaos.InstallerKde"* ]]
+	[ ! -e "${BATS_TEST_TMPDIR}/out" ]
+}
+
+@test "build-from-installer refuses gnome-setup desktops and relative paths" {
+	src="${BATS_TEST_TMPDIR}/installer"
+	fake_installer "${src}"
+	run "${MEDIUM}/frontends/build-from-installer.sh" gnome "${src}" "${BATS_TEST_TMPDIR}/out" --dry-run
+	[ "${status}" -ne 0 ]
+	run "${MEDIUM}/frontends/build-from-installer.sh" kde installer out --dry-run
+	[ "${status}" -ne 0 ]
+	run "${MEDIUM}/frontends/build-from-installer.sh" cosmic "${src}" "${BATS_TEST_TMPDIR}/out" --dry-run
+	[ "${status}" -ne 0 ]
+	[[ "${output}" == *"no row 'cosmic'"* ]]
+}

@@ -116,6 +116,8 @@ workflows:
         - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/installer-fisherman-pins.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/installer-frontend-pins.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/installer-screenshots.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'

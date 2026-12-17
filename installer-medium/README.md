@@ -184,6 +184,34 @@ The Go module is at `fisherman/` in the old repository and at
 `fisherman/fisherman/` in the new one. `daemon/fisherman-module-dir.sh` finds
 it in both, so the pin move is a `tunaos.toml` change only.
 
+## Test a tuna-os/installer commit
+
+`image-installer.yml` has the input `installer_ref`, a full commit of
+`tuna-os/installer`. With it, the medium of each cell changes in two ways:
+
+- The medium does not take the native frontend (`kde`, `cosmic`, `niri`,
+  `xfce`) from its `pin.env`. `frontends/build-from-installer.sh` builds the Flatpak from that
+  commit with the same `flatpak-builder` image and arguments as the
+  installer's `publish-oci.yml`. `frontend_pin.py override` then writes a
+  pin with the local digest, and `build-live-image.sh` reads it through
+  `MEDIUM_FRONTEND_OVERRIDE`. gnome-setup cells keep their frontend.
+- With `installer_daemon` (the default), fishermand comes from that commit too
+  (`MEDIUM_FISHERMAN_REPO` and `MEDIUM_FISHERMAN_REF`). While
+  `fisherman` is a gitlink in that commit (nobody merged installer#495 yet), the source is
+  the gitlink commit in `tuna-os/fisherman`. `frontend_pin.py fisherman`
+  reads the tree, not the files on disk.
+
+The job builds the frontend because no registry image names a commit. The
+installer publishes to the moving tags
+`ghcr.io/tuna-os/bootc-installer:<frontend>-<arch>`, and only from
+`release.yml` on `prod` or a manual dispatch. A pull request publishes
+nothing.
+
+Such a medium is never published. Its stages record carries
+`installer_ref`. It is an "unmerged frontend built in tunaOS CI", and it is
+never evidence for a promotion. tuna-os/installer calls the workflow with
+this input from its own pull requests.
+
 ## Secure Boot
 
 `secure-boot/stage-medium.sh MODE ROOT ESP` runs after the live entry exists.
