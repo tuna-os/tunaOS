@@ -75,21 +75,21 @@ The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` s
 
 | Variant | gnome | kde | cosmic | niri | xfce |
 |---|:--:|:--:|:--:|:--:|:--:|
-| **albacore** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50011847387#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50011847387#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50011847387#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49873561082#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50011847387#artifacts) |
-| **bonito** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50025687043#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50025687043#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50025687043#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50025687043#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50025687043#artifacts) |
-| **bonito-rawhide** | ❌ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48927004262#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49873561082#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49873561082#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48927004262#artifacts) |
+| **albacore** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50011847387#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50011847387#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50011847387#artifacts) |
+| **bonito** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50025687043#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50025687043#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50025687043#artifacts) |
+| **bonito-rawhide** | ❌ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48927004262#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48927004262#artifacts) |
 | **flounder** | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50032969626#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50032969626#artifacts) |
 | **flounder-sid** | ⬜ | ⬜ | — | — | ⬜ |
-| **grouper** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49890767703#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49890767703#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49890767703#artifacts) | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49890767703#artifacts) |
+| **grouper** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49890767703#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49890767703#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49890767703#artifacts) |
 | **guppy** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) |
-| **hummingbird** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48970958360#artifacts) | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49873561082#artifacts) | — | — |
-| **marlin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50014997252#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50014997252#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50014997252#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50014997252#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50014997252#artifacts) |
-| **sailfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49887451608#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49887451608#artifacts) | ❌ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49887451608#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49887451608#artifacts) |
-| **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49895577678#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49895577678#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49895577678#artifacts) |
+| **hummingbird** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48970958360#artifacts) | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | — | — |
+| **marlin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50014997252#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50014997252#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50014997252#artifacts) |
+| **sailfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49887451608#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49887451608#artifacts) | ❌ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49887451608#artifacts) |
+| **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49895577678#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49895577678#artifacts) |
 | **stingray** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891924381#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891929173#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891933414#artifacts) |
-| **wahoo** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48992715978#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49873561082#artifacts) | — | — |
-| **wolffish** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49616744461#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49873561082#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49873561082#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49616764486#artifacts) |
-| **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49885298324#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49885298324#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49885298324#artifacts) |
+| **wahoo** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48992715978#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | — | — |
+| **wolffish** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49616744461#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49616764486#artifacts) |
+| **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49885298324#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50080025114#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49885298324#artifacts) |
 
 Cells outside the desktop columns (base, hwe, nvidia and friends) are in the count above but not the table; only `builds` applies to them today.
 
@@ -199,7 +199,7 @@ The sweep pulls the **published** image and runs the contract script against it 
 | **wolffish** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-Newest result 2026-12-16.
+Newest result 2026-12-17.
 
 ## Bootc Lifecycle
 
@@ -288,7 +288,7 @@ The run that last asserted each verdict above. A re-run of a cell moves a row he
 
 | Date | Run | Cells |
 |---|---|---|
-| 2026-12-16 | [49873561082](https://github.com/tuna-os/tunaOS/actions/runs/49873561082) | 60 |
+| 2026-12-17 | [50080025114](https://github.com/tuna-os/tunaOS/actions/runs/50080025114) | 60 |
 | 2026-12-02 | [46805456909](https://github.com/tuna-os/tunaOS/actions/runs/46805456909) | 113 |
 | 2026-10-15 | [38713238238](https://github.com/tuna-os/tunaOS/actions/runs/38713238238) | 106 |
 | 2026-09-10 | [34479027185](https://github.com/tuna-os/tunaOS/actions/runs/34479027185) | 1 |
