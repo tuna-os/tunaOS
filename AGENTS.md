@@ -284,7 +284,8 @@ a guide page.
 
 - A stage or a claim counts only with a run id and with pictures that you opened.
 - Mark each unproven item as unproven on every public page that names it.
-- A frontend that CI builds from `frontend_ref` is an "unmerged frontend (sha)
+- A frontend that CI builds from `frontend_ref`, or from the `installer_ref`
+  input of `image-installer.yml`, is an "unmerged frontend (sha)
   built in tunaOS CI". It is never evidence for a promotion.
 - Keep the desktop standard in step with its two summaries: `docs/validation.mdx`
   in tuna-os/docs and `installer-medium/docs/retire-path.md`. Do the same for the
