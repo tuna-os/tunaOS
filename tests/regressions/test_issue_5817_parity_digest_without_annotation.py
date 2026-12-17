@@ -1,6 +1,10 @@
 """#5817: a .packages artifact without io.tunaos.image.digest left parity
 digest-unknown. fetch() must then take the digest from the registry's
-<tag>-linux-amd64 platform image, so the result binds to the promoted digest."""
+<tag>-linux-amd64 platform image, so the result binds to the promoted digest.
+
+Falsification: behavioural. The test runs fetch() against a stub oras whose
+.packages manifest has no io.tunaos.image.digest annotation; without the
+<tag>-linux-amd64 fallback the digest stays unknown and the test fails."""
 import os
 import subprocess
 import textwrap
