@@ -16,6 +16,8 @@
 { nodes, lib, ... }:
 let
   inherit (nodes.machine) system;
+  # icefish.medium.* exists only on flavors that import modules/medium-live.nix.
+  mediumPayload = lib.attrByPath [ "icefish" "medium" "payload" ] null nodes.machine;
   greetdSession = {
     niri = "niri-session";
     cosmic = "start-cosmic";
@@ -225,7 +227,7 @@ in
 
     report("findmnt /", "findmnt /")
     report("df", "df -h / /sysroot /var")
-${lib.optionalString (nodes.machine.icefish.medium.payload != null) ''
+${lib.optionalString (mediumPayload != null) ''
     # EVIDENCE ONLY, never an assertion (tunaOS#5487): this step cannot turn
     # the job red. PR #5499 booted without the live kernel argument, so
     # fishermand and the frontend never ran under their complain-mode
@@ -257,7 +259,7 @@ ${lib.optionalString (nodes.machine.icefish.medium.payload != null) ''
       report("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
       # The GNOME frontend as tuna for about 30 seconds, then it stops.
       report("launch gnome-setup",
-             "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${nodes.machine.icefish.medium.payload.frontend}/bin/gnome-setup'")
+             "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${mediumPayload.frontend}/bin/gnome-setup'")
       rc, ev = report("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
       with open(os.path.join(machine.out_dir, "apparmor-events.txt"), "w") as f:
         f.write(ev)
