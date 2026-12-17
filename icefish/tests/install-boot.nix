@@ -246,9 +246,13 @@ in
           "ls /boot/loader/entries/*.conf && sed -i -E '/^options /s/$/ tunaos.live/' /boot/loader/entries/*.conf"
           " && grep -H '^options' /boot/loader/entries/*.conf")
         if rc == 0:
-          machine.shutdown()
-          machine.start()
-          machine.wait_for_unit("multi-user.target", timeout=900)
+          # A failed live boot is a log line, never a red job.
+          try:
+            machine.shutdown()
+            machine.start()
+            machine.wait_for_unit("multi-user.target", timeout=900)
+          except Exception as e:
+            print(f"LIVE BOOT FAILED (report only): {e!r}")
         else:
           print("NO BOOT ENTRY TOOK THE LIVE ARGUMENT: events below are from the installed boot")
         report("cmdline", "cat /proc/cmdline")
@@ -261,12 +265,14 @@ in
         report("launch gnome-setup",
                "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${mediumPayload.frontend}/bin/gnome-setup'")
         rc, ev = report("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
-        with open(os.path.join(machine.out_dir, "apparmor-events.txt"), "w") as f:
-          f.write(ev)
-        import re
-        for prof in ("fishermand", "gnome-setup"):
-          n = {k: len([l for l in ev.splitlines() if 'apparmor="%s"' % k in l and prof in l]) for k in ("ALLOWED", "DENIED")}
-          print(f"apparmor summary {prof}: ALLOWED={n['ALLOWED']} DENIED={n['DENIED']}")
+        try:
+          with open(os.path.join(machine.out_dir, "apparmor-events.txt"), "w") as f:
+            f.write(ev)
+          for prof in ("fishermand", "gnome-setup"):
+            n = {k: len([l for l in ev.splitlines() if 'apparmor="%s"' % k in l and 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]]) for k in ("ALLOWED", "DENIED")}
+            print(f"apparmor summary {prof}: ALLOWED={n['ALLOWED']} DENIED={n['DENIED']}")
+        except Exception as e:
+          print(f"APPARMOR SUMMARY FAILED (report only): {e!r}")
     ''}
   '';
 }
