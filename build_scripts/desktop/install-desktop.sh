@@ -796,7 +796,19 @@ if [[ "${_TD_OS}" == "apk" ]]; then
 		echo "ERROR: ${_TD_MANIFEST} has no .packages.apk list." >&2
 		exit 1
 	fi
-	apk add --no-cache "${_TD_PKGS[@]}"
+	apk_install() {
+		attempt=1
+		until apk add --no-cache "$@"; do
+			if [ "$attempt" -ge 4 ]; then
+				echo "::error::apk add failed $attempt times; giving up." >&2
+				return 1
+			fi
+			echo "::warning::apk add failed (attempt $attempt of 4); retrying in $((attempt * 5))s."
+			sleep $((attempt * 5))
+			attempt=$((attempt + 1))
+		done
+	}
+	apk_install "${_TD_PKGS[@]}"
 	# Wolfi's tpm2-tss installs /usr/etc/tpm2-tss, and `bootc container lint`
 	# fails an image with /usr/etc. Merge it into /etc, as
 	# bootc/ostree-layout.sh does for the base stage.
