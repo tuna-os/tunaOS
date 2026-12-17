@@ -44,7 +44,6 @@ EXCLUDED = {
     "pr.yml": "entry workflow: one read-only changes job, then calls lint.yml, test.yml and gnome-setup-series.yml (classified here on their own)",
     "live-iso-bootc.yml": "builds a multi-gigabyte live ISO",
     "ratchet.yml": "read-only count-ratchet check of .ratchet.toml; no secret or write path",
-    "ste.yml": "read-only reusable prose workflow; no secret or write path",
     "test.yml": "read-only test lane; OIDC is covered by the static fork-safety test",
     "tuna-pr-images.yml": "builds eleven multi-gigabyte images through the reusable build workflow",
     "validate-renovate.yaml": "read-only configuration validation; no secret or write path",

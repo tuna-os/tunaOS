@@ -17,11 +17,9 @@ the paragraph appeared:
     +N cell(s) in the most recent sweep are missing (no published image),
     +errored (registry/runner trouble), or lost (job produced no result)...
 
-The sentence has since been rewritten — that wording also tripped the STE
-ratchet every time the data made it appear, which put main over budget on
-2026-09-14 (tunaOS#2547). The mask below follows the new opening, and that
-coupling is the point: a conditional paragraph is answerable to two gates at
-once, so its text cannot move without both moving with it.
+The sentence has since been rewritten. The mask below follows the new
+opening, and that coupling is the point: the paragraph's text cannot move
+without the mask moving with it.
 
 Masking is per line, so it cannot touch a line that is absent from one side.
 A paragraph whose *existence* is live state has to be named in VOLATILE_LINE
