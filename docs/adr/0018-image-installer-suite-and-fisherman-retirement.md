@@ -193,8 +193,8 @@ the same time:
 
 1. The new suite becomes the default medium. The ISO and recipe path stays
    available as a fallback for two `:stable` promotions
-   ([ADR 0016](0016-testing-and-stable-image-rings.md)). Done on 2026-12-17
-   by the decision update; the fallback window is open.
+   ([ADR 0016](0016-testing-and-stable-image-rings.md)). The decision update
+   did this on 2026-12-17. The fallback window starts then.
 2. We remove the ISO and recipe path from CI, the release workflows, the
    docs and the image pins. That includes `live-iso/`, the fisherman bats and
    regression tests, `scripts/iso-e2e.sh`, `scripts/check-installer-fisherman-pins.py`,
