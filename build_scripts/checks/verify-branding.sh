@@ -137,7 +137,10 @@ share_resolve() {
 	local g="$1" rest dir hit
 	local -a dirs
 	hit="$(compgen -G "$g" | head -n 1)"
-	if [[ -n "$hit" ]]; then printf '%s\n' "$hit"; return 0; fi
+	if [[ -n "$hit" ]]; then
+		printf '%s\n' "$hit"
+		return 0
+	fi
 	[[ "$g" == /usr/share/* ]] || return 1
 	rest="${g#/usr/share/}"
 	IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
@@ -146,7 +149,10 @@ share_resolve() {
 	for dir in "${dirs[@]}"; do
 		[[ -n "$dir" ]] || continue
 		hit="$(compgen -G "${dir%/}/${rest}" | head -n 1)"
-		if [[ -n "$hit" ]]; then printf '%s\n' "$hit"; return 0; fi
+		if [[ -n "$hit" ]]; then
+			printf '%s\n' "$hit"
+			return 0
+		fi
 	done
 	return 1
 }
