@@ -106,6 +106,19 @@ fetch() {
 						printf 'amd64=%s\n' "$image_digest" >"$digest_file"
 					fi
 				fi
+				# An artifact without the annotation (pushed before the build
+				# recorded it, or with an empty IMAGE_DIGEST) left parity
+				# digest-unknown, which the matrix does not count
+				# (wolffish:kde, tunaOS#5817). The build pushes the platform
+				# image at <tag>-linux-amd64 beside its .packages artifact, so
+				# the registry names the image the list was published with.
+				if [[ ! -s "$digest_file" ]]; then
+					image_digest=$(oras manifest fetch --descriptor "${REGISTRY}/${repo}:${tag}-linux-amd64" 2>/dev/null |
+						jq -r '.digest // empty' 2>/dev/null || true)
+					if [[ "$image_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+						printf 'amd64=%s\n' "$image_digest" >"$digest_file"
+					fi
+				fi
 			fi
 		fi
 	fi
