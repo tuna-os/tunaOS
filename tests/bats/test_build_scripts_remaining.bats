@@ -623,23 +623,16 @@ STUB
   rm -rf "$dest"
 }
 
-@test "build contract statically verifies units and launchers, hard-fails KDE skew" {
+@test "build contract validates launchers and hard-fails KDE skew; runtime checks the unit graph" {
   local script="${REPO_ROOT}/build_scripts/checks/verify-desktop-experience.sh"
-  # secureblue pattern: validate the enabled unit graph (system + user).
-  grep -qF 'systemd-analyze verify --recursive-errors=yes graphical.target' "$script"
-  grep -qF 'systemd-analyze verify --user --recursive-errors=yes default.target' "$script"
-  grep -q 'SYSTEMD_VERIFY_FATAL' "$script"
   # aurora pattern: desktop-file-validate shipped launchers (warn-only default).
   grep -q 'desktop-file-validate' "$script"
   grep -q 'DESKTOP_VALIDATE_FATAL' "$script"
   # aurora pattern: Plasma/Qt version-skew is a hard build failure.
   grep -q 'KDE version skew' "$script"
   grep -q 'Qt version skew' "$script"
-  # Runtime side re-verifies the unit graph on the installed system. The
-  # runtime copy carries --man=no (bootc images strip man pages, and
-  # systemd-analyze's man-existence check then fails on its own) and runs the
-  # recursive sweep as INFORMATION while gating on --recursive-errors=no, so
-  # match the parts that carry the intent rather than one frozen flag string.
+  # The installed-system check reports errors from dependencies without
+  # making them fatal. Match the intent rather than a frozen flag string.
   local runtime="${REPO_ROOT}/build_scripts/checks/e2e-runtime-checks.sh"
   grep -qF 'systemd-analyze verify' "$runtime"
   grep -qF 'graphical.target' "$runtime"
