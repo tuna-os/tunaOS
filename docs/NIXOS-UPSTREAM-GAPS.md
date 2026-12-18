@@ -8,7 +8,8 @@ first two gaps close.
 
 Status date: 2026-12-01. Since 2026-12-02, tunaOS builds this base as
 Icefish ([`icefish/`](../icefish/README.md), `build-icefish.yml`) and pushes
-experimental tags to `ghcr.io/tuna-os/icefish`. It has no installer ISO. The
+experimental tags to `ghcr.io/tuna-os/icefish`. Its installer medium cell is not
+promoted yet ([installer path](NIXOS-INSTALLER-PATH.md)). The
 gaps below still apply to those images.
 
 ## Gaps

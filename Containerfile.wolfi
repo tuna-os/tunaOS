@@ -169,6 +169,13 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/bootc/ostree-layout.sh
 
+# The installer makes the first user's home at first boot with a tmpfiles.d
+# line, "C /home/<user> 0700 <user> <user> - /etc/skel". No Wolfi package ships
+# /etc/skel, and with no source systemd-tmpfiles exits 0 and creates nothing:
+# the account had no home, SDDM's session ended at once and the medium came back
+# to the greeter (wolffish:kde, image-installer run 49195548496, tunaOS#5355).
+RUN install -d -m 0755 /etc/skel
+
 # The initramfs, on the shared dracut-config.sh, AFTER ostree-layout.sh: that
 # script writes prepare-root.conf, where dracut-config.sh reads that this image
 # is composefs (same ordering note as Containerfile.gentoo). apk runs no

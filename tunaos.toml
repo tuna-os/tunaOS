@@ -2571,8 +2571,8 @@ build_iso = true
 # target, see tuna_rollout.stingray): no cosmic (ppa:hepp3n/cosmic-epoch
 # publishes for resolute only), no niri (no apt section), no
 # asahi/zfs/hwe/nvidia until each passes its own admission gate.
-# Dispatch-only (experimental) until a nightly capacity sign-off; no ISOs for
-# the same reason (VARIANT-LIFECYCLE.md admission record).
+# Weekly schedule only (cron below, flavor all; experimental, no nightly) until
+# a nightly capacity sign-off; no ISOs for the same reason (VARIANT-LIFECYCLE.md admission record).
 [variants.stingray]
 emoji = "🐟"
 schedule = "50 1 * * 0"
@@ -2625,9 +2625,13 @@ build_image = true
 # (tunaOS#5345). Wolfi ships no bootc, ostree, dracut or kernel; they come from
 # tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
 # image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
-# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351) and
-# cosmic (#5354) build from the published stacks; kde, niri and xfce wait for
-# theirs. The kernel signs modules with a throwaway build key and forces
+# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351),
+# cosmic (#5354), xfce (#5352), niri (#5353) and kde (#5355) declare their
+# apk lists and flavors; each builds from the published stacks. wolffish:tuna builds and boots in CI (Build Wolffish run
+# 49616752054, docs/matrix-provenance.json). Its VM screenshot has no human
+# review, and signing and promotion wait for the owner. ISO and qcow2 stay off
+# until #5350 closes.
+# The kernel signs modules with a throwaway build key and forces
 # signatures, so no out-of-tree module loads (#5363). wolffish therefore has
 # no `-nvidia` flavor: use nouveau. See docs/WOLFFISH.md.
 emoji = "🐺"
@@ -5091,8 +5095,14 @@ required = [
   "glib-gir",
   "niri",
   "dms",
+  # dms-cli: the Go CLI that the dms QML shell calls; a subpackage of the dms
+  # recipe (tunaos-packages #1142), named in the maintainer's list on #5353.
+  "dms-cli",
   "quickshell",
   "xwayland-satellite",
+  # xwayland: Wolfi's name for Arch's xorg-xwayland (see the note near the
+  # Wolfi GNOME profile); xwayland-satellite needs the X server binary.
+  "xwayland",
   "cliphist",
   "wl-clipboard",
   "greetd",
@@ -7310,7 +7320,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "01f7c3aa0d9f7bcd7d1df225c29278e94c29ec1279a25914df67ee089c030142"
+target_observation_sha256 = "6125a2717e2858eda4bb26e505971af4183942ea493d0037f0c1c3b6d1d52406"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
