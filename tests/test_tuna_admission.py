@@ -36,8 +36,12 @@ def test_tuna_cells_are_amd64_images_without_iso_expansion():
     for variant in admitted:
         flavor = next(f for f in variant["flavors"] if f["id"] == "tuna")
         assert flavor["stage"] == 2
-        # sailfin's signed index also publishes aarch64 (tunaOS#5424).
-        assert flavor["platforms"] == (["linux/amd64", "linux/arm64"] if variant["id"] == "sailfin" else ["linux/amd64"])
+        # sailfin (tunaOS#5424) and grouper (tunaOS#5418) also publish aarch64.
+        assert flavor["platforms"] == (
+            ["linux/amd64", "linux/arm64"]
+            if variant["id"] in {"sailfin", "grouper"}
+            else ["linux/amd64"]
+        )
         assert not flavor.get("promotion_hold", False)
         assert not flavor["build_iso"]
         assert not flavor["build_qcow2"]

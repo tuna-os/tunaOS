@@ -497,6 +497,11 @@
   {
     "variant": "grouper",
     "flavor": "tuna",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "grouper",
+    "flavor": "tuna",
     "arch": "x86_64"
   },
   {

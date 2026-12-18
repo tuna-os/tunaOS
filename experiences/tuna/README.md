@@ -2,7 +2,7 @@
 
 Tuna Desktop was called Roost until tuna-os/tuna-desktop#536 renamed it (naming table in tuna-os/tuna-desktop#505). The supported image reference is `ghcr.io/tuna-os/marlin:tuna`. The owner decided to stop publishing the former `marlin:roost` tags immediately. Existing old tags remain at their last build; installs following them need the explicit switch below to receive updates.
 
-tunaOS#2990 and tuna-os/tuna-desktop#69 track admission. The rollout admits 15 amd64 Tuna images, with no ISO or LUKS matrix expansion. Each admitted image is built and boot-gated in CI.
+tunaOS#2990 and tuna-os/tuna-desktop#69 track admission. The rollout admits 15 Tuna Desktop variants (amd64, with arm64 on `sailfin` and `grouper`), with no ISO or LUKS matrix expansion. Each admitted image is built and boot-gated in CI.
 
 The key is byte-identical to tuna-os/tunaos-packages `public.gpg` at commit `f560ade103d6369794c177e50cfd0e77863dc0c7`, SHA256 `4de5dfede473d4d56d79719a23e7b0925336719adfc142ea638735118039a82e`, primary fingerprint `4E5CC9F8B3B521793D95266E629BE6EA45188366`. Package signatures are required. The image takes Tuna Desktop only from `tunaos/tuna-desktop`; for other packages, the Arch repositories keep precedence. The image installs exactly the published v1.0.0-beta.3 release (`tunaos/tuna-desktop=1.0.0beta.3-1` in `manifests/desktops/tuna-arch.yaml` and `manifests/desktops/tuna.yaml`); a later release is an explicit bump of that pin.
 
@@ -57,7 +57,7 @@ The native beta.3 package comes from desktop tag `v1.0.0-beta.3`, not the curren
 
 The detector for Tuna PR images includes Guppy in its list of admitted variants. Run `41215956243` created no Guppy image job, because that list lacked Guppy although `tunaos.toml` enabled the flavor. That run is not Gentoo image evidence. Regression tests for admission check both shared inputs and `Containerfile.gentoo` against the full admitted set.
 
-The dnf factory repositories keep `gpgcheck=1` against `https://repo.tunaos.org/public.gpg` and sit at priority 100, behind the distribution repositories, so they only supply what the base lacks. The openSUSE one has no priority, so where Tumbleweed ships the same package the newer build wins. These cells are amd64 only. They use the `tuna` stage of `Containerfile.el10`, `Containerfile.opensuse`, `Containerfile.ubuntu`, `Containerfile.debian` or `Containerfile.gentoo` and the same GDM session, portal selection and desktop contract. The contract reads package ownership from the native pacman, RPM, dpkg or Portage database.
+The dnf factory repositories keep `gpgcheck=1` against `https://repo.tunaos.org/public.gpg` and sit at priority 100, behind the distribution repositories, so they only supply what the base lacks. The openSUSE one has no priority, so where Tumbleweed ships the same package the newer build wins. Most Tuna cells run on amd64 only; `sailfin` (#5424) and `grouper` (#5418) also build on arm64. They use the `tuna` stage of `Containerfile.el10`, `Containerfile.opensuse`, `Containerfile.ubuntu`, `Containerfile.debian` or `Containerfile.gentoo` and the same GDM session, portal selection and desktop contract. The contract reads package ownership from the native pacman, RPM, dpkg or Portage database.
 
 On Fedora and EL, GDM is supplied by the distribution. Power profiles come from `tuned-ppd`, as on those bases' GNOME flavors. `dbus-tools` supplies `dbus-update-activation-environment`, which beta.1 needs to start `graphical-session.target` and the portals (tuna-os/tuna-desktop#691 removes that need).
 
