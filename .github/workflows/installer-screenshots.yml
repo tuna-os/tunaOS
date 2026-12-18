@@ -182,13 +182,9 @@ jobs:
           # falls back to FLAVOR=de and both matrix legs write the same
           # walkthrough-de.json — a parity report that names neither frontend
           # it came from.
-          # `|| true` so a walkthrough failure still reaches the chown below.
-          # run-walkthrough.sh runs as root, so everything it writes —
-          # serial.log included — is root-owned; without the chown the
-          # if: always() debug upload dies with EACCES and destroys the one
-          # piece of evidence a failed run produces. Run 31168173594 did
-          # exactly that: the walkthrough failed, `set -e` skipped the chown,
-          # and the serial log could not be uploaded.
+          # Save the exit code so the runner can take ownership of the debug
+          # files before this step fails. Run 31168173594 skipped the chown
+          # and the debug upload could not read the root-owned serial log.
           rc=0
           . scripts/lib/sudo-env.sh
           sudo "$(tunaos_sudo_preserve_env)" FLAVOR="${{ matrix.flavor }}" \
@@ -247,7 +243,7 @@ jobs:
             echo "::error::screens. The installer UI was never reached, so this"
             echo "::error::report would fill the parity matrix with six false"
             echo "::error::rows. See the DIAGNOSIS line above and the captured"
-            echo "::error::PNGs in the installer-shots-${{ matrix.flavor }} artifact."
+            echo "::error::PNGs in the installer-debug-${{ matrix.flavor }} artifact."
             exit 1
           fi
 
@@ -307,7 +303,12 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: installer-debug-${{ matrix.flavor }}
-          path: walkthrough-out/serial.log
+          # A failed walkthrough skips the installer-shots upload. Keep its
+          # last frames and report out of the artifacts used for publication.
+          path: |
+            walkthrough-out/serial.log
+            walkthrough-out/walkthrough-${{ matrix.flavor }}-*.png
+            walkthrough-out/walkthrough-${{ matrix.flavor }}.json
           if-no-files-found: ignore
           retention-days: 7
 
