@@ -35,6 +35,13 @@ gnome)
 	printf '#!/bin/sh\necho "dnf (snapper: packages come from apt)" >&2\nexit 0\n' >/tmp/no-dnf/dnf
 	chmod +x /tmp/no-dnf/dnf
 	PATH="/tmp/no-dnf:${PATH}" "${SRC}/frontends/build-frontend.sh" gnome /work
+	# The GNOME frontend installs pages-snapper.conf (with the user page) when
+	# the staging root has /usr/share/snapper (tunaOS#5661). The final image
+	# seeds that directory later (snapper/rootfs, bootcify.sh), but the
+	# frontend installs now into an empty staging root, so seed the marker
+	# first; without it the medium carries pages.conf and the installed
+	# system boots into ubuntu-desktop-init with no account.
+	mkdir -p "${OUT}/usr/share/snapper"
 	MEDIUM_PAYLOAD=/work "${SRC}/frontends/install-frontend.sh" gnome "${OUT}"
 	;;
 *)
