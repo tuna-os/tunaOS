@@ -2049,7 +2049,9 @@ platforms = ["linux/amd64"]
 [[variants.sailfin.flavors]]
 # base + gnome carry an arm64 leg solely as the parent chain for
 # gnome-asahi (Tumbleweed is multiarch; bootc comes from zypper).
-# kde, niri, xfce, cosmic and tuna carry arm64 legs too (tunaOS#5424).
+# kde, niri, xfce and cosmic carry arm64 legs too (tunaOS#5424).
+# tuna is amd64 only until the aarch64 index has tuna-desktop beta.3
+# (tunaOS#5813).
 id = "base"
 stage = 1
 platforms = ["linux/amd64", "linux/arm64"]
