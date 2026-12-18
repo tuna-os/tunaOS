@@ -386,8 +386,9 @@ in
     # test measures how much of it holds on a non-FHS base. It is the file in
     # build_scripts/checks, not a copy: a copy kept the checker from before
     # its non-FHS path resolution (tunaOS#5242).
-    environment.etc."${brand.projectId}/verify-desktop-experience" =
-      lib.mkIf (cfg.desktopContract != null) { source = cfg.desktopContract; };
+    environment.etc."${brand.projectId}/verify-desktop-experience" = lib.mkIf (
+      cfg.desktopContract != null
+    ) { source = cfg.desktopContract; };
 
     system.stateVersion = "26.05";
   };
