@@ -1,11 +1,23 @@
 #!/bin/bash
 # Probe: can the live medium soft-reboot into the freshly copied EL10 root?
 # Spike for tunaOS#4909. Read-only. Prints key=value lines.
-# Exit 0: soft-reboot is viable. Exit 10: fall back to a normal reboot.
-# Exit 2: bad usage.
+# Exit 0: the target backend is not the blocker, so a soft reboot is worth
+#   attempting. The target deployment must also be registered in the booted
+#   sysroot (ostree_sysroot_deployment_set_soft_reboot only targets deployments
+#   of the booted sysroot); this probe does not prove that. Exit 10: fall back
+#   to a normal reboot. Exit 2: bad usage.
+#
+# The EL10 cells are plain ostree on xfs, not composefs
+# (installer-medium/evidence/images.json). Upstream ostree only prepares a
+# soft-reboot nextroot for a composefs deployment:
+# _ostree_prepare_soft_reboot() returns
+#   "soft reboot not supported without composefs"
+# unless the target's /usr/lib/ostree or /etc/ostree prepare-root.conf
+# enables composefs (ostree src/libostree/ostree-soft-reboot.c on main,
+# 5e825f1). See docs/el10-soft-reboot-spike.md.
 #
 # Env overrides (for tests): PROBE_CMDLINE, PROBE_KEXEC_SYSCTL,
-# PROBE_SYSTEMCTL_HELP.
+# PROBE_SYSTEMCTL_HELP, PROBE_PREPARE_ROOT_CONF.
 set -u
 
 target="${1:-}"
@@ -19,13 +31,22 @@ kexec_file="${PROBE_KEXEC_SYSCTL:-/proc/sys/kernel/kexec_load_disabled}"
 
 reasons=()
 
-# 1. The command line survives a soft reboot. List live-only args.
+# 1. The command line survives a soft reboot. List live-only args. The
+#    medium's live entry carries tunaos.live (installer-medium/add-live-entry.sh).
+#    ostree's soft-reboot path compares the target deployment's kargs with the
+#    booted ones and rejects a difference (ostree_sysroot_deployment_can_soft_reboot
+#    in src/libostree/ostree-sysroot-deploy.c), and systemd keeps /proc/cmdline
+#    across a soft reboot. An installed boot must not boot as live.
+#
+#    rd.luks.* is not in this list: the installed entry needs rd.luks.uuid=
+#    to open its encrypted root (hooks/post_finish.py). It is a normal karg
+#    there, not a live-only one.
 live_args=()
 args=()
 read -r -a args <"$cmdline_file" 2>/dev/null || true
 for a in "${args[@]}"; do
 	case "$a" in
-	utah.live* | rd.live.* | root=live:* | rd.luks.* | rd.luks) live_args+=("$a") ;;
+	tunaos.live* | utah.live* | rd.live.* | root=live:*) live_args+=("$a") ;;
 	esac
 done
 echo "live_args=${live_args[*]:-}"
@@ -37,7 +58,35 @@ else
 	echo "cmdline_needs_ignore_rule=0"
 fi
 
-# 2. Same kernel: the copy must ship the running kernel's modules.
+# 2. The target must be a composefs deployment. ostree's prepare-soft-reboot
+#    refuses anything else ("soft reboot not supported without composefs"),
+#    and the EL10 cells are plain ostree (composeFsBackend=false in
+#    installer-medium/docs/cells.md). The live medium and the copy share a
+#    digest, but the target backend is what _ostree_prepare_soft_reboot reads.
+# libostree reads usr/lib/ostree/prepare-root.conf and then
+# etc/ostree/prepare-root.conf below the sysroot, and a later value wins
+# (otcore_load_config). Follow the same order.
+composefs=""
+for conf in \
+	"${PROBE_PREPARE_ROOT_CONF:-}" \
+	"${target}/usr/lib/ostree/prepare-root.conf" \
+	"${target}/etc/ostree/prepare-root.conf"; do
+	if [ -n "$conf" ] && [ -r "$conf" ]; then
+		value="$(sed -n '/^\[composefs\]/,/^\[/s/^[[:space:]]*enabled[[:space:]]*=[[:space:]]*//p' "$conf" | head -n1)"
+		if [ -n "$value" ]; then composefs="$value"; fi
+	fi
+done
+case "$composefs" in
+	yes | signed | verity)
+		echo "target_composefs=1"
+		;;
+	*)
+		echo "target_composefs=0"
+		reasons+=("target is not a composefs deployment: ostree soft reboot requires composefs")
+		;;
+esac
+
+# 3. Same kernel: the copy must ship the running kernel's modules.
 krel="$(uname -r)"
 if [ -d "$target/usr/lib/modules/$krel" ]; then
 	echo "same_kernel=1"
@@ -46,7 +95,7 @@ else
 	reasons+=("installed root has no /usr/lib/modules/$krel")
 fi
 
-# 3. systemctl must know soft-reboot.
+# 4. systemctl must know soft-reboot.
 if [ -n "${PROBE_SYSTEMCTL_HELP:-}" ]; then
 	help="$PROBE_SYSTEMCTL_HELP"
 else
@@ -59,7 +108,7 @@ else
 	reasons+=("systemctl has no soft-reboot")
 fi
 
-# 4. The installed root needs an init to land on.
+# 5. The installed root needs an init to land on.
 if [ -x "$target/usr/lib/systemd/systemd" ]; then
 	echo "installed_init=1"
 else
@@ -67,7 +116,7 @@ else
 	reasons+=("installed root has no systemd")
 fi
 
-# 5. Informational: kexec is not an option where the sysctl is 1.
+# 6. Informational: kexec is not an option where the sysctl is 1.
 echo "kexec_load_disabled=$(cat "$kexec_file" 2>/dev/null || echo unknown)"
 
 if [ "${#reasons[@]}" -gt 0 ]; then
