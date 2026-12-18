@@ -56,7 +56,9 @@ WORKDIR="${SOURCE_DIR:-}"
 if [ -z "$WORKDIR" ]; then
     WORKDIR="$(mktemp -d)"
     trap 'rm -rf "$WORKDIR"' EXIT
-    git clone --depth 1 "$GNOME_SETUP_UPSTREAM" "$WORKDIR/src"
+    # Upstream first, then the mirror when gitlab.gnome.org is down.
+    git clone --depth 1 "$GNOME_SETUP_UPSTREAM" "$WORKDIR/src" ||
+        git clone --depth 1 "$GNOME_SETUP_MIRROR" "$WORKDIR/src"
     WORKDIR="$WORKDIR/src"
 fi
 

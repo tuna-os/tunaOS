@@ -2452,3 +2452,39 @@ def test_the_ocr_walk_does_not_click_passphrase_when_tpm_is_already_selected(mon
     assert keys == []
     assert len(clicks) == 1
     assert clicks[0][0]["arguments"]["events"][0]["data"]["value"] == run_e2e.click_at(1189, 696)[0]["arguments"]["events"][0]["data"]["value"]
+
+
+def test_progress_log_mentioning_a_recovery_key_does_not_end_the_install():
+    log = "only the tpm unlocks this disk: add a recovery key before changing firmware settings"
+    assert not run_e2e.ocr_install_ended("installing", log)
+    assert run_e2e.ocr_install_ended("recovery key", "back up recovery key")
+    assert run_e2e.ocr_install_ended("", "save your recovery key")
+    assert run_e2e.ocr_install_ended("", "tunaos is installed")
+    assert not run_e2e.ocr_install_ended("", "copying the installer image")
+
+
+def test_timed_stages_records_seconds_per_stage_with_fake_clock():
+    """stage_seconds comes from the clock; a stage that never ran has no key (#5089)."""
+    run_e2e = load("run_e2e")
+    ticks = iter([0.0, 10.0, 25.5, 125.5])
+    stages_ = run_e2e.TimedStages(clock=lambda: next(ticks))
+    stages_.append({"id": "live-boot", "status": "pass"})
+    stages_.append({"id": "installer-pages", "status": "pass"})
+    stages_.append({"id": "install", "status": "pass"})
+    assert stages_.seconds == {"1": 10.0, "2": 15.5, "3": 100.0}
+    assert "4" not in stages_.seconds
+
+
+def test_finish_writes_stage_seconds_and_disk_cache(tmp_path):
+    run_e2e = load("run_e2e")
+    ticks = iter([0.0, 5.0])
+    stages_ = run_e2e.TimedStages(clock=lambda: next(ticks))
+    stages_.append({"id": "live-boot", "status": "pass"})
+    run_e2e.RUN_META["disk_cache"] = "unsafe"
+    try:
+        run_e2e.finish(tmp_path, "cdrom", stages_, code=1)
+    finally:
+        run_e2e.RUN_META["disk_cache"] = "none"
+    rec = json.loads((tmp_path / "cdrom-stages.json").read_text())
+    assert rec["stage_seconds"] == {"1": 5.0}
+    assert rec["disk_cache"] == "unsafe"
