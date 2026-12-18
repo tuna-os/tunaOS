@@ -229,6 +229,13 @@ echo "==> Building ${BUILD_TARGET} stage..."
 # the image's in every RUN step, so 90-image-info.sh could neither see nor
 # remove the base's copy (ubuntu:resolute ships "localhost.localdomain"), and
 # grouper booted with that name. verify-image-hostname.sh checks the result.
+# Tee the build log so the retry loop below can tell a cache-push failure
+# (best-effort, see there) from a real build failure. pipefail is set, so
+# the pipeline still returns the builder's exit code.
+# No EXIT trap for cleanup: earlier conditional traps (RHSM secret, desktop
+# context) own it, and a second trap would silently replace theirs. The log
+# is removed after the retry loop; a killed build leaves one temp file.
+BUILD_LOG="$(mktemp)"
 build_primary_image() {
 	${BUILDER} build \
 		--security-opt label=disable \
@@ -241,7 +248,7 @@ build_primary_image() {
 		${PULL_FLAG} \
 		--file "${BUILD_CONTAINERFILE}" \
 		${BUILDAH_CACHE_FLAGS:-} \
-		"${BUILD_CONTEXT}"
+		"${BUILD_CONTEXT}" 2>&1 | tee "${BUILD_LOG}"
 }
 
 # Retry the whole build on failure. Two distinct transients, both of which
@@ -265,6 +272,21 @@ build_primary_image() {
 # specific to a builder, so the gate is gone; the loop is the same otherwise.
 build_attempt=1
 until build_primary_image; do
+	# The layer cache is an optimization, never a gate: a failed --cache-to
+	# push must not fail a build whose layers built fine. First bihar
+	# self-hosted dispatch (run 50360650503, yellowfin kde) died exactly
+	# here -- `failed pushing cache to ghcr.io/tuna-os/tunaos-buildcache:
+	# ... invalid status code from registry 403` on all 3 attempts, because
+	# the sudo podman login's auth file was not where sudo buildah looked.
+	# Drop --cache-to (keep --cache-from: reads are public) and retry at
+	# once, without consuming a transient-retry attempt. Stripping the flag
+	# makes this fire at most once.
+	if [[ "${BUILDAH_CACHE_FLAGS:-}" == *"--cache-to"* ]] &&
+		grep -q 'failed pushing cache' "${BUILD_LOG:-/dev/null}" 2>/dev/null; then
+		BUILDAH_CACHE_FLAGS="$(sed -E 's/--cache-to[= ][^ ]+//g' <<<"${BUILDAH_CACHE_FLAGS}")"
+		echo "::warning::layer-cache push failed; retrying without --cache-to (cache is best-effort). Flags now: ${BUILDAH_CACHE_FLAGS}" >&2
+		continue
+	fi
 	if [[ "${build_attempt}" -ge 3 ]]; then
 		echo "ERROR: image build failed after ${build_attempt} attempt(s)" >&2
 		exit 1
@@ -280,6 +302,7 @@ until build_primary_image; do
 	sleep "$((build_attempt * 10))"
 	build_attempt=$((build_attempt + 1))
 done
+rm -f "${BUILD_LOG}"
 
 # ── Skip rechunk for PR builds ───────────────────────────────────────────────
 # The image must not name a host; see verify-image-hostname.sh.
