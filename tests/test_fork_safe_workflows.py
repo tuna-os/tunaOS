@@ -229,8 +229,8 @@ PR_WRITE_SCOPE_ALLOWED: dict[tuple[str, str], str] = {
     ),
     ("build-icefish.yml", "build"): (
         "pushes and signs the exact image its VM tests booted, so the writer cannot be a "
-        "separate job without a multi-GB artifact or a rebuild; Push, cosign-installer and "
-        "Sign are guarded off on pull_request and off main, and checkout does not persist "
+        "separate job without a multi-GB artifact or a rebuild; Publish and cosign-installer "
+        "are guarded off on pull_request and off main, and checkout does not persist "
         "credentials. A fork PR gets a read-only token and no OIDC token"
     ),
     ("tuna-pr-images.yml", "tuna_pr_images"): "reusable image build; packages/id-token for the PR image registry",
