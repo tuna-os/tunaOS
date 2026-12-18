@@ -159,9 +159,16 @@ else
 		}
 		LIVE_KARGS=("root=UUID=${root_uuid}" "${LIVE_KARGS[@]}")
 	fi
-	if grep -q '^efi ' "${entries[0]}" && ! grep -q '^linux ' "${entries[0]}"; then
-		uki="$(grep '^efi ' "${entries[0]}" | head -1 | cut -d' ' -f2)"
-		mkdir -p "${ESP}/EFI/Linux/medium-live/boot.efi.d"
+	# bootc names a UKI with the `uki` key when the image's systemd is 258 or
+	# later, else with `efi` (bootc parsers/bls_config.rs EFIKey). Icefish's
+	# entry has `uki`, and the Type #1 path below stopped with "entry has no
+	# options line" (icefish:gnome, run 46968777722). The live entry keeps the
+	# key of the image's entry.
+	if grep -Eq '^(efi|uki) ' "${entries[0]}" && ! grep -q '^linux ' "${entries[0]}"; then
+		read -r uki_key uki < <(grep -E '^(efi|uki) ' "${entries[0]}" | head -1)
+		# systemd-stub reads the addons of a UKI from the directory named after
+		# it with ".extra.d" appended (systemd src/boot/util.c get_extra_dir).
+		mkdir -p "${ESP}/EFI/Linux/medium-live/boot.efi.extra.d"
 		cp -a "${ESP}/${uki#/}" "${ESP}/EFI/Linux/medium-live/boot.efi"
 		# A sealed UKI keeps its command line inside the UKI, with
 		# composefs.digest= on it: bootc's composefs UKI entry has title, efi,
@@ -177,16 +184,16 @@ else
 			addon_kargs="${LIVE_KARGS[*]}"
 		fi
 		MEDIUM_LIVE_ADDON_KARGS="${addon_kargs}" \
-			"${HERE}/build-live-addon.sh" "${ESP}/EFI/Linux/medium-live/boot.efi.d/live.addon.efi"
-		python3 - "${entries[0]}" "${ESP}/loader/entries/${LIVE_ID}.conf" "${LIVE_KARGS[@]}" <<'PY'
+			"${HERE}/build-live-addon.sh" "${ESP}/EFI/Linux/medium-live/boot.efi.extra.d/live.addon.efi"
+		python3 - "${entries[0]}" "${ESP}/loader/entries/${LIVE_ID}.conf" "${uki_key}" "${LIVE_KARGS[@]}" <<'PY'
 import sys
 from pathlib import Path
 lines = Path(sys.argv[1]).read_text().splitlines()
 options = next((line for line in lines if line.startswith("options")), None)
-entry = "title TunaOS Live (try or install)\nefi /EFI/Linux/medium-live/boot.efi\n"
+entry = f"title TunaOS Live (try or install)\n{sys.argv[3]} /EFI/Linux/medium-live/boot.efi\n"
 if options is not None:
     args = [a for a in options.split()[1:] if a not in ("rw", "ro", "tunaos.live")]
-    entry += "options " + " ".join(args + ["ro", "tunaos.live"] + sys.argv[3:]) + "\n"
+    entry += "options " + " ".join(args + ["ro", "tunaos.live"] + sys.argv[4:]) + "\n"
 Path(sys.argv[2]).write_text(entry)
 PY
 	else
