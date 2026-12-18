@@ -52,6 +52,13 @@ on:
         description: 'Flavor (all, base, gnome, kde, niri, etc.)'
         default: 'all'
         type: string
+      runner:
+        description: >-
+          Optional self-hosted runner label threaded to image build stages
+          (artifacts stay hosted). Empty keeps GitHub-hosted runners.
+        required: false
+        type: string
+        default: ''
       pr-boot-verify:
         description: >-
           On a pull request, boot the image built by this call under Corral
@@ -375,6 +382,7 @@ jobs:
       hardware-profile: ${{ matrix.hardware }}
       sbom: ${{ github.event_name != 'pull_request' }}
       pr-boot-verify: ${{ inputs.pr-boot-verify }}
+      runner: ${{ inputs.runner }}
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
@@ -434,6 +442,7 @@ jobs:
       promote: ${{ !matrix.promotion_hold }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
+      runner: ${{ inputs.runner }}
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
@@ -480,6 +489,7 @@ jobs:
       promote: ${{ !matrix.promotion_hold }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
+      runner: ${{ inputs.runner }}
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
@@ -520,6 +530,7 @@ jobs:
       promote: ${{ !matrix.promotion_hold }}
       hardware-profile: ${{ matrix.hardware }}
       sbom: true
+      runner: ${{ inputs.runner }}
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
