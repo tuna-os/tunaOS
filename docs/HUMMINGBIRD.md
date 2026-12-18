@@ -352,6 +352,14 @@ own review instead of being folded into a hummingbird documentation pass.
 
 ## What blocks a hummingbird ISO (measured 2026-08-25)
 
+**Current state (2026-12-13).** The original flatpak/fuse3 blocker is gone:
+`tuna-os/tunaos-packages#520` is closed, Build Hummingbird is active and green,
+and `hummingbird:gnome` and `hummingbird:cosmic` have `build_iso = true`
+again. #4690 had set it to false while the variant was dormant, which removed
+the ISO jobs from the matrix rather than producing a red cell. The first
+post-#2615 nightly still has to prove both ISOs. The measurements below are
+historical.
+
 The chain from "packages exist" to "a laptop runs Hummingbird GNOME" has six
 links. Five of them were opaque this morning; they are not any more, and the
 binding constraint is smaller and more specific than "the desktop is missing".

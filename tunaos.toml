@@ -1956,12 +1956,13 @@ id = "gnome"
 stage = 2
 platforms = ["linux/amd64"]
 build_image = true
-# No live ISO while build-hummingbird.yml stays disabled: its last run was
-# 2026-10-15 and failed nightly from 2026-10-08. The published images are old
-# (gnome 2026-10-07, cosmic 2026-09-24); the gnome live overlay build refused
-# one ("identity-config.env is missing", run 43783019405). R2 never held a
-# hummingbird ISO. Set true again with the workflow and a rebuild.
-build_iso = false
+# The package closure that blocked live-ISO customization is published
+# (tuna-os/tunaos-packages#520, closed 2026-12-01), and Build Hummingbird is
+# active again. The gnome live overlay installs flatpak and the installer
+# Flatpak successfully (run 48974274092). Keep the ISO cell enabled: #4690
+# disabled it while the variant was dormant, which skipped the whole ISO leg
+# instead of reporting it (#2615).
+build_iso = true
 
 [[variants.hummingbird.flavors]]
 # kde, niri and xfce are not flavors here: no loaded repository closes their
@@ -1985,8 +1986,10 @@ build_iso = false
 id = "cosmic"
 stage = 2
 build_image = true
-# No live ISO while build-hummingbird.yml stays disabled (see gnome above).
-build_iso = false
+# Same live-ISO path as gnome (see above). This cell stays enabled so the
+# nightly build produces a COSMIC ISO; disabling it hides the ISO leg from
+# the matrix rather than skipping a failure in the cell.
+build_iso = true
 
 [[variants.hummingbird.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3200): hummingbird package
