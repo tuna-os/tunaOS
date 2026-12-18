@@ -348,6 +348,34 @@ STALE_FRAME_AFTER = 90
 # Per boot lane: where its pictures came from and what QEMU's display said
 # (run_stages fills it, finish writes it). Never a stage verdict.
 DISPLAY_RECORDS = {}
+# The QEMU cache mode of the target disk of this run ("none" when the flag is
+# unset), so two runs compare directly (tunaOS#5089). Set by main.
+RUN_META = {"disk_cache": "none"}
+
+
+class TimedStages(list):
+    """The stage records of a lane, with the wall-clock seconds each took.
+
+    A record's time is the span since the previous record (or since the lane
+    began). `seconds` is keyed by the stage number as a string ("3" is the
+    install); a stage that never produced a record has no key, never 0.
+    """
+
+    def __init__(self, clock=time.monotonic):
+        super().__init__()
+        self.clock = clock
+        self.seconds = {}
+        self._last = clock()
+
+    def append(self, record):
+        now = self.clock()
+        ids = stage_ids()
+        sid = record.get("id") if isinstance(record, dict) else None
+        if sid in ids:
+            key = str(ids.index(sid) + 1)
+            self.seconds[key] = round(self.seconds.get(key, 0.0) + now - self._last, 1)
+        self._last = now
+        super().append(record)
 
 
 def tee_lines(stream, path):
@@ -993,7 +1021,8 @@ def run_cell(args):
     work.mkdir(parents=True, exist_ok=True)
     shots.mkdir(parents=True, exist_ok=True)
     evidence.mkdir(parents=True, exist_ok=True)
-    results = {"cell": args.cell, "boot": {}, "offline": bool(args.offline)}
+    RUN_META["disk_cache"] = getattr(args, "disk_cache", None) or "none"
+    results = {"cell": args.cell, "boot": {}, "offline": bool(args.offline), "disk_cache": RUN_META["disk_cache"]}
     boots = ["cdrom", "usb"] if args.boot == "both" else [args.boot]
     for boot in boots:
         # Every lane runs: the CD-ROM and USB paths fail for different
@@ -1184,7 +1213,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     stopped in failed, never the harness: the other lane still runs (run
     46703632252 lost its USB lane to an uncaught TimeoutExpired).
     """
-    stage_results = []
+    stage_results = TimedStages()
     # The screen reader choice of the first page (tunaOS#5012): its own field,
     # never a stage verdict.
     a11y = {"status": "not run"}
@@ -3718,9 +3747,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
             return 1
         page = ocr_fallback.step_name(found)
         # The last pages of COSMIC have no step counter.
-        if page.startswith(("recovery", "handoff", "done", "finished")) or any(
-            end in text for end in ("recovery key", " is installed", "restart now")
-        ):
+        if ocr_install_ended(page, text):
             break
         time.sleep(10)
     else:
@@ -3898,6 +3925,20 @@ def clipboard_key(args):
     return key if rc == 0 and RECOVERY_KEY_RE.fullmatch(key) else None
 
 
+def ocr_install_ended(page, text):
+    """True when the header step or the body text says the copy is over.
+
+    The progress log itself says "add a recovery key" on a TPM install
+    (wolffish:niri run 49798521546), so body text does not count while the
+    header still names the progress page.
+    """
+    if page.startswith(("recovery", "handoff", "done", "finished")):
+        return True
+    if page.startswith("installing"):
+        return False
+    return any(end in text for end in ("recovery key", " is installed", "restart now"))
+
+
 def unlock_verdict(stage_results, key_opens, source):
     """Stage 4 passes only when the recovery key also opens the disk without the TPM.
 
@@ -3940,7 +3981,9 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     if code == 0 and any(s.get("status") != "pass" for s in stage_results):
         code = 3
     path = Path(evidence) / f"{boot}-stages.json"
-    record = {"boot": boot, "stages": stage_results, "code": code}
+    record = {"boot": boot, "stages": list(stage_results), "code": code, "disk_cache": RUN_META["disk_cache"]}
+    if getattr(stage_results, "seconds", None):
+        record["stage_seconds"] = dict(stage_results.seconds)
     # What the medium carries, so a record says which code it proves.
     if os.environ.get("E2E_FISHERMAN_REF"):
         record["fisherman_ref"] = os.environ["E2E_FISHERMAN_REF"]

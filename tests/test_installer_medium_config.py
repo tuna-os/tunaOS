@@ -293,7 +293,7 @@ def test_secure_boot_mode_follows_the_bootloader_and_the_base():
     for cell in ("flounder:kde", "flounder-sid:gnome", "sailfin:gnome"):
         assert (rows[cell]["bootloader"], rows[cell]["secure_boot"]) == ("systemd-boot", "distro-chain")
     # Nobody signs systemd-boot for these bases: tunaOS CI does, and the key is enrolled if safe.
-    for cell in ("marlin:gnome", "guppy:gnome", "grouper:gnome", "tromso:kde"):
+    for cell in ("marlin:gnome", "guppy:gnome", "wolffish:gnome", "wolffish:kde", "grouper:gnome", "tromso:kde"):
         assert (rows[cell]["bootloader"], rows[cell]["secure_boot"], rows[cell]["secure_boot_enroll"]) == (
             "systemd-boot",
             "tunaos-key",

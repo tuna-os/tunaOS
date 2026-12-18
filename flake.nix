@@ -137,10 +137,15 @@
             let
               m = builtins.match ".*${name}=([^[:space:]]+).*" text;
             in
-            if m == null then throw "installer-medium/frontends/gnome-setup/PIN: no ${name}" else builtins.head m;
+            if m == null then
+              throw "installer-medium/frontends/gnome-setup/PIN: no ${name}"
+            else
+              builtins.head m;
         in
         {
-          url = field "GNOME_SETUP_UPSTREAM";
+          # The mirror, not gitlab.gnome.org: fetchGit cannot fall back,
+          # and the pinned rev makes the tree the same from either.
+          url = field "GNOME_SETUP_MIRROR";
           rev = field "GNOME_SETUP_PIN";
         };
       installerSrc = builtins.fetchGit {
@@ -331,8 +336,10 @@
       nixosConfigurations = lib.mapAttrs (name: _: mkSystem name) flavors;
 
       packages.${system} = {
-        # The GPU job points QEMU's EGL at this Mesa inside its container.
-        inherit (pkgs) mesa;
+        # The GPU job points QEMU's EGL at this Mesa inside its container, and
+        # pushes and signs with this skopeo and cosign: all from the locked
+        # nixpkgs, not from the channel of the day (tunaOS#5489).
+        inherit (pkgs) mesa skopeo cosign;
         remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
         fishermand = pkgs.callPackage "${ice}/pkgs/fishermand.nix" {
           src = installerSrc;
@@ -426,7 +433,9 @@
               acmeBrand = brandOf (
                 acmeConfig
                 // {
-                  sibling_images = map (s: if s.path or null == "icefish" then acmeRecord else s) config.sibling_images;
+                  sibling_images = map (
+                    s: if s.path or null == "icefish" then acmeRecord else s
+                  ) config.sibling_images;
                 }
               );
               sys = (mkSystemWith acmeBrand "base").config;
@@ -448,7 +457,8 @@
             in
             assert lib.assertMsg (failed == [ ])
               "brand-follows-config: ${lib.concatStringsSep ", " failed} did not follow tunaos.toml:\n${osRelease}";
-            pkgs.runCommand "brand-follows-config" { } "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
+            pkgs.runCommand "brand-follows-config" { }
+              "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
         }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.

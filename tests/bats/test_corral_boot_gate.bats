@@ -136,6 +136,26 @@ teardown() {
 	[[ "$output" == *"serial| Entering emergency mode"* ]]
 }
 
+@test "exit 7 annotates the console lines that name the post-boot hook" {
+	export GUEST_CONSOLE="Detected first boot.\nRemoved '/etc/systemd/system/multi-user.target.wants/corral-postboot.service'.\n"
+	VMTEST_RC=7 run bash "$GATE_SCRIPT" img "$OUT"
+	[ "$status" -eq 7 ]
+	[[ "$output" == *"::error title=corral exit 7::Removed '/etc/systemd/system/multi-user.target.wants/corral-postboot.service'."* ]]
+}
+
+@test "exit 7 with no hook line on the console says so" {
+	export GUEST_CONSOLE='Reached target Graphical Interface\n'
+	VMTEST_RC=7 run bash "$GATE_SCRIPT" img "$OUT"
+	[ "$status" -eq 7 ]
+	[[ "$output" == *"::error title=corral exit 7::the console never mentions the post-boot hook"* ]]
+}
+
+@test "a passing boot prints no exit 7 annotation" {
+	export GUEST_CONSOLE='corral-postboot.service started\n'
+	VMTEST_RC=0 run bash "$GATE_SCRIPT" img "$OUT"
+	[[ "$output" != *"title=corral exit 7"* ]]
+}
+
 @test "a corral without --fail-marker is refused before any build" {
 	cat >"${STUB_BIN}/corral" <<'CORRAL'
 #!/usr/bin/env bash
