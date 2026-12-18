@@ -4,11 +4,12 @@ set -E
 
 desktop="${1:?usage: verify-desktop-experience.sh <gnome|kde|niri|cosmic|xfce|pantheon|tuna> [--runtime]}"
 mode="${2:-build}"
+contract_tty="${TUNAOS_DESKTOP_CONTRACT_TTY:-/dev/ttyS0}"
 if [[ "$mode" == --runtime ]]; then
-	echo "tunaos desktop contract starting: desktop=${desktop}" | tee /dev/ttyS0 2>/dev/null || true
+	echo "tunaos desktop contract starting: desktop=${desktop}" | tee "$contract_tty" 2>/dev/null || true
 	# The serial gate only sees console output; mirror stderr there too so a
 	# failing require_* names its missing path instead of dying silently.
-	exec 2> >(tee /dev/ttyS0 >&2)
+	exec 2> >(tee "$contract_tty" >&2)
 fi
 
 # At runtime the E2E gate greps ttyS0 for a contract marker; a silent early
@@ -34,7 +35,7 @@ emit_fail_on_early_exit() {
 			stack+=" ${BASH_SOURCE[$i]:-?}:${BASH_LINENO[$i]:-?}:${FUNCNAME[$((i + 1))]:-main}"
 		done
 		printf 'TUNAOS_DESKTOP_CONTRACT_FAIL desktop=%s reason=early_exit rc=%s line=%s command=%q stack=%s\n' \
-			"${desktop}" "${rc}" "${line}" "${command}" "${stack:-none}" | tee /dev/ttyS0 2>/dev/null || true
+			"${desktop}" "${rc}" "${line}" "${command}" "${stack:-none}" | tee "$contract_tty" 2>/dev/null || true
 	fi
 }
 trap 'err_line="${BASH_LINENO[0]:-unknown}"; err_command="${BASH_COMMAND:-unknown}"' ERR
@@ -1239,7 +1240,7 @@ if [[ "$mode" == --runtime ]]; then
 	ok=1
 	report_fail() {
 		local reason="$1"
-		echo "TUNAOS_DESKTOP_CONTRACT_FAIL reason=${reason}" | tee /dev/ttyS0 2>/dev/null || true
+		echo "TUNAOS_DESKTOP_CONTRACT_FAIL reason=${reason}" | tee "$contract_tty" 2>/dev/null || true
 		ok=0
 	}
 	verify_system_bus
@@ -1275,7 +1276,7 @@ if [[ "$mode" == --runtime ]]; then
 				--property=Id,ActiveState,SubState,Result,ExecMainStatus,NRestarts \
 				display-manager.service
 			[[ -n "$dm_id" ]] && journalctl -b --no-pager -n 25 -u "$dm_id"
-		} 2>&1 | sed 's/^/dm_diag: /' | tee /dev/ttyS0 2>/dev/null || true
+		} 2>&1 | sed 's/^/dm_diag: /' | tee "$contract_tty" 2>/dev/null || true
 	elif [[ ! "$dm_id" =~ $dm_pattern ]]; then
 		report_fail "dm_mismatch dm=${dm_id:-unknown} expected=${dm_pattern}"
 	fi
@@ -1289,12 +1290,12 @@ if [[ "$mode" == --runtime ]]; then
 		e2e_checks=absent
 		[[ -f "${TUNAOS_VERIFY_ROOT:-}/usr/lib/systemd/system/tunaos-e2e-runtime-checks.service" ]] &&
 			e2e_checks=installed
-		echo "TUNAOS_DESKTOP_CONTRACT_OK desktop=$desktop experience=$experience e2e_checks=$e2e_checks" | tee /dev/ttyS0 2>/dev/null || true
+		echo "TUNAOS_DESKTOP_CONTRACT_OK desktop=$desktop experience=$experience e2e_checks=$e2e_checks" | tee "$contract_tty" 2>/dev/null || true
 	fi
 	# Always emit a final summary marker (OK or FAIL) so the gate has a
 	# deterministic signal regardless of which individual reason fired.
 	if [[ "$ok" -eq 0 ]]; then
-		echo "TUNAOS_DESKTOP_CONTRACT_FAIL desktop=$desktop" | tee /dev/ttyS0 2>/dev/null || true
+		echo "TUNAOS_DESKTOP_CONTRACT_FAIL desktop=$desktop" | tee "$contract_tty" 2>/dev/null || true
 	fi
 	marker_emitted=1
 else

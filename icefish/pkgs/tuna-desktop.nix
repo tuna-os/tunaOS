@@ -231,7 +231,10 @@ stdenv.mkDerivation {
     description = "Tuna Desktop: GNOME-style Wayland desktop session in Rust";
     homepage = "https://github.com/tuna-os/tuna-desktop";
     license = lib.licenses.gpl3Plus;
-    platforms = [ "x86_64-linux" ];
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
     mainProgram = "tuna-session";
   };
 }

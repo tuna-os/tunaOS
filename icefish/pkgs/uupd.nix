@@ -2,10 +2,20 @@
 {
   stdenvNoCC,
   fetchurl,
-  lib,
 }:
 let
   version = "v1.5.5";
+  assets = {
+    x86_64-linux = {
+      arch = "x86_64";
+      sha256 = "d8d420a153de11589abad3292eef2131a75ac3487414065a2661a558ef0d027c";
+    };
+    aarch64-linux = {
+      arch = "arm64";
+      sha256 = "f7c015b0d702778ebe1264ae91efbd5503314ac4b8ac679714c4617c565344ce";
+    };
+  };
+  asset = assets.${stdenvNoCC.hostPlatform.system};
   unit =
     name: sha256:
     fetchurl {
@@ -17,8 +27,8 @@ stdenvNoCC.mkDerivation {
   pname = "uupd";
   inherit version;
   src = fetchurl {
-    url = "https://github.com/ublue-os/uupd/releases/download/${version}/uupd_Linux_x86_64.tar.gz";
-    sha256 = "d8d420a153de11589abad3292eef2131a75ac3487414065a2661a558ef0d027c";
+    url = "https://github.com/ublue-os/uupd/releases/download/${version}/uupd_Linux_${asset.arch}.tar.gz";
+    inherit (asset) sha256;
   };
   sourceRoot = ".";
   installPhase = ''
@@ -29,5 +39,5 @@ stdenvNoCC.mkDerivation {
     # Units name /usr/bin/uupd; NixOS has no /usr/bin.
     sed -i "s|/usr/bin/uupd|$out/bin/uupd|g" $out/lib/systemd/system/*.service
   '';
-  meta.platforms = lib.platforms.linux;
+  meta.platforms = builtins.attrNames assets;
 }
