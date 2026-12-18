@@ -38,7 +38,7 @@ def test_assert_is_reached_after_the_locale_install(os_section: str) -> None:
     out = subprocess.run(["bash", "-c", program], check=True, capture_output=True, text=True).stdout.split("\n")
     out = [line for line in out if line]
     assert out[0].startswith("install ")
-    assert out[-1] == "assert"
+    assert out[-1].startswith("assert")
     assert not re.search(r"^exit\b", BLOCK, re.M)
 
 
@@ -49,22 +49,53 @@ def test_assert_is_not_called_without_a_locale_set(os_section: str) -> None:
     assert out == ""
 
 
-def run_assert(locales: list[str]) -> subprocess.CompletedProcess[str]:
+def run_assert(locales: list[str], mode: str = "fail") -> subprocess.CompletedProcess[str]:
     listing = "\n".join(locales)
-    program = f"locale() {{ cat <<'EOF'\n{listing}\nEOF\n}}\n" + function_source() + "\ntunaos_assert_locales\n"
-    return subprocess.run(["bash", "-c", program], capture_output=True, text=True)
+    program = f"locale() {{ cat <<'EOF'\n{listing}\nEOF\n}}\n" + function_source() + f"\ntunaos_assert_locales {mode}\n"
+    return subprocess.run(["bash", "-euo", "pipefail", "-c", program], capture_output=True, text=True)
 
 
-def test_c_only_base_fails_the_build() -> None:
-    assert run_assert(["C", "C.utf8", "POSIX"]).returncode != 0
+REQUIRED = ["en_US", "de_DE", "fr_FR", "es_ES", "ja_JP", "zh_CN", "ar_EG", "hi_IN"]
 
 
-def test_full_locale_list_passes() -> None:
-    required = ["en_US", "de_DE", "fr_FR", "es_ES", "ja_JP", "zh_CN", "ar_EG", "hi_IN"]
-    full = ["C", "C.utf8", "POSIX"] + [f"{r}.utf8" for r in required]
-    full += [f"xx_{i:03d}.utf8" for i in range(250)]
-    assert run_assert(full).returncode == 0
+def full_list(suffix: str) -> list[str]:
+    return ["C", "C.utf8", "POSIX"] + [f"{r}{suffix}" for r in REQUIRED] + [f"xx_{i:03d}{suffix}" for i in range(250)]
+
+
+def test_c_only_base_fails_in_fail_mode() -> None:
+    r = run_assert(["C", "C.utf8", "POSIX"])
+    assert r.returncode != 0
+
+
+def test_c_only_base_only_warns_in_warn_mode() -> None:
+    r = run_assert(["C", "C.utf8", "POSIX"], "warn")
+    assert r.returncode == 0
+    assert "WARNING: locale -a lists 1 UTF-8 locales" in r.stderr
+
+
+@pytest.mark.parametrize("suffix", [".utf8", ".UTF-8"])
+def test_full_locale_list_passes(suffix: str) -> None:
+    assert run_assert(full_list(suffix)).returncode == 0
+
+
+def test_empty_locale_output_prints_count_then_fails() -> None:
+    r = run_assert([])
+    assert r.returncode != 0
+    assert "locales: 0 UTF-8 locales" in r.stdout
 
 
 def test_long_list_missing_a_required_locale_fails() -> None:
     assert run_assert([f"xx_{i:03d}.utf8" for i in range(300)]).returncode != 0
+
+
+@pytest.mark.parametrize("os_section,mode", [("apk", "fail"), ("el10", "fail"), ("fedora", "fail"),
+                                             ("rawhide", "fail"), ("eln", "fail"),
+                                             ("apt", "warn"), ("zypper", "warn"), ("pacman", "warn")])
+def test_gate_mode_per_os(os_section: str, mode: str) -> None:
+    program = (
+        "pkg_install() { :; }\ntunaos_wolfi_compile_locales() { :; }\n"
+        'tunaos_assert_locales() { echo "assert $*"; }\n'
+        f"_TD_OS={os_section}\n" + BLOCK
+    )
+    out = subprocess.run(["bash", "-c", program], check=True, capture_output=True, text=True).stdout
+    assert out.strip() == f"assert {mode}"

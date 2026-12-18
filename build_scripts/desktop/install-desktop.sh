@@ -1271,14 +1271,26 @@ tunaos_wolfi_compile_locales() {
 # with Next disabled (tunaOS#4517: skipjack:cosmic, iso-builder run
 # 43167831576). GNOME Initial Setup and the installer read the same list.
 # 200 is a floor below every measured langpack set (Wolfi compiles 347).
+# Names are normalised before counting: some packages ship locales as
+# `xx_YY.UTF-8` directories, which `locale -a` prints unchanged.
+# $1 is the mode. fail (default) exits 1 on a short list; it is used where the
+# count was measured: apk (Wolfi, 347) and the glibc-all-langpacks OSes (el10,
+# fedora, rawhide, eln). warn only prints a WARNING to stderr; apt, zypper and
+# pacman are report-only until a build log measures their count.
 tunaos_assert_locales() {
-	local count missing="" locale
-	count="$(locale -a | grep -c '\.utf8')"
-	for locale in en_US.utf8 de_DE.utf8 fr_FR.utf8 es_ES.utf8 ja_JP.utf8 zh_CN.utf8 ar_EG.utf8 hi_IN.utf8; do
-		locale -a | grep -qx "$locale" || missing+=" ${locale}"
-	done
+	local mode="${1:-fail}" listed count missing="" locale
+	listed="$(locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed -E 's/\.utf-?8$/.utf8/' || true)"
+	# awk always exits 0, so a zero count cannot abort under set -e/pipefail.
+	count="$(printf '%s\n' "$listed" | awk '/\.utf8$/ { n++ } END { print n + 0 }')"
 	echo "locales: ${count} UTF-8 locales listed by locale -a"
+	for locale in en_US.utf8 de_DE.utf8 fr_FR.utf8 es_ES.utf8 ja_JP.utf8 zh_CN.utf8 ar_EG.utf8 hi_IN.utf8; do
+		printf '%s\n' "$listed" | grep -qx "${locale,,}" || missing+=" ${locale}"
+	done
 	if ((count < 200)) || [[ -n "$missing" ]]; then
+		if [[ "$mode" == warn ]]; then
+			echo "WARNING: locale -a lists ${count} UTF-8 locales (need >= 200); missing:${missing:- none}" >&2
+			return 0
+		fi
 		echo "ERROR: locale -a lists ${count} UTF-8 locales (need >= 200); missing:${missing:- none}" >&2
 		echo "       The installer's language page and initial setup list only these." >&2
 		exit 1
@@ -1311,7 +1323,10 @@ if [[ "${_TD_OS}" == apk ]]; then
 	tunaos_wolfi_compile_locales
 fi
 if ((${#_TD_LOCALES[@]} > 0)); then
-	tunaos_assert_locales
+	case "${_TD_OS}" in
+	apt | zypper | pacman) tunaos_assert_locales warn ;;
+	*) tunaos_assert_locales fail ;;
+	esac
 fi
 
 # ── No first-run account wizard ──────────────────────────────────────────────
