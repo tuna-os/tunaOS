@@ -2049,9 +2049,8 @@ platforms = ["linux/amd64"]
 [[variants.sailfin.flavors]]
 # base + gnome carry an arm64 leg solely as the parent chain for
 # gnome-asahi (Tumbleweed is multiarch; bootc comes from zypper).
-# kde, niri, xfce and cosmic carry arm64 legs too (tunaOS#5424).
-# tuna is amd64 only until the aarch64 index has tuna-desktop beta.3
-# (tunaOS#5813).
+# kde, niri, xfce and cosmic carry arm64 legs (tunaOS#5424). tuna is amd64 only
+# until the aarch64 index has tuna-desktop beta.3 (tunaOS#5813).
 id = "base"
 stage = 1
 platforms = ["linux/amd64", "linux/arm64"]
@@ -7324,7 +7323,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "6125a2717e2858eda4bb26e505971af4183942ea493d0037f0c1c3b6d1d52406"
+target_observation_sha256 = "be917fcb966446c55cfb38bb03b4f6f77032cbb82a5df6fc2efec917bfa5928a"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
