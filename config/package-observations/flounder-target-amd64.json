@@ -15,8 +15,8 @@
       "size": 20290
     },
     "build_scripts/10-base-packages.sh": {
-      "sha256": "c26359d2d6f8d64d6a73b69f0bdff6fbee1e368b2f67294b517938bff947e0dd",
-      "size": 29895
+      "sha256": "9d3699ccbfa242c93f35c5c4f7895722b271567d7689406effa49ca57e996efc",
+      "size": 30077
     },
     "build_scripts/lib.sh": {
       "sha256": "b266f2f2a80bebdbce13f2ab66667b1c1535ed9a11884038c873497e3c9e5dec",

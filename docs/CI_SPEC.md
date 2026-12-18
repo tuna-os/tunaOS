@@ -27,7 +27,6 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-flounder.yml` | post-merge + scheduled | Build Flounder | `50 3 * * *`, manual | — |
 | `build-grouper.yml` | post-merge + scheduled | Build Grouper | `20 10 * * *`, manual | — |
 | `build-guppy.yml` | post-merge + scheduled | Build Guppy | `20 6 * * 2`, manual | — |
-| `build-gurnard.yml` | post-merge + scheduled | Build Gurnard | `20 4 * * 3`, manual | — |
 | `build-hummingbird.yml` | post-merge + scheduled | Build Hummingbird | `20 22 * * 5`, manual | — |
 | `build-icefish.yml` | PR-deterministic + post-merge + scheduled | Build Icefish | each PR, push, `50 0 * * *`, manual | — |
 | `build-marlin.yml` | post-merge + scheduled | Build Marlin | `50 2 * * *`, manual | — |
@@ -80,7 +79,6 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `pr-nudges.yml` | PR-deterministic | PR Reminders | each PR | — |
 | `pr.yml` | PR-deterministic | PR | each PR | — |
 | `promote-stable.yml` | post-merge + scheduled | Promote Stable | `0 6 * * *`, manual | — |
-| `prune-r2.yml` | post-merge + scheduled | Prune R2 retention | `30 12 * * *`, manual | — |
 | `publish-iso-groups.yml` | post-merge | Build Grouped Dedup ISOs | manual | — |
 | `qualify-config-only-images.yml` | post-merge | Qualify config-only images | manual | — |
 | `qualify-image-packages.yml` | post-merge | Qualify image packages | manual | — |

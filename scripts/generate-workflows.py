@@ -113,6 +113,11 @@ def main():
         description: 'Flavor (all, base, gnome, kde, niri, etc.)'
         default: 'all'
         type: string
+      runner:
+        description: 'Optional self-hosted runner label (e.g. tuna-ci-bihar); empty = GitHub-hosted'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: build-{name}-${{{{ github.ref }}}}-${{{{ github.event_name == 'workflow_dispatch' && github.run_id || github.event_name }}}}
@@ -125,6 +130,7 @@ jobs:
     with:
       variant: '{name}'
       flavor: ${{{{ inputs.flavor || 'all' }}}}
+      runner: ${{{{ inputs.runner || '' }}}}
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{{{ secrets.TUNAOS_PUBLISH_USERNAME }}}}
       TUNAOS_PUBLISH_PASSWORD: ${{{{ secrets.TUNAOS_PUBLISH_PASSWORD }}}}
@@ -140,6 +146,11 @@ jobs:
         description: 'Flavor (all, base, gnome, kde, niri, etc.)'
         default: 'all'
         type: string
+      runner:
+        description: 'Optional self-hosted runner label (e.g. tuna-ci-bihar); empty = GitHub-hosted'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: build-{name}-${{{{ github.ref }}}}-${{{{ github.event_name == 'workflow_dispatch' && github.run_id || github.event_name }}}}
@@ -152,6 +163,7 @@ jobs:
     with:
       variant: '{name}'
       flavor: ${{{{ inputs.flavor || 'all' }}}}
+      runner: ${{{{ inputs.runner || '' }}}}
     secrets:
       TUNAOS_PUBLISH_USERNAME: ${{{{ secrets.TUNAOS_PUBLISH_USERNAME }}}}
       TUNAOS_PUBLISH_PASSWORD: ${{{{ secrets.TUNAOS_PUBLISH_PASSWORD }}}}
