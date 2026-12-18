@@ -6,6 +6,11 @@ account on a Snapper medium. The test runs the real fe_install_gnome_setup
 against a fake payload and reads the pages.conf it installs: with
 /usr/share/snapper present the live flow has the user page before the
 installer page; any other medium keeps the flow without it.
+
+Falsification: behavioral. Make install-gnome-setup.sh always install pages.conf
+and test_snapper_medium_has_the_user_page_before_the_installer fails; always
+install pages-snapper.conf and test_other_media_keep_the_flow_without_the_user_page
+fails.
 """
 import configparser
 import subprocess
