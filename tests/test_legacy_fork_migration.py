@@ -56,8 +56,10 @@ def legacy(tmp_path, document, name="legacy.yaml"):
 
 
 def changed_lines(before, after):
+    # Blank lines are left out: where difflib puts an added blank line next to
+    # an existing one depends on the rest of the file, not on the migration.
     return [line for line in difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=0)
-            if line[:1] in "+-" and not line.startswith(("+++", "---"))]
+            if line[:1] in "+-" and line[1:].strip() and not line.startswith(("+++", "---"))]
 
 
 def test_fixtures_are_the_unedited_legacy_tool_output_and_the_documented_derivative():
@@ -91,7 +93,6 @@ def test_harbor_scoped_output_bytes(fork):
     assert result.returncode == 0, result.stderr
     after = (fork / "tunaos.toml").read_text(encoding="utf-8")
     assert changed_lines(before, after) == [
-        '+',
         '+[build.publish]',
         '+registry = "localhost"',
         '+namespace = "harbor-preview"',
@@ -101,11 +102,9 @@ def test_harbor_scoped_output_bytes(fork):
         '+homepage = "https://example.org/harbor"',
         '+documentation = "https://example.org/harbor/docs"',
         '+support = "https://example.org/harbor/support"',
-        '+',
         '+[variants.yellowfin.packages]',
         '+add = ["htop"]',
         '+optional = ["fastfetch"]',
-        '+',
         '+[variants.grouper.packages]',
         '+add = ["htop"]',
     ]

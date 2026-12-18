@@ -75,7 +75,7 @@ gnome50-el10-packages)
 	echo "$(strip_tag "${IMAGE}")@${DIGEST}"
 	;;
 wolfi-packages)
-	# tunaos-packages wolfi/ (tunaOS#5346). No digest until its first publish:
+	# tunaos-packages wolfi/ (tunaOS#5346). A missing digest means it is unpinned:
 	# fail instead of printing "image@" or "image@null".
 	IMAGE="${WOLFI_PACKAGES_IMAGE:-ghcr.io/tuna-os/tunaos-packages}"
 	DIGEST=$($YQ -r '.images[] | select(.name == "wolfi-packages") | .digest // ""' image-versions.yaml)

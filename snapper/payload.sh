@@ -42,7 +42,13 @@ cp -a /toolchain/. "$OUT/"
 # - util-linux (fsfreeze): bootc install finishes each filesystem with
 #   `fsfreeze -f` and `-u`; the base has mount and fstrim but not fsfreeze
 #   (run 47407821910: "Installing to disk: No such file or directory").
-CARRY="skopeo podman conmon crun netavark aardvark-dns containers-common python3 systemd-boot util-linux"
+# - libtss2 (esys, rc, mu, tcti-device): systemd dlopen()s them for a
+#   TPM2-sealed LUKS volume, and the base has none. The live medium's
+#   systemd-repart failed with "Shared library 'libtss2-esys.so.0' is not
+#   available" (#5593, runs 47576303362, 48206376855, 48214067693);
+#   the installed system needs them to unlock and re-enroll its root.
+TSS2="libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64 libtss2-tcti-device0t64"
+CARRY="skopeo podman conmon crun netavark aardvark-dns containers-common python3 systemd-boot util-linux ${TSS2}"
 closure="$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
 	--no-breaks --no-replaces --no-enhances $CARRY 2>/dev/null | grep -E '^[a-z0-9]' | sort -u)"
 EXTRA_BINS=""
@@ -86,4 +92,13 @@ done < <(
 	for b in $EXTRA_BINS; do echo "$b"; done
 )
 find "$OUT" -maxdepth 4 | sort | head -80
+# The image must hold each TPM2 library systemd dlopen()s (#5593).
+for lib in libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0 libtss2-tcti-device.so.0; do
+	p="/usr/lib/x86_64-linux-gnu/$lib"
+	[ -e "$OUT$p" ] || [ -e "$T$p" ] || {
+		echo "payload: $p is in neither the payload nor the base: a TPM2-sealed LUKS root could not be made or opened" >&2
+		exit 1
+	}
+	echo "tpm2: $p"
+done
 echo "payload done"

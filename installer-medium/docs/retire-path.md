@@ -121,7 +121,11 @@ evidence stays open, and the table above says so.
    one tag for each desktop has `tag_per_desktop` set to true and no
    `installer_tag`. The medium of each cell then reads the tag of that cell.
    A sibling that this repository builds (Snapper) has a `branding` row, as a
-   variant does. Its build reads the colours from that row.
+   variant does. Its build reads the colours from that row. A BuildStream
+   sibling has a `branding` row too. Its repository renders its brand from
+   the row with `scripts/branding/render-sibling-branding.py`. An optional
+   `name` is the name the image shows, when the name is not the `id` with a
+   capital letter (Tromsø).
    An unpublished sibling has `target` and none of those three.
 2. **README.** The sibling has one row in "Choose your image" and one row in
    the BuildStream family table. Both rows use the name and the mark of the
@@ -175,6 +179,17 @@ silent: the table below says `unproven` or names the issue.
 | Screen reader | The image ships one and the setting reaches the installed system (#5127). The harness records `a11y` in the stage evidence: `orca-installed`, `orca-running`, the setting and the first-login marker, with the picture `6-screen-reader`. No sibling run shows it yet: unproven. | The same (#5127). |
 
 ### Status of each sibling cell
+
+**Boot gate decision for Tromsø and Brussels (#5087).** Maintainer ruling,
+2026-12: `build-final` in tuna-os/tromso and tuna-os/brussels pushes a
+`:candidate` tag. It boots the tag with `scripts/corral-boot-gate.sh`, the
+harness of the Gate job in `reusable-build-image.yml`, and moves `latest` only
+when the boot passes. Brussels boots on a hosted KVM runner up to the GNOME OS
+session. The xfwl4 session needs a render node, so it runs on the
+`tuna-iso-gpu` scale set (QEMU `-device virtio-vga-gl -display
+egl-headless,rendernode=/dev/dri/renderD128`). Until that step lands, no gate
+boots xfwl4 and the "Boot gate" column below says `No (#5087)`. The workflow
+change belongs in the sibling repositories.
 
 `unproven` means that no run on a current image shows the gate. Run ids are
 runs of tuna-os/tunaOS, unless the cell says otherwise.
