@@ -1,0 +1,3 @@
+{"assertion": "build", "status": "passed", "timestamp": "2026-10-20T06:00:01Z"}
+{"assertion": "install", "failure": {"classification": "product", "commandId": "native-installer", "evidenceIds": ["run-log"], "exitCode": 7, "reasonCode": "assertion-failed"}, "status": "failed", "timestamp": "2026-10-20T06:00:02Z"}
+{"assertion": "cleanup", "failure": {"classification": "harness", "commandId": "vm-cleanup", "evidenceIds": ["run-log"], "exitCode": 1, "reasonCode": "cleanup-failed"}, "status": "failed", "timestamp": "2026-10-20T06:00:03Z"}

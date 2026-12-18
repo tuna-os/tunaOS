@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "qualificationId": "yellowfin-gnome-amd64",
+  "generatedAt": "2026-10-20T06:00:00Z",
+  "image": {
+    "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "configDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "sourceReceipt": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "configReceipt": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "platform": {
+    "os": "linux",
+    "architecture": "amd64",
+    "variant": null
+  },
+  "reuse": {
+    "mode": "built",
+    "producerRunId": null,
+    "artifactId": null
+  },
+  "releasePass": true,
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "not-run": 0,
+    "skipped": 0
+  },
+  "assertions": [
+    {
+      "name": "build",
+      "status": "passed",
+      "timestamp": "2026-10-20T06:00:01Z",
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "boot",
+      "status": "passed",
+      "timestamp": "2026-10-20T06:00:02Z",
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "login",
+      "status": "passed",
+      "timestamp": "2026-10-20T06:00:03Z",
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "welcome",
+      "status": "passed",
+      "timestamp": "2026-10-20T06:00:04Z",
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "install",
+      "status": "passed",
+      "timestamp": "2026-10-20T06:00:05Z",
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "target-reboot",
+      "status": "passed",
+      "timestamp": "2026-10-20T06:00:06Z",
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    },
+    {
+      "name": "cleanup",
+      "status": "passed",
+      "timestamp": "2026-10-20T06:00:07Z",
+      "classification": null,
+      "reasonCode": null,
+      "commandId": null,
+      "exitCode": null,
+      "evidenceIds": []
+    }
+  ],
+  "firstFailure": null,
+  "evidence": [
+    {
+      "id": "run-log",
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/789",
+      "sha256": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+    },
+    {
+      "id": "screenshots",
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/789/artifacts/987",
+      "sha256": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+    }
+  ]
+}
