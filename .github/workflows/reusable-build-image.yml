@@ -406,7 +406,7 @@ jobs:
           # IMAGE_REGISTRY: without it a fork's image was stamped with the
           # tuna-os vendor and image-ref while being pushed to the fork.
           rc=0
-          sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK,PUBLIC_IMAGE_NAME,IMAGE_REGISTRY \
+          sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK,PUBLIC_IMAGE_NAME,IMAGE_REGISTRY,REGISTRY_AUTH_FILE \
             timeout --kill-after=60s "${BUILD_BOUND_MINUTES}m" \
             "$just" build "${IMAGE_VARIANT}" "${FLAVOR}" "${PLATFORM}" 1 "${DEFAULT_TAG}" "${CHAIN_BASE_IMAGE}" || rc=$?
           echo "BUILD_SECONDS=$(( $(date +%s) - build_start ))" >> "$GITHUB_ENV"
@@ -583,7 +583,7 @@ jobs:
             # which makes zstd:chunked pulls hard-fail on podman versions
             # that lack a fallback path. Plain zstd avoids that class of
             # failure while retaining the compression benefit (tuna-os/tunaos#579).
-            sudo podman push --digestfile=/tmp/digestfile \
+            sudo --preserve-env=REGISTRY_AUTH_FILE podman push --digestfile=/tmp/digestfile \
               --compression-format=zstd \
               --compression-level=3 \
               --force-compression \
