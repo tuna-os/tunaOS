@@ -350,6 +350,43 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
   [ "$status" -ne 0 ]
 }
 
+# verify-hybrid is the gate that keeps both lanes: stub sfdisk and xorriso so
+# the GPT and El Torito verdicts are tested without a built medium (#4913).
+_verify_hybrid_stubs() {
+  bin="$(mktemp -d)"
+  cat >"${bin}/sfdisk" <<EOF
+#!/bin/sh
+printf '%s' '{"partitiontable":{"label":"$1","partitions":[{"type":"$2"}]}}'
+EOF
+  printf '#!/bin/sh\necho "%s"\n' "$3" >"${bin}/xorriso"
+  chmod +x "${bin}/sfdisk" "${bin}/xorriso"
+}
+
+@test "verify-hybrid accepts a GPT with an ESP and a UEFI El Torito image" {
+  _verify_hybrid_stubs gpt C12A7328-F81F-11D2-BA4B-00A0C93EC93B "El Torito boot img :   1  UEFI  y  none  0x0000  0x00  8192  42"
+  PATH="${bin}:${PATH}" run "${MEDIUM}/repart/verify-hybrid.sh" /dev/null
+  rm -rf "${bin}"
+  [ "$status" -eq 0 ]
+}
+
+@test "verify-hybrid rejects an image with no El Torito boot image" {
+  _verify_hybrid_stubs gpt C12A7328-F81F-11D2-BA4B-00A0C93EC93B "No El Torito info found"
+  PATH="${bin}:${PATH}" run "${MEDIUM}/repart/verify-hybrid.sh" /dev/null
+  rm -rf "${bin}"
+  [ "$status" -ne 0 ]
+}
+
+@test "verify-hybrid rejects an MBR table and a GPT without an ESP" {
+  _verify_hybrid_stubs dos C12A7328-F81F-11D2-BA4B-00A0C93EC93B "El Torito boot img : 1 UEFI"
+  PATH="${bin}:${PATH}" run "${MEDIUM}/repart/verify-hybrid.sh" /dev/null
+  [ "$status" -ne 0 ]
+  rm -rf "${bin}"
+  _verify_hybrid_stubs gpt 0FC63DAF-8483-4772-8E79-3D69D8477DE4 "El Torito boot img : 1 UEFI"
+  PATH="${bin}:${PATH}" run "${MEDIUM}/repart/verify-hybrid.sh" /dev/null
+  rm -rf "${bin}"
+  [ "$status" -ne 0 ]
+}
+
 # The dry-run tests above never ran live-entry.py, so a wrong argument order
 # in add-live-entry.sh reached the first real build (run 45551665028). These
 # two run the script for real on a scratch tree; they need no root.
