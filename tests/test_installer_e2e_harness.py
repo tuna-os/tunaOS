@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import tomllib
 from pathlib import Path
 
@@ -133,8 +134,64 @@ def test_plan_adds_live_file_assert_on_btrfs_and_todo_on_xfs():
     xfs = stages.plan_for_cell({"filesystem": "xfs"})
     setup = next(s for s in xfs if s["id"] == "first-boot-setup")
     assert any("TODO" in c for c in setup["checks"])
+    # #4909: a soft reboot keeps the live command line. The installed boot
+    # must not carry a live argument.
+    assert stages.EL10_CMDLINE_CHECK in setup["checks"]
     plain = stages.plan_for_cell({"filesystem": "ext4"})
     assert plain == [dict(s, checks=list(s["checks"])) for s in stages.STAGES]
+
+
+@pytest.mark.parametrize(
+    "cmdline,want",
+    [
+        ("BOOT_IMAGE=/x root=UUID=1 ro tunaos.live quiet", ["tunaos.live"]),
+        ("ro utah.live=1 rd.live.image", ["utah.live=1", "rd.live.image"]),
+        ("root=live:CDLABEL=x", ["root=live:CDLABEL=x"]),
+        # An installed encrypted root legitimately names rd.luks.uuid.
+        ("BOOT_IMAGE=/x root=UUID=1 rd.luks.uuid=luks-1 ro quiet", []),
+        ("BOOT_IMAGE=/x root=UUID=1 ro quiet rhgb", []),
+    ],
+)
+def test_live_kernel_args_reads_the_live_entry_arguments(cmdline, want):
+    assert run_e2e.live_kernel_args(cmdline) == want
+
+
+def test_installed_boot_with_a_live_argument_fails_first_boot(monkeypatch):
+    """The soft-reboot path must not boot the installed system as live."""
+    seen = []
+
+    def fake_ssh(port, key, command, user="root", timeout=120):
+        seen.append(command)
+        return 0, "BOOT_IMAGE=/x root=UUID=1 ro tunaos.live quiet\n"
+
+    monkeypatch.setattr(run_e2e, "ssh_run", fake_ssh)
+    args = types.SimpleNamespace(filesystem="xfs", ssh_port=2222, ssh_key="id")
+    result = run_e2e.apply_el10_cmdline_check(args, {"id": "first-boot-setup", "status": "pass"})
+    assert result["status"] == "fail"
+    assert result["live_kernel_args"] == ["tunaos.live"]
+    assert "live kernel arguments" in result["error"]
+    assert any("cat /proc/cmdline" in c for c in seen)
+
+
+def test_a_clean_installed_cmdline_keeps_the_result(monkeypatch):
+    monkeypatch.setattr(
+        run_e2e, "ssh_run",
+        lambda *a, **k: (0, "BOOT_IMAGE=/x root=UUID=1 ro quiet rhgb\n"),
+    )
+    args = types.SimpleNamespace(filesystem="xfs", ssh_port=2222, ssh_key="id")
+    result = run_e2e.apply_el10_cmdline_check(args, {"id": "first-boot-setup", "status": "pass"})
+    assert result["status"] == "pass"
+    assert result["live_kernel_args"] == []
+
+
+def test_non_xfs_cells_do_not_run_the_cmdline_check(monkeypatch):
+    def forbidden(*a, **k):
+        raise AssertionError("an ext4 cell must not read the installed cmdline")
+
+    monkeypatch.setattr(run_e2e, "ssh_run", forbidden)
+    args = types.SimpleNamespace(filesystem="ext4", ssh_port=2222, ssh_key="id")
+    result = {"id": "first-boot-setup", "status": "pass"}
+    assert run_e2e.apply_el10_cmdline_check(args, result) is result
 
 
 def test_mock_scenarios_cover_the_spec_list():
