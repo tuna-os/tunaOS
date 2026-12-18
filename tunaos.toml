@@ -2049,7 +2049,8 @@ platforms = ["linux/amd64"]
 [[variants.sailfin.flavors]]
 # base + gnome carry an arm64 leg solely as the parent chain for
 # gnome-asahi (Tumbleweed is multiarch; bootc comes from zypper).
-# kde, niri, xfce, cosmic and tuna carry arm64 legs too (tunaOS#5424).
+# kde, niri, xfce and cosmic carry arm64 legs (tunaOS#5424). tuna is amd64 only
+# until the aarch64 index has tuna-desktop beta.3 (tunaOS#5813).
 id = "base"
 stage = 1
 platforms = ["linux/amd64", "linux/arm64"]
@@ -2130,9 +2131,14 @@ build_image = true
 [[variants.sailfin.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3201): opensuse package
 # target, signed index repo.tunaos.org/rpm/opensuse-tumbleweed.
+# amd64 only, like every tuna cell: the aarch64 index stops at
+# tuna-desktop 1.0.0~beta.2-1 while x86_64 has 1.0.0~beta.3-1, so zypper
+# reports "Package 'tuna-desktop-1.0.0~beta.3-1' not found" on arm64
+# (build-sailfin run 49887451608, tunaOS#5813). Restore arm64 once
+# tunaos-packages publishes beta.3 for aarch64.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64", "linux/arm64"]
+platforms = ["linux/amd64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
