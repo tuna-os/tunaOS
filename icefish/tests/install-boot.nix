@@ -228,14 +228,15 @@ in
     report("findmnt /", "findmnt /")
     report("df", "df -h / /sysroot /var")
     ${lib.optionalString (mediumPayload != null) ''
-      # EVIDENCE ONLY, never an assertion (tunaOS#5487): this step cannot turn
-      # the job red. PR #5499 booted without the live kernel argument, so
+      # The evidence steps are report-only; the final "complain-mode gate"
+      # subtest is a gate (tunaOS#5487): it fails the job on a failed live boot,
+      # a profile with no ALLOWED event, or any DENIED event. PR #5499 booted without the live kernel argument, so
       # fishermand and the frontend never ran under their complain-mode
       # AppArmor profiles and the artifacts held no AppArmor events. Boot the
       # installed entry with the live argument and exercise both programs.
-      # Enforce mode and an Enforcing assertion wait for a run whose log shows
-      # events from both profiles and zero DENIED.
-      with subtest("AppArmor evidence on the live path (report only)"):
+      # A green run is the zero-DENIED evidence. Enforce mode and an Enforcing
+      # assertion follow in a later PR.
+      with subtest("AppArmor evidence on the live path"):
         report("apparmor enabled", "cat /sys/module/apparmor/parameters/enabled")
         report("apparmor profiles", "cat /sys/kernel/security/apparmor/profiles")
         # Append the live argument (liveArg in modules/medium-live.nix, read
@@ -281,6 +282,17 @@ in
             print(f"apparmor summary {prof}: ALLOWED={n['ALLOWED']} DENIED={n['DENIED']}")
         except Exception as e:
           print(f"APPARMOR SUMMARY FAILED (report only): {e!r}")
+
+      with subtest("AppArmor complain-mode gate (tunaOS#5487)"):
+        cmdline = machine.succeed("cat /proc/cmdline")
+        t.assertIn("tunaos.live", cmdline, "live boot failed: tunaos.live missing from /proc/cmdline")
+        rc, gate_ev = machine.execute("journalctl -b -k -o cat | grep 'apparmor='")
+        for prof in ("fishermand", "gnome-setup"):
+          gn = {}
+          for k in ("ALLOWED", "DENIED"):
+            gn[k] = len([l for l in gate_ev.splitlines() if 'apparmor="%s"' % k in l and 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]])
+          t.assertEqual(gn["DENIED"], 0, f"profile {prof}: ALLOWED={gn['ALLOWED']} DENIED={gn['DENIED']}, expected no DENIED")
+          t.assertGreater(gn["ALLOWED"], 0, f"profile {prof}: ALLOWED={gn['ALLOWED']} DENIED={gn['DENIED']}, expected events from this profile")
     ''}
   '';
 }

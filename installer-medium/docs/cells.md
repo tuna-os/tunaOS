@@ -93,7 +93,7 @@ each row. The digest is the image the probe inputs came from
 | `sailfin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `c83181f01f0d` read 2026-11-25 |
 | `sailfin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `98c437dcb43c` read 2026-11-25 |
 | `sailfin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `d3ee0e94a622` read 2026-11-25 |
-| `sailfin:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `6594a962e182` read 2026-11-25 |
+| `sailfin:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `6594a962e182` read 2026-11-25 |
 | `guppy:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `2bae4aae730c` read 2026-11-25 |
 | `guppy:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `0a4fa9b68ee5` read 2026-11-25 |
 | `guppy:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `54c8e0bad5b5` read 2026-11-25 |
