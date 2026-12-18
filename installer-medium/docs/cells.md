@@ -8,8 +8,8 @@ each row. The digest is the image the probe inputs came from
 (`installer-medium/evidence/images.json`).
 
 - Promoted (nightly): 9
-- Supported, not promoted (dispatch by cell name): 122
-- Unverified (no medium until a change removes the reason): 18
+- Supported, not promoted (dispatch by cell name): 127
+- Unverified (no medium until a change removes the reason): 13
 - No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -121,12 +121,12 @@ each row. The digest is the image the probe inputs came from
 | `stingray:gnome` | gnome | gnome-setup | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:gnome answered HTTP 404 |
 | `stingray:kde` | kde | org.tunaos.InstallerKde | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:kde answered HTTP 404 |
 | `stingray:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:xfce answered HTTP 404 |
-| `wolffish:gnome` | gnome | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:gnome answered HTTP 404 |
-| `wolffish:cosmic` | cosmic | org.tunaos.InstallerCosmic | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:cosmic answered HTTP 404 |
-| `wolffish:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:tuna answered HTTP 404 |
-| `wolffish:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:xfce answered HTTP 404 |
-| `wolffish:niri` | niri | org.tunaos.InstallerNiri | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/wolffish:niri answered HTTP 404 |
-| `wolffish:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `1a17ba981e13` read 2026-12-11 |
+| `wolffish:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `f83eaf9693c6` read 2026-12-16 |
+| `wolffish:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `558aeca44622` read 2026-12-16 |
+| `wolffish:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `78def03c8553` read 2026-12-16 |
+| `wolffish:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `04b7cc81ab78` read 2026-12-16 |
+| `wolffish:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `37c42e79e38c` read 2026-12-16 |
+| `wolffish:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `6d1646b2ffd3` read 2026-12-14 |
 | `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `abd4450af137` read 2026-11-25 |
 | `marlin:gnome-x13s` | gnome | gnome-setup | - | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `marlin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `92158c46358b` read 2026-11-25 |

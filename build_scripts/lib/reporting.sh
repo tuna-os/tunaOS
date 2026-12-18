@@ -97,6 +97,8 @@ emit_packages_manifest() {
 			sub(/^.*-/, "", ver);
 			print name "\t" ver;
 		}' | LC_ALL=C sort -u || true)"
+	elif [ -s /lib/apk/db/installed ]; then
+		raw_pkgs="$(awk -F: '/^P:/{n=$2} /^V:/{print n "\t" $2}' /lib/apk/db/installed | LC_ALL=C sort -u || true)"
 	fi
 
 	python3 -c '
