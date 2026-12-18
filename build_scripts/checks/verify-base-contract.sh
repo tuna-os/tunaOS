@@ -47,14 +47,36 @@ fail() {
 _contract_root="${TUNAOS_CONTRACT_ROOT:-}"
 _contract_missing=()
 
+# A non-FHS base (NixOS) keeps its binaries and units under the system profile,
+# not /usr: the composefs /usr holds only what bootc needs. Each FHS candidate
+# is therefore also tried under /run/current-system/sw.
+_contract_resolve() {
+	local path=$1 alt
+	if [[ -e "${_contract_root}${path}" || -L "${_contract_root}${path}" ]]; then
+		printf '%s\n' "$path"
+		return 0
+	fi
+	case "$path" in
+	/usr/bin/* | /usr/sbin/*) alt="/run/current-system/sw/bin/${path##*/}" ;;
+	/usr/libexec/*) alt="/run/current-system/sw/libexec/${path##*/}" ;;
+	/usr/lib/systemd/system/*) alt="/run/current-system/sw/lib/systemd/system/${path##*/}" ;;
+	*) return 1 ;;
+	esac
+	if [[ -e "${_contract_root}${alt}" || -L "${_contract_root}${alt}" ]]; then
+		printf '%s\n' "$alt"
+		return 0
+	fi
+	return 1
+}
+
 _contract_first() {
 	local class=$1 path found=""
 	shift
 	for path in "$@"; do
-		if [[ -e "${_contract_root}${path}" || -L "${_contract_root}${path}" ]]; then
-			found=$path
+		if found=$(_contract_resolve "$path"); then
 			break
 		fi
+		found=""
 	done
 	if [[ -n "$found" ]]; then
 		printf '%s\t%s\n' "$class" "$found"
@@ -64,11 +86,11 @@ _contract_first() {
 }
 
 _contract_all() {
-	local class=$1 path
+	local class=$1 path hit
 	shift
 	for path in "$@"; do
-		if [[ -e "${_contract_root}${path}" || -L "${_contract_root}${path}" ]]; then
-			printf '%s\t%s\n' "$class" "$path"
+		if hit=$(_contract_resolve "$path"); then
+			printf '%s\t%s\n' "$class" "$hit"
 		fi
 	done
 }
