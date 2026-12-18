@@ -205,9 +205,11 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
-      # The grid is ~50 cells of 1-2 h each. Leave hosted runners for the
-      # rest of the organisation.
-      max-parallel: 10
+      # The grid is ~76 cells of 1-2 h each. The org moved to GitHub
+      # Enterprise on 2026-12-17, which raised the hosted concurrency
+      # limit from 60 to 180 jobs, so 25 in parallel still leaves most
+      # hosted runners for the rest of the organisation.
+      max-parallel: 25
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     env:
       CELL: ${{ matrix.cell }}
