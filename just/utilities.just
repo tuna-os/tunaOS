@@ -58,6 +58,7 @@ check: _ensure_check_deps ste
     python3 "{{ justfile_directory() }}/scripts/config.py" check-hardware-profiles >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-drawn-artwork >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-builder-flavors >/dev/null || exit 1
+    python3 "{{ justfile_directory() }}/scripts/nvidia-sync.py" --check >/dev/null || exit 1
     echo "Checking syntax of shell scripts..."
     ./scripts/run-config-lint.sh shellcheck
     echo "Checking shell formatting (shfmt)..."
