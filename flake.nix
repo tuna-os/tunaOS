@@ -140,7 +140,9 @@
             if m == null then throw "installer-medium/frontends/gnome-setup/PIN: no ${name}" else builtins.head m;
         in
         {
-          url = field "GNOME_SETUP_UPSTREAM";
+          # The mirror, not gitlab.gnome.org: fetchGit cannot fall back,
+          # and the pinned rev makes the tree the same from either.
+          url = field "GNOME_SETUP_MIRROR";
           rev = field "GNOME_SETUP_PIN";
         };
       installerSrc = builtins.fetchGit {
