@@ -27,7 +27,6 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-flounder.yml` | post-merge + scheduled | Build Flounder | `50 3 * * *`, manual | — |
 | `build-grouper.yml` | post-merge + scheduled | Build Grouper | `20 10 * * *`, manual | — |
 | `build-guppy.yml` | post-merge + scheduled | Build Guppy | `20 6 * * 2`, manual | — |
-| `build-gurnard.yml` | post-merge + scheduled | Build Gurnard | `20 4 * * 3`, manual | — |
 | `build-hummingbird.yml` | post-merge + scheduled | Build Hummingbird | `20 22 * * 5`, manual | — |
 | `build-icefish.yml` | PR-deterministic + post-merge + scheduled | Build Icefish | each PR, push, `50 0 * * *`, manual | — |
 | `build-marlin.yml` | post-merge + scheduled | Build Marlin | `50 2 * * *`, manual | — |
@@ -57,7 +56,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `gdm-paint-benchmark.yml` | post-merge | GDM Paint Benchmark | manual | — |
 | `generate-changelog-release.yml` | post-merge + scheduled | Generate Release | `05 11 * * *`, manual | — |
 | `ghcr-partial-pull-check.yml` | post-merge + scheduled | GHCR Partial-Pull Compatibility Canary | `30 8 * * 1`, manual | — |
-| `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | each PR, merge queue | — |
+| `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | merge queue, caller cadence | — |
 | `graduation-check.yml` | post-merge + scheduled | Graduation Check | `0 7 * * 1`, manual | — |
 | `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, `23 6 * * *`, manual, caller cadence | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
@@ -67,7 +66,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `iso-e2e.yml` | PR-deterministic + post-merge + scheduled | `iso` | each PR, `0 6 * * 1`, manual | `iso`: 8d |
 | `issue-intake-check.yml` | post-merge | Issue intake check | issues | — |
 | `just-fix.yml` | PR-deterministic + post-merge | Just Fix | each PR, push | — |
-| `lint.yml` | PR-deterministic | Lint and Check | each PR, merge queue | — |
+| `lint.yml` | PR-deterministic | Lint and Check | merge queue, caller cadence | — |
 | `live-initramfs.yml` | post-merge | Live Initramfs Artifacts | manual | — |
 | `live-iso-bootc.yml` | PR-deterministic + post-merge | Live ISOs (Tacklebox) | each PR, manual | — |
 | `live-overlay.yml` | post-merge + scheduled | Live Overlay Artifacts | `30 9 * * 3`, manual | — |
@@ -78,8 +77,8 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `pages.yml` | post-merge | GitHub Pages | push, repository dispatch, manual | — |
 | `post-build-luks-e2e.yml` | post-merge + scheduled | Post-Build LUKS E2E | `0 6 * * 4`, workflow completion, manual | — |
 | `pr-nudges.yml` | PR-deterministic | PR Reminders | each PR | — |
+| `pr.yml` | PR-deterministic | PR | each PR | — |
 | `promote-stable.yml` | post-merge + scheduled | Promote Stable | `0 6 * * *`, manual | — |
-| `prune-r2.yml` | post-merge + scheduled | Prune R2 retention | `30 12 * * *`, manual | — |
 | `publish-iso-groups.yml` | post-merge | Build Grouped Dedup ISOs | manual | — |
 | `qualify-config-only-images.yml` | post-merge | Qualify config-only images | manual | — |
 | `qualify-image-packages.yml` | post-merge | Qualify image packages | manual | — |
@@ -94,7 +93,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `scorecard.yml` | post-merge + scheduled | Scorecard supply-chain security | `38 0 * * 4`, branch_protection_rule | — |
 | `snapshot-upstreams.yml` | post-merge + scheduled | Snapshot upstreams | `0 9 * * 1`, manual | — |
 | `ste.yml` | PR-deterministic + post-merge | Prose | each PR, manual | — |
-| `test.yml` | PR-deterministic + post-merge | `builds` | each PR, merge queue, push, manual | `builds`: 2d |
+| `test.yml` | PR-deterministic + post-merge | `builds` | merge queue, push, manual, caller cadence | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
 | `ubuntu-core-desktop-image.yml` | post-merge | Ubuntu Core Desktop image | manual | — |
 | `ubuntu-core-desktop-publish.yml` | post-merge | Publish Ubuntu Core Desktop image | manual | — |

@@ -7,7 +7,7 @@
 #   buildah build --target=base-no-de --file Containerfile.arch .
 #   buildah build --target=kde --file Containerfile.arch .
 
-ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:673b45ad77bdadd4e6a628fcfb023f079a4c54ea03b9fbcad59f461f7a3771a2"
+ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:8d1267eaf1d2714b5973f83f3f6c49982dc88b0edd8b70b2af741a36d6813083"
 ARG COMMON_IMAGE_REF="ghcr.io/projectbluefin/common:unpinned-must-override"
 
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"

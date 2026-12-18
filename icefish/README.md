@@ -7,7 +7,8 @@ sealed [bootc](https://bootc.dev) image on bootc's
 
 > [!WARNING]
 > **Experimental.** The composefs backend has no automatic rollback (no boot
-> counter) yet, and there is no installer ISO. Use Icefish in a VM or on a
+> counter) yet, and its installer medium cell is not promoted
+> ([installer path](../docs/NIXOS-INSTALLER-PATH.md)). Use Icefish in a VM or on a
 > machine you can reinstall. The issue for this work is [tuna-os/tunaOS#5246](https://github.com/tuna-os/tunaOS/issues/5246).
 
 Icefish was the repository tuna-os/icefish. It is now this directory of

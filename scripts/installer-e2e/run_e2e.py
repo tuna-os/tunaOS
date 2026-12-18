@@ -348,6 +348,34 @@ STALE_FRAME_AFTER = 90
 # Per boot lane: where its pictures came from and what QEMU's display said
 # (run_stages fills it, finish writes it). Never a stage verdict.
 DISPLAY_RECORDS = {}
+# The QEMU cache mode of the target disk of this run ("none" when the flag is
+# unset), so two runs compare directly (tunaOS#5089). Set by main.
+RUN_META = {"disk_cache": "none"}
+
+
+class TimedStages(list):
+    """The stage records of a lane, with the wall-clock seconds each took.
+
+    A record's time is the span since the previous record (or since the lane
+    began). `seconds` is keyed by the stage number as a string ("3" is the
+    install); a stage that never produced a record has no key, never 0.
+    """
+
+    def __init__(self, clock=time.monotonic):
+        super().__init__()
+        self.clock = clock
+        self.seconds = {}
+        self._last = clock()
+
+    def append(self, record):
+        now = self.clock()
+        ids = stage_ids()
+        sid = record.get("id") if isinstance(record, dict) else None
+        if sid in ids:
+            key = str(ids.index(sid) + 1)
+            self.seconds[key] = round(self.seconds.get(key, 0.0) + now - self._last, 1)
+        self._last = now
+        super().append(record)
 
 
 def tee_lines(stream, path):
@@ -993,7 +1021,8 @@ def run_cell(args):
     work.mkdir(parents=True, exist_ok=True)
     shots.mkdir(parents=True, exist_ok=True)
     evidence.mkdir(parents=True, exist_ok=True)
-    results = {"cell": args.cell, "boot": {}, "offline": bool(args.offline)}
+    RUN_META["disk_cache"] = getattr(args, "disk_cache", None) or "none"
+    results = {"cell": args.cell, "boot": {}, "offline": bool(args.offline), "disk_cache": RUN_META["disk_cache"]}
     boots = ["cdrom", "usb"] if args.boot == "both" else [args.boot]
     for boot in boots:
         # Every lane runs: the CD-ROM and USB paths fail for different
@@ -1184,7 +1213,7 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     stopped in failed, never the harness: the other lane still runs (run
     46703632252 lost its USB lane to an uncaught TimeoutExpired).
     """
-    stage_results = []
+    stage_results = TimedStages()
     # The screen reader choice of the first page (tunaOS#5012): its own field,
     # never a stage verdict.
     a11y = {"status": "not run"}
@@ -1580,6 +1609,18 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
 # The account the first-boot setup makes (and the login the harness drives).
 E2E_USER, E2E_PASSWORD = "tester", "tunae2epassword25"
 
+
+# Runs a command as a user, from root over SSH. freedesktop-sdk builds
+# util-linux with -Dbuild-runuser=disabled, so the BuildStream images
+# (ohio:tuna) have no runuser: stage 5's AT-SPI dump got "runuser: command not
+# found" and the first-boot app was never driven (run 48678087627). setpriv
+# comes from the same util-linux on those images.
+AS_USER = (
+    'as_user() { u_="$1"; shift; if command -v runuser >/dev/null 2>&1; '
+    'then runuser -u "$u_" -- "$@"; else setpriv --reuid="$u_" --regid="$(id -g "$u_")" '
+    '--init-groups --reset-env -- "$@"; fi; }; '
+)
+
 # Why the first login did not start a session (gurnard:pantheon run 46112524928:
 # the greeter showed "Tester" and stayed after the password). Printed over SSH to
 # the installed system: sessions, the account and the TYPE of its password hash
@@ -1660,8 +1701,16 @@ SHELL_PROCESSES = {
     "cosmic-nvidia": ("cosmic-panel",),
 }
 
+# A login over SSH may get no logind session, and then no XDG_RUNTIME_DIR:
+# tromso:kde's sshd registers none (run 48680910185: `loginctl` listed only
+# the autologin session, "$XDG_RUNTIME_DIR not defined"), so the stamp lookup
+# read /tuna-installer-ready and stage 1 failed with the installer running.
+# Every command that reads the user's runtime dir starts with this.
+RUNTIME_DIR = 'export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; '
+
 # What stage 1 reads from a live system whose frontend wrote no readiness stamp.
 LIVE_BOOT_DIAGNOSTICS = (
+    RUNTIME_DIR +
     "stat -c '%a %U:%G %n' / /etc /etc/ssh; loginctl list-sessions --no-legend; systemctl --failed --no-legend; "
     "systemctl is-active display-manager medium-live-setup; "
     # Why the frontend did not start: its autostart entry, the Flatpak
@@ -1696,9 +1745,10 @@ LIVE_BOOT_DIAGNOSTICS = (
 
 # What the user's session says when its shell did not start.
 SHELL_DIAGNOSTICS = (
+    AS_USER +
     f"echo '--- processes'; ps -u {E2E_USER} -o pid=,args= 2>&1 | cut -c1-140; "
     f"echo '--- user journal'; journalctl _UID=$(id -u {E2E_USER}) -b --no-pager -o short-monotonic 2>&1 | tail -n 80; "
-    f"echo '--- failed user units'; runuser -u {E2E_USER} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
+    f"echo '--- failed user units'; as_user {E2E_USER} env XDG_RUNTIME_DIR=/run/user/$(id -u {E2E_USER}) "
     "systemctl --user --no-pager --failed 2>&1; "
     f"echo '--- session errors'; tail -n 40 /var/home/{E2E_USER}/.xsession-errors 2>&1; "
     # A Rust shell component that panics exits 101 and its session restarts it,
@@ -1910,6 +1960,7 @@ def locale_state(args, user):
 # older one to app/APP (installer-smoke.yml and e2e-installer-gui-checks.sh
 # read the same three places). bonito:kde run 45601458778 failed stage 1 for it.
 STAMP_LOOKUP = (
+    RUNTIME_DIR +
     "sh -c 'cat $XDG_RUNTIME_DIR/tuna-installer-ready "
     "$XDG_RUNTIME_DIR/.flatpak/*/xdg-run/tuna-installer-ready "
     "$XDG_RUNTIME_DIR/app/*/tuna-installer-ready 2>/dev/null | grep .'"
@@ -1917,6 +1968,7 @@ STAMP_LOOKUP = (
 # Qt and libcosmic build the accessibility tree only when the session says an
 # assistive client runs.
 ENABLE_A11Y = (
+    RUNTIME_DIR +
     "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus busctl --user set-property "
     "org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"
 )
@@ -2284,6 +2336,7 @@ def settled_shot(shot, name, tries=6, pause=20):
 # lines are left out: in albacore:kde run 46087879404 they filled the record
 # and pushed the kwin_wayland lines out of it.
 DESKTOP_DIAG = (
+    AS_USER +
     "echo '--- cmdline'; cat /proc/cmdline; echo '--- dri'; ls -l /dev/dri; "
     "echo '--- sessions'; loginctl list-sessions --no-legend | while read -r s _; do "
     "loginctl show-session \"$s\" -p Name -p Type -p Class -p State -p VTNr -p Seat; done; "
@@ -2297,7 +2350,7 @@ DESKTOP_DIAG = (
     # screen's kwin had gone and the screen stayed black all the same.
     "u=$(loginctl list-sessions --no-legend | awk '$4==\"seat0\" && $3!=\"plasmalogin\" {print $3; exit}'); "
     "if [ -n \"$u\" ]; then id=$(id -u \"$u\"); "
-    "run() { runuser -u \"$u\" -- env XDG_RUNTIME_DIR=/run/user/$id "
+    "run() { as_user \"$u\" env XDG_RUNTIME_DIR=/run/user/$id "
     "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$id/bus WAYLAND_DISPLAY=wayland-0 \"$@\" 2>&1; }; "
     "echo '--- kscreen'; command -v kscreen-doctor >/dev/null && run kscreen-doctor -o | head -40; "
     "echo '--- kwin'; run busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | "
@@ -2532,11 +2585,11 @@ def session_app_command(args, process, verb, *words):
     tail = " ".join(shlex.quote(w) for w in (verb, *words))
     return [
         *ssh_base(args.ssh_port, args.ssh_key, "root"),
-        f"p=$(pgrep -o -f {shlex.quote(process)}); [ -n \"$p\" ] || exit 9; "
+        f"{AS_USER}p=$(pgrep -o -f {shlex.quote(process)}); [ -n \"$p\" ] || exit 9; "
         'u=$(ps -o user:64= -p "$p" | tr -d " "); d=/run/user/$(id -u "$u"); '
         "e=$(tr '\\0' '\\n' < /proc/$p/environ | "
         "grep -E '^(DBUS_SESSION_BUS_ADDRESS|AT_SPI_BUS_ADDRESS|DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR)='); "
-        'runuser -u "$u" -- env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
+        'as_user "$u" env XDG_RUNTIME_DIR=$d DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus $e '
         f"$(cat {GUEST_PYTHON_ENV} 2>/dev/null) python3 - {tail}",
     ]
 
@@ -3121,18 +3174,19 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
 # (${XDG_STATE_HOME:-$HOME/.local/state}/tunaos/first-login-accessibility.done,
 # fisherman#539 accessibilityScript; the session sets no XDG_STATE_HOME).
 A11Y_READ = (
+    AS_USER +
     # $env splits into the two assignments on purpose.
     f"uid=$(id -u {E2E_USER}); home=$(getent passwd {E2E_USER} | cut -d: -f6); "
     'env="env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus XDG_RUNTIME_DIR=/run/user/$uid"; '
     "v=; p=; for _ in $(seq 1 12); do "
-    f"p=$(runuser -u {E2E_USER} -- $env systemctl --user show-environment 2>/dev/null "
+    f"p=$(as_user {E2E_USER} $env systemctl --user show-environment 2>/dev/null "
     "| sed -n 's/^DCONF_PROFILE=//p'); "
-    f"v=$(runuser -u {E2E_USER} -- $env ${{p:+DCONF_PROFILE=$p}} gsettings get "
+    f"v=$(as_user {E2E_USER} $env ${{p:+DCONF_PROFILE=$p}} gsettings get "
     "org.gnome.desktop.a11y.applications screen-reader-enabled 2>&1); "
     '[ "$v" = true ] && break; sleep 5; done; echo "gsettings=$v"; echo "dconf-profile=$p"; '
     'if [ -e "$home/.local/state/tunaos/first-login-accessibility.done" ]; '
     'then echo "first-login-done=yes"; else echo "first-login-done=no"; fi; '
-    f'echo "atspi=$(runuser -u {E2E_USER} -- $env busctl --user get-property '
+    f'echo "atspi=$(as_user {E2E_USER} $env busctl --user get-property '
     'org.a11y.Bus /org/a11y/bus org.a11y.Status ScreenReaderEnabled 2>&1)"; '
     # The image ships the reader (#5127), and the session started it.
     'if command -v orca >/dev/null 2>&1; then echo "orca-installed=yes"; '
@@ -3638,9 +3692,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
             return 1
         page = ocr_fallback.step_name(found)
         # The last pages of COSMIC have no step counter.
-        if page.startswith(("recovery", "handoff", "done", "finished")) or any(
-            end in text for end in ("recovery key", " is installed", "restart now")
-        ):
+        if ocr_install_ended(page, text):
             break
         time.sleep(10)
     else:
@@ -3696,11 +3748,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
     at = ocr_fallback.label_at(found, "saved", "my")
     if at is not None:
         qmp.run(*click_at(at[1] + 20, at[0], SCREEN_W, SCREEN_H))
-        time.sleep(2)
-        png = shot("4-ticked")
-        button = png and ocr_fallback.accent_button(
-            ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H
-        )
+        button = wait_for_accent_button(shot)
         boot_before = guest_boot_id(args)
         if button:
             qmp.run(*click_at(*button, SCREEN_W, SCREEN_H))
@@ -3731,6 +3779,25 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
         }
     )
     return 0
+
+
+# How long the recovery-key page may take to draw the accent button after the
+# box is ticked. wolffish:cosmic (image-installer run 48612894514) still drew
+# the box empty and no Done button 2 s after the click, so the harness never
+# clicked Done; the next screenshot showed both.
+ACCENT_BUTTON_WAIT = 20.0
+
+
+def wait_for_accent_button(shot, wait=ACCENT_BUTTON_WAIT, step=2.0, sleep=time.sleep):
+    """Screenshot the ticked page until its accent button shows, or `wait` runs out."""
+    waited = 0.0
+    while True:
+        sleep(step)
+        waited += step
+        png = shot("4-ticked")
+        button = png and ocr_fallback.accent_button(ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H)
+        if button or waited >= wait:
+            return button
 
 
 def guest_boot_id(args):
@@ -3803,6 +3870,20 @@ def clipboard_key(args):
     return key if rc == 0 and RECOVERY_KEY_RE.fullmatch(key) else None
 
 
+def ocr_install_ended(page, text):
+    """True when the header step or the body text says the copy is over.
+
+    The progress log itself says "add a recovery key" on a TPM install
+    (wolffish:niri run 49798521546), so body text does not count while the
+    header still names the progress page.
+    """
+    if page.startswith(("recovery", "handoff", "done", "finished")):
+        return True
+    if page.startswith("installing"):
+        return False
+    return any(end in text for end in ("recovery key", " is installed", "restart now"))
+
+
 def unlock_verdict(stage_results, key_opens, source):
     """Stage 4 passes only when the recovery key also opens the disk without the TPM.
 
@@ -3845,7 +3926,9 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     if code == 0 and any(s.get("status") != "pass" for s in stage_results):
         code = 3
     path = Path(evidence) / f"{boot}-stages.json"
-    record = {"boot": boot, "stages": stage_results, "code": code}
+    record = {"boot": boot, "stages": list(stage_results), "code": code, "disk_cache": RUN_META["disk_cache"]}
+    if getattr(stage_results, "seconds", None):
+        record["stage_seconds"] = dict(stage_results.seconds)
     # What the medium carries, so a record says which code it proves.
     if os.environ.get("E2E_FISHERMAN_REF"):
         record["fisherman_ref"] = os.environ["E2E_FISHERMAN_REF"]

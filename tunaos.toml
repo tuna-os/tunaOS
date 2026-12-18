@@ -155,8 +155,6 @@ cutover_targets = [
   { variant = "marlin", flavor = "niri", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", evidence = "sha256:e75dee133728be9fb1828156177749b822f60f8bcc70fc3ddf96b0ead9f58104" },
   # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
   { variant = "marlin", flavor = "niri-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", inherits = "niri" },
-  # iso-builder run 44660981271 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
-  { variant = "gurnard", flavor = "pantheon", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", evidence = "sha256:d03f9409ccbb23f29f230a043e9638379790044b406c910dd1e849e84142377a" },
   # iso-builder run 44803804116 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
   { variant = "albacore", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", evidence = "sha256:b21b080b0ea6ef07c63936f1724ea998d68eb34e8393b5e5d6469175b9ec28e0" },
   # iso-builder run 44803765481 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
@@ -578,16 +576,6 @@ package_target = "hummingbird"
 [tuna_rollout.sailfin]
 status = "admitted"
 package_target = "opensuse"
-
-[tuna_rollout.gurnard]
-status = "admitted"
-# tunaos-packages' noble target (Ubuntu 24.04, tunaos-packages#834): Noble's
-# own versioned rustc-1.97 builds tuna-desktop, and the factory's
-# libgtk4-layer-shell0 1.3.0 fills the library Noble never shipped. Served
-# at repo.tunaos.org/tideforge/ubuntu-noble. An apt variant like grouper,
-# with the same portal note.
-package_target = "noble"
-portals = "blocked on tuna-desktop session-start fix"
 
 [tuna_rollout.grouper]
 status = "admitted"
@@ -2441,75 +2429,11 @@ build_qcow2 = false
 # Desktops: gnome/kde/niri/xfce via the apt branches in build_scripts/*.sh
 # (cosmic has no apt branch yet). No HWE/NVIDIA layers — Ubuntu ships its
 # own kernel stack and the akmods images are RPM-only.
-# ── elementary / Pantheon ──────────────────────────────────────────
-# A SEPARATE variant rather than a grouper flavour, and the base image is
-# why. Pantheon is absent from the Ubuntu archive entirely (verified on
-# ubuntu:resolute with main+universe+restricted+multiverse enabled: gala,
-# wingpanel, pantheon-session and switchboard all ABSENT, only `plank`
-# present). It comes solely from ppa:elementary-os/stable, which publishes
-# the full set for noble. For resolute it had only seven sources on
-# 2026-11-27 (gala, io.elementary.settings, granite7, elementary-icon-theme,
-# livechart2, pantheon-wayland-1, vala-language-server) and no wingpanel,
-# greeter, dock or files. grouper is Ubuntu 26.04, so the desktop cannot be
-# installed there today.
-#
-# Revisit collapsing this into grouper when the PPA publishes the full set
-# for 26.04.
-[variants.gurnard]
-emoji = "🤖"
-schedule = "20 4 * * 3"
-# Left out of build-flavor.yml's manual sweep, as it was before this key existed.
-# Delete the line to include it (adds this variant's cells to that dispatch).
-flavor_dispatch = false
-codename = "Chelidonichthys lucerna"
-branding = { accent = "#3689E6", gnome_accent = "blue", base = "Ubuntu + Pantheon", homage = "elementary's blueberry", plymouth = "robot" }
-description = "Based on Ubuntu 24.04 Noble Numbat with the Pantheon desktop"
-base_image = "docker.io/library/ubuntu:noble@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
-# Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
-aliases = ["elementary"]
-platforms = ["linux/amd64", "linux/arm64"]
-
-[[variants.gurnard.flavors]]
-id = "base"
-stage = 1
-build_image = true
-
-[[variants.gurnard.flavors]]
-# Tuna Desktop (tuna_rollout above, tunaOS#3204): noble package target,
-# signed apt index repo.tunaos.org/tideforge/ubuntu-noble. amd64 only, like
-# every tuna cell: the boot gate and the session qualification run on amd64.
-# Installs from desktops.tuna.packages.noble, not the shared apt section.
-id = "tuna"
-stage = 2
-platforms = ["linux/amd64"]
-build_image = true
-build_iso = false
-build_qcow2 = false
-luks_e2e = false
-
-# Desktop gaps on gurnard, decided for tunaOS#4732 (measured 2026-11-25 on the
-# Launchpad noble publishing history; noble is the base, see above):
-#   gnome   NOT declared. noble carries gnome-shell 46.0; the floor is 50
-#           (manifests/desktops/gnome.yaml minimum_version). Same shape as
-#           flounder (trixie 48.7).
-#   cosmic  NOT declared. noble has no cosmic-session, and
-#           ppa:hepp3n/cosmic-epoch publishes for resolute only (see
-#           stingray).
-#   niri    NOT declared. noble has no niri source package and
-#           manifests/desktops/niri.yaml has no apt section (see grouper,
-#           tunaos-packages#136).
-#   kde     OPEN. noble carries plasma-desktop 5.27.12 (Plasma 5, Qt5), not
-#           the Plasma 6 the kde manifest targets. Needs a decision on
-#           accepting Plasma 5 or sourcing 6 from a package route.
-#   xfce    OPEN. noble carries xfce4-session 4.18.3 and xfce.yaml already has
-#           an apt route used by grouper; unqualified here. Declare it with
-#           the strict harness run, not before.
-[[variants.gurnard.flavors]]
-id = "pantheon"
-stage = 2
-build_image = true
-build_iso = true
-
+# ── gurnard (retired 2026-12-04) ──────────────────────────────────
+# gurnard (Ubuntu 24.04 + Pantheon) is retired (tunaOS#4731): Pantheon is
+# marlin:pantheon now. Its published ghcr.io/tuna-os/gurnard tags stay frozen
+# and keep working; nothing builds them. Ubuntu Pantheon users move to
+# grouper:pantheon once tunaOS#5433 lands. See docs/PANTHEON-BASES.md.
 [variants.grouper]
 emoji = "🪸"
 asahi_verify = true
@@ -2647,8 +2571,8 @@ build_iso = true
 # target, see tuna_rollout.stingray): no cosmic (ppa:hepp3n/cosmic-epoch
 # publishes for resolute only), no niri (no apt section), no
 # asahi/zfs/hwe/nvidia until each passes its own admission gate.
-# Dispatch-only (experimental) until a nightly capacity sign-off; no ISOs for
-# the same reason (VARIANT-LIFECYCLE.md admission record).
+# Weekly schedule only (cron below, flavor all; experimental, no nightly) until
+# a nightly capacity sign-off; no ISOs for the same reason (VARIANT-LIFECYCLE.md admission record).
 [variants.stingray]
 emoji = "🐟"
 schedule = "50 1 * * 0"
@@ -2701,9 +2625,12 @@ build_image = true
 # (tunaOS#5345). Wolfi ships no bootc, ostree, dracut or kernel; they come from
 # tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
 # image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
-# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351) and
-# cosmic (#5354) build from the published stacks; kde, niri and xfce wait for
-# theirs.
+# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351),
+# cosmic (#5354), xfce (#5352), niri (#5353) and kde (#5355) declare their
+# apk lists and flavors; each builds from the published stacks. wolffish:tuna builds and boots in CI (Build Wolffish run
+# 49616752054, docs/matrix-provenance.json). Its VM screenshot has no human
+# review, and signing and promotion wait for the owner. ISO and qcow2 stay off
+# until #5350 closes.
 emoji = "🐺"
 codename = "Anarhichas lupus"
 branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
@@ -2763,6 +2690,14 @@ build_iso = false
 build_qcow2 = false
 luks_e2e = false
 
+[[variants.wolffish.flavors]]
+id = "kde"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
 [variants.marlin]
 emoji = "🚀"
 schedule = "50 2 * * *"
@@ -2775,7 +2710,7 @@ codename = "Makaira nigricans"
 branding = { accent = "#1793D1", gnome_accent = "blue", base = "Arch Linux", homage = "Arch blue", plymouth = "rocket" }
 upstream_track = "rolling"
 description = "Based on Arch Linux (rolling)"
-base_image = "docker.io/archlinux/archlinux:latest@sha256:673b45ad77bdadd4e6a628fcfb023f079a4c54ea03b9fbcad59f461f7a3771a2"
+base_image = "docker.io/archlinux/archlinux:latest@sha256:8d1267eaf1d2714b5973f83f3f6c49982dc88b0edd8b70b2af741a36d6813083"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["arch", "archlinux"]
 # arm64 legs use ghcr.io/tuna-os/archlinuxarm instead (docker.io/archlinux
@@ -2873,8 +2808,8 @@ build_image = true
 
 [[variants.marlin.flavors]]
 # Pantheon from Arch `extra` ([desktops.pantheon-arch], tunaOS#4731). It
-# replaces gurnard (Ubuntu 24.04 + Pantheon), which retires once this flavor
-# is published and signed (owner decision 2026-12-04). Wayland session and
+# replaces gurnard (Ubuntu 24.04 + Pantheon), retired after this flavor was
+# published and signed (owner decision 2026-12-04). Wayland session and
 # greeter: Arch ships no X11 Pantheon session. amd64 only, like the variant.
 id = "pantheon"
 stage = 2
@@ -4450,6 +4385,193 @@ after_install = [
 
 [desktops.kde.packages]
 
+[desktops.kde.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5355). Wolfi's own index plus the KDE recipes
+# in tuna-os/tunaos-packages wolfi/recipes: Qt 6.12.1, KDE Frameworks 6.32,
+# Plasma 6.8.4 and Gear 26.08.3, Wayland only. SDDM 0.21 is the display
+# manager (its PAM files use Wolfi's base-* stacks). melange records only
+# shared-library dependencies, so the list names every runtime piece that is
+# loaded as a plugin, a QML module or a separate process: each framework,
+# Plasma component and Qt module, and qt6-qtbase-x11 for the platform plugins
+# (Wayland included). Not packaged for Wolfi: discover, kinfocenter,
+# kio-extras, spectacle, plasma-welcome.
+display_manager = "sddm"
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  # GObject-2.0.typelib, which orca and every AT-SPI client import through
+  # python gi: Wolfi ships it in glib-gir only. Without it the image-installer
+  # harness's AT-SPI dump failed with "Typelib file for namespace 'GObject',
+  # version '2.0' not found" (image-installer run 48892446299).
+  "glib-gir",
+  "ark",
+  "bluedevil",
+  "breeze",
+  "breeze-gtk",
+  "dolphin",
+  "flatpak-kcm",
+  "kactivitymanagerd",
+  "kate",
+  "kde-cli-tools",
+  "kde-gtk-config",
+  "kdeconnect",
+  "kdecoration",
+  "kdeplasma-addons",
+  "kf6-attica",
+  "kf6-baloo",
+  "kf6-bluez-qt",
+  "kf6-breeze-icons",
+  "kf6-frameworkintegration",
+  "kf6-karchive",
+  "kf6-kauth",
+  "kf6-kbookmarks",
+  "kf6-kcalendarcore",
+  "kf6-kcmutils",
+  "kf6-kcodecs",
+  "kf6-kcolorscheme",
+  "kf6-kcompletion",
+  "kf6-kconfig",
+  "kf6-kconfigwidgets",
+  "kf6-kcontacts",
+  "kf6-kcoreaddons",
+  "kf6-kcrash",
+  "kf6-kdbusaddons",
+  "kf6-kdeclarative",
+  "kf6-kded",
+  "kf6-kdesu",
+  "kf6-kdnssd",
+  "kf6-kfilemetadata",
+  "kf6-kglobalaccel",
+  "kf6-kguiaddons",
+  "kf6-kholidays",
+  "kf6-ki18n",
+  "kf6-kiconthemes",
+  "kf6-kidletime",
+  "kf6-kimageformats",
+  "kf6-kio",
+  "kf6-kirigami",
+  "kf6-kitemmodels",
+  "kf6-kitemviews",
+  "kf6-kjobwidgets",
+  "kf6-knewstuff",
+  "kf6-knotifications",
+  "kf6-knotifyconfig",
+  "kf6-kpackage",
+  "kf6-kparts",
+  "kf6-kpeople",
+  "kf6-kplotting",
+  "kf6-kpty",
+  "kf6-kquickcharts",
+  "kf6-krunner",
+  "kf6-kservice",
+  "kf6-kstatusnotifieritem",
+  "kf6-ksvg",
+  "kf6-ktexteditor",
+  "kf6-ktexttemplate",
+  "kf6-ktextwidgets",
+  "kf6-kunitconversion",
+  "kf6-kuserfeedback",
+  "kf6-kwallet",
+  "kf6-kwidgetsaddons",
+  "kf6-kwindowsystem",
+  "kf6-kxmlgui",
+  "kf6-modemmanager-qt",
+  "kf6-networkmanager-qt",
+  "kf6-prison",
+  "kf6-purpose",
+  "kf6-qqc2-desktop-style",
+  "kf6-solid",
+  "kf6-sonnet",
+  "kf6-syndication",
+  "kf6-syntax-highlighting",
+  "kf6-threadweaver",
+  "kglobalacceld",
+  "kio-admin",
+  "kirigami-addons",
+  "kmenuedit",
+  "knighttime",
+  "konsole",
+  "kpipewire",
+  "kscreen",
+  "kscreenlocker",
+  "ksshaskpass",
+  "ksystemlog",
+  "ksystemstats",
+  "kwallet-pam",
+  "kwayland",
+  "kwin",
+  "layer-shell-qt",
+  "libkscreen",
+  "libksysguard",
+  "libplasma",
+  "milou",
+  "ocean-sound-theme",
+  "plasma-activities",
+  "plasma-activities-stats",
+  "plasma-desktop",
+  "plasma-integration",
+  "plasma-nm",
+  "plasma-pa",
+  "plasma-systemmonitor",
+  "plasma-workspace",
+  "plasma5support",
+  "polkit-kde-agent-1",
+  "powerdevil",
+  "qqc2-breeze-style",
+  "qt6-qt5compat",
+  "qt6-qtbase-x11",
+  "qt6-qtdeclarative",
+  "qt6-qtimageformats",
+  "qt6-qtmultimedia",
+  "qt6-qtpositioning",
+  "qt6-qtsensors",
+  "qt6-qtspeech",
+  "qt6-qtsvg",
+  "qt6-qttranslations",
+  "qt6-qtwayland",
+  "sddm",
+  "sddm-kcm",
+  "systemsettings",
+  "union",
+  "xdg-desktop-portal-kde",
+  "xdg-desktop-portal",
+  "xdg-user-dirs",
+  "xwayland",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
+
 [desktops.kde.packages.apt]
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -4963,10 +5085,21 @@ required = [
   # gobject-introspection-dev. Without it Orca cannot load Atspi
   # (wolffish:xfce, image-installer run 48306436044).
   "gobject-introspection-dev",
+  # GLib-2.0, GObject-2.0 and Gio-2.0.typelib: since GLib 2.80 glib builds them,
+  # and Wolfi ships them in glib-gir. Without it Atspi still failed to load:
+  # "Typelib file for namespace 'GObject', version '2.0' not found"
+  # (wolffish:xfce image-installer run 48614977813).
+  "glib-gir",
   "niri",
   "dms",
+  # dms-cli: the Go CLI that the dms QML shell calls; a subpackage of the dms
+  # recipe (tunaos-packages #1142), named in the maintainer's list on #5353.
+  "dms-cli",
   "quickshell",
   "xwayland-satellite",
+  # xwayland: Wolfi's name for Arch's xorg-xwayland (see the note near the
+  # Wolfi GNOME profile); xwayland-satellite needs the X server binary.
+  "xwayland",
   "cliphist",
   "wl-clipboard",
   "greetd",
@@ -6224,6 +6357,11 @@ required = [
   # Orca and the e2e AT-SPI driver cannot load Atspi: image-installer run
   # 48306436044 read no installer page on either lane (gi importer traceback).
   "gobject-introspection-dev",
+  # GLib-2.0, GObject-2.0 and Gio-2.0.typelib: since GLib 2.80 glib builds them,
+  # and Wolfi ships them in glib-gir. Without it Atspi still failed to load:
+  # "Typelib file for namespace 'GObject', version '2.0' not found"
+  # (wolffish:xfce image-installer run 48614977813).
+  "glib-gir",
   "greetd",
   "gtkgreet",
   "cage",
@@ -6902,30 +7040,33 @@ desktop = "none"
 # config.py generate-flatpak-policy -> build_scripts/desktop/flatpak-preinstall.tsv
 # -> build_scripts/desktop/flatpak-preinstall.sh -> /usr/share/flatpak/preinstall.d.
 # schema_version=1; each app requires id and branch, and may name a remote:
-# "flathub" (the default; branch "stable") or "tuna-os" (the project's own remote
-# below; branch "master", or "stable" for an app published that way). `flatpak
+# "flathub" (the default; branch "stable"), "flatpark" (FlatPark, the
+# [flatpak_remotes.flatpark] table below; branch "stable") or "tuna-os" (a
+# project's own remote at remote_url; branch "master" or "stable"). `flatpak
 # preinstall` installs a ref from whichever configured remote holds it, so the
 # remote names where the ref is published; the installer medium bakes from it.
 # common applies first, then desktop_additions for the logical desktop; duplicate
 # IDs across those scopes are rejected. No per-variant remove/override semantics.
 # Installation still depends on the image's Flatpak tooling and remote setup;
 # this table neither supplies remote credentials nor configures remote trust.
-# Every tuna-os app must be published for x86_64 and aarch64 on the branch
-# declared here: scripts/check-flatpak-remote-apps.py reads the live index.
+# scripts/check-flatpak-remote-apps.py reads the live remote and lists every
+# declared flatpark or tuna-os ref that is not published for x86_64 and aarch64.
+# `flatpak preinstall` skips a ref that no configured remote carries, so an app
+# missing for one architecture is left out of that architecture's first boot.
 [flatpak_preinstall]
 schema_version = 1
 # .flatpakrepo of the project's own Flatpak remote, registered as `tuna-os` in
-# images that ship Tuna Desktop and in live ISOs. Empty registers no remote.
-remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"
+# images and live ISOs. Empty registers no remote. TunaOS runs none: its apps
+# are published to FlatPark.
+remote_url = ""
 # The GTK Office Suite (tuna-os/gtk-office-suite): Letters, Tables and Decks,
-# on every desktop. Lifafa, its mail client, joins them once it is published to
-# the tuna-os remote.
+# on every desktop, from FlatPark.
 common = [
   { id = "io.github.kolunmi.Bazaar", branch = "stable" },
   { id = "org.mozilla.firefox", branch = "stable" },
-  { id = "org.tunaos.letters", branch = "master", remote = "tuna-os" },
-  { id = "org.tunaos.tables", branch = "master", remote = "tuna-os" },
-  { id = "org.tunaos.decks", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.letters", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.tables", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.decks", branch = "stable", remote = "flatpark" },
 ]
 
 # Compass is Wayland-only ("X11 is not a target", tuna-os/compass README) and
@@ -6934,14 +7075,14 @@ common = [
 [flatpak_preinstall.desktop_additions]
 gnome = [
   { id = "com.mattjakeman.ExtensionManager", branch = "stable" },
-  { id = "org.tunaos.compass", branch = "master", remote = "tuna-os" },
+  { id = "org.tunaos.compass", branch = "stable", remote = "flatpark" },
 ]
-kde = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
-cosmic = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
-niri = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
-tuna = [{ id = "org.tunaos.compass", branch = "master", remote = "tuna-os" }]
+kde = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+cosmic = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+niri = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+tuna = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
 
-# Third-party Flatpak remotes registered beside flathub and tuna-os (tunaOS#4115).
+# Third-party Flatpak remotes registered beside flathub (tunaOS#4115).
 # build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
 # fails the build unless the key it embeds has this primary fingerprint, measured
 # 2026-11-06 from https://dl.flatpark.org/flatpark.flatpakrepo (RSA4096, created
@@ -7111,10 +7252,6 @@ promoted = true
 cell = "albacore:kde"
 promoted = true
 
-[[installer_medium.cells]]
-cell = "gurnard:pantheon"
-promoted = true
-
 # Marlin GDM override from aa9810e9 (tunaOS#3438). The generated -arch
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.
@@ -7180,7 +7317,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "cfda4fc4290e70aa02878df10217d8ea615ecafedd97a3165d15be34ec1d6139"
+target_observation_sha256 = "6125a2717e2858eda4bb26e505971af4183942ea493d0037f0c1c3b6d1d52406"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

@@ -1224,6 +1224,18 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 	systemctl set-default graphical.target
 fi
 
+# Wolfi (apk) ships no X server, only Xwayland, and SDDM's built-in default
+# is DisplayServer=x11. configure-desktop-runtime.sh writes the Wayland greeter
+# config through kde-sddm-wayland.sh, but only Containerfile.ubuntu runs it, so
+# the wolffish:kde medium's SDDM ran Xorg, failed three times ("Tried to start
+# Xorg before previous instance exited") and no session started
+# (image-installer run 48794981702, live-boot). kde-sddm-wayland.sh does
+# nothing where an X server exists.
+if [[ "${_TD_OS}" == apk && "${_TD_DM}" == sddm ]]; then
+	"${_TD_CTX}/build_scripts/desktop/kde-sddm-wayland.sh"
+	command -v Xorg >/dev/null 2>&1 || command -v X >/dev/null 2>&1 || test -f /etc/sddm.conf.d/10-tunaos-wayland.conf
+fi
+
 # Wolfi ships no compiled locales: with glibc-locales installed, `locale -a`
 # listed only C, C.utf8 and POSIX, and the installer's language page on the
 # wolffish:gnome live medium was empty (image-installer run 47486712057). Build
