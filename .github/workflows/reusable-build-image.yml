@@ -328,11 +328,18 @@ jobs:
           # RFC 016 decision 4: a non-owner credential is not present during the
           # build, so the layer cache is read-only for that mode.
           PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
+          IMAGE_NAME: ${{ inputs.image-name }}
+          DEFAULT_TAG: ${{ inputs.default-tag }}
         run: |
           # Cache repo name follows [project] id in tunaos.toml, as the registry does.
           source build_scripts/lib/identity.env
           CACHE_REPO="${IMAGE_REGISTRY}/${TUNAOS_PROJECT_ID:?}-buildcache"
-          FLAGS="--layers --cache-from ${CACHE_REPO}"
+          # Previous published flavor image as a second, read-only cache
+          # source (#5866): covers cold/pruned buildcache and layers that
+          # only exist in the published image. Buildah accepts multiple
+          # --cache-from; cache-to stays buildcache-only, PR/fork read-only.
+          PUBLISHED="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG:-latest}"
+          FLAGS="--layers --cache-from ${CACHE_REPO} --cache-from ${PUBLISHED}"
           # Only non-PR runs may write cache entries, and not when a non-owner credential is in use.
           if [ "$IS_PR" != "true" ] && [ "$PUBLISH_MODE" != "registry-secret" ]; then
             FLAGS="$FLAGS --cache-to ${CACHE_REPO}"
