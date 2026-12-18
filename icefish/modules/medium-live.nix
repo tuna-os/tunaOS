@@ -168,6 +168,13 @@ in
     # 47010241407, CD lane).
     boot.initrd.kernelModules = [ "loop" ];
 
+    # fishermand seals the LUKS root with systemd-repart and
+    # systemd-cryptenroll, which dlopen() libtss2-tcti-device.so.0 (tunaOS
+    # installer-medium/live-tpm2-tcti.sh, #5307). The initrd that unlocks the
+    # installed root needs the tpm2 units too.
+    security.tpm2.enable = lib.mkDefault true;
+    boot.initrd.systemd.tpm2.enable = lib.mkDefault true;
+
     # medium-live-root.service of the payload, in the NixOS initrd: with
     # tunaos.live, a tmpfs overlay over /sysroot before bootc-root-setup
     # assembles the composefs root, so the live session writes to RAM and the
