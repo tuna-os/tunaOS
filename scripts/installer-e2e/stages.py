@@ -6,8 +6,9 @@ unlock or recovery key, first-boot setup, desktop + `bootc status`,
 
 - btrfs cells (non-EL): stage 3 also asserts a file written in the live
   session survives the install (seed/migrate keeps the session, #4908).
-- EL10 cells (xfs): the reboot/soft-reboot stage stays a TODO marker until
-  the #4908/#4909 mechanism lands; the harness records it, never fakes it.
+- EL10 cells (xfs): the first-boot stage carries a TODO marker for the
+  #4908/#4909 handoff decision and the installed-cmdline check. The #4909
+  spike found no soft-reboot path for plain ostree, so EL10 reboots normally.
 """
 
 from __future__ import annotations
@@ -59,7 +60,15 @@ STAGES = (
 # A seeded btrfs root keeps the live session, so a file written live must
 # still exist after the install. EL10 copies blocks and soft-reboots.
 BTRFS_SURVIVES_FILE = "/var/tmp/installer-e2e-live-marker"
-EL10_REBOOT_TODO = "TODO(#4908/#4909): EL10 soft-reboot handoff not built yet"
+# #4909 verdict (2026-12-12): plain ostree has no soft-reboot path, so EL10
+# keeps a normal reboot. The marker stays until the handoff is built.
+EL10_REBOOT_TODO = "TODO(#4908/#4909): EL10 soft reboot is not available (plain ostree); normal reboot"
+
+# A soft reboot keeps the kernel command line (tunaOS#4909). The live entry
+# adds tunaos.live (installer-medium/add-live-entry.sh). If an installed boot
+# still carries it, the live-only units run and the installed system boots as
+# the live session.
+EL10_CMDLINE_CHECK = "the installed boot has no live argument in /proc/cmdline"
 
 
 def plan_for_cell(cell):
@@ -76,7 +85,7 @@ def plan_for_cell(cell):
     elif filesystem == "xfs":
         for stage in stages:
             if stage["id"] == "first-boot-setup":
-                stage["checks"] = [*stage["checks"], EL10_REBOOT_TODO]
+                stage["checks"] = [*stage["checks"], EL10_REBOOT_TODO, EL10_CMDLINE_CHECK]
     return stages
 
 
