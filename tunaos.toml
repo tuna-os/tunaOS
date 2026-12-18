@@ -2571,8 +2571,8 @@ build_iso = true
 # target, see tuna_rollout.stingray): no cosmic (ppa:hepp3n/cosmic-epoch
 # publishes for resolute only), no niri (no apt section), no
 # asahi/zfs/hwe/nvidia until each passes its own admission gate.
-# Dispatch-only (experimental) until a nightly capacity sign-off; no ISOs for
-# the same reason (VARIANT-LIFECYCLE.md admission record).
+# Weekly schedule only (cron below, flavor all; experimental, no nightly) until
+# a nightly capacity sign-off; no ISOs for the same reason (VARIANT-LIFECYCLE.md admission record).
 [variants.stingray]
 emoji = "🐟"
 schedule = "50 1 * * 0"
@@ -2625,9 +2625,9 @@ build_image = true
 # (tunaOS#5345). Wolfi ships no bootc, ostree, dracut or kernel; they come from
 # tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
 # image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
-# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351) and
-# cosmic (#5354) build from the published stacks; kde, niri and xfce wait for
-# theirs. wolffish:tuna builds and boots in CI (Build Wolffish run
+# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351),
+# cosmic (#5354), xfce (#5352), niri (#5353) and kde (#5355) declare their
+# apk lists and flavors; each builds from the published stacks. wolffish:tuna builds and boots in CI (Build Wolffish run
 # 49616752054, docs/matrix-provenance.json). Its VM screenshot has no human
 # review, and signing and promotion wait for the owner. ISO and qcow2 stay off
 # until #5350 closes.
