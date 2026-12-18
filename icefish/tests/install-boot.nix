@@ -279,7 +279,7 @@ in
         # The attachment is read ~10 s into the 30 s run, while the process lives.
         _, gs_attr = evidence("launch gnome-setup",
                "(su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${mediumPayload.frontend}/bin/gnome-setup' >/tmp/gs.log 2>&1 &); sleep 10; "
-               "for p in $(pgrep -f .gnome-setup-wrapped); do "
+               "for p in $(pgrep -f '[.]gnome-setup-wrapped'); do "
                "cat /proc/$p/attr/apparmor/current 2>/dev/null || cat /proc/$p/attr/current; echo; done; sleep 22")
         rc, ev = evidence("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
         try:
@@ -298,7 +298,8 @@ in
         # ALLOWED (never DENIED), so the profile is enforce-ready only with
         # zero ALLOWED and zero DENIED events plus proven attachment.
         t.assertIn("fishermand (complain)", fm_attr, f"fishermand not attached: {fm_attr!r}")
-        t.assertIn("gnome-setup (complain)", gs_attr, f"gnome-setup not attached: {gs_attr!r}")
+        _, gs_log = machine.execute("cat /tmp/gs.log")
+        t.assertIn(".gnome-setup-wrapped (complain)", gs_attr, f"gnome-setup not attached: {gs_attr!r}; /tmp/gs.log: {gs_log!r}")
         rc, gate_ev = machine.execute("journalctl -b -k -o cat | grep 'apparmor='")
         for prof in ("fishermand", "gnome-setup"):
           mine = [l for l in gate_ev.splitlines() if 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]]
