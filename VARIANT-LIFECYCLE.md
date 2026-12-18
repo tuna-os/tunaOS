@@ -175,7 +175,7 @@ before any ISO cutover. Package work would add a sixth manager to
 `build_scripts/lib.sh` and its own `IS_*` branch.
 
 Stingray is the only variant for non-LTS Ubuntu releases. LTS releases get their own
-fish (gurnard, grouper). Interim releases do not: the `rolling` tag and its
+fish (grouper; gurnard until its 2026-12-04 retirement). Interim releases do not: the `rolling` tag and its
 Renovate digest bump move stingray to the next interim release. `stingray:tuna`
 does not move by itself: its package comes from tunaos-packages'
 `ubuntu-rolling` target, which builds one named release (`suites`,
@@ -276,6 +276,13 @@ A variant is deprecated when **any** of:
 
 Deprecation is announced in ROADMAP; ISOs leave the download matrix after a
 2-release grace period; the ROADMAP row is marked `Deprecated`.
+
+A variant can also retire by owner decision when its desktop moves to
+another variant. Gurnard (Ubuntu 24.04 + Pantheon) retired on 2026-12-04:
+Pantheon moved to `marlin:pantheon` (#4731). Its build workflow stopped. The
+published `ghcr.io/tuna-os/gurnard` tags stay frozen and users can still
+pull them. Nobody deletes a package. Ubuntu Pantheon users move to `grouper:pantheon` when
+it lands (#5433).
 
 ### 5. Release currency (all published flavors)
 

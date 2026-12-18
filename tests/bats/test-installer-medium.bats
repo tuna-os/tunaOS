@@ -72,13 +72,18 @@ MEDIUM="${REPO_ROOT}/installer-medium"
   [ "$status" -eq 0 ]
   [[ "$output" == *"org.mozilla.firefox"* ]]
   [[ "$output" == *"com.mattjakeman.ExtensionManager"* ]]
-  # The suite and Compass come from the tuna-os remote, Firefox from Flathub.
+  # The suite and Compass come from FlatPark, Firefox from Flathub; nothing
+  # comes from a tuna-os remote.
   [[ "$output" == *"flathub org.mozilla.firefox//stable"* ]]
-  [[ "$output" == *"tuna-os org.tunaos.letters//master"* ]]
-  [[ "$output" == *"tuna-os org.tunaos.compass//master"* ]]
+  [[ "$output" == *"flatpark org.tunaos.letters//stable"* ]]
+  [[ "$output" == *"flatpark org.tunaos.compass//stable"* ]]
+  [[ "$output" != *" tuna-os "* ]]
   run "${MEDIUM}/flatpak/bake-flatpaks.sh" tromso:kde /tmp/root --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" != *"ExtensionManager"* ]]
+  # The image's own flatpak applies its remotes.d to the baked store
+  # (tromso:kde FlatPark, run 48707206633).
+  [[ "$output" == *"podman run medium-live-tromso-kde flatpak remotes --system"* ]]
   # A native frontend's Flatpak is left out of the check (run 45902212282).
   run "${MEDIUM}/flatpak/bake-flatpaks.sh" bonito:xfce /tmp/root --dry-run
   [ "$status" -eq 0 ]
@@ -208,8 +213,8 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
 @test "the workflow matrix is the promoted cells by default and any supported cell by name" {
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py"
 	[ "$status" -eq 0 ]
-	[ "$(jq '.include | length' <<<"${output}")" -eq 10 ]
-	[ "$(jq '[.include[] | select(.promoted)] | length' <<<"${output}")" -eq 10 ]
+	[ "$(jq '.include | length' <<<"${output}")" -eq 9 ]
+	[ "$(jq '[.include[] | select(.promoted)] | length' <<<"${output}")" -eq 9 ]
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell bonito:base
 	[ "$status" -ne 0 ]
 	[[ "${output}" == *"no-medium"* ]]
