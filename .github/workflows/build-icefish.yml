@@ -136,6 +136,8 @@ jobs:
           # A fork rebrands through tunaos.toml only: another project and
           # image name must reach os-release, the hostname and image-info.
           nix build -L .#checks.x86_64-linux.brand-follows-config
+      - name: Nix formatting
+        run: nix fmt -- --ci
 
   packages:
     name: build (${{ matrix.package }})
