@@ -2576,8 +2576,8 @@ build_iso = true
 # target, see tuna_rollout.stingray): no cosmic (ppa:hepp3n/cosmic-epoch
 # publishes for resolute only), no niri (no apt section), no
 # asahi/zfs/hwe/nvidia until each passes its own admission gate.
-# Dispatch-only (experimental) until a nightly capacity sign-off; no ISOs for
-# the same reason (VARIANT-LIFECYCLE.md admission record).
+# Weekly schedule only (cron below, flavor all; experimental, no nightly) until
+# a nightly capacity sign-off; no ISOs for the same reason (VARIANT-LIFECYCLE.md admission record).
 [variants.stingray]
 emoji = "🐟"
 schedule = "50 1 * * 0"

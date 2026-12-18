@@ -72,5 +72,8 @@ tests/bats/test_root_tmp/
 .*.packages.lock
 .flatpak-builder/
 
+# Per-user home artifacts that must never be committed
+/.gnupg/
+/.local/
 # User-site pip installs must never be committed.
 .local/
