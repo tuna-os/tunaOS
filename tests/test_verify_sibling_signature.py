@@ -139,11 +139,11 @@ def test_workflow_is_readonly_scheduled_and_sha_pinned():
 
     job = doc["jobs"]["verify"]
     assert "permissions" not in job
-    cosign_step = next(
-        s for s in job["steps"] if str(s.get("uses", "")).startswith("sigstore/cosign-installer@")
-    )
-    ref = cosign_step["uses"].split("@", 1)[1]
-    assert re.fullmatch(r"[0-9a-f]{40}", ref), f"cosign-installer must be SHA-pinned, got {ref}"
+    # cosign comes from the checksum-verifying, retrying installer at a pinned
+    # release, never the single-curl action (tunaOS#5812).
+    assert not any(str(s.get("uses", "")).startswith("sigstore/cosign-installer@") for s in job["steps"])
+    cosign_step = next(s for s in job["steps"] if "install-cosign.sh" in s.get("run", ""))
+    assert re.search(r"install-cosign\.sh v\d+\.\d+\.\d+\b", cosign_step["run"]), cosign_step["run"]
 
     verify_step = next(s for s in job["steps"] if "run" in s and "verify-sibling-signature.sh" in s["run"])
     for target in ("tromso", "brussels", "ubuntu-core-desktop"):
