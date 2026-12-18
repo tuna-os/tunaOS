@@ -28,6 +28,7 @@ def test_pin_points_at_upstream_stf_setup() -> None:
     pins = _pins()
     assert re.fullmatch(r"[0-9a-f]{40}", pins["GNOME_SETUP_PIN"])
     assert pins["GNOME_SETUP_UPSTREAM"] == "https://gitlab.gnome.org/Teams/STF/setup.git"
+    assert pins["GNOME_SETUP_MIRROR"] == "https://github.com/hanthor/gnome-setup.git"
 
 
 def test_patch_series_is_contiguous_from_0001() -> None:
