@@ -93,7 +93,7 @@ Callers supply image metadata (`IMAGE_NAME`, `MAJOR_VERSION_NUMBER`,
 `DESKTOP_FLAVOR`, `PKG_MGR`) when they call a helper. Existing build stages keep
 sourcing `lib.sh`, which loads the module and retains platform detection.
 
-Package helpers can be loaded directly from `lib/packages.sh`. Loading this
+A script can source the package helpers directly from `lib/packages.sh`. This
 module only defines the package-manager adapters, retry/wishlist functions, the
 Fedora version probe, and the Rawhide rpmdb guards. Callers supply `PKG_MGR`
 and image metadata (`IMAGE_NAME`, `MAJOR_VERSION_NUMBER`, `IS_FEDORA`) when they
