@@ -235,7 +235,8 @@ initrd to append to, and its CD boot has no fix yet.
 - `installer-medium/docs/btrfs-seed-migrate-hook.md`,
   `installer-medium/docs/el10-soft-reboot-hook.md`,
   `installer-medium/docs/el10-soft-reboot-spike.md` (probe status):
-  the contracts that each issue makes.
+  the contracts that each issue makes. The EL10 verdict: plain ostree has no
+  soft-reboot path, so EL10 keeps a normal reboot.
 
 ## Boundaries
 
