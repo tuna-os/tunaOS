@@ -1242,7 +1242,7 @@ fi
 # a UTF-8 locale for every source locale into locale-archive. Measured in
 # wolfi-base on 2026-12-05: 347 locales, 198 MiB, the same scale as Fedora's
 # glibc-all-langpacks. Wolfi's compiled glibc-locale-* packages were larger
-# (315 MiB) and lacked hi_IN and vi_VN. The check after it fails the build on a
+# (315 MiB) and lacked hi_IN and vi_VN. tunaos_assert_locales, called after it, fails the build on a
 # short list, so an empty language page cannot ship again.
 tunaos_wolfi_compile_locales() {
 	local sources=/usr/share/i18n/locales count missing="" locale
@@ -1255,14 +1255,23 @@ tunaos_wolfi_compile_locales() {
 			localedef -i "$l" -c -f UTF-8 "${base}.UTF-8${mod}" ||
 				echo "WARNING: localedef ${l} failed" >&2
 		' _ {}
+}
+
+# cosmic-initial-setup builds its "Select a language" list from `locale -a` and
+# drops C and POSIX, so a base with only C, C.utf8 and POSIX shows an empty list
+# with Next disabled (tunaOS#4517: skipjack:cosmic, iso-builder run
+# 43167831576). GNOME Initial Setup and the installer read the same list.
+# 200 is a floor below every measured langpack set (Wolfi compiles 347).
+tunaos_assert_locales() {
+	local count missing="" locale
 	count="$(locale -a | grep -c '\.utf8')"
 	for locale in en_US.utf8 de_DE.utf8 fr_FR.utf8 es_ES.utf8 ja_JP.utf8 zh_CN.utf8 ar_EG.utf8 hi_IN.utf8; do
 		locale -a | grep -qx "$locale" || missing+=" ${locale}"
 	done
-	echo "locales: ${count} UTF-8 locales compiled"
-	if ((count < 300)) || [[ -n "$missing" ]]; then
-		echo "ERROR: locale -a lists ${count} UTF-8 locales (need >= 300); missing:${missing:- none}" >&2
-		echo "       The installer's language page and GNOME Initial Setup list only these." >&2
+	echo "locales: ${count} UTF-8 locales listed by locale -a"
+	if ((count < 200)) || [[ -n "$missing" ]]; then
+		echo "ERROR: locale -a lists ${count} UTF-8 locales (need >= 200); missing:${missing:- none}" >&2
+		echo "       The installer's language page and initial setup list only these." >&2
 		exit 1
 	fi
 }
@@ -1291,6 +1300,9 @@ if ((${#_TD_LOCALES[@]} > 0)); then
 fi
 if [[ "${_TD_OS}" == apk ]]; then
 	tunaos_wolfi_compile_locales
+fi
+if ((${#_TD_LOCALES[@]} > 0)); then
+	tunaos_assert_locales
 fi
 
 # ── No first-run account wizard ──────────────────────────────────────────────
