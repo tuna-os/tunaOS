@@ -2568,8 +2568,8 @@ build_iso = true
 #
 # Same release-agnostic Containerfile.ubuntu path as grouper. Declared cells
 # are the archive-backed set plus tuna (tunaos-packages' ubuntu-rolling
-# target, see tuna_rollout.stingray): no cosmic (ppa:hepp3n/cosmic-epoch
-# publishes for resolute only), no niri (no apt section), no
+# target, see tuna_rollout.stingray): cosmic on amd64 (ppa:hepp3n/cosmic-epoch
+# publishes stonking for amd64 and amd64v3 only), no niri (no apt section), no
 # asahi/zfs/hwe/nvidia until each passes its own admission gate.
 # Weekly schedule only (cron below, flavor all; experimental, no nightly) until
 # a nightly capacity sign-off; no ISOs for the same reason (VARIANT-LIFECYCLE.md admission record).
@@ -2600,6 +2600,18 @@ build_image = true
 build_iso = false
 build_qcow2 = false
 luks_e2e = false
+
+[[variants.stingray.flavors]]
+# COSMIC from ppa:hepp3n/cosmic-epoch, which now publishes stonking (26.10)
+# for amd64 and amd64v3 only (Launchpad getPublishedBinaries, 2026-12-04: all 22
+# packages in manifests/desktops/cosmic.yaml's apt required list resolve for
+# ubuntu/stonking/amd64). The PPA step in install-desktop.sh matches any
+# Ubuntu base. amd64 only: the PPA has no arm64 build for any series, same as
+# grouper:cosmic. Not qualified until the boot gate and desktop contract pass.
+id = "cosmic"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
 
 [[variants.stingray.flavors]]
 id = "gnome"
@@ -7317,7 +7329,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "bc1d33f29496fc1db9603634c37b7284c02e722cb5976ce609889616c2901a6d"
+target_observation_sha256 = "83e9b2463233ff7d8dc34854df27d6190e418f3d53581246ce823c80e8e34f06"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
