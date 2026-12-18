@@ -5,8 +5,9 @@ index") died on one `curl: (22) ... error: 504` from sigstore/cosign-installer.
 
 Falsification: drop the retry loop from install-cosign.sh and
 test_retries_transient_failure fails; skip the sha256 check and
-test_checksum_mismatch_fails_closed fails. The workflow test fails while any
-workflow still uses the retry-less sigstore/cosign-installer action.
+test_checksum_mismatch_fails_closed fails. The ratchet test fails if a workflow
+adds a retry-less sigstore/cosign-installer call site, or if one is fixed and
+still listed.
 """
 import hashlib
 import os
@@ -70,17 +71,36 @@ def test_checksum_mismatch_fails_closed(tmp_path):
     assert not (dest / "cosign").exists()
 
 
-@pytest.mark.xfail(
-    reason="#5812: .github/workflows/ is off limits to hive-lite; a maintainer must replace "
-    "each `uses: sigstore/cosign-installer@...` step with `run: .github/scripts/install-cosign.sh "
-    "<version>`. Remove this marker in that PR.",
-    strict=False,
-)
-def test_no_workflow_uses_retryless_cosign_installer():
-    offenders = [
-        f"{p.relative_to(ROOT)}:{i}"
-        for p in sorted((ROOT / ".github").rglob("*.yml"))
-        for i, line in enumerate(p.read_text().splitlines(), 1)
-        if re.search(r"uses:\s*sigstore/cosign-installer", line)
-    ]
-    assert not offenders, f"retry-less cosign installer still used at: {offenders}"
+# Call sites of the retry-less sigstore/cosign-installer action, per file.
+# .github/workflows/ is off limits to hive-lite, so these 9 are still open
+# (#5812). A maintainer PR replaces each with
+# `run: .github/scripts/install-cosign.sh v3.1.6` and deletes its entry here.
+# The test is a ratchet, not an xfail: a new call site fails it, and so does a
+# fixed one that stays listed. When this dict is empty it is a plain assertion.
+KNOWN_RETRYLESS_CALL_SITES = {
+    ".github/workflows/attest-sbom.yml": 1,
+    ".github/workflows/build-icefish.yml": 1,
+    ".github/workflows/build-snapper.yml": 1,
+    ".github/workflows/image-installer.yml": 1,
+    ".github/workflows/publish-iso-groups.yml": 1,
+    ".github/workflows/reusable-build-artifacts.yml": 1,
+    ".github/workflows/reusable-build-image.yml": 2,
+    ".github/workflows/ubuntu-core-desktop-publish.yml": 1,
+}
+
+
+def test_retryless_cosign_installer_call_sites_only_shrink():
+    found = {}
+    for p in sorted([*(ROOT / ".github").rglob("*.yml"), *(ROOT / ".github").rglob("*.yaml")]):
+        n = sum(
+            1
+            for line in p.read_text().splitlines()
+            if re.search(r"^\s*(-\s+)?uses:\s*sigstore/cosign-installer", line)
+        )
+        if n:
+            found[str(p.relative_to(ROOT))] = n
+    assert found == KNOWN_RETRYLESS_CALL_SITES, (
+        "retry-less sigstore/cosign-installer call sites changed. Do not add new ones: "
+        "use .github/scripts/install-cosign.sou replaced one, remove it from "
+        f"KNOWN_RETRYLESS_CALL_SITES. found={found}"
+    )
