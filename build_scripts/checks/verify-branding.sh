@@ -50,10 +50,49 @@
 
 set -euo pipefail
 
+# Non-FHS bases (NixOS, tunaOS#5242): /usr holds only what bootc needs, and the
+# rest is reached through XDG_DATA_DIRS and the system profile. share_resolve
+# prints the first existing spelling of a /usr/share glob, so the asset checks
+# below resolve through the runtime. On FHS images /usr/share is tried first and
+# the result is unchanged. TUNAOS_NONFHS_SW overrides the profile root for tests.
+share_resolve() {
+	local g="$1" rest dir hit
+	local -a dirs
+	hit="$(compgen -G "$g" | head -n 1)"
+	if [[ -n "$hit" ]]; then
+		printf '%s\n' "$hit"
+		return 0
+	fi
+	[[ "$g" == /usr/share/* ]] || return 1
+	rest="${g#/usr/share/}"
+	IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
+	[[ -d "${TUNAOS_NONFHS_SW:-/run/current-system/sw}" ]] &&
+		dirs+=("${TUNAOS_NONFHS_SW:-/run/current-system/sw}/share")
+	for dir in "${dirs[@]}"; do
+		[[ -n "$dir" ]] || continue
+		hit="$(compgen -G "${dir%/}/${rest}" | head -n 1)"
+		if [[ -n "$hit" ]]; then
+			printf '%s\n' "$hit"
+			return 0
+		fi
+	done
+	return 1
+}
+share_exists() { share_resolve "$1" >/dev/null; }
+
+# image-info.json under the branding root, else wherever the runtime puts
+# /usr/share on a non-FHS base. Prints the FHS path when neither exists.
+image_info_path() {
+	local f="${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json"
+	[[ -r "$f" ]] || f="$(share_resolve /usr/share/ublue-os/image-info.json)" ||
+		f="${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json"
+	printf '%s\n' "$f"
+}
+
 if [[ "${1:-}" == --runtime ]]; then
 	mode=--runtime
 	variant="$(sed -n 's/^[[:space:]]*"image-name":[[:space:]]*"\([^"]*\)".*/\1/p' \
-		"${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json" 2>/dev/null | head -1)"
+		"$(image_info_path)" 2>/dev/null | head -1)"
 	variant="${variant:-unknown}"
 else
 	variant="${1:?usage: verify-branding.sh <variant> | verify-branding.sh [<variant>] --runtime}"
@@ -66,7 +105,7 @@ fi
 desktop="${TUNAOS_BRANDING_DESKTOP:-}"
 if [[ -z "$desktop" && "$mode" == --runtime ]]; then
 	desktop="$(sed -n 's/^[[:space:]]*"image-flavor":[[:space:]]*"\([^"]*\)".*/\1/p' \
-		"${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json" 2>/dev/null | head -1)"
+		"$(image_info_path)" 2>/dev/null | head -1)"
 	desktop="${desktop%%-*}"
 fi
 desktop="${desktop:-base}"
@@ -127,36 +166,6 @@ names_upstream() {
 	done
 	return 1
 }
-
-# Non-FHS bases (NixOS, tunaOS#5242): /usr holds only what bootc needs, and the
-# rest is reached through XDG_DATA_DIRS and the system profile. share_resolve
-# prints the first existing spelling of a /usr/share glob, so the asset checks
-# below resolve through the runtime. On FHS images /usr/share is tried first and
-# the result is unchanged. TUNAOS_NONFHS_SW overrides the profile root for tests.
-share_resolve() {
-	local g="$1" rest dir hit
-	local -a dirs
-	hit="$(compgen -G "$g" | head -n 1)"
-	if [[ -n "$hit" ]]; then
-		printf '%s\n' "$hit"
-		return 0
-	fi
-	[[ "$g" == /usr/share/* ]] || return 1
-	rest="${g#/usr/share/}"
-	IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
-	[[ -d "${TUNAOS_NONFHS_SW:-/run/current-system/sw}" ]] &&
-		dirs+=("${TUNAOS_NONFHS_SW:-/run/current-system/sw}/share")
-	for dir in "${dirs[@]}"; do
-		[[ -n "$dir" ]] || continue
-		hit="$(compgen -G "${dir%/}/${rest}" | head -n 1)"
-		if [[ -n "$hit" ]]; then
-			printf '%s\n' "$hit"
-			return 0
-		fi
-	done
-	return 1
-}
-share_exists() { share_resolve "$1" >/dev/null; }
 
 # ---------------------------------------------------------------- identity --
 
@@ -447,7 +456,7 @@ check_issue
 
 # The per-desktop checker takes the CANONICAL variant (identity.env), which
 # differs from the publish name for bonito-rawhide.
-canonical="$(sed -n "s/^TUNAOS_VARIANT=//p" "${R}/usr/share/tunaos/identity.env" 2>/dev/null | tr -d "'\"" | head -1)"
+canonical="$(sed -n "s/^TUNAOS_VARIANT=//p" "$(tunaos_share tunaos/identity.env)" 2>/dev/null | tr -d "'\"" | head -1)"
 desktop_checker=""
 case "$desktop" in
 base) ;;
