@@ -41,6 +41,7 @@ EXCLUDED = {
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",
     "iso-e2e.yml": "builds or boots a live ISO under privileged KVM",
     "lint.yml": "read-only lint lane; no secret or write path",
+    "nvidia-sync.yml": "the pull_request job is a read-only `nvidia-sync.py --check`; the write sync job never runs on pull_request",
     "pr.yml": "entry workflow: one read-only changes job, then calls lint.yml, test.yml and gnome-setup-series.yml (classified here on their own)",
     "live-iso-bootc.yml": "builds a multi-gigabyte live ISO",
     "ratchet.yml": "read-only count-ratchet check of .ratchet.toml; no secret or write path",
