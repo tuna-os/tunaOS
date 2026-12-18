@@ -6,6 +6,8 @@
 # "curl: (22) The requested URL returned error: 504"). This fetches the binary
 # and upstream's cosign_checksums.txt with retries, verifies the SHA-256, and
 # only then installs. A checksum mismatch fails closed and is not retried.
+# The checksum file shares an origin with the binary, so it guards against
+# truncated or corrupt downloads, not a compromised release.
 set -euo pipefail
 
 version="${1:?usage: install-cosign.sh VERSION [DEST_DIR] (e.g. v3.1.6)}"
