@@ -24,9 +24,13 @@
 # - The session runs on a private session bus (dbus-run-session with this
 #   snap's service directories). The host user bus cannot activate the
 #   Xfce services in this snap, such as xfconfd.
-# - confinement: devmode. The interface set for a strict Xfce session is
-#   not written yet (issue #5608);
-#   the GNOME snap needed about 60 apps with their own plugs for it.
+# - confinement: strict (issue #5608). The session runs as one app on a
+#   private bus, so one plug set covers every component. snapper/ci.sh
+#   connects the plugs snapd does not auto-connect (login-session-control,
+#   hardware-observe) before the display manager starts; the gate's
+#   snapper-report evidence shows whether the run stayed denial-free. A
+#   per-component app split, as the GNOME snap has it, is later hardening,
+#   not a condition of strict.
 name: xfce-desktop-session
 version: "4.20"
 summary: Xfce session for Snapper (Ubuntu Core Desktop snaps as a bootc image)
@@ -35,7 +39,7 @@ description: |
   Snapper image. The display manager starts it through the
   base's core-desktop-session-wrapper.sh.
 grade: devel
-confinement: devmode
+confinement: strict
 base: core26
 platforms:
   amd64:
