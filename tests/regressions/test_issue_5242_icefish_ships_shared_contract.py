@@ -45,3 +45,20 @@ def test_module_installs_the_option_not_a_path():
     module = (ROOT / "icefish/modules/icefish-base.nix").read_text()
     assert "cfg.desktopContract" in module
     assert "../vendor/" not in module
+
+
+def test_flake_installs_branding_and_base_checkers():
+    flake = (ROOT / "flake.nix").read_text()
+    for opt, name in (
+        ("brandingContract", "verify-branding.sh"),
+        ("baseContract", "verify-base-contract.sh"),
+    ):
+        paths = re.findall(rf"icefish\.{opt}\s*=\s*\./([^;\s]+)\s*;", flake)
+        assert paths, f"flake.nix sets no icefish.{opt}"
+        assert all((ROOT / p).resolve() == (CHECKS / name).resolve() for p in paths)
+
+
+def test_vm_test_runs_installed_checkers():
+    t = (ROOT / "icefish/tests/install-boot.nix").read_text()
+    for name in ("verify-branding", "verify-base-contract"):
+        assert f"bash /etc/${{brand.projectId}}/{name} --runtime" in t

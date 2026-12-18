@@ -199,6 +199,10 @@ in
       with subtest("Shared desktop contract, unchanged (measured, not asserted)"):
         report("verify-desktop-experience ${flavor} --runtime",
                "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
+        report("verify-branding --runtime",
+               "bash /etc/${brand.projectId}/verify-branding --runtime")
+        report("verify-base-contract --runtime",
+               "bash /etc/${brand.projectId}/verify-base-contract --runtime")
     ''}
 
     with subtest("User data, /etc, users and the machine ID survive a reboot"):

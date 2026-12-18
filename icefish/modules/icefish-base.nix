@@ -88,6 +88,25 @@ in
     '';
   };
 
+  options.icefish.brandingContract = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = ''
+      The shared branding checker (build_scripts/checks/verify-branding.sh),
+      installed as /etc/<projectId>/verify-branding. Null installs none.
+    '';
+  };
+
+  options.icefish.baseContract = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = ''
+      The shared base contract checker
+      (build_scripts/checks/verify-base-contract.sh), installed as
+      /etc/<projectId>/verify-base-contract. Null installs none.
+    '';
+  };
+
   config = {
     # ── bootc: sealed composefs image, updated only by bootc/uupd ────────────
     boot.bootc.enable = true;
@@ -389,6 +408,12 @@ in
     environment.etc."${brand.projectId}/verify-desktop-experience" = lib.mkIf (
       cfg.desktopContract != null
     ) { source = cfg.desktopContract; };
+    environment.etc."${brand.projectId}/verify-branding" = lib.mkIf (
+      cfg.brandingContract != null
+    ) { source = cfg.brandingContract; };
+    environment.etc."${brand.projectId}/verify-base-contract" = lib.mkIf (
+      cfg.baseContract != null
+    ) { source = cfg.baseContract; };
 
     system.stateVersion = "26.05";
   };

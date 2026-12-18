@@ -322,6 +322,8 @@
               icefish.medium.source = tunaos;
               # The shared runtime contract checker, from this tree.
               icefish.desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+              icefish.brandingContract = ./build_scripts/checks/verify-branding.sh;
+              icefish.baseContract = ./build_scripts/checks/verify-base-contract.sh;
             }
           ]
           ++ flavors.${flavor}.modules;
