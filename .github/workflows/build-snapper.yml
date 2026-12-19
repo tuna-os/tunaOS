@@ -7,7 +7,9 @@ name: Build Snapper
 # The `snapper` record of [[sibling_images]] in tunaos.toml is the one list:
 # the resolve job reads its `desktops` (lowercased, one tag each) and its
 # `image` with scripts/sibling-flavors.py. A new desktop is a new entry there
-# plus its snap inputs in snapper/ci.sh desktop_specs.
+# plus its snap inputs in snapper/ci.sh desktop_specs. Session snaps that no
+# upstream builds are packed from snapper/snaps/ by `ci.sh snaps` and seeded
+# as local snaps; nothing goes to the Snap Store.
 #
 # Every run builds a throwaway gate image (autologin test account), installs
 # it with `bootc install to-disk --composefs-backend`, boots it under QEMU and
@@ -115,6 +117,9 @@ jobs:
       - name: Install tools
         run: snapper/runner-setup.sh
 
+      - name: Build the in-house session snaps
+        run: snapper/ci.sh snaps
+
       - name: Fetch snaps
         env:
           GH_TOKEN: ${{ github.token }}
@@ -204,6 +209,9 @@ jobs:
       - name: Install tools
         run: snapper/runner-setup.sh
 
+      - name: Build the in-house session snaps
+        run: snapper/ci.sh snaps
+
       - name: Fetch snaps
         run: snapper/ci.sh fetch
 
@@ -243,7 +251,7 @@ jobs:
           rm -f work/disk.raw work/disk-live.raw
           snapper/ci.sh build
 
-      - uses: sigstore/cosign-installer@v4.1.3
+      - uses: sigstore/cosign-installer@v4.1.4
 
       - name: Push the release image
         id: push

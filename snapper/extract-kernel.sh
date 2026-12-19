@@ -56,12 +56,16 @@ grep -E 'CONFIG_EROFS_FS(_BACKED_BY_FILE)?=|CONFIG_OVERLAY_FS=|CONFIG_SECURITY_A
 	"$SNAP"/config-* 2>/dev/null || true
 
 mkdir -p /var/tmp
+# crypt, systemd-cryptsetup and tpm2-tss: an installed Snapper has a LUKS root
+# sealed to the TPM (#5593). Without them the initramfs had no
+# systemd-cryptsetup, no token plugin and no libtss2, and could not open it.
+# The tools stage (snapper/Containerfile) installs their userspace.
 cat >/etc/dracut.conf.d/90-snapper.conf <<'EOF'
 reproducible=yes
 hostonly=no
 compress=zstd
-add_dracutmodules+=" bootc "
-omit_dracutmodules+=" tpm2-tss pcsc plymouth "
+add_dracutmodules+=" bootc crypt systemd-cryptsetup tpm2-tss "
+omit_dracutmodules+=" pcsc plymouth "
 systemdsystemconfdir=/etc/systemd/system
 systemdsystemunitdir=/usr/lib/systemd/system
 EOF
@@ -83,6 +87,17 @@ for want in medium-live-root.service systemd-volatile-root initrd-root-fs.target
 	bootc-root-setup.service.d/10-medium-live.conf medium-sr0; do
 	grep -q "$want" /tmp/initrd.list || {
 		echo "initramfs lacks $want" >&2
+		exit 1
+	}
+done
+# The TPM2 unlock of the installed root: the shared check (token plugin, as for
+# every image, #5141), then the systemd-cryptsetup binary and the four
+# libtss2 libraries systemd dlopen()s, which no check of a dracut module
+# covers (#5354 found an initramfs with the plugin and no esys or rc).
+/usr/local/bin/verify-initramfs-tpm2.sh "$OUT/usr/lib/modules/$KVER/initramfs.img"
+for want in systemd-cryptsetup libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0 libtss2-tcti-device.so.0; do
+	grep -q "/$want\b" /tmp/initrd.list || {
+		echo "initramfs lacks $want: an installed Snapper could not unlock its TPM2-sealed root (#5593)" >&2
 		exit 1
 	}
 done
