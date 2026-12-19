@@ -5,8 +5,8 @@ image, install a system, migrate OSTree, or change a production pin. The candida
 is bootc v1.17.1, commit `d01e723ae9480fa53aa9db09a7eff0439548e9f6`.
 The Arch source-toolchain ceiling remains v1.16.10 until build and runtime
 qualification allows a separate pin/consumer update. The apt images use the
-`bootc_apt` pin, held at v1.16.10 until the v1.16.11
-toolchains for trixie and sid are published to GHCR (see `image-versions.yaml`).
+`bootc_apt` pin. It stays at v1.16.10 until the v1.16.11 toolchains
+for trixie and sid exist on GHCR (see `image-versions.yaml`).
 
 ## Source bootstrap
 
