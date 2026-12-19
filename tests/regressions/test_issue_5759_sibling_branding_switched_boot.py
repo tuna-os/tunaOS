@@ -276,3 +276,51 @@ def test_ostree_boot_matches_booted_entry_through_boot_symlink(tmp_path: Path):
     result = _run(root, stubs)
     assert result.returncode != 0
     assert "failed=boot.bls" in result.stdout
+
+
+def test_composefs_boot_with_unmounted_esp_skips_stale_ostree_entries(tmp_path: Path):
+    """A Bluefin ostree system switched to Ohio's composefs image boots a UKI from
+    the ESP, which is not mounted; the old /boot still holds the ostree
+    deployments' entries titled Bluefin. The booted entry cannot be read, so
+    boot.bls is skipped, not failed. Seen on Ohio testing 2026-12-16:
+      FAIL: [boot.bls] no boot loader entry matches booted/staged deployment (2 non-active skipped)
+    """
+    root, stubs = _fixture(tmp_path)
+    booted_verity, rollback_verity, bootcsum = "a" * 128, "b" * 128, "e" * 64
+    shutil.rmtree(root / "boot/efi")
+    (root / "boot/loader/entries").mkdir(parents=True)
+    (root / "etc/issue").write_text(
+        "\x1b[1;38;2;35;72;144m\\S{PRETTY_NAME}\x1b[0m - built on GNOME OS\n\\r (\\l)\n\n"
+    )
+    (root / "proc/cmdline").write_text(f"rw composefs.digest=v1-sha512-12:{booted_verity}\n")
+    stale = {}
+    for serial in (0, 1):
+        entry = root / f"boot/loader/entries/ostree-{serial + 1}.conf"
+        stale[entry] = (
+            f"title Bluefin (Version: testing) (ostree:{serial})\n"
+            f"options rw ostree=/ostree/boot.0/default/{bootcsum}/{serial}\n"
+        )
+        entry.write_text(stale[entry])
+    status = {
+        "status": {
+            "booted": {"composefs": {"verity": booted_verity}},
+            "staged": None,
+            "rollback": {"composefs": {"verity": rollback_verity}},
+        }
+    }
+    _stub_bootc(stubs, status)
+
+    result = _run(root, stubs)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "skip: [boot.bls] booted composefs entry is on the unmounted ESP" in result.stdout
+    assert all(entry.read_text() == text for entry, text in stale.items())
+
+    # Once the ESP is readable, its entries are checked again: a booted entry
+    # missing there still fails.
+    (root / "boot/efi/loader/entries").mkdir(parents=True)
+    (root / "boot/efi/loader/entries/bootc_ohio-20261205-0.conf").write_text(
+        f"title Bluefin\noptions rw composefs.digest=v1-sha512-12:{rollback_verity}\n"
+    )
+    result = _run(root, stubs)
+    assert result.returncode == 1
+    assert "failed=boot.bls" in result.stdout
