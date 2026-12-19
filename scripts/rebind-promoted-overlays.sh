@@ -22,7 +22,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 results="${1:?usage: rebind-promoted-overlays.sh <results.json>}"
 : "${EVENT_NAME:?}" "${REPOSITORY:?}" "${REF:?}"
-[[ -f "$results" ]] || { echo "rebind: no ${results}; nothing was written"; exit 0; }
+[[ -f "$results" ]] || {
+	echo "rebind: no ${results}; nothing was written"
+	exit 0
+}
 
 failed=0
 while IFS=$'\t' read -r cell variant flavor image tag digest; do

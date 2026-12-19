@@ -20,7 +20,7 @@ CI rebuilds the tunaOS images every day from upstream sources. There are no feat
 
 ## Release rings
 
-Each flavor of each variant has two rings ([RFC 018](docs/rfc/rfc018-testing-stable-rings.md)):
+Each flavor of each variant has two rings ([RFC 018](rfc/rfc018-testing-stable-rings.md)):
 
 | Ring | Tag | What it gets |
 |------|-----|--------------|
@@ -94,7 +94,7 @@ rpm-ostree rebase ostree-unverified-registry:ghcr.io/tuna-os/yellowfin:gnome
 
 ## References
 
-- [RFC 018: the `:testing` and `:stable` rings](docs/rfc/rfc018-testing-stable-rings.md)
+- [RFC 018: the `:testing` and `:stable` rings](rfc/rfc018-testing-stable-rings.md)
 - [AlmaLinux lifecycle](https://almalinux.org/blog/2025-05-27-welcoming-almalinux-10/)
 - [bootc documentation](https://containers.github.io/bootc/)
 - [Universal Blue](https://universal-blue.org/)
