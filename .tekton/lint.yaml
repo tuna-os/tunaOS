@@ -1,0 +1,171 @@
+# Pipelines-as-Code: the `Lint` gate (was lint.yml via pr.yml on a
+# GitHub-hosted runner), run on the tuna-os k3s cluster, namespace pac-tuna-os.
+# PaC reports it as the check "Pipelines as Code CI / tunaos-lint".
+#
+# Runs on every pull request to main and on every merge-queue branch
+# (gh-readonly-queue/main/*), so a required check always reports. A pull
+# request that touches only prose (.github/pr-filters.yml `lint`) reports
+# success after the clone; merge-queue entries always lint in full.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: tunaos-lint
+  annotations:
+    pipelinesascode.tekton.dev/on-cel-expression: >-
+      (event == "pull_request" && target_branch == "main") ||
+      (event == "push" && target_branch.contains("gh-readonly-queue/main/"))
+    pipelinesascode.tekton.dev/cancel-in-progress: "true"
+    pipelinesascode.tekton.dev/max-keep-runs: "5"
+spec:
+  params:
+    - {name: repo_url, value: "{{ repo_url }}"}
+    - {name: revision, value: "{{ revision }}"}
+    - {name: event, value: "{{ event_type }}"}
+    # "true" runs the full check whatever the diff (manual runs).
+    - {name: force, value: "false"}
+  taskRunTemplate:
+    serviceAccountName: pac-runner
+  timeouts:
+    pipeline: 20m
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 2Gi}}
+    - name: cache
+      persistentVolumeClaim: {claimName: tunaos-ci-cache}
+  pipelineSpec:
+    params:
+      - {name: repo_url}
+      - {name: revision}
+      - {name: event}
+      - {name: force}
+    workspaces:
+      - {name: source}
+      - {name: cache}
+    tasks:
+      - name: lint
+        workspaces:
+          - {name: source, workspace: source}
+          - {name: cache, workspace: cache}
+        params:
+          - {name: repo_url, value: $(params.repo_url)}
+          - {name: revision, value: $(params.revision)}
+          - {name: event, value: $(params.event)}
+          - {name: force, value: $(params.force)}
+        taskSpec:
+          params:
+            - {name: repo_url}
+            - {name: revision}
+            - {name: event}
+            - {name: force}
+          workspaces:
+            - {name: source}
+            - {name: cache}
+          stepTemplate:
+            workingDir: $(workspaces.source.path)
+            env:
+              - {name: PIP_CACHE_DIR, value: $(workspaces.cache.path)/pip}
+              - {name: PIP_DISABLE_PIP_VERSION_CHECK, value: "1"}
+              - {name: PIP_ROOT_USER_ACTION, value: ignore}
+          steps:
+            - name: clone
+              image: mirror.gcr.io/library/python:3.14
+              computeResources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+              env:
+                - {name: REPO, value: $(params.repo_url)}
+                - {name: REV, value: $(params.revision)}
+                - {name: EVENT, value: $(params.event)}
+                - {name: FORCE, value: $(params.force)}
+                - {name: CHECK, value: lint}
+                - {name: FULL_ON_PUSH, value: "true"}
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                # The pull request head (or queue commit), plus main deep
+                # enough to find the merge base: the package source policy
+                # and the change filter both diff BASE...HEAD.
+                git config --global --add safe.directory '*'
+                git init -q src && cd src
+                git remote add origin "$REPO"
+                fetch() { git fetch -q "$@" origin "$REV" '+refs/heads/main:refs/remotes/origin/main'; }
+                fetch --depth 50
+                git checkout -q --detach "$REV"
+                for deepen in 200 1000; do
+                  git merge-base origin/main HEAD >/dev/null 2>&1 && break
+                  fetch --deepen "$deepen"
+                done
+                git merge-base origin/main HEAD >/dev/null 2>&1 || fetch --unshallow
+                # Test the pull request merged into main, as GitHub's
+                # pull_request checkout (refs/pull/N/merge) did; the check run
+                # still reports on the head commit.
+                if [[ "$EVENT" == pull_request ]]; then
+                  git -c user.name=pac -c user.email=pac@localhost merge -q --no-ff --no-edit origin/main ||
+                    { echo "The pull request does not merge cleanly into main: merge or rebase it."; exit 1; }
+                fi
+                base=$(git merge-base origin/main HEAD)
+                git log -2 --oneline HEAD
+                echo "base: $base"
+                echo "$base" > ../base
+                run=true
+                if [[ "$FORCE" == true ]]; then
+                  echo "forced: running $CHECK"
+                elif [[ "$EVENT" == push && "$FULL_ON_PUSH" == true ]]; then
+                  echo "merge-queue entry: running $CHECK in full"
+                elif [[ -f scripts/ci-pr-changes.py && -f .github/pr-filters.yml ]]; then
+                  python3 -m pip install -q pyyaml >/dev/null 2>&1 || true
+                  run=$(python3 scripts/ci-pr-changes.py "$CHECK" --base "$base")
+                fi
+                echo "$run" > ../run
+                [[ "$run" == true ]] || echo "No $CHECK input changed: reporting success without running it."
+            - name: lint
+              image: mirror.gcr.io/library/python:3.14
+              computeResources:
+                requests: {cpu: 500m, memory: 1Gi}
+                limits: {cpu: "2", memory: 2Gi}
+              workingDir: $(workspaces.source.path)/src
+              env:
+                - {name: CACHE, value: $(workspaces.cache.path)}
+              script: |
+                #!/usr/bin/env bash
+                set -uo pipefail
+                [[ "$(cat ../run)" == true ]] || exit 0
+                base=$(cat ../base)
+                failed=()
+                check() { # name command...
+                  local name="$1"; shift
+                  echo "::group::$name"
+                  if "$@"; then echo "ok: $name"; else echo "FAILED: $name"; failed+=("$name"); fi
+                  echo "::endgroup::"
+                }
+                set -e
+                apt-get -qq update >/dev/null && apt-get -qq install -y --no-install-recommends jq >/dev/null
+                # Same yamllint pin as lint.yml had; the rules are part of the gate.
+                python3 -m pip install -q "yamllint==1.38.0" pyyaml
+                python3 scripts/config.py generate
+                # Verified binaries, cached by the hash of their pins.
+                key=$(cat toolchain/lint-tools.json scripts/lint_tools.py | sha256sum | cut -c1-16)
+                bin_dir="$CACHE/lint-tools/$key"
+                if ! PATH="$bin_dir:$PATH" python3 scripts/lint_tools.py verify >/dev/null 2>&1; then
+                  rm -rf "$bin_dir"
+                  python3 scripts/lint_tools.py install --bin-dir "$bin_dir"
+                fi
+                export PATH="$bin_dir:$PATH"
+                python3 scripts/lint_tools.py verify
+                set +e
+                check shellcheck ./scripts/run-config-lint.sh shellcheck
+                check shfmt ./scripts/run-config-lint.sh shfmt
+                check yamllint ./scripts/run-config-lint.sh yaml
+                check json ./scripts/run-config-lint.sh json
+                check actionlint ./scripts/run-config-lint.sh actionlint
+                check "action pins" python3 .github/scripts/check-action-pins.py
+                check "Justfile formatting" ./scripts/run-config-lint.sh just
+                check "package source policy" python3 scripts/check-package-sources.py --base "$base"
+                if ((${#failed[@]})); then
+                  printf 'Failed: %s\n' "${failed[@]}"
+                  exit 1
+                fi
+                echo "Lint passed."
