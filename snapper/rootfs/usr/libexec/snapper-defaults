@@ -1,0 +1,18 @@
+#!/bin/sh
+# Spike: `snap set system key=value` for each line of
+# /usr/share/snapper/system-defaults.txt, then nudge seeding.
+for _ in $(seq 1 30); do
+	snap version >/dev/null 2>&1 && break
+	sleep 2
+done
+while IFS= read -r kv; do
+	case "$kv" in '' | '#'*) continue ;; esac
+	if out=$(snap set system "$kv" 2>&1); then
+		echo "snapper-defaults: set $kv"
+	else
+		echo "snapper-defaults: FAILED $kv: $out"
+	fi
+done </usr/share/snapper/system-defaults.txt
+# snapd retries seeding on its ensure loop; a restart makes it retry now.
+systemctl restart snapd.service || true
+exit 0

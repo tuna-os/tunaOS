@@ -87,7 +87,7 @@ def test_the_specification_is_linked_and_its_clauses_exist():
 
 
 def test_every_detected_package_family_has_a_pkg_remove_row():
-    lib = (ROOT / "build_scripts/lib.sh").read_text(encoding="utf-8")
+    lib = (ROOT / "build_scripts/lib/platform.sh").read_text(encoding="utf-8")
     families = {match[1] for match in re.findall(r"""PKG_MGR\s*=\s*(['"])(\w+)\1""", lib)}
     assert families >= {"apt", "dnf", "pacman", "zypper", "emerge"}, families
     rows = set()

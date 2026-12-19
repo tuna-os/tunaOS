@@ -15,7 +15,7 @@ target="${1:?usage: medium-install-post TARGET}"
 HOOKS="/usr/libexec/medium-install-post.d"
 
 grep -qw tunaos.live /proc/cmdline || {
-	echo "ERROR: not running from TunaOS live media" >&2
+	echo "ERROR: not running from live media" >&2
 	exit 1
 }
 [[ -b "${target}" ]] || {

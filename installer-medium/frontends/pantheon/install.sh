@@ -34,7 +34,24 @@ groupadd -f autologin
 usermod -aG autologin "${user}"
 HOOKEOF
 
+# The installed system's default login session is set on the cell base by
+# installer-medium/live-pantheon-session.sh (Containerfile.live): X11 where
+# the image has an X11 Pantheon session (gurnard, run 46120510316), else the
+# greeter's own Wayland default (marlin, whose Pantheon is Wayland only). This
+# payload is built on a Fedora builder and cannot see which one the image has.
+
+# Keep the machine awake and unlocked mid-install, as the GNOME launcher
+# does: Pantheon's power and idle settings live in the same GNOME schemas.
+fe_write 0755 /usr/libexec/medium-live-installer-pantheon <<'LAUNCHEOF'
+#!/usr/bin/bash
+gsettings set org.gnome.desktop.session idle-delay 0 || true
+gsettings set org.gnome.desktop.screensaver lock-enabled false || true
+gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing || true
+gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type nothing || true
+exec /usr/libexec/medium-live-gnome-setup "$@"
+LAUNCHEOF
+
 fe_autostart "Install to disk" --icon org.gnome.Setup \
 	--stamp org.gnome.Setup:SetupWindow:bus-name --bus-name org.gnome.Setup \
-	-- /usr/bin/gnome-setup
+	-- /usr/libexec/medium-live-installer-pantheon
 fe_stamp launcher

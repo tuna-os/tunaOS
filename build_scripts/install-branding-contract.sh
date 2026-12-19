@@ -63,7 +63,7 @@ install -Dm0644 "${ctx}/build_scripts/lib/variant-identity.tsv" \
 install -d "${dest}/usr/lib/systemd/system"
 cat >"${dest}/usr/lib/systemd/system/tunaos-branding-contract.service" <<'UNIT'
 [Unit]
-Description=Verify TunaOS branding on the running system
+Description=Verify the branding on the running system
 # The units that change what is checked must have run: the base contract
 # (system bus up), first-boot setup, and the units that add flatpak remotes
 # at boot (flatpak-add-fedora-repos.service added Fedora's remotes on bonito,

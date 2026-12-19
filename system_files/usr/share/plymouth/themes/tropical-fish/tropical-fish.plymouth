@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Tropical Fish
-Description=TunaOS boot animation (Tropical Fish)
+Name=@TUNAOS_PROJECT_NAME@ Tropical Fish
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Tropical Fish)
 ModuleName=script
 
 [script]

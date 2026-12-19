@@ -123,7 +123,10 @@ tunaos_render_tokens \
 	/usr/lib/systemd/system/tunaos-live-ready.service \
 	/usr/lib/systemd/system/tunaos-countme.service \
 	/usr/lib/systemd/system/tunaos-countme.timer \
-	/etc/bootc-installer/recipe.json
+	/etc/systemd/system/bootc-image-factory-build.service \
+	/etc/bootc-installer/recipe.json \
+	/usr/share/bootc-installer/credits.json \
+	/usr/share/plymouth/themes/*/*.plymouth
 
 # TunaOS variants are named for fish. Keep VERSION_CODENAME tied to that
 # identity instead of inheriting the unrelated legacy dinosaur codename.
@@ -241,6 +244,7 @@ if [[ -f "${RECIPE_FILE}" ]]; then
 	if [[ "$IS_ARCH" == true ]]; then BASE_OS_NAME="Arch Linux"; fi
 	if [[ "$IS_OPENSUSE" == true ]]; then BASE_OS_NAME="openSUSE Tumbleweed"; fi
 	if [[ "$IS_GENTOO" == true ]]; then BASE_OS_NAME="Gentoo Linux"; fi
+	if [[ "${IS_WOLFI:-false}" == true ]]; then BASE_OS_NAME="Wolfi"; fi
 
 	DESKTOP_PRETTY_NAME="GNOME"
 	if [[ "${IMAGE_FLAVOR}" == "kde" || "${IMAGE_FLAVOR}" == *"kde"* ]]; then DESKTOP_PRETTY_NAME="KDE Plasma"; fi
@@ -380,6 +384,61 @@ if ! grep -qs ' /etc/hostname ' /proc/self/mountinfo; then
 	rm -f /etc/hostname
 fi
 
+# systemd applies DEFAULT_HOSTNAME only when the kernel has no hostname yet.
+# Arch's kernel is built with CONFIG_DEFAULT_HOSTNAME="archlinux", so PID 1
+# finds a name already set and keeps it ("No hostname configured, leaving
+# existing hostname in place"). Every marlin boots as "archlinux", although
+# its initrd-release and os-release both say DEFAULT_HOSTNAME=marlin
+# (tunaOS#5509; strict run 47568465089). This unit applies DEFAULT_HOSTNAME
+# early in the real root, but only when nothing configured a hostname: no
+# /etc/hostname, no systemd.hostname= and no system.hostname credential.
+# Where the kernel default is unset (Fedora, Debian, Ubuntu), PID 1 has
+# already applied DEFAULT_HOSTNAME and the unit changes nothing. It is
+# enabled by a static wants link under /usr, because 00-copy-files.sh and the
+# presets do not run on every base.
+install -Dm0755 /dev/stdin /usr/libexec/tunaos-default-hostname <<'EOF'
+#!/bin/sh
+# Apply os-release DEFAULT_HOSTNAME when nothing configured a hostname
+# (tunaOS#5509). Installed by build_scripts/90-image-info.sh.
+set -eu
+configured() {
+	if [ -s /etc/hostname ] && sed -e 's/#.*//' /etc/hostname | grep -q '[^[:space:]]'; then
+		return 0
+	fi
+	grep -qE '(^| )systemd\.hostname=' /proc/cmdline || [ -e /run/credentials/@system/system.hostname ]
+}
+want=""
+for f in /etc/os-release /usr/lib/os-release; do
+	[ -r "$f" ] || continue
+	want="$(sed -n 's/^DEFAULT_HOSTNAME=//p' "$f" | tail -n 1 | tr -d "\"'")"
+	break
+done
+if ! configured && [ -n "$want" ] && [ "$(cat /proc/sys/kernel/hostname)" != "$want" ]; then
+	printf '%s' "$want" >/proc/sys/kernel/hostname
+	echo "tunaos-default-hostname: hostname set to DEFAULT_HOSTNAME=${want}"
+fi
+EOF
+install -Dm0644 /dev/stdin /usr/lib/systemd/system/tunaos-default-hostname.service <<'EOF'
+[Unit]
+Description=Apply the image's DEFAULT_HOSTNAME over the kernel's built-in hostname
+Documentation=https://github.com/tuna-os/tunaOS/issues/5509
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=sysinit.target systemd-hostnamed.service network-pre.target
+Wants=network-pre.target
+ConditionPathExists=!/etc/initrd-release
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/tunaos-default-hostname
+
+[Install]
+WantedBy=sysinit.target
+EOF
+mkdir -p /usr/lib/systemd/system/sysinit.target.wants
+ln -sf ../tunaos-default-hostname.service \
+	/usr/lib/systemd/system/sysinit.target.wants/tunaos-default-hostname.service
+
 # ublue's terminal banner (umotd / uwelcome from projectbluefin/common) linked
 # Bluefin's issues, docs and "Ask Bluefin" in every interactive shell. This
 # script runs after every Containerfile lays common down, so it is the last
@@ -396,10 +455,10 @@ osr_set VARIANT "${IMAGE_PRETTY_NAME} ${IMAGE_FLAVOR}"
 osr_set IMAGE_ID "${IMAGE_NAME}"
 osr_set IMAGE_VERSION "${IMAGE_FLAVOR}-${SHA_HEAD_SHORT:-testing}"
 
-# LOGO names the distro icon read by GNOME About, GDM, KDE and fastfetch.
-# We ship the asset at /usr/share/pixmaps/tunaos.svg (repo system_files), so
-# the verify-branding.sh asset check passes too.
-osr_set LOGO "tunaos"
+# LOGO names the distro icon read by GNOME About, GDM, KDE and fastfetch. It is
+# the project id from tunaos.toml; the icon files of that name are installed
+# below, after the variant mark, so the verify-branding.sh asset check passes.
+osr_set LOGO "${TUNAOS_PROJECT_ID}"
 
 # The UEFI boot entry `bootc install` creates is named from /etc/system-release
 # (bootupd), and shim's fallback entry from the payload CSV. Both named the
@@ -421,8 +480,16 @@ if [[ -f "${VARIANT_LOGO}" ]]; then
 	install -Dm0644 "${VARIANT_LOGO}" /usr/share/icons/hicolor/scalable/apps/tunaos.svg
 	echo "Variant logo: ${VARIANT_LOGO}"
 else
-	echo "No variant logo for ${VARIANT_KEY}; keeping the generic TunaOS mark"
+	echo "No variant logo for ${VARIANT_KEY}; keeping the generic mark"
 fi
+# The same mark under the icon name os-release LOGO gives: the project id.
+# The tunaos.svg paths stay, because the GDM logo key, the KDE splash and the
+# installer recipe name them.
+for icon_dir in /usr/share/pixmaps /usr/share/icons/hicolor/scalable/apps; do
+	if [[ -f "${icon_dir}/tunaos.svg" && ! "${icon_dir}/${TUNAOS_PROJECT_ID}.svg" -ef "${icon_dir}/tunaos.svg" ]]; then
+		install -Dm0644 "${icon_dir}/tunaos.svg" "${icon_dir}/${TUNAOS_PROJECT_ID}.svg"
+	fi
+done
 
 # projectbluefin/common's shared layer aliases fastfetch, neofetch and
 # neowofetch to ublue-fastfetch, which runs Bluefin's config, logos and colour
@@ -585,7 +652,7 @@ EOF
 	/usr/libexec/tunaos/verify-fastfetch
 	echo "Variant identity: ${VARIANT_KEY} accent=${ACCENT} (${HOMAGE})"
 else
-	echo "No identity row for ${VARIANT_KEY} in variant-identity.tsv; generic TunaOS look"
+	echo "No identity row for ${VARIANT_KEY} in variant-identity.tsv; generic look"
 fi
 
 IMAGE_NAME_VARIANT="${VARIANT_KEY}" /run/context/build_scripts/install-countme.sh

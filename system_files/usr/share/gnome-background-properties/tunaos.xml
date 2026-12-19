@@ -76,14 +76,6 @@
     <scolor>#05070d</scolor>
   </wallpaper>
   <wallpaper deleted="false">
-    <name>Gurnard</name>
-    <filename>/usr/share/backgrounds/tunaos/gurnard.jpg</filename>
-    <options>zoom</options>
-    <shade_type>solid</shade_type>
-    <pcolor>#3689E6</pcolor>
-    <scolor>#05070d</scolor>
-  </wallpaper>
-  <wallpaper deleted="false">
     <name>Grouper</name>
     <filename>/usr/share/backgrounds/tunaos/grouper.jpg</filename>
     <options>zoom</options>
@@ -97,6 +89,14 @@
     <options>zoom</options>
     <shade_type>solid</shade_type>
     <pcolor>#E95420</pcolor>
+    <scolor>#05070d</scolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Wolffish</name>
+    <filename>/usr/share/backgrounds/tunaos/wolffish.jpg</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#6226FB</pcolor>
     <scolor>#05070d</scolor>
   </wallpaper>
   <wallpaper deleted="false">

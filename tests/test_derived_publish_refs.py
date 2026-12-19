@@ -54,15 +54,14 @@ ALLOWED = {
         "Containerfile.ubuntu pull from this exact path; the artifact is TunaOS's, not the fork's image",
     ("scripts/lib/tacklebox.sh", "ghcr.io/tuna-os/tacklebox:latest"):
         "default for the tacklebox tool image (TUNAOS_*-style override: TACKLEBOX_IMAGE); upstream dependency",
-    ("scripts/build-image-inner.sh", "ghcr.io/tuna-os/tunaos-packages"):
-        "default for the tunaos-packages build input (override: GNOME50_EL10_PACKAGES_IMAGE); upstream dependency",
     ("scripts/resolve-image.sh", "ghcr.io/tuna-os/tunaos-packages"):
-        "same tunaos-packages default as build-image-inner.sh, resolved for CI",
+        "default for the tunaos-packages build input (override: GNOME50_EL10_PACKAGES_IMAGE); "
+        "upstream dependency, resolved here for scripts/build-image-inner.sh",
     ("scripts/get-base-image.sh", "ghcr.io/tuna-os/archlinuxarm:latest"):
         "the Arch Linux ARM base image TunaOS builds and publishes; a base, not the fork's output",
-    ("scripts/installed-lifecycle-pilot.py", "ghcr.io/tuna-os/skipjack@sha256"):
-        "error text of the installed-lifecycle pilot, which is pinned by IMAGE_RE to TunaOS's own "
-        "skipjack digests (a qualification harness for TunaOS images, not a fork build path)",
+    ("scripts/installed-lifecycle-pilot.py", "ghcr.io/tuna-os/{config.variant}@sha256"):
+        "error text of the installed-lifecycle pilot, which is pinned by image_re() to TunaOS's own "
+        "skipjack/yellowfin/albacore digests (a qualification harness for TunaOS images, not a fork build path)",
     ("scripts/inspect-published-image.py", "ghcr.io/tuna-os/skipjack:gnome"):
         "usage example in the module docstring; the script takes the ref as an argument",
     ("scripts/diagnostics/rpm_rehearsal.json", "ghcr.io/tuna-os/tunaos-packages@sha256"):
@@ -189,7 +188,6 @@ def resolve_destination(name, job, env):
 DESTINATION_STEPS = (
     ("bootc-lifecycle.yml", "generate-matrix"),
     ("live-overlay.yml", "generate-matrix"),
-    ("publish-isos.yml", "generate-matrix"),
     ("verify-asahi.yml", "destination"),
     ("asahi-hw-nightly.yml", "destination"),
 )
@@ -210,9 +208,9 @@ def test_destination_step_honours_the_operator_variable_the_build_honours(name, 
 
 # (workflow, job, step, variable, environment) -> the literal the workflow had before.
 INLINE_REFS = (
-    ("bootc-lifecycle.yml", "lifecycle", "Validate bootc image update, rebase, rollback & aliases", "REF",
+    ("bootc-lifecycle.yml", "lifecycle", "Validate bootc container sanity & aliases", "REF",
      {"VARIANT": "yellowfin", "FLAVOR": "gnome"}, "ghcr.io/tuna-os/yellowfin:gnome"),
-    ("bootc-lifecycle.yml", "lifecycle", "Validate bootc image update, rebase, rollback & aliases", "ALIAS_REF",
+    ("bootc-lifecycle.yml", "lifecycle", "Validate bootc container sanity & aliases", "ALIAS_REF",
      {"ALIAS": "tuna", "FLAVOR": "gnome"}, "ghcr.io/tuna-os/tuna:gnome"),
     ("bootc-lifecycle.yml", "lifecycle-beta", "Track beta stream status", "REF",
      {"VARIANT": "guppy", "FLAVOR": "gnome"}, "ghcr.io/tuna-os/guppy:gnome"),
@@ -263,14 +261,6 @@ def test_catalog_facts_key_is_the_image_path_without_the_registry():
         scope = {"os": types.SimpleNamespace(environ={"PUBLISH_DEST": destination}),
                  "variant": {"id": "yellowfin"}, "flavor": {"id": "gnome"}}
         assert eval(expression, scope) == expected
-
-
-def test_release_notes_name_the_published_image():
-    run = find_step("publish-isos.yml", "attach-release", step_name="Attach ISO to GitHub Release")["run"]
-    notes = re.search(r'--notes "([^"]*)"', run).group(1)
-    env = clean_env(VARIANT="yellowfin", FLAVOR="gnome", PUBLISH_DEST="ghcr.io/tuna-os")
-    assert sh(f'printf %s "{notes}"', env) == "Live ISO for yellowfin:gnome. Built from ghcr.io/tuna-os/yellowfin:gnome."
-    assert sh(f'printf %s "{notes}"', {**env, "PUBLISH_DEST": "quay.io/acme"}).endswith("Built from quay.io/acme/yellowfin:gnome.")
 
 
 @pytest.mark.parametrize("name,flavors", (("verify-asahi.yml", ("bonito", "grouper", "albacore")),

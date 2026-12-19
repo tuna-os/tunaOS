@@ -14,7 +14,7 @@ criteria the issue proposed):
 2. **Chris Titus Tech** — has covered Fedora Atomic / immutable desktops
 3. **The Linux Experiment** — broad distro coverage, good general-audience fit
 4. **Michael Horn** — ARM-focused; hold for a second wave. The ThinkPad X13s
-   image has never booted on the laptop and has no live ISO yet (see below).
+   image and its experimental live ISO have never booted on the laptop (see below).
 
 ## What's ready to send today
 
@@ -24,17 +24,16 @@ issue draft, which named two artifacts that don't exist yet — see
 
 | Story | Variant | Download | Notes |
 |---|---|---|---|
-| Enterprise Linux desktop, stable | Yellowfin GNOME | [yellowfin-gnome-latest.iso](https://download.tunaos.org/live-isos/yellowfin-gnome-latest.iso) | The flagship, most-tested variant |
-| Fedora desktop | Bonito GNOME | [bonito-gnome-latest.iso](https://download.tunaos.org/live-isos/bonito-gnome-latest.iso) | Bonito is still Beta (GA tracked in #272) — say so if it comes up |
-| ThinkPad X13s (Snapdragon 8cx Gen 3 / SC8280XP) | `bonito:gnome-x13s` | None: container image only | Preview, unverified on hardware. CI rebuilds the image after each `bonito:gnome` promotion. Do not send to reviewers; see [X13S-SUPPORT.md](X13S-SUPPORT.md) |
+| Enterprise Linux desktop, stable | Yellowfin GNOME | [Build in the browser](https://iso.tunaos.org/?image=tuna-os%2Fyellowfin%3Agnome) or TunaOS Media Writer | The flagship, most-tested variant |
+| Fedora desktop | Bonito GNOME | [Build in the browser](https://iso.tunaos.org/?image=tuna-os%2Fbonito%3Agnome) or TunaOS Media Writer | Bonito is still Beta (GA tracked in #272) — say so if it comes up |
+| ThinkPad X13s (Snapdragon 8cx Gen 3 / SC8280XP) | `bonito:gnome-x13s` | None. CI builds an experimental live ISO but does not publish it | Preview, unverified on hardware. CI rebuilds the image after each `bonito:gnome` promotion. Do not send to reviewers; see [X13S-SUPPORT.md](X13S-SUPPORT.md) |
 
 `download.tunaos.org` no longer has the old `bonito-x13s` and `dakota-x13s`
 ISOs. Do not send links to them.
 
-**Before sending any link**, re-check `https://tunaos.org/download` (or
-re-`curl -I` the URL) — these are `-latest.iso` convenience pointers, not
-pinned artifacts, and their freshness depends on which publish pipeline last
-touched them.
+There are no prebuilt ISOs. The builder makes each ISO from the current
+GHCR image, so a reviewer always gets the latest build. **Before sending a
+link**, build that ISO once yourself and boot it.
 
 ## Known gap: Gurnard has no downloadable ISO yet
 
@@ -92,7 +91,8 @@ Use as the email body / video-description seed:
   carries the X13s kernel arguments (`arm64.nopauth`, `clk_ignore_unused`,
   `pd_ignore_unused`) and the `sc8280xp-lenovo-thinkpad-x13s.dtb`
   devicetree, and CI checks that they are in the image. Nobody has booted
-  it on an X13s, and it has no live ISO. The image is not for laptops with
+  the image or its experimental live ISO on an X13s. CI builds that ISO but
+  does not publish it. The image is not for laptops with
   Snapdragon X Elite. Status and the untested list: [X13S-SUPPORT.md](X13S-SUPPORT.md).
 
 ## Download / checksum verification steps
@@ -102,13 +102,14 @@ identity — see [VERIFY-ARTIFACTS.md](./VERIFY-ARTIFACTS.md) for the full
 `cosign verify` / `cosign verify-attestation` walkthrough a technical
 reviewer can show on camera. For the live ISOs specifically:
 
+Build the ISO at [iso.tunaos.org](https://iso.tunaos.org) or with TunaOS Media
+Writer, then run the boot gate that CI uses:
+
 ```bash
-wget https://download.tunaos.org/live-isos/yellowfin-gnome-latest.iso
-./scripts/iso-e2e.sh yellowfin gnome ./yellowfin-gnome-latest.iso  # optional: run the same boot-gate CI uses
+./scripts/iso-e2e.sh ./tunaos-yellowfin-gnome-amd64.iso --published --output out
 ```
 
-Every published ISO is boot-verified in QEMU before it's uploaded — see
-[TESTING.md](./TESTING.md) for what that gate checks.
+[TESTING.md](./TESTING.md) describes what that gate checks.
 
 ## Sequencing
 

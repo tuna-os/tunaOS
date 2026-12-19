@@ -38,7 +38,8 @@ build_scripts/
 │
 ├── desktop/                   # desktop stage (per-DE Containerfile targets)
 │   ├── install-desktop.sh     #   manifest-driven installer (dnf/pacman/…)
-│   │                          #   reads manifests/desktops/<de>.yaml
+│   │                          #   reads manifests/desktops/<de>.yaml,
+│   │                          #   generated from tunaos.toml
 │   ├── configure-desktop-runtime.sh  # Ubuntu path: DM + contract wiring
 │   ├── niri.sh xfce.sh        #   the last Ubuntu per-DE installers; being
 │   │                          #   retired in favour of install-desktop.sh
@@ -60,8 +61,10 @@ build_scripts/
 │   ├── verify-desktop-experience.sh  # build: session/DM/launcher/unit
 │   │                          #   validation; --runtime: serial markers
 │   └── e2e-runtime-checks.sh  # snosi-derived installed-system TAP checks,
-│                              #   baked to /usr/libexec/tunaos/ and
-│                              #   harvested by scripts/iso-e2e.sh
+│                              #   baked to /usr/libexec/tunaos/ by
+│                              #   install-e2e-runtime-checks.sh. They run
+│                              #   only when the boot has tunaos.e2e, and
+│                              #   scripts/iso-e2e.sh harvests them.
 │
 ├── bootc/                     # Ubuntu/Debian bootcification (finalize, …)
 └── apply-custom.sh            # Containerfile.custom entry point
@@ -71,9 +74,11 @@ Conventions:
 
 - New base phase? Pick a free number that reflects its position; keep gaps
   so later insertions don't force renumbering.
-- New desktop? Write `manifests/desktops/<name>.yaml` — no script needed
-  (see `desktop/install-desktop.sh`). Ubuntu still needs a `desktop/<name>.sh`
-  until it migrates to the manifest path.
+- New desktop? Add a `[desktops.<name>]` profile to `tunaos.toml` — no
+  script needed. `python3 scripts/config.py generate` writes the gitignored
+  `manifests/desktops/<name>.yaml` that `desktop/install-desktop.sh` reads.
+  Ubuntu still needs a `desktop/<name>.sh` until it migrates to the manifest
+  path.
 - Scripts source the shared library via the absolute build-context path
   (`/run/context/build_scripts/lib.sh`), so scripts can move between
   subdirectories without breaking.

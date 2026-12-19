@@ -38,6 +38,8 @@ cfg = yaml.safe_load(open(os.path.join(root, '.github/build-config.yml')))
 # Mirrors build_scripts/lib.sh's detection, keyed off the base image.
 def pkg_mgr(base):
     b = (base or '').lower()
+    if 'wolfi' in b:
+        return 'apk', 'wolfi'
     if 'debian' in b:
         return 'apt', 'debian'
     if 'ubuntu' in b:
@@ -63,13 +65,15 @@ def desktop_of(flavor):
     return None if d == 'none' else d
 
 # install-desktop.sh's own selection: <de>-debian.yaml on Debian, <de>-arch.yaml
-# on pacman, else <de>.yaml.
+# on pacman, <de>-wolfi.yaml on apk, else <de>.yaml.
 def manifest_for(desktop, mgr, family):
     cands = []
     if family == 'debian':
         cands.append(f'{desktop}-debian.yaml')
     if mgr == 'pacman':
         cands.append(f'{desktop}-arch.yaml')
+    if mgr == 'apk':
+        cands.append(f'{desktop}-wolfi.yaml')
     cands.append(f'{desktop}.yaml')
     for c in cands:
         p = os.path.join(root, 'manifests/desktops', c)
@@ -174,10 +178,12 @@ pairs = [(v['id'], f['id']) for v in cfg['variants'] for f in (v.get('flavors') 
 assert ('marlin', 'niri') in pairs, 'marlin:niri missing — config shape changed'
 assert ('flounder', 'cosmic') not in pairs, 'flounder:cosmic is back'
 assert ('flounder-sid', 'cosmic') not in pairs, 'flounder-sid:cosmic is back'
-# The positive control for source_applies(): gurnard is Ubuntu and pantheon.yaml
-# carries a `condition: ubuntu` PPA, so the rule must ACCEPT it. Without this,
-# tightening the rule until everything fails would look like a pass.
-assert ('gurnard', 'pantheon') in pairs, 'gurnard:pantheon missing — lost the positive control'
+# The positive control for source_applies(): marlin is Arch and pantheon.yaml
+# has a pacman section with no family-conditioned PPA, so the rule must ACCEPT
+# it. Without this, tightening the rule until everything fails would look like
+# a pass.
+assert ('marlin', 'pantheon') in pairs, 'marlin:pantheon missing — lost the positive control'
+assert ('gurnard', 'pantheon') not in pairs, 'gurnard:pantheon is retired'
 print(len(pairs))
 EOF
   [ "$status" -eq 0 ]

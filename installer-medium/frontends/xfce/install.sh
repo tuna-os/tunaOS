@@ -17,6 +17,13 @@ fe_autostart() {
 	# shellcheck source=../live-session.sh disable=SC1091
 	. "${MEDIUM_FRONTENDS:-${HERE}/..}/live-session.sh"
 	ls_autostart "$1"
+	# The greetd session of the EL10 cells runs on the user bus (tunaOS#5269).
+	if [[ $1 == plan ]]; then
+		fe_say "  live session launcher /usr/lib/medium-live/xfce-wayland-session (user bus)"
+	else
+		ls_put 0755 /usr/lib/medium-live/xfce-wayland-session <"${HERE}/wayland-session"
+		sort -u -o "${ls_list}" "${ls_list}"
+	fi
 }
 
 fe_main "$@"

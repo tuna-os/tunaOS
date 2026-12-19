@@ -67,6 +67,15 @@ of the old ISO rejects that value; the medium end-to-end harness reads only `app
 try or install, installer, disk passphrase, recovery key, done. The finish
 step is `medium-install-post@.service`.
 
+GNOME Shell reads some settings before the autostart entry runs. The boot hook
+`40-gnome-live-settings` (`gnome/live-settings`) compiles
+`gnome/live-settings.keyfile` into the live user's dconf database before the
+display manager starts. The keyfile turns off the Welcome dialog, the idle
+blank and sleep. The hook then reads each value back with `gsettings` and fails
+when the session would not see it. For a live-only setting, do not use a
+gschema override or a dconf system database. The installer copies the medium,
+so the installed system gets them too (#5260).
+
 ## Native frontends: `kde`, `cosmic`, `niri`, `xfce`
 
 These four do not source `lib.sh`. Each `install.sh` sources its own copy of
@@ -100,7 +109,7 @@ only when it finds one display manager there. Any other case stops
 | `cosmic` | `greetd.service` or `cosmic-greeter.service` | the greetd config that the unit names in `ExecStart` (`--config`), else `/etc/greetd/config.toml`; the session command is `cosmic-session` |
 | `niri` | `greetd.service` or `cosmic-greeter.service` | the same file; the session command is `niri-session`. It also adds the installer line to the niri config |
 | `xfce` | `lightdm.service` | `/etc/lightdm/lightdm.conf.d/90-medium-live-autologin.conf` with the X11 session `xfce` or `xfce4` |
-| `xfce` | `greetd.service` | the greetd config; the command is `dbus-run-session startxfce4 --wayland COMPOSITOR` for the first of `xfwl4`, `labwc`, `wayfire` |
+| `xfce` | `greetd.service` | the greetd config; the command is `/usr/lib/medium-live/xfce-wayland-session COMPOSITOR` for the first of `xfwl4`, `labwc`, `wayfire`. The launcher runs the XFCE xinitrc on the user bus. A private bus from `dbus-run-session` cannot start `org.a11y.Bus` under SELinux on EL10 (tunaOS#5269) |
 | `kde` | no hook | `medium-live-setup` writes `/etc/sddm.conf.d/medium-live.conf` |
 
 The hook replaces the whole greetd file. The image's file can already hold a

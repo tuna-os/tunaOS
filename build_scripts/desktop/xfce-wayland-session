@@ -1,0 +1,75 @@
+#!/usr/bin/sh
+# The XFCE Wayland session of an installed system, on the user bus
+# (tunaOS#5281).
+#
+# Usage: xfce-wayland-session COMPOSITOR [ARGS...]
+# xfce-greeter.sh writes `xfce-wayland-session xfwl4` as the Exec= line of the
+# XFCE wayland-sessions entry, and greetd-gtkgreet.sh copies that line into
+# /etc/greetd/environments. gtkgreet runs it after a login.
+#
+# `startxfce4 --wayland COMPOSITOR` (xfce4-session 4.21.0-1.el10) always starts
+# the compositor as `dbus-run-session -- COMPOSITOR`, even when
+# DBUS_SESSION_BUS_ADDRESS names the user bus. The desktop then runs on a
+# private dbus-daemon in unconfined_dbusd_t. Measured on an installed
+# yellowfin:xfce (image-installer run 46795115142): xfce4-panel had
+# DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-..., not /run/user/UID/bus.
+# Apps do not share the user bus, and the private bus cannot start the
+# accessibility bus under SELinux: the policy changes its exec of
+# at-spi-bus-launcher (gnome_atspi_exec_t) to gnome_atspi_t, which
+# unconfined_r may not hold, so execve fails with EACCES and the kernel logs
+# SELINUX_ERR (tunaOS#5269). Orca then has no AT-SPI bus.
+#
+# This script sets what startxfce4 --wayland sets and runs the XFCE xinitrc on
+# the user bus, as the live medium does (installer-medium xfce
+# wayland-session). The xinitrc execs the compositor, and xfwl4 sees
+# DBUS_SESSION_BUS_ADDRESS and starts no dbus-daemon of its own. dbus-broker
+# then starts org.a11y.Bus through at-spi-dbus-bus.service, as on GNOME and
+# KDE.
+#
+# TUNAOS_XFCE_ROOT prefixes the xinitrc and startxfce4 paths. Only the tests
+# set it.
+set -eu
+root="${TUNAOS_XFCE_ROOT:-}"
+
+[ "$#" -gt 0 ] || {
+	echo "xfce-wayland-session: usage: xfce-wayland-session COMPOSITOR [ARGS...]" >&2
+	exit 2
+}
+
+XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+bus="${XDG_RUNTIME_DIR}/bus"
+# pam_systemd starts the user manager before greetd runs the session, and
+# dbus.socket is in its sockets.target. A login without a user bus still gets
+# a desktop: fall back to startxfce4, which brings its own private bus.
+if [ ! -S "${bus}" ]; then
+	echo "xfce-wayland-session: no user bus at ${bus}; starting startxfce4 --wayland on a private bus" >&2
+	exec "${root}/usr/bin/startxfce4" --wayland "$@"
+fi
+
+# The xinitrc that startxfce4 picks: the user's, else the system one.
+config_home="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+xinitrc="${root}/etc/xdg/xfce4/xinitrc"
+if [ -n "${HOME:-}" ] && [ -f "${config_home}/xfce4/xinitrc" ]; then
+	xinitrc="${config_home}/xfce4/xinitrc"
+fi
+[ -r "${xinitrc}" ] || {
+	echo "xfce-wayland-session: no ${xinitrc}" >&2
+	exit 1
+}
+
+DBUS_SESSION_BUS_ADDRESS="unix:path=${bus}"
+XFCE4_SESSION_COMPOSITOR="$*"
+XDG_SESSION_TYPE=wayland
+GDK_BACKEND="${GDK_BACKEND:-wayland,x11}"
+QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
+CLUTTER_BACKEND="${CLUTTER_BACKEND:-gdk}"
+SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-wayland}"
+MOZ_ENABLE_WAYLAND=1
+XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+XDG_CONFIG_DIRS="${XDG_CONFIG_DIRS:-/etc/xdg}"
+export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XFCE4_SESSION_COMPOSITOR \
+	XDG_SESSION_TYPE GDK_BACKEND QT_QPA_PLATFORM CLUTTER_BACKEND \
+	SDL_VIDEODRIVER MOZ_ENABLE_WAYLAND XDG_DATA_DIRS XDG_CONFIG_DIRS
+
+echo "xfce-wayland-session: ${XFCE4_SESSION_COMPOSITOR} on the user bus ${bus}"
+exec /usr/bin/sh "${xinitrc}"

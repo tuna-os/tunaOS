@@ -39,7 +39,7 @@ ExecStart=/bin/sh -c 'sleep 2 && echo "TUNAOS_LIVE_READY uptime=$(awk "{print \\
 # lease was obtained.
 #
 # These lines live HERE rather than in e2e-runtime-checks.sh, where they
-# started. That script runs from tunaos-desktop-contract.service on
+# started. That script runs from tunaos-e2e-runtime-checks.service on
 # graphical.target, so on grouper:xfce — a cell that fails exactly this way —
 # it never ran and the serial recorded nothing at all. This unit is
 # WantedBy=multi-user.target and fired even there, which is the property the

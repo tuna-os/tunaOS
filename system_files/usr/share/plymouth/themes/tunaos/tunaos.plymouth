@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS
-Description=TunaOS boot animation
+Name=@TUNAOS_PROJECT_NAME@
+Description=@TUNAOS_PROJECT_NAME@ boot animation
 ModuleName=script
 
 [script]

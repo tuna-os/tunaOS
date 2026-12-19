@@ -35,6 +35,16 @@ RUN for f in /etc/sudoers /usr/etc/sudoers; do \
     visudo -cf /etc/sudoers.d/10-tunaos-wheel && \
     visudo -c
 
+# No machine-id in the published image (tunaOS#5258). The desktop stages and
+# Containerfile.overlay install packages after 99-cleanup.sh, and a systemd or
+# dbus scriptlet commits an id again: skipjack:gnome rev 97bb797 shipped
+# e524ac88... and fishermand refused the medium in run 46703632252. This layer
+# runs after every package install of every variant. The check keeps the
+# base's empty or `uninitialized` value; scripts/verify-image-machine-id.sh
+# reads the result from the finished image.
+RUN --mount=type=bind,source=build_scripts/checks/pristine-machine-id.sh,target=/run/tunaos-pristine-machine-id.sh \
+    bash /run/tunaos-pristine-machine-id.sh
+
 # Retain build provenance in the final non-empty layer. A LABEL-only stage
 # produces an empty tar that bootc cannot import (tuna-os/tunaOS#3378).
 RUN mkdir -p /usr/share/tunaos && \

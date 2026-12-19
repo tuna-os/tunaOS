@@ -162,7 +162,7 @@ PARENT_FLAVOR="gnome"
 
 ## The Manifest Installer
 
-DE packages are installed by `build_scripts/desktop/install-desktop.sh`, which reads `manifests/desktops/<de>.yaml`:
+DE packages are installed by `build_scripts/desktop/install-desktop.sh`, which reads `manifests/desktops/<de>.yaml`. `python3 scripts/config.py generate` writes that file from the `[desktops.<de>]` table in `tunaos.toml`, and git ignores it. Edit `tunaos.toml`, not the YAML. This is an example of a generated file:
 
 ```yaml
 # manifests/desktops/kde.yaml
@@ -237,14 +237,14 @@ A hardware-profile flavor (for example `bonito:gnome-x13s`) targets a board that
 
 The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `hardware-profile` input is not empty. `build-variant.yml` passes the flavor's `hardware` value in that input. The job uses a runner of the image's architecture and checks the `-candidate` image:
 
-- `scripts/verify-hardware-overlay.sh` checks the labels and the parent that they name. It reads the inventory that the build wrote and fails on a `MISSING` line. It compares the `kargs.d` file with the profile. It checks that the `devicetree` file is the profile DTB and that the kernel-install hook is present. It checks that the initramfs has the profile drivers and dracut modules and does not have the omitted drivers. It checks that the `rpm -qa` names are the parent's names plus the profile packages.
+- `scripts/verify-hardware-overlay.sh` checks the labels and the parent that they name. It reads the inventory that the build wrote and fails on a `MISSING` line. It compares the `kargs.d` file with the profile. It checks that the `devicetree` file is the profile DTB and that the kernel-install hook is present. It checks that the initramfs has the profile drivers and dracut modules and does not have the omitted drivers. It checks that the profile packages are installed. Each package that the image adds to the parent is a profile package, or a profile package needs it. A chain of added packages can link the two. A weak dependency (Recommends) counts as a need. No package of the parent can be missing.
 - `scripts/hardware-overlay-install-smoke.sh` runs `bootc install to-disk` to a loop device. The BLS entry must have each profile karg and a `devicetree` line whose file is the profile DTB. Then the script removes the `devicetree` line and boots the disk on a generic QEMU machine (`virt` on aarch64). It waits for a login prompt on the serial console. The board DTB does not describe that machine. This boot checks GRUB, the kernel, the initramfs, ostree and the kargs, not the board.
 
 The gate does not show that the board works. Hardware results go in [X13S-SUPPORT.md](X13S-SUPPORT.md).
 
 ### PR canary cells (TUNA-2)
 
-`tuna-pr-images.yml` builds four canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic and flounder:xfce, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for cosmic. The check is not required.
+`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required.
 
 `tuna-pr-images.yml` skips a draft pull request. It starts when you mark the draft ready. The selector (`.github/scripts/tuna-pr-build-inputs.sh`) also selects no cell when no pull-request build reads the changed file:
 
@@ -256,6 +256,29 @@ The gate does not show that the board works. Hardware results go in [X13S-SUPPOR
 Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` still selects the full matrix. `tests/test_pr_canary_cells.py` fails when a build entry point names a listed script. The detector jobs of `test.yml`, `lint.yml` and `tuna-pr-images.yml` run on `ubuntu-slim`. The `generate_matrix` job of `build-variant.yml` also runs there. These jobs do not wait in the standard runner queue.
 
 `just test-canary-cells` runs the same contract on the published images after a merge.
+
+### Self-hosted runner experiment
+
+`build-flavor.yml` takes an optional `runner` dispatch input. It threads
+through `build-variant.yml` to the image stages of
+`reusable-build-image.yml`. Empty keeps GitHub-hosted runners. A label such
+as `tuna-ci-bihar` sends amd64 image builds to that self-hosted scale set.
+
+Pull request events never use it. Artifact, manifest, and signature jobs
+stay hosted. The self-hosted image must contain podman and buildah. The
+build fails early with that message if it does not.
+
+Cache on self-hosted is local first. Persistent podman storage and a local
+apt cache on the host carry layers and packages between jobs. The Actions
+cache is not the primary cache there. It has a 10 GB limit per repo and it
+moves data over the network, which matters on a sporadic link such as
+bihar.
+
+Therefore, the apt-cache steps for hosted runners do not run on
+self-hosted runners. The buildah layer cache in GHCR stays as the shared
+cache. A local registry cache on bihar is the follow-up. See
+[local-cache-bihar.md](https://github.com/tuna-os/ci/blob/main/docs/local-cache-bihar.md)
+in tuna-os/ci.
 
 ---
 

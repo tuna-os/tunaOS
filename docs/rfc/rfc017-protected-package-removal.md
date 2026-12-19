@@ -23,8 +23,8 @@ does not enable a removal, and it does not repeat the specification.
 
 | Path | Where removals stop | Pinned by |
 |---|---|---|
-| Primary TOML (`[defaults.packages]`, `variants.<v>.packages`) | `scripts/lib/tunaos_config.py`: "package removals are not supported" | `tests/test_image_packages.py::test_removals_are_rejected_with_the_reason` |
-| Legacy fork-config migration | `scripts/lib/legacy_fork_config.py`: "package removals are not supported in tunaos.toml" | `tests/test_legacy_fork_migration.py::test_unconvertible_legacy_input_fails_loudly_and_changes_nothing` (the `removal` and `variant removal` cases) |
+| Primary TOML (`[defaults.packages]`, `variants.<v>.packages`) | `scripts/lib/tunaos_config.py`: "package removals are not supported" | `tests/test_image_packages.py`, `test_removals_are_rejected_with_the_reason` |
+| Legacy fork-config migration | `scripts/lib/legacy_fork_config.py`: "package removals are not supported in tunaos.toml" | `tests/test_legacy_fork_migration.py`, `test_unconvertible_legacy_input_fails_loudly_and_changes_nothing` (the `removal` and `variant removal` cases) |
 
 This RFC keeps both rejections and their tests. The preview fork-config
 interface (#3915) no longer exists, so its two rejections went with it.
@@ -38,6 +38,7 @@ interface (#3915) no longer exists, so its two rejections went with it.
 | zypper | `zypper --non-interactive rm "$@"` | Also removes packages that need the target |
 | dnf | `dnf_retry remove -y "$@"` | Can remove dependencies that nothing else needs |
 | apt | `apt-get purge -y "$@"` | Also removes packages that need the target |
+| apk | `apk del "$@"` | Also removes dependencies that nothing else needs |
 
 A fork removal never goes through `pkg_remove`. Stock framework removals in
 `build_scripts/` are not fork removals. This RFC does not change them.

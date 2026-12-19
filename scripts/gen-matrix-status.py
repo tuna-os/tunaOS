@@ -148,6 +148,40 @@ def step_branding(job: dict) -> dict | None:
     return None
 
 
+# The build's own Desktop contract job (reusable-build-image.yml
+# verify_desktop) runs the sweep's desktop and wishlist checks, and the parity
+# audit's measure, on the -candidate that Promote then publishes. Its step
+# conclusions are the verdicts, its `tested-digest:` step names the image, and
+# its `parity: <ok|broken|suspect> delta=<n>` step records parity.
+_CONTRACT_STEPS = {
+    "desktop": "Verify desktop experience",
+    "no_silent_omissions": "Verify package wishlist",
+}
+_PARITY_STEP = re.compile(r"parity: (?P<verdict>ok|broken|suspect) delta=-?[0-9]+")
+
+
+def step_contract(job: dict) -> dict | None:
+    """{"digest", axis: "success"|"failure", ...} from a Desktop contract job.
+
+    None without a tested digest: unbound evidence never replaces a sweep
+    result. An axis whose step did not reach a verdict is left out.
+    """
+    digest = step_digest(job, "tested-digest")
+    if not digest:
+        return None
+    record: dict = {"digest": digest}
+    steps = job.get("steps") or []
+    for axis, name in _CONTRACT_STEPS.items():
+        for step in steps:
+            if step.get("name") == name and step.get("conclusion") in ("success", "failure"):
+                record[axis] = step["conclusion"]
+    for step in steps:
+        match = _PARITY_STEP.fullmatch(step.get("name") or "")
+        if match and step.get("conclusion") == "success":
+            record["parity"] = "success" if match["verdict"] == "ok" else "failure"
+    return record
+
+
 def artifact_digests(cells: list[dict]) -> dict[str, dict[str, str]]:
     """cell -> {arch: digest} from baseline rows that carry tested_digest."""
     out: dict[str, dict[str, str]] = {}
@@ -311,6 +345,49 @@ def _newest_main_run(workflow: str) -> str | None:
         out = gh_json_required(*args)
     runs = (out or {}).get("workflow_runs") or []
     return str(runs[0]["id"]) if runs else None
+
+
+# How far back build_stage_results() reads a variant's build runs. Ten runs
+# was a nightly variant's ten nights, but a weekly flavor (hwe, nvidia,
+# cachyos: variants.<v>.weekly_flavors) is built by one run a week, and
+# Promote of a nightly dispatches the hardware overlays, so bonito logs about
+# four runs a day. On 2026-12-06 bonito's Tuesday build (run 46746003010,
+# base-nvidia and base-hwe promoted) was the 15th run back, and nine bonito
+# weekly cells read "builds: untested" for a week they had built. The walk
+# stops as soon as every cell has a verdict, so a wider list costs only the
+# cells no newer run built; runs older than the weekly window are not read at
+# all, since the freshness SLA would score their evidence stale anyway.
+BUILD_RUN_LIMIT = 60
+BUILD_WINDOW_DAYS = matrix_evaluator.WEEKLY_SLA_DAYS + 1
+
+
+def _parse_run_time(created_at: str | None) -> datetime.datetime | None:
+    if not created_at:
+        return None
+    try:
+        started = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=datetime.timezone.utc)
+    return started
+
+
+def within_build_window(runs: list[dict]) -> list[dict]:
+    """The runs started at most BUILD_WINDOW_DAYS before the newest one.
+
+    Measured from the newest run, not the clock, so a refresh reads the same
+    runs whenever it happens to fire. An undated run is kept: the walk, not
+    this filter, decides what it holds.
+    """
+    times = [t for t in (_parse_run_time(r.get("createdAt")) for r in runs) if t]
+    if not times:
+        return list(runs)
+    floor = max(times) - datetime.timedelta(days=BUILD_WINDOW_DAYS)
+    return [
+        r for r in runs
+        if (t := _parse_run_time(r.get("createdAt"))) is None or t >= floor
+    ]
 
 
 def main_runs(workflow: str, limit: int = 10) -> list[dict]:
@@ -881,9 +958,10 @@ def build_stage_results() -> dict[str, dict]:
     for variant in sorted(configured):
         # Required, not `or []`: a failed list is not "no runs" (see
         # gh_json_required). A variant with genuinely no runs returns [].
-        runs = main_runs(f"build-{variant}.yml")
+        runs = main_runs(f"build-{variant}.yml", limit=BUILD_RUN_LIMIT)
         conclusive = [
-            r for r in runs if r.get("conclusion") in ("success", "failure")
+            r for r in within_build_window(runs)
+            if r.get("conclusion") in ("success", "failure")
         ]
         if not conclusive:
             out[variant] = {"jobs": {}, "date": "", "run_id": "", "cell_run": {}, "not_run": {}}
@@ -898,6 +976,9 @@ def build_stage_results() -> dict[str, dict]:
         # flavor -> step_branding() record of the scoring run's Gate, so the
         # branding verdict describes the image the boots verdict describes.
         branding: dict[str, dict] = {}
+        # flavor -> step_contract() record of the scoring run's Desktop
+        # contract job, plus that run's date and id.
+        contract: dict[str, dict] = {}
         unreadable: list[dict] = []
         for run in conclusive:
             if flavors <= set(cell_run):
@@ -930,12 +1011,18 @@ def build_stage_results() -> dict[str, dict]:
             per_run: dict[tuple[str, str], str] = {}
             per_run_digest: dict[tuple[str, str], dict[str, str]] = {}
             per_run_branding: dict[str, dict] = {}
+            per_run_contract: dict[str, dict] = {}
             for job in listed:
                 m = re.search(
-                    r" / (?P<flavor>[^/]+) / (?P<stage>Promote|Gate)$",
+                    r" / (?P<flavor>[^/]+) / (?P<stage>Promote|Gate|Desktop contract)$",
                     job.get("name", ""),
                 )
                 if not m:
+                    continue
+                if m["stage"] == "Desktop contract":
+                    record = step_contract(job)
+                    if record:
+                        per_run_contract[m["flavor"]] = record
                     continue
                 key = (m["flavor"], m["stage"])
                 conclusion = job.get("conclusion") or ""
@@ -978,6 +1065,14 @@ def build_stage_results() -> dict[str, dict]:
                     gate_tested[flavor] = per_run_digest[(flavor, "Gate")]
                 if flavor in per_run_branding:
                     branding[flavor] = per_run_branding[flavor]
+                # The scoring run's Desktop contract, so its verdicts describe
+                # the image this run promoted.
+                if flavor in per_run_contract:
+                    contract[flavor] = {
+                        **per_run_contract[flavor],
+                        "date": run["createdAt"][:10],
+                        "run_id": str(run["databaseId"]),
+                    }
                 # Only a successful Promote moved the bare tags; its marker
                 # is the cell's current digest (tunaOS#3381 decision).
                 if promote == "success" and (flavor, "Promote") in per_run_digest:
@@ -1022,8 +1117,62 @@ def build_stage_results() -> dict[str, dict]:
             "tested": gate_tested,
             "promoted": promoted,
             "branding": branding,
+            "contract": contract,
         }
     return out
+
+
+def bind_build_contract(
+    stage: dict, contract: dict, omissions: dict, parity: dict, tested: dict,
+) -> list[str]:
+    """Score desktop, no_silent_omissions and parity from the build's own
+    Desktop contract job where the daily sweeps read an older image.
+
+    The sweeps read the bare tags once a day. A nightly build that promotes
+    after them leaves every one of those three verdicts bound to the previous
+    image, so digest binding withdraws them and the cell reads untested the
+    whole day, though the same checks passed on the promoted image before
+    Promote ran (2026-12-06: 11 bonito, marlin, sailfin and skipjack desktop
+    cells untested on exactly that). Here the build's verdict replaces the
+    sweep's only when the build tested the cell's promoted digest and the
+    sweep did not, so a sweep verdict on the current image, pass or fail,
+    always stands. contract, omissions and parity are success/failure
+    results, as composite_section() takes them; they and tested are updated
+    in place. Returns the cell axes moved, for the log.
+    """
+    axes = (
+        ("desktop", contract),
+        ("no_silent_omissions", omissions),
+        ("parity", parity),
+    )
+    # One dict per axis: the caller may hand the same baseline map to two
+    # axes (desktop and no_silent_omissions share the sweep's all.json), and
+    # binding one must not bind the other.
+    for axis, _ in axes:
+        tested[axis] = dict(tested.get(axis) or {})
+    moved: list[str] = []
+    for variant, view in sorted(stage.items()):
+        promoted_by_flavor = view.get("promoted") or {}
+        for flavor, record in sorted((view.get("contract") or {}).items()):
+            promoted = promoted_by_flavor.get(flavor)
+            cell = f"{variant}:{flavor}"
+            if not promoted or matrix_evaluator.digest_binding(
+                record.get("digest"), promoted, True
+            )[0] != matrix_evaluator.DIGEST_MATCH:
+                continue
+            for axis, results in axes:
+                verdict = record.get(axis)
+                if verdict not in ("success", "failure"):
+                    continue
+                bound = tested.setdefault(axis, {})
+                if matrix_evaluator.digest_binding(
+                    bound.get(cell), promoted, True
+                )[0] == matrix_evaluator.DIGEST_MATCH:
+                    continue
+                results[cell] = (verdict, record["date"], record["run_id"])
+                bound[cell] = record["digest"]
+                moved.append(f"{cell} {axis}")
+    return moved
 
 
 # Kept under its old name: the collectors and tests call it here.
@@ -1702,10 +1851,23 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
             "parity": artifact_digests(_PARITY_CACHE[0] if _PARITY_CACHE else []),
         }
     stage = build_stage_results() if inputs is None else inputs["stage"]
+    # The composite reads the build's own Desktop contract verdicts where the
+    # sweeps read an older image; the per-axis sections below still show the
+    # sweeps alone, which is what they describe.
+    composite_contract = dict(contract)
+    composite_omissions = dict(omissions)
+    composite_parity = dict(parity)
+    if inputs is None:
+        for moved in bind_build_contract(
+            stage, composite_contract, composite_omissions, composite_parity, tested,
+        ):
+            print(f"note: {moved} scored from its build's Desktop contract job",
+                  file=sys.stderr)
     composite_lines, _, _, provenance = composite_section(
         load_green_criteria(),
         stage,
-        contract, luks, smoke, lifecycle, omissions, parity, install_matrix=lmatrix,
+        composite_contract, luks, smoke, lifecycle, composite_omissions,
+        composite_parity, install_matrix=lmatrix,
         today=None if inputs is None else inputs["evaluation_date"],
         tested=tested,
         digest_unknown_downgrades_from=load_digest_cutover(),

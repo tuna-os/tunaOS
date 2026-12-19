@@ -32,12 +32,13 @@ def test_every_variant_has_an_explicit_tuna_rollout_record():
 def test_tuna_cells_are_amd64_images_without_iso_expansion():
     config = rollout()
     admitted = [v for v in config["variants"] if config["tuna_rollout"][v["id"]]["status"] == "admitted"]
-    assert {v["id"] for v in admitted} == {"marlin", "yellowfin", "albacore", "skipjack", "wahoo", "bonito", "bonito-rawhide", "hummingbird", "grouper", "stingray", "gurnard", "flounder", "flounder-sid", "sailfin", "guppy"}
+    assert {v["id"] for v in admitted} == {"marlin", "yellowfin", "albacore", "skipjack", "wahoo", "bonito", "bonito-rawhide", "hummingbird", "grouper", "stingray", "flounder", "flounder-sid", "sailfin", "guppy", "wolffish"}
     for variant in admitted:
         flavor = next(f for f in variant["flavors"] if f["id"] == "tuna")
         assert flavor["stage"] == 2
+        # sailfin:tuna is amd64 too: the aarch64 index lacks beta.3 (tunaOS#5813).
         assert flavor["platforms"] == ["linux/amd64"]
-        assert flavor.get("promotion_hold", False) == (variant["id"] == "guppy")
+        assert not flavor.get("promotion_hold", False)
         assert not flavor["build_iso"]
         assert not flavor["build_qcow2"]
         assert flavor["luks_e2e"] is False
@@ -242,7 +243,14 @@ def test_hummingbird_cell_installs_the_build_chain_beta_beside_utah_packages():
     assert "target=/run/utah-packages" in hummingbird and "install-desktop.sh tuna" in hummingbird
     assert "from=utah-packages" not in tuna, "the other tuna builds must not pull utah-packages"
     build = (ROOT / "scripts/build-image-inner.sh").read_text()
-    assert 'BUILD_TARGET="tuna-hummingbird"' in build and '--target="${BUILD_TARGET}"' in build
+    assert '--target="${BUILD_TARGET}"' in build
+    routing = build[build.index('BUILD_TARGET="${DESKTOP_FLAVOR}"'):]
+    routing = routing[:routing.index("\nfi\n") + 4]
+    for variant, target in (("hummingbird", "tuna-hummingbird"), ("bonito", "tuna")):
+        chosen = subprocess.run(["bash", "-c", routing + 'printf %s "$BUILD_TARGET"'],
+                                env={"VARIANT": variant, "DESKTOP_FLAVOR": "tuna", "PATH": "/usr/bin:/bin"},
+                                capture_output=True, text=True, check=True).stdout
+        assert chosen == target, (variant, chosen)
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
     assert '"${IS_HUMMINGBIRD:-false}" == "true" && "${_TD_DESKTOP}" != "tuna"' in installer, \
         "Tuna on Hummingbird must take the strict dnf transaction, not --skip-unavailable"
@@ -280,14 +288,11 @@ def test_apt_cells_install_the_pinned_beta_from_the_signed_tideforge_index_for_t
         assert "install-desktop.sh tuna" in stage, name
 
 
-def test_gurnard_installs_beta3_from_the_noble_index_without_ptyxis():
+def test_a_noble_base_installs_beta3_from_the_noble_index_without_ptyxis():
     """Noble (24.04) has its own apt section, as Rawhide has its own fedora
-    one: its archive lacks ptyxis, and its Tideforge index is its own."""
-    config = yaml.safe_load((ROOT / ".github/build-config.yml").read_text())
-    assert config["tuna_rollout"]["gurnard"] == {
-        "status": "admitted", "package_target": "noble",
-        "portals": "blocked on tuna-desktop session-start fix",
-    }
+    one: its archive lacks ptyxis, and its Tideforge index is its own. gurnard,
+    the noble variant, retired on 2026-12-04 (tunaOS#4731); the section stays
+    for its frozen tags' rebuild path and any later noble base."""
     manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
     noble, apt = manifest["packages"]["noble"], manifest["packages"]["apt"]
     assert noble["display_manager"] == "gdm"
@@ -320,7 +325,7 @@ def test_gurnard_installs_beta3_from_the_noble_index_without_ptyxis():
 
 def test_each_apt_base_selects_exactly_its_own_tideforge_index_and_section():
     """Every repository is named `tideforge`, so a base matching two
-    conditions would have its first source replaced by the second. gurnard
+    conditions would have its first source replaced by the second. A noble base
     (`ubuntu:noble`) takes ubuntu-noble and stingray (`ubuntu:rolling`) takes
     ubuntu-rolling; neither ever takes resolute's index."""
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
@@ -333,7 +338,7 @@ def test_each_apt_base_selects_exactly_its_own_tideforge_index_and_section():
     bases = {
         "grouper": ("true", "false", "docker.io/library/ubuntu:resolute@sha256:" + "0" * 64, ["ubuntu", "section=apt"]),
         "stingray": ("true", "false", "docker.io/library/ubuntu:rolling@sha256:" + "0" * 64, ["ubuntu-rolling", "section=apt"]),
-        "gurnard": ("true", "false", "docker.io/library/ubuntu:noble@sha256:" + "0" * 64, ["ubuntu-noble", "section=noble"]),
+        "ubuntu-noble": ("true", "false", "docker.io/library/ubuntu:noble@sha256:" + "0" * 64, ["ubuntu-noble", "section=noble"]),
         "flounder": ("false", "true", "docker.io/library/debian:trixie@sha256:" + "0" * 64, ["debian-trixie", "section=apt"]),
         "flounder-sid": ("false", "true", "docker.io/library/debian:sid@sha256:" + "0" * 64, ["debian-sid", "section=apt"]),
     }
@@ -344,10 +349,6 @@ def test_each_apt_base_selects_exactly_its_own_tideforge_index_and_section():
             capture_output=True, text=True, check=True,
         ).stdout.split()
         assert matched == expected, variant
-    # gurnard's base is the noble reference the selector keys on.
-    config = yaml.safe_load((ROOT / ".github/build-config.yml").read_text())
-    gurnard = next(v for v in config["variants"] if v["id"] == "gurnard")
-    assert gurnard["base_image"].startswith("docker.io/library/ubuntu:noble@sha256:")
     assert '.packages.${_TD_APT}.packages // [] | .[]' in installer
 
 
@@ -362,7 +363,7 @@ def test_zypper_cell_installs_the_pinned_beta_from_the_signed_factory_index():
         assert package in section["packages"], package
     assert {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}.isdisjoint(section["packages"])
     (repo,) = section["repos"]
-    assert repo["baseurl"] == "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
+    assert repo["baseurl"] == "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
     # No priority: Tumbleweed's newer GDM must win over the factory's.
     assert "priority" not in repo
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()

@@ -7,7 +7,7 @@ runs:
     - name: Install just
       run: |
         set -euo pipefail
-        # Same pin and checksums as the build job in reusable-build-image.yml.
+        # The one copy of the just pin; reusable-build-image.yml uses this action.
         # Hashes were verified against just's own published SHA256SUMS.
         JUST_VERSION="1.55.1"
         if command -v just &> /dev/null && [ "$(just --version | awk '{print $NF}')" = "${JUST_VERSION}" ]; then

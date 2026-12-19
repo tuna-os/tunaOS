@@ -22,7 +22,7 @@
     "community": {
       "image": "/run/host/usr/share/bootc-installer/images/tunaos-install.png",
       "title": "Need Help?",
-      "description": "Find resources, documentation, and the issue tracker at repo.tunaos.org."
+      "description": "Find resources, documentation, and the issue tracker at @TUNAOS_HOME_URL@."
     },
     "completed": {
       "image": "/run/host/usr/share/bootc-installer/images/tunaos-install.png",

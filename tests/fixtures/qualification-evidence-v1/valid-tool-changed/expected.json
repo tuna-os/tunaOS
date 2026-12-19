@@ -1,0 +1,80 @@
+{
+  "assertions": {
+    "boot": "not-run",
+    "build": "passed",
+    "install": "not-run",
+    "login": "not-run",
+    "target-reboot": "not-run"
+  },
+  "changedHarnessInputs": [],
+  "changedTools": [
+    "qemu"
+  ],
+  "configReceipt": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "currentTools": {
+    "podman": {
+      "assertions": [
+        "build",
+        "install"
+      ],
+      "version": "5.6.1"
+    },
+    "qemu": {
+      "assertions": [
+        "boot",
+        "login",
+        "install",
+        "target-reboot"
+      ],
+      "version": "10.2.0"
+    }
+  },
+  "image": {
+    "configDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "invalidatedAssertions": [
+    "boot",
+    "install",
+    "login",
+    "target-reboot"
+  ],
+  "platform": {
+    "architecture": "amd64",
+    "os": "linux",
+    "variant": null
+  },
+  "producer": {
+    "artifactId": 456,
+    "artifactName": "fork-image-yellowfin",
+    "artifactSha256": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+    "artifactUrl": "https://github.com/tuna-os/tunaOS/actions/runs/123/artifacts/456",
+    "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "repository": "tuna-os/tunaOS",
+    "runAttempt": 2,
+    "runId": 123,
+    "runUrl": "https://github.com/tuna-os/tunaOS/actions/runs/123",
+    "workflowPath": ".github/workflows/fork-image-qualification.yml"
+  },
+  "producerTools": {
+    "podman": {
+      "assertions": [
+        "build",
+        "install"
+      ],
+      "version": "5.6.1"
+    },
+    "qemu": {
+      "assertions": [
+        "boot",
+        "login",
+        "install",
+        "target-reboot"
+      ],
+      "version": "10.1.0"
+    }
+  },
+  "reusable": true,
+  "schemaVersion": 1,
+  "sourceReceipt": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+}

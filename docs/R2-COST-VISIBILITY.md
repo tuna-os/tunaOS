@@ -7,6 +7,12 @@ does not contain bucket names, endpoints, access keys, or guessed prices.
 
 Issue: [#1618](https://github.com/tuna-os/tunaos/issues/1618)
 
+Since 2026-12-11 no workflow step here uses the R2 secrets or rclone:
+`prune-r2.yml` is gone. Its last run emptied the ISO and screenshot objects.
+Image builds still read the package repositories at `repo.tunaos.org`,
+which the tunaos-packages Worker serves from R2, so keep those paths until they
+move. The rest of this page is history.
+
 ## Monthly visibility check
 
 An organization owner with Cloudflare billing access should record these values
@@ -40,33 +46,32 @@ syncs can be operation-heavy while ISOs and screenshots are storage-heavy.
 
 | Prefix | Writers in this repository | Intended retention | Owner/action |
 | --- | --- | --- | --- |
-| `live-isos/` | `reusable-build-artifacts.yml`, `publish-iso-groups.yml`, and the variant workflows on their nightly schedule | 14 days for dated objects; `*-latest` objects are live pointers | `prune-r2.yml`; verify the scheduled job is succeeding |
-| `screenshots/` | `weekly-desktop-screenshots.yml`, `weekly-qcow2-screenshots.yml`, and installer screenshot jobs | 60 days for dated evidence; `*-latest` objects are live pointers | `prune-r2.yml`; review growth monthly |
+| `live-isos/` | None. No job uploads R2 ISOs since #5544; the old objects stay for retention | 14 days for dated objects; `*-latest` objects are live pointers | `prune-r2.yml`; verify the scheduled job is succeeding |
+| `screenshots/` | None. The screenshot workflows publish only to the `screenshots` GitHub Release (docs/SCREENSHOT-RELEASE.md). | Frozen: no workflow updates these objects; dated copies expire after 60 days | `prune-r2.yml` |
+
+Nothing writes `live-isos/` now. The old objects remain until the retention job
+removes the dated ones. `docs/r2-exit.md` records why the project stopped the ISO uploads to R2.
 
 The names above are logical prefixes. The configured bucket comes from the
 `R2_BUCKET` secret and must be resolved only in the Cloudflare/GitHub settings
 that authorized maintainers can access.
 
-The R2 retention workflow is deliberately independent of ISO publishing. A
-failed or manually skipped build must not also skip housekeeping. Its dry-run
-mode should be used after changing a prefix or age threshold; inspect the
-listed deletion set before enabling a destructive run.
+The R2 retention workflow is deliberately independent of ISO uploads. A
+failed or manually skipped build must not also skip the cleanup. Use its
+dry-run mode after you change a prefix or age threshold. Inspect the listed
+deletion set before you start a destructive run.
 
 ### What a variant build writes
 
-Each published ISO cell writes its ISO to `live-isos/` twice: a dated object,
-then the `*-latest` pointer. At roughly 6 GB an ISO that is about 12 GB per
-cell, and a full matrix for one variant covers about 27 ISO cells. Both copies are
-Class A operations, and the dated half stays until `prune-r2.yml` reaches it.
+Nothing in R2. No workflow uploads a live ISO to `live-isos/` any more.
+Users get media from GHCR, through the browser builder or Escape Hatch.
+A variant build still builds each ISO, boots it and signs its checksum.
+It keeps the signed checksum and the e2e evidence as workflow artifacts.
 
-No schedule pays that. A variant build uploads nothing unless a caller sets
-`publish-isos`. Users build ISOs on demand from GHCR images. Before that, `upload-r2` took its
-default of true and every test build published a full set. The boot gate runs
-before the upload, so a dispatch still builds the ISO, boots it and keeps the
-workflow artifact and the e2e evidence.
-
-To publish once, on purpose, use `publish-isos.yml`, which has its own
-`skip_upload` input.
+The old uploads wrote each ISO twice: a dated object, then the `*-latest`
+pointer. Those objects stay in the bucket, frozen. `prune-r2.yml` still
+deletes the dated objects as they age, and it keeps every `*-latest` pointer.
+To stop all R2 cost, an admin must empty or delete the bucket by hand.
 
 ## Retention safety rules
 
@@ -77,9 +82,8 @@ To publish once, on purpose, use `publish-isos.yml`, which has its own
   `<variant>-<flavor>-latest-<arch>.iso` (#1378). The old exclude
   `*-latest.iso*` did not match this name. Thus the prune could delete the
   arm64 pointer and its two sidecars.
-  `tests/test_r2_retention_never_deletes_a_latest_pointer.py` reads the pointer
-  names from the upload workflows. Then it applies the prune filters to them.
-  A new pointer shape gets the same test automatically.
+  A test read the pointer names from the upload workflows and applied the
+  prune filters to them. We deleted that test with the pruner.
 - Keep ISO sidecars (`.sha256` and `.sigstore.json`) with their dated ISO. A
   sidecar without its ISO is not useful evidence or a usable download.
 - Prefer a dry run and a bounded age threshold before changing a cleanup job.
@@ -92,7 +96,7 @@ To publish once, on purpose, use `publish-isos.yml`, which has its own
 ## Follow-up outside this repository
 
 This runbook covers only TunaOS workflows. The same inventory must be completed
-for `tunaos-packages`, `tromso`, `xfce-linux`, and the tacklebox repositories.
+for `tunaos-packages`, `tromso`, `brussels`, and the tacklebox repositories.
 In particular, package-repository `rclone sync` calls should be compared by
 Class A operation volume before anyone changes the distribution architecture.
 Provider migration is a separate decision and should not be proposed from

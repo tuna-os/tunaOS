@@ -28,22 +28,23 @@ def test_pin_points_at_upstream_stf_setup() -> None:
     pins = _pins()
     assert re.fullmatch(r"[0-9a-f]{40}", pins["GNOME_SETUP_PIN"])
     assert pins["GNOME_SETUP_UPSTREAM"] == "https://gitlab.gnome.org/Teams/STF/setup.git"
+    assert pins["GNOME_SETUP_MIRROR"] == "https://github.com/hanthor/gnome-setup.git"
 
 
 def test_patch_series_is_contiguous_from_0001() -> None:
-    files = sorted(p.name for p in PATCHES.glob("000*.patch"))
+    files = sorted(p.name for p in PATCHES.glob("0*.patch"))
     assert len(files) >= 1
     assert [f[:4] for f in files] == [f"{n:04d}" for n in range(1, len(files) + 1)]
 
 
 def test_every_patch_is_a_format_patch_mail() -> None:
-    for patch in sorted(PATCHES.glob("000*.patch")):
+    for patch in sorted(PATCHES.glob("0*.patch")):
         first = patch.read_text().splitlines()[0]
         assert re.fullmatch(r"From [0-9a-f]{40} .*", first), patch.name
 
 
 def test_every_patch_has_an_upstream_draft_and_back() -> None:
-    prefixes = {p.name[:4] for p in PATCHES.glob("000*.patch")}
+    prefixes = {p.name[:4] for p in PATCHES.glob("0*.patch")}
     drafts = sorted(DRAFTS.glob("*.md"))
     assert drafts, "no upstream drafts"
     bodies = {d.name[:4]: d.read_text() for d in drafts}

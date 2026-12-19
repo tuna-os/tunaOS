@@ -4,7 +4,7 @@
 # /usr/libexec/medium-install-post.d with the target disk. See
 # installer-medium/hooks/medium-install-post.
 [Unit]
-Description=TunaOS live: finish the installation on %f
+Description=Live medium: finish the installation on %f
 ConditionKernelCommandLine=tunaos.live
 DefaultDependencies=no
 Conflicts=shutdown.target

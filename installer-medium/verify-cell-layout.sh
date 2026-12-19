@@ -35,12 +35,21 @@ row = c.installer_medium_policy().cell(c.load(root / "tunaos.toml"), sys.argv[2]
 print({"grub": "grub2", "systemd-boot": "systemd"}[row["bootloader"]])
 print("true" if row["backend"] == "composefs" else "false")
 print(row["filesystem"])
-print(row["source"])' "${ROOT}" "${CELL}")
-[[ ${#want[@]} -eq 4 ]] || {
+print(row["source"])
+print(row["live_payload"] or "-")' "${ROOT}" "${CELL}")
+[[ ${#want[@]} -eq 5 ]] || {
 	echo "verify-layout: cannot resolve cell ${CELL}" >&2
 	exit 1
 }
 echo "verify-layout: ${CELL} expects bootloader=${want[0]} composeFsBackend=${want[1]} filesystem=${want[2]}"
+# An image with its own live payload is not probed: the probe is a shell
+# script, and such an image (Icefish, NixOS) has no shell on its PATH and no
+# FHS /usr to read. The layout is declared and validated in tunaos.toml
+# (live_payload needs all three fields); the e2e stages prove it (tunaOS#5291).
+if [[ "${want[4]}" = "image" ]]; then
+	echo "verify-layout: ${CELL} carries its own live payload; layout declared in tunaos.toml, not probed"
+	exit 0
+fi
 if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 	echo "podman run --rm -e TUNAOS_INSTALLER_ALLOW_BTRFS=1 -v ${PROBE}:/run/medium-probe.sh:ro ${IMAGE} bash /run/medium-probe.sh (dry run)"
 	exit 0
@@ -50,7 +59,10 @@ fail() {
 	echo "verify-layout: refresh the evidence with installer-medium/evidence/scan-images.py --cell ${CELL}" >&2
 	exit 1
 }
-got="$(podman run --rm --pull=never -e TUNAOS_INSTALLER_ALLOW_BTRFS=1 \
+# label=disable: on an SELinux host the bind mount of the probe is not
+# readable in the container ("bash: /run/medium-probe.sh: Permission denied",
+# bihar, 2026-11-25), and a relabel would change the checkout.
+got="$(podman run --rm --pull=never --security-opt label=disable -e TUNAOS_INSTALLER_ALLOW_BTRFS=1 \
 	-v "${PROBE}:/run/medium-probe.sh:ro" --entrypoint bash "${IMAGE}" /run/medium-probe.sh)" ||
 	fail "the probe did not run or could not classify ${IMAGE}"
 value() { sed -n "s/^$1=//p" <<<"${got}"; }

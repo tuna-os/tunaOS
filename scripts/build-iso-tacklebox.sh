@@ -343,7 +343,7 @@ fi
 # (tested-digest, tunaOS#3381).
 printf '%s\n' "$BASE_DIGEST" >"${OUT_DIR}/source-digest.txt"
 
-# ── Copy ISO to project root (matching publish-isos expectations) ──────────────
+# ── Copy ISO to project root (where the ISO jobs look for it) ──────────────
 # Copy to project root with version info in filename (matching bootc-image-builder pattern)
 cd - >/dev/null
 REPO_ROOT="${REPO_ROOT:-.}"

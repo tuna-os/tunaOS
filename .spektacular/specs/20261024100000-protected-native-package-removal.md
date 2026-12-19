@@ -195,6 +195,7 @@ installation route.
 | pacman (Arch) | Native remove dependency check and printable exact target plan against the selected sync/local databases, followed by a normal transaction under an isolated root/database | Never use `--nodeps`, cascade, recursive orphan cleanup or overwrite; dependency-required requests fail rather than widening the closure |
 | zypper/libzypp (openSUSE) | libzypp transaction data or zypper dry-run XML containing the complete solvable action set, followed by a normal transaction in a disposable root | Reject clean-deps, vendor/repository changes, solver recommendations that alter unrelated packages and unstructured output |
 | Portage (Gentoo) | Unsupported until Portage can expose an exact installed-atom removal closure and a disposable-root transaction that removes packages rather than only deselecting world entries | `emerge --deselect` is not removal evidence; any Gentoo removal intent fails before mutation |
+| apk (Wolfi) | Unsupported until apk can expose an exact removal closure for a disposable root (wolffish, tunaOS#5345) | `apk del` removes dependencies that nothing else needs; any Wolfi removal intent fails before mutation |
 
 If a tool version loses the required machine interface or changes plan semantics,
 qualification for affected cells expires automatically.

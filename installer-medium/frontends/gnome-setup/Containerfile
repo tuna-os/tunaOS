@@ -7,7 +7,7 @@
 # Stage layout: one builder that runs ./apply-and-build, then a scratch
 # export stage so the final image carries only the installed files.
 # CI builds this; dev machines use ./apply-and-build --check-only.
-FROM fedora:43 AS builder
+FROM fedora:43@sha256:f01112b9a1f1d0504ad962d9adfa401425033f8ab067e0a821904ebdde5b8ca5 AS builder
 
 RUN dnf install -y --setopt=install_weak_deps=False \
         gcc pkg-config meson ninja-build rustc cargo \

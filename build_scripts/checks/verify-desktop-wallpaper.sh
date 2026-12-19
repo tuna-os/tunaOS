@@ -90,7 +90,10 @@ expect_wallpaper() {
 # are the locale dir, its fallback icon, three legacy names it migrates
 # (common/xfdesktop-common.c fixup_image_filename) and DEFAULT_BACKDROP.
 # Measured identical in the EL10, Fedora, Arch, Debian 13, Debian sid and
-# Ubuntu 26.04 builds. More than one candidate means xfdesktop changed: fail.
+# Ubuntu 26.04 builds. xfdesktop 4.21.1 (wolffish) also names its own
+# /usr/share/xfce4/applications/xfdesktop.desktop; a .desktop file is never a
+# backdrop (build-wolffish run 48190921334, tunaOS#5352). More than one
+# candidate means xfdesktop changed: fail.
 xfce_default_backdrop() {
 	local bin="${root}/usr/bin/xfdesktop" candidates n
 	if [[ ! -f "$bin" ]]; then
@@ -98,7 +101,7 @@ xfce_default_backdrop() {
 		return 1
 	fi
 	candidates="$(grep -a -o -E '/usr/share/[A-Za-z0-9._/+-]+' "$bin" | sort -u |
-		grep -v -x -E '/usr/share/locale|/usr/share/pixmaps/xfdesktop/.*|/usr/share/backgrounds/xfce/xfce-(stripes|teal|verticals)\.png' || true)"
+		grep -v -x -E '/usr/share/locale|/usr/share/pixmaps/xfdesktop/.*|/usr/share/backgrounds/xfce/xfce-(stripes|teal|verticals)\.png|/usr/share/xfce4/applications/.*\.desktop' || true)"
 	n="$(grep -c . <<<"$candidates" || true)"
 	if [[ "$n" -ne 1 ]]; then
 		echo "ERROR: expected one DEFAULT_BACKDROP string in ${bin#"${root}"}, found ${n}:" >&2

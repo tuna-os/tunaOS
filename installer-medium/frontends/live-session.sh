@@ -73,7 +73,7 @@ ls_autostart() {
 	: >"${ls_list}"
 	{
 		printf '[Desktop Entry]\nType=Application\n'
-		printf 'Name=Install %s\n' "${TUNAOS_PROJECT_NAME:-TunaOS}"
+		printf 'Name=Install %s\n' '@TUNAOS_PROJECT_NAME@'
 		printf 'Exec=%s%s -- flatpak run %s\n' "${ls_launcher}" "${once}" "${fe_app}"
 		printf 'Icon=%s\n' "${fe_app}"
 		if (($#)); then printf '%s\n' "$@"; fi

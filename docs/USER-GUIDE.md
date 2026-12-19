@@ -106,14 +106,24 @@ carry known gaps on the harder criteria; the scoreboard tells you which.
 Pick yellowfin/albacore gnome or kde if you want the most-proven cells
 today.
 
+For the installer, [What we can prove](WHAT-WE-CAN-PROVE.md) lists the
+runs that back each cell.
+
 ## 3. Installing
 
 ### Option A — ISO installer
 
 Download an ISO for your variant/desktop (where published), write it to a
-USB stick, boot it, and follow the installer. TunaOS installers run
+USB stick, boot it, and follow the installer. The published ISOs run
 [fisherman](https://github.com/tuna-os/fisherman) under a GUI
 frontend and support encrypted installs (§10).
+
+A new installer medium replaces that path. It has one native installer for
+each desktop, on the `fishermand` daemon
+([source](https://github.com/tuna-os/installer)). CI builds one hybrid image
+for each cell. You can write it to a USB drive or burn it to a CD. We have not
+published it for download yet. [What we can prove](WHAT-WE-CAN-PROVE.md) lists
+the cells that passed the full install test.
 
 ### Option B — from any existing bootc system
 
@@ -283,6 +293,14 @@ packages. Report results in
 
 ## 7. Apps: Flatpak, Homebrew, containers
 
+- **Apps from the image.** Each desktop image has a list of apps. The list has
+  Bazaar (an app store), Firefox, and Letters, Tables and Decks from the GTK
+  Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri and Tuna
+  Desktop add Compass, a launcher for Wayland. Flathub supplies Bazaar and
+  Firefox. The TunaOS Flatpak remote (`tuna-os`) supplies the suite and Compass.
+  The image registers that remote for the whole system. The first start with a
+  network downloads the apps and their two runtimes, about 850 MB. Remove an app
+  with `flatpak uninstall`. The system does not install it again.
 - **Graphical apps** come from **Flathub**, enabled out of the box — via
   your desktop's software center (GNOME Software / KDE Discover) or
   `flatpak install flathub org.mozilla.firefox`.

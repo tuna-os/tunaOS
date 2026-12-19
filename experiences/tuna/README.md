@@ -23,6 +23,11 @@ helper writes there. GDM can save a first choice through AccountsService. The
 helper never changes a choice that a user saved. GDM has no `DefaultSession`
 key.
 
+The installer makes no account. On the first boot, GDM finds no user and
+starts GNOME Initial Setup, which makes the account. All Tuna bases install
+it with a real locale for its language page, but Gentoo does not. Gentoo
+needs a keyword policy for the overlay ebuild first (tunaOS#4426).
+
 
 Upgrades from the `roost` flavor: the `tuna-desktop` package `provides` `roost` and ships a hidden `roost.desktop` (`NoDisplay=true`, `Exec=tuna-session`) so a display manager that remembers the "roost" session still starts Tuna Desktop, and a `roost-lock` PAM service for a session started before the upgrade. The `roost-*` binary links shipped with v1.0.0-beta.1 only and were dropped in v1.0.0-beta.2 (tuna-os/tuna-desktop#775). Nothing in the image installs or requires a package named `roost`.
 
@@ -31,6 +36,8 @@ The desktop contract checks six executable versions (including `tuna-wallpaper-s
 ## Other variants
 
 tuna-os/tuna-desktop ADR 0008 ships Tuna Desktop on every TunaOS variant, or records it as unsupported with a reason. `tuna_rollout` in `tunaos.toml` is that record; `tests/test_tuna_admission.py` keeps it complete and in step with the flavor cells.
+
+The installer status of each Tuna cell is in [What we can prove](../../docs/WHAT-WE-CAN-PROVE.md#the-tuna-flavor-on-each-variant). On 2026-11-29, four cells pass all seven stages. Others fail at a named stage, or have no run.
 
 - EL10 (`yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`) installs `tuna-desktop-1.0.0~beta.3-1.el10` and its dependencies from the factory's el10 index (`repo.tunaos.org/repo/10/x86_64`). GDM and the other desktop packages come from EL10.
 - Fedora 44 (`bonito:tuna`) installs `tuna-desktop-1.0.0~beta.3-1.fc44` from the factory's fedora index (`repo.tunaos.org/xfce/44-x86_64`); GDM and the rest are Fedora's.
@@ -42,7 +49,9 @@ tuna-os/tuna-desktop ADR 0008 ships Tuna Desktop on every TunaOS variant, or rec
 - openSUSE Tumbleweed (`sailfin:tuna`) installs `tuna-desktop-1.0.0~beta.3-1` from the factory's opensuse-tumbleweed index (`repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64`, `pkg_gpgcheck` against `https://repo.tunaos.org/public.gpg`). GDM and the other packages come from Tumbleweed. `dbus-1-tools` supplies `dbus-update-activation-environment` and power profiles come from `power-profiles-daemon`, as on sailfin's GNOME flavor.
 - Gentoo stage3 (`guppy:tuna`) pins the published `gui-wm/tuna-desktop-1.0.0_beta3::tunaos` from the native gpkg binhost with signatures (`repo.tunaos.org/gentoo/binpkgs/amd64`). `getuto` establishes Portage's trust root; the image imports the TunaOS fingerprint `4E5CC9F8B3B521793D95266E629BE6EA45188366` and signs it locally, then enables `binpkg-request-signature`. Gentoo supplies GDM and the remaining session dependencies. Orca needs `brltty[python]`, enabled before dependency resolution; its missing USE flag stopped run `40890981201`, job `123564561189`. `gnome-remote-desktop[rdp]` needs `freerdp[server]`, also enabled before the desktop emerge; its missing USE flag stopped run `43631984997`, job `132560526221`.
 
-The factory's [run `43632236349`](https://github.com/tuna-os/tunaos-packages/actions/runs/43632236349) published the signed beta.3 package. The served `tuna-desktop-1.0.0_beta3-1.gpkg.tar` (`SHA256: 5b4366130d19d96b56da30cba6e343bd533d6302c8141b5f730afa85e4749fd7`) is built from desktop tag `v1.0.0-beta.3` and contains the six binaries of the current desktop and no `/usr/bin/tuna-greeter`. Guppy's Tuna cell still remains under `promotion_hold = true`: a published package is not image qualification. The strict desktop contract, immutable image publication, and published-image boot/login evidence are still required.
+The factory's [run `43632236349`](https://github.com/tuna-os/tunaos-packages/actions/runs/43632236349) published the signed beta.3 package. The served `tuna-desktop-1.0.0_beta3-1.gpkg.tar` (`SHA256: 5b4366130d19d96b56da30cba6e343bd533d6302c8141b5f730afa85e4749fd7`) is built from desktop tag `v1.0.0-beta.3` and contains the six binaries of the current desktop and no `/usr/bin/tuna-greeter`.
+
+A published package is not image qualification. Guppy's Tuna cell stayed under `promotion_hold = true` until its image had three proofs: the strict desktop contract, an immutable index, and a boot and login. Builds 47126973115, 47349521563 and 48134171686 gave all three. Each passed the Desktop contract and signed its `-candidate` index. The Gate booted that index and logged in through GDM. The hold ended on 2026-12-10.
 
 The native beta.3 package comes from desktop tag `v1.0.0-beta.3`, not the current desktop source.
 

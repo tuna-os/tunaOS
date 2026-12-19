@@ -155,7 +155,7 @@ def test_the_cap_defers_rather_than_drops(capsys, monkeypatch) -> None:
     monkeypatch.setattr(sweeper, "_gh", _all_lost_transport(posts))
     sweeper.main(["--repo", "tuna-os/tunaOS"])
     out = capsys.readouterr().out
-    assert "deferred 11" in out
+    assert f"deferred {len(sweeper.WORKFLOWS) - sweeper.DEFAULT_MAX_DISPATCH}" in out
     assert "deferred to the next sweep:" in out
     for name in sweeper.WORKFLOWS:
         assert name in out, f"{name} vanished from the report"

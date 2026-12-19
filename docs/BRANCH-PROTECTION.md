@@ -102,6 +102,62 @@ The PR that adds this section is the enforcement test (step 4). It changes
 only documentation, so both checks report Skipped on the PR. The merge queue
 runs them in full before it merges.
 
+## Read again on 2026-11-29
+
+`GET /repos/tuna-os/tunaOS/rulesets/10437561` shows the ruleset `main` as
+active. Its rules are:
+
+- `deletion` and `non_fast_forward`.
+- `merge_queue`: the strategy is `ALLGREEN`. The queue builds up to 5 entries
+  and merges up to 5. It waits 5 minutes for at least 1 entry. A check times
+  out after 180 minutes. The merge method is `MERGE`, so every pull request
+  lands as a merge commit.
+- `required_status_checks`: `Lint`, `Unit Tests` and `gnome-setup series
+  builds` (GitHub Actions, integration 15368). The strict policy is off.
+- `copilot_code_review`, with review of drafts and of pushes off.
+
+The check `gnome-setup series builds` joined the rule on 2026-11-26. The workflow
+`gnome-setup-series.yml` runs on every pull request and every merge-queue
+entry. When no file of the series changed, the build skips, and a skipped job
+satisfies the rule. A pull request that its author last pushed before the rule
+existed needs a merge of `main` to get the check.
+
+The merge method matters for the installer. A pin in `tunaos.toml` names a
+commit of another repository. A squash merge there removes the commit, and the
+pin then points at nothing. The installer pull requests that move `fishermand`
+into `tuna-os/installer` must land as merge commits.
+
+This read did not include the bypass actors. The text about them above
+stays as of 2026-10-29.
+
+## Pull-request checks on the tuna-os cluster (2026-12-19)
+
+GitHub-hosted runners for the org queued pull-request checks for 48 to 76
+minutes. The pull-request side of the required checks now runs on the tuna-os
+k3s cluster through Pipelines-as-Code (GitHub App `konflux-utah`, namespace
+`pac-tuna-os`). `pr.yml` is gone; the PipelineRuns in `.tekton/` replace it:
+
+| PipelineRun (`.tekton/`) | Check run | Replaces | Filter (`.github/pr-filters.yml`) |
+|---|---|---|---|
+| `lint.yaml` | `Pipelines as Code CI / tunaos-lint` | `Lint` | `lint` (every) |
+| `unit-tests.yaml` | `Pipelines as Code CI / tunaos-unit-tests` | `Unit Tests` | `test` |
+| `gnome-setup.yaml` | `Pipelines as Code CI / tunaos-gnome-setup` | `gnome-setup series builds` | `gnome-setup` |
+| `primary-config.yaml` | `Pipelines as Code CI / tunaos-primary-config` | `Primary config` (not required) | `test` |
+
+Each PipelineRun starts on every pull request to `main` and on every push to a
+merge-queue branch (`gh-readonly-queue/main/*`), with no path filter, so the
+check always reports. After the clone, `scripts/ci-pr-changes.py` reads the
+filter and an irrelevant pull request reports success without running. Lint
+and the unit tests run in full on merge-queue branches. `lint.yml`, `test.yml`
+and `gnome-setup-series.yml` keep their `merge_group` trigger, so the old
+contexts still report in the queue until the ruleset names the cluster checks.
+
+To switch, a maintainer replaces the three contexts in the ruleset with the
+three `tunaos-*` check runs above (integration: the PaC GitHub App). After the
+queue has merged an entry on the cluster checks, the `merge_group` triggers
+can go. A pull request from a fork needs `/ok-to-test` from an org member
+before PaC runs it.
+
 ## Maintainer action and verification checklist
 
 This is the remaining live-repository work for #1167. A maintainer with

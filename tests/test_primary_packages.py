@@ -29,9 +29,13 @@ def test_complete_ordered_profile_parity(name):
 
 
 def test_live_primary_source_owns_all_profiles():
-    assert len(r.legacy_profiles(live()))==16
+    assert len(r.legacy_profiles(live()))==18
     d=live()
     d['desktops']['gnome-debian']['packages']['apt']['required'].append('fixture-native-tool')
+    # apk selects the -wolfi profile when one exists, as pacman selects -arch.
+    assert r.resolve(d,'cosmic',manager='apk',os_id='wolfi')['profile']=='cosmic-wolfi'
+    assert r.resolve(d,'cosmic',manager='apk',os_id='wolfi')['display_manager']=='cosmic-greeter'
+    assert r.resolve(d,'gnome',manager='apk',os_id='wolfi')['profile']=='gnome'
     assert r.resolve(d,'gnome',manager='apt',os_id='debian')['sections'][-1][1]['required'][-1]=='fixture-native-tool'
 
 
@@ -157,7 +161,9 @@ def test_profile_and_group_ids_are_validated(section):
     ('none',0,3),('upgrade',9,1),('compat',9,2),('remove',0,3)])
 def test_named_preinstall_commands_and_failure_behavior(tmp_path,failure,expected_rc,expected_commands):
     import subprocess,os
-    commands=list(r.OPERATIONS['before'].values())
+    # The EL10 GNOME sequence, in its order; other bases add their own.
+    commands=[r.OPERATIONS['before'][k] for k in (
+        'upgrade-el10-gnome-runtime','install-el10-gnome-compat','remove-el10-gnome-shell-common')]
     script='''set -e
 record() { printf '%s\\n' "$*" >> "$RECORD"; }
 dnf() { record dnf "$@"; if [ "$FAIL" = upgrade ]; then return 9; fi; }
@@ -334,7 +340,8 @@ def test_generation_changes_context_content_before_hashing(tmp_path):
     tunaos_config.prepare_desktops(tmp_path)
     assert digest()!=before
     profile=json.loads((tmp_path/'manifests/desktops/gnome-debian.yaml').read_text())
-    assert profile['packages']['apt'][1]=='fixture-native-tool'
+    apt=profile['packages']['apt']
+    assert apt[apt.index('gnome-core')+1]=='fixture-native-tool'
     unchanged={p:p.stat().st_mtime_ns for p in targets}
     tunaos_config.prepare_desktops(tmp_path)
     assert {p:p.stat().st_mtime_ns for p in targets}==unchanged

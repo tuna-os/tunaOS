@@ -31,7 +31,7 @@
 
 ### Adding a new desktop
 
-1. Write a manifest at `manifests/desktops/<desktop>.yaml` (packages per base OS, display manager, versionlock)
+1. Add a `[desktops.<desktop>]` profile to `tunaos.toml` (packages per base OS, display manager, versionlock). `python3 scripts/config.py generate` writes the gitignored `manifests/desktops/<desktop>.yaml` from it
 2. Add a stage to the Containerfile (copy from an existing desktop's pattern)
 3. Add the flavor to `tunaos.toml` — `install-desktop.sh` handles the rest (see CONTRIBUTING.md)
 
@@ -50,7 +50,9 @@ Hive agents (guide, architect, sec-check, quality, ci-maintainer) run against th
 - **GitHub org**: `tuna-os` owned by [@hanthor](https://github.com/hanthor)
 - **GHCR**: `ghcr.io/tuna-os` — all images published here
 - **Domain**: `tunaos.org`
-- **R2 storage**: Cloudflare R2 bucket for ISOs
+- **R2 storage**: Cloudflare R2 serves the `repo.tunaos.org` package
+  repositories. It also keeps the last ISO and screenshot objects, frozen: no
+  workflow uploads to them ([docs/r2-exit.md](docs/r2-exit.md))
 
 ## Bus Factor Mitigations
 

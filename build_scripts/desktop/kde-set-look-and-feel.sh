@@ -102,11 +102,15 @@ if [[ $# -eq 0 || -n "${TUNAOS_KCM_ABOUT:-}" ]]; then
 	source "$identity_env"
 	about="${TUNAOS_KCM_ABOUT:-/etc/xdg/kcm-about-distrorc}"
 	mkdir -p "$(dirname "$about")"
+	# ShowBuild puts BUILD_ID (the image's commit) next to the version, so the
+	# About page names the exact build. KInfoCenter reads the key in
+	# kcms/about-distro/src/main.cpp; it is off by default.
 	cat >"$about" <<ABOUT
 [General]
 LogoPath=/usr/share/pixmaps/tunaos.svg
 Website=${TUNAOS_HOME_URL}
 Variant=part of ${TUNAOS_PROJECT_NAME}
+ShowBuild=true
 ABOUT
 fi
 

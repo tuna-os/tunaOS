@@ -56,7 +56,24 @@ jobs:
       - name: Install test dependencies
         run: |
           brew install bats-core just
+          # Same apt tools as the Unit Tests job in test.yml: the harness and
+          # GNOME live-settings tests fail (not skip) when they are missing.
+          sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
+            dconf-cli dconf-gsettings-backend libglib2.0-bin
           pip3 install pytest pillow requests pyyaml --break-system-packages 2>/dev/null || pip3 install pytest pillow requests pyyaml --user
+
+      - name: Install verified lint tools
+        # `just test-random` depends on _check_lint_tool_versions, which fails
+        # unless the pinned actionlint/shellcheck/shfmt lead PATH. The runner
+        # image ships older shellcheck and no actionlint/shfmt (same install
+        # as lint.yml).
+        run: |
+          set -euo pipefail
+          bin_dir="$RUNNER_TEMP/lint-tools"
+          python3 scripts/lint_tools.py install --bin-dir "$bin_dir"
+          export PATH="$bin_dir:$PATH"
+          python3 scripts/lint_tools.py verify
+          echo "$bin_dir" >> "$GITHUB_PATH"
 
       - name: Draw the seed
         id: seed

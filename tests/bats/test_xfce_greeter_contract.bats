@@ -34,6 +34,10 @@ run_contract() {
     mkdir -p "${root}/usr/libexec/tunaos"
     printf '%s\n' "$4" >"${root}/usr/libexec/tunaos/greetd-session"
   fi
+  if [ -n "${XFCE_LAUNCHER:-}" ]; then
+    mkdir -p "${root}/usr/libexec/tunaos"
+    install -m 0755 "${REPO_ROOT}/build_scripts/desktop/xfce-wayland-session" "${root}/usr/libexec/tunaos/"
+  fi
 
   local fn
   fn="$(awk '/^xfce_greetd_greeter_contract\(\)/,/^}/' "$SCRIPT")"
@@ -183,7 +187,14 @@ run_session_entry() {
 @test "the packaged EL10 XFCE Wayland session names xfwl4 so startxfce4 does not look for labwc" {
   run run_session_entry "xfwl4" "startxfce4 --wayland"
   [ "$status" -eq 0 ]
-  [ "$output" = "Exec=startxfce4 --wayland xfwl4" ]
+  [ "$output" = "Exec=/usr/libexec/tunaos/xfce-wayland-session xfwl4" ]
+}
+
+# tunaOS#5281: startxfce4 --wayland xfwl4 runs the desktop on a private bus.
+@test "a packaged entry that names xfwl4 runs through the user-bus launcher" {
+  run run_session_entry "xfwl4" "startxfce4 --wayland xfwl4"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Exec=/usr/libexec/tunaos/xfce-wayland-session xfwl4" ]
 }
 
 @test "a session entry that already names its compositor is left alone" {
@@ -195,7 +206,10 @@ run_session_entry() {
 @test "the fallback session entry written when nothing is packaged names the compositor too" {
   run run_session_entry "xfwl4"
   [ "$status" -eq 0 ]
-  [ "$output" = "Exec=startxfce4 --wayland xfwl4" ]
+  [ "$output" = "Exec=/usr/libexec/tunaos/xfce-wayland-session xfwl4" ]
+  run run_session_entry "labwc"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Exec=startxfce4 --wayland labwc" ]
 }
 
 # Falsification: remove the xfwl4 branch from xfce_greetd_greeter_contract and the
@@ -206,8 +220,17 @@ run_session_entry() {
   [[ "$output" == *"labwc"* ]]
 }
 
-@test "a session list that names xfwl4 passes" {
+@test "a session list that starts xfwl4 through startxfce4 fails: private bus (tunaOS#5281)" {
   run run_contract "greetd gtkgreet cage xfwl4" $'[default_session]\ncommand = "/usr/libexec/tunaos/greetd-session"' "startxfce4 --wayland xfwl4" $'#!/usr/bin/env bash\nexec cage -s -- gtkgreet'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"private D-Bus"* ]]
+}
+
+@test "a session list that names the user-bus launcher passes only when the launcher exists" {
+  run run_contract "greetd gtkgreet cage xfwl4" $'[default_session]\ncommand = "/usr/libexec/tunaos/greetd-session"' "/usr/libexec/tunaos/xfce-wayland-session xfwl4" $'#!/usr/bin/env bash\nexec cage -s -- gtkgreet'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no executable launcher"* ]]
+  XFCE_LAUNCHER=1 run run_contract "greetd gtkgreet cage xfwl4" $'[default_session]\ncommand = "/usr/libexec/tunaos/greetd-session"' "/usr/libexec/tunaos/xfce-wayland-session xfwl4" $'#!/usr/bin/env bash\nexec cage -s -- gtkgreet'
   [ "$status" -eq 0 ]
   [[ "$output" == *CONTRACT_PASS* ]]
 }

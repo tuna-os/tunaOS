@@ -9,7 +9,7 @@
 # /usr/libexec/medium-sysinstall, so that directory comes first. It does not
 # exist until the sysext merges, which is harmless.
 [Unit]
-Description=TunaOS live: installer daemon (fishermand)
+Description=Live medium: installer daemon (fishermand)
 Documentation=https://github.com/tuna-os/fisherman/blob/dev/docs/FISHERMAND.md
 ConditionKernelCommandLine=tunaos.live
 ConditionPathExists=/usr/libexec/fishermand

@@ -30,7 +30,9 @@ if [[ -n "${TUNAOS_STE_CACHE_DIR:-}" ]]; then
 elif [[ -n "${XDG_CACHE_HOME:-}" ]]; then
 	cache_root="${XDG_CACHE_HOME}/tunaos/ste-lint"
 else
-	cache_root="${TMPDIR:-/tmp}/tunaos-ste-lint-$(id -u)"
+	# Never default to a shared directory such as /tmp: another local user
+	# could plant a linter there that this script would then run.
+	cache_root="${HOME:?HOME must be set when XDG_CACHE_HOME is unset}/.cache/tunaos/ste-lint"
 fi
 cache_dir="${cache_root}/${ste_ref}"
 linter="${cache_dir}/.github/actions/ste-lint/ste-lint.mjs"

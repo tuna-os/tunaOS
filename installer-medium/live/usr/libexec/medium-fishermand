@@ -9,11 +9,105 @@
 # wrapper moves each descriptor to the slot its name gives, then execs the
 # daemon. exec keeps the PID, so LISTEN_PID stays valid.
 #
-# MEDIUM_FISHERMAND_BIN replaces the daemon path in tests.
+# MEDIUM_FISHERMAND_BIN replaces the daemon path in tests;
+# MEDIUM_SYSINSTALL_DIR, MEDIUM_SYSEXT_MOUNT, MEDIUM_SYSROOT, MEDIUM_VAR_EXTENSIONS,
+# MEDIUM_ROOT_MOUNT and MEDIUM_MOUNT replace the sysext paths and the mount
+# command.
 set -euo pipefail
 
 want=(sysinstall cryptenroll shutdown fisherman)
 bin="${MEDIUM_FISHERMAND_BIN:-/usr/libexec/fishermand}"
+
+# fishermand runs systemd-repart and systemd-cryptenroll from the medium's
+# pinned systemd build (PATH in fishermand.service), which the sysext puts at
+# /usr/libexec/medium-sysinstall. Without it, PATH falls back to the base's
+# own tools: brussels:xfce (GNOME OS base, `systemd-sysext status` "/usr none")
+# partitioned with them and left the disk with no TPM2 token ("the disk was not
+# sealed to the TPM", pod run of medium 45987075978).
+#
+# systemd-sysext cannot merge it there. Two causes, both measured on Brussels:
+# on a composefs live boot /var is the image's, not the deployment's state var
+# where place-sysext.sh puts the raw image (pod runs of medium 46028616755:
+# /var/lib/extensions missing, the image at
+# /sysroot/state/os/default/var/lib/extensions/medium-sysinstall.raw); and with
+# the image linked into /run/extensions the merge fails with "overlayfs:
+# maximum fs stacking depth exceeded" (hosted run 46051990086, serial log),
+# because /usr is already the live root's overlay over composefs and a sysext
+# adds a third layer.
+#
+# On bootc releases before 1.16 (openSUSE Tumbleweed ships 1.15.2, sailfin
+# cells), /sysroot is empty too: with the live entry's transient root,
+# bootc-root-setup mounts the physical root under the root overlay's lower
+# layer, where nothing above it sees it (bootc 1692bb85a1 moved the mounts to
+# the overlay). sailfin:gnome found no image anywhere (run 46800165385,
+# tunaOS#5305). The last place to look is then the root file system the live
+# entry names in root=, mounted read-only again at MEDIUM_ROOT_MOUNT.
+#
+# So no overlay: mount the squashfs image and put its two directories on
+# PATH and LD_LIBRARY_PATH. patchelf gave the binaries RUNPATH
+# /usr/lib64/medium-sysinstall, which LD_LIBRARY_PATH precedes. Refuse to start
+# without the pinned tools: the base's own repart is the failure above.
+sysinstall="${MEDIUM_SYSINSTALL_DIR:-/usr/libexec/medium-sysinstall}"
+
+# root_device: print the block device of the root= kernel argument (UUID=,
+# PARTUUID=, LABEL=, PARTLABEL= or a /dev path). MEDIUM_CMDLINE and MEDIUM_DEV
+# replace /proc/cmdline and /dev in tests.
+root_device() {
+	local arg spec=""
+	for arg in $(<"${MEDIUM_CMDLINE:-/proc/cmdline}"); do
+		[[ ${arg} == root=* ]] && spec="${arg#root=}"
+	done
+	local dev="${MEDIUM_DEV:-/dev}"
+	case ${spec} in
+	UUID=?*) printf '%s\n' "${dev}/disk/by-uuid/${spec#UUID=}" ;;
+	PARTUUID=?*) printf '%s\n' "${dev}/disk/by-partuuid/${spec#PARTUUID=}" ;;
+	LABEL=?*) printf '%s\n' "${dev}/disk/by-label/${spec#LABEL=}" ;;
+	PARTLABEL=?*) printf '%s\n' "${dev}/disk/by-partlabel/${spec#PARTLABEL=}" ;;
+	/dev/?*) printf '%s\n' "${dev}/${spec#/dev/}" ;;
+	*) return 1 ;;
+	esac
+}
+
+if [[ ! -x "${sysinstall}/systemd-repart" ]]; then
+	sysroot="${MEDIUM_SYSROOT:-/sysroot}"
+	mnt="${MEDIUM_SYSEXT_MOUNT:-/run/medium-sysinstall-ext}"
+	if [[ ! -x "${mnt}/usr/libexec/medium-sysinstall/systemd-repart" ]]; then
+		raw=""
+		for c in "${MEDIUM_VAR_EXTENSIONS:-/var/lib/extensions}/medium-sysinstall.raw" \
+			"${sysroot}"/state/os/*/var/lib/extensions/medium-sysinstall.raw \
+			"${sysroot}"/ostree/deploy/*/var/lib/extensions/medium-sysinstall.raw; do
+			[[ -f ${c} ]] && raw="${c}" && break
+		done
+		if [[ -z ${raw} ]] && dev="$(root_device)" && [[ -e ${dev} ]]; then
+			root_mnt="${MEDIUM_ROOT_MOUNT:-/run/medium-sysinstall-root}"
+			mkdir -p "${root_mnt}"
+			echo "medium-fishermand: no image under ${sysroot}; mounting ${dev} read-only on ${root_mnt}" >&2
+			if mountpoint -q "${root_mnt}" || ${MEDIUM_MOUNT:-mount} -o ro "${dev}" "${root_mnt}" >&2; then
+				for c in "${root_mnt}"/state/os/*/var/lib/extensions/medium-sysinstall.raw \
+					"${root_mnt}"/ostree/deploy/*/var/lib/extensions/medium-sysinstall.raw; do
+					[[ -f ${c} ]] && raw="${c}" && break
+				done
+			fi
+		fi
+		if [[ -z ${raw} ]]; then
+			echo "medium-fishermand: ${sysinstall}/systemd-repart is missing and no medium-sysinstall.raw was found" >&2
+			exit 1
+		fi
+		mkdir -p "${mnt}"
+		echo "medium-fishermand: mounting ${raw} on ${mnt}" >&2
+		${MEDIUM_MOUNT:-mount} -t squashfs -o ro,loop "${raw}" "${mnt}" >&2 || {
+			echo "medium-fishermand: cannot mount ${raw}" >&2
+			exit 1
+		}
+	fi
+	if [[ ! -x "${mnt}/usr/libexec/medium-sysinstall/systemd-repart" ]]; then
+		echo "medium-fishermand: ${mnt}/usr/libexec/medium-sysinstall/systemd-repart is missing" >&2
+		exit 1
+	fi
+	export PATH="${mnt}/usr/libexec/medium-sysinstall:${PATH}"
+	export LD_LIBRARY_PATH="${mnt}/usr/lib64/medium-sysinstall${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+	echo "medium-fishermand: pinned systemd tools from ${mnt}" >&2
+fi
 
 if [[ "${LISTEN_FDS:-0}" == 4 ]]; then
 	IFS=: read -r -a names <<<"${LISTEN_FDNAMES:-}"

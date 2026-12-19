@@ -56,6 +56,44 @@ REGISTRY_MAP="${REPO_ROOT}/registry-map.yaml"
   [ "$status" -eq 0 ]
 }
 
+# ── a failed pull of the pin stops the build ───────────────────────────────
+#
+# These tests RUN the pull-failure branch, cut out of the script, with a podman
+# that cannot pull and a build-chunkah.sh that records being called.
+
+run_pull_failure_branch() {
+  local work="${BATS_TEST_TMPDIR}/pull-failure"
+  mkdir -p "${work}/bin" "${work}/scripts"
+  printf '#!/usr/bin/env bash\necho "podman $*: manifest unknown" >&2\nexit 125\n' >"${work}/bin/podman"
+  printf '#!/usr/bin/env bash\ntouch "%s/source-build-ran"\n' "$work" >"${work}/scripts/build-chunkah.sh"
+  chmod +x "${work}/bin/podman" "${work}/scripts/build-chunkah.sh"
+  awk '/^if ! podman image inspect "\$\{CHUNKAH_IMAGE\}"/{f=1} f{print} f&&/^fi$/{exit}' \
+    "$INNER_SH" >"${work}/block.sh"
+  grep -q 'build-chunkah.sh' "${work}/block.sh"
+  echo 'echo "continued with ${CHUNKAH_IMAGE}"' >>"${work}/block.sh"
+  cd "$work"
+  PATH="${work}/bin:${PATH}" CHUNKAH_IMAGE="quay.io/coreos/chunkah@sha256:feed" \
+    run bash -euo pipefail "${work}/block.sh"
+}
+
+@test "an unpullable chunkah pin stops the build and names the pin" {
+  unset CHUNKAH_BUILD_FROM_SOURCE
+  run_pull_failure_branch
+  [ "$status" -eq 1 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/pull-failure/source-build-ran" ]
+  [[ "$output" == *"cannot pull the pinned chunkah image quay.io/coreos/chunkah@sha256:feed"* ]]
+  [[ "$output" == *"manifest unknown"* ]]
+  [[ "$output" != *"continued with"* ]]
+}
+
+@test "the source build runs only when CHUNKAH_BUILD_FROM_SOURCE=1 asks for it" {
+  export CHUNKAH_BUILD_FROM_SOURCE=1
+  run_pull_failure_branch
+  [ "$status" -eq 0 ]
+  [ -e "${BATS_TEST_TMPDIR}/pull-failure/source-build-ran" ]
+  [[ "$output" == *"continued with localhost/chunkah:latest"* ]]
+}
+
 # ── /sysroot pruning, with the slash that decides what it means ────────────
 
 @test "chunkah prunes the ostree sysroot on BOTH rootfs branches" {

@@ -9,6 +9,25 @@ def config():
     return builder.project(primary.load())
 
 
+# The shipped config has no recommendations (tuna-os/media-writer#10); tests of
+# the recommendation contract add this one.
+RECOMMENDATION = {'leaf_id': 'bonito:gnome:linux/amd64', 'label': 'Example', 'reason': 'Example reason.'}
+
+
+def config_with_recommendation():
+    doc = config()
+    doc['selection']['recommendations'].append(copy.deepcopy(RECOMMENDATION))
+    return doc
+
+
+def test_shipped_selection_has_no_recommendation_and_fedora_default():
+    doc = config()
+    assert doc['selection']['recommendations'] == []
+    assert doc['default_selection'] == {'kind': 'leaf', 'leaf_id': 'bonito:gnome:linux/amd64'}
+    base = next(f for f in doc['selection']['facets'] if f['id'] == 'base')
+    assert base['values'][0]['id'] == 'bonito'
+
+
 def test_v2_generated_and_schema():
     doc = config()
     assert doc['schema_version'] == 2
@@ -35,7 +54,7 @@ def test_flavor_metadata_is_exact_and_deterministic():
 
 @pytest.mark.parametrize('path', [(), ('selection',), ('selection','paths',0), ('selection','facets',0), ('selection','facets',0,'values',0), ('selection','recommendations',0), ('desktops',0), ('default_selection',)])
 def test_unknown_v2_fields_fail_closed(path):
-    doc=config();node=doc
+    doc=config_with_recommendation();node=doc
     for key in path:
         node=node[key]
     node['unexpected']=True
@@ -56,7 +75,7 @@ def test_unknown_v2_fields_fail_closed(path):
     lambda d: d['default_selection'].update(leaf_id=True),
 ])
 def test_invalid_v2_references_and_types(mutation):
-    doc=config();mutation(doc)
+    doc=config_with_recommendation();mutation(doc)
     with pytest.raises(builder.ConfigError):
         builder.validate(doc)
 
@@ -72,7 +91,7 @@ def test_portable_none_default_and_preview_leaf():
 
 
 def test_primary_recommendations_are_enabled_and_visible():
-    doc=primary.load();doc['iso_builder']['selection']['recommendations'][0]['leaf_id']='missing:gnome:linux/amd64'
+    doc=primary.load();doc['iso_builder']['selection']['recommendations'].append(dict(RECOMMENDATION, leaf_id='missing:gnome:linux/amd64'))
     with pytest.raises(builder.ConfigError):
         builder.project(doc)
     doc=primary.load();doc['iso_builder']['selection']['facets'][0]['values'].pop(0)
@@ -143,7 +162,7 @@ SELECTION_TEXT_FIELDS = [
 ])
 def test_selection_text_schema_and_reference_parity(path, value, accepted):
     schema = pytest.importorskip('jsonschema')
-    document = config()
+    document = config_with_recommendation()
     document['selection']['facets'][0]['values'][0]['card'] = {
         'image_url': '/art.png', 'image_alt': 'Artwork', 'badge': 'Preview',
     }

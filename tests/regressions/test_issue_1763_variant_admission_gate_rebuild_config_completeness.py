@@ -125,6 +125,8 @@ def _get_os_section_for_variant(variant_id: str) -> str:
         return "el10"
     if variant_id in ("flounder", "flounder-sid"):
         return "apt"
+    if variant_id in ("wolffish",):
+        return "apk"
     raise ValueError(
         f"Unknown variant ID '{variant_id}': cannot determine manifest OS section"
     )
@@ -134,17 +136,20 @@ def _override_manifest_name(variant_id: str, os_sec: str, base_flavor: str) -> s
     """Name of the distro-specific override manifest install-desktop.sh prefers, if any."""
     if os_sec == "pacman":
         return f"{base_flavor}-arch.yaml"
+    if os_sec == "apk":
+        return f"{base_flavor}-wolfi.yaml"
     if os_sec == "apt" and variant_id in ("flounder", "flounder-sid"):
         return f"{base_flavor}-debian.yaml"
     return None
 
 
 # Section shapes install-desktop.sh can consume per OS: pacman reads
-# `.packages.pacman[]`; apt, zypper and emerge branch on `!!seq` vs `!!map`;
+# `.packages.pacman[]`; apt, zypper, emerge and apk branch on `!!seq` vs `!!map`;
 # the dnf path (el10/fedora/eln/hummingbird) reads only
 # `.packages.<os>.packages[]`.
 _SECTION_SHAPES: dict[str, tuple[type, ...]] = {
     "pacman": (list,),
+    "apk": (list, dict),
     "emerge": (list, dict),
     "apt": (list, dict),
     "zypper": (list, dict),

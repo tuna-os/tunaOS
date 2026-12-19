@@ -146,9 +146,10 @@ JQ
   # Remove the set -euo pipefail to make testing easier
   sed -i 's/^set -euo pipefail/set -uo pipefail\n# set -e removed for test/' "${TEST_ROOT}/lib_test.sh"
   # The copied library must never delete or overwrite another file's OS cache.
-  sed -i 's|^_TUNAOS_ENV_CACHE=.*|_TUNAOS_ENV_CACHE="${BATS_TEST_TMPDIR}/tunaos-build-env"|' "${TEST_ROOT}/lib_test.sh"
+  # Platform detection (and its cache path) lives in lib/platform.sh.
+  sed -i 's|^\([[:space:]]*\)_TUNAOS_ENV_CACHE=.*|\1_TUNAOS_ENV_CACHE="${BATS_TEST_TMPDIR}/tunaos-build-env"|' "${TEST_ROOT}/lib/platform.sh"
   # Make _IMAGE_INFO overridable so image-info.json tests can point to test stubs
-  sed -i 's|^\([[:space:]]*\)_IMAGE_INFO="/usr/share/ublue-os/image-info.json"|\1_IMAGE_INFO="${_IMAGE_INFO:-/usr/share/ublue-os/image-info.json}"|' "${TEST_ROOT}/lib_test.sh"
+  sed -i 's|^\([[:space:]]*\)_IMAGE_INFO="/usr/share/ublue-os/image-info.json"|\1_IMAGE_INFO="${_IMAGE_INFO:-/usr/share/ublue-os/image-info.json}"|' "${TEST_ROOT}/lib/platform.sh"
 
   # ...and default it to a path that does NOT exist, so the HOST's copy cannot
   # leak in. Without this the suite is not hermetic: on a ublue-derived
@@ -217,6 +218,17 @@ teardown() {
   [[ "$IS_RHEL" == "true" ]]
   [[ "$IMAGE_NAME" == "redfin" ]]
   [[ "$IMAGE_PRETTY_NAME" == "Redfin" ]]
+}
+
+@test "OS detection: IS_WOLFI and PKG_MGR=apk from wolfi-base BASE_IMAGE (tunaOS#5345)" {
+  BASE_IMAGE="cgr.dev/chainguard/wolfi-base:latest@sha256:88a20e2d017bd20cdc0cb3910de603e7bea9512a6c351a8dd3c9df212ab03d73"
+  export BASE_IMAGE
+  source "${TEST_ROOT}/lib_test.sh"
+  [[ "$IS_WOLFI" == "true" ]]
+  [[ "$IS_FEDORA" == "false" && "$IS_ARCH" == "false" && "$IS_GENTOO" == "false" ]]
+  [[ "$PKG_MGR" == "apk" ]]
+  [[ "$IMAGE_NAME" == "wolffish" ]]
+  [[ "$IMAGE_PRETTY_NAME" == "Wolffish" ]]
 }
 
 @test "OS detection: only one flag is true at a time" {

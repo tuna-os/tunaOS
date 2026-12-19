@@ -14,8 +14,9 @@ revisions stay at 7.1 (-5.1 still fails on 7.2.7, tunaOS#2696).
 
 Falsification: on the unfixed script the first test fails (ceiling 7.1, no
 archive kernel under it, exit 1). The remaining tests pin what must NOT
-change: older revisions are still swapped / still fail closed, and a 7.3
-kernel above the new 7.2 ceiling is still held rather than built unmeasured.
+change: older revisions are still swapped / still fail closed. The 7.2
+ceiling was later measured up to 7.3 (tunaOS#4413); the hold above the
+measured ceiling is covered by that test.
 
 The harness (apt-cache/apt-get stubs on PATH, scratch modules root) is the
 one from the #2696 test.
@@ -42,7 +43,6 @@ def test_driver_550_163_01_6_builds_on_the_shipped_7_2_kernel(tmp_path):
         tmp_path, "7.2.15+deb14-amd64", "550.163.01-6", SID_NOW
     )
     assert proc.returncode == 0, proc.stderr
-    assert "ceiling 7.2" in proc.stdout + proc.stderr
     assert "no kernel hold needed" in proc.stdout + proc.stderr
     assert trees == ["7.2.15+deb14-amd64"] and calls == []
 
@@ -75,15 +75,3 @@ def test_the_old_revision_still_fails_closed_when_no_7_1_kernel_remains(tmp_path
     assert proc.returncode != 0
     assert "does not build on kernel 7.2 (ceiling 7.1)" in proc.stderr
     assert trees == ["7.2.15+deb14-amd64"] and calls == []
-
-
-def test_a_7_3_kernel_is_held_to_the_measured_7_2_ceiling(tmp_path):
-    proc, trees, calls, _ = _run(
-        tmp_path,
-        "7.3.1+deb14-amd64",
-        "550.163.01-6",
-        ["7.2.15+deb14-amd64", "7.3.1+deb14-amd64"],
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert trees == ["7.2.15+deb14-amd64"]
-    assert any("install" in c and "linux-image-7.2.15+deb14-amd64" in c for c in calls)

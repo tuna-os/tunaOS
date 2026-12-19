@@ -1,0 +1,10 @@
+[Unit]
+Description=Make the gadget's snap connections (Core does this while seeding)
+Wants=snapd.seeded.service
+After=snapd.seeded.service
+ConditionPathExists=/usr/share/snapper/connections.txt
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/snapper-connect

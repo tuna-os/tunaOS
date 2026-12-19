@@ -24,6 +24,29 @@
 
 R="${TUNAOS_BRANDING_ROOT:-}"
 
+# Path of a file under /usr/share (tunaOS#5242). A non-FHS base (NixOS) keeps
+# /usr for bootc only and reaches the rest through XDG_DATA_DIRS and the system
+# profile, so resolve through those. The FHS spelling wins when it exists, and
+# is printed when nothing exists, so callers' -r tests fail as they always did.
+# It never returns non-zero, so an assignment from it is safe under set -e.
+# TUNAOS_NONFHS_SW overrides the profile root for tests.
+tunaos_share() {
+	local rel="$1" dir
+	local -a dirs
+	if [[ -e "${R}/usr/share/${rel}" ]]; then
+		printf '%s\n' "${R}/usr/share/${rel}"
+		return 0
+	fi
+	IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
+	dirs+=("${TUNAOS_NONFHS_SW:-/run/current-system/sw}/share")
+	for dir in "${dirs[@]}"; do
+		[[ -n "$dir" && -e "${dir%/}/${rel}" ]] || continue
+		printf '%s\n' "${dir%/}/${rel}"
+		return 0
+	done
+	printf '%s\n' "${R}/usr/share/${rel}"
+}
+
 # Upstream names a user must never be shown. Word match (see deny_hits), so
 # "arch" alone is not here: it is a word in ordinary text ("search" is not, but
 # "x86_64 arch" is). "arch linux" and "archlinux" carry the brand.
@@ -214,6 +237,8 @@ check_hostname() {
 		# No installer ran (the Gate boots the image's qcow2), so NetworkManager
 		# named the host from the network: bonito:kde became
 		# ip-10-0-2-15.us-west-2.compute.internal from the runner's reverse DNS.
+		# Images with system_files' NetworkManager hostname-mode=none (#5397)
+		# do not take this branch; images built before it still can.
 		record hostname pass "hostname=${now} (transient, set from the network; DEFAULT_HOSTNAME=${default:-unset}, no /etc/hostname)"
 	else
 		record hostname fail "hostname '${now}' is neither DEFAULT_HOSTNAME=${default:-unset} nor /etc/hostname=${static:-unset}"
@@ -279,7 +304,7 @@ esp_release() {
 }
 
 check_boot_bls() {
-	local pretty dir f title found=0 uki=0 bad="" good="" esp file="${R}/etc/os-release"
+	local pretty dir f title found=0 uki=0 bad="" good="" esp rollback="" file="${R}/etc/os-release"
 	local -a dirs=() esps=()
 	[[ -r "$file" ]] || file="${R}/usr/lib/os-release"
 	pretty="$(osr_get "$file" PRETTY_NAME)"
@@ -297,6 +322,14 @@ check_boot_bls() {
 	for dir in "${dirs[@]}"; do
 		for f in "${dir}/loader/entries"/*.conf; do
 			[[ -f "$f" ]] || continue
+			# The way back after a switch from Fedora or Ubuntu: bootc-rebase
+			# (tuna-os/media-writer) writes this one entry for the OLD system,
+			# so it names that system ("Previous system (Fedora Linux 43)") on
+			# purpose. Only this exact file name is exempt.
+			if [[ "${f##*/}" == bootc-migrate-rollback.conf ]]; then
+				rollback="${f#"$R"}"
+				continue
+			fi
 			title="$(sed -n 's/^title[[:space:]]\+//p' "$f" | head -1)"
 			found=$((found + 1))
 			if [[ -n "$pretty" && "$title" == "$pretty"* && -z "$(deny_hits "$title")" ]]; then
@@ -318,7 +351,7 @@ check_boot_bls() {
 	elif [[ -n "$bad" ]]; then
 		record boot.bls fail "titles not starting with PRETTY_NAME '${pretty}': ${bad%; }"
 	else
-		record boot.bls pass "${found} entr$([[ "$found" -eq 1 ]] && echo y || echo ies): ${good% }"
+		record boot.bls pass "${found} entr$([[ "$found" -eq 1 ]] && echo y || echo ies): ${good% }${rollback:+ (not checked: ${rollback}, the Previous system entry of a migration)}"
 	fi
 }
 
@@ -405,16 +438,17 @@ check_boot_efi() {
 # ---------------------------------------------------------------- splash --
 
 expected_plymouth_theme() {
-	local variant theme="" tsv="${R}/usr/share/tunaos/branding/variant-identity.tsv"
+	local variant theme="" tsv
+	tsv="$(tunaos_share tunaos/branding/variant-identity.tsv)"
 	# install-branding-contract.sh installs the generated table; without it the
 	# project default would be a wrong expectation for every variant with its
 	# own theme (yellowfin: tropical-fish), so report nothing rather than guess.
 	[[ -r "$tsv" ]] || return 0
-	variant="$(sed -n "s/^TUNAOS_VARIANT=//p" "${R}/usr/share/tunaos/identity.env" 2>/dev/null | tr -d "'\"" | head -1)"
+	variant="$(sed -n "s/^TUNAOS_VARIANT=//p" "$(tunaos_share tunaos/identity.env)" 2>/dev/null | tr -d "'\"" | head -1)"
 	[[ -n "$variant" ]] || return 0
 	theme="$(awk -F'\t' -v id="$variant" '!/^#/ && $1 == id { print $6; exit }' "$tsv")"
 	if [[ -z "$theme" ]]; then
-		theme="$(sed -n 's/^TUNAOS_PLYMOUTH_THEME=//p' "${R}/usr/share/tunaos/identity-config.env" 2>/dev/null | tr -d "'\"" | head -1)"
+		theme="$(sed -n 's/^TUNAOS_PLYMOUTH_THEME=//p' "$(tunaos_share tunaos/identity-config.env)" 2>/dev/null | tr -d "'\"" | head -1)"
 	fi
 	printf '%s' "$theme"
 }
@@ -469,7 +503,8 @@ is_live_boot() {
 }
 
 check_flatpak_remotes() {
-	local got want expected_file="${R}/usr/share/tunaos/flatpak-remotes.expected" url
+	local got want url expected_file
+	expected_file="$(tunaos_share tunaos/flatpak-remotes.expected)"
 	if ! command -v flatpak >/dev/null 2>&1; then
 		record flatpak.remotes skip "flatpak is not installed"
 		return
@@ -486,7 +521,7 @@ check_flatpak_remotes() {
 		# Fallback for images that predate flatpak-remotes.expected: the names
 		# tuna-flatpak-remote.sh registers (flathub always; tuna-os when
 		# tunaos.toml [flatpak_preinstall] remote_url is set).
-		url="$(sed -n 's/^TUNAOS_FLATPAK_REMOTE_URL=//p' "${R}/usr/share/tunaos/identity-config.env" 2>/dev/null | tr -d "'\"")"
+		url="$(sed -n 's/^TUNAOS_FLATPAK_REMOTE_URL=//p' "$(tunaos_share tunaos/identity-config.env)" 2>/dev/null | tr -d "'\"")"
 		want="$(printf 'flathub\n%s' "${url:+tuna-os}" | sed '/^$/d' | sort -u)"
 		got="$(cut -f1 <<<"$got" | sort -u)"
 	fi
@@ -536,7 +571,7 @@ check_fastfetch() {
 	local pretty out shell_out os hits project file="${R}/etc/os-release" tmp
 	[[ -r "$file" ]] || file="${R}/usr/lib/os-release"
 	pretty="$(osr_get "$file" PRETTY_NAME)"
-	project="$(sed -n 's/^TUNAOS_PROJECT_NAME=//p' "${R}/usr/share/tunaos/identity-config.env" 2>/dev/null | tr -d "'\"" | head -1)"
+	project="$(sed -n 's/^TUNAOS_PROJECT_NAME=//p' "$(tunaos_share tunaos/identity-config.env)" 2>/dev/null | tr -d "'\"" | head -1)"
 	if ! command -v fastfetch >/dev/null 2>&1; then
 		record fastfetch skip "fastfetch is not installed"
 		record motd skip "fastfetch is not installed; no interactive-shell readback"

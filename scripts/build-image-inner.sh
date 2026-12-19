@@ -10,7 +10,7 @@
 #   CONTAINERFILE      — which Containerfile to use
 #   BASE_IMAGE         — the FROM image for the build
 #   PLATFORM           — target platform(s) (e.g. "linux/amd64")
-#   DESKTOP_FLAVOR     — the --target stage name (hummingbird tuna: tuna-hummingbird)
+#   DESKTOP_FLAVOR     — the --target stage name (hummingbird tuna/cosmic: <flavor>-hummingbird)
 #   ENABLE_HWE         — 0 or 1
 #   ENABLE_NVIDIA      — 0 or 1
 #   ENABLE_SSHD        — 0 or 1
@@ -24,6 +24,8 @@
 #   IMAGE_REGISTRY     — publish registry host; overrides [build.publish]
 #   REPO_ORGANIZATION  — publish namespace; overrides [build.publish]
 #   CHUNKAH_IMAGE      — override chunkah image ref
+#   CHUNKAH_BUILD_FROM_SOURCE — 1 to build chunkah from upstream source when the
+#                        pinned image cannot be pulled (local builds only)
 #   BUILDAH_CACHE_FLAGS — extra flags for buildah layer cache
 
 set -euxo pipefail
@@ -47,31 +49,34 @@ read -r IMAGE_REGISTRY REPO_ORGANIZATION < <(tunaos_publish_destination "$BUILD_
 # shellcheck source=../build_scripts/lib/identity.env
 source build_scripts/lib/identity.env
 
-# ── Resolve image refs from image-versions.yaml ───────────────────────────────
-common_image="${COMMON_IMAGE:-ghcr.io/projectbluefin/common}"
-brew_image="${BREW_IMAGE:-ghcr.io/ublue-os/brew}"
-
-common_image_sha=$($YQ -r '.images[] | select(.name == "common") | .digest' image-versions.yaml)
-common_image_ref="${common_image}@${common_image_sha}"
-brew_image_sha=$($YQ -r '.images[] | select(.name == "brew") | .digest' image-versions.yaml)
-brew_image_ref="${brew_image}@${brew_image_sha}"
-# Hummingbird's GNOME comes from projectbluefin/utah-packages, an OCI image
-# carrying a dnf repository; Containerfile.el10 bind-mounts it into the gnome
-# and tuna-hummingbird stages, and the hummingbird sections of
-# manifests/desktops/gnome.yaml and tuna.yaml point dnf at it. Resolved for
-# every build so the Containerfile has one contract; only those stages read it.
-utah_packages_image="${UTAH_PACKAGES_IMAGE:-ghcr.io/projectbluefin/utah-packages}"
-utah_packages_sha=$($YQ -r '.images[] | select(.name == "utah-packages") | .digest' image-versions.yaml)
-utah_packages_ref="${utah_packages_image}@${utah_packages_sha}"
-# EL10's GNOME comes from this project's own gnome50-el10-x86_64 build chain in
-# tuna-os/tunaos-packages, published the same way: an OCI image carrying a dnf
-# repository. Containerfile.el10 bind-mounts it into the gnome stage and
-# manifests/desktops/gnome.yaml's el10 section points dnf at it. Resolved for
-# every build so the Containerfile has one contract; only el10's gnome stage
-# reads it.
-gnome50_el10_packages_image="${GNOME50_EL10_PACKAGES_IMAGE:-ghcr.io/tuna-os/tunaos-packages}"
-gnome50_el10_packages_sha=$($YQ -r '.images[] | select(.name == "gnome50-el10-packages") | .digest' image-versions.yaml)
-gnome50_el10_packages_ref="${gnome50_el10_packages_image}@${gnome50_el10_packages_sha}"
+# ── Resolve pinned build inputs ───────────────────────────────────────────────
+# scripts/resolve-image.sh is the one resolver for these refs (ADR 0007); the
+# build engine asks it rather than keeping its own copy, so the tests that
+# exercise the resolver exercise what the build passes to buildah.
+# utah-packages carries Hummingbird's GNOME dnf repository (read by the gnome,
+# cosmic-hummingbird and tuna-hummingbird stages) and gnome50-el10-packages
+# carries EL10's (tuna-os/tunaos-packages); both are resolved for every build so
+# Containerfile.el10 has one contract, and only the stages that bind-mount them
+# read them.
+resolve_image_ref() {
+	./scripts/resolve-image.sh "${VARIANT}" "$1"
+}
+common_image_ref="$(resolve_image_ref common)"
+brew_image_ref="$(resolve_image_ref brew)"
+utah_packages_ref="$(resolve_image_ref utah-packages)"
+gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
+# Wolfi's boot stack (linux, bootc, ostree, dracut) and later its desktops come
+# from tuna-os/tunaos-packages wolfi/ (tunaOS#5346), an apk repository shipped
+# as an OCI image. Only Containerfile.wolfi reads it, so it is resolved only for
+# that build, and an unpinned image stops the build here instead of at FROM.
+wolfi_packages_args=()
+if [[ "${CONTAINERFILE:-}" == "Containerfile.wolfi" ]]; then
+	wolfi_packages_ref="$(resolve_image_ref wolfi-packages)" || {
+		echo "ERROR: wolfi-packages has no digest in image-versions.yaml. Publish tunaos-packages wolfi-publish.yml (owner's OK) and pin it (tunaOS#5346)." >&2
+		exit 1
+	}
+	wolfi_packages_args=("--build-arg" "WOLFI_PACKAGES_IMAGE_REF=${wolfi_packages_ref}")
+fi
 
 resolve_published_image_ref() {
 	IMAGE_REGISTRY="${IMAGE_REGISTRY}" REPO_ORGANIZATION="${REPO_ORGANIZATION}" \
@@ -107,6 +112,7 @@ BUILD_ARGS+=("--build-arg" "COMMON_IMAGE_REF=${common_image_ref}")
 BUILD_ARGS+=("--build-arg" "BREW_IMAGE_REF=${brew_image_ref}")
 BUILD_ARGS+=("--build-arg" "UTAH_PACKAGES_IMAGE_REF=${utah_packages_ref}")
 BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_IMAGE_REF=${gnome50_el10_packages_ref}")
+BUILD_ARGS+=("${wolfi_packages_args[@]}")
 BUILD_ARGS+=("--build-arg" "ENABLE_HWE=${ENABLE_HWE}")
 BUILD_ARGS+=("--build-arg" "ENABLE_ASAHI=${ENABLE_ASAHI:-0}")
 BUILD_ARGS+=("--build-arg" "ENABLE_NVIDIA=${ENABLE_NVIDIA}")
@@ -128,8 +134,7 @@ if [[ -n "${HARDWARE_PROFILE:-}" ]]; then
 fi
 
 # Akmods version selection
-AKMODS_ORG=$($YQ -r ".variants[] | select(.id == \"${VARIANT}\") | .akmods // \"ublue-os\"" "$BUILD_CONFIG")
-AKMODS_REGISTRY_BASE="$(registry_ref akmods 2>/dev/null || echo "ghcr.io/${AKMODS_ORG}")"
+AKMODS_REGISTRY_BASE="$(resolve_image_ref akmods)"
 BUILD_ARGS+=("--build-arg" "AKMODS_BASE=${AKMODS_REGISTRY_BASE}")
 
 if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
@@ -147,8 +152,10 @@ else
 	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=centos-10")
 fi
 
-# RHSM secret (RHEL only)
+# RHSM secret (RHEL only). The block expands the credentials, so xtrace stays
+# off until it ends (#4699); otherwise the values reach the build log.
 RHSM_SECRET_FILE=""
+{ set +x; } 2>/dev/null
 if [[ -n "${RHSM_USER:-}${RHSM_PASSWORD:-}${RHSM_ORG:-}${RHSM_ACTIVATION_KEY:-}" ]]; then
 	RHSM_SECRET_FILE=$(mktemp)
 	# shellcheck disable=SC2064 # intentional: capture path at definition time
@@ -162,6 +169,7 @@ if [[ -n "${RHSM_USER:-}${RHSM_PASSWORD:-}${RHSM_ORG:-}${RHSM_ACTIVATION_KEY:-}"
 	} >"${RHSM_SECRET_FILE}"
 	BUILD_ARGS+=("--secret" "id=rhsm,src=${RHSM_SECRET_FILE}")
 fi
+set -x
 
 # Existing resolved target facts select the first native receipt slice. Use a
 # private context so simultaneous targets cannot alter each other's COPY input.
@@ -207,11 +215,12 @@ if [[ "${IS_CI}" == "1" ]] && command -v buildah &>/dev/null; then
 	PULL_FLAG="--pull-always"
 fi
 
-# Hummingbird's Tuna stage also mounts utah-packages; the other tuna builds
-# keep the plain tuna stage and never pull that image (Containerfile.el10).
+# Hummingbird's COSMIC and Tuna stages also mount utah-packages; the other
+# cosmic and tuna builds keep the plain stages and never pull that image
+# (Containerfile.el10).
 BUILD_TARGET="${DESKTOP_FLAVOR}"
-if [[ "${VARIANT}" == "hummingbird" && "${DESKTOP_FLAVOR}" == "tuna" ]]; then
-	BUILD_TARGET="tuna-hummingbird"
+if [[ "${VARIANT}" == "hummingbird" && ("${DESKTOP_FLAVOR}" == "tuna" || "${DESKTOP_FLAVOR}" == "cosmic") ]]; then
+	BUILD_TARGET="${DESKTOP_FLAVOR}-hummingbird"
 fi
 
 echo "==> Building ${BUILD_TARGET} stage..."
@@ -297,9 +306,22 @@ if [[ -z "${CHUNKAH_IMAGE:-}" ]]; then
 	CHUNKAH_IMAGE="$(registry_ref coreos-chunkah)"
 fi
 echo "==> chunkah image: ${CHUNKAH_IMAGE}"
+# A failed pull of the pinned image stops the build. scripts/build-chunkah.sh
+# clones coreos/chunkah at its default branch (no commit pin), and chunkah
+# rewrites every layer of the image that is then signed and published, so a
+# silent switch to it would put unreviewed upstream code into a release.
+# CHUNKAH_BUILD_FROM_SOURCE=1 opts in for local builds. The pull error is
+# printed: it is the only evidence of why the pin failed.
 if ! podman image inspect "${CHUNKAH_IMAGE}" &>/dev/null; then
-	if ! podman pull "${CHUNKAH_IMAGE}" 2>/dev/null; then
-		echo "==> chunkah image not pullable, building from source..."
+	if ! podman pull "${CHUNKAH_IMAGE}"; then
+		if [[ "${CHUNKAH_BUILD_FROM_SOURCE:-0}" != "1" ]]; then
+			echo "ERROR: cannot pull the pinned chunkah image ${CHUNKAH_IMAGE}." >&2
+			echo "       Not building chunkah from unpinned upstream source instead." >&2
+			echo "       Fix the pin in registry-map.yaml, or set CHUNKAH_BUILD_FROM_SOURCE=1" >&2
+			echo "       to build it from coreos/chunkah for a local build." >&2
+			exit 1
+		fi
+		echo "==> CHUNKAH_BUILD_FROM_SOURCE=1: building chunkah from unpinned upstream source"
 		./scripts/build-chunkah.sh
 		CHUNKAH_IMAGE="localhost/chunkah:latest"
 	fi
@@ -466,5 +488,8 @@ ${BUILDER} build \
 	.
 
 ./scripts/verify-image-hostname.sh "${IMAGE_TAG}"
+# Containerfile.final resets the machine-id after every package install; this
+# reads the result from the image (tunaOS#5258).
+./scripts/verify-image-machine-id.sh "${IMAGE_TAG}"
 
 ${BUILDER} rmi "${RECHUNKED_REF}" 2>/dev/null || true

@@ -7,9 +7,9 @@ plus the declared sibling cell. `scripts/lib/installer_medium.py` resolves
 each row. The digest is the image the probe inputs came from
 (`installer-medium/evidence/images.json`).
 
-- Promoted (nightly): 7
-- Supported, not promoted (dispatch by cell name): 122
-- Unverified (no medium until a change removes the reason): 13
+- Promoted (nightly): 9
+- Supported, not promoted (dispatch by cell name): 127
+- Unverified (no medium until a change removes the reason): 14
 - No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -35,7 +35,7 @@ each row. The digest is the image the probe inputs came from
 | `albacore:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `2f0c20073b61` read 2026-11-25 |
 | `albacore:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | promoted | `8b3ea260fdd2` read 2026-11-25 |
 | `albacore:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `eaa7ff4876e1` read 2026-11-25 |
-| `albacore:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `631b4207cefb` read 2026-11-25 |
+| `albacore:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `631b4207cefb` read 2026-11-25 |
 | `albacore:niri` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `c2f5b393aeec` read 2026-11-25 |
 | `albacore:xfce` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `ce167d37455f` read 2026-11-25 |
 | `albacore:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `e1cd1b73ce07` read 2026-11-25 |
@@ -70,7 +70,7 @@ each row. The digest is the image the probe inputs came from
 | `wahoo:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `cc20ba1d9f00` read 2026-11-25 |
 | `wahoo:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `565a6efef2b3` read 2026-11-25 |
 | `wahoo:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `c4957539ef95` read 2026-11-25 |
-| `bonito:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `eda20f8f62f4` read 2026-11-25 |
+| `bonito:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | promoted | `eda20f8f62f4` read 2026-11-25 |
 | `bonito:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `ecdd48c8062e` read 2026-11-25 |
 | `bonito:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `6793503c795a` read 2026-11-25 |
 | `bonito:kde` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `008ce0f0f168` read 2026-11-25 |
@@ -89,10 +89,10 @@ each row. The digest is the image the probe inputs came from
 | `hummingbird:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `ede5242ee8e2` read 2026-11-25 |
 | `hummingbird:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `325993eb7ffd` read 2026-11-25 |
 | `sailfin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `98c017794d64` read 2026-11-25 |
-| `sailfin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `b21a90192237` read 2026-11-25 |
-| `sailfin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `c83181f01f0d` read 2026-11-25 |
-| `sailfin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `98c437dcb43c` read 2026-11-25 |
-| `sailfin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `d3ee0e94a622` read 2026-11-25 |
+| `sailfin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `b21a90192237` read 2026-11-25 |
+| `sailfin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `c83181f01f0d` read 2026-11-25 |
+| `sailfin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `98c437dcb43c` read 2026-11-25 |
+| `sailfin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `d3ee0e94a622` read 2026-11-25 |
 | `sailfin:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `6594a962e182` read 2026-11-25 |
 | `guppy:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `2bae4aae730c` read 2026-11-25 |
 | `guppy:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `0a4fa9b68ee5` read 2026-11-25 |
@@ -110,8 +110,6 @@ each row. The digest is the image the probe inputs came from
 | `bonito-rawhide:kde-nvidia` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64 | supported | `300cd06ef215` read 2026-11-25 |
 | `bonito-rawhide:niri-nvidia` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64 | supported | `91b710995d09` read 2026-11-25 |
 | `bonito-rawhide:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64 | supported | `dbff50b9e52a` read 2026-11-25 |
-| `gurnard:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `3a54b4cfb034` read 2026-11-25 |
-| `gurnard:pantheon` | pantheon | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `4a8597f5c349` read 2026-11-25 |
 | `grouper:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `b07a3ee7fbbc` read 2026-11-25 |
 | `grouper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `eb3bb79102e2` read 2026-11-25 |
 | `grouper:gnome-asahi` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | arm64 | supported | `63946bbdbcac` read 2026-11-25 |
@@ -120,9 +118,16 @@ each row. The digest is the image the probe inputs came from
 | `grouper:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `75db8630bbe1` read 2026-11-25 |
 | `grouper:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `52ec973dc0e4` read 2026-11-25 |
 | `stingray:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `7376e00da965` read 2026-11-25 |
+| `stingray:cosmic` | cosmic | org.tunaos.InstallerCosmic | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/stingray:cosmic answered HTTP 404 |
 | `stingray:gnome` | gnome | gnome-setup | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:gnome answered HTTP 404 |
 | `stingray:kde` | kde | org.tunaos.InstallerKde | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:kde answered HTTP 404 |
 | `stingray:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:xfce answered HTTP 404 |
+| `wolffish:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `f83eaf9693c6` read 2026-12-16 |
+| `wolffish:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `558aeca44622` read 2026-12-16 |
+| `wolffish:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `78def03c8553` read 2026-12-16 |
+| `wolffish:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `04b7cc81ab78` read 2026-12-16 |
+| `wolffish:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `37c42e79e38c` read 2026-12-16 |
+| `wolffish:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `6d1646b2ffd3` read 2026-12-14 |
 | `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `abd4450af137` read 2026-11-25 |
 | `marlin:gnome-x13s` | gnome | gnome-setup | - | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `marlin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `92158c46358b` read 2026-11-25 |
@@ -130,6 +135,7 @@ each row. The digest is the image the probe inputs came from
 | `marlin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `e943b362d853` read 2026-11-25 |
 | `marlin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `a475074d22b8` read 2026-11-25 |
 | `marlin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `730a601c982c` read 2026-11-25 |
+| `marlin:pantheon` | pantheon | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `992f5960ce4f` read 2026-12-05 |
 | `marlin:gnome-cachyos` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `2661f5bb3a39` read 2026-11-25 |
 | `marlin:kde-cachyos` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `def0092d4da8` read 2026-11-25 |
 | `marlin:cosmic-cachyos` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `803ed49d2ea3` read 2026-11-25 |
@@ -154,13 +160,15 @@ each row. The digest is the image the probe inputs came from
 | `flounder-sid:gnome-nvidia` | gnome | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `73212b4af433` read 2026-11-25 |
 | `flounder-sid:kde-nvidia` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `2ec1883baab5` read 2026-11-25 |
 | `flounder-sid:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `20a389d0cf8a` read 2026-11-25 |
-| `tromso:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | promoted | `2b89f634081f` read 2026-11-25 |
-| `brussels:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `6409a488869c` read 2026-11-25 |
+| `tromso:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | promoted | `2b89f634081f` read 2026-11-26 |
+| `brussels:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `9e3a69947bac` read 2026-11-29 |
+| `ohio:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | declared: BuildStream sibling image built in tuna-os/ohio; composefs with kernel 7.3.7, older than the btrfs fs-verity fix |
+| `snapper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | declared: Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove |
 
 ## Flavors with no medium
 
 A headless flavor has no graphical session, so it gets no medium:
-`yellowfin:base`, `yellowfin:base-hwe`, `yellowfin:base-nvidia`, `albacore:base`, `albacore:base-hwe`, `albacore:base-nvidia`, `skipjack:base`, `skipjack:base-hwe`, `skipjack:base-nvidia`, `wahoo:base`, `bonito:base`, `bonito:base-hwe`, `bonito:base-nvidia`, `hummingbird:base`, `sailfin:base`, `guppy:base`, `bonito-rawhide:base`, `bonito-rawhide:base-hwe`, `bonito-rawhide:base-nvidia`, `gurnard:base`, `grouper:base`, `stingray:base`, `marlin:base`, `flounder:base`, `flounder-sid:base`.
+`yellowfin:base`, `yellowfin:base-hwe`, `yellowfin:base-nvidia`, `albacore:base`, `albacore:base-hwe`, `albacore:base-nvidia`, `skipjack:base`, `skipjack:base-hwe`, `skipjack:base-nvidia`, `wahoo:base`, `bonito:base`, `bonito:base-hwe`, `bonito:base-nvidia`, `hummingbird:base`, `sailfin:base`, `guppy:base`, `bonito-rawhide:base`, `bonito-rawhide:base-hwe`, `bonito-rawhide:base-nvidia`, `grouper:base`, `stingray:base`, `wolffish:base`, `marlin:base`, `flounder:base`, `flounder-sid:base`.
 
 ## Secure Boot
 
@@ -190,9 +198,9 @@ target is systemd-boot with the tunaOS key.
 | `sailfin` | openSUSE Tumbleweed | systemd-boot/composefs | yes | CN=openSUSE Secure Boot Signkey (issuer CN=openSUSE Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot 262.2-1.1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1-4.2) |
 | `guppy` | Gentoo | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (built from source and signed with a local key only; the binhost builds systemd without USE=boot) |
 | `bonito-rawhide` | Fedora Rawhide | grub/ostree | yes | CN=fedora-signer-20250530 (issuer CN=fedora-ca-20250530) | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | systemd-boot-x64 262-1.fc46 is signed, but the shim rejects the signer; Secure Boot needs shim and GRUB (signed with the 2025 Fedora CA only; shim-x64 16.1-7 embeds the 2020 CA and sbverify fails) |
-| `gurnard` | Ubuntu 24.04 noble | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; no signed package in the archive) |
 | `grouper` | Ubuntu 26.04 resolute | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
 | `stingray` | Ubuntu 26.10 stonking (rolling) | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
+| `wolffish` | Wolfi | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (unsigned systemd-boot and no shim; sign with the TunaOS key, as guppy and marlin do) |
 | `marlin` | Arch Linux | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (the systemd package ships an unsigned binary; the official repositories have no signed shim) |
 | `flounder` | Debian 13 trixie | systemd-boot/composefs | yes | CN=Debian Secure Boot Signer 2024 - 20425036 - systemd-boot (issuer CN=Debian Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot-efi-amd64-signed 257.13-1~deb13u1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1) |
 | `flounder-sid` | Debian sid | systemd-boot/composefs | yes | CN=Debian Secure Boot Signer 2024 - 20425036 - systemd-boot (issuer CN=Debian Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot-efi-amd64-signed 262.2-1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1) |

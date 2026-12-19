@@ -97,6 +97,7 @@ migration performed by this audit**.
 | Gentoo GURU overlay | Niri and related Gentoo ebuilds | No published consumer | **Tier-3 candidate** | Community overlay supplies packages missing from Gentoo main, but no current manifest enables it; admission is required before adding a consumer. |
 | openSUSE Virtualization repository | Container tooling on openSUSE | `Containerfile.opensuse` | Tier-3 candidate, base-scoped | Official openSUSE project repository, but separate from the base system repos; verify package necessity and signing before admission |
 | In-repo `gentoo-overlay/` (repo name `tunaos`) | `gnome-extra/gnome-initial-setup` 50.1 | `Containerfile.gentoo` (desktop-build stage), `[desktops.gnome.packages.emerge]` in `tunaos.toml` | Built in-house from the upstream GNOME release tarball | No ebuild exists in ::gentoo or any overlay (tunaOS#4426). The ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest (SHA256 equals download.gnome.org's published sha256sum); no third-party binaries |
+| In-repo `gentoo-overlay/` (repo name `tunaos`) | `dev-libs/granite` 7.8.1, `pantheon-base/pantheon-wayland` 1.1.0 (first slice of the Pantheon stack for guppy, #5436) | Not yet consumed: no manifest emerges them | Built in-house from the upstream elementary release tarballs | `::gentoo` has no Pantheon packages. Each ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest; no third-party binaries. The `pimvullers/elementary` overlay was read for dependencies only and is not a source. Not compiled or emerged yet (no Gentoo build host in the authoring environment) |
 
 The follow-up inventory above covers the previously unreviewed apt, Arch,
 openSUSE, and Gentoo paths. It found no additional AUR or OBS source used by a
@@ -138,7 +139,7 @@ The "Cell" names are `tunaos-packages` planner ids (`scripts/plan-package-factor
 | `xfce/44-x86_64/` | `desktops.tuna.packages.fedora` | Publish the family tag of cell `xfce-fedora-x86_64`. The Tideforge cell `tuna-desktop-fedora` writes this prefix too. Add a mount for the Fedora build in its Containerfile |
 | `rpm/eln/x86_64/` | `desktops.tuna.packages.eln` | Add the Tideforge OCI lane. The report shows the size of the set |
 | `rpm/rawhide/x86_64/` | `desktops.tuna.packages.rawhide` | Add the Tideforge OCI lane |
-| `rpm/opensuse-tumbleweed/x86_64/` | `desktops.tuna.packages.zypper` | Add the Tideforge OCI lane. Then prove that `zypper` accepts a bind-mounted `file:` repository with `pkg_gpgcheck=1` |
+| `rpm/opensuse-tumbleweed/$basearch/` | `desktops.tuna.packages.zypper` | Add the Tideforge OCI lane. Then prove that `zypper` accepts a bind-mounted `file:` repository with `pkg_gpgcheck=1` |
 | `tideforge/ubuntu/` | `desktops.cosmic.packages.apt`, `desktops.tuna.packages.apt` | APT is not an OCI client. Test an OCI-hosted flat repository as a `file:` apt source and run the build against it |
 | `tideforge/ubuntu-rolling/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
 | `tideforge/debian-sid/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
@@ -202,6 +203,13 @@ Add `--offline` to print only the scan.
   add COPR, PPA, OBS, AUR, or an unapproved repository URL. Existing legacy
   declarations remain migration inventory until their package is available in
   Tideforge or a documented allowlist exception is approved.
+  It also fails a change that adds, to a `Containerfile*` or `build_scripts/`
+  line, a switch that turns signature checks off: `addrepo -G`,
+  `--no-gpgcheck`, `--gpg-auto-import-keys`, `SigLevel = Never|TrustAll`,
+  `gpgcheck=0`, `--nogpgcheck` or `--nosignature`. A source that stays verified
+  another way (a digest-pinned `file://` mount) carries
+  `package-source-exempt: <reason>` on the line. Sites already on main stay
+  inventory until they are fixed.
 
 ---
 
