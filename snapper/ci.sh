@@ -522,7 +522,17 @@ seed_overlay() {
 	brand_generate
 	sudo install -m 0644 "$BRAND/os-release.env" "$BRAND/kdeglobals" "$o/usr/share/snapper/"
 	gadget_connections | sudo tee "$o/usr/share/snapper/connections.txt" >/dev/null
-	echo "gadget connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
+	# The in-house session snaps' plugs that snapd does not auto-connect
+	# (issue #5608): a strict session without its seat never starts.
+	# LOCAL_SNAPS holds this desktop's only, so no other desktop's lines
+	# land in its connections list.
+	local snap_name plug_name
+	for snap_name in "${LOCAL_SNAPS[@]}"; do
+		for plug_name in login-session-control hardware-observe; do
+			echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		done
+	done
+	echo "connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"
 	# The gadget's `defaults: system:` (experimental.user-daemons and
 	# friends). Core applies them while seeding; without them classic seeding
