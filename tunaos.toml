@@ -7146,6 +7146,10 @@ gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
 # fix/repart-stderr-journal (installer#547), stacked on
 # fix/xfs-uuid-luks-sector (installer#517, stacked on installer#495); keep
 # those branches until the work is merged, then move the pin to the merge.
+# 4d101ccc (branch fix/postfix-luks-name-root, installer#570) maps the LUKS
+# root as "root" (rd.luks.name=<uuid>=root, not rd.luks.uuid=). bootc removes
+# root= from a systemd-boot composefs entry on update, and a second mapper name
+# then stopped the boot after `bootc switch` (tromso:kde, #5780).
 # Move it with a reviewed bump, never to a branch name.
 # systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
 # needs post-262, and encrypted-root support reached main in systemd#44337
@@ -7159,7 +7163,7 @@ schema_version = 2
 systemd_repo = "https://github.com/systemd/systemd.git"
 systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
 fisherman_repo = "https://github.com/tuna-os/installer.git"
-fisherman_ref = "6a208cf10d5f3e220603d3ae35d86cf200a86ec5"
+fisherman_ref = "4d101ccc507a2af638e30a23e5dbdc6aabfc06f8"
 chunk_bytes = 134217728
 headless = ["base"]
 
