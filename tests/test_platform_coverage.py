@@ -95,6 +95,30 @@ class TestDerivation(unittest.TestCase):
         block = gpc.build(config)
         self.assertIn("**S:** Pantheon, Tuna", block)
 
+    def test_siblings_report_only_explicit_desktop_platforms(self):
+        config = fixture()
+        config["sibling_images"] = [
+            {
+                "id": "example",
+                "desktops": ["GNOME", "KDE", "Niri"],
+                "platforms": {"gnome": ["linux/amd64/v3"], "kde": ["linux/arm64"]},
+            },
+            {"id": "unlisted", "desktops": ["XFCE"]},
+        ]
+        rows = {row["variant"]: row for row in gpc.coverage(config)}
+        self.assertEqual(rows["example"]["amd64"], {"gnome"})
+        self.assertEqual(rows["example"]["arm64"], {"kde"})
+        self.assertEqual(rows["example"]["asahi"], set())
+        self.assertNotIn("unlisted", rows)
+
+    def test_icefish_reports_its_desktops_only_on_x86_64(self):
+        config = gpc.load_config()
+        icefish = next(s for s in config["sibling_images"] if s["id"] == "icefish")
+        row = next(r for r in gpc.coverage(config) if r["variant"] == "icefish")
+        self.assertEqual(row["amd64"], {d.lower() for d in icefish["desktops"]})
+        self.assertEqual(row["arm64"], set())
+        self.assertEqual(row["asahi"], set())
+
 
 class TestRenderedPolicy(unittest.TestCase):
     def test_every_missing_desktop_is_explicitly_unsupported(self):

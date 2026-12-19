@@ -10,6 +10,7 @@ of their sections. Unknown fields are errors; they do not enable features.
 | Input | Generated adapter / reader | Effect |
 |---|---|---|
 | `build`, `variants`, `iso_groups`, `sibling_images`, `tuna_rollout` | `scripts/lib/tunaos_config.py:matrix` → `.github/build-config.yml` | Build selection and reporting; not proof of publication or boot qualification |
+| `sibling_images.platforms` | `scripts/gen-platform-coverage.py` → `ROADMAP.md` | OCI build platforms by lowercase desktop name. A desktop with no entry has no cell. A sibling with no table has no row. |
 | `build.publish` | `scripts/publish-destination.sh` (CLI); `scripts/lib/publish-destination.sh` (library sourced by `scripts/build-image-inner.sh` and `scripts/published-image-ref.sh`); `.github/workflows/build-variant.yml` | Registry/namespace selection; credentials and permissions remain separate |
 | Variant `base_image` | `scripts/get-base-image.sh` | Base image used by the build; Renovate edits the TOML pin |
 | `defaults.soak_days`, variant `soak_days` | `scripts/lib/tunaos_config.py:matrix` (resolved per variant) → `.github/build-config.yml` → `scripts/promote-stable.py` | RFC 018 `:testing` soak in days before `promote-stable.yml` may move the bare tag; phase 2 only reports |
