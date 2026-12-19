@@ -26,6 +26,8 @@ on:
       upstream_ref:
         description: "canonical/ubuntu-core-desktop commit (full 40-character SHA)"
         required: true
+        # Renovate moves this to the head of desktop/26 (renovate.json).
+        # renovate: datasource=git-refs depName=canonical/ubuntu-core-desktop ref=desktop/26
         default: f1d47eb8a9e4a69281b1d6542d914b07335052d9
         type: string
       gate:

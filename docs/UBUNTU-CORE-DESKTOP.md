@@ -159,9 +159,11 @@ Inputs:
 
 - `desktop`: `gnome` or `kde`.
 - `upstream_ref`: a full 40-character commit of `canonical/ubuntu-core-desktop`.
-  The default is `f1d47eb8a9e4a69281b1d6542d914b07335052d9`. The snaps are the
-  moving `desktop-26-latest` assets. When an old commit no longer seeds them,
-  move the default (failure catalog row 130).
+  The snaps are the moving `desktop-26-latest` assets. With an old commit, the
+  seed of these snaps can stop (failure catalog row 130). Renovate moves the
+  default to the head of `desktop/26` once a day. The same PR moves `UCD_REF` in
+  `build-snapper.yml`. The PR merges only after the Snapper boot gate passes
+  on it (`renovate-gated-automerge.yml`).
 - `gate`: `true` by default. With `false` the run skips the boot gate.
 
 Steps:
