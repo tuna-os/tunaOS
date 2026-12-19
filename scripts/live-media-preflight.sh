@@ -15,15 +15,21 @@
 #                  chroot DIR fisherman, or the binary under DIR directly when
 #                  not root.
 #   --image IMAGE  run in `podman run IMAGE` against the image's rootfs.
-#   --fisherman    fisherman path inside the root (default: found on PATH).
+#   --fisherman    fisherman path inside the root (default: fisherman, looked up
+#                  on PATH, or under DIR/usr/bin and DIR/usr/local/bin as non-root).
 #
-# The expected line is pinned to the fisherman version in image-versions.yaml
-# (`fisherman:`). A fisherman bump that reorders validation makes this fail
-# loudly; update EXPECTED after reading the new fisherman's validation order.
+# The expected line lives in scripts/live-media-preflight.pin, keyed to the
+# fisherman commit in image-versions.yaml; tests/test_live_media_preflight_pin.py
+# fails when the two differ, so a bump cannot slip through unread.
 set -euo pipefail
 
 DISK=/never-a-device
-EXPECTED="fisherman: fatal: invalid recipe: disk ${DISK}: stat ${DISK}: no such file or directory"
+PIN="$(dirname "${BASH_SOURCE[0]}")/live-media-preflight.pin"
+EXPECTED="$(sed -n 's/^expected=//p' "${PIN}")"
+[[ -n "${EXPECTED}" ]] || {
+	echo "live-media-preflight: no expected= line in ${PIN}" >&2
+	exit 1
+}
 
 ROOT=/
 IMAGE=""
@@ -74,7 +80,14 @@ run_in() {
 		"$@"
 	elif [[ "$(id -u)" -ne 0 ]]; then
 		# No chroot without root: run the medium's own binary in place.
-		"${ROOT%/}${1}" "${@:2}"
+		local bin="${1}" cand
+		if [[ "${bin}" != /* ]]; then
+			for cand in /usr/bin /usr/local/bin /bin; do
+				[[ -x "${ROOT%/}${cand}/${bin}" ]] && bin="${cand}/${bin}" && break
+			done
+			[[ "${bin}" = /* ]] || fail "no ${1} under ${ROOT}"
+		fi
+		"${ROOT%/}${bin}" "${@:2}"
 	else
 		chroot "${ROOT}" "$@"
 	fi
