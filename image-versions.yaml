@@ -312,7 +312,8 @@ downloads:
   # bootc-toolchain-trixie:v1.16.11-* predates libclang-dev (toolchain/
   # Containerfile.debian). So moving this pin first breaks every Ubuntu and
   # Debian-sid build. To lift: dispatch build-toolchain.yml with its
-  # bootc input set to v1.16.11 (publishes versioned tags only), confirm all four tags return 200, then set v1.16.11.
+  # bootc input set to v1.16.11 (publishes versioned tags only), confirm all
+  # four tags return 200, then set v1.16.11.
   # renovate: datasource=github-releases depName=bootc-dev/bootc
   bootc_apt: "v1.16.10"
   # renovate: datasource=github-releases depName=coreos/bootupd
