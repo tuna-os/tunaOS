@@ -46,7 +46,7 @@ query_image() {
 	read -r -a podman <<<"${PODMAN:-podman}"
 	command -v "${podman[-1]}" >/dev/null || die "podman needed to query $img"
 	"${podman[@]}" run --rm --entrypoint sh "$img" -c '
-			if [ -s /usr/share/tunaos/packages.json ]; then
+			if [ -s /usr/share/tunaos/packages.json ] && grep -q "\"name\"" /usr/share/tunaos/packages.json; then
 				if command -v jq >/dev/null 2>&1; then
 					jq -r ".packages[] | [.name, (.version // \"\")] | @tsv" /usr/share/tunaos/packages.json
 				elif command -v python3 >/dev/null 2>&1; then
@@ -106,14 +106,45 @@ fetch() {
 						printf 'amd64=%s\n' "$image_digest" >"$digest_file"
 					fi
 				fi
+				# An artifact without the annotation (pushed before the build
+				# recorded it, or with an empty IMAGE_DIGEST) left parity
+				# digest-unknown, which the matrix does not count
+				# (wolffish:kde, tunaOS#5817). The build pushes the platform
+				# image at <tag>-linux-amd64 beside its .packages artifact, so
+				# the registry names the image the list was published with.
+				if [[ ! -s "$digest_file" ]]; then
+					image_digest=$(oras manifest fetch --descriptor "${REGISTRY}/${repo}:${tag}-linux-amd64" 2>/dev/null |
+						jq -r '.digest // empty' 2>/dev/null || true)
+					if [[ "$image_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+						printf 'amd64=%s\n' "$image_digest" >"$digest_file"
+					fi
+				fi
 			fi
 		fi
+	fi
+	# A marker-only artifact (apt images published one before #5643's fix, and
+	# the flounder-sid cells still carry it) names no package: measuring it
+	# leaves the cell "unmeasured" forever. Query the image instead, and keep
+	# the marker only when the image answers nothing either.
+	local marker=""
+	if [[ -s "$out" && "$ref" != */* ]] && ! grep -qv '^#' "$out"; then
+		marker="$CACHE/${ref//[:\/]/_}.marker"
+		mv "$out" "$marker"
+		rm -f "$digest_file"
 	fi
 	if [[ ! -s "$out" ]]; then
 		echo "  (no published manifest for $ref — querying the image)" >&2
 		query_image "$img" >"$out"
 		if [[ -s "$out" ]] && image_digest=$(platform_manifest_digest "$img" linux/amd64 2>/dev/null); then
 			printf 'amd64=%s\n' "$image_digest" >"$digest_file"
+		fi
+	fi
+	if [[ -n "$marker" ]]; then
+		if [[ -s "$out" ]] && grep -qv '^#' "$out"; then
+			rm -f "$marker"
+		else
+			mv "$marker" "$out"
+			rm -f "$digest_file"
 		fi
 	fi
 	[[ -s "$out" ]] || die "could not obtain a package list for $ref"
