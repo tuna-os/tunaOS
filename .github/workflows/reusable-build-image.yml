@@ -119,6 +119,14 @@ on:
         required: false
         type: string
         default: ""
+      runner:
+        description: >-
+          Optional self-hosted runner label for amd64 build jobs (e.g.
+          tuna-ci-bihar). Empty keeps GitHub-hosted runners. Never honored
+          on pull_request events: fork code must not run self-hosted.
+        required: false
+        type: string
+        default: ""
       image-registry:
         description: >-
           Publish destination from tunaos.toml [build.publish], as
@@ -152,7 +160,7 @@ on:
 jobs:
   build_push:
     name: ${{ matrix.safeplatform }}
-    runs-on: ${{ contains(matrix.platform, 'amd64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && github.event_name != 'pull_request' && inputs.runner || contains(matrix.platform, 'amd64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     # Headroom for the source-based experimental variants — guppy (Gentoo)
     # still compiles bootc from git even with the binhost (#644).
     # A max, not a fixed duration: RPM variants finish in ~20-40m unaffected,
@@ -196,8 +204,32 @@ jobs:
       DEFAULT_TAG: ${{ inputs.default-tag }}
       MAJOR_VERSION: ${{ inputs.major-version }}
       PLATFORMS: ${{ inputs.platforms }}
+      SELF_HOSTED: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && github.event_name != 'pull_request' }}
 
     steps:
+      - name: Guard self-hosted runner use
+        if: inputs.runner != ''
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "::error::Self-hosted runners must never run pull_request code."
+            exit 1
+          fi
+
+      - name: Assert self-hosted build tools
+        if: env.SELF_HOSTED == 'true'
+        run: |
+          missing=""
+          for tool in podman buildah; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Self-hosted runner lacks:$missing. Use a baked runner image with podman/buildah preinstalled (like karnataka tuna-ci-runner), not the stock actions-runner image."
+            exit 1
+          fi
+          podman --version; buildah --version
+
       - name: Install dependencies
         if: contains(matrix.platform, 'linux/arm64')
         run: |
@@ -235,6 +267,7 @@ jobs:
         uses: $/.github/actions/prepare-config
 
       - name: Setup runner
+        if: env.SELF_HOSTED != 'true'
         uses: projectbluefin/actions/bootc-build/setup-runner@v1
         with:
           storage-backend: btrfs
@@ -242,6 +275,7 @@ jobs:
           install-tools: '[]'
 
       - name: Select runner apt cache
+        if: env.SELF_HOSTED != 'true'
         id: runner_apt_cache
         run: |
           . /usr/lib/os-release
@@ -262,6 +296,7 @@ jobs:
 
       # #3812: bound acquisition separately from the dpkg transaction.
       - name: Upgrade runner podman stack
+        if: env.SELF_HOSTED != 'true'
         run: sudo python3 scripts/setup-runner-podman.py
 
       - name: Save runner apt cache
@@ -434,7 +469,7 @@ jobs:
             --entrypoint /bin/bash "localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}" /vde.sh "${DESKTOP}"
 
       - name: Enable KVM for verification
-        if: github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
+        if: env.SELF_HOSTED != 'true' && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -449,7 +484,7 @@ jobs:
         if: >-
           github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
-        uses: actions/setup-go@v7.0.0
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -635,9 +670,15 @@ jobs:
           # Every TunaOS base is covered: rpm (yellowfin/bonito/skipjack/
           # albacore/sailfin), dpkg (flounder/grouper), pacman (marlin),
           # portage (guppy).
+          #
+          # The dpkg format is `\${Package}`, escaped: the script below runs
+          # under the image's `sh`, which expands `"${Package}"` to empty
+          # inside double quotes. Unescaped, dpkg-query printed one tab per
+          # package, `sort -u` left 1 line, and every apt image published
+          # the marker below although its DB was present (tunaOS#5643).
           sudo podman run --rm --entrypoint sh "$REF" -c '
             if   command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
-            elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "${Package}\t${Version}\n"
+            elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "\${Package}\t\${Version}\n"
             elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
             elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
             else echo "UNKNOWN-PACKAGE-MANAGER" >&2; exit 1
@@ -646,13 +687,11 @@ jobs:
           # An empty manifest is worse than none: it reads as "this edition has
           # no packages" and would make a parity diff show everything missing.
           #
-          # It is a real state, not a hypothetical. flounder (Debian) and guppy
-          # (Gentoo) ship *no package database*: /var/lib/dpkg and /var/db/pkg
-          # are both empty and there is no dpkg `status` file anywhere in the
-          # image. Those DBs live under /var, which bootc images empty — rpm
-          # escapes it only because its DB moved to /usr/lib/sysimage/rpm, and
-          # pacman's happens to survive. So those systems cannot enumerate
-          # their own packages either (tuna-os/tunaos-packages#135).
+          # A bootc /var wipe takes any package DB kept under /var
+          # (tuna-os/tunaos-packages#135). The apt bases relocate theirs to
+          # /usr/lib/sysimage/dpkg (Containerfile.debian, bootc/mount-system.sh)
+          # and link /var/lib/dpkg to it, so a marker from an apt image now
+          # means a broken query, not a missing DB (tunaOS#5643).
           COUNT=$(wc -l < "$OUT")
           if [ "$COUNT" -lt 20 ]; then
             echo "::warning::${REF} reported only ${COUNT} packages — the package database is likely absent (see tunaos-packages#135). Publishing a marker instead of an empty manifest."
@@ -690,7 +729,7 @@ jobs:
       - name: Setup Syft
         if: inputs.sbom && github.event_name != 'pull_request'
         id: setup-syft
-        uses: anchore/sbom-action/download-syft@v0.24.3
+        uses: anchore/sbom-action/download-syft@v0.24.4
         with:
           syft-version: v1.39.0
 
@@ -1416,9 +1455,9 @@ jobs:
         run: python3 scripts/publish-credential.py >> "$GITHUB_OUTPUT"
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v4.1.3
+        uses: sigstore/cosign-installer@v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
 
       - name: Login to GitHub Container Registry
         env:
@@ -1660,7 +1699,7 @@ jobs:
       # not scheduled today (see the job's `if:`).
       - name: Set up Go for corral
         if: ${{ !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4')) }}
-        uses: actions/setup-go@v7.0.0
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -1957,14 +1996,67 @@ jobs:
           echo "${GITHUB_TOKEN}" | podman login -u "$GHCR_ACTOR" --password-stdin "${REGISTRY}"
           echo "${GITHUB_TOKEN}" | sudo podman login -u "$GHCR_ACTOR" --password-stdin "${REGISTRY}"
 
+      # Pulled by the index the Manifest job pushed, then tagged as
+      # -candidate locally, so every check below reads the exact image
+      # Promote publishes even if another run moves the -candidate tag
+      # meanwhile. The tested-digest step records that image for
+      # docs/MATRIX-STATUS.md, which scores desktop, no_silent_omissions and
+      # parity from this job when the daily sweeps last read an older
+      # promotion of the cell (a nightly rebuild usually lands after them).
       - name: Pull Candidate Image
+        id: pull
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
+          INDEX_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}
+          INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
         run: |
           set -euo pipefail
-          sudo podman pull "${TEST_IMAGE}"
+          if [[ "${INDEX_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            sudo podman pull "${INDEX_REF}@${INDEX_DIGEST}"
+            sudo podman tag "${INDEX_REF}@${INDEX_DIGEST}" "${TEST_IMAGE}"
+            echo "ref=${INDEX_REF}@${INDEX_DIGEST}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Manifest job gave no index digest; checking the -candidate tag, and recording no tested digest"
+            sudo podman pull "${TEST_IMAGE}"
+          fi
+
+      # Root's skopeo, as in Promote. The login step's `sudo podman login`
+      # leaves /run/user/1001/containers/auth.json unreadable by the runner
+      # user, and a user-level `skopeo login` then fails with "permission
+      # denied". This step hid that failure on every build until
+      # tunaOS#5642 (run 48073096053, job 147546403367): the tested-digest
+      # step was skipped, and the matrix never scored a cell from this job.
+      - name: Resolve tested platform digest
+        id: tested
+        if: ${{ steps.pull.outputs.ref != '' }}
+        continue-on-error: true
+        env:
+          REF: ${{ steps.pull.outputs.ref }}
+          INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SKOPEO: sudo skopeo
+        run: |
+          set -euo pipefail
+          if [[ "${IMAGE_REGISTRY}" == ghcr.io/* ]]; then
+            echo "${GITHUB_TOKEN}" | sudo skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          fi
+          if ! spec="$(scripts/registry-platform-digests.sh "${REF}" "${INDEX_DIGEST}" amd64)"; then
+            echo "::warning::no tested digest for ${REF}; docs/MATRIX-STATUS.md cannot score this cell from this job"
+            exit 1
+          fi
+          echo "spec=${spec}" >> "$GITHUB_OUTPUT"
+
+      # The step NAME is the record gen-matrix-status.py reads from the jobs
+      # API, as in the Gate. It runs before the checks, so a failing check
+      # still binds to this image.
+      - name: "tested-digest: ${{ steps.tested.outputs.spec }}"
+        if: ${{ steps.tested.outputs.spec != '' }}
+        env:
+          SPEC: ${{ steps.tested.outputs.spec }}
+        run: echo "Desktop contract tests ${SPEC}"
 
       - name: Verify desktop experience
+        id: desktop
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           FLAVOR: ${{ inputs.flavor }}
@@ -2012,7 +2104,11 @@ jobs:
             -e IS_UBUNTU="$is_ubuntu" \
             --entrypoint /bin/bash "${TEST_IMAGE}" /vde.sh "${DESKTOP}"
 
+      # Runs after a failed desktop check too: the two are separate green
+      # criteria (desktop, no_silent_omissions) and each needs its own verdict.
       - name: Verify package wishlist
+        id: omissions
+        if: ${{ !cancelled() && steps.pull.outcome == 'success' }}
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           IMAGE_VARIANT: ${{ inputs.image-variant }}
@@ -2027,6 +2123,38 @@ jobs:
             -e TUNAOS_WISHLIST_ALLOWLIST=/allow.txt \
             -e IS_HUMMINGBIRD="$is_hb" \
             --entrypoint /bin/bash "${TEST_IMAGE}" /vpw.sh
+
+      # Green criterion 7 (parity) for this image, the same measure
+      # package-parity.yml's daily --audit takes from the bare tags: the
+      # desktop's packages over its variant's published base. Recorded, not
+      # enforced: a parity verdict never blocks Promote.
+      - name: Install oras
+        id: oras
+        if: ${{ !cancelled() && steps.pull.outcome == 'success' && contains(fromJSON('["gnome","kde","cosmic","niri","xfce"]'), inputs.flavor) }}
+        continue-on-error: true
+        run: command -v oras >/dev/null 2>&1 || .github/scripts/install-oras.sh 1.3.0 amd64
+
+      - name: Measure package parity
+        id: parity
+        if: ${{ !cancelled() && steps.oras.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
+          IMAGE_VARIANT: ${{ inputs.image-variant }}
+          FLAVOR: ${{ inputs.flavor }}
+          PODMAN: sudo podman
+        run: |
+          set -euo pipefail
+          read -r verdict delta < <(scripts/package-parity.sh --image "${IMAGE_VARIANT}" "${FLAVOR}" "${TEST_IMAGE}")
+          [[ "${verdict}" =~ ^(ok|broken|suspect)$ && "${delta}" =~ ^-?[0-9]+$ ]]
+          echo "record=${verdict} delta=${delta}" >> "$GITHUB_OUTPUT"
+
+      # Step NAME is the record, like tested-digest above.
+      - name: "parity: ${{ steps.parity.outputs.record }}"
+        if: ${{ !cancelled() && steps.parity.outputs.record != '' }}
+        env:
+          RECORD: ${{ steps.parity.outputs.record }}
+        run: echo "Package parity ${RECORD}"
 
   # ── Hardware overlay gate ───────────────────────────────────────────────────
   # A hardware-profile flavor (bonito:gnome-x13s) targets a board CI does not
@@ -2329,9 +2457,9 @@ jobs:
       # every alias, and verify each against the identity users pin.
       - name: Install cosign for the promoted index
         if: steps.tag.outputs.promoted == 'true'
-        uses: sigstore/cosign-installer@v4.1.3
+        uses: sigstore/cosign-installer@v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
 
       - name: Login cosign to non-owner publish registry
         if: ${{ steps.publish_credential.outputs.mode == 'registry-secret' }}

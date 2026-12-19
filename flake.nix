@@ -39,7 +39,6 @@
           ./icefish/pkgs
           ./icefish/patches
           ./icefish/tests
-          ./icefish/vendor
         ];
       };
 
@@ -49,6 +48,23 @@
         root = ./.;
         fileset = ./installer-medium;
       };
+
+      # verify-branding.sh resolves verify-branding-runtime.sh and
+      # verify-branding-<desktop>.sh next to `readlink -f "$BASH_SOURCE"`.
+      brandingChecks = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./build_scripts/checks/verify-branding.sh
+          ./build_scripts/checks/verify-branding-runtime.sh
+          ./build_scripts/checks/verify-branding-gnome.sh
+          ./build_scripts/checks/verify-branding-kde.sh
+          ./build_scripts/checks/verify-branding-niri.sh
+          ./build_scripts/checks/verify-branding-cosmic.sh
+          ./build_scripts/checks/verify-branding-xfce.sh
+          ./build_scripts/checks/verify-branding-pantheon.sh
+        ];
+      };
+      brandingContract = "${brandingChecks}/build_scripts/checks/verify-branding.sh";
 
       config = builtins.fromTOML (builtins.readFile ./tunaos.toml);
 
@@ -138,10 +154,15 @@
             let
               m = builtins.match ".*${name}=([^[:space:]]+).*" text;
             in
-            if m == null then throw "installer-medium/frontends/gnome-setup/PIN: no ${name}" else builtins.head m;
+            if m == null then
+              throw "installer-medium/frontends/gnome-setup/PIN: no ${name}"
+            else
+              builtins.head m;
         in
         {
-          url = field "GNOME_SETUP_UPSTREAM";
+          # The mirror, not gitlab.gnome.org: fetchGit cannot fall back,
+          # and the pinned rev makes the tree the same from either.
+          url = field "GNOME_SETUP_MIRROR";
           rev = field "GNOME_SETUP_PIN";
         };
       installerSrc = builtins.fetchGit {
@@ -214,6 +235,22 @@
           # What the published image's screen shows once booted (OCR).
           expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
+        pantheon = {
+          modules = [ "${ice}/modules/desktops/pantheon.nix" ];
+          # gala is Pantheon's compositor in the pantheon-wayland session.
+          session = "gala";
+          # What the published image's screen shows once booted (OCR).
+          # io.elementary.greeter: the clock, the account's card.
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
+        };
+        tuna = {
+          modules = [ "${ice}/modules/desktops/tuna.nix" ];
+          # tuna-session starts the compositor, which holds the session.
+          session = "tuna-compositor";
+          # What the published image's screen shows once booted (OCR). GDM,
+          # as for gnome.
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in|not listed";
+        };
       };
 
       # base, then the desktops of the tunaos.toml record, lowercased. A
@@ -233,13 +270,14 @@
       # host's mount namespace, where /nix/store does not exist. The config
       # is not part of the file system tree, so the composefs digest sealed
       # into the UKI does not change.
-      publishedImage =
-        flavor:
+      publishedImage = flavor: imageOf flavor self.nixosConfigurations.${flavor};
+      imageOf =
+        name: system:
         let
-          cfg = self.nixosConfigurations.${flavor}.config;
+          cfg = system.config;
           top = cfg.system.build.toplevel;
         in
-        pkgs.runCommand "${brand.id}-${flavor}-oci" { nativeBuildInputs = [ pkgs.umoci ]; } ''
+        pkgs.runCommand "${brand.id}-${name}-oci" { nativeBuildInputs = [ pkgs.umoci ]; } ''
           cp -r --no-preserve=mode ${cfg.system.build.bootcImage} $out
           umoci config --image $out:latest \
             --config.env "PATH=${top}/sw/bin:${top}/sw/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin" \
@@ -251,6 +289,37 @@
             --config.label ${lib.escapeShellArg "org.opencontainers.image.description=${record.description}"}
           umoci gc --layout $out
         '';
+
+      # The boot-loop arms (#5488): the base image, changed by a module, and
+      # booted many times by tests/boot-loop.nix. Not published.
+      #   plain      the base image as CI publishes it.
+      #   unpatched  plain with nixpkgs' plymouth, without
+      #              patches/plymouth-nonblocking-input-read.patch.
+      #   debug      plain with sysrq and every kernel message on the
+      #              console, for task dumps of a stall.
+      bootLoopArms = {
+        plain = { };
+        unpatched =
+          { config, lib, ... }:
+          {
+            boot.plymouth.package = lib.mkForce (
+              pkgs.plymouth.override { systemd = config.boot.initrd.systemd.package; }
+            );
+          };
+        debug = {
+          boot.kernelParams = [
+            "sysrq_always_enabled"
+            # NixOS adds its own loglevel=4 (boot.consoleLogLevel), which can
+            # win over a loglevel= here and hid the sysrq dumps (run
+            # 47509716712).
+            "ignore_loglevel"
+            "printk.devkmsg=on"
+          ];
+        };
+      };
+      bootLoopImage =
+        arm:
+        imageOf "base-loop-${arm}" ((mkSystem "base").extendModules { modules = [ bootLoopArms.${arm} ]; });
 
       mkSystem = mkSystemWith brand;
       mkSystemWith =
@@ -268,6 +337,10 @@
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
               icefish.medium.source = tunaos;
+              # The shared runtime contract checkers, from this tree.
+              icefish.desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+              icefish.brandingContract = brandingContract;
+              icefish.baseContract = ./build_scripts/checks/verify-base-contract.sh;
             }
           ]
           ++ flavors.${flavor}.modules;
@@ -282,8 +355,10 @@
       nixosConfigurations = lib.mapAttrs (name: _: mkSystem name) flavors;
 
       packages.${system} = {
-        # The GPU job points QEMU's EGL at this Mesa inside its container.
-        inherit (pkgs) mesa;
+        # The GPU job points QEMU's EGL at this Mesa inside its container, and
+        # pushes and signs with this skopeo and cosign: all from the locked
+        # nixpkgs, not from the channel of the day (tunaOS#5489).
+        inherit (pkgs) mesa skopeo cosign;
         remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
         fishermand = pkgs.callPackage "${ice}/pkgs/fishermand.nix" {
           src = installerSrc;
@@ -301,6 +376,7 @@
           frontend = self.packages.${system}.gnome-setup;
         };
         uupd = pkgs.callPackage "${ice}/pkgs/uupd.nix" { };
+        tuna-desktop = pkgs.callPackage "${ice}/pkgs/tuna-desktop.nix" { };
       }
       // lib.mapAttrs' (name: _: lib.nameValuePair "${name}-image" (publishedImage name)) flavors;
 
@@ -321,7 +397,9 @@
                 flavor = name;
                 flavorModules = f.modules;
                 inherit (f) session;
-                inherit brand;
+                inherit brand brandingContract;
+                desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+                baseContract = ./build_scripts/checks/verify-base-contract.sh;
               }
             )
           )
@@ -340,6 +418,19 @@
             )
           )
         ) flavors
+        # boot-loop-<arm>: the base image of that arm, installed once and
+        # booted many times; counts the switch-root stalls of #5488.
+        // lib.mapAttrs' (
+          arm: _:
+          lib.nameValuePair "boot-loop-${arm}" (
+            pkgs.testers.runNixOSTest (
+              import "${ice}/tests/boot-loop.nix" {
+                inherit arm brand;
+                image = bootLoopImage arm;
+              }
+            )
+          )
+        ) bootLoopArms
         // {
           # A fork rebrands by editing tunaos.toml only: evaluate the base
           # system with another project and image name, and check that
@@ -363,7 +454,9 @@
               acmeBrand = brandOf (
                 acmeConfig
                 // {
-                  sibling_images = map (s: if s.path or null == "icefish" then acmeRecord else s) config.sibling_images;
+                  sibling_images = map (
+                    s: if s.path or null == "icefish" then acmeRecord else s
+                  ) config.sibling_images;
                 }
               );
               sys = (mkSystemWith acmeBrand "base").config;
@@ -385,7 +478,8 @@
             in
             assert lib.assertMsg (failed == [ ])
               "brand-follows-config: ${lib.concatStringsSep ", " failed} did not follow tunaos.toml:\n${osRelease}";
-            pkgs.runCommand "brand-follows-config" { } "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
+            pkgs.runCommand "brand-follows-config" { }
+              "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
         }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
@@ -395,7 +489,9 @@
               flavor = "niri";
               flavorModules = flavors.niri.modules;
               inherit (flavors.niri) session;
-              inherit brand;
+              inherit brand brandingContract;
+              desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+              baseContract = ./build_scripts/checks/verify-base-contract.sh;
               gl = true;
             }
           );

@@ -102,7 +102,13 @@ def test_gtkgreet_gets_the_user_name_then_the_password(monkeypatch):
 
 
 def test_a_greeter_on_a_password_entry_gets_the_password_alone(monkeypatch):
-    probe = PROBE.replace("gtkgreet\n", "lightdm-gtk-greeter\n")
+    # LightDM with its user list (bonito:xfce, run 47052226564: "tester" chosen,
+    # the password entry focused). `ps -eo comm=` cuts the greeter's name to 15
+    # characters. With greeter-hide-users=true LightDM asks for the user name
+    # instead (tunaOS#5377).
+    probe = PROBE.replace("gtkgreet\n", "lightdm\nlightdm-gtk-gre\n") + (
+        "--- lightdm.conf\n[Seat:*]\ngreeter-session=lightdm-gtk-greeter\n"
+    )
     assert drive(monkeypatch, PasswordGreeter(), probe).logged_in()
 
 

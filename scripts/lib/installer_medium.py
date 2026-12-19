@@ -64,6 +64,12 @@ SECURE_BOOT = ("distro-chain", "tunaos-key")
 # installer_medium.cells[].live_payload: "image" = the image carries the live
 # payload itself, so the medium builds no live layer (tunaOS#5291).
 LIVE_PAYLOADS = ("image",)
+# installer_medium.cells[].live_ready_timeout: seconds the e2e waits, after the
+# live medium's SSH answers, for the frontend's readiness stamp. The default
+# suits a session that starts at once; an image that seeds snaps first needs
+# more (tunaOS run 47474547294).
+LIVE_READY_TIMEOUT = 300
+LIVE_READY_TIMEOUT_MAX = 3600
 SECURE_BOOT_ENROLL = ("if-safe", "manual", "off", "force")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The BuildStream XFCE image is `brussels`; `xfce-linux` is its former name
@@ -187,6 +193,7 @@ def _policy(primary):
                 "secure_boot_vendor_sha256",
                 "secure_boot_reason",
                 "live_payload",
+                "live_ready_timeout",
             ),
             where=where,
         )
@@ -221,6 +228,13 @@ def _policy(primary):
                 raise MediumError(
                     f"{where}.live_payload: an image with its own payload is not probed, "
                     "so filesystem, bootloader and backend must all be declared"
+                )
+        if "live_ready_timeout" in entry:
+            value = entry["live_ready_timeout"]
+            if type(value) is not int or not LIVE_READY_TIMEOUT <= value <= LIVE_READY_TIMEOUT_MAX:
+                raise MediumError(
+                    f"{where}.live_ready_timeout: expected whole seconds from "
+                    f"{LIVE_READY_TIMEOUT} to {LIVE_READY_TIMEOUT_MAX}"
                 )
         mode = entry.get("secure_boot")
         if "secure_boot" in entry and mode not in SECURE_BOOT:
@@ -455,7 +469,8 @@ def resolve(primary, evidence=None, strict=True):
     Each row has cell, desktop, frontend, installer, filesystem, bootloader,
     backend, architectures, image, status (see STATUSES), promoted, source
     (`probe` or `declared`), reason, digest/read from the evidence, and
-    live_payload (`image` when the image carries the live payload, else None).
+    live_payload (`image` when the image carries the live payload, else None)
+    and live_ready_timeout (seconds the e2e waits for the frontend's stamp).
     """
     policy = _policy(primary)
     evidence = load_evidence() if evidence is None else evidence
@@ -487,6 +502,7 @@ def resolve(primary, evidence=None, strict=True):
             "secure_boot_vendor_sha256": [],
             "secure_boot_reason": "",
             "live_payload": entry.get("live_payload"),
+            "live_ready_timeout": entry.get("live_ready_timeout", LIVE_READY_TIMEOUT),
         }
         rows.append(row)
         if base["frontend"] is None:

@@ -91,3 +91,27 @@ def test_the_live_layer_runs_the_script_on_the_cell_base():
 
 def test_the_harness_collects_the_x11_session_log_on_a_failed_live_boot():
     assert "~/.xsession-errors" in HARNESS.read_text()
+
+
+def test_a_wolfi_image_without_polkit_gets_it_from_apk(tmp_path):
+    # Wolfi (wolffish) has apk only; live-tpm2-tcti.sh stopped the wolffish:cosmic
+    # medium build for want of an apk branch (image-installer run 47841481001),
+    # and this script had the same gap. Only the fake apk is on PATH, so the
+    # host's own apt-get cannot answer.
+    import shutil
+    root = tmp_path / "root"
+    root.mkdir()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "apk.log"
+    mkdir = shutil.which("mkdir")
+    (bindir / "apk").write_text(
+        f'#!/bin/sh\necho "$*" >> "{log}"\n'
+        f'case "$*" in *add*) {mkdir} -p "{root}/{os.path.dirname(SERVICE)}" && : > "{root}/{SERVICE}" ;; esac\n')
+    (bindir / "apk").chmod(0o755)
+    done = subprocess.run([shutil.which("bash"), str(SCRIPT)],
+                          env={"PATH": str(bindir), "POLKIT_ROOT": str(root)},
+                          capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "polkit" in log.read_text().split()
+    assert (root / SERVICE).is_file()

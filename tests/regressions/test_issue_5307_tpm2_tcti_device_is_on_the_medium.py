@@ -103,3 +103,23 @@ def test_the_opensuse_image_installs_the_tcti_and_checks_the_initramfs():
     code = _code(OPENSUSE)
     assert re.search(r"zypper install -y\s*\\?\n(?:.*\\\n)*?.*\blibtss2-tcti-device0\b", code)
     assert re.search(r"for path in [^;]*\blibtss2-tcti-device\.so\b[^;]*; do", code)
+
+
+def test_a_wolfi_image_without_the_tcti_gets_it_from_apk(tmp_path):
+    # wolffish:cosmic's medium build stopped at "no package manager that this
+    # script knows" (image-installer run 47841481001). Wolfi's tpm2-tss ships
+    # /usr/lib/libtss2-tcti-device.so.0.
+    root = tmp_path / "root"
+    root.mkdir()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "apk.log"
+    mkdir = shutil.which("mkdir")
+    (bindir / "apk").write_text(
+        f'#!/bin/sh\necho "$*" >> "{log}"\n'
+        f'case "$*" in *add*) {mkdir} -p "{root}/usr/lib" && : > "{root}/usr/lib/libtss2-tcti-device.so.0" ;; esac\n')
+    (bindir / "apk").chmod(0o755)
+    done = run(root, bindir)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "tpm2-tss" in log.read_text().split()
+    assert (root / "usr/lib/libtss2-tcti-device.so.0").exists()

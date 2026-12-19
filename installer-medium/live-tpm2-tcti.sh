@@ -53,8 +53,11 @@ elif command -v zypper >/dev/null 2>&1; then
 	zypper --non-interactive install -y --no-recommends libtss2-tcti-device0
 elif command -v pacman >/dev/null 2>&1; then
 	pacman -Sy --noconfirm --needed tpm2-tss
+# Wolfi (wolffish): tpm2-tss ships /usr/lib/libtss2-tcti-device.so.0 (measured in wolfi-base).
+elif command -v apk >/dev/null 2>&1; then
+	apk add --no-cache tpm2-tss
 else
-	echo "live-tpm2-tcti: error: no package manager that this script knows (apt-get, dnf5, dnf, zypper, pacman)" >&2
+	echo "live-tpm2-tcti: error: no package manager that this script knows (apt-get, dnf5, dnf, zypper, pacman, apk)" >&2
 	exit 1
 fi
 

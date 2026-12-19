@@ -113,16 +113,22 @@ ACCENTS = (ACCENT, NIRI_ACCENT)
 FORM_FILTER = "format=gray,negate,eq=contrast=2"
 
 
-def words(png_path, scale=2, contrast=False):
+def words(png_path, scale=2, contrast=False, region=None):
     """OCR words with their boxes in screen pixels: [(text, x, y, w, h)].
 
-    `contrast` reads a grey, high-contrast picture (FORM_FILTER).
+    `contrast` reads a grey, high-contrast picture (FORM_FILTER). `region`
+    (left, top, width, height in screen pixels) reads only that part of the
+    picture; the boxes are still in screen pixels.
     """
     big = f"{png_path}.ocr.png"
     tail = FORM_FILTER if contrast else "negate"
+    crop = ""
+    if region is not None:
+        left, top, width, height = region
+        crop = f"crop={width}:{height}:{left}:{top},"
     subprocess.run(
         ["ffmpeg", "-y", "-loglevel", "error", "-i", str(png_path), "-vf",
-         f"scale=iw*{scale}:-1:flags=lanczos,{tail}", big],
+         f"{crop}scale=iw*{scale}:-1:flags=lanczos,{tail}", big],
         check=True, timeout=120,
     )
     result = subprocess.run(
@@ -130,7 +136,10 @@ def words(png_path, scale=2, contrast=False):
         capture_output=True, text=True, timeout=120, check=False,
     )
     Path(big).unlink(missing_ok=True)
-    return parse_tsv(result.stdout, scale)
+    found = parse_tsv(result.stdout, scale)
+    if region is not None:
+        found = [(t, x + region[0], y + region[1], w, h) for t, x, y, w, h in found]
+    return found
 
 
 def parse_tsv(text, scale=2):

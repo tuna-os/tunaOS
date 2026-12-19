@@ -113,10 +113,19 @@ fi
 
 if [ "${PUSH:-0}" = 1 ]; then
 	nix build -L .#niri-image -o image
-	skopeo() { nix run nixpkgs#skopeo -- "$@"; }
+	# The nixos/nix container has no /etc/containers/policy.json, and skopeo
+	# refuses to copy without one (run 47248960879). The image is built here
+	# and signed with cosign below, so accept it as the hosted jobs' runners do.
+	mkdir -p /etc/containers
+	[ -e /etc/containers/policy.json ] ||
+		echo '{"default":[{"type":"insecureAcceptAnything"}]}' >/etc/containers/policy.json
+	# Run skopeo and cosign from this flake's locked nixpkgs rather than the
+	# live nixpkgs# registry channel (tunaOS#5489).
+	skopeo() { nix run .#skopeo -- "$@"; }
+	cosign() { nix run .#cosign -- "$@"; }
 	echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 	skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:niri"
 	skopeo copy oci:image:latest "docker://${IMAGE}:niri-$(date -u +%Y%m%d)"
-	echo "$REGISTRY_TOKEN" | nix run nixpkgs#cosign -- login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-	nix run nixpkgs#cosign -- sign --yes "${IMAGE}@$(cat digest)"
+	echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+	cosign sign --yes "${IMAGE}@$(cat digest)"
 fi

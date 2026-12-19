@@ -26,13 +26,20 @@ on:
 permissions:
   contents: read
 
+# labeled/unlabeled fire for every label on every pull request (about 1,100
+# Ratchet runs a week, tuna-os/hive#248). Only `ratchet-raise` changes the
+# result; any other label skips the job below and gets a group of its own,
+# so it cannot cancel a run in progress for the same pull request.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'ratchet-raise' && format('-other-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ratchet:
     name: Ratchet
+    if: >-
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+      github.event.label.name == 'ratchet-raise'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

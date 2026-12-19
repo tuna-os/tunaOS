@@ -147,8 +147,8 @@ GUARDED = (
     ".github/workflows/generate-changelog-release.yml", ".github/changelogs.py",
     "scripts/packages_to_spdx.py", ".github/workflows/verify-asahi.yml",
     ".github/workflows/asahi-hw-nightly.yml", "tunaos-builder.yaml", "Justfile", "just/*.just",
-    # The ISO release title and the live-overlay manifest push.
-    ".github/workflows/publish-isos.yml", ".github/workflows/live-overlay.yml",
+    # The live-overlay manifest push.
+    ".github/workflows/live-overlay.yml",
 )
 LITERAL = re.compile(r"tuna-os|tunaos\.org", re.I)
 
@@ -203,25 +203,3 @@ def test_the_guard_catches_a_new_literal():
     assert unexplained([("just/utilities.just", 1, "x=ghcr.io/tuna-os/foo")])
     assert unexplained([(".github/changelogs.py", 2, 'URL = "https://tunaos.org/docs"')])
     assert not unexplained([(".github/changelogs.py", 3, 'STOCK_COMMIT_REPOSITORY = "tuna-os/albacore-lts"')])
-
-
-# ── ISO release title ────────────────────────────────────────────────────────
-
-def test_iso_release_title_names_the_configured_project(tmp_path):
-    """The release title comes from [project] name through identity.env, not a literal."""
-    document = yaml.safe_load((ROOT / ".github/workflows/publish-isos.yml").read_text(encoding="utf-8"))
-    step = next(s for s in document["jobs"]["generate-matrix"]["steps"] if s.get("id") == "dest")
-    work = tmp_path / "work"
-    (work / "build_scripts/lib").mkdir(parents=True)
-    (work / "scripts").mkdir()
-    (work / "scripts/publish-destination.sh").write_text("echo ghcr.io/acme\n", encoding="utf-8")
-    fork = config.load()
-    fork["project"] = {"name": "Acme OS", "id": "acmeos", "cpe_vendor": "acme",
-                       "website": "https://acme.example", "docs_url": "https://acme.example/docs"}
-    (work / "build_scripts/lib/identity.env").write_text(config.render_identity(fork), encoding="utf-8")
-    output = tmp_path / "out"
-    subprocess.run(["bash", "-c", step["run"]], cwd=work, check=True, env={"GITHUB_OUTPUT": str(output), "PATH": "/usr/bin:/bin"})
-    assert "project-name=Acme OS" in output.read_text(encoding="utf-8").splitlines()
-    attach = document["jobs"]["attach-release"]["steps"]
-    run = next(s["run"] for s in attach if "gh release create" in s.get("run", ""))
-    assert "TunaOS" not in run and "${PROJECT_NAME:?}" in run

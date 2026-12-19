@@ -1580,6 +1580,11 @@ STUB
   # Stub remora installer: leaves a file behind like a failed/partial run.
   printf '#!/bin/bash\ntouch "$TEST_DL/leftover"\n' >"$work/install-remora.sh"
   chmod +x "$work/install-remora.sh"
+  # Stub the Flathub descriptor helper (lib/fetch-flathub-repo.sh, #5482): it
+  # fetches over the network and is tested in test_fetch_flathub_repo.bats.
+  mkdir -p "$work/lib"
+  printf '#!/bin/bash\nexit 0\n' >"$work/lib/fetch-flathub-repo.sh"
+  chmod +x "$work/lib/fetch-flathub-repo.sh"
   run env TEST_DL="$dl" bash -c '
     curl() { while [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done; }
     install() { :; }; tar() { :; }; mkdir() { command mkdir "$@" 2>/dev/null || true; }

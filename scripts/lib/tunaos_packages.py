@@ -10,7 +10,7 @@ OPERATIONS = json.loads((Path(__file__).with_name('desktop_operations.json')).re
 # `noble` is the apt section for Ubuntu 24.04 bases (gurnard), as `rawhide` is
 # the fedora one for Rawhide: a profile declares it only where Noble's
 # archive differs, and every other apt base keeps `apt`.
-FAMILIES = {'apt', 'noble', 'pacman', 'cachyos', 'fedora', 'hummingbird', 'eln', 'el10', 'zypper', 'emerge', 'rawhide'}
+FAMILIES = {'apt', 'noble', 'pacman', 'cachyos', 'fedora', 'hummingbird', 'eln', 'el10', 'zypper', 'emerge', 'rawhide', 'apk'}
 LIST_FIELDS = {'required', 'optional', 'exclude', 'groups', 'group_exclude', 'optional_group'}
 PROFILE_FIELDS = {'display_manager', 'minimum_version', 'packages', 'emerge_accept_keywords',
                   'versionlock', 'disable_desktop_files', 'after_install', 'after_inline'}
@@ -160,12 +160,14 @@ def validate(document):
         for family, policy in profile['packages'].items():
             where = f'desktops.{name}.packages.{family}'
             allowed = NATIVE_FIELDS
-            if family in {'apt', 'noble', 'pacman', 'cachyos', 'zypper', 'emerge'}:
+            if family in {'apt', 'noble', 'pacman', 'cachyos', 'zypper', 'emerge', 'apk'}:
                 allowed = {'required', 'include'}
                 if family in {'apt', 'cachyos', 'zypper'}:
                     allowed |= {'repos'}
                 if family == 'emerge':
                     allowed |= {'binrepos', 'display_manager'}
+                if family == 'apk':
+                    allowed |= {'display_manager'}
                 if family == 'apt':
                     allowed |= {'repos', 'ppa', 'display_manager'}
                 elif family == 'noble':
@@ -202,7 +204,7 @@ def legacy_profiles(document):
                 native = {}
                 for family, policy in value.items():
                     expanded = expand(document['package_groups'], policy)
-                    if family in {'apt', 'noble', 'pacman', 'zypper', 'emerge'} and set(expanded) == {'required'}:
+                    if family in {'apt', 'noble', 'pacman', 'zypper', 'emerge', 'apk'} and set(expanded) == {'required'}:
                         native[family] = expanded['required']
                     else:
                         native[family] = {}
@@ -226,10 +228,12 @@ def resolve(document, desktop, *, manager, os_id, hummingbird=False, eln=False,
         selected += '-debian'
     elif manager == 'pacman' and desktop + '-arch' in profiles:
         selected += '-arch'
+    elif manager == 'apk' and desktop + '-wolfi' in profiles:
+        selected += '-wolfi'
     if selected not in profiles:
         raise PolicyError(f'desktop {desktop}: no profile')
     profile = profiles[selected]
-    if manager in {'apt', 'pacman', 'zypper', 'emerge'}:
+    if manager in {'apt', 'pacman', 'zypper', 'emerge', 'apk'}:
         family = manager
         if family == 'apt' and noble and 'noble' in profile['packages']:
             family = 'noble'

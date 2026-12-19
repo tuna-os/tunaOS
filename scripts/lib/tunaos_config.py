@@ -56,6 +56,8 @@ PROJECT_REQUIRED = ('name', 'id', 'cpe_vendor', 'website', 'docs_url')
 PROJECT_OPTIONAL = ('countme_endpoint', 'countme_metrics_url')
 # Labels such as "Fedora's deep blue" reach /etc/issue and a JSON heredoc:
 # apostrophes are fine there, double quotes and shell metacharacters are not.
+# A sibling image's display name: any letters (Tromsø), no quote or delimiter.
+SIBLING_NAME = re.compile(r"[^\W\d_][\w .+-]*\Z")
 LABEL_TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,()+_'-]*\Z")
 ACCENT = re.compile(r"#[0-9A-F]{6}\Z")
 # GNOME takes only these fixed accent names, not an arbitrary colour.
@@ -86,6 +88,14 @@ CRON = re.compile(r"[0-9*/,-]+(?: [0-9*/,-]+){4}\Z")
 # Image-wide package additions ([defaults.packages], variants.<v>.packages).
 # Plain native names only: no options, URLs, local archives or expressions.
 PACKAGE_DELTA_KEYS = ('add', 'optional', 'repositories')
+# `remove` is accepted at variant scope only (RFC 017 decision 3): a name means
+# one package in one native family. Families with a removal adapter (decision 6);
+# Portage and unknown managers are rejected before anything runs.
+REMOVAL_FAMILIES = ('dnf', 'apt')
+REMOVAL_ARCH_SUFFIX = re.compile(r"\.(x86_64|aarch64|noarch|i[3-6]86|ppc64le|s390x|armv7hl|src)\Z")
+# Reviewed admission data: variant -> evidence record id (PR-8). Empty until a
+# cell has E1-E6 evidence attached; every removal is rejected while it is.
+REMOVAL_ADMISSION = {}
 PACKAGE_NAME = r"[A-Za-z0-9][A-Za-z0-9+_.-]*"
 PACKAGE_NAMES = {'apt': re.compile(r"[a-z0-9][a-z0-9+.-]*\Z"),
                  'emerge': re.compile(PACKAGE_NAME + '/' + PACKAGE_NAME + r'\Z')}
@@ -94,7 +104,8 @@ REPOSITORY_ID = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
 REPOSITORY_URL = re.compile(r"https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%+,:=@/-]*)?\Z")
 # The Containerfile a variant builds with decides its package manager.
 ROUTE_MANAGERS = {'Containerfile.el10': 'dnf', 'Containerfile.ubuntu': 'apt', 'Containerfile.debian': 'apt',
-                  'Containerfile.arch': 'pacman', 'Containerfile.opensuse': 'zypper', 'Containerfile.gentoo': 'emerge'}
+                  'Containerfile.arch': 'pacman', 'Containerfile.opensuse': 'zypper', 'Containerfile.gentoo': 'emerge',
+                  'Containerfile.wolfi': 'apk'}
 # OCI distribution grammar: a registry host with an optional port, and
 # lowercase repository path components separated by "/".
 REGISTRY = re.compile(r"(?:localhost|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::[0-9]{1,5})?\Z")
@@ -264,16 +275,30 @@ def soak_days(value, path):
 def package_delta(value, path):
     """Shape of [defaults.packages] / variants.<v>.packages; names are checked
     against the variant's package manager when the adapter is rendered."""
-    if isinstance(value, dict) and 'remove' in value:
-        raise ConfigError(f'{path}.remove: package removals are not supported; a removal can take out '
-                          'packages the base or desktop needs, and no protected removal exists yet (#3668)')
-    table(value, PACKAGE_DELTA_KEYS, (), path)
-    for key in ('add', 'optional'):
+    if isinstance(value, dict) and 'remove' in value and path.startswith('defaults.'):
+        raise ConfigError(f'{path}.remove: schema: removals are not supported in [defaults.packages]; '
+                          'a package name means one package in one native family, so name it under a variant')
+    table(value, PACKAGE_DELTA_KEYS + ('remove',), (), path)
+    for key in ('add', 'optional', 'remove'):
         if key in value:
             strings(value[key], f'{path}.{key}')
             for name in value[key]:
                 if not re.fullmatch(PACKAGE_NAME + f'(?:/{PACKAGE_NAME})?', name) or PACKAGE_ARCHIVE.search(name):
                     raise ConfigError(f'{path}.{key}: {name!r} is not a plain native package name')
+    if 'remove' in value:
+        removals = value['remove']
+        if not removals or len(set(removals)) != len(removals):
+            raise ConfigError(f'{path}.remove: schema: expected a nonempty list of distinct package names')
+        for name in removals:
+            if '/' in name or REMOVAL_ARCH_SUFFIX.search(name):
+                raise ConfigError(f'{path}.remove: schema: {name!r} is not one exact package name')
+        both = sorted(set(removals) & set(value.get('add', []) + value.get('optional', [])))
+        if both:
+            raise ConfigError(f'{path}: conflict: {both} is both added and removed')
+        variant = path.split('.')[1] if path.startswith('variants.') else ''
+        if variant not in REMOVAL_ADMISSION:
+            raise ConfigError(f'{path}.remove: unsupported-family: package removals are not supported for '
+                              f'{variant or "this scope"}; no cell is admitted without per-cell evidence (RFC 017, #4352)')
     repositories = value.get('repositories', [])
     if not isinstance(repositories, list) or (not repositories and 'repositories' in value):
         raise ConfigError(f'{path}.repositories: expected nonempty list of tables')
@@ -465,9 +490,25 @@ def validate_hardware_managers(config, root=ROOT):
                                   f'{profile["package_managers"]} does not list')
 
 
+def validate_flatpak_remotes(remotes):
+    """[flatpak_remotes.*]: third-party remotes baked in beside flathub.
+
+    Each remote pins the primary fingerprint of the key its .flatpakrepo embeds;
+    the build fails when the descriptor carries a different key (tunaOS#4115).
+    """
+    table(remotes, ('flatpark',), (), 'flatpak_remotes')
+    if 'flatpark' in remotes:
+        entry = remotes['flatpark']
+        table(entry, ('url', 'gpg_fingerprint'), ('url', 'gpg_fingerprint'), 'flatpak_remotes.flatpark')
+        if not https_url(entry['url']) or not urlsplit(entry['url']).path.endswith('.flatpakrepo'):
+            raise ConfigError('flatpak_remotes.flatpark.url: expected an https:// URL of a .flatpakrepo file')
+        if not isinstance(entry['gpg_fingerprint'], str) or not re.fullmatch(r'[0-9A-F]{40}', entry['gpg_fingerprint']):
+            raise ConfigError('flatpak_remotes.flatpark.gpg_fingerprint: expected 40 uppercase hex digits, no spaces')
+
+
 def validate(config):
     """Validate the implemented surface; reject inert future sections."""
-    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'disk_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium'),
+    table(config, ('schema_version', 'build', 'iso_groups', 'iso_delivery', 'sibling_images', 'disk_images', 'tuna_rollout', 'variants', 'package_groups', 'desktops', 'iso_builder', 'flavor_metadata', 'flatpak_preinstall', 'flatpak_remotes', 'package_catalogs', 'project', 'defaults', 'hardware', 'installer_medium'),
           ('schema_version', 'build', 'iso_groups', 'sibling_images', 'tuna_rollout', 'variants'), 'config')
     if 'desktops' in config or 'package_groups' in config:
         tunaos_packages = package_policy()
@@ -640,11 +681,12 @@ def validate(config):
     for i, sibling in enumerate(config['sibling_images']):
         where = f'sibling_images[{i}]'
         keys = ('id', 'emoji', 'description', 'image', 'repo', 'path', 'workflow', 'desktops',
-                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding')
+                'target', 'mark', 'availability', 'installer_tag', 'tag_per_desktop', 'branding',
+                'branch', 'name')
         required = ('id', 'emoji', 'description', 'desktops')
         table(sibling, keys, required, where)
         for key in ('id', 'emoji', 'description', 'repo', 'path', 'image', 'workflow',
-                    'target', 'mark', 'availability', 'installer_tag'):
+                    'target', 'mark', 'availability', 'installer_tag', 'branch'):
             if key in sibling:
                 text(sibling[key], where + '.' + key)
         # `repo`: another repository builds the sibling. `path`: an in-tree
@@ -666,6 +708,12 @@ def validate(config):
             raise ConfigError(f'{where}: declare exactly one of image or target')
         if has_image and not sibling.get('workflow'):
             raise ConfigError(f'{where}.workflow: required for a published image')
+        # `branch`: the branch whose runs of `workflow` are the build verdict
+        # (default main). Ohio builds on its `testing` default branch.
+        if has_target and 'branch' in sibling:
+            raise ConfigError(f'{where}.branch: only a published image has a build branch')
+        if 'branch' in sibling and not re.fullmatch(r'[A-Za-z0-9._/-]+', sibling['branch']):
+            raise ConfigError(f'{where}.branch: expected a branch name')
         if has_target and 'installer_tag' in sibling:
             raise ConfigError(f'{where}.installer_tag: only a published image has a tag')
         # tag_per_desktop: the image publishes <image>:<desktop>, and each
@@ -678,6 +726,10 @@ def validate(config):
         if has_target and 'workflow' in sibling:
             raise ConfigError(f'{where}: local-only targets must not declare an image workflow')
         strings(sibling['desktops'], where + '.desktops')
+        # `name`: the name the image shows (os-release NAME), when it is not
+        # the id with a capital letter: Tromsø for tromso.
+        if 'name' in sibling and (not isinstance(sibling['name'], str) or not SIBLING_NAME.fullmatch(sibling['name'])):
+            raise ConfigError(f"{where}.name: expected a name of letters, digits, spaces and .+-")
         if 'branding' in sibling:
             # The same row as a variant's: an image that builds its own
             # identity (Icefish's flake) reads its accent and splash here.
@@ -769,6 +821,8 @@ def validate(config):
         if remote_url != '' and (not https_url(remote_url) or not urlsplit(remote_url).path.endswith('.flatpakrepo')):
             raise ConfigError('flatpak_preinstall.remote_url: expected an https:// URL of a .flatpakrepo file, '
                               'or "" to register no tuna-os remote')
+    if 'flatpak_remotes' in config:
+        validate_flatpak_remotes(config['flatpak_remotes'])
     if 'installer_medium' in config:
         try:
             installer_medium_policy().validate(config)
@@ -888,6 +942,9 @@ def render_identity(config):
              f"TUNAOS_COUNTME_ENDPOINT={shlex.quote(project.get('countme_endpoint', ''))}",
              f"TUNAOS_COUNTME_METRICS_URL={shlex.quote(project.get('countme_metrics_url', ''))}",
              f"TUNAOS_FLATPAK_REMOTE_URL={shlex.quote(config.get('flatpak_preinstall', {}).get('remote_url', ''))}",
+             # Empty means no FlatPark remote; the fingerprint is the pinned primary key.
+             f"TUNAOS_FLATPARK_REMOTE_URL={shlex.quote(config.get('flatpak_remotes', {}).get('flatpark', {}).get('url', ''))}",
+             f"TUNAOS_FLATPARK_GPG_FINGERPRINT={shlex.quote(config.get('flatpak_remotes', {}).get('flatpark', {}).get('gpg_fingerprint', ''))}",
              # -g: stays global even when a caller sources this inside a function.
              'declare -gA TUNAOS_CODENAMES=(']
     # Double-quote every key even when its characters happen to be shell-safe:
@@ -924,11 +981,19 @@ VARIANT_IDENTITY_HEADER = """\
 def variant_branding(config, name):
     """A variant's branding with its inherited values filled in.
 
-    plymouth falls back to [defaults.branding] plymouth.
+    plymouth falls back to [defaults.branding] plymouth. `name` may also be
+    the id of a sibling image whose record carries a branding row (Snapper),
+    so variants and in-tree siblings read their brand through one function.
     """
-    branding = dict(config['variants'][name]['branding'])
+    if name in config['variants']:
+        branding, where = dict(config['variants'][name]['branding']), f'variants.{name}'
+    else:
+        sibling = next((s for s in config['sibling_images'] if s['id'] == name and 'branding' in s), None)
+        if sibling is None:
+            raise ConfigError(f'{name}: no variant, and no sibling image with a branding row')
+        branding, where = dict(sibling['branding']), f'sibling_images.{name}'
     if 'plymouth' not in branding and 'branding' not in config.get('defaults', {}):
-        raise ConfigError(f'variants.{name}.branding.plymouth: missing, and there is no [defaults.branding] plymouth to use')
+        raise ConfigError(f'{where}.branding.plymouth: missing, and there is no [defaults.branding] plymouth to use')
     branding.setdefault('plymouth', config['defaults']['branding']['plymouth'])
     return branding
 
@@ -1008,9 +1073,11 @@ IMAGE_PACKAGES_HEADER = """\
 #
 # build_scripts/30-image-packages.sh installs a variant's rows in the base
 # stage of every Containerfile, so every flavor has them. A variant with no
-# rows builds exactly as before. Removals are not supported.
+# rows builds exactly as before. `remove` rows exist only for a cell admitted
+# in tunaos_config.REMOVAL_ADMISSION (none today); build_scripts/lib/
+# package-removal.sh runs them last, after the additions.
 #
-# variant\tmanager\tadd|optional\tname
+# variant\tmanager\tadd|optional|remove\tname
 # variant\tmanager\trepository\tid\turl\tkey_url
 """
 
@@ -1045,8 +1112,10 @@ def image_packages(config, managers=None):
         for repo in defaults.get('repositories', []) + own.get('repositories', []):
             if repositories.setdefault(repo['id'], repo) != repo:
                 raise ConfigError(f"variants.{name}.packages: repository {repo['id']!r} is defined twice, differently")
-        if add or optional or repositories:
-            deltas[name] = {'add': add, 'optional': optional, 'repositories': list(repositories.values())}
+        remove = list(own.get('remove', []))
+        if add or optional or repositories or remove:
+            deltas[name] = {'add': add, 'optional': optional, 'repositories': list(repositories.values()),
+                            'remove': remove}
     managers = managers or variant_managers(config, deltas)
     for name, delta in deltas.items():
         manager = delta['manager'] = managers[name]
@@ -1059,6 +1128,14 @@ def image_packages(config, managers=None):
                     f'; [defaults.packages] reaches every variant, so move {package!r} to the variants whose package manager names it differently'
                     if package in shared else '')
                 raise ConfigError(f'{where}: {package!r} is not a valid package name for {manager}, which variant {name} builds with{hint}')
+        if delta['remove'] and manager not in REMOVAL_FAMILIES:
+            raise ConfigError(f'variants.{name}.packages.remove: unsupported-family: {manager} has no protected '
+                              'removal adapter; removal is rejected before any package manager runs')
+        if delta['remove']:
+            removal_pattern = PACKAGE_NAMES.get(manager, re.compile(PACKAGE_NAME + r'\Z'))
+            for package in delta['remove']:
+                if not removal_pattern.fullmatch(package):
+                    raise ConfigError(f'variants.{name}.packages.remove: schema: {package!r} is not a valid package name for {manager}')
         if delta['repositories'] and manager not in ('dnf', 'zypper'):
             own_repositories = config['variants'][name].get('packages', {}).get('repositories')
             where = f'variants.{name}.packages' if own_repositories else 'defaults.packages'
@@ -1070,7 +1147,8 @@ def render_image_packages(config, managers=None):
     """build_scripts/lib/image-packages.tsv, read by 30-image-packages.sh."""
     rows = []
     for name, delta in image_packages(config, managers).items():
-        rows += [f"{name}\t{delta['manager']}\t{kind}\t{package}" for kind in ('add', 'optional') for package in delta[kind]]
+        rows += [f"{name}\t{delta['manager']}\t{kind}\t{package}"
+                 for kind in ('add', 'optional', 'remove') for package in delta[kind]]
         rows += [f"{name}\t{delta['manager']}\trepository\t{repo['id']}\t{repo['url']}\t{repo['key_url']}"
                  for repo in delta['repositories']]
     return IMAGE_PACKAGES_HEADER + ''.join(row + '\n' for row in rows)
@@ -1127,6 +1205,29 @@ def drawn_artwork_problems(config, root=ROOT):
                 problems.append(f'{descriptor.relative_to(root)} ({owner}): {key} is {keys.get(key)!r}, expected {value!r}; '
                                 'a theme copied from another keeps that theme\'s paths until you edit them')
     return problems
+
+
+def branding_assets(config, image_id, root=ROOT):
+    """The drawn branding an image takes, located from [project] and its id.
+
+    The same files the variants install: system_files/usr/share/backgrounds/
+    <project.id>/<image_id>.jpg, else <project.id>-default.jpg (the generic
+    wallpaper, see drawn_artwork_problems), and the project logo
+    system_files/usr/share/pixmaps/<project.id>.svg. A fork that changes project.id moves
+    these files with it; no image script names them.
+    """
+    root = Path(root)
+    pid = config['project']['id']
+    backgrounds = root / 'system_files/usr/share/backgrounds' / pid
+    wallpaper = backgrounds / f'{image_id}.jpg'
+    if not wallpaper.is_file():
+        wallpaper = backgrounds / f'{pid}-default.jpg'
+    pixmaps = root / 'system_files/usr/share/pixmaps'
+    assets = {'wallpaper': wallpaper, 'logo': pixmaps / f'{pid}.svg'}
+    missing = [f'{key}: {path}' for key, path in assets.items() if not path.is_file()]
+    if missing:
+        raise ConfigError(f'branding assets for {image_id} missing: ' + ', '.join(missing))
+    return assets
 
 
 def display_names(config):

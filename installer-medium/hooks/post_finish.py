@@ -9,6 +9,9 @@ its ESP. Ports the file-editing half of Utah's utah-sysinstall-post:
 - an entry that finds its root through gpt-auto (no `root=` karg) is left
   alone: nothing in it names a UUID, and adding `root=` would pin the disk.
   That gap is what failed dakota#1920.
+- on a Snapper root (`usr/share/snapper` present), installer-made accounts
+  get /home homes (tunaOS#5661): fishermand writes /var/home/..., snapd runs
+  snaps only under /home, and /home is a bind of /var/home.
 """
 
 import json
@@ -70,6 +73,35 @@ def crypttab_line(luks_uuid, tpm2):
     """The installed system's crypttab entry for the LUKS2 root."""
     opts = "tpm2-device=auto" if tpm2 else "discard"
     return f"root UUID={luks_uuid} none {opts}\n"
+
+
+def rewrite_snapper_homes(root):
+    """Installer-made accounts get /home homes on Snapper (tunaOS#5661).
+
+    fishermand writes /var/home/... (the ostree path); snapd runs snaps only
+    under /home, and /home is a bind of /var/home (snapper/bootcify.sh), so
+    the same directory is /home/<user>. Rewrites passwd entries with UID >=
+    1000; returns the rewritten usernames.
+    """
+    passwd = Path(root) / "etc" / "passwd"
+    if not passwd.is_file():
+        return []
+    rewritten = []
+    out = []
+    for line in passwd.read_text().splitlines():
+        fields = line.split(":")
+        if len(fields) >= 6 and fields[5].startswith("/var/home/"):
+            try:
+                uid = int(fields[2])
+            except ValueError:
+                uid = -1
+            if uid >= 1000:
+                fields[5] = "/home/" + fields[5][len("/var/home/"):]
+                rewritten.append(fields[0])
+        out.append(":".join(fields))
+    if rewritten:
+        passwd.write_text("\n".join(out) + "\n")
+    return rewritten
 
 
 def drop_grub_default(custom_cfg):
@@ -164,6 +196,10 @@ def apply(root, esp, mapping, luks_uuid=None, tpm2=False, dry_run=False):
         ct = root / "etc/crypttab"
         if ct.parent.is_dir():
             write(ct, line)
+    if (root / "usr/share/snapper").is_dir() and not dry_run:
+        homes = rewrite_snapper_homes(root)
+        if homes:
+            report["snapper_homes"] = homes
     return report
 
 

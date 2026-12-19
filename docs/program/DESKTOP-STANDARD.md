@@ -8,8 +8,9 @@ evidence. Evidence is a run id and a picture that a person opened. Status lives
 in the runs and in [WHAT-WE-CAN-PROVE.md](../WHAT-WE-CAN-PROVE.md). Do not
 write status in other prose.
 
-The website shows a short form of this page in `docs/validation.mdx` of
-tuna-os/docs. Keep the two in step.
+The website shows a short form of this page in
+[tuna-os/docs](https://github.com/tuna-os/docs/blob/main/docs/validation.mdx).
+Keep the two in step.
 
 ## A. Frontend (the installer app)
 
@@ -110,8 +111,11 @@ This page only points there.
 - **Signed image.** An anonymous pull, then `cosign verify` against the registry
   (#5125). The public pull is anonymous.
 - **Security module.** Stage 6 records `Enforcing` for the module that the image
-  ships: SELinux or AppArmor. An image with neither records `none` and says so
-  (#5126).
+  ships: SELinux or AppArmor. `none` also covers AppArmor with loaded
+  complain-only profiles, which observe accesses but do not enforce policy.
+  Icefish's installer-medium profiles are observation-only. The `lsm` field
+  records the kernel's LSM list to distinguish AppArmor from its absence.
+  An image with neither module records `none` and says so (#5126).
 - **Boot gate.** The sibling CI boots the image before it publishes `latest`
   (#5087, and #5129 for Athens).
 - **Screen reader.** The image ships one, and its setting reaches the installed

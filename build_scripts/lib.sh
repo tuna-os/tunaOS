@@ -126,6 +126,9 @@ pkg_install() {
 		zypper_retry --non-interactive in --no-recommends "$@"
 	elif [[ "$PKG_MGR" == "emerge" ]]; then
 		emerge --verbose --getbinpkg "$@"
+	elif [[ "$PKG_MGR" == "apk" ]]; then
+		# --no-cache: no index or package cache left in /var for the image.
+		apk add --no-cache "$@"
 	elif [[ "$PKG_MGR" == "dnf" ]]; then
 		dnf_retry install -y --setopt=install_weak_deps=False "$@"
 	else
@@ -145,6 +148,8 @@ pkg_remove() {
 		zypper --non-interactive rm "$@"
 	elif [[ "$PKG_MGR" == "emerge" ]]; then
 		emerge --deselect "$@"
+	elif [[ "$PKG_MGR" == "apk" ]]; then
+		apk del "$@"
 	elif [[ "$PKG_MGR" == "dnf" ]]; then
 		dnf_retry remove -y "$@"
 	else
@@ -167,6 +172,7 @@ pkg_refresh() {
 	pacman) pacman -Sy --noconfirm ;;
 	zypper) zypper_retry --non-interactive --gpg-auto-import-keys refresh ;;
 	emerge) emerge --sync --quiet || emaint sync -a ;;
+	apk) apk update ;;
 	dnf) dnf makecache ;;
 	*)
 		echo "pkg_refresh: unknown PKG_MGR '${PKG_MGR}'" >&2
@@ -190,6 +196,7 @@ pkg_clean() {
 	# not ship. Remove the paths directly, as Containerfile.gentoo:107 already
 	# does for /var/tmp/portage.
 	emerge) rm -rf /var/cache/distfiles/* /var/tmp/portage/* 2>/dev/null || true ;;
+	apk) rm -rf /var/cache/apk/* 2>/dev/null || true ;;
 	dnf) dnf clean all ;;
 	*)
 		echo "pkg_clean: unknown PKG_MGR '${PKG_MGR}'" >&2

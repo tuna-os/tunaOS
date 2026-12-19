@@ -6,7 +6,11 @@ A NixOS base is a sealed bootc image on the composefs backend. It depends on
 upstream work that is incomplete. Do not ship the image to users before the
 first two gaps close.
 
-Status date: 2026-12-01. Nothing here is built in CI or published.
+Status date: 2026-12-01. Since 2026-12-02, tunaOS builds this base as
+Icefish ([`icefish/`](../icefish/README.md), `build-icefish.yml`) and pushes
+experimental tags to `ghcr.io/tuna-os/icefish`. Its installer medium cell is not
+promoted yet ([installer path](NIXOS-INSTALLER-PATH.md)). The
+gaps below still apply to those images.
 
 ## Gaps
 

@@ -19,10 +19,9 @@ curl --retry 3 --fail -L \
 	"https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/JetBrainsMono.tar.xz" \
 	-o "$DOWNLOADS_DIR/JetBrainsMono.tar.xz"
 
-# Small assets are safe to batch in parallel.
-curl --retry 3 --fail -Z \
-	-o "$DOWNLOADS_DIR/bluefin.pdf" "https://github.com/ublue-os/bluefin-docs/releases/download/0.1/bluefin.pdf" \
-	-o "$DOWNLOADS_DIR/flathub.flatpakrepo" "https://dl.flathub.org/repo/flathub.flatpakrepo"
+# The Flathub descriptor is fetched and checked by lib/fetch-flathub-repo.sh below.
+curl --retry 3 --fail \
+	-o "$DOWNLOADS_DIR/bluefin.pdf" "https://github.com/ublue-os/bluefin-docs/releases/download/0.1/bluefin.pdf"
 
 # Install downloaded assets
 install -Dm0644 -t /usr/share/doc/bluefin/ "$DOWNLOADS_DIR/bluefin.pdf"
@@ -37,14 +36,14 @@ rm "$DOWNLOADS_DIR/JetBrainsMono.tar.xz"
 
 # Add Flathub by default
 mkdir -p /etc/flatpak/remotes.d
-install -m0644 "$DOWNLOADS_DIR/flathub.flatpakrepo" /etc/flatpak/remotes.d/flathub.flatpakrepo
+"$(dirname "$0")/lib/fetch-flathub-repo.sh" /etc/flatpak/remotes.d/flathub.flatpakrepo
 
 # remora — local layering CLI. Lives in its own script so bases that cannot
 # run this one (Containerfile.opensuse skips the numbered scripts entirely —
 # see install-remora.sh) can still install it from a single source of truth.
 "$(dirname "$0")/install-remora.sh"
 
-# Nothing below needs the downloads. Leaving bluefin.pdf and flathub.flatpakrepo
+# Nothing below needs the downloads. Leaving bluefin.pdf
 # in /var/tmp trips `bootc container lint` var-tmpfiles (tunaOS#4379).
 rm -rf "$DOWNLOADS_DIR"
 
