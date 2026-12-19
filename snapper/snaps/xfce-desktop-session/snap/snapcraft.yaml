@@ -41,6 +41,9 @@ platforms:
   amd64:
     build-on: [amd64]
     build-for: [amd64]
+  arm64:
+    build-on: [arm64]
+    build-for: [arm64]
 
 package-repositories:
   # The Ubuntu 26.04 archive itself, by name: in --destructive-mode

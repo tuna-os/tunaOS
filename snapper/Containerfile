@@ -23,8 +23,10 @@ ARG BASE=localhost/snapper-base:build
 
 FROM ${RESOLUTE} AS tools
 ARG BOOTC_VERSION
+ARG TARGETARCH=amd64
 ARG ORAS_VERSION=1.2.0
-ARG ORAS_SHA256=5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0bab336
+ARG ORAS_SHA256_AMD64=5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0bab336
+ARG ORAS_SHA256_ARM64=27df680a39fc2fcedc549cb737891623bc696c9a92a03fd341e9356a35836bae
 ENV DEBIAN_FRONTEND=noninteractive
 # TPM2 (#5593): the core26-desktop base has no libtss2. systemd's
 # repart, cryptenroll and cryptsetup dlopen() libtss2-esys, -rc, -mu and
@@ -41,11 +43,16 @@ RUN apt-get update -y && \
         cryptsetup-bin systemd-cryptsetup dmsetup tpm2-tools \
         libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64 libtss2-tcti-device0t64 \
         skopeo podman conmon crun netavark aardvark-dns python3 e2fsprogs dosfstools fdisk util-linux libostree-1-1 && \
-    curl -fsSL "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz" -o /tmp/oras.tgz && \
+    case "${TARGETARCH}" in \
+        amd64) ORAS_SHA256="${ORAS_SHA256_AMD64}" ;; \
+        arm64) ORAS_SHA256="${ORAS_SHA256_ARM64}" ;; \
+        *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_${TARGETARCH}.tar.gz" -o /tmp/oras.tgz && \
     echo "${ORAS_SHA256}  /tmp/oras.tgz" | sha256sum -c - && \
     tar -xzf /tmp/oras.tgz -C /usr/local/bin oras && rm -f /tmp/oras.tgz && \
     mkdir -p /fetch /toolchain && cd /fetch && \
-    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-amd64" && \
+    oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-${TARGETARCH}" && \
     tar -xzf toolchain.tar.gz -C /toolchain && rm -rf /fetch && \
     cp -a /toolchain/. / && ldconfig && \
     LD_BIND_NOW=1 bootc --version && \

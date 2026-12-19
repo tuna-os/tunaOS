@@ -93,8 +93,16 @@ done < <(
 )
 find "$OUT" -maxdepth 4 | sort | head -80
 # The image must hold each TPM2 library systemd dlopen()s (#5593).
+case "$(uname -m)" in
+x86_64) TRIPLET=x86_64-linux-gnu ;;
+aarch64) TRIPLET=aarch64-linux-gnu ;;
+*)
+	echo "payload: unsupported architecture $(uname -m)" >&2
+	exit 1
+	;;
+esac
 for lib in libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0 libtss2-tcti-device.so.0; do
-	p="/usr/lib/x86_64-linux-gnu/$lib"
+	p="/usr/lib/${TRIPLET}/$lib"
 	[ -e "$OUT$p" ] || [ -e "$T$p" ] || {
 		echo "payload: $p is in neither the payload nor the base: a TPM2-sealed LUKS root could not be made or opened" >&2
 		exit 1

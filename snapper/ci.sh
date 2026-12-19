@@ -27,6 +27,31 @@ mkdir -p "$W" "$EV"
 DESKTOP="${DESKTOP:-gnome}"
 VARIANT="${VARIANT:-gate}"
 BOOT_MINUTES="${BOOT_MINUTES:-30}"
+host_arch() {
+	case "$(uname -m)" in
+	x86_64) echo amd64 ;;
+	aarch64) echo arm64 ;;
+	*)
+		echo "snapper/ci.sh: unsupported host architecture $(uname -m)" >&2
+		exit 1
+		;;
+	esac
+}
+ARCH="${ARCH:-$(host_arch)}"
+case "$ARCH" in
+amd64)
+	LD_SO=/lib64/ld-linux-x86-64.so.2
+	CONSOLE=ttyS0,115200
+	;;
+arm64)
+	LD_SO=/lib/ld-linux-aarch64.so.1
+	CONSOLE=ttyAMA0,115200
+	;;
+*)
+	echo "ARCH must be amd64 or arm64 (got ${ARCH})" >&2
+	exit 1
+	;;
+esac
 case "$VARIANT" in
 gate) IMAGE="localhost/snapper:${DESKTOP}-gate" ;;
 release) IMAGE="localhost/snapper:${DESKTOP}" ;;
@@ -86,14 +111,16 @@ gnome_specs() {
 		canonical/ubuntu-desktop-a11y:ubuntu-desktop-a11y.snap
 		chris-bainbridge/ubuntu-desktop-provision:ubuntu-desktop-init.snap
 	)
-	ARGS=(--desktop gnome --model-account-key ci/account-key.assert
+	local model="ci/ubuntu-core-desktop-26-amd64-dangerous.model"
+	[ "$ARCH" = arm64 ] && model="ci/ubuntu-core-desktop-26-arm64-amd64-dangerous.model"
+	ARGS=(--desktop gnome --arch "$ARCH" --model-account-key ci/account-key.assert
 		--base-snap snaps/core26-desktop-variant.snap --gadget-snap snaps/pc-desktop.snap
 		--snapd-snap snaps/snapd.snap
 		--snap snaps/accountsservice.snap --snap snaps/provd.snap --snap snaps/fprintd.snap
 		--snap snaps/bolt.snap --snap snaps/geoclue.snap --snap snaps/ubuntu-desktop-a11y.snap
 		--snap snaps/ubuntu-desktop-session.snap --snap snaps/gnome-desktop-runtime.snap
 		--snap snaps/pipewire.snap --snap snaps/ubuntu-desktop-init.snap
-		--model ci/ubuntu-core-desktop-26-amd64-dangerous.model)
+		--model "$model")
 }
 
 desktop_specs() {
@@ -148,6 +175,10 @@ desktop_specs() {
 		APT_DESKTOP=tuna
 		;;
 	kde)
+		if [ "$ARCH" = arm64 ]; then
+			echo "snapper/ci.sh: DESKTOP=kde is amd64-only (upstream kf6-core26 and plasma-core-desktop have no arm64 builds)" >&2
+			exit 1
+		fi
 		SPECS=(
 			canonical/pc-amd64-gadget-desktop:pc-desktop.snap
 			canonical/ubuntu-core-desktop-snapd:snapd.snap
@@ -178,9 +209,11 @@ fetch() {
 	desktop_specs
 	mkdir -p "$UCD/snaps"
 	cd "$UCD/snaps"
+	local base_asset="core26-desktop.snap"
+	[ "$ARCH" = arm64 ] && base_asset="core26-desktop-arm64.snap"
 	gh release download desktop-26-latest -R canonical/core-base-desktop \
-		-p core26-desktop.snap -O core26-desktop-variant.snap --clobber
-	local spec
+		-p "$base_asset" -O core26-desktop-variant.snap --clobber
+	local spec asset
 	for spec in "${SPECS[@]}"; do
 		# A snap that the `snaps` stage built from its recipe is not
 		# downloaded.
@@ -189,13 +222,15 @@ fetch() {
 			echo "in-house build used: ${spec#*:}" | tee -a "$EV/facts.txt"
 			continue
 		fi
-		gh release download desktop-26-latest -R "${spec%%:*}" -p "${spec#*:}" -O "${spec#*:}" --clobber
+		asset="${spec#*:}"
+		[ "$ARCH" = arm64 ] && asset="${asset%.snap}-arm64.snap"
+		gh release download desktop-26-latest -R "${spec%%:*}" -p "$asset" -O "${spec#*:}" --clobber
 	done
 	# The kernel the model names (pc-kernel 26/stable), from the store.
 	local ch
 	for ch in 26/stable 26/candidate 26/beta 26/edge; do
-		if snap download pc-kernel --channel="$ch" --basename=pc-kernel --target-directory=.; then
-			echo "pc-kernel channel: $ch" | tee -a "$EV/facts.txt"
+		if UBUNTU_STORE_ARCH="$ARCH" snap download pc-kernel --channel="$ch" --basename=pc-kernel --target-directory=.; then
+			echo "pc-kernel channel: $ch ($ARCH)" | tee -a "$EV/facts.txt"
 			break
 		fi
 	done
@@ -296,19 +331,31 @@ snaps() {
 		command -v snapcraft >/dev/null || sudo snap install snapcraft --classic
 		snapcraft --version | tee -a "$EV/facts.txt"
 	fi
+	local host_ver
+	host_ver="$(sed -n 's/^VERSION_ID="\(.*\)"$/\1/p' /etc/os-release 2>/dev/null || true)"
+	local pack_cmd=(sudo snapcraft pack --destructive-mode --verbosity=brief)
+	if [ "$host_ver" != "26.04" ] && [ ${#LOCAL_SNAPS[@]} -gt 0 ]; then
+		lxd_setup
+		pack_cmd=(sudo -u "$USER" snapcraft pack --verbosity=brief)
+	fi
 	for name in "${LOCAL_SNAPS[@]}"; do
 		log "snapcraft pack ${name}"
 		# A copy, so the parts/stage/prime trees stay out of the checkout.
 		src="$W/snapcraft-${name}"
 		sudo rm -rf "$src"
 		cp -a "$HERE/snaps/${name}" "$src"
+		if [ "$ARCH" = arm64 ]; then
+			# Ubuntu serves arm64 packages from ports.ubuntu.com, not archive.ubuntu.com.
+			sed -i 's|http://archive\.ubuntu\.com/ubuntu|http://ports.ubuntu.com/ubuntu-ports|g' "$src/snap/snapcraft.yaml"
+		fi
 		project_apt_repo "$src/snap"
+		[ "$host_ver" = "26.04" ] || sudo chown -R "$(id -u):$(id -g)" "$src"
 		# Three tries: an archive mirror can list a package version whose
 		# file it does not serve yet (run 48300773009: libheif1
 		# 1.21.2-3ubuntu0.8 "404 Not Found" while fetching stage-packages).
 		local try ok=""
 		for try in 1 2 3; do
-			if (cd "$src" && sudo snapcraft pack --destructive-mode --verbosity=brief --output "${name}.snap") 2>&1 |
+			if (cd "$src" && "${pack_cmd[@]}" --output "${name}.snap") 2>&1 |
 				tee -a "$EV/snapcraft-${name}.log"; then
 				ok=1
 				break
@@ -408,7 +455,7 @@ snapd_overlay() {
 		interp="$(patchelf --print-interpreter "$f" 2>/dev/null || true)"
 		case "$interp" in
 		/snap/snapd/current/*)
-			sudo patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$f"
+			sudo patchelf --set-interpreter "$LD_SO" "$f"
 			echo "interp: $f" >>"$EV/facts.txt"
 			;;
 		esac
@@ -579,7 +626,7 @@ PY
 	for _ in $(seq 1 25); do
 		sudo rm -rf "$W/seedroot"
 		# shellcheck disable=SC2024 # the log stays owned by the runner user
-		if sudo snap prepare-image --classic --arch amd64 "${snaps[@]}" "$W/generic-classic.model" "$W/seedroot" >"$W/pi.log" 2>&1; then
+		if sudo snap prepare-image --classic --arch "$ARCH" "${snaps[@]}" "$W/generic-classic.model" "$W/seedroot" >"$W/pi.log" 2>&1; then
 			cat "$W/pi.log" >>"$EV/prepare-image.log"
 			break
 		fi
@@ -622,6 +669,7 @@ build() {
 	cd "$ROOT"
 	sudo podman build --target tools -t localhost/snapper-tools:build \
 		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
+		--build-arg TARGETARCH="$ARCH" \
 		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
 		-f snapper/Containerfile . 2>&1 | tee "$EV/build-tools.log"
 	local labels=(--label containers.bootc=1)
@@ -649,6 +697,7 @@ PY
 	sudo podman build --target snapper -t "$IMAGE" "${labels[@]}" \
 		--build-arg FISHERMAN_REPO="${fisherman[0]}" --build-arg FISHERMAN_REF="${fisherman[1]}" \
 		--build-arg BOOTC_VERSION="$BOOTC_VERSION" \
+		--build-arg TARGETARCH="$ARCH" \
 		--build-arg DESKTOP="$DESKTOP" --build-arg VARIANT="$VARIANT" \
 		--build-context kernel="$W/kernel" --build-context seed="$W/seed" \
 		-f snapper/Containerfile . 2>&1 | tee "$EV/build-snapper-${VARIANT}.log"
@@ -673,7 +722,7 @@ install_disk() {
 		--source-imgref "containers-storage:$IMAGE" \
 		--target-imgref "$IMAGE" \
 		--composefs-backend --filesystem ext4 --bootloader systemd --generic-image \
-		--karg console=tty0 --karg console=ttyS0,115200 \
+		--karg console=tty0 --karg "console=${CONSOLE}" \
 		--via-loopback "/data/$(basename "$disk")" 2>&1 | tee -a "$EV/install.log"
 	sudo sfdisk -l "$disk" | tee -a "$EV/install.log"
 	# ESP listing for the record.
@@ -709,21 +758,43 @@ sys.exit(0 if "return" in r else str(r))
 PY
 }
 
-boot() {
-	log "boot under QEMU+OVMF for up to ${BOOT_MINUTES} min"
+qemu_setup() {
 	local accel=(-accel tcg -cpu max)
 	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
-	cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd" 2>/dev/null || cp /usr/share/ovmf/OVMF.fd "$W/vars.fd"
-	local fw=(-bios /usr/share/ovmf/OVMF.fd)
-	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
-		# shellcheck disable=SC2054 # qemu option strings, not array separators
-		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
-			-drive "if=pflash,format=raw,file=$W/vars.fd")
+	local fw=()
+	if [ "$ARCH" = arm64 ]; then
+		QEMU_CMD="qemu-system-aarch64"
+		if [ -f /usr/share/AAVMF/AAVMF_CODE.fd ]; then
+			[ -f "$W/vars.fd" ] || cp /usr/share/AAVMF/AAVMF_VARS.fd "$W/vars.fd"
+			fw=(-drive "if=pflash,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd"
+				-drive "if=pflash,format=raw,file=$W/vars.fd")
+		elif [ -f /usr/share/qemu-efi-aarch64/QEMU_EFI.fd ]; then
+			fw=(-bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
+		else
+			echo "::error::no AAVMF/QEMU_EFI firmware found for arm64" >&2
+			exit 1
+		fi
+		QEMU_ARGS=("${accel[@]}" -m 6144 -smp 4 -machine virt "${fw[@]}" -device virtio-gpu-pci)
+	else
+		QEMU_CMD="qemu-system-x86_64"
+		if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+			[ -f "$W/vars.fd" ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd"
+			fw=(-drive "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd"
+				-drive "if=pflash,format=raw,file=$W/vars.fd")
+		else
+			fw=(-bios /usr/share/ovmf/OVMF.fd)
+		fi
+		QEMU_ARGS=("${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -device virtio-vga)
 	fi
-	rm -f "$W/qmp.sock" "$EV/serial.log"
-	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" \
+}
+
+boot() {
+	log "boot under QEMU ($ARCH) for up to ${BOOT_MINUTES} min"
+	rm -f "$W/vars.fd" "$W/qmp.sock" "$EV/serial.log"
+	qemu_setup
+	"$QEMU_CMD" "${QEMU_ARGS[@]}" \
 		-drive "file=$W/disk.raw,if=virtio,format=raw,cache=unsafe" \
-		-device virtio-vga -display none \
+		-display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
 		-netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
 		-serial "file:$EV/serial.log" &
@@ -782,21 +853,13 @@ sshg() {
 
 vm_start() {
 	local tag="$1"
-	local accel=(-accel tcg -cpu max)
-	[ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
-	local fw=(-bios /usr/share/ovmf/OVMF.fd)
-	if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
-		[ -f "$W/vars.fd" ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd"
-		# shellcheck disable=SC2054 # qemu option strings, not array separators
-		fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
-			-drive "if=pflash,format=raw,file=$W/vars.fd")
-	fi
 	rm -f "$W/qmp.sock"
+	qemu_setup
 	# -no-reboot: a guest reboot ends QEMU, so vm_reboot can wait for it and
 	# boot the disk again (run 47015560730 waited for 60 minutes without it).
-	qemu-system-x86_64 "${accel[@]}" -m 6144 -smp 4 -machine q35 "${fw[@]}" -no-reboot \
+	"$QEMU_CMD" "${QEMU_ARGS[@]}" -no-reboot \
 		-drive "file=${DISK:-$W/disk.raw},if=virtio,format=raw,cache=unsafe" \
-		-device virtio-vga -display none \
+		-display none \
 		-qmp "unix:$W/qmp.sock,server=on,wait=off" \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
 		-serial "file:$EV/serial-${tag}.log" &
