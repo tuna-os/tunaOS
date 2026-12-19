@@ -101,8 +101,15 @@ spec:
                   fetch --deepen "$deepen"
                 done
                 git merge-base origin/main HEAD >/dev/null 2>&1 || fetch --unshallow
+                # Test the pull request merged into main, as GitHub's
+                # pull_request checkout (refs/pull/N/merge) did; the check run
+                # still reports on the head commit.
+                if [[ "$EVENT" == pull_request ]]; then
+                  git -c user.name=pac -c user.email=pac@localhost merge -q --no-ff --no-edit origin/main ||
+                    { echo "The pull request does not merge cleanly into main: merge or rebase it."; exit 1; }
+                fi
                 base=$(git merge-base origin/main HEAD)
-                git log -1 --oneline HEAD
+                git log -2 --oneline HEAD
                 echo "base: $base"
                 echo "$base" > ../base
                 run=true
