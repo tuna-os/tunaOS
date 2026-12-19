@@ -1,17 +1,21 @@
 export default_tag := env("DEFAULT_TAG", "latest")
 export common_image := env("COMMON_IMAGE", "ghcr.io/projectbluefin/common")
 export brew_image := env("BREW_IMAGE", "ghcr.io/ublue-os/brew")
-export coreos_stable_version := env("COREOS_STABLE_VERSION", "43")
+export coreos_stable_version := env("COREOS_STABLE_VERSION", "44")
 export enable_sshd_var := env("ENABLE_SSHD", "0")
 just := just_executable()
 arch := arch()
-yq := `which yq`
+# Resolved on PATH when a recipe runs, not when the Justfile loads: yq-free
+# recipes (ci-reap-stale, ci-cleanup) load in jobs without yq, and recipes that
+# need it still stop in _ensure-deps with an explanation.
+yq := "yq"
 export platform := env("PLATFORM", if arch == "x86_64" { if `rpm -q kernel 2>/dev/null | grep -q "x86_64_v2$"; echo $?` == "0" { "linux/amd64/v2" } else { "linux/amd64" } } else if arch == "arm64" { "linux/arm64" } else if arch == "aarch64" { "linux/arm64" } else { error("Unsupported ARCH '" + arch + "'. Supported values are 'x86_64', 'aarch64', and 'arm64'.") })
 
 import 'just/utilities.just'
 import 'just/custom-overlay.just'
 import 'just/vm-pipeline.just'
 import 'just/qcow2-build.just'
+import 'just/ci-cleanup.just'
 
 # ==============================================================================
 #  BUILD PIPELINE
@@ -95,13 +99,19 @@ build variant='albacore' flavor='gnome' target_platform='' is_ci="0" tag='latest
 
     # Resolve flavor into build parameters via external script (testable, DRY)
     eval "$(./scripts/resolve-flavor.sh "{{ variant }}" "${FLAVOR}" "{{ is_ci }}")"
-    # CONTAINERFILE, DESKTOP_FLAVOR, ENABLE_HWE, ENABLE_NVIDIA, OVERLAY_TYPE, ENABLE_ASAHI, PARENT_FLAVOR now set
+    # CONTAINERFILE, DESKTOP_FLAVOR, ENABLE_HWE, ENABLE_NVIDIA, OVERLAY_TYPE, ENABLE_ASAHI, PARENT_FLAVOR, HARDWARE_PROFILE now set
     export OVERLAY_TYPE
+    export HARDWARE_PROFILE
     export ENABLE_ASAHI
 
     # Resolve BASE_FOR_BUILD based on PARENT_FLAVOR
     if [[ -z "${PARENT_FLAVOR}" ]]; then
         BASE_FOR_BUILD=$(./scripts/get-base-image.sh "{{ variant }}" "${PLATFORM}")
+    elif [[ "{{ is_ci }}" = "1" && "${OVERLAY_TYPE}" == "hardware" ]]; then
+        # A hardware overlay is the PROMOTED parent plus one profile: Promote of
+        # the parent dispatches it (scripts/dispatch-hardware-overlays.sh), and
+        # build-image-inner.sh pins this tag to the digest it resolves to.
+        BASE_FOR_BUILD=$(./scripts/published-image-ref.sh "{{ variant }}" "${PARENT_FLAVOR}" ghcr)
     elif [[ "{{ is_ci }}" = "1" ]]; then
         # CI chains on the parent's just-built -candidate manifest
         BASE_FOR_BUILD=$(./scripts/published-image-ref.sh "{{ variant }}" "${PARENT_FLAVOR}-candidate" ghcr)
@@ -177,7 +187,8 @@ iso variant='skipjack' flavor='gnome' repo='local' tag='' dev='0':
         {{ just }} build "{{ variant }}" "{{ flavor }}" "" "0" "$_tag" "" "1"
         _repo="local"
     fi
-    sudo -E bash ./scripts/build-iso-tacklebox.sh "{{ variant }}" "{{ flavor }}" "$_repo" "$_tag" "{{ dev }}"
+    . ./scripts/lib/sudo-env.sh
+    sudo "$(tunaos_sudo_preserve_env)" bash ./scripts/build-iso-tacklebox.sh "{{ variant }}" "{{ flavor }}" "$_repo" "$_tag" "{{ dev }}"
 
 # Build ONE combined dedup ISO containing every desktop in an iso_group (#455).
 # group: '' / default (flagship gnome+hwe), community (kde/cosmic/niri), nvidia.

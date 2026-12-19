@@ -1,22 +1,86 @@
 # Primary Flatpak declarations
 
 `tunaos.toml` owns the image's intended Flatpak list in `flatpak_preinstall`.
-Its schema version is 1. Only the stable branch is supported in this slice. `common` is an ordered list of app ID and branch pairs;
-`desktop_additions` maps a desktop ID to more pairs.
+Its schema version is 1. `common` is an ordered list of app declarations;
+`desktop_additions` maps a desktop ID to more declarations.
+
+Each declaration has an app ID and a branch. It can also name a `remote`:
+
+| Remote | Source | Branches |
+|---|---|---|
+| `flathub` (default) | `https://dl.flathub.org/repo/` | `stable` |
+| `flatpark` | `[flatpak_remotes.flatpark]`, FlatPark (`https://dl.flatpark.org/`), pinned to one signing key | `stable` |
+| `tuna-os` | `[flatpak_preinstall] remote_url`, a project's own remote. TunaOS sets none. | `master`, or `stable` for an app published that way |
+
+A `.preinstall` file has no `Remote=` key. `flatpak preinstall` installs a ref
+from whichever configured remote holds it. The `remote` field names the remote
+that holds the ref. The recipe does not write it into the `.preinstall` file.
+The generated policy keeps it, and the installer medium bakes each app from that
+remote.
+
+An app on `flatpark` needs the `[flatpak_remotes.flatpark]` table. An app
+on `tuna-os` needs a `remote_url` that is not empty.
+
+TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps.
 
 Unknown fields and duplicate IDs are invalid. Each desktop must exist in the primary configuration. An empty policy
 stays empty. There is no stock fallback.
 
 Run `python3 scripts/config.py generate-flatpak-policy` after an edit. This writes
-`build_scripts/desktop/flatpak-preinstall.tsv`. The recipe reads this generated
+`build_scripts/desktop/flatpak-preinstall.tsv`, which has the columns scope, app ID,
+branch and remote. The recipe reads this generated
 adapter and installs the effective desktop policy at
 `/usr/share/flatpak/tunaos-preinstall-policy.tsv`. The image verifier reads that
 file. Independent tests assert the declarations from the previous recipe. These tests
 catch an error shared by the generator and its consumers.
 
-The migration preserves Bazaar and Firefox for every desktop using the operation,
-plus Extension Manager for GNOME. It does not add new image packages. The KCM script no longer writes a duplicate
-Bazaar declaration.
+Every desktop declares Bazaar and Firefox from Flathub. It also declares Letters,
+Tables and Decks of the Office Suite from FlatPark
+(`org.tunaos.letters`, `org.tunaos.tables` and `org.tunaos.decks`, branch `stable`).
+GNOME also gets Extension Manager.
+
+GNOME, KDE, COSMIC, niri and Tuna Desktop get Compass (`org.tunaos.compass`,
+branch `stable`, from FlatPark). Compass runs only in a Wayland session, so XFCE and Pantheon,
+which start X11 sessions, do not get it. Lifafa, the mail client of the suite,
+joins the list when FlatPark publishes it. The KCM script does not write a
+duplicate Bazaar declaration.
+
+### Size of the TunaOS apps
+
+The sizes below were read from the OCI index of the earlier `tuna-os` remote
+(x86_64). FlatPark repackages the same release builds.
+Bazaar and Extension Manager use the GNOME 51 runtime. The suite uses GNOME 50 and
+Compass uses Freedesktop 26.08, so an image downloads two more runtimes.
+
+| Item | Download | Installed |
+|---|---|---|
+| Letters | 61 MiB | 145 MiB |
+| Tables | 24 MiB | 58 MiB |
+| Decks | 4 MiB | 8 MiB |
+| Compass | 53 MiB | 144 MiB |
+| GNOME Platform 50 | 421 MB | 1.1 GB |
+| Freedesktop Platform 26.08 | 283 MB | 724 MB |
+
+An installed image downloads these on the first boot with a network, through
+`flatpak-preinstall.service`; the image itself does not hold them. The installer
+medium bakes the whole set into its `/var/lib/flatpak`, and
+`MEDIUM_FLATPAK_RESERVE_MB` in `installer-medium/build-to-disk.sh` sizes the disk for it.
+
+### Check that the remote publishes what the image declares
+
+`flatpak preinstall` skips a ref that no configured remote carries. Thus an
+image does not get an app that the remote does not publish for its architecture.
+
+Run `python3 scripts/check-flatpak-remote-apps.py` before you merge a change to
+the `flatpark` declarations. It reads FlatPark's live `summary` and lists each
+declared ref that is missing for x86_64 or aarch64 (`--remote tuna-os` reads the
+OCI index of a fork's own remote).
+
+FlatPark publishes the Office Suite and Compass for x86_64 only. Thus aarch64
+images do not get these apps. The check names the missing refs. The builder's
+default list
+(`default_flatpaks`) holds Flathub apps only, because the builder installs from
+Flathub.
 
 Existing preinstall declarations from other scripts still take precedence. The verifier
 checks for branch mismatches. The Hummingbird exception stays unchanged. The service is

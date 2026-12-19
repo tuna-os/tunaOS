@@ -37,16 +37,20 @@ permissions:
 
 concurrency:
   group: check-download-checksums-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Only a pull request's run is superseded; a dispatch never cancels the
+  # nightly on main, or the reverse.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checksums:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Verify every pinned checksum matches its pinned release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/check-download-checksums.py

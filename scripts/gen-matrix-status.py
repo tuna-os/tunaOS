@@ -17,7 +17,8 @@ Usage:
     --check            exit 1 if the file would change (for CI drift detection)
     --check-structure  exit 1 only if the block differs in ways a pull request
                        controls — hand-edits and build-config drift — ignoring
-                       content that is a function of live CI state
+                       content that is a function of live CI state. Collects
+                       no live evidence at all: no API calls, runs in seconds
 """
 
 from __future__ import annotations
@@ -67,6 +68,129 @@ GREEN_CRITERIA = Path(".github/green-criteria.yml")
 # configurations from its history.
 CHECKOUT = Path(__file__).resolve().parents[1]
 FULL_SWEEP_DATES: dict[str, str] = {}
+# (run_id, job name) -> {arch: digest} the job recorded with its
+# `tested-digest:` marker step. Filled by _collect_latest_results().
+JOB_DIGESTS: dict[tuple[str, str], dict[str, str]] = {}
+
+# Digest evidence convention (tunaOS#3381 exit item 4). One value format,
+# "<arch>=sha256:<64 hex>" tokens separated by spaces, in two carriers:
+#
+#   a step named "tested-digest: <spec>" (or "promoted-digest: <spec>" in
+#     Promote) in jobs whose conclusion is the verdict: the Gate, LUKS,
+#     installer smoke and bootc lifecycle. The collector already reads every
+#     such job, and the jobs API returns step names with it, so this costs no
+#     API call and adds no failure mode. A marker step that did not succeed
+#     is ignored.
+#   a "tested_digest" field in each cell row of the artifacts whose content
+#     is the verdict (desktop-contract-baseline all.json, package-parity-
+#     baseline parity.json), which the collector already downloads.
+# The architecture may carry a variant: Podman writes "amd64/v2".
+_DIGEST_TOKEN = re.compile(r"([a-z0-9_/]+)=(sha256:[0-9a-f]{64})")
+
+
+def parse_digest_spec(text) -> dict[str, str] | None:
+    """{arch: digest} from a digest spec, or None when absent or malformed."""
+    if not isinstance(text, str):
+        return None
+    out: dict[str, str] = {}
+    for token in text.split():
+        match = _DIGEST_TOKEN.fullmatch(token)
+        if not match or match[1] in out:
+            return None
+        out[match[1]] = match[2]
+    return out or None
+
+
+def step_digest(job: dict, marker: str) -> dict[str, str] | None:
+    """The digest a job's successful `<marker>: <spec>` step records."""
+    prefix = f"{marker}: "
+    for step in job.get("steps") or []:
+        name = step.get("name") or ""
+        if step.get("conclusion") == "success" and name.startswith(prefix):
+            return parse_digest_spec(name[len(prefix):])
+    return None
+
+
+# Runtime branding record: the Gate job's step NAMED
+# `branding: status=<ok|fail|absent> failed=<id[,id...]|->`, written from
+# corral-boot-gate.sh's branding-verdict.txt (same carrier as tested-digest:
+# the jobs API already returns step names, so no extra call). Check ids are
+# the image checker's stable ids (`hostname`, `boot.efi`,
+# `desktop.gnome.user`, ...). ok and absent carry no failed ids; fail
+# normally names them, and `failed=-` on fail still scores fail, so a lost id
+# list cannot hide a failure. A step that did not succeed, or whose name does
+# not parse, records nothing: the cell then scores absent, never pass.
+_BRANDING_STEP = re.compile(
+    r"branding: status=(?P<status>ok|fail|absent) "
+    r"failed=(?P<failed>-|[a-z0-9][a-z0-9._-]*(?:,[a-z0-9][a-z0-9._-]*)*)"
+)
+
+
+def parse_branding_step(name) -> dict | None:
+    """{"status", "failed"} from a branding step name, or None if malformed."""
+    match = _BRANDING_STEP.fullmatch(name) if isinstance(name, str) else None
+    if not match:
+        return None
+    failed = [] if match["failed"] == "-" else match["failed"].split(",")
+    if failed and match["status"] != "fail":
+        return None  # ok/absent with failed ids contradicts itself
+    return {"status": match["status"], "failed": failed}
+
+
+def step_branding(job: dict) -> dict | None:
+    """The branding verdict a job's successful `branding:` step records."""
+    for step in job.get("steps") or []:
+        if step.get("conclusion") != "success":
+            continue
+        record = parse_branding_step(step.get("name"))
+        if record:
+            return record
+    return None
+
+
+# The build's own Desktop contract job (reusable-build-image.yml
+# verify_desktop) runs the sweep's desktop and wishlist checks, and the parity
+# audit's measure, on the -candidate that Promote then publishes. Its step
+# conclusions are the verdicts, its `tested-digest:` step names the image, and
+# its `parity: <ok|broken|suspect> delta=<n>` step records parity.
+_CONTRACT_STEPS = {
+    "desktop": "Verify desktop experience",
+    "no_silent_omissions": "Verify package wishlist",
+}
+_PARITY_STEP = re.compile(r"parity: (?P<verdict>ok|broken|suspect) delta=-?[0-9]+")
+
+
+def step_contract(job: dict) -> dict | None:
+    """{"digest", axis: "success"|"failure", ...} from a Desktop contract job.
+
+    None without a tested digest: unbound evidence never replaces a sweep
+    result. An axis whose step did not reach a verdict is left out.
+    """
+    digest = step_digest(job, "tested-digest")
+    if not digest:
+        return None
+    record: dict = {"digest": digest}
+    steps = job.get("steps") or []
+    for axis, name in _CONTRACT_STEPS.items():
+        for step in steps:
+            if step.get("name") == name and step.get("conclusion") in ("success", "failure"):
+                record[axis] = step["conclusion"]
+    for step in steps:
+        match = _PARITY_STEP.fullmatch(step.get("name") or "")
+        if match and step.get("conclusion") == "success":
+            record["parity"] = "success" if match["verdict"] == "ok" else "failure"
+    return record
+
+
+def artifact_digests(cells: list[dict]) -> dict[str, dict[str, str]]:
+    """cell -> {arch: digest} from baseline rows that carry tested_digest."""
+    out: dict[str, dict[str, str]] = {}
+    for row in cells:
+        spec = parse_digest_spec(row.get("tested_digest"))
+        if spec and row.get("cell"):
+            out[row["cell"]] = spec
+    return out
+
 
 BEGIN = "<!-- BEGIN GENERATED — scripts/gen-matrix-status.py -->"
 END = "<!-- END GENERATED -->"
@@ -221,6 +345,49 @@ def _newest_main_run(workflow: str) -> str | None:
         out = gh_json_required(*args)
     runs = (out or {}).get("workflow_runs") or []
     return str(runs[0]["id"]) if runs else None
+
+
+# How far back build_stage_results() reads a variant's build runs. Ten runs
+# was a nightly variant's ten nights, but a weekly flavor (hwe, nvidia,
+# cachyos: variants.<v>.weekly_flavors) is built by one run a week, and
+# Promote of a nightly dispatches the hardware overlays, so bonito logs about
+# four runs a day. On 2026-12-06 bonito's Tuesday build (run 46746003010,
+# base-nvidia and base-hwe promoted) was the 15th run back, and nine bonito
+# weekly cells read "builds: untested" for a week they had built. The walk
+# stops as soon as every cell has a verdict, so a wider list costs only the
+# cells no newer run built; runs older than the weekly window are not read at
+# all, since the freshness SLA would score their evidence stale anyway.
+BUILD_RUN_LIMIT = 60
+BUILD_WINDOW_DAYS = matrix_evaluator.WEEKLY_SLA_DAYS + 1
+
+
+def _parse_run_time(created_at: str | None) -> datetime.datetime | None:
+    if not created_at:
+        return None
+    try:
+        started = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=datetime.timezone.utc)
+    return started
+
+
+def within_build_window(runs: list[dict]) -> list[dict]:
+    """The runs started at most BUILD_WINDOW_DAYS before the newest one.
+
+    Measured from the newest run, not the clock, so a refresh reads the same
+    runs whenever it happens to fire. An undated run is kept: the walk, not
+    this filter, decides what it holds.
+    """
+    times = [t for t in (_parse_run_time(r.get("createdAt")) for r in runs) if t]
+    if not times:
+        return list(runs)
+    floor = max(times) - datetime.timedelta(days=BUILD_WINDOW_DAYS)
+    return [
+        r for r in runs
+        if (t := _parse_run_time(r.get("createdAt"))) is None or t >= floor
+    ]
 
 
 def main_runs(workflow: str, limit: int = 10) -> list[dict]:
@@ -509,6 +676,9 @@ def _collect_latest_results(
                 continue
             if name not in found:
                 deepest_was_new = True
+                digest = step_digest(job, "tested-digest")
+                if digest:
+                    JOB_DIGESTS[(run_id, name)] = digest
             found.setdefault(name, (conclusion, date, run_id))
             run_cells.add(normalized)
             found_cells.add(normalized)
@@ -788,9 +958,10 @@ def build_stage_results() -> dict[str, dict]:
     for variant in sorted(configured):
         # Required, not `or []`: a failed list is not "no runs" (see
         # gh_json_required). A variant with genuinely no runs returns [].
-        runs = main_runs(f"build-{variant}.yml")
+        runs = main_runs(f"build-{variant}.yml", limit=BUILD_RUN_LIMIT)
         conclusive = [
-            r for r in runs if r.get("conclusion") in ("success", "failure")
+            r for r in within_build_window(runs)
+            if r.get("conclusion") in ("success", "failure")
         ]
         if not conclusive:
             out[variant] = {"jobs": {}, "date": "", "run_id": "", "cell_run": {}, "not_run": {}}
@@ -798,6 +969,16 @@ def build_stage_results() -> dict[str, dict]:
         flavors = set(configured[variant])
         jobs: dict[tuple[str, str], str] = {}
         cell_run: dict[str, tuple[str, str]] = {}
+        # flavor -> {arch: digest}: what the scoring run's Gate tested, and
+        # what its Promote published (the cell's current digest).
+        gate_tested: dict[str, dict[str, str]] = {}
+        promoted: dict[str, dict[str, str]] = {}
+        # flavor -> step_branding() record of the scoring run's Gate, so the
+        # branding verdict describes the image the boots verdict describes.
+        branding: dict[str, dict] = {}
+        # flavor -> step_contract() record of the scoring run's Desktop
+        # contract job, plus that run's date and id.
+        contract: dict[str, dict] = {}
         unreadable: list[dict] = []
         for run in conclusive:
             if flavors <= set(cell_run):
@@ -828,12 +1009,20 @@ def build_stage_results() -> dict[str, dict]:
                     f"completed build-{variant}.yml run; refusing to skip it"
                 )
             per_run: dict[tuple[str, str], str] = {}
+            per_run_digest: dict[tuple[str, str], dict[str, str]] = {}
+            per_run_branding: dict[str, dict] = {}
+            per_run_contract: dict[str, dict] = {}
             for job in listed:
                 m = re.search(
-                    r" / (?P<flavor>[^/]+) / (?P<stage>Promote|Gate)$",
+                    r" / (?P<flavor>[^/]+) / (?P<stage>Promote|Gate|Desktop contract)$",
                     job.get("name", ""),
                 )
                 if not m:
+                    continue
+                if m["stage"] == "Desktop contract":
+                    record = step_contract(job)
+                    if record:
+                        per_run_contract[m["flavor"]] = record
                     continue
                 key = (m["flavor"], m["stage"])
                 conclusion = job.get("conclusion") or ""
@@ -845,6 +1034,14 @@ def build_stage_results() -> dict[str, dict]:
                 if key in per_run and conclusion not in ("success", "failure"):
                     continue
                 per_run[key] = conclusion
+                marker = "promoted-digest" if m["stage"] == "Promote" else "tested-digest"
+                digest = step_digest(job, marker)
+                if digest:
+                    per_run_digest[key] = digest
+                if m["stage"] == "Gate":
+                    record = step_branding(job)
+                    if record:
+                        per_run_branding[m["flavor"]] = record
             for flavor in flavors - set(cell_run):
                 promote = per_run.get((flavor, "Promote"))
                 gate = per_run.get((flavor, "Gate"))
@@ -864,6 +1061,22 @@ def build_stage_results() -> dict[str, dict]:
                     jobs[(flavor, "Promote")] = promote
                 if (flavor, "Gate") in per_run:
                     jobs[(flavor, "Gate")] = gate
+                if (flavor, "Gate") in per_run_digest:
+                    gate_tested[flavor] = per_run_digest[(flavor, "Gate")]
+                if flavor in per_run_branding:
+                    branding[flavor] = per_run_branding[flavor]
+                # The scoring run's Desktop contract, so its verdicts describe
+                # the image this run promoted.
+                if flavor in per_run_contract:
+                    contract[flavor] = {
+                        **per_run_contract[flavor],
+                        "date": run["createdAt"][:10],
+                        "run_id": str(run["databaseId"]),
+                    }
+                # Only a successful Promote moved the bare tags; its marker
+                # is the cell's current digest (tunaOS#3381 decision).
+                if promote == "success" and (flavor, "Promote") in per_run_digest:
+                    promoted[flavor] = per_run_digest[(flavor, "Promote")]
         # A skipped run can only have held the verdict of a cell its own
         # commit configured. A cell added after it (gnome-x13s, in the pull
         # request that adds it, behind run 39630438457) cannot be in it, so it
@@ -901,8 +1114,65 @@ def build_stage_results() -> dict[str, dict]:
             "cell_run": cell_run,
             # flavor -> why no run can score it (see the refusal above).
             "not_run": not_run,
+            "tested": gate_tested,
+            "promoted": promoted,
+            "branding": branding,
+            "contract": contract,
         }
     return out
+
+
+def bind_build_contract(
+    stage: dict, contract: dict, omissions: dict, parity: dict, tested: dict,
+) -> list[str]:
+    """Score desktop, no_silent_omissions and parity from the build's own
+    Desktop contract job where the daily sweeps read an older image.
+
+    The sweeps read the bare tags once a day. A nightly build that promotes
+    after them leaves every one of those three verdicts bound to the previous
+    image, so digest binding withdraws them and the cell reads untested the
+    whole day, though the same checks passed on the promoted image before
+    Promote ran (2026-12-06: 11 bonito, marlin, sailfin and skipjack desktop
+    cells untested on exactly that). Here the build's verdict replaces the
+    sweep's only when the build tested the cell's promoted digest and the
+    sweep did not, so a sweep verdict on the current image, pass or fail,
+    always stands. contract, omissions and parity are success/failure
+    results, as composite_section() takes them; they and tested are updated
+    in place. Returns the cell axes moved, for the log.
+    """
+    axes = (
+        ("desktop", contract),
+        ("no_silent_omissions", omissions),
+        ("parity", parity),
+    )
+    # One dict per axis: the caller may hand the same baseline map to two
+    # axes (desktop and no_silent_omissions share the sweep's all.json), and
+    # binding one must not bind the other.
+    for axis, _ in axes:
+        tested[axis] = dict(tested.get(axis) or {})
+    moved: list[str] = []
+    for variant, view in sorted(stage.items()):
+        promoted_by_flavor = view.get("promoted") or {}
+        for flavor, record in sorted((view.get("contract") or {}).items()):
+            promoted = promoted_by_flavor.get(flavor)
+            cell = f"{variant}:{flavor}"
+            if not promoted or matrix_evaluator.digest_binding(
+                record.get("digest"), promoted, True
+            )[0] != matrix_evaluator.DIGEST_MATCH:
+                continue
+            for axis, results in axes:
+                verdict = record.get(axis)
+                if verdict not in ("success", "failure"):
+                    continue
+                bound = tested.setdefault(axis, {})
+                if matrix_evaluator.digest_binding(
+                    bound.get(cell), promoted, True
+                )[0] == matrix_evaluator.DIGEST_MATCH:
+                    continue
+                results[cell] = (verdict, record["date"], record["run_id"])
+                bound[cell] = record["digest"]
+                moved.append(f"{cell} {axis}")
+    return moved
 
 
 # Kept under its old name: the collectors and tests call it here.
@@ -946,14 +1216,12 @@ def _result_order(hit: tuple[str, str, str]) -> tuple[str, int | str]:
     return hit[1], run_id
 
 
-def lifecycle_results(
-    raw_results: dict[str, tuple[str, str, str]] | None = None,
-) -> dict[str, tuple[str, str, str]]:
-    """Newest unprefixed validation per cell, worst-of-architectures."""
+def _newest_lifecycle_jobs(
+    raw_results: dict[str, tuple[str, str, str]],
+) -> dict[str, tuple[str, tuple[str, str, str]]]:
+    """job key -> (job name, hit) of the newest validation per architecture."""
     allowed = lifecycle_validation_jobs()
-    if raw_results is None:
-        raw_results = latest_results("bootc-lifecycle.yml", r":")
-    newest_by_job: dict[str, tuple[str, str, str]] = {}
+    newest_by_job: dict[str, tuple[str, tuple[str, str, str]]] = {}
     for name, hit in raw_results.items():
         # A successful BETA job only proves that a tag exists. It must not
         # replace a lifecycle validation, even if the cell changed lanes.
@@ -963,11 +1231,19 @@ def lifecycle_results(
         if job_key is None or job_key not in allowed:
             continue
         previous = newest_by_job.get(job_key)
-        if previous is None or _result_order(hit) > _result_order(previous):
-            newest_by_job[job_key] = hit
+        if previous is None or _result_order(hit) > _result_order(previous[1]):
+            newest_by_job[job_key] = (name, hit)
+    return newest_by_job
 
+
+def lifecycle_results(
+    raw_results: dict[str, tuple[str, str, str]] | None = None,
+) -> dict[str, tuple[str, str, str]]:
+    """Newest unprefixed validation per cell, worst-of-architectures."""
+    if raw_results is None:
+        raw_results = latest_results("bootc-lifecycle.yml", r":")
     merged: dict[str, tuple[str, str, str]] = {}
-    for job_key, hit in newest_by_job.items():
+    for job_key, (_, hit) in _newest_lifecycle_jobs(raw_results).items():
         cell = job_key.rsplit(" (", 1)[0]
         prev = merged.get(cell)
         if prev is None or (prev[0] == "success" and hit[0] == "failure"):
@@ -975,9 +1251,50 @@ def lifecycle_results(
     return merged
 
 
+def lifecycle_tested_digests(
+    raw_results: dict[str, tuple[str, str, str]],
+) -> dict[str, dict[str, str]]:
+    """cell -> {arch: digest} across the jobs lifecycle_results() scores.
+
+    The cell verdict is worst-of-architectures, so it speaks for every
+    architecture's image: each job must have recorded its digest, or the
+    cell's tested digest is unknown.
+    """
+    digests: dict[str, dict[str, str]] = {}
+    unknown: set[str] = set()
+    for job_key, (name, hit) in _newest_lifecycle_jobs(raw_results).items():
+        cell = job_key.rsplit(" (", 1)[0]
+        digest = JOB_DIGESTS.get((hit[2], name))
+        if not digest:
+            unknown.add(cell)
+            continue
+        digests.setdefault(cell, {}).update(digest)
+    return {cell: d for cell, d in digests.items() if cell not in unknown}
+
+
+def results_tested_digests(results: dict) -> dict[str, dict[str, str]]:
+    """result key -> {arch: digest} for job-conclusion results (LUKS, smoke)."""
+    return {
+        name: JOB_DIGESTS[(hit[2], name)]
+        for name, hit in results.items()
+        if (hit[2], name) in JOB_DIGESTS
+    }
+
+
+def load_digest_cutover(path: Path = GREEN_CRITERIA) -> str | None:
+    """green-criteria.yml digest_binding.unknown_downgrades_from, or None."""
+    import yaml
+
+    spec = yaml.safe_load(path.read_text()) or {}
+    value = (spec.get("digest_binding") or {}).get("unknown_downgrades_from")
+    return None if value is None else str(value)
+
+
 def composite_section(criteria, stage, contract, luks, smoke, lifecycle,
                       omissions, parity, today: datetime.date | str | None = None,
-                      install_matrix: dict[str, set[str]] | None = None):
+                      install_matrix: dict[str, set[str]] | None = None,
+                      tested: dict[str, dict] | None = None,
+                      digest_unknown_downgrades_from: str | None = None):
     """The bar itself: one table scored against the blocking criteria.
 
     This function does the I/O and the Markdown. It reads the cell matrices
@@ -985,6 +1302,9 @@ def composite_section(criteria, stage, contract, luks, smoke, lifecycle,
     evaluator in scripts/matrix_evaluator.py, and renders what comes back. The
     scoring rules (applicability, freshness, scope, the composite rule) are
     in matrix_evaluator.evaluate_composite().
+
+    tested maps axis -> evidence key -> {arch: digest} for the result axes;
+    the Gate's tested digest and the Promote digest come from `stage`.
     """
     desktops = _matrix("build_image", desktops_only=True)
     matrices = matrix_evaluator.CellMatrices(
@@ -992,13 +1312,24 @@ def composite_section(criteria, stage, contract, luks, smoke, lifecycle,
         desktops=desktops,
         isos=iso_matrix(),
         install=install_matrix if install_matrix is not None else desktops,
+        # Cells tunaos.toml builds once a week keep their evidence a week.
+        weekly=tunaos_config.weekly_cells(tunaos_config.load()),
     )
+    tested = {axis: dict(keys) for axis, keys in (tested or {}).items()}
+    promoted: dict[str, dict[str, str]] = {}
+    for variant, vstage in stage.items():
+        for flavor, digest in (vstage.get("tested") or {}).items():
+            tested.setdefault("boots", {})[f"{variant}:{flavor}"] = digest
+        for flavor, digest in (vstage.get("promoted") or {}).items():
+            promoted[f"{variant}:{flavor}"] = digest
     evidence = matrix_evaluator.AxisEvidence(
         stage=stage, contract=contract, luks=luks, smoke=smoke,
         lifecycle=lifecycle, omissions=omissions, parity=parity,
+        tested=tested, promoted=promoted,
     )
     result = matrix_evaluator.evaluate_composite(
-        criteria, matrices, evidence, REPO, today
+        criteria, matrices, evidence, REPO, today,
+        digest_unknown_downgrades_from,
     )
     blocking, advisory = result.blocking, result.advisory
     unimplemented = result.unimplemented
@@ -1058,9 +1389,31 @@ def composite_section(criteria, stage, contract, luks, smoke, lifecycle,
         ),
         "",
     ]
+    withdrawn = digest_downgrades(result.provenance)
+    if withdrawn:
+        # One line, so VOLATILE_LINE can mask it: which cells a run moves
+        # here is live state, like the provenance rows.
+        lines += [
+            "Digest binding withdrew these results from the composite: "
+            + ", ".join(f"`{cell}` {axis} ({reason})" for cell, axis, reason in withdrawn)
+            + ". `digest-mismatch`: the run tested another image than the "
+            "cell's promoted digest. `digest-unknown`: the run recorded no "
+            "tested digest.",
+            "",
+        ]
     # The escaped square renders literally otherwise.
     lines = [l.replace("\u2b1c", UNTESTED) for l in lines]
     return lines, green, total, result.provenance
+
+
+def digest_downgrades(provenance: dict) -> list[tuple[str, str, str]]:
+    """(cell, axis, reason) for every axis result digest binding withdrew."""
+    return sorted(
+        (cell, axis, record["downgrade_reason"])
+        for cell, axes in provenance.items()
+        for axis, record in axes.items()
+        if record.get("downgrade_reason")
+    )
 
 
 def omissions_section(lmatrix, omissions) -> list[str]:
@@ -1107,6 +1460,86 @@ def parity_section(lmatrix, parity) -> list[str]:
         ),
         "",
     ] + desktop_table(lmatrix, parity, pkey) + [""]
+
+
+def branding_record(stage: dict, variant: str, flavor: str) -> dict:
+    """One cell's runtime branding provenance, from its scoring run's Gate.
+
+    status is the Gate's branding step (ok/fail/absent); a conclusive Gate
+    with no parsable step is "absent" (the image predates the checker or the
+    marker never arrived); no conclusive Gate at all is "untested". Only ok
+    is a pass: absent renders and counts as not tested.
+    """
+    vstage = stage.get(variant, {})
+    marker = (vstage.get("branding") or {}).get(flavor)
+    gate = (vstage.get("jobs") or {}).get((flavor, "Gate"))
+    ran = marker is not None or gate in ("success", "failure")
+    date, rid = (vstage.get("cell_run") or {}).get(flavor, ("", "")) if ran else ("", "")
+    status = marker["status"] if marker else ("absent" if ran else "untested")
+    run = matrix_evaluator.run_url(REPO, rid)
+    return {
+        "verdict": {"ok": "pass", "fail": "fail"}.get(status, "untested"),
+        "status": status,
+        "failed": list(marker["failed"]) if marker else [],
+        "date": date if run else "",
+        "run": run,
+        "evidence": f"{run}#artifacts" if run else "",
+    }
+
+
+def branding_section(cells, desktop_matrix, stage) -> tuple[list[str], dict[str, dict]]:
+    """Runtime branding per cell: a reported axis, outside the composite.
+
+    cells is every scored cell (the provenance keys), so the headline counts
+    the same cells matrix-provenance.json records under "branding".
+    """
+    records = {cell: branding_record(stage, *cell.split(":", 1)) for cell in sorted(cells)}
+    total = len(records)
+    passed = sum(r["verdict"] == "pass" for r in records.values())
+    reported = sum(r["verdict"] != "untested" for r in records.values())
+    glyph = {"pass": PASS, "fail": FAIL, "untested": UNTESTED}
+
+    def rendered(variant: str, flavor: str) -> str:
+        record = records.get(f"{variant}:{flavor}") or branding_record(stage, variant, flavor)
+        symbol = glyph[record["verdict"]]
+        return f"[{symbol}]({record['evidence']})" if record["evidence"] else symbol
+
+    rows = ["| Variant | " + " | ".join(DESKTOPS) + " |",
+            "|---|" + ":--:|" * len(DESKTOPS)]
+    for variant in sorted(desktop_matrix):
+        row = [rendered(variant, d) if d in desktop_matrix[variant] else NA for d in DESKTOPS]
+        rows.append(f"| **{variant}** | " + " | ".join(row) + " |")
+    lines = [
+        "## Branding",
+        "",
+        f"**{passed} of {total}** cells pass the runtime brand checks "
+        f"({reported} reported, {total - reported} absent or never tested).",
+        "",
+        (
+            "The Gate boots each image and reads the brand verdict from its "
+            "serial console. The image checks os-release, the hostname, boot "
+            "entries, the EFI label, the initramfs splash, flatpak remotes, "
+            "fastfetch, `/etc/issue` and the applied desktop look. "
+            f"{UNTESTED} means no verdict arrived: the image predates the "
+            "checker, or the marker never reached the console. This page "
+            "reports the axis, but the composite ignores it. It is not a "
+            "green criterion."
+        ),
+        "",
+    ] + rows + [
+        "",
+        "Cells outside the desktop columns are in the count above but not the table.",
+        "",
+    ]
+    failures = [
+        f"[`{cell}`]({r['run']}) ({', '.join(r['failed']) or 'no check ids recorded'})"
+        for cell, r in records.items()
+        if r["verdict"] == "fail"
+    ]
+    if failures:
+        # One line, so VOLATILE_LINE can mask it: which cells fail is live state.
+        lines += ["Branding failures: " + ", ".join(failures) + ".", ""]
+    return lines, records
 
 
 def cell(results: dict, key: str, in_matrix: bool) -> str:
@@ -1255,7 +1688,11 @@ def factory_health_summary(
         flavor = cell_key.split(":", 1)[-1]
         for axis, result in axes.items():
             criterion = criteria.get(axis)
-            if criterion and not criterion_scope_allows(criterion, flavor):
+            # A reported axis (branding) is no assertion of the bar, so its
+            # absent cells are not "applicable assertions without evidence".
+            if criterion is None:
+                continue
+            if not criterion_scope_allows(criterion, flavor):
                 continue
             if result["verdict"] == "untested":
                 never_tested += 1
@@ -1278,6 +1715,7 @@ def factory_health_summary(
         "iso": axis_tally("iso"),
         "lifecycle": axis_tally("lifecycle"),
         "parity": axis_tally("parity"),
+        "branding": axis_tally("branding"),
         "never_tested": never_tested,
         "known_regressions": regressions,
         "last_full_sweep": max((date for date in full_sweep_dates if date), default=""),
@@ -1292,6 +1730,7 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
     # from the total, while cells that ship no ISO were counted once a run
     # happened to touch them.
     FULL_SWEEP_DATES.clear()
+    JOB_DIGESTS.clear()
     matrix = iso_matrix()
     desktop_matrix = _matrix("build_image", desktops_only=True)
     lmatrix = luks_matrix()
@@ -1399,16 +1838,48 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
     # the full-sweep date.
     omissions = omissions_results() if inputs is None else inputs["omissions"]
     parity = parity_results() if inputs is None else inputs["parity"]
+    # Retained historical inputs predate digest recording: they bind nothing.
+    tested: dict[str, dict] = {}
+    if inputs is None:
+        baseline_digests = artifact_digests(_baseline_cells()[0])
+        tested = {
+            "install": results_tested_digests(luks),
+            "iso": results_tested_digests(smoke),
+            "lifecycle": lifecycle_tested_digests(lifecycle_raw),
+            "desktop": baseline_digests,
+            "no_silent_omissions": baseline_digests,
+            "parity": artifact_digests(_PARITY_CACHE[0] if _PARITY_CACHE else []),
+        }
+    stage = build_stage_results() if inputs is None else inputs["stage"]
+    # The composite reads the build's own Desktop contract verdicts where the
+    # sweeps read an older image; the per-axis sections below still show the
+    # sweeps alone, which is what they describe.
+    composite_contract = dict(contract)
+    composite_omissions = dict(omissions)
+    composite_parity = dict(parity)
+    if inputs is None:
+        for moved in bind_build_contract(
+            stage, composite_contract, composite_omissions, composite_parity, tested,
+        ):
+            print(f"note: {moved} scored from its build's Desktop contract job",
+                  file=sys.stderr)
     composite_lines, _, _, provenance = composite_section(
         load_green_criteria(),
-        build_stage_results() if inputs is None else inputs["stage"],
-        contract, luks, smoke, lifecycle, omissions, parity, install_matrix=lmatrix,
+        stage,
+        composite_contract, luks, smoke, lifecycle, composite_omissions,
+        composite_parity, install_matrix=lmatrix,
         today=None if inputs is None else inputs["evaluation_date"],
+        tested=tested,
+        digest_unknown_downgrades_from=load_digest_cutover(),
     )
     out += composite_lines
 
     out += omissions_section(desktop_matrix, omissions)
     out += parity_section(desktop_matrix, parity)
+    # Scored after the composite, so it cannot move a composite verdict.
+    branding_lines, branding = branding_section(provenance, desktop_matrix, stage)
+    for cell_key, record in branding.items():
+        provenance[cell_key]["branding"] = record
 
 
     # ── LUKS ────────────────────────────────────────────────────────────────
@@ -1546,6 +2017,8 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
     if dates:
         out += [f"Newest result {dates[-1]}.", ""]
 
+    out += branding_lines
+
     # ── Installer smoke ─────────────────────────────────────────────────────
     total, tested, passed = tally(matrix, smoke, smoke_key)
     pct = round(100 * tested / total) if total else 0
@@ -1586,12 +2059,17 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         out += inputs["overlay_section"].rstrip().splitlines() + [""]
     else:
         # ── Overlays ────────────────────────────────────────────────────────────
-        missing = sorted(
-            f"{v}-{d}"
+        # live-overlay.yml publishes <name>-<tag> of the image the cell
+        # publishes as, the tag tacklebox looks up (tunaOS#4497):
+        # flounder-sid gnome is flounder-gnome-sid, not flounder-sid-gnome.
+        config = tunaos_config.load()
+        expected = (
+            "-".join(tunaos_config.published_name_tag(config, v, d))
             for v, flavors in matrix.items()
             for d in flavors
-            if "nvidia" not in d and "hwe" not in d and f"{v}-{d}" not in tags
+            if "nvidia" not in d and "hwe" not in d
         )
+        missing = sorted(t for t in expected if t not in tags)
         out += [
             "## Live overlay",
             "",
@@ -1658,6 +2136,12 @@ VOLATILE_LINE = re.compile(
     # wrote or can fix. Masking a line cannot hide a line that is absent, so a
     # conditional paragraph has to be named here explicitly.
     r"|The most recent sweep left \d+ cell\(s\) outside "
+    # Present only while digest binding withdraws a result; which cells it
+    # names moves with every producer run and Promote.
+    r"|Digest binding withdrew these results from the composite: "
+    # Present only while a Gate reports a branding failure; which cells and
+    # check ids it names move with every build run.
+    r"|Branding failures: "
     r")"
 )
 
@@ -1752,6 +2236,34 @@ def structural(block: str, keep_rows: set[tuple[str, str]] | None = None) -> str
     return "\n".join(lines)
 
 
+def structure_only_inputs() -> dict:
+    """Empty live evidence, for the pull_request gate that masks all of it.
+
+    `--check-structure` compares the committed block with a fresh one after
+    `structural()` has masked every cell result, count, date, provenance row and
+    overlay tag. Collecting those from the Actions API first spent 20-35 minutes
+    per pull request on runner time (`gh run view --json jobs` answers HTTP 502
+    for the largest LUKS runs and is retried with backoff, see
+    docs/ci-troubleshooting/ #56) to produce values that were then thrown
+    away. What survives the mask is the shape the build configuration gives the
+    document, and that does not need a single API call: with no results every
+    scheduled cell renders UNTESTED, which the mask reads as the same `?` a
+    passing or failing cell becomes.
+    """
+    return {
+        "luks": {},
+        "lifecycle": {},
+        "smoke": {},
+        "contract": {},
+        "omissions": {},
+        "parity": {},
+        "stage": {},
+        "evaluation_date": datetime.date.today().isoformat(),
+        "overlay_section": "## Live overlay\n\n**0** tags published.\n",
+        "context": {},
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     mode = ap.add_mutually_exclusive_group()
@@ -1773,7 +2285,12 @@ def main() -> int:
 
     head, rest = text.split(BEGIN, 1)
     committed, tail = rest.split(END, 1)
-    inputs = load_retained_inputs(args.inputs) if args.inputs else None
+    if args.inputs:
+        inputs = load_retained_inputs(args.inputs)
+    elif args.check_structure:
+        inputs = structure_only_inputs()
+    else:
+        inputs = None
     generated, provenance = build_pair(inputs)
     # The disclosure sits after the prose's existing blank line, directly
     # above the generated block; stripping it restores that prose exactly.
@@ -1828,7 +2345,12 @@ def main() -> int:
                       "scripts/gen-matrix-status.py alongside "
                       "MATRIX-STATUS.md; evidence links to the asserting "
                       "run's retained artifact bundle; empty run+date means "
-                      "the axis has no current assertion for that cell.",
+                      "the axis has no current assertion for that cell. "
+                      "Optional tested_digest/promoted_digest ({arch: "
+                      "digest}) and digest_status bind a result to the "
+                      "image it tested; downgrade_reason (digest-mismatch "
+                      "or digest-unknown) means the result does not count "
+                      "toward composite green.",
              "summary": (
                  factory_health_summary(provenance, generated) if provenance else {}
              ),

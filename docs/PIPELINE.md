@@ -66,6 +66,81 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 7. **Publish** — multi-arch manifest pushed to the resolved registry, signed with cosign.
    - `ghcr.io/<owner>` uses `GITHUB_TOKEN`.
    - Any other destination needs the `TUNAOS_PUBLISH_*` credential. [RFC 016](rfc/rfc016-publish-credentials.md) lists the jobs that choose and use it.
+8. **Live overlay** — Promote writes the bare tag of a desktop cell on `main`. Then the `Live and hardware overlays` job starts `live-overlay.yml` for that cell. It passes the digest of the index that Promote wrote.
+   - `scripts/dispatch-live-overlay.sh` sends the dispatch. `scripts/live-overlay-matrix.sh` selects the cells.
+   - The overlay's base is the tag the cell publishes as, not `<variant>:<flavor>`: `flounder-sid` gnome builds from `flounder:gnome-sid` (`publish_name` + `tag_suffix`, the `scripts/published-image-ref.sh` rule). The workflow publishes the overlay as `live-overlay:<name>-<tag>` of that image (`live-overlay:flounder-gnome-sid`). Tacklebox looks up that tag for the image the browser builds (#4497).
+   - When the tag has moved past that index, the overlay run writes a notice and builds from the current base. It binds only a base that the tag still names.
+   - Thus the `org.tunaos.live-overlay.base-digest` annotation follows the image that tacklebox selects.
+   - GitHub workflow state controls activation. There is no YAML enable switch. If `live-overlay.yml` is disabled, the dispatch step fails and prints `gh workflow enable live-overlay.yml`. The step continues on error, so the variant run stays green. Keep the workflow disabled until strict frontend proof is reviewed. Activation enables the weekly schedule and future eligible after-Promote dispatches; it does not qualify an image.
+9. **Hardware overlays** — the same job rebuilds every enabled hardware-profile flavor (`hardware = "<id>"`, for example `bonito:gnome-x13s`) whose `parent` is the promoted cell.
+   - `scripts/dispatch-hardware-overlays.sh` sends one `build-<variant>.yml` dispatch with `flavor=<id>` for each such flavor.
+   - `build-variant.yml` builds a hardware flavor only when a dispatch names it. Schedules and `flavor=all` leave it out, so it never chains on an unpromoted `-candidate` parent.
+   - The build uses the bare parent tag. `scripts/pin-image-digest.sh` pins that tag to its index digest. The image records the digest in the label `org.tunaos.hardware-overlay.base-digest` and the tag in `org.tunaos.hardware-overlay.base-image`.
+   - `Containerfile.overlay` does not run `00-copy-files.sh`, `install-tunaos-overrides.sh` or `90-image-info.sh` again for these flavors. The image is the parent plus the profile.
+   - A promotion dispatch comes from `github-actions[bot]`. For that dispatch, the hardware flavor's ISO builds only on the variant's `weekly_day`. A manual dispatch builds the ISO on any day.
+
+### Frontend release scope and pilot evidence
+
+`downloads.bootc_installer` and its two SHA256 values in `image-versions.yaml`
+pin the GNOME/Pantheon legacy bundle imports only. KDE, COSMIC, Niri and Xfce
+install their apps from the configured `tuna-os` remote. In contrast,
+`scripts/check-installer-fisherman-pins.py` checks the declared fisherman
+sources for all five frontends on `bootc-installer@prod`. Its source floor is
+`230f6ec856bf70f40faf76dc1c9e7327cf1a7a2f`. All five frontends build from the
+committed `fisherman` gitlink, not the current tip of the branch in `.gitmodules`.
+The source check does not prove the deployed binary's identity.
+
+Use `skipjack:gnome` on `linux/amd64` for a one-cell pilot. Record the base
+digest that the run used, not just the input index digest. Check that the
+published overlay's base annotation still names a platform in the current
+base index. Compare `/etc/tunaos/live-source.json` and
+`/etc/tunaos/live-installer-info` with the actual installed Flatpak, bundle
+SHA256 and helper bytes. The `installer_revision` receipt field comes from
+`flatpak info --system --show-commit`, not the OCI catalog.
+
+For release `v2026.10.31-23e47c51`, the measured legacy bundle deployment is
+`1d6a03929950bd8b51fea16f8fccd247b8ead6ae515768003882f69e06df7168`.
+The GNOME OCI export has a different commit, beginning `5c285`; do not use it
+as the expected legacy deployment. See the
+[identity checks](ci-troubleshooting/failure-catalog.md#gnome-bundle-revision-differs-from-the-oci-catalog).
+
+A successful dispatch or base-binding check does not prove frontend adoption.
+A native window render and a remote Flatpak install without launch do not
+prove a VM desktop boot or an end-to-end installation. Record those results
+as separate evidence.
+
+---
+
+## Stable promotion dry run
+
+[RFC 018](rfc/rfc018-testing-stable-rings.md) splits each cell into two rings. The `:<flavor>-testing` ring gets every image that passes CI. The bare `:<flavor>` tag is the `:stable` ring, and it gets a `:testing` image only after a soak. `promote-stable.yml` runs `scripts/promote-stable.py` daily at 06:00 UTC. It can also run manually for one or more cells (`cell` input, for example `albacore:gnome,yellowfin:*`).
+
+**Phase 2 is a dry run.** The workflow has no `packages: write` permission and runs no copy. Promote in `reusable-build-image.yml` continues to write the bare tags. A `mode` other than `dry-run` fails with `RFC 018 phase 3 not enabled`. The `rollback_to` and `reason` inputs also only report the refs that a repoint would write.
+
+For each cell, the script reads the dated tags `<tag>-YYYYMMDD` for the last 30 days, newest first. A dated tag records the day that its digest became the cell's `:testing` image. The script selects the newest digest that has soaked for `soak_days`. The default is 3 days in `[defaults]` of `tunaos.toml`, and a variant can set its own value (yellowfin: 5).
+
+The soak starts at the end of the dated day. Thus a digest dated D with a 3-day soak is eligible from D+4 at 00:00 UTC. Then the script checks these gates:
+
+| Gate | Holds the cell when |
+|---|---|
+| release-blocker | An open issue with the `release-blocker` label names the cell in its title (`albacore:gnome` or `bonito:kde-rawhide`), or has the label `variant/<variant>`. |
+| desktop contract | The newest default-branch `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`) is not `pass`, is missing, or did not run after the candidate's dated entry into testing. Same-day results do not prove ordering. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
+| Soak-After | A commit between a known stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. Promotion also holds when no stable revision can define that range. |
+
+The revision is `org.opencontainers.image.revision`. If that label is missing, the script uses `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The workflow reads the commit range from a full-history checkout. A cell is held if the script cannot read a fact. The run stays green when it holds cells. The workflow resolves the registry and namespace through `scripts/publish-destination.sh`, including `[build.publish]` settings.
+
+**How to read the output.** The log and the job summary have one row for each cell:
+
+- `PROMOTE` — all gates passed. Phase 3 would copy the candidate digest to the bare tag, the arch tags and the alias images.
+- `HOLD` — the reason names each gate that held the cell, for example `soak: ... eligible 2026-11-02T00:00Z` or `release-blocker: #1234 (title)`.
+- `NOOP` — the stable tag points at the selected digest, or at a newer digest. While Promote writes the bare tag (phases 1 and 2), `stable is ahead` is the usual result. Then the **Phase-3 verdict** column shows the decision of the phase 3 rules for the soaked digest. Read this column during the phase 2 week.
+
+Run it locally (read-only; needs `skopeo`, `gh` and a full-history clone):
+
+```bash
+python3 scripts/config.py generate
+python3 scripts/promote-stable.py evaluate --cell 'albacore:gnome,yellowfin:gnome' --summary ''
+```
 
 ---
 
@@ -152,7 +227,7 @@ PARENT_FLAVOR="gnome"
 
 ## The Manifest Installer
 
-DE packages are installed by `build_scripts/desktop/install-desktop.sh`, which reads `manifests/desktops/<de>.yaml`:
+DE packages are installed by `build_scripts/desktop/install-desktop.sh`, which reads `manifests/desktops/<de>.yaml`. `python3 scripts/config.py generate` writes that file from the `[desktops.<de>]` table in `tunaos.toml`, and git ignores it. Edit `tunaos.toml`, not the YAML. This is an example of a generated file:
 
 ```yaml
 # manifests/desktops/kde.yaml
@@ -213,17 +288,62 @@ The verdict is the same as the verdict of `scripts/iso-e2e.sh --disk`:
 
 The disk agrees with `just qcow2`. A sealed image gets ext4, and other images get xfs. `TUNAOS_QCOW2_FILESYSTEM` overrides this choice. The kernel arguments are the same, and the boot entry also gets `tunaos.countme=0`. Thus a gate guest never sends an adoption report, from the first boot.
 
-`image-versions.yaml` pins the Corral commit in `downloads.corral`, and `scripts/install-corral.sh` builds that commit. The workflow `corral-boot-gate.yml` boots one ostree image and one composefs image through the script when a pull request changes the script.
+`image-versions.yaml` pins the Corral commit in `downloads.corral`, and `scripts/install-corral.sh` builds that commit. The workflow `corral-boot-gate.yml` boots one ostree image and one composefs image through the script when a pull request changes the script. A change to `image-versions.yaml` does not start this workflow, because Renovate changes that file many times each week. The `Boot-verify image (PR gate)` step in `tuna-pr-images.yml` uses the pinned Corral in each cell.
+
+A pull request builds every selected Tuna cell, but it boots only three of them: yellowfin (EL10), sailfin (openSUSE) and grouper (Ubuntu). The input `pr-boot-verify` of `build-variant.yml` and `reusable-build-image.yml` turns the boot off for the other cells. It is `true` unless `tuna-pr-images.yml` sets it. The canary cells and the nightly builds always boot. A boot failure in a cell that a pull request does not boot shows up in the nightly Gate. `tests/test_pr_boot_cells.py` pins the three cells.
 
 The GPU-routed compositors (cosmic, niri, xfwl4) use `just qcow2` and `scripts/iso-e2e.sh --disk`, because Corral has no virgl display. The Gate does not schedule these flavors at this time. For the same reason, the boot step of a pull request build skips them.
 
-For a KubeVirt cluster, `scripts/boot-gate.sh` checks for `--karg` support in both fresh and resumed guests. It passes `tunaos.countme=0` before boot, or exits 77 before it creates a guest. See the [measured cause and test](ci-troubleshooting.md#automated-corral-guests-could-enter-adoption-counts).
+For a KubeVirt cluster, `scripts/boot-gate.sh` checks for `--karg` support in both fresh and resumed guests. It passes `tunaos.countme=0` before boot, or exits 77 before it creates a guest. See the [measured cause and test](ci-troubleshooting/confirmed-gate-failures.md#automated-corral-guests-could-enter-adoption-counts).
+
+#### Hardware overlay gate
+
+A hardware-profile flavor (for example `bonito:gnome-x13s`) targets a board that CI does not have. Most of these flavors build only for arm64. The Gate and the check of the desktop contract run only on x86, so they never see these images. Promote accepts a skipped gate, so before this gate only Sign came before Promote.
+
+The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `hardware-profile` input is not empty. `build-variant.yml` passes the flavor's `hardware` value in that input. The job uses a runner of the image's architecture and checks the `-candidate` image:
+
+- `scripts/verify-hardware-overlay.sh` checks the labels and the parent that they name. It reads the inventory that the build wrote and fails on a `MISSING` line. It compares the `kargs.d` file with the profile. It checks that the `devicetree` file is the profile DTB and that the kernel-install hook is present. It checks that the initramfs has the profile drivers and dracut modules and does not have the omitted drivers. It checks that the profile packages are installed. Each package that the image adds to the parent is a profile package, or a profile package needs it. A chain of added packages can link the two. A weak dependency (Recommends) counts as a need. No package of the parent can be missing.
+- `scripts/hardware-overlay-install-smoke.sh` runs `bootc install to-disk` to a loop device. The BLS entry must have each profile karg and a `devicetree` line whose file is the profile DTB. Then the script removes the `devicetree` line and boots the disk on a generic QEMU machine (`virt` on aarch64). It waits for a login prompt on the serial console. The board DTB does not describe that machine. This boot checks GRUB, the kernel, the initramfs, ostree and the kargs, not the board.
+
+The gate does not show that the board works. Hardware results go in [X13S-SUPPORT.md](X13S-SUPPORT.md).
 
 ### PR canary cells (TUNA-2)
 
-`tuna-pr-images.yml` builds four canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic and flounder:xfce, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for cosmic. The check is not required.
+`tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required.
+
+`tuna-pr-images.yml` skips a draft pull request. It starts when you mark the draft ready. The selector (`.github/scripts/tuna-pr-build-inputs.sh`) also selects no cell when no pull-request build reads the changed file:
+
+- A `tunaos.toml` change that touches only `[iso_delivery]`. This also selects no canary cell (`.github/scripts/tunaos-config-scope.py`).
+- An `image-versions.yaml` change that touches only `fisherman-golang`, `downloads.fisherman` or `downloads.bootc_installer*`. Only `luks-e2e.yml` and the live ISO fetch read these.
+- The installer, ISO-transport, qualification and fork-simulation scripts that the selector lists.
+- The local actions and `.github/scripts` files that the build path does not call.
+
+Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` still selects the full matrix. `tests/test_pr_canary_cells.py` fails when a build entry point names a listed script. The detector jobs of `test.yml`, `lint.yml` and `tuna-pr-images.yml` run on `ubuntu-slim`. The `generate_matrix` job of `build-variant.yml` also runs there. These jobs do not wait in the standard runner queue.
 
 `just test-canary-cells` runs the same contract on the published images after a merge.
+
+### Self-hosted runner experiment
+
+`build-flavor.yml` takes an optional `runner` dispatch input. It threads
+through `build-variant.yml` to the image stages of
+`reusable-build-image.yml`. Empty keeps GitHub-hosted runners. A label such
+as `tuna-ci-bihar` sends amd64 image builds to that self-hosted scale set.
+
+Pull request events never use it. Artifact, manifest, and signature jobs
+stay hosted. The self-hosted image must contain podman and buildah. The
+build fails early with that message if it does not.
+
+Cache on self-hosted is local first. Persistent podman storage and a local
+apt cache on the host carry layers and packages between jobs. The Actions
+cache is not the primary cache there. It has a 10 GB limit per repo and it
+moves data over the network, which matters on a sporadic link such as
+bihar.
+
+Therefore, the apt-cache steps for hosted runners do not run on
+self-hosted runners. The buildah layer cache in GHCR stays as the shared
+cache. A local registry cache on bihar is the follow-up. See
+[local-cache-bihar.md](https://github.com/tuna-os/ci/blob/main/docs/local-cache-bihar.md)
+in tuna-os/ci.
 
 ---
 

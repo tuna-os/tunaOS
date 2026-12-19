@@ -13,6 +13,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text())
+PR_WORKFLOW = yaml.safe_load((ROOT / '.github/workflows/pr.yml').read_text())
 JOB = WORKFLOW['jobs']['bootc-candidate-compile']
 _spec = importlib.util.spec_from_file_location('check_ci_contract', ROOT / 'scripts/check-ci-contract.py')
 assert _spec and _spec.loader
@@ -56,17 +57,19 @@ def test_job_scope_permissions_and_bounds():
     assert "github.head_ref == 'candidate/composefs-bootstrap'" in JOB['if']
     assert 'push' not in JOB['if']
     triggers = WORKFLOW.get('on', WORKFLOW.get(True))
-    assert 'workflow_dispatch' in triggers and 'pull_request' in triggers
-    # test.yml filters pull requests in its `changes` job, not on the trigger
-    # (Unit Tests is a required check, tunaOS#1167); this job reads it.
-    assert JOB['needs'] == 'changes'
-    assert "needs.changes.outputs.relevant != 'false'" in JOB['if']
+    # Pull requests reach test.yml through pr.yml, which filters them in its
+    # `changes` job (Unit Tests is a required check, tunaOS#1167).
+    assert 'workflow_dispatch' in triggers and 'workflow_call' in triggers
+    assert PR_WORKFLOW['jobs']['test']['uses'] == '$/.github/workflows/test.yml'
     for path in ('Containerfile.arch', 'toolchain/Containerfile.debian',
                  'scripts/bootc-candidate.py', 'tests/test_bootc_candidate_ci.py'):
-        assert any(fnmatch.fnmatch(path, pattern) for pattern in CONTRACT.pr_input_filter(WORKFLOW))
-    assert WORKFLOW['concurrency']['cancel-in-progress'] is True
+        assert any(fnmatch.fnmatch(path, pattern)
+                   for pattern in CONTRACT.pr_input_filter(PR_WORKFLOW, name='test'))
+    # Superseded pull request runs are cancelled; runs on main never are.
+    assert WORKFLOW['concurrency']['cancel-in-progress'] == "${{ github.event_name == 'pull_request' }}"
     checkout = JOB['steps'][0]
-    assert re.fullmatch(r'actions/checkout@[0-9a-f]{40}', checkout['uses'])
+    # A full SHA, or a version tag locked in actions.lock (check-action-pins.py).
+    assert re.fullmatch(r'actions/checkout@(?:[0-9a-f]{40}|v\d+(?:\.\d+)*)', checkout['uses'])
     assert checkout['with']['persist-credentials'] is False
     content = json.dumps(JOB)
     for denied in ('secrets.', 'packages: write', 'upload-artifact', '--privileged',

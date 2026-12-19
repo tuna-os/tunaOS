@@ -1,13 +1,13 @@
 # RFC 017: Protected native-package removal
 
-- **Status:** Draft. One specification now holds the design. A maintainer must approve the decisions below. Every removal stays rejected.
+- **Status:** Accepted on 2026-10-31. One specification holds the design. The maintainer approved all eight recommended options (see [Decisions for the maintainer](#decisions-for-the-maintainer)). [#3803](https://github.com/tuna-os/tunaOS/issues/3803) records the approval. Every removal stays rejected until the implementation passes its evidence levels.
 - **Issue:** [#3803](https://github.com/tuna-os/tunaOS/issues/3803) (F4b of epic [#3668](https://github.com/tuna-os/tunaOS/issues/3668))
 - **Branch:** `rfc017-protected-package-removal` (this document only)
 - **Owner:** tuna-os maintainers
 - **Specification:** [F4b specification](../../.spektacular/specs/20261024100000-protected-native-package-removal.md) and [plan](../../.spektacular/plans/20261024100000-protected-native-package-removal/plan.md), from [#3855](https://github.com/tuna-os/tunaOS/pull/3855). They are the normative design.
 - **Related:** [RFC 013](rfc013-single-fork-config.md), [#3739](https://github.com/tuna-os/tunaOS/pull/3739) (F4 additions), [#3802](https://github.com/tuna-os/tunaOS/issues/3802), [#3805](https://github.com/tuna-os/tunaOS/issues/3805), [#3474](https://github.com/tuna-os/tunaOS/issues/3474)
 - **Prior art:** [#3444](https://github.com/tuna-os/tunaOS/pull/3444), [#3449](https://github.com/tuna-os/tunaOS/pull/3449), [#3453](https://github.com/tuna-os/tunaOS/pull/3453) (drafts on the superseded preview path)
-- **Decision:** None yet. This RFC becomes an [ADR](../adr/README.md) when a maintainer approves.
+- **Decision:** [ADR 0017](../adr/0017-protected-package-removal.md)
 
 ## Problem
 
@@ -23,8 +23,8 @@ does not enable a removal, and it does not repeat the specification.
 
 | Path | Where removals stop | Pinned by |
 |---|---|---|
-| Primary TOML (`[defaults.packages]`, `variants.<v>.packages`) | `scripts/lib/tunaos_config.py`: "package removals are not supported" | `tests/test_image_packages.py::test_removals_are_rejected_with_the_reason` |
-| Legacy fork-config migration | `scripts/lib/legacy_fork_config.py`: "package removals are not supported in tunaos.toml" | `tests/test_legacy_fork_migration.py::test_unconvertible_legacy_input_fails_loudly_and_changes_nothing` (the `removal` and `variant removal` cases) |
+| Primary TOML (`[defaults.packages]`, `variants.<v>.packages`) | `scripts/lib/tunaos_config.py`: "package removals are not supported" | `tests/test_image_packages.py`, `test_removals_are_rejected_with_the_reason` |
+| Legacy fork-config migration | `scripts/lib/legacy_fork_config.py`: "package removals are not supported in tunaos.toml" | `tests/test_legacy_fork_migration.py`, `test_unconvertible_legacy_input_fails_loudly_and_changes_nothing` (the `removal` and `variant removal` cases) |
 
 This RFC keeps both rejections and their tests. The preview fork-config
 interface (#3915) no longer exists, so its two rejections went with it.
@@ -38,6 +38,7 @@ interface (#3915) no longer exists, so its two rejections went with it.
 | zypper | `zypper --non-interactive rm "$@"` | Also removes packages that need the target |
 | dnf | `dnf_retry remove -y "$@"` | Can remove dependencies that nothing else needs |
 | apt | `apt-get purge -y "$@"` | Also removes packages that need the target |
+| apk | `apk del "$@"` | Also removes dependencies that nothing else needs |
 
 A fork removal never goes through `pkg_remove`. Stock framework removals in
 `build_scripts/` are not fork removals. This RFC does not change them.
@@ -83,7 +84,10 @@ This RFC does not:
 ## Decisions for the maintainer
 
 Each decision names the option that the specification uses. Approval of the
-specification (`PR-8`) is approval of these options.
+specification (`PR-8`) is approval of these options. The maintainer approved
+all eight on 2026-10-31, as recommended. For decision 7, the receipt goes in
+the image under `/usr/share/tunaos/`. CI also uploads it as an artifact.
+Approval does not enable a removal: the validator rejection stays.
 
 1. **Protected set model.** Use contracts, native markers and a plan that must
    equal the request (the specification). The alternatives: #3449 protects

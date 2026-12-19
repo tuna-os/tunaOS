@@ -51,9 +51,44 @@ detect() {
   [ "$output" = "DETECTED xfce org.tunaos.InstallerXfce" ]
 }
 
-@test "detect: no session files falls back to gnome, upstream bootc-installer app" {
+@test "detect: gnome session -> gnome + upstream bootc-installer app" {
+  touch "${FAKE_ROOT}/usr/share/wayland-sessions/gnome.desktop"
   run detect
   [ "$output" = "DETECTED gnome org.bootcinstaller.Installer" ]
+}
+
+@test "detect: Ubuntu names its GNOME session ubuntu.desktop -> gnome" {
+  touch "${FAKE_ROOT}/usr/share/wayland-sessions/ubuntu.desktop"
+  run detect
+  [ "$output" = "DETECTED gnome org.bootcinstaller.Installer" ]
+}
+
+@test "detect: X11-only gnome-xorg session -> gnome" {
+  touch "${FAKE_ROOT}/usr/share/xsessions/gnome-xorg.desktop"
+  run detect
+  [ "$output" = "DETECTED gnome org.bootcinstaller.Installer" ]
+}
+
+@test "detect: Tuna session -> gnome (GDM-based)" {
+  touch "${FAKE_ROOT}/usr/share/wayland-sessions/tuna.desktop"
+  run detect
+  [ "$output" = "DETECTED gnome org.bootcinstaller.Installer" ]
+}
+
+@test "detect: no session files fails loudly instead of defaulting to gnome (#2536)" {
+  TUNA_SESSION_ROOT="${FAKE_ROOT}" TUNA_DETECT_ONLY=1 run bash "${SCRIPT}"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no known desktop session"* ]]
+  [[ "$output" != *"DETECTED"* ]]
+}
+
+@test "detect: an unrecognised session is reported, not treated as gnome (#2536)" {
+  touch "${FAKE_ROOT}/usr/share/wayland-sessions/mystery-de.desktop"
+  TUNA_SESSION_ROOT="${FAKE_ROOT}" TUNA_DETECT_ONLY=1 run bash "${SCRIPT}"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no known desktop session"* ]]
+  [[ "$output" == *"mystery-de.desktop"* ]]
+  [[ "$output" != *"DETECTED"* ]]
 }
 
 @test "detect: kde wins over xfce when both present" {
@@ -64,6 +99,7 @@ detect() {
 }
 
 @test "detect-only mode exits 0 and writes live-media sentinels" {
+  touch "${FAKE_ROOT}/usr/share/wayland-sessions/gnome.desktop"
   TUNA_SESSION_ROOT="${FAKE_ROOT}" TUNA_DETECT_ONLY=1 run bash "${SCRIPT}"
   [ "$status" -eq 0 ]
   [ -f "${FAKE_ROOT}/etc/bootc-installer/live-iso-mode" ]
@@ -121,13 +157,13 @@ detect() {
   fi
 }
 
-@test "customize-live.sh: installs from the tuna-os flatpak remote tunaos.toml configures" {
-  # The remote URL is [flatpak_preinstall] remote_url, read from the image's
-  # identity adapter; no URL is written in this script.
-  run grep 'remote-add .*tuna-os' "${SCRIPT}"
-  [ "$status" -eq 0 ]
-  grep -q 'TUNAOS_FLATPAK_REMOTE_URL' "${SCRIPT}"
+@test "customize-live.sh: builds the installer in without a Flatpak remote" {
+  # The installer comes from a local repository imported from a pinned bundle
+  # or OCI image (fetch-installer-*.sh), never from the tuna-os remote.
+  ! grep -qE 'flatpak (install|remote-add)[^#]*[[:space:]]tuna-os([[:space:]]|$)' "${SCRIPT}"
   ! grep -q 'tunaos.org/flatpak' "${SCRIPT}"
+  grep -q 'fetch-installer-image.sh' "${SCRIPT}"
+  grep -q 'fetch-installer-bundle.sh' "${SCRIPT}"
 }
 
 @test "customize-live.sh: gives headless Flatpak an explicit session bus" {
@@ -287,14 +323,13 @@ detect() {
 	! grep -qE '^[[:space:]]*flatpak install' <<<"$body"
 }
 
-@test "the network remote-add and the release curls carry deadlines" {
+@test "the installer image fetch and the release curls carry deadlines" {
 	local body
 	# Fold backslash continuations first: the remote-add command and its URL
 	# live on separate source lines, so a per-line grep can never see both.
 	body="$(sed ':a;/\\$/{N;s/\\\n//;ba}' "$SCRIPT" | grep -v '^[[:space:]]*#')"
-	# The configured-URL remote-add fetches over the network; the file-based one
-	# two lines up needs no bound and must not be forced to carry one.
-	grep -qE 'timeout [0-9]+ flatpak remote-add.*TUNAOS_FLATPAK_REMOTE_URL' <<<"$body"
+	# The installer image fetch goes over the network and carries a deadline.
+	grep -qE 'timeout [0-9]+ "\$\{SCRIPT_DIR\}/fetch-installer-image.sh"' <<<"$body"
 	# Every curl in the script must bound the transfer, not just retry it:
 	# --retry without --max-time retries only failures, not stalls.
 	local unbounded
@@ -304,4 +339,37 @@ detect() {
 		echo "$unbounded" >&2
 		return 1
 	}
+}
+
+@test "customize-live.sh preserves exact preloaded non-GHCR ref for offline install" {
+  local tmp_dir="${BATS_TEST_TMPDIR}/customize_recipe_test"
+  mkdir -p "${tmp_dir}"
+  local recipe_file="${tmp_dir}/recipe.json"
+  cat >"${recipe_file}" <<'JSON'
+{
+  "imgref": "quay.io/acme/nested/bonito:gnome-rawhide",
+  "bootloader": "systemd",
+  "composeFsBackend": true,
+  "filesystem": "xfs"
+}
+JSON
+  TUNA_LIVE_PAYLOAD_REF="quay.io/acme/nested/bonito:gnome-rawhide" \
+    python3 "${REPO_ROOT}/live-iso/common/src/recipe_payload.py" "${recipe_file}" "grub2" "false" "ext4"
+  run jq -r '.imgref, .local_imgref' "${recipe_file}"
+  [ "$output" = $'quay.io/acme/nested/bonito:gnome-rawhide\ncontainers-storage:quay.io/acme/nested/bonito:gnome-rawhide' ]
+  run jq -e '.imgref == (.local_imgref | sub("^containers-storage:"; ""))' "${recipe_file}"
+  [ "$status" -eq 0 ]
+}
+
+@test "customize-live.sh refuses unresolved recipe ref instead of registry fallback" {
+  local tmp_dir="${BATS_TEST_TMPDIR}/customize_recipe_missing"
+  mkdir -p "${tmp_dir}"
+  local recipe_file="${tmp_dir}/recipe.json"
+  cat >"${recipe_file}" <<'JSON'
+{"imgref":"ghcr.io/tuna-os/tunaos:latest"}
+JSON
+  run python3 "${REPO_ROOT}/live-iso/common/src/recipe_payload.py" "${recipe_file}" "grub2" "false" "ext4"
+  [ "$status" -ne 0 ]
+  run jq -e 'has("local_imgref") | not' "${recipe_file}"
+  [ "$status" -eq 0 ]
 }

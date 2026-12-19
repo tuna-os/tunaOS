@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# XFCE greeter provisioning: the display manager, gtkgreet + cage, the
-# wayland-sessions fallback, and the greetd config that points at them.
+# XFCE greeter provisioning: the display manager, gtkgreet + cage, and the
+# wayland-sessions fallback. greetd-gtkgreet.sh, listed after this script in
+# the xfce manifest, writes the greetd config that points at them.
 #
 # THIS MUST BE A post_install SCRIPT, not part of desktop/xfce.sh.
 # install-desktop.sh sources only the scripts a manifest names
@@ -41,79 +42,98 @@ install_available \
 # construction. It pulls cage (its kiosk host) via Requires.
 install_available gtkgreet
 
+# The user-bus session launcher (tunaOS#5281). It lives in build_scripts, not
+# experiences/xfce/files: the EL10, Debian, Ubuntu and openSUSE build contexts
+# carry only experiences/tuna, so a launcher there never reached yellowfin or
+# skipjack xfce, and verify-desktop-experience.sh stopped their nightlies
+# (Build Yellowfin run 46829601546, Build Skipjack run 46847787814, tunaOS#5337).
+install -Dm0755 "${_TD_CTX:-/run/context}/build_scripts/desktop/xfce-wayland-session" \
+	/usr/libexec/tunaos/xfce-wayland-session
+
 # Session entry: the adapted xfce4-session ships a wayland-sessions
 # desktop file running `startxfce4 --wayland`. Only write a fallback
 # if no packaged Wayland session landed (keeps DMs from showing an
 # empty session list on EL10 if packaging regresses).
+#
+# The session must NAME its compositor. `startxfce4 --wayland` alone looks for
+# labwc and, finding none, exits at once with "Please either install labwc or
+# specify another compositor as argument". EL10 installs xfwl4, not labwc, so the
+# packaged entry logged the account in and dropped it back to the greeter in
+# 100 ms: greetd opened and closed the session for the user in the same
+# millisecond, with nothing from the process in the journal (yellowfin-xfce, GPU
+# probe run 43783037763). The live ISO has always named it
+# (live-iso/common/src/desktop-xfce.sh), which is why only installed systems failed.
+_xfce_wl_compositor=""
+for _xfce_wl_candidate in xfwl4 labwc wayfire; do
+	if command -v "${_xfce_wl_candidate}" &>/dev/null; then
+		_xfce_wl_compositor="${_xfce_wl_candidate}"
+		break
+	fi
+done
+_xfce_wl_exec="startxfce4 --wayland${_xfce_wl_compositor:+ ${_xfce_wl_compositor}}"
+# With xfwl4 the session runs through xfce-wayland-session, on the user bus.
+# startxfce4 --wayland (xfce4-session 4.21.0-1.el10) always wraps the
+# compositor in dbus-run-session, so the installed desktop got a private
+# dbus-daemon: xfce4-panel had DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-...
+# (yellowfin:xfce, image-installer run 46795115142). On that bus SELinux stops
+# the exec of at-spi-bus-launcher, so Orca has no AT-SPI bus (tunaOS#5269,
+# tunaOS#5281). The launcher comes from experiences/xfce/files.
+_xfce_wl_match="startxfce4 --wayland[[:space:]]*"
+if [[ "${_xfce_wl_compositor}" == xfwl4 ]]; then
+	_xfce_wl_exec="/usr/libexec/tunaos/xfce-wayland-session xfwl4"
+	_xfce_wl_match="startxfce4 --wayland([[:space:]]+xfwl4)?[[:space:]]*"
+fi
 if [[ $IS_FEDORA != true ]] && ! compgen -G "/usr/share/wayland-sessions/*.desktop" >/dev/null; then
 	mkdir -p /usr/share/wayland-sessions
-	cat >/usr/share/wayland-sessions/xfce-wayland.desktop <<'EOF'
+	cat >/usr/share/wayland-sessions/xfce-wayland.desktop <<EOF
 [Desktop Entry]
 Name=Xfce Session (Wayland)
 Comment=XFCE desktop on Wayland (xfwl4)
-Exec=startxfce4 --wayland
+Exec=${_xfce_wl_exec}
 Type=Application
 DesktopNames=XFCE
 EOF
+elif [[ -n "${_xfce_wl_compositor}" ]]; then
+	# Pin the compositor in the packaged entry; a line that names another
+	# compositor is kept.
+	for _xfce_wl_desktop in /usr/share/wayland-sessions/*xfce*.desktop; do
+		[[ -f "${_xfce_wl_desktop}" ]] || continue
+		sed -i -E "s|^Exec=${_xfce_wl_match}\$|Exec=${_xfce_wl_exec}|" "${_xfce_wl_desktop}"
+	done
 fi
 
-# Point greetd at gtkgreet. Only rewrite the config when gtkgreet
-# actually landed — if packaging regressed, leaving greetd's own
-# config in place fails loudly at a text prompt rather than silently
-# launching a greeter that is not installed.
-if command -v gtkgreet &>/dev/null && command -v cage &>/dev/null; then
-	# gtkgreet is a plain Wayland client and cannot own a VT, so cage
-	# hosts it. -s keeps VT switching available (without it a greeter
-	# crash locks you out of the machine entirely).
-	mkdir -p /etc/greetd
-	cat >/etc/greetd/config.toml <<'EOF'
-[terminal]
-vt = 1
+# The greetd config, gtkgreet's session list and its stylesheet come from
+# greetd-gtkgreet.sh, the script niri and cosmic use, listed after this one
+# in the manifest so the packages above and the session entry are on the
+# image when it runs. This file used to write its own copy, which drifted:
+# it passed gtkgreet no session list, so on EL10 the "Command to run on
+# login" box was empty and a login PAM accepted started nothing (the
+# defect tunaOS#4491 fixed for niri). That copy also lacked the shared
+# script's greeter-account lookup, VT1 ordering and the software-rendering
+# fallback cage needs on a VM without virgl.
 
-[default_session]
-command = "cage -s -- gtkgreet -l -s /etc/greetd/gtkgreet.css"
-user = "greetd"
-EOF
-
-	# Greeter styling. Kept deliberately small: gtkgreet is GTK3, so
-	# it already picks up the session's GTK theme, icons, cursor and
-	# font — this only supplies the pieces a theme cannot know about
-	# (the layer-shell background behind the login window).
-	cat >/etc/greetd/gtkgreet.css <<'EOF'
-/* TunaOS XFCE greeter.
- *
- * gtkgreet inherits the system GTK3 theme, which is the whole reason it is
- * the XFCE greeter: the login screen and the session it launches are styled
- * by the same theme. Only the layer-shell background and the login window's
- * framing are set here — everything else is intentionally left to the theme
- * so retheming the desktop retheme the greeter too.
- */
-/* The variant's wallpaper (select-wallpaper.sh), the same one the session
- * shows, so logging in does not jump from a stock gradient to the desktop. */
-window {
-	background-image: url("file:///usr/share/backgrounds/tunaos/tunaos-default.jpg");
-	background-size: cover;
-	background-position: center;
-	background-color: #1b2733;
+# Name the session LightDM opens after a password login. user-session
+# defaults to "default", which on a base that also ships GNOME resolves to the
+# GNOME session: bonito-xfce (iso-builder run 43187094834) logged the
+# GUI-created account into GNOME Shell with "Welcome to Bonito" instead of
+# XFCE. Pin the XFCE session file that exists, as the live adapter does for
+# autologin-session (live-iso/common/src/desktop-xfce.sh).
+# TUNAOS_XFCE_ROOT prefixes the paths for tests/test_xfce_lightdm_user_session.py.
+xfce_pin_lightdm_session() {
+	local root="${TUNAOS_XFCE_ROOT:-}" name
+	for name in xfce xfce4; do
+		[[ -f "${root}/usr/share/xsessions/${name}.desktop" ]] || continue
+		mkdir -p "${root}/etc/lightdm/lightdm.conf.d"
+		printf '[Seat:*]\nuser-session=%s\n' "$name" \
+			>"${root}/etc/lightdm/lightdm.conf.d/50-tunaos-xfce-session.conf"
+		return 0
+	done
+	return 0
 }
-
-/* The login box: lift it off the background, otherwise the themed widgets
- * float on the wallpaper with no visual container and the theme's dark
- * clock and prompt text vanish on a dark wallpaper (tunaOS#3110). gtkgreet
- * names the box holding its clock and form "window" (window.c). */
-box#window {
-	background-color: @theme_bg_color;
-	border-radius: 8px;
-	padding: 24px;
-}
-EOF
-	# greetd runs the greeter as its own unprivileged user; it must be
-	# able to read both files.
-	chmod 0644 /etc/greetd/config.toml /etc/greetd/gtkgreet.css
-fi
 
 # Enable lightdm or greetd for display management
 if command -v lightdm &>/dev/null; then
+	xfce_pin_lightdm_session
 	systemctl enable lightdm
 elif command -v greetd &>/dev/null; then
 	systemctl enable greetd

@@ -68,6 +68,13 @@ vt = 1
 # fails, graphical.target is active — and there is still no compositor and no
 # installer on screen. It looks exactly like a broken desktop.
 #
+# With source_profile off nothing gives the session a PATH, so the command sets
+# one, as desktop-xfce.sh does (tunaOS#4620). marlin-niri (iso-builder run
+# 43869008593) sat at "Installing Marlin... Starting..." for 20 minutes on both
+# legs: the installer's `flatpak-spawn --host` call to fisherman found nothing
+# on the session's empty PATH. [INFERENCE: matched to the XFCE measurement; the
+# niri guest PATH was not read.]
+#
 # The live session does not need login-profile side effects; its environment
 # comes from the user systemd session. Turning source_profile off removes the
 # whole class of "something in profile.d blocks the greeter's exec", not just
@@ -77,11 +84,11 @@ source_profile = false
 
 [initial_session]
 user = "liveuser"
-command = "systemd-cat -t tunaos-live-session niri-session"
+command = "systemd-cat -t tunaos-live-session env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin niri-session"
 
 [default_session]
 user = "liveuser"
-command = "systemd-cat -t tunaos-live-session niri-session"
+command = "systemd-cat -t tunaos-live-session env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin niri-session"
 GREETDEOF
 else
 	tee /etc/greetd/config.toml <<'GREETDEOF'
@@ -117,11 +124,11 @@ source_profile = false
 
 [initial_session]
 user = "liveuser"
-command = "systemd-cat -t tunaos-live-session niri-session"
+command = "systemd-cat -t tunaos-live-session env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin niri-session"
 
 [default_session]
 user = "liveuser"
-command = "systemd-cat -t tunaos-live-session niri-session"
+command = "systemd-cat -t tunaos-live-session env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin niri-session"
 GREETDEOF
 fi
 
@@ -189,6 +196,26 @@ systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target 
 # niri reads one, so this cannot double-spawn, and it does not have to model
 # a precedence order that may change.
 _niri_home="$(getent passwd liveuser | cut -d: -f6)"
+_niri_user_cfg="${_niri_home:-/var/home/liveuser}/.config/niri/config.kdl"
+# Seed liveuser's config when the image has none. On Arch (marlin:niri) the
+# niri package ships no /etc/skel copy, so the loop below used to append to
+# /usr/share/niri/config.kdl alone. niri never reads that file: with no
+# ~/.config/niri/config.kdl and no /etc/niri/config.kdl it writes ITS OWN
+# built-in default there ("Created a default config file at
+# /home/liveuser/.config/niri/config.kdl", visible in marlin-niri run
+# 43367881313) -- no swaybg, no installer line. The live session then showed
+# waybar over an empty desktop for 41 frames. Seed the user config from the
+# image default first so the loop appends to a file niri loads. Bases whose
+# skel already provides the file are left alone.
+if [[ ! -f "${_niri_user_cfg}" ]]; then
+	for _niri_seed in /etc/niri/config.kdl /usr/share/niri/config.kdl; do
+		[[ -f "${_niri_seed}" ]] || continue
+		install -d -o liveuser -g liveuser "$(dirname "$(dirname "${_niri_user_cfg}")")" "$(dirname "${_niri_user_cfg}")"
+		install -o liveuser -g liveuser -m 0644 "${_niri_seed}" "${_niri_user_cfg}"
+		echo "desktop-niri: seeded ${_niri_user_cfg} from ${_niri_seed}"
+		break
+	done
+fi
 NIRI_CONFIGS=(
 	"${_niri_home:-/var/home/liveuser}/.config/niri/config.kdl"
 	/etc/niri/config.kdl

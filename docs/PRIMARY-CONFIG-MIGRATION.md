@@ -1,7 +1,7 @@
 # Primary TunaOS configuration migration
 
-Status: draft for review. This is not a completed configuration interface.
-Related work: RFC 013, issue #3433 and delivery epic #3474.
+Status: the source interface exists on `main`. Runtime acceptance stays in progress.
+Related work: RFC 013, issue #3433, epic #3668 and delivery epic #3474.
 
 ## Goal
 
@@ -16,8 +16,7 @@ The name `tunaos.toml` alone would not make those deltas meet the new requiremen
 
 ## Source ownership
 
-Status is for this stack. It includes the open F3 and F4 pull requests that the
-text names, and it assumes they merge first. A value counts as owned by `tunaos.toml` only
+Status is for `main` on 2026-11-06. A value counts as owned by `tunaos.toml` only
 when a validator, a generated adapter and a consumer exist for it.
 
 | Fork-facing value | Status | TOML owner | Consumer or generated adapter |
@@ -34,25 +33,26 @@ when a validator, a generated adapter and a consumer exist for it.
 | Marks, lettermarks and fastfetch letters | Implemented (F3c #3701) | derived from `emoji`, project name and `branding.accent` | Committed outputs of `scripts/branding/*.py`, checked in CI |
 | Installer name | Implemented (F3e #3708) | `[project]` `name`; the logo is the variant mark | `90-image-info.sh` recipe and slide text |
 | Image-wide package additions over inherited base lists | Implemented (F4 #3739) | `[defaults.packages]`, `variants.<id>.packages` (`add`, `optional`, `repositories`) | Generated `image-packages.tsv`; `build_scripts/lib/image-packages.sh` |
-| Image-wide package removals | Rejected by the validator (F4b #3803) | none | No protected-removal design yet |
+| Image-wide package removals | Rejected by the validator until the implementation lands. The design is accepted (RFC 017, [ADR 0017](adr/0017-protected-package-removal.md)); the implementation is [#4352](https://github.com/tuna-os/tunaOS/issues/4352) | none | Not implemented |
 
 ### Still owned outside `tunaos.toml`
 
 A bounded search found these fork-facing values outside the file. The search
 does not prove completeness. Each value needs more work or an explicit decision.
-None of them has migrated.
+
+Three earlier rows now belong to the contract. The engine writes the installer
+`imgref` as the published image ref in `90-image-info.sh` (#4254). The
+adoption-count endpoint is `[project]` `countme_endpoint`. The layer-cache key
+now hashes `identity.env` and `image-packages.tsv`.
 
 | Where | What | Why it is outside |
 |---|---|---|
-| `system_files/etc/bootc-installer/recipe.json:7-8` | Installer `imgref` / `local_imgref` default to `ghcr.io/tuna-os/tunaos:latest` | Not derived from `[build.publish]`: `90-image-info.sh:267-272` rewrites display text only and leaves `imgref` alone. ISO group builds write their own recipe with resolved image refs (`scripts/build-iso-group.sh:149-172`), so this default matters to the installer inside an installed image; no other rewrite was found |
 | `system_files/etc/bootc-installer/recipe.json:26` | Installer help text names `repo.tunaos.org` | Literal text |
-| `system_files/usr/libexec/tunaos-countme:19` | Adoption-count endpoint `countme.tunaos.org` | Hard-coded in the installed client |
 | `system_files/etc/xdg/kscreenlockerrc:4` | KDE lock-screen wallpaper directory `TunaOS` | Literal path |
-| `build_scripts/desktop/select-wallpaper.sh:24` | Wallpapers are chosen by file name (`<variant>-<desktop>.jpg`) | An asset convention with no TOML key. The retired preview's single shared-wallpaper override has no replacement |
+| `build_scripts/desktop/select-wallpaper.sh:36` | Wallpapers are chosen by file name (`<variant>-<desktop>.jpg`, then `<variant>.jpg`) | An asset convention with no TOML key. The retired preview's single shared-wallpaper override has no replacement |
 | `build_scripts/10-base-packages.sh:28` and `20-packages.sh` | The inherited base package lists | Framework code (#3667): a fork adds over them, it does not replace or remove them |
 | `image-versions.yaml:1`, `registry-map.yaml:1` | Tool and download pins, package ceilings, registry mirrors | Framework inputs; Renovate edits them |
 | `build_scripts/desktop/tuna-flatpak-remote.sh:32` | Flathub remote setup | Framework mechanism; only the application set is in TOML |
-| `scripts/build-image-inner.sh:148` | Layer-cache key hashes `build_scripts/**/*.sh` only | The generated `.env`/`.tsv` adapters are not in it, so a TOML-only edit may reuse a stale layer on a warm cache. The retired preview avoided this with `--no-cache`; the primary path never had that protection. Needs a maintainer decision because widening the key invalidates every warm cache once |
 | `just/custom-overlay.just:7`, `custom/` | Personal overlay on a published image, with package removals and hooks | Kept deliberately: it is the only path for removals and hooks, which `tunaos.toml` refuses. It is not a fork-config interface |
 
 Execution scripts, Containerfiles and checks remain code. Credentials are not
@@ -337,9 +337,10 @@ configuration only. It is no evidence that an image builds, boots or installs
 
 ## F5: Fork recipe and conformance gate (#3806)
 
-**Scope**: configuration resolution of a fork that edits only `tunaos.toml` and
-asset files. **Does not include**: image builds, installs or boot qualification
-(#3474).
+**Scope**: test a fork that edits only `tunaos.toml` and its own assets. Build
+representative Yellowfin/RPM and Grouper/APT images in a manual local workflow.
+This test does not cover install, update, recovery or boot. Issue #3474 owns
+those journeys.
 
 `tests/test_fork_recipe_conformance.py` forks the real `tunaos.toml` with text
 edits that a person would make: publish destination, project name, homepage,
@@ -362,11 +363,49 @@ test asserts these points:
    boot-splash theme name as missing until its theme files exist.
 
 Native names in `[defaults.packages]` must be valid for every variant's package
-manager, so the sample scopes them to a dnf variant. The test does not build an
-image, and it is not yet a CI-only gate: it runs with the rest of `tests/`.
+manager, so the sample scopes them to a dnf variant. This automated conformance
+test does not build images; the manual image-only workflow is separate.
+
+### Manual image-only qualification
+
+`.github/workflows/qualify-config-only-images.yml` is `workflow_dispatch` only
+with `contents: read`. It constructs a fixed Acme example from the stock TOML,
+regenerates the compiler outputs with `scripts/config.py generate-all`, and
+creates local stock and customized commits. It builds stock and customized
+base+GNOME images for Yellowfin and Grouper through `just build`. After each
+commit checkout, `just build` uses `build-config.sh` to regenerate the ignored
+`.github/build-config.yml` projection from that commit's TOML; the projection is
+never staged or committed. The local commits are never pushed.
+
+Before each build, `prepare-build` runs `config.py generate-all` on the checked-out commit.
+It also updates each desktop's generated YAML file.
+This keeps stock and fork builds from using each other's projections.
+
+The helper allows changes to the main TOML file, generated outputs, and two theme files.
+It checks each output and asset hash before it accepts image evidence.
+
+GitHub keeps the evidence for 30 days. The report lists both source commits and both TOML hashes.
+It also records the pinned base digest and each local image, manifest, and config digest.
+The report stores the generated package receipt and its hash for each modified image. It lists package data for the stock and customized desktops.
+RPM and APT each get a result: `passed`, `failed`, or `not-run`.
+The gate reads at most 1 MiB for the plan and 8 MiB for the report with all four desktop inventories.
+
+The gate fails if an image or receipt is missing or stale. It also fails on a source, base, or image identity mismatch, package loss, or missing brand marker.
+The Actions run log keeps build output.
+
+The artifact contains only the plan and report. It contains no image or ISO bytes.
+The summary has verdicts, hashes and counts. It does not contain the full inventories. The artifact keeps them.
+
+A successful result means only that the images built and passed these checks.
+It does not prove install, boot, recovery, update, initramfs contents, publication, or production use.
+The workflow does not log in, publish images, use R2, or change production state.
+
+The workflow uses one fixed example. It takes no user settings for a fork.
+Automated tests check the source and report rules. They do not build images.
+The manual workflow runs the image checks.
 
 ### Conformance boundaries
 
-**#3806 owns** the fixture and the resolution assertions above. **#3474 owns**
-image build, install and boot proof for the Yellowfin (RPM) and Grouper (APT)
-reference journeys.
+**#3806 owns** the fixture, resolution assertions and manual image-build-only
+proof above. **#3474 owns** install, update, recovery and boot qualification for
+the Yellowfin (RPM) and Grouper (APT) reference journeys.

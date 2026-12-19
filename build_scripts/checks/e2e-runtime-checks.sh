@@ -1,6 +1,7 @@
 #!/bin/bash
 # e2e-runtime-checks.sh — TAP-style installed-system assertions, run at boot
-# by tunaos-desktop-contract.service (second ExecStart, exit code ignored).
+# by tunaos-e2e-runtime-checks.service (exit code ignored) only when the E2E
+# harness sets tunaos.e2e (build_scripts/install-e2e-runtime-checks.sh).
 #
 # Assertions adapted from frostyard/snosi's tiered on-VM test scripts
 # (LGPL-2.1-or-later): test/tests/01-installation.sh, 02-services.sh,
@@ -21,7 +22,8 @@
 #
 # It is self-contained (no sourcing) because it runs from /usr/libexec inside
 # the image, where scripts/lib/e2e-assert.sh does not exist. Checks are
-# read-only and network-free: this also runs on every real user boot.
+# read-only and network-free. The output is for CI, so a user's boot does not
+# run this script (tunaOS#5193).
 set -uo pipefail
 
 DESKTOP="${1:-unknown}"
@@ -39,16 +41,30 @@ FAIL=0
 check() {
 	local desc="$1"
 	shift
-	if "$@" >/dev/null 2>&1; then
+	local out
+	if out=$("$@" 2>&1); then
 		emit "ok - $desc"
 		PASS=$((PASS + 1))
 	else
 		emit "not ok - $desc"
 		FAIL=$((FAIL + 1))
+		# The reason a check failed is the first thing a reader of the serial
+		# log needs: gurnard:pantheon's installed boot said only "not ok - bootc
+		# status succeeds" (run 43640584827). Bound it; the console is slow.
+		while IFS= read -r line; do emit "#   ${line:0:200}"; done < <(head -n 6 <<<"$out")
 	fi
 }
 
 emit "TUNAOS_INSTALL_CHECKS_BEGIN desktop=${DESKTOP}"
+
+# Mount state of the deployment: a read-only /var, /sysroot or /tmp explains bootc,
+# systemd and the display manager failing together with EROFS.
+# findmnt takes one target per call.
+for mount_target in / /sysroot /var /etc /tmp; do
+	while IFS= read -r line; do emit "# mount: ${line}"; done \
+		< <(findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$mount_target" 2>/dev/null | cut -c1-160)
+done
+unset mount_target
 
 # ── Installation validation (snosi 01) ─────────────────────────────────────
 
@@ -77,7 +93,7 @@ check "root filesystem is immutable (ro or composefs/overlay)" \
 	bash -c 'findmnt -n -o FSTYPE / -t overlay,composefs >/dev/null 2>&1 || awk '\''$5 == "/" { exit (/\bro\b/ ? 0 : 1) }'\'' /proc/mounts'
 
 check "/usr is read-only" \
-	test ! -w /usr/bin
+	test ! -w /usr
 
 check "bootc status succeeds" \
 	bootc status
@@ -112,13 +128,27 @@ check "machine-id is committed (32-hex, not uninitialized)" \
 # Gating on enabled-or-active keeps it meaningful exactly where it matters:
 # the dev ISOs, where ENABLE_SSHD=1 and the e2e harness's only way into the
 # guest is that daemon.
+#
+# Match an actual enabled STATE, not the bare exit status: `systemctl
+# is-enabled` exits 0 for aliases too, and Debian/Ubuntu ship sshd.service
+# as an alias of ssh.service. The bare-status gate therefore applied on
+# `is-enabled=alias is-active=inactive` and failed "SSH host keys were
+# generated" on grouper:gnome (iso-builder run 42488951825, plain and LUKS
+# legs) — an image that correctly ships sshd off with no keys. An alias is
+# a name, not an enabled unit.
 _sshd_on=0
 for _u in sshd.service ssh.service sshd.socket ssh.socket; do
-	if systemctl is-enabled "$_u" &>/dev/null || systemctl is-active "$_u" &>/dev/null; then
+	_sshd_state="$(systemctl is-enabled "$_u" 2>/dev/null || true)"
+	if [[ "$_sshd_state" == enabled* ]] || systemctl is-active "$_u" &>/dev/null; then
 		_sshd_on=1
+		# Name the unit and its states: grouper:gnome (runs 42318386139,
+		# 42374980522) failed "SSH host keys were generated" on installed systems
+		# whose only listeners were DNS; the log could not say which unit applied.
+		echo "# ssh gate applies via ${_u}: is-enabled=${_sshd_state} is-active=$(systemctl is-active "$_u" 2>&1)"
 		break
 	fi
 done
+unset _sshd_state
 if [[ "$_sshd_on" -eq 1 ]]; then
 	check "SSH host keys were generated" \
 		bash -c 'ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1'
@@ -163,7 +193,7 @@ unset _sshd_on _u
 # ── Service health (snosi 02, DE-aware) ────────────────────────────────────
 
 # NOT `is-active graphical.target`. This script runs from
-# tunaos-desktop-contract.service, which is WantedBy=graphical.target — so it
+# tunaos-e2e-runtime-checks.service, which is WantedBy=graphical.target — so it
 # executes INSIDE that target's own startup transaction, and a target is not
 # `active` until every unit wanting it has finished. `is-active` therefore
 # reports `activating` here and structurally always will: the assertion said
@@ -235,12 +265,14 @@ fi
 #
 # So when greetd is the DM, assert its configured session is a real greeter.
 #
-# Scoped to xfce deliberately. cosmic-greeter ships /etc/greetd/
-# cosmic-greeter.toml (plus its own cosmic-greeter.service) rather than
-# config.toml, so reading config.toml on cosmic/niri would test a file their
-# greeter does not use and fail two currently-green flavors. Extending this to
-# them needs their real config path confirmed first — see tunaOS#636.
-if [[ "$dm_id" == "greetd.service" && "$DESKTOP" == "xfce" ]]; then
+# Scoped to xfce and cosmic. cosmic-greeter ships /etc/greetd/
+# cosmic-greeter.toml for its own cosmic-greeter.service, so when THAT unit is
+# the DM this block does not run (dm_id is cosmic-greeter.service). When greetd
+# itself is the DM on cosmic, it reads /etc/greetd/config.toml, and the stock
+# one is agreety: marlin:cosmic booted to a text login while every other check
+# passed (tunaOS#4537). niri is left out: its greeter config path is not
+# confirmed (tunaOS#636).
+if [[ "$dm_id" == "greetd.service" && ("$DESKTOP" == "xfce" || "$DESKTOP" == "cosmic") ]]; then
 	greetd_cmd=$(sed -n '/^\[default_session\]/,/^\[/p' /etc/greetd/config.toml 2>/dev/null |
 		sed -n 's/^[[:space:]]*command[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p' | head -1)
 	emit "# greetd session command: ${greetd_cmd:-<none>}"
@@ -302,7 +334,7 @@ fi
 
 # shellcheck disable=SC2016
 check "package metadata intact (>100 installed packages)" \
-	bash -c 'if command -v rpm >/dev/null; then n=$(rpm -qa | wc -l); elif command -v dpkg >/dev/null; then n=$(dpkg -l | grep -c "^ii"); elif command -v pacman >/dev/null; then n=$(pacman -Q | wc -l); elif command -v qlist >/dev/null; then n=$(qlist -I | wc -l); else exit 1; fi; test "$n" -gt 100'
+	bash -c 'if command -v rpm >/dev/null; then n=$(rpm -qa | wc -l); elif command -v dpkg >/dev/null; then n=$(dpkg -l | grep -c "^ii"); elif command -v pacman >/dev/null; then n=$(pacman -Q | wc -l); elif command -v qlist >/dev/null; then n=$(qlist -I | wc -l); elif command -v apk >/dev/null; then n=$(apk info -q | wc -l); else exit 1; fi; test "$n" -gt 100'
 
 # shellcheck disable=SC2016
 check "system time is reasonable (year >= 2025)" \
@@ -315,6 +347,55 @@ check "hostname is set" \
 check "locale is configured" \
 	locale
 
+# The installed image may deliberately ship no SSH daemon. Emit the same
+# bootc identity that the strict harness would otherwise collect over SSH so
+# serial-only published-media runs can still prove the installed deployment.
+bootc_identity_json="$(bootc status --json 2>/dev/null || true)"
+bootc_identity_pair="$(
+	printf '%s' "$bootc_identity_json" | python3 -c '
+import json
+import sys
+
+try:
+    document = json.load(sys.stdin)
+except (json.JSONDecodeError, TypeError):
+    raise SystemExit(0)
+
+status = document.get("status")
+if not isinstance(status, dict):
+    status = document
+booted = status.get("booted")
+if not isinstance(booted, dict):
+    raise SystemExit(0)
+image = booted.get("image")
+if not isinstance(image, dict):
+    raise SystemExit(0)
+digest = image.get("imageDigest") or image.get("digest")
+inner = image.get("image")
+if isinstance(inner, dict):
+    ref = inner.get("image") or inner.get("ref") or ""
+else:
+    ref = inner or image.get("ref") or image.get("imageRef") or ""
+if not isinstance(digest, str) or not isinstance(ref, str):
+    raise SystemExit(0)
+if not __import__("re").fullmatch(r"sha256:[0-9a-fA-F]{64}", digest) or not ref:
+    raise SystemExit(0)
+print(f"{digest}|{ref}")
+' 2>/dev/null || true
+)"
+if [[ "$bootc_identity_pair" =~ ^(sha256:[0-9a-fA-F]{64})\|([^[:space:]]+)$ ]]; then
+	emit "TUNAOS_IMAGE_IDENTITY digest=${BASH_REMATCH[1]} targetImgref=${BASH_REMATCH[2]}"
+else
+	emit "# bootc identity unavailable on serial-only installed boot"
+fi
+unset bootc_identity_json bootc_identity_pair
+# The kernel's per-boot UUID lets the strict harness prove a warm reboot is
+# a distinct boot of the same deployment, without SSH.
+if read -r runtime_boot_id </proc/sys/kernel/random/boot_id 2>/dev/null && [[ "$runtime_boot_id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+	emit "TUNAOS_BOOT_ID ${runtime_boot_id}"
+fi
+unset runtime_boot_id
+
 # Tell an automated reader where to go next. These checks run on the guest's
 # serial console, which is the ONLY channel out of an installed system that
 # ships no sshd -- so whatever this does not print is unknowable after the
@@ -325,9 +406,18 @@ if [[ "$FAIL" -gt 0 ]]; then
 	emit "#        <output-dir>/installed-serial.log (or serial.log for the live boot)."
 	emit "# AGENT: re-read the '# ' info lines above — they carry the measured"
 	emit "#        values (display manager, ActiveState, ip, listeners) that say WHY."
-	emit "# AGENT: symptom-indexed catalogue: docs/ci-troubleshooting.md"
+	emit "# AGENT: symptom-indexed catalogue: docs/ci-troubleshooting/"
 	emit "# AGENT: a check that fails on EVERY run and every flavor is a dead gate,"
 	emit "#        not a known issue — see the PR quality contract in AGENTS.md."
+	# The display manager's own words: a greeter that never drew leaves only a
+	# text console, and the journal is not retained after the VM powers off.
+	emit "# display manager journal (last warnings of display-manager.service):"
+	while IFS= read -r line; do emit "#   ${line:0:200}"; done \
+		< <(journalctl -b -u display-manager.service -p warning -n 15 --no-pager -o cat 2>&1)
+	if [[ -r /var/log/lightdm/lightdm.log ]]; then
+		emit "# /var/log/lightdm/lightdm.log (tail):"
+		while IFS= read -r line; do emit "#   ${line:0:200}"; done < <(tail -n 15 /var/log/lightdm/lightdm.log)
+	fi
 fi
 emit "TUNAOS_INSTALL_CHECKS_RESULT pass=${PASS} fail=${FAIL} desktop=${DESKTOP}"
 exit "$FAIL"

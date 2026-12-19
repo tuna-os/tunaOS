@@ -1,29 +1,30 @@
 #!/usr/bin/env python3
 """Publish screenshot PNGs to the rolling `screenshots` GitHub Release.
 
-The R2 upload stays; this is the second copy (epic #3470). It needs no
-credential beyond the job's own GITHUB_TOKEN and gives the docs site a URL that
-does not depend on download.tunaos.org:
+The release is the only published copy (epic #3470). No workflow uploads
+screenshots to R2. The old R2 objects under download.tunaos.org are frozen and
+no longer updated. The release needs no credential beyond the job's own
+GITHUB_TOKEN:
 
     https://github.com/<owner>/<repo>/releases/download/screenshots/<asset>
 
-`<asset>` is the R2 key with the leading `screenshots/` removed and every
+The asset name comes from the old R2 key layout, so each name stays as it was.
+`<asset>` is that key with the leading `screenshots/` removed and every
 remaining `/` written as `__`. docs/SCREENSHOT-RELEASE.md holds the mapping
-table; `table` prints it and tests/test_screenshot_release_dual_publish.py
-keeps the two equal.
+table; `table` prints it and tests/test_screenshot_release.py keeps the two
+equal.
 
     screenshot-release.py publish --kind KIND --repo OWNER/REPO NAME=PATH...
     screenshot-release.py table [--repo OWNER/REPO]
 
-KIND is where the workflow writes the object in R2:
+KIND selects the old R2 key layout for the asset name:
 
     desktop    screenshots/<NAME>-latest.png            weekly-desktop-screenshots.yml
     installer  screenshots/installer/<NAME>-latest.png  installer-screenshots.yml, installer-smoke.yml
     boot       screenshots/boot/<NAME>-latest.png       weekly-qcow2-screenshots.yml
 
-Only the `-latest` pointers go to the release. The dated R2 copies exist for
-evidence and are pruned by prune-r2.yml; on a release they would grow without
-bound and nothing reads them.
+Only the `-latest` pointers go to the release. Dated copies would grow without
+bound on a release, and nothing reads them.
 """
 
 from __future__ import annotations
@@ -53,12 +54,12 @@ _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 RELEASE_NOTES = (
     "Rolling store for the latest workflow screenshots. Assets are replaced in "
     "place by the screenshot workflows; do not delete this release. "
-    "Mapping from the R2 keys: docs/SCREENSHOT-RELEASE.md."
+    "Asset names and URLs: docs/SCREENSHOT-RELEASE.md."
 )
 
 
 def r2_key(kind: str, name: str) -> str:
-    """The object key the workflows write to R2 for a screenshot."""
+    """The old R2 object key for a screenshot; the asset name derives from it."""
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}; expected one of {sorted(KINDS)}")
     if not _SAFE.match(name) or ASSET_SEP in name:
@@ -140,7 +141,7 @@ def publish(kind: str, repo: str, sources: list[str], dry_run: bool = False) -> 
     return rows
 
 
-# One real example per R2 prefix the workflows write.
+# One real example per old R2 key prefix.
 TABLE_EXAMPLES = (
     ("desktop", "yellowfin-gnome"),
     ("installer", "cosmic_01_welcome"),
@@ -151,7 +152,7 @@ TABLE_EXAMPLES = (
 
 def render_table(repo: str = DEFAULT_REPO) -> str:
     lines = [
-        "| R2 key under `download.tunaos.org` | Release asset URL |",
+        "| Old R2 key (frozen) | Release asset URL |",
         "|---|---|",
     ]
     for kind, name in TABLE_EXAMPLES:

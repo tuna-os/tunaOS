@@ -50,8 +50,7 @@ did not update yet pull the bad bare tag until it moves. To protect them,
 repoint the stable tags of the cell to the last good dated tag.
 
 The dated tags are the rollback anchors. The CI of this repository does not
-prune the image tags in GHCR. (`prune-r2.yml` prunes only ISOs and
-screenshots on R2.)
+prune the image tags in GHCR.
 
 1. Find the last good dated tag of the cell. List the tags of the image:
 

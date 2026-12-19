@@ -75,10 +75,14 @@ _FP_INSTALLED_POLICY="${_FP_DIR}/../tunaos-preinstall-policy.tsv"
 rm -f -- "$_FP_FILE"
 : >"$_FP_INSTALLED_POLICY"
 chmod 0644 "$_FP_INSTALLED_POLICY"
-while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch; do
+# The remote column is where the ref is published (flathub or tuna-os). A
+# .preinstall file has no Remote= key: `flatpak preinstall` installs a ref from
+# whichever configured remote holds it, so the declaration carries the app and
+# branch only, and the remote is kept in the installed policy for the verifier.
+while IFS=$'\t' read -r _fp_scope _fp_app _fp_branch _fp_remote; do
 	[[ "$_fp_scope" == '#'* || -z "$_fp_scope" ]] && continue
 	if [[ "$_fp_scope" == '*' || "$_fp_scope" == "$_FP_DESKTOP" ]]; then
-		printf '%s\t%s\t%s\n' "$_fp_scope" "$_fp_app" "$_fp_branch" >>"$_FP_INSTALLED_POLICY"
+		printf '%s\t%s\t%s\t%s\n' "$_fp_scope" "$_fp_app" "$_fp_branch" "$_fp_remote" >>"$_FP_INSTALLED_POLICY"
 		_fp_add_app "$_fp_app" "$_fp_branch"
 	fi
 done <"$_FP_POLICY"
@@ -88,7 +92,18 @@ done <"$_FP_POLICY"
 # loudly in the build log instead of failing a family this cannot serve —
 # verify-desktop-experience.sh applies the same conditional contract, so a
 # base that gains the unit later cannot ship it disabled.
-if [[ -f "${_FP_UNIT_DIR}/flatpak-preinstall.service" ]]; then
+#
+# The unit can also be present without a flatpak that runs it: the Ubuntu
+# build copies projectbluefin/common's shared tree, which carries the unit,
+# and noble's flatpak 1.14 has no `preinstall` command. Enabled there, the
+# unit fails on every boot (gurnard:tuna came up `degraded`), so mask it —
+# masking also outlives the `enable` in 50-tunaos.preset — and warn the same
+# way as a missing unit.
+if [[ -f "${_FP_UNIT_DIR}/flatpak-preinstall.service" ]] && ! flatpak preinstall --help >/dev/null 2>&1; then
+	systemctl mask flatpak-preinstall.service
+	echo "WARNING: flatpak-preinstall.service is shipped, but this base's flatpak has no 'preinstall'" >&2
+	echo "         command; masked it. The declarations in ${_FP_DIR} will not self-install." >&2
+elif [[ -f "${_FP_UNIT_DIR}/flatpak-preinstall.service" ]]; then
 	systemctl enable flatpak-preinstall.service
 	echo "flatpak-preinstall: flatpak-preinstall.service enabled"
 else

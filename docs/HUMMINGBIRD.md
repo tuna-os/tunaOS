@@ -41,7 +41,7 @@ it leads directly to expecting Fedora 43's package set to be present. It is not.
 
 ## What this means for tunaOS
 
-tunaOS builds `hummingbird:{base,gnome,cosmic}` (see
+tunaOS builds `hummingbird:{base,gnome,cosmic,tuna}` (see
 `tunaos.toml`), **amd64 only — every flavor, base included**.
 
 That is narrower than this page said before, and the cause moved down a layer.
@@ -141,7 +141,112 @@ ABI-skewed: the `GLIBC_2.44` row above shows that skew already. Do not add one.
 
 Until then, the Gate stops the publication of the empty image. The status
 page must report that as red. It must not report it as untested (see
-`docs/ci-troubleshooting.md` row 44).
+`docs/ci-troubleshooting/failure-catalog.md` row 44).
+
+### COSMIC reads utah-packages as a gap filler (measured 2026-12-01)
+
+`hummingbird:cosmic` failed every scheduled build from September to
+December 2026 (latest job 140875516538). The dnf solve in
+`install-desktop.sh cosmic` found no provider for these packages:
+
+| missing from `tunaos-hummingbird` | needed by |
+|---|---|
+| `libvorbis` (`libvorbis.so.0`, `libvorbisenc.so.2`) | `libsndfile` → `pipewire-libs` → `cosmic-settings-daemon`, `xdg-desktop-portal-cosmic` |
+| `libreport-filesystem` | `mdadm` → `udisks2` → `gvfs` → `cosmic-files` |
+| `fprintd` | `cosmic-greeter` |
+
+`utah-packages` has all three. The cosmic hummingbird section now reads it at
+priority 6, below `tunaos-hummingbird` (5).
+
+The order is important. At
+priority 4, the `mesa-vulkan-drivers` and `libdisplay-info` 0.4 packages from
+utah replace the packages from `tunaos-hummingbird`. Then `cosmic-comp` 1.4.0
+cannot get `libdisplay-info.so.3`, and the solve fails again. With
+`dnf install --assumeno` in the pinned base, the cosmic list resolves to 451
+packages, and 67 of them come from utah. `cosmic-edit` and `cosmic-store` are
+in no repository. They are optional.
+
+The contract script gives cosmic on hummingbird no waiver. It needs `ffmpeg`
+and `libgstlibav.so`. Each `ffmpeg-free` and `libavutil-free` build in
+`tunaos-hummingbird` needs `libm.so.6(GLIBC_2.44)`, and the base has glibc
+2.43. utah has `ffmpeg-free` 9.0.1 and `gstreamer1-plugin-libav` 1.28.6 for this
+base. The `install-hummingbird-utah-codecs` operation installs them before the
+main transaction, with the `tunaos-hummingbird` builds excluded.
+
+The operation also names
+`libjxl`. The `glycin-loaders` package in `tunaos-hummingbird` provides
+`libjxl.so.0.11` for a private copy, so dnf does not pull `libjxl` for
+`libavcodec-free`, and `ffmpeg` cannot start without it.
+
+The same transaction excludes the `tunaos-hummingbird` `libjxl` build (0.11.2). utah's
+`libavcodec-free` needs `libjxl.so.0.12`, and dnf cannot install both builds.
+
+The cosmic section sets
+`display_manager = "cosmic-greeter"`. Plain `greetd` keeps its own
+`config.toml`, which starts the `agreety` text prompt.
+
+The `cosmic-hummingbird` stage in `Containerfile.el10` mounts utah.
+`scripts/build-image-inner.sh` selects that stage for hummingbird only. The
+other cosmic builds do not pull the image. `hummingbird:cosmic` is a PR canary
+cell in `tuna-pr-images.yml`, so a change that breaks the solve shows before
+the merge.
+
+### KDE, niri and Xfce do not resolve (measured 2026-12-01)
+
+The same measurement, with `tunaos-hummingbird` and utah at priority 4 and 6:
+
+| desktop | what no loaded repository provides |
+|---|---|
+| kde | `libgps.so.32` (gpsd) for `plasma5support`; `libm.so.6(GLIBC_2.44)` for `libavutil-free`, through `qt6-qtmultimedia`. The base has glibc 2.43 |
+| niri | `libgps.so.32` and `libjsoncpp.so.26` for `waybar`; `libgranite.so.6` for `SwayNotificationCenter`; the `dms`, `dms-cli`, `dms-greeter`, `quickshell-git` and `papirus-icon-theme` packages |
+| xfce | `xfdesktop`, `xfce4-settings`, `thunar`, `xfce4-notifyd`, `xfce4-power-manager`, `lightdm` |
+
+These are not flavors in `tunaos.toml`. A flavor that cannot resolve fails
+each nightly. Then `build_artifacts_s2` skips each ISO in the stage
+(tuna-os/tunaOS#2059). Add each flavor with a `packages.hummingbird` section
+when tuna-os/tunaos-packages or utah-packages publishes the missing builds.
+The test `tests/regressions/test_issue_2513_hummingbird_cosmic_resolves_with_utah.py`
+stops a flavor that has no such section.
+
+### First boot disables gdm (measured 2026-11-16)
+
+With the GNOME closure present, `hummingbird:tuna` still failed its Gate (run
+43868943848). The VM booted to a login prompt on the console and no graphical
+session started. The Gate waited its full 900 seconds for
+`TUNAOS_DESKTOP_CONTRACT_OK`.
+
+The cause is the base preset policy. The base `90-default.preset` targets
+servers and names no display manager. `99-default-disable.preset` ends
+with `disable *`. On first boot systemd applies preset policy and removes the
+gdm enablement that the build made:
+
+```
+[    8.689713] systemd[1]: Applying preset policy.
+[    8.785223] systemd[1]: Removed '/etc/systemd/system/graphical.target.wants/gdm.service'.
+[    8.785701] systemd[1]: Removed '/etc/systemd/system/display-manager.service'.
+```
+
+`graphical.target` only has `Wants=display-manager.service`, so systemd reaches
+it with no display manager. `system_files_overrides/hummingbird/usr/lib/systemd/system-preset/50-tunaos-hummingbird.preset`
+names `gdm.service` and `cosmic-greeter.service` (the COSMIC display manager, tunaOS#5328), scoped to this variant. The live medium also writes a preset for the unit that `display-manager.service` points at (`installer-medium/live-dm-preset.sh`). The base `default.target` already
+points at `graphical.target`, so the removed `/etc/systemd/system/default.target`
+does not matter here.
+
+### PipeWire user units ship disabled (measured 2026-11-19)
+
+With gdm fixed, `hummingbird:tuna` (`sha256:8a8bdd64…`) passes 12 of the 13
+qualification steps for Tuna Desktop. Only ScreenCast fails: the portal's `Start` never answers, and
+the compositor logs `screen cast: PipeWire is not running`. No
+`pipewire`/`wireplumber` process runs in the session.
+
+The user presets have the same shape as the system ones: `90-default-user.preset`
+enables only `dbus.socket`/`dbus-broker.service`, and `99-default-disable.preset`
+is `disable *`. In the image, `systemctl --global is-enabled` reports
+`pipewire.socket`, `pipewire-pulse.socket`, `wireplumber.service` and
+`pipewire.service` as `disabled`. `gentoo-pipewire-user-services.sh`, the Tuna
+hook that already enables the three units on Gentoo, now also runs on
+hummingbird. First-boot preset policy applies only to system units, so it does
+not undo `--global` enablement.
 
 ### Measured state of the snapshot (2026-08-25)
 
@@ -492,7 +597,7 @@ Package by package, against what a hummingbird GNOME ISO needs:
 | `gnome-session`, `nautilus` | no | no | **no** |
 | `xdg-desktop-portal{,-gnome,-gtk}` | no | no | **no** |
 | `NetworkManager-wifi` | yes | no | yes |
-| `linux-firmware`, `wpa_supplicant`, `sof-firmware` | no | no | **no** |
+| `linux-firmware`, `wpa_supplicant`, `alsa-sof-firmware` | no | no | **no** |
 
 Two corrections to what is written above this section.
 
@@ -706,7 +811,7 @@ QEMU cannot surface this, and that is the point. virtio needs no firmware, so
   and is not requested);
 * **no GPU initialisation** on amdgpu or recent i915/xe, which need firmware
   blobs before the display comes up at all;
-* **no audio** on any modern Intel laptop, which needs `sof-firmware`.
+* **no audio** on any modern Intel laptop, which needs `alsa-sof-firmware`.
 
 The driver *userspace* is fine — the gnome layer already brings
 `mesa-dri-drivers`, `libdrm` and `mesa-libgbm`. This is specifically a firmware
@@ -718,10 +823,16 @@ first-pass hardware set: `linux-firmware`, explicit AMD/Intel GPU and Intel
 Wi-Fi subpackages, `wireless-regdb`, `iw`, and `NetworkManager-wifi`. The
 explicit subpackages matter because `linux-firmware` recommends them weakly,
 while the manifest install fallback disables weak dependencies. The package
-factory must build the three source roots (`linux-firmware`, `wireless-regdb`,
-and `iw`) before all of those requests can resolve. Association (`iwd` or
-`wpa_supplicant`) and the separate audio firmware stack remain the decision's
-second pass.
+factory must supply the corresponding source roots before those requests can
+resolve. The second pass adds `alsa-sof-firmware` and `alsa-firmware` explicitly in
+`tunaos.toml` for both desktops; Linux firmware alone does not supply these
+audio blobs. Rawhide names the SOF package `alsa-sof-firmware`; there is no
+`sof-firmware` package or provide in its index.
+
+The regression test reads the primary TOML. It expands package groups through
+the installer's policy reader. Generated desktop YAML is a compatibility
+output, so it must not be the test's source of truth. Check package publication
+and the images' `.packages` artifacts before you claim hardware support.
 
 **Do not read a green `installer-smoke` cell as evidence that a laptop install
 works.** Every passing cell in `docs/MATRIX-STATUS.md` runs in QEMU, which does

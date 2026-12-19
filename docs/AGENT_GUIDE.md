@@ -8,7 +8,7 @@ The authoritative reference for AI agents and contributors who work on the TunaO
 
 TunaOS is an **image factory**. It produces bootable OCI container images, and each one is a complete, immutable desktop Linux operating system. The output is `base OS × desktop × kernel × drivers = image`. A build matrix assembles it, and bootc delivers it.
 
-See [`VISION.md`](../VISION.md) for the project philosophy.
+See [`VISION.md`](VISION.md) for the project philosophy.
 
 ---
 
@@ -16,20 +16,16 @@ See [`VISION.md`](../VISION.md) for the project philosophy.
 
 ### The Manifest System
 
-**YAML manifests** in `manifests/desktops/` define each desktop environment:
+**Desktop profiles** are `[desktops.<name>]` tables in `tunaos.toml`. A profile
+holds the packages for each package manager, COPRs and PPAs, version locks and
+`after_install` hooks. A per-distro profile such as `kde-arch` (pacman bases) or
+`kde-debian` (Debian, not Ubuntu) replaces the generic `kde` profile on that base.
 
-```
-manifests/desktops/
-├── gnome.yaml   — packages, COPRs, version locks, post-install hooks
-├── kde.yaml
-├── cosmic.yaml
-├── niri.yaml
-├── xfce.yaml
-├── kde-arch.yaml    — Arch/CachyOS variant (pacman)
-└── kde-debian.yaml  — Debian variant (apt)
-```
+`python3 scripts/config.py generate` writes each profile to
+`manifests/desktops/<name>.yaml`. Git ignores these files.
+Edit `tunaos.toml`, not the YAML.
 
-The generic installer `build_scripts/desktop/install-desktop.sh` reads a manifest and installs the desktop. One script, all desktops, all OS families.
+The generic installer `build_scripts/desktop/install-desktop.sh` reads the generated manifest and installs the desktop. One script, all desktops, all OS families.
 
 ### Key Scripts
 
@@ -46,10 +42,11 @@ The generic installer `build_scripts/desktop/install-desktop.sh` reads a manifes
 | File | Purpose |
 |------|---------|
 | `Containerfile.el10` | EL10 (dnf) build — base stage + all DE stages (yellowfin, albacore, skipjack, bonito, bonito-rawhide) |
-| `Containerfile.ubuntu` | Ubuntu bootcification (grouper) |
+| `Containerfile.ubuntu` | Ubuntu bootcification (grouper, stingray, gurnard) |
 | `Containerfile.debian` | Debian bootcification (flounder, flounder-sid) |
 | `Containerfile.arch` | Arch Linux bootcification (marlin) |
 | `Containerfile.gentoo` | Gentoo (source-based) bootcification (guppy) |
+| `Containerfile.wolfi` | Wolfi bootcification (wolffish); boot stack from tunaos-packages `wolfi/` |
 | `Containerfile.opensuse` | openSUSE bootcification (sailfin) |
 | `Containerfile.overlay` | HWE/nvidia/cachyos layer (parameterized by `OVERLAY_TYPE`) |
 | `Containerfile.custom` | User overlay build workflow (RFC #646) |
@@ -95,17 +92,19 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `hummingbird` | 🐦 | Fedora Hummingbird (hardened rolling Rawhide) | dnf | Experimental |
 | `sailfin` | ⛵ | openSUSE Tumbleweed (rolling) | zypper | Beta |
 | `guppy` | 🌈 | Gentoo Linux (source-based) | portage | Beta |
+| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, dispatch-only; base, gnome, cosmic, tuna and xfce (#5345); niri builds in CI (run 49616777518) and passes the desktop contract (run 50080025114); its boot check and a person's review of the session screenshot are unproven. `tuna` builds and boots in CI; image only |
 | `gurnard` | 🤖 | Ubuntu 24.04 Noble | apt | Experimental |
 | `grouper` | 🪸 | Ubuntu 26.04 | apt | Beta |
+| `stingray` | 🐟 | Ubuntu interim (non-LTS, `ubuntu:rolling`) | apt | Experimental, dispatch-only |
 | `marlin` | 🚀 | Arch Linux (rolling), CachyOS kernel overlay | pacman | Beta |
 | `flounder` | 🐡 | Debian 13 Trixie (stable) | apt | Beta |
 | `flounder-sid` | ☢️ | Debian Sid (unstable, rolling) | apt | Beta |
 | `redfin` | 🔒 | RHEL 10 | dnf | Local-build only |
 
-Wahoo, Hummingbird, and Gurnard are experimental entries. Their configured
-builds do not imply complete flavor coverage or a publication promise. Redfin
-is intentionally absent from `.github/build-config.yml` because its EULA and
-required Red Hat credentials make it local-build only; see [`rhel-setup.md`](rhel-setup.md).
+Wahoo, Hummingbird, Gurnard and Wolffish are experimental entries. A configured
+build does not promise every flavor, and it does not promise a publication. Redfin
+is not in `.github/build-config.yml`: its EULA and the credentials that Red Hat
+needs make it local-build only. See [`rhel-setup.md`](rhel-setup.md).
 
 ---
 
@@ -163,10 +162,12 @@ Production images ship sshd disabled (`40-services.sh` turns it off unless
 gate, the smoke checks and the installer GUI checks only ever ran against dev
 ISOs. A published ISO could regress in any of those ways, and nobody saw it.
 
-Use `--published` to check an artifact as shipped:
+Use `--published` to check an artifact as shipped. `download.tunaos.org` has no
+ISOs: build one from the GHCR image with the same engine iso.tunaos.org uses
+(tacklebox `cmd/purebuild`):
 
 ```bash
-curl -fsSLO https://download.tunaos.org/live-isos/<variant>[-<group>]-latest.iso
+purebuild --image tuna-os/<variant>:<flavor> --platform linux/amd64 --out <file>.iso
 sudo -E ./scripts/iso-e2e.sh ./<file>.iso --published --output out --memory 4096
 ```
 
@@ -191,7 +192,10 @@ do with the ISO.
 
 ## Adding a New Desktop
 
-1. Create `manifests/desktops/<name>.yaml` with package lists per OS family
+Package, COPR or PPA changes to an existing desktop are `tunaos.toml` edits only
+([ROLL_YOUR_OWN.md](ROLL_YOUR_OWN.md#copr-repos-ppas-and-version-locks)).
+
+1. Add a `[desktops.<name>]` profile to `tunaos.toml`; run `python3 scripts/config.py generate`
 2. Add a stage in `Containerfile` (copy the pattern from existing DE stages)
 3. Add the flavor to `tunaos.toml` for each variant
 
@@ -202,7 +206,7 @@ No new shell script needed. `install-desktop.sh` handles it.
 1. Find/build a bootc-compatible base image
 2. Add detection to `build_scripts/lib.sh` (IS_* flag, PKG_MGR)
 3. Add the variant to `tunaos.toml`
-4. Add pacman/apt/dnf sections to each desktop manifest
+4. Add the package-manager family tables to each `[desktops.*]` profile in `tunaos.toml`
 5. (Optional) Create a `Containerfile.<variant>` if the variant needs bootc conversion
 
 ---
@@ -221,12 +225,12 @@ No new shell script needed. `install-desktop.sh` handles it.
 
 ## Community & Outreach Initiatives (#687)
 
-Outreach and community growth initiatives are tracked centrally in [#687](https://github.com/tuna-os/tunaOS/issues/687):
+Issue [#687](https://github.com/tuna-os/tunaOS/issues/687) tracks the outreach and community growth initiatives:
 
 - **Prerequisites & Gating**: Community outreach is gated on working ISO downloads (#561), which is confirmed operational.
 - **Automated / Repository Actions**:
   - Discussions release announcements & triage response.
-  - Triage and tagging of `good-first-issue` items across sub-repositories (`gtk-office-suite`, `Tavern`, `letters`).
+  - Triage and tagging of `good-first-issue` items across sub-repositories (`gtk-office-suite`, `Tavern`).
   - Documentation and technical blog posts (e.g. Modern Enterprise Desktop & bootc on AlmaLinux).
 - **External / Human Initiatives**: CFPs (All Things Open, KubeCon, Flock to Fedora), external blog/social posts, and community platform hosting need an authorized team member's external account and identity.
 

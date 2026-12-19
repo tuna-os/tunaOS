@@ -75,6 +75,19 @@ on:
         required: false
         type: boolean
         default: true
+      promote:
+        description: "Copy the verified testing tag to the public flavor tag"
+        required: false
+        type: boolean
+        default: true
+      hardware-profile:
+        description: >-
+          The flavor's [hardware.<id>] profile (tunaos.toml `hardware`), empty
+          for every other flavor. A non-empty profile runs the Hardware
+          overlay gate before Promote.
+        required: false
+        type: string
+        default: ''
       remove-unwanted-software:
         description: "Run the remove-unwanted-software action to free up disk space"
         required: false
@@ -89,8 +102,28 @@ on:
         required: false
         type: boolean
         default: false
+      pr-boot-verify:
+        description: >-
+          On a pull request, boot the image this job just built under Corral
+          (KVM, Go and corral setup, the boot itself and its evidence upload).
+          Default true, so every caller boots unless it opts out. tuna-pr-images.yml
+          passes false for the Tuna cells outside its representative set (one
+          per package family): the image is still built and, for the canary
+          cells, still checked against the desktop contract. The Gate's Boot
+          and verify (non-PR) never reads this input and boots everything.
+        required: false
+        type: boolean
+        default: true
       chain-base-image:
         description: "Base image to use for chained builds (instead of OS base image)"
+        required: false
+        type: string
+        default: ""
+      runner:
+        description: >-
+          Optional self-hosted runner label for amd64 build jobs (e.g.
+          tuna-ci-bihar). Empty keeps GitHub-hosted runners. Never honored
+          on pull_request events: fork code must not run self-hosted.
         required: false
         type: string
         default: ""
@@ -127,7 +160,7 @@ on:
 jobs:
   build_push:
     name: ${{ matrix.safeplatform }}
-    runs-on: ${{ contains(matrix.platform, 'amd64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && github.event_name != 'pull_request' && inputs.runner || contains(matrix.platform, 'amd64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     # Headroom for the source-based experimental variants — guppy (Gentoo)
     # still compiles bootc from git even with the binhost (#644).
     # A max, not a fixed duration: RPM variants finish in ~20-40m unaffected,
@@ -171,8 +204,32 @@ jobs:
       DEFAULT_TAG: ${{ inputs.default-tag }}
       MAJOR_VERSION: ${{ inputs.major-version }}
       PLATFORMS: ${{ inputs.platforms }}
+      SELF_HOSTED: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && github.event_name != 'pull_request' }}
 
     steps:
+      - name: Guard self-hosted runner use
+        if: inputs.runner != ''
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "::error::Self-hosted runners must never run pull_request code."
+            exit 1
+          fi
+
+      - name: Assert self-hosted build tools
+        if: env.SELF_HOSTED == 'true'
+        run: |
+          missing=""
+          for tool in podman buildah; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Self-hosted runner lacks:$missing. Use a baked runner image with podman/buildah preinstalled (like karnataka tuna-ci-runner), not the stock actions-runner image."
+            exit 1
+          fi
+          podman --version; buildah --version
+
       - name: Install dependencies
         if: contains(matrix.platform, 'linux/arm64')
         run: |
@@ -181,14 +238,14 @@ jobs:
             podman
 
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
         if: ${{ !startsWith(inputs.flavor, 'base') }}
 
       - name: Checkout (no submodules)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
         if: ${{ startsWith(inputs.flavor, 'base') }}
@@ -207,16 +264,18 @@ jobs:
         run: python3 scripts/publish-credential.py >> "$GITHUB_OUTPUT"
 
       - name: Prepare build configuration
-        uses: ./.github/actions/prepare-config
+        uses: $/.github/actions/prepare-config
 
       - name: Setup runner
-        uses: projectbluefin/actions/bootc-build/setup-runner@569fdb93de638c31449ad223545975fa86df1a4d # v1 as of 2026-07-02
+        if: env.SELF_HOSTED != 'true'
+        uses: projectbluefin/actions/bootc-build/setup-runner@v1
         with:
           storage-backend: btrfs
           update-podman: "false"
           install-tools: '[]'
 
       - name: Select runner apt cache
+        if: env.SELF_HOSTED != 'true'
         id: runner_apt_cache
         run: |
           . /usr/lib/os-release
@@ -228,7 +287,7 @@ jobs:
       - name: Restore runner apt cache
         if: steps.runner_apt_cache.outputs.enabled == 'true'
         id: runner_apt_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@v6.1.0
         with:
           path: /var/cache/apt/archives
           key: apt-resolute-podman-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner_apt_cache.outputs.week }}
@@ -237,75 +296,21 @@ jobs:
 
       # #3812: bound acquisition separately from the dpkg transaction.
       - name: Upgrade runner podman stack
+        if: env.SELF_HOSTED != 'true'
         run: sudo python3 scripts/setup-runner-podman.py
 
       - name: Save runner apt cache
         if: steps.runner_apt_cache.outputs.enabled == 'true' && steps.runner_apt_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/save@v6.1.0
         with:
           path: /var/cache/apt/archives
           key: ${{ steps.runner_apt_restore.outputs.cache-primary-key }}
 
-      - name: Install just and yq
-        run: |
-          set -euo pipefail
-          # Pinned versions — /latest/download/ redirects trigger 403
-          # rate-limiting on some runner types (e.g. linux/amd64/v2) — AND
-          # pinned SHA-256. A version pin alone still trusts whatever bytes the
-          # CDN hands back, and these land as root-owned binaries in /usr/bin
-          # and /usr/local/bin on a runner holding R2 keys and GHCR push
-          # credentials (tunaOS#1327).
-          #
-          # Hashes verified two ways on 2026-08-14: downloaded and hashed
-          # independently, and compared against each project's own published
-          # checksums (just's SHA256SUMS, yq's checksums + checksums_hashes_order).
-          YQ_VERSION="v4.53.3"
-          JUST_VERSION="1.55.1"
-          case "$(uname -m)" in
-            x86_64)
-              YQ_ARCH="amd64"; JUST_ARCH="x86_64"
-              YQ_SHA256="fa52a4e758c63d38299163fbdd1edfb4c4963247918bf9c1c5d31d84789eded4"
-              JUST_SHA256="b0ef600f0df20d5ae91ae931627c499fc52b477ffe5f5ea7b7b3ec616b16c778"
-              ;;
-            aarch64)
-              YQ_ARCH="arm64"; JUST_ARCH="aarch64"
-              YQ_SHA256="578648e463a11c1b6db6010cbf41eafed6bee79466fcffa1bb446672cf7945ea"
-              JUST_SHA256="b0ee814c9656427408e339893541e30d9027828686839499b2a2a34dd61ad173"
-              ;;
-            *)
-              echo "::error::no pinned yq/just checksum for $(uname -m)" >&2
-              exit 1
-              ;;
-          esac
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
 
-          # Retry loop — GitHub CDN transient 403s resolve after a short wait.
-          fetch() { # url dest
-            local i
-            for i in 1 2 3; do
-              curl -fsSL -o "$2" "$1" && return 0
-              sleep $((i * 2))
-            done
-            echo "::error::failed to download $1 after 3 attempts" >&2
-            return 1
-          }
-
-          # Downloaded to /tmp and verified BEFORE anything root-owned is
-          # written. The previous version piped straight to /usr/bin/yq under
-          # sudo, so unverified bytes became a system binary before anyone
-          # could object, and fell back to `curl https://just.systems/install.sh
-          # | sudo bash` — an unpinned remote script executed as root, which
-          # fired precisely when the pinned download had already failed.
-          fetch "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${YQ_ARCH}" /tmp/yq
-          echo "${YQ_SHA256}  /tmp/yq" | sha256sum -c -
-          sudo install -m 0755 /tmp/yq /usr/bin/yq
-
-          fetch "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${JUST_ARCH}-unknown-linux-musl.tar.gz" /tmp/just.tgz
-          echo "${JUST_SHA256}  /tmp/just.tgz" | sha256sum -c -
-          sudo tar -xzf /tmp/just.tgz -C /usr/local/bin just
-          sudo chmod 0755 /usr/local/bin/just
-
-          just --version && yq --version
-
+      - name: Install just
+        uses: $/.github/actions/setup-just
 
       # Layer cache lives in a GHCR repo (buildah's native distributed cache):
       # shared across jobs/flavors/arches, no tarball upload each run, no
@@ -315,7 +320,7 @@ jobs:
       # type=local syntax buildah doesn't even parse.
       - name: Login to GitHub Container Registry (cache + push)
         if: ${{ inputs.publish }}
-        uses: ./.github/actions/ghcr-login
+        uses: $/.github/actions/ghcr-login
 
       - name: Configure buildah registry layer cache
         env:
@@ -459,7 +464,7 @@ jobs:
           is_eln=false
           [[ "${IMAGE_VARIANT}" == wahoo* ]] && is_eln=true
           is_ubuntu=false
-          [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
+          [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == stingray* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
           sudo podman run --rm \
             -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
             -e IS_HUMMINGBIRD="$is_hb" \
@@ -468,7 +473,7 @@ jobs:
             --entrypoint /bin/bash "localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}" /vde.sh "${DESKTOP}"
 
       - name: Enable KVM for verification
-        if: github.event_name == 'pull_request' && contains(matrix.platform, 'amd64')
+        if: env.SELF_HOSTED != 'true' && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -481,16 +486,16 @@ jobs:
       # desktop contract above still runs for them.
       - name: Set up Go for corral (PR gate)
         if: >-
-          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') &&
+          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27"
           cache: false
 
       - name: Install corral (PR gate)
         if: >-
-          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') &&
+          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
         run: |
           scripts/install-corral.sh "$RUNNER_TEMP/corral-bin"
@@ -498,7 +503,7 @@ jobs:
 
       - name: Boot-verify image (PR gate)
         if: >-
-          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') &&
+          github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify &&
           !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4'))
         shell: bash
         env:
@@ -524,15 +529,15 @@ jobs:
             ./scripts/corral-boot-gate.sh "$IMAGE" verify-out 300
 
       - name: Normalize PR verification evidence ownership
-        if: always() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64')
+        if: always() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
         run: |
           if [[ -d verify-out ]]; then
             sudo chown -R "$USER:$(id -gn)" verify-out
           fi
 
       - name: Upload PR verification evidence
-        if: always() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: pr-boot-verify-${{ inputs.image-name }}-${{ inputs.default-tag }}-${{ matrix.safeplatform }}
           path: |
@@ -658,6 +663,7 @@ jobs:
           IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
           DEFAULT_TAG: ${{ inputs.default-tag }}
           SAFE_PLATFORM: ${{ matrix.safeplatform }}
+          IMAGE_DIGEST: ${{ steps.push.outputs.remote_image_digest }}
         run: |
           set -euo pipefail
           REF="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
@@ -668,9 +674,15 @@ jobs:
           # Every TunaOS base is covered: rpm (yellowfin/bonito/skipjack/
           # albacore/sailfin), dpkg (flounder/grouper), pacman (marlin),
           # portage (guppy).
+          #
+          # The dpkg format is `\${Package}`, escaped: the script below runs
+          # under the image's `sh`, which expands `"${Package}"` to empty
+          # inside double quotes. Unescaped, dpkg-query printed one tab per
+          # package, `sort -u` left 1 line, and every apt image published
+          # the marker below although its DB was present (tunaOS#5643).
           sudo podman run --rm --entrypoint sh "$REF" -c '
             if   command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
-            elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "${Package}\t${Version}\n"
+            elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "\${Package}\t\${Version}\n"
             elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
             elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
             else echo "UNKNOWN-PACKAGE-MANAGER" >&2; exit 1
@@ -679,13 +691,11 @@ jobs:
           # An empty manifest is worse than none: it reads as "this edition has
           # no packages" and would make a parity diff show everything missing.
           #
-          # It is a real state, not a hypothetical. flounder (Debian) and guppy
-          # (Gentoo) ship *no package database*: /var/lib/dpkg and /var/db/pkg
-          # are both empty and there is no dpkg `status` file anywhere in the
-          # image. Those DBs live under /var, which bootc images empty — rpm
-          # escapes it only because its DB moved to /usr/lib/sysimage/rpm, and
-          # pacman's happens to survive. So those systems cannot enumerate
-          # their own packages either (tuna-os/tunaos-packages#135).
+          # A bootc /var wipe takes any package DB kept under /var
+          # (tuna-os/tunaos-packages#135). The apt bases relocate theirs to
+          # /usr/lib/sysimage/dpkg (Containerfile.debian, bootc/mount-system.sh)
+          # and link /var/lib/dpkg to it, so a marker from an apt image now
+          # means a broken query, not a missing DB (tunaOS#5643).
           COUNT=$(wc -l < "$OUT")
           if [ "$COUNT" -lt 20 ]; then
             echo "::warning::${REF} reported only ${COUNT} packages — the package database is likely absent (see tunaos-packages#135). Publishing a marker instead of an empty manifest."
@@ -698,18 +708,23 @@ jobs:
           # oras is already used elsewhere in this pipeline for toolchain
           # payloads. The .packages suffix keeps it out of the image tag
           # namespace while staying trivially discoverable.
-          command -v oras >/dev/null 2>&1 || {
-            curl -fsSL "https://github.com/oras-project/oras/releases/download/v1.2.0/oras_1.2.0_linux_amd64.tar.gz" \
-              | sudo tar -xz -C /usr/local/bin oras
-          }
+          command -v oras >/dev/null 2>&1 || .github/scripts/install-oras.sh 1.2.0 amd64
+          # io.tunaos.image.digest names the pushed platform image these
+          # packages were read from, so scripts/package-parity.sh can record
+          # which image its verdict describes (tunaOS#3381).
+          annotation=()
+          if [[ "${IMAGE_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            annotation=(--annotation "io.tunaos.image.digest=${IMAGE_DIGEST}")
+          fi
           oras push "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}.packages" \
             --artifact-type application/vnd.tunaos.packages.v1 \
+            "${annotation[@]}" \
             "${OUT}:text/plain"
 
       - name: Upload package manifest
         if: github.event_name != 'pull_request'
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: packages-${{ env.IMAGE_NAME }}-${{ inputs.default-tag }}-${{ matrix.safeplatform }}
           path: packages-*.txt
@@ -718,7 +733,7 @@ jobs:
       - name: Setup Syft
         if: inputs.sbom && github.event_name != 'pull_request'
         id: setup-syft
-        uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action/download-syft@v0.24.4
         with:
           syft-version: v1.39.0
 
@@ -774,62 +789,7 @@ jobs:
           # reserve eats all of it. Below this syft cannot finish anyway, and
           # failing fast under the cap beats failing slow outside it.
           SYFT_MEMORY_FLOOR_MIB: "2048"
-        run: |
-          set -euo pipefail
-          IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
-          OUT="sbom-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.spdx.json"
-
-          # Two bounds, because the two previous attempts each caught only one
-          # failure mode and the scan has now escaped both:
-          #
-          #   timeout-minutes: 20   enforced by the runner AGENT -- useless
-          #                         precisely when the agent is the casualty.
-          #                         On 08-14 (#1567) the step overran it by 51
-          #                         minutes and uploaded no logs at all.
-          #   timeout 18m           wall-clock, added by #1572. On the 08-16
-          #                         nightly the runner died at 7m56s, well
-          #                         inside it: "The runner has received a
-          #                         shutdown signal."
-          #
-          # Time was never the fault. Memory is: GOMEMLIMIT is advisory, so a
-          # large enough file inventory sails past 3GiB and takes the agent
-          # down with it. A cgroup cap makes the kernel kill syft instead --
-          # a real exit code, with logs, while the agent is still healthy.
-          # The wall-clock bound stays for the orthogonal case of a scan that
-          # is slow rather than hungry.
-          syft_cmd=(timeout --kill-after=30s 18m
-          	"$SYFT_CMD" "$IMAGE" --scope squashed -o spdx-json="$OUT")
-
-          # Size the cap off the box we actually landed on, and say so, so a
-          # future exit 137 can be read against a real number instead of an
-          # assumption about hosted-runner sizing (#1567 recorded 7 GB; that
-          # is not what ubuntu-latest ships now, and the arm64 leg is a
-          # different image again).
-          mem_total_mib="$(free -m | awk '/^Mem:/ {print $2}')"
-          cap_mib=$((mem_total_mib - SYFT_MEMORY_RESERVE_MIB))
-          if [ "$cap_mib" -lt "$SYFT_MEMORY_FLOOR_MIB" ]; then
-          	cap_mib="$SYFT_MEMORY_FLOOR_MIB"
-          fi
-          echo "runner memory (MiB): total=${mem_total_mib} available=$(free -m | awk '/^Mem:/ {print $7}')"
-          echo "syft cgroup cap (MiB): ${cap_mib} (reserving ${SYFT_MEMORY_RESERVE_MIB} for the agent)"
-
-          if command -v systemd-run >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-          	sudo systemd-run --scope --quiet \
-          		--uid="$(id -u)" --gid="$(id -g)" \
-          		-p MemoryMax="${cap_mib}M" -p MemorySwapMax=0 \
-          		-- "${syft_cmd[@]}"
-          else
-          	# Never silently drop the guard: without it a hungry scan can
-          	# still take the agent, which is the failure this step exists to
-          	# stop being invisible.
-          	echo "::warning::systemd-run unavailable; syft is time-bounded but NOT memory-bounded"
-          	"${syft_cmd[@]}"
-          fi
-
-          jq -e '
-            .spdxVersion | startswith("SPDX-")
-          ' "$OUT" >/dev/null
-          jq -e '(.packages // []) | length > 0' "$OUT" >/dev/null
+        run: scripts/generate-sbom.sh
       - name: Synthesize SBOM from the package manifest
         id: sbom_fallback
         # Runs only when the scan did not produce one. On guppy that is most
@@ -907,7 +867,7 @@ jobs:
         if: >-
           inputs.sbom && github.event_name != 'pull_request'
           && (steps.sbom.outcome == 'success' || steps.sbom_fallback.outcome == 'success')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: sbom-${{ env.IMAGE_NAME }}-${{ inputs.default-tag }}-${{ matrix.safeplatform }}
           path: sbom-*.spdx.json
@@ -922,9 +882,9 @@ jobs:
           DEFAULT_TAG: ${{ env.DEFAULT_TAG }}
           SAFE_PLATFORM: ${{ matrix.safeplatform }}
         run: |
-          TEST_IMAGE_REF="${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-${{ matrix.safeplatform }}"
-          STABLE_IMAGE_REF="${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}"
-          echo "### 🧪 Testing Instructions for ${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}" >> $GITHUB_STEP_SUMMARY
+          TEST_IMAGE_REF="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
+          STABLE_IMAGE_REF="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
+          echo "### 🧪 Testing Instructions for ${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_STEP_SUMMARY
           echo "To test this image, run the following command:" >> $GITHUB_STEP_SUMMARY
           echo " \`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo " sudo bootc switch --enforce-container-sigpolicy ${TEST_IMAGE_REF}" >> $GITHUB_STEP_SUMMARY
@@ -937,53 +897,6 @@ jobs:
           echo " \`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo " sudo bootc switch --enforce-container-sigpolicy ${STABLE_IMAGE_REF}-testing" >> $GITHUB_STEP_SUMMARY
           echo " \`\`\`" >> $GITHUB_STEP_SUMMARY
-
-      - name: Generate PR Diff
-        if: github.event_name == 'pull_request'
-        env:
-          IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
-          DEFAULT_TAG: ${{ env.DEFAULT_TAG }}
-          SAFE_PLATFORM: ${{ matrix.safeplatform }}
-        run: |
-          # Only run diff for one platform to avoid spamming comments (e.g., amd64)
-          if [[ "${SAFE_PLATFORM}" != *"amd64"* ]]; then
-            echo "Skipping diff for non-amd64 platform"
-            exit 0
-          fi
-
-          # Pull the stable base flavor image (base for comparison)
-          # We assume the default tag exists. If not, we might fail or skip.
-          # We'll try to pull it, if it fails, we skip diff.
-          BASE_IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
-          TARGET_IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
-
-          echo "Pulling base image $BASE_IMAGE..."
-          if ! sudo podman pull "$BASE_IMAGE"; then
-            echo "Failed to pull $BASE_IMAGE. Skipping diff."
-            exit 0
-          fi
-
-          echo "Running diff..."
-          # The diff only feeds an informational PR comment (the post step
-          # skips when the report is absent), while a failing container
-          # runtime here is runner-state flake, not image quality: the
-          # target image already booted and passed every gate above. Never
-          # fail a green image over the comment.
-          if ./scripts/diff-images.sh "$BASE_IMAGE" "$TARGET_IMAGE" "diff_report.md"; then
-            # Add a header to the report
-            sed -i '1s/^/## 🔍 Image Diff Report\n\n/' diff_report.md
-          else
-            echo "::warning::Image diff failed; skipping the PR diff comment."
-            rm -f diff_report.md
-          fi
-
-      - name: Post Diff Comment
-        if: github.event_name == 'pull_request' && hashFiles('diff_report.md') != ''
-        uses: thollander/actions-comment-pull-request@24bffb9b452ba05a4f3f77933840a6a841d1b32b # v3.0.1
-        with:
-          filePath: diff_report.md
-          comment_tag: diff-${{ env.IMAGE_NAME }}
 
       - name: Create Job Outputs
         if: ${{ inputs.publish }}
@@ -1025,7 +938,7 @@ jobs:
 
       - name: Upload Output Artifacts
         if: ${{ inputs.publish }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ env.IMAGE_NAME }}-${{ env.DEFAULT_TAG }}-${{ matrix.safeplatform }}-${{ github.run_id }}
           # Bumped from 1 day: attest-sbom.yml reads these artifacts from a
@@ -1048,11 +961,16 @@ jobs:
     # signing work with no special hardware needs, so a GitHub runner does it
     # fine. Restore the RunsOn label once AWS credits are back.
     runs-on: ubuntu-latest
-    if: always()
+    # A pull request that does not publish has nothing to assemble: every
+    # step below is gated on inputs.publish or a non-PR event, and each
+    # dependent (Sign, Gate, Desktop contract, Promote) is skipped on a PR.
+    # The job still cost a runner slot plus a wolfi container pull per cell
+    # (~0.6 job-min and a second queue wait, ~2,900 jobs/week on Tuna PR images).
+    if: always() && (inputs.publish || github.event_name != 'pull_request')
     needs:
       - build_push
     container:
-      image: cgr.dev/chainguard/wolfi-base@sha256:73f2cab0f11208427595d4bdd784046bc4116ef7cc52f0c1b48b6b7f820288d5  # :latest linux/amd64 as of 2026-06-13
+      image: cgr.dev/chainguard/wolfi-base@sha256:0efdcacdc6ab6d4f00507f1c0aa35e6bcbd50f838a45fe560e0e3b12056e3181  # :latest linux/amd64 as of 2026-06-13
       # This job only performs registry/API operations (podman login and
       # manifest create/add/annotate/push). It does not run or build a
       # container or mount a host filesystem -- but podman itself needs
@@ -1128,7 +1046,7 @@ jobs:
             done
           }
           # Install necessary packages for building and pushing the image
-          apk_install jq git podman uutils bash conmon crun netavark fuse-overlayfs libstdc++ yq python3
+          apk_install jq git podman uutils bash conmon crun netavark fuse-overlayfs libstdc++ yq python3 skopeo
           # Point /bin/sh at bash WITHOUT `ln -sf`.
           #
           # This step installs uutils, which replaces coreutils in PATH, so the
@@ -1155,7 +1073,7 @@ jobs:
           echo '{"default":[{"type":"insecureAcceptAnything"}]}' | jq . > /etc/containers/policy.json
 
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -1172,7 +1090,7 @@ jobs:
         run: python3 scripts/publish-credential.py >> "$GITHUB_OUTPUT"
 
       - name: Prepare build configuration
-        uses: ./.github/actions/prepare-config
+        uses: $/.github/actions/prepare-config
 
       - name: Report upstream job status
         env:
@@ -1235,7 +1153,7 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
       - name: Image Metadata
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        uses: docker/metadata-action@v6.2.0
         id: metadata
         env:
           README_URL: https://raw.githubusercontent.com/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}/${{ github.sha }}/README.md
@@ -1264,7 +1182,7 @@ jobs:
 
       - name: Fetch Build Outputs
         if: ${{ inputs.publish }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: ${{ env.IMAGE_NAME }}-${{ env.DEFAULT_TAG }}-*
           merge-multiple: true
@@ -1420,8 +1338,8 @@ jobs:
           REGISTRY: ghcr.io
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ env.GITHUB_TOKEN }}" | podman login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
-          echo "${{ env.GITHUB_TOKEN }}" | podman login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
+          echo "${GITHUB_TOKEN}" | podman login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
+          echo "${GITHUB_TOKEN}" | podman login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
 
       - name: Login to non-owner publish registry
         if: ${{ steps.publish_credential.outputs.mode == 'registry-secret' }}
@@ -1457,7 +1375,40 @@ jobs:
               "$MANIFEST" "$IMAGE_REGISTRY/$IMAGE_NAME:${tag}-candidate"
           done <<< "$TAGS"
 
-          DIGEST=$(cat /tmp/digestfile)
+          # Output the digest GHCR serves for the -candidate tag pushed above:
+          # that is the index the gates test and Promote copies. Read the
+          # pushed tag, never :<tag>-testing -- only Promote writes the testing
+          # ring, so before Promote it still names the PREVIOUS promotion.
+          # Build Marlin run 44720498099 (tuna, 2026-11-20) read -testing back
+          # as sha256:f99f966b..., yesterday's index, and Sign re-signed it
+          # while the candidate it had just pushed, sha256:cc3ed762..., was
+          # left unsigned (tunaOS#4831). The digest the bare tag ends up with
+          # differs again (skopeo copy --all adds annotations); Promote signs
+          # that one itself.
+          #
+          # Hash the raw index (--raw + manifest-digest), not `inspect
+          # --format '{{.Digest}}'`: without --raw skopeo first picks the
+          # instance for the runner's platform, and an index with no
+          # linux/amd64 entry has none, so every arm64-only flavor failed here
+          # ("no image found in image index for architecture amd64";
+          # bonito:gnome-x13s, Build Bonito run 44786342148).
+          DIGEST=""
+          served_index="$(mktemp)"
+          for attempt in 1 2 3; do
+            skopeo inspect --raw \
+              "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate" > "$served_index" 2>/dev/null \
+              && DIGEST="$(skopeo manifest-digest "$served_index")" \
+              && [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] && break
+            DIGEST=""
+            [ "$attempt" -lt 3 ] && sleep $((attempt * 5))
+          done
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::could not resolve the pushed ${DEFAULT_TAG}-candidate digest from ${IMAGE_REGISTRY}; refusing to output the local digestfile digest, which Sign would sign instead of the published bytes."
+            exit 1
+          }
+          if [ "$(cat /tmp/digestfile)" != "$DIGEST" ]; then
+            echo "::warning::served ${DEFAULT_TAG}-candidate digest $DIGEST differs from local digestfile digest $(cat /tmp/digestfile); signing the served bytes."
+          fi
           echo "DIGEST=$DIGEST" >> $GITHUB_OUTPUT
           echo "IMAGE=$IMAGE_REGISTRY/$IMAGE_NAME" >> $GITHUB_OUTPUT
 
@@ -1497,7 +1448,7 @@ jobs:
       COSIGN_YES: "true"
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -1513,9 +1464,9 @@ jobs:
         run: python3 scripts/publish-credential.py >> "$GITHUB_OUTPUT"
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
 
       - name: Login to GitHub Container Registry
         env:
@@ -1533,7 +1484,7 @@ jobs:
         run: scripts/publish-registry-login.sh cosign "$PUBLISH_SCOPE"
 
       - name: Fetch platform digests
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: ${{ env.IMAGE_NAME }}-${{ env.DEFAULT_TAG }}-*
           merge-multiple: true
@@ -1685,7 +1636,7 @@ jobs:
       DEFAULT_TAG: ${{ inputs.default-tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -1700,7 +1651,7 @@ jobs:
           df -h /
 
       - name: Maximize build space
-        uses: ublue-os/container-storage-action@dc1f4c8f17b672069e921f001132f7cf98a423a6 # main as of 2026-02-11
+        uses: ublue-os/container-storage-action@main
 
       - name: Enable KVM
         run: |
@@ -1757,7 +1708,7 @@ jobs:
       # not scheduled today (see the job's `if:`).
       - name: Set up Go for corral
         if: ${{ !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4')) }}
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -1769,6 +1720,7 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/corral-bin/corral" /usr/local/bin/corral
 
       - name: Boot and verify
+        id: boot
         if: ${{ !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4')) }}
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
@@ -1805,6 +1757,7 @@ jobs:
           just qcow2 "${TEST_IMAGE}"
 
       - name: Boot and verify (virgl)
+        id: boot_virgl
         if: ${{ startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4') }}
         env:
           # Do not let a GPU-routed gate silently fall back to plain virtio.
@@ -1816,6 +1769,37 @@ jobs:
           sudo ./scripts/iso-e2e.sh "$QCOW2" --disk \
             --output verify-out \
             --timeout 900
+
+      # The digest this Gate tested, for docs/MATRIX-STATUS.md (tunaOS#3381).
+      # Corral and `just qcow2` pull the -candidate tag themselves and leave no
+      # store to read back, so the record is this run's index (Manifest job)
+      # resolved to amd64, the platform the gate boots -- and only if
+      # -candidate still names that index once the boot is over. A tag another
+      # run moved records nothing, and the result reads digest-unknown.
+      - name: Resolve tested platform digest
+        id: tested
+        if: ${{ !cancelled() && (steps.boot.outcome == 'success' || steps.boot.outcome == 'failure' || steps.boot_virgl.outcome == 'success' || steps.boot_virgl.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
+          INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "${IMAGE_REGISTRY}" == ghcr.io/* ]]; then
+            echo "${GITHUB_TOKEN}" | skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          fi
+          spec="$(scripts/registry-platform-digests.sh "${TEST_IMAGE}" "${INDEX_DIGEST}" amd64)"
+          echo "spec=${spec}" >> "$GITHUB_OUTPUT"
+
+      # The step NAME is the record gen-matrix-status.py reads from the jobs
+      # API. It runs after a failed boot too: a failure on this digest is
+      # evidence about this digest.
+      - name: "tested-digest: ${{ steps.tested.outputs.spec }}"
+        if: ${{ !cancelled() && steps.tested.outputs.spec != '' }}
+        env:
+          SPEC: ${{ steps.tested.outputs.spec }}
+        run: echo "Gate tested ${SPEC}"
 
       # The boot step runs under sudo, so everything it drops in verify-out is
       # root-owned. Hand it back to the runner user BEFORE any later step
@@ -1853,6 +1837,37 @@ jobs:
             echo "::warning::verify-out/serial.log is missing or unreadable; tier-1 functional checks skipped"
           fi
 
+      # The runtime branding verdict corral-boot-gate.sh read off the console
+      # (verify-out/branding-verdict.txt). As with tested-digest above, the
+      # step NAME is the record: gen-matrix-status.py scores branding per cell
+      # from `branding: status=<ok|fail|absent> failed=<ids|->` in the jobs
+      # API. The virgl path (iso-e2e.sh --disk) writes no verdict and records
+      # absent, which the matrix renders as not tested.
+      - name: Read branding verdict
+        id: branding
+        if: ${{ !cancelled() && (steps.boot.outcome == 'success' || steps.boot.outcome == 'failure' || steps.boot_virgl.outcome == 'success' || steps.boot_virgl.outcome == 'failure') }}
+        shell: bash
+        run: |
+          verdict="$(head -n1 verify-out/branding-verdict.txt 2>/dev/null || true)"
+          if [[ ! "$verdict" =~ ^status=(ok|fail|absent)\ failed=[A-Za-z0-9.,_-]+$ ]]; then
+            verdict="status=absent failed=-"
+          fi
+          echo "verdict=${verdict}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Runtime branding — ${verdict}"
+            if [[ -f verify-out/branding-report.json ]]; then
+              echo '```json'
+              cat verify-out/branding-report.json
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "branding: ${{ steps.branding.outputs.verdict }}"
+        if: ${{ !cancelled() && steps.branding.outputs.verdict != '' }}
+        env:
+          VERDICT: ${{ steps.branding.outputs.verdict }}
+        run: echo "Gate branding ${VERDICT}"
+
       - name: Run tier-1 functional checks (advisory)
         if: always() && steps.evidence.outputs.serial == 'true'
         continue-on-error: true
@@ -1861,14 +1876,9 @@ jobs:
           IMAGE_VARIANT: ${{ inputs.image-variant }}
           FLAVOR: ${{ inputs.flavor }}
         run: |
-          # Strip overlay suffixes from flavor (e.g. gnome-nvidia -> gnome)
-          DESKTOP="${FLAVOR}"
-          for _suffix in -nvidia-hwe -nvidia -hwe -cachyos -asahi -zfs; do
-            if [[ "$DESKTOP" == *"$_suffix" ]]; then
-              DESKTOP="${DESKTOP%"$_suffix"}"
-              break
-            fi
-          done
+          # Flavor -> desktop from [flavor_metadata], shared with scripts/boot-gate.sh.
+          source scripts/lib/flavor-desktop.sh
+          DESKTOP="$(tunaos_desktop_flavor "$FLAVOR")"
           echo "### 🧪 Tier-1 Functional Checks (advisory) — ${IMAGE_VARIANT}:${FLAVOR} (${DESKTOP})" >> "$GITHUB_STEP_SUMMARY"
           if grep -q "TUNAOS_DESKTOP_CONTRACT_OK" verify-out/serial.log 2>/dev/null; then
             echo "Desktop experience contract: PASS" >> "$GITHUB_STEP_SUMMARY"
@@ -1897,13 +1907,15 @@ jobs:
 
       - name: Upload boot evidence
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: boot-gate-${{ inputs.image-name }}-${{ inputs.default-tag }}
           path: |
             verify-out/serial.log
             verify-out/boot-diagnostics.txt
             verify-out/runner-capability.txt
+            verify-out/branding-report.json
+            verify-out/branding-verdict.txt
             verify-out/*.png
             verify-out/timelapse.webm
             verify-out/corral/result.json
@@ -1927,7 +1939,7 @@ jobs:
     if: >-
       inputs.publish && github.event_name != 'pull_request' &&
       endsWith(inputs.flavor, '-asahi')
-    uses: ./.github/workflows/verify-asahi-one.yml
+    uses: $/.github/workflows/verify-asahi-one.yml
     with:
       image: ${{ vars.IMAGE_REGISTRY || inputs.image-registry || format('ghcr.io/{0}', github.repository_owner) }}/${{ inputs.image-name }}:${{ inputs.default-tag }}-candidate
     # No `secrets:` block: verify-asahi-one.yml's workflow_call declares no
@@ -1974,7 +1986,7 @@ jobs:
       DEFAULT_TAG: ${{ inputs.default-tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -1993,28 +2005,76 @@ jobs:
           echo "${GITHUB_TOKEN}" | podman login -u "$GHCR_ACTOR" --password-stdin "${REGISTRY}"
           echo "${GITHUB_TOKEN}" | sudo podman login -u "$GHCR_ACTOR" --password-stdin "${REGISTRY}"
 
+      # Pulled by the index the Manifest job pushed, then tagged as
+      # -candidate locally, so every check below reads the exact image
+      # Promote publishes even if another run moves the -candidate tag
+      # meanwhile. The tested-digest step records that image for
+      # docs/MATRIX-STATUS.md, which scores desktop, no_silent_omissions and
+      # parity from this job when the daily sweeps last read an older
+      # promotion of the cell (a nightly rebuild usually lands after them).
       - name: Pull Candidate Image
+        id: pull
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
+          INDEX_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}
+          INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
         run: |
           set -euo pipefail
-          sudo podman pull "${TEST_IMAGE}"
+          if [[ "${INDEX_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            sudo podman pull "${INDEX_REF}@${INDEX_DIGEST}"
+            sudo podman tag "${INDEX_REF}@${INDEX_DIGEST}" "${TEST_IMAGE}"
+            echo "ref=${INDEX_REF}@${INDEX_DIGEST}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Manifest job gave no index digest; checking the -candidate tag, and recording no tested digest"
+            sudo podman pull "${TEST_IMAGE}"
+          fi
+
+      # Root's skopeo, as in Promote. The login step's `sudo podman login`
+      # leaves /run/user/1001/containers/auth.json unreadable by the runner
+      # user, and a user-level `skopeo login` then fails with "permission
+      # denied". This step hid that failure on every build until
+      # tunaOS#5642 (run 48073096053, job 147546403367): the tested-digest
+      # step was skipped, and the matrix never scored a cell from this job.
+      - name: Resolve tested platform digest
+        id: tested
+        if: ${{ steps.pull.outputs.ref != '' }}
+        continue-on-error: true
+        env:
+          REF: ${{ steps.pull.outputs.ref }}
+          INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SKOPEO: sudo skopeo
+        run: |
+          set -euo pipefail
+          if [[ "${IMAGE_REGISTRY}" == ghcr.io/* ]]; then
+            echo "${GITHUB_TOKEN}" | sudo skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          fi
+          if ! spec="$(scripts/registry-platform-digests.sh "${REF}" "${INDEX_DIGEST}" amd64)"; then
+            echo "::warning::no tested digest for ${REF}; docs/MATRIX-STATUS.md cannot score this cell from this job"
+            exit 1
+          fi
+          echo "spec=${spec}" >> "$GITHUB_OUTPUT"
+
+      # The step NAME is the record gen-matrix-status.py reads from the jobs
+      # API, as in the Gate. It runs before the checks, so a failing check
+      # still binds to this image.
+      - name: "tested-digest: ${{ steps.tested.outputs.spec }}"
+        if: ${{ steps.tested.outputs.spec != '' }}
+        env:
+          SPEC: ${{ steps.tested.outputs.spec }}
+        run: echo "Desktop contract tests ${SPEC}"
 
       - name: Verify desktop experience
+        id: desktop
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           FLAVOR: ${{ inputs.flavor }}
           IMAGE_VARIANT: ${{ inputs.image-variant }}
         run: |
           set -euo pipefail
-          # Strip overlay suffixes from flavor (e.g. gnome-nvidia -> gnome)
-          DESKTOP="${FLAVOR}"
-          for _suffix in -nvidia-hwe -nvidia -hwe -cachyos -asahi -zfs; do
-            if [[ "$DESKTOP" == *"$_suffix" ]]; then
-              DESKTOP="${DESKTOP%"$_suffix"}"
-              break
-            fi
-          done
+          # Flavor -> desktop from [flavor_metadata], shared with scripts/boot-gate.sh.
+          source scripts/lib/flavor-desktop.sh
+          DESKTOP="$(tunaos_desktop_flavor "$FLAVOR")"
 
           is_hb=false
           [[ "${IMAGE_VARIANT}" == hummingbird* ]] && is_hb=true
@@ -2044,7 +2104,7 @@ jobs:
           is_eln=false
           [[ "${IMAGE_VARIANT}" == wahoo* ]] && is_eln=true
           is_ubuntu=false
-          [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
+          [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == stingray* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
 
           sudo podman run --rm \
             -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
@@ -2053,7 +2113,11 @@ jobs:
             -e IS_UBUNTU="$is_ubuntu" \
             --entrypoint /bin/bash "${TEST_IMAGE}" /vde.sh "${DESKTOP}"
 
+      # Runs after a failed desktop check too: the two are separate green
+      # criteria (desktop, no_silent_omissions) and each needs its own verdict.
       - name: Verify package wishlist
+        id: omissions
+        if: ${{ !cancelled() && steps.pull.outcome == 'success' }}
         env:
           TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           IMAGE_VARIANT: ${{ inputs.image-variant }}
@@ -2069,16 +2133,129 @@ jobs:
             -e IS_HUMMINGBIRD="$is_hb" \
             --entrypoint /bin/bash "${TEST_IMAGE}" /vpw.sh
 
+      # Green criterion 7 (parity) for this image, the same measure
+      # package-parity.yml's daily --audit takes from the bare tags: the
+      # desktop's packages over its variant's published base. Recorded, not
+      # enforced: a parity verdict never blocks Promote.
+      - name: Install oras
+        id: oras
+        if: ${{ !cancelled() && steps.pull.outcome == 'success' && contains(fromJSON('["gnome","kde","cosmic","niri","xfce"]'), inputs.flavor) }}
+        continue-on-error: true
+        run: command -v oras >/dev/null 2>&1 || .github/scripts/install-oras.sh 1.3.0 amd64
+
+      - name: Measure package parity
+        id: parity
+        if: ${{ !cancelled() && steps.oras.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
+          IMAGE_VARIANT: ${{ inputs.image-variant }}
+          FLAVOR: ${{ inputs.flavor }}
+          PODMAN: sudo podman
+        run: |
+          set -euo pipefail
+          read -r verdict delta < <(scripts/package-parity.sh --image "${IMAGE_VARIANT}" "${FLAVOR}" "${TEST_IMAGE}")
+          [[ "${verdict}" =~ ^(ok|broken|suspect)$ && "${delta}" =~ ^-?[0-9]+$ ]]
+          echo "record=${verdict} delta=${delta}" >> "$GITHUB_OUTPUT"
+
+      # Step NAME is the record, like tested-digest above.
+      - name: "parity: ${{ steps.parity.outputs.record }}"
+        if: ${{ !cancelled() && steps.parity.outputs.record != '' }}
+        env:
+          RECORD: ${{ steps.parity.outputs.record }}
+        run: echo "Package parity ${RECORD}"
+
+  # ── Hardware overlay gate ───────────────────────────────────────────────────
+  # A hardware-profile flavor (bonito:gnome-x13s) targets a board CI does not
+  # have and is often arm64-only, so the x86 Gate and Desktop contract above
+  # skip it and Promote reads both skips as passes: before this gate, only
+  # Sign stood between its build and its bare tag. This gate checks what can
+  # be checked without the board, against the pushed -candidate bytes:
+  #   scripts/verify-hardware-overlay.sh       labels name a real parent, the
+  #       build inventory has no MISSING line, kargs.d, the device tree and
+  #       its kernel-install hook, initramfs drivers, and a package set that
+  #       is the parent's plus the profile's;
+  #   scripts/hardware-overlay-install-smoke.sh   `bootc install to-disk` on a
+  #       loop device, the BLS entry's kargs and devicetree line, then a QEMU
+  #       `virt` boot of that install (without the board's DTB) to a serial
+  #       login prompt.
+  # Passing says nothing about the board itself (docs/X13S-SUPPORT.md).
+  verify_hardware:
+    name: Hardware overlay gate
+    needs: manifest
+    if: >-
+      inputs.publish && github.event_name != 'pull_request' &&
+      inputs.hardware-profile != ''
+    runs-on: ${{ contains(inputs.platforms, 'arm64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_NAME: ${{ inputs.image-name }}
+      IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || inputs.image-registry || format('ghcr.io/{0}', github.repository_owner) }}
+      DEFAULT_TAG: ${{ inputs.default-tag }}
+      HARDWARE_PROFILE: ${{ inputs.hardware-profile }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Install podman, skopeo and QEMU
+        env:
+          RUNNER_ARCH: ${{ runner.arch }}
+        run: |
+          sudo apt-get update -y
+          if [[ "$RUNNER_ARCH" == "ARM64" ]]; then
+            qemu=(qemu-system-arm qemu-efi-aarch64)
+          else
+            qemu=(qemu-system-x86 ovmf)
+          fi
+          sudo apt-get install -y podman skopeo jq "${qemu[@]}"
+
+      - name: Login to GitHub Container Registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: echo "${GITHUB_TOKEN}" | sudo podman login -u "$GHCR_ACTOR" --password-stdin ghcr.io
+
+      - name: Verify the image against its hardware profile
+        run: |
+          sudo --preserve-env=HARDWARE_PROFILE bash scripts/verify-hardware-overlay.sh \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate" "${HARDWARE_PROFILE}"
+
+      - name: Install to a loop disk and boot it on a generic QEMU machine
+        run: |
+          sudo bash scripts/hardware-overlay-install-smoke.sh \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate" "${HARDWARE_PROFILE}" \
+            "${RUNNER_TEMP}/hardware-smoke"
+
+      - name: Upload the serial log
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hardware-gate-${{ inputs.image-name }}-${{ inputs.default-tag }}
+          path: ${{ runner.temp }}/hardware-smoke/serial.log
+          if-no-files-found: ignore
+
   tag-image:
     name: Promote
-    needs: [manifest, sign, verify_desktop, verify_boot, verify_asahi]
+    needs: [manifest, sign, verify_desktop, verify_boot, verify_asahi, verify_hardware]
     if: >-
-      !cancelled() && github.event_name != 'pull_request' &&
+      !cancelled() && inputs.promote && github.event_name != 'pull_request' &&
       needs.manifest.result == 'success' &&
       needs.sign.result == 'success' &&
       (needs.verify_desktop.result == 'success' || needs.verify_desktop.result == 'skipped') &&
       (needs.verify_boot.result == 'success' || needs.verify_boot.result == 'skipped') &&
-      (needs.verify_asahi.result == 'success' || needs.verify_asahi.result == 'skipped')
+      (needs.verify_asahi.result == 'success' || needs.verify_asahi.result == 'skipped') &&
+      (needs.verify_hardware.result == 'success' || needs.verify_hardware.result == 'skipped')
     # Temporarily off RunsOn: the tuna-os AWS account is capped to Free Tier,
     # so CreateFleet rejects every 8-vCPU type it tries and the job dies in
     # "Set up runner" before a single step executes. This is registry and
@@ -2091,6 +2268,11 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    outputs:
+      # Read by the `live_overlay` job below: whether this run wrote the bare
+      # tag, and the digest of the index it wrote there.
+      promoted: ${{ steps.tag.outputs.promoted }}
+      index_digest: ${{ steps.tag.outputs.index_digest }}
     env:
       IMAGE_NAME: ${{ inputs.image-name }}
       IMAGE_DESC: ${{ inputs.image-desc }}
@@ -2098,10 +2280,16 @@ jobs:
       DEFAULT_TAG: ${{ inputs.default-tag }}
       MAJOR_VERSION: ${{ inputs.major-version }}
       PLATFORMS: ${{ inputs.platforms }}
+      # cosign v3 asks "Are you sure you would like to continue? [y/N]" before
+      # it uploads to the transparency log, and a runner's stdin answers no.
+      # Build Marlin run 44720498099 (tuna, 2026-11-20): every tag was already
+      # copied, then "Sign the promoted index" died on "signing digest: user
+      # declined the prompt", and marlin:tuna stayed unsigned (tunaOS#4831).
+      COSIGN_YES: "true"
     steps:
       # This job had no checkout: the resolver and login helper live in the repo.
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -2126,10 +2314,10 @@ jobs:
           REGISTRY: ghcr.io
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ env.GITHUB_TOKEN }}" | podman login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
-          echo "${{ env.GITHUB_TOKEN }}" | sudo podman login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
+          echo "${GITHUB_TOKEN}" | podman login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
+          echo "${GITHUB_TOKEN}" | sudo podman login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
           # Also login with skopeo
-          echo "${{ env.GITHUB_TOKEN }}" | sudo skopeo login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
+          echo "${GITHUB_TOKEN}" | sudo skopeo login -u "${GITHUB_ACTOR}" --password-stdin "${REGISTRY}"
 
       - name: Login to non-owner publish registry
         if: ${{ steps.publish_credential.outputs.mode == 'registry-secret' }}
@@ -2184,10 +2372,29 @@ jobs:
           # bare path left. skopeo copy to the same destination is idempotent,
           # so a retry after a partial upload is safe: blobs that landed are
           # skipped by digest and only the failed one is re-sent.
+          # Every copy records the index digest it wrote in ${PUBLISHED_DIR}:
+          # copy --all rewrites the index (see "Sign the promoted index"), so
+          # the signing step signs each recorded <repo>@<digest>, never the
+          # -candidate digest. A fresh directory, not a mktemp file: Ubuntu
+          # 24.04 sets fs.protected_regular=2, so root (sudo skopeo) may not
+          # open a runner-owned file in sticky /tmp, fails "Failed to write
+          # digest ... permission denied" after the tag is already written,
+          # and copy_retry fails Promote.
+          PUBLISHED_DIR="$(mktemp -d)"
+          COPIES=0
+          COPIED_DIGEST=""
           copy_retry() {
-            local dest="$1" i
+            local dest="$1" i digestfile
+            COPIES=$((COPIES + 1))
+            digestfile="${PUBLISHED_DIR}/${COPIES}.digest"
             for i in $(seq "${MAX_RETRIES}"); do
-              if sudo skopeo copy --all "docker://${SOURCE_IMAGE}" "docker://${dest}"; then
+              if sudo skopeo copy --all --digestfile "${digestfile}" "docker://${SOURCE_IMAGE}" "docker://${dest}"; then
+                COPIED_DIGEST="$(sudo cat "${digestfile}")"
+                if [[ ! "${COPIED_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                  echo "::error::promotion copy to ${dest} recorded no index digest."
+                  return 1
+                fi
+                echo "${dest%:*}@${COPIED_DIGEST}" >> "${PUBLISHED_DIR}/refs"
                 return 0
               fi
               if [ "$i" -lt "${MAX_RETRIES}" ]; then
@@ -2233,7 +2440,10 @@ jobs:
             copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-testing"
             copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${DATE_TAG}"
             if [ "${BOOTSTRAP}" = "true" ]; then
+              # The digest it recorded is the index the live overlay must
+              # bind to; the tag itself can move again before anyone reads it.
               copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
+              echo "index_digest=${COPIED_DIGEST}" >> "$GITHUB_OUTPUT"
             fi
 
             # Tag each platform with flavor-arch and flavor-arch-date
@@ -2265,8 +2475,173 @@ jobs:
               done
             fi
 
+            # One line per distinct <repo>@<digest> any copy above wrote.
+            {
+              echo "published_refs<<PUBLISHED_REFS_EOF"
+              sort -u "${PUBLISHED_DIR}/refs"
+              echo "PUBLISHED_REFS_EOF"
+            } >> "$GITHUB_OUTPUT"
             echo "tag=${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_OUTPUT
+            echo "promoted=true" >> "$GITHUB_OUTPUT"
           else
             echo "Not all default platforms built - nothing promoted to :testing"
             echo "tag=${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_OUTPUT
           fi
+
+      # skopeo copy --all rewrites the index it promotes: it adds the
+      # io.github.containers.compression.zstd annotation to each manifest
+      # entry, so the bare tag's index digest is not the -candidate digest the
+      # Sign job signed. Measured 2026-11-20: bonito:gnome-candidate index
+      # sha256:0752fbf9..., bonito:gnome sha256:03cd014c..., the only diff the
+      # two annotations; `cosign verify ghcr.io/tuna-os/bonito:gnome-asahi`
+      # said "no signatures found" while each platform manifest verified.
+      # Anything that verifies a tag (bootsahi, wootc, users) therefore failed.
+      # Sign every index digest Promote wrote, in its own repository and in
+      # every alias, and verify each against the identity users pin.
+      - name: Install cosign for the promoted index
+        if: steps.tag.outputs.promoted == 'true'
+        uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Login cosign to non-owner publish registry
+        if: ${{ steps.publish_credential.outputs.mode == 'registry-secret' }}
+        env:
+          TUNAOS_PUBLISH_MODE: ${{ steps.publish_credential.outputs.mode }}
+          TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
+          TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
+          PUBLISH_SCOPE: ${{ steps.publish_credential.outputs.scope }}
+        run: scripts/publish-registry-login.sh cosign "$PUBLISH_SCOPE"
+
+      - name: Sign the promoted index
+        if: steps.tag.outputs.promoted == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+          PUBLISHED_REFS: ${{ steps.tag.outputs.published_refs }}
+          SIGN_DEADLINE_MINUTES: "40"
+          SIGN_BACKOFF_CAP_SECONDS: "120"
+        run: |
+          set -euo pipefail
+          mapfile -t refs < <(printf '%s\n' "$PUBLISHED_REFS" | sed '/^$/d')
+          [[ "${#refs[@]}" -gt 0 ]] || { echo "::error::Promote recorded no published index digest"; exit 1; }
+          for ref in "${refs[@]}"; do
+            [[ "$ref" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]] || { echo "::error::malformed published ref '$ref'"; exit 1; }
+          done
+          echo "$GITHUB_TOKEN" | cosign login ghcr.io -u "$GHCR_ACTOR" --password-stdin
+          source "${GITHUB_WORKSPACE}/.github/scripts/cosign-retry.sh"
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/reusable-build-image.yml@${GITHUB_REF}"
+          issuer="https://token.actions.githubusercontent.com"
+          for ref in "${refs[@]}"; do
+            cosign_retry cosign sign "$ref"
+            cosign_retry cosign verify "$ref" \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$issuer" >/dev/null
+          done
+          echo "Signed and verified ${#refs[@]} promoted index reference(s): ${refs[*]}" >> "$GITHUB_STEP_SUMMARY"
+
+      # The cell's current digest for docs/MATRIX-STATUS.md (tunaOS#3381):
+      # evidence from any other workflow counts toward green only if it
+      # tested these platform digests. Read from the bare tag just written,
+      # and only while it still names this run's index, so a concurrent
+      # promotion can never be recorded as ours. Skipped when the bare tags
+      # were left alone (not every platform built).
+      - name: Resolve promoted platform digests
+        id: promoted
+        if: needs.manifest.outputs.all_platforms_built == 'true'
+        continue-on-error: true
+        env:
+          PROMOTED_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}
+          INDEX_DIGEST: ${{ steps.tag.outputs.index_digest }}
+          SKOPEO: sudo skopeo
+        run: |
+          set -euo pipefail
+          spec="$(scripts/registry-platform-digests.sh "${PROMOTED_REF}" "${INDEX_DIGEST}")"
+          echo "spec=${spec}" >> "$GITHUB_OUTPUT"
+
+      # The step NAME is the record: gen-matrix-status.py reads it from the
+      # jobs API it already queries (format: "<arch>=sha256:<hex> ...").
+      - name: "promoted-digest: ${{ steps.promoted.outputs.spec }}"
+        if: steps.promoted.outputs.spec != ''
+        env:
+          SPEC: ${{ steps.promoted.outputs.spec }}
+        run: echo "Promoted platform digests ${SPEC}"
+
+  # Rebind this cell's live overlay to the base Promote just wrote. The
+  # overlay carries org.tunaos.live-overlay.base-digest, and tacklebox refuses
+  # one bound to any other base (fail-closed since #425), so every Promote that
+  # moves the bare tag leaves the published overlay unusable until it is
+  # rebuilt: skipjack:gnome was promoted within two hours of a hand publish of
+  # its overlay, and browser builds of it were refused from then on.
+  #
+  # A dispatched run, not a reusable call: a call would put live-overlay.yml's
+  # jobs inside this build, so an overlay failure would redden the image's run
+  # (a reusable-call job cannot be continue-on-error), and any permission
+  # live-overlay.yml ever declares would have to be granted by every build
+  # caller or the builds die in startup_failure. A GITHUB_TOKEN dispatch still
+  # starts a run: workflow_dispatch is exempt from GitHub's rule that
+  # GITHUB_TOKEN events do not trigger workflows. Which cells qualify, and on
+  # which event, repository and branch, is scripts/dispatch-live-overlay.sh.
+  #
+  # The same job rebuilds the cell's hardware overlays (gnome -> gnome-x13s):
+  # they are the promoted parent plus one [hardware.<id>] profile and are on
+  # no schedule (build-variant.yml), so this Promote is what keeps them
+  # current. A step here, not a job: a job would take a runner slot from the
+  # org's 20-job ceiling after every Promote of every cell, nearly all of
+  # which have no hardware overlay.
+  live_overlay:
+    name: Live and hardware overlays
+    needs: tag-image
+    if: >-
+      !cancelled() && needs.tag-image.result == 'success' &&
+      needs.tag-image.outputs.promoted == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Read live-overlay.yml's state and create its workflow_dispatch event.
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Also generates .github/build-config.yml, which the cell selector reads.
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Dispatch live-overlay.yml for this cell
+        # A dispatch failure must not redden the variant run:
+        # update-build-status.sh and rerun-infra-failures.yml read the run
+        # conclusion, and an image that built, passed its gates and promoted
+        # is not a failed build (#2282). The ::error:: annotation, with the
+        # `gh workflow enable` fix for a disabled live-overlay.yml, stays.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          PROMOTED: ${{ needs.tag-image.outputs.promoted }}
+          BASE_INDEX_DIGEST: ${{ needs.tag-image.outputs.index_digest }}
+          VARIANT: ${{ inputs.image-variant }}
+          FLAVOR: ${{ inputs.flavor }}
+          IMAGE_NAME: ${{ inputs.image-name }}
+          IMAGE_TAG: ${{ inputs.default-tag }}
+        run: bash scripts/dispatch-live-overlay.sh
+
+      - name: Dispatch this cell's hardware overlays
+        # Same reasoning as the live overlay above: the parent built, passed
+        # its gates and promoted; a failed dispatch is annotated, and leaves
+        # the overlay on the previous parent, but does not fail the parent.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          PROMOTED: ${{ needs.tag-image.outputs.promoted }}
+          VARIANT: ${{ inputs.image-variant }}
+          FLAVOR: ${{ inputs.flavor }}
+        run: bash scripts/dispatch-hardware-overlays.sh

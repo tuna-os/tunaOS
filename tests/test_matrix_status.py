@@ -436,7 +436,7 @@ class UndeclaredCellsAreNotCountedAgainstUs(unittest.TestCase):
             gms.VOLATILE_LINE,
         )
 
-    def test_the_real_build_config_declares_110_luks_cells(self):
+    def test_the_real_build_config_declares_114_luks_cells(self):
         """Tie the generator to the current configured LUKS denominator.
 
         The workflow schedules every enabled image flavor with an amd64 leg,
@@ -444,11 +444,12 @@ class UndeclaredCellsAreNotCountedAgainstUs(unittest.TestCase):
         ``luks_e2e: false`` are excluded.
         """
         matrix = gms.luks_matrix()
-        self.assertEqual(sum(len(v) for v in matrix.values()), 110)
+        self.assertEqual(sum(len(v) for v in matrix.values()), 114)
         self.assertNotIn("base", matrix.get("albacore", set()))
         self.assertIn("gnome-nvidia", matrix.get("albacore", set()))
         self.assertEqual(matrix.get("hummingbird"), {"gnome", "cosmic"})
         self.assertEqual(matrix.get("wahoo"), {"gnome", "cosmic", "kde"})
+        self.assertEqual(matrix.get("stingray"), {"gnome", "kde", "xfce", "cosmic"})
         self.assertNotIn("cosmic", matrix.get("flounder", set()))
         self.assertNotIn("cosmic", matrix.get("flounder-sid", set()))
         self.assertEqual(
@@ -456,6 +457,34 @@ class UndeclaredCellsAreNotCountedAgainstUs(unittest.TestCase):
             {"kde", "kde-nvidia", "xfce", "xfce-nvidia"},
         )
         self.assertIn("gnome", matrix.get("flounder-sid", set()))
+
+
+class StructureCheckCollectsNoLiveData(unittest.TestCase):
+    """The pull_request gate masks every live value, so it must not fetch any.
+
+    Collecting them took 20-35 minutes of runner time per pull request, most of
+    it retrying HTTP 502 from the Actions jobs API, to produce values that
+    `structural()` then threw away.
+    """
+
+    def test_structure_only_inputs_render_without_network(self):
+        def forbidden(*args, **kwargs):
+            raise AssertionError(f"live collection attempted: {args!r}")
+
+        with patch.object(gms.subprocess, "run", side_effect=forbidden), patch.object(
+            gms.urllib.request, "urlopen", side_effect=forbidden
+        ), patch.object(gms, "_gh_run", side_effect=forbidden), patch.object(
+            gms, "_gh_json", side_effect=forbidden
+        ):
+            block, provenance = gms.build_pair(gms.structure_only_inputs())
+        self.assertIn("## LUKS E2E", block)
+        self.assertIn("## Live overlay", block)
+
+    def test_no_results_mask_to_the_same_shape_as_passing_cells(self):
+        """UNTESTED (what an empty evidence set renders) equals PASS once masked."""
+        passing = BLOCK
+        untested = BLOCK.replace("✅", "⬜").replace("❌", "⬜")
+        self.assertEqual(normalized(passing), normalized(untested))
 
 
 if __name__ == "__main__":

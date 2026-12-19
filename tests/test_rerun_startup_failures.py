@@ -155,7 +155,7 @@ def test_the_cap_defers_rather_than_drops(capsys, monkeypatch) -> None:
     monkeypatch.setattr(sweeper, "_gh", _all_lost_transport(posts))
     sweeper.main(["--repo", "tuna-os/tunaOS"])
     out = capsys.readouterr().out
-    assert "deferred 11" in out
+    assert f"deferred {len(sweeper.WORKFLOWS) - sweeper.DEFAULT_MAX_DISPATCH}" in out
     assert "deferred to the next sweep:" in out
     for name in sweeper.WORKFLOWS:
         assert name in out, f"{name} vanished from the report"
@@ -270,15 +270,13 @@ def test_every_variant_nightly_is_swept() -> None:
     """A variant with a cron but no sweeper entry is a silent hole."""
     scheduled = set()
     for path in (ROOT / ".github" / "workflows").glob("build-*.yml"):
-        if path.stem[len("build-"):] in {"variant", "flavor", "toolchain"}:
-            continue
+        if path.stem[len("build-"):] in {"variant", "flavor", "toolchain", "archlinuxarm-base"}:
+            continue  # reusable plumbing and the weekly Arch base rebuild: not a variant build
         doc = yaml.safe_load(path.read_text())
         triggers = doc.get("on", doc.get(True)) or {}
-        if not isinstance(triggers, dict) or not triggers.get("schedule"):
-            continue
-        crons = [s["cron"].strip() for s in triggers["schedule"]]
-        # Daily nightlies only; the weekly Arch base rebuild is out of scope.
-        if any(c.endswith("* * *") for c in crons):
+        if isinstance(triggers, dict) and triggers.get("schedule"):
+            # Daily and weekly variant crons alike: a weekly build that fails
+            # at startup would otherwise sit red for a week.
             scheduled.add(path.name)
     assert scheduled == set(sweeper.WORKFLOWS)
 

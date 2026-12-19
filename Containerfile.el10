@@ -18,9 +18,10 @@ ARG BREW_IMAGE_REF="ghcr.io/ublue-os/brew:unpinned-must-override"
 # projectbluefin/utah-packages: Bluefin's GNOME 51 for Hummingbird as a dnf
 # repository inside an OCI image (/repository, createrepo_c output; the image
 # is cosign-signed and pinned by digest in image-versions.yaml). Only the
-# gnome stage of a hummingbird build reads it -- bind-mounted, never copied,
-# so no image carries 500 MB of RPMs -- through the file:// repo declared in
-# manifests/desktops/gnome.yaml's hummingbird section
+# gnome, cosmic-hummingbird and tuna-hummingbird stages read it --
+# bind-mounted, never copied, so no image carries its RPMs -- through the
+# file:// repos declared in the hummingbird sections of
+# manifests/desktops/gnome.yaml, cosmic.yaml and tuna.yaml
 # (tuna-os/tunaos-packages#629).
 ARG UTAH_PACKAGES_IMAGE_REF="ghcr.io/projectbluefin/utah-packages:unpinned-must-override"
 # tuna-os/tunaos-packages: this project's own GNOME 50 for EL10, from the
@@ -73,6 +74,7 @@ ARG IMAGE_NAME
 ARG IMAGE_VENDOR
 ARG IMAGE_NAME_VARIANT
 ARG IMAGE_REGISTRY="ghcr.io"
+ARG TUNAOS_PUBLISHED_IMAGE_REF
 
 # RHSM credentials are NOT declared as ARG here — they're passed via
 # `--secret id=rhsm` from the Justfile and consumed in the
@@ -85,6 +87,7 @@ ENV IMAGE_NAME=${IMAGE_NAME}
 ENV IMAGE_VENDOR=${IMAGE_VENDOR}
 ENV IMAGE_NAME_VARIANT=${IMAGE_NAME_VARIANT}
 ENV IMAGE_REGISTRY=${IMAGE_REGISTRY}
+ENV TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF}
 ENV ENABLE_HWE=${ENABLE_HWE}
 ENV ENABLE_NVIDIA=${ENABLE_NVIDIA}
 ENV ENABLE_SSHD=${ENABLE_SSHD}
@@ -160,14 +163,8 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=bind,from=context,source=/,target=/run/context \
    /run/context/build_scripts/90-image-info.sh
 
-RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
-  --mount=type=tmpfs,dst=/boot \
-  --mount=type=bind,from=context,source=/,target=/run/context \
-   /run/context/build_scripts/91-arch-customizations.sh
-
-# Per-variant overrides, after the per-arch ones so a variant can override an
-# arch default. This is what delivers system_files_overrides/<variant>/ into
-# the image -- notably hummingbird's 50-hummingbird.toml, without which
+# Per-variant overrides. This is what delivers system_files_overrides/<variant>/
+# into the image -- notably hummingbird's 50-hummingbird.toml, without which
 # `bootc install to-disk` aborts installing GRUB onto xfs.
 RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \
@@ -234,6 +231,23 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   /run/context/build_scripts/90-image-info.sh
 RUN rm -rf /opt && ln -s /var/opt /opt
 
+# COSMIC on Hummingbird (tunaOS#2513). The same install as the cosmic stage,
+# plus the utah-packages mount: cosmic's hummingbird section reads it as a gap
+# filler for what tunaos-hummingbird lacks (libvorbis, udisks2's mdadm and
+# libreport-filesystem, fprintd). A separate stage, so that the other cosmic
+# builds do not pull the utah-packages image.
+FROM base-no-de AS cosmic-hummingbird
+RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
+  --mount=type=tmpfs,dst=/boot \
+  --mount=type=bind,from=context,source=/,target=/run/context \
+  --mount=type=bind,from=utah-packages,source=/repository,target=/run/utah-packages \
+  /run/context/build_scripts/desktop/install-desktop.sh cosmic
+RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
+  --mount=type=tmpfs,dst=/boot \
+  --mount=type=bind,from=context,source=/,target=/run/context \
+  /run/context/build_scripts/90-image-info.sh
+RUN rm -rf /opt && ln -s /var/opt /opt
+
 FROM base-no-de AS kde
 # projectbluefin/common publishes shared and Bluefin payloads; it does not
 # contain a /system_files/aurora tree on either architecture. The Aurora
@@ -280,13 +294,31 @@ RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
 RUN rm -rf /opt && ln -s /var/opt /opt
 
 # Tuna Desktop on the RPM bases (tuna-os/tuna-desktop ADR 0008, epic #577):
-# EL10 (yellowfin, albacore, skipjack), Fedora 44 (bonito) and ELN (wahoo).
-# The package and the pieces their bases lack come from the TunaOS factory's
-# signed repositories, declared per target in manifests/desktops/tuna.yaml.
+# EL10 (yellowfin, albacore, skipjack), Fedora 44 (bonito), Rawhide
+# (bonito-rawhide) and ELN (wahoo). The package and the pieces their bases
+# lack come from the TunaOS factory's signed repositories, declared per
+# target in manifests/desktops/tuna.yaml. Hummingbird builds the
+# tuna-hummingbird stage below instead (scripts/build-image-inner.sh).
 FROM base-no-de AS tuna
 RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \
   --mount=type=bind,from=context,source=/,target=/run/context \
+  /run/context/build_scripts/desktop/install-desktop.sh tuna
+RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
+  --mount=type=tmpfs,dst=/boot \
+  --mount=type=bind,from=context,source=/,target=/run/context \
+  /run/context/build_scripts/90-image-info.sh
+RUN rm -rf /opt && ln -s /var/opt /opt
+
+# Tuna Desktop on Hummingbird (tunaOS#3200). The same install as the tuna
+# stage, plus the utah-packages mount that the manifest's hummingbird section
+# reads for the GNOME session pieces. A separate stage, so that the other tuna
+# builds do not pull the utah-packages image.
+FROM base-no-de AS tuna-hummingbird
+RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
+  --mount=type=tmpfs,dst=/boot \
+  --mount=type=bind,from=context,source=/,target=/run/context \
+  --mount=type=bind,from=utah-packages,source=/repository,target=/run/utah-packages \
   /run/context/build_scripts/desktop/install-desktop.sh tuna
 RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \

@@ -1,6 +1,6 @@
 [Unit]
 Description=Rebuild local Redfin images and apply them (bootc image factory)
-Documentation=https://github.com/tuna-os/tunaOS/blob/main/docs/rhel-setup.md
+Documentation=@TUNAOS_HOME_URL@/blob/main/docs/rhel-setup.md
 After=network-online.target
 Wants=network-online.target
 

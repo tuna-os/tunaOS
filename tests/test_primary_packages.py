@@ -29,9 +29,13 @@ def test_complete_ordered_profile_parity(name):
 
 
 def test_live_primary_source_owns_all_profiles():
-    assert len(r.legacy_profiles(live()))==16
+    assert len(r.legacy_profiles(live()))==18
     d=live()
     d['desktops']['gnome-debian']['packages']['apt']['required'].append('fixture-native-tool')
+    # apk selects the -wolfi profile when one exists, as pacman selects -arch.
+    assert r.resolve(d,'cosmic',manager='apk',os_id='wolfi')['profile']=='cosmic-wolfi'
+    assert r.resolve(d,'cosmic',manager='apk',os_id='wolfi')['display_manager']=='cosmic-greeter'
+    assert r.resolve(d,'gnome',manager='apk',os_id='wolfi')['profile']=='gnome'
     assert r.resolve(d,'gnome',manager='apt',os_id='debian')['sections'][-1][1]['required'][-1]=='fixture-native-tool'
 
 
@@ -62,7 +66,8 @@ def fixture_requested_packages(requested, targets, evidence):
     ('gnome',dict(manager='pacman',os_id='arch'),'gnome-arch','pacman'),
     ('gnome',dict(manager='dnf',os_id='hummingbird',hummingbird=True),'gnome','hummingbird'),
     ('gnome',dict(manager='dnf',os_id='fedora',eln=True,fedora=True),'gnome','eln'),
-    ('gnome',dict(manager='dnf',os_id='fedora',fedora=True,rawhide=True),'gnome','fedora'),
+    ('gnome',dict(manager='dnf',os_id='fedora',fedora=True),'gnome','fedora'),
+    ('gnome',dict(manager='dnf',os_id='fedora',fedora=True,rawhide=True),'gnome','rawhide'),
     ('tuna',dict(manager='dnf',os_id='fedora',fedora=True,rawhide=True),'tuna','rawhide'),
     ('gnome',dict(manager='zypper',os_id='opensuse'),'gnome','zypper'),
     ('gnome',dict(manager='emerge',os_id='gentoo'),'gnome','emerge'),
@@ -70,6 +75,15 @@ def fixture_requested_packages(requested, targets, evidence):
 def test_selectors(desktop,target,profile,family):
     contract=r.resolve(live(),desktop,**target)
     assert (contract['profile'],contract['family']) == (profile,family)
+
+def test_rawhide_gnome_drops_only_the_retired_vpnc_plugin():
+    # Rawhide retired NetworkManager-vpnc (tunaOS#4379); Fedora releases keep it.
+    def required(**target):
+        return r.resolve(live(),'gnome',manager='dnf',os_id='fedora',fedora=True,**target)['sections'][-1][1]['required']
+    fedora, rawhide = required(), required(rawhide=True)
+    assert 'NetworkManager-vpnc-gnome' in fedora
+    assert set(fedora) - set(rawhide) == {'NetworkManager-vpnc-gnome'}
+    assert set(rawhide) <= set(fedora)
 
 def test_cachyos_overlay_precedes_pacman():
     result=r.resolve(live(),'kde',manager='pacman',os_id='cachyos',cachyos=True)
@@ -147,7 +161,9 @@ def test_profile_and_group_ids_are_validated(section):
     ('none',0,3),('upgrade',9,1),('compat',9,2),('remove',0,3)])
 def test_named_preinstall_commands_and_failure_behavior(tmp_path,failure,expected_rc,expected_commands):
     import subprocess,os
-    commands=list(r.OPERATIONS['before'].values())
+    # The EL10 GNOME sequence, in its order; other bases add their own.
+    commands=[r.OPERATIONS['before'][k] for k in (
+        'upgrade-el10-gnome-runtime','install-el10-gnome-compat','remove-el10-gnome-shell-common')]
     script='''set -e
 record() { printf '%s\\n' "$*" >> "$RECORD"; }
 dnf() { record dnf "$@"; if [ "$FAIL" = upgrade ]; then return 9; fi; }
@@ -182,6 +198,22 @@ def test_repository_records_fail_closed(field,value):
 def test_remote_unsigned_source_is_rejected():
     d=live();d['desktops']['gnome']['packages']['hummingbird']['repos'][0]['unsigned']=True
     with pytest.raises(r.PolicyError,match='unsigned remote'):r.validate(d)
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("verify_signature", False, "must require package signatures"),
+        ("sync_uri", "https://example.invalid/binpkgs", "TunaOS HTTPS source"),
+        ("fingerprint", "not-a-fingerprint", "40 uppercase hexadecimal"),
+        ("key", "../secret.gpg", "safe experiences-relative path"),
+    ],
+)
+def test_emerge_binrepo_trust_matches_installer_contract(field, value, message):
+    d = live()
+    binrepo = d["desktops"]["tuna"]["packages"]["emerge"]["binrepos"][0]
+    binrepo[field] = value
+    with pytest.raises(r.PolicyError, match=message):
+        r.validate(d)
 
 
 def test_projection_is_deterministic_and_matches_frozen_profiles():
@@ -308,7 +340,8 @@ def test_generation_changes_context_content_before_hashing(tmp_path):
     tunaos_config.prepare_desktops(tmp_path)
     assert digest()!=before
     profile=json.loads((tmp_path/'manifests/desktops/gnome-debian.yaml').read_text())
-    assert profile['packages']['apt'][1]=='fixture-native-tool'
+    apt=profile['packages']['apt']
+    assert apt[apt.index('gnome-core')+1]=='fixture-native-tool'
     unchanged={p:p.stat().st_mtime_ns for p in targets}
     tunaos_config.prepare_desktops(tmp_path)
     assert {p:p.stat().st_mtime_ns for p in targets}==unchanged
@@ -416,7 +449,7 @@ pkg_install() { printf '%s\\n' "$@" > "$RECORD"; }
 dpkg() { [[ "$1" == --print-architecture ]]; printf '%s\\n' "$ARCH"; }
 '''+block
     env={**os.environ,'YQ':shutil.which('yq'),'_TD_CTX':str(context),'_TD_MANIFEST':str(context/'manifests/desktops/gnome-debian.yaml'),
-         '_TD_APT_TYPE':'!!seq','IS_DEBIAN':'true','TUNAOS_IMAGE_FLAVOR':'gnome','_TD_DESKTOP':'gnome',
+         '_TD_APT':'apt','_TD_APT_TYPE':'!!seq','IS_DEBIAN':'true','TUNAOS_IMAGE_FLAVOR':'gnome','_TD_DESKTOP':'gnome',
          'IMAGE_NAME_VARIANT':variant,'ARCH':arch,'RECORD':str(record)}
     result=subprocess.run(['bash','-c',script],env=env,text=True,capture_output=True)
     assert result.returncode==0,result.stderr

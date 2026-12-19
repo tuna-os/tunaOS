@@ -91,6 +91,25 @@ OVERLAY_SH="${REPO_ROOT}/build_scripts/overlay/nvidia.sh"
   [[ "$output" == *"exit 1"* ]]
 }
 
+@test "20-nvidia.sh takes the driver userspace from the akmods bundle, matched to the kmod" {
+  # negativo17 keeps only its newest driver. When it moved ahead of the
+  # centos-10 bundle (kmod 615.78.08, repo 620.85.02), every skipjack *-nvidia
+  # cell died on "Unable to find a match: nvidia-driver-3:615.78.08" (run
+  # 47559152674). The bundle ships its own userspace; it must be installed in
+  # the kmod's transaction, at the kmod's version.
+  run grep -F 'AKMODS_NVIDIA_USERSPACE_DIR="/tmp/akmods-nvidia-open-rpms/nvidia"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  run grep -A2 -F '/tmp/akmods-nvidia-open-rpms/kmods/kmod-nvidia-"${KERNEL_VRA}"-*.rpm \' "$INSTALL_SH"
+  [[ "$output" == *'"${BUNDLE_USERSPACE_RPMS[@]}"'* ]]
+  run grep -F '"${_nv_version}" != "${BUNDLE_KMOD_VERSION}"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  # A bundle without a usable set falls back to the version-pinned repo install.
+  run grep -F '"nvidia-driver-${NVIDIA_PKG_VERSION}"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  run grep -F '"${NVIDIA_REPO_USERSPACE[@]}"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+}
+
 @test "20-nvidia.sh blacklists nouveau and sets the modeset karg" {
   run grep -F 'blacklist nouveau' "$INSTALL_SH"
   [ "$status" -eq 0 ]
@@ -375,6 +394,36 @@ STUB
   run_verify "$root"
   [ "$status" -ne 0 ]
   [[ "$output" == *"nvidia-suspend.service is shipped but not enabled"* ]]
+}
+
+# ── modprobe autoload path: no pipe into grep -q (tunaOS#4449) ───────────────
+#
+# `lsinitrd | grep -q` under pipefail reports a PRESENT path absent: grep -q
+# exits on its first match while lsinitrd is still writing a
+# multi-thousand-line listing, the producer dies of SIGPIPE (exit 141), and
+# the pipeline fails. The gate must grep the listing captured for the
+# boot-driver floor instead. The stub below puts the path on line 1 followed
+# by ~200k filler lines, so the old pipe deterministically SIGPIPEs while
+# capture-first passes on the same bytes (both measured locally: 141 vs 0).
+
+@test "verify-nvidia modprobe gate survives a long initramfs listing" {
+  make_stub_tools
+  root="$(make_good_root)"
+  echo 'CONFIG_MODPROBE_PATH="/usr/sbin/modprobe"' \
+    > "$root/usr/lib/modules/${KVER}/config"
+  mkdir -p "$root/usr/sbin" && touch "$root/usr/sbin/modprobe"
+  cat > "${BATS_TEST_TMPDIR}/bin/lsinitrd" <<STUB
+#!/usr/bin/env bash
+echo "-rw-r--r-- 1 root root 12345 Jan  1  2020 usr/sbin/modprobe"
+for d in sr_mod cdrom isofs squashfs virtio_scsi virtio_blk overlay loop; do
+  echo "usr/lib/modules/${KVER}/kernel/drivers/misc/\${d}.ko.xz"
+done
+seq -f "filler-%g" 1 200000
+STUB
+  chmod +x "${BATS_TEST_TMPDIR}/bin/lsinitrd"
+  run_verify "$root"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"exists in the image and the initramfs"* ]]
 }
 
 # ── kernel alignment (10-kernel-swap.sh) ───────────────────────────────────
@@ -782,4 +831,164 @@ STUB
   run_verify "$root"
   [ "$status" -ne 0 ]
   [[ "$output" == *"missing or empty initramfs"* ]]
+}
+
+# ── kernel module autoload path (tunaOS#2518) ──────────────────────────────
+#
+# An EL10 *-nvidia-hwe image runs a Fedora kernel whose CONFIG_MODPROBE_PATH is
+# /usr/bin/modprobe. EL10 only ships /usr/sbin/modprobe, so the kernel could not
+# autoload fs-xfs and sysroot.mount failed with "unknown filesystem type 'xfs'"
+# even though xfs.ko.xz was in the initramfs.
+
+write_kernel_config() {
+  # $1 root, $2 CONFIG_MODPROBE_PATH value
+  printf 'CONFIG_MODULES=y\nCONFIG_MODPROBE_PATH="%s"\n' "$2" \
+    > "$1/usr/lib/modules/${KVER}/config"
+}
+
+stub_lsinitrd_with() {
+  # The boot-driver set plus the given extra lsinitrd lines, in the long form
+  # real lsinitrd prints.
+  cat > "${BATS_TEST_TMPDIR}/bin/lsinitrd" <<STUB
+#!/usr/bin/env bash
+for d in sr_mod cdrom isofs squashfs virtio_scsi virtio_blk overlay loop; do
+  echo "-rw-r--r--   1 root     root         1000 Jan  1  1970 usr/lib/modules/${KVER}/kernel/drivers/misc/\${d}.ko.xz"
+done
+$(for l in "$@"; do printf 'echo "%s"\n' "$l"; done)
+STUB
+  chmod +x "${BATS_TEST_TMPDIR}/bin/lsinitrd"
+}
+
+@test "verify-nvidia fails when the kernel's modprobe path does not exist in the image" {
+  make_stub_tools
+  root="$(make_good_root)"
+  write_kernel_config "$root" /usr/bin/modprobe
+  mkdir -p "$root/usr/sbin" "$root/usr/bin"
+  touch "$root/usr/bin/kmod"
+  ln -s ../bin/kmod "$root/usr/sbin/modprobe"
+  run_verify "$root"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"/usr/bin/modprobe to autoload modules and it does not exist"* ]]
+}
+
+@test "verify-nvidia fails when the initramfs lacks the kernel's modprobe path" {
+  make_stub_tools
+  root="$(make_good_root)"
+  write_kernel_config "$root" /usr/bin/modprobe
+  mkdir -p "$root/usr/bin"
+  touch "$root/usr/bin/kmod"
+  ln -s kmod "$root/usr/bin/modprobe"
+  # initramfs has only the EL10 spelling of modprobe
+  stub_lsinitrd_with "lrwxrwxrwx   1 root     root           11 Jan  1  1970 usr/sbin/modprobe -> ../bin/kmod"
+  run_verify "$root"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"initramfs does not carry /usr/bin/modprobe"* ]]
+}
+
+@test "verify-nvidia passes when the kernel's modprobe path is in the image and the initramfs" {
+  make_stub_tools
+  root="$(make_good_root)"
+  write_kernel_config "$root" /usr/bin/modprobe
+  mkdir -p "$root/usr/bin"
+  touch "$root/usr/bin/kmod"
+  ln -s kmod "$root/usr/bin/modprobe"
+  stub_lsinitrd_with "lrwxrwxrwx   1 root     root            4 Jan  1  1970 usr/bin/modprobe -> kmod"
+  run_verify "$root"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"modprobe path /usr/bin/modprobe exists in the image and the initramfs"* ]]
+}
+
+@test "verify-nvidia accepts an EL10 kernel whose modprobe path already resolves" {
+  make_stub_tools
+  root="$(make_good_root)"
+  write_kernel_config "$root" /usr/sbin/modprobe
+  mkdir -p "$root/usr/bin" "$root/usr/sbin"
+  touch "$root/usr/bin/kmod"
+  ln -s ../bin/kmod "$root/usr/sbin/modprobe"
+  stub_lsinitrd_with "lrwxrwxrwx   1 root     root           11 Jan  1  1970 usr/sbin/modprobe -> ../bin/kmod"
+  run_verify "$root"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"modprobe path /usr/sbin/modprobe exists in the image and the initramfs"* ]]
+}
+
+@test "20-nvidia.sh links the kernel's modprobe path and carries it into the initramfs (tunaOS#2518)" {
+  # Reads the path from the kernel's own config rather than hardcoding Fedora's
+  # /usr/bin/modprobe, so a kernel whose path already exists changes nothing.
+  run grep -F 'CONFIG_MODPROBE_PATH' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  run grep -E 'DRACUT_EXTRA_ARGS\+=\(--install "\$KERNEL_MODPROBE_PATH"\)' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  run grep -E '^/usr/bin/dracut .*"\$\{DRACUT_EXTRA_ARGS\[@\]\}"' "$INSTALL_SH"
+  [ "$status" -eq 0 ]
+  # The link is made before the initramfs is rebuilt.
+  run awk '/ln -s .*KERNEL_MODPROBE_PATH/{print NR; exit}' "$INSTALL_SH"
+  local link_line="$output"
+  run awk '/^\/usr\/bin\/dracut /{print NR; exit}' "$INSTALL_SH"
+  [ -n "$link_line" ] && [ -n "$output" ] && [ "$link_line" -lt "$output" ]
+  # --filesystems is what #2517 showed breaks the non-HWE cells.
+  run grep -E '^[^#]*--filesystems' "$INSTALL_SH"
+  [ "$status" -ne 0 ]
+}
+
+# Runs 20-nvidia.sh's bundle selection and its first dnf transaction against a
+# fixture bundle, with rpm reading name and version from the file name and dnf
+# logging what it was asked to install.
+_bundle_transaction() {
+  local root="$BATS_TEST_TMPDIR/bundle"
+  local start end
+  start=$(grep -n '^AKMODS_NVIDIA_USERSPACE_DIR=' "$INSTALL_SH" | cut -d: -f1)
+  end=$(grep -n '"${BUNDLE_USERSPACE_RPMS\[@\]}"$' "$INSTALL_SH" | head -1 | cut -d: -f1)
+  sed -n "${start},${end}p" "$INSTALL_SH" | sed "s#/tmp/akmods-nvidia-open-rpms#${root}#g" >"$BATS_TEST_TMPDIR/block.sh"
+  run bash -c '
+    set -euo pipefail
+    rpm() { local f="${*: -1}"; f="${f##*/}"; f="${f%.rpm}"; f="${f%.*}"; f="${f%-*}"
+      case "$*" in *NAME*) printf %s "${f%-*}" ;; *) printf %s "${f##*-}" ;; esac; }
+    uname() { echo x86_64; }
+    KERNEL_VRA=6.12.0-273.el10.x86_64 NVIDIA_REPO_ID=epel-nvidia
+    dnf() { printf "%s\n" "$@" | sed "s#.*/##" >"$DNF_LOG"; }
+    source "$1"
+  ' _ "$BATS_TEST_TMPDIR/block.sh"
+}
+
+_make_bundle() {
+  local root="$BATS_TEST_TMPDIR/bundle" pkg
+  mkdir -p "$root/nvidia" "$root/kmods" "$root/ublue-os"
+  touch "$root/kmods/kmod-nvidia-6.12.0-273.el10.x86_64-615.78.08-1.el10.x86_64.rpm"
+  touch "$root/ublue-os/ublue-os-nvidia-addons-0.15-2.el10.noarch.rpm"
+  touch "$root/nvidia/nvidia-kmod-common-615.78.08-1.el10.noarch.rpm"
+  for pkg in nvidia-modprobe nvidia-driver nvidia-driver-libs nvidia-driver-common \
+    nvidia-driver-cuda nvidia-driver-cuda-libs libnvidia-fbc nvidia-settings \
+    nvidia-persistenced nvidia-libXNVCtrl nvidia-libXNVCtrl-devel; do
+    touch "$root/nvidia/${pkg}-615.78.08-1.el10.x86_64.rpm"
+  done
+  touch "$root/nvidia/nvidia-driver-libs-615.78.08-1.el10.i686.rpm"
+  touch "$root/nvidia/nvidia-xconfig-620.85.02-1.el10.x86_64.rpm"
+}
+
+@test "20-nvidia.sh installs the bundle's companion RPMs (nvidia-libXNVCtrl) at the kmod's version" {
+  # Run 47667939246: nvidia-settings from the bundle needs nvidia-libXNVCtrl
+  # of the same build, which the repo (newest driver only) does not carry.
+  _make_bundle
+  export DNF_LOG="$BATS_TEST_TMPDIR/dnf.log"
+  _bundle_transaction
+  [ "$status" -eq 0 ]
+  grep -qx 'nvidia-libXNVCtrl-615.78.08-1.el10.x86_64.rpm' "$DNF_LOG"
+  grep -qx 'nvidia-settings-615.78.08-1.el10.x86_64.rpm' "$DNF_LOG"
+  grep -qx 'nvidia-kmod-common-615.78.08-1.el10.noarch.rpm' "$DNF_LOG"
+  grep -qx 'kmod-nvidia-6.12.0-273.el10.x86_64-615.78.08-1.el10.x86_64.rpm' "$DNF_LOG"
+  ! grep -q 'devel' "$DNF_LOG"
+  ! grep -q 'i686' "$DNF_LOG"
+  ! grep -q 'nvidia-xconfig' "$DNF_LOG"
+}
+
+@test "20-nvidia.sh leaves the userspace to the repo when the bundle lacks a required package" {
+  _make_bundle
+  rm "$BATS_TEST_TMPDIR/bundle/nvidia/nvidia-persistenced-615.78.08-1.el10.x86_64.rpm"
+  export DNF_LOG="$BATS_TEST_TMPDIR/dnf.log"
+  _bundle_transaction
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"installing userspace from epel-nvidia"* ]]
+  grep -q '^kmod-nvidia-' "$DNF_LOG"
+  ! grep -q '^nvidia-' "$DNF_LOG"
+  ! grep -q '^libnvidia-' "$DNF_LOG"
 }

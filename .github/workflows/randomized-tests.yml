@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -51,12 +51,29 @@ jobs:
         uses: Homebrew/actions/setup-homebrew@f830e99d47c69efee99f1ddbf18a8e3144d1b93e
 
       - name: Setup yq
-        uses: ./.github/actions/setup-yq
+        uses: $/.github/actions/setup-yq
 
       - name: Install test dependencies
         run: |
           brew install bats-core just
+          # Same apt tools as the Unit Tests job in test.yml: the harness and
+          # GNOME live-settings tests fail (not skip) when they are missing.
+          sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
+            dconf-cli dconf-gsettings-backend libglib2.0-bin
           pip3 install pytest pillow requests pyyaml --break-system-packages 2>/dev/null || pip3 install pytest pillow requests pyyaml --user
+
+      - name: Install verified lint tools
+        # `just test-random` depends on _check_lint_tool_versions, which fails
+        # unless the pinned actionlint/shellcheck/shfmt lead PATH. The runner
+        # image ships older shellcheck and no actionlint/shfmt (same install
+        # as lint.yml).
+        run: |
+          set -euo pipefail
+          bin_dir="$RUNNER_TEMP/lint-tools"
+          python3 scripts/lint_tools.py install --bin-dir "$bin_dir"
+          export PATH="$bin_dir:$PATH"
+          python3 scripts/lint_tools.py verify
+          echo "$bin_dir" >> "$GITHUB_PATH"
 
       - name: Draw the seed
         id: seed
@@ -79,7 +96,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record the seed before anything can fail
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: test-seed
           path: seed.txt

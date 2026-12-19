@@ -70,6 +70,11 @@ REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   [ "$status" -eq 0 ]
 }
 
+@test "live-iso/common/src/desktop-gnome.sh: sets openSUSE sysconfig autologin" {
+  run grep -F 'DISPLAYMANAGER_AUTOLOGIN="liveuser"' "${REPO_ROOT}/live-iso/common/src/desktop-gnome.sh"
+  [ "$status" -eq 0 ]
+}
+
 @test "live-iso/common/src/desktop-gnome.sh: passes shellcheck" {
   if command -v shellcheck &>/dev/null; then
     run shellcheck --exclude=SC1091 "${REPO_ROOT}/live-iso/common/src/desktop-gnome.sh"
@@ -440,6 +445,35 @@ STUB
   [[ "$output" == *"no greetd greeter account found"* ]]
 }
 
+@test "gtkgreet offers the image's wayland sessions" {
+  # gtkgreet starts the selected entry of `-c` plus /etc/greetd/environments.
+  # The wrapper passes no -c and Arch ships no environments file, so without
+  # this list an accepted login on marlin:niri starts an empty command.
+  local script="${REPO_ROOT}/build_scripts/desktop/greetd-gtkgreet.sh"
+  local sessions="${BATS_TEST_TMPDIR}/wayland-sessions"
+  local etc="${BATS_TEST_TMPDIR}/greetd"
+  local block="${BATS_TEST_TMPDIR}/sessions.sh"
+  mkdir -p "$sessions" "$etc"
+  sed -n '/^\t_GG_SESSIONS=\$(awk/,/^\techo "gtkgreet sessions:/p' "$script" \
+    | sed -e 's/^\t//' -e 's/^\treturn 1$/exit 1/' -e 's/^return 1$/exit 1/' \
+      -e "s|/usr/share/wayland-sessions|${sessions}|" -e "s|/etc/greetd|${etc}|g" >"$block"
+  grep -q '_GG_SESSIONS' "$block"
+
+  # No session entry: fail the build rather than ship a greeter with nothing to start.
+  run bash "$block"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"gtkgreet would offer no session"* ]]
+
+  # niri's entry, with a desktop action whose Exec must not be offered, plus
+  # a duplicate command from a second entry.
+  printf '%s\n' '[Desktop Entry]' 'Name=Niri' 'TryExec=niri' 'Exec=niri-session' \
+    '' '[Desktop Action Debug]' 'Exec=niri --debug' >"${sessions}/niri.desktop"
+  printf '%s\n' '[Desktop Entry]' 'Name=Niri (alias)' 'Exec=niri-session' >"${sessions}/z-niri.desktop"
+  run bash "$block"
+  [ "$status" -eq 0 ]
+  [ "$(cat "${etc}/environments")" = "niri-session" ]
+}
+
 @test "desktop installer claims the display-manager.service alias" {
   # openSUSE's displaymanager-sysconfig owns /etc/systemd/system/display-manager.service
   # and points it at its own legacy launcher. systemd refuses to write an
@@ -558,17 +592,35 @@ STUB
   [ -x "${REPO_ROOT}/build_scripts/install-remora.sh" ]
 }
 
-@test "desktop contract unit runs the installed-system TAP checks on all DEs" {
+@test "every DE installs the installed-system TAP checks, gated on the E2E harness" {
   # Both installer paths (manifest-driven and Ubuntu runtime-configure) must
-  # bake e2e-runtime-checks and run it as a non-fatal second ExecStart.
+  # install the checks through install-e2e-runtime-checks.sh, and the desktop
+  # contract (which runs on every boot) must not run them (tunaOS#5193).
   for script in install-desktop.sh configure-desktop-runtime.sh; do
-    grep -q 'e2e-runtime-checks.sh' "${REPO_ROOT}/build_scripts/desktop/${script}"
-    grep -qF 'ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks' \
+    grep -q 'build_scripts/install-e2e-runtime-checks.sh' \
       "${REPO_ROOT}/build_scripts/desktop/${script}"
+    run grep -F 'ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks' \
+      "${REPO_ROOT}/build_scripts/desktop/${script}"
+    [ "$status" -ne 0 ]
     # Contract gate covers every DE, not just gnome/kde/niri.
     grep -q 'cosmic' "${REPO_ROOT}/build_scripts/desktop/${script}"
     grep -q 'xfce' "${REPO_ROOT}/build_scripts/desktop/${script}"
   done
+
+  # The installer bakes the script and a unit that runs it as a non-fatal
+  # ExecStart only when the harness sets the credential or karg tunaos.e2e.
+  local dest
+  dest="$(mktemp -d)"
+  TUNAOS_BUILD_CONTEXT="$REPO_ROOT" TUNAOS_E2E_CHECKS_DEST="$dest" \
+    bash "${REPO_ROOT}/build_scripts/install-e2e-runtime-checks.sh" kde
+  local unit="${dest}/usr/lib/systemd/system/tunaos-e2e-runtime-checks.service"
+  [ -x "${dest}/usr/libexec/tunaos/e2e-runtime-checks" ]
+  grep -qxF 'ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks kde' "$unit"
+  grep -qxF 'ConditionCredential=|tunaos.e2e' "$unit"
+  grep -qxF 'ConditionKernelCommandLine=|tunaos.e2e' "$unit"
+  grep -qxF 'WantedBy=graphical.target' "$unit"
+  [ -L "${dest}/etc/systemd/system/graphical.target.wants/tunaos-e2e-runtime-checks.service" ]
+  rm -rf "$dest"
 }
 
 @test "build contract statically verifies units and launchers, hard-fails KDE skew" {
@@ -619,7 +671,7 @@ STUB
 
   # Requested by name so an in-image rebuild (dev ISO, kernel update) with
   # openSUSE's hostonly default cannot silently drop them either.
-  grep -qF 'add_dracutmodules+=" bootc crypt dm "' "$containerfile"
+  grep -qF 'add_dracutmodules+=" bootc crypt dm tpm2-tss "' "$containerfile"
 
   # And the build fails loudly if the modules are missing from the initramfs.
   # The assertion targets the systemd unlock path (systemd-cryptsetup and the
@@ -888,13 +940,27 @@ _run_lnf() { # $1 = file
   # /usr/lib/systemd/system/sddm.service but NO /usr/share/sddm/themes and no
   # sddm.conf.d — verified against the package file list. The old check looked
   # only for themes/conf, so it reported "greeter not installed" for an image
-  # that had one.
+  # that had one. Run the checker against each install marker on its own.
   local script="${REPO_ROOT}/build_scripts/checks/verify-branding-kde.sh"
-  grep -qF '/usr/lib/systemd/system/sddm.service' "$script"
-  grep -qF '/usr/lib/systemd/system/plasmalogin.service' "$script"
-  grep -qF '/usr/bin/sddm' "$script"
+  local marker root dm
+  for marker in usr/bin/sddm usr/lib/systemd/system/sddm.service \
+    lib/systemd/system/sddm.service usr/lib/systemd/system/plasmalogin.service; do
+    root="${BATS_TEST_TMPDIR}/${marker//\//_}"
+    dm="$(basename "$marker" .service)"
+    mkdir -p "${root}/$(dirname "$marker")"
+    install -m0755 /dev/null "${root}/${marker}"
+    run env TUNAOS_BRANDING_ROOT="$root" "$script" marlin
+    [[ "$output" == *"ok: greeter installed (${dm})"* ]]
+    [[ "$output" != *"greeter not installed"* ]]
+  done
   # Debian/Ubuntu newer sddm puts its defaults under /usr/share, not /usr/lib.
-  grep -qF '/usr/share/sddm/sddm.conf.d/' "$script"
+  # A theme selected there is read, so the result is not "stock".
+  root="${BATS_TEST_TMPDIR}/usr-share-conf"
+  mkdir -p "${root}/usr/bin" "${root}/usr/share/sddm/sddm.conf.d"
+  install -m0755 /dev/null "${root}/usr/bin/sddm"
+  printf '[Theme]\nCurrent=breeze\n' >"${root}/usr/share/sddm/sddm.conf.d/10-theme.conf"
+  run env TUNAOS_BRANDING_ROOT="$root" "$script" marlin
+  [[ "$output" == *"status=blocked reason=selected-theme-missing"* ]]
 }
 
 @test "99-cleanup.sh recreates /var/tmp after wiping /var (#1010)" {
@@ -1498,4 +1564,54 @@ STUB
   # ...and unsigned is refused unless the baseurl is file://.
   grep -qF '"${_TD_RU}" == "true" && "${_TD_RB}" != file://*' <<<"$block"
   grep -qF 'exit 1' <<<"$block"
+}
+
+# tunaOS#4379: bootc container lint var-tmpfiles flags files left in /var/tmp.
+# Behavioural: run the real script text up to the cleanup against stubbed
+# commands and a temp downloads dir, then assert the directory is gone.
+@test "build_scripts/26-packages-post.sh: removes the downloads dir after use" {
+  local dl="${BATS_TEST_TMPDIR}/dl" work="${BATS_TEST_TMPDIR}/work"
+  mkdir -p "$work"
+  local script="${REPO_ROOT}/build_scripts/26-packages-post.sh"
+  # Everything up to and including the cleanup line (the last remora consumer).
+  sed -e "s|/var/tmp/tunaos-downloads|${dl}|" \
+    -e '/^rm -rf "\$DOWNLOADS_DIR"$/q' "$script" >"$work/run.sh"
+  grep -q '^rm -rf "\$DOWNLOADS_DIR"$' "$work/run.sh"
+  # Stub remora installer: leaves a file behind like a failed/partial run.
+  printf '#!/bin/bash\ntouch "$TEST_DL/leftover"\n' >"$work/install-remora.sh"
+  chmod +x "$work/install-remora.sh"
+  # Stub the Flathub descriptor helper (lib/fetch-flathub-repo.sh, #5482): it
+  # fetches over the network and is tested in test_fetch_flathub_repo.bats.
+  mkdir -p "$work/lib"
+  printf '#!/bin/bash\nexit 0\n' >"$work/lib/fetch-flathub-repo.sh"
+  chmod +x "$work/lib/fetch-flathub-repo.sh"
+  run env TEST_DL="$dl" bash -c '
+    curl() { while [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done; }
+    install() { :; }; tar() { :; }; mkdir() { command mkdir "$@" 2>/dev/null || true; }
+    export -f curl install tar mkdir
+    bash "$0"' "$work/run.sh"
+  [ "$status" -eq 0 ]
+  [ ! -e "$dl" ]
+}
+
+@test "build_scripts/install-remora.sh: removes its downloads dir when empty, keeps others' files" {
+  local dl="${BATS_TEST_TMPDIR}/dl2" work="${BATS_TEST_TMPDIR}/work2"
+  mkdir -p "$work"
+  # Version/arch/checksum definitions through the rmdir line (set -u needs them).
+  sed -n '/^REMORA_VERSION=/,/^rmdir /p' "${REPO_ROOT}/build_scripts/install-remora.sh" >"$work/body.sh"
+  grep -q '^rmdir ' "$work/body.sh"
+  local stubs='
+    curl() { while [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done; }
+    sha256sum() { cat >/dev/null; }
+    install() { :; }
+    export -f curl sha256sum install'
+  # Empty after the binary is removed: directory goes away.
+  run bash -c "set -eu; $stubs; export DOWNLOADS_DIR='$dl'; . '$work/body.sh'"
+  [ "$status" -eq 0 ]
+  [ ! -e "$dl" ]
+  # Another script's file present: directory and file survive.
+  mkdir -p "$dl" && : >"$dl/bluefin.pdf"
+  run bash -c "set -eu; $stubs; export DOWNLOADS_DIR='$dl'; . '$work/body.sh'"
+  [ "$status" -eq 0 ]
+  [ -f "$dl/bluefin.pdf" ]
 }

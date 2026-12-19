@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import re
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -65,7 +67,7 @@ ACME_EDITS = (
      'website = "https://acme.example"\ndocs_url = "https://acme.example/docs"\n'),
     ('countme_endpoint = "https://countme.tunaos.org/v1/report"\ncountme_metrics_url = "https://tunaos.org/metrics"\n',
      'countme_endpoint = ""\n'),
-    ('remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"\n',
+    ('remote_url = ""\n',
      'remote_url = "https://acme.example/flatpak/acme.flatpakrepo"\n'),
     ('codename = "Thunnus albacares"\nbranding = { accent = "#FFC702", gnome_accent = "yellow",',
      'codename = "Wile E"\nbranding = { accent = "#E87D0D", gnome_accent = "orange",'),
@@ -73,8 +75,8 @@ ACME_EDITS = (
      'platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]\n\n[variants.yellowfin.packages]\nadd = ["tree"]\n\n[[variants.yellowfin.flavors]]'),
     ('platforms = ["linux/amd64", "linux/arm64"]\n\n[[variants.grouper.flavors]]',
      'platforms = ["linux/amd64", "linux/arm64"]\n\n[variants.grouper.packages]\nadd = ["htop"]\n\n[[variants.grouper.flavors]]'),
-    ('  { id = "org.mozilla.firefox", branch = "stable" },\n]',
-     '  { id = "org.mozilla.firefox", branch = "stable" },\n  { id = "org.gnome.Calculator", branch = "stable" },\n]'),
+    ('  { id = "org.tunaos.decks", branch = "stable", remote = "flatpark" },\n]',
+     '  { id = "org.tunaos.decks", branch = "stable", remote = "flatpark" },\n  { id = "org.gnome.Calculator", branch = "stable" },\n]'),
 )
 
 
@@ -108,6 +110,20 @@ def test_generate_all_reproduces_every_committed_file_on_stock(tmp_path):
     assert any(name.startswith("manifests/desktops/") for name in written)
     for relative in sorted(written):
         assert (tmp_path / relative).read_bytes() == (ROOT / relative).read_bytes(), relative
+
+
+def test_desktop_package_policy_in_toml_generates_the_desktop_adapter(tmp_path):
+    root = fork_root(tmp_path)
+    config_path = root / "tunaos.toml"
+    source = config_path.read_text(encoding="utf-8")
+    header = "[desktops.gnome.packages.apt]\nrequired = [\n"
+    assert source.count(header) == 1
+    config_path.write_text(source.replace(header, header + '  "acme-editor",\n', 1), encoding="utf-8")
+
+    result = run_config(root, "generate-all")
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((root / "manifests/desktops/gnome.yaml").read_text(encoding="utf-8"))
+    assert "acme-editor" in manifest["packages"]["apt"]
 
 
 def test_a_forks_drift_error_names_the_command_that_fixes_it(tmp_path):
@@ -148,6 +164,12 @@ def prune_to(document, keep):
     for name in [n for n in document["variants"] if n not in keep]:
         del document["variants"][name]
         document["tuna_rollout"].pop(name, None)
+    medium = document.get("installer_medium")
+    if isinstance(medium, dict):
+        siblings = {s.get("id") for s in document.get("sibling_images", [])}
+        medium["cells"] = [cell for cell in medium.get("cells", [])
+                           if cell["cell"].partition(":")[0] in document["variants"]
+                           or cell["cell"].partition(":")[0] in siblings]
     return document
 
 
@@ -186,6 +208,10 @@ def test_pruning_walks_to_a_valid_file_one_named_table_at_a_time():
         facets[facet]["values"] = [v for v in facets[facet]["values"] if v["id"] in used]
     with pytest.raises(config.ConfigError) as error:
         config.validate(document)
+    assert "'bonito:gnome:linux/amd64' (iso_builder default_selection or recommendations) must name a build-enabled" in str(error.value)
+    document["iso_builder"]["default_selection"]["leaf_id"] = "yellowfin:gnome:linux/amd64"
+    with pytest.raises(config.ConfigError) as error:
+        config.validate(document)
     assert "package_catalogs: debian-trixie: catalog refers to unknown variant 'flounder'" in str(error.value)
     document["package_catalogs"] = {}
     config.validate(document)
@@ -201,8 +227,9 @@ def test_a_default_leaf_that_no_longer_exists_is_named():
 def test_a_default_leaf_hidden_by_a_facet_names_the_value():
     document = stock()
     facets = {facet["id"]: facet for facet in document["iso_builder"]["selection"]["facets"]}
-    facets["platform"]["values"] = [v for v in facets["platform"]["values"] if v["id"] != "linux/amd64/v2"]
-    with pytest.raises(config.ConfigError, match=r"do not list \['platform=linux/amd64/v2'\]"):
+    default_platform = document["iso_builder"]["default_selection"]["leaf_id"].rsplit(":", 1)[1]
+    facets["platform"]["values"] = [v for v in facets["platform"]["values"] if v["id"] != default_platform]
+    with pytest.raises(config.ConfigError, match=rf"do not list \['platform={re.escape(default_platform)}'\]"):
         config.validate(document)
 
 
@@ -234,11 +261,11 @@ def test_a_variant_package_error_still_blames_the_variant():
 
 @pytest.mark.parametrize("mutate, expected", [
     (lambda p: p["common"].append({"id": "Calculator", "branch": "stable"}),
-     "flatpak_preinstall.common[2] ('Calculator'): invalid Flatpak app ID"),
+     "flatpak_preinstall.common[5] ('Calculator'): invalid Flatpak app ID"),
     (lambda p: p["common"].append({"id": "org.gnome.Calculator", "branch": "beta"}),
-     "flatpak_preinstall.common[2] ('org.gnome.Calculator'): branch 'beta' is not supported"),
+     "flatpak_preinstall.common[5] ('org.gnome.Calculator'): branch 'beta' is not published on remote 'flathub'"),
     (lambda p: p["common"].append({"id": "org.mozilla.firefox", "branch": "stable"}),
-     "flatpak_preinstall.common[2] ('org.mozilla.firefox'): duplicate app declaration"),
+     "flatpak_preinstall.common[5] ('org.mozilla.firefox'): duplicate app declaration"),
     (lambda p: p["desktop_additions"].update(gnomee=[]),
      "flatpak_preinstall.desktop_additions.gnomee: unknown desktop"),
     (lambda p: p["desktop_additions"]["gnome"].append({"id": "org.mozilla.firefox", "branch": "stable"}),
@@ -333,3 +360,63 @@ def test_a_wrapper_that_is_not_valid_yaml_is_reported_not_skipped(tmp_path):
     (tmp_path / "build-guppy.yml").write_text("jobs: [unclosed\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="build-guppy.yml: not valid YAML"):
         workflows.orphan_wrappers(tmp_path, {"yellowfin"})
+
+
+# Every ```toml block that starts "# Append to tunaos.toml" in the newcomer docs
+# is pasted at the end of the stock file and must pass the same validators and
+# generators that `python3 scripts/config.py generate` runs.
+APPEND_MARK = "# Append to tunaos.toml"
+APPEND_DOCS = ("docs/ROLL_YOUR_OWN.md",)
+
+
+def append_examples(text):
+    blocks = re.findall(r"^```toml\n(.*?)^```", text, re.S | re.M)
+    return [block for block in blocks if block.startswith(APPEND_MARK)]
+
+
+def apply_example(snippet):
+    document = config.parse((ROOT / "tunaos.toml").read_text(encoding="utf-8") + "\n" + snippet)
+    config.validate(document)
+    config.render_image_packages(document)
+    config.package_policy().desktop_outputs({key: document[key] for key in ("package_groups", "desktops")})
+    return document
+
+
+def documented_examples():
+    return [(doc, snippet) for doc in APPEND_DOCS
+            for snippet in append_examples((ROOT / doc).read_text(encoding="utf-8"))]
+
+
+def test_the_copr_ppa_and_desktop_sections_each_carry_an_appendable_example():
+    text = (ROOT / "docs/ROLL_YOUR_OWN.md").read_text(encoding="utf-8")
+    for heading in ("### COPR repos, PPAs, and version locks", "## Going Deeper: Adding a Desktop"):
+        section = text[text.index(heading):]
+        section = section[:re.search(r"\n#{2,3} ", section[len(heading):]).start() + len(heading)]
+        assert append_examples(section), f"{heading}: no tunaos.toml example"
+        assert "```yaml" not in section and "```dockerfile" not in section, f"{heading}: asks for a non-TOML edit"
+
+
+@pytest.mark.parametrize("doc,snippet", documented_examples())
+def test_a_documented_tunaos_toml_example_validates_and_generates(doc, snippet):
+    apply_example(snippet)
+
+
+def test_a_documented_copr_reaches_the_generated_desktop_adapter():
+    snippets = [s for _, s in documented_examples() if "desktops.gnome.packages.el10.copr" in s]
+    assert snippets, "no documented GNOME el10 COPR example"
+    snippet = snippets[0]
+    document = apply_example(snippet)
+    outputs = config.package_policy().desktop_outputs({key: document[key] for key in ("package_groups", "desktops")})
+    assert "someuser/someproject" in outputs["manifests/desktops/gnome.yaml"]
+
+
+@pytest.mark.parametrize("snippet,expected", [
+    ('[[desktops.gnome.packages.apt.ppa]]\nrepo = "ppa:a/b"\ncondition = "debian-sid"\n', "condition"),
+    ('[[desktops.gnome.packages.apt.copr]]\nrepo = "a/b"\npackages = ["x"]\n', "known fields"),
+    ('[[desktops.gnome.packages.el10.copr]]\nrepo = "a/b"\n', "packages"),
+    ('[[variants.yellowfin.packages.repositories]]\nid = "x"\nurl = "http://example.com/"\n'
+     'key_url = "https://example.com/k"\n', "url"),
+])
+def test_a_wrong_example_is_refused(snippet, expected):
+    with pytest.raises(Exception, match=expected):
+        apply_example(snippet)

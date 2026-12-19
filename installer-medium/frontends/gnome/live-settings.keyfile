@@ -1,0 +1,20 @@
+# GNOME settings of the live user (tunaOS#5260). The live-setup hook
+# 40-gnome-live-settings compiles this file into ~liveuser/.config/dconf/user
+# on a tunaos.live boot, before the display manager starts. Values are
+# GVariant text and must have the type of the key in the image's compiled
+# schema: a value of a different type is ignored and the default applies.
+
+# org.gnome.shell (type s): gnome-shell shows "Welcome to <name>" at its first
+# start when this value is older than "40.beta" and gnome-tour is installed.
+# The dialog is modal over gnome-setup (bonito:gnome, run 46703632252).
+[org/gnome/shell]
+welcome-dialog-last-shown-version='4294967295'
+
+# No idle blank or lock, and no sleep, in the middle of an install: S3 cannot
+# recover the copy.
+[org/gnome/desktop/session]
+idle-delay=uint32 0
+
+[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='nothing'
+sleep-inactive-battery-type='nothing'

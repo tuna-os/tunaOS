@@ -1,0 +1,16 @@
+[Unit]
+Description=Writable polkit actions directory for snapd (composefs /usr is read-only)
+DefaultDependencies=no
+After=local-fs-pre.target
+RequiresMountsFor=/var
+Before=local-fs.target snapd.service polkit.service
+ConditionPathIsDirectory=/var/lib/snapper/polkit-actions
+
+[Mount]
+What=/var/lib/snapper/polkit-actions
+Where=/usr/share/polkit-1/actions
+Type=none
+Options=bind
+
+[Install]
+WantedBy=local-fs.target

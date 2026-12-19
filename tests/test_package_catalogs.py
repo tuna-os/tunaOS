@@ -342,10 +342,7 @@ def test_target_configuration_rejects_changed_invoked_or_sourced_helper(tmp_path
 
 
 def test_target_configuration_rejects_changed_source_logic(tmp_path):
-    import shutil
-    shutil.copytree(ROOT / 'config', tmp_path / 'config')
-    shutil.copytree(ROOT / 'build_scripts', tmp_path / 'build_scripts')
-    shutil.copy(ROOT / 'Containerfile.debian', tmp_path / 'Containerfile.debian')
+    _copy_target_configuration(tmp_path)
     document = __import__('lib.tunaos_config', fromlist=['load']).load()
     catalog = document['package_catalogs']['debian-trixie']
     (tmp_path / 'build_scripts/20-packages.sh').write_text('changed\n')
@@ -361,6 +358,7 @@ def _copy_target_configuration(tmp_path):
     shutil.copytree(ROOT / 'build_scripts', tmp_path / 'build_scripts')
     (tmp_path / 'scripts').mkdir()
     shutil.copy(ROOT / 'scripts/build-image-inner.sh', tmp_path / 'scripts/build-image-inner.sh')
+    shutil.copy(ROOT / 'scripts/resolve-image.sh', tmp_path / 'scripts/resolve-image.sh')
     shutil.copy(ROOT / 'Containerfile.debian', tmp_path / 'Containerfile.debian')
     shutil.copy(ROOT / 'image-versions.yaml', tmp_path / 'image-versions.yaml')
 
@@ -457,7 +455,7 @@ def test_common_image_pin_edit_invalidates_observation(tmp_path, change):
 @pytest.mark.parametrize('change', [
     lambda text: text.replace('"BASE_IMAGE=${BASE_IMAGE}"', '"BASE_IMAGE=docker.io/library/debian:forky"'),
     lambda text: text.replace('"COMMON_IMAGE_REF=${common_image_ref}"', '"COMMON_IMAGE_REF=ghcr.io/example/common:latest"'),
-    lambda text: text.replace('--target="${DESKTOP_FLAVOR}"', '--target=base'),
+    lambda text: text.replace('--target="${BUILD_TARGET}"', '--target=base'),
     lambda text: text.replace('\nset -euxo pipefail\n', '\nset -euxo pipefail\nBASE_IMAGE=elsewhere\n'),
     lambda text: text.replace('# Build scripts hash for cache invalidation.', '# Cache key.'),
 ], ids=['base-image', 'common-ref', 'target-stage', 'new-assignment', 'comment-in-section'])
@@ -513,12 +511,13 @@ def test_observation_extract_identity_is_exact(tmp_path, mutate):
 # its keys can add an apt source. A new reader fails this test until it is
 # classified here and, if it reaches the flounder stages, bound by the observation.
 IMAGE_VERSIONS_READERS = {
-    'Containerfile.debian': 'COPYs the file into the context; its only *_REF ARG is COMMON_IMAGE_REF',
+    'Containerfile.debian': 'COPYs the file into the context; its only *_REF ARGs are COMMON_IMAGE_REF and TUNAOS_PUBLISHED_IMAGE_REF (installer destination metadata)',
     'Containerfile.arch': 'other family',
     'Containerfile.el10': 'other family',
     'Containerfile.ubuntu': 'other family',
     'build_scripts/10-base-packages.sh': 'whole-file bound; apt path reads only uupd (a GitHub release binary), libselinux is the yellowfin/skipjack dnf branch',
     'build_scripts/install-uupd.sh': 'downloads the uupd release binary and units; adds no repository or key',
+    'build_scripts/90-image-info.sh': 'comment-only mention (names the bootc-installer pin); reads no key from the file',
     'build_scripts/desktop/kcm-ublue.sh': 'returns before reading when dnf is absent (apt images)',
     'build_scripts/desktop/install-desktop.sh': 'whole-file bound; comment-only mention',
     'build_scripts/desktop/niri.sh': 'niri desktop only; not a flounder flavor of this catalog',
@@ -536,7 +535,7 @@ def test_image_versions_readers_are_classified():
     assert readers == set(IMAGE_VERSIONS_READERS)
 
     debian = (ROOT / 'Containerfile.debian').read_text()
-    assert re.findall(r'(?m)^ARG (\w+_REF)\b', debian) == ['COMMON_IMAGE_REF']
+    assert re.findall(r'(?m)^ARG (\w+_REF)\b', debian) == ['COMMON_IMAGE_REF', 'TUNAOS_PUBLISHED_IMAGE_REF']
     assert 'build-libostree' not in debian and 'install-zirconium' not in debian
 
     kcm = (ROOT / 'build_scripts/desktop/kcm-ublue.sh').read_text()

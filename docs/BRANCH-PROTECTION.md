@@ -64,11 +64,16 @@ from `test.yml` to `tuna-pr-images.yml`, because they reach the publish
 credential resolver, which may not run on `merge_group`.
 
 Other `pull_request`-triggered workflows (`iso-e2e.yml`, `just-fix.yml`,
-`matrix-status.yml`, `live-iso-bootc.yml`, `validate-renovate.yaml`) are
-either path-filtered to a narrow subset of PRs or advisory/autofix in nature
-(`just-fix.yml`) — none of them are safe to name as a blanket required check
-without excluding PRs that never trigger them (a required check that never
-runs blocks the PR forever). `conductor-smoke.yml`, previously listed here as
+`matrix-status.yml`, `live-iso-bootc.yml`, `validate-renovate.yaml`,
+`tuna-pr-images.yml`, `actions-security.yml`, `ste.yml`) either
+have workflow-level path filters for a narrow subset of PRs, so the run does not
+start at all when the PR's diff cannot matter, or are advisory.
+`tests/test_pr_workflow_path_filters.py` pins that those filters stay
+supersets of what each workflow reads. On a PR,
+`just-fix.yml` reports format drift read-only; it writes only on a push to
+main (#3666). A required check that never runs blocks the PR forever. So none
+of them is a safe blanket required check unless the ruleset excludes PRs that
+never trigger them. `conductor-smoke.yml`, previously listed here as
 an example of gating speculative code, was removed per #1158 — the ports it
 smoke-checked had no packaging and were never wired into a real build.
 `conductor/` itself has since been deleted under the same issue.
@@ -96,6 +101,34 @@ records each bypass, so an admin merge is visible.
 The PR that adds this section is the enforcement test (step 4). It changes
 only documentation, so both checks report Skipped on the PR. The merge queue
 runs them in full before it merges.
+
+## Read again on 2026-11-29
+
+`GET /repos/tuna-os/tunaOS/rulesets/10437561` shows the ruleset `main` as
+active. Its rules are:
+
+- `deletion` and `non_fast_forward`.
+- `merge_queue`: the strategy is `ALLGREEN`. The queue builds up to 5 entries
+  and merges up to 5. It waits 5 minutes for at least 1 entry. A check times
+  out after 180 minutes. The merge method is `MERGE`, so every pull request
+  lands as a merge commit.
+- `required_status_checks`: `Lint`, `Unit Tests` and `gnome-setup series
+  builds` (GitHub Actions, integration 15368). The strict policy is off.
+- `copilot_code_review`, with review of drafts and of pushes off.
+
+The check `gnome-setup series builds` joined the rule on 2026-11-26. The workflow
+`gnome-setup-series.yml` runs on every pull request and every merge-queue
+entry. When no file of the series changed, the build skips, and a skipped job
+satisfies the rule. A pull request that its author last pushed before the rule
+existed needs a merge of `main` to get the check.
+
+The merge method matters for the installer. A pin in `tunaos.toml` names a
+commit of another repository. A squash merge there removes the commit, and the
+pin then points at nothing. The installer pull requests that move `fishermand`
+into `tuna-os/installer` must land as merge commits.
+
+This read did not include the bypass actors. The text about them above
+stays as of 2026-10-29.
 
 ## Maintainer action and verification checklist
 

@@ -42,12 +42,12 @@ New here? Start with an **[org-wide good first issue](https://github.com/issues?
 The current starter runway lives in the **[org-wide good first issue](https://github.com/issues?q=org%3Atuna-os+is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)** pool. Most of it is in `tuna-os/docs` (docs-parity and guide tasks — e.g. desktop quick-starts, verification guides, cheat sheets). These tasks are intentionally independent of the image build pipeline, and maintainers curate them for first-time contributors. If another contributor claims one, or if it closes, pick another bounded task from the same search.
 
 For the repository map, voluntary mentorship ladder, requests for a mentor, office
-hours, and review escalation, see [the ecosystem guide](CONTRIBUTING-ADVANCED.md).
+hours, and review escalation, see [the ecosystem guide](docs/CONTRIBUTING-ADVANCED.md).
 
 ### Fork → PR loop
 
 For definitions of the terms below, see the
-[Git terms glossary](CONTRIBUTING-ADVANCED.md#git-terms).
+[Git terms glossary](docs/CONTRIBUTING-ADVANCED.md#git-terms).
 
 1. Fork `tuna-os/tunaos` on GitHub and clone your fork.
 2. Create a focused branch: `git switch -c docs/short-description`.
@@ -196,9 +196,9 @@ then record one disposition in a comment:
    owner, and set the next review date. Group PRs with the same blocker. Review the
    infrastructure fix first. After it lands, recheck each PR's CI
    before you remove its hold; do not assume it unholds automatically.
-3. **Decision required:** retain `hold`, add `needs-direction` (a maintainer
-   creates the label if absent), and state the precise question and decision
-   owner. The label requests a decision. It does not give permission to bypass it.
+3. **Decision required:** retain `hold`, state the precise question and decision
+   owner, and request a maintainer decision through the current workflow.
+   A decision request does not give permission to bypass it.
 4. **Superseded or resolved:** verify the replacement or resolution, then an
    authorized reviewer closes with an explanation and evidence link. Age alone
    is not grounds for closure; preserve unique work and discussion.
@@ -328,42 +328,45 @@ just build yellowfin all             # all flavors
 
 ## Adding a Desktop Environment
 
-You do not need shell scripts. Write a YAML manifest:
+You do not need shell scripts. Add a desktop profile to `tunaos.toml`:
 
-```bash
-# 1. Create the manifest
-cat > manifests/desktops/budgie.yaml <<EOF
-display_manager: gdm
-packages:
-  fedora:
-    packages: [budgie-desktop, budgie-extras, gdm]
-  el10:
-    packages: [budgie-desktop, gdm]
-    optional: [budgie-extras]
-  apt:
-    - budgie-desktop
-    - gdm3
-versionlock: [glib2]
-EOF
+```toml
+# 1. Append the profile to tunaos.toml
+[desktops.budgie]
+display_manager = "gdm"
+versionlock = ["glib2"]
 
-# 2. Add stage to Containerfile (copy from existing DE pattern)
-# 3. Add flavor to tunaos.toml
-# 4. That's it — install-desktop.sh handles the rest
+[desktops.budgie.packages.fedora]
+required = ["budgie-desktop", "budgie-extras", "gdm"]
+
+[desktops.budgie.packages.el10]
+required = ["budgie-desktop", "gdm"]
+optional = ["budgie-extras"]
+
+[desktops.budgie.packages.apt]
+required = ["budgie-desktop", "gdm3"]
 ```
+
+2. Add a stage to the Containerfile (copy the pattern of an existing desktop).
+3. Add the flavor to `[[variants.<variant>.flavors]]` in `tunaos.toml`.
+4. Run `python3 scripts/config.py validate`, then
+   `python3 scripts/config.py generate`. The second command writes
+   `manifests/desktops/budgie.yaml`, which `install-desktop.sh` reads. The file
+   is a generated file that Git ignores, so do not edit or commit it.
 
 ## Architecture
 
-The build system is **manifest-driven**:
+The build system is **manifest-driven**. Desktop profiles live in `tunaos.toml`:
 
 ```
-manifests/desktops/*.yaml  →  install-desktop.sh  →  image
+tunaos.toml [desktops.*]  →  manifests/desktops/*.yaml (generated)  →  install-desktop.sh  →  image
 ```
 
 Key scripts:
 - `scripts/resolve-flavor.sh` — routes flavor to Containerfile + build params
 - `scripts/resolve-image.sh` — resolves image refs from 3 config sources
 - `scripts/build-image-inner.sh` — the build engine (env-var driven)
-- `build_scripts/desktop/install-desktop.sh` — generic DE installer (reads YAML)
+- `build_scripts/desktop/install-desktop.sh` — generic DE installer (reads the generated YAML)
 - `build_scripts/lib.sh` — shared helpers (OS detection, pkg abstraction)
 
 Full architecture: [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md)
@@ -386,7 +389,7 @@ just verify-disk image.qcow2  # QEMU boot verification
 
 ## Documentation
 
-- [Vision](VISION.md) — project philosophy
+- [Vision](docs/VISION.md) — project philosophy
 - [Agent Guide](docs/AGENT_GUIDE.md) — architecture reference
 - [Pipeline](docs/PIPELINE.md) — CI/CD details
 - [Tests](docs/TESTING.md) — test harness

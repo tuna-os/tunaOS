@@ -110,6 +110,11 @@ jobs:
 
       - name: Prepare build configuration
         uses: ./.github/actions/prepare-config
+      - name: Resolve publish destination
+        id: destination
+        env:
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+        run: echo "image_registry=$(bash scripts/publish-destination.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Install skopeo
         run: |
@@ -119,6 +124,7 @@ jobs:
           fi
 
       - name: Log in to GHCR (read-only token)
+        if: startsWith(steps.destination.outputs.image_registry, 'ghcr.io/')
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: echo "$GITHUB_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -127,6 +133,7 @@ jobs:
         if: steps.mode.outputs.command == 'evaluate'
         env:
           GH_TOKEN: ${{ github.token }}
+          IMAGE_REGISTRY: ${{ steps.destination.outputs.image_registry }}
           CELL: ${{ inputs.cell }}
           MODE: ${{ steps.mode.outputs.mode }}
         run: |
@@ -140,6 +147,7 @@ jobs:
         if: steps.mode.outputs.command == 'rollback'
         env:
           GH_TOKEN: ${{ github.token }}
+          IMAGE_REGISTRY: ${{ steps.destination.outputs.image_registry }}
           CELL: ${{ inputs.cell }}
           MODE: ${{ steps.mode.outputs.mode }}
           ROLLBACK_TO: ${{ inputs.rollback_to }}

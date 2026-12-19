@@ -9,7 +9,7 @@ tunaOS plans larger changes with [Spektacular](https://github.com/hivecommons/sp
 
 | Change | Spektacular |
 |---|---|
-| Needs an RFC under [RFC-PROCESS.md](RFC-PROCESS.md) | Required: spec and plan |
+| Needs an RFC under [RFC-PROCESS.md](docs/RFC-PROCESS.md) | Required: spec and plan |
 | Touches more than one area, or ports work between branches | Recommended |
 | A single script fix or manifest edit | Not needed |
 
@@ -43,10 +43,10 @@ just --list              # show all available commands
 
 ## Architecture (July 2026)
 
-The build system is **manifest-driven**:
+The build system is **manifest-driven**. Desktop profiles live in `tunaos.toml`:
 
 ```
-manifests/desktops/*.yaml  →  install-desktop.sh  →  image
+tunaos.toml [desktops.*]  →  manifests/desktops/*.yaml (generated)  →  install-desktop.sh  →  image
 ```
 
 Key scripts:
@@ -54,7 +54,7 @@ Key scripts:
 - `scripts/resolve-image.sh` — consolidated image ref lookups
 - `scripts/build-image-inner.sh` — the build engine (env-var driven)
 - `build_scripts/desktop/install-desktop.sh` — generic DE installer
-- `build_scripts/lib.sh` — shared library (OS detection, pkg abstraction)
+- `build_scripts/lib.sh` — shared library facade; platform detection lives in `build_scripts/lib/platform.sh` (explicit `tunaos_detect_platform`)
 - `build_scripts/README.md` — naming scheme (dirs = code path, numbers = phase order)
 
 Containerfiles:
@@ -93,7 +93,10 @@ curl -s https://repo.tunaos.org/hummingbird/20251124-x86_64/repodata/repomd.xml
 
 ## Adding a Desktop
 
-Write `manifests/desktops/<name>.yaml`. No shell script needed. See existing manifests for the format.
+Add a `[desktops.<name>]` profile to `tunaos.toml`, a Containerfile stage and a
+flavor. `python3 scripts/config.py generate` writes `manifests/desktops/*.yaml`.
+Git ignores those files, so do not edit them. See
+[`docs/ROLL_YOUR_OWN.md`](docs/ROLL_YOUR_OWN.md#going-deeper-adding-a-desktop).
 
 ## PR quality contract
 
@@ -130,7 +133,7 @@ was measured. A PR that violates one of these gets closed, not reviewed.
    merge result, and "it passed on my old base" is not evidence.
 6. **Leave the docs better than you found them, in the same PR.** Every PR
    that diagnoses something writes what it learned down where the next
-   person will hit it — a row in `docs/ci-troubleshooting.md` for anything
+   person will hit it — a row in `docs/ci-troubleshooting/failure-catalog.md` for anything
    that cost you a debugging cycle, and a line here when the lesson
    generalises past one bug. The row states the SYMPTOM someone would
    search for, the measured CAUSE, and the FIX; a row that only says what
@@ -158,7 +161,7 @@ Two further conventions, adopted from Hive (#2250):
   locally.
 
 Six more, each measured while fixing the live-ISO and install path
-(rows 33-40 of `docs/ci-troubleshooting.md` carry the evidence):
+(rows 33-40 of `docs/ci-troubleshooting/failure-catalog.md` carry the evidence):
 
 - **A permanently-red check is a dead gate, not a known issue.** A check
   that always says the same thing cannot report a regression. Three
@@ -208,14 +211,17 @@ Six more, each measured while fixing the live-ISO and install path
   this repository. Refuse empty and non-absolute paths before resolving
   them, refuse `/` and `$PWD` after, and never `rm -rf` on the strength of
   a `cp` you did not check.
-- **A detection default is a silent fallback.** `customize-live.sh` defaults
-  `DESKTOP=gnome`, so a Pantheon image matched no branch, was treated as
+- **A detection default is a silent fallback.** `customize-live.sh` used to
+  default `DESKTOP=gnome` (it now matches GNOME positively and exits on an
+  unknown image, #2536), so a Pantheon image matched no branch, was treated as
   GNOME, and received GDM autologin — into an image whose only display
   manager is LightDM. `liveuser` existed; nothing logged it in; the ISO
   booted to a black screen. An unrecognised input did not fail loudly, it
   became the default, and every downstream assumption followed from the
   wrong answer. When a default exists, test the unrecognised case
   explicitly.
+- Change bootstrap versions and their checksums together. Verify the actual
+  versioned release bytes; tests that duplicate old pins do not verify a new release.
 
 ## Contribution policy
 
@@ -244,14 +250,110 @@ the commit stays on `:testing` for at least N days. The variant soak
 `scripts/promote-stable.py` reads the trailer; see
 [docs/PIPELINE.md](docs/PIPELINE.md#soak-after-trailer).
 
+## Keep docs and the website up to date
+
+A change is not done until the docs say what it did. This holds for a change to
+behavior, status, package lists, installer pages, cells, variants, flavors or
+availability. Update the docs in the SAME PR. Or open a linked follow-up PR at
+once and name it in the first PR. Do not wait for someone to ask.
+
+Before you ask for review, tick each line:
+
+- **README.** Change its generator or its source. Never edit the generated output.
+- **`docs/` pages** that state the fact. The map below names them.
+- **Website.** Open or update a PR in [tuna-os/docs](https://github.com/tuna-os/docs).
+- **`tunaos.toml`.** Make its facts match the docs, and the docs match it.
+- **Pictures.** Replace any picture that shows an old screen (see Pictures below).
+
+Where each fact lives:
+
+| Fact | Where |
+|---|---|
+| Variants, flavors, cells, `promoted` status, `fisherman_ref`, `frontend_ref` | `tunaos.toml` |
+| README matrix, `docs/MATRIX-STATUS.md`, `matrix-provenance.json` | Generated by `scripts/gen-matrix-status.py`. The `Update README build status` workflow lands it. |
+| What has a run id, and what has none | `docs/WHAT-WE-CAN-PROVE.md` (evidence table) |
+| Installer retirement, siblings standard and table | `installer-medium/docs/retire-path.md` |
+| Installer frontends and their pictures | `docs/INSTALLER-FRONTENDS.md`, `docs/INSTALLER_SCREENSHOTS.md` |
+| Ubuntu Core Desktop | `docs/UBUNTU-CORE-DESKTOP.md` |
+| TunaOS System | `docs/SYSTEM-GUI.md` |
+| Website front-page grid | `src/data/experience.ts` in tuna-os/docs |
+| Website test standard and status | `docs/validation.mdx` in tuna-os/docs |
+| Status block of one variant | The "Installer test status" section of `docs/<variant>.md` in tuna-os/docs |
+| Siblings on the website | `docs/siblings.md` in tuna-os/docs |
+| Install guide and its pictures | `docs/install-guide/` and `static/img/guide/` in tuna-os/docs |
+
+If you cannot find a page, run `git grep` for the cell id, the variant name or the
+old value in both repositories. Fix every hit.
+
+### Pictures
+
+When a screen changes, take the guide pictures again from the e2e run. This holds
+for the installer frontends, the desktops, first boot, Media Writer and TunaOS
+System. Replace the old files in tuna-os/docs. Never leave a picture that shows an
+old screen or the wrong thing. Open each new picture and look at it first.
+
+### Install guide
+
+The guide in tuna-os/docs is for people who have never used a terminal. Its rules
+are in the AGENTS.md of that repository. In short: plain words, no terminal word
+anywhere, a picture for each step, and a calm tone. Read that file before you edit
+a guide page.
+
+### Evidence
+
+- A stage or a claim counts only with a run id and with pictures that you opened.
+- Mark each unproven item as unproven on every public page that names it.
+- A frontend that CI builds from `frontend_ref` is an "unmerged frontend (sha)
+  built in tunaOS CI". It is never evidence for a promotion.
+- Keep the desktop standard in step with its two summaries: `docs/validation.mdx`
+  in tuna-os/docs and `installer-medium/docs/retire-path.md`. Do the same for the
+  siblings standard.
+- Use these words for status: "proven", "unproven" and "not run". Do not soften them.
+
+## Program rules
+
+These rules came from the installer and desktop program. They stay in force.
+
+- **A publish needs the owner's OK.** Ask for each request. This covers a
+  `build-*.yml` run, a dispatch that pushes images, and a Flatpak publish.
+- **Image installer runs.** Dispatch `image-installer.yml` with `publish=false`.
+- **Hosted runners first.** Use a GPU pod only with evidence that a hosted runner
+  cannot do the job.
+- **Checks and history.** Never bypass a check. Never force-push. Merge through the
+  merge queue. To update a branch, merge main into it.
+- **Off limits.** Do not touch secrets, environments, Secure Boot keys or package
+  visibility.
+- **Other organizations.** Never post to one. Write the upstream draft in a drafts
+  folder and give it to the owner.
+- **STE.** Run the linter (`ste-lint.mjs`) on your prose. Never raise `.ste-budget`.
+- **Tests.** A test must not pin the text of a sentence. Test the fact.
+- **fishermand.** Its home is [tuna-os/installer](https://github.com/tuna-os/installer).
+  The old tuna-os/fisherman repository is read-only. Merge a move PR as a merge commit.
+  A squash drops the pinned commit, and the pin then points at nothing.
+- **Harness.** The shared installer harness is `scripts/installer-e2e` in this repository.
+
+### Where the state lives
+
+Do not use a folder on one machine as the source of truth. Other machines do not
+have it. Use the pages in the repository (`docs/WHAT-WE-CAN-PROVE.md`,
+`installer-medium/docs/retire-path.md`) and the GitHub issues and PRs. The pictures
+of a run are large. Keep them out of git. Name the run id and where the pictures
+are kept in the PR.
+
 ## Agent Skills
 
 - A parser import is a grammar choice. Use the reviewed parser on every host;
   do not let a newer standard library accept a different config language.
   `tests/test_config_parser.py` checks setup, backend version and parse limits.
 
+- A missing binary path can be a package layout difference. Inspect the target
+  repository filelists before softening a check; Hyperscale places Asahi
+  diagnostics in `/usr/sbin` (#1411).
+
 ### Issue tracker
 GitHub Issues for `tuna-os/tunaos`, operated via `gh` CLI.
+Compare exact titles before you update an issue from search results;
+full-text search sent a GNOME failure to the COSMIC issue (#1734, run 37453199979).
 
 ### Triage labels
 `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.

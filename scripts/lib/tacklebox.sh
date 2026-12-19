@@ -10,11 +10,16 @@
 # build-iso-group.sh (grouped dedup). Must run as root — tacklebox needs
 # loopback + sgdisk + mkfs.
 #
-# Usage: tunaos_run_tacklebox <recipe_file> <out_dir> <iso_out>
+# Usage: tunaos_run_tacklebox <recipe_file> <out_dir> <iso_out> [build-arg...]
+#
+# Extra arguments go to `tacklebox build` after the fixed ones, e.g.
+# `--x13s-live <manifest>`. A path among them must be under <out_dir>, the
+# only host directory the container path mounts besides the recipe.
 tunaos_run_tacklebox() {
 	local recipe_file="${1:?recipe_file required}"
 	local out_dir="${2:?out_dir required}"
 	local iso_out="${3:?iso_out required}"
+	shift 3
 	# Tacklebox currently reports a live-customize phase only as
 	# "running N script(s)". If a nested operation stalls, the surrounding
 	# 90-minute Actions job used to end as a bare cancellation with neither an
@@ -46,6 +51,17 @@ tunaos_run_tacklebox() {
 		return 2
 	}
 	export TBOX_CUSTOMIZE_COMMIT_TIMEOUT
+
+	# The live baseline runs `flatpak preinstall` for the image's declared apps.
+	# FlatPark apps such as org.tunaos.compass carry extra data, so flatpak runs
+	# their apply_extra step under bwrap, and the customize container cannot
+	# start it: "bwrap: Failed to make / slave: Permission denied". The step
+	# then stops the whole ISO build. Skip it by default; the installed system
+	# still preinstalls the declared apps on its own. A caller can set
+	# TBOX_FLATPAK_PREINSTALL=1 to try the step again. Local, like the timeout
+	# above, so the caller's environment is unchanged.
+	local TBOX_FLATPAK_PREINSTALL="${TBOX_FLATPAK_PREINSTALL:-0}"
+	export TBOX_FLATPAK_PREINSTALL
 
 	# Make the two execution paths agree about the environment.
 	#
@@ -86,11 +102,32 @@ tunaos_run_tacklebox() {
 			mkdir -p "$cache"
 			(
 				cd "$cache" || exit 1
-				if [[ ! -d .git ]]; then
-					git clone --quiet https://github.com/tuna-os/tacklebox.git .
-				else
-					git fetch --quiet origin
-				fi
+				# GitHub answers an anonymous clone with a transient 403 or 5xx
+				# now and then. Skipjack's cosmic ISO died on one in run
+				# 47559152674 while the other ISOs of the same run cloned fine,
+				# so retry before failing the ISO.
+				local _attempt
+				for _attempt in 1 2 3; do
+					# A checkout with no valid HEAD (a clone cut off part way,
+					# here or in an earlier build) is emptied whole: git clone
+					# refuses a non-empty directory, and the cache also holds
+					# the last built binary.
+					if [[ -d .git ]] && ! git rev-parse --verify --quiet HEAD >/dev/null; then
+						find . -mindepth 1 -delete
+					fi
+					if [[ ! -d .git ]]; then
+						find . -mindepth 1 -delete
+						git clone --quiet https://github.com/tuna-os/tacklebox.git . && break
+					else
+						git fetch --quiet origin && break
+					fi
+					if [[ "$_attempt" -eq 3 ]]; then
+						echo "ERROR: could not fetch tuna-os/tacklebox after 3 attempts" >&2
+						exit 1
+					fi
+					echo "==> tacklebox fetch failed (attempt ${_attempt}/3); retrying in $((_attempt * 20))s" >&2
+					sleep $((_attempt * 20))
+				done
 				git -c advice.detachedHead=false checkout --quiet "$sha"
 				local go_bin=""
 				for g in /home/linuxbrew/.linuxbrew/bin/go /usr/bin/go go; do
@@ -135,7 +172,7 @@ tunaos_run_tacklebox() {
 	local -a build_cmd=("${tb[@]}" build "$(realpath "$recipe_file")"
 	--iso "$(realpath "$iso_out")"
 	--output-base "$(realpath "$out_dir")"
-	--yes)
+	--yes "$@")
 
 	echo "==> Running tacklebox with a ${timeout_seconds}s deadline" >&2
 	if timeout --foreground --kill-after=120 "$timeout_seconds" "${build_cmd[@]}"; then

@@ -34,6 +34,28 @@
 : "${SIGN_DEADLINE_MINUTES:=40}"
 # Ceiling on the backoff between attempts, in seconds.
 : "${SIGN_BACKOFF_CAP_SECONDS:=120}"
+# Grace between SIGTERM at the deadline and SIGKILL, in seconds.
+: "${SIGN_KILL_AFTER_SECONDS:=10}"
+
+# Seconds of waiting allowed for a `cosign verify` that finds no signature.
+# Not Sigstore: the signature was pushed to the registry a moment earlier and
+# ghcr.io can serve the read before the write is visible (tunaOS#5811,
+# bonito-rawhide:gnome run 49892107268: `cosign sign` pushed, the next
+# `cosign verify` said "no signatures found", exit 10, no retry). Bounded
+# separately from the Sigstore deadline so a signature that never landed
+# still fails in minutes.
+: "${SIGN_VERIFY_LAG_SECONDS:=300}"
+
+# _cosign_lag <file> <command...> — true when a `cosign verify` found no
+# signature, which is retried for SIGN_VERIFY_LAG_SECONDS (registry lag).
+_cosign_lag() {
+	local out="$1"
+	shift
+	local a verify=0
+	for a in "$@"; do [ "$a" = verify ] && verify=1; done
+	[ "$verify" -eq 1 ] || return 1
+	grep -qEi 'no signatures found|no matching signatures' "$out"
+}
 
 # _cosign_transient <file> — true when the captured output is a Sigstore
 # availability failure rather than a real error.
@@ -44,15 +66,36 @@ _cosign_transient() {
 }
 
 # cosign_retry <command...> — run until it succeeds, the error turns out to
-# be non-transient, or the deadline passes.
+# be non-transient, or the deadline passes. Every invocation runs under GNU
+# `timeout` (a shell function runs in a child bash that inherits it), so a
+# child that stops responding is killed when the remaining budget runs out.
+# Without that bound the deadline below was only checked BETWEEN attempts, and
+# a hung cosign held the job until Actions cancelled it: Attest SBOMs sat in
+# its signing step for ~55 minutes on 14 runs (39063218231, 39059314507, ...,
+# #3373) although SIGN_DEADLINE_MINUTES was 10.
 cosign_retry() {
-	local attempt=1 backoff=15 rc=0 now remaining out deadline
+	local attempt=1 backoff=15 rc=0 now remaining out deadline lag_spent=0
 	out="$(mktemp)"
 	deadline=$(($(date +%s) + SIGN_DEADLINE_MINUTES * 60))
 
 	while :; do
 		rc=0
-		"$@" >"$out" 2>&1 || rc=$?
+		now="$(date +%s)"
+		remaining=$((deadline - now))
+		# `timeout 0` means "no limit"; keep a one-second floor so an
+		# exhausted budget still bounds the child.
+		[ "$remaining" -ge 1 ] || remaining=1
+		if declare -F "$1" >/dev/null; then
+			# `timeout` can only exec a program. Run a shell function in a
+			# child bash that inherits it, so it is bounded the same way.
+			# shellcheck disable=SC2163  # exporting the function NAMED by $1
+			export -f "$1"
+			timeout --kill-after="${SIGN_KILL_AFTER_SECONDS}s" "${remaining}s" \
+				bash -c '"$@"' _ "$@" >"$out" 2>&1 || rc=$?
+		else
+			timeout --kill-after="${SIGN_KILL_AFTER_SECONDS}s" "${remaining}s" \
+				"$@" >"$out" 2>&1 || rc=$?
+		fi
 		if [ "$rc" -eq 0 ]; then
 			cat "$out"
 			rm -f "$out"
@@ -60,6 +103,32 @@ cosign_retry() {
 		fi
 
 		cat "$out" >&2
+
+		# 124: SIGTERM at the deadline; 137: it ignored SIGTERM and was
+		# SIGKILLed after --kill-after. The budget is spent either way, so
+		# a hang is never retried; the marker tells it apart from a cosign
+		# error. A transient message in the captured output still takes the
+		# SIGSTORE_OUTAGE path below, which rerun-infra-failures.yml re-runs.
+		if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && ! _cosign_transient "$out"; then
+			echo "::error::COSIGN_TIMEOUT: ${2:-$1} was killed after ${SIGN_DEADLINE_MINUTES}m without finishing; not retrying." >&2
+			rm -f "$out"
+			return "$rc"
+		fi
+
+		if _cosign_lag "$out" "$@" && ! _cosign_transient "$out"; then
+			if [ "$lag_spent" -ge "$SIGN_VERIFY_LAG_SECONDS" ]; then
+				echo "::error::${2:-$1} still found no signature after ${lag_spent}s; not retrying." >&2
+				rm -f "$out"
+				return "$rc"
+			fi
+			echo "::warning::${2:-$1} found no signature (attempt ${attempt}); waiting ${backoff}s for the registry to serve the pushed signature..." >&2
+			lag_spent=$((lag_spent + backoff))
+			sleep "$backoff"
+			attempt=$((attempt + 1))
+			backoff=$((backoff * 2))
+			[ "$backoff" -le "$SIGN_BACKOFF_CAP_SECONDS" ] || backoff="$SIGN_BACKOFF_CAP_SECONDS"
+			continue
+		fi
 
 		if ! _cosign_transient "$out"; then
 			echo "::error::${2:-$1} failed with a non-transient error (exit ${rc}); not retrying." >&2

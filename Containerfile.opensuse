@@ -62,6 +62,7 @@ ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
 ARG DESKTOP_FLAVOR
 ARG TUNAOS_IMAGE_FLAVOR
 ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
+ARG TUNAOS_PUBLISHED_IMAGE_REF
 
 ENV BASE_IMAGE=${BASE_IMAGE} \
     IMAGE_NAME=${IMAGE_NAME} \
@@ -70,7 +71,8 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
     IMAGE_NAME_VARIANT=${IMAGE_NAME_VARIANT} \
     SHA_HEAD_SHORT=${SHA_HEAD_SHORT} \
     ENABLE_SSHD=${ENABLE_SSHD} \
-    DESKTOP_FLAVOR=${DESKTOP_FLAVOR}
+    DESKTOP_FLAVOR=${DESKTOP_FLAVOR} \
+    TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF}
 
 # Install bootc from the openSUSE Virtualization:containers OBS project rather
 # than building it from git. The source build linked a libssl soname the
@@ -99,6 +101,13 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
 # tunaOS#953, run 30733919804). The GNOME pattern pulls cryptsetup in later,
 # but the initramfs is built here, and no other flavor's package set does.
 #
+# The plymouth packages are for the INITRAMFS too: the base shipped none, so
+# plymouth-set-theme.sh reported "plymouth is not installed" and the published
+# sailfin:gnome initramfs had no plymouthd, script.so or theme — the LUKS
+# passphrase prompt could only be the text console. plymouth-dracut is the
+# dracut module (a separate package on openSUSE); script draws the TunaOS
+# themes; label-ft plus fontconfig and a font draw the prompt text.
+#
 # ffmpeg-8, NOT the unversioned `ffmpeg` name (tunaOS#1832, nightly
 # 32091072257): Tumbleweed flipped `ffmpeg` to the 9.x stream, whose openSUSE
 # build compiles the h264/hevc/vc1 decoders out — and Packman publishes no
@@ -110,6 +119,13 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
 # equal versions), keeps the CLI on the stream Packman actually ships full
 # codecs for, and install-desktop.sh's vendor check asserts the ownership.
 # Move back to the unversioned name when Packman publishes the 9.x stream.
+#
+# system-group-wheel: Tumbleweed creates no wheel group unless this package
+# is installed, and accountsservice adds every administrator to wheel. On
+# sailfin:gnome GNOME Initial Setup's first account then failed with
+# "Failed to run useradd: Child process exited with code 6" (useradd's
+# 'group does not exist'; iso-builder run 42920148544, both legs). The
+# getent check below fails the image build instead of the first boot.
 RUN set -eu; \
     retry_zypper() { \
       attempt=1; \
@@ -129,9 +145,9 @@ RUN set -eu; \
     retry_zypper --non-interactive --gpg-auto-import-keys refresh && \
     retry_zypper install -y \
     bootc \
-    btrfs-progs ca-certificates ca-certificates-mozilla cpio cryptsetup curl device-mapper dosfstools dracut e2fsprogs flatpak glib2 \
-    kernel-default kernel-firmware-all openssh ostree skopeo sudo \
-    systemd systemd-boot udev xfsprogs zstd chrony && \
+    btrfs-progs ca-certificates ca-certificates-mozilla cpio cryptsetup curl dejavu-fonts device-mapper dosfstools dracut e2fsprogs flatpak fontconfig glib2 \
+    kernel-default kernel-firmware-all openssh ostree plymouth plymouth-dracut plymouth-plugin-label-ft plymouth-plugin-script skopeo sudo \
+    systemd systemd-boot tpm2.0-tools libtss2-tcti-device0 udev xfsprogs zstd chrony system-group-wheel && \
     update-ca-certificates && \
     retry_zypper --non-interactive removerepo virtualization-containers && \
     retry_zypper install -y -t pattern enhanced_base && \
@@ -152,7 +168,8 @@ RUN set -eu; \
         wl-clipboard \
         tailscale && \
     systemctl enable sshd && \
-    systemctl mask systemd-firstboot.service
+    systemctl mask systemd-firstboot.service && \
+    { getent group wheel >/dev/null || { echo "ERROR: no wheel group; GNOME Initial Setup's administrator account (useradd -G wheel) would fail with exit 6" >&2; exit 1; }; }
 # remora. This stage runs NONE of the numbered build_scripts (10-base-packages,
 # 26-packages-post, 40-services...) — 26-packages-post.sh, which installs
 # remora on the dnf variants, finishes by rebuilding the initramfs using
@@ -172,8 +189,9 @@ RUN mkdir -p /usr/lib/systemd/system/sshd.service.d && \
     > /usr/lib/systemd/system/sshd.service.d/10-ssh-access-target.conf
 RUN printf '[Match]\nType=ether\n\n[Network]\nDHCP=yes\n' \
     > /usr/lib/systemd/network/20-wired.network
-RUN printf 'L! /etc/resolv.conf - - - - /run/systemd/resolve/stub-resolv.conf\n' \
-    > /usr/lib/tmpfiles.d/resolv-conf.conf
+# No /etc/resolv.conf rule here: 40-services.sh writes it next to the
+# systemd-resolved enable, so the symlink never names a stub that nothing
+# writes (tunaOS#5408).
 # Opt the 51bootc dracut module in BEFORE building the initramfs. Its check()
 # returns 255 ("never installed by default; see 10-bootc-base.conf for how base
 # images can opt in"), so without this the initramfs ships no
@@ -189,7 +207,20 @@ RUN printf 'L! /etc/resolv.conf - - - - /run/systemd/resolve/stub-resolv.conf\n'
 #
 # omit_dracutmodules is declared here too, not just on the dracut command line
 # below: any in-image rebuild (dev-ISO creation, kernel update) re-runs dracut
-# without our flags, and tpm2-tss/pcsc fail the openSUSE base's module checks.
+# without our flags, and pcsc fails the openSUSE base's module checks.
+#
+# tpm2-tss is REQUESTED, not omitted (tunaOS#5175, #5141): its check() returns
+# 255 ("only if another module requires it"), nothing does, and the initramfs
+# then had no libtss2 and no libcryptsetup-token-systemd-tpm2.so, so the
+# TPM-enrolled LUKS root was never opened. tpm2.0-tools in the package list
+# satisfies the module's `require_binaries tpm2`.
+#
+# libtss2-tcti-device0 is named because nothing depends on it: systemd loads
+# libtss2-tcti-device.so.0 with dlopen() to reach /dev/tpmrm0, and
+# tpm2.0-tools pulls in the other libtss2 libraries only. Without it,
+# systemd-repart could not seal the root to the TPM ("TPM TCTI driver not
+# available", run 46832602750, tunaOS#5307), and dracut's tpm2-tss module had
+# no TCTI to put in the initramfs.
 #
 # crypt/dm are requested explicitly for the same reason, plus one of its own:
 # openSUSE's dracut defaults to hostonly, and a rebuild on a machine that is
@@ -197,7 +228,7 @@ RUN printf 'L! /etc/resolv.conf - - - - /run/systemd/resolve/stub-resolv.conf\n'
 # Naming them makes a missing cryptsetup/dmsetup a hard dracut error instead
 # of a boot-time emergency shell.
 RUN mkdir -p /usr/lib/dracut/dracut.conf.d && \
-    printf 'add_dracutmodules+=" bootc crypt dm "\nomit_dracutmodules+=" tpm2-tss pcsc "\ninstall_items+=" /usr/lib/systemd/system/initrd-root-fs.target.wants/bootc-root-setup.service "\n' \
+    printf 'add_dracutmodules+=" bootc crypt dm tpm2-tss "\nomit_dracutmodules+=" pcsc "\ninstall_items+=" /usr/lib/systemd/system/initrd-root-fs.target.wants/bootc-root-setup.service "\n' \
     > /usr/lib/dracut/dracut.conf.d/10-bootc-base.conf
 # ...and place the wants-symlink ourselves, because 51bootc's install() puts it
 # at ${systemdsystemconfdir}/initrd-root-fs.target.wants/ — and openSUSE's
@@ -222,12 +253,16 @@ RUN mkdir -p /usr/lib/systemd/system/initrd-root-fs.target.wants && \
 # lsinitrd output for Tumbleweed's dracut 110+suse.45.
 #
 # plymouth-set-theme.sh first: the variant's boot animation has to be chosen
-# before dracut copies the theme in. It never fails the build.
+# before dracut copies the theme in. It never fails the build; the verifier
+# after dracut does when the initramfs cannot draw the branded LUKS prompt.
+# initrd-hostname.sh puts DEFAULT_HOSTNAME into os-release, which dracut
+# copies as initrd-release; 90-image-info.sh runs later (tunaOS#4865).
 RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     /run/context/build_scripts/plymouth-set-theme.sh || true; \
+    /run/context/build_scripts/initrd-hostname.sh; \
     kver="$(ls /usr/lib/modules | head -1)"; \
     img="/usr/lib/modules/${kver}/initramfs.img"; \
-    dracut --force --no-hostonly --reproducible --zstd --omit "tpm2-tss pcsc" \
+    dracut --force --no-hostonly --reproducible --zstd --omit pcsc \
       --kver "${kver}" "${img}"; \
     lsinitrd "${img}" > /tmp/initramfs.list; \
     if ! grep -q 'usr/lib/systemd/system/initrd-root-fs.target.wants/bootc-root-setup.service' /tmp/initramfs.list; then \
@@ -240,13 +275,17 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
         exit 1; \
       fi; \
     done; \
-    for path in usr/bin/systemd-cryptsetup usr/sbin/dmsetup dm-crypt.ko; do \
+    for path in usr/bin/systemd-cryptsetup usr/sbin/dmsetup dm-crypt.ko libtss2-tcti-device.so; do \
       if ! grep -q "${path}" /tmp/initramfs.list; then \
         echo "ERROR: initramfs has no ${path} — the dm/crypt dracut modules shipped incomplete, so a LUKS root would never unlock" >&2; \
         exit 1; \
       fi; \
     done; \
-    rm -f /tmp/initramfs.list
+    rm -f /tmp/initramfs.list; \
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "${img}"; \
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "${img}"; \
+    /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+      "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-opensuse}}" "${img}"
 RUN mkdir -p /sysroot/ostree /boot /usr/lib/ostree /var && \
     printf '[composefs]\nenabled = yes\n[sysroot]\nreadonly = true\n' > /usr/lib/ostree/prepare-root.conf && \
     echo "HOME=/var/home" | tee -a "/etc/default/useradd" && \
@@ -349,6 +388,10 @@ RUN set -x && rm -rf /boot /home /root /usr/local /srv /opt /mnt /var /ostree &&
     ln -sT var/opt /opt && ln -sT var/mnt /mnt && \
     ln -sT var/home /home && ln -sT ../var/usrlocal /usr/local
 RUN cp -rn /usr/etc/. /etc/ 2>/dev/null; rm -rf /usr/etc && rm -rf /usr/share/doc/bootc/baseimage
+# LightDM's vendor defaults name /usr/etc/X11/xdm/Xsession, which the line above
+# just removed: every login, autologin included, failed (sailfin:xfce).
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/bootc/repoint-usr-etc.sh
 
 # The re-assert above wipes /var a second time, so it takes openSUSE's generated
 # trust store (/var/lib/ca-certificates, which both /etc/ssl/ca-bundle.pem and
@@ -365,11 +408,6 @@ RUN update-ca-certificates && \
     test -s /var/lib/ca-certificates/ca-bundle.pem && \
     printf 'd /var/lib/ca-certificates 0755 root root - -\nd /var/lib/ca-certificates/pem 0755 root root - -\nd /var/lib/ca-certificates/openssl 0755 root root - -\n' \
       > /usr/lib/tmpfiles.d/tunaos-ca-certificates.conf
-
-# DEBUG: dump the exact root state bootc lint will see (remove once green).
-RUN echo "=== PRE-LINT ROOT STATE ===" && ls -la / && \
-    { test -L /ostree && echo "OSTREE-SYMLINK-TARGET: [$(readlink /ostree)]"; } || echo "OSTREE: NOT A SYMLINK / MISSING" && \
-    ls -la /sysroot && echo "=== END STATE ==="
 
 LABEL containers.bootc=1 ostree.bootable=1
 RUN bootc container lint

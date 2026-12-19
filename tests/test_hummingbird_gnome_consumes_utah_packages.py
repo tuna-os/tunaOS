@@ -99,11 +99,11 @@ def test_resolve_image_has_a_role_for_it(tmp_path):
 
 def test_the_build_engine_passes_the_ref_as_a_build_arg():
     text = INNER.read_text()
-    assert 'select(.name == "utah-packages") | .digest' in text
+    assert 'utah_packages_ref="$(resolve_image_ref utah-packages)"' in text
     assert '"UTAH_PACKAGES_IMAGE_REF=${utah_packages_ref}"' in text
 
 
-def test_the_containerfile_declares_the_stage_and_mounts_it_on_gnome_only():
+def test_the_containerfile_declares_the_stage_and_mounts_it_on_hummingbird_desktops_only():
     text = CONTAINERFILE.read_text()
     assert 'ARG UTAH_PACKAGES_IMAGE_REF="ghcr.io/projectbluefin/utah-packages:unpinned-must-override"' in text, (
         "the default must be a tag that cannot resolve, like COMMON/BREW, so a "
@@ -113,7 +113,11 @@ def test_the_containerfile_declares_the_stage_and_mounts_it_on_gnome_only():
     mount = f"--mount=type=bind,from=utah-packages,source=/repository,target={MOUNT}"
     stages = re.split(r"^FROM ", text, flags=re.M)
     mounted = [s.split("\n", 1)[0] for s in stages if mount in s]
-    assert mounted == ["base-no-de AS gnome"], mounted
+    # gnome reads it on hummingbird; cosmic-hummingbird and tuna-hummingbird
+    # are the stages scripts/build-image-inner.sh selects only for hummingbird
+    # (tunaOS#2513, #3200).
+    assert mounted == ["base-no-de AS gnome", "base-no-de AS cosmic-hummingbird",
+                       "base-no-de AS tuna-hummingbird"], mounted
     assert "COPY --from=utah-packages" not in text, (
         "the repository is ~500 MB; it is bind-mounted for one RUN, never copied "
         "into an image"

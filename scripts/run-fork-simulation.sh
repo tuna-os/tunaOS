@@ -31,11 +31,23 @@ for persona in "$@"; do
 		: >"$summary"
 		git config user.name "Fork Simulation"
 		git config user.email "fork-simulation@users.noreply.github.com"
+		# actions.lock (3c2c9cd2b) writes same-repository uses: as `$/path`, which
+		# GitHub resolves but act rejects ("Expected format {org}/{repo}[/path]@ref").
+		# Rewrite to `./path` in this throwaway clone and commit before branching the
+		# synthetic head so `just-fix.yml` sees a clean working tree (#5574), while
+		# the committed files keep the locked form.
+		grep -rlE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+\$/' .github/workflows .github/actions 2>/dev/null |
+			xargs -r sed -i -E 's#^([[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+)\$/#\1./#'
+		if [[ -n "$(git status --porcelain)" ]]; then
+			git add .github/workflows .github/actions
+			git commit --quiet -m "test: rewrite same-repo uses for act"
+		fi
 		git switch --quiet --create "fork-simulation/${persona}"
 		# Touch a path selected by each workflow's pull_request filter.
 		printf '\n' >>".github/workflows/${workflow}"
-		# Force just-fix through the fallback that replaced its unconditional
-		# fork push. Other personas need no artificial formatter output.
+		# Force just-fix to produce formatter output, so the read-only report
+		# path (diff in the job summary, failing check) is exercised. Other
+		# personas need no artificial formatter output.
 		if [[ "$workflow:$persona" == "just-fix.yml:first-time-external" ]]; then
 			printf '#!/usr/bin/env bash\nif true;then echo probe;fi\n' >fork-simulation-probe.sh
 			git add fork-simulation-probe.sh
@@ -108,16 +120,35 @@ for persona in "$@"; do
 				[[ $rc -ne 0 ]] || rc=65
 			fi
 		done
-		if [[ "$workflow:$persona" == "just-fix.yml:first-time-external" ]] &&
-			! grep -Fq "This pull request comes from a fork" "$act_log" &&
-			! grep -Fq "This pull request comes from a fork" "$summary"; then
-			echo "fork fallback was not reached for the external just-fix simulation" >&2
-			[[ $rc -ne 0 ]] || rc=65
+		if [[ "$workflow:$persona" == "just-fix.yml:first-time-external" ]]; then
+			# The probe is unformatted on purpose: the read-only job must
+			# report it and fail, never push. A pass here would mean the
+			# drift went unreported.
+			if grep -Fq "Formatting changes needed" "$act_log" ||
+				grep -Fq "Formatting changes needed" "$summary"; then
+				if [[ $rc -eq 0 ]]; then
+					echo "just-fix reported drift but the check passed" >&2
+					rc=65
+				elif [[ ! -s "$unexpected_log" ]]; then
+					rc=0
+				fi
+			else
+				echo "formatting report was not reached for the external just-fix simulation" >&2
+				[[ $rc -ne 0 ]] || rc=65
+			fi
 		fi
 		if [[ "$persona" == first-time-external ]] &&
 			grep -Eq $'^(POST|PUT|PATCH|DELETE)\t' "$api_log"; then
 			echo "external simulation attempted a synthetic API mutation" >&2
 			[[ $rc -ne 0 ]] || rc=65
+		fi
+		# The job summary lives in the audit dir, which is deleted below. Print
+		# it for a failing run so the formatting drift (or other report) that
+		# failed an internal persona is readable in this log (#5774).
+		if [[ $rc -ne 0 && -s "$summary" ]]; then
+			echo "::group::job summary: ${workflow} — ${persona}"
+			cat "$summary"
+			echo "::endgroup::"
 		fi
 		echo "::endgroup::"
 		if [[ $rc -eq 0 ]]; then

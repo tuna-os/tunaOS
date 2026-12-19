@@ -1,0 +1,310 @@
+# Install an Icefish image with `bootc install to-disk --composefs-backend`,
+# boot the installed disk, and check the TunaOS contract on it. Modelled on
+# nixos-bootc's nixos/tests/bootc/common.nix.
+{
+  nixos-bootc,
+  flavor,
+  flavorModules,
+  # flake.nix brandOf: the names the image must carry (from tunaos.toml).
+  brand,
+  # Process that proves the autologin desktop session started; null for base.
+  session,
+  # Give the machine a 3D GPU (virgl through the host's render node). niri
+  # draws nothing without one; run this only on a runner with /dev/dri.
+  gl ? false,
+}:
+{ nodes, lib, ... }:
+let
+  inherit (nodes.machine) system;
+  # icefish.medium.* exists only on flavors that import modules/medium-live.nix.
+  mediumPayload = lib.attrByPath [ "icefish" "medium" "payload" ] null nodes.machine;
+  greetdSession = {
+    niri = "niri-session";
+    cosmic = "start-cosmic";
+  };
+in
+{
+  name = "${brand.id}-${flavor}-install-boot";
+
+  nodes.installer = {
+    virtualisation = {
+      emptyDiskImages = [ 24576 ];
+      memorySize = 4096;
+      cores = 4;
+      containers.enable = true;
+    };
+    environment.systemPackages = [ nodes.machine.boot.bootc.package ];
+  };
+
+  nodes.machine =
+    { lib, pkgs, ... }:
+    {
+      imports = [
+        nixos-bootc.nixosModules.default
+        ../modules/icefish-base.nix
+      ]
+      ++ flavorModules;
+
+      icefish.flavor = flavor;
+      icefish.brand = brand;
+
+      users.users.tuna = {
+        isNormalUser = true;
+        initialPassword = "tuna";
+        extraGroups = [ "wheel" ];
+      };
+
+      # greetd-based greeters log in through initial_session; the others
+      # honour services.displayManager.autoLogin.
+      services.greetd.settings.initial_session = lib.mkIf (greetdSession ? ${flavor}) {
+        user = "tuna";
+        command = greetdSession.${flavor};
+      };
+      services.displayManager.autoLogin = lib.mkIf (session != null && !(greetdSession ? ${flavor})) {
+        enable = true;
+        user = "tuna";
+      };
+
+      virtualisation = {
+        directBoot.enable = false;
+        mountHostNixStore = false;
+        useEFIBoot = true;
+        fileSystems = lib.mkForce { };
+        memorySize = 4096;
+        cores = 4;
+        qemu.options =
+          if gl then
+            [
+              "-vga none"
+              "-device virtio-vga-gl"
+              "-display egl-headless,rendernode=/dev/dri/renderD128"
+            ]
+          else
+            [
+              "-vga none"
+              "-device virtio-gpu-pci"
+            ];
+        # The test runner's QEMU build has no OpenGL; virgl needs the full one.
+        # mkForce: the test framework also sets it, to its no-GL build.
+        # mkIf, not `//`: a shallow `// { qemu.package = …; }` on this set
+        # replaced the whole `qemu` attribute and dropped qemu.options, so the
+        # GL machine started with no -display and QEMU died trying GTK
+        # (runs 46964603346 to 47048866452).
+        qemu.package = lib.mkIf gl (lib.mkForce pkgs.qemu);
+      };
+      # grim takes the GL run's screenshot from inside the session; the test
+      # machine has no host Nix store to run it from. Test machine only.
+      environment.systemPackages = lib.optionals gl [ pkgs.grim ];
+    };
+
+  testScript = ''
+    import os, json
+
+    installer.start()
+    installer.wait_for_unit("multi-user.target")
+    installer.succeed(
+      "bootc install to-disk"
+      " --source-imgref oci:${system.build.bootcImage}:latest"
+      " --target-imgref ${brand.image}:${flavor}"
+      " --composefs-backend --filesystem ext4 --bootloader systemd"
+      " --generic-image /dev/vdb >&2",
+      timeout=1800,
+    )
+    installer.shutdown()
+    os.environ["NIX_DISK_IMAGE"] = str(installer.state_dir / "empty0.qcow2")
+
+    machine.start()
+    machine.wait_for_unit("multi-user.target", timeout=900)
+
+    def report(title, cmd):
+      rc, out = machine.execute(cmd + " 2>&1")
+      print(f"=== {title} (rc={rc})\n{out}")
+      return rc, out
+
+    with subtest("Root is the composefs image, bootc sees the install"):
+      digest = open("${system.build.composefsDigest}").read().strip()
+      t.assertIn(f"composefs.digest=v1-sha512-12:{digest}", machine.succeed("cat /proc/cmdline"))
+      booted = json.loads(machine.succeed("bootc status --format json"))["status"]["booted"]
+      print("bootc booted:", json.dumps(booted, indent=1))
+      t.assertEqual(booted["composefs"]["verity"], digest)
+      t.assertEqual(booted["image"]["image"]["image"], "${brand.image}:${flavor}")
+
+    with subtest("Branding"):
+      osr = machine.succeed("cat /etc/os-release")
+      print(osr)
+      t.assertRegex(osr, r'(?m)^NAME="?${lib.escapeRegex brand.name}"?$')
+      t.assertRegex(osr, r'(?m)^VARIANT_ID="?${lib.escapeRegex brand.id}"?$')
+      t.assertRegex(osr, r'(?m)^HOME_URL="?${lib.escapeRegex brand.homeUrl}"?$')
+      t.assertRegex(osr, r'(?m)^ID="?nixos"?$')
+      machine.succeed("jq -e '.\"image-flavor\" == \"${flavor}\"' /usr/share/ublue-os/image-info.json")
+
+    with subtest("Shared userland"):
+      machine.succeed("remora --help | grep -Fq 'Usage: remora'")
+      machine.succeed("systemctl cat uupd.service uupd.timer >/dev/null")
+      machine.succeed("systemctl is-enabled uupd.timer")
+      machine.succeed("command -v flatpak podman distrobox")
+      machine.succeed("flatpak remotes --system --columns=name | grep -qx flathub")
+
+    ${lib.optionalString (session != null) ''
+      with subtest("${flavor} reaches an autologin session"):
+        machine.wait_for_unit("display-manager.service")
+        # NixOS wraps most binaries, so the process name can be
+        # .<name>-wrapped: match the command line, not the name.
+        machine.wait_until_succeeds(
+          "pgrep -u tuna -f '(^|/)\\.?${session}(-wrapped)?( |$)'", timeout=600)
+        report("logind sessions",
+               "loginctl list-sessions --no-legend; for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do"
+               " loginctl show-session $s -p Name -p Type -p Class -p State -p Remote -p Service; echo; done")
+        # And logind must see the user's session active. A greeter that logs
+        # in for real registers it as wayland, and so does niri-session.
+        # start-cosmic under greetd's initial_session (the autologin used
+        # here) leaves the session registered as tty; cosmic-comp runs on it.
+        machine.wait_until_succeeds(
+          "for s in $(loginctl list-sessions --no-legend | awk '$3==\"tuna\"{print $1}'); do"
+          " echo $(loginctl show-session $s -p Type --value)-$(loginctl show-session $s -p State --value); done"
+          " | grep -x '${if flavor == "cosmic" then "tty" else "wayland"}-active'", timeout=300)
+        machine.sleep(30)
+        # With a 3D GPU niri must render, not refuse the renderer as it does
+        # on the hosted runners' virtio-gpu. (A Python if, not an interpolated
+        # Nix fragment: Nix indented strings strip the fragment's indentation, which put
+        # this line at column 0 and broke the subtest, GPU job of run
+        # 46921257929.)
+        if ${if gl then "True" else "False"}:
+          machine.fail("journalctl -b | grep -q 'software EGL renderers are skipped'")
+        # niri skips software EGL renderers, so under the VM's virtio-gpu
+        # (no virgl) it runs and holds the session but draws nothing: its
+        # screenshot is the text console. Look at the picture; a pass here
+        # proves the session for niri, not the display.
+        if ${if gl then "True" else "False"}:
+          # QEMU's screendump of an egl-headless display is empty (pnmtopng
+          # failed, run 47050174970). Take the frame niri drew, through its
+          # screencopy, as the session user.
+          sock = machine.succeed(
+            "ls /run/user/1000 | grep -E '^wayland-[0-9]+$' | head -1").strip()
+          machine.succeed(
+            "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=" + sock
+            + " grim /tmp/${flavor}-session.png'")
+          # The installed system does not mount the driver's xchg share
+          # (copy_from_machine failed, run 47053785944), so the PNG comes
+          # back over the test shell.
+          import base64
+          png = base64.b64decode(machine.succeed("base64 -w0 /tmp/${flavor}-session.png"))
+          with open(os.path.join(machine.out_dir, "${flavor}-session.png"), "wb") as f:
+            f.write(png)
+          # A blank frame compresses to a few KiB; a drawn desktop does not.
+          t.assertGreater(len(png), 20000, "niri's frame is blank")
+        else:
+          machine.screenshot("${flavor}-session")
+
+      with subtest("Shared desktop contract, unchanged (measured, not asserted)"):
+        report("verify-desktop-experience ${flavor} --runtime",
+               "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
+    ''}
+
+    with subtest("User data, /etc, users and the machine ID survive a reboot"):
+      machine_id = machine.succeed("cat /etc/machine-id").strip()
+      t.assertRegex(machine_id, r"^[0-9a-f]{32}$")
+      machine.succeed("su - tuna -c 'echo keep > ~/persist-check'")
+      # The path accountsservice and GNOME Initial Setup take.
+      machine.succeed("useradd -m added && echo added:pw | chpasswd")
+      machine.succeed("echo marker > /etc/persist-check")
+      # A cold boot. machine.reboot() sends ctrl-alt-delete, which a desktop
+      # session takes as a logout request rather than a reboot.
+      machine.shutdown()
+      machine.start()
+      machine.wait_for_unit("multi-user.target", timeout=900)
+      t.assertEqual(machine.succeed("cat /etc/machine-id").strip(), machine_id)
+      t.assertEqual(machine.succeed("cat /home/tuna/persist-check").strip(), "keep")
+      machine.succeed("id added && test -d /home/added")
+      machine.succeed("grep -q '^added:' /etc/shadow")
+      t.assertEqual(machine.succeed("cat /etc/persist-check").strip(), "marker")
+      # Declared users are still applied on top of the persistent /etc.
+      machine.succeed("id tuna")
+
+    with subtest("No failed units"):
+      rc, failed = report("systemctl --failed", "systemctl --failed --no-legend --plain")
+      t.assertEqual(failed.strip(), "", "failed units")
+
+    report("findmnt /", "findmnt /")
+    report("df", "df -h / /sysroot /var")
+    ${lib.optionalString (mediumPayload != null) ''
+      # The evidence steps are report-only; the final "complain-mode gate"
+      # subtest is a gate (tunaOS#5487): it fails the job on a failed live boot,
+      # a profile not attached (/proc/<pid>/attr/current lacks "<name> (complain)"),
+      # or any ALLOWED or DENIED event (complain mode logs would-be denials as ALLOWED). PR #5499 booted without the live kernel argument, so
+      # fishermand and the frontend never ran under their complain-mode
+      # AppArmor profiles and the artifacts held no AppArmor events. Boot the
+      # installed entry with the live argument and exercise both programs.
+      # A green run is the enforce-readiness evidence. Enforce mode and an Enforcing
+      # assertion follow in a later PR.
+      with subtest("AppArmor evidence on the live path"):
+        report("apparmor enabled", "cat /sys/module/apparmor/parameters/enabled")
+        report("apparmor profiles", "cat /sys/kernel/security/apparmor/profiles")
+        # Append the live argument (liveArg in modules/medium-live.nix, read
+        # from the medium's units) to each systemd-boot entry, then cold-boot.
+        # If no entry is found, say so and read the installed boot's events.
+        rc, _ = report(
+          "add live argument to boot entries",
+          "ls /boot/loader/entries/*.conf && sed -i -E '/^options /s/$/ tunaos.live/' /boot/loader/entries/*.conf"
+          " && grep -H '^options' /boot/loader/entries/*.conf")
+        if rc == 0:
+          # A failed live boot is a log line, never a red job.
+          try:
+            machine.shutdown()
+            machine.start()
+            machine.wait_for_unit("multi-user.target", timeout=900)
+          except Exception as e:
+            print(f"LIVE BOOT FAILED (report only): {e!r}")
+        else:
+          print("NO BOOT ENTRY TOOK THE LIVE ARGUMENT: events below are from the installed boot")
+        # Each evidence step is guarded: a raise prints a line, later steps run.
+        def evidence(label, cmd):
+          try:
+            return report(label, cmd)
+          except Exception as e:
+            print(f"EVIDENCE STEP FAILED (report only) {label}: {e!r}")
+            return 1, ""
+
+        evidence("cmdline", "cat /proc/cmdline")
+        evidence("live marker", "mkdir -p /run/tunaos && touch /run/tunaos/live && ls -l /run/tunaos/live")
+        evidence("apparmor profiles (second boot)", "cat /sys/kernel/security/apparmor/profiles")
+        # fishermand serves varlink sockets, not D-Bus: one read-only call.
+        evidence("start fishermand", "systemctl start fishermand.service; systemctl status fishermand.service --no-pager")
+        evidence("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
+        # Attachment, read from the running process (not inferred from events).
+        _, fm_attr = evidence("fishermand attachment",
+          "p=$(systemctl show -p MainPID --value fishermand.service); "
+          "cat /proc/$p/attr/apparmor/current 2>/dev/null || cat /proc/$p/attr/current")
+        # The GNOME frontend as tuna for about 30 seconds, then it stops.
+        # The attachment is read ~10 s into the 30 s run, while the process lives.
+        _, gs_attr = evidence("launch gnome-setup",
+               "(su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${mediumPayload.frontend}/bin/gnome-setup' >/tmp/gs.log 2>&1 &); sleep 10; "
+               "for p in $(pgrep -f '[.]gnome-setup-wrapped'); do "
+               "cat /proc/$p/attr/apparmor/current 2>/dev/null || cat /proc/$p/attr/current; echo; done; sleep 22")
+        rc, ev = evidence("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
+        try:
+          with open(os.path.join(machine.out_dir, "apparmor-events.txt"), "w") as f:
+            f.write(ev)
+          for prof in ("fishermand", "gnome-setup"):
+            n = {k: len([l for l in ev.splitlines() if 'apparmor="%s"' % k in l and 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]]) for k in ("ALLOWED", "DENIED")}
+            print(f"apparmor summary {prof}: ALLOWED={n['ALLOWED']} DENIED={n['DENIED']}")
+        except Exception as e:
+          print(f"APPARMOR SUMMARY FAILED (report only): {e!r}")
+
+      with subtest("AppArmor complain-mode gate (tunaOS#5487)"):
+        cmdline = machine.succeed("cat /proc/cmdline")
+        t.assertIn("tunaos.live", cmdline, "live boot failed: tunaos.live missing from /proc/cmdline")
+        # Complain mode logs every access the profile does not allow as
+        # ALLOWED (never DENIED), so the profile is enforce-ready only with
+        # zero ALLOWED and zero DENIED events plus proven attachment.
+        t.assertIn("fishermand (complain)", fm_attr, f"fishermand not attached: {fm_attr!r}")
+        _, gs_log = machine.execute("cat /tmp/gs.log")
+        t.assertIn(".gnome-setup-wrapped (complain)", gs_attr, f"gnome-setup not attached: {gs_attr!r}; /tmp/gs.log: {gs_log!r}")
+        rc, gate_ev = machine.execute("journalctl -b -k -o cat | grep 'apparmor='")
+        for prof in ("fishermand", "gnome-setup"):
+          mine = [l for l in gate_ev.splitlines() if 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]]
+          bad = [l for l in mine if 'apparmor="ALLOWED"' in l or 'apparmor="DENIED"' in l]
+          t.assertEqual(len(bad), 0, f"profile {prof}: {len(bad)} events the profile does not cover:\n" + "\n".join(bad[:40]))
+    ''}
+  '';
+}

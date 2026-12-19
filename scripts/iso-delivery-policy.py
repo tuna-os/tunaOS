@@ -3,7 +3,8 @@
 
 Workflows pass this program a JSON rendering of .github/build-config.yml. Keeping
 policy decisions here makes the per-flavor publisher, grouped publisher, and R2
-pruner use the same exact target and retention rules.
+pruner use the same exact target and retention rules. Each cutover target must
+name a committed qualification receipt (iso-qualification/receipts/) by digest.
 """
 
 from __future__ import annotations
@@ -16,12 +17,25 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-QUALIFIED = "browser-qualified"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import qualification_receipt
+
+QUALIFIED = qualification_receipt.QUALIFIED
 PLATFORM_ARCH = {
     "linux/amd64": "x86_64",
     "linux/arm64": "aarch64",
 }
-VERSION_COMPONENT = r"[0-9]+(?:[._+~-][A-Za-z0-9]+)*"
+# The receipt platform each target platform may cut over on. Only linux/amd64
+# has one: strict qualification boots an amd64 guest. An amd64 receipt proves
+# nothing about an arm64 install or boot (different kernel, bootloader and
+# initramfs), so arm64 has NO basis and keeps its native ISO until a receipt
+# from an arm64 guest exists.
+RECEIPT_BASIS = {
+    "linux/amd64": qualification_receipt.BASIS_PLATFORM,
+}
+# Rolling bases publish no VERSION_ID, so their dated object has an empty
+# version (marlin-gnome--x86_64.iso). It is still a distinct, named ISO.
+VERSION_COMPONENT = r"(?:[0-9]+(?:[._+~-][A-Za-z0-9]+)*)?"
 
 
 class PolicyError(ValueError):
@@ -113,15 +127,45 @@ def has_dated_iso(
     return any(pattern.fullmatch(name) for name in retained)
 
 
+def check_receipt(target: dict[str, Any], receipts_dir: Path) -> None:
+    """Refuse a cutover target its committed qualification receipt does not prove."""
+    identity = f"{target['variant']}:{target['flavor']}/{target['platform']}"
+    try:
+        receipt = qualification_receipt.load(target["evidence"], receipts_dir)
+    except qualification_receipt.ReceiptError as exc:
+        raise PolicyError(f"cutover target {identity}: {exc}") from exc
+    proven = receipt["target"]
+    if (proven["variant"], proven["flavor"]) != (target["variant"], target["flavor"]):
+        raise PolicyError(
+            f"cutover target {identity}: receipt qualifies "
+            f"{proven['variant']}:{proven['flavor']}"
+        )
+    basis = RECEIPT_BASIS.get(target["platform"])
+    if basis is None:
+        raise PolicyError(
+            f"cutover target {identity}: {target['platform']} has no receipt basis; "
+            f"a {proven['platform']} receipt cannot cut over {target['platform']}"
+        )
+    if proven["platform"] != basis:
+        raise PolicyError(
+            f"cutover target {identity}: a {proven['platform']} receipt cannot "
+            f"cut over {target['platform']}"
+        )
+    if target["qualified_at"] != receipt["qualifiedAt"][:10]:
+        raise PolicyError(
+            f"cutover target {identity}: qualified_at must be the receipt date "
+            f"{receipt['qualifiedAt'][:10]}"
+        )
+
+
 def active_targets(
-    config: dict[str, Any], *, receipts_validated: bool = False
+    config: dict[str, Any], *, receipts_dir: Path = qualification_receipt.RECEIPTS_DIR
 ) -> frozenset[tuple[str, str, str]]:
     """Validate the policy and return the exact cut-over targets.
 
-    A non-empty policy is refused unless the caller states that qualification
-    receipts were validated (#3381). The command line never does, so a hand
-    edited tunaos.toml fails loudly instead of closing R2 delivery on an
-    unreviewed evidence string. The empty policy returns an empty set.
+    Every target's `evidence` must be the sha256 digest of a committed
+    BrowserIsoQualificationReceipt/v1 that proves the same variant and flavor
+    (#3381). The empty policy returns an empty set and reads no receipt.
     """
     policy = policy_for(config)
     targets = policy.get("cutover_targets", [])
@@ -131,13 +175,18 @@ def active_targets(
     variants = variant_index(config)
     retained = retained_isos(policy)
     active: set[tuple[str, str, str]] = set()
+    inherited: list[dict[str, Any]] = []
     for target in targets:
         if not isinstance(target, dict):
             raise PolicyError("every cutover target must be an object")
-        required = ("variant", "flavor", "platform", "qualification", "qualified_at", "evidence")
+        required = ("variant", "flavor", "platform", "qualification", "qualified_at")
         missing = [field for field in required if not target.get(field)]
         if missing:
             raise PolicyError(f"cutover target is missing {', '.join(missing)}: {target!r}")
+        if bool(target.get("evidence")) == bool(target.get("inherits")):
+            raise PolicyError(
+                f"cutover target needs exactly one of evidence or inherits: {target!r}"
+            )
 
         variant_id = target["variant"]
         flavor_id = target["flavor"]
@@ -154,10 +203,11 @@ def active_targets(
             raise PolicyError(
                 f"{variant_id}:{flavor_id}/{platform} has an invalid qualified_at date"
             ) from exc
-        if not isinstance(target["evidence"], str):
-            raise PolicyError(
-                f"{variant_id}:{flavor_id}/{platform} evidence must be a string"
-            )
+        for field in ("evidence", "inherits"):
+            if field in target and not isinstance(target[field], str):
+                raise PolicyError(
+                    f"{variant_id}:{flavor_id}/{platform} {field} must be a string"
+                )
 
         variant = variants.get(variant_id)
         if variant is None:
@@ -174,6 +224,10 @@ def active_targets(
             raise PolicyError(
                 f"cutover target {variant_id}:{flavor_id} does not build {platform}"
             )
+        if "inherits" in target:
+            inherited.append(target)
+        else:
+            check_receipt(target, receipts_dir)
 
         identity = (variant_id, flavor_id, platform)
         if identity in active:
@@ -184,18 +238,54 @@ def active_targets(
             latest = latest_name(variant_id, flavor_id, platform)
             if latest not in retained:
                 raise PolicyError(f"cutover target {identity!r} does not retain {latest!r}")
-            if not has_dated_iso(retained, variant_id, flavor_id, platform):
-                raise PolicyError(
-                    f"cutover target {identity!r} has no retained versioned ISO"
-                )
 
+    check_inheritance(targets, inherited)
     validate_group_retention(config, active, retained)
-    if active and not receipts_validated:
-        raise PolicyError(
-            "non-empty cutover_targets are disabled until #3381 supplies a "
-            "current qualification catalog and matching receipt validation"
-        )
     return frozenset(active)
+
+
+def nvidia_sibling(flavor: str) -> str | None:
+    """The flavor an nvidia flavor layers on: gnome-nvidia -> gnome,
+    gnome-nvidia-hwe -> gnome-hwe. None for a flavor with no nvidia token."""
+    tokens = flavor.split("-")
+    if "nvidia" not in tokens:
+        return None
+    tokens.remove("nvidia")
+    return "-".join(tokens) or None
+
+
+def check_inheritance(targets: list[dict[str, Any]], inherited: list[dict[str, Any]]) -> None:
+    """An nvidia target may cut over on its sibling's receipt, nothing else.
+
+    Strict qualification boots a VM with no GPU, so an nvidia image can never
+    be proven by its own receipt; it layers the proprietary driver on the same
+    desktop (qualified cells show the desktop installs and logs in). The
+    sibling must itself be cut over on a receipt, for the same variant and
+    platform, and the inheriting entry carries the sibling's date.
+    """
+    proven = {
+        (t["variant"], t["flavor"], t["platform"]): t for t in targets if "evidence" in t
+    }
+    for target in inherited:
+        identity = f"{target['variant']}:{target['flavor']}/{target['platform']}"
+        sibling = nvidia_sibling(target["flavor"])
+        if sibling is None:
+            raise PolicyError(f"cutover target {identity} inherits but is not an nvidia flavor")
+        if target["inherits"] != sibling:
+            raise PolicyError(
+                f"cutover target {identity} must inherit {sibling!r}, not {target['inherits']!r}"
+            )
+        parent = proven.get((target["variant"], sibling, target["platform"]))
+        if parent is None:
+            raise PolicyError(
+                f"cutover target {identity} inherits {sibling!r}, which has no receipt-backed "
+                f"cutover target for {target['platform']}"
+            )
+        if target["qualified_at"] != parent["qualified_at"]:
+            raise PolicyError(
+                f"cutover target {identity}: qualified_at must be {parent['qualified_at']} "
+                f"(the date of {sibling!r}'s receipt)"
+            )
 
 
 def validate_group_retention(
@@ -239,13 +329,6 @@ def validate_group_retention(
             if latest not in retained:
                 raise PolicyError(
                     f"fully cut-over group {basename!r} does not retain {latest!r}"
-                )
-            pattern = re.compile(
-                rf"^{re.escape(basename)}-{VERSION_COMPONENT}-x86_64\.iso$"
-            )
-            if not any(pattern.fullmatch(name) for name in retained):
-                raise PolicyError(
-                    f"fully cut-over group {basename!r} has no retained versioned ISO"
                 )
 
 

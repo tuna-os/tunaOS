@@ -24,7 +24,7 @@ name: LUKS E2E
 # `tpm_autounlock` mode instead narrows the matrix to one flavor per variant
 # (docs/LUKS-TPM.md calls this "the per-variant TPM-enrollment test") and
 # skips the variants whose initramfs cannot carry the tpm2-tss module at all
-# (see the support matrix in that doc — sailfin/marlin/guppy, as of tunaOS#714).
+# (see the support matrix in that doc; none since tunaOS#5414).
 #
 # This is expensive (a dev ISO build + two QEMU boots per cell — three with
 # tpm_autounlock), so it only runs on demand or on a schedule — never per
@@ -60,6 +60,21 @@ on:
         required: false
         default: false
         type: boolean
+      visual_journey:
+        description: "Require one GNOME About/greeter/wallpaper/splash journey (explicit variant and gnome only)"
+        required: false
+        default: false
+        type: boolean
+      visual_index_digest:
+        description: "Exact published image index sha256 digest for the visual journey"
+        required: false
+        default: ""
+        type: string
+      visual_platform_digest:
+        description: "Exact linux/amd64 image manifest sha256 digest for the visual journey"
+        required: false
+        default: ""
+        type: string
   # Callable so a build workflow can gate on one cell of this matrix without
   # duplicating the 300-line job below (post-build-luks-e2e.yml does exactly
   # that for Build Marlin). A reusable call cannot be `continue-on-error`, so
@@ -95,6 +110,19 @@ on:
         required: false
         default: false
         type: boolean
+      visual_journey:
+        description: "Require the separately opted-in one-image GNOME visual journey"
+        required: false
+        default: false
+        type: boolean
+      visual_index_digest:
+        required: false
+        default: ""
+        type: string
+      visual_platform_digest:
+        required: false
+        default: ""
+        type: string
   schedule:
     # Full variant x installable-desktop sweep on the first day of each month
     # (passphrase-unlock only — see the header comment above).
@@ -107,13 +135,14 @@ on:
     # events, so there is no `inputs.tpm_autounlock` to read here.
     - cron: "0 7 1 */3 *"
 
+# Least privilege (tunaOS#3413): the matrix cells run a root build of a
+# separately-hosted repository and only read. contents: write and actions: read
+# are declared on the one job that publishes (below). A caller must still
+# grant them: GitHub checks every job's request against the caller at startup
+# (tests/test_reusable_callers_grant_callee_permissions.py).
 permissions:
-  # The successful full sweep refreshes the orphan pages-assets branch, like
-  # tuna-os/wootc. Filtered/reusable calls never reach that publisher job.
-  contents: write
+  contents: read
   packages: read
-  # The publication job downloads the per-cell artifacts from this run.
-  actions: read
 
 jobs:
   # Build the {variant, flavor} matrix from build-config.yml (every variant x
@@ -129,12 +158,12 @@ jobs:
       publish_latest: ${{ steps.gen.outputs.publish_latest }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup yq
-        uses: ./.github/actions/setup-yq
+        uses: $/.github/actions/setup-yq
 
       - name: Generate matrix
         id: gen
@@ -148,9 +177,20 @@ jobs:
           # cron expression from the `on.schedule` list.
           TPM_DISPATCH: ${{ inputs.tpm_autounlock || false }}
           TPM_SCHEDULE: ${{ github.event.schedule == '0 7 1 */3 *' }}
+          VISUAL_JOURNEY: ${{ inputs.visual_journey || false }}
+          VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
+          VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
         run: |
           set -euo pipefail
           json="$(yq -o=json '.' .github/build-config.yml)"
+          if [[ "$VISUAL_JOURNEY" == "true" ]]; then
+            [[ "$FILTER_VARIANT" != "all" && "$FILTER_FLAVOR" == "gnome" &&
+               "$TPM_DISPATCH" != "true" && "$TPM_SCHEDULE" != "true" ]] ||
+              { echo "::error::visual journey requires one explicit variant, gnome, and no extra TPM boot"; exit 1; }
+            [[ "$VISUAL_INDEX_DIGEST" =~ ^sha256:[a-f0-9]{64}$ &&
+               "$VISUAL_PLATFORM_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+              { echo "::error::visual journey requires exact index and platform digests"; exit 1; }
+          fi
 
           if [[ "$TPM_DISPATCH" == "true" || "$TPM_SCHEDULE" == "true" ]]; then
             TPM_AUTOUNLOCK=true
@@ -161,17 +201,18 @@ jobs:
 
           # Explicit image-only admissions (luks_e2e:false) do not add
           # installer cells until capacity/qualification is approved.
-          # Plain desktop flavors are the install videos we publish. The
-          # suffixes below are overlay or hardware variants, not separate
-          # base-DE walkthroughs; keeping this derived from build-config.yml
-          # means a newly added plain desktop enters the gallery automatically.
-          BASE_DESKTOPS="$(echo "$json" | jq -c '
-            [.variants[].flavors[]
+          # Plain desktop flavors are the install videos we publish: a flavor
+          # whose id IS its [flavor_metadata] desktop. Overlay/hardware
+          # flavors (gnome-hwe, gnome-x13s, ...) name a different desktop and
+          # headless ones name "none", so neither is a base-DE walkthrough;
+          # a newly added plain desktop enters the gallery automatically.
+          BASE_DESKTOPS="$(echo "$json" | jq -c --slurpfile meta docs/iso-builder.flavors.json '
+            ($meta[0].flavors | map(select(.id == .desktop) | .id)) as $plain
+            | [.variants[].flavors[]
              | select(.build_image == true)
              | select(.luks_e2e != false)
              | .id
-             | select(. != "base")
-             | select(test("-(hwe|nvidia|asahi|t2|zfs|cachyos)$") | not)]
+             | select(. as $id | $plain | index($id))]
             | unique')"
           echo "base_desktops=${BASE_DESKTOPS}" >> "$GITHUB_OUTPUT"
 
@@ -187,14 +228,12 @@ jobs:
           fi
 
           if [[ "$TPM_AUTOUNLOCK" == "true" ]]; then
-            # docs/LUKS-TPM.md's support matrix: these three never get the
-            # tpm2-tss dracut module built in at all (unconditional omit on
-            # openSUSE/Gentoo, no tpm2-tools package on Arch), so no boot
-            # could ever confirm auto-unlock there — spending a third QEMU
-            # boot on them would only ever reproduce a known, static fact.
+            # Variants whose initramfs cannot carry the tpm2-tss dracut
+            # module (docs/LUKS-TPM.md's support matrix). Empty: sailfin and
+            # marlin carry the module since tunaOS#5175, guppy since #5414.
             # tests/bats/test_luks_tpm2_support_matrix.bats keeps this list
             # honest against the actual Containerfiles.
-            NO_TPM_USERSPACE="sailfin marlin guppy"
+            NO_TPM_USERSPACE=""
             # One flavor per variant, so a 13-variant sweep costs 13 extra
             # boots instead of one per every desktop x variant cell — see the
             # header comment. `gnome` when the variant ships it (the flavor
@@ -296,7 +335,7 @@ jobs:
     runs-on: ubuntu-latest
     # 90 min was sized for the old local-only bootc install (no network
     # pull). fisherman now does a full image pull over the QEMU guest's NAT
-    # networking (see docs/ci-troubleshooting.md §4 bug #19) — slower than a
+    # networking (see docs/ci-troubleshooting/failure-catalog.md §4 bug #19) — slower than a
     # host-level pull — on top of build + boot + install + reboot + boot
     # verification. The host-side OCI archive transfer added for image-store
     # compatibility can add tens of minutes on the larger variants; 150 min
@@ -309,7 +348,7 @@ jobs:
       matrix: ${{ fromJSON(needs.generate-matrix.outputs.matrix) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -377,7 +416,7 @@ jobs:
           podman info --format '{{.Host.CgroupManager}}'
 
       - name: Maximize build space
-        uses: ublue-os/container-storage-action@dc1f4c8f17b672069e921f001132f7cf98a423a6 # main as of 2026-02-11
+        uses: ublue-os/container-storage-action@main
 
       # ubuntu-24.04 exposes /dev/kvm as root:kvm 0660; widen so the QEMU child
       # (and its swtpm) can open it. Without KVM the LUKS boot is far too slow.
@@ -416,10 +455,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            just podman crun jq \
+            just podman crun jq skopeo \
             qemu-system-x86 qemu-utils ovmf swtpm socat sshpass imagemagick \
             systemd-boot-efi mtools squashfs-tools xorriso dosfstools gdisk \
-            ffmpeg tesseract-ocr python3-yaml
+            ffmpeg tesseract-ocr python3-yaml python3-pil librsvg2-bin
           # tesseract-ocr + python3-yaml are scripts/install-checkpoints.py's
           # two dependencies. Without them it degrades to presence and render
           # checks and says so — which is exactly what run 34062061739 did:
@@ -443,7 +482,7 @@ jobs:
       # flounder-sid. The matrix job installs yq the same way.
       - name: Setup yq
         timeout-minutes: 5
-        uses: ./.github/actions/setup-yq
+        uses: $/.github/actions/setup-yq
 
       # The runner image ships podman 5.8.4, which wedges committing a
       # live-customized rootfs (#1893). Every ISO build needs the Kubic one
@@ -473,7 +512,7 @@ jobs:
       - name: Log in to GHCR
         timeout-minutes: 5
         run: |
-          echo "${{ env.GITHUB_TOKEN }}" | \
+          echo "${GITHUB_TOKEN}" | \
             podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
         env:
@@ -501,6 +540,7 @@ jobs:
       # starts around T+174 against a T+230 deadline — 56 min for a phase
       # whose worst measured run is 17m09s.
       - name: Build dev ISO
+        id: iso
         timeout-minutes: 170
         env:
           VARIANT: ${{ matrix.variant }}
@@ -526,31 +566,78 @@ jobs:
           # on those runners at all — while installer-smoke.yml, which takes
           # the tracked pin, built the same marlin:kde dev ISO successfully on
           # 2026-09-02.
+          TACKLEBOX_FROM_SOURCE: "1"
+          # Same escape hatch as live-iso-bootc.yml and
+          # reusable-build-artifacts.yml: the live-customize container gets no
+          # resolver on ubuntu-latest unless it shares the host network.
+          TBOX_CUSTOMIZE_NETWORK: host
+        # Name the variables; do not use `sudo -E`. ubuntu-latest is Ubuntu
+        # 26.04, and its sudo-rs ignores -E ("preserving the entire
+        # environment is not supported, '-E' is ignored"). Every cell of
+        # scheduled run 46805456909 lost TACKLEBOX_FROM_SOURCE that way, ran
+        # tacklebox from ghcr.io/tuna-os/tacklebox:latest, and its nested
+        # live-customize container could not resolve github.com
+        # (job 143223939394, #5331). `--preserve-env=LIST` works on both sudo
+        # implementations (#4505).
         run: |
-          export TACKLEBOX_FROM_SOURCE=1
           # Root, not bare — same reason as installer-screenshots.yml: on a
           # GitHub-hosted runner the rootless commit exceeds tacklebox's
           # hardcoded 600s bound, while the root path completes in ~133s.
-          # Identical arguments to installer-smoke.yml's invocation, which is
-          # the one measured green on this runner.
-          sudo -E env "PATH=$PATH" just iso "${VARIANT}" "${FLAVOR}" ghcr "" 1
+          sudo --preserve-env=TACKLEBOX_FROM_SOURCE,TBOX_CUSTOMIZE_NETWORK,GITHUB_REPOSITORY_OWNER \
+            env "PATH=$PATH" just iso "${VARIANT}" "${FLAVOR}" ghcr "" 1
           ISO=$(find .build -maxdepth 3 -name "*.iso" | head -1)
           [[ -n "$ISO" ]] || { echo "::error::dev ISO not produced"; exit 1; }
           echo "ISO_PATH=${ISO}" >> "$GITHUB_ENV"
+          # The image the ISO carries and the install below writes to disk:
+          # a local dev rebuild (dev=1), not the promoted image, so this
+          # cell's result reads digest-mismatch on the matrix board until
+          # the gate installs the published image (tunaOS#3381).
+          TESTED=$(cat "$(dirname "$ISO")/source-digest.txt" 2>/dev/null || true)
+          if [[ "$TESTED" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "digest=amd64=${TESTED}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::no source digest beside ${ISO}; this cell's result reads digest-unknown"
+          fi
 
       - name: Clone fisherman (under-test)
         timeout-minutes: 10
-        run: git clone --depth 1 --branch dev https://github.com/tuna-os/fisherman /tmp/fisherman
+        run: |
+          set -euo pipefail
+          # Commit-addressed (tunaOS#3413): this checkout is built and run as
+          # root, so it must not follow a branch. The reviewed commit lives in
+          # image-versions.yaml (downloads.fisherman), where Renovate proposes
+          # bumps and a human approves them.
+          FISHERMAN_SHA="$(yq -r '.downloads.fisherman' image-versions.yaml)"
+          [[ "$FISHERMAN_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::downloads.fisherman in image-versions.yaml is not a 40-hex commit"
+            exit 1
+          }
+          git init -q /tmp/fisherman
+          git -C /tmp/fisherman remote add origin https://github.com/tuna-os/fisherman
+          git -C /tmp/fisherman fetch --depth 1 origin "${FISHERMAN_SHA}"
+          git -C /tmp/fisherman checkout -q --detach FETCH_HEAD
+          [[ "$(git -C /tmp/fisherman rev-parse HEAD)" == "$FISHERMAN_SHA" ]]
 
       - name: Build fisherman in a golang container
         timeout-minutes: 25
         run: |
-          # Build inside golang:1.26 so we avoid the runner's root-owned
-          # ~/go and ~/.cache (earlier sudo steps) and the apt Go 1.24 vs
-          # fisherman's go.mod (1.26) mismatch entirely.
+          # Build inside a golang container so we avoid the runner's root-owned
+          # ~/go and ~/.cache (earlier sudo steps) and the apt Go vs
+          # fisherman's go.mod mismatch entirely. The builder image is
+          # tag+digest pinned in image-versions.yaml (fisherman-golang);
+          # GOTOOLCHAIN=local keeps Go from downloading a different one.
+          set -euo pipefail
+          GOIMG="$(yq -r '.images[] | select(.name == "fisherman-golang") | .image + ":" + (.tag | tostring) + "@" + .digest' image-versions.yaml)"
+          GOTAG="$(yq -r '.images[] | select(.name == "fisherman-golang") | .tag | tostring' image-versions.yaml)"
           GOVER=$(awk '/^go /{print $2; exit}' /tmp/fisherman/fisherman/go.mod)
-          sudo podman run --rm -v /tmp/fisherman:/src:z -w /src/fisherman \
-            "docker.io/library/golang:${GOVER}" \
+          GOVER_MM="$(cut -d. -f1,2 <<<"$GOVER")"
+          if [[ "$(printf '%s\n%s\n' "$GOVER_MM" "$GOTAG" | sort -V | tail -1)" != "$GOTAG" ]]; then
+            echo "::error::fisherman needs Go ${GOVER} but the pinned builder is golang:${GOTAG}; bump fisherman-golang in image-versions.yaml"
+            exit 1
+          fi
+          sudo podman run --rm -e GOTOOLCHAIN=local \
+            -v /tmp/fisherman:/src:z -w /src/fisherman \
+            "${GOIMG}" \
             go build -buildvcs=false -o /src/fisherman-bin ./cmd/fisherman
           sudo chown "$(id -u)" /tmp/fisherman/fisherman-bin
           cp /tmp/fisherman/fisherman-bin /tmp/fisherman-bin
@@ -568,8 +655,21 @@ jobs:
           # Screen checkpoints: advisory unless the caller asked for a gate.
           # See the checkpoint_strict input.
           E2E_CHECKPOINT_STRICT: ${{ inputs.checkpoint_strict && '1' || '0' }}
+          TUNAOS_E2E_VISUAL_JOURNEY: ${{ inputs.visual_journey && '1' || '0' }}
+          TUNAOS_VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
+          TUNAOS_VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
         run: |
-          mkdir -p luks-out
+          if [[ "$TUNAOS_E2E_VISUAL_JOURNEY" == "1" ]]; then
+            mkdir -m 700 luks-out
+            export E2E_OUTPUT
+            E2E_OUTPUT="$(mktemp -d "$PWD/luks-out/visual-journey.XXXXXX")"
+            ref="$(./scripts/published-image-ref.sh "$VARIANT" "$FLAVOR" ghcr)"
+            export TUNAOS_VISUAL_IMAGE_REPOSITORY="${ref%:*}"
+          else
+            mkdir -p luks-out
+            E2E_OUTPUT=luks-out
+          fi
+          echo "E2E_OUTPUT=$E2E_OUTPUT" >> "$GITHUB_ENV"
           # -E: sudo resets the environment by default, which drops VARIANT/
           # FLAVOR (env: above) — iso-e2e.sh needs them to build the fisherman
           # recipe's image ref. Without -E it silently falls back to parsing
@@ -622,12 +722,17 @@ jobs:
           # reason as the two below it: `sudo -E` is subject to sudoers
           # env_keep/env_reset, and a gate flag that silently fails to arrive
           # turns a gate back into a warning without saying so.
-          sudo -E env FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" env FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
             E2E_WALL_CLOCK_DEADLINE="$E2E_WALL_CLOCK_DEADLINE" \
             TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK="$TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK" \
             E2E_CHECKPOINT_STRICT="$E2E_CHECKPOINT_STRICT" \
+            TUNAOS_E2E_VISUAL_JOURNEY="$TUNAOS_E2E_VISUAL_JOURNEY" \
+            TUNAOS_VISUAL_INDEX_DIGEST="$TUNAOS_VISUAL_INDEX_DIGEST" \
+            TUNAOS_VISUAL_PLATFORM_DIGEST="$TUNAOS_VISUAL_PLATFORM_DIGEST" \
+            TUNAOS_VISUAL_IMAGE_REPOSITORY="${TUNAOS_VISUAL_IMAGE_REPOSITORY:-}" \
             ./scripts/iso-e2e.sh "${ISO_PATH}" --luks \
-            --output luks-out \
+            --output "$E2E_OUTPUT" \
             --memory 10240 \
             --timeout 1200
           # Gate = encrypted install + passphrase unlock to login. TPM2
@@ -637,30 +742,39 @@ jobs:
           # tpm_autounlock dispatch input / quarterly schedule) — see
           # docs/LUKS-TPM.md and the header comment above for why it isn't
           # part of every cell.
-          grep -qx 'TUNAOS_LUKS_E2E_INSTALL_STARTED luks=1' luks-out/luks-evidence.log
-          grep -qx 'TUNAOS_LUKS_E2E_ENCRYPTED_DISK_CONFIRMED' luks-out/luks-evidence.log
-          grep -qx 'TUNAOS_LUKS_E2E_PASS encrypted=1 passphrase_unlock=1 installed_boot=1' luks-out/luks-evidence.log
+          grep -qx 'TUNAOS_LUKS_E2E_INSTALL_STARTED luks=1' "$E2E_OUTPUT/luks-evidence.log"
+          grep -qx 'TUNAOS_LUKS_E2E_ENCRYPTED_DISK_CONFIRMED' "$E2E_OUTPUT/luks-evidence.log"
+          grep -qx 'TUNAOS_LUKS_E2E_PASS encrypted=1 passphrase_unlock=1 installed_boot=1' "$E2E_OUTPUT/luks-evidence.log"
           if [[ "$TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK" == "1" ]]; then
-            grep -qx 'TUNAOS_LUKS_E2E_TPM_AUTOUNLOCK_CONFIRMED' luks-out/luks-evidence.log
+            grep -qx 'TUNAOS_LUKS_E2E_TPM_AUTOUNLOCK_CONFIRMED' "$E2E_OUTPUT/luks-evidence.log"
           fi
+
+      # The step NAME is the record gen-matrix-status.py reads from the jobs
+      # API it already queries ("<arch>=sha256:<hex>").
+      - name: "tested-digest: ${{ steps.iso.outputs.digest }}"
+        if: ${{ !cancelled() && steps.iso.outputs.digest != '' }}
+        env:
+          SPEC: ${{ steps.iso.outputs.digest }}
+        run: echo "LUKS tested ${SPEC}"
 
       - name: Collect evidence
         if: always()
         env:
           EVIDENCE_ARCH: amd64
           EVIDENCE_STATUS: ${{ job.status }}
+          BUNDLE_CELL: ${{ matrix.variant }}:${{ matrix.flavor }}
         run: |
           sudo chown -R "$USER:$(id -gn)" luks-out 2>/dev/null || true
-          for ppm in luks-out/*.ppm; do
+          for ppm in "${E2E_OUTPUT:-luks-out}"/*.ppm; do
             [[ -f "$ppm" ]] || continue
             convert "$ppm" "${ppm%.ppm}.png" || true
           done
           scripts/evidence-bundle.sh \
-            "${{ matrix.variant }}:${{ matrix.flavor }}" install luks-out
+            "$BUNDLE_CELL" install "${E2E_OUTPUT:-luks-out}"
 
       - name: Upload LUKS evidence
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: luks-e2e-${{ matrix.variant }}-${{ matrix.flavor }}
           path: |
@@ -697,6 +811,11 @@ jobs:
             luks-out/install-checkpoints-*.json
             luks-out/install-checkpoints-*.png
             luks-out/*.ocr.txt
+            luks-out/visual-journey.*/*.json
+            luks-out/visual-journey.*/*.png
+            luks-out/visual-journey.*/*.ppm
+            luks-out/visual-journey.*/*.ocr.txt
+            luks-out/visual-journey.*/*.log
           if-no-files-found: warn
           retention-days: 14
 
@@ -710,6 +829,12 @@ jobs:
   # publisher so the stale Pages gallery cannot be mistaken for this run.
   publish-latest-timelapse:
     name: Publish latest LUKS base-DE timelapses
+    # The successful full sweep refreshes the orphan pages-assets branch, like
+    # tuna-os/wootc, so it is the only job that writes. It also downloads the
+    # per-cell artifacts from this run.
+    permissions:
+      contents: write
+      actions: read
     needs: [generate-matrix, luks]
     if: >-
       needs.luks.result == 'success' &&
@@ -717,13 +842,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Pages template and previous media
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           # This job pushes the refreshed orphan pages-assets branch.
           persist-credentials: true
 
       - name: Download passing-cell artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: luks-e2e-*
           path: timelapses

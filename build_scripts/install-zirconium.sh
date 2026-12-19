@@ -24,6 +24,8 @@
 # Run as root inside a container build (context bind-mounted, no network
 # isolation for this RUN).
 set -euo pipefail
+# Modes from the tarball go through this umask (see the /etc copy below).
+umask 022
 
 VERSIONS="${VERSIONS_FILE:-/run/context/image-versions.yaml}"
 if [[ -z "${ZIRCONIUM_REF:-}" ]]; then
@@ -45,7 +47,7 @@ echo "==> Fetching zirconium-dev/zirconium@${ZIRCONIUM_REF}"
 # override does not need a different URL shape than the pinned commit.
 curl -fsSL --retry 3 \
 	"https://github.com/zirconium-dev/zirconium/archive/${ZIRCONIUM_REF}.tar.gz" |
-	tar -xz -C "$TMP"
+	tar -xz --no-same-permissions -C "$TMP"
 
 # GitHub names the archive's top-level directory after the ref with slashes
 # flattened (feat/x -> zirconium-feat-x), so don't reconstruct it from the ref —
@@ -64,7 +66,23 @@ SRC="${_roots[0]}mkosi.extra"
 }
 
 # Factory etc -> /etc (greetd, profile.d, kmscon, taidan.toml).
+#
+# The archive is a `git archive`: every directory in it is 0775. As root, tar
+# keeps that mode, and `cp -a` then gives it to /etc itself. bonito:niri
+# d11611b66c66 shipped /etc as drwxrwxr-x, and sshd refused every key
+# ("bad ownership or modes for directory /etc", tunaOS run 45627175940).
+# --no-same-permissions above applies the umask (022) to the extraction.
 cp -av "$SRC/usr/share/factory/etc/." /etc/
+# Check /etc and each directory that the copy wrote.
+_bad_dirs=()
+while IFS= read -r -d '' _d; do
+	_t="/etc/${_d#./}"
+	[[ -z "$(find "${_t%/}" -maxdepth 0 -perm /022)" ]] || _bad_dirs+=("${_t%/}")
+done < <(cd "$SRC/usr/share/factory/etc" && find . -type d -print0)
+((${#_bad_dirs[@]} == 0)) || {
+	echo "ERROR: group- or world-writable directories after the zirconium /etc copy: ${_bad_dirs[*]}" >&2
+	exit 1
+}
 
 # Two of those profile.d scripts call zirconium's own tools, which the explicit
 # /usr list below does not ship. zmotd.sh runs /usr/bin/zmotd in every login
@@ -104,13 +122,19 @@ fi
 # came up pointed at a path that did not exist — tunaOS#1009, and the reason
 # verify-branding-niri.sh asserts the -C target rather than trusting it.
 #
-# `f` with no argument creates an empty file, so an empty config is upstream's
-# actual behaviour, not a placeholder: the greeter wants niri's built-in
-# defaults. The comment line is valid KDL and changes nothing but discoverability.
+# `f` with no argument creates an empty file: the greeter wants niri's built-in
+# defaults. One default is wrong for a greeter: niri opens its "Important
+# Hotkeys" overlay at startup, and with no binds in this config every row reads
+# "(not bound)". bonito-niri's first boot (iso-builder run 44609960988) showed
+# that panel over the login screen until a key was pressed. The greeter keeps
+# every other default.
 install -d -m 0755 /etc/greetd/niri
 cat >/etc/greetd/niri/config.kdl <<'EOF'
-// Greeter session config. Intentionally empty: dms-greeter runs niri with
-// its built-in defaults here. Laid down by build_scripts/install-zirconium.sh.
+// Greeter session config: niri's built-in defaults, without the startup
+// hotkey overlay. Laid down by build_scripts/install-zirconium.sh.
+hotkey-overlay {
+    skip-at-startup
+}
 EOF
 chmod 0644 /etc/greetd/niri/config.kdl
 
@@ -120,7 +144,10 @@ install -Dm0644 "$SRC/usr/share/greetd/greetd-spawn.pam_env.conf" /usr/share/gre
 install -Dm0644 "$SRC/usr/share/dms/cli-policy.json" /usr/share/dms/cli-policy.json
 install -Dm0644 "$SRC/usr/lib/pam.d/greetd-spawn" /usr/lib/pam.d/greetd-spawn
 install -Dm0644 "$SRC/usr/lib/sysusers.d/dms-greeter.conf" /usr/lib/sysusers.d/dms-greeter.conf
-install -Dm0644 "$SRC/usr/lib/tmpfiles.d/99-dms-greeter.conf" /usr/lib/tmpfiles.d/99-dms-greeter.conf
+# Not 99-dms-greeter.conf: it links /var/cache/dms-greeter/{settings,session,
+# colors}.json into zdots, which is empty here (below), so every link dangled
+# and the greeter drew DMS's mascot. dms-greeter-set-branding.sh writes the
+# greeter's session.json link instead.
 install -Dm0644 "$SRC/usr/lib/systemd/user/chezmoi-init.service" /usr/lib/systemd/user/chezmoi-init.service
 install -Dm0644 "$SRC/usr/lib/systemd/user/chezmoi-update.service" /usr/lib/systemd/user/chezmoi-update.service
 install -Dm0644 "$SRC/usr/lib/systemd/user/dms.service.d/override.conf" /usr/lib/systemd/user/dms.service.d/override.conf

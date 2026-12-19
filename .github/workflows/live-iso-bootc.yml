@@ -102,13 +102,12 @@ jobs:
     permissions:
       contents: read
       packages: read
-      pull-requests: write
     env:
       VARIANT: ${{ github.event.inputs.variant || 'skipjack' }}
       FLAVOR: ${{ github.event.inputs.flavor || 'gnome' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           submodules: recursive
@@ -245,7 +244,7 @@ jobs:
         # No R2 credentials here on purpose. This step used to export the
         # four R2 secrets plus an UPLOAD_R2 dispatch input, and nothing read
         # any of them: `grep -rn UPLOAD_R2 RCLONE_CONFIG_R2 scripts/ live-iso/`
-        # is empty. Publishing ISOs is publish-isos.yml's job. Dead secret
+        # is empty. No workflow publishes ISOs to R2. Dead secret
         # references still matter on a fork PR, where every secret is empty
         # and the step is the first thing a reviewer suspects
         # (tests/test_fork_safe_workflows.py).
@@ -266,7 +265,8 @@ jobs:
           # `sudo just build` already puts the image in ROOT storage, so with
           # the ISO built as root too the save|load hop is not just
           # unnecessary, it was the thing that forced the slow path.
-          sudo -E env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
+          . scripts/lib/sudo-env.sh
+          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
 
       # RETENTION IS NOT OPTIONAL ON A MULTI-GIGABYTE ARTIFACT.
       #
@@ -278,7 +278,7 @@ jobs:
       # `compression-level: 0` because an ISO is already compressed: level 6
       # burns minutes to save nothing.
       - name: Upload Artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ env.VARIANT }}-${{ env.FLAVOR }}-live-iso
           path: "*.iso"

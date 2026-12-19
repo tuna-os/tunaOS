@@ -67,6 +67,9 @@ This is an excerpt, not a whole config file. Keep the shared `base` stage and
 all parent stages that the desktops you keep need. Keep existing safety holds
 until tests support a change. Run `python3 scripts/config.py validate` after
 edits. Use `python3 scripts/config.py show` to inspect the effective matrix.
+After `validate` passes, run `python3 scripts/config.py generate-all`,
+`just generate-workflows`, `python3 scripts/gen-ci-lanes.py`, and commit;
+`just check` stays red on drift until the derived files land.
 
 To drop a whole variant, delete its `[variants.<id>]` and
 `[[variants.<id>.flavors]]` tables and run `validate`. Each error names the
@@ -82,7 +85,7 @@ next leftover; clear them in this order (measured on a fork that kept only
 | `iso_builder.default_selection` and `[[iso_builder.selection.recommendations]]`, if they name it | the default must be a cell that builds |
 
 Two leftovers are not `validate` errors. `[[sibling_images]]` lists TunaOS's own
-sibling projects, so delete it. `.github/workflows/build-<id>.yml` stays behind
+sibling projects, so empty it to `sibling_images = []`. `.github/workflows/build-<id>.yml` stays behind
 because `just generate-workflows` writes wrappers and never removes one, and
 that file keeps its nightly cron; `just check` fails and names each wrapper
 whose variant is gone. Delete those files.
@@ -93,6 +96,13 @@ keys on the variant, not code. `schedule = "20 3 * * *"` sets the cron of
 runs 20 jobs at once and `build-variant.yml` records the slots).
 `flavor_dispatch = false` keeps a variant out of the sweep, which otherwise lists
 every non-experimental variant.
+
+A scheduled run can build less than a manual one. A weekly cron such as
+`schedule = "20 6 * * 2"` rebuilds the whole variant once a week. A daily cron
+can also set `weekly_day` (ISO weekday, 1 is Monday) and `weekly_flavors` (a list
+of flavor ids). Those flavors and every live ISO then build only on that day.
+Dispatches and pull requests always build everything. A flavor builds on its id
+prefix, so the children of a weekly flavor must be weekly too.
 
 `asahi_verify = true` adds a variant to the daily
 sweep of `verify-asahi.yml`. `asahi_hardware = true` adds it to the sweep of
@@ -105,7 +115,7 @@ clone URL. Corral builds set `origin` to `GITHUB_REPOSITORY` first. The sample
 arguments in the `Justfile` name TunaOS variants. Pass your own.
 
 Workflows and scripts that read or write published images (`bootc-lifecycle`,
-`catalog-facts`, `live-overlay`, `live-initramfs`, `publish-isos`,
+`catalog-facts`, `live-overlay`, `live-initramfs`,
 `publish-iso-groups`, `verify-asahi`, `asahi-hw-nightly`, the buildcache name,
 `package-parity.sh`, `build-custom`) take the destination from `[build.publish]`,
 else `ghcr.io/<repository owner>`, through `scripts/publish-destination.sh`.
@@ -125,8 +135,8 @@ What to turn off and why:
 | `build_iso: true` on flavors you test as containers | ISOs take extra CI time |
 | `linux/arm64` / `linux/amd64/v2` platforms | You only run amd64 |
 
-The smaller your matrix, the faster your CI. A single-desktop build takes
-~15 minutes cold, ~5 minutes warm.
+The smaller your matrix, the less CI time you use. See
+[Build costs](#build-costs) for measured build times.
 
 ### 3. Edit: customize the desktop policies
 
@@ -169,8 +179,12 @@ This builds your customized image. Test it:
 
 ```bash
 just qcow2 yellowfin gnome
-just verify-disk ./yellowfin-gnome.qcow2
+just verify-disk ./yellowfin.qcow2
 ```
+
+verify-disk boots the disk over SSH, so build a dev image first:
+`just build yellowfin gnome '' 0 latest '' 1` (the last `1` turns on
+sshd). A stock local build has no sshd and fails this check.
 
 ### 6. That's your distro now
 
@@ -298,44 +312,48 @@ These are copied into every image by `build_scripts/00-copy-files.sh` (step
 
 ### COPR repos, PPAs, and version locks
 
-COPR and PPA records belong in the family table of `tunaos.toml`; see the
-[repository records](CONFIG-WIRING.md#package-fields-and-limits). The YAML
-below shows the generated adapter, which you must not edit by hand:
+Put COPR and PPA records in the desktop profile of `tunaos.toml`. Add each
+record as a new array-of-tables entry under the family table. Do not edit the
+generated `manifests/desktops/*.yaml` files. For the record shapes, see the
+[repository records](CONFIG-WIRING.md#package-fields-and-limits).
 
-```yaml
-# manifests/desktops/gnome.yaml
-packages:
-  el10:
-    copr:
-      - repo: someuser/someproject
-        packages:
-          - package-from-copr
-          - another-package
-      - repo: jonathanmetz/cosmic-epoch
-        packages: []
+```toml
+# Append to tunaos.toml: a COPR for GNOME on el10, a PPA for GNOME on Ubuntu.
+[[desktops.gnome.packages.el10.copr]]
+repo = "someuser/someproject"
+packages = ["package-from-copr", "another-package"]
 
-    optional:
-      - fish            # installed if available, skipped if not
-      - neovim
-
-    optional_group:     # install all or none (checks first item availability)
-      - fcitx5
-      - fcitx5-gtk
-      - fcitx5-mozc
-
-  apt:
-    ppa:
-      - repo: ppa:someuser/someproject
-        condition: ubuntu        # only on Ubuntu, not Debian
-
-versionlock:
-  - gnome-shell
-  - mutter
-  - "qt6-*"
+[[desktops.gnome.packages.apt.ppa]]
+repo = "ppa:someuser/someproject"
+condition = "ubuntu"
 ```
 
-`versionlock` runs `dnf versionlock add` on each pattern. `optional`
-packages are best-effort — they won't fail the build if unavailable.
+A COPR record enables the source only for the listed `packages`. A PPA record
+must use `condition = "ubuntu"`. Debian cannot use PPAs.
+
+To add packages to one variant for every desktop, use
+`[variants.<variant>.packages]`. `add` packages are required. `optional`
+packages are best effort: the build continues if they are not available. On
+dnf and zypper variants, `repositories` adds a signed RPM repository:
+
+```toml
+# Append to tunaos.toml: extra packages and one RPM repository for yellowfin.
+[variants.yellowfin.packages]
+add = ["htop"]
+optional = ["fish", "neovim"]
+
+[[variants.yellowfin.packages.repositories]]
+id = "myproject"
+url = "https://example.com/myproject/el10/"
+key_url = "https://example.com/myproject/RPM-GPG-KEY-myproject"
+```
+
+Version locks are the `versionlock` list of a desktop profile, for example
+`versionlock` in `[desktops.gnome]`. Edit the list that is already there. The
+build runs `dnf versionlock add` for each pattern.
+
+Run `python3 scripts/config.py generate` after each edit. The command
+validates the file and writes the adapters.
 
 ### Changing branding, wallpapers, defaults
 
@@ -369,9 +387,8 @@ codename = "Wile E"       # os-release VERSION_CODENAME
 branding = { accent = "#E87D0D", gnome_accent = "orange", base = "AlmaLinux Kitten", homage = "Acme orange", plymouth = "acmeos" }
 ```
 
-Edit every variant you keep, not only one. A variant that you do not edit keeps
-its TunaOS accent, codename and boot splash. For example, `albacore` keeps
-the `tunaos` splash when you change only `[defaults.branding]`.
+A variant that you do not edit keeps its TunaOS accent and codename. A variant
+whose `branding` has no `plymouth` uses the splash in `[defaults.branding]`.
 
 Then regenerate the files every image build reads, and commit them with
 `tunaos.toml`:
@@ -403,11 +420,19 @@ A new emoji needs an image: copy its file from Noto Emoji's `svg/` folder to
 
 You supply the drawn art. Each variant needs a wallpaper at
 `system_files/usr/share/backgrounds/tunaos/<variant>.jpg`, and
-`tunaos-default.jpg` beside it, which must be JPEG files. Each variant's
-`branding.plymouth` names its boot splash, a theme folder under
+`tunaos-default.jpg` beside it, which must be JPEG files. TunaOS ships one
+anime image for each variant and a copy of one of them as
+`tunaos-default.jpg`. The build copies the
+variant's file over `tunaos-default.jpg`, and fails if the file is missing.
+Add each wallpaper to
+`system_files/usr/share/gnome-background-properties/tunaos.xml`, the list in
+GNOME Settings. `just test` fails when a variant has no entry.
+
+Each variant's `branding.plymouth` names its boot splash, a theme folder under
 `system_files/usr/share/plymouth/themes/`. An image name that is not a known
 variant gets the theme in `[defaults.branding] plymouth`. `just check` fails
-and names the file when one of these is missing or is not a JPEG.
+and names the file when a wallpaper or a splash file is missing. It also fails
+when a wallpaper is not a JPEG.
 
 To start from an existing splash, copy the folder, rename its two files
 and edit the descriptor. The descriptor still names the folder you copied:
@@ -415,7 +440,7 @@ and edit the descriptor. The descriptor still names the folder you copied:
 ```bash
 cd system_files/usr/share/plymouth/themes
 cp -r tunaos acmeos && mv acmeos/tunaos.plymouth acmeos/acmeos.plymouth && mv acmeos/tunaos.script acmeos/acmeos.script
-# In acmeos.plymouth set Name, Description, ImageDir=/usr/share/plymouth/themes/acmeos
+# In acmeos.plymouth set ImageDir=/usr/share/plymouth/themes/acmeos
 # and ScriptFile=/usr/share/plymouth/themes/acmeos/acmeos.script
 ```
 
@@ -432,15 +457,28 @@ destination this build publishes to and `[project] id`. For TunaOS that is
 `quay.io/acme/acmeos:latest`. Publish an image under that name, or the
 installer has nothing to install.
 
-`[flatpak_preinstall] remote_url` sets the Flatpak remote of Tuna Desktop and
-of the live ISO. It is the URL of a `.flatpakrepo` file. The image registers
-the remote as `tuna-os`, and the installer apps of the live ISO come from it.
-An empty value registers no remote.
+`[flatpak_preinstall] remote_url` sets a project's own Flatpak remote. It is
+the URL of a `.flatpakrepo` file, and the image registers the remote as
+`tuna-os`. An empty value registers no remote. TunaOS sets it empty. Its apps
+are on FlatPark. The live ISO builds its installer apps in from pinned images
+(`image-versions.yaml`), not from a remote.
 
-The ISO Builder page and the ISO file names have their own brand keys, in
-`[iso_builder.brand]`, `[iso_builder.presentation]` and `[iso_builder.output]`
-(`name`, `homepage_url`, `headline`, `volume_label`, `filename_prefix`).
-`[project]` does not set them. Set them too, then run `generate-all`.
+`[flatpak_remotes.flatpark]` adds the FlatPark remote beside Flathub. `url` is
+its `.flatpakrepo` file and `gpg_fingerprint` is the key that file must embed.
+The build fails when the file has another key. Remove the table to ship no
+FlatPark remote.
+
+TunaOS declares the GTK Office Suite and Compass from FlatPark
+(`remote = "flatpark"` in `[flatpak_preinstall]`). A fork that removes the
+`[flatpak_remotes.flatpark]` table must remove those declarations too, and a
+fork that declares apps with `remote = "tuna-os"` must set `remote_url`. The
+config check refuses each of these errors.
+
+The ISO Builder page and the ISO file names take their brand from `[project]`
+and `[defaults.branding] support`. To use a different value, set the key in
+`[iso_builder.brand]`, `[iso_builder.presentation]` or `[iso_builder.output]`
+(`name`, `homepage_url`, `documentation_url`, `support_url`, `headline`,
+`volume_label`, `filename_prefix`).
 
 For GNOME defaults, create a gschema override:
 
@@ -458,6 +496,106 @@ gtk-theme='Adwaita-dark'
 
 The build system already runs `glib-compile-schemas`.
 
+### Grouper GNOME: exact APT reference artifacts
+
+The #3474 reference scope is Grouper, GNOME, `linux/amd64`, not every APT
+image. `Containerfile.ubuntu` builds the `gnome` target directly from
+`base-no-de`: the desktop includes the customized base packages and brand
+adapters. Building the separate finalized `base` target is not necessary to
+materialize this desktop. All APT package operations precede `finalize.sh`;
+APT is not an installed-system update backend after composefs finalization.
+
+The canonical recipe is the existing
+`scripts/config-only-image-qualification.py prepare` config-and-owned-assets
+fixture. The shared `config-reference-materialization.py` selects only its
+customized Grouper GNOME build. It retains actual OCI bytes, their
+manifest/config digests, the original plan and customized source bundle.
+The earlier eight-image campaign retained a report and plan, not image bytes.
+An old green report alone cannot supply this image or qualify a changed
+source/config/asset set.
+
+After review of the integrated source, request **one** hosted APT build:
+
+```bash
+gh workflow run config-reference-materialization.yml \
+  --ref "$REVIEWED_REF" -f family=apt \
+  -f reviewed_source_sha="$REVIEWED_SOURCE_SHA"
+```
+
+The SHA must be the full reviewed commit at that workflow ref. This manual,
+read-only materialization workflow does not publish an image or build an ISO,
+and does not repeat the eight-image campaign. Its retained image archive and
+receipt are prerequisites for the next media consumer, not a new admission
+authority.
+
+For APT, retention also runs `scripts/verify-apt-reference.py --root /`
+inside the exact inspected image with the exact source mounted read-only.
+It checks these actual image artifacts:
+
+- the staged kernel's binary release and 64-bit boot-protocol identity, bound
+  to its version directory and installed config, including file-backed EROFS,
+  fs-verity, ext4 and overlay support;
+- the systemd-boot EFI payload and existing recipe probe's
+  `systemd` / composefs-native / `ext4` result (not RPM/OSTree equivalence);
+- the real initramfs's bootc dracut module and each modular filesystem driver
+  for that exact kernel;
+- the existing Plymouth initramfs checker: selected theme, script/plugin and
+  byte-identical owned artwork in the image and initramfs.
+
+`ubuntu-kernel.sh` retains `/boot/config-<version>` beside
+`/usr/lib/modules/<version>/vmlinuz`. Finalization's `mount-system.sh` removes
+`/boot`; without this copy, the consumer cannot prove
+the kernel capabilities. The static checker fails rather than guessing from
+a recent version number. This source change requires a new image; the older
+eight-image result does not cover it. The consumer requires the image's existing
+`libarchive` and `libzstd` runtime libraries. Its behavior tests also use real
+`lsinitrd`, `cpio` and `zstd`; missing tools fail rather than skip evidence.
+
+The consumer decodes actual typed CPIO records with libarchive in a supervised
+child. It accepts the route's `070701` newc records and Zstandard frames,
+including early microcode, mixed raw/compressed segments and zero padding.
+CRC-newc and other CPIO/compression methods fail closed; no unchecked checksum
+can qualify an artifact. It rejects escaping paths and conflicting members,
+preserves data-bearing hardlink aliases, and never creates device nodes.
+Absolute link targets refer only to the owned decoded tree, never the host.
+Driver evidence requires exact regular-file names, and the bootc assertion
+reads the actual dracut module-list file, not `lsinitrd` presentation text.
+The child and checker share a deadline; output, decoded bytes, member counts
+and native decoder address space are bounded. Failure terminates their process
+group. Auxiliary image paths are confined before recipe or branding probes.
+
+The existing Plymouth comparison body has an internal `--tree` operation
+which reports **tree comparison only, no archive authentication**. The APT
+consumer calls it only after safe decoding and binds the original initramfs
+hash in its static receipt. The public `<variant> <initramfs>` checker keeps its
+existing archive arguments and asset comparisons. No environment variable can
+substitute an arbitrary tree for archive evidence.
+
+**Lifecycle remains distinct.** The existing native media route can consume
+local image bytes via `scripts/build-iso-tacklebox.sh`; the live customization
+probes the image for its APT install layout and records exact source and
+installer identities. Do not replace its embedded offline OCI payload with a
+tag-only registry reference, or assume that an OCI archive itself is an ISO.
+Retained source/image/media/tool identities must agree before consuming
+receipts. Existing media size/retention limits still apply.
+
+The pilot for installed-lifecycle tests covers only Skipjack, Yellowfin and
+Albacore. It uses the GNOME desktop and registry images. It does not prove
+composefs-native update or rollback support for Grouper. The materialization
+workflow does not admit a customized image at runtime. A real hosted journey
+still needs these items:
+
+- an admitted pair of exact customized image and media
+- an actual installation
+- a boot from the target disk with the media removed
+- two different deployments that the run retained, with the update and
+  recovery results from the real APT backend
+
+Preserve the separate build,
+boot, login, visible-brand, install, target-reboot, update and recovery results;
+the static proof always reports runtime acceptance as `not-run`.
+
+
 ### What a fork still edits in code
 
 These values name TunaOS but are not read from `tunaos.toml` yet. A fork that
@@ -474,7 +612,7 @@ remote.
 | Nightly schedule per variant | `scripts/generate-workflows.py` (`SCHEDULES`) | a variant you add has no cron |
 | Variant list for manual builds | `.github/workflows/build-flavor.yml` (`matrix.variant`) | dispatches variants you may not have |
 | Plasma theme and wallpaper package ids and paths | `system_files/usr/share/plasma/look-and-feel/org.tunaos*.desktop/` (`Id`), `system_files/usr/share/wallpapers/TunaOS/` (the folder), `system_files/etc/xdg/kscreenlockerrc` | internal identifiers, not shown: KDE lists the variant's name, the project name and your URLs come from `tunaos.toml`, but the package ids and the folder keep their TunaOS spelling |
-| Installer Flatpak ids (`org.tunaos.Installer*`) and the `tuna-os` remote name | `live-iso/common/src/customize-live.sh`, `live-iso/common/src/desktop-*.sh` | the live ISO installs these apps from the remote `[flatpak_preinstall] remote_url` names; your remote must carry them under these ids |
+| Installer Flatpak ids (`org.tunaos.Installer*`) | `live-iso/common/src/customize-live.sh`, `live-iso/common/src/desktop-*.sh`, `image-versions.yaml` (`bootc_installer`, `installer_image_digest`) | the live ISO builds these apps in from TunaOS's pinned release bundle and GHCR images (`ghcr.io/tuna-os/bootc-installer`); point the pins at your own build to change them |
 | Package repository host | `build_scripts/desktop/install-desktop.sh`, `build_scripts/10-base-packages.sh`, `Containerfile.arch` (`repo.tunaos.org`) | the image keeps pulling TunaOS's packages; this is a dependency, not branding |
 
 ### Adding systemd services
@@ -567,7 +705,18 @@ dnf:
   - btop
   - syncthing
   - "-gnome-tour"     # remove packages with a minus prefix
+# Supported keys: apt, dnf, zypper, pacman, and emerge.
+# Optional packages use `optional`; Fedora COPR repositories use `copr`.
+# Flathub app IDs use `flatpak`; `custom/flatpaks.list` is additive.
 ```
+
+The authoritative input file for packages is `custom/packages.yaml`, validated
+by `just check-custom` and applied during build by `build_scripts/apply-custom.sh`.
+Supported mapping keys are distro package managers (`apt`, `dnf`, `zypper`,
+`pacman`, `emerge`), `optional` for best-effort packages, `copr` for Fedora/EPEL
+COPR repositories, and `flatpak` for Flathub application IDs. If present,
+`custom/flatpaks.list` is also supported as an additive list of Flatpak
+application IDs (one per line, `#` comments allowed).
 
 Also available: `custom/files/` (config file overlay), `custom/systemd/`
 (units to enable), `custom/build.pre.sh` / `custom/build.post.sh` (hook
@@ -581,74 +730,24 @@ workflow is the right path.
 
 ## Going Deeper: Adding a Desktop
 
-To add a desktop environment that isn't already in the repo:
+A fork changes desktops in `tunaos.toml` only. You can:
 
-### 1. Create the manifest
-
-A new desktop is a new `[desktops.<name>]` profile in `tunaos.toml`. The YAML
-below is the shape of the generated file. Do not create it by hand:
-
-```yaml
-# manifests/desktops/myde.yaml
-display_manager: lightdm
-
-packages:
-  fedora:
-    packages:
-      - lightdm
-      - myde-session
-      - myde-panel
-      - myde-launcher
-      - myde-terminal
-      - xdg-desktop-portal-gtk
-
-  el10:
-    packages:
-      - lightdm
-      - myde-session
-      - myde-panel
-
-  apt:
-    - lightdm
-    - myde-session
-    - myde-panel
-
-  pacman:
-    - lightdm
-    - myde-session
-    - myde-panel
-```
-
-Provide at least the package-manager keys your target variants use. Unused
-keys are skipped.
-
-### 2. Add a stage in each Containerfile you need
-
-In `Containerfile.el10` (and others if supporting multiple distros):
-
-```dockerfile
-FROM base-no-de AS myde
-RUN --mount=type=tmpfs,dst=/opt --mount=type=tmpfs,dst=/tmp \
-  --mount=type=tmpfs,dst=/boot \
-  --mount=type=bind,from=context,source=/,target=/run/context \
-  /run/context/build_scripts/desktop/install-desktop.sh myde
-RUN rm -rf /opt && ln -s /var/opt /opt
-```
-
-### 3. Register in the build matrix
-
-In `tunaos.toml`, append a flavor table under your variant:
+- add packages, COPRs or PPAs to a desktop that the repo has (see
+  [COPR repos, PPAs, and version locks](#copr-repos-ppas-and-version-locks));
+- select which existing desktops each variant builds, with the
+  `[[variants.<variant>.flavors]]` tables.
 
 ```toml
-[[variants.yellowfin.flavors]]
-id = "myde"
-stage = 2
-build_image = true
-build_iso = true
+# Append to tunaos.toml: an extra COPR package for XFCE on el10.
+[[desktops.xfce.packages.el10.copr]]
+repo = "someuser/xfce-extras"
+packages = ["xfce4-extra-plugin"]
 ```
 
-That's it — one YAML file, one Containerfile stage, one matrix entry. No
-new shell scripts.
+Each desktop flavor builds from a Containerfile stage of the same name. A
+desktop that has no stage, for example a new `myde`, is not a fork change. It
+needs a new `[desktops.myde]` profile, a Containerfile stage and a flavor.
+Open an issue or a pull request for it in tuna-os/tunaOS.
 
 ---
 
@@ -662,20 +761,12 @@ The base image must have `bootc` installed. For existing distros, check if
 a bootc image exists. For new ones, you'll need to build one (follow the
 pattern in `Containerfile.ubuntu` or `Containerfile.debian`).
 
-### 2. Add detection to the build library
+### 2. Confirm package-manager support
 
-In `build_scripts/lib.sh`, add OS detection and package-manager wiring:
-
-```bash
-# In the OS detection section:
-IS_MYOS=false
-[[ "${BASE_IMAGE,,}" == *"myos"* ]] && IS_MYOS=true && IMAGE_NAME="myvariant" && IMAGE_PRETTY_NAME="MyVariant"
-
-# In the package-manager section:
-if [[ "$IS_MYOS" == true ]]; then
-    PKG_MGR="my-pkg-mgr"
-fi
-```
+If this base uses a manager TunaOS already supports, continue with the TOML
+tables below. If it needs a new manager, stop. The build framework needs code
+and tests for package detection, installation, and family validation. This work
+is separate from a config-only fork.
 
 ### 3. Add the variant to the build matrix
 
@@ -704,7 +795,7 @@ package_target = "myos"
 reason = "Tuna Desktop packages for this base need tests."
 ```
 
-### 4. Add package sections to the desktop profiles
+### 4. Declare desktop packages in the primary config
 
 Edit the existing `[desktops.<profile>.packages.<family>]` table in
 `tunaos.toml`; generated YAML is not the source of truth. For an apt-based
@@ -744,7 +835,7 @@ fork. The existing workflows work out of the box:
 
 | File | What it does |
 |---|---|
-| `.github/workflows/build-variant.yml` | Reads `.github/build-config.yml`, generates a matrix of builds, runs the 4-stage DAG |
+| `.github/workflows/build-variant.yml` | Reads generated `.github/build-config.yml`, builds a matrix, and runs the 4-stage DAG |
 | `.github/workflows/reusable-build-image.yml` | Per-image build → push to GHCR → cosign sign → QEMU boot gate |
 | `.github/workflows/reusable-build-artifacts.yml` | ISO and QCOW2 generation |
 
@@ -768,9 +859,14 @@ Actions → Build Yellowfin → Run workflow
 
 ### Build costs
 
-A single-desktop build on GitHub's free runners takes ~15 minutes cold,
-~5 minutes with a warm cache. Most customization work should happen
-locally with `just build` — only push when you're ready to publish.
+A single-desktop `just build` took 11:47 cold and 10:56 on the next run
+(yellowfin:gnome, one workstation, 2026-11-03). The two runs are close because
+`scripts/build-image-inner.sh` runs `podman system prune -af` before the
+relabel step. That command deletes the local layer cache after every build.
+CI reads a registry layer cache (`--cache-from <registry>/<project>-buildcache`
+in `.github/workflows/reusable-build-image.yml`). Nobody has measured the CI
+time with a warm cache. Do most customization work locally with `just build`, and
+push when you are ready to publish.
 
 ---
 
@@ -815,17 +911,11 @@ tunaos/
 ├── Containerfile.gentoo             ← Gentoo bootcification
 ├── Containerfile.opensuse           ← openSUSE bootcification
 │
-├── custom/                          ← OVERLAY (lighter alternative)
+├── custom/                          ← OPTIONAL PACKAGE/FILE OVERLAY, separate from TOML
 │   ├── image.yaml                   #   base image + tag
-│   ├── packages.yaml                #   add/remove packages
+│   ├── packages.yaml                #   supported package overlay input
 │   ├── files/                       #   config file overlay
 │   └── systemd/                     #   systemd units
-│
-├── tunaos.toml                     ← EDIT THIS — BUILD MATRIX
-├── .github/workflows/               ← CI PIPELINE
-│   ├── build-variant.yml            #   orchestrator (works as-is on forks)
-│   ├── reusable-build-image.yml     #   per-image build+push+sign
-│   └── reusable-build-artifacts.yml #   ISO/QCOW2 generation
 │
 ├── scripts/                         ← TOOL SCRIPTS (usually don't need editing)
 │   ├── resolve-flavor.sh            #   flavor → Containerfile, target, flags

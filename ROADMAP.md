@@ -34,10 +34,11 @@ status; a planned outcome or a green draft PR is not a shipped result.
 | Sailfin | openSUSE Tumbleweed (rolling) | GNOME, KDE, Niri, XFCE | Beta |
 | Guppy | Gentoo Linux (source-based) | GNOME, KDE, Niri, XFCE | Beta |
 | Grouper | Ubuntu 26.04 | GNOME, KDE, Niri, XFCE | Beta (RFC 010) |
-| Marlin | Arch Linux (rolling), CachyOS overlay | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
+| Stingray | Ubuntu interim (non-LTS, rolling) | Base, GNOME, KDE, XFCE | Experimental, dispatch-only (see #3252) |
+| Marlin | Arch Linux (rolling), CachyOS overlay | GNOME, KDE, COSMIC, Niri, Pantheon, XFCE | Beta |
 | Flounder / Flounder Sid | Debian 13 Trixie / Sid | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Hummingbird | Fedora Hummingbird (container-native bootc) | Base, GNOME, COSMIC | Experimental (see #1341) |
-| Gurnard | Ubuntu 24.04 Noble | Base, Pantheon | Experimental (see #1341) |
+| Gurnard | Ubuntu 24.04 Noble | Base, Pantheon | Retired 2026-12-04: Pantheon moved to marlin (#4731); tags frozen |
 | Wahoo | Fedora ELN (EL11 preview, rolling) | Base, GNOME, KDE, COSMIC | Experimental, dispatch-only — base/GNOME/KDE **Gate-green and published** 08-27; COSMIC builds but Promote is held behind a Gate blocked by an AWS GPU vCPU quota of 0. No working H.264/H.265 on this base (fedora-eln/eln#214, desktops #2048) |
 
 **Status terms** follow [VARIANT-LIFECYCLE.md](VARIANT-LIFECYCLE.md): `Mature`
@@ -80,13 +81,14 @@ user-install evidence in its PR.
 | **skipjack** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna; <br>**U:** Pantheon | **S:** KDE, Niri; <br>**U:** GNOME, COSMIC, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 | **wahoo** | **S:** GNOME, KDE, COSMIC, Tuna; <br>**U:** Niri, XFCE, Pantheon | **S:** GNOME, KDE, COSMIC; <br>**U:** Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 | **bonito** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna; <br>**U:** Pantheon | **S:** GNOME, KDE, COSMIC, Niri, XFCE; <br>**U:** Pantheon, Tuna | **E:** GNOME; <br>**U:** KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
-| **hummingbird** | **S:** GNOME, COSMIC; <br>**U:** KDE, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
-| **sailfin** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna; <br>**U:** Pantheon | **S:** GNOME; <br>**U:** KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
-| **guppy** | **S:** GNOME, KDE, XFCE; <br>**U:** COSMIC, Niri, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
+| **hummingbird** | **S:** GNOME, COSMIC, Tuna; <br>**U:** KDE, Niri, XFCE, Pantheon | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
+| **sailfin** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna; <br>**U:** Pantheon | **S:** GNOME, KDE, COSMIC, Niri, XFCE; <br>**U:** Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
+| **guppy** | **S:** GNOME, KDE, XFCE, Tuna; <br>**U:** COSMIC, Niri, Pantheon | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 | **bonito-rawhide** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna; <br>**U:** Pantheon | **S:** GNOME, KDE, COSMIC, Niri, XFCE; <br>**U:** Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
-| **gurnard** | **S:** Pantheon; <br>**U:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna | **S:** Pantheon; <br>**U:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 | **grouper** | **S:** GNOME, KDE, COSMIC, XFCE, Tuna; <br>**U:** Niri, Pantheon | **S:** GNOME, KDE, XFCE; <br>**U:** COSMIC, Niri, Pantheon, Tuna | **E:** GNOME; <br>**U:** KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
-| **marlin** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna; <br>**U:** Pantheon | **S:** GNOME; <br>**U:** KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
+| **stingray** | **S:** GNOME, KDE, COSMIC, XFCE, Tuna; <br>**U:** Niri, Pantheon | **S:** GNOME, KDE, XFCE; <br>**U:** COSMIC, Niri, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
+| **wolffish** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Tuna; <br>**U:** Pantheon | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
+| **marlin** | **S:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **S:** GNOME; <br>**U:** KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 | **flounder** | **S:** KDE, XFCE, Tuna; <br>**U:** GNOME, COSMIC, Niri, Pantheon | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 | **flounder-sid** | **S:** GNOME, KDE, XFCE, Tuna; <br>**U:** COSMIC, Niri, Pantheon | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna | **U:** GNOME, KDE, COSMIC, Niri, XFCE, Pantheon, Tuna |
 
@@ -104,6 +106,7 @@ The scheduled Asahi sweep can continue to inspect old tags after a build cell is
 
 | Flavor | Owner | Stage | Acceptance / tracker |
 |--------|-------|-------|----------------------|
+| Azure Linux 4.0, headless `base` only (amd64 first; arm64 follows once `to-disk` and the aarch64 repo are shown to work) | @hanthor | Proposal, experimental tier, dispatch-only; maintainer decision on #4086 (2026-10-30). Capacity: 1 image cell; 0 ISO; LUKS cell only if `luks_e2e` is on, which needs a sign-off on the tracker before any workflow lands | Base pinned by digest, builds from the PR head, passes `bootc container lint`, boots under Corral and reaches `TUNAOS_BASE_CONTRACT_OK`. No desktop until a sanctioned package source carries `gnome-shell`/`gdm`/`nautilus`. [docs/AZURELINUX.md](docs/AZURELINUX.md); tracker [#4086](https://github.com/tuna-os/tunaos/issues/4086), children #4376 (docs) |
 | Marlin Tuna Desktop, formerly Roost (amd64, rolling) | @hanthor | Proposal, best effort; capacity confirmed and signed served `tuna-desktop` package install verified 2026-10-09 (tunaos-packages run 37881967008); experimental image build enabled; flavor renamed `roost` → `tuna` after [tuna-desktop#536](https://github.com/tuna-os/tuna-desktop/pull/536); the old `marlin:roost` tag remains frozen at its last published image and is no longer updated | Signed Tideforge `tuna-desktop` package, GDM session picker, desktop contract and VM boot, then GHCR publication and bootc switch; [#2990](https://github.com/tuna-os/tunaOS/issues/2990), [upstream #69](https://github.com/tuna-os/tuna-desktop/issues/69). One image/boot cell; no new ISO or LUKS cells. |
 
 ### Build Health
@@ -122,16 +125,16 @@ The scheduled Asahi sweep can continue to inspect old tags after a build cell is
 - ⚠️ Adoption metrics (#1174) — [preliminary public-signal baseline](docs/adoption-metrics/snapshots/2026-10-22.md) and [monthly collection runbook](docs/adoption-metrics/README.md); R2 downloads, pageviews and consent-confirmed adoption-call conversion still need owner inputs for the 2026-11-01 checkpoint.
 <!-- BEGIN GENERATED — scripts/gen-roadmap-coverage.py -->
 
-- 🟡 **Per-repo ROADMAP coverage — 37 of 43 active repos (86%)**, measured 2026-10-22 by [`scripts/gen-roadmap-coverage.py`](./scripts/gen-roadmap-coverage.py).
-  Scope is every non-archived, non-private repo in the `tuna-os` org; a repo counts as
+- 🟡 **Per-repo ROADMAP coverage — 37 of 49 active repos (76%)**, measured 2026-11-13 by [`scripts/gen-roadmap-coverage.py`](./scripts/gen-roadmap-coverage.py).
+  Scope is every non-archived, non-private repo in the `tuna-os` org. A repo counts as
   planned when `ROADMAP.md` is at the root of its **default branch**. Archived repos are out
-  of scope because a read-only repo cannot be planned.
+  of scope because nobody can add a plan to a read-only repo.
 
-  **Planned (37)**: .github, bluefin-cli, blueshell, bootc-installer, bootc-migrate, bootsahi, branding, bst-ci, changelog-action, compass, corral, docs, dualcut, finupdate, fisherman, flatpak-index, gnome-hive-monitor, gtk-office-suite, hive, homebrew-tap, iced, iso-builder, mandelbrot, mariner, protota, quickcast, remora, scoop-bucket, spindle, tacklebox, Tavern, tromso, tuna-desktop, tunaOS, tunaos-packages, wootc, xfce-linux.
+  **Planned (37)**: `.github`, `bluefin-cli`, `blueshell`, `bootc-installer`, `bootc-migrate`, `bootsahi`, `branding`, `brussels`, `bst-ci`, `changelog-action`, `compass`, `corral`, `docs`, `dualcut`, `fisherman`, `flatpak-index`, `gnome-hive-monitor`, `gtk-office-suite`, `hive`, `homebrew-tap`, `iced`, `iso-builder`, `mandelbrot`, `mariner`, `postcard`, `protota`, `quickcast`, `remora`, `scoop-bucket`, `spindle`, `tacklebox`, `Tavern`, `tromso`, `tuna-desktop`, `tunaOS`, `tunaos-packages`, `wootc`.
 
   Counted on a non-`main` default branch: `blueshell` on `ptyxis-port`, `bootc-installer` on `dev`, `changelog-action` on `master`, `fisherman` on `dev`, `hive` on `v4`, `iced` on `master`, `mariner` on `master` — these are the repos' own default branches, not strandings.
 
-  **Unplanned (6)**: ccleft, hive-operator, libcosmic, PaperWM, rdocx, rust-atomicwrites. Tracked by #2820.
+  **Unplanned (12)**: `athens`, `ccleft`, `flatpark`, `hive-operator`, `libcosmic`, `lifafa`, `PaperWM`, `proton-unofficial-sdk`, `rdocx`, `rust-atomicwrites`, `tuna-mail`, `tuta-unofficial-sdk`. Tracked by #2820.
 
 <!-- END GENERATED -->
 - ⚪ **"First external contributor" claim retracted (#1317, corrected 2026-08-13)**: the shimonenator commits (EL10/OBS design fixing #777, image-factory completion gate) are **not** a human contribution — maintainer confirmed the account is misattributed by GitHub because the Google Antigravity agent is listed as commit author; `git log` shows `commit.author.name: antigravity` on every one of that account's commits. **Superseded 2026-08-14**: the **first external human contributions landed and merged the same day** — docs #234 (QEMU/KVM guide, dchaudhari7177) and docs #239 (Gurnard Pantheon fix, Elonon901001), both verified human GitHub accounts (created 2022, real-name profiles). These are docs-repo contributions, not core-code: bus-factor risk (#1095) for core repos is unchanged, but the onboarding loop (seed → PR → merge) is now demonstrably end-to-end, which materially strengthens the Hacktoberfest seeding case (#1537).
@@ -155,6 +158,9 @@ binary release, or package-manager entry), its repository must have a root
 infrastructure, and package-manager integrations. The release PR must link the
 roadmap and its launch-blocking issues; a roadmap's presence alone does not
 establish product readiness. See the [contributor release check](CONTRIBUTING.md#roadmap-before-launch).
+
+Keep branding's project goals and consumer release contract in the
+[branding roadmap](https://github.com/tuna-os/branding/blob/main/ROADMAP.md).
 
 For the three repositories named in [#2927](https://github.com/tuna-os/tunaos/issues/2927),
 use their local plans and tracking issues rather than duplicating milestones here:
@@ -254,7 +260,7 @@ Q4 gates rather than left behind an elapsed checkpoint date.
 
 **Evidence refresh (2026-10-23)**: milestone #3 reports 11 closed trackers and
 0 open trackers, but issue closure is not completion evidence. The operative
-contract remains [Q4-MATURE-DEFINITION.md](Q4-MATURE-DEFINITION.md): each claim
+contract remains [Q4-MATURE-DEFINITION.md](docs/Q4-MATURE-DEFINITION.md): each claim
 needs its named artifact, run, ruleset, or public snapshot. The rows below state
 the gate and current evidence boundary instead of inferring success from a
 closed planning issue.
@@ -265,17 +271,18 @@ closed planning issue.
 | Upstream snapshot automation | ci-maintainer | #1194 (tracker; #307 closed) — **live (weekly refresh PRs merging; `snapshot-upstreams.yml` runs Mondays 09:00 UTC)** |
 | Branch protection + required CI | strategist | CI health, #1167 — audited 2026-08-13: [BRANCH-PROTECTION.md](./docs/BRANCH-PROTECTION.md), active `main` ruleset has no required-status-checks rule; proposed list is `lint`, `unit-tests` |
 | Supply chain hardening | sec-check | #1193 (tracker; #212/#301 closed) — coordinates with #1187 (package signing/SBOM is the largest hardening item, tracked there in detail) |
-| Release automation | ci-maintainer | PR #2959 enforces same-day GNOME/KDE/COSMIC/Niri/XFCE releases and required assets. Q4 exit still requires the [Q4 maturity contract](Q4-MATURE-DEFINITION.md) evidence: at least two consecutive weekly cycles plus installation qualification for every advertised release cell |
+| Release automation | ci-maintainer | PR #2959 enforces same-day GNOME/KDE/COSMIC/Niri/XFCE releases and required assets. Q4 exit still requires the [Q4 maturity contract](docs/Q4-MATURE-DEFINITION.md) evidence: at least two consecutive weekly cycles plus installation qualification for every advertised release cell |
 | Community governance model | strategist | #1168 — [docs/GOVERNANCE.md](./docs/GOVERNANCE.md) |
 | **Flavor equality mandate** | strategist | Release-cadence dependency met by PR #2959. Promotion remains downstream of exact-image boot, installation, update, and recovery evidence for every advertised cell; a green default desktop cannot promote sibling cells |
 | **tromso first stable release** | ci-maintainer | tromso#83 |
+| **Image-based installer for every desktop** | architect / ci-maintainer | [#4905](https://github.com/tuna-os/tunaos/issues/4905) holds the phased plan and the stage table; [ADR 0018](docs/adr/0018-image-installer-suite-and-fisherman-retirement.md) holds the exit criteria. Per-cell stage results come from the image-installer workflow runs (#4910), not from this table. Promotion gate per cell: all seven stages from USB and CD, SELinux enforcing in the live session, a signed installer image. Until a cell meets it, the ISO and legacy installer path stay the default |
 | Issue triage policy (queue actionability) | strategist | #1195 — ✅ Done ([TRIAGE-POLICY.md](./TRIAGE-POLICY.md) adopted: milestone-only roadmap signal, verify-before-trust closure, tiered SLA) |
 | Package signing / SBOM | sec-check | Supply chain, #1187 |
 | **Package sourcing policy (system-repos/tideforge-first + allowlist)** | strategist / sec-check | Audit complete and new-source CI enforcement active. At the 2026-11-15 Q4 health check, every candidate in [PACKAGE-SOURCING.md](PACKAGE-SOURCING.md) must have either maintainer/security sign-off with a review date or a linked migration. By Q4 close, the resulting source inventory must feed the release attestation graph |
 | Bonito (Fedora 44) promotion | ci-maintainer | Q3 completeness tracker #272 is closed; Bonito remains Beta. Promotion requires the all-cell evidence ledger in [VARIANT-LIFECYCLE.md](VARIANT-LIFECYCLE.md), including release parity and exact-image installation qualification |
 | Redfin (RHEL 10) local-build alpha | ci-maintainer | Q3 outcome complete. Reproducible local builds and [docs/rhel-setup.md](docs/rhel-setup.md) are the supported scope; no public CI/publish dependency is implied |
-| Fedora base readiness | ci-maintainer | #1171 — [FEDORA-BASE-POLICY.md](./FEDORA-BASE-POLICY.md) sequences the next Fedora base after Bonito's explicit lifecycle decision, not merely after closure of #272 |
-| Adoption metrics / usage telemetry | strategist | [ADOPTION-METRICS.md](ADOPTION-METRICS.md) defines the data sources and monthly cadence. First snapshot: **2026-11-01**, covering October; it must report Releases/R2 downloads, stars/forks, external contributors, adoption-call conversion, and the external `ADOPTERS.md` count |
+| Fedora base readiness | ci-maintainer | #1171 — [FEDORA-BASE-POLICY.md](./docs/FEDORA-BASE-POLICY.md) sequences the next Fedora base after Bonito's explicit lifecycle decision, not merely after closure of #272 |
+| Adoption metrics / usage telemetry | strategist | [ADOPTION-METRICS.md](docs/ADOPTION-METRICS.md) defines the data sources and monthly cadence. First snapshot: **2026-11-01**, covering October; it must report Releases/R2 downloads, stars/forks, external contributors, adoption-call conversion, and the external `ADOPTERS.md` count |
 | **Adoption evidence** | strategist | [#1348](https://github.com/tuna-os/tunaos/issues/1348), [#3305](https://github.com/tuna-os/tunaos/issues/3305) — Current verified baseline: 0 external production and 0 external evaluation entries in [ADOPTERS.md](ADOPTERS.md). Q4 "Mature" floor: at least 1 consent-confirmed external production adopter with a verifiable reference (deployment, testimonial, case study). Gated: an unmet baseline (0 external production adopters) strictly blocks the "Mature" claim. Q4 funnel target: 2–3 external production/evaluation entries. Count monthly from `ADOPTERS.md`; ecosystem dependencies and internal dogfooding do not count |
 | Variant lifecycle policy (admission + Beta→Mature exit criteria) | strategist | [VARIANT-LIFECYCLE.md](./VARIANT-LIFECYCLE.md) is the gate. Release parity is a prerequisite, not sufficient evidence: every advertised cell also needs fresh boot, installation, update, and recovery results |
 | **Windows conversion channel (wootc) — external scope** | wootc maintainer | Not a tunaOS Q4 completion gate after the maintainer's #1988 scope decision. In `tuna-os/wootc`, #221 remains blocked on the owner adding `WINGET_TOKEN`, then dispatching submission, passing moderation, and proving a clean install; #222 requires one full-tier matrix with no unexplained reds. BitLocker tracker #223 is closed. Include wootc figures in a tunaOS adoption snapshot only when the snapshot names wootc as its source |
@@ -291,7 +298,7 @@ trackers and 0 open trackers. That metadata is useful for queue accounting, not
 for the "Mature" claim: adoption entries, the 2026-11-01 snapshot, ruleset
 configuration, release assets, and qualification runs remain independently
 verifiable exit evidence. Assess the quarter against
-[Q4-MATURE-DEFINITION.md](Q4-MATURE-DEFINITION.md), and reopen or replace a
+[Q4-MATURE-DEFINITION.md](docs/Q4-MATURE-DEFINITION.md), and reopen or replace a
 tracker when its required evidence is absent.
 
 ---

@@ -70,7 +70,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -333,7 +333,7 @@ jobs:
           steps.existing.outputs.exists == 'false' &&
           inputs.dry_run != true &&
           (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        uses: projectbluefin/actions/bootc-build/create-release@569fdb93de638c31449ad223545975fa86df1a4d # v1
+        uses: projectbluefin/actions/bootc-build/create-release@v1
         with:
           sbom-path:          ${{ steps.sbom.outputs.path }}
           tag:                ${{ steps.vars.outputs.tag }}
@@ -508,9 +508,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          ASSETS=$(gh api --paginate \
-            "repos/${REPO}/releases/tags/${TAG}" \
-            --jq '.assets[]?.name' 2>/dev/null || true)
+          # The release is still a draft here (published in the next step).
+          # `releases/tags/{tag}` 404s for drafts, so read it with `gh release
+          # view`, which resolves drafts, and do not swallow lookup errors.
+          ASSETS=$(gh release view "$TAG" --repo "$REPO" \
+            --json assets --jq '.assets[]?.name')
           ASSET_COUNT=$(printf '%s\n' "${ASSETS}" | sed '/^$/d' | wc -l)
 
           if [[ "${ASSET_COUNT}" -eq 0 ]]; then
@@ -657,7 +659,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 

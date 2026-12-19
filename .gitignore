@@ -48,6 +48,7 @@ __pycache__/
 # QEMU e2e evidence directories (scripts/iso-e2e.sh --output). Serial logs,
 # screenshots, install disks and swtpm state: local run output, never source.
 iso-e2e-out/
+iso-e2e-stage/
 luks-out/
 live-lab-out/
 *-e2e-out/
@@ -69,3 +70,10 @@ tests/bats/test_root_tmp/
 
 # Stable advisory lock used by atomic package authoring (never remove while in use).
 .*.packages.lock
+.flatpak-builder/
+
+# Per-user home artifacts that must never be committed
+/.gnupg/
+/.local/
+# User-site pip installs must never be committed.
+.local/

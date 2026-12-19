@@ -1,8 +1,10 @@
-# Containerfile.ubuntu — TunaOS grouper (Ubuntu 26.04 "Resolute Raccoon")
+# Containerfile.ubuntu — TunaOS Ubuntu variants: grouper (Ubuntu 26.04
+# "Resolute Raccoon"), stingray (Ubuntu's current interim release,
+# ubuntu:rolling) and gurnard (Ubuntu 24.04, Pantheon).
 #
-# RFC 010. Builds directly from stock docker.io/library/ubuntu:resolute and
-# applies all TunaOS customizations while apt is fully intact, then bootcifies
-# as the final per-variant step.
+# RFC 010. Builds directly from the stock Ubuntu base that build-config names
+# for the variant and applies all TunaOS customizations while apt is fully
+# intact, then bootcifies as the final per-variant step.
 #
 # Key design (mirrors bootc-shindig/ubuntu-bootc-remix):
 #   * No pre-stripped bootc base image, no apt bootstrap hacks — apt just works.
@@ -16,7 +18,7 @@
 #
 # Skips (RPM/Bluefin-specific): RHSM, COPR, dnf versionlock, RPM Fusion, EPEL.
 
-ARG BASE_IMAGE="docker.io/library/ubuntu:resolute@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c"
+ARG BASE_IMAGE="docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 ARG ENABLE_HWE="${ENABLE_HWE:-0}"  
 ARG ENABLE_NVIDIA="${ENABLE_NVIDIA:-0}"
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"
@@ -46,6 +48,16 @@ RUN apt-get update -y && \
     oras pull "ghcr.io/tuna-os/bootc-toolchain-sid:${BOOTC_VERSION}-${TARGETARCH}" && \
     tar -xzf toolchain.tar.gz -C /output && \
     rm -rf /fetch
+
+# The sid toolchain's bootc and bootupctl link OpenSSL 3 (libssl.so.3,
+# libcrypto.so.3). Ubuntu interim releases after resolute (stingray) default to
+# OpenSSL 4 and carry OpenSSL 3 only as the libssl3t64 archive package, so the
+# libostree probe below would die on the missing library instead. Install it
+# when, and only when, the toolchain cannot find it: a no-op on noble and
+# resolute, whose base images already ship libssl.so.3.
+RUN if ldd /output/usr/bin/bootc /output/usr/bin/bootupctl | grep -qE 'lib(ssl|crypto)\.so\.3 => not found'; then \
+        apt-get update -y && apt-get install -y --no-install-recommends libssl3t64; \
+    fi
 
 # The sid toolchain ships bootc but no libostree, because sid packages one new
 # enough (build-toolchain.yml gives it build_ostree: "0"). That assumption holds
@@ -120,6 +132,7 @@ ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
 ARG IMAGE_NAME
 ARG IMAGE_VENDOR
 ARG IMAGE_REGISTRY="ghcr.io"
+ARG TUNAOS_PUBLISHED_IMAGE_REF
 ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
 
 ENV BASE_IMAGE=${BASE_IMAGE} \
@@ -127,6 +140,7 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
     IMAGE_VENDOR=${IMAGE_VENDOR} \
     IMAGE_REGISTRY=${IMAGE_REGISTRY} \
     ENABLE_HWE=${ENABLE_HWE} \
+    TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF} \
     ENABLE_NVIDIA=${ENABLE_NVIDIA} \
     DESKTOP_FLAVOR=${DESKTOP_FLAVOR} \
     ENABLE_SSHD=${ENABLE_SSHD} \
@@ -143,6 +157,20 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
 # hashing build_scripts/ content into it forces correct invalidation.
 ARG BUILD_SCRIPTS_HASH
 ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
+
+# Keep translations. The Ubuntu container base drops every .mo file
+# (/etc/dpkg/dpkg.cfg.d/excludes: path-exclude=/usr/share/locale/*/LC_MESSAGES/*.mo).
+# A desktop then has no language: GNOME's language lists only take locales
+# with translations, so gnome-setup and GNOME Initial Setup listed none, even
+# with locales-all (gurnard:pantheon run 45931354235, usb-1-live-boot.png).
+# Every desktop ships every language (tunaOS#5044). Man pages and docs stay
+# excluded. The check fails the build if the exclude survives.
+RUN set -eux; \
+    f=/etc/dpkg/dpkg.cfg.d/excludes; \
+    if [ -f "$f" ]; then \
+        sed -i '\|^path-exclude=/usr/share/locale/\*/LC_MESSAGES/\*\.mo$|d' "$f"; \
+        if grep -q 'LC_MESSAGES' "$f"; then echo "translations still excluded in $f" >&2; exit 1; fi; \
+    fi
 
 # Enable universe + multiverse (resolute uses deb822 /etc/apt/sources.list.d/
 # ubuntu.sources; fall back to the classic sources.list if present).
@@ -207,6 +235,11 @@ RUN set -eux; \
     apt-get update -y; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get install -y --no-install-recommends curl ca-certificates; \
+    # OpenSSL 3 for bootc/bootupctl on bases that default to OpenSSL 4; see the
+    # bootc-builder stage above. Explicitly installed, so autoremove keeps it.
+    if ldd /usr/bin/bootc /usr/bin/bootupctl | grep -qE 'lib(ssl|crypto)\.so\.3 => not found'; then \
+        apt-get install -y --no-install-recommends libssl3t64; \
+    fi; \
     if ls /usr/lib/*/libostree-1.so.1 >/dev/null 2>&1; then \
         apt-get install -y --no-install-recommends \
             equivs libglib2.0-0t64 libgpgme11t64 libarchive13t64 libfuse3-3; \
@@ -284,12 +317,13 @@ RUN set -eux; \
 #
 # systemd-cryptenroll, which fisherman requires to enrol the TPM2 keyslot, is
 # handled separately below because WHICH package ships it depends on the
-# release, and this Containerfile serves two:
+# release:
 #
 #   noble    (24.04, gurnard)  -> systemd            (no systemd-cryptsetup)
 #   resolute (26.04, grouper)  -> systemd-cryptsetup (systemd no longer has it)
+#   stingray (interim releases after resolute) -> systemd-cryptsetup
 #
-# Naming either one unconditionally breaks the other release.
+# Naming either one unconditionally breaks noble, so the step probes the archive.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     apt-get update -y && \
     apt-get install -y --no-install-recommends \
@@ -450,7 +484,7 @@ RUN --mount=type=tmpfs,dst=/tmp \
 # GNOME goes through the manifest installer. gnome.sh's apt branch and
 # manifests/desktops/gnome.yaml's packages.apt held the SAME sixteen names, and
 # the script said so itself — "Ubuntu builds take this script path, not the
-# manifest, so both must list it" — which is the duplication VISION.md exists to
+# manifest, so both must list it" — which is the duplication docs/VISION.md exists to
 # retire. gnome-session, ubuntu-session and libpam-gnome-keyring were the three
 # the manifest was missing; they are in it now, so the two lists are identical
 # and there is only one.

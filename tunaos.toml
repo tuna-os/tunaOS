@@ -17,11 +17,268 @@ schema_version = 1
 # scripts/gen-platform-coverage.py reads this from the primary matrix projection.
 global_platforms = ["linux/amd64", "linux/arm64"]
 [iso_delivery]
-# Cutover entries remain empty until qualification supplies a current catalog
-# and matching receipts. Keep the retained inventory here, not in generated
-# .github/build-config.yml, so setup-yq cannot discard rollback protection.
-cutover_targets = []
-retained_r2_isos = []
+# Each cutover target names, by `evidence = "sha256:<hex>"`, a browser ISO
+# qualification receipt committed as iso-qualification/receipts/<hex>.json.
+# scripts/collect-qualification-receipt.py authenticates and writes the receipt
+# and prints the entries; scripts/iso-delivery-policy.py refuses any entry that
+# its receipt does not prove (docs/build-pipeline.md). Keep the retained
+# inventory here, not in generated .github/build-config.yml, so setup-yq cannot
+# discard rollback protection.
+cutover_targets = [
+  # iso-builder run 42936641805 attempt 1 (image sha256:5edcb582..., replaces
+  # run 42092360728 / sha256:80f53cbc...): plain + LUKS strict legs on one
+  # browser-built ISO (tunaOS#3797, #4090). The superseded receipt stays
+  # committed.
+  { variant = "skipjack", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-11", evidence = "sha256:5017c5b42e6a3749919c5fdc384992876e9ed274fbdf13240454df7f9a2dab72" },
+  # iso-builder run 42193686727: plain + LUKS strict legs on one browser-built
+  # ISO (tunaOS#3797, #4090). Marlin has no native arm64 ISO to cut over.
+  { variant = "marlin", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-06", evidence = "sha256:b498c186bd64b6de251b70dddb329ad90021f53d85d795009cb68f6667085dd8" },
+  # iso-builder run 42255145643: plain + LUKS strict legs on one browser-built
+  # ISO (tunaOS#3797, #4090). amd64 only: an amd64 receipt proves no arm64 install.
+  { variant = "bonito", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-06", evidence = "sha256:5cd515187c02a10271a95c1b34a299c7fb60c475fa6162139e6d347c51cb2738" },
+  # iso-builder run 43189769843 attempt 1: plain + LUKS strict legs on one
+  # browser-built ISO. First apt/composefs cell; needed #4448 (locale and
+  # cracklib so GNOME Initial Setup finishes). amd64 only.
+  { variant = "grouper", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", evidence = "sha256:afbf6cc65fd841cad1cbbc8f508048bddd4ce7e5b288e4c03e962834dc7f6990" },
+  # iso-builder run 42433495020 attempt 1: plain + LUKS strict legs on one
+  # browser-built ISO (tunaOS#3797, #4090). amd64 only: an amd64 receipt
+  # proves no arm64 install (yellowfin:gnome builds amd64/amd64-v2 only).
+  { variant = "yellowfin", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-08", evidence = "sha256:27ca38794686c4a40fee4ebf80ac5d42bc4ecbf73e9999915f96fef0a07049ed" },
+  # iso-builder run 43156118769 attempt 1: plain + LUKS strict legs on one
+  # browser-built ISO (tunaOS#3797, #4090). amd64 only; sailfin has no native
+  # ISO in R2 to retain.
+  { variant = "sailfin", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", evidence = "sha256:30b0bfaade815d07faee41f0c9d8737ff908e344e49280782f1ced05e63e88de" },
+  # iso-builder run 43156104464 attempt 1: plain + LUKS strict legs on one
+  # browser-built ISO. amd64 only; no native skipjack-gnome-hwe ISO in R2.
+  { variant = "skipjack", flavor = "gnome-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", evidence = "sha256:d47c04b794c9b4ea35aa56ddd10a8f2d8988a894f5948404428afe96d5e78a91" },
+  # iso-builder run 43183962314 attempt 1: plain + LUKS strict legs on one
+  # browser-built ISO. amd64 only: an amd64 receipt proves no arm64 install.
+  { variant = "skipjack", flavor = "cosmic", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", evidence = "sha256:094c21a5087a031cd1f9f96839d239a6aa4115964fa75c3cb4a0efdc58cacd99" },
+  # iso-builder run 43357260660 attempt 1: plain + LUKS strict legs on one
+  # browser-built ISO. First XFCE cell (LightDM). amd64 only.
+  { variant = "bonito", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", evidence = "sha256:9d57cfe0b8f63f41008f5a24b4d8bc8940f0480a528bb9df559263f026ed8bae" },
+  # iso-builder run 43381903797 attempt 1: plain + LUKS strict legs on one
+  # browser-built ISO (needed #4540's 40 min install bound). amd64 only.
+  { variant = "bonito", flavor = "cosmic", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", evidence = "sha256:398562bc90211cddd62b8062566f9f25f93c0e5f1523bbdea8d6d3cf7cd94b44" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision
+  # 2026-11-12): the strict guest has no GPU, so no receipt can prove the driver.
+  # skipjack:gnome-nvidia and marlin:gnome-nvidia cut over their variant's whole
+  # grouped ISO (skipjack.iso, marlin.iso); the policy needs only the -latest
+  # pointer retained (tunaOS#4550), not a versioned object.
+  { variant = "yellowfin", flavor = "gnome-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-08", inherits = "gnome" },
+  { variant = "skipjack", flavor = "cosmic-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-12", inherits = "cosmic" },
+  { variant = "bonito", flavor = "gnome-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-06", inherits = "gnome" },
+  # iso-builder run 43429623777 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "yellowfin", flavor = "cosmic", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", evidence = "sha256:cdfe079183527408416e772a2d4f0fd0f5cf8cf7244bd277f74e93d00d9d58a6" },
+  # Inherits skipjack:gnome's receipt like the other nvidia cells. skipjack
+  # also publishes one grouped ISO (skipjack.iso) for gnome and gnome-nvidia;
+  # with both cut over, its -latest pointer is retained below (tunaOS#4550).
+  { variant = "skipjack", flavor = "gnome-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-11", inherits = "gnome" },
+  # Inherits marlin:gnome's receipt like the other nvidia cells. marlin also
+  # publishes one grouped ISO (marlin.iso) for gnome and gnome-nvidia; with both
+  # cut over, its -latest pointer is retained below (tunaOS#4550).
+  { variant = "marlin", flavor = "gnome-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-06", inherits = "gnome" },
+  # iso-builder run 43435708021 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "yellowfin", flavor = "gnome-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", evidence = "sha256:813854e8ba9646f8ba52fa4f2bbdec5a1dcb44619950f036511424952c5f20c0" },
+  # iso-builder run 43356248300 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "bonito", flavor = "gnome-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", evidence = "sha256:457a32f2779daab469c4257cfe466e521906991c88788c8210c91119d410d919" },
+  # iso-builder run 43519057122 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "grouper", flavor = "cosmic", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:238702a37a21397093f8b97ff9da9a517c5a614137b4d5d8ea866fa7746a4e09" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "yellowfin", flavor = "cosmic-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", inherits = "cosmic" },
+  { variant = "bonito", flavor = "cosmic-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", inherits = "cosmic" },
+  { variant = "bonito", flavor = "xfce-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-13", inherits = "xfce" },
+  # iso-builder run 43557268642 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "grouper", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:fe1a8039e03c5b873a19497bd233b1b2f4ab04822031d9b7775e00242906d97c" },
+  # iso-builder run 43575869836 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "flounder-sid", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:98492a120626e3b295448d98556ac37ce39eb8023dac061e4f6bdb3134beda4a" },
+  # iso-builder run 43578319704 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "flounder", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:87f6f220fd66e96c9282ab460bec7c252fb0d3a372c1f495d1986f2c19e88ad3" },
+  # iso-builder run 43584675354 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "bonito-rawhide", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:888c426bba0656175af39b65062a248d6390fd29d56af18936e1359ec9497508" },
+  # iso-builder run 43588734888 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "flounder-sid", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:b987d374f8ecf125b0e8a03aa52cdffc6bd1f76298b6573046e15e3f5e13c447" },
+  # iso-builder run 43599935725 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "flounder", flavor = "kde", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:abd9c620c102e81524654644c293217b1151cc8348c42d09100c6ecd7e3cc7ab" },
+  # iso-builder run 43599944357 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "grouper", flavor = "kde", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:135c899586537d5f810579294e013ec094dfcb783d95f868187acd88f9171c7e" },
+  # iso-builder run 43615891793 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "bonito-rawhide", flavor = "cosmic", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:fe24db882a1471a2b5712900a4d947b83957a0c071c59123f2863c8cb2cafb8a" },
+  # iso-builder run 43615846704 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "bonito-rawhide", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", evidence = "sha256:d33a4598b4fcbba0536616ea2be0e54bc341650800236f0f100df1bd3eee00f4" },
+  # iso-builder run 43654380939 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "marlin", flavor = "cosmic", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", evidence = "sha256:5fc21622debdc9b82033ff67ad0f59018629760365246602b977b30ed63aaed3" },
+  # iso-builder run 43656483731 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "yellowfin", flavor = "kde", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", evidence = "sha256:484e267667d7e1d07e0d4756875d23617cb967a324a6309d9bf64e6b5cba0fac" },
+  # iso-builder run 43670624774 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "albacore", flavor = "gnome", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", evidence = "sha256:a209a7af9028514c7163da046c37143c7f50ff7fbe3bb486036f7c9a800597e0" },
+  # iso-builder run 43674618171 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "albacore", flavor = "gnome-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", evidence = "sha256:21ef419ab304b44b9d797b1a5c10ad91d8234af3b0323c77250db96538d730a1" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "yellowfin", flavor = "kde-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", inherits = "kde" },
+  { variant = "albacore", flavor = "gnome-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", inherits = "gnome" },
+  { variant = "bonito-rawhide", flavor = "gnome-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", inherits = "gnome" },
+  { variant = "bonito-rawhide", flavor = "cosmic-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", inherits = "cosmic" },
+  { variant = "bonito-rawhide", flavor = "xfce-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", inherits = "xfce" },
+  { variant = "marlin", flavor = "cosmic-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-15", inherits = "cosmic" },
+  { variant = "flounder", flavor = "kde-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", inherits = "kde" },
+  { variant = "flounder", flavor = "xfce-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", inherits = "xfce" },
+  { variant = "flounder-sid", flavor = "gnome-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", inherits = "gnome" },
+  { variant = "flounder-sid", flavor = "xfce-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-14", inherits = "xfce" },
+  # iso-builder run 43782928046 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "marlin", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", evidence = "sha256:32c353b0e77f389e601e09602015d310834afc58a49dca94f168b85d58cd3d9d" },
+  # iso-builder run 43790912405 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "albacore", flavor = "cosmic", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", evidence = "sha256:563ed0f865c2fae50390c24cd398c540610496a2dc558460c4b1ab335353dd25" },
+  # iso-builder run 43802703619 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "marlin", flavor = "kde", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", evidence = "sha256:09d2041d9c546a524828316280459548fa17addf14546cd8d1a7f3eb40d65b04" },
+  # iso-builder run 43800951249 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "yellowfin", flavor = "kde-hwe", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", evidence = "sha256:fb1294fcf69bb9b29ca9211b06eb21c569bd21d9e51640862a04c4c73cff3641" },
+  # iso-builder run 43818923838 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "albacore", flavor = "kde", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", evidence = "sha256:47708befd4adf6fc0b92522dbf4f8fe05b0cc206a75368533f77ed0a0ee204ec" },
+  # iso-builder run 43829340725 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "skipjack", flavor = "kde", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", evidence = "sha256:e53d066cc7b89e2581fb023033d25036d11ce076907840d6e7bcf4c57084782c" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "albacore", flavor = "cosmic-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", inherits = "cosmic" },
+  { variant = "albacore", flavor = "kde-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", inherits = "kde" },
+  { variant = "skipjack", flavor = "kde-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", inherits = "kde" },
+  { variant = "marlin", flavor = "kde-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", inherits = "kde" },
+  { variant = "marlin", flavor = "xfce-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-16", inherits = "xfce" },
+  # iso-builder run 44460911329 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "bonito", flavor = "kde", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", evidence = "sha256:705a8f9fa03f5dca7a19ff30c8f03f4a698a7c9d7787a988d06aa913be667116" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "bonito", flavor = "kde-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", inherits = "kde" },
+  # iso-builder run 44472504555 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "bonito-rawhide", flavor = "kde", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", evidence = "sha256:cb35301faabfb832a799564c1b43e8fc23917346e24f657e1c23a36c2ab63ae7" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "bonito-rawhide", flavor = "kde-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", inherits = "kde" },
+  # iso-builder run 44587507502 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "marlin", flavor = "niri", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", evidence = "sha256:e75dee133728be9fb1828156177749b822f60f8bcc70fc3ddf96b0ead9f58104" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "marlin", flavor = "niri-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-19", inherits = "niri" },
+  # iso-builder run 44803804116 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "albacore", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", evidence = "sha256:b21b080b0ea6ef07c63936f1724ea998d68eb34e8393b5e5d6469175b9ec28e0" },
+  # iso-builder run 44803765481 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "skipjack", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-21", evidence = "sha256:058a2b79a7563c0cdab007c76df049088a40c514ba9dad3b6ab07852e5a92e03" },
+  # iso-builder run 44803712242 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "yellowfin", flavor = "xfce", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", evidence = "sha256:5ae36b52acf2a1559d70fbcddd4c740c69841839e6d76ccc49f4a8a7c2487eac" },
+  # nvidia flavors inherit their sibling's receipt (maintainer decision 2026-11-12); batch added by nvidia-sync.
+  { variant = "yellowfin", flavor = "xfce-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", inherits = "xfce" },
+  { variant = "albacore", flavor = "xfce-nvidia", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-20", inherits = "xfce" },
+  # iso-builder run 44970588148 attempt 1: plain + LUKS strict legs on one browser-built ISO. amd64 only.
+  { variant = "bonito", flavor = "niri", platform = "linux/amd64", qualification = "browser-qualified", qualified_at = "2026-11-22", evidence = "sha256:1e0c5fb100682fefe48d5c702ce05585f3b33ece28998ca4bd31eba1e6d12c31" },
+]
+# The last native ISOs stay downloadable as rollback; pruning never deletes them.
+retained_r2_isos = [
+  "skipjack-gnome-latest.iso",
+  "skipjack-gnome-10-x86_64.iso",
+  "marlin-gnome-latest.iso",
+  "marlin-gnome--x86_64.iso",
+  "marlin-gnome-nvidia-latest.iso",
+  "marlin-gnome-nvidia--x86_64.iso",
+  "marlin-latest.iso",
+  "bonito-gnome-latest.iso",
+  "bonito-gnome-44-x86_64.iso",
+  "grouper-gnome-latest.iso",
+  "grouper-gnome-26.04-x86_64.iso",
+  "yellowfin-gnome-latest.iso",
+  "yellowfin-gnome-10-x86_64.iso",
+  "skipjack-cosmic-latest.iso",
+  "skipjack-cosmic-10-x86_64.iso",
+  "bonito-xfce-latest.iso",
+  "bonito-xfce-44-x86_64.iso",
+  "bonito-cosmic-latest.iso",
+  "bonito-cosmic-44-x86_64.iso",
+  "yellowfin-gnome-nvidia-latest.iso",
+  "yellowfin-gnome-nvidia-10-x86_64.iso",
+  "skipjack-cosmic-nvidia-latest.iso",
+  "skipjack-cosmic-nvidia-10-x86_64.iso",
+  "bonito-gnome-nvidia-latest.iso",
+  "bonito-gnome-nvidia-44-x86_64.iso",
+  "yellowfin-cosmic-10-x86_64.iso",
+  "yellowfin-cosmic-latest.iso",
+  "skipjack-gnome-nvidia-latest.iso",
+  "skipjack-gnome-nvidia-10-x86_64.iso",
+  "skipjack-latest.iso",
+  "yellowfin-latest.iso",
+  "bonito-latest.iso",
+  "yellowfin-cosmic-nvidia-10-x86_64.iso",
+  "yellowfin-cosmic-nvidia-latest.iso",
+  "bonito-cosmic-nvidia-44-x86_64.iso",
+  "bonito-cosmic-nvidia-latest.iso",
+  "bonito-xfce-nvidia-44-x86_64.iso",
+  "bonito-xfce-nvidia-latest.iso",
+  "grouper-xfce-26.04-x86_64.iso",
+  "grouper-xfce-latest.iso",
+  "flounder-xfce-latest.iso",
+  "bonito-rawhide-gnome-latest.iso",
+  "flounder-sid-xfce-latest.iso",
+  "flounder-kde-13-x86_64.iso",
+  "flounder-kde-latest.iso",
+  "grouper-kde-26.04-x86_64.iso",
+  "grouper-kde-latest.iso",
+  "bonito-rawhide-cosmic-46-x86_64.iso",
+  "bonito-rawhide-cosmic-latest.iso",
+  "bonito-rawhide-xfce-46-x86_64.iso",
+  "bonito-rawhide-xfce-latest.iso",
+  "marlin-cosmic-latest.iso",
+  "yellowfin-kde-10-x86_64.iso",
+  "yellowfin-kde-latest.iso",
+  "albacore-gnome-10.2-x86_64.iso",
+  "albacore-gnome-latest.iso",
+  "yellowfin-kde-nvidia-10-x86_64.iso",
+  "yellowfin-kde-nvidia-latest.iso",
+  "albacore-gnome-nvidia-10.2-x86_64.iso",
+  "albacore-gnome-nvidia-latest.iso",
+  "bonito-rawhide-gnome-nvidia-latest.iso",
+  "bonito-rawhide-cosmic-nvidia-46-x86_64.iso",
+  "bonito-rawhide-cosmic-nvidia-latest.iso",
+  "bonito-rawhide-xfce-nvidia-46-x86_64.iso",
+  "bonito-rawhide-xfce-nvidia-latest.iso",
+  "flounder-kde-nvidia-13-x86_64.iso",
+  "flounder-kde-nvidia-latest.iso",
+  "albacore-latest.iso",
+  "flounder-sid-latest.iso",
+  "marlin-xfce-latest.iso",
+  "albacore-cosmic-10.2-x86_64.iso",
+  "albacore-cosmic-latest.iso",
+  "marlin-kde--x86_64.iso",
+  "marlin-kde-latest.iso",
+  "albacore-kde-10.2-x86_64.iso",
+  "albacore-kde-latest.iso",
+  "skipjack-kde-10-x86_64.iso",
+  "skipjack-kde-latest.iso",
+  "albacore-cosmic-nvidia-10.2-x86_64.iso",
+  "albacore-cosmic-nvidia-latest.iso",
+  "albacore-kde-nvidia-10.2-x86_64.iso",
+  "albacore-kde-nvidia-latest.iso",
+  "skipjack-kde-nvidia-10-x86_64.iso",
+  "skipjack-kde-nvidia-latest.iso",
+  "marlin-kde-nvidia--x86_64.iso",
+  "marlin-kde-nvidia-latest.iso",
+  "bonito-kde-44-x86_64.iso",
+  "bonito-kde-latest.iso",
+  "bonito-kde-nvidia-44-x86_64.iso",
+  "bonito-kde-nvidia-latest.iso",
+  "bonito-rawhide-kde-46-x86_64.iso",
+  "bonito-rawhide-kde-latest.iso",
+  "bonito-rawhide-kde-nvidia-46-x86_64.iso",
+  "bonito-rawhide-kde-nvidia-latest.iso",
+  "marlin-niri-latest.iso",
+  "gurnard-pantheon-24.04-x86_64.iso",
+  "gurnard-pantheon-latest.iso",
+  "albacore-xfce-10.2-x86_64.iso",
+  "albacore-xfce-latest.iso",
+  "skipjack-xfce-10-x86_64.iso",
+  "skipjack-xfce-latest.iso",
+  "yellowfin-xfce-10-x86_64.iso",
+  "yellowfin-xfce-latest.iso",
+  "yellowfin-xfce-nvidia-10-x86_64.iso",
+  "yellowfin-xfce-nvidia-latest.iso",
+  "albacore-xfce-nvidia-10.2-x86_64.iso",
+  "albacore-xfce-nvidia-latest.iso",
+  "bonito-niri-44-x86_64.iso",
+  "bonito-niri-latest.iso",
+]
 
 
 # Optional publishing section (intentionally omitted for owner-neutral forks):
@@ -73,7 +330,7 @@ homepage = "https://github.com/tuna-os/tunaos"
 documentation = "https://github.com/tuna-os/tunaos/tree/main/docs"
 support = "https://github.com/tuna-os/tunaos/issues/"
 bug_report = "https://github.com/tuna-os/tunaos/issues/"
-# Boot splash for a variant without its own; each variant sets branding.plymouth.
+# Boot splash for every variant whose branding has no plymouth of its own.
 plymouth = "tunaos"
 
 # ── Grouped dedup ISOs (issue #455) ───────────────────────────────────────────
@@ -136,34 +393,139 @@ suffix = "xfce"
 flavors = ["xfce-nvidia"]
 offline_flavors = ["xfce", "xfce-hwe", "xfce-nvidia"]
 
-# ── Sibling images ─────────────────────────────────────────────────────────
-# TunaOS-family bootc images built in their OWN repositories with BuildStream
-# on freedesktop-sdk. They are whole-OS products, not package sources, and
-# they never enter the variant matrix below or green-criteria.yml: each repo
-# runs its own build, live-ISO, plain-install and LUKS-install checks.
-# .github/scripts/sibling-images-status.sh renders their latest main-branch
-# build into the README next to the variant matrix so the family is visible
-# in one place. `workflow` is the repo's SCHEDULED build workflow.
-# Required record fields: unique lowercase id, display emoji/description,
-# OCI image reference, GitHub owner/repo, workflow filename and desktop labels.
-# These are reporting inputs, not instructions to build or install a sibling.
+# ── Sibling image family ─────────────────────────────────────────────────────
+# TunaOS images built in their own repositories, with BuildStream or (Icefish)
+# Nix. The README
+# lists them in the image matrix as a distinct family, outside the distro ×
+# desktop cell totals and green criteria. Each published image has its own
+# scheduled build workflow; an unpublished local target has no image status.
+# `image` + `workflow` describe a published OCI reference. `target` describes
+# a local BuildStream target only. These records are reporting inputs.
+# `installer_tag` is the tag the installer medium reads: a sibling publishes
+# `latest`/`stable`, not one tag per desktop. tuna-os/brussels still pushes
+# the `xfce-linux` image name as an alias of `brussels`.
 [[sibling_images]]
 id = "tromso"
+# The brand is Tromsø; the id stays ASCII for the repository, image and hostname.
+name = "Tromsø"
 emoji = "🏔️"
 description = "Tromsø: KDE Plasma 6 on freedesktop-sdk (BuildStream)"
 image = "ghcr.io/tuna-os/tromso"
 repo = "tuna-os/tromso"
 workflow = "build-tromso-multirunner.yml"
+installer_tag = "latest"
 desktops = ["KDE"]
+# The brand the image renders (tuna-os/tromso scripts/render-branding.sh runs
+# scripts/branding/render-sibling-branding.py on this record). The splash is
+# KDE Linux's breeze-bgrt, which the image builds from KDE Linux's sources.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "KDE Linux", homage = "the TunaOS blue", plymouth = "breeze-bgrt" }
+mark = "https://tunaos.org/img/buildstream/tromso/tromso-logo.svg"
+availability = "Alpha · GHCR OCI reference"
 
 [[sibling_images]]
-id = "xfce-linux"
+id = "brussels"
 emoji = "🐭"
-description = "XFCE Linux: XFCE Wayland on freedesktop-sdk (BuildStream)"
-image = "ghcr.io/tuna-os/xfce-linux"
-repo = "tuna-os/xfce-linux"
+description = "Brussels: XFCE Wayland (xfwl4) on freedesktop-sdk (BuildStream)"
+# ghcr.io/tuna-os/xfce-linux is the earlier name. It stays a same-digest
+# alias for installed systems (tuna-os/brussels docs/migration-brussels.md).
+image = "ghcr.io/tuna-os/brussels"
+repo = "tuna-os/brussels"
 workflow = "build-multirunner.yml"
+installer_tag = "latest"
 desktops = ["XFCE"]
+# Rendered by scripts/branding/render-sibling-branding.py, as for tromso. The
+# splash is plymouth's own bgrt theme from the GNOME OS parent image.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue", plymouth = "bgrt" }
+mark = "https://tunaos.org/img/buildstream/brussels/brussels-logo.svg"
+availability = "Alpha · GHCR OCI reference"
+
+[[sibling_images]]
+id = "ohio"
+emoji = "🌰"
+description = "Ohio: Tuna Desktop on GNOME OS (BuildStream, from Dakota)"
+image = "ghcr.io/tuna-os/ohio"
+repo = "tuna-os/ohio"
+workflow = "build-ohio.yml"
+branch = "testing"
+installer_tag = "latest"
+desktops = ["Tuna"]
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue", plymouth = "bgrt" }
+mark = "https://raw.githubusercontent.com/tuna-os/ohio/testing/files/tuna/branding/ohio-boot-logo.png"
+availability = "Alpha · GHCR OCI reference"
+
+[[sibling_images]]
+id = "athens"
+emoji = "🏛️"
+description = "Athens: Pantheon on GNOME OS OCI runtime (BuildStream; experimental, local-only)"
+target = "oci/athens.bst"
+repo = "tuna-os/athens"
+desktops = ["Pantheon"]
+# Athens ships no splash yet; it takes [defaults.branding] plymouth.
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "GNOME OS", homage = "the TunaOS blue" }
+mark = "https://tunaos.org/img/buildstream/athens/athens-logo.svg"
+availability = "Experimental · local-only; no public image"
+
+# Not BuildStream: a Nix flake that builds NixOS as sealed bootc images on the
+# composefs backend (tuna-os/tunaOS#5246). Same reporting contract as the
+# entries above. It publishes one tag per desktop (tag_per_desktop), so it has
+# no installer_tag: the medium of each cell reads that cell's tag. The medium
+# for a non-dracut, non-FHS image is tunaOS#5291.
+# An in-tree sibling: `path` instead of `repo`. This repository builds it from
+# icefish/ with the root flake.nix, and `workflow` is in .github/workflows/.
+# The flake and the workflow read `desktops`: base plus one flavor (tag) for
+# each desktop, lowercased. Add a desktop here only with its module in
+# icefish/modules/desktops/.
+[[sibling_images]]
+id = "icefish"
+emoji = "❄️"
+description = "Icefish: NixOS as sealed bootc images on the composefs backend (Nix flake; experimental)"
+image = "ghcr.io/tuna-os/icefish"
+path = "icefish"
+workflow = "build-icefish.yml"
+tag_per_desktop = true
+# The brand of the image, as a variant's row: NixOS's blue as the accent.
+# flake.nix reads it with [project] and [defaults.branding].
+branding = { accent = "#5277C3", gnome_accent = "blue", base = "NixOS", homage = "the blue of the NixOS snowflake", plymouth = "tunaos" }
+desktops = ["GNOME", "KDE", "COSMIC", "Niri", "XFCE", "Pantheon", "Tuna"]
+mark = "https://tunaos.org/img/icefish/icefish-logo.svg"
+availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback"
+
+# Not BuildStream either: the Ubuntu Core Desktop snaps (core26-desktop base,
+# pc-kernel, the desktop's session snaps) as a bootc composefs image, built in
+# this repository by build-snapper.yml (tunaOS#5317). A modified image, so it
+# does not carry the Ubuntu name (the unmodified disk image is
+# ubuntu-core-desktop below). One tag per desktop, like Icefish.
+[[sibling_images]]
+id = "snapper"
+emoji = "🐟"
+description = "Snapper: Ubuntu Core Desktop snaps (one desktop session snap per image) as a bootc composefs image (experimental)"
+image = "ghcr.io/tuna-os/snapper"
+path = "snapper"
+workflow = "build-snapper.yml"
+tag_per_desktop = true
+desktops = ["GNOME", "KDE", "XFCE", "COSMIC", "Niri", "Tuna", "Pantheon"]
+# The session's accent, wallpaper and logo come from here and from [project]
+# (snapper/branding.py); a fork changes them in this file only.
+branding = { accent = "#C0392B", gnome_accent = "red", base = "Ubuntu Core Desktop snaps", homage = "the red of the snapper" }
+mark = "https://tunaos.org/img/snapper/snapper-logo.svg"
+availability = "Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO"
+
+# ── Disk-image variants ──────────────────────────────────────────────────────
+# Raw disk images that another project builds and releases. They are not OCI
+# images and not bootc: the TunaOS installer medium and the distro x desktop
+# cell counts do not include them. `desktops`, `releases` and `workflows` run
+# in parallel: desktop N is the release asset set `releases[N]` of `repo`, and
+# `workflows[N]` is the workflow that builds it on `branch`. The README reports
+# the latest conclusive run of each workflow. docs/UBUNTU-CORE-DESKTOP.md.
+[[disk_images]]
+id = "ubuntu-core-desktop"
+description = "Ubuntu Core Desktop 26: confined GNOME or KDE session on Ubuntu Core (snaps, dangerous-grade developer preview), built by Canonical"
+repo = "canonical/ubuntu-core-desktop"
+branch = "desktop/26"
+desktops = ["GNOME", "KDE"]
+releases = ["gnome-latest", "kde-latest"]
+workflows = ["build-image.yaml", "build-image-kde.yaml"]
+availability = "Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch and publishes the gated image as a signed OCI artifact; the installer does not install it"
 
 # ── Tuna Desktop rollout ─────────────────────────────────────────────────────
 # tuna-os/tuna-desktop ADR 0008: every variant gets a `tuna` flavor, or is
@@ -208,18 +570,12 @@ status = "admitted"
 package_target = "rawhide"
 
 [tuna_rollout.hummingbird]
-status = "unsupported"
+status = "admitted"
 package_target = "hummingbird"
-reason = "unsupported until package target hummingbird publishes tuna-desktop (tunaos-packages#832)"
 
 [tuna_rollout.sailfin]
 status = "admitted"
 package_target = "opensuse"
-
-[tuna_rollout.gurnard]
-status = "unsupported"
-package_target = "noble"
-reason = "unsupported until package target noble publishes tuna-desktop (tunaos-packages#834), which waits for Ubuntu to publish rustc >= 1.92 for noble (gtk4-rs 0.11 needs it; noble's newest is rustc-1.91); the factory vendors no toolchain"
 
 [tuna_rollout.grouper]
 status = "admitted"
@@ -229,6 +585,15 @@ package_target = "ubuntu"
 # fast, and beta.1 then never starts graphical-session.target. Their portal
 # check is blocked on the tuna-desktop session-start fix until a release
 # ships it; the per-variant results are on tuna-desktop#577.
+portals = "blocked on tuna-desktop session-start fix"
+
+[tuna_rollout.stingray]
+status = "admitted"
+# tunaos-packages' ubuntu-rolling target: Ubuntu's current interim release
+# (26.10 stonking today), served at repo.tunaos.org/tideforge/ubuntu-rolling.
+# Named for the track, like stingray, so this record survives the next
+# interim release. An apt variant like grouper, with the same portal note.
+package_target = "ubuntu-rolling"
 portals = "blocked on tuna-desktop session-start fix"
 
 [tuna_rollout.flounder]
@@ -242,9 +607,12 @@ package_target = "debian"
 portals = "blocked on tuna-desktop session-start fix"
 
 [tuna_rollout.guppy]
-status = "unsupported"
+status = "admitted"
 package_target = "gentoo"
-reason = "unsupported until package target gentoo publishes tuna-desktop (tunaos-packages#838)"
+
+[tuna_rollout.wolffish]
+status = "admitted"
+package_target = "wolfi"
 
 # Build stages (for reference — enforced by the workflow job graph):
 #
@@ -281,9 +649,12 @@ reason = "unsupported until package target gentoo publishes tuna-desktop (tunaos
 # soak_days overrides [defaults] soak_days for every flavor of the variant.
 #
 # Workflow keys on a variant (scripts/generate-workflows.py writes them out):
-#   schedule        nightly cron for build-<id>.yml. Omit for dispatch-only. Stagger
-#                   it: the org has a 20-concurrent-job ceiling and the table at the
-#                   top of build-variant.yml records why. Not allowed with experimental.
+#   schedule        cron for build-<id>.yml: a daily cron ("20 9 * * *") or, for a
+#                   variant that only needs a weekly rebuild, a weekly one
+#                   ("20 6 * * 2"). Omit for dispatch-only. Stagger it: the org has
+#                   a 20-concurrent-job ceiling and the table at the top of
+#                   build-variant.yml records why and how to read it. Not allowed
+#                   with experimental.
 #   flavor_dispatch whether build-flavor.yml's manual sweep builds this variant.
 #                   Defaults to true, false for an experimental variant.
 #   asahi_verify    whether verify-asahi.yml's daily sweep boots this variant's
@@ -291,19 +662,35 @@ reason = "unsupported until package target gentoo publishes tuna-desktop (tunaos
 #   asahi_hardware  whether asahi-hw-nightly.yml's sweep rents Apple Silicon time
 #                   for this variant's gnome-asahi image. Defaults to false; set it
 #                   only once the variant's asahi_verify leg is green.
+#
+# Cadence keys on a variant (read by build-variant.yml from build-config.yml; they
+# thin SCHEDULED runs only -- a dispatch or a PR still builds everything):
+#   weekly_day      ISO weekday (1 = Mon .. 7 = Sun) on which a daily-cron variant
+#                   builds its weekly_flavors and its live ISOs. Other nights build
+#                   the remaining flavors and no ISO. Needs a daily schedule.
+#   weekly_flavors  flavors rebuilt only on weekly_day: hwe / nvidia / cachyos and
+#                   other hardware-specific images, which move with the kernel and
+#                   driver, not the nightly package set. A flavor layers on its id
+#                   prefix, so a weekly flavor's own children must be weekly too.
 [variants]
 
 [variants.yellowfin]
 emoji = "🐠"
 asahi_verify = true
-schedule = "20 0 * * *"
+schedule = "20 9 * * *"
+weekly_day = 4
+weekly_flavors = [
+  "base-hwe", "base-nvidia", "gnome-hwe", "gnome-asahi", "gnome-nvidia", "gnome-nvidia-hwe",
+  "cosmic-hwe", "cosmic-nvidia", "kde-hwe", "kde-nvidia", "niri-hwe", "niri-nvidia",
+  "xfce-hwe", "xfce-nvidia",
+]
 # Kitten tracks the next AlmaLinux release, so its :testing image soaks longer
 # than the [defaults] soak_days before promote-stable.yml may make it stable.
 soak_days = 5
 codename = "Thunnus albacares"
 branding = { accent = "#FFC702", gnome_accent = "yellow", base = "AlmaLinux Kitten", homage = "the yellow petal of the AlmaLinux flower", plymouth = "tropical-fish" }
 description = "Based on AlmaLinux Kitten 10"
-base_image = "quay.io/almalinuxorg/almalinux-bootc:10-kitten@sha256:484488a758f4388f6fa681355c52739ef16d54022a43cc121f6130ed509886ad"
+base_image = "quay.io/almalinuxorg/almalinux-bootc:10-kitten@sha256:0986d987e6bebb08b1de08b8a6ebcdc79804745f7e445b1223038cfce1cf6e5f"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["almalinux-kitten"]
 platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
@@ -454,11 +841,14 @@ id = "gnome-nvidia-hwe"
 #
 # `-hwe` selects the coreos-stable akmods bundle
 # (scripts/build-image-inner.sh), so 10-kernel-swap.sh installs THAT
-# bundle's kernel -- Fedora 43's -- into an EL10 userspace whose dracut
-# is dracut-107-8.el10. That dracut leaves xfs out of the initramfs and
-# says nothing about it. The non-HWE nvidia cells take 6.12.0-266.el10
-# from the centos-10 bundle and boot, which is why only this
-# combination is red, on all three EL10 variants at once.
+# bundle's kernel -- a Fedora one -- into an EL10 userspace. The initramfs
+# does carry xfs.ko.xz (measured, tunaOS#2518); the Fedora kernel cannot
+# load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
+# and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
+# and puts it in the initramfs. The non-HWE nvidia cells take
+# 6.12.0-266.el10 from the centos-10 bundle, whose path resolves, and
+# boot, which is why only this combination is red, on all three EL10
+# variants at once.
 #
 # There is no EL10 HWE akmods bundle to switch to: the tag list on
 # ghcr.io/ublue-os/akmods-nvidia-open stops at centos-10.
@@ -467,8 +857,7 @@ id = "gnome-nvidia-hwe"
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
 # broke every EL10 *-nvidia cell to repair this one.
 #
-# Re-declare the day an EL10 HWE bundle ships, or the day the fc43
-# module tree is readable by EL10's dracut. The x86_64-only note below
+# Re-declare the day a boot test of that cell mounts /sysroot. The x86_64-only note below
 # still applies when it comes back.
 #
 # x86_64 only: the akmods-nvidia-open kmods are x86_64 builds, so on
@@ -576,10 +965,16 @@ platforms = ["linux/amd64"]
 emoji = "🐟"
 asahi_verify = true
 schedule = "20 2 * * *"
+weekly_day = 3
+weekly_flavors = [
+  "base-hwe", "base-nvidia", "gnome-hwe", "gnome-asahi", "gnome-nvidia", "gnome-nvidia-hwe",
+  "cosmic-hwe", "cosmic-nvidia", "kde-hwe", "kde-nvidia", "niri-hwe", "niri-nvidia",
+  "xfce-hwe", "xfce-nvidia",
+]
 codename = "Thunnus alalunga"
-branding = { accent = "#0069DA", gnome_accent = "blue", base = "AlmaLinux", homage = "the blue petal of the AlmaLinux flower", plymouth = "tunaos" }
+branding = { accent = "#0069DA", gnome_accent = "blue", base = "AlmaLinux", homage = "the blue petal of the AlmaLinux flower" }
 description = "Based on AlmaLinux 10"
-base_image = "quay.io/almalinuxorg/almalinux-bootc:10@sha256:87ba3069684c559b01a8913c88e50d56d0f6cc6934defff3a213d0369ff174ea"
+base_image = "quay.io/almalinuxorg/almalinux-bootc:10@sha256:6e00fd0ff19e29f132045c75bffad11972ac4000342006d00aedf02554ce8cb2"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["almalinux"]
 platforms = ["linux/amd64", "linux/amd64/v2", "linux/arm64"]
@@ -730,11 +1125,14 @@ id = "gnome-nvidia-hwe"
 #
 # `-hwe` selects the coreos-stable akmods bundle
 # (scripts/build-image-inner.sh), so 10-kernel-swap.sh installs THAT
-# bundle's kernel -- Fedora 43's -- into an EL10 userspace whose dracut
-# is dracut-107-8.el10. That dracut leaves xfs out of the initramfs and
-# says nothing about it. The non-HWE nvidia cells take 6.12.0-266.el10
-# from the centos-10 bundle and boot, which is why only this
-# combination is red, on all three EL10 variants at once.
+# bundle's kernel -- a Fedora one -- into an EL10 userspace. The initramfs
+# does carry xfs.ko.xz (measured, tunaOS#2518); the Fedora kernel cannot
+# load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
+# and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
+# and puts it in the initramfs. The non-HWE nvidia cells take
+# 6.12.0-266.el10 from the centos-10 bundle, whose path resolves, and
+# boot, which is why only this combination is red, on all three EL10
+# variants at once.
 #
 # There is no EL10 HWE akmods bundle to switch to: the tag list on
 # ghcr.io/ublue-os/akmods-nvidia-open stops at centos-10.
@@ -743,8 +1141,7 @@ id = "gnome-nvidia-hwe"
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
 # broke every EL10 *-nvidia cell to repair this one.
 #
-# Re-declare the day an EL10 HWE bundle ships, or the day the fc43
-# module tree is readable by EL10's dracut. The x86_64-only note below
+# Re-declare the day a boot test of that cell mounts /sysroot. The x86_64-only note below
 # still applies when it comes back.
 #
 # x86_64 only: the akmods-nvidia-open kmods are x86_64 builds, so on
@@ -851,11 +1248,16 @@ platforms = ["linux/amd64"]
 [variants.skipjack]
 emoji = "🍣"
 asahi_verify = true
-schedule = "20 9 * * *"
+schedule = "20 11 * * *"
+weekly_day = 6
+weekly_flavors = [
+  "base-hwe", "base-nvidia", "gnome-hwe", "gnome-asahi", "gnome-nvidia", "gnome-nvidia-hwe",
+  "cosmic-hwe", "cosmic-nvidia", "kde-hwe", "kde-nvidia", "niri-hwe", "niri-nvidia",
+]
 codename = "Katsuwonus pelamis"
 branding = { accent = "#932279", gnome_accent = "purple", base = "CentOS Stream", homage = "CentOS purple", plymouth = "sushi" }
 description = "Based on CentOS Stream 10"
-base_image = "quay.io/centos-bootc/centos-bootc:stream10@sha256:474b191aea04598f3a58ffbd08a1324e9b7638ff8cf2a9fe07a3b2131cb37418"
+base_image = "quay.io/centos-bootc/centos-bootc:stream10@sha256:0df2ed8fd881b36b34f559c59eb5c4a51992f69b1ce05203307ce29ed1a76f87"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["centos"]
 # Note: linux/amd64/v2 intentionally omitted — verify builder support before adding.
@@ -1011,11 +1413,14 @@ id = "gnome-nvidia-hwe"
 #
 # `-hwe` selects the coreos-stable akmods bundle
 # (scripts/build-image-inner.sh), so 10-kernel-swap.sh installs THAT
-# bundle's kernel -- Fedora 43's -- into an EL10 userspace whose dracut
-# is dracut-107-8.el10. That dracut leaves xfs out of the initramfs and
-# says nothing about it. The non-HWE nvidia cells take 6.12.0-266.el10
-# from the centos-10 bundle and boot, which is why only this
-# combination is red, on all three EL10 variants at once.
+# bundle's kernel -- a Fedora one -- into an EL10 userspace. The initramfs
+# does carry xfs.ko.xz (measured, tunaOS#2518); the Fedora kernel cannot
+# load it for itself, because its CONFIG_MODPROBE_PATH is /usr/bin/modprobe
+# and EL10 only has /usr/sbin/modprobe. 20-nvidia.sh now links that path
+# and puts it in the initramfs. The non-HWE nvidia cells take
+# 6.12.0-266.el10 from the centos-10 bundle, whose path resolves, and
+# boot, which is why only this combination is red, on all three EL10
+# variants at once.
 #
 # There is no EL10 HWE akmods bundle to switch to: the tag list on
 # ghcr.io/ublue-os/akmods-nvidia-open stops at centos-10.
@@ -1024,8 +1429,7 @@ id = "gnome-nvidia-hwe"
 # (tunaOS#2517): `--filesystems` is strict, EL10 has no btrfs, and it
 # broke every EL10 *-nvidia cell to repair this one.
 #
-# Re-declare the day an EL10 HWE bundle ships, or the day the fc43
-# module tree is readable by EL10's dracut. The x86_64-only note below
+# Re-declare the day a boot test of that cell mounts /sysroot. The x86_64-only note below
 # still applies when it comes back.
 #
 # x86_64 only: the akmods-nvidia-open kmods are x86_64 builds, so on
@@ -1145,12 +1549,13 @@ build_qcow2 = false
 # Promotion to a cron lane needs the capacity note the gate asks for.
 [variants.wahoo]
 emoji = "🎏"
+schedule = "20 1 * * 6"
 codename = "Acanthocybium solandri"
 branding = { accent = "#294172", gnome_accent = "blue", base = "Fedora ELN", homage = "Fedora's deep blue", plymouth = "carp-streamer" }
 upstream_track = "experimental"
 description = "Based on Fedora ELN (EL11 preview, rolling)"
 experimental = true
-base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:c5a8fb869864535236f730928d44fdcebdf0fa37542beabe0fd0fa267235f899"
+base_image = "registry.fedoraproject.org/eln-bootc:latest@sha256:65c0502aefd87a34a8adc85b2a84436a467af8259ce273f699a13eaaa2b064af"
 # No alias: `eln` is Fedora's identifier for a moving development target,
 # and an alias tag is a stability promise this lane deliberately does not
 # make. Revisit if/when ELN gains a versioned publish.
@@ -1226,7 +1631,15 @@ luks_e2e = false
 emoji = "🎣"
 asahi_verify = true
 asahi_hardware = true
-schedule = "20 11 * * *"
+schedule = "20 3 * * *"
+weekly_day = 2
+# Hardware-profile flavors (gnome-x13s, gnome-t2) are not listed: they are
+# rebuilt after every Promote of their parent, not on a schedule
+# (scripts/dispatch-hardware-overlays.sh).
+weekly_flavors = [
+  "base-hwe", "base-nvidia", "gnome-hwe", "gnome-asahi",
+  "gnome-nvidia", "cosmic-nvidia", "kde-nvidia", "niri-nvidia", "xfce-nvidia",
+]
 codename = "Sarda sarda"
 branding = { accent = "#51A2DA", gnome_accent = "blue", base = "Fedora", homage = "Fedora's light blue", plymouth = "fishing-pole" }
 description = "Based on Fedora 44"
@@ -1355,6 +1768,24 @@ build_iso = false
 build_qcow2 = false
 
 [[variants.bonito.flavors]]
+# ThinkPad X13s / SC8280XP: [hardware.x13s] on bonito:gnome. ARM64 only.
+# A thin overlay: built FROM the promoted bonito:gnome pinned by digest
+# (label org.tunaos.hardware-overlay.base-digest) and rebuilt after every
+# Promote of that parent. Never booted on an X13s (#3368 W6/W7).
+id = "gnome-x13s"
+hardware = "x13s"
+parent = "gnome"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+# Live media only: tacklebox --x13s-live (scripts/lib/hardware-live.sh).
+# Experimental, never booted on an X13s; QEMU proves the boot chain to the
+# ADSP barrier, not the board.
+build_iso = true
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.bonito.flavors]]
 # Apple Silicon (M1/M2, Asahi Linux) — overlay/asahi.sh; aarch64 only.
 # No ISO: Apple Silicon cannot external-boot; installs go through the
 # asahi-installer path from macOS.
@@ -1370,6 +1801,8 @@ build_qcow2 = false
 # x86_64-only; no generic ISO may stand in for this profile because it
 # lacks the T2 kernel. Bootsahi Legacy supplies its dedicated USB flow.
 id = "gnome-t2"
+hardware = "t2"
+parent = "gnome"
 stage = 3
 platforms = ["linux/amd64"]
 build_image = true
@@ -1451,7 +1884,7 @@ build_qcow2 = false
 # (Konflux hermetic build model, CKI ARK kernel).
 [variants.hummingbird]
 emoji = "🐦"
-schedule = "20 22 * * *"
+schedule = "20 22 * * 5"
 # Left out of build-flavor.yml's manual sweep, as it was before this key existed.
 # Delete the line to include it (adds this variant's cells to that dispatch).
 flavor_dispatch = false
@@ -1464,7 +1897,7 @@ upstream_track = "experimental"
 # not a rebuild of an existing one. Read docs/HUMMINGBIRD.md before
 # reasoning about what its package set should contain.
 description = "Fedora Hummingbird (hardened rolling Rawhide fork, bootc)"
-base_image = "quay.io/hummingbird-community/bootc-os:latest@sha256:e04ad3bf3655f32e9209ce1b5ed6237d7b5cb0365d407b096986d5b23499a60e"
+base_image = "quay.io/hummingbird-community/bootc-os:latest@sha256:8f2b42900ef31e5437e1e8dab2191cc6201d53f0692a149e59005cbcb104913e"
 # amd64 only, because aarch64 has nothing to build FROM yet: the base
 # stage's mandatory xfsprogs guard (build_scripts/10-base-packages.sh) has
 # no repository that can satisfy it on arm64, so every hummingbird arm64
@@ -1506,7 +1939,10 @@ platforms = ["linux/amd64"]
 id = "base"
 stage = 1
 build_image = true
-build_iso = true
+# Headless: there is no GUI installer to qualify, and every other variant's
+# base flavor already sets build_iso = false. R2 never held a hummingbird
+# base ISO, so the R2 exit needs no cutover for it.
+build_iso = false
 
 [[variants.hummingbird.flavors]]
 # GNOME remains amd64-only until its aarch64 source (utah-packages)
@@ -1520,50 +1956,62 @@ id = "gnome"
 stage = 2
 platforms = ["linux/amd64"]
 build_image = true
-build_iso = true
+# No live ISO while build-hummingbird.yml stays disabled: its last run was
+# 2026-10-15 and failed nightly from 2026-10-08. The published images are old
+# (gnome 2026-10-07, cosmic 2026-09-24); the gnome live overlay build refused
+# one ("identity-config.env is missing", run 43783019405). R2 never held a
+# hummingbird ISO. Set true again with the workflow and a rebuild.
+build_iso = false
 
 [[variants.hummingbird.flavors]]
-# kde and niri are DECLARED but not implemented for hummingbird, and
-# advertising them costs the flavor that is.
+# kde, niri and xfce are not flavors here: no loaded repository closes their
+# package sets. Measured 2026-12-01 with `dnf install --assumeno` in the pinned
+# base, with tunaos-hummingbird (priority 5) and utah-packages (4 and 6):
 #
-# manifests/desktops/{kde,niri}.yaml have no `packages.hummingbird`
-# section at all -- 0 packages, against gnome's 52 and cosmic's 23.
-# install-desktop.sh routes hummingbird to that section by construction,
-# so both flavors have never had a package set to install. Measured on
-# run 32786338463: the two flavors with no manifest are exactly the two
-# whose image builds failed.
+#   kde   plasma5support needs libgps.so.32 (gpsd: in no repository);
+#         qt6-qtmultimedia -> libavutil-free needs libm.so.6(GLIBC_2.44),
+#         and the base has glibc 2.43.
+#   niri  waybar needs libgps.so.32 and libjsoncpp.so.26; SwayNotificationCenter
+#         needs libgranite.so.6; dms, dms-cli, dms-greeter, quickshell-git and
+#         papirus-icon-theme are in no repository.
+#   xfce  xfdesktop, xfce4-settings, thunar, xfce4-notifyd, xfce4-power-manager
+#         and lightdm are in no repository.
 #
-#   kde   nothing provides libdouble-conversion.so.3 / libfbclient.so.2
-#         needed by qt6-qtbase-*.hum1 from public-hummingbird -- an
-#         UPSTREAM gap; those sonames are in no index, ours or theirs,
-#         and no wave the factory is building supplies them.
-#   niri  TUNAOS_BRANDING_FAIL -- dconf keyfiles written to
-#         /etc/dconf/db/distro.d with no compiled database, because
-#         `dconf update` is guarded on `command -v dconf` and dconf is
-#         not installed when there is no package set to install it.
-#
-# Why this blocks GNOME. build_artifacts_s2 takes `needs: build_stage2`,
-# a matrix job over every stage-2 flavor, so one failing leg skips every
-# ISO in the stage -- gnome's included, however cleanly it built
-# (tuna-os/tunaOS#2059). gnome is the only desktop with a passing
-# installer-smoke cell anywhere in the matrix, so the flavors that were
-# never implemented are blocking the one that works.
-#
-# Re-add each of these the moment it has a `packages.hummingbird`
-# section, exactly as cosmic and gnome do. Nothing here is a judgement
-# about wanting kde or niri on hummingbird; it is a statement that they
-# do not exist yet and should not be advertised as though they do.
+# A flavor that cannot resolve fails every nightly, and build_artifacts_s2
+# then skips every ISO in the stage (tuna-os/tunaOS#2059). Add each one with a
+# `packages.hummingbird` section when tuna-os/tunaos-packages or
+# utah-packages publishes the missing builds. docs/HUMMINGBIRD.md has the
+# same list.
 id = "cosmic"
 stage = 2
 build_image = true
-build_iso = true
+# No live ISO while build-hummingbird.yml stays disabled (see gnome above).
+build_iso = false
+
+[[variants.hummingbird.flavors]]
+# Tuna Desktop (tuna_rollout above, tunaOS#3200): hummingbird package
+# target, the build-chain index repo.tunaos.org/hummingbird/20251124-x86_64
+# (tunaos-packages build-order-hummingbird-desktops.yml, `local-00`). Its
+# GNOME session pieces, TuneD and TuneD's rpm-ostree come from the pinned
+# utah-packages repository, as hummingbird:gnome's do. amd64 only, like
+# every tuna cell and like this variant.
+id = "tuna"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
 
 # ── Sailfin ──────────────────────────────────────────────────────────────
 # Sailfin Tumbleweed: rolling-release, zypper-based.
 [variants.sailfin]
 emoji = "⛵"
-asahi_verify = true
-schedule = "20 19 * * *"
+# No asahi_verify: gnome-asahi is not declared for sailfin (tunaOS#2492, see
+# the comment on the flavor list below), so a sweep would grade a stale tag
+# against a gate it is known to fail 9/37 (tunaOS#4825). Set it again when
+# the flavor is re-declared.
+schedule = "50 9 * * *"
 codename = "Istiophorus platypterus"
 branding = { accent = "#73BA25", gnome_accent = "green", base = "openSUSE Tumbleweed", homage = "openSUSE green", plymouth = "sailboat" }
 upstream_track = "rolling"
@@ -1601,7 +2049,8 @@ platforms = ["linux/amd64"]
 [[variants.sailfin.flavors]]
 # base + gnome carry an arm64 leg solely as the parent chain for
 # gnome-asahi (Tumbleweed is multiarch; bootc comes from zypper).
-# Other DEs stay amd64 until someone asks for them on arm64.
+# kde, niri, xfce and cosmic carry arm64 legs (tunaOS#5424). tuna is amd64 only
+# until the aarch64 index has tuna-desktop beta.3 (tunaOS#5813).
 id = "base"
 stage = 1
 platforms = ["linux/amd64", "linux/arm64"]
@@ -1652,31 +2101,41 @@ build_image = true
 # dropping them would be a wider change than this evidence supports.
 id = "kde"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
 id = "niri"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
 id = "xfce"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
 # COSMIC: newly buildable. Tumbleweed packages the session richly and the
 # whole zypper list installs clean (exit 0), producing cosmic-comp and
 # /usr/share/wayland-sessions/cosmic.desktop — both measured on a real
-# install, not inferred. Note cosmic-settings and cosmic-greeter are NOT
-# packaged on openSUSE; see the manifest for what is used instead.
+# install, not inferred. cosmic-settings-daemon is REQUIRED: cosmic-session panics
+# with 'failed to start settings daemon' without it (sailfin-cosmic run 43590535657,
+# tunaOS#4538). cosmic-greeter is packaged too but unused: greetd runs gtkgreet.
 id = "cosmic"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.sailfin.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3201): opensuse package
 # target, signed index repo.tunaos.org/rpm/opensuse-tumbleweed.
+# amd64 only, like every tuna cell: the aarch64 index stops at
+# tuna-desktop 1.0.0~beta.2-1 while x86_64 has 1.0.0~beta.3-1, so zypper
+# reports "Package 'tuna-desktop-1.0.0~beta.3-1' not found" on arm64
+# (build-sailfin run 49887451608, tunaOS#5813). Restore arm64 once
+# tunaos-packages publishes beta.3 for aarch64.
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
@@ -1689,7 +2148,7 @@ luks_e2e = false
 # Guppy: source-based, emerge/portage. Compiles everything from source.
 [variants.guppy]
 emoji = "🌈"
-schedule = "20 6 * * *"
+schedule = "20 6 * * 2"
 codename = "Poecilia reticulata"
 branding = { accent = "#54487A", gnome_accent = "purple", base = "Gentoo", homage = "Gentoo purple", plymouth = "rainbow" }
 upstream_track = "rolling"
@@ -1701,7 +2160,7 @@ description = "Based on Gentoo Linux (source-based)"
 # while the Containerfile built from the pinned digest, so the pre-pull
 # fetched an image the build never used and the workaround silently did
 # nothing for guppy. Keep the two in lockstep when bumping.
-base_image = "docker.io/gentoo/stage3:latest@sha256:1ca7647d1ce968d02c2858ee4201e2173675fd3fc0754a8acd583d9288b75478"
+base_image = "docker.io/gentoo/stage3:latest@sha256:652d7bca24e97cbf5172a4ee18d9fddd8be147d19244f9ae126cf37472ec6afd"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["gentoo"]
 platforms = ["linux/amd64"]
@@ -1734,6 +2193,20 @@ build_image = true
 id = "xfce"
 stage = 2
 build_image = true
+[[variants.guppy.flavors]]
+# promotion_hold lifted 2026-12-10. It waited for three things, and the
+# built image had all of them on three runs in a row (47126973115,
+# 47349521563, 48134171686): the strict Desktop contract; an immutable
+# -candidate index that was pushed and signed; and a Gate that booted that
+# index and logged in through GDM (`TUNAOS_GDM_LOGIN_OK user=tuna-ci-login`
+# in run 48134171686, job 147848092080). Promote was the only skipped job.
+id = "tuna"
+platforms = ["linux/amd64"]
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
 
 # NOT declared, and not an oversight:
 #   niri    — no ebuild in the Gentoo main tree at all. A search returns
@@ -1756,7 +2229,12 @@ build_image = true
 publish_name = "bonito"
 tag_suffix = "rawhide"
 emoji = "🐉"
-schedule = "20 15 * * *"
+schedule = "50 10 * * *"
+weekly_day = 5
+weekly_flavors = [
+  "tuna", "base-hwe", "base-nvidia", "kde", "cosmic", "niri", "xfce", "gnome-hwe",
+  "gnome-nvidia", "cosmic-nvidia", "kde-nvidia", "niri-nvidia", "xfce-nvidia",
+]
 codename = "Sarda sarda"
 branding = { accent = "#3C6EB4", gnome_accent = "blue", base = "Fedora Rawhide", homage = "Fedora blue", plymouth = "dragon" }
 upstream_track = "rolling"
@@ -1957,50 +2435,22 @@ build_qcow2 = false
 # Desktops: gnome/kde/niri/xfce via the apt branches in build_scripts/*.sh
 # (cosmic has no apt branch yet). No HWE/NVIDIA layers — Ubuntu ships its
 # own kernel stack and the akmods images are RPM-only.
-# ── elementary / Pantheon ──────────────────────────────────────────
-# A SEPARATE variant rather than a grouper flavour, and the base image is
-# why. Pantheon is absent from the Ubuntu archive entirely (verified on
-# ubuntu:resolute with main+universe+restricted+multiverse enabled: gala,
-# wingpanel, pantheon-session and switchboard all ABSENT, only `plank`
-# present). It comes solely from ppa:elementary-os/stable, which publishes
-# for **noble and jammy only** — nothing for resolute. grouper is Ubuntu
-# 26.04, so Pantheon cannot be installed there at any version today.
-#
-# Revisit collapsing this into grouper when elementary publishes for 26.04.
-[variants.gurnard]
-emoji = "🤖"
-schedule = "20 4 * * *"
-# Left out of build-flavor.yml's manual sweep, as it was before this key existed.
-# Delete the line to include it (adds this variant's cells to that dispatch).
-flavor_dispatch = false
-codename = "Chelidonichthys lucerna"
-branding = { accent = "#3689E6", gnome_accent = "blue", base = "Ubuntu + Pantheon", homage = "elementary's blueberry", plymouth = "robot" }
-description = "Based on Ubuntu 24.04 Noble Numbat with the Pantheon desktop"
-base_image = "docker.io/library/ubuntu:noble@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852"
-# Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
-aliases = ["elementary"]
-platforms = ["linux/amd64", "linux/arm64"]
-
-[[variants.gurnard.flavors]]
-id = "base"
-stage = 1
-build_image = true
-
-[[variants.gurnard.flavors]]
-id = "pantheon"
-stage = 2
-build_image = true
-build_iso = true
-
+# ── gurnard (retired 2026-12-04) ──────────────────────────────────
+# gurnard (Ubuntu 24.04 + Pantheon) is retired (tunaOS#4731): Pantheon is
+# marlin:pantheon now. Its published ghcr.io/tuna-os/gurnard tags stay frozen
+# and keep working; nothing builds them. Ubuntu Pantheon users move to
+# grouper:pantheon once tunaOS#5433 lands. See docs/PANTHEON-BASES.md.
 [variants.grouper]
 emoji = "🪸"
 asahi_verify = true
 asahi_hardware = true
-schedule = "20 17 * * *"
+schedule = "20 10 * * *"
+weekly_day = 5
+weekly_flavors = ["gnome-asahi"]
 codename = "Epinephelus marginatus"
 branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu", homage = "Ubuntu orange", plymouth = "coral" }
 description = "Based on Ubuntu 26.04 Resolute Raccoon"
-base_image = "docker.io/library/ubuntu:resolute@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c"
+base_image = "docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["ubuntu"]
 # Built directly from stock Ubuntu and bootcified in Containerfile.ubuntu
@@ -2115,18 +2565,170 @@ stage = 2
 build_image = true
 build_iso = true
 
+# ── Ubuntu interim (rolling non-LTS) ─────────────────────────────────────
+# Stingray is the one non-LTS Ubuntu variant. It follows Ubuntu's current
+# interim release through the `rolling` tag; LTS releases get their own fish
+# (grouper, gurnard), interim releases never do. Renovate's tunaos.toml digest
+# manager moves the pin, so the next interim release arrives as a reviewed
+# digest bump on this same variant, not a new id.
+#
+# Same release-agnostic Containerfile.ubuntu path as grouper. Declared cells
+# are the archive-backed set plus tuna (tunaos-packages' ubuntu-rolling
+# target, see tuna_rollout.stingray): cosmic on amd64 (ppa:hepp3n/cosmic-epoch
+# publishes stonking for amd64 and amd64v3 only), no niri (no apt section), no
+# asahi/zfs/hwe/nvidia until each passes its own admission gate.
+# Weekly schedule only (cron below, flavor all; experimental, no nightly) until
+# a nightly capacity sign-off; no ISOs for the same reason (VARIANT-LIFECYCLE.md admission record).
+[variants.stingray]
+emoji = "🐟"
+schedule = "50 1 * * 0"
+codename = "Dasyatis pastinaca"
+branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu interim", homage = "Ubuntu orange" }
+upstream_track = "rolling"
+description = "Based on Ubuntu's current interim (non-LTS) release"
+experimental = true
+base_image = "docker.io/library/ubuntu:rolling@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd"
+platforms = ["linux/amd64", "linux/arm64"]
+
+[[variants.stingray.flavors]]
+id = "base"
+stage = 1
+build_image = true
+
+[[variants.stingray.flavors]]
+# Tuna Desktop (tuna_rollout above): ubuntu-rolling package target, signed
+# apt index repo.tunaos.org/tideforge/ubuntu-rolling. amd64 only, like
+# every tuna cell: the boot gate and the session qualification run on amd64.
+id = "tuna"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.stingray.flavors]]
+# COSMIC from ppa:hepp3n/cosmic-epoch, which now publishes stonking (26.10)
+# for amd64 and amd64v3 only (Launchpad getPublishedBinaries, 2026-12-04: all 22
+# packages in manifests/desktops/cosmic.yaml's apt required list resolve for
+# ubuntu/stonking/amd64). The PPA step in install-desktop.sh matches any
+# Ubuntu base. amd64 only: the PPA has no arm64 build for any series, same as
+# grouper:cosmic. Not qualified until the boot gate and desktop contract pass.
+id = "cosmic"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+
+[[variants.stingray.flavors]]
+id = "gnome"
+stage = 2
+build_image = true
+
+[[variants.stingray.flavors]]
+id = "kde"
+stage = 2
+build_image = true
+
+[[variants.stingray.flavors]]
+id = "xfce"
+stage = 2
+build_image = true
+
 # ── Arch Linux ─────────────────────────────────────────────────────────────
 # Marlin: rolling-release Arch Linux on bootc. Uses Containerfile.arch
 # which builds bootc from source (Arch doesn't package it yet) and sets
 # up the ostree/composefs filesystem layout.
+[variants.wolffish]
+# Wolfi (Chainguard's glibc distribution) as an in-repo bootc variant
+# (tunaOS#5345). Wolfi ships no bootc, ostree, dracut or kernel; they come from
+# tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
+# image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
+# bootupd. Experimental and dispatch-only. gnome (#5350), tuna (#5351),
+# cosmic (#5354), xfce (#5352), niri (#5353) and kde (#5355) declare their
+# apk lists and flavors; each builds from the published stacks. wolffish:tuna builds and boots in CI (Build Wolffish run
+# 49616752054, docs/matrix-provenance.json). Its VM screenshot has no human
+# review, and signing and promotion wait for the owner. ISO and qcow2 stay off
+# until #5350 closes.
+emoji = "🐺"
+codename = "Anarhichas lupus"
+branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
+upstream_track = "rolling"
+description = "Based on Wolfi (Chainguard's rolling glibc distribution)"
+experimental = true
+base_image = "cgr.dev/chainguard/wolfi-base:latest@sha256:3a97cc2ccbb589a53d256882949da5ec51d043b5c832c8ceeea7e48c732a00ee"
+aliases = ["wolfi"]
+platforms = ["linux/amd64"]
+
+[[variants.wolffish.flavors]]
+id = "base"
+stage = 1
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "gnome"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "cosmic"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "tuna"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "xfce"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "niri"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
+[[variants.wolffish.flavors]]
+id = "kde"
+stage = 2
+build_image = true
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
+
 [variants.marlin]
 emoji = "🚀"
-schedule = "20 13 * * *"
+schedule = "50 2 * * *"
+weekly_day = 7
+weekly_flavors = [
+  "gnome-cachyos", "kde-cachyos", "cosmic-cachyos", "niri-cachyos", "xfce-cachyos",
+  "gnome-nvidia", "kde-nvidia", "cosmic-nvidia", "niri-nvidia", "xfce-nvidia",
+]
 codename = "Makaira nigricans"
 branding = { accent = "#1793D1", gnome_accent = "blue", base = "Arch Linux", homage = "Arch blue", plymouth = "rocket" }
 upstream_track = "rolling"
 description = "Based on Arch Linux (rolling)"
-base_image = "docker.io/archlinux/archlinux:latest@sha256:38daab2882fe3e2da0d6f9c031b2262e0137ae97f866269acabc7fe6cba78008"
+base_image = "docker.io/archlinux/archlinux:latest@sha256:8d1267eaf1d2714b5973f83f3f6c49982dc88b0edd8b70b2af741a36d6813083"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["arch", "archlinux"]
 # arm64 legs use ghcr.io/tuna-os/archlinuxarm instead (docker.io/archlinux
@@ -2146,6 +2748,25 @@ stage = 2
 platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = true
+
+[[variants.marlin.flavors]]
+# ThinkPad X13s (SC8280XP): [hardware.x13s] on marlin:gnome, arm64 only.
+# Composefs with systemd-boot, the layout an in-place migration from
+# postmarketOS shares one ESP with (tuna-os/bootc-migrate#461). The DTB
+# is embedded in a systemd-stub kernel and selected by hardware ID; no
+# install artifacts until the profile has booted on hardware.
+id = "gnome-x13s"
+hardware = "x13s"
+parent = "gnome"
+stage = 3
+platforms = ["linux/arm64"]
+# Off: bonito:gnome-x13s is the first X13s image (#3368). This cell has not
+# been built since the pcie_qcom inventory fix, and its boot set must still
+# fit an ESP shared with postmarketOS.
+build_image = false
+build_iso = false
+build_qcow2 = false
+luks_e2e = false
 
 [[variants.marlin.flavors]]
 # gnome-asahi: NOT declared, and not an oversight.
@@ -2204,8 +2825,18 @@ stage = 2
 build_image = true
 
 [[variants.marlin.flavors]]
+# Pantheon from Arch `extra` ([desktops.pantheon-arch], tunaOS#4731). It
+# replaces gurnard (Ubuntu 24.04 + Pantheon), retired after this flavor was
+# published and signed (owner decision 2026-12-04). Wayland session and
+# greeter: Arch ships no X11 Pantheon session. amd64 only, like the variant.
+id = "pantheon"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
+
+[[variants.marlin.flavors]]
 # CachyOS kernel overlay on the Arch base — like -hwe/-nvidia elsewhere
-# (Containerfile.overlay + build_scripts/cachyos.sh, stage 3 on the parent DE).
+# (Containerfile.overlay + build_scripts/overlay/cachyos.sh, stage 3 on the parent DE).
 id = "gnome-cachyos"
 stage = 3
 build_image = true
@@ -2285,11 +2916,13 @@ build_qcow2 = false
 # Flounder: Debian Trixie (13) stable. Uses Containerfile.debian.
 [variants.flounder]
 emoji = "🐡"
-schedule = "20 21 * * *"
+schedule = "50 3 * * *"
+weekly_day = 6
+weekly_flavors = ["gnome-nvidia", "kde-nvidia", "xfce-nvidia"]
 codename = "Platichthys flesus"
 branding = { accent = "#D70751", gnome_accent = "red", base = "Debian", homage = "the Debian swirl", plymouth = "pufferfish" }
 description = "Based on Debian 13 Trixie (stable)"
-base_image = "docker.io/library/debian:trixie@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1"
+base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["debian"]
 platforms = ["linux/amd64"]
@@ -2446,12 +3079,12 @@ build_qcow2 = false
 publish_name = "flounder"
 tag_suffix = "sid"
 emoji = "☢️"
-schedule = "20 23 * * *"
+schedule = "50 11 * * 4"
 codename = "Platichthys flesus"
 branding = { accent = "#A80030", gnome_accent = "red", base = "Debian Sid", homage = "Debian's darker red", plymouth = "radioactive" }
 upstream_track = "rolling"
 description = "Based on Debian Sid (unstable, rolling)"
-base_image = "docker.io/library/debian:sid@sha256:46e441d513e81eb6c04119061b4abe68a5bae6fa55fd42bf39147e7d2a548bf5"
+base_image = "docker.io/library/debian:sid@sha256:06889db0e48042b40d026b4505858812e4cb29f5cf7822189bb5be6522b4bee0"
 # Friendly alias: same digest also published as ghcr.io/tuna-os/<alias>:<flavor>
 aliases = ["debian"]
 platforms = ["linux/amd64"]
@@ -2534,7 +3167,16 @@ build_qcow2 = false
 # A field must also be supported by the consuming native family below.
 [package_groups]
 
+# GNOME on Fedora releases and Hummingbird. Fedora Rawhide retired
+# NetworkManager-vpnc (src.fedoraproject.org/rpms/NetworkManager-vpnc
+# dead.package, rawhide: NetworkManager plugin privilege-escalation
+# vulnerabilities), so the vpnc plugin sits outside gnome-fedora-core and the
+# rawhide section includes only the core (tunaOS#4379).
 [package_groups.gnome-fedora]
+include = ["gnome-fedora-core"]
+required = ["NetworkManager-vpnc-gnome"]
+
+[package_groups.gnome-fedora-core]
 required = [
   "ModemManager",
   "NetworkManager-adsl",
@@ -2549,13 +3191,16 @@ required = [
   "NetworkManager-openvpn-gnome",
   "NetworkManager-ppp",
   "NetworkManager-ssh-gnome",
-  "NetworkManager-vpnc-gnome",
   "NetworkManager-wwan",
   "avahi",
   "dconf",
   "fprintd-pam",
   "gdm",
   "glib-networking",
+  # GNOME Initial Setup needs a real locale to offer a language and keyboard
+  # layout; Hummingbird ships only glibc-minimal-langpack (C.utf8) and has no
+  # glibc-all-langpacks. English is in both repos this group serves.
+  "glibc-langpack-en",
   "gnome-backgrounds",
   "gnome-bluetooth",
   "gnome-browser-connector",
@@ -2632,8 +3277,17 @@ required = [
   "mesa-vulkan-drivers",
 ]
 optional = [
+  # A screen reader for COSMIC: cosmic-session starts orca when the at-spi
+  # status turns on (Super+Alt+S, the installer's first page). Optional:
+  # a repository without it must not stop the build.
+  "orca",
   "cosmic-edit",
   "cosmic-store",
+  # A command line for the clipboard (wl-copy, wl-paste), as the el10,
+  # zypper and pacman COSMIC lists have. The e2e harness reads the copied
+  # recovery key with wl-paste; without it the key falls back to OCR, which
+  # misread the CD key (runs 45925317913, 46200071843).
+  "wl-clipboard",
 ]
 
 # Desktop profiles -> generated manifests/desktops/<profile>.yaml via config.py
@@ -2672,7 +3326,12 @@ optional = [
 #
 # Every package below was verified present in core/extra for x86_64.
 [desktops.cosmic-arch]
-display_manager = "greetd"
+# cosmic-greeter, not greetd: Arch's greetd ships the stock `agreety --cmd
+# /bin/sh` config, and cosmic-greeter.service (which runs greetd with
+# /etc/greetd/cosmic-greeter.toml) is enabled by nothing else on Arch. With
+# "greetd" the installed marlin:cosmic booted to a text login (tunaOS#4537,
+# iso-builder run 43519052730). EL10 names cosmic-greeter the same way.
+display_manager = "cosmic-greeter"
 versionlock = []
 after_install = [
   "tuna-flatpak-remote",
@@ -2684,6 +3343,8 @@ after_install = [
 
 [desktops.cosmic-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "cosmic-session",
   "cosmic-comp",
   "cosmic-greeter",
@@ -2725,6 +3386,8 @@ required = [
 
 [desktops.cosmic-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -2739,6 +3402,97 @@ name = "cachyos-extra"
 url = "https://mirror.cachyos.org/repo/$arch/cachyos-extra"
 
 # COSMIC Desktop Manifest
+[desktops.cosmic-wolfi]
+# wolffish (Wolfi, tunaOS#5345, #5354). The same shape as cosmic-arch: Wolfi's
+# cosmic-greeter recipe ships cosmic-greeter.service (greetd with
+# /etc/greetd/cosmic-greeter.toml), while the plain greetd.service runs the
+# stock agreety config, so "greetd" would boot to a text login (tunaOS#4537 on
+# Arch). PAM: /etc/pam.d/cosmic-greeter and greetd include Wolfi's base-*
+# stacks (tunaos-packages wolfi/recipes); sysusers create the greeter users.
+display_manager = "cosmic-greeter"
+versionlock = []
+after_install = [
+  "tuna-flatpak-remote",
+  "flatpak-preinstall",
+  "cosmic-dock",
+]
+
+[desktops.cosmic-wolfi.packages]
+
+[desktops.cosmic-wolfi.packages.apk]
+# Resolves in the pinned wolfi-base against the pinned wolfi-packages digest:
+# `apk add --simulate` installs 528 packages (2026-12-05). The COSMIC recipes
+# are tuna-os/tunaos-packages #1130, #1132, #1133, #1135 and #1136.
+required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "cosmic-session",
+  "cosmic-comp",
+  # The display manager. Its cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
+  "cosmic-greeter",
+  "greetd",
+  "cosmic-panel",
+  # cosmic-panel embeds a Wayland server for its applets and dlopen()s
+  # libwayland-server.so.0. Wolfi ships that library in its own package, so
+  # without it the panel exited 101 on every start (image-installer run 48323513107).
+  "wayland-libs-server",
+  "cosmic-app-library",
+  "cosmic-applets",
+  "cosmic-bg",
+  "cosmic-files",
+  "cosmic-idle",
+  "cosmic-launcher",
+  "cosmic-notifications",
+  "cosmic-osd",
+  "cosmic-randr",
+  "cosmic-screenshot",
+  "cosmic-settings",
+  "cosmic-settings-daemon",
+  "cosmic-term",
+  "cosmic-edit",
+  "cosmic-store",
+  "cosmic-workspaces",
+  "cosmic-icons",
+  "pop-cursor-theme",
+  "cosmic-wallpapers",
+  "xdg-desktop-portal-cosmic",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gtk",
+  "xwayland",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "mesa-vulkan-swrast",
+  "pipewire",
+  "wireplumber",
+  "networkmanager",
+  "networkmanager-wifi",
+  "flatpak",
+  "polkit",
+  "dbus",
+  "wl-clipboard",
+  "xdg-user-dirs",
+  "power-profiles-daemon",
+  "upower",
+  "accountsservice",
+  "geoclue",
+  # Codec baseline of verify-desktop-experience.sh (as the gnome and tuna apk lists).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "adwaita-icon-theme",
+  "plymouth",
+]
+
 [desktops.cosmic]
 display_manager = "greetd"
 after_inline = [
@@ -2758,6 +3512,8 @@ after_install = [
 
 [desktops.cosmic.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "cosmic-session",
   "cosmic-comp",
   "cosmic-panel",
@@ -2801,6 +3557,25 @@ include = [
 ]
 
 [desktops.cosmic.packages.hummingbird]
+# The cosmic contract is not waived on hummingbird (tunaOS#2513): it needs
+# ffmpeg and the GStreamer libav plugin. Every ffmpeg-free/libavutil-free
+# build in tunaos-hummingbird needs libm.so.6(GLIBC_2.44) and the base has
+# glibc 2.43; utah-packages has ffmpeg-free 9.0.1 and gstreamer1-plugin-libav
+# 1.28.6 built for this base. This operation installs them from utah with the
+# tunaos-hummingbird ffmpeg builds excluded, before the main transaction
+# (canary run 46737968341: "missing required path: ... libgstlibav.so").
+# libjxl is named because tunaos-hummingbird's glycin-loaders provides
+# libjxl.so.0.11 for a copy it keeps out of the library path, so dnf took
+# libavcodec-free's requirement as met and ffmpeg did not start
+# ("libjxl.so.0.11: cannot open shared object file", run 46789827684).
+before_install = ["install-hummingbird-utah-codecs"]
+# cosmic-greeter.service runs greetd with /etc/greetd/cosmic-greeter.toml.
+# Plain greetd keeps the package's config.toml, which runs agreety (a text
+# prompt): run 46789827684 failed verify-desktop-wallpaper.sh on
+# 'agreety --cmd /bin/sh'. EL10 and Arch name cosmic-greeter the same way.
+display_manager = "cosmic-greeter"
+# Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
+required = ["alsa-sof-firmware", "alsa-firmware"]
 include = [
   "cosmic-fedora",
 ]
@@ -2809,6 +3584,19 @@ include = [
 name = "tunaos-hummingbird"
 baseurl = "https://repo.tunaos.org/hummingbird/20251124-$basearch/"
 priority = 5
+
+# Gap filler (tunaOS#2513). tunaos-hummingbird has no libvorbis, fprintd or
+# libreport-filesystem, so pipewire, cosmic-greeter and gvfs did not resolve
+# and hummingbird:cosmic failed every nightly since 2026-09 (job 140875516538).
+# utah-packages has all three. Priority 6, below tunaos-hummingbird: at 4 its
+# mesa-vulkan-drivers and libdisplay-info 0.4 replace the ones cosmic-comp
+# 1.4.0 is built against (libdisplay-info.so.3), and the solve fails again.
+# The cosmic-hummingbird stage in Containerfile.el10 mounts it.
+[[desktops.cosmic.packages.hummingbird.repos]]
+name = "utah-packages"
+baseurl = "file:///run/utah-packages"
+priority = 6
+unsigned = true
 
 [desktops.cosmic.packages.eln]
 required = [
@@ -2838,9 +3626,15 @@ required = [
   "mesa-vulkan-drivers",
 ]
 optional = [
+  # A screen reader for COSMIC: cosmic-session starts orca when the at-spi
+  # status turns on (Super+Alt+S, the installer's first page). Optional:
+  # a repository without it must not stop the build.
+  "orca",
   "cosmic-wallpapers",
   "cosmic-edit",
   "cosmic-store",
+  # The clipboard command line (wl-paste); see package_groups.cosmic-fedora.
+  "wl-clipboard",
 ]
 
 [desktops.cosmic.packages.el10]
@@ -2879,6 +3673,10 @@ required = [
   "mesa-vulkan-drivers",
 ]
 optional = [
+  # A screen reader for COSMIC: cosmic-session starts orca when the at-spi
+  # status turns on (Super+Alt+S, the installer's first page). Optional:
+  # a repository without it must not stop the build.
+  "orca",
   "brightnessctl",
   "playerctl",
   "cosmic-edit",
@@ -2892,8 +3690,12 @@ priority = 10
 
 [desktops.cosmic.packages.zypper]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "cosmic-comp",
   "cosmic-session",
+  "cosmic-settings-daemon",
+  "cosmic-settings",
   "cosmic-panel",
   "cosmic-launcher",
   "cosmic-applets",
@@ -2945,7 +3747,12 @@ after_install = [
 
 [desktops.gnome-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "gdm",
+  # No installer creates an account: on the first boot GDM runs GNOME
+  # Initial Setup, which does. Without it a fresh install has no user.
+  "gnome-initial-setup",
   "gnome-shell",
   "gnome-control-center",
   "gnome-settings-daemon",
@@ -2991,6 +3798,8 @@ required = [
 
 [desktops.gnome-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -3018,7 +3827,13 @@ after_install = [
 
 [desktops.gnome-debian.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "gnome-core",
+  # No installer creates an account: GDM's GNOME Initial Setup does, and
+  # it needs real locales to offer a language and keyboard layout.
+  "gnome-initial-setup",
+  "locales-all",
   "gnome-disk-utility",
   "gnome-system-monitor",
   "nautilus",
@@ -3040,6 +3855,8 @@ emerge_accept_keywords = [
   "gnome-base/gnome-settings-daemon",
   "gnome-base/gnome-shell",
   "gnome-base/gsettings-desktop-schemas",
+  # The in-repo gentoo-overlay ebuild is keyworded ~amd64 (tunaOS#4426).
+  "gnome-extra/gnome-initial-setup",
   "gui-libs/gtk",
   "gui-libs/libadwaita",
   "sys-apps/xdg-desktop-portal-gnome",
@@ -3070,7 +3887,13 @@ after_install = [
 
 [desktops.gnome.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "ubuntu-desktop-minimal",
+  # No installer creates an account: GDM's GNOME Initial Setup does, and
+  # it needs real locales to offer a language and keyboard layout.
+  "gnome-initial-setup",
+  "locales-all",
   "gnome-session",
   "ubuntu-session",
   "gnome-browser-connector",
@@ -3092,6 +3915,8 @@ include = [
   "gnome-fedora",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "gvfs-afp",
   "gvfs-archive",
 ]
@@ -3102,9 +3927,43 @@ exclude = [
   "gnome-software-fedora-langpacks",
 ]
 
+# Rawhide ships neither NetworkManager-vpnc-gnome (retired, see
+# package_groups.gnome-fedora) nor gvfs-afp/gvfs-archive (gvfs.spec on
+# rawhide obsoletes both since 1.61.1).
+[desktops.gnome.packages.rawhide]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+]
+include = [
+  "gnome-fedora-core",
+]
+exclude = [
+  "PackageKit",
+  "PackageKit-command-not-found",
+  "gnome-software",
+  "gnome-software-fedora-langpacks",
+]
+
 [desktops.gnome.packages.hummingbird]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+]
+# Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
+required = ["alsa-sof-firmware", "alsa-firmware"]
 include = [
   "gnome-fedora",
+]
+# NetworkManager-ppp needs ppp = 2.5.1, which no Hummingbird repo provides
+# (measured 2026-12-04 against the pinned base and
+# tunaos-packages:hummingbird-x86_64), and NetworkManager-adsl needs
+# NetworkManager-ppp. --skip-unavailable cannot skip a broken dependency, so
+# the whole gnome transaction failed and fell back to install_available, which
+# ignores this list. Keep both out until ppp is built for Hummingbird.
+exclude = [
+  "NetworkManager-adsl",
+  "NetworkManager-ppp",
 ]
 
 [[desktops.gnome.packages.hummingbird.repos]]
@@ -3119,7 +3978,7 @@ priority = 4
 unsigned = true
 
 # ELN uses oo7 for Secret Service and PAM; see tunaOS#3810 and
-# docs/ci-troubleshooting.md. Other targets keep gnome-keyring.
+# docs/ci-troubleshooting/. Other targets keep gnome-keyring.
 [desktops.gnome.packages.eln]
 required = [
   "ModemManager",
@@ -3167,6 +4026,8 @@ required = [
   "pinentry-gnome3",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "NetworkManager-openconnect-gnome",
   "NetworkManager-ssh-gnome",
   "NetworkManager-vpnc-gnome",
@@ -3211,6 +4072,10 @@ group_exclude = [
 required = [
   "gdm",
   "glib2",
+  # Only glibc-minimal-langpack (C.utf8) otherwise: GNOME Initial Setup
+  # then offers no language and an empty keyboard list whose Next stays
+  # disabled, stranding the first boot (iso-builder run 41953902350).
+  "glibc-all-langpacks",
   "gnome-bluetooth",
   "gnome-color-manager",
   "gnome-control-center",
@@ -3237,6 +4102,15 @@ required = [
   "yelp-tools",
   "gnome-disk-utility",
   "NetworkManager-adsl",
+  # libsoup3 only Recommends glib-networking and dnf runs with
+  # install_weak_deps=False, so without it GIO has no TLS backend and GNOME
+  # Shell cannot download extensions (tunaOS#4309). Listed explicitly so a
+  # failed group transaction cannot drop it.
+  "glib-networking",
+  # Default of the Fonts group; without it every emoji renders as a hex box
+  # (tunaOS#4308). Both exist in AlmaLinux 10 AppStream (dnf repoquery).
+  "default-fonts-core-emoji",
+  "google-noto-color-emoji-fonts",
 ]
 exclude = [
   "gnome-software",
@@ -3251,6 +4125,79 @@ name = "gnome50-el10-packages"
 baseurl = "file:///run/gnome50-el10-packages"
 priority = 1
 unsigned = true
+
+[desktops.gnome.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5350). Wolfi's own index plus the recipes in
+# tuna-os/tunaos-packages wolfi/recipes, published as the wolfi-packages image.
+# Names that differ from Arch: evince is papers, xorg-xwayland is xwayland,
+# vulkan-icd-loader is vulkan-loader, and gvfs is one package with every
+# backend. Not packaged for Wolfi: ttf-jetbrains-mono-nerd, and yelp,
+# gnome-user-docs and gnome-browser-connector (WebKitGTK).
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "gnome-shell",
+  "gnome-control-center",
+  "gnome-settings-daemon",
+  "gnome-session",
+  "gnome-backgrounds",
+  "gnome-disk-utility",
+  "gnome-system-monitor",
+  "gnome-remote-desktop",
+  "gnome-bluetooth",
+  "gnome-keyring",
+  "nautilus",
+  "ptyxis",
+  "papers",
+  "loupe",
+  "gnome-text-editor",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gvfs",
+  "localsearch",
+  "tinysparql",
+  "ibus",
+  "xwayland",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  "glycin-2",
+  # Codec baseline of verify-desktop-experience.sh: the GStreamer libav plugin
+  # and an ffmpeg that lists the h264 decoder (both measured in wolffish:gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "at-spi2-core",
+  "adwaita-icon-theme",
+  "adwaita-fonts",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+]
 
 [desktops.gnome.packages.zypper]
 required = [
@@ -3322,6 +4269,12 @@ required = [
   "gnome-base/gnome-light",
   "gnome-base/gdm",
   "gnome-base/dconf",
+  # First-boot account creation, as on every other GNOME image. ::gentoo has
+  # no ebuild; gentoo-overlay/ carries one (tunaOS#4426).
+  "gnome-extra/gnome-initial-setup",
+  # The boot splash and the branded LUKS prompt. dracut-config.sh selects the
+  # variant theme through plymouth-set-theme.sh once plymouthd exists.
+  "sys-boot/plymouth",
 ]
 
 # KDE Plasma Desktop Manifest — Arch Linux / CachyOS
@@ -3343,6 +4296,8 @@ after_install = [
 
 [desktops.kde-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "plasma-desktop",
   "sddm",
   "dolphin",
@@ -3373,6 +4328,8 @@ required = [
 
 [desktops.kde-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -3405,6 +4362,8 @@ after_install = [
 
 [desktops.kde-debian.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "kde-plasma-desktop",
   "sddm",
   "dolphin",
@@ -3444,10 +4403,205 @@ after_install = [
 
 [desktops.kde.packages]
 
+[desktops.kde.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5355). Wolfi's own index plus the KDE recipes
+# in tuna-os/tunaos-packages wolfi/recipes: Qt 6.12.1, KDE Frameworks 6.32,
+# Plasma 6.8.4 and Gear 26.08.3, Wayland only. SDDM 0.21 is the display
+# manager (its PAM files use Wolfi's base-* stacks). melange records only
+# shared-library dependencies, so the list names every runtime piece that is
+# loaded as a plugin, a QML module or a separate process: each framework,
+# Plasma component and Qt module, and qt6-qtbase-x11 for the platform plugins
+# (Wayland included). Not packaged for Wolfi: discover, kinfocenter,
+# kio-extras, spectacle, plasma-welcome.
+display_manager = "sddm"
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  # GObject-2.0.typelib, which orca and every AT-SPI client import through
+  # python gi: Wolfi ships it in glib-gir only. Without it the image-installer
+  # harness's AT-SPI dump failed with "Typelib file for namespace 'GObject',
+  # version '2.0' not found" (image-installer run 48892446299).
+  "glib-gir",
+  "ark",
+  "bluedevil",
+  "breeze",
+  "breeze-gtk",
+  "dolphin",
+  "flatpak-kcm",
+  "kactivitymanagerd",
+  "kate",
+  "kde-cli-tools",
+  "kde-gtk-config",
+  "kdeconnect",
+  "kdecoration",
+  "kdeplasma-addons",
+  "kf6-attica",
+  "kf6-baloo",
+  "kf6-bluez-qt",
+  "kf6-breeze-icons",
+  "kf6-frameworkintegration",
+  "kf6-karchive",
+  "kf6-kauth",
+  "kf6-kbookmarks",
+  "kf6-kcalendarcore",
+  "kf6-kcmutils",
+  "kf6-kcodecs",
+  "kf6-kcolorscheme",
+  "kf6-kcompletion",
+  "kf6-kconfig",
+  "kf6-kconfigwidgets",
+  "kf6-kcontacts",
+  "kf6-kcoreaddons",
+  "kf6-kcrash",
+  "kf6-kdbusaddons",
+  "kf6-kdeclarative",
+  "kf6-kded",
+  "kf6-kdesu",
+  "kf6-kdnssd",
+  "kf6-kfilemetadata",
+  "kf6-kglobalaccel",
+  "kf6-kguiaddons",
+  "kf6-kholidays",
+  "kf6-ki18n",
+  "kf6-kiconthemes",
+  "kf6-kidletime",
+  "kf6-kimageformats",
+  "kf6-kio",
+  "kf6-kirigami",
+  "kf6-kitemmodels",
+  "kf6-kitemviews",
+  "kf6-kjobwidgets",
+  "kf6-knewstuff",
+  "kf6-knotifications",
+  "kf6-knotifyconfig",
+  "kf6-kpackage",
+  "kf6-kparts",
+  "kf6-kpeople",
+  "kf6-kplotting",
+  "kf6-kpty",
+  "kf6-kquickcharts",
+  "kf6-krunner",
+  "kf6-kservice",
+  "kf6-kstatusnotifieritem",
+  "kf6-ksvg",
+  "kf6-ktexteditor",
+  "kf6-ktexttemplate",
+  "kf6-ktextwidgets",
+  "kf6-kunitconversion",
+  "kf6-kuserfeedback",
+  "kf6-kwallet",
+  "kf6-kwidgetsaddons",
+  "kf6-kwindowsystem",
+  "kf6-kxmlgui",
+  "kf6-modemmanager-qt",
+  "kf6-networkmanager-qt",
+  "kf6-prison",
+  "kf6-purpose",
+  "kf6-qqc2-desktop-style",
+  "kf6-solid",
+  "kf6-sonnet",
+  "kf6-syndication",
+  "kf6-syntax-highlighting",
+  "kf6-threadweaver",
+  "kglobalacceld",
+  "kio-admin",
+  "kirigami-addons",
+  "kmenuedit",
+  "knighttime",
+  "konsole",
+  "kpipewire",
+  "kscreen",
+  "kscreenlocker",
+  "ksshaskpass",
+  "ksystemlog",
+  "ksystemstats",
+  "kwallet-pam",
+  "kwayland",
+  "kwin",
+  "layer-shell-qt",
+  "libkscreen",
+  "libksysguard",
+  "libplasma",
+  "milou",
+  "ocean-sound-theme",
+  "plasma-activities",
+  "plasma-activities-stats",
+  "plasma-desktop",
+  "plasma-integration",
+  "plasma-nm",
+  "plasma-pa",
+  "plasma-systemmonitor",
+  "plasma-workspace",
+  "plasma5support",
+  "polkit-kde-agent-1",
+  "powerdevil",
+  "qqc2-breeze-style",
+  "qt6-qt5compat",
+  "qt6-qtbase-x11",
+  "qt6-qtdeclarative",
+  "qt6-qtimageformats",
+  "qt6-qtmultimedia",
+  "qt6-qtpositioning",
+  "qt6-qtsensors",
+  "qt6-qtspeech",
+  "qt6-qtsvg",
+  "qt6-qttranslations",
+  "qt6-qtwayland",
+  "sddm",
+  "sddm-kcm",
+  "systemsettings",
+  "union",
+  "xdg-desktop-portal-kde",
+  "xdg-desktop-portal",
+  "xdg-user-dirs",
+  "xwayland",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
+
 [desktops.kde.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "kde-plasma-desktop",
   "sddm",
+  # Ubuntu splits SDDM's Breeze login theme out of plasma-desktop, and the
+  # apt install skips Recommends, so without it /usr/share/sddm/themes is
+  # empty and SDDM draws its bare built-in fallback greeter: no Breeze, no
+  # TunaOS wallpaper or logo, and kde-set-look-and-feel.sh has no theme to
+  # select (iso-builder diag run 43582049195, grouper:kde first boot).
+  "sddm-theme-breeze",
   "dolphin",
   "konsole",
   "kate",
@@ -3458,10 +4612,19 @@ required = [
 ]
 
 [desktops.kde.packages.fedora]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+]
 groups = [
   "kde-desktop",
 ]
+# The shell is named here as well as through kde-desktop: a group transaction
+# that fails only warns, and the strict install below must then fail the
+# build itself (tunaOS#5325).
 required = [
+  "plasma-workspace",
+  "plasma-desktop",
   "sddm",
   "dolphin",
   "konsole",
@@ -3496,7 +4659,23 @@ display_manager = "plasmalogin"
 groups = [
   "kde-desktop",
 ]
+# kde-desktop pulls PackageKit, which needs libdnf5-plugin-appstream at the
+# repo's libdnf5 build. ELN rebuilds dnf5 before eln-bootc picks it up: on
+# 2026-12-02 the image had libdnf5 5.4.8.0-2.eln159 and eln-appstream had the
+# plugin only at eln160, so the whole group transaction failed and wahoo:kde
+# shipped no plasmashell (run 46876505745, tunaOS#5325). The profile
+# excludes PackageKit anyway; exclude it from the group as well.
+group_exclude = [
+  "PackageKit",
+  "PackageKit-command-not-found",
+]
+# The shell and the display manager are named here as well as through
+# kde-desktop: if the group transaction fails, this strict install fails the
+# build at the missing package.
 required = [
+  "plasma-workspace",
+  "plasma-desktop",
+  "plasma-login-manager",
   "dolphin",
   "konsole",
   "kate",
@@ -3514,6 +4693,8 @@ required = [
   "nvtop",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "input-remapper",
   "evtest",
   "libratbag-ratbagd",
@@ -3565,6 +4746,8 @@ exclude = [
   "PackageKit-command-not-found",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "kde-connect",
   "ksshaskpass",
   "ksystemlog",
@@ -3596,9 +4779,15 @@ optional_group = [
 
 [desktops.kde.packages.zypper]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "patterns-kde-kde",
   "patterns-kde-kde_plasma",
   "sddm",
+  # openSUSE's SDDM runs its greeter on X11, and zypper runs with
+  # --no-recommends, so Xorg came without an input driver: the greeter was
+  # drawn, but no key reached it (tunaOS#5409, run 47227748687).
+  "xf86-input-libinput",
   "dolphin",
   "konsole",
   "kate",
@@ -3648,11 +4837,13 @@ required = [
 [desktops.kde.packages.emerge]
 required = [
   "kde-plasma/plasma-meta",
-  "x11-misc/sddm",
+  "gui-apps/sddm",
   "kde-apps/dolphin",
   "kde-apps/konsole",
   "kde-apps/kate",
   "kde-apps/ark",
+  # The boot splash and the branded LUKS prompt, as on the gnome list.
+  "sys-boot/plymouth",
 ]
 
 # niri Desktop Manifest — Arch Linux / CachyOS
@@ -3694,6 +4885,7 @@ versionlock = []
 after_install = [
   "tuna-flatpak-remote",
   "greetd-gtkgreet",
+  "niri-system-config",
   "flatpak-preinstall",
 ]
 
@@ -3701,6 +4893,8 @@ after_install = [
 
 [desktops.niri-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "niri",
   "greetd",
   "greetd-gtkgreet",
@@ -3740,6 +4934,8 @@ required = [
 
 [desktops.niri-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -3767,6 +4963,7 @@ after_install = [
   "tuna-flatpak-remote",
   "greetd-gtkgreet",
   "dms-qml-payload",
+  "niri-system-config",
   "flatpak-preinstall",
 ]
 
@@ -3801,6 +4998,8 @@ required = [
   "mesa-vulkan-drivers",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "polkit-gnome",
 ]
 
@@ -3825,6 +5024,10 @@ packages = [
 ]
 
 [desktops.niri.packages.el10]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+]
 required = [
   "xdg-desktop-portal-gnome",
   "xdg-desktop-portal-gtk",
@@ -3884,8 +5087,88 @@ packages = [
 ]
 options = "--enablerepo=copr:copr.fedorainfracloud.org:yselkowitz:cosmic-epel"
 
+[desktops.niri.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5353). Wolfi's own index plus the niri recipes
+# in tuna-os/tunaos-packages wolfi/recipes. DankMaterialShell (dms on
+# quickshell) is the shell: bar, launcher, notifications, lock screen and
+# wallpaper, as on Fedora and EL10. greetd runs gtkgreet under cage, as on
+# openSUSE: dms-greeter is not packaged for Wolfi. Ptyxis is the terminal. Not
+# packaged for Wolfi: alacritty, fuzzel, swaylock, playerctl and brightnessctl,
+# which only key bindings of the default config name.
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it Orca cannot load Atspi
+  # (wolffish:xfce, image-installer run 48306436044).
+  "gobject-introspection-dev",
+  # GLib-2.0, GObject-2.0 and Gio-2.0.typelib: since GLib 2.80 glib builds them,
+  # and Wolfi ships them in glib-gir. Without it Atspi still failed to load:
+  # "Typelib file for namespace 'GObject', version '2.0' not found"
+  # (wolffish:xfce image-installer run 48614977813).
+  "glib-gir",
+  "niri",
+  "dms",
+  # dms-cli: the Go CLI that the dms QML shell calls; a subpackage of the dms
+  # recipe (tunaos-packages #1142), named in the maintainer's list on #5353.
+  "dms-cli",
+  "quickshell",
+  "xwayland-satellite",
+  # xwayland: Wolfi's name for Arch's xorg-xwayland (see the note near the
+  # Wolfi GNOME profile); xwayland-satellite needs the X server binary.
+  "xwayland",
+  "cliphist",
+  "wl-clipboard",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "ptyxis",
+  "nautilus",
+  "gvfs",
+  "gnome-keyring",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
+
 [desktops.niri.packages.zypper]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "niri",
   "greetd",
   "gtkgreet",
@@ -3932,10 +5215,11 @@ required = [
 # pantheon-session and switchboard are all ABSENT; only `plank` exists. The
 # desktop comes exclusively from elementary's own PPA.
 #
-# That PPA publishes for **noble (24.04) and jammy (22.04) only** — there is
-# nothing for resolute (26.04). This is why Pantheon is a variant on a noble
-# base rather than a grouper flavour: grouper is Ubuntu 26.04, where this
-# desktop cannot be installed at all today.
+# That PPA publishes the full set for noble (24.04). For resolute (26.04) it
+# had only seven sources on 2026-11-27, with no wingpanel, greeter, dock or
+# files. This is why Pantheon is a variant on a noble base rather than a
+# grouper flavour: grouper is Ubuntu 26.04, where this desktop cannot be
+# installed today.
 #
 # Every package name below was verified published for noble via the Launchpad
 # API (getPublishedBinaries, exact_match, status=Published) rather than
@@ -3959,16 +5243,109 @@ after_install = [
 
 [desktops.pantheon.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "gala",
   "io.elementary.wingpanel",
   "wingpanel",
+  # The shell and what it shows. The image had gala, wingpanel and the greeter
+  # and nothing else: wingpanel logged "Unable to scan indicators folder
+  # /usr/lib/x86_64-linux-gnu/wingpanel" (no indicator packages), the dock
+  # logged 10x dock_app_system_add_app 'app_info != NULL' (none of its pinned
+  # launchers had a .desktop), and the stage 6 picture of gurnard:pantheon run
+  # 46122173243 was wallpaper plus a lone '+' (tunaOS#5149). elementary's own
+  # `elementary-desktop` meta Recommends all of these plus printers, hplip,
+  # fwupd and ~40 hunspell packages, so the shell-level meta and the named
+  # indicators are installed instead. Every name was read from the Packages
+  # index of ppa:elementary-os/stable for noble (amd64 and arm64, both present)
+  # on 2026-11-28; touchegg comes from noble universe.
+  #   pantheon-shell Depends: gala, io.elementary.dock, io.elementary.notifications,
+  #   io.elementary.wingpanel, pantheon-xsession-settings, touchegg.
+  #   elementary-desktop Recommends exactly these indicators + quick-settings.
+  "pantheon-shell",
+  "wingpanel-indicator-bluetooth",
+  # wingpanel-indicator-bluetooth needs the GSettings schema
+  # io.elementary.desktop.bluetooth, which io.elementary.bluetooth-daemon ships.
+  # Without it wingpanel dies on a fatal GLib-GIO-ERROR ("Settings schema ... is
+  # not installed", SIGTRAP) and is restarted every second: gurnard:pantheon
+  # run 46154695400 (no top bar). Reproduced headless in ubuntu:24.04 (Xvfb +
+  # gala + wingpanel): with the indicator alone it aborts, with the daemon it runs.
+  "io.elementary.bluetooth-daemon",
+  "wingpanel-indicator-datetime",
+  "wingpanel-indicator-keyboard",
+  "wingpanel-indicator-network",
+  "wingpanel-indicator-nightlight",
+  "wingpanel-indicator-notifications",
+  "wingpanel-indicator-power",
+  "wingpanel-indicator-sound",
+  "io.elementary.quick-settings",
+  # Icons, stylesheet, wallpapers, sounds, fonts (Depends/Recommends of
+  # elementary-artwork).
+  "elementary-artwork",
+  "io.elementary.settings",
+  # The dock's default launchers (io.elementary.dock gschema, `launchers`):
+  # files, epiphany, mail, tasks, calendar, music, videos, photos, appcenter
+  # (io.elementary.installer is pinned too and is not installed on purpose).
+  "pantheon-files",
+  "io.elementary.mail",
+  "io.elementary.tasks",
+  "maya-calendar",
+  "pantheon-photos",
+  # NOT installed on purpose: appcenter, org.gnome.epiphany, io.elementary.music
+  # and io.elementary.videos. They are flatpak stubs (no .desktop in the deb);
+  # the PPA's org.gnome.epiphany adds the system flatpak remote `appcenter`, and
+  # tunaos.toml configures only flathub and tuna-os, so verify-flatpak-remotes
+  # stops the build (Build Gurnard 46146029995). Ubuntu's epiphany-browser
+  # cannot be installed next to the PPA (libgranite-7-7, 46141782177). Their
+  # dock launchers stay empty until a flatpak install.
   "io.elementary.greeter",
+  # The greeter's only account-creation path: with no user on the installed
+  # disk, io.elementary.greeter 8.1.2 (src/MainWindow.vala load_users) runs
+  # `io.elementary.initial-setup`, and nothing in this list depends on it.
+  # Without it the bundled installer (which creates no account) leaves a
+  # system nobody can log in to.
+  "io.elementary.initial-setup",
+  # The screen reader (standard line A6). It also brings gir1.2-atspi-2.0,
+  # which the installer e2e harness needs to read the pages: without it,
+  # gurnard:pantheon run 45826234346 stopped at stage 2 with "Namespace
+  # Atspi not available".
+  "orca",
+  # The live-ISO customize step needs pkexec and the polkit daemon. Its
+  # container has no DNS, so installing them there fails ("Package 'pkexec'
+  # has no installation candidate"; Build Gurnard 46164859591, #4505).
+  "polkitd",
+  "pkexec",
   "pantheon-agent-polkit",
   "elementary-default-settings",
   "elementary-icon-theme",
   "io.elementary.terminal",
   "io.elementary.settings-daemon",
   "pantheon-xsession-settings",
+  # pantheon-xsession-settings Depends on gnome-session-bin, and the Pantheon
+  # session requires org.gnome.SettingsDaemon.* components.
+  # Nothing here pulls in the package that ships them (the noble archive's
+  # gnome-settings-daemon: /usr/libexec/gsd-* and the .desktop files; only
+  # wingpanel-indicator-sound and io.elementary.settings.display name it, and
+  # this list names neither). Measured in the live session (iso-builder run
+  # 43540046366): gnome-session logs "Unable to find required component
+  # 'org.gnome.SettingsDaemon.*'" for all 16, starts gnome-session-failed,
+  # and the user sees "Oh no! Something has gone wrong" before gala ever
+  # launches. at-spi2-core provides the org.a11y.Bus service the same session
+  # logged as missing.
+  "gnome-settings-daemon",
+  "at-spi2-core",
+  # gnome-session-bin only Recommends gnome-session-common, which ships the
+  # systemd user units (gnome-session-x11@.target, gnome-session@.target,
+  # gnome-session-manager@.service) that gala's units (io.elementary.gala.target,
+  # io.elementary.gala@x11.service) hang off. Measured in the live session
+  # (iso-builder run 43558956094): with the gsd packages present, gnome-session
+  # logs "Unit gnome-session-x11@pantheon.target not found", falls back to the
+  # non-systemd startup, waits 90 s for gala.desktop to register, then
+  # "Unrecoverable failure in required component gala.desktop" and
+  # gnome-session-failed shows "Oh no!". Verified in a noble container:
+  # apt --no-install-recommends gala pantheon-xsession-settings installs
+  # gnome-session-bin but leaves /usr/lib/systemd/user without gnome-session-*.
+  "gnome-session-common",
   "lightdm",
   "xserver-xorg",
   "accountsservice",
@@ -3994,14 +5371,23 @@ condition = "ubuntu"
 #
 # Variants without a cell are recorded with their reason under
 # `unsupported_flavors` in .github/build-config.yml.
+#
+# tuna-geoclue-agent-policy runs first, as right after the package install in
+# tuna-desktop's packaging/marlin/Containerfile. From v1.0.0-beta.3 every
+# package format ships /usr/libexec/tuna-geoclue-agent-policy. It admits the
+# tuna-shell GeoClue agent in the image's vendor defaults. The helper reads
+# the digest of the packaged /etc/geoclue/geoclue.conf from the native pacman,
+# RPM or dpkg database, so every base must install its GeoClue service package.
 [desktops.tuna]
 display_manager = "gdm"
 versionlock = []
 after_install = [
+  "tuna-geoclue-agent-policy",
   "tuna-flatpak-remote",
   "tuna-gdm-theme",
   "tuna-gdm-default-session",
   "tuna-hide-other-sessions",
+  "gentoo-pipewire-user-services",
   "flatpak-preinstall",
 ]
 
@@ -4009,7 +5395,7 @@ after_install = [
 
 [desktops.tuna.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.1-1",
+  "tunaos/tuna-desktop=1.0.0beta.3-1",
   "gdm",
   "xorg-xwayland",
   "ibus",
@@ -4017,6 +5403,7 @@ required = [
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
   "xdg-desktop-portal-gnome",
@@ -4040,20 +5427,87 @@ required = [
   "noto-fonts-emoji",
   "ttf-dejavu",
   "ttf-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "noto-fonts-cjk",
+]
+
+[desktops.tuna.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5351). tuna-desktop and gtk4-layer-shell are
+# recipes in tuna-os/tunaos-packages wolfi/recipes; libseat comes from the
+# seatd recipe. gst-plugin-pipewire is `pipewire` on Wolfi (the plugin is in
+# the main package), and gst-plugins-good is gst-plugins-good-1.28.
+required = [
+  # pipewire-pulse.socket: Containerfile.wolfi enables it for every account (#5571); without the package the build stops.
+  "pipewire-pulse",
+  "tuna-desktop",
+  "gdm",
+  # No installer creates an account: GDM's GNOME Initial Setup does.
+  "gnome-initial-setup",
+  "xwayland",
+  "ibus",
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev. Without it the GDM greeter's gnome-shell stopped
+  # at "Requiring Atspi ... Typelib file for namespace 'DBus', version '1.0' not
+  # found" (wolffish:tuna boot, 2026-12-04). gnome gets it through its own list.
+  "gobject-introspection-dev",
+  "gnome-shell",
+  "gnome-settings-daemon",
+  "gnome-control-center",
+  "gnome-remote-desktop",
+  "gnome-keyring",
+  "evolution-data-server",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "gvfs",
+  "nautilus",
+  "ptyxis",
+  "networkmanager",
+  "networkmanager-wifi",
+  "libsecret",
+  "pipewire",
+  "wireplumber",
+  "gst-plugins-good-1.28",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "power-profiles-daemon",
+  "upower",
+  "flatpak",
+  "plymouth",
+  # geoclue, python3 and curl serve the tuna-geoclue-agent-policy and tuna-flatpak-remote hooks.
+  "geoclue",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  "python3",
+  "curl",
 ]
 
 [desktops.tuna.packages.el10]
 display_manager = "gdm"
 required = [
-  "tuna-desktop-1.0.0~beta.1-1.el10",
+  "tuna-desktop-1.0.0~beta.3-1.el10",
   "dbus-tools",
   "orca",
   "gdm",
+  # No installer page makes an account: on the first boot GDM runs GNOME
+  # Initial Setup, which does. It needs real locales for its language page.
+  "gnome-initial-setup",
+  "glibc-all-langpacks",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
   "xdg-desktop-portal-gnome",
@@ -4076,6 +5530,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.el10.repos]]
@@ -4091,15 +5548,21 @@ priority = 100
 [desktops.tuna.packages.fedora]
 display_manager = "gdm"
 required = [
-  "tuna-desktop-1.0.0~beta.1-1.fc44",
+  "tuna-desktop-1.0.0~beta.3-1.fc44",
   "dbus-tools",
   "orca",
   "gdm",
+  # No installer page makes an account: on the first boot GDM runs GNOME
+  # Initial Setup, which does. It needs a real locale for its language page
+  # (bonito:tuna installer run 45755493549: no account, no locale).
+  "gnome-initial-setup",
+  "glibc-langpack-en",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
   "xdg-desktop-portal-gnome",
@@ -4123,6 +5586,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (bonito:tuna run 45996411588, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.fedora.repos]]
@@ -4130,20 +5596,64 @@ name = "tunaos-fedora"
 baseurl = "https://repo.tunaos.org/xfce/44-x86_64/"
 priority = 100
 
+# Gentoo stage3 (guppy, tunaOS#3202). Tuna Desktop is the factory's signed
+# native gpkg; supporting packages remain Gentoo atoms.
+[desktops.tuna.packages.emerge]
+display_manager = "gdm"
+binrepos = [
+  { name = "tunaos", priority = 10, sync_uri = "https://repo.tunaos.org/gentoo/binpkgs/amd64", verify_signature = true, key = "experiences/tuna/tideforge-public.gpg", fingerprint = "4E5CC9F8B3B521793D95266E629BE6EA45188366" },
+]
+required = [
+  "=gui-wm/tuna-desktop-1.0.0_beta3::tunaos",
+  "gnome-base/gdm",
+  "x11-base/xwayland",
+  "app-i18n/ibus",
+  "app-accessibility/orca",
+  "gnome-base/gnome-shell",
+  "gnome-base/gnome-settings-daemon",
+  "gnome-base/gnome-control-center",
+  "net-misc/gnome-remote-desktop",
+  "gnome-base/gnome-keyring",
+  "gnome-extra/evolution-data-server",
+  "sys-apps/xdg-desktop-portal-gnome",
+  "sys-apps/xdg-desktop-portal-gtk",
+  "x11-misc/xdg-user-dirs",
+  "gnome-base/gvfs",
+  "gnome-base/nautilus",
+  "x11-terms/gnome-terminal",
+  "net-misc/networkmanager",
+  "app-crypt/libsecret",
+  "media-video/pipewire",
+  "media-video/wireplumber",
+  "sys-power/power-profiles-daemon",
+  "sys-power/upower",
+  "sys-apps/flatpak",
+  "sys-boot/plymouth",
+  "x11-themes/adwaita-icon-theme",
+  "media-fonts/noto",
+  "media-fonts/noto-emoji",
+  "media-fonts/dejavu",
+  "media-fonts/liberation-fonts",
+]
+
 # ELN's Secret Service provider is oo7, not gnome-keyring (tunaOS#3810; see
 # desktops.gnome.packages.eln).
 [desktops.tuna.packages.eln]
 display_manager = "gdm"
 required = [
-  "tuna-desktop-1.0.0~beta.1-1.eln159",
+  "tuna-desktop-1.0.0~beta.3-1.eln159",
   "dbus-tools",
   "orca",
   "gdm",
+  # First-boot account creation through GDM, with a real locale.
+  "gnome-initial-setup",
+  "glibc-langpack-en",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  "gnome-remote-desktop",
   "oo7-daemon",
   "pam_oo7",
   "evolution-data-server",
@@ -4168,6 +5678,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.eln.repos]]
@@ -4178,15 +5691,19 @@ priority = 100
 [desktops.tuna.packages.rawhide]
 display_manager = "gdm"
 required = [
-  "tuna-desktop-1.0.0~beta.1-1.fc46",
+  "tuna-desktop-1.0.0~beta.3-1.fc46",
   "dbus-tools",
   "orca",
   "gdm",
+  # First-boot account creation through GDM, with a real locale.
+  "gnome-initial-setup",
+  "glibc-langpack-en",
   "xorg-x11-server-Xwayland",
   "ibus",
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
   "xdg-desktop-portal-gnome",
@@ -4210,6 +5727,9 @@ required = [
   "google-noto-color-emoji-fonts",
   "dejavu-sans-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "default-fonts-cjk-sans",
 ]
 
 [[desktops.tuna.packages.rawhide.repos]]
@@ -4217,18 +5737,97 @@ name = "tunaos-rawhide"
 baseurl = "https://repo.tunaos.org/rpm/rawhide/x86_64/"
 priority = 100
 
+# Hummingbird ships no desktop upstream. The session's GNOME pieces come from
+# the digest-pinned utah-packages repository (image-versions.yaml), as for
+# hummingbird:gnome, and tuna-desktop from the build-chain index. The base has
+# no firmware, Mesa drivers or English locale, so this list names them.
+# liberation-fonts is in no Hummingbird repository; Noto and DejaVu cover it.
+[desktops.tuna.packages.hummingbird]
+display_manager = "gdm"
+required = [
+  "tuna-desktop-1.0.0~beta.3-1.bfin1",
+  "dbus-tools",
+  "orca",
+  "gdm",
+  # First-boot account creation through GDM (utah-packages builds it).
+  "gnome-initial-setup",
+  "xorg-x11-server-Xwayland",
+  "ibus",
+  "gnome-shell",
+  "gnome-settings-daemon",
+  "gnome-control-center",
+  "gnome-remote-desktop",
+  "gnome-keyring",
+  "evolution-data-server",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "gvfs",
+  "nautilus",
+  "ptyxis",
+  "NetworkManager",
+  "NetworkManager-wifi",
+  "libsecret",
+  "pipewire",
+  "wireplumber",
+  "pipewire-gstreamer",
+  "gstreamer1-plugins-good",
+  "tuned-ppd",
+  "upower",
+  "flatpak",
+  "plymouth",
+  "adwaita-icon-theme",
+  "google-noto-sans-fonts",
+  "google-noto-color-emoji-fonts",
+  "dejavu-sans-fonts",
+  "linux-firmware",
+  "amd-gpu-firmware",
+  "intel-gpu-firmware",
+  "iwlwifi-mvm-firmware",
+  "wireless-regdb",
+  "iw",
+  # Laptop audio firmware is separate from linux-firmware (tunaOS#2064).
+  "alsa-sof-firmware",
+  "alsa-firmware",
+  "mesa-dri-drivers",
+  "glibc-langpack-en",
+]
+
+[[desktops.tuna.packages.hummingbird.repos]]
+name = "tunaos-hummingbird"
+baseurl = "https://repo.tunaos.org/hummingbird/20251124-$basearch/"
+priority = 5
+
+[[desktops.tuna.packages.hummingbird.repos]]
+name = "utah-packages"
+baseurl = "file:///run/utah-packages"
+priority = 4
+unsigned = true
+
+# One pin for every apt cell (grouper, stingray, flounder, flounder-sid):
+# each installs it from the Tideforge index its base selects below, so the
+# version must be served by all four before the pin moves.
 [desktops.tuna.packages.apt]
 display_manager = "gdm"
 required = [
-  "tuna-desktop=1.0.0~beta.1-1",
+  "tuna-desktop=1.0.0~beta.3-1",
   "orca",
   "gdm3",
+  # First-boot account creation through GDM, with real locales.
+  "gnome-initial-setup",
+  "locales-all",
   "gjs",
   "xwayland",
   "ibus",
   "gnome-shell",
   "gnome-settings-daemon",
+  # The GeoClue service itself. Ubuntu pulls it in through a dependency;
+  # Debian gnome-shell and gnome-settings-daemon only need its libraries,
+  # so trixie and sid images otherwise ship no location service and no
+  # geoclue.conf for tuna-geoclue-agent-policy to read.
+  "geoclue-2.0",
   "gnome-control-center",
+  "gnome-remote-desktop",
   "gnome-keyring",
   "libpam-gnome-keyring",
   "evolution-data-server",
@@ -4253,6 +5852,9 @@ required = [
   "fonts-noto-color-emoji",
   "fonts-dejavu-core",
   "fonts-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "fonts-noto-cjk",
 ]
 
 [[desktops.tuna.packages.apt.repos]]
@@ -4261,6 +5863,13 @@ uri = "https://repo.tunaos.org/tideforge/ubuntu/"
 suite = "./"
 keyring_url = "https://repo.tunaos.org/tideforge/ubuntu/tideforge.gpg"
 condition = "ubuntu"
+
+[[desktops.tuna.packages.apt.repos]]
+name = "tideforge"
+uri = "https://repo.tunaos.org/tideforge/ubuntu-rolling/"
+suite = "./"
+keyring_url = "https://repo.tunaos.org/tideforge/ubuntu-rolling/tideforge.gpg"
+condition = "ubuntu-rolling"
 
 [[desktops.tuna.packages.apt.repos]]
 name = "tideforge"
@@ -4276,19 +5885,86 @@ suite = "./"
 keyring_url = "https://repo.tunaos.org/tideforge/debian-trixie/tideforge.gpg"
 condition = "debian-trixie"
 
+# gurnard (Ubuntu 24.04 noble) only, selected by install-desktop.sh from the
+# base image the way packages.rawhide is for Rawhide. Noble's archive lacks
+# ptyxis (first in 24.10), so this is the apt list with Ubuntu 24.04's own
+# gnome-terminal in its place, and it reads the noble Tideforge index alone.
+# Noble's first publish is 1.0.0~beta.3-1, so it never had the shared beta.2
+# pin to stay on.
+[desktops.tuna.packages.noble]
+display_manager = "gdm"
+required = [
+  "tuna-desktop=1.0.0~beta.3-1",
+  "orca",
+  "gdm3",
+  # First-boot account creation through GDM, with real locales.
+  "gnome-initial-setup",
+  "locales-all",
+  "gjs",
+  "xwayland",
+  "ibus",
+  "gnome-shell",
+  "gnome-settings-daemon",
+  # The shared apt list's GeoClue service (2.7.0 in noble), for
+  # tuna-geoclue-agent-policy.
+  "geoclue-2.0",
+  "gnome-control-center",
+  "gnome-remote-desktop",
+  "gnome-keyring",
+  "libpam-gnome-keyring",
+  "evolution-data-server",
+  "xdg-desktop-portal-gnome",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "gvfs",
+  "nautilus",
+  "gnome-terminal",
+  "network-manager",
+  "libsecret-1-0",
+  "pipewire",
+  "wireplumber",
+  "gstreamer1.0-pipewire",
+  "gstreamer1.0-plugins-good",
+  "power-profiles-daemon",
+  "upower",
+  "flatpak",
+  "plymouth",
+  "adwaita-icon-theme",
+  "fonts-noto-core",
+  "fonts-noto-color-emoji",
+  "fonts-dejavu-core",
+  "fonts-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "fonts-noto-cjk",
+]
+
+[[desktops.tuna.packages.noble.repos]]
+name = "tideforge"
+uri = "https://repo.tunaos.org/tideforge/ubuntu-noble/"
+suite = "./"
+keyring_url = "https://repo.tunaos.org/tideforge/ubuntu-noble/tideforge.gpg"
+condition = "ubuntu-noble"
+
 [desktops.tuna.packages.zypper]
 display_manager = "gdm"
 required = [
-  "tuna-desktop-1.0.0~beta.1-1",
+  "tuna-desktop-1.0.0~beta.3-1",
   "dbus-1-tools",
   "orca",
+  # The sailfin image had no org.a11y.Bus service without this package.
+  # Orca, the portal consent dialogs and the Tuna Desktop shell use that bus.
+  "at-spi2-core",
   "gdm",
+  # First-boot account creation through GDM.
+  "gnome-initial-setup",
   "xwayland",
   "ibus",
   "gnome-shell",
   "gnome-shell-calendar",
   "gnome-settings-daemon",
   "gnome-control-center",
+  "gnome-remote-desktop",
   "gnome-keyring",
   "gnome-keyring-pam",
   "evolution-data-server",
@@ -4313,11 +5989,14 @@ required = [
   "google-noto-coloremoji-fonts",
   "dejavu-fonts",
   "liberation-fonts",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "google-noto-sans-cjk-fonts",
 ]
 
 [[desktops.tuna.packages.zypper.repos]]
 name = "tunaos-opensuse"
-baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
+baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
 
 # XFCE Desktop Manifest — Arch Linux / CachyOS
 #
@@ -4331,9 +6010,15 @@ baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
 # and Arch has no xfwl4 package — so on marlin, XFCE is X11 only until
 # tuna-os/tunaos-packages#123 lands.
 #
+# The display manager is LightDM, not GDM. GDM 50 no longer starts X11
+# sessions (X11 removal), so with an X11-only XFCE it autologins nowhere and
+# stops at its greeter: marlin-xfce (iso-builder run 43504493064). The gdm
+# package also drags in gnome-shell and gnome-session, whose session entries
+# GDM's fallback preferred (run 43429585359). LightDM needs neither.
+#
 # Every package below was verified present in core/extra for x86_64.
 [desktops.xfce-arch]
-display_manager = "gdm"
+display_manager = "lightdm"
 versionlock = []
 after_install = [
   "tuna-flatpak-remote",
@@ -4344,6 +6029,8 @@ after_install = [
 
 [desktops.xfce-arch.packages.pacman]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4-session",
   "xfwm4",
   "xfce4-panel",
@@ -4351,7 +6038,10 @@ required = [
   "xfce4-appfinder",
   "xfconf",
   "xfdesktop",
-  "gdm",
+  "lightdm",
+  "lightdm-gtk-greeter",
+  "xorg-server",
+  "accountsservice",
   "xfce4-power-manager",
   "xfce4-notifyd",
   "xfce4-screenshooter",
@@ -4380,6 +6070,8 @@ required = [
 
 [desktops.xfce-arch.packages.cachyos]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "linux-cachyos",
   "linux-cachyos-headers",
   "cachyos-settings",
@@ -4392,6 +6084,135 @@ url = "https://mirror.cachyos.org/repo/$arch/cachyos"
 [[desktops.xfce-arch.packages.cachyos.repos]]
 name = "cachyos-extra"
 url = "https://mirror.cachyos.org/repo/$arch/cachyos-extra"
+
+# Pantheon Desktop Manifest — Arch Linux (marlin:pantheon, tunaOS#4731).
+#
+# Arch `extra` carries the whole Pantheon stack, so this profile needs no
+# third-party repository. Every name below was read from the archlinux.org
+# package search API on 2026-12-04 (gala 8.6.2, wingpanel 8.0.4,
+# pantheon-session 8.1.0, lightdm-pantheon-greeter 8.1.2, gnome-session 51.0,
+# mutter 51.2).
+#
+# The session is Wayland only. pantheon-session 8.1.0 ships
+# wayland-sessions/pantheon-wayland.desktop and no xsessions/pantheon.desktop
+# (its file list on archlinux.org, 2026-12-04), because gnome-session 51 has
+# no X11 session. The greeter is Wayland too:
+# /usr/share/xgreeters/io.elementary.greeter.desktop runs `gala --wayland`
+# with X-LightDM-Session-Type=wayland, and
+# /usr/share/lightdm/lightdm.conf.d/40-io.elementary.greeter.conf sets
+# greeter-session=io.elementary.greeter and user-session=pantheon-wayland.
+# Arch's /etc/lightdm/lightdm.conf sets neither key, so that drop-in wins.
+# gurnard keeps its X11 session (Ubuntu noble, gnome-session 46).
+#
+# The gurnard session fixes (tunaOS#4609, #4591) carry over as package names.
+# On Arch they are not Recommends that a --no-install-recommends install
+# drops: pantheon-session Depends on gnome-session and gnome-settings-daemon,
+# and gala Depends on at-spi2-core. They are named here anyway, so that a
+# change in those Depends cannot remove them unseen.
+#   gnome-session     /usr/lib/systemd/user/gnome-session@.target and
+#                     gnome-session-manager@.service, in the one package
+#                     (Debian splits them into gnome-session-common)
+#   gnome-settings-daemon  the org.gnome.SettingsDaemon.* components that
+#                     pantheon-wayland.session lists as RequiredComponents
+#   at-spi2-core      org.a11y.Bus, and the AT-SPI tree the installer e2e
+#                     harness reads
+[desktops.pantheon-arch]
+display_manager = "lightdm"
+versionlock = []
+after_install = [
+  "pantheon-session-setup",
+  "tuna-flatpak-remote",
+  "flatpak-preinstall",
+]
+
+[desktops.pantheon-arch.packages]
+
+[desktops.pantheon-arch.packages.pacman]
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "pantheon-session",
+  "gnome-session",
+  "gnome-settings-daemon",
+  "at-spi2-core",
+  "gala",
+  "wingpanel",
+  "pantheon-dock",
+  "pantheon-notifications",
+  "pantheon-applications-menu",
+  "pantheon-quick-settings",
+  "pantheon-settings-daemon",
+  # The indicators: without them wingpanel draws an empty bar (gurnard
+  # run 46122173243, tunaOS#5149). wingpanel-indicator-bluetooth Depends on
+  # pantheon-bluetooth-daemon, which ships the io.elementary.desktop.bluetooth
+  # schema (on gurnard the missing schema crash-looped wingpanel, run
+  # 46154695400).
+  "wingpanel-indicator-bluetooth",
+  "pantheon-bluetooth-daemon",
+  "wingpanel-indicator-datetime",
+  "wingpanel-indicator-keyboard",
+  "wingpanel-indicator-network",
+  "wingpanel-indicator-nightlight",
+  "wingpanel-indicator-notifications",
+  "wingpanel-indicator-power",
+  "wingpanel-indicator-sound",
+  "switchboard",
+  "switchboard-plug-about",
+  "switchboard-plug-bluetooth",
+  "switchboard-plug-datetime",
+  "switchboard-plug-desktop",
+  "switchboard-plug-display",
+  "switchboard-plug-keyboard",
+  "switchboard-plug-locale",
+  "switchboard-plug-mouse-touchpad",
+  "switchboard-plug-network",
+  "switchboard-plug-power",
+  "switchboard-plug-sound",
+  "switchboard-plug-user-accounts",
+  "lightdm",
+  "lightdm-pantheon-greeter",
+  # The greeter runs Initial Setup when the disk has no account
+  # (io.elementary.greeter 8.1.2 src/MainWindow.vala load_users). The
+  # installer creates no account, so without it nobody can log in.
+  "pantheon-initial-setup",
+  "pantheon-polkit-agent",
+  "pantheon-default-settings",
+  "pantheon-wayland",
+  "elementary-icon-theme",
+  "elementary-wallpapers",
+  "gtk-theme-elementary",
+  "sound-theme-elementary",
+  "pantheon-terminal",
+  # The dock's default launchers that are real packages. pantheon-appcenter is
+  # left out on purpose: it adds the `appcenter` flatpak remote, which
+  # verify-flatpak-remotes refuses (Build Gurnard 46146029995).
+  "pantheon-files",
+  "pantheon-mail",
+  "pantheon-tasks",
+  "pantheon-calendar",
+  "pantheon-photos",
+  "pantheon-screenshot",
+  "pantheon-shortcut-overlay",
+  "xdg-desktop-portal-pantheon",
+  "xdg-desktop-portal-gtk",
+  # lightdm Depends on xorg-server; it is named for the contract
+  # (verify-desktop-experience.sh x11_display_manager_has_a_server).
+  "xorg-server",
+  "xorg-xwayland",
+  "accountsservice",
+  "polkit",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gnome-keyring",
+  "gvfs",
+  "networkmanager",
+  "pipewire",
+  "wireplumber",
+  "flatpak",
+  "power-profiles-daemon",
+  "fwupd",
+  "plymouth",
+]
 
 # XFCE Desktop Manifest — Debian override.
 #
@@ -4410,6 +6231,8 @@ after_install = [
 
 [desktops.xfce-debian.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4",
   "xfce4-goodies",
   "lightdm",
@@ -4429,6 +6252,7 @@ versionlock = [
 ]
 after_install = [
   "xfce-greeter",
+  "greetd-gtkgreet",
   "xfwm4-theme",
   "tuna-flatpak-remote",
   "flatpak-preinstall",
@@ -4436,12 +6260,20 @@ after_install = [
 
 [desktops.xfce.packages]
 
+# LightDM, as on Rawhide below. The xfce-desktop group's lightdm owns
+# display-manager.service. With gdm in this list and the profile's
+# display_manager = "gdm", install-desktop.sh linked gdm.service into
+# graphical.target.wants next to it: the installed bonito:xfce started both at
+# 6.6 s and lightdm exited 1 at 60.6 s (image-installer run 46703632252,
+# build job 141910005064, tunaOS#5257).
 [desktops.xfce.packages.fedora]
+display_manager = "lightdm"
 groups = [
   "xfce-desktop",
 ]
 required = [
-  "gdm",
+  "lightdm",
+  "lightdm-gtk-greeter",
   "xdg-desktop-portal-gtk",
   "xdg-user-dirs-gtk",
   "thunar",
@@ -4450,6 +6282,39 @@ required = [
   "xfce4-terminal",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "xfce4-wayland",
+]
+
+# Rawhide's gdm no longer starts X11 sessions, and the Fedora XFCE session is
+# X11 only (`xfce4-wayland` is optional and its compositor is not installed).
+# When this profile installed gdm, the group's lightdm owned
+# display-manager.service while gdm was wired into graphical.target, so both
+# display managers started and gdm won: bonito-rawhide-xfce (iso-builder run
+# 43586178095) booted the live ISO, autologin went nowhere, and the guest
+# showed "Display output is not active". LightDM is also what the live overlay
+# configures for liveuser. Same choice as xfce-arch and xfce-debian: LightDM,
+# an explicit X server, and no gdm.
+[desktops.xfce.packages.rawhide]
+display_manager = "lightdm"
+groups = [
+  "xfce-desktop",
+]
+required = [
+  "lightdm",
+  "lightdm-gtk-greeter",
+  "xorg-x11-server-Xorg",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs-gtk",
+  "thunar",
+  "mousepad",
+  "ristretto",
+  "xfce4-terminal",
+]
+optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4-wayland",
 ]
 
@@ -4472,6 +6337,8 @@ required = [
   "xdg-user-dirs-gtk",
 ]
 optional = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4-whiskermenu-plugin",
   "xfce4-clipman-plugin",
   "mousepad",
@@ -4491,8 +6358,91 @@ packages = [
 ]
 options = "--nobest --allowerasing"
 
+[desktops.xfce.packages.apk]
+# wolffish (Wolfi, tunaOS#5345, #5352). Wolfi's own index plus the XFCE
+# recipes in tuna-os/tunaos-packages wolfi/recipes. Wayland only, as on EL10:
+# xfwl4 is the compositor (it pulls xfwm4 for the theme data it will not start
+# without), greetd runs gtkgreet under cage, and the session starts through
+# xfce-wayland-session on the user bus. Not packaged for Wolfi: mousepad,
+# xfce4-clipman-plugin.
+display_manager = "greetd"
+required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  "at-spi2-core",
+  # Atspi-2.0.typelib needs DBus-1.0.typelib, which Wolfi ships only in
+  # gobject-introspection-dev (the tuna list has the same line). Without it
+  # Orca and the e2e AT-SPI driver cannot load Atspi: image-installer run
+  # 48306436044 read no installer page on either lane (gi importer traceback).
+  "gobject-introspection-dev",
+  # GLib-2.0, GObject-2.0 and Gio-2.0.typelib: since GLib 2.80 glib builds them,
+  # and Wolfi ships them in glib-gir. Without it Atspi still failed to load:
+  # "Typelib file for namespace 'GObject', version '2.0' not found"
+  # (wolffish:xfce image-installer run 48614977813).
+  "glib-gir",
+  "greetd",
+  "gtkgreet",
+  "cage",
+  "xfwl4",
+  "xfce4-session",
+  "xfce4-panel",
+  "xfce4-settings",
+  "xfdesktop",
+  "thunar",
+  "tumbler",
+  "xfce4-terminal",
+  "xfce4-appfinder",
+  "xfce4-notifyd",
+  "xfce4-power-manager",
+  "xfce4-screenshooter",
+  "xfce4-whiskermenu-plugin",
+  "ristretto",
+  "xdg-desktop-portal",
+  "xdg-desktop-portal-gtk",
+  "xdg-user-dirs",
+  "xdg-user-dirs-gtk",
+  "gvfs",
+  "gnome-keyring",
+  "xwayland",
+  "networkmanager",
+  "networkmanager-wifi",
+  "wpa_supplicant",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "bluez",
+  "flatpak",
+  "wl-clipboard",
+  "mesa",
+  "mesa-gbm",
+  "mesa-egl",
+  "mesa-vulkan-intel",
+  "mesa-vulkan-ati",
+  "vulkan-loader",
+  # Codec baseline of verify-desktop-experience.sh (as gnome).
+  "gst-libav-1.28",
+  "ffmpeg",
+  "upower",
+  "power-profiles-daemon",
+  "accountsservice",
+  "udisks2",
+  "plymouth",
+  "adwaita-icon-theme",
+  "font-noto",
+  "font-noto-emoji",
+  # The language page lists Chinese and Japanese names: without a CJK font they render as boxes (tunaOS#5114).
+  "font-noto-cjk",
+  "ttf-dejavu",
+  "font-liberation",
+  # tuna-flatpak-remote reads the remote list with python3 and curl.
+  "python3",
+  "curl",
+]
+
 [desktops.xfce.packages.apt]
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
   "xfce4",
   "xfce4-goodies",
   "gdm3",
@@ -4504,6 +6454,14 @@ required = [
 [desktops.xfce.packages.zypper]
 display_manager = "lightdm"
 required = [
+  # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
+  "orca",
+  # openSUSE's orca requires only typelib(Atspi), not the bus. Without
+  # at-spi2-core the image has no org.a11y.Bus service: orca reads nothing,
+  # and the e2e harness found no AT-SPI tree in the live session
+  # (image-installer run 47130832645, tunaOS#5388). The tuna profile has the
+  # same line.
+  "at-spi2-core",
   "patterns-xfce-xfce",
   "patterns-xfce-xfce_basis",
   "lightdm",
@@ -4521,6 +6479,11 @@ required = [
   "xfce4-appfinder",
   "xfce4-notifyd",
   "xfce4-power-manager",
+  # The panel plugin is a separate package on openSUSE. The panel layout of
+  # xfce4-panel-branding-openSUSE names power-manager-plugin, and without the
+  # package xfce4-panel showed "Plugin power-manager-plugin could not be
+  # loaded" over the live installer (run 47130832645, tunaOS#5388).
+  "xfce4-power-manager-plugin",
   "xfce4-clipman-plugin",
   "xfce4-whiskermenu-plugin",
   "xfce4-pulseaudio-plugin",
@@ -4554,6 +6517,116 @@ required = [
   "sys-apps/xdg-desktop-portal-gtk",
   "gnome-base/gvfs",
   "gnome-base/gnome-keyring",
+  # The boot splash and the branded LUKS prompt, as on the gnome list. Without
+  # it guppy:xfce's LUKS prompt is the bare console agent (iso-builder run
+  # 43684057501); dracut-config.sh selects the variant theme once plymouthd exists.
+  "sys-boot/plymouth",
+]
+
+# Hardware profiles: a flavor opts in with `hardware = "<id>"` and
+# `parent = "<flavor>"`, and build_scripts/overlay/hardware-profile.sh applies
+# the profile on top of the parent image. Build scripts read the generated
+# build_scripts/lib/hardware-profiles.json (scripts/config.py
+# generate-hardware-profiles), never this file.
+
+# Lenovo ThinkPad X13s (Qualcomm SC8280XP). The distro's stock kernel already
+# carries every SC8280XP driver and the DTB; everything here comes from what
+# postmarketOS boots this laptop with (device-lenovo-21bx).
+[hardware.x13s]
+architectures = ["aarch64"]
+package_managers = ["dnf", "pacman"]
+kernel = "stock"
+# Pointer authentication is broken in the firmware, and unused clocks and
+# power domains must stay on until their drivers load or display and USB drop.
+kargs = ["arm64.nopauth", "clk_ignore_unused", "pd_ignore_unused"]
+
+[hardware.x13s.packages]
+# Adreno 690 (qcom/a660_*) and the board's DSP, audio topology and battery
+# manager firmware (qcom/sc8280xp/LENOVO/21BX/).
+dnf = ["qcom-firmware"]
+pacman = ["linux-firmware-qcom"]
+
+[hardware.x13s.initramfs]
+# The X13s GPU is msm; the default early-KMS list would add about 230M of
+# other vendors' firmware.
+kms_drivers = ["msm"]
+# postmarketOS's modules-initfs list: without these the initramfs has no
+# display or keyboard, and a LUKS prompt is blind.
+add_drivers = [
+  "apr", "dispcc_sc8280xp", "dwc3", "dwc3_qcom", "extcon_core", "gpio_sbu_mux",
+  "gpucc_sc8280xp", "hci_uart", "hid_generic", "hid_multitouch", "i2c_hid_of",
+  "i2c_hid_of_elan", "i2c_qcom_cci", "i2c_qcom_geni", "icc_bwmon", "icc_osm_l3",
+  "leds_gpio", "leds_qcom_lpg", "llcc_qcom", "lpasscc_sc8280xp", "msm", "nvme",
+  "panel_edp", "pci_pwrctrl_pwrseq", "pcie_qcom", "phy_qcom_edp",
+  "phy_qcom_qmp_combo", "phy_qcom_qmp_pcie", "phy_qcom_qmp_usb",
+  "phy_qcom_snps_femto_v2", "pinctrl_sc8280xp_lpass_lpi", "pmic_glink",
+  "pmic_glink_altmode", "pwm_bl", "pwrseq_core", "pwrseq_qcom_wcn", "q6apm_dai",
+  "q6apm_lpass_dais", "q6prm", "q6prm_clocks", "qcom_pm8008_regulator",
+  "qcom_battmgr", "qcom_camss", "qcom_common", "qcom_pm8008", "qcom_pon",
+  "qcom_q6v5_pas", "qcom_rng", "qcom_spmi_adc5", "qcom_spmi_adc_tm5",
+  "qcom_spmi_temp_alarm", "qcom_stats", "qcom_wdt", "qrtr", "qrtr_smd",
+  "rtc_pm8xxx", "typec", "videocc_sm8350",
+]
+# GPUs this laptop does not have pull in their firmware (NVIDIA GSP alone is
+# about 100M); the boot set must fit an ESP shared with postmarketOS.
+omit_drivers = ["nouveau", "nvidia", "amdgpu", "radeon", "i915", "xe"]
+dracut_modules = ["crypt"]
+
+[hardware.x13s.devicetree]
+# The firmware boots Linux with ACPI tables, but this laptop needs its DTB.
+dtb = "qcom/sc8280xp-lenovo-thinkpad-x13s.dtb"
+select = "auto"
+
+[hardware.x13s.require]
+# SoC, display, keyboard and touchpad, NVMe, USB-C, Wi-Fi, Bluetooth, audio,
+# battery. A missing one fails the build.
+kconfig = [
+  "CONFIG_ARCH_QCOM", "CONFIG_ARM_QCOM_CPUFREQ_HW", "CONFIG_ATH11K_PCI",
+  "CONFIG_BATTERY_QCOM_BATTMGR", "CONFIG_BLK_DEV_NVME", "CONFIG_BT_HCIUART_QCA",
+  "CONFIG_DRM_MSM", "CONFIG_DRM_PANEL_EDP", "CONFIG_I2C_HID_OF",
+  "CONFIG_I2C_QCOM_GENI", "CONFIG_PCIE_QCOM", "CONFIG_PHY_QCOM_QMP_COMBO",
+  "CONFIG_PHY_QCOM_QMP_PCIE", "CONFIG_PINCTRL_SC8280XP", "CONFIG_QCOM_PMIC_GLINK",
+  "CONFIG_QCOM_Q6V5_PAS", "CONFIG_QRTR", "CONFIG_RPMSG_QCOM_GLINK_SMEM",
+  "CONFIG_SND_SOC_SC8280XP", "CONFIG_TYPEC", "CONFIG_UCSI_PMIC_GLINK",
+  "CONFIG_USB_DWC3",
+]
+# Elan touchscreen (touchscreen models only), camera sensor supplies, live ISO
+# root (this profile builds no ISO). Arch Linux ARM's linux-aarch64 7.2.11 has
+# none of these three; reported, never silently dropped.
+kconfig_optional = ["CONFIG_I2C_HID_OF_ELAN", "CONFIG_REGULATOR_QCOM_PM8008", "CONFIG_SQUASHFS_ZSTD"]
+# Each must be a loadable module or listed in the kernel's modules.builtin
+# (Fedora builds some of these into vmlinuz); one that is neither fails the build.
+# i2c_hid_of_elan is not here: CONFIG_I2C_HID_OF_ELAN is optional above.
+# pcie_qcom is not here either: CONFIG_PCIE_QCOM is a bool, so the driver is
+# always built in and never appears in modules.builtin, which lists tristate
+# objects only. Every gnome-x13s build failed "MISSING pcie_qcom" with
+# CONFIG_PCIE_QCOM=y (run 42266581085); kconfig above covers it.
+modules = [
+  "ath11k_pci", "dispcc_sc8280xp", "dwc3_qcom", "gpucc_sc8280xp", "i2c_hid_of",
+  "i2c_qcom_geni", "msm", "nvme", "panel_edp",
+  "phy_qcom_qmp_combo", "phy_qcom_qmp_pcie", "phy_qcom_qmp_usb", "pmic_glink",
+  "pmic_glink_altmode", "qcom_battmgr", "qcom_q6v5_pas", "qrtr", "snd_soc_sc8280xp",
+]
+firmware = [
+  "/usr/lib/firmware/qca/hpbtfw21.tlv",
+  "/usr/lib/firmware/qca/hpnv21.b8c",
+  "/usr/lib/firmware/qca/hpnv21g.b8c",
+  "/usr/lib/firmware/qcom/a660_gmu.bin",
+  "/usr/lib/firmware/qcom/a660_sqe.fw",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcvss8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/adspr.jsn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/adspua.jsn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/audioreach-tplg.bin",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/battmgr.jsn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/cdspr.jsn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcadsp8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qccdsp8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcdxkmsuc8280.mbn",
+  "/usr/lib/firmware/qcom/sc8280xp/LENOVO/21BX/qcslpi8280.mbn",
+  "/usr/lib/firmware/ath11k/WCN6855/hw2.1/amss.bin",
+  "/usr/lib/firmware/ath11k/WCN6855/hw2.1/board-2.bin",
+  "/usr/lib/firmware/ath11k/WCN6855/hw2.1/m3.bin",
+  "/usr/lib/firmware/ath11k/WCN6855/hw2.1/regdb.bin",
 ]
 
 # scripts/config.py generate-builder-flavors -> docs/iso-builder.flavors.json.
@@ -4619,6 +6692,10 @@ edition = "nvidia-hwe"
 [flavor_metadata.gnome-t2]
 desktop = "gnome"
 edition = "t2"
+
+[flavor_metadata.gnome-x13s]
+desktop = "gnome"
+edition = "x13s"
 
 [flavor_metadata.gnome-zfs]
 desktop = "gnome"
@@ -4693,31 +6770,30 @@ preview_only = false
 
 # Browser name/links/assets only. HTTPS URLs or safe root-relative logo/favicon;
 # no credentials. Missing optional assets must not inherit the stock brand.
+# name, homepage_url, documentation_url and support_url default to [project]
+# name, website, <docs_url>/intro and [defaults.branding] support; set one here
+# only to differ.
 [iso_builder.brand]
-name = "TunaOS"
-logo_url = "/logo.png"
+logo_url = "/wordmark.svg"
 favicon_url = "/favicon-32.png"
-homepage_url = "https://tunaos.org"
-documentation_url = "https://tunaos.org/docs/iso-builder"
-support_url = "https://github.com/tuna-os"
 
-# Plain display text; accent_color is #RRGGBB, not arbitrary CSS.
+# Plain display text; accent_color is #RRGGBB, not arbitrary CSS. headline
+# defaults to "Make <[project] name> your own".
 [iso_builder.presentation]
-headline = "Make TunaOS your own"
 intro = "Choose your desktop, apps and image settings."
 accent_color = "#5b9cf6"
 
 # ISO filename/volume presentation, not registry image names. Uppercase volume
 # label <=32 chars; lowercase filename prefix <=64 chars (validated grammar).
+# Both default to [project] id: volume_label in uppercase, "-" as "_".
 [iso_builder.output]
-volume_label = "TUNAOS"
-filename_prefix = "tunaos"
 
 # kind="leaf" plus exact variant:flavor:platform ID, or kind="none". A default
 # must be build-enabled in TOML AND admitted by the runtime catalog to select it.
+# The default is the Fedora (bonito) build of the first desktop (GNOME).
 [iso_builder.default_selection]
 kind = "leaf"
-leaf_id = "yellowfin:gnome:linux/amd64/v2"
+leaf_id = "bonito:gnome:linux/amd64"
 
 # Ordered desktop IDs (optional default Flatpaks), not a new build matrix.
 [[iso_builder.desktops]]
@@ -4737,8 +6813,11 @@ id = "xfce"
 
 # default_path references a path ID; paths order questions, facets label allowed
 # values, recommendations suggest exact leaves. None bypass catalog/hardware gates.
+# No recommendations: every system is shown equally and the user picks a desktop
+# first (tuna-os/media-writer#10).
 [iso_builder.selection]
 default_path = "desktop-first"
+recommendations = []
 
 [[iso_builder.selection.paths]]
 id = "desktop-first"
@@ -4779,45 +6858,56 @@ id = "xfce"
 label = "XFCE"
 description = "A lightweight, traditional desktop."
 
+# Base labels name the distribution first; the TunaOS code name is small print
+# in the description (tuna-os/media-writer#9). Fedora is the default base.
 [[iso_builder.selection.facets]]
 id = "base"
 label = "Base"
 
 [[iso_builder.selection.facets.values]]
-id = "yellowfin"
-label = "AlmaLinux Kitten 10 (flagship)"
-
-[[iso_builder.selection.facets.values]]
 id = "bonito"
 label = "Fedora 44"
+description = "Code name: Bonito"
+
+[[iso_builder.selection.facets.values]]
+id = "yellowfin"
+label = "AlmaLinux Kitten 10"
+description = "Code name: Yellowfin"
 
 [[iso_builder.selection.facets.values]]
 id = "sailfin"
 label = "openSUSE Tumbleweed"
+description = "Code name: Sailfin"
 
 [[iso_builder.selection.facets.values]]
 id = "flounder"
-label = "Debian 13 Trixie"
+label = "Debian 13 (Trixie)"
+description = "Code name: Flounder"
 
 [[iso_builder.selection.facets.values]]
 id = "grouper"
 label = "Ubuntu 26.04"
+description = "Code name: Grouper"
 
 [[iso_builder.selection.facets.values]]
 id = "marlin"
 label = "Arch Linux"
+description = "Code name: Marlin"
 
 [[iso_builder.selection.facets.values]]
 id = "skipjack"
 label = "CentOS Stream 10"
+description = "Code name: Skipjack"
 
 [[iso_builder.selection.facets.values]]
 id = "albacore"
 label = "AlmaLinux 10"
+description = "Code name: Albacore"
 
 [[iso_builder.selection.facets.values]]
 id = "guppy"
 label = "Gentoo (source-based)"
+description = "Code name: Guppy"
 
 [[iso_builder.selection.facets]]
 id = "edition"
@@ -4891,11 +6981,6 @@ label = "x86-64 v3"
 [[iso_builder.selection.facets.values]]
 id = "linux/arm64"
 label = "ARM64"
-
-[[iso_builder.selection.recommendations]]
-leaf_id = "yellowfin:gnome:linux/amd64/v2"
-label = "Recommended starting point"
-reason = "The flagship base with the GNOME desktop. Check your target computer architecture before continuing."
 
 # Browser-selectable app lists: unique id/label, declared desktop IDs, HTTPS URL
 # and explicit format (brewfile or preinstall). Not native packages or a new
@@ -4972,42 +7057,241 @@ desktop = "none"
 # Image preinstall declarations, not proof of installed apps or remote identity.
 # config.py generate-flatpak-policy -> build_scripts/desktop/flatpak-preinstall.tsv
 # -> build_scripts/desktop/flatpak-preinstall.sh -> /usr/share/flatpak/preinstall.d.
-# schema_version=1; each app requires id and branch="stable" (only supported branch).
+# schema_version=1; each app requires id and branch, and may name a remote:
+# "flathub" (the default; branch "stable"), "flatpark" (FlatPark, the
+# [flatpak_remotes.flatpark] table below; branch "stable") or "tuna-os" (a
+# project's own remote at remote_url; branch "master" or "stable"). `flatpak
+# preinstall` installs a ref from whichever configured remote holds it, so the
+# remote names where the ref is published; the installer medium bakes from it.
 # common applies first, then desktop_additions for the logical desktop; duplicate
 # IDs across those scopes are rejected. No per-variant remove/override semantics.
 # Installation still depends on the image's Flatpak tooling and remote setup;
 # this table neither supplies remote credentials nor configures remote trust.
+# scripts/check-flatpak-remote-apps.py reads the live remote and lists every
+# declared flatpark or tuna-os ref that is not published for x86_64 and aarch64.
+# `flatpak preinstall` skips a ref that no configured remote carries, so an app
+# missing for one architecture is left out of that architecture's first boot.
 [flatpak_preinstall]
 schema_version = 1
 # .flatpakrepo of the project's own Flatpak remote, registered as `tuna-os` in
-# images that ship Tuna Desktop and in live ISOs. Empty registers no remote.
-remote_url = "https://tunaos.org/flatpak/tuna-os.flatpakrepo"
+# images and live ISOs. Empty registers no remote. TunaOS runs none: its apps
+# are published to FlatPark.
+remote_url = ""
+# The GTK Office Suite (tuna-os/gtk-office-suite): Letters, Tables and Decks,
+# on every desktop, from FlatPark.
 common = [
   { id = "io.github.kolunmi.Bazaar", branch = "stable" },
   { id = "org.mozilla.firefox", branch = "stable" },
+  { id = "org.tunaos.letters", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.tables", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.decks", branch = "stable", remote = "flatpark" },
 ]
 
+# Compass is Wayland-only ("X11 is not a target", tuna-os/compass README) and
+# its sandbox has no X11 socket, so it is declared for the Wayland desktops and
+# not for xfce and pantheon, whose images start X11 sessions by default.
 [flatpak_preinstall.desktop_additions]
-gnome = [{ id = "com.mattjakeman.ExtensionManager", branch = "stable" }]
+gnome = [
+  { id = "com.mattjakeman.ExtensionManager", branch = "stable" },
+  { id = "org.tunaos.compass", branch = "stable", remote = "flatpark" },
+]
+kde = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+cosmic = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+niri = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+tuna = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+
+# Third-party Flatpak remotes registered beside flathub (tunaOS#4115).
+# build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
+# fails the build unless the key it embeds has this primary fingerprint, measured
+# 2026-11-06 from https://dl.flatpark.org/flatpark.flatpakrepo (RSA4096, created
+# 2026-06-19, "FlatPark Repository Signing Key <sign@flatpark.org>"). A key
+# rotation upstream stops the build until a maintainer reviews and updates it.
+# Remove the table to ship no FlatPark remote.
+[flatpak_remotes.flatpark]
+url = "https://dl.flatpark.org/flatpark.flatpakrepo"
+gpg_fingerprint = "A2A6AE245C8B2FC3A5CCCC5487283E7A6DFC22BC"
+
+# Installer medium (tunaOS#4905, #4907, #4913). Every variant:flavor of the
+# matrix resolves to one medium row by rule in scripts/lib/installer_medium.py:
+# the frontend from the flavor's desktop, and filesystem, bootloader and
+# backend from the installer recipe probe on the published image
+# (installer-medium/evidence/images.json). EL10 bases stay on xfs; other
+# bases use btrfs (ext4 only for a composefs image whose kernel lacks the
+# btrfs fs-verity fix). installer-medium/docs/cells.md is the generated table.
+# fisherman_ref is the tuna-os/fisherman dev head the medium builds `fishermand`
+# from (a static Go binary; docs/FISHERMAND.md there). Resolved 2026-11-26 with
+# `gh api repos/tuna-os/fisherman/commits/dev`. It has the real executor
+# (fisherman#520), the btrfs fix (#527; run 45624212413), the saved recovery
+# key of a native frontend (#532; "io.systemd.System", run 45671929202), the
+# disk vendor of a virtio disk (#537), ConfigureTarget accessibility (#539),
+# the firmware boot entry named after the image (#541), the live locale,
+# keymap and time zone carried by SysInstall Run (#540; run 45690452449) and
+# no install with an empty LUKS passphrase (#543), whose finalize check tests
+# the keyslots only, not the LUKS2 tokens (#544; run 45820164130 failed every
+# install on #543 alone).
+# fisherman moved into tuna-os/installer with its history (installer#495;
+# tuna-os/fisherman is archived), so the pin is an installer commit
+# (fisherman/ there). 6a208cf1 = the tuna-os/fisherman commit 4968eaae
+# subtree-merged, plus six fishermand fixes: systemd-repart gets the disk's
+# sector size, so a copied XFS keeps working on the LUKS volume (#5119, EL10
+# albacore:kde and albacore:gnome stage 3), and systemd-firstboot --copy-*
+# replaces the image's own locale.conf (Ubuntu's systemd 255 fails with "File
+# exists", run 46057651259, gurnard:pantheon), ListSlots from the luksDump JSON (cryptsetup 2.8.7,
+# brussels:xfce; was the build-time patch of #5134) and the user account
+# written in process (useradd --root fails on EL10 shadow-utils 4.15), and root=UUID= added to an
+# installed boot entry that has none (Ubuntu composefs, gurnard:pantheon), and the progress bar following the image copy (installer#515; progress read from repart's sd_notify, #518) and the live session's desktop carried to the new account's AccountsService record (brussels:xfce). 6a208cf1 adds the
+# stderr of a failed systemd-repart to fishermand's journal, with repart at
+# debug level: the failed event keeps only the last line, which said nothing
+# on Snapper (installer#547, #5593). It is a commit of the branch
+# fix/repart-stderr-journal (installer#547), stacked on
+# fix/xfs-uuid-luks-sector (installer#517, stacked on installer#495); keep
+# those branches until the work is merged, then move the pin to the merge.
+# Move it with a reviewed bump, never to a branch name.
+# systemd_ref is a pinned systemd main commit: the Varlink sysinstall API
+# needs post-262, and encrypted-root support reached main in systemd#44337
+# (merged 2026-10-30). The install toggles patch (systemd#44968, still open)
+# applies on top at sysext build time. chunk_bytes caps one OCI chunk of the
+# published installer image (contract v1: at most 256 MiB of raw data).
+# headless lists the desktops with no graphical session: a `base` flavor gets
+# no medium, because a medium with no installer on screen installs nothing.
+[installer_medium]
+schema_version = 2
+systemd_repo = "https://github.com/systemd/systemd.git"
+systemd_ref = "5371d8fe424c2183db505f570c9465691b9da489"
+fisherman_repo = "https://github.com/tuna-os/installer.git"
+fisherman_ref = "6a208cf10d5f3e220603d3ae35d86cf200a86ec5"
+chunk_bytes = 134217728
+headless = ["base"]
+
+# Desktop -> directory in installer-medium/frontends. The desktop is the
+# flavor up to its first dash, so kde-nvidia and kde-hwe use the kde frontend.
+# gnome, tuna (Tuna Desktop runs gnome-shell behind GDM) and pantheon show
+# gnome-setup; tuna and pantheon have their own directory for the session
+# setup around it. A flavor whose desktop is in neither table fails validation.
+[installer_medium.frontends]
+gnome = "gnome"
+tuna = "tuna"
+pantheon = "pantheon"
+kde = "kde"
+cosmic = "cosmic"
+niri = "niri"
+xfce = "xfce"
+
+# Explicit rows. `promoted = true` puts a supported cell in the nightly
+# (.github/workflows/image-installer.yml); every other supported cell runs by
+# name on dispatch. Layout comes from the evidence, so these rows state none.
+[[installer_medium.cells]]
+cell = "albacore:gnome"
+promoted = true
+
+# tromso:kde and brussels:xfce are BuildStream sibling images, so the matrix
+# has no flavor for them and their layout is declared here. Both are composefs
+# images with a kernel older than the btrfs fs-verity fix (6.19.11 and 7.0.11
+# in the images read on 2026-11-25), so the fs-verity rule gives ext4, not
+# btrfs. Move a row to btrfs when its image ships a kernel at 7.4-rc2 or later.
+# live_payload = "image" marks a sibling whose image carries the live payload
+# itself (Icefish, built in with Nix): no Containerfile.live layer, no probe,
+# so the whole layout is declared (tunaOS#5291; installer-medium/README.md).
+[[installer_medium.cells]]
+cell = "tromso:kde"
+promoted = true
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+reason = "BuildStream sibling image built in tuna-os/tromso; composefs with kernel 6.19.11, older than the btrfs fs-verity fix"
+secure_boot = "tunaos-key"
+secure_boot_reason = "BuildStream image: its element copies an unsigned systemd-boot, so tunaOS CI signs (tunaOS#4955)"
+
+# Not promoted: tuna-os/brussels runs this cell from its own workflow.
+[[installer_medium.cells]]
+cell = "brussels:xfce"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+reason = "BuildStream sibling image built in tuna-os/brussels; composefs with kernel 7.0.11, older than the btrfs fs-verity fix"
+secure_boot = "tunaos-key"
+secure_boot_reason = "BuildStream image: gnome-build-meta signs systemd-boot with a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Not promoted: tuna-os/ohio runs this cell from its own workflow. Its user
+# media is this installer image on ghcr.io, not an R2 upload.
+[[installer_medium.cells]]
+cell = "ohio:tuna"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+reason = "BuildStream sibling image built in tuna-os/ohio; composefs with kernel 7.3.7, older than the btrfs fs-verity fix"
+secure_boot = "tunaos-key"
+secure_boot_reason = "BuildStream image built without secure_boot_signing: gnome-build-meta's systemd-boot carries a public test key, so tunaOS CI signs (tunaOS#4955)"
+
+# Snapper: the Ubuntu Core Desktop snaps as a bootc image, built in this
+# repository (snapper/). The image carries the live payload itself
+# (fishermand, gnome-setup built on Ubuntu 26.04, the tunaos.live units, the
+# medium's initramfs pieces), because its root is a Core base with no package
+# manager for a Containerfile.live layer (#5317).
+[[installer_medium.cells]]
+cell = "snapper:gnome"
+filesystem = "ext4"
+bootloader = "systemd-boot"
+backend = "composefs"
+live_payload = "image"
+# The live boot seeds the snaps into the RAM overlay before GDM starts: the
+# Snapper gate's live session started about 560 s after boot (run
+# 47469152671), past the 300 s default (run 47474547294).
+live_ready_timeout = 1200
+reason = "Ubuntu Core Desktop snaps as a bootc image built in snapper/: snapper/ci.sh installs it with --composefs-backend --filesystem ext4 --bootloader systemd, the layout its boot and lifecycle tests prove"
+secure_boot = "tunaos-key"
+secure_boot_reason = "Snapper copies an unsigned systemd-boot from Ubuntu 26.04 into the image, so tunaOS CI signs (tunaOS#4955)"
+
+[[installer_medium.cells]]
+cell = "bonito:gnome"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "bonito:kde"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "bonito:cosmic"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "bonito:niri"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "bonito:xfce"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "bonito:tuna"
+promoted = true
+
+[[installer_medium.cells]]
+cell = "albacore:kde"
+promoted = true
 
 # Marlin GDM override from aa9810e9 (tunaOS#3438). The generated -arch
-# adapter takes precedence over tuna.yaml on pacman bases. Other tuna
-# profiles retain greetd. Package order and beta pin are unchanged.
+# adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
+# uses the distribution's GNOME Initial Setup through GDM's no-account flow.
+# The adapter replaces the shared profile, so it repeats the shared
+# after_install list, tuna-geoclue-agent-policy first.
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
-after_install = ["tuna-flatpak-remote", "tuna-gdm-theme", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-gdm-theme", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
 
 [desktops.tuna-arch.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.1-1",
+  "tunaos/tuna-desktop=1.0.0beta.3-1",
   "gdm",
+  "gnome-initial-setup",
   "xorg-xwayland",
   "ibus",
   "orca",
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
   "xdg-desktop-portal-gnome",
@@ -5031,6 +7315,9 @@ required = [
   "noto-fonts-emoji",
   "ttf-dejavu",
   "ttf-liberation",
+  # The language page lists Chinese and Japanese names: without a CJK font they
+  # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
+  "noto-fonts-cjk",
 ]
 
 # Optional read-only search sources for reviewed complete targets; these do not
@@ -5044,11 +7331,11 @@ os_id = "debian"
 release = "trixie"
 platforms = ["linux/amd64"]
 flavors = ["base", "kde", "xfce"]
-observed_base_image = "docker.io/library/debian:trixie@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1"
+observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6"
 source_observation = "config/package-observations/flounder-amd64.json"
-source_observation_sha256 = "c850c91a0240d1bf4f4ef6e2aaaf2e8c5a370f00c1c80b96dfb7270538cfec61"
+source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "69be94e7f3c967014b5cd4dd1ac4c1bde8254b09dcf6411c6c36b5ed3274a67f"
+target_observation_sha256 = "e4ec47b406644882b43dc21d21c5f8e25f6f9a95acc510aa917348f5bdf84b6c"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
@@ -5112,3 +7399,30 @@ keyring_sha256 = "3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb
 primary_fingerprints = ["2596A99EAAB33821893C0A79458CA832957F5868"]
 clock_skew_seconds = 10
 freshness = { mode = "signed-date", max_age_seconds = 604800 }
+
+# Apple T2 Intel Macs (bonito:gnome-t2). Data for
+# build_scripts/overlay/hardware-profile.sh; the generated copy lives in
+# build_scripts/lib/hardware-profiles.json. Broadcom firmware is deliberately
+# absent: Apple forbids redistribution, Bootsahi Legacy installs a locally
+# extracted payload.
+[hardware.t2]
+architectures = ["x86_64"]
+package_managers = ["dnf"]
+# The t2linux COPR kernel carries the bridge/keyboard/trackpad/audio stack.
+# hardware-profile.sh installs the newest kernel EVR that repo offers and
+# fails unless the installed kernel came from it, so a Fedora kernel can
+# never silently win.
+kernel = { dnf = "kernel", repo = "copr:sharpenedblade/t2linux" }
+
+[hardware.t2.repos]
+dnf = ["copr:sharpenedblade/t2linux"]
+
+[hardware.t2.packages]
+dnf = ["t2linux-release", "iwd"]
+
+# T2 Macs use in-kernel brcmfmac; the proprietary wl driver must not ship.
+[hardware.t2.conflicts]
+dnf = ["broadcom-wl"]
+
+[hardware.t2.require]
+modules = ["brcmfmac"]

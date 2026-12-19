@@ -43,6 +43,7 @@ repeatedly, so the page states it first.
 | **LUKS E2E** | ISO boots, installs to an encrypted disk, the installed system boots and unlocks | That a desktop session starts, or that the installer GUI works — it drives fisherman over SSH |
 | **Installer smoke** | The compositor starts, autologin works, the installer frontend is running | That the install completes |
 | **Live overlay** | The live payload (installer flatpak, autologin, polkit) builds for that variant | That it works at runtime |
+| **Branding** (Gate `branding:` step) | The booted image passes its runtime brand checks: os-release, hostname, boot entries, EFI label, initramfs splash, flatpak remotes, fastfetch, `/etc/issue` and the applied desktop look | That the pixels on screen look right. This page reports it, but it is not a green criterion |
 
 A variant can pass LUKS E2E and still ship an ISO nobody can use, because LUKS
 E2E never looks at the screen. `yellowfin:cosmic` was exactly that: LUKS green
@@ -58,7 +59,9 @@ no boot.
 
 ---
 
-The configured image matrix now has 147 cells. Eleven of them are Tuna Desktop (formerly Roost) cells for amd64: Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Grouper, Flounder, Flounder Sid and Sailfin. The `guppy:gnome` cell is back (2026-10-07, #2450). This status snapshot is from before these additions and does not mark them green; each needs its own image, desktop and boot evidence.
+The configured image matrix now has 161 cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450).
+
+The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` stays off. Stingray adds five dispatch-only cells for Ubuntu interim releases: `base`, `gnome`, `kde`, `xfce` and `tuna`. This status snapshot is from before these additions and does not mark them green; each needs its own image, desktop and boot evidence.
 
 <!-- BEGIN GENERATED — scripts/gen-matrix-status.py -->
 
@@ -66,33 +69,37 @@ The configured image matrix now has 147 cells. Eleven of them are Tuna Desktop (
 
 ## Composite green — the bar
 
-`.github/green-criteria.yml` sets the bar. A cell is green only when every criterion that blocks it, and applies to it, has a current affirmative result. A criterion that nobody ran, nobody asserted, or that CI skipped renders ⬜, and it does not count as satisfied. These criteria block today: `builds`, `desktop`, `boots`, `parity`, `no_silent_omissions`. These are advisory — the sections below measure them, and they do not block yet: `install`, `lifecycle`, `rebuildable`, `arch_honesty`. Unimplemented: `iso`. To graduate a criterion, edit `enforcement:` in that file. This table and the README count then tighten with no code change.
+`.github/green-criteria.yml` sets the bar. A cell is green only when every criterion that blocks it, and applies to it, has a current affirmative result. A criterion that nobody ran, nobody asserted, or that CI skipped renders ⬜, and it does not count as satisfied. These criteria block today: `builds`, `desktop`, `boots`, `parity`, `no_silent_omissions`, `rebuildable`, `arch_honesty`. These are advisory — the sections below measure them, and they do not block yet: `install`, `lifecycle`. Unimplemented: `iso`. To graduate a criterion, edit `enforcement:` in that file. This table and the README count then tighten with no code change.
 
-**120 of 147** published cells are composite-green.
+**139 of 162** published cells are composite-green.
 
 | Variant | gnome | kde | cosmic | niri | xfce |
 |---|:--:|:--:|:--:|:--:|:--:|
-| **albacore** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40843743012#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40843743012#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40843743012#artifacts) |
-| **bonito** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40733174890#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40733174890#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40733174890#artifacts) |
-| **bonito-rawhide** | ❌ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40762424968#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40762424968#artifacts) |
-| **flounder** | — | ❌ | — | — | ❌ |
+| **albacore** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50257209058#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50257209058#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50257209058#artifacts) |
+| **bonito** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50268348944#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50268348944#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50268348944#artifacts) |
+| **bonito-rawhide** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50107479672#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48927004262#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48927004262#artifacts) |
+| **flounder** | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50272315516#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50272315516#artifacts) |
 | **flounder-sid** | ⬜ | ⬜ | — | — | ⬜ |
-| **grouper** | ❌ | ❌ | ❌ | — | ❌ |
-| **guppy** | ❌ | ❌ | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40692849259#artifacts) |
-| **hummingbird** | ⬜ | — | ❌ | — | — |
-| **marlin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40749492143#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40749492143#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40749492143#artifacts) |
-| **sailfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40786427790#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40786427790#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40786427790#artifacts) |
-| **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40722748921#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40722748921#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40722748921#artifacts) |
-| **wahoo** | ❌ | ❌ | ❌ | — | — |
-| **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40825818411#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40825818411#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40709112081#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/40825818411#artifacts) |
+| **grouper** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50104209631#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50104209631#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50104209631#artifacts) |
+| **guppy** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) |
+| **hummingbird** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48970958360#artifacts) | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | — | — |
+| **marlin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50260686456#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50260686456#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50260686456#artifacts) |
+| **sailfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50096497915#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50096497915#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50096497915#artifacts) |
+| **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50111187637#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50111187637#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50111187637#artifacts) |
+| **stingray** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891924381#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891929173#artifacts) | ⬜ | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891933414#artifacts) |
+| **wahoo** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48992715978#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | — | — |
+| **wolffish** | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
+| **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50094136772#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50317000272#artifacts) | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50094136772#artifacts) |
 
 Cells outside the desktop columns (base, hwe, nvidia and friends) are in the count above but not the table; only `builds` applies to them today.
 
 Per-cell provenance — which run asserted which criterion, when — is machine-readable in [matrix-provenance.json](matrix-provenance.json), regenerated with this document.
 
+Digest binding withdrew these results from the composite: `albacore:cosmic` install (digest-mismatch), `albacore:cosmic` iso (digest-unknown), `albacore:cosmic` lifecycle (digest-unknown), `albacore:cosmic-hwe` install (digest-mismatch), `albacore:cosmic-nvidia` install (digest-unknown), `albacore:cosmic-nvidia` iso (digest-unknown), `albacore:gnome-nvidia` install (digest-unknown), `albacore:gnome-nvidia` iso (digest-unknown), `albacore:kde-nvidia` install (digest-unknown), `albacore:kde-nvidia` iso (digest-unknown), `albacore:niri-nvidia` install (digest-unknown), `albacore:niri-nvidia` iso (digest-unknown), `albacore:xfce-nvidia` install (digest-unknown), `albacore:xfce-nvidia` iso (digest-unknown), `bonito-rawhide:cosmic` install (digest-unknown), `bonito-rawhide:cosmic` iso (digest-unknown), `bonito-rawhide:cosmic` lifecycle (digest-unknown), `bonito-rawhide:cosmic-nvidia` install (digest-unknown), `bonito-rawhide:cosmic-nvidia` iso (digest-unknown), `bonito-rawhide:gnome` install (digest-unknown), `bonito-rawhide:gnome` iso (digest-unknown), `bonito-rawhide:gnome` lifecycle (digest-unknown), `bonito-rawhide:gnome-hwe` install (digest-unknown), `bonito-rawhide:gnome-nvidia` install (digest-unknown), `bonito-rawhide:gnome-nvidia` iso (digest-unknown), `bonito-rawhide:kde` install (digest-unknown), `bonito-rawhide:kde` iso (digest-unknown), `bonito-rawhide:kde` lifecycle (digest-unknown), `bonito-rawhide:kde-nvidia` install (digest-unknown), `bonito-rawhide:kde-nvidia` iso (digest-unknown), `bonito-rawhide:niri` install (digest-unknown), `bonito-rawhide:niri` iso (digest-unknown), `bonito-rawhide:niri` lifecycle (digest-unknown), `bonito-rawhide:niri-nvidia` install (digest-unknown), `bonito-rawhide:niri-nvidia` iso (digest-unknown), `bonito-rawhide:xfce` install (digest-mismatch), `bonito-rawhide:xfce` iso (digest-unknown), `bonito-rawhide:xfce` lifecycle (digest-unknown), `bonito-rawhide:xfce-nvidia` install (digest-unknown), `bonito-rawhide:xfce-nvidia` iso (digest-unknown), `bonito:cosmic` install (digest-unknown), `bonito:cosmic` iso (digest-unknown), `bonito:cosmic` lifecycle (digest-unknown), `bonito:cosmic-nvidia` install (digest-unknown), `bonito:cosmic-nvidia` iso (digest-unknown), `bonito:gnome` install (digest-unknown), `bonito:gnome` iso (digest-unknown), `bonito:gnome` lifecycle (digest-unknown), `bonito:gnome-hwe` install (digest-unknown), `bonito:gnome-nvidia` install (digest-unknown), `bonito:gnome-nvidia` iso (digest-unknown), `bonito:gnome-t2` install (digest-unknown), `bonito:kde` install (digest-mismatch), `bonito:kde` iso (digest-unknown), `bonito:kde` lifecycle (digest-unknown), `bonito:kde-nvidia` install (digest-mismatch), `bonito:kde-nvidia` iso (digest-unknown), `bonito:niri` install (digest-unknown), `bonito:niri` iso (digest-unknown), `bonito:niri` lifecycle (digest-unknown), `bonito:niri-nvidia` install (digest-unknown), `bonito:niri-nvidia` iso (digest-unknown), `bonito:xfce` install (digest-mismatch), `bonito:xfce` iso (digest-unknown), `bonito:xfce` lifecycle (digest-unknown), `bonito:xfce-nvidia` install (digest-mismatch), `bonito:xfce-nvidia` iso (digest-unknown), `flounder-sid:gnome` install (digest-unknown), `flounder-sid:gnome` lifecycle (digest-unknown), `flounder-sid:gnome-nvidia` install (digest-unknown), `flounder-sid:kde` install (digest-unknown), `flounder-sid:kde` lifecycle (digest-unknown), `flounder-sid:kde-nvidia` install (digest-unknown), `flounder-sid:xfce` install (digest-unknown), `flounder-sid:xfce` lifecycle (digest-unknown), `flounder-sid:xfce-nvidia` install (digest-unknown), `flounder:kde` install (digest-unknown), `flounder:kde` lifecycle (digest-unknown), `flounder:kde-nvidia` install (digest-unknown), `flounder:kde-nvidia` iso (digest-unknown), `flounder:xfce` install (digest-unknown), `flounder:xfce` lifecycle (digest-unknown), `flounder:xfce-nvidia` install (digest-unknown), `grouper:cosmic` install (digest-unknown), `grouper:cosmic` lifecycle (digest-unknown), `grouper:gnome` install (digest-unknown), `grouper:gnome` iso (digest-unknown), `grouper:gnome` lifecycle (digest-unknown), `grouper:gnome-zfs` install (digest-unknown), `grouper:kde` install (digest-unknown), `grouper:kde` lifecycle (digest-unknown), `grouper:xfce` install (digest-unknown), `grouper:xfce` lifecycle (digest-unknown), `guppy:gnome` install (digest-unknown), `guppy:kde` install (digest-mismatch), `guppy:xfce` install (digest-mismatch), `hummingbird:cosmic` install (digest-unknown), `hummingbird:cosmic` lifecycle (digest-unknown), `hummingbird:gnome` install (digest-unknown), `hummingbird:gnome` lifecycle (digest-unknown), `marlin:cosmic` install (digest-mismatch), `marlin:cosmic` lifecycle (digest-unknown), `marlin:cosmic-cachyos` install (digest-unknown), `marlin:cosmic-nvidia` install (digest-unknown), `marlin:gnome` install (digest-unknown), `marlin:gnome` iso (digest-unknown), `marlin:gnome` lifecycle (digest-unknown), `marlin:gnome-cachyos` install (digest-unknown), `marlin:gnome-nvidia` install (digest-unknown), `marlin:kde` install (digest-mismatch), `marlin:kde` lifecycle (digest-unknown), `marlin:kde-cachyos` install (digest-unknown), `marlin:kde-nvidia` install (digest-unknown), `marlin:kde-nvidia` iso (digest-unknown), `marlin:niri` install (digest-mismatch), `marlin:niri` lifecycle (digest-unknown), `marlin:niri-cachyos` install (digest-unknown), `marlin:niri-nvidia` install (digest-unknown), `marlin:xfce` install (digest-mismatch), `marlin:xfce` lifecycle (digest-unknown), `marlin:xfce-cachyos` install (digest-unknown), `marlin:xfce-nvidia` install (digest-unknown), `sailfin:cosmic` install (digest-unknown), `sailfin:cosmic` lifecycle (digest-unknown), `sailfin:gnome` install (digest-unknown), `sailfin:gnome` lifecycle (digest-unknown), `sailfin:kde` install (digest-unknown), `sailfin:kde` lifecycle (digest-unknown), `sailfin:niri` install (digest-unknown), `sailfin:niri` lifecycle (digest-unknown), `sailfin:xfce` install (digest-unknown), `sailfin:xfce` lifecycle (digest-unknown), `skipjack:cosmic` install (digest-mismatch), `skipjack:cosmic` iso (digest-unknown), `skipjack:cosmic` lifecycle (digest-unknown), `skipjack:cosmic-hwe` install (digest-mismatch), `skipjack:cosmic-nvidia` install (digest-unknown), `skipjack:cosmic-nvidia` iso (digest-unknown), `skipjack:gnome-nvidia` install (digest-unknown), `skipjack:gnome-nvidia` iso (digest-unknown), `skipjack:kde` install (digest-mismatch), `skipjack:kde` iso (digest-unknown), `skipjack:kde` lifecycle (digest-unknown), `skipjack:kde-hwe` install (digest-mismatch), `skipjack:kde-nvidia` install (digest-unknown), `skipjack:kde-nvidia` iso (digest-unknown), `skipjack:niri` install (digest-mismatch), `skipjack:niri` iso (digest-unknown), `skipjack:niri` lifecycle (digest-unknown), `skipjack:xfce` install (digest-mismatch), `skipjack:xfce` iso (digest-unknown), `skipjack:xfce` lifecycle (digest-unknown), `stingray:gnome` install (digest-unknown), `stingray:kde` install (digest-unknown), `stingray:xfce` install (digest-unknown), `wahoo:cosmic` install (digest-unknown), `wahoo:cosmic` lifecycle (digest-unknown), `wahoo:gnome` install (digest-unknown), `wahoo:gnome` lifecycle (digest-unknown), `wahoo:kde` install (digest-unknown), `wahoo:kde` lifecycle (digest-unknown), `wolffish:kde` parity (digest-unknown), `yellowfin:cosmic` install (digest-mismatch), `yellowfin:cosmic` iso (digest-unknown), `yellowfin:cosmic` lifecycle (digest-unknown), `yellowfin:cosmic-hwe` install (digest-mismatch), `yellowfin:cosmic-nvidia` install (digest-unknown), `yellowfin:cosmic-nvidia` iso (digest-unknown), `yellowfin:gnome-nvidia` install (digest-unknown), `yellowfin:gnome-nvidia` iso (digest-unknown), `yellowfin:kde-nvidia` install (digest-unknown), `yellowfin:kde-nvidia` iso (digest-unknown), `yellowfin:xfce-nvidia` install (digest-unknown), `yellowfin:xfce-nvidia` iso (digest-unknown). `digest-mismatch`: the run tested another image than the cell's promoted digest. `digest-unknown`: the run recorded no tested digest.
+
 ## Silent omissions
 
-**52 of 52** cells clean (52 read, 0 never read).
+**60 of 61** cells clean (60 read, 1 never read).
 
 Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package-wishlist.sh` against every published image it pulls. That is the same gate new builds pass at build time. So an image that drops a package in silence, outside `package-miss-allowlist.txt`, reads ❌ here even when it predates the gate. A cell whose image the sweep never read — no image, a pull error, a lost job — is ⬜, not clean.
 
@@ -109,12 +116,14 @@ Green criterion 8 (`no_silent_omissions`): the sweep runs `checks/verify-package
 | **marlin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **sailfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **stingray** | ✅ | ✅ | ⬜ | — | ✅ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
+| **wolffish** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Package parity
 
-**43 of 52** cells at parity (49 measured, 3 never measured).
+**57 of 61** cells at parity (57 measured, 4 never measured).
 
 Green criterion 7 (`parity`), first cadence: `package-parity.yml` runs `scripts/package-parity.sh --audit` daily, and audits every desktop package set against its own base. That shape exposes a build that applies no desktop at all (#858). ❌ covers BROKEN (no more packages than the base) and suspect (fewer than 25 added). A diff against each variant upstream reference comes next, and nothing asserts it yet.
 
@@ -123,49 +132,52 @@ Green criterion 7 (`parity`), first cadence: `package-parity.yml` runs `scripts/
 | **albacore** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito-rawhide** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **flounder** | ❌ | ❌ | — | — | ❌ |
+| **flounder** | — | ✅ | — | — | ✅ |
 | **flounder-sid** | ⬜ | ⬜ | — | — | ⬜ |
-| **grouper** | ❌ | ❌ | ❌ | — | ❌ |
+| **grouper** | ✅ | ✅ | ✅ | — | ✅ |
 | **guppy** | ✅ | ✅ | — | — | ✅ |
 | **hummingbird** | ✅ | ❌ | ✅ | ❌ | — |
 | **marlin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **sailfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **stingray** | ✅ | ✅ | ⬜ | — | ✅ |
 | **wahoo** | ✅ | ✅ | ✅ | — | — |
+| **wolffish** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## LUKS E2E
 
-**29 of 110** cells green (110 tested, 0 never tested).
+**0 of 114** cells green (112 tested, 2 never tested).
 
 The denominator is the amd64 graphical image set that `luks-e2e.yml` schedules: `build_image` is true, `luks_e2e` is not false, and the flavor is not a headless base derivative. It includes image-only variants and overlays such as `gnome-nvidia`, not only flavors that ship an ISO.
 
 | Variant | gnome | kde | cosmic | niri | xfce |
 |---|:--:|:--:|:--:|:--:|:--:|
 | **albacore** | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **bonito** | ❌ | ✅ | ✅ | ❌ | ✅ |
-| **bonito-rawhide** | ❌ | ✅ | ✅ | ❌ | ❌ |
+| **bonito** | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **bonito-rawhide** | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **flounder** | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **flounder-sid** | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **grouper** | ❌ | ✅ | ❌ | ❌ | ❌ |
+| **grouper** | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **guppy** | ❌ | ❌ | — | — | ❌ |
 | **gurnard** | — | — | — | — | — |
 | **hummingbird** | ❌ | — | ❌ | — | — |
-| **marlin** | ❌ | ❌ | ✅ | ✅ | ❌ |
+| **marlin** | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **sailfin** | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **skipjack** | ❌ | ❌ | ✅ | ❌ | ✅ |
+| **skipjack** | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **stingray** | ❌ | ❌ | ⬜ | — | ❌ |
 | **wahoo** | ❌ | ❌ | ❌ | — | — |
-| **yellowfin** | ❌ | ✅ | ✅ | ❌ | ✅ |
+| **yellowfin** | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 Historical results remain for `albacore:base-hwe`, `albacore:base-nvidia`, `bonito-rawhide:base-hwe`, `bonito-rawhide:base-nvidia`, `bonito:base-hwe`, `bonito:base-nvidia`, `skipjack:base-hwe`, `skipjack:base-nvidia`, `yellowfin:base-hwe`, `yellowfin:base-nvidia`. These cells are still declared in `.github/build-config.yml` but excluded by current `luks-e2e.yml` filters; they are outside the scheduled matrix, not current coverage.
 
-Historical results remain for `albacore:gnome-nvidia-hwe`, `flounder-sid:cosmic`, `flounder-sid:niri`, `flounder:cosmic`, `flounder:gnome`, `flounder:gnome-nvidia`, `flounder:niri`, `grouper:niri`, `skipjack:gnome-nvidia-hwe`, `yellowfin:gnome-nvidia-hwe`. `.github/build-config.yml` no longer declares those flavours, so `luks-e2e.yml` cannot schedule them and no run will ever turn them green. They are outside the current scheduled matrix; a last-measured verdict is kept visible, not current coverage.
+Historical results remain for `albacore:gnome-nvidia-hwe`, `flounder-sid:cosmic`, `flounder-sid:niri`, `flounder:cosmic`, `flounder:gnome`, `flounder:gnome-nvidia`, `flounder:niri`, `grouper:niri`, `gurnard:pantheon`, `skipjack:gnome-nvidia-hwe`, `yellowfin:gnome-nvidia-hwe`. `.github/build-config.yml` no longer declares those flavours, so `luks-e2e.yml` cannot schedule them and no run will ever turn them green. They are outside the current scheduled matrix; a last-measured verdict is kept visible, not current coverage.
 
-Newest result 2026-10-01, oldest still-authoritative result 2026-07-27. Results older than the most recent round of fixes are the best available data, not current data.
+Newest result 2026-12-02, oldest still-authoritative result 2026-07-27. Results older than the most recent round of fixes are the best available data, not current data.
 
 ## Desktop Contract Sweep
 
-**45 of 52** cells satisfy `build_scripts/checks/verify-desktop-experience.sh` (52 tested, 0 never tested).
+**60 of 61** cells satisfy `build_scripts/checks/verify-desktop-experience.sh` (60 tested, 1 never tested).
 
 The sweep pulls the **published** image and runs the contract script against it directly (`podman run`, with no boot). It uses the desktop-only `build_image` denominator. This catches a desktop whose packages never landed, and it does not depend on whether hosted CI can boot the image at all.
 
@@ -173,23 +185,27 @@ The sweep pulls the **published** image and runs the contract script against it 
 |---|:--:|:--:|:--:|:--:|:--:|
 | **albacore** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **bonito** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **bonito-rawhide** | ❌ | ✅ | ✅ | ✅ | ✅ |
+| **bonito-rawhide** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **flounder** | — | ✅ | — | — | ✅ |
 | **flounder-sid** | ✅ | ✅ | — | — | ✅ |
 | **grouper** | ✅ | ✅ | ✅ | — | ✅ |
-| **guppy** | ❌ | ❌ | — | — | ✅ |
-| **hummingbird** | ✅ | — | ❌ | — | — |
+| **guppy** | ✅ | ✅ | — | — | ✅ |
+| **hummingbird** | ✅ | — | ✅ | — | — |
 | **marlin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **sailfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **wahoo** | ❌ | ❌ | ❌ | — | — |
+| **stingray** | ✅ | ✅ | ⬜ | — | ✅ |
+| **wahoo** | ✅ | ✅ | ✅ | — | — |
+| **wolffish** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-Newest result 2026-10-28.
+The most recent sweep left 1 cell(s) outside the counts above. A cell lands there when it has no published image, when the registry or the runner fails, or when its job produces no result. That sweep's own `desktop-contract-baseline` artifact names them.
+
+Newest result 2026-12-18.
 
 ## Bootc Lifecycle
 
-**36 of 52** cells green (49 tested, 3 never tested).
+**36 of 61** cells green (49 tested, 12 never tested).
 
 Checks image metadata, `bootc install print-configuration`, and the configured desktop contract. It does not exercise update, rebase, or rollback transitions.
 
@@ -202,21 +218,50 @@ Checks image metadata, `bootc install print-configuration`, and the configured d
 | **flounder-sid** | ❌ | ❌ | — | — | ❌ |
 | **grouper** | ✅ | ✅ | ✅ | — | ✅ |
 | **guppy** | ⬜ | ⬜ | — | — | ⬜ |
-| **gurnard** | — | — | — | — | — |
 | **hummingbird** | ❌ | — | ❌ | — | — |
 | **marlin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **sailfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **skipjack** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **stingray** | ⬜ | ⬜ | ⬜ | — | ⬜ |
 | **wahoo** | ❌ | ❌ | ❌ | — | — |
+| **wolffish** | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 | **yellowfin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Newest result 2026-10-15.
 
+## Branding
+
+**86 of 162** cells pass the runtime brand checks (91 reported, 71 absent or never tested).
+
+The Gate boots each image and reads the brand verdict from its serial console. The image checks os-release, the hostname, boot entries, the EFI label, the initramfs splash, flatpak remotes, fastfetch, `/etc/issue` and the applied desktop look. ⬜ means no verdict arrived: the image predates the checker, or the marker never reached the console. This page reports the axis, but the composite ignores it. It is not a green criterion.
+
+| Variant | gnome | kde | cosmic | niri | xfce |
+|---|:--:|:--:|:--:|:--:|:--:|
+| **albacore** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50257209058#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50257209058#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50257209058#artifacts) |
+| **bonito** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50268348944#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50268348944#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50268348944#artifacts) |
+| **bonito-rawhide** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50107479672#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48927004262#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48927004262#artifacts) |
+| **flounder** | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50272315516#artifacts) | — | — | [❌](https://github.com/tuna-os/tunaOS/actions/runs/50272315516#artifacts) |
+| **flounder-sid** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50112440605#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50112440605#artifacts) | — | — | [❌](https://github.com/tuna-os/tunaOS/actions/runs/50112440605#artifacts) |
+| **grouper** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50104209631#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50104209631#artifacts) | ⬜ | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50104209631#artifacts) |
+| **guppy** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) | — | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49701748025#artifacts) |
+| **hummingbird** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48970958360#artifacts) | — | ⬜ | — | — |
+| **marlin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50260686456#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50260686456#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50260686456#artifacts) |
+| **sailfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50096497915#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50096497915#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50096497915#artifacts) |
+| **skipjack** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50111187637#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50111187637#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50111187637#artifacts) |
+| **stingray** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891924381#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891929173#artifacts) | ⬜ | — | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49891933414#artifacts) |
+| **wahoo** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48992715978#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/47502889777#artifacts) | ⬜ | — | — |
+| **wolffish** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49616744461#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49211835474#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/49616764486#artifacts) |
+| **yellowfin** | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50094136772#artifacts) | [✅](https://github.com/tuna-os/tunaOS/actions/runs/48437716364#artifacts) | ⬜ | ⬜ | [✅](https://github.com/tuna-os/tunaOS/actions/runs/50094136772#artifacts) |
+
+Cells outside the desktop columns are in the count above but not the table.
+
+Branding failures: [`flounder-sid:xfce`](https://github.com/tuna-os/tunaOS/actions/runs/50112440605) (desktop.xfce), [`flounder-sid:xfce-nvidia`](https://github.com/tuna-os/tunaOS/actions/runs/50112440605) (desktop.xfce), [`flounder:xfce`](https://github.com/tuna-os/tunaOS/actions/runs/50272315516) (desktop.xfce), [`flounder:xfce-nvidia`](https://github.com/tuna-os/tunaOS/actions/runs/49013133176) (desktop.xfce), [`hummingbird:tuna`](https://github.com/tuna-os/tunaOS/actions/runs/48970958360) (initramfs.plymouth).
+
 ## Installer smoke
 
-**57 of 62** ISO cells have *ever* been tested — 92% coverage. 0 of those pass.
+**53 of 59** ISO cells have *ever* been tested — 90% coverage. 0 of those pass.
 
-This is the only axis that checks whether a human could install the image. For 5 combinations, nobody has confirmed the installer appears on screen.
+This is the only axis that checks whether a human could install the image. For 6 combinations, nobody has confirmed the installer appears on screen.
 
 | Variant | gnome | kde | cosmic | niri | xfce |
 |---|:--:|:--:|:--:|:--:|:--:|
@@ -235,9 +280,9 @@ cosmic, niri, xfwl4 and kde do not bring a session up on hosted CI. Nobody has d
 
 ## Live overlay
 
-**53** tags published.
+**100** tags published.
 
-Missing for 4 non-NVIDIA, non-HWE ISO cell(s): `gurnard-pantheon`, `hummingbird-base`, `hummingbird-cosmic`, `hummingbird-gnome`
+Missing for 6 non-NVIDIA, non-HWE ISO cell(s): `bonito-cosmic-rawhide`, `bonito-gnome-rawhide`, `bonito-gnome-x13s`, `bonito-kde-rawhide`, `bonito-niri-rawhide`, `bonito-xfce-rawhide`
 
 ## Provenance
 
@@ -245,18 +290,18 @@ The run that last asserted each verdict above. A re-run of a cell moves a row he
 
 | Date | Run | Cells |
 |---|---|---|
-| 2026-10-28 | [40709112081](https://github.com/tuna-os/tunaOS/actions/runs/40709112081) | 52 |
-| 2026-10-15 | [38713238238](https://github.com/tuna-os/tunaOS/actions/runs/38713238238) | 107 |
-| 2026-10-01 | [36875090451](https://github.com/tuna-os/tunaOS/actions/runs/36875090451) | 11 |
-| 2026-10-01 | [36873532817](https://github.com/tuna-os/tunaOS/actions/runs/36873532817) | 98 |
+| 2026-12-18 | [50317000272](https://github.com/tuna-os/tunaOS/actions/runs/50317000272) | 60 |
+| 2026-12-02 | [46805456909](https://github.com/tuna-os/tunaOS/actions/runs/46805456909) | 113 |
+| 2026-10-15 | [38713238238](https://github.com/tuna-os/tunaOS/actions/runs/38713238238) | 106 |
 | 2026-09-10 | [34479027185](https://github.com/tuna-os/tunaOS/actions/runs/34479027185) | 1 |
-| 2026-09-01 | [33506738063](https://github.com/tuna-os/tunaOS/actions/runs/33506738063) | 15 |
+| 2026-09-01 | [33506738063](https://github.com/tuna-os/tunaOS/actions/runs/33506738063) | 14 |
 | 2026-08-24 | [32681262659](https://github.com/tuna-os/tunaOS/actions/runs/32681262659) | 2 |
 | 2026-08-21 | [32472623013](https://github.com/tuna-os/tunaOS/actions/runs/32472623013) | 2 |
 | 2026-08-21 | [32465179023](https://github.com/tuna-os/tunaOS/actions/runs/32465179023) | 1 |
 | 2026-08-19 | [32238167029](https://github.com/tuna-os/tunaOS/actions/runs/32238167029) | 38 |
 | 2026-08-12 | [31585741267](https://github.com/tuna-os/tunaOS/actions/runs/31585741267) | 18 |
 | 2026-08-01 | [30692913767](https://github.com/tuna-os/tunaOS/actions/runs/30692913767) | 2 |
+| 2026-07-27 | [30302151789](https://github.com/tuna-os/tunaOS/actions/runs/30302151789) | 3 |
 
 <!-- END GENERATED -->
 
