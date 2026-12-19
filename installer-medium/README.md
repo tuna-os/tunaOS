@@ -243,3 +243,17 @@ initrd to append to, and its CD boot has no fix yet.
 - `.github/workflows/` belongs to the CI session.
 - `installer-medium/frontends/{kde,cosmic,niri,xfce}/` belong to the native-frontend session. See `frontends/README.md` for the contract.
 - Never post the vendored patch upstream; systemd#44968 carries it.
+
+## Live-media preflight (tunaOS#4904)
+
+`scripts/live-media-preflight.sh --image IMAGE` (or `--root DIR`) runs the
+fisherman shipped in a live medium against a recipe whose disk is
+`/never-a-device`. fisherman hashes every embedded blob before it validates the
+disk, so the check passes only on that exact disk error and writes nothing. The
+expected line sits in `scripts/live-media-preflight.pin` beside the fisherman
+commit it was read from. `tests/test_live_media_preflight_pin.py` fails when that
+commit differs from `fisherman` in `image-versions.yaml`. When a new fisherman
+changes the order of validation, update both lines of the pin file.
+`.github/workflows/iso-e2e.yml` runs the preflight on the unpacked live rootfs
+before the VM lane. Tests: `tests/bats/test-installer-medium.bats`
+(truncated-blob fixture) and the pin test.
