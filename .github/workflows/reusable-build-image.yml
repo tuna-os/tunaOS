@@ -119,6 +119,14 @@ on:
         required: false
         type: string
         default: ""
+      runner:
+        description: >-
+          Optional self-hosted runner label for amd64 build jobs (e.g.
+          tuna-ci-bihar). Empty keeps GitHub-hosted runners. Never honored
+          on pull_request events: fork code must not run self-hosted.
+        required: false
+        type: string
+        default: ""
       image-registry:
         description: >-
           Publish destination from tunaos.toml [build.publish], as
@@ -152,7 +160,7 @@ on:
 jobs:
   build_push:
     name: ${{ matrix.safeplatform }}
-    runs-on: ${{ contains(matrix.platform, 'amd64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && github.event_name != 'pull_request' && inputs.runner || contains(matrix.platform, 'amd64') && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     # Headroom for the source-based experimental variants — guppy (Gentoo)
     # still compiles bootc from git even with the binhost (#644).
     # A max, not a fixed duration: RPM variants finish in ~20-40m unaffected,
@@ -196,8 +204,32 @@ jobs:
       DEFAULT_TAG: ${{ inputs.default-tag }}
       MAJOR_VERSION: ${{ inputs.major-version }}
       PLATFORMS: ${{ inputs.platforms }}
+      SELF_HOSTED: ${{ inputs.runner != '' && contains(matrix.platform, 'amd64') && github.event_name != 'pull_request' }}
 
     steps:
+      - name: Guard self-hosted runner use
+        if: inputs.runner != ''
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "::error::Self-hosted runners must never run pull_request code."
+            exit 1
+          fi
+
+      - name: Assert self-hosted build tools
+        if: env.SELF_HOSTED == 'true'
+        run: |
+          missing=""
+          for tool in podman buildah; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Self-hosted runner lacks:$missing. Use a baked runner image with podman/buildah preinstalled (like karnataka tuna-ci-runner), not the stock actions-runner image."
+            exit 1
+          fi
+          podman --version; buildah --version
+
       - name: Install dependencies
         if: contains(matrix.platform, 'linux/arm64')
         run: |
@@ -235,6 +267,7 @@ jobs:
         uses: $/.github/actions/prepare-config
 
       - name: Setup runner
+        if: env.SELF_HOSTED != 'true'
         uses: projectbluefin/actions/bootc-build/setup-runner@v1
         with:
           storage-backend: btrfs
@@ -242,6 +275,7 @@ jobs:
           install-tools: '[]'
 
       - name: Select runner apt cache
+        if: env.SELF_HOSTED != 'true'
         id: runner_apt_cache
         run: |
           . /usr/lib/os-release
@@ -262,6 +296,7 @@ jobs:
 
       # #3812: bound acquisition separately from the dpkg transaction.
       - name: Upgrade runner podman stack
+        if: env.SELF_HOSTED != 'true'
         run: sudo python3 scripts/setup-runner-podman.py
 
       - name: Save runner apt cache
@@ -434,7 +469,7 @@ jobs:
             --entrypoint /bin/bash "localhost/${IMAGE_VARIANT}:${DEFAULT_TAG}" /vde.sh "${DESKTOP}"
 
       - name: Enable KVM for verification
-        if: github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
+        if: env.SELF_HOSTED != 'true' && github.event_name == 'pull_request' && contains(matrix.platform, 'amd64') && inputs.pr-boot-verify
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
