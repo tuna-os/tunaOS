@@ -17,7 +17,7 @@
 #   BOOTC_VERSION    e.g. v1.16.3
 #   BOOTUPD_VERSION  e.g. v0.2.35
 #   OSTREE_VERSION   e.g. v2026.2   (only used when BUILD_OSTREE=1)
-ARG BASE_IMAGE=docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6
+ARG BASE_IMAGE=docker.io/library/debian:trixie@sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
 
 FROM ${BASE_IMAGE} AS builder
 ARG BUILD_OSTREE=0
@@ -63,7 +63,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Rust toolchain (minimal) for the bootc and bootupd cargo builds.
 # renovate: datasource=github-tags depName=rust-lang/rustup
-ARG RUSTUP_VERSION=1.29.3
+ARG RUSTUP_VERSION=1.29.4
 ARG TARGETARCH
 RUN set -eux; \
     case "${TARGETARCH}" in \
