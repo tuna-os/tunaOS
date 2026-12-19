@@ -164,6 +164,9 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'projectbluefin/actions@v1'
+    '.github/workflows/nvidia-sync.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
     '.github/workflows/package-parity.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
@@ -175,7 +178,6 @@ workflows:
     '.github/workflows/post-build-luks-e2e.yml': []
     '.github/workflows/pr-nudges.yml':
         - 'actions/checkout@v7.0.1'
-    '.github/workflows/pr.yml': []
     '.github/workflows/promote-stable.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/publish-iso-groups.yml':
@@ -263,6 +265,8 @@ workflows:
     '.github/workflows/verify-asahi-one.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/verify-asahi.yml':
+        - 'actions/checkout@v7.0.1'
+    '.github/workflows/verify-sibling-signatures.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/weekly-boot-report.yml':
         - 'actions/checkout@v7.0.1'

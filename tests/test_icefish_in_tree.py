@@ -139,6 +139,12 @@ def test_the_matrix_comes_from_the_resolve_job():
     assert "needs.resolve.outputs.flavors" in str(jobs["eval"]["steps"])
 
 
+def test_eval_checks_nix_formatting():
+    flake = FLAKE.read_text()
+    assert "formatter.${system}" in flake
+    assert "nix fmt -- --ci" in steps_text("eval")
+
+
 def test_the_workflow_runs_on_its_inputs_nightly_and_on_dispatch():
     on = triggers()
     assert on["schedule"] and "workflow_dispatch" in on
