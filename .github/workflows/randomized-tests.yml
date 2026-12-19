@@ -56,6 +56,10 @@ jobs:
       - name: Install test dependencies
         run: |
           brew install bats-core just
+          # Same apt tools as the Unit Tests job in test.yml: the harness and
+          # GNOME live-settings tests fail (not skip) when they are missing.
+          sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
+            dconf-cli dconf-gsettings-backend libglib2.0-bin
           pip3 install pytest pillow requests pyyaml --break-system-packages 2>/dev/null || pip3 install pytest pillow requests pyyaml --user
 
       - name: Install verified lint tools

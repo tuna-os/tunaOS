@@ -49,6 +49,23 @@
         fileset = ./installer-medium;
       };
 
+      # verify-branding.sh resolves verify-branding-runtime.sh and
+      # verify-branding-<desktop>.sh next to `readlink -f "$BASH_SOURCE"`.
+      brandingChecks = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./build_scripts/checks/verify-branding.sh
+          ./build_scripts/checks/verify-branding-runtime.sh
+          ./build_scripts/checks/verify-branding-gnome.sh
+          ./build_scripts/checks/verify-branding-kde.sh
+          ./build_scripts/checks/verify-branding-niri.sh
+          ./build_scripts/checks/verify-branding-cosmic.sh
+          ./build_scripts/checks/verify-branding-xfce.sh
+          ./build_scripts/checks/verify-branding-pantheon.sh
+        ];
+      };
+      brandingContract = "${brandingChecks}/build_scripts/checks/verify-branding.sh";
+
       config = builtins.fromTOML (builtins.readFile ./tunaos.toml);
 
       # The [[sibling_images]] record this flake builds: the in-tree sibling
@@ -137,10 +154,15 @@
             let
               m = builtins.match ".*${name}=([^[:space:]]+).*" text;
             in
-            if m == null then throw "installer-medium/frontends/gnome-setup/PIN: no ${name}" else builtins.head m;
+            if m == null then
+              throw "installer-medium/frontends/gnome-setup/PIN: no ${name}"
+            else
+              builtins.head m;
         in
         {
-          url = field "GNOME_SETUP_UPSTREAM";
+          # The mirror, not gitlab.gnome.org: fetchGit cannot fall back,
+          # and the pinned rev makes the tree the same from either.
+          url = field "GNOME_SETUP_MIRROR";
           rev = field "GNOME_SETUP_PIN";
         };
       installerSrc = builtins.fetchGit {
@@ -315,8 +337,10 @@
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
               icefish.medium.source = tunaos;
-              # The shared runtime contract checker, from this tree.
+              # The shared runtime contract checkers, from this tree.
               icefish.desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+              icefish.brandingContract = brandingContract;
+              icefish.baseContract = ./build_scripts/checks/verify-base-contract.sh;
             }
           ]
           ++ flavors.${flavor}.modules;
@@ -331,8 +355,10 @@
       nixosConfigurations = lib.mapAttrs (name: _: mkSystem name) flavors;
 
       packages.${system} = {
-        # The GPU job points QEMU's EGL at this Mesa inside its container.
-        inherit (pkgs) mesa;
+        # The GPU job points QEMU's EGL at this Mesa inside its container, and
+        # pushes and signs with this skopeo and cosign: all from the locked
+        # nixpkgs, not from the channel of the day (tunaOS#5489).
+        inherit (pkgs) mesa skopeo cosign;
         remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
         fishermand = pkgs.callPackage "${ice}/pkgs/fishermand.nix" {
           src = installerSrc;
@@ -371,7 +397,9 @@
                 flavor = name;
                 flavorModules = f.modules;
                 inherit (f) session;
-                inherit brand;
+                inherit brand brandingContract;
+                desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+                baseContract = ./build_scripts/checks/verify-base-contract.sh;
               }
             )
           )
@@ -426,7 +454,9 @@
               acmeBrand = brandOf (
                 acmeConfig
                 // {
-                  sibling_images = map (s: if s.path or null == "icefish" then acmeRecord else s) config.sibling_images;
+                  sibling_images = map (
+                    s: if s.path or null == "icefish" then acmeRecord else s
+                  ) config.sibling_images;
                 }
               );
               sys = (mkSystemWith acmeBrand "base").config;
@@ -448,7 +478,8 @@
             in
             assert lib.assertMsg (failed == [ ])
               "brand-follows-config: ${lib.concatStringsSep ", " failed} did not follow tunaos.toml:\n${osRelease}";
-            pkgs.runCommand "brand-follows-config" { } "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
+            pkgs.runCommand "brand-follows-config" { }
+              "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
         }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
@@ -458,7 +489,9 @@
               flavor = "niri";
               flavorModules = flavors.niri.modules;
               inherit (flavors.niri) session;
-              inherit brand;
+              inherit brand brandingContract;
+              desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+              baseContract = ./build_scripts/checks/verify-base-contract.sh;
               gl = true;
             }
           );
