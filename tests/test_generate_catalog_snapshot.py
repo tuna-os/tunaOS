@@ -1,6 +1,6 @@
 """scripts/generate-catalog-snapshot.py: the ISO builder's CatalogSnapshot v1.
 
-The generator must cover every built target in tunaos.toml exactly once, give
+The generator must cover every built ISO catalog target exactly once, give
 the same bytes for the same inputs, select the exact OCI platform from an
 index, and admit `qualified` only from a committed receipt whose image the
 registry still holds. A linux/amd64 target builds that receipt image after
@@ -63,7 +63,7 @@ def empty_prior() -> dict:
     return {"schemaVersion": 1, "kind": "catalog-snapshot", "generatedAt": STAMP, "targets": []}
 
 
-def test_every_built_target_appears_once_with_its_publication(tmp_path, capsys):
+def test_every_built_iso_catalog_target_appears_once_with_its_publication(tmp_path, capsys):
     body, err = run_offline(tmp_path, empty_prior(), capsys)
     doc = json.loads(body)
     destination = publish_destination()
@@ -73,6 +73,8 @@ def test_every_built_target_appears_once_with_its_publication(tmp_path, capsys):
             if flavor.get("build_image") is not True:
                 continue
             for platform in flavor.get("platforms", variant["platforms"]):
+                if platform == "linux/amd64/v2":
+                    continue
                 tag = f"{flavor['id']}-{variant['tag_suffix']}" if variant.get("tag_suffix") else flavor["id"]
                 name = variant.get("publish_name") or variant["id"]
                 expected[f"{variant['id']}:{flavor['id']}:{platform}"] = f"{destination}/{name}:{tag}"
@@ -116,8 +118,8 @@ def test_same_inputs_give_the_same_bytes_and_canonical_digests(tmp_path, capsys)
     assert kept["availability"]["available"] is True
     assert kept["resolvedInputs"]["platformManifestDigest"] == digest("a")
     assert kept["facts"]["kernelVer"] == "6.12"
-    assert by_key["yellowfin:gnome:linux/amd64/v2"]["availability"]["ociPlatform"] == {
-        "architecture": "amd64", "os": "linux", "variant": "v2"}
+    assert "yellowfin:gnome:linux/amd64/v2" not in by_key
+    assert by_key["bonito:kde:linux/arm64"]["resolvedInputs"]["platformManifestDigest"] == digest("c")
     assert by_key["skipjack:gnome:linux/amd64"]["target"]["cpuBaseline"] == "x86-64-v3"
 
 
@@ -227,7 +229,7 @@ def test_matching_receipt_qualifies_amd64_only(tmp_path):
     receipt = RECEIPT
     receipt_digest = RECEIPT_DIGEST
     by_key = snapshot(tmp_path, receipt["target"]["imageDigest"])
-    assert set(by_key) == {"fish:base:linux/amd64", "fish:kde:linux/amd64", "fish:kde:linux/amd64/v2",
+    assert set(by_key) == {"fish:base:linux/amd64", "fish:kde:linux/amd64",
                            "fish:kde:linux/arm64", "fish:gnome-asahi:linux/arm64"}
     amd64 = by_key["fish:kde:linux/amd64"]
     q = amd64["qualification"]
@@ -247,7 +249,6 @@ def test_matching_receipt_qualifies_amd64_only(tmp_path):
     assert arm64["qualification"]["status"] == "unqualified"
     assert arm64["qualification"]["reason"] == "platform-has-no-receipt-basis"
     assert arm64["resolvedInputs"]["liveOverlayDigest"] is None
-    assert by_key["fish:kde:linux/amd64/v2"]["qualification"]["reason"] == "platform-has-no-receipt-basis"
     assert by_key["fish:base:linux/amd64"]["qualification"]["status"] == "unsupported"
     assert by_key["fish:gnome-asahi:linux/arm64"]["qualification"]["status"] == "unsupported"
 
