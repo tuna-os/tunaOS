@@ -29,11 +29,10 @@ spec:
   timeouts:
     pipeline: 60m
   workspaces:
+    # One task, one pod: an emptyDir holds the checkout without provisioning
+    # a PersistentVolumeClaim for every run.
     - name: source
-      volumeClaimTemplate:
-        spec:
-          accessModes: [ReadWriteOnce]
-          resources: {requests: {storage: 4Gi}}
+      emptyDir: {}
     - name: cache
       persistentVolumeClaim: {claimName: tunaos-ci-cache}
   pipelineSpec:
@@ -75,8 +74,10 @@ spec:
           steps:
             - name: clone
               image: mirror.gcr.io/library/python:3.14
+              # A pod reserves the SUM of its steps' requests although the
+              # steps run one at a time: the clone asks for little.
               computeResources:
-                requests: {cpu: 100m, memory: 256Mi}
+                requests: {cpu: 50m, memory: 128Mi}
                 limits: {cpu: "1", memory: 1Gi}
               env:
                 - {name: REPO, value: $(params.repo_url)}
@@ -125,8 +126,10 @@ spec:
               # The runner image test.yml used was ubuntu-26.04.
               image: mirror.gcr.io/library/ubuntu:26.04
               computeResources:
-                requests: {cpu: "2", memory: 4Gi}
-                limits: {cpu: "6", memory: 8Gi}
+                # Request near typical use; the limit lets BATS (-P 4) and
+                # pytest (-n 6) burst on an idle node.
+                requests: {cpu: "1", memory: 2Gi}
+                limits: {cpu: "8", memory: 8Gi}
               workingDir: $(workspaces.source.path)/src
               env:
                 - {name: DEBIAN_FRONTEND, value: noninteractive}
@@ -222,8 +225,8 @@ spec:
               # rejects it, so the Node major that ships npm 11 (test.yml).
               image: mirror.gcr.io/library/node:26
               computeResources:
-                requests: {cpu: 500m, memory: 1Gi}
-                limits: {cpu: "2", memory: 3Gi}
+                requests: {cpu: 250m, memory: 512Mi}
+                limits: {cpu: "4", memory: 3Gi}
               workingDir: $(workspaces.source.path)/src
               script: |
                 #!/usr/bin/env bash
