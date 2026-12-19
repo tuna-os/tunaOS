@@ -3,7 +3,8 @@
 `linux/amd64/v2` is architecture amd64 with variant v2. The Populate Manifest
 step used to pass `--arch "${platform#linux/}"`, publishing
 `{"architecture": "amd64/v2"}`, which no spec-following client (tacklebox's
-exact os/arch/variant match, containers/image) can resolve.
+exact os/arch/variant match, containers/image) can resolve. The step now calls
+scripts/populate-manifest.sh (#3061); this test runs that script.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/reusable-build-image.yml").read_text())
 STEP = next(step for step in WORKFLOW["jobs"]["manifest"]["steps"] if step.get("name") == "Populate Manifest")
+SCRIPT = ROOT / "scripts/populate-manifest.sh"
 
 DIGESTS = {
     "linux-amd64": "sha256:" + "1" * 64,
@@ -43,8 +45,8 @@ def test_each_platform_is_added_with_os_arch_and_only_a_real_variant(tmp_path):
         "LABELS": "",
         "PLATFORMS": "linux/amd64,linux/amd64/v2,linux/arm64",
     }
-    proc = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", STEP["run"]],
-                          cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert STEP["run"].strip() == "scripts/populate-manifest.sh"
+    proc = subprocess.run([str(SCRIPT)], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     added = {line.split()[3].rsplit("@", 1)[1]: line.split()[4:] for line in log.read_text().splitlines()}
     assert added == {
