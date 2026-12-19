@@ -9,6 +9,10 @@
   brand,
   # Process that proves the autologin desktop session started; null for base.
   session,
+  # Shared contract checkers from flake.nix.
+  desktopContract,
+  brandingContract,
+  baseContract,
   # Give the machine a 3D GPU (virgl through the host's render node). niri
   # draws nothing without one; run this only on a runner with /dev/dri.
   gl ? false,
@@ -47,6 +51,9 @@ in
 
       icefish.flavor = flavor;
       icefish.brand = brand;
+      icefish.desktopContract = desktopContract;
+      icefish.brandingContract = brandingContract;
+      icefish.baseContract = baseContract;
 
       users.users.tuna = {
         isNormalUser = true;
@@ -201,6 +208,12 @@ in
                "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
     ''}
 
+    with subtest("Shared base and branding contracts (measured, not asserted)"):
+      report("verify-branding --runtime",
+             "bash /etc/${brand.projectId}/verify-branding --runtime")
+      report("verify-base-contract --runtime",
+             "bash /etc/${brand.projectId}/verify-base-contract --runtime")
+
     with subtest("User data, /etc, users and the machine ID survive a reboot"):
       machine_id = machine.succeed("cat /etc/machine-id").strip()
       t.assertRegex(machine_id, r"^[0-9a-f]{32}$")
@@ -230,11 +243,12 @@ in
     ${lib.optionalString (mediumPayload != null) ''
       # The evidence steps are report-only; the final "complain-mode gate"
       # subtest is a gate (tunaOS#5487): it fails the job on a failed live boot,
-      # a profile with no ALLOWED event, or any DENIED event. PR #5499 booted without the live kernel argument, so
+      # a profile not attached (/proc/<pid>/attr/current lacks "<name> (complain)"),
+      # or any ALLOWED or DENIED event (complain mode logs would-be denials as ALLOWED). PR #5499 booted without the live kernel argument, so
       # fishermand and the frontend never ran under their complain-mode
       # AppArmor profiles and the artifacts held no AppArmor events. Boot the
       # installed entry with the live argument and exercise both programs.
-      # A green run is the zero-DENIED evidence. Enforce mode and an Enforcing
+      # A green run is the enforce-readiness evidence. Enforce mode and an Enforcing
       # assertion follow in a later PR.
       with subtest("AppArmor evidence on the live path"):
         report("apparmor enabled", "cat /sys/module/apparmor/parameters/enabled")
@@ -270,9 +284,16 @@ in
         # fishermand serves varlink sockets, not D-Bus: one read-only call.
         evidence("start fishermand", "systemctl start fishermand.service; systemctl status fishermand.service --no-pager")
         evidence("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
+        # Attachment, read from the running process (not inferred from events).
+        _, fm_attr = evidence("fishermand attachment",
+          "p=$(systemctl show -p MainPID --value fishermand.service); "
+          "cat /proc/$p/attr/apparmor/current 2>/dev/null || cat /proc/$p/attr/current")
         # The GNOME frontend as tuna for about 30 seconds, then it stops.
-        evidence("launch gnome-setup",
-               "su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${mediumPayload.frontend}/bin/gnome-setup'")
+        # The attachment is read ~10 s into the 30 s run, while the process lives.
+        _, gs_attr = evidence("launch gnome-setup",
+               "(su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${mediumPayload.frontend}/bin/gnome-setup' >/tmp/gs.log 2>&1 &); sleep 10; "
+               "for p in $(pgrep -f '[.]gnome-setup-wrapped'); do "
+               "cat /proc/$p/attr/apparmor/current 2>/dev/null || cat /proc/$p/attr/current; echo; done; sleep 22")
         rc, ev = evidence("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
         try:
           with open(os.path.join(machine.out_dir, "apparmor-events.txt"), "w") as f:
@@ -286,13 +307,17 @@ in
       with subtest("AppArmor complain-mode gate (tunaOS#5487)"):
         cmdline = machine.succeed("cat /proc/cmdline")
         t.assertIn("tunaos.live", cmdline, "live boot failed: tunaos.live missing from /proc/cmdline")
+        # Complain mode logs every access the profile does not allow as
+        # ALLOWED (never DENIED), so the profile is enforce-ready only with
+        # zero ALLOWED and zero DENIED events plus proven attachment.
+        t.assertIn("fishermand (complain)", fm_attr, f"fishermand not attached: {fm_attr!r}")
+        _, gs_log = machine.execute("cat /tmp/gs.log")
+        t.assertIn(".gnome-setup-wrapped (complain)", gs_attr, f"gnome-setup not attached: {gs_attr!r}; /tmp/gs.log: {gs_log!r}")
         rc, gate_ev = machine.execute("journalctl -b -k -o cat | grep 'apparmor='")
         for prof in ("fishermand", "gnome-setup"):
-          gn = {}
-          for k in ("ALLOWED", "DENIED"):
-            gn[k] = len([l for l in gate_ev.splitlines() if 'apparmor="%s"' % k in l and 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]])
-          t.assertEqual(gn["DENIED"], 0, f"profile {prof}: ALLOWED={gn['ALLOWED']} DENIED={gn['DENIED']}, expected no DENIED")
-          t.assertGreater(gn["ALLOWED"], 0, f"profile {prof}: ALLOWED={gn['ALLOWED']} DENIED={gn['DENIED']}, expected events from this profile")
+          mine = [l for l in gate_ev.splitlines() if 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]]
+          bad = [l for l in mine if 'apparmor="ALLOWED"' in l or 'apparmor="DENIED"' in l]
+          t.assertEqual(len(bad), 0, f"profile {prof}: {len(bad)} events the profile does not cover:\n" + "\n".join(bad[:40]))
     ''}
   '';
 }

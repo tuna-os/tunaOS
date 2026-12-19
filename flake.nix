@@ -49,6 +49,23 @@
         fileset = ./installer-medium;
       };
 
+      # verify-branding.sh resolves verify-branding-runtime.sh and
+      # verify-branding-<desktop>.sh next to `readlink -f "$BASH_SOURCE"`.
+      brandingChecks = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./build_scripts/checks/verify-branding.sh
+          ./build_scripts/checks/verify-branding-runtime.sh
+          ./build_scripts/checks/verify-branding-gnome.sh
+          ./build_scripts/checks/verify-branding-kde.sh
+          ./build_scripts/checks/verify-branding-niri.sh
+          ./build_scripts/checks/verify-branding-cosmic.sh
+          ./build_scripts/checks/verify-branding-xfce.sh
+          ./build_scripts/checks/verify-branding-pantheon.sh
+        ];
+      };
+      brandingContract = "${brandingChecks}/build_scripts/checks/verify-branding.sh";
+
       config = builtins.fromTOML (builtins.readFile ./tunaos.toml);
 
       # The [[sibling_images]] record this flake builds: the in-tree sibling
@@ -320,8 +337,10 @@
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
               icefish.medium.source = tunaos;
-              # The shared runtime contract checker, from this tree.
+              # The shared runtime contract checkers, from this tree.
               icefish.desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+              icefish.brandingContract = brandingContract;
+              icefish.baseContract = ./build_scripts/checks/verify-base-contract.sh;
             }
           ]
           ++ flavors.${flavor}.modules;
@@ -378,7 +397,9 @@
                 flavor = name;
                 flavorModules = f.modules;
                 inherit (f) session;
-                inherit brand;
+                inherit brand brandingContract;
+                desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+                baseContract = ./build_scripts/checks/verify-base-contract.sh;
               }
             )
           )
@@ -468,7 +489,9 @@
               flavor = "niri";
               flavorModules = flavors.niri.modules;
               inherit (flavors.niri) session;
-              inherit brand;
+              inherit brand brandingContract;
+              desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
+              baseContract = ./build_scripts/checks/verify-base-contract.sh;
               gl = true;
             }
           );

@@ -13,7 +13,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text())
-PR_WORKFLOW = yaml.safe_load((ROOT / '.github/workflows/pr.yml').read_text())
 JOB = WORKFLOW['jobs']['bootc-candidate-compile']
 _spec = importlib.util.spec_from_file_location('check_ci_contract', ROOT / 'scripts/check-ci-contract.py')
 assert _spec and _spec.loader
@@ -52,19 +51,19 @@ def test_job_scope_permissions_and_bounds():
     assert JOB['timeout-minutes'] == 60
     assert JOB['strategy']['max-parallel'] == 1
     assert JOB['strategy']['matrix'] == {'family': ['arch', 'debian']}
-    assert 'workflow_dispatch' in JOB['if'] and 'pull_request' in JOB['if']
+    assert 'workflow_dispatch' in JOB['if']
     assert 'refs/heads/candidate/composefs-bootstrap' in JOB['if']
-    assert "github.head_ref == 'candidate/composefs-bootstrap'" in JOB['if']
+    # Pull requests no longer run test.yml (the PR checks run on the tuna-os
+    # cluster, .tekton/), so the job is dispatch-only.
+    assert 'pull_request' not in JOB['if']
     assert 'push' not in JOB['if']
     triggers = WORKFLOW.get('on', WORKFLOW.get(True))
-    # Pull requests reach test.yml through pr.yml, which filters them in its
-    # `changes` job (Unit Tests is a required check, tunaOS#1167).
-    assert 'workflow_dispatch' in triggers and 'workflow_call' in triggers
-    assert PR_WORKFLOW['jobs']['test']['uses'] == '$/.github/workflows/test.yml'
+    assert 'workflow_dispatch' in triggers and 'pull_request' not in triggers
+    # A change to the candidate inputs still re-runs Unit Tests on the PR.
     for path in ('Containerfile.arch', 'toolchain/Containerfile.debian',
                  'scripts/bootc-candidate.py', 'tests/test_bootc_candidate_ci.py'):
         assert any(fnmatch.fnmatch(path, pattern)
-                   for pattern in CONTRACT.pr_input_filter(PR_WORKFLOW, name='test'))
+                   for pattern in CONTRACT.pr_check_filter('test'))
     # Superseded pull request runs are cancelled; runs on main never are.
     assert WORKFLOW['concurrency']['cancel-in-progress'] == "${{ github.event_name == 'pull_request' }}"
     checkout = JOB['steps'][0]

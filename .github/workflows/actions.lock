@@ -178,7 +178,6 @@ workflows:
     '.github/workflows/post-build-luks-e2e.yml': []
     '.github/workflows/pr-nudges.yml':
         - 'actions/checkout@v7.0.1'
-    '.github/workflows/pr.yml': []
     '.github/workflows/promote-stable.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/publish-iso-groups.yml':
