@@ -2270,7 +2270,7 @@ jobs:
       id-token: write
     outputs:
       # Read by the `live_overlay` job below: whether this run wrote the bare
-      # tag, and the digest of the index it wrote there.
+      # tag (bootstrap of a new cell only), and the index digest written there.
       promoted: ${{ steps.tag.outputs.promoted }}
       index_digest: ${{ steps.tag.outputs.index_digest }}
     env:
@@ -2438,12 +2438,15 @@ jobs:
             # Testing ring + flavor-date: the date records when this digest
             # entered :testing and is the stable-promotion soak clock.
             copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-testing"
+            echo "testing_index_digest=${COPIED_DIGEST}" >> "$GITHUB_OUTPUT"
+            echo "testing_promoted=true" >> "$GITHUB_OUTPUT"
             copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${DATE_TAG}"
             if [ "${BOOTSTRAP}" = "true" ]; then
               # The digest it recorded is the index the live overlay must
               # bind to; the tag itself can move again before anyone reads it.
               copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
               echo "index_digest=${COPIED_DIGEST}" >> "$GITHUB_OUTPUT"
+              echo "promoted=true" >> "$GITHUB_OUTPUT"
             fi
 
             # Tag each platform with flavor-arch and flavor-arch-date
@@ -2482,7 +2485,6 @@ jobs:
               echo "PUBLISHED_REFS_EOF"
             } >> "$GITHUB_OUTPUT"
             echo "tag=${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_OUTPUT
-            echo "promoted=true" >> "$GITHUB_OUTPUT"
           else
             echo "Not all default platforms built - nothing promoted to :testing"
             echo "tag=${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_OUTPUT
@@ -2499,7 +2501,7 @@ jobs:
       # Sign every index digest Promote wrote, in its own repository and in
       # every alias, and verify each against the identity users pin.
       - name: Install cosign for the promoted index
-        if: steps.tag.outputs.promoted == 'true'
+        if: steps.tag.outputs.testing_promoted == 'true'
         uses: sigstore/cosign-installer@v4.1.4
         with:
           cosign-release: v3.1.6
@@ -2514,7 +2516,7 @@ jobs:
         run: scripts/publish-registry-login.sh cosign "$PUBLISH_SCOPE"
 
       - name: Sign the promoted index
-        if: steps.tag.outputs.promoted == 'true'
+        if: steps.tag.outputs.testing_promoted == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
@@ -2542,17 +2544,17 @@ jobs:
 
       # The cell's current digest for docs/MATRIX-STATUS.md (tunaOS#3381):
       # evidence from any other workflow counts toward green only if it
-      # tested these platform digests. Read from the bare tag just written,
+      # tested these platform digests. Read from the -testing tag just written,
       # and only while it still names this run's index, so a concurrent
-      # promotion can never be recorded as ours. Skipped when the bare tags
-      # were left alone (not every platform built).
+      # promotion can never be recorded as ours. Skipped when -testing was
+      # left alone (not every platform built).
       - name: Resolve promoted platform digests
         id: promoted
         if: needs.manifest.outputs.all_platforms_built == 'true'
         continue-on-error: true
         env:
-          PROMOTED_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}
-          INDEX_DIGEST: ${{ steps.tag.outputs.index_digest }}
+          PROMOTED_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-testing
+          INDEX_DIGEST: ${{ steps.tag.outputs.testing_index_digest }}
           SKOPEO: sudo skopeo
         run: |
           set -euo pipefail

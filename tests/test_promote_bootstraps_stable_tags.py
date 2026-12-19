@@ -37,9 +37,19 @@ def promote(promote_step, tmp_path: Path, inspect: str, built: str = "true"):
     log = tmp_path / "copies"
     (bin_dir / "sudo").write_text('#!/usr/bin/env bash\nexec "$@"\n')
     (bin_dir / "date").write_text("#!/usr/bin/env bash\necho 20261030\n")
+    digest = "sha256:" + "a" * 64
     (bin_dir / "skopeo").write_text(f"""#!/usr/bin/env bash
 case "$1" in
-  copy) echo "${{@: -1}}" >> "{log}" ;;
+  copy)
+    digestfile=""
+    for ((i = 1; i <= $#; i++)); do
+      if [[ "${{!i}}" == --digestfile ]]; then
+        j=$((i + 1))
+        digestfile="${{!j}}"
+      fi
+    done
+    [[ -n "$digestfile" ]] && printf '%s' "{digest}" > "$digestfile"
+    echo "${{@: -1}}" >> "{log}" ;;
   inspect)
     case "{inspect}" in
       exists) echo '{{}}' ;;
