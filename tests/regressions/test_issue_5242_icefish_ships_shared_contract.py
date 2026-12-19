@@ -45,3 +45,83 @@ def test_module_installs_the_option_not_a_path():
     module = (ROOT / "icefish/modules/icefish-base.nix").read_text()
     assert "cfg.desktopContract" in module
     assert "../vendor/" not in module
+
+
+def test_flake_installs_branding_and_base_checkers():
+    flake = (ROOT / "flake.nix").read_text()
+    paths = re.findall(r"icefish\.baseContract\s*=\s*\./([^;\s]+)\s*;", flake)
+    assert paths, "flake.nix sets no icefish.baseContract"
+    assert all((ROOT / p).resolve() == (CHECKS / "verify-base-contract.sh").resolve() for p in paths)
+
+    # verify-branding.sh resolves verify-branding-runtime.sh and
+    # verify-branding-<desktop>.sh next to `readlink -f "$BASH_SOURCE"`, so all
+    # of them must be staged in the same Nix store directory.
+    bundle = re.search(
+        r"brandingChecks\s*=\s*lib\.fileset\.toSource\s*\{(?P<body>.*?)\n\s*\};",
+        flake,
+        re.S,
+    )
+    assert bundle, "flake.nix does not stage brandingChecks with lib.fileset.toSource"
+    needed = [
+        "verify-branding.sh",
+        "verify-branding-runtime.sh",
+        "verify-branding-gnome.sh",
+        "verify-branding-kde.sh",
+        "verify-branding-niri.sh",
+        "verify-branding-cosmic.sh",
+        "verify-branding-xfce.sh",
+        "verify-branding-pantheon.sh",
+    ]
+    for name in needed:
+        assert f"./build_scripts/checks/{name}" in bundle.group("body"), (
+            f"brandingChecks misses {name}"
+        )
+        assert (CHECKS / name).is_file(), name
+    assert re.search(
+        r'brandingContract\s*=\s*"\$\{brandingChecks\}/build_scripts/checks/verify-branding\.sh"\s*;',
+        flake,
+    ), "flake.nix does not point brandingContract at brandingChecks/build_scripts/checks/verify-branding.sh"
+    assert re.search(r"icefish\.brandingContract\s*=\s*brandingContract\s*;", flake), (
+        "flake.nix does not set icefish.brandingContract = brandingContract"
+    )
+
+
+def test_install_boot_installs_all_three_contracts():
+    vm_test = (ROOT / "icefish/tests/install-boot.nix").read_text()
+    for opt in ("desktopContract", "brandingContract", "baseContract"):
+        assert re.search(rf"\bicefish\.{opt}\s*=\s*{opt}\s*;", vm_test), (
+            f"install-boot.nix does not set icefish.{opt} on nodes.machine"
+        )
+
+    flake = (ROOT / "flake.nix").read_text()
+    calls = re.findall(
+        r'import "\$\{ice\}/tests/install-boot\.nix"\s*\{(?P<args>.*?)\n\s*\}',
+        flake,
+        re.S,
+    )
+    assert len(calls) >= 2, f"expected >=2 install-boot.nix imports in flake.nix, got {len(calls)}"
+    for i, args in enumerate(calls):
+        for opt in ("desktopContract", "brandingContract", "baseContract"):
+            has_attr = re.search(rf"\b{opt}\s*=", args)
+            has_inherit = re.search(rf"\binherit\b[^;]*\b{opt}\b", args)
+            assert has_attr or has_inherit, (
+                f"flake.nix install-boot.nix call #{i + 1} does not pass {opt}"
+            )
+
+
+def test_vm_test_runs_installed_checkers():
+    t = (ROOT / "icefish/tests/install-boot.nix").read_text()
+    session_guard = re.search(
+        r"\$\{lib\.optionalString\s*\(session != null\)\s*''(?P<body>.*?)''\}",
+        t,
+        re.S,
+    )
+    assert session_guard, "install-boot.nix missing session != null guard"
+    session_body = session_guard.group("body")
+    outside_session = t[: session_guard.start()] + t[session_guard.end() :]
+
+    assert "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime" in session_body
+    for name in ("verify-branding", "verify-base-contract"):
+        cmd = f"bash /etc/${{brand.projectId}}/{name} --runtime"
+        assert cmd not in session_body, f"{name} must not be gated on session != null"
+        assert cmd in outside_session, f"{name} must run outside session != null (including base)"
