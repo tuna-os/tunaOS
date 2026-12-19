@@ -2649,6 +2649,9 @@ build_image = true
 # 49616752054, docs/matrix-provenance.json). Its VM screenshot has no human
 # review, and signing and promotion wait for the owner. ISO and qcow2 stay off
 # until #5350 closes.
+# The kernel signs modules with a throwaway build key and forces
+# signatures, so no out-of-tree module loads (#5363). wolffish therefore has
+# no `-nvidia` flavor: use nouveau. See docs/WOLFFISH.md.
 emoji = "🐺"
 codename = "Anarhichas lupus"
 branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
