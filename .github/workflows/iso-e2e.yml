@@ -130,8 +130,8 @@ jobs:
     # 97638529947, cancelled at 00:48:29 after starting its build at
     # 00:18:40. `cancelled` reads like infrastructure flake, so a sweep of
     # six cells reported nothing usable about any of them.
-    # The build step declares 60 and the readiness step 20.
-    timeout-minutes: 90
+    # The build step declares 60, preflight 15, readiness 20 and the tail 5.
+    timeout-minutes: 100
     strategy:
       # Don't cancel the other leg if one fails — we want to see both signals.
       fail-fast: false
