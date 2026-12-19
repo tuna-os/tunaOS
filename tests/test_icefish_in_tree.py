@@ -93,11 +93,13 @@ def test_the_resolver_prints_base_then_the_lowercased_desktops():
 def test_the_resolver_follows_a_desktop_added_to_the_record(tmp_path):
     source = (ROOT / "tunaos.toml").read_text()
     head, sep, tail = source.partition('id = "icefish"')
-    tail = re.sub(r'^desktops = \[', 'desktops = ["Pantheon", ', tail, count=1, flags=re.M)
+    # A desktop the record does not list yet (the record rejects duplicates).
+    assert "Hyprland" not in record()["desktops"]
+    tail = re.sub(r'^desktops = \[', 'desktops = ["Hyprland", ', tail, count=1, flags=re.M)
     (tmp_path / "tunaos.toml").write_text(head + sep + tail)
     proc = resolved(tmp_path)
     assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout)[:2] == ["base", "pantheon"]
+    assert json.loads(proc.stdout)[:2] == ["base", "hyprland"]
 
 
 def test_every_declared_desktop_has_a_module_and_a_flake_entry():
@@ -135,6 +137,12 @@ def test_the_matrix_comes_from_the_resolve_job():
     assert "scripts/icefish-flavors.py" in steps_text("resolve")
     assert jobs["build"]["strategy"]["matrix"]["flavor"] == "${{ fromJSON(needs.resolve.outputs.flavors) }}"
     assert "needs.resolve.outputs.flavors" in str(jobs["eval"]["steps"])
+
+
+def test_eval_checks_nix_formatting():
+    flake = FLAKE.read_text()
+    assert "formatter.${system}" in flake
+    assert "nix fmt -- --ci" in steps_text("eval")
 
 
 def test_the_workflow_runs_on_its_inputs_nightly_and_on_dispatch():

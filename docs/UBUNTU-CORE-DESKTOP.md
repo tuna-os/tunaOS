@@ -253,8 +253,9 @@ therefore came after the workflow merged.
 
 ## Publish, signing, MAC and installer analogue
 
-Status: proposal. Issue [#5130](https://github.com/tuna-os/tunaOS/issues/5130).
-Nothing in this section is built. The sibling standard says each sibling meets
+Status: the publish workflow and the image signature are built. The MAC record, the kept-image wizard
+and update with rollback are not. Issue
+[#5130](https://github.com/tuna-os/tunaOS/issues/5130). The sibling standard says each sibling meets
 the same gates as the matrix desktops (see
 [retire-path.md](../installer-medium/docs/retire-path.md)). This section maps
 each gate to a disk image and names what the owner must decide.
@@ -275,21 +276,29 @@ variant is still open (stage 3).
 
 ### Signature scheme for a disk image
 
-`cosign sign` works on an OCI image digest. A disk image has none. Use these
-instead, with the same trust root as the OCI images (the workflow identity):
+Built as `ubuntu-core-desktop-publish.yml`. Option C was the choice of the owner. The
+image is an OCI artifact and has a manifest digest. That makes the scheme
+simpler than the `sign-blob` plan this section first proposed:
 
-1. The workflow signs `SHA256SUMS` with `cosign sign-blob --bundle`
-   (keyless, GitHub OIDC). The bundle is a release asset beside it.
-2. A user runs `cosign verify-blob --bundle SHA256SUMS.bundle` with the
-   workflow identity and issuer, then `sha256sum -c SHA256SUMS`.
-3. The same `SHA256SUMS` lists `manifest.txt`, so the signature binds the
+1. The workflow pushes the zstd image, `SHA256SUMS` and `manifest.txt` with
+   `oras push`, then runs `cosign sign` on the manifest digest. The identity is
+   the workflow on `refs/heads/main` (keyless, GitHub OIDC).
+2. The same job runs `cosign verify` on the digest before it ends.
+3. `manifest.txt` is a layer of the signed artifact, so the signature binds the
    upstream commit and every snap hash.
-4. `cosign attest-blob` can add the SBOM later, as the OCI images do.
+4. The run that you publish must be a `main` dispatch of the build workflow
+   whose boot gate step passed.
+
+A user verifies with:
+
+```
+cosign verify ghcr.io/tuna-os/ubuntu-core-desktop@<digest> \
+  --certificate-identity https://github.com/tuna-os/tunaOS/.github/workflows/ubuntu-core-desktop-publish.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 This signs what CI built. It does not make the snaps trusted. A local test key
-still signs the model (see the limits above), and the release text must say so. The verify step belongs in a test, like the one
-that guards the workflow permissions, and the workflow needs `id-token: write` plus
-`contents: write` only for the publish job. The current workflow has neither.
+still signs the model (see the limits above). Open: `cosign attest` for an SBOM.
 
 ### Mandatory access control
 
@@ -312,7 +321,7 @@ installed system. Mapping:
 
 | Stage (installer test) | Disk-image analogue | Status |
 | :--- | :--- | :--- |
-| 1 Medium starts the installer | `zstd -d` and write the image to a virtual disk, as `dd` does. Verify the signature first. | Not built |
+| 1 Medium starts the installer | `oras pull`, `cosign verify`, then `zstd -d` and write the image to a virtual disk, as `dd` does. | Not built |
 | 2 to 3 Install steps | None. The image is the installed system. Record `todo: n/a, no installer`. | n/a |
 | 4 Disk encryption | Not offered by the image. Record `n/a`. | n/a |
 | 5 First boot reaches the desktop | The cold and warm boots of the gate, on the kept image. | Gate image only |
@@ -326,11 +335,11 @@ the wizard. Until then the cell stays "unproven".
 
 | Step | Done when |
 | :--- | :--- |
-| 1 Owner decision | A, B or C is named on #5130. |
-| 2 Kept-image boot | A run boots the kept image to the wizard and finishes it. |
-| 3 MAC record | The gate report holds the AppArmor state. |
-| 4 Sign | The publish job signs `SHA256SUMS` and a test verifies it. |
-| 5 Update and rollback | One run passes `snap refresh` and `snap revert`. |
+| 1 Owner decision | Done. Option C, 2026-12-02. |
+| 2 Kept-image boot | Not done. A run boots the kept image to the wizard and finishes it. |
+| 3 MAC record | Not done. The gate report holds the AppArmor state. |
+| 4 Sign | Done. The publish job signs the digest and verifies it. Published and verified for KDE and GNOME. |
+| 5 Update and rollback | Not done. One run passes `snap refresh` and `snap revert`. |
 
 ## Pantheon on Ubuntu Core Desktop
 
@@ -546,6 +555,10 @@ artifacts. The image is not a cell of the installer medium.
 
 ### The workflow
 
+- The `snapper` record in `tunaos.toml` sets the desktops and the image. The
+  `resolve` job reads the record with `scripts/sibling-flavors.py`. Each
+  desktop of the record is one tag. To add a desktop, add it to the record and
+  give it its snap inputs in `desktop_specs` of `snapper/ci.sh`.
 - Each run builds a gate image with a test account that logs in
   automatically. `bootc install` writes it to a disk, and QEMU boots the disk.
   The run fails if the session of the account does not start.
@@ -560,7 +573,7 @@ artifacts. The image is not a cell of the installer medium.
 - A pull request stops after these tests and does not push.
 - On `main`, the `publish` job also builds the release image. The release
   image has no account: the first boot starts the setup wizard. The job pushes
-  `ghcr.io/<owner>/snapper:<desktop>` and a dated tag, signs the digest with
+  `<image>:<desktop>` (the `image` of the record) and a dated tag, signs the digest with
   `cosign` (keyless) and verifies the signature.
 - The snapd change is the file `snapper/snapd/0001-classic-session-slots.patch`.
 
@@ -606,3 +619,67 @@ artifacts. The image is not a cell of the installer medium.
   `bootc upgrade` replaces them.
 - Not run: the first-boot wizard of the release image and the installer
   medium.
+
+### In-house session snaps (#5428)
+
+Upstream builds session snaps for GNOME and KDE only. No session snap exists
+for Xfce, COSMIC, Niri, Tuna or Pantheon. TunaOS CI builds these snaps itself.
+It never uploads a snap to the Snap Store.
+
+The design:
+
+| Item | Choice |
+| :--- | :--- |
+| Recipes | `snapper/snaps/<name>/snap/snapcraft.yaml`, one directory per snap, with the launcher scripts beside it. |
+| Model | The two upstream session snaps: `canonical/ubuntu-desktop-session-snap` (branch `desktop/26`) and the KDE neon `plasma-desktop-session`. |
+| Record | The header of each recipe names its sources (URL and commit or package version) and each change from them, with the reason. |
+| Build | The `snaps` stage of `snapper/ci.sh` runs `snapcraft pack --destructive-mode` on the `ubuntu-26.04` runner. |
+| Into the image | `seed_overlay` adds the snap to the classic seed as a local snap. |
+| Package sources | Each recipe names the Ubuntu 26.04 archive as a package repository. In `--destructive-mode`, `snapcraft` does not read the deb822 sources of the runner (run 48212053295). The repository of the project comes from `tunaos.toml`: `snapper/ci.sh` writes its URL and key into the recipe. |
+| Upstream recipes | `snapper/snaps/<name>/upstream.env` names the repository, the commit and the build command of an upstream session snap. The `snaps` stage builds it in LXD with `snapcraft` from the edge channel, as its upstream CI does. `fetch` then uses that snap and does not download the release asset. |
+| Selection | The `desktop_specs` table of `snapper/ci.sh`: `LOCAL_SNAPS`, `SESSION` and `SESSION_PROCESS` for each desktop. The list of desktops is the `snapper` record in `tunaos.toml`. |
+| Session start | `bootcify.sh` points the session shim of the base (`/usr/bin/gnome-session`) at the wrapper of the base, `core-desktop-session-wrapper.sh <snap> <type>`. The GDM session file keeps the name `ubuntu.desktop`, because GDM falls back to that name for an account without a session (run 48222990351). The session does not register with GDM, so `gdm-wayland-session` registers it. The image adds two rules to the `gdm` AppArmor profile of the base for that call (run 48302589823). |
+| Gate | The boot and live gates wait for `SESSION_PROCESS`, the process of this desktop only. A fall back to another desktop fails the gate. |
+
+Why `--destructive-mode` on the runner:
+
+- The `core26` base is Ubuntu 26.04, and the hosted runner is Ubuntu 26.04.
+  So the runner is the build environment. LXD and Multipass are not necessary.
+- The Pantheon probe packed a `core26` snap in this way (run 46065468620).
+
+Why the seed takes local snaps without assertions:
+
+- Snapper already seeds every snap without assertions. The `unasserted`
+  step of `snapper/ci.sh` repacks the downloaded snaps, because the store
+  declarations block their plugs on the `generic` brand (run 46928918989).
+- The model is `generic-classic`. `snap prepare-image --classic` accepts local
+  snaps for it, and snapd installs them in the `--dangerous` way.
+- A local snap gets no store refresh. The image is the unit of update:
+  `bootc upgrade` replaces it, and `cosign` signs it. So the trust boundary
+  is the signed image, not a store assertion.
+- The downstream snapd patch (`snapper/snapd/`) is not necessary for this.
+  It gives the session slots on classic. It does not change how snaps are
+  installed.
+
+What needs a Snap Store account: nothing in this design. A store account is
+necessary only to publish the snaps for other systems, and that is not a goal.
+
+Status of each desktop:
+
+| Desktop | Snap | Payload | Status |
+| :--- | :--- | :--- | :--- |
+| Xfce | `xfce-desktop-session` | Xfce 4.20 and `labwc` from the Ubuntu 26.04 archive | Proven: the boot gate, the lifecycle test and the live boot pass (run 48433508870). The picture shows the panel, the desktop icons and the dock. There is no wallpaper. |
+| Niri | `niri-desktop-session` | niri 26.04, built with `cargo` from the upstream tag (Ubuntu 26.04 does not ship it), and `waybar`, `fuzzel` and `foot` from the archive | The boot gate, the lifecycle test and the live boot pass (run 48433508870). They check the compositor process. niri skips software EGL renderers, so a runner without a GPU shows no display, as in the Icefish job without a GPU. Display: unproven. |
+| COSMIC | `cosmic-desktop-session` | COSMIC 1.12, the packages that System76 builds for Ubuntu 26.04 from the pop-os `debian/` packaging (`apt.pop-os.org/release`, suite `resolute`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the panel and the dock. |
+| Tuna | `tuna-desktop-session` | `tuna-desktop` 1.0.0~beta.3, which the package factory builds for Ubuntu 26.04 (the `ubuntu` apt repository of the `tuna` desktop in `tunaos.toml`) | Proven: the boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870). The picture shows the shell overview. |
+| Pantheon | `pantheon-desktop-session` | `gala`, `wingpanel` and the dock, which the package factory builds for Ubuntu 26.04 (the same repository), and mutter 50 from the archive | The boot gate, the lifecycle test and the live boot pass (runs 48401106450 and 48433508870), and the `wingpanel` process runs. The picture shows only the dock button, with no top panel and no wallpaper. Display: unproven. |
+| GNOME, KDE | `ubuntu-desktop-session`, `plasma-desktop-session` | The upstream recipes, unchanged, at the commits in `snapper/snaps/<name>/upstream.env` | Built by TunaOS CI in LXD, as upstream CI builds them (#5626). Proven: the GNOME and KDE gates pass with these builds (run 48556081520). |
+
+Limits of the first in-house snaps:
+
+- Their confinement is `devmode`. Nobody has written the interface sets for
+  strict sessions of these desktops yet (#5608).
+- The login screen is GDM from the GNOME snap set, and the first-boot wizard
+  is the GNOME wizard. These images seed the GNOME snaps for them.
+- Each session runs on a private session bus. The user bus of the host does not
+  see the services in the session snap.

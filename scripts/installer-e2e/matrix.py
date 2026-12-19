@@ -76,7 +76,11 @@ def input_for(desktop):
 # and for the greeter (`gala --wayland`, X-LightDM-Session-Type=wayland): Arch
 # has no X11 Pantheon session. Software GL does not draw Pantheon (gurnard,
 # PANTHEON-BASES.md), so the cell takes the virgl path.
-GPU_CELLS = frozenset({"brussels:xfce", "marlin:pantheon"})
+# wolffish:xfce is xfwl4 under greetd as well (tunaOS#5352). Without virgl,
+# xfwl4 logged "failed to initialize gpu err=NoRenderNode" and "Failed to
+# initialize primary GPU node" and exited; greetd restarted the session until
+# it failed (image-installer run 48299169860, both lanes).
+GPU_CELLS = frozenset({"brussels:xfce", "marlin:pantheon", "wolffish:xfce"})
 
 
 # EL10 ships no LightDM, so its XFCE live session is greetd running

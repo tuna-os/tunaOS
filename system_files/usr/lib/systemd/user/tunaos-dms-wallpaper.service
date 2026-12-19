@@ -1,6 +1,16 @@
 [Unit]
 Description=Set the variant wallpaper in DankMaterialShell on first login (no-op without dms)
-After=dms.service
+# DefaultDependencies=no: graphical-session.target wants this unit, and a
+# target orders itself after what it wants unless the unit opts out. DMS 2.1
+# ships dms.service with After=graphical-session.target, so with that implicit
+# ordering systemd found the cycle dms.service -> graphical-session.target ->
+# this unit -> dms.service and deleted the dms.service start job: no shell, a
+# grey niri screen (wolffish:niri, image-installer run 48656169871). The
+# defaults that still matter are restated below.
+DefaultDependencies=no
+After=basic.target dms.service
+Conflicts=shutdown.target
+Before=shutdown.target
 PartOf=graphical-session.target
 
 [Service]

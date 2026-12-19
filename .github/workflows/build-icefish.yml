@@ -32,10 +32,20 @@ on:
       # The medium payload and the installer pins of the flake.
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
+      - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
-      # checker, the identity adapter and the brand assets.
+      # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/checks/verify-branding.sh"
+      - "build_scripts/checks/verify-branding-runtime.sh"
+      - "build_scripts/checks/verify-branding-gnome.sh"
+      - "build_scripts/checks/verify-branding-kde.sh"
+      - "build_scripts/checks/verify-branding-niri.sh"
+      - "build_scripts/checks/verify-branding-cosmic.sh"
+      - "build_scripts/checks/verify-branding-xfce.sh"
+      - "build_scripts/checks/verify-branding-pantheon.sh"
+      - "build_scripts/checks/verify-base-contract.sh"
       - "build_scripts/lib/identity.env"
       - "system_files/usr/share/backgrounds/tunaos/**"
       - "system_files/usr/share/pixmaps/tunaos.svg"
@@ -50,10 +60,20 @@ on:
       - "tunaos.toml"
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
+      - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
-      # checker, the identity adapter and the brand assets.
+      # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/checks/verify-branding.sh"
+      - "build_scripts/checks/verify-branding-runtime.sh"
+      - "build_scripts/checks/verify-branding-gnome.sh"
+      - "build_scripts/checks/verify-branding-kde.sh"
+      - "build_scripts/checks/verify-branding-niri.sh"
+      - "build_scripts/checks/verify-branding-cosmic.sh"
+      - "build_scripts/checks/verify-branding-xfce.sh"
+      - "build_scripts/checks/verify-branding-pantheon.sh"
+      - "build_scripts/checks/verify-base-contract.sh"
       - "build_scripts/lib/identity.env"
       - "system_files/usr/share/backgrounds/tunaos/**"
       - "system_files/usr/share/pixmaps/tunaos.svg"
@@ -134,6 +154,8 @@ jobs:
           # A fork rebrands through tunaos.toml only: another project and
           # image name must reach os-release, the hostname and image-info.
           nix build -L .#checks.x86_64-linux.brand-follows-config
+      - name: Nix formatting
+        run: nix fmt -- --ci
 
   packages:
     name: build (${{ matrix.package }})
@@ -144,7 +166,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [fishermand, gnome-setup, medium-payload-gnome]
+        package: [fishermand, gnome-setup, medium-payload-gnome, tuna-desktop]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -281,7 +303,7 @@ jobs:
           echo "DIGEST=$(cat digest)" >> "$GITHUB_ENV"
           echo "${IMAGE}:${FLAVOR} ${STAMP} $(cat digest)" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: sigstore/cosign-installer@v4.1.3
+      - uses: sigstore/cosign-installer@v4.1.4
         # niri is pushed by niri-gpu, after its session draws on a real GPU.
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
 

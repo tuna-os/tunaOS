@@ -55,7 +55,9 @@ def test_the_ubuntu_core_desktop_pin_is_checked_daily_after_the_weekly_workflow_
 
 
 def test_pull_request_pressure_is_bounded() -> None:
-    assert 1 <= SETTINGS["prConcurrentLimit"] <= 10
+    # Concurrency is capped by the org throttle preset (prConcurrentLimit 3);
+    # a local override would shadow it, so its absence is the contract.
+    assert "prConcurrentLimit" not in SETTINGS
     assert 1 <= SETTINGS["prHourlyLimit"] <= 4
 
 

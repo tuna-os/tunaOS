@@ -5,7 +5,8 @@
 # pantheon-greeter-refresh.sh (the greeter shows "Account disabled" for the
 # account Initial Setup made, until LightDM restarts: gurnard-pantheon,
 # iso-builder run 44516439600) and pantheon-set-branding.sh (the variant
-# wallpaper in the session and on the greeter). marlin:pantheon builds from
+# wallpaper in the session and on the greeter). pantheon-terminal-shortcut.sh
+# binds Super+T to the terminal. marlin:pantheon builds from
 # Containerfile.arch, where install-desktop.sh is the only desktop step, so
 # the profile names this operation in after_install.
 #
@@ -17,4 +18,5 @@ set -euo pipefail
 _pss_dir="/run/context/build_scripts/desktop"
 bash "${_pss_dir}/pantheon-greeter-refresh.sh"
 bash "${_pss_dir}/pantheon-set-branding.sh"
+bash "${_pss_dir}/pantheon-terminal-shortcut.sh"
 unset _pss_dir
