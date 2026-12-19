@@ -88,7 +88,35 @@ in
     '';
   };
 
+  options.icefish.flatpakPreinstall = lib.mkOption {
+    type = lib.types.listOf (
+      lib.types.submodule {
+        options = {
+          id = lib.mkOption { type = lib.types.str; };
+          branch = lib.mkOption { type = lib.types.str; };
+        };
+      }
+    );
+    default = [ ];
+    description = ''
+      Flatpak apps `flatpak preinstall` installs on first boot, from
+      tunaos.toml [flatpak_preinstall] (flake.nix `flatpakPreinstallOf`): the
+      common set plus the additions of this flavor's desktop.
+    '';
+  };
+
   config = {
+    # The declarations the other bases write with flatpak-preinstall.sh, at the
+    # path flatpak reads on NixOS (/etc/flatpak/preinstall.d).
+    environment.etc."flatpak/preinstall.d/tunaos-${cfg.flavor}.preinstall" = lib.mkIf (cfg.flatpakPreinstall != [ ]) {
+      text = lib.concatMapStrings (app: ''
+        [Flatpak Preinstall ${app.id}]
+        Branch=${app.branch}
+        IsRuntime=false
+
+      '') cfg.flatpakPreinstall;
+    };
+
     # ── bootc: sealed composefs image, updated only by bootc/uupd ────────────
     boot.bootc.enable = true;
     system.image.id = brand.id;
