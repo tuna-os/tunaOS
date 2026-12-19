@@ -58,7 +58,7 @@ meson install -C "${bp}/build"
 # shellcheck disable=SC1091
 source "${HERE}/../gnome-setup/PIN"
 src="${OUT}/gnome-setup-src"
-fetch_commit "${src}" "${GNOME_SETUP_PIN}" "${GNOME_SETUP_UPSTREAM}" https://github.com/hanthor/gnome-setup.git
+fetch_commit "${src}" "${GNOME_SETUP_PIN}" "${GNOME_SETUP_UPSTREAM}" "${GNOME_SETUP_MIRROR}"
 
 # GNOME_SETUP_COMPAT names a compat set from ../gnome-setup/compat for one
 # cell (build-live-image.sh reads compat/for-cell; Containerfile.live passes

@@ -60,7 +60,14 @@ Categories=System;
 StartupNotify=true
 StartupWMClass=org.gnome.Setup
 DESKTOPEOF
-	fe_install 0644 "${MEDIUM_FRONTENDS}/gnome/pages.conf" /usr/lib/gnome-setup/pages.conf
+	# A Snapper medium (snapper/ seeds /usr/share/snapper) creates the account in
+	# the installer: its base would otherwise run ubuntu-desktop-init on first
+	# boot (tunaOS#5661).
+	local pages="pages.conf"
+	if [[ -d "${FE_ROOT}/usr/share/snapper" ]]; then
+		pages="pages-snapper.conf"
+	fi
+	fe_install 0644 "${MEDIUM_FRONTENDS}/gnome/${pages}" /usr/lib/gnome-setup/pages.conf
 	# Both launchers start gnome-setup through it: it hands the live language
 	# (/etc/locale.conf) to gnome-setup as LANG (tunaOS#5064).
 	fe_install 0755 "${MEDIUM_FRONTENDS}/gnome/medium-live-gnome-setup" /usr/libexec/medium-live-gnome-setup

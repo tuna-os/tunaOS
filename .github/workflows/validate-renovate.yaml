@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: latest
 
@@ -43,7 +43,7 @@ jobs:
         shell: bash
         env:
           # renovate: datasource=npm depName=renovate
-          RENOVATE_VERSION: "44.256.0"
+          RENOVATE_VERSION: "44.264.1"
         run: npm install -g renovate@${RENOVATE_VERSION} # zizmor: ignore[adhoc-packages] exact version pin that Renovate bumps through the npm datasource
 
       - name: Validate Renovate config
