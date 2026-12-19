@@ -1,31 +1,42 @@
 # EL10 block copy plus soft-reboot: hook contract for #4909
 
 EL10 bases stay on xfs, so seed and migrate cannot apply. The install path
-copies blocks, then hands control to the installed system without a cold
-boot.
+copies blocks. Then it hands control to the installed system. A normal
+reboot is the current handoff: the soft-reboot spike found no safe
+mechanism for EL10. See `el10-soft-reboot-spike.md` for the source and the
+result.
 
-## Initrd slot
+## Block copy
 
-The #4909 change adds one hook in `hooks/initrd-90medium-install/hooks.d/`.
-The initrd calls it with the device node of the booted medium as `$1`. The
-hook reads the root and copies it to the target disk. The root is LUKS2, or
-plain when the user skips encryption. On CD boots the hook reads it from the
-sr0 loop device. On USB boots it reads it from the USB partition.
+The copy is not an initrd hook. `fishermand` runs `systemd-repart` with
+`CopyBlocks=` definitions on the medium's PARTUUIDs. The root lands in
+LUKS2 with a transient key. The daemon then enrolls the user passphrase or
+recovery key, mounts the copy, writes its UUIDs, removes the live entry,
+and grows the root. See `fisherman/fisherman/internal/repart` and
+`internal/postfix` in `tuna-os/installer` at the `fisherman_ref` that
+`tunaos.toml` pins.
 
-Rules for the hook:
+The `hooks/initrd-90medium-install/hooks.d/` slot stays for the btrfs
+seed/migrate work of #4908. EL10 needs no hook there.
 
-- Never write the medium.
-- Read source blocks from PARTUUID paths only.
+## Handoff
 
-## Soft-reboot handoff
+`fishermand` decides the takeover mode. In `tuna-os/installer` at the
+`fisherman_ref` that `tunaos.toml` pins (`6a208cf`),
+`handoff.Decide()` returns `soft_reboot` for an EL base, but
+`handoff.Handoff()` returns `ErrDeferred` for `soft_reboot`. `DecideHandoff()`
+passes empty facts and returns `reboot`. So the pinned
+daemon asks for a normal reboot on every cell. That can change with the
+pin: read the source again when `fisherman_ref` moves.
 
-After the copy lands, the hook signals the post-install unit. The unit
-finishes the target disk. It sets UUIDs and boot config, removes the live
-entry and sysext, grows the disk, and adds the firmware entry. Then the
-live system calls `systemctl soft-reboot` into the installed root. A soft reboot keeps the
-kernel and moves user space to the new root. No firmware pass runs.
+A normal reboot loads the kernel and the command line from the boot entry
+that the post-install fixups wrote. That entry has no `tunaos.live`.
+
+The probe `hooks/el10-soft-reboot-probe` guards a future soft-reboot
+change. It exits 10 on every EL10 cell, because their target is plain
+ostree and ostree's `prepare-soft-reboot` is composefs-only.
 
 ## Out of scope
 
-#4909 owns the exact copy tool and the prompt to unlock LUKS. This note
-fixes only the slot, the device contract, and the handoff order.
+#4909 owns the soft-reboot mechanism or the measured decision to stay on
+a normal reboot. It does not own the copy tool: the daemon owns that.

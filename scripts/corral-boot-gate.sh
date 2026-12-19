@@ -276,6 +276,22 @@ if [[ "$rc" -eq 0 ]] && grep -qE 'TUNAOS_DESKTOP_CONTRACT_OK .*e2e_checks=instal
 fi
 
 cp -f "$SERIAL" "${OUT}/serial.log" 2>/dev/null || true
+
+# Exit 7 is "the post-boot hook never reported". The job log is not readable
+# everywhere, so surface the lines that name the hook as annotations (at most
+# 20, CRs stripped). The GDM test password is never in this pattern.
+if [[ "$rc" -eq 7 ]]; then
+	hook_lines="$(tr -d '\r' <"${OUT}/serial.log" 2>/dev/null |
+		grep -E 'corral-postboot|ssh\.service|sshd\.service|Detected first boot|Removed .*multi-user\.target\.wants' |
+		head -n 20 || true)"
+	if [[ -n "$hook_lines" ]]; then
+		while IFS= read -r line; do
+			echo "::error title=corral exit 7::${line}"
+		done <<<"$hook_lines"
+	else
+		echo "::error title=corral exit 7::the console never mentions the post-boot hook (corral-postboot, ssh.service, first boot)"
+	fi
+fi
 # The verdict is read off the console; a pass with no console to show for it
 # is not evidence of anything.
 if [[ "$rc" -eq 0 && ! -s "${OUT}/serial.log" ]]; then

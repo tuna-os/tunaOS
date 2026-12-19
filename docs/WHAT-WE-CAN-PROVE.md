@@ -80,6 +80,7 @@ These cells build an image and boot it in CI. They have no ISO or qcow2, so the 
 | Cell | Image build | CI boot check | Seven-stage installer test | Signing and promotion |
 |---|---|---|---|---|
 | `wolffish:tuna` (amd64) | Proven: Build Wolffish run 49616752054 (2026-12-15). The digest is in `docs/matrix-provenance.json`. | Proven by the harness (same run, digest matches). Unproven by a person: nobody has read the screenshot. | Not run. ISO and qcow2 stay off until #5350 closes. | Unproven. Waits for the owner (#5351). |
+| `wolffish:niri` (amd64) | Proven: Build Wolffish run 49616777518 (2026-12-15). Desktop contract proven: run 50080025114 (2026-12-17). The digest is in `docs/matrix-provenance.json`. | Not run. | Not run. No ISO or qcow2. | Unproven. Waits for the owner (#5351). |
 
 ## The siblings
 

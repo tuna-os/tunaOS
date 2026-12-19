@@ -130,6 +130,34 @@ into `tuna-os/installer` must land as merge commits.
 This read did not include the bypass actors. The text about them above
 stays as of 2026-10-29.
 
+## Pull-request checks on the tuna-os cluster (2026-12-19)
+
+GitHub-hosted runners for the org queued pull-request checks for 48 to 76
+minutes. The pull-request side of the required checks now runs on the tuna-os
+k3s cluster through Pipelines-as-Code (GitHub App `konflux-utah`, namespace
+`pac-tuna-os`). `pr.yml` is gone; the PipelineRuns in `.tekton/` replace it:
+
+| PipelineRun (`.tekton/`) | Check run | Replaces | Filter (`.github/pr-filters.yml`) |
+|---|---|---|---|
+| `lint.yaml` | `Pipelines as Code CI / tunaos-lint` | `Lint` | `lint` (every) |
+| `unit-tests.yaml` | `Pipelines as Code CI / tunaos-unit-tests` | `Unit Tests` | `test` |
+| `gnome-setup.yaml` | `Pipelines as Code CI / tunaos-gnome-setup` | `gnome-setup series builds` | `gnome-setup` |
+| `primary-config.yaml` | `Pipelines as Code CI / tunaos-primary-config` | `Primary config` (not required) | `test` |
+
+Each PipelineRun starts on every pull request to `main` and on every push to a
+merge-queue branch (`gh-readonly-queue/main/*`), with no path filter, so the
+check always reports. After the clone, `scripts/ci-pr-changes.py` reads the
+filter and an irrelevant pull request reports success without running. Lint
+and the unit tests run in full on merge-queue branches. `lint.yml`, `test.yml`
+and `gnome-setup-series.yml` keep their `merge_group` trigger, so the old
+contexts still report in the queue until the ruleset names the cluster checks.
+
+To switch, a maintainer replaces the three contexts in the ruleset with the
+three `tunaos-*` check runs above (integration: the PaC GitHub App). After the
+queue has merged an entry on the cluster checks, the `merge_group` triggers
+can go. A pull request from a fork needs `/ok-to-test` from an org member
+before PaC runs it.
+
 ## Maintainer action and verification checklist
 
 This is the remaining live-repository work for #1167. A maintainer with

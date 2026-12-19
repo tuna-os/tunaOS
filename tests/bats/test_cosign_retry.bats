@@ -249,3 +249,38 @@ EOF
   [ $((SECONDS - start)) -lt 10 ]
   [[ "$output" == *"COSIGN_TIMEOUT"* ]]
 }
+
+# ── registry read-after-write lag (#5811) ───────────────────────────────────
+
+# a fake `cosign` that fails `verify` N times with "no signatures found"
+make_cosign() {
+  cat > "${STUB_DIR}/cosign" <<EOF
+#!/usr/bin/env bash
+count="\$(cat "${STUB_DIR}/count" 2>/dev/null || echo 0)"
+count=\$((count + 1)); echo "\$count" > "${STUB_DIR}/count"
+if [ "\$count" -le $1 ]; then echo "Error: no signatures found" >&2; exit 10; fi
+echo verified
+EOF
+  chmod +x "${STUB_DIR}/cosign"
+}
+
+@test "cosign_retry: verify that finds no signature is retried until it appears" {
+  make_cosign 2
+  run cosign_retry cosign verify ghcr.io/x/y@sha256:abc
+  [ "$status" -eq 0 ]
+  [ "$(cat "${STUB_DIR}/count")" = "3" ]
+}
+
+@test "cosign_retry: verify that never finds a signature gives up within the lag budget" {
+  make_cosign 999
+  SIGN_VERIFY_LAG_SECONDS=60 run cosign_retry cosign verify ghcr.io/x/y@sha256:abc
+  [ "$status" -eq 10 ]
+  [ "$(cat "${STUB_DIR}/count")" -le 6 ]
+}
+
+@test "cosign_retry: 'no signatures found' from a non-verify command is not retried" {
+  make_cosign 999
+  run cosign_retry cosign sign ghcr.io/x/y@sha256:abc
+  [ "$status" -eq 10 ]
+  [ "$(cat "${STUB_DIR}/count")" = "1" ]
+}

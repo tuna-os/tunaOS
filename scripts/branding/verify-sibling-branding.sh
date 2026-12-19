@@ -358,7 +358,7 @@ entry_matches_active() { # <entry-file> <active-ids>
 # upgraded systems, scope checks to the booted and staged deployments so older
 # rollback entries from a previous OS are skipped without modification.
 check_boot_entries() {
-	local entry title active_ids="" bad="" n=0 total=0 skipped_old=0
+	local entry title active_ids="" bad="" n=0 total=0 skipped_old=0 esp_total=0
 	active_ids="$(active_deployment_ids)"
 	shopt -s nullglob
 	for entry in "${R}"/boot/loader/entries/*.conf "${R}"/boot/efi/loader/entries/*.conf "${R}"/efi/loader/entries/*.conf; do
@@ -368,6 +368,7 @@ check_boot_entries() {
 			continue
 		fi
 		total=$((total + 1))
+		[[ "$entry" == "${R}/boot/loader/entries/"* ]] || esp_total=$((esp_total + 1))
 		if [[ -n "$active_ids" ]] && ! entry_matches_active "$entry" "$active_ids"; then
 			skipped_old=$((skipped_old + 1))
 			continue
@@ -379,6 +380,13 @@ check_boot_entries() {
 	shopt -u nullglob
 	if [[ $total -eq 0 ]]; then
 		skip boot.bls "no boot loader entries readable"
+	elif [[ $n -eq 0 && $esp_total -eq 0 ]] && grep -q '^composefs:' <<<"$active_ids" &&
+		! grep -qv '^composefs:' <<<"$active_ids"; then
+		# A composefs deployment boots from an entry on the ESP. With the ESP
+		# unmounted, /boot/loader/entries holds only entries of other
+		# deployments, such as the ostree entries a switch from an ostree
+		# system leaves on the old /boot: the booted entry is not readable.
+		skip boot.bls "booted composefs entry is on the unmounted ESP (${skipped_old} entries of other deployments skipped)"
 	elif [[ $n -eq 0 ]]; then
 		fail boot.bls "no boot loader entry matches booted/staged deployment (${skipped_old} non-active skipped)"
 	elif [[ -n "$bad" ]]; then
