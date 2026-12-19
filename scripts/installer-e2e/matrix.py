@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Matrix rows for image-installer.yml: the promoted medium cells, or one cell by name.
 
-Usage: scripts/installer-e2e/matrix.py [--cell VARIANT:FLAVOR | --supported | --grid]
+Usage: scripts/installer-e2e/matrix.py [--cell VARIANT:FLAVOR | --supported | --grid | --nightly [--day N]]
 
 Reads the resolved cells of scripts/lib/installer_medium.py. With no option
 the rows are the promoted cells, which is the nightly. `--cell` takes any
@@ -11,7 +11,14 @@ for arm64 only: the workflow has no arm64 lane. `--supported` lists every
 supported cell. `--grid` lists the cells of the tunaos.org compatibility
 grid: every supported amd64 cell whose flavor is a plain desktop, without
 a hardware suffix (-nvidia, -hwe, -asahi and so on), which a VM cannot
-test. The scheduled run uses it. The
+test. `--nightly` is the scheduled run, which tests and publishes (ADR 0018,
+decision update of 2026-12-17): every grid cell each night, plus one of
+NIGHTLY_ROTATION slices of the other supported amd64 cells (the hardware
+flavors), chosen by the UTC day number, so each of those cells gets a fresh
+medium every NIGHTLY_ROTATION days. A hardware flavor has its own medium:
+the medium installs and boots the image of that flavor, not the plain
+desktop's. The VM runs the same seven stages on it; it cannot test the
+hardware. The
 desktop decides the input path, not the flavor: cosmic and niri have no
 tested AT-SPI tree, so cosmic-nvidia uses the QEMU-key plus OCR fallback
 (scripts/installer-e2e/ocr_fallback.py) as cosmic does. Prints
@@ -22,6 +29,7 @@ import argparse
 import importlib.util
 import json
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -147,12 +155,30 @@ def is_grid_cell(cell):
     return "-" not in flavor and "amd64" in cell["architectures"]
 
 
+# Each hardware cell (-nvidia, -hwe, ...) runs every NIGHTLY_ROTATION nights.
+# Capacity, measured: the 76 grid cells took ~7.5 h at max-parallel 10 (run
+# 50063937566), about one cell per runner-hour. All 133 amd64 supported cells
+# every night is ~13 h at 10 and ~5.3 h at 25; grid plus half the hardware
+# cells is ~105 cells, ~10.5 h at 10 and ~4.2 h at 25.
+NIGHTLY_ROTATION = 2
+
+
+def nightly(cells, day, rotation=NIGHTLY_ROTATION):
+    """The grid cells, plus slice `day % rotation` of the other amd64 cells."""
+    amd64 = [cell for cell in cells if "amd64" in cell["architectures"]]
+    rest = sorted((cell for cell in amd64 if not is_grid_cell(cell)), key=lambda cell: cell["cell"])
+    pick = {cell["cell"] for index, cell in enumerate(rest) if index % rotation == day % rotation}
+    return [cell for cell in amd64 if is_grid_cell(cell) or cell["cell"] in pick]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--cell", default="", help="one supported cell, promoted or not")
     group.add_argument("--supported", action="store_true", help="every supported cell")
     group.add_argument("--grid", action="store_true", help="the plain-desktop amd64 cells of the website grid")
+    group.add_argument("--nightly", action="store_true", help="the grid plus tonight's slice of the hardware cells")
+    parser.add_argument("--day", type=int, default=None, help="day number of --nightly (default: UTC days since 1970)")
     args = parser.parse_args(argv)
     policy = load_policy()
     with open(ROOT / "tunaos.toml", "rb") as handle:
@@ -167,9 +193,12 @@ def main(argv=None):
                     "image-installer.yml has no arm64 lane"
                 )
         else:
-            selected = policy.cells(primary, promoted_only=not (args.supported or args.grid))
+            selected = policy.cells(primary, promoted_only=not (args.supported or args.grid or args.nightly))
             if args.grid:
                 selected = [cell for cell in selected if is_grid_cell(cell)]
+            elif args.nightly:
+                day = args.day if args.day is not None else int(time.time()) // 86400
+                selected = nightly(selected, day)
     except policy.MediumError as error:
         print(f"matrix: {error}", file=sys.stderr)
         return 1
