@@ -355,6 +355,10 @@ jobs:
           # Wall-clock bound on the build itself, 30 minutes under the job
           # ceiling above. See the comment at the `timeout` call below.
           BUILD_BOUND_MINUTES: ${{ inputs.image-variant == 'guppy' && 330 || 210 }}
+          # The commit stamped as org.opencontainers.image.revision. On a PR,
+          # github.sha is the merge commit, which is on no branch; label the
+          # PR head instead.
+          SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -x
           just=$(which just)
@@ -406,7 +410,7 @@ jobs:
           # IMAGE_REGISTRY: without it a fork's image was stamped with the
           # tuna-os vendor and image-ref while being pushed to the fork.
           rc=0
-          sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK,PUBLIC_IMAGE_NAME,IMAGE_REGISTRY \
+          sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK,PUBLIC_IMAGE_NAME,IMAGE_REGISTRY,SOURCE_REVISION \
             timeout --kill-after=60s "${BUILD_BOUND_MINUTES}m" \
             "$just" build "${IMAGE_VARIANT}" "${FLAVOR}" "${PLATFORM}" 1 "${DEFAULT_TAG}" "${CHAIN_BASE_IMAGE}" || rc=$?
           echo "BUILD_SECONDS=$(( $(date +%s) - build_start ))" >> "$GITHUB_ENV"
@@ -885,9 +889,13 @@ jobs:
           echo " \`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo " sudo bootc switch --enforce-container-sigpolicy ${TEST_IMAGE_REF}" >> $GITHUB_STEP_SUMMARY
           echo " \`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "To go back to the stable version of this flavor:" >> $GITHUB_STEP_SUMMARY
+          echo "To go back to the stable ring of this flavor (the bare tag, which promote-stable.yml moves after a soak):" >> $GITHUB_STEP_SUMMARY
           echo " \`\`\`bash" >> $GITHUB_STEP_SUMMARY
           echo " sudo bootc switch --enforce-container-sigpolicy ${STABLE_IMAGE_REF}" >> $GITHUB_STEP_SUMMARY
+          echo " \`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "To follow the testing ring (every image that passes CI) instead:" >> $GITHUB_STEP_SUMMARY
+          echo " \`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo " sudo bootc switch --enforce-container-sigpolicy ${STABLE_IMAGE_REF}-testing" >> $GITHUB_STEP_SUMMARY
           echo " \`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Create Job Outputs
@@ -1106,11 +1114,11 @@ jobs:
           # what was actually pushed, not an aggregate job result. Completeness
           # is still enforced, just later and where it belongs: `Check Platform
           # Completeness` sets all_platforms_built=false and the promote job
-          # leaves the bare :<flavor> tag at its last good version. A partial
-          # build can therefore reach :<flavor>-candidate, and can never reach
+          # writes nothing. A partial build can therefore reach
+          # :<flavor>-candidate, and can never reach :<flavor>-testing or
           # :<flavor>.
           if echo "$JOBS" | jq -e 'to_entries[] | select(.value.result != "success" and .value.result != "skipped")' >/dev/null; then
-            echo "::warning::Not every upstream job succeeded; continuing with whatever platforms published. The bare tag will not be promoted unless all declared platforms are present."
+            echo "::warning::Not every upstream job succeeded; continuing with whatever platforms published. The image will not be promoted to :testing unless all declared platforms are present."
           fi
 
       - name: Get current date
@@ -1163,6 +1171,7 @@ jobs:
             org.opencontainers.image.url=${{ steps.identity.outputs.website }}
             org.opencontainers.image.vendor=${{ github.repository_owner }}
             org.opencontainers.image.version=${{ env.MAJOR_VERSION }}
+            org.opencontainers.image.revision=${{ github.event.pull_request.head.sha || github.sha }}
             io.artifacthub.package.deprecated=false
             io.artifacthub.package.keywords=bootc,${{ steps.identity.outputs.keyword }}
             io.artifacthub.package.license=Apache-2.0
@@ -2261,7 +2270,7 @@ jobs:
       id-token: write
     outputs:
       # Read by the `live_overlay` job below: whether this run wrote the bare
-      # tag, and the digest of the index it wrote there.
+      # tag (bootstrap of a new cell only), and the index digest written there.
       promoted: ${{ steps.tag.outputs.promoted }}
       index_digest: ${{ steps.tag.outputs.index_digest }}
     env:
@@ -2336,10 +2345,14 @@ jobs:
         run: |
           set -ex
           # Promote the verified -candidate manifest to the testing ring
-          # (:<flavor>-testing), the dated soak/rollback tags and the bare tags
-          # users pull. This is the ONLY place :<flavor>-testing and the bare
-          # :<flavor> tag are written (RFC 018 phase 1: bare tags still move
-          # here until promote-stable.yml takes them over in phase 3).
+          # (:<flavor>-testing) and the dated soak/rollback tags. This is the
+          # ONLY place :<flavor>-testing and the dated tags are written.
+          #
+          # RFC 018 phase 3: the bare tags (:<flavor>, :<flavor>-<arch> and
+          # <alias>:<flavor>) are the stable ring. promote-stable.yml moves
+          # them to a dated tag once it has soaked. Promote writes them only
+          # to bootstrap a cell whose bare :<flavor> tag does not exist yet,
+          # so a new cell can be installed before its first soak ends.
           SOURCE_IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate"
 
           DATE_TAG="$(date +%Y%m%d)"
@@ -2393,27 +2406,58 @@ jobs:
             return 1
           }
 
-          if [ "${ALL_PLATFORMS_BUILT}" = "true" ]; then
-            echo "All default platforms built and boot gate passed - promoting"
+          # Exit 0 when the bare tag is absent from the registry, 1 when it
+          # exists. A read that keeps failing for any other reason also
+          # returns 1: an unreadable stable tag is never overwritten.
+          bare_tag_missing() {
+            local ref="$1" i err
+            for i in $(seq "${MAX_RETRIES}"); do
+              if err="$(sudo skopeo inspect --raw "docker://${ref}" 2>&1 >/dev/null)"; then
+                return 1
+              fi
+              if grep -qiE 'manifest unknown|not found' <<< "${err}"; then
+                return 0
+              fi
+              if [ "$i" -lt "${MAX_RETRIES}" ]; then
+                sleep $((i * 15))
+              fi
+            done
+            echo "::warning::cannot read ${ref} after ${MAX_RETRIES} attempts; the stable tags are not bootstrapped."
+            return 1
+          }
 
-            # Tag with flavor only. The digest it recorded is the index the
-            # live overlay must bind to; the tag itself can move again before
-            # anyone reads it back.
-            copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
-            echo "index_digest=${COPIED_DIGEST}" >> "$GITHUB_OUTPUT"
+          if [ "${ALL_PLATFORMS_BUILT}" = "true" ]; then
+            echo "All default platforms built and boot gate passed - promoting to :testing"
+
+            BOOTSTRAP=false
+            if bare_tag_missing "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"; then
+              BOOTSTRAP=true
+              echo "::notice::${IMAGE_NAME}:${DEFAULT_TAG} does not exist yet; bootstrapping the stable tags with this image (RFC 018)."
+            fi
 
             # Testing ring + flavor-date: the date records when this digest
             # entered :testing and is the stable-promotion soak clock.
             copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-testing"
+            echo "testing_index_digest=${COPIED_DIGEST}" >> "$GITHUB_OUTPUT"
+            echo "testing_promoted=true" >> "$GITHUB_OUTPUT"
             copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${DATE_TAG}"
+            if [ "${BOOTSTRAP}" = "true" ]; then
+              # The digest it recorded is the index the live overlay must
+              # bind to; the tag itself can move again before anyone reads it.
+              copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
+              echo "index_digest=${COPIED_DIGEST}" >> "$GITHUB_OUTPUT"
+              echo "promoted=true" >> "$GITHUB_OUTPUT"
+            fi
 
             # Tag each platform with flavor-arch and flavor-arch-date
             IFS=',' read -r -a PLATFORMS <<< "${INPUT_PLATFORMS}"
             for platform in "${PLATFORMS[@]}"; do
               arch="${platform#linux/}"
               arch="${arch//\//-}"
-              copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${arch}"
               copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${arch}-${DATE_TAG}"
+              if [ "${BOOTSTRAP}" = "true" ]; then
+                copy_retry "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${arch}"
+              fi
             done
 
             # Friendly aliases: the same digest under a name users can guess
@@ -2426,9 +2470,11 @@ jobs:
               for alias_name in "${ALIASES[@]}"; do
                 alias_name="$(echo "${alias_name}" | tr -d '[:space:]')"
                 [ -n "${alias_name}" ] || continue
-                echo "Publishing alias ${alias_name}:${DEFAULT_TAG}"
-                copy_retry "${IMAGE_REGISTRY}/${alias_name}:${DEFAULT_TAG}"
+                echo "Publishing alias ${alias_name}:${DEFAULT_TAG}-${DATE_TAG}"
                 copy_retry "${IMAGE_REGISTRY}/${alias_name}:${DEFAULT_TAG}-${DATE_TAG}"
+                if [ "${BOOTSTRAP}" = "true" ]; then
+                  copy_retry "${IMAGE_REGISTRY}/${alias_name}:${DEFAULT_TAG}"
+                fi
               done
             fi
 
@@ -2439,9 +2485,8 @@ jobs:
               echo "PUBLISHED_REFS_EOF"
             } >> "$GITHUB_OUTPUT"
             echo "tag=${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_OUTPUT
-            echo "promoted=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Not all default platforms built - leaving bare tags at last good version"
+            echo "Not all default platforms built - nothing promoted to :testing"
             echo "tag=${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}" >> $GITHUB_OUTPUT
           fi
 
@@ -2456,7 +2501,7 @@ jobs:
       # Sign every index digest Promote wrote, in its own repository and in
       # every alias, and verify each against the identity users pin.
       - name: Install cosign for the promoted index
-        if: steps.tag.outputs.promoted == 'true'
+        if: steps.tag.outputs.testing_promoted == 'true'
         uses: sigstore/cosign-installer@v4.1.4
         with:
           cosign-release: v3.1.6
@@ -2471,7 +2516,7 @@ jobs:
         run: scripts/publish-registry-login.sh cosign "$PUBLISH_SCOPE"
 
       - name: Sign the promoted index
-        if: steps.tag.outputs.promoted == 'true'
+        if: steps.tag.outputs.testing_promoted == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
@@ -2499,17 +2544,17 @@ jobs:
 
       # The cell's current digest for docs/MATRIX-STATUS.md (tunaOS#3381):
       # evidence from any other workflow counts toward green only if it
-      # tested these platform digests. Read from the bare tag just written,
+      # tested these platform digests. Read from the -testing tag just written,
       # and only while it still names this run's index, so a concurrent
-      # promotion can never be recorded as ours. Skipped when the bare tags
-      # were left alone (not every platform built).
+      # promotion can never be recorded as ours. Skipped when -testing was
+      # left alone (not every platform built).
       - name: Resolve promoted platform digests
         id: promoted
         if: needs.manifest.outputs.all_platforms_built == 'true'
         continue-on-error: true
         env:
-          PROMOTED_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}
-          INDEX_DIGEST: ${{ steps.tag.outputs.index_digest }}
+          PROMOTED_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-testing
+          INDEX_DIGEST: ${{ steps.tag.outputs.testing_index_digest }}
           SKOPEO: sudo skopeo
         run: |
           set -euo pipefail
