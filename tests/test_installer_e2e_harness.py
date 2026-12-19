@@ -41,6 +41,7 @@ tree_dump = load("tree_dump")
 stages = load("stages")
 fisherman_mock = load("fisherman_mock")
 ocr_fallback = load("ocr_fallback")
+proposed_hostname = load("proposed_hostname")
 driver_mod = load("driver")
 run_e2e = load("run_e2e")
 Page = atspi_match.Page
