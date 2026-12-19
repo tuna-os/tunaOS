@@ -92,8 +92,9 @@ in
     type = lib.types.nullOr lib.types.path;
     default = null;
     description = ''
-      The shared branding checker (build_scripts/checks/verify-branding.sh),
-      installed as /etc/<projectId>/verify-branding. Null installs none.
+      The shared branding checker (build_scripts/checks/verify-branding.sh)
+      with its runtime helpers in the same directory, installed as
+      /etc/<projectId>/verify-branding. Null installs none.
     '';
   };
 
@@ -408,12 +409,12 @@ in
     environment.etc."${brand.projectId}/verify-desktop-experience" = lib.mkIf (
       cfg.desktopContract != null
     ) { source = cfg.desktopContract; };
-    environment.etc."${brand.projectId}/verify-branding" = lib.mkIf (
-      cfg.brandingContract != null
-    ) { source = cfg.brandingContract; };
-    environment.etc."${brand.projectId}/verify-base-contract" = lib.mkIf (
-      cfg.baseContract != null
-    ) { source = cfg.baseContract; };
+    environment.etc."${brand.projectId}/verify-branding" = lib.mkIf (cfg.brandingContract != null) {
+      source = cfg.brandingContract;
+    };
+    environment.etc."${brand.projectId}/verify-base-contract" = lib.mkIf (cfg.baseContract != null) {
+      source = cfg.baseContract;
+    };
 
     system.stateVersion = "26.05";
   };
