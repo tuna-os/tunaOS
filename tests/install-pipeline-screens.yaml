@@ -342,12 +342,13 @@ checkpoints:
     forbid: *crash_text
     regions:
       - id: canonical-lettermark
-        box: [0.3, 0.82, 0.4, 0.15]
+        box: [0.3, 0.82, 0.4, 0.16]
         artwork:
           asset: system_files/usr/share/tunaos/lettermarks/{variant}.svg
           max_distance: 8
+          trim_background: true
       - id: displayed-user
-        box: [0.3, 0.35, 0.4, 0.4]
+        box: [0.3, 0.30, 0.4, 0.45]
         keywords: ["__observed_user_fullname__"]
 
   - id: visual-password-ready
@@ -381,16 +382,17 @@ checkpoints:
     forbid: *crash_text
     regions:
       - id: product-name
-        box: [0.3, 0.4, 0.6, 0.5]
+        box: [0.32, 0.35, 0.56, 0.55]
         keywords: ["__installed_product__"]
       - id: os-version
-        box: [0.3, 0.4, 0.6, 0.5]
+        box: [0.32, 0.35, 0.56, 0.55]
         keywords: ["__installed_version__"]
       - id: canonical-mark
-        box: [0.48, 0.16, 0.2, 0.25]
+        box: [0.50, 0.17, 0.20, 0.21]
         artwork:
           asset: system_files/usr/share/tunaos/logos/{variant}.svg
           max_distance: 8
+          trim_background: true
 
   - id: visual-splash
     phase: visual

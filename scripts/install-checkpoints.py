@@ -91,7 +91,7 @@ CHECKPOINT_KEYS = ("id", "phase", "frames", "required", "match", "keywords",
 CHECKPOINT_REQUIRED_KEYS = ("id", "phase", "frames")
 REGION_KEYS = ("id", "box", "keywords", "match", "artwork")
 REGION_REQUIRED_KEYS = ("id", "box")
-ARTWORK_KEYS = ("asset", "max_distance", "asset_box", "background")
+ARTWORK_KEYS = ("asset", "max_distance", "asset_box", "background", "trim_background")
 ARTWORK_REQUIRED_KEYS = ("asset", "max_distance")
 # dHash compares a 9x8 grayscale thumbnail column by column: 64 bits.
 HASH_BITS = 64
@@ -189,6 +189,9 @@ def _check_artwork(where, art):
             and re.fullmatch(r"#[0-9a-fA-F]{6}", art["background"])):
         raise SpecError(f"{where}.background: must be #rrggbb, "
                         f"got {art['background']!r}")
+    if "trim_background" in art and not isinstance(art["trim_background"], bool):
+        raise SpecError(f"{where}.trim_background: must be true or false, "
+                        f"got {art['trim_background']!r}")
 
 
 def _check_regions(where, regions):
@@ -791,6 +794,26 @@ def _judge_region_text(cid, region, crops, result, enforced):
             f"region {rid} does not say {quoted} (read: {seen})")
 
 
+def _sample_border_rgb(img):
+    """Median RGB of the four corners of an RGB image, used to trim uniform UI padding."""
+    w, h = img.size
+    corners = [img.getpixel((0, 0)), img.getpixel((w - 1, 0)),
+               img.getpixel((0, h - 1)), img.getpixel((w - 1, h - 1))]
+    return tuple(sorted(c[i] for c in corners)[1] for i in range(3))
+
+
+def _trim_to_foreground(img, bg_rgb, threshold=16):
+    """Crop an RGB image tightly to pixels differing from `bg_rgb` by > `threshold`."""
+    image_mod = _pil_image()
+    if image_mod is None:
+        return img
+    from PIL import ImageChops
+    bg = image_mod.new("RGB", img.size, bg_rgb)
+    diff = ImageChops.difference(img, bg).point(lambda v: 255 if v > threshold else 0)
+    bbox = diff.convert("L").getbbox()
+    return img.crop(bbox) if bbox else img
+
+
 def _judge_region_artwork(cid, region, crops, variant, result, enforced):
     rid, art = region["id"], region["artwork"]
     asset = art["asset"]
@@ -800,15 +823,31 @@ def _judge_region_artwork(cid, region, crops, variant, result, enforced):
                     f"region {rid}: asset {asset} names {{variant}} and the "
                     "run gave no --variant")
         asset = asset.replace("{variant}", variant)
-    expected, verdict = render_asset(os.path.join(REPO_ROOT, asset),
-                                     art.get("background", "#000000"))
-    if verdict:
-        return verdict
-    if "asset_box" in art:
-        expected = expected.crop(_pixel_box(expected.size, art["asset_box"]))
-    want = dhash(expected)
-    best_path, best = min(((p, bin(dhash(c) ^ want).count("1")) for p, c in crops),
-                          key=lambda t: t[1])
+    asset_path = os.path.join(REPO_ROOT, asset)
+    if art.get("trim_background"):
+        best_path, best = None, HASH_BITS + 1
+        for p, c in crops:
+            bg = _sample_border_rgb(c)
+            expected, verdict = render_asset(asset_path, bg)
+            if verdict:
+                return verdict
+            if "asset_box" in art:
+                expected = expected.crop(_pixel_box(expected.size, art["asset_box"]))
+            trimmed_expected = _trim_to_foreground(expected, bg)
+            trimmed_crop = _trim_to_foreground(c, bg)
+            dist = bin(dhash(trimmed_crop) ^ dhash(trimmed_expected)).count("1")
+            if dist < best:
+                best_path, best = p, dist
+    else:
+        expected, verdict = render_asset(asset_path,
+                                         art.get("background", "#000000"))
+        if verdict:
+            return verdict
+        if "asset_box" in art:
+            expected = expected.crop(_pixel_box(expected.size, art["asset_box"]))
+        want = dhash(expected)
+        best_path, best = min(((p, bin(dhash(c) ^ want).count("1")) for p, c in crops),
+                              key=lambda t: t[1])
     result["distance"] = best
     result["max_distance"] = art["max_distance"]
     ok = best <= art["max_distance"]
@@ -1602,11 +1641,29 @@ def main():
                           "environment", "owned_qemu", "owned_processes"):
                 tap(bool(journey_receipt.get(field)), f"visual journey identity {field} present",
                     "required identity field is missing")
-            tap(journey_receipt.get("proof_class") == "modified-canary",
-                "visual journey proof class is the actual modified-canary harness",
-                "fixture/unknown/published proof class cannot describe this dev-ISO harness")
-            tap(journey_receipt.get("harness_sha256") == InstalledJourney.digest(__file__),
+            tap(journey_receipt.get("proof_class") in ("modified-canary", "exact-installed-media"),
+                "visual journey proof class is an actual VM harness",
+                "fixture/unknown proof class cannot satisfy shipped-media checks")
+            harness_rel = journey_receipt.get("harness_path")
+            if harness_rel is not None:
+                if (not isinstance(harness_rel, str) or os.path.isabs(harness_rel)
+                        or ".." in harness_rel.split("/") or not harness_rel.startswith("scripts/")):
+                    raise ValueError(f"invalid harness_path: {harness_rel!r}")
+                harness_file = os.path.join(REPO_ROOT, harness_rel)
+            else:
+                harness_file = __file__
+            tap(journey_receipt.get("harness_sha256") == InstalledJourney.digest(harness_file),
                 "visual journey harness digest matches", "harness changed after capture")
+            sources = journey_receipt.get("harness_sources")
+            if not isinstance(sources, dict) or not sources:
+                raise ValueError("harness_sources must be a non-empty mapping")
+            for rel, want_sha in sources.items():
+                if (not isinstance(rel, str) or os.path.isabs(rel)
+                        or ".." in rel.split("/")):
+                    raise ValueError(f"invalid harness_sources path: {rel!r}")
+                tap(want_sha == InstalledJourney.digest(os.path.join(REPO_ROOT, rel)),
+                    f"visual journey harness source {rel} digest matches",
+                    f"harness source {rel} changed after capture")
             tap(journey_receipt.get("contract_sha256") == InstalledJourney.digest(args.spec),
                 "visual journey schema/contract digest matches", "contract changed after capture")
             assets = journey_assets(args.variant)
@@ -1671,7 +1728,7 @@ def main():
                         "actual-about-ui", "early-boot-splash-consumer",
                         "greeter-consumed-setting", "about-process-cleanup",
                         "secret-entry-observers-stopped", "actual-early-boot-frame",
-                        "password-field-ready"}
+                        "password-field-ready", "owned-process-cleanup"}
             if assets and assets["splash_frame_count"] > 1:
                 expected.add("declared-splash-animation")
             observed = {a.get("id") for a in journey_receipt.get("assertions", [])}
@@ -1904,8 +1961,12 @@ def main():
         "failures": _fails,
     }
     unproven = any(row["required"] and row["outcome"] != "passed" for row in results)
+    cleaned = (not args.visual_journey) or any(
+        row.get("id") == "owned-process-cleanup" and row.get("outcome") == "passed"
+        for row in (journey_receipt or {}).get("assertions", [])
+    )
     summary["outcome"] = ("failed" if _fails else
-                          "not-run" if unproven or args.visual_journey else "passed")
+                          "not-run" if unproven or not cleaned else "passed")
     summary["first_failure"] = (
         (journey_receipt or {}).get("first_failure") or
         next((row for row in results if row["required"] and row["outcome"] != "passed"), None) or
