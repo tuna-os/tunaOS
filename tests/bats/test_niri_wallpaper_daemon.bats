@@ -61,6 +61,10 @@ for path in sorted(glob.glob(os.path.join(root, 'manifests/desktops/niri*.yaml')
             continue
         if 'dms-greeter' in text:
             continue
+        # The DMS shell itself (package "dms"): it draws the session
+        # background, and verify-branding-niri.sh accepts its shell.qml.
+        if '"dms"' in text:
+            continue
         bad.append(f"{os.path.basename(path)}:{section}")
 
 for b in bad:
@@ -133,4 +137,15 @@ EOF
     echo "$output" >&2
     return 1
   }
+}
+
+@test "the branding check accepts the DMS shell as the background drawer" {
+  # wolffish:niri ships dms (the shell, /usr/share/quickshell/dms) and no
+  # dms-greeter, which Wolfi does not package. niri-system-config.sh drops the
+  # swaybg spawn line on a DMS image and starts dms.service, which draws the
+  # wallpaper. Unit Tests on #5620 failed when only dms-greeter counted
+  # (tunaOS#5353).
+  local check="${REPO_ROOT}/build_scripts/checks/verify-branding-niri.sh"
+  run grep -E 'quickshell/dms/shell\.qml' "$check"
+  [ "$status" -eq 0 ]
 }

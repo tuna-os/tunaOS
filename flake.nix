@@ -39,7 +39,6 @@
           ./icefish/pkgs
           ./icefish/patches
           ./icefish/tests
-          ./icefish/vendor
         ];
       };
 
@@ -138,10 +137,15 @@
             let
               m = builtins.match ".*${name}=([^[:space:]]+).*" text;
             in
-            if m == null then throw "installer-medium/frontends/gnome-setup/PIN: no ${name}" else builtins.head m;
+            if m == null then
+              throw "installer-medium/frontends/gnome-setup/PIN: no ${name}"
+            else
+              builtins.head m;
         in
         {
-          url = field "GNOME_SETUP_UPSTREAM";
+          # The mirror, not gitlab.gnome.org: fetchGit cannot fall back,
+          # and the pinned rev makes the tree the same from either.
+          url = field "GNOME_SETUP_MIRROR";
           rev = field "GNOME_SETUP_PIN";
         };
       installerSrc = builtins.fetchGit {
@@ -213,6 +217,22 @@
           session = "xfce4-panel";
           # What the published image's screen shows once booted (OCR).
           expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
+        };
+        pantheon = {
+          modules = [ "${ice}/modules/desktops/pantheon.nix" ];
+          # gala is Pantheon's compositor in the pantheon-wayland session.
+          session = "gala";
+          # What the published image's screen shows once booted (OCR).
+          # io.elementary.greeter: the clock, the account's card.
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
+        };
+        tuna = {
+          modules = [ "${ice}/modules/desktops/tuna.nix" ];
+          # tuna-session starts the compositor, which holds the session.
+          session = "tuna-compositor";
+          # What the published image's screen shows once booted (OCR). GDM,
+          # as for gnome.
+          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in|not listed";
         };
       };
 
@@ -300,6 +320,8 @@
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
               icefish.medium.source = tunaos;
+              # The shared runtime contract checker, from this tree.
+              icefish.desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
             }
           ]
           ++ flavors.${flavor}.modules;
@@ -314,8 +336,10 @@
       nixosConfigurations = lib.mapAttrs (name: _: mkSystem name) flavors;
 
       packages.${system} = {
-        # The GPU job points QEMU's EGL at this Mesa inside its container.
-        inherit (pkgs) mesa;
+        # The GPU job points QEMU's EGL at this Mesa inside its container, and
+        # pushes and signs with this skopeo and cosign: all from the locked
+        # nixpkgs, not from the channel of the day (tunaOS#5489).
+        inherit (pkgs) mesa skopeo cosign;
         remora = pkgs.callPackage "${ice}/pkgs/remora.nix" { };
         fishermand = pkgs.callPackage "${ice}/pkgs/fishermand.nix" {
           src = installerSrc;
@@ -333,6 +357,7 @@
           frontend = self.packages.${system}.gnome-setup;
         };
         uupd = pkgs.callPackage "${ice}/pkgs/uupd.nix" { };
+        tuna-desktop = pkgs.callPackage "${ice}/pkgs/tuna-desktop.nix" { };
       }
       // lib.mapAttrs' (name: _: lib.nameValuePair "${name}-image" (publishedImage name)) flavors;
 
@@ -408,7 +433,9 @@
               acmeBrand = brandOf (
                 acmeConfig
                 // {
-                  sibling_images = map (s: if s.path or null == "icefish" then acmeRecord else s) config.sibling_images;
+                  sibling_images = map (
+                    s: if s.path or null == "icefish" then acmeRecord else s
+                  ) config.sibling_images;
                 }
               );
               sys = (mkSystemWith acmeBrand "base").config;
@@ -430,7 +457,8 @@
             in
             assert lib.assertMsg (failed == [ ])
               "brand-follows-config: ${lib.concatStringsSep ", " failed} did not follow tunaos.toml:\n${osRelease}";
-            pkgs.runCommand "brand-follows-config" { } "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
+            pkgs.runCommand "brand-follows-config" { }
+              "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
         }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
