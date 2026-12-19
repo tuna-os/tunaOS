@@ -21,12 +21,14 @@ ALLOWED_REPO_HOSTS = ("repo.tunaos.org", "tideforge.org")
 
 
 # Signature checks switched off where a script or Containerfile adds a
-# repository or installs a package. Matched against ADDED lines only, so the
-# sites already on main stay migration inventory (PACKAGE-SOURCING.md
-# §Enforcement) while a new one fails the gate.
+# repository or installs a package. Matched against ADDED lines in PR diffs
+# (so grandfathered sites stay migration inventory per PACKAGE-SOURCING.md
+# §Enforcement while new ones fail), and against full files via
+# `unsigned_script_file_errors` outside the explicit exemption inventory.
 SCRIPT_PATHS = ("Containerfile", "build_scripts/")
 UNSIGNED_PATTERNS = (
-    ("zypper addrepo with -G / --no-gpgcheck", re.compile(r"\baddrepo\b[^|;&\n]*\s(-[A-Za-z]*G[A-Za-z]*|--no-gpgcheck)(\s|$)")),
+    ("zypper addrepo/modifyrepo with -G / --no-gpgcheck",
+     re.compile(r"(?:\baddrepo\b|\bmodifyrepo\b|\bzypper\b[^|;&\n]*\b(?:ar|mr)\b)[^|;&\n]*\s(-[A-Za-z]*G[A-Za-z]*|--no-gpgcheck)(\s|$)")),
     ("zypper --no-gpgcheck", re.compile(r"--no-gpgcheck\b")),
     ("zypper --gpg-auto-import-keys", re.compile(r"--gpg-auto-import-keys\b")),
     ("pacman SigLevel Never/TrustAll", re.compile(r"SigLevel\b[^\n]*\b(Never|TrustAll)\b", re.I)),
@@ -36,6 +38,30 @@ UNSIGNED_PATTERNS = (
     ("rpm --nosignature", re.compile(r"--nosignature\b")),
 )
 EXEMPT_MARKER = "package-source-exempt:"
+EXEMPT_MARKER_RE = re.compile(r"package-source-exempt:\s*\S")
+
+# Remaining legacy or digest-pinned sites on main that predate the gate
+# (sailfin Containerfile.opensuse and build_scripts/overlay/cachyos.sh were
+# fixed and are intentionally NOT in this inventory).
+EXEMPT_SCRIPT_INVENTORY = {
+    "build_scripts/10-base-packages.sh": "Rawhide RPM Fusion bootstrap gpgcheck=0 inventory",
+    "build_scripts/desktop/install-desktop.sh": "Digest-pinned file:// gpgcheck=0 and legacy zypper refresh inventory",
+    "build_scripts/lib.sh": "Legacy zypper_retry/pkg_refresh --gpg-auto-import-keys inventory",
+    "build_scripts/overlay/asahi.sh": "Experimental Asahi Arch/openSUSE bootstrap inventory",
+    "build_scripts/overlay/overrides/nvidia/10-kernel-swap.sh": "Digest-pinned akmods_nvidia_open OCI stage (--nosignature)",
+}
+
+
+def _unsigned_line_error(path: str, lineno: int, text: str) -> str | None:
+    if not path.startswith(SCRIPT_PATHS):
+        return None
+    if text.lstrip().startswith("#") or EXEMPT_MARKER_RE.search(text):
+        return None
+    for label, pattern in UNSIGNED_PATTERNS:
+        if pattern.search(text):
+            return (f"{path}:{lineno}: {label}; keep repositories signed "
+                    f"(commit the key and pin it), see PACKAGE-SOURCING.md")
+    return None
 
 
 def unsigned_source_errors(diff: str) -> list[str]:
@@ -54,15 +80,34 @@ def unsigned_source_errors(diff: str) -> list[str]:
             match = re.search(r"\+(\d+)", line)
             lineno = int(match.group(1)) if match else 0
         elif line.startswith("+") and not line.startswith("+++"):
-            text = line[1:]
-            if path.startswith(SCRIPT_PATHS) and EXEMPT_MARKER not in text \
-                    and not text.lstrip().startswith("#"):
-                for label, pattern in UNSIGNED_PATTERNS:
-                    if pattern.search(text):
-                        errors.append(f"{path}:{lineno}: {label}; keep repositories signed "
-                                      f"(commit the key and pin it), see PACKAGE-SOURCING.md")
-                        break
+            error = _unsigned_line_error(path, lineno, line[1:])
+            if error:
+                errors.append(error)
             lineno += 1
+    return errors
+
+
+def unsigned_script_file_errors(
+    paths: list[Path],
+    root: Path | None = None,
+    exempt_paths: dict[str, str] | set[str] | frozenset[str] = (),
+) -> list[str]:
+    """Scan full Containerfile* and build_scripts/ files outside `exempt_paths`."""
+    errors: list[str] = []
+    exempt = set(exempt_paths)
+    for path in paths:
+        if "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        rel = path.relative_to(root).as_posix() if root else path.as_posix()
+        if rel in exempt or not rel.startswith(SCRIPT_PATHS) or not path.is_file():
+            continue
+        raw = path.read_bytes()
+        if b"\x00" in raw:
+            continue
+        for lineno, text in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
+            error = _unsigned_line_error(rel, lineno, text)
+            if error:
+                errors.append(error)
     return errors
 
 
@@ -173,6 +218,8 @@ def primary_source_errors(path, base=None):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", help="base revision used to select changed manifests")
+    parser.add_argument("--scan-scripts", action="store_true",
+                        help="scan Containerfile* and build_scripts/ outside EXEMPT_SCRIPT_INVENTORY")
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args()
     files = changed_files(args.base) if args.base and not args.files else args.files
@@ -225,6 +272,12 @@ def main() -> int:
             errors.extend(unsigned_source_errors(added_script_lines(args.base)))
         except subprocess.CalledProcessError as error:
             errors.append(f"cannot diff Containerfiles and build scripts: {error}")
+    if args.scan_scripts:
+        root = Path.cwd()
+        script_files = sorted(root.glob("Containerfile*")) + sorted((root / "build_scripts").rglob("*"))
+        errors.extend(unsigned_script_file_errors(script_files, root=root, exempt_paths=EXEMPT_SCRIPT_INVENTORY))
+    elif args.files and not args.base:
+        errors.extend(unsigned_script_file_errors(args.files, exempt_paths=EXEMPT_SCRIPT_INVENTORY))
     if errors:
         print("Package source policy violations:", file=sys.stderr)
         print("\n".join(f"- {error}" for error in errors), file=sys.stderr)
