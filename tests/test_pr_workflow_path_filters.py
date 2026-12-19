@@ -4,9 +4,10 @@ A skipped *job* reports Skipped, which still costs a workflow run per head. A
 workflow-level `paths` filter keeps the run from starting at all, which is only
 safe for a workflow that no required check and no merge-queue entry depends on.
 `Lint`, `Unit Tests` and `gnome-setup series builds` are the required checks:
-pr.yml (which calls lint.yml, test.yml and gnome-setup-series.yml on pull
-requests) and those three on merge-queue entries must never be path-filtered;
-the filters below belong to workflows nothing waits on.
+lint.yml, test.yml and gnome-setup-series.yml on merge-queue entries must
+never be path-filtered (on pull requests they run on the tuna-os cluster,
+.tekton/, which filters after the clone); the filters below belong to
+workflows nothing waits on.
 
 A filter that is narrower than the logic behind it silently drops coverage, so
 each test checks the filter against the repository's own files and against the
@@ -90,8 +91,7 @@ def test_the_glob_translation_matches_github_semantics():
 
 @pytest.mark.parametrize(
     "name, events",
-    [("pr.yml", ("pull_request",)),
-     ("lint.yml", ("merge_group",)),
+    [("lint.yml", ("merge_group",)),
      ("test.yml", ("merge_group",)),
      ("gnome-setup-series.yml", ("merge_group",))])
 def test_required_check_workflows_are_never_path_filtered(name, events):
