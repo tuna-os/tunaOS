@@ -1,0 +1,40 @@
+name: Icefish flake update
+
+# Weekly `nix flake update`, opened as a PR. The PR runs build-icefish.yml,
+# whose install-boot test gates the merge: a lock bump that does not install
+# and boot is never merged. No auto-merge.
+
+on:
+  schedule:
+    - cron: "30 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: icefish-flake-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32.1.0
+      - name: Update flake.lock
+        run: nix flake update
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: automation/icefish-flake-update
+          commit-message: "chore(icefish): nix flake update"
+          title: "chore(icefish): nix flake update"
+          body: |
+            Weekly `nix flake update`. Merge only when the `install-boot`
+            checks of Build Icefish pass.
+          add-paths: flake.lock

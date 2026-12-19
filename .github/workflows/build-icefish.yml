@@ -211,6 +211,9 @@ jobs:
             system-features = nixos-test benchmark big-parallel kvm
             max-jobs = auto
 
+      # Free GitHub Actions cache as the binary cache (no cachix/attic).
+      - uses: DeterminateSystems/magic-nix-cache-action@v13
+
       - name: Build image
         env:
           FLAVOR: ${{ matrix.flavor }}
