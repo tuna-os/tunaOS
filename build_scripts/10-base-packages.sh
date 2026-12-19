@@ -588,7 +588,9 @@ else
 	# Written with curl+sed rather than `dnf config-manager` so the repo
 	# state is identical text on every EL10 base and there is no dnf4/dnf5
 	# syntax split to carry.
-	curl --retry 3 -fsSL https://negativo17.org/repos/epel-multimedia.repo \
+	# --retry alone skips connection failures (curl exit 7), which is what an
+	# outage at negativo17.org looks like; --retry-all-errors covers them.
+	curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL https://negativo17.org/repos/epel-multimedia.repo \
 		-o /etc/yum.repos.d/epel-multimedia.repo
 	# Disabled at rest; enabled per-transaction below (previous behavior).
 	sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/epel-multimedia.repo

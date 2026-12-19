@@ -535,31 +535,6 @@
     "arch": "x86_64"
   },
   {
-    "variant": "gurnard",
-    "flavor": "base",
-    "arch": "aarch64"
-  },
-  {
-    "variant": "gurnard",
-    "flavor": "base",
-    "arch": "x86_64"
-  },
-  {
-    "variant": "gurnard",
-    "flavor": "pantheon",
-    "arch": "aarch64"
-  },
-  {
-    "variant": "gurnard",
-    "flavor": "pantheon",
-    "arch": "x86_64"
-  },
-  {
-    "variant": "gurnard",
-    "flavor": "tuna",
-    "arch": "x86_64"
-  },
-  {
     "variant": "hummingbird",
     "flavor": "base",
     "arch": "x86_64"
@@ -732,11 +707,6 @@
   {
     "variant": "sailfin",
     "flavor": "tuna",
-    "arch": "aarch64"
-  },
-  {
-    "variant": "sailfin",
-    "flavor": "tuna",
     "arch": "x86_64"
   },
   {
@@ -872,6 +842,11 @@
   {
     "variant": "stingray",
     "flavor": "base",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "stingray",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
