@@ -254,6 +254,9 @@ expected line sits in `scripts/live-media-preflight.pin` beside the fisherman
 commit it was read from. `tests/test_live_media_preflight_pin.py` fails when that
 commit differs from `fisherman` in `image-versions.yaml`. When a new fisherman
 changes the order of validation, update both lines of the pin file.
-`.github/workflows/iso-e2e.yml` runs the preflight on the unpacked live rootfs
-before the VM lane. Tests: `tests/bats/test-installer-medium.bats`
+A medium without a `media-input.json` receipt embeds no blobs, so the script
+reports "not run" and exits 0. That is not a pass. `.github/workflows/iso-e2e.yml`
+runs the preflight only on its dev ISO, before the VM lane. The published live
+ISO workflows (`live-iso-bootc.yml`, `publish-iso-groups.yml`) do not run it
+yet; #4904 stays open for that work. Tests: `tests/bats/test-installer-medium.bats`
 (truncated-blob fixture) and the pin test.

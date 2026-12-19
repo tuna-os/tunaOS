@@ -567,6 +567,9 @@ _preflight_root() {
 	cat >"${r}/etc/bootc-installer/recipe.json" <<'JSON'
 {"imgref":"ghcr.io/tuna-os/x:latest","bootloader":"grub2","composeFsBackend":false,"filesystem":"xfs"}
 JSON
+	cat >"${r}/etc/bootc-installer/media-input.json" <<'JSON'
+{"image":"containers-storage:ghcr.io/tuna-os/x:latest","targetImgref":"ghcr.io/tuna-os/x:latest"}
+JSON
 	cat >"${r}/bin/fisherman" <<EOF2
 #!/usr/bin/env bash
 # Fake fisherman: ${mode}. Blob hashing runs before disk validation.
@@ -598,6 +601,16 @@ EOF2
 	r="$(_preflight_root installs)"
 	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
 	[ "$status" -eq 1 ]
+}
+
+@test "live-media-preflight reports not run on a root with no receipt and never calls fisherman" {
+	r="$(_preflight_root ok)"
+	rm "${r}/etc/bootc-installer/media-input.json"
+	printf '#!/usr/bin/env bash\ntouch "%s/called"\nexit 1\n' "${r}" >"${r}/bin/fisherman"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not run"* ]]
+	[ ! -e "${r}/called" ]
 }
 
 @test "medium-migrate-btrfs adds the target, drops zram and the seed through /var" {

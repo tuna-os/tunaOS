@@ -8,7 +8,8 @@
 # sentinel /never-a-device. fisherman validates the media receipt and hashes
 # every embedded blob BEFORE it validates the disk, so the one outcome that
 # passes is the disk-validation error below: exit 1 plus that exact stderr
-# line. Any other outcome (a blob-hash error, a missing receipt, exit 0) fails.
+# line. Any other outcome (a blob-hash error, exit 0) fails. A medium with no
+# media-input.json receipt reports "not run" and exits 0.
 # It takes seconds and needs no VM, so it runs before any boot lane.
 #
 #   --root DIR     live rootfs mounted or unpacked at DIR (default /): run
@@ -109,17 +110,25 @@ fi
 [[ ! -e "${ROOT%/}${DISK}" ]] || fail "sentinel ${DISK} exists in the medium"
 [[ -s "${CFG}/recipe.json" ]] || fail "missing ${CFG}/recipe.json"
 
+# customize-live.sh writes live-iso-mode on every live ISO, and fisherman then
+# requires media-input.json: with the marker and no receipt it stops with
+# local_source_unavailable before it hashes anything. A medium without a
+# receipt embeds no blobs (the iso-e2e dev ISO, built through the
+# container-store payload path), so there is nothing to verify. Report "not
+# run"; it is not a pass.
+if [[ ! -s "${CFG}/media-input.json" ]]; then
+	echo "live-media-preflight: not run: no media-input.json receipt, the medium embeds no blobs to verify"
+	[[ -z "${GITHUB_ACTIONS:-}" ]] || echo "::notice::live-media-preflight not run: no media-input.json receipt, the medium embeds no blobs to verify"
+	exit 0
+fi
+
 python3 -I - "${CFG}" "${WORK}/recipe.json" "${DISK}" <<'PY' || fail "cannot build the preflight recipe"
 import json, pathlib, sys
 cfg, out, disk = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 live = json.loads((cfg / "recipe.json").read_text())
-receipt = cfg / "media-input.json"
-# Media built with an embedded payload carries a receipt naming the image and
-# target; a medium without one installs from the recipe's own imgref.
-media = json.loads(receipt.read_text()) if receipt.is_file() else {}
-image = media.get("image") or live["imgref"]
-json.dump(dict(disk=disk, filesystem=live["filesystem"], image=image,
-               targetImgref=media.get("targetImgref", live["imgref"]),
+media = json.loads((cfg / "media-input.json").read_text())
+json.dump(dict(disk=disk, filesystem=live["filesystem"], image=media["image"],
+               targetImgref=media["targetImgref"],
                composeFsBackend=live["composeFsBackend"],
                bootloader=live["bootloader"], hostname="media-preflight",
                encryption={"type": "none"}, flatpaks=[]), open(out, "w"))
