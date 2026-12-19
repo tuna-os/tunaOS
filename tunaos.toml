@@ -2049,7 +2049,8 @@ platforms = ["linux/amd64"]
 [[variants.sailfin.flavors]]
 # base + gnome carry an arm64 leg solely as the parent chain for
 # gnome-asahi (Tumbleweed is multiarch; bootc comes from zypper).
-# kde, niri, xfce, cosmic and tuna carry arm64 legs too (tunaOS#5424).
+# kde, niri, xfce and cosmic carry arm64 legs (tunaOS#5424). tuna is amd64 only
+# until the aarch64 index has tuna-desktop beta.3 (tunaOS#5813).
 id = "base"
 stage = 1
 platforms = ["linux/amd64", "linux/arm64"]
@@ -2130,9 +2131,14 @@ build_image = true
 [[variants.sailfin.flavors]]
 # Tuna Desktop (tuna_rollout above, tunaOS#3201): opensuse package
 # target, signed index repo.tunaos.org/rpm/opensuse-tumbleweed.
+# amd64 only, like every tuna cell: the aarch64 index stops at
+# tuna-desktop 1.0.0~beta.2-1 while x86_64 has 1.0.0~beta.3-1, so zypper
+# reports "Package 'tuna-desktop-1.0.0~beta.3-1' not found" on arm64
+# (build-sailfin run 49887451608, tunaOS#5813). Restore arm64 once
+# tunaos-packages publishes beta.3 for aarch64.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64", "linux/arm64"]
+platforms = ["linux/amd64"]
 build_image = true
 build_iso = false
 build_qcow2 = false
@@ -2568,8 +2574,8 @@ build_iso = true
 #
 # Same release-agnostic Containerfile.ubuntu path as grouper. Declared cells
 # are the archive-backed set plus tuna (tunaos-packages' ubuntu-rolling
-# target, see tuna_rollout.stingray): no cosmic (ppa:hepp3n/cosmic-epoch
-# publishes for resolute only), no niri (no apt section), no
+# target, see tuna_rollout.stingray): cosmic on amd64 (ppa:hepp3n/cosmic-epoch
+# publishes stonking for amd64 and amd64v3 only), no niri (no apt section), no
 # asahi/zfs/hwe/nvidia until each passes its own admission gate.
 # Weekly schedule only (cron below, flavor all; experimental, no nightly) until
 # a nightly capacity sign-off; no ISOs for the same reason (VARIANT-LIFECYCLE.md admission record).
@@ -2600,6 +2606,18 @@ build_image = true
 build_iso = false
 build_qcow2 = false
 luks_e2e = false
+
+[[variants.stingray.flavors]]
+# COSMIC from ppa:hepp3n/cosmic-epoch, which now publishes stonking (26.10)
+# for amd64 and amd64v3 only (Launchpad getPublishedBinaries, 2026-12-04: all 22
+# packages in manifests/desktops/cosmic.yaml's apt required list resolve for
+# ubuntu/stonking/amd64). The PPA step in install-desktop.sh matches any
+# Ubuntu base. amd64 only: the PPA has no arm64 build for any series, same as
+# grouper:cosmic. Not qualified until the boot gate and desktop contract pass.
+id = "cosmic"
+stage = 2
+platforms = ["linux/amd64"]
+build_image = true
 
 [[variants.stingray.flavors]]
 id = "gnome"
@@ -7320,7 +7338,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "6125a2717e2858eda4bb26e505971af4183942ea493d0037f0c1c3b6d1d52406"
+target_observation_sha256 = "e4ec47b406644882b43dc21d21c5f8e25f6f9a95acc510aa917348f5bdf84b6c"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

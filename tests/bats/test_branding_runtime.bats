@@ -539,3 +539,36 @@ dm() { # <unit>
 	! grep -rnE 'ExecStart=-/usr/libexec/tunaos/verify-(branding|dms-greeter)' "${REPO_ROOT}/build_scripts"
 	grep -q 'niri) companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK' "${REPO_ROOT}/build_scripts/checks/verify-branding.sh"
 }
+
+# tunaOS#5242: a non-FHS base (NixOS) keeps /usr for bootc only; the identity
+# files are reached through XDG_DATA_DIRS and the system profile.
+@test "tunaos_share prefers the FHS path, then XDG_DATA_DIRS, then the system profile" {
+	[ "$(tunaos_share tunaos/identity.env)" = "${ROOT}/usr/share/tunaos/identity.env" ]
+
+	rm -r "$ROOT/usr/share/tunaos"
+	mkdir -p "$ROOT/xdg/tunaos" "$ROOT/sw/share/tunaos"
+	printf "TUNAOS_VARIANT='yellowfin'\n" >"$ROOT/sw/share/tunaos/identity.env"
+	TUNAOS_NONFHS_SW="$ROOT/sw" XDG_DATA_DIRS="" run tunaos_share tunaos/identity.env
+	[ "$status" -eq 0 ]
+	[ "$output" = "${ROOT}/sw/share/tunaos/identity.env" ]
+
+	printf "TUNAOS_VARIANT='yellowfin'\n" >"$ROOT/xdg/tunaos/identity.env"
+	TUNAOS_NONFHS_SW="$ROOT/sw" XDG_DATA_DIRS="$ROOT/xdg" run tunaos_share tunaos/identity.env
+	[ "$output" = "${ROOT}/xdg/tunaos/identity.env" ]
+}
+
+@test "tunaos_share names the FHS path and succeeds when nothing resolves" {
+	TUNAOS_NONFHS_SW="$ROOT/none" XDG_DATA_DIRS="" run tunaos_share tunaos/absent.env
+	[ "$status" -eq 0 ]
+	[ "$output" = "${ROOT}/usr/share/tunaos/absent.env" ]
+}
+
+@test "the plymouth theme resolves from the system profile when /usr/share lacks the tunaos files" {
+	rm -r "$ROOT/usr/share/tunaos"
+	mkdir -p "$ROOT/sw/share/tunaos/branding"
+	printf "TUNAOS_VARIANT='yellowfin'\n" >"$ROOT/sw/share/tunaos/identity.env"
+	printf '# header\nyellowfin\t#FFC702\tyellow\tAlmaLinux Kitten\thomage\ttropical-fish\n' \
+		>"$ROOT/sw/share/tunaos/branding/variant-identity.tsv"
+	TUNAOS_NONFHS_SW="$ROOT/sw" XDG_DATA_DIRS="" run expected_plymouth_theme
+	[ "$output" = tropical-fish ]
+}
