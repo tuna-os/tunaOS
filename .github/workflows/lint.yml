@@ -5,8 +5,9 @@ name: Lint and Check
 # tools and excludes as `just check`: shellcheck, yamllint, jq, actionlint
 # and just fmt.
 #
-# Runs on every PR (called by pr.yml) and merge-queue entry to catch regressions before
-# they land. Complements `just-fix.yml` (auto-formatting) by adding
+# Runs on every merge-queue entry to catch regressions before they land. On
+# pull requests the same checks run on the tuna-os cluster instead
+# (.tekton/lint.yaml, Pipelines-as-Code check `tunaos-lint`). Complements `just-fix.yml` (auto-formatting) by adding
 # enforcement of code quality rules.
 #
 # ONE job, not a matrix. This used to be a six-cell matrix plus a source
@@ -19,13 +20,13 @@ name: Lint and Check
 #
 # See quality agent finding: https://github.com/tuna-os/tunaOS/issues/150
 
-# `Lint` is a required status check on main (tunaOS#1167). On pull requests
-# this workflow is called by pr.yml, which decides from its `changes` job
-# whether the PR touches anything but prose, skips drafts, and reports the
-# `Lint` context itself (a called job reports as `lint / Lint`). A
-# workflow-level `paths-ignore` here would leave a prose-only PR with a
-# required check that never reports. Merge-queue entries always lint in full
-# and report `Lint` from this workflow.
+# Pull requests no longer run this workflow: GitHub-hosted runners for the
+# org queued PR checks for 48-76 minutes, so the `Lint` gate moved to
+# Pipelines-as-Code on the tuna-os k3s cluster (.tekton/lint.yaml, which runs
+# the same steps and skips prose-only PRs by .github/pr-filters.yml `lint`).
+# Merge-queue entries still lint in full here and report `Lint`, until the
+# cluster check is proven on queue entries too. A workflow-level
+# `paths-ignore` here would leave an entry with a check that never reports.
 #
 # There is deliberately no `push` trigger. The merge queue fast-forwards main to
 # the commit it just linted, so a push run lints the SHA the merge-group run
@@ -33,7 +34,6 @@ name: Lint and Check
 # that, ~215 runner-minutes and ~150 queue slots a week spent re-proving a
 # result. The other 8 were direct pushes by a ruleset bypass actor.
 on:
-  workflow_call:
   merge_group:
     types: [checks_requested]
 

@@ -60,14 +60,17 @@ OVERLAY_OPTS=""
 #     redirect_dir=off is REJECTED for unprivileged mounts, where the default
 #     already gives the failing behaviour.
 #
-# So: privileged wants the explicit option, unprivileged cannot have it. Try
-# both, then CONFIRM the fixture really reproduces EXDEV before trusting it —
+# So: privileged wants the explicit option, unprivileged cannot have it. An
+# unprivileged mount also needs `userxattr`: without it the overlay cannot
+# store its metadata in trusted.* xattrs, and copy-up and whiteouts fail with
+# EIO instead of exercising the fix (measured on the tuna-os cluster, kernel
+# 7.3, unshare -Ur). Try all three, then CONFIRM the fixture really reproduces EXDEV before trusting it —
 # an environment that cannot reproduce the bug cannot say anything about the
 # fix, and should skip rather than assert.
 probe_overlay() {
   local runner opts
   for runner in "sudo -n unshare --mount" "unshare -Ur --mount"; do
-    for opts in "redirect_dir=off," ""; do
+    for opts in "redirect_dir=off," "userxattr," ""; do
       if $runner bash -c "
             mount -t tmpfs tmpfs /mnt &&
             mkdir -p /mnt/l /mnt/u /mnt/w /mnt/m &&
