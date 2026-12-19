@@ -231,6 +231,12 @@ chmod 0755 "${CUSTOMIZE_DIR}/customize-live-real.sh"
 	else
 		printf 'export TUNA_LIVE_PAYLOAD_REF=%q\n' "$PAYLOAD_REF"
 	fi
+	# #4906: the backend probe runs inside this customize container, not on
+	# the host. An opt-in set on the build step is lost at that boundary unless
+	# the wrapper re-exports it, and the loss is silent: the recipe then says
+	# ext4/xfs and a "btrfs" run proves nothing. Default off keeps every other
+	# ISO build byte-for-byte on the current recipe.
+	printf 'export TUNAOS_INSTALLER_ALLOW_BTRFS=%q\n' "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}"
 	echo 'exec bash "$(dirname "${BASH_SOURCE[0]}")/customize-live-real.sh" "$@"'
 } >"${CUSTOMIZE_DIR}/customize-live.sh"
 chmod 0755 "${CUSTOMIZE_DIR}/customize-live.sh"

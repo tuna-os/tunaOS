@@ -12,14 +12,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _generate_wrapper(tmp_path, route):
+def _generate_wrapper(tmp_path, route, allow_btrfs=None):
     source = (ROOT / "scripts/build-iso-tacklebox.sh").read_text()
     start = source.index("{\n\techo '#!/usr/bin/env bash'", source.index('CUSTOMIZE_DIR='))
     end = source.index('\nif [[ "$DEV"', start)
     directory = tmp_path / "customize dir"
     directory.mkdir()
     real = directory / "customize-live-real.sh"
-    real.write_text('printf "%s\n" "$TUNA_SESSION_ROOT" "$TUNA_LIVE_BASE_IMAGE" "$TUNA_LIVE_BASE_DIGEST" "$TUNA_LIVE_PLATFORM" "${TUNA_LIVE_PAYLOAD_REF-unset}" "${TUNA_LIVE_DEFER_LOCAL_IMGREF-unset}" "$@"\nexit 17\n')
+    real.write_text('printf "%s\n" "$TUNA_SESSION_ROOT" "$TUNA_LIVE_BASE_IMAGE" "$TUNA_LIVE_BASE_DIGEST" "$TUNA_LIVE_PLATFORM" "${TUNA_LIVE_PAYLOAD_REF-unset}" "${TUNA_LIVE_DEFER_LOCAL_IMGREF-unset}" "$TUNAOS_INSTALLER_ALLOW_BTRFS" "$@"\nexit 17\n')
     real.chmod(0o644)
     env = os.environ | {
         "CUSTOMIZE_DIR": str(directory),
@@ -29,8 +29,11 @@ def _generate_wrapper(tmp_path, route):
         "PAYLOAD_REF": "ghcr.io/tuna-os/yellowfin:kde-linux-amd64",
         "LIVE_ROUTE": route,
     }
-    for name in ("TUNA_LIVE_PAYLOAD_REF", "TUNA_LIVE_DEFER_LOCAL_IMGREF"):
+    for name in ("TUNA_LIVE_PAYLOAD_REF", "TUNA_LIVE_DEFER_LOCAL_IMGREF",
+                 "TUNAOS_INSTALLER_ALLOW_BTRFS"):
         env.pop(name, None)
+    if allow_btrfs is not None:
+        env["TUNAOS_INSTALLER_ALLOW_BTRFS"] = allow_btrfs
     subprocess.run(["bash", "-euc", source[start:end]], env=env, check=True)
     result = subprocess.run([str(directory / "customize-live.sh"), "argument with spaces"], text=True, capture_output=True, env=env)
     assert result.returncode == 17, result.stderr
@@ -39,7 +42,7 @@ def _generate_wrapper(tmp_path, route):
 
 def test_wrapper_runs_nonexecutable_customizer_and_forwards_arguments(tmp_path):
     env, lines = _generate_wrapper(tmp_path, "generic")
-    assert lines == ["/", env["IMAGE_REF"], env["BASE_DIGEST"], env["SOURCE_PLATFORM"], env["PAYLOAD_REF"], "unset", "argument with spaces"]
+    assert lines == ["/", env["IMAGE_REF"], env["BASE_DIGEST"], env["SOURCE_PLATFORM"], env["PAYLOAD_REF"], "unset", "0", "argument with spaces"]
 
 
 def test_x13s_wrapper_binds_no_offline_payload(tmp_path):
@@ -49,7 +52,16 @@ def test_x13s_wrapper_binds_no_offline_payload(tmp_path):
     installer recipe points at a store the ISO does not carry.
     """
     env, lines = _generate_wrapper(tmp_path, "x13s")
-    assert lines == ["/", env["IMAGE_REF"], env["BASE_DIGEST"], env["SOURCE_PLATFORM"], "unset", "1", "argument with spaces"]
+    assert lines == ["/", env["IMAGE_REF"], env["BASE_DIGEST"], env["SOURCE_PLATFORM"], "unset", "1", "0", "argument with spaces"]
+
+
+def test_wrapper_forwards_btrfs_opt_in_into_customize_container(tmp_path):
+    """The #4906 dispatch input must reach the probe, which runs inside the
+    customize container. Without the wrapper export the build env is dropped
+    at that boundary and the recipe silently stays on ext4/xfs.
+    """
+    _, lines = _generate_wrapper(tmp_path, "generic", allow_btrfs="1")
+    assert lines[6] == "1", lines
 
 
 def test_overlay_staging_tags_are_unique_per_run_and_attempt():
