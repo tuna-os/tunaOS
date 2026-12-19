@@ -305,6 +305,7 @@ def run_promote(tmp_path: Path, all_built: str) -> tuple[subprocess.CompletedPro
         "IMAGE_NAME": "skipjack", "IMAGE_ALIASES": "", "IMAGE_REGISTRY": "ghcr.io/tuna-os",
         "DEFAULT_TAG": "gnome", "MAJOR_VERSION": "", "ALL_PLATFORMS_BUILT": all_built,
         "INPUT_PLATFORMS": "linux/amd64", "MAX_RETRIES": "1",
+        "CANDIDATE_DIGEST": "sha256:" + "9" * 64,
     }
     proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, text=True,
                           capture_output=True)

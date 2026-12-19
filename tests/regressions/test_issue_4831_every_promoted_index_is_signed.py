@@ -184,6 +184,7 @@ def _run_promote(tmp_path: Path) -> dict[str, str]:
         "IMAGE_NAME": "marlin", "IMAGE_ALIASES": "tuna", "IMAGE_REGISTRY": "ghcr.io/tuna-os",
         "DEFAULT_TAG": "tuna", "MAJOR_VERSION": "", "ALL_PLATFORMS_BUILT": "true",
         "INPUT_PLATFORMS": "linux/amd64", "MAX_RETRIES": "1",
+        "CANDIDATE_DIGEST": "sha256:" + "9" * 64,
     }
     proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env,
                           capture_output=True, text=True, timeout=60)
