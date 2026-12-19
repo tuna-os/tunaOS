@@ -35,8 +35,17 @@ on:
       - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
-      # checker, the identity adapter and the brand assets.
+      # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/checks/verify-branding.sh"
+      - "build_scripts/checks/verify-branding-runtime.sh"
+      - "build_scripts/checks/verify-branding-gnome.sh"
+      - "build_scripts/checks/verify-branding-kde.sh"
+      - "build_scripts/checks/verify-branding-niri.sh"
+      - "build_scripts/checks/verify-branding-cosmic.sh"
+      - "build_scripts/checks/verify-branding-xfce.sh"
+      - "build_scripts/checks/verify-branding-pantheon.sh"
+      - "build_scripts/checks/verify-base-contract.sh"
       - "build_scripts/lib/identity.env"
       - "system_files/usr/share/backgrounds/tunaos/**"
       - "system_files/usr/share/pixmaps/tunaos.svg"
@@ -54,8 +63,17 @@ on:
       - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
-      # checker, the identity adapter and the brand assets.
+      # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/checks/verify-branding.sh"
+      - "build_scripts/checks/verify-branding-runtime.sh"
+      - "build_scripts/checks/verify-branding-gnome.sh"
+      - "build_scripts/checks/verify-branding-kde.sh"
+      - "build_scripts/checks/verify-branding-niri.sh"
+      - "build_scripts/checks/verify-branding-cosmic.sh"
+      - "build_scripts/checks/verify-branding-xfce.sh"
+      - "build_scripts/checks/verify-branding-pantheon.sh"
+      - "build_scripts/checks/verify-base-contract.sh"
       - "build_scripts/lib/identity.env"
       - "system_files/usr/share/backgrounds/tunaos/**"
       - "system_files/usr/share/pixmaps/tunaos.svg"
