@@ -25,7 +25,11 @@
 #   - a .flatpakrepo in /etc/flatpak/remotes.d or /usr/share/flatpak/remotes.d
 #     names a remote outside the configured set, or flathub at another URL;
 #   - `flatpak remotes --system`, when flatpak is installed, lists a remote
-#     outside the configured set.
+#     outside the configured set;
+#   - any remote, whatever its name, has a Url on fedoraproject.org
+#     (tunaOS#5526: never a Fedora remote, not even under an allowed name);
+#   - the system repository config (/var/lib/flatpak/repo/config) has a
+#     `[remote "..."]` section outside the configured set.
 #
 # Signature requirement (tunaOS#5266, option A, report-only for now): a
 # remote whose .flatpakrepo has Url=oci+... must carry a GPGKey and a
@@ -142,6 +146,9 @@ for file in "${root}"/etc/flatpak/remotes.d/*.flatpakrepo "${root}"/usr/share/fl
 			failure "${file} embeds key(s) '${keys:-none}', not only the pinned ${flatpark_fpr}"
 		fi
 	fi
+	if [[ "${url}" == *fedoraproject.org* ]]; then
+		failure "${file}: remote '${name}' points at Fedora (${url}); a TunaOS image has no Fedora Flatpak remote (tunaOS#5526)"
+	fi
 	remote_url["${name}"]="${url}"
 	check_signature "${file}" "${name}" "${url}"
 done
@@ -154,8 +161,25 @@ if [[ -z "${root}" ]] && command -v flatpak >/dev/null 2>&1; then
 		if [[ " ${allowed} " != *" ${name} "* ]]; then
 			failure "flatpak remotes --system lists '${name}' (${url}); tunaos.toml configures only: ${allowed}"
 		fi
+		if [[ "${url}" == *fedoraproject.org* ]]; then
+			failure "flatpak remotes --system: '${name}' points at Fedora (${url}); a TunaOS image has no Fedora Flatpak remote (tunaOS#5526)"
+		fi
 		remote_url["${name}"]="${url}"
 	done < <(flatpak remotes --system --show-disabled --columns=name,url 2>/dev/null || true)
+fi
+
+# 4. The system repository config itself, which a package scriptlet can write
+# without a drop-in or a unit, and which needs no flatpak binary to read.
+repo_config="${root}/var/lib/flatpak/repo/config"
+if [[ -r "${repo_config}" ]]; then
+	while IFS= read -r name; do
+		if [[ " ${allowed} " != *" ${name} "* ]]; then
+			failure "${repo_config} has remote '${name}'; tunaos.toml configures only: ${allowed}"
+		fi
+	done < <(sed -n 's/^\[remote "\(.*\)"\]$/\1/p' "${repo_config}")
+	if grep -Eq '^url=.*fedoraproject\.org' "${repo_config}"; then
+		failure "${repo_config} has a remote at fedoraproject.org (tunaOS#5526)"
+	fi
 fi
 
 if ((fail)); then
