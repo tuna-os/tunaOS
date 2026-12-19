@@ -36,6 +36,12 @@ on:
 permissions:
   contents: read
 
+# One Scaleway Mac mini rental (ASAHI_HW_TIER2_HOST) serves both sweeps and
+# triage dispatches; queue instead of cancelling mid-switch.
+concurrency:
+  group: asahi-hw-nightly
+  cancel-in-progress: false
+
 jobs:
   configured:
     runs-on: ubuntu-latest

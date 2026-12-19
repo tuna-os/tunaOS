@@ -34,6 +34,10 @@ permissions:
   contents: read
   packages: read
 
+concurrency:
+  group: verify-asahi-${{ inputs.image || 'sweep' }}
+  cancel-in-progress: true
+
 jobs:
   # "<registry>/<namespace>" the images publish to: [build.publish] in
   # tunaos.toml, else ghcr.io/<owner> (scripts/publish-destination.sh). The

@@ -10,6 +10,10 @@ permissions:
   contents: read
   discussions: read
 
+concurrency:
+  group: adoption-metrics-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   snapshot:
     if: github.repository == 'tuna-os/tunaOS'

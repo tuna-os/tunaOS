@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: r2-dependency-report
+  cancel-in-progress: true
+
 jobs:
   report:
     runs-on: ubuntu-latest
