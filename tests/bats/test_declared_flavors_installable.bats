@@ -178,10 +178,12 @@ pairs = [(v['id'], f['id']) for v in cfg['variants'] for f in (v.get('flavors') 
 assert ('marlin', 'niri') in pairs, 'marlin:niri missing — config shape changed'
 assert ('flounder', 'cosmic') not in pairs, 'flounder:cosmic is back'
 assert ('flounder-sid', 'cosmic') not in pairs, 'flounder-sid:cosmic is back'
-# The positive control for source_applies(): gurnard is Ubuntu and pantheon.yaml
-# carries a `condition: ubuntu` PPA, so the rule must ACCEPT it. Without this,
-# tightening the rule until everything fails would look like a pass.
-assert ('gurnard', 'pantheon') in pairs, 'gurnard:pantheon missing — lost the positive control'
+# The positive control for source_applies(): marlin is Arch and pantheon.yaml
+# has a pacman section with no family-conditioned PPA, so the rule must ACCEPT
+# it. Without this, tightening the rule until everything fails would look like
+# a pass.
+assert ('marlin', 'pantheon') in pairs, 'marlin:pantheon missing — lost the positive control'
+assert ('gurnard', 'pantheon') not in pairs, 'gurnard:pantheon is retired'
 print(len(pairs))
 EOF
   [ "$status" -eq 0 ]

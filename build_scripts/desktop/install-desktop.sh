@@ -758,7 +758,16 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 		echo "       section, or a manifests/desktops/${_TD_DESKTOP}-arch.yaml." >&2
 		exit 1
 	fi
-	pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
+	# The sync db baked into the base image can be older than the mirror: Arch
+	# Linux ARM drops superseded packages, so the download 404s (tunaOS#5369,
+	# webkitgtk-6.0-2.54.3-1-aarch64). Retrying the same transaction cannot
+	# help, so on failure refresh the db and upgrade (never a bare -Sy, which
+	# is a partial upgrade) and try again.
+	if ! pacman -S --noconfirm --needed "${_TD_PKGS[@]}"; then
+		echo "WARNING: pacman install failed; refreshing sync db and retrying" >&2
+		pacman -Syyu --noconfirm
+		pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
+	fi
 
 	# Enable display manager
 	_TD_DM=$($YQ -r '.display_manager' "${_TD_MANIFEST}")
@@ -1222,6 +1231,18 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 	# boot target, so an otherwise complete desktop image would only reach a
 	# console and its graphical runtime contract would never execute.
 	systemctl set-default graphical.target
+fi
+
+# Wolfi (apk) ships no X server, only Xwayland, and SDDM's built-in default
+# is DisplayServer=x11. configure-desktop-runtime.sh writes the Wayland greeter
+# config through kde-sddm-wayland.sh, but only Containerfile.ubuntu runs it, so
+# the wolffish:kde medium's SDDM ran Xorg, failed three times ("Tried to start
+# Xorg before previous instance exited") and no session started
+# (image-installer run 48794981702, live-boot). kde-sddm-wayland.sh does
+# nothing where an X server exists.
+if [[ "${_TD_OS}" == apk && "${_TD_DM}" == sddm ]]; then
+	"${_TD_CTX}/build_scripts/desktop/kde-sddm-wayland.sh"
+	command -v Xorg >/dev/null 2>&1 || command -v X >/dev/null 2>&1 || test -f /etc/sddm.conf.d/10-tunaos-wayland.conf
 fi
 
 # Wolfi ships no compiled locales: with glibc-locales installed, `locale -a`

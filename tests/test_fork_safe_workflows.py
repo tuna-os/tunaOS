@@ -77,10 +77,25 @@ def _triggers(doc: dict) -> dict:
 
 
 def _pr_workflows() -> list[str]:
-    return sorted(
-        f.name for f in WORKFLOWS.glob("*.y*ml")
-        if "pull_request" in _triggers(_load(f.name))
-    )
+    """Workflows that run on pull_request: directly, or called by a PR entry
+    workflow pr.yml (none since the required checks moved to the tuna-os
+    cluster, .tekton/). A called workflow runs PR code with the
+    caller's event, so it gets the same checks. Calls from other PR workflows
+    (tuna-pr-images.yml -> reusable-build-image.yml) are reviewed with their
+    caller, as before."""
+    found = {f.name for f in WORKFLOWS.glob("*.y*ml")
+             if "pull_request" in _triggers(_load(f.name))}
+    pending = [name for name in found if name == "pr.yml"]
+    while pending:
+        for job in (_load(pending.pop()).get("jobs") or {}).values():
+            uses = str((job or {}).get("uses", ""))
+            if not uses.startswith(("$/.github/workflows/", "./.github/workflows/")):
+                continue
+            called = uses.split("/.github/workflows/", 1)[1]
+            if (WORKFLOWS / called).is_file() and called not in found:
+                found.add(called)
+                pending.append(called)
+    return sorted(found)
 
 
 PR_WORKFLOWS = _pr_workflows()

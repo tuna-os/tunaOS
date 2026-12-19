@@ -46,8 +46,12 @@ config changed. Each repository checks in the output, and its CI fails on a
 difference. A change of the brand thus needs a render in each repository.
 
 `verify-sibling-branding.sh` runs on each boot of the image. It compares the
-booted system with the rendered values. It prints a `TUNAOS_BRANDING_OK` or
-`TUNAOS_BRANDING_FAIL` line, and the boot gates of the repository read it.
+booted system with the rendered values. On switched systems, `check_issue`
+accepts `/etc/issue` when it matches `/usr/share/factory/etc/issue`, and keeps
+custom banners intact. Fresh installs and live media fail that check.
+`check_boot_entries` checks the booted and staged deployments and skips entries
+from older deployments. It prints a `TUNAOS_BRANDING_OK` or `TUNAOS_BRANDING_FAIL`
+line, and the boot gates of the repository read it.
 
 ## The three layers
 
@@ -87,7 +91,7 @@ project, so a fork edits `tunaos.toml` and nothing else:
 | live-ISO launchers, polkit action text, ISO media names | `Install <name>`, `<name> <Variant>`, `<id>-<variant>-<flavor>` | `[project]` |
 | installer credits and the help slide, boot splash names | `@TUNAOS_PROJECT_NAME@`, `@TUNAOS_HOME_URL@` tokens in `system_files` | `[project]`, `[defaults.branding]` |
 | usage-report endpoint and page; Flatpak remote | `countme_endpoint`, `countme_metrics_url`; `[flatpak_preinstall] remote_url` | `tunaos.toml` |
-| Flatpak remotes on the image | `tuna-os`, `flathub` and `flatpark` only; `flatpak-add-fedora-repos.service` is masked | `[flatpak_preinstall] remote_url`, `[flatpak_remotes.flatpark]`; `checks/verify-flatpak-remotes.sh` writes `/usr/share/tunaos/flatpak-remotes.expected` |
+| Flatpak remotes on the image | `flathub`, `flatpark`, and `tuna-os` only when `remote_url` is set (TunaOS sets none); `flatpak-add-fedora-repos.service` is masked | `[flatpak_preinstall] remote_url`; `checks/verify-flatpak-remotes.sh` writes `/usr/share/tunaos/flatpak-remotes.expected` |
 | terminal login banner (ublue umotd / uwelcome) links and commands | `BUG_REPORT_URL`, `DOCUMENTATION_URL`; no Bluefin recipe, no upstream tips (`tunaos-login-banner.sh`) | `[defaults.branding]` |
 
 One variant's identity must never name another project. Until 2026-09-17 every

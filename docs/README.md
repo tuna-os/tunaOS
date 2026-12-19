@@ -76,6 +76,7 @@ user-facing site:
 | [PANTHEON-BASES.md](PANTHEON-BASES.md) | Measured on 2026-11-25: which bases have the Pantheon packages in their package manager (#4731) |
 | [PANTHEON-ON-UBUNTU.md](PANTHEON-ON-UBUNTU.md) | `gurnard:pantheon`: the packages, the session fix, and the GTK 4.14 exception of gnome-setup, each with its run |
 | [NIXOS-UPSTREAM-GAPS.md](NIXOS-UPSTREAM-GAPS.md) | The upstream gaps that block shipping the NixOS base (Icefish) to users (#5245) |
+| [NIXOS-INSTALLER-PATH.md](NIXOS-INSTALLER-PATH.md) | How the NixOS base (Icefish) gets an installer: why Tacklebox does not apply, and the decision (#5244) |
 | [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Ubuntu Core Desktop as a disk-image variant: CI build and boot gate from Canonical's upstream, not published |
 | [variant-coverage.md](variant-coverage.md) | The coverage decision for each non-nvidia variant in the browser-built ISO matrix (#4733) |
 | [MATRIX-STATUS.md](MATRIX-STATUS.md) | Which variant×desktop combinations are actually verified — and which have never been tested |
