@@ -28,10 +28,10 @@ REQUIRED = ["en_US.utf8", "de_DE.utf8", "fr_FR.utf8", "es_ES.utf8",
             "ja_JP.utf8", "zh_CN.utf8", "ar_EG.utf8", "hi_IN.utf8"]
 
 
-def _function() -> str:
+def _function(name: str = "tunaos_assert_locales") -> str:
     text = SCRIPT.read_text(encoding="utf-8")
-    m = re.search(r"^tunaos_wolfi_compile_locales\(\) \{\n.*?^\}\n", text, re.S | re.M)
-    assert m, "tunaos_wolfi_compile_locales is gone"
+    m = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.S | re.M)
+    assert m, f"{name} is gone"
     return m.group(0)
 
 
@@ -46,7 +46,7 @@ def _run(tmp_path: Path, listed: list[str]) -> subprocess.CompletedProcess:
     for stub in stubs.iterdir():
         stub.chmod(0o755)
     env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
-    return subprocess.run(["bash", "-euo", "pipefail", "-c", _function() + "tunaos_wolfi_compile_locales\n"],
+    return subprocess.run(["bash", "-euo", "pipefail", "-c", _function() + "tunaos_assert_locales\n"],
                           capture_output=True, text=True, env=env)
 
 

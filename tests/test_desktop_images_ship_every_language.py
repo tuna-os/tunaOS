@@ -39,7 +39,7 @@ def locale_block() -> str:
     ],
 )
 def test_each_os_section_installs_its_full_locale_set(os_section: str, want: str) -> None:
-    program = f'pkg_install() {{ printf "%s\\n" "$@"; }}\n_TD_OS={os_section}\n' + locale_block()
+    program = f'pkg_install() {{ printf "%s\\n" "$@"; }}\ntunaos_assert_locales() {{ :; }}\ntunaos_wolfi_compile_locales() {{ :; }}\n_TD_OS={os_section}\n' + locale_block()
     out = subprocess.run(["bash", "-c", program], check=True, capture_output=True, text=True).stdout
     assert out.split() == ([want] if want else [])
 
