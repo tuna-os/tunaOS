@@ -257,6 +257,19 @@ Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` sti
 
 `just test-canary-cells` runs the same contract on the published images after a merge.
 
+### Cluster pilot of the pull-request image builds
+
+Two Pipelines-as-Code pipelines run the pull-request image builds on the tuna-os k3s cluster (namespace `pac-tuna-os`) **alongside** the GitHub workflows, as a measured pilot: the workflows still run, neither check is required, and the CPU, time and cache cost of each side decides later where the builds belong.
+
+- `Pipelines as Code CI / tunaos-pr-images` (`.tekton/pr-images.yaml`) mirrors `tuna-pr-images.yml`. Its `detect` task clones the pull request, merges main into it as GitHub's `refs/pull/N/merge` does, and runs the same two selectors on the pull request's files. Each cell is `<variant>:tuna:build`, `<variant>:tuna:boot` (`BOOT_CELLS`, the workflow's three boot cells) or `<variant>:<flavor>:canary` (`CANARY_CELLS`). The cells are packed into at most `LANES` (4) matrix TaskRuns, one pod each, that build their cells one after another; the lane log prints `PASS` or `FAIL` per cell. A cell runs `just build <variant> <flavor> linux/amd64 1 <flavor>` with `SKIP_RECHUNK=1`, reads the GHCR layer cache and never writes it, and pushes nothing. A canary cell then runs the desktop contract, and a boot or canary cell boots the image with `scripts/corral-boot-gate.sh`.
+- `Pipelines as Code CI / tunaos-icefish` (`.tekton/icefish.yaml`) mirrors the pull-request half of `build-icefish.yml`: the eval, the four package builds, every flavor image and both VM tests of each flavor. Its CEL file filter is the workflow's `pull_request` path list.
+
+Both pods run on bihar and are privileged: a cell builds with buildah on overlay storage and boots with `bootc install to-disk --via-loopback` (loop devices); the Nix build sandbox needs namespaces. Each requests `devices.kubevirt.io/kvm` for QEMU. Only pull requests from trusted senders run, the same trust as the self-hosted runners.
+
+Caches are PVCs on bihar. `tunaos-image-cache` keeps one podman store per cell (`store/<variant>-<flavor>`), so the base image and the unchanged layers are local on the next run; a store over `STORE_CAP_GB` is wiped before its next build, and two pull requests that build the same cell take turns. `tunaos-nix-store` is `/nix` for every Icefish run; it is garbage-collected when it grows past `NIX_CAP_GB` and no run holds it. Pulls from docker.io, ghcr.io and quay.io go through the cluster registry cache.
+
+To run one by hand, render the file (replace `{{ repo_url }}` and `{{ revision }}`, drop the PaC annotations, give it a name) and `kubectl -n pac-tuna-os create -f` it. The `cells` parameter of `tunaos-pr-images` takes `all` or a JSON list such as `["yellowfin:tuna:boot"]`; the `flavors` parameter of `tunaos-icefish` takes a space-separated list. `tests/test_pr_images_pilot.py` keeps the pilot's cells and filters equal to the workflows'.
+
 ### Self-hosted runner experiment
 
 `build-flavor.yml` takes an optional `runner` dispatch input. It threads

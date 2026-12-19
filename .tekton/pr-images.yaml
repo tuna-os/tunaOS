@@ -1,0 +1,452 @@
+# Pipelines-as-Code pilot: the pull-request image builds of the "Tuna PR
+# images" workflow (tuna-pr-images.yml -> build-variant.yml ->
+# reusable-build-image.yml), run on the tuna-os k3s cluster, namespace
+# pac-tuna-os. PaC reports it as "Pipelines as Code CI / tunaos-pr-images".
+# A measured pilot: the workflow keeps running on GitHub, this check is not
+# required, and the two run side by side until the CPU, time and cache cost
+# of each decides where the builds belong.
+#
+# Same cells and the same verdicts as the workflow:
+#   - the `<variant>:tuna` cells .github/scripts/tuna-pr-build-inputs.sh
+#     selects from the pull request's files: amd64, no publish, no rechunk;
+#     the BOOT_CELLS among them also boot under the Corral boot gate;
+#   - the TUNA-2 canary cells (CANARY_CELLS) when
+#     .github/scripts/canary-cell-inputs.sh says their inputs changed: build,
+#     the desktop contract on the local image, and the Corral boot gate
+#     (cosmic, niri and xfwl4 skip the boot: no DRM render node).
+# The `detect` task clones, merges main as GitHub's refs/pull/N/merge did,
+# and emits one matrix entry per selected cell; a pull request that selects
+# none reports success after the clone. Draft pull requests start nothing;
+# ready_for_review starts the run the draft skipped.
+#
+# Each cell is one privileged pod on bihar. It builds with buildah into a
+# podman store kept per cell on the tunaos-image-cache PVC (store/<cell>), so
+# the base image and unchanged layers are local on the next run; the
+# GHCR layer cache (tunaos-buildcache) is read as on GitHub and never written.
+# The store is wiped when it outgrows STORE_CAP_GB. Nothing is pushed.
+# Privilege is what buildah's overlay storage, `bootc install to-disk` (loop
+# devices) and QEMU/KVM need; only trusted senders' pull requests run here,
+# the same trust as the self-hosted ARC runners.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: tunaos-pr-images
+  annotations:
+    pipelinesascode.tekton.dev/on-cel-expression: >-
+      event == "pull_request" && target_branch == "main" && !body.pull_request.draft
+    pipelinesascode.tekton.dev/cancel-in-progress: "true"
+    pipelinesascode.tekton.dev/max-keep-runs: "5"
+spec:
+  params:
+    - {name: repo_url, value: "{{ repo_url }}"}
+    - {name: revision, value: "{{ revision }}"}
+    # Manual runs: "all" builds every cell whatever the diff; a JSON array
+    # of cells (["yellowfin:tuna:boot"]) builds exactly those.
+    - {name: cells, value: "detect"}
+  taskRunTemplate:
+    serviceAccountName: pac-runner
+  timeouts:
+    pipeline: 4h
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        metadata:
+          # The cell pods mount tunaos-image-cache, which lives on bihar; the
+          # source volume must be there too.
+          annotations: {volume.kubernetes.io/selected-node: bihar}
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 4Gi}}
+    - name: cache
+      persistentVolumeClaim: {claimName: tunaos-ci-cache}
+    - name: images
+      persistentVolumeClaim: {claimName: tunaos-image-cache}
+  pipelineSpec:
+    params:
+      - {name: repo_url}
+      - {name: revision}
+      - {name: cells}
+    workspaces:
+      - {name: source}
+      - {name: cache}
+      - {name: images}
+    tasks:
+      - name: detect
+        workspaces:
+          - {name: source, workspace: source}
+          - {name: cache, workspace: cache}
+        params:
+          - {name: repo_url, value: $(params.repo_url)}
+          - {name: revision, value: $(params.revision)}
+          - {name: cells, value: $(params.cells)}
+        taskSpec:
+          params:
+            - {name: repo_url}
+            - {name: revision}
+            - {name: cells}
+          workspaces:
+            - {name: source}
+            - {name: cache}
+          results:
+            # Every selected cell, <variant>:<flavor>:<build|boot|canary>.
+            - {name: cells, type: array}
+            # The cells packed into lanes, one pod each: space-separated cells.
+            - {name: lanes, type: array}
+          steps:
+            - name: detect
+              image: mirror.gcr.io/library/python:3.14
+              workingDir: $(workspaces.source.path)
+              computeResources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+              env:
+                - {name: REPO, value: $(params.repo_url)}
+                - {name: REV, value: $(params.revision)}
+                - {name: CELLS, value: $(params.cells)}
+                - {name: RESULT, value: $(results.cells.path)}
+                - {name: LANES_RESULT, value: $(results.lanes.path)}
+                # Pods per run. Each lane builds its cells one after another,
+                # so a full-matrix pull request holds at most this many pods
+                # of the namespace quota.
+                - {name: LANES, value: "4"}
+                # Cells that boot under Corral on a pull request, one per
+                # package family (tests/test_pr_boot_cells.py).
+                - {name: BOOT_CELLS, value: "yellowfin sailfin grouper"}
+                # TUNA-2 canary cells, equal to `test-canary-cells` in
+                # just/utilities.just (tests/test_tuna_admission.py).
+                - {name: CANARY_CELLS, value: "albacore:gnome bonito:kde marlin:cosmic flounder:xfce hummingbird:cosmic"}
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                git config --global --add safe.directory '*'
+                git init -q src && cd src
+                git remote add origin "$REPO"
+                fetch() { git fetch -q "$@" origin "$REV" '+refs/heads/main:refs/remotes/origin/main'; }
+                fetch --depth 50
+                git checkout -q --detach "$REV"
+                for deepen in 200 1000; do
+                  git merge-base origin/main HEAD >/dev/null 2>&1 && break
+                  fetch --deepen "$deepen"
+                done
+                git merge-base origin/main HEAD >/dev/null 2>&1 || fetch --unshallow
+                head=$(git rev-parse HEAD)
+                main=$(git rev-parse origin/main)
+                base=$(git merge-base origin/main HEAD)
+                # Build the pull request merged into main, as GitHub's
+                # pull_request checkout (refs/pull/N/merge) did; the check run
+                # still reports on the head commit.
+                git -c user.name=pac -c user.email=pac@localhost merge -q --no-ff --no-edit origin/main ||
+                  { echo "The pull request does not merge cleanly into main: merge or rebase it."; exit 1; }
+                git log -2 --oneline HEAD
+                # The build matrix adapter (.github/build-config.yml) is
+                # generated and ignored; generate it once for every cell.
+                python3 scripts/config.py generate >/dev/null
+                if [[ "$CELLS" == '['* ]]; then
+                  echo "forced: $CELLS"
+                  printf '%s\n' "$CELLS" > "$RESULT"
+                  variants=none
+                elif [[ "$CELLS" == all ]]; then
+                  echo "forced: every cell"
+                  # A shared build input keeps every variant.
+                  variants=$(bash .github/scripts/tuna-pr-build-inputs.sh --variants <<<"build_scripts/lib.sh")
+                  canary=true
+                else
+                  # The pull request's files, renamed files under both names,
+                  # as the workflow read them from the pulls/N/files API.
+                  files=$(git diff --name-status -M "$base" "$head" | cut -f2- | tr '\t' '\n')
+                  printf '%s\n' "$files" | sed 's/^/changed: /' | head -50
+                  # base.sha of the pull_request event: main as merged above.
+                  export TUNA_PR_BASE_SHA="$main"
+                  variants=$(printf '%s\n' "$files" | bash .github/scripts/tuna-pr-build-inputs.sh --variants)
+                  if printf '%s\n' "$files" | bash .github/scripts/canary-cell-inputs.sh; then canary=true; else canary=false; fi
+                fi
+                [[ "$variants" == none ]] || python3 - "$variants" "$canary" > "$RESULT" <<'PY'
+                import json, os, sys
+                variants, canary = json.loads(sys.argv[1]), sys.argv[2] == "true"
+                boot = set(os.environ["BOOT_CELLS"].split())
+                cells = [f"{v}:tuna:{'boot' if v in boot else 'build'}" for v in variants]
+                if canary:
+                    cells += [f"{c}:canary" for c in os.environ["CANARY_CELLS"].split()]
+                print(json.dumps(cells))
+                PY
+                # Pack the cells into at most LANES pods, heaviest first onto
+                # the lightest lane (guppy compiles from source; a boot is
+                # about as long as a cached build).
+                python3 - "$(cat "$RESULT")" > "$LANES_RESULT" <<'PY'
+                import json, os, sys
+                cells = json.loads(sys.argv[1])
+                def weight(cell):
+                    variant, _, mode = cell.split(":")
+                    return (6 if variant == "guppy" else 1) + (0 if mode == "build" else 2)
+                lanes = [[] for _ in range(int(os.environ["LANES"]))]
+                for cell in sorted(cells, key=weight, reverse=True):
+                    min(lanes, key=lambda lane: sum(map(weight, lane))).append(cell)
+                print(json.dumps([" ".join(lane) for lane in lanes if lane]))
+                PY
+                echo "cells: $(cat "$RESULT")"
+                echo "lanes: $(cat "$LANES_RESULT")"
+                [[ "$(cat "$RESULT")" != "[]" ]] || echo "No image input changed: reporting success without building."
+
+      - name: lane
+        runAfter: [detect]
+        # Without a timeout of its own a TaskRun gets Tekton's default hour,
+        # whatever spec.timeouts says, and a lane of cold builds outlasts it.
+        timeout: 3h50m
+        matrix:
+          params:
+            - name: lane
+              value: "$(tasks.detect.results.lanes[*])"
+        workspaces:
+          - {name: source, workspace: source}
+          - {name: cache, workspace: cache}
+          - {name: images, workspace: images}
+        taskSpec:
+          params:
+            # Space-separated cells, <variant>:<flavor>:<build|boot|canary>.
+            # Not "cells": an embedded spec sees the pipeline's params, and
+            # the pipeline has a "cells" param of its own.
+            - {name: lane}
+          workspaces:
+            - {name: source}
+            - {name: cache}
+            - {name: images}
+          steps:
+            - name: cells
+              # Podman 6.2.1 (Fedora). Keep the tools below in step with what
+              # the GitHub runner set up (setup-yq, setup-just, setup-kvm-tools).
+              image: quay.io/podman/stable:v6.2.1@sha256:41fe0c05e78b416fada8402536017d51ce7c5425a5993e75ea294a936bede595
+              securityContext:
+                privileged: true
+              computeResources:
+                requests: {cpu: "1", memory: 3Gi}
+                limits: {cpu: "6", memory: 14Gi, devices.kubevirt.io/kvm: "1"}
+              env:
+                - {name: CELLS, value: $(params.lane)}
+                - {name: SRC, value: $(workspaces.source.path)/src}
+                - {name: CACHE, value: $(workspaces.cache.path)}
+                - {name: IMAGES, value: $(workspaces.images.path)}
+                - {name: RUN_ID, value: $(context.taskRun.name)}
+                # A cell's store over this is wiped before its next build.
+                - {name: STORE_CAP_GB, value: "45"}
+                - {name: YQ_VERSION, value: v4.53.3}
+                - {name: YQ_SHA256, value: fa52a4e758c63d38299163fbdd1edfb4c4963247918bf9c1c5d31d84789eded4}
+                - {name: JUST_VERSION, value: "1.55.1"}
+                - {name: JUST_SHA256, value: b0ef600f0df20d5ae91ae931627c499fc52b477ffe5f5ea7b7b3ec616b16c778}
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                t0=$(date +%s)
+                stamp() { echo "==> [$(( $(date +%s) - t0 ))s] $*"; }
+                read -r -a cells <<<"$CELLS"
+                boots=false
+                for cell in "${cells[@]}"; do
+                  IFS=: read -r variant flavor mode <<<"$cell"
+                  [[ -n "$variant" && -n "$flavor" && "$mode" =~ ^(build|boot|canary)$ ]] || { echo "bad cell: $cell" >&2; exit 2; }
+                  [[ "$mode" == build || "$flavor" == cosmic* || "$flavor" == niri* || "$flavor" == xfwl4* ]] || boots=true
+                done
+
+                stamp "tools"
+                mkdir -p "$IMAGES/dnf" "$IMAGES/bin" "$IMAGES/locks" "$IMAGES/store" "$IMAGES/work" "$CACHE/go"
+                rm -rf /var/cache/libdnf5 && ln -s "$IMAGES/dnf" /var/cache/libdnf5
+                echo keepcache=True >> /etc/dnf/dnf.conf
+                corral_ref=$(sed -nE 's/^[[:space:]]*corral:[[:space:]]*"?([0-9a-f]{40})"?[[:space:]]*$/\1/p' "$SRC/image-versions.yaml" | head -n1)
+                pkgs=(buildah git-core jq python3 python3-pyyaml util-linux-core)
+                if [[ "$boots" == true ]]; then
+                  # Corral starts QEMU with -vga virtio, a module Fedora ships apart
+                  # from qemu-system-x86-core ("Virtio VGA not available").
+                  pkgs+=(qemu-system-x86-core qemu-device-display-virtio-vga qemu-device-display-virtio-gpu
+                    qemu-img edk2-ovmf ffmpeg-free openssh-clients)
+                  # corral is built once per pin and kept on the PVC.
+                  [[ -x "$IMAGES/bin/corral-$corral_ref" ]] || pkgs+=(golang)
+                fi
+                # Cached metadata and packages first; refresh only when that fails.
+                dnf_install() { dnf -y -q install --setopt=install_weak_deps=False --setopt=tsflags=nodocs "$@" "${pkgs[@]}" >/dev/null; }
+                flock "$IMAGES/locks/dnf" bash -c "$(declare -p pkgs); $(declare -f dnf_install); dnf_install -C 2>/dev/null || dnf_install"
+                fetch_bin() { # name version sha url
+                  local dest="$IMAGES/bin/$1-$2"
+                  if ! echo "$3  $dest" | sha256sum -c --status - 2>/dev/null; then
+                    curl -fsSL --retry 3 -o "$dest.tmp.$$" "$4"
+                    echo "$3  $dest.tmp.$$" | sha256sum -c --status - || { echo "checksum mismatch: $4" >&2; exit 1; }
+                    mv "$dest.tmp.$$" "$dest"
+                  fi
+                  install -m 0755 "$dest" "/usr/local/bin/$1"
+                }
+                fetch_bin yq "$YQ_VERSION" "$YQ_SHA256" "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+                if [[ ! -x "$IMAGES/bin/just-$JUST_VERSION" ]]; then
+                  curl -fsSL --retry 3 -o /tmp/just.tgz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+                  echo "$JUST_SHA256  /tmp/just.tgz" | sha256sum -c --status - || { echo "just checksum mismatch" >&2; exit 1; }
+                  tar -xzf /tmp/just.tgz -C /tmp just && install -m 0755 /tmp/just "$IMAGES/bin/just-$JUST_VERSION"
+                fi
+                install -m 0755 "$IMAGES/bin/just-$JUST_VERSION" /usr/local/bin/just
+
+                cat > /etc/containers/storage.conf <<'EOF'
+                [storage]
+                driver = "overlay"
+                runroot = "/run/containers/storage"
+                graphroot = "/var/lib/containers/storage"
+                EOF
+                # Pull docker.io, ghcr.io and quay.io through the cluster's
+                # registry cache (zot, registry-cache namespace); the upstream
+                # registry is the fallback.
+                for reg in docker.io ghcr.io quay.io; do
+                  cat > "/etc/containers/registries.conf.d/50-cache-$reg.conf" <<EOF
+                [[registry]]
+                prefix = "$reg"
+                location = "$reg"
+                [[registry.mirror]]
+                location = "zot.registry-cache.svc.cluster.local:5000/$reg"
+                insecure = true
+                EOF
+                done
+
+                WORK="$IMAGES/work/$RUN_ID"
+                rm -rf "$WORK" && mkdir -p "$WORK"
+                trap 'rm -rf "$WORK"' EXIT
+                # Corral keeps its VMs, and their QMP sockets, under $HOME; a
+                # socket path longer than 108 bytes is refused, so HOME is a
+                # short link to the work directory.
+                mkdir -p "$WORK/home" && ln -sfn "$WORK/home" /h
+                export WORK HOME=/h
+
+                if [[ "$boots" == true ]]; then
+                  stamp "corral"
+                  if [[ ! -x "$IMAGES/bin/corral-$corral_ref" ]]; then
+                    export GOPATH="$CACHE/go" GOCACHE="$CACHE/go/build-cache" GOFLAGS=-modcacherw
+                    flock "$IMAGES/locks/corral" bash -c \
+                      "[[ -x '$IMAGES/bin/corral-$corral_ref' ]] || { '$SRC/scripts/install-corral.sh' '$WORK/corral-bin' && install -m 0755 '$WORK/corral-bin/corral' '$IMAGES/bin/corral-$corral_ref'; }"
+                  fi
+                  install -m 0755 "$IMAGES/bin/corral-$corral_ref" /usr/local/bin/corral
+                  # bootc install --via-loopback partitions a loop device, and the
+                  # partition nodes appear only in the kernel's devtmpfs, not in
+                  # the /dev a container starts with.
+                  mount -t devtmpfs devtmpfs /dev
+                  mkdir -p /dev/pts /dev/shm
+                  mount -t devpts -o newinstance,ptmxmode=0666 devpts /dev/pts
+                  mount -t tmpfs tmpfs /dev/shm
+                  # bootc install mirrors the host's /run/udev into its
+                  # container (/proc/1/root/run/udev, which is this pod's) and
+                  # stops when it is missing: "Comparing filesystems at
+                  # /run/udev and /proc/1/root//run/udev: No such file".
+                  mkdir -p /run/udev
+                  ls -l /dev/kvm
+                fi
+
+                # One cell: build, then the desktop contract (canary) and the
+                # boot gate (boot, canary). A script of its own, so that
+                # `set -e` holds in it while this loop goes on to the next cell.
+                cat > "$WORK/cell.sh" <<'CELL'
+                set -euo pipefail
+                IFS=: read -r VARIANT FLAVOR MODE <<<"$1"
+                key="${VARIANT}-${FLAVOR}"
+                t0=$(date +%s)
+                stamp() { echo "==> [$1 $(( $(date +%s) - t0 ))s] ${*:2}"; }
+                # One store per cell, kept between runs as the layer cache.
+                # Two pull requests building the same cell take turns.
+                exec 9>"$IMAGES/locks/$key"
+                stamp "$1" "waiting for the $key store"
+                flock 9
+                STORE="$IMAGES/store/$key"
+                # du over a store takes minutes on a busy disk: measure it
+                # at most every six hours.
+                if [[ -z "$(find "$STORE.measured" -mmin -360 2>/dev/null)" ]]; then
+                  used=$(du -sxBG "$STORE" 2>/dev/null | cut -f1 | tr -d G || echo 0)
+                  stamp "$1" "$key store: ${used:-0}G (cap ${STORE_CAP_GB}G)"
+                  if (( ${used:-0} > STORE_CAP_GB )); then
+                    stamp "$1" "wiping the $key store"
+                    rm -rf "$STORE"
+                  fi
+                  touch "$STORE.measured"
+                fi
+                mkdir -p "$STORE" /var/lib/containers/storage
+                mount --bind "$STORE" /var/lib/containers/storage
+                cleanup() {
+                  buildah rm -a >/dev/null 2>&1 || true
+                  podman rm -af >/dev/null 2>&1 || true
+                  umount /var/lib/containers/storage 2>/dev/null || true
+                  rm -rf "${WORK:?}/$key"
+                }
+                trap cleanup EXIT
+                buildah rm -a >/dev/null 2>&1 || true
+                mkdir -p "$WORK/$key"
+                cp -a "$SRC" "$WORK/$key/src"
+                cd "$WORK/$key/src"
+
+                stamp "$1" "build"
+                PLATFORM=linux/amd64
+                BASE=$(./scripts/get-base-image.sh "$VARIANT" "$PLATFORM" 2>/dev/null ||
+                  yq -r ".variants[] | select(.id == \"$VARIANT\") | .base_image // \"\"" .github/build-config.yml)
+                if [[ -n "$BASE" ]]; then
+                  for i in 1 2 3 4; do
+                    podman pull -q --platform "$PLATFORM" "$BASE" >/dev/null && break
+                    echo "base pull attempt $i failed; retrying..."
+                    sleep $((i * 15))
+                  done
+                fi
+                # As reusable-build-image.yml on a pull request: read the
+                # layer cache, never write it; skip the rechunk.
+                source build_scripts/lib/identity.env
+                export BUILDAH_CACHE_FLAGS="--layers --cache-from ghcr.io/tuna-os/${TUNAOS_PROJECT_ID:?}-buildcache"
+                export SKIP_RECHUNK=1 PUBLIC_IMAGE_NAME="$VARIANT" IMAGE_REGISTRY=ghcr.io/tuna-os
+                bound=$([[ "$VARIANT" == guppy ]] && echo 330 || echo 210)
+                rc=0
+                timeout --kill-after=60s "${bound}m" just build "$VARIANT" "$FLAVOR" "$PLATFORM" 1 "$FLAVOR" || rc=$?
+                if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then
+                  echo "ERROR: ${VARIANT}:${FLAVOR} was still building after ${bound} minutes and was killed." >&2
+                fi
+                [[ "$rc" -eq 0 ]] || exit "$rc"
+                IMAGE="localhost/${VARIANT}:${FLAVOR}"
+                stamp "$1" "built $IMAGE: $(podman image inspect "$IMAGE" | jq -r '.[0] | "\(.Size / 1048576 | floor) MiB, \(.RootFS.Layers | length) layers"')"
+
+                if [[ "$MODE" == canary ]]; then
+                  stamp "$1" "desktop contract"
+                  DESKTOP="$FLAVOR"
+                  is_hb=false; [[ "$VARIANT" == hummingbird* ]] && is_hb=true
+                  is_eln=false; [[ "$VARIANT" == wahoo* ]] && is_eln=true
+                  is_ubuntu=false; [[ "$VARIANT" == grouper* || "$VARIANT" == stingray* || "$VARIANT" == gurnard* ]] && is_ubuntu=true
+                  podman run --rm \
+                    -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
+                    -e IS_HUMMINGBIRD="$is_hb" -e IS_ELN="$is_eln" -e IS_UBUNTU="$is_ubuntu" \
+                    --entrypoint /bin/bash "$IMAGE" /vde.sh "$DESKTOP"
+                fi
+
+                # cosmic, niri and xfwl4 need a DRM render node Corral's VM
+                # does not have, as on the GitHub runner.
+                if [[ "$MODE" == build || "$FLAVOR" == cosmic* || "$FLAVOR" == niri* || "$FLAVOR" == xfwl4* ]]; then
+                  stamp "$1" "done (no boot gate for this cell)"
+                  exit 0
+                fi
+
+                stamp "$1" "boot gate"
+                mkdir -p "$WORK/$key/verify-out"
+                export TUNAOS_QCOW2_FILESYSTEM=$([[ "$VARIANT" == hummingbird ]] && echo ext4 || true)
+                # The workflow also logs in through GDM on tuna cells
+                # (TUNAOS_GDM_LOGIN_CHECK=1). In a pod, Corral's post-boot hook
+                # for that login never reported although the desktop contract
+                # and the install checks passed (manual run
+                # tunaos-pr-images-boottest5, corral exit 7), so the pilot
+                # leaves the login to the workflow until that is understood.
+                export TUNAOS_GDM_LOGIN_CHECK=0
+                [[ -n "$TUNAOS_QCOW2_FILESYSTEM" ]] || unset TUNAOS_QCOW2_FILESYSTEM
+                # The image's containers.conf.d disables cgroups for nested
+                # podman, and corral's `podman run --pid=host` (bootc install)
+                # is refused without them: "containers not creating Cgroups
+                # must create a private PID namespace".
+                printf '[containers]\ncgroups = "enabled"\n' > "$WORK/$key/boot-containers.conf"
+                CONTAINERS_CONF_OVERRIDE="$WORK/$key/boot-containers.conf" \
+                  ./scripts/corral-boot-gate.sh "$IMAGE" "$WORK/$key/verify-out" 300
+                stamp "$1" "boot gate passed"
+                CELL
+
+                failed=()
+                for cell in "${cells[@]}"; do
+                  s=$(date +%s)
+                  rc=0
+                  bash "$WORK/cell.sh" "$cell" || rc=$?
+                  echo "==> $cell: $([[ $rc -eq 0 ]] && echo PASS || echo "FAIL ($rc)") in $(( $(date +%s) - s ))s"
+                  [[ $rc -eq 0 ]] || failed+=("$cell")
+                done
+                stamp "lane done"
+                if (( ${#failed[@]} )); then
+                  printf 'FAILED: %s\n' "${failed[@]}" >&2
+                  exit 1
+                fi
