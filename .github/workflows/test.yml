@@ -361,10 +361,22 @@ jobs:
         uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
-          # Cache npm's download cache, keyed on the lockfile; `npm ci` below
-          # is unchanged and still installs exactly what the lockfile pins.
-          cache: npm
-          cache-dependency-path: services/countme/package-lock.json
+
+      # Cache npm's download cache, keyed on the lockfile; `npm ci` below
+      # is unchanged and still installs exactly what the lockfile pins.
+      # Not setup-node's `cache: npm`: that saves under every ref that runs
+      # this workflow, so each PR/merge-queue ref stored its own copy of
+      # the same lockfile hash (76 copies, ~10 GB, tuna-os/ci#24). Restore
+      # everywhere; save only on main, which every other ref can restore
+      # from.
+      - name: Restore countme npm cache
+        id: countme_npm_cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.npm
+          key: node-cache-npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('services/countme/package-lock.json') }}
+          restore-keys: |
+            node-cache-npm-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Test countme collector with D1
         run: |
@@ -372,6 +384,15 @@ jobs:
           npm ci --ignore-scripts --prefix services/countme
           npm test --prefix services/countme
           npm run build --prefix services/countme
+
+      - name: Save countme npm cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.countme_npm_cache.outputs.cache-hit != 'true'
+        # Parallel main runs can race for the same key; one save wins.
+        continue-on-error: true
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ steps.countme_npm_cache.outputs.cache-primary-key }}
 
       - name: Test summary
         if: always()
