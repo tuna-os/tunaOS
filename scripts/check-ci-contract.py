@@ -37,6 +37,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CRITERIA = ROOT / ".github" / "green-criteria.yml"
 WORKFLOWS = ROOT / ".github" / "workflows"
+# The pull-request change filters of the required checks, which run on the
+# tuna-os cluster (.tekton/) and evaluate them with scripts/ci-pr-changes.py.
+PR_FILTERS = ROOT / ".github" / "pr-filters.yml"
+TEKTON = ROOT / ".tekton"
 
 # Triggers that fire without a human pressing a button. `workflow_dispatch`
 # and `workflow_call` are deliberately absent: a workflow that can only be
@@ -77,9 +81,10 @@ def pr_input_filter(doc: dict, job: str = "changes", name: str = "relevant") -> 
     Workflows that carry a required check cannot filter at the workflow
     level: a pull request outside a `paths` filter never reports the check
     and waits on it forever (tunaOS#1167). They decide in a `changes` job
-    instead. That job is either a dorny/paths-filter step, or (pr.yml) a call
-    to tuna-os/.github's reusable-pr-changes workflow, whose `filters` and
-    `every-filters` inputs hold the filters by name.
+    instead. That job is either a dorny/paths-filter step, or a call to
+    tuna-os/.github's reusable-pr-changes workflow, whose `filters` and
+    `every-filters` inputs hold the filters by name. The required checks
+    themselves filter on the cluster: see pr_check_filter.
     """
     spec = doc["jobs"][job]
     if "uses" in spec:
@@ -93,6 +98,23 @@ def pr_input_filter(doc: dict, job: str = "changes", name: str = "relevant") -> 
         if str(step.get("uses", "")).startswith("dorny/paths-filter@"):
             return yaml.safe_load(step["with"]["filters"])[name]
     raise KeyError(f"job {job!r} has no dorny/paths-filter step")
+
+
+def pr_check_filter(name: str, path: Path = PR_FILTERS) -> list[str]:
+    """Patterns of a required check's pull-request change filter `name`.
+
+    The required checks run on pull requests as Pipelines-as-Code pipelines
+    (.tekton/), which always start -- a required check must report -- and
+    decide after the clone with scripts/ci-pr-changes.py whether the diff
+    touches this filter. `filters` entries match when any pattern matches,
+    `every-filters` entries when every pattern does.
+    """
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    for key in ("filters", "every-filters"):
+        filters = doc.get(key) or {}
+        if name in filters:
+            return filters[name]
+    raise KeyError(f"{path.name} has no filter {name!r}")
 
 
 # ── reachability ───────────────────────────────────────────────────────────
