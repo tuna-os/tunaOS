@@ -10,6 +10,11 @@ name: build-toolchain
 
 on:
   workflow_dispatch:
+    inputs:
+      bootc:
+        description: "bootc tag to build instead of bootc_apt (e.g. v1.16.11). Publishes only the versioned tags; :latest is left alone."
+        required: false
+        default: ""
   push:
     branches: [main]
     paths:
@@ -52,10 +57,13 @@ jobs:
 
       - name: Read pinned versions
         id: ver
+        env:
+          BOOTC_OVERRIDE: ${{ inputs.bootc }}
         run: |
           set -euo pipefail
           get() { grep -E "^\s*$1:" image-versions.yaml | head -1 | sed -E 's/.*:\s*"?([^"]+)"?\s*$/\1/'; }
-          echo "bootc=$(get bootc)"         >> "$GITHUB_OUTPUT"
+          echo "bootc=${BOOTC_OVERRIDE:-$(get bootc_apt)}" >> "$GITHUB_OUTPUT"
+          echo "override=${BOOTC_OVERRIDE:+yes}" >> "$GITHUB_OUTPUT"
           echo "bootupd=$(get bootupd)"     >> "$GITHUB_OUTPUT"
           echo "ostree=$(get ostree)"       >> "$GITHUB_OUTPUT"
           echo "composefs=$(get composefs)" >> "$GITHUB_OUTPUT"
@@ -98,6 +106,7 @@ jobs:
       - name: Push OCI artifact
         env:
           VER_BOOTC: ${{ steps.ver.outputs.bootc }}
+          OVERRIDE: ${{ steps.ver.outputs.override }}
         run: |
           set -euo pipefail
           REPO="ghcr.io/tuna-os/bootc-toolchain-${{ matrix.base }}"
@@ -112,6 +121,7 @@ jobs:
             --annotation "dev.tunaos.bootc.version=${BOOTC}" \
             "${REPO}:${BOOTC}-${ARCH}" \
             toolchain.tar.gz:application/vnd.tunaos.bootc-toolchain.layer.tar+gzip
+          [ -z "$OVERRIDE" ] || exit 0
           oras tag "${REPO}:${BOOTC}-${ARCH}" "latest-${ARCH}"
           if [ "$ARCH" = "amd64" ]; then
             oras tag "${REPO}:${BOOTC}-${ARCH}" "${BOOTC}" latest
