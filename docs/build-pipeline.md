@@ -115,8 +115,12 @@ To add a target, do these steps:
    It writes the exact receipt bytes to
    `iso-qualification/receipts/<sha256>.json` and prints the entries.
 2. Add the printed entries to `cutover_targets` and the R2 names to
-   `retained_r2_isos`. Then run `python3 scripts/config.py generate`.
-3. Commit `tunaos.toml` and the receipt file in one pull request.
+   `retained_r2_isos`.
+3. Run `python3 scripts/nvidia-sync.py --write` to add any matching `inherits`
+   entries for built nvidia siblings, then run `python3 scripts/config.py generate`.
+   CI also checks sync with `scripts/nvidia-sync.py --check` and refreshes
+   missing entries via `.github/workflows/nvidia-sync.yml`.
+4. Commit `tunaos.toml` and the receipt file in one pull request.
 
 The script prints only a `linux/amd64` entry, also when the flavor builds
 arm64. The policy refuses an arm64 entry in `cutover_targets`, because an
