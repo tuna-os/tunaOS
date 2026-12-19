@@ -3,13 +3,13 @@ zdots_path := "/usr/share/zirconium/zdots"
 default:
     @zjust --choose
 
-# Simple wrapper over bootc/pompona for updating your system
+# Simple wrapper over bootc/updatectl for updating your system
 update:
     #!/usr/bin/env bash
     if [[ -e "/sysroot/ostree" || -e "/sysroot/composefs" ]] ; then
         pkexec bootc upgrade
     else
-        pompona-update
+        updatectl update
     fi
 
 update-dotfiles:
@@ -32,12 +32,10 @@ reset-all-configs:
     if gum confirm --default=no "Are you sure you want to reset all your configuration?" ; then
         pkill -USR1 -x dms >/dev/null 2>&1 || :
         chezmoi apply --force -S "{{ zdots_path }}" --verbose --config "$HOME/.config/zirconium/chezmoi/chezmoi.toml"
-        rm -rf "$HOME/.config/dms" "$HOME/.cache/dms" "$HOME/.local/state/dms"
+        rm -rf "$HOME/.config/dms" "$HOME/.cache/dms" "$HOME/.cache/DankMaterialShell" "$HOME/.local/state/dms"
         mv "$HOME/.config/DankMaterialShell" "$HOME/.config/dms"
-        mv "$HOME/.cache/DankMaterialShell" "$HOME/.cache/dms"
         mv "$HOME/.local/state/DankMaterialShell" "$HOME/.local/state/dms"
         ln -sf "$HOME/.config/dms" "$HOME/.config/DankMaterialShell"
-        ln -sf "$HOME/.cache/dms" "$HOME/.cache/DankMaterialShell"
         ln -sf "$HOME/.local/state/dms" "$HOME/.local/state/DankMaterialShell"
     fi
 
@@ -96,25 +94,6 @@ toggle-automatic-dotfiles:
             systemctl unmask --quiet --user chezmoi-update.timer
             systemctl enable --quiet --now --user chezmoi-update.timer
             echo "Enabled dotfile updates"
-            exit 0
-        fi
-    fi
-
-toggle-fcitx5:
-    #!/usr/bin/env bash
-
-    if systemctl is-enabled --quiet --user fcitx5 ; then
-        if gum confirm "Would you like to disable fcitx5?" ; then
-            systemctl disable --quiet --now --user fcitx5.service
-            systemctl mask --quiet --now --user fcitx5.service
-            echo "Disabled fcitx5"
-            exit 0
-        fi
-    else
-        if gum confirm "Would you like to enable fcitx5?" ; then
-            systemctl unmask --quiet --user fcitx5.service
-            systemctl enable --quiet --now --user fcitx5.service
-            echo "Enabled fcitx5"
             exit 0
         fi
     fi
@@ -235,3 +214,6 @@ generate-bug-report:
     EOF
 
     gzip -9c $REPORT_DATA | base64 | fpaste -t "zirconium report $(date +%Y%m%d%H%M%S)" --private=1
+
+_update-pronouns:
+    gum input --placeholder="Input your pronouns" > "${ZIRCONIUM_CONFIG_DIR:-"${XDG_CONFIG_DIR:-"${HOME}/.config/zirconium"}"}/pronouns"
