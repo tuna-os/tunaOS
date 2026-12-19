@@ -128,21 +128,27 @@ spec:
                 #!/usr/bin/env bash
                 set -euo pipefail
                 [[ "$(cat ../run)" == true ]] || exit 0
-                # Keep downloaded .debs on the cache volume (one apt at a time).
+                # Keep downloaded .debs on the cache volume. Only the download
+                # holds the lock; dpkg unpacks into this container, without
+                # fsync (a throwaway root; fsync made unpacking take minutes).
                 rm -f /etc/apt/apt.conf.d/docker-clean
                 mkdir -p "$CACHE/apt-ubuntu-26.04/archives/partial"
                 echo "Dir::Cache::Archives \"$CACHE/apt-ubuntu-26.04/archives\";" > /etc/apt/apt.conf.d/90cache
+                echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/90unsafe-io
                 apt-get -qq update
                 # What test.yml installed, plus what the GitHub runner image
                 # ships and the suite calls (git, jq, shellcheck, gpg, file,
                 # PyYAML, sudo, ps, ip, sshd host keys, node), and tini.
-                flock "$CACHE/apt-ubuntu-26.04/lock" apt-get -qq install -y --no-install-recommends \
-                  python3 python3-pip python3-venv python3-dev python3-yaml sudo \
-                  git curl ca-certificates gnupg jq file xz-utils procps iproute2 \
-                  openssh-client openssh-server tini nodejs npm \
-                  bats just shellcheck \
-                  dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
-                  dconf-cli dconf-gsettings-backend libglib2.0-bin >/dev/null
+                packages=(
+                  python3 python3-pip python3-venv python3-dev python3-yaml sudo
+                  git curl ca-certificates gnupg jq file xz-utils procps iproute2
+                  openssh-client openssh-server tini nodejs npm
+                  bats just shellcheck
+                  dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg
+                  dconf-cli dconf-gsettings-backend libglib2.0-bin
+                )
+                flock "$CACHE/apt-ubuntu-26.04/lock" apt-get -qq install -y --no-install-recommends --download-only "${packages[@]}" >/dev/null
+                apt-get -qq install -y --no-install-recommends "${packages[@]}" >/dev/null
                 git config --global --add safe.directory '*'
 
                 # yq, the pin and checksum of .github/actions/setup-yq.
