@@ -130,8 +130,8 @@ jobs:
     # 97638529947, cancelled at 00:48:29 after starting its build at
     # 00:18:40. `cancelled` reads like infrastructure flake, so a sweep of
     # six cells reported nothing usable about any of them.
-    # The build step declares 60 and the readiness step 20.
-    timeout-minutes: 90
+    # The build step declares 60, preflight 15, readiness 20 and the tail 5.
+    timeout-minutes: 100
     strategy:
       # Don't cancel the other leg if one fails — we want to see both signals.
       fail-fast: false
@@ -271,6 +271,22 @@ jobs:
             echo "VARIANT=${VARIANT}"
             echo "FLAVOR=${FLAVOR}"
           } >> "$GITHUB_ENV"
+
+      # Prove every embedded blob verifies before booting a VM (tunaOS#4904):
+      # run the fisherman shipped in the live rootfs against disk
+      # /never-a-device. scripts/live-media-preflight.sh passes only on
+      # fisherman's post-validation disk error.
+      - name: Live media preflight
+        timeout-minutes: 15
+        run: |
+          WORK="$(mktemp -d)"
+          trap 'sudo rm -rf "${WORK}"' EXIT
+          SFS="$(xorriso -indev "${ISO_PATH}" -find /LiveOS -type f -name '*rootfs*' 2>/dev/null \
+            | sed -E "s/^'(.*)'$/\1/" | head -n1)"
+          [[ -n "${SFS}" ]] || { echo "::error::no rootfs image under /LiveOS in ${ISO_PATH}"; exit 1; }
+          xorriso -osirrox on -indev "${ISO_PATH}" -extract "${SFS}" "${WORK}/rootfs.sfs" 2>/dev/null
+          sudo unsquashfs -no-progress -d "${WORK}/root" "${WORK}/rootfs.sfs" >/dev/null
+          sudo ./scripts/live-media-preflight.sh --root "${WORK}/root"
 
       - name: Run readiness e2e
         id: e2e
