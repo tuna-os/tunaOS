@@ -9,6 +9,10 @@
   brand,
   # Process that proves the autologin desktop session started; null for base.
   session,
+  # Shared contract checkers from flake.nix.
+  desktopContract,
+  brandingContract,
+  baseContract,
   # Give the machine a 3D GPU (virgl through the host's render node). niri
   # draws nothing without one; run this only on a runner with /dev/dri.
   gl ? false,
@@ -47,6 +51,9 @@ in
 
       icefish.flavor = flavor;
       icefish.brand = brand;
+      icefish.desktopContract = desktopContract;
+      icefish.brandingContract = brandingContract;
+      icefish.baseContract = baseContract;
 
       users.users.tuna = {
         isNormalUser = true;
@@ -200,6 +207,12 @@ in
         report("verify-desktop-experience ${flavor} --runtime",
                "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
     ''}
+
+    with subtest("Shared base and branding contracts (measured, not asserted)"):
+      report("verify-branding --runtime",
+             "bash /etc/${brand.projectId}/verify-branding --runtime")
+      report("verify-base-contract --runtime",
+             "bash /etc/${brand.projectId}/verify-base-contract --runtime")
 
     with subtest("User data, /etc, users and the machine ID survive a reboot"):
       machine_id = machine.succeed("cat /etc/machine-id").strip()
