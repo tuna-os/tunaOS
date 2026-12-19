@@ -50,10 +50,49 @@
 
 set -euo pipefail
 
+# Non-FHS bases (NixOS, tunaOS#5242): /usr holds only what bootc needs, and the
+# rest is reached through XDG_DATA_DIRS and the system profile. share_resolve
+# prints the first existing spelling of a /usr/share glob, so the asset checks
+# below resolve through the runtime. On FHS images /usr/share is tried first and
+# the result is unchanged. TUNAOS_NONFHS_SW overrides the profile root for tests.
+share_resolve() {
+	local g="$1" rest dir hit
+	local -a dirs
+	hit="$(compgen -G "$g" | head -n 1)"
+	if [[ -n "$hit" ]]; then
+		printf '%s\n' "$hit"
+		return 0
+	fi
+	[[ "$g" == /usr/share/* ]] || return 1
+	rest="${g#/usr/share/}"
+	IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
+	[[ -d "${TUNAOS_NONFHS_SW:-/run/current-system/sw}" ]] &&
+		dirs+=("${TUNAOS_NONFHS_SW:-/run/current-system/sw}/share")
+	for dir in "${dirs[@]}"; do
+		[[ -n "$dir" ]] || continue
+		hit="$(compgen -G "${dir%/}/${rest}" | head -n 1)"
+		if [[ -n "$hit" ]]; then
+			printf '%s\n' "$hit"
+			return 0
+		fi
+	done
+	return 1
+}
+share_exists() { share_resolve "$1" >/dev/null; }
+
+# image-info.json under the branding root, else wherever the runtime puts
+# /usr/share on a non-FHS base. Prints the FHS path when neither exists.
+image_info_path() {
+	local f="${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json"
+	[[ -r "$f" ]] || f="$(share_resolve /usr/share/ublue-os/image-info.json)" ||
+		f="${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json"
+	printf '%s\n' "$f"
+}
+
 if [[ "${1:-}" == --runtime ]]; then
 	mode=--runtime
 	variant="$(sed -n 's/^[[:space:]]*"image-name":[[:space:]]*"\([^"]*\)".*/\1/p' \
-		"${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json" 2>/dev/null | head -1)"
+		"$(image_info_path)" 2>/dev/null | head -1)"
 	variant="${variant:-unknown}"
 else
 	variant="${1:?usage: verify-branding.sh <variant> | verify-branding.sh [<variant>] --runtime}"
@@ -66,7 +105,7 @@ fi
 desktop="${TUNAOS_BRANDING_DESKTOP:-}"
 if [[ -z "$desktop" && "$mode" == --runtime ]]; then
 	desktop="$(sed -n 's/^[[:space:]]*"image-flavor":[[:space:]]*"\([^"]*\)".*/\1/p' \
-		"${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json" 2>/dev/null | head -1)"
+		"$(image_info_path)" 2>/dev/null | head -1)"
 	desktop="${desktop%%-*}"
 fi
 desktop="${desktop:-base}"
@@ -250,8 +289,8 @@ fi
 # A LOGO= naming a file that does not exist renders as a blank icon in GNOME
 # About, GDM and fastfetch. Assert the referenced asset is actually present.
 if [[ -n "$logo" ]]; then
-	if compgen -G "/usr/share/pixmaps/${logo}.*" >/dev/null ||
-		compgen -G "/usr/share/icons/hicolor/*/apps/${logo}.*" >/dev/null; then
+	if share_exists "/usr/share/pixmaps/${logo}.*" ||
+		share_exists "/usr/share/icons/hicolor/*/apps/${logo}.*"; then
 		pass "logo asset for '${logo}' exists on disk"
 	else
 		fail "LOGO=${logo} but no matching file under /usr/share/pixmaps or hicolor"
@@ -290,7 +329,7 @@ fi
 # ---------------------------------------------------------------- manifest --
 
 echo "== image-info.json =="
-info=/usr/share/ublue-os/image-info.json
+info="$(share_resolve /usr/share/ublue-os/image-info.json || echo /usr/share/ublue-os/image-info.json)"
 if [[ ! -f "$info" ]]; then
 	fail "missing ${info}"
 else
@@ -306,7 +345,7 @@ else
 	# its own namespace is stamped with it, so a fixed 'tuna-os' here
 	# failed every zero-config fork desktop build. Build time also holds
 	# the resolved IMAGE_VENDOR; it must agree with the persisted value.
-	vendor_file=/usr/share/tunaos/image-vendor
+	vendor_file="$(share_resolve /usr/share/tunaos/image-vendor || echo /usr/share/tunaos/image-vendor)"
 	want_vendor=""
 	[[ -r "$vendor_file" ]] && want_vendor="$(head -n 1 "$vendor_file")"
 	if [[ -z "$want_vendor" ]]; then
@@ -326,9 +365,9 @@ echo "== desktop assets =="
 
 # Wallpapers: shipping only the upstream set means a user sees Ubuntu's or
 # Fedora's artwork on first login.
-if compgen -G "/usr/share/backgrounds/tunaos*" >/dev/null ||
-	compgen -G "/usr/share/backgrounds/*/tunaos*" >/dev/null ||
-	compgen -G "/usr/share/backgrounds/bluefin*" >/dev/null; then
+if share_exists "/usr/share/backgrounds/tunaos*" ||
+	share_exists "/usr/share/backgrounds/*/tunaos*" ||
+	share_exists "/usr/share/backgrounds/bluefin*"; then
 	pass "TunaOS wallpaper present"
 else
 	fail "no TunaOS wallpaper under /usr/share/backgrounds (only upstream artwork)"
@@ -355,7 +394,7 @@ done
 # presence floor only: every variant ships the tunaos theme, so it cannot tell
 # one variant's splash from another's. Which theme the initramfs actually draws
 # is proven by checks/verify-plymouth-initramfs.sh (tunaOS#4104).
-if [[ -d /usr/share/plymouth/themes/tunaos ]] ||
+if share_exists /usr/share/plymouth/themes/tunaos ||
 	[[ "$(readlink -f /usr/share/plymouth/themes/default.plymouth 2>/dev/null)" == *tunaos* ]]; then
 	pass "TunaOS plymouth themes installed (presence only; not the selected theme)"
 else
@@ -366,7 +405,7 @@ fi
 # more; a near-empty directory means the branding layer never ran.
 echo "== ublue-os assets =="
 for asset in image-info.json; do
-	[[ -e "/usr/share/ublue-os/${asset}" ]] && pass "${asset}" || fail "missing /usr/share/ublue-os/${asset}"
+	share_exists "/usr/share/ublue-os/${asset}" && pass "${asset}" || fail "missing /usr/share/ublue-os/${asset}"
 done
 
 # ------------------------------------------------------------------ verdict --
@@ -417,7 +456,7 @@ check_issue
 
 # The per-desktop checker takes the CANONICAL variant (identity.env), which
 # differs from the publish name for bonito-rawhide.
-canonical="$(sed -n "s/^TUNAOS_VARIANT=//p" "${R}/usr/share/tunaos/identity.env" 2>/dev/null | tr -d "'\"" | head -1)"
+canonical="$(sed -n "s/^TUNAOS_VARIANT=//p" "$(tunaos_share tunaos/identity.env)" 2>/dev/null | tr -d "'\"" | head -1)"
 desktop_checker=""
 case "$desktop" in
 base) ;;

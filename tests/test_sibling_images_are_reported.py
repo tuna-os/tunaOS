@@ -2,7 +2,8 @@
 
 The family is the BuildStream images plus Icefish (Nix).
 
-Published images report their latest completed main-branch workflow. Athens
+Published images report their latest completed workflow on their build
+branch (`branch`, main by default). Athens
 has only a local BuildStream target, so it must be listed without inventing
 an image build status.
 """
@@ -58,7 +59,7 @@ def runs_repo_pattern(sibling: dict) -> str:
 
 
 def test_the_family_images_are_declared():
-    assert {s["id"] for s in siblings()} == {"athens", "tromso", "brussels", "icefish", "snapper"}
+    assert {s["id"] for s in siblings()} == {"athens", "tromso", "brussels", "ohio", "icefish", "snapper"}
 
 
 @pytest.mark.parametrize("sibling", siblings(), ids=lambda s: s["id"])
@@ -148,11 +149,13 @@ def test_a_readme_build_verdict_always_links_a_run_of_the_sibling_repo():
         rows = [l for l in text.splitlines() if l.startswith("| <img width=") and f"[{sibling['id']}](" in l]
         assert len(rows) == 1, sibling["id"]
         status = rows[0].rstrip("| ").rsplit("|", 1)[1].strip()
+        branch = sibling.get("branch", "main")
+        on_branch = "" if branch == "main" else f" on `{re.escape(branch)}`"
         match = re.fullmatch(
-            rf"\[(✅|❌|⬜) \d{{4}}-\d{{2}}-\d{{2}}\]\(https://github\.com/{runs_repo_pattern(sibling)}/actions/runs/\d+\)",
+            rf"\[(✅|❌|⬜) \d{{4}}-\d{{2}}-\d{{2}}\]\(https://github\.com/{runs_repo_pattern(sibling)}/actions/runs/\d+\){on_branch}",
             status,
         )
-        assert match or status == "⬜ not fetched", f"{sibling['id']}: {status!r}"
+        assert match or status == "⬜ not fetched" + on_branch.replace("\\", ""), f"{sibling['id']}: {status!r}"
 
 
 def test_the_generator_renders_them_inside_the_block():
@@ -199,6 +202,11 @@ case "$repo" in
   tuna-os/brussels)
     echo '[{"databaseId":9,"conclusion":null,"createdAt":"2026-09-02T23:30:00Z","url":"https://github.com/tuna-os/brussels/actions/runs/9","status":"in_progress"},
            {"databaseId":8,"conclusion":"failure","createdAt":"2026-09-01T23:30:00Z","url":"https://github.com/tuna-os/brussels/actions/runs/8","status":"completed"}]' ;;
+  tuna-os/ohio)
+    # Ohio declares branch = "testing": its runs are read from that branch.
+    br=""; for ((i = 1; i <= $#; i++)); do [[ "${!i}" == --branch ]] && j=$((i+1)) && br="${!j}"; done
+    [[ "$br" == testing ]] || { echo "unexpected branch $br" >&2; exit 1; }
+    echo '[{"databaseId":7,"conclusion":"success","createdAt":"2026-09-02T01:30:00Z","url":"https://github.com/tuna-os/ohio/actions/runs/7","status":"completed"}]' ;;
   example/forked-tunaos)
     # An in-tree sibling: the runs of this repository's own workflow.
     wf=""; for ((i = 1; i <= $#; i++)); do [[ "${!i}" == --workflow ]] && j=$((i+1)) && wf="${!j}"; done
@@ -223,6 +231,9 @@ def test_renders_published_runs_and_local_target_without_fabricating_status(tmp_
     xfce = next(r for r in rows if "tuna-os/brussels)" in r)
     athens = next(r for r in rows if "athens" in r)
     assert "[✅ 2026-09-01](https://github.com/tuna-os/tromso/actions/runs/2)" in tromso
+    assert "on `testing`" not in tromso
+    ohio = next(r for r in rows if "tuna-os/ohio)" in r)
+    assert "[✅ 2026-09-02](https://github.com/tuna-os/ohio/actions/runs/7) on `testing`" in ohio
     assert "[❌ 2026-09-01](https://github.com/tuna-os/brussels/actions/runs/8)" in xfce
     assert "| KDE |" in tromso and "| XFCE |" in xfce
     assert "[tromso](https://github.com/tuna-os/tromso)" in tromso
@@ -233,7 +244,7 @@ def test_renders_published_runs_and_local_target_without_fabricating_status(tmp_
     assert "graph checks only; no image build" in athens
     assert "[athens](https://github.com/tuna-os/athens)" in athens
     header = [l for l in proc.stdout.splitlines() if l.startswith("| Brand")]
-    assert header == ["| Brand | Image or target | Project | Desktop | Availability | Latest main build |"]
+    assert header == ["| Brand | Image or target | Project | Desktop | Availability | Latest build |"]
 
 
 def test_a_fetch_failure_is_not_fetched_not_a_verdict(tmp_path):
@@ -276,3 +287,18 @@ def test_a_green_build_within_the_limit_is_green(tmp_path):
     proc = render(tmp_path, CANNED, today="2026-09-03")
     tromso = next(l for l in proc.stdout.splitlines() if "`ghcr.io/tuna-os/tromso`" in l)
     assert "[✅ 2026-09-01](" in tromso
+
+
+def test_build_branch_is_only_for_a_published_image_and_must_be_a_branch_name():
+    """`branch` names where the verdict runs live; a local target has none."""
+    config = primary_config.load(CONFIG)
+    ohio = next(s for s in config["sibling_images"] if s["id"] == "ohio")
+    assert ohio["branch"] == "testing"
+    athens = next(s for s in config["sibling_images"] if s["id"] == "athens")
+    for sibling, value, message in ((athens, "main", "only a published image"),
+                                    (ohio, "testing; rm -rf", "expected a branch name")):
+        broken = json.loads(json.dumps(config))
+        target = next(s for s in broken["sibling_images"] if s["id"] == sibling["id"])
+        target["branch"] = value
+        with pytest.raises(primary_config.ConfigError, match=message):
+            primary_config.validate(broken)

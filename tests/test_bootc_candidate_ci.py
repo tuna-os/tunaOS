@@ -51,19 +51,19 @@ def test_job_scope_permissions_and_bounds():
     assert JOB['timeout-minutes'] == 60
     assert JOB['strategy']['max-parallel'] == 1
     assert JOB['strategy']['matrix'] == {'family': ['arch', 'debian']}
-    assert 'workflow_dispatch' in JOB['if'] and 'pull_request' in JOB['if']
+    assert 'workflow_dispatch' in JOB['if']
     assert 'refs/heads/candidate/composefs-bootstrap' in JOB['if']
-    assert "github.head_ref == 'candidate/composefs-bootstrap'" in JOB['if']
+    # Pull requests no longer run test.yml (the PR checks run on the tuna-os
+    # cluster, .tekton/), so the job is dispatch-only.
+    assert 'pull_request' not in JOB['if']
     assert 'push' not in JOB['if']
     triggers = WORKFLOW.get('on', WORKFLOW.get(True))
-    assert 'workflow_dispatch' in triggers and 'pull_request' in triggers
-    # test.yml filters pull requests in its `changes` job, not on the trigger
-    # (Unit Tests is a required check, tunaOS#1167); this job reads it.
-    assert JOB['needs'] == 'changes'
-    assert "needs.changes.outputs.relevant != 'false'" in JOB['if']
+    assert 'workflow_dispatch' in triggers and 'pull_request' not in triggers
+    # A change to the candidate inputs still re-runs Unit Tests on the PR.
     for path in ('Containerfile.arch', 'toolchain/Containerfile.debian',
                  'scripts/bootc-candidate.py', 'tests/test_bootc_candidate_ci.py'):
-        assert any(fnmatch.fnmatch(path, pattern) for pattern in CONTRACT.pr_input_filter(WORKFLOW))
+        assert any(fnmatch.fnmatch(path, pattern)
+                   for pattern in CONTRACT.pr_check_filter('test'))
     # Superseded pull request runs are cancelled; runs on main never are.
     assert WORKFLOW['concurrency']['cancel-in-progress'] == "${{ github.event_name == 'pull_request' }}"
     checkout = JOB['steps'][0]

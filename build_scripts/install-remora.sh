@@ -33,11 +33,11 @@
 set -xeuo pipefail
 
 # renovate: datasource=github-releases depName=tuna-os/remora
-REMORA_VERSION="v0.4.6"
+REMORA_VERSION="v0.4.8"
 REMORA_ARCH="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
 case "${REMORA_ARCH}" in
-amd64) REMORA_SHA256="835c12d9325446aacb990341cfb44f6c0bfdf1d5ac6e6ed928d81aa7ca61172b" ;;
-arm64) REMORA_SHA256="65aa32d781825fab5ed1397fce557bd2248f6210ead19e1ab57931457c8287f3" ;;
+amd64) REMORA_SHA256="42eaf564ca647ca1cf9dca87b1026f90407767b410b88328b7d9d2ef0eb7d566" ;;
+arm64) REMORA_SHA256="624dafd90e09dcac2a673b691811169ee430cce4516e17d754db146266f8c799" ;;
 *)
 	echo "ERROR: unsupported Remora architecture: ${REMORA_ARCH}" >&2
 	exit 1

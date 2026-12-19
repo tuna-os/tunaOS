@@ -4,10 +4,9 @@ name: Weekly Desktop Screenshots
 # live ISO (which autologs into the session via livesys) and booting it in
 # QEMU — unlike the QCOW2 path, which lands on the display-manager login screen.
 #
-# Publishes to R2 at screenshots/<variant>-<flavor>-latest.png, served from
-# download.tunaos.org. The DesktopScreenshots component in tuna-os/docs reads
-# exactly that path, so each variant landing page on tunaos.org shows current,
-# automatically-refreshed desktop screenshots.
+# Publishes each capture to the rolling `screenshots` GitHub Release as
+# <variant>-<flavor>-latest.png. That release is the only published copy.
+# docs/SCREENSHOT-RELEASE.md gives the URL for the docs site.
 #
 # Also commits the same screenshots to docs/images/desktops/ in this repo
 # (single job at the end, one commit per run) so the repo itself always
@@ -96,7 +95,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            just podman jq golang-go git rclone \
+            just podman jq golang-go git \
             qemu-system-x86 qemu-utils ovmf socat imagemagick
 
       # The runner image ships podman 5.8.4, which wedges committing a
@@ -230,30 +229,6 @@ jobs:
           path: screenshot.png
           if-no-files-found: warn
 
-      - name: Publish desktop screenshot to R2
-        if: steps.filter.outputs.skip != 'true' && steps.capture.outputs.captured == 'true'
-        env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: |
-          if [[ -z "${RCLONE_CONFIG_R2_ACCESS_KEY_ID:-}" ]]; then
-            echo "::notice::R2 credentials not configured; skipping publish."
-            exit 0
-          fi
-          DATE=$(date +%Y%m%d)
-          DEST="R2:${{ secrets.R2_BUCKET }}/screenshots"
-          BASE="${{ matrix.variant }}-${{ matrix.flavor }}"
-          # Dated archive copy + the stable "latest" the docs site links to.
-          rclone copyto --s3-no-check-bucket --log-level INFO \
-            screenshot.png "${DEST}/${BASE}-${DATE}.png"
-          rclone copyto --s3-no-check-bucket --log-level INFO \
-            screenshot.png "${DEST}/${BASE}-latest.png"
-          echo "==> Published ${BASE}-latest.png to R2."
-
   # ── Commit the fresh screenshots to the repo ────────────────────────────────
   # One aggregate commit per run so every variant × DE page in docs/ shows a
   # real, current desktop. Runs even if some cells failed — whatever was
@@ -343,17 +318,14 @@ jobs:
               echo "::warning::could not arm auto-merge on #$pr — the refresh will wait for a human"
           fi
 
-  # ── Second copy: the rolling `screenshots` release ──────────────────────────
-  # Dual-publish while R2 is phased out (epic #3470). The R2 upload in the
-  # matrix job is unchanged; this job puts the same `-latest` PNGs on the
-  # `screenshots` release as <variant>-<flavor>-latest.png, so the docs site can
-  # switch to https://github.com/<owner>/<repo>/releases/download/screenshots/.
-  # docs/SCREENSHOT-RELEASE.md maps each R2 key to its asset URL.
+  # ── Publish: the rolling `screenshots` release ──────────────────────────────
+  # The only published copy. No step uploads screenshots to R2 (epic #3470).
+  # This job puts the `-latest` PNGs on the `screenshots` release as
+  # <variant>-<flavor>-latest.png. docs/SCREENSHOT-RELEASE.md gives each URL.
   #
   # A separate job, so the 24 matrix legs stay read-only and only this one holds
   # contents: write. It runs only for a push, schedule or dispatch on the
-  # default branch, reads no R2 secret, and the token reaches only the publish
-  # step.
+  # default branch. The token reaches only the publish step.
   publish-release:
     name: Publish desktop screenshots to the screenshots release
     needs: screenshot

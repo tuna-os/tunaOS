@@ -40,8 +40,8 @@ BUILD_CONFIG = ROOT / ".github/build-config.yml"
 # desktop-contract-sweep 08:00.
 PROVING_WINDOW = (4, 9)
 MAX_IN_PROVING_WINDOW = 2
-# A variant may sit inside the window only if it is SMALL. Today gurnard has
-# 2 flavors and guppy 5; the next tier up is the 7-flavor group (flounder,
+# A variant may sit inside the window only if it is SMALL. Today guppy has
+# 5 flavors; the next tier up is the 7-flavor group (flounder,
 # flounder-sid, grouper, sailfin) and everything above it runs to 20. So 5 is
 # the boundary between "fits beside the verification workflows" and "is a
 # fleet build", and it is a threshold rather than a ranking on purpose --
@@ -261,7 +261,7 @@ def test_dispatch_and_pr_runs_are_never_thinned() -> None:
 
 
 def test_a_weekly_cron_variant_builds_everything_each_run() -> None:
-    for variant in ("guppy", "gurnard", "flounder-sid"):
+    for variant in ("guppy", "flounder-sid"):
         ids = {r["flavor"] for r in _matrix("schedule", 1, variant)}
         assert ids == {f["id"] for f in _config()[variant]["flavors"] if f.get("build_image")}
 
@@ -288,3 +288,53 @@ def test_a_weekly_variant_is_never_also_nightly_gated() -> None:
     for variant, config in _config().items():
         if "weekly_day" in config:
             assert weekdays[variant] == "*", f"{variant} has weekly_day but a weekly cron"
+
+
+def _slot_weekday(tmp_path: Path, event: str, cron: str, now: str) -> int:
+    """Run build-variant.yml's weekday lines with the clock set to `now` (UTC)."""
+    text = VARIANT_WORKFLOW.read_text()
+    start = text.index('DOW="$(date -u +%u)"')
+    end = text.index("FULL_MATRIX=$(jq", start)
+    real_date = shutil.which("date")
+    fake = tmp_path / "bin" / "date"
+    fake.parent.mkdir(exist_ok=True)
+    fake.write_text(
+        "#!/usr/bin/env bash\n"
+        'for a in "$@"; do [ "$a" = -d ] && exec ' + real_date + ' "$@"; done\n'
+        "exec " + real_date + ' -d "$FAKE_NOW" "$@"\n'
+    )
+    fake.chmod(0o755)
+    out = subprocess.run(
+        ["bash", "-c", text[start:end] + 'echo "DOW=${DOW}"'],
+        env={"PATH": f"{fake.parent}:{os.environ['PATH']}", "FAKE_NOW": now,
+             "EVENT_NAME": event, "SCHEDULE_CRON": cron},
+        capture_output=True, text=True, check=True,
+    ).stdout
+    return int(out.strip().splitlines()[-1].removeprefix("DOW="))
+
+
+@pytest.mark.parametrize(
+    ("cron", "now", "weekday"),
+    [
+        # albacore's Wednesday 02:20 slot of 2026-12-02 fired on Thursday at
+        # 00:42 and skipped that week's weekly flavors; it is a Wednesday run.
+        ("20 2 * * *", "2026-12-03 00:42 UTC", 3),
+        ("20 2 * * *", "2026-12-02 10:55 UTC", 3),
+        ("20 11 * * *", "2026-12-05 19:21 UTC", 6),
+        # On time, and a minute-level single digit.
+        ("5 3 * * *", "2026-12-01 03:05 UTC", 2),
+    ],
+)
+def test_a_late_scheduled_run_keeps_the_weekday_of_its_slot(tmp_path, cron, now, weekday) -> None:
+    assert _slot_weekday(tmp_path, "schedule", cron, now) == weekday
+
+
+def test_only_a_scheduled_daily_cron_moves_the_weekday(tmp_path) -> None:
+    # A dispatch, and a cron that is not daily, keep the clock's weekday.
+    assert _slot_weekday(tmp_path, "workflow_dispatch", "20 2 * * *", "2026-12-03 00:42 UTC") == 4
+    assert _slot_weekday(tmp_path, "schedule", "50 1 * * 0", "2026-12-07 00:30 UTC") == 1
+
+
+def test_the_matrix_step_receives_the_cron_that_fired() -> None:
+    text = VARIANT_WORKFLOW.read_text()
+    assert "SCHEDULE_CRON: ${{ github.event.schedule || '' }}" in text

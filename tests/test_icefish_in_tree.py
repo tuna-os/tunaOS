@@ -93,11 +93,13 @@ def test_the_resolver_prints_base_then_the_lowercased_desktops():
 def test_the_resolver_follows_a_desktop_added_to_the_record(tmp_path):
     source = (ROOT / "tunaos.toml").read_text()
     head, sep, tail = source.partition('id = "icefish"')
-    tail = re.sub(r'^desktops = \[', 'desktops = ["Pantheon", ', tail, count=1, flags=re.M)
+    # A desktop the record does not list yet (the record rejects duplicates).
+    assert "Hyprland" not in record()["desktops"]
+    tail = re.sub(r'^desktops = \[', 'desktops = ["Hyprland", ', tail, count=1, flags=re.M)
     (tmp_path / "tunaos.toml").write_text(head + sep + tail)
     proc = resolved(tmp_path)
     assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout)[:2] == ["base", "pantheon"]
+    assert json.loads(proc.stdout)[:2] == ["base", "hyprland"]
 
 
 def test_every_declared_desktop_has_a_module_and_a_flake_entry():
@@ -135,6 +137,12 @@ def test_the_matrix_comes_from_the_resolve_job():
     assert "scripts/icefish-flavors.py" in steps_text("resolve")
     assert jobs["build"]["strategy"]["matrix"]["flavor"] == "${{ fromJSON(needs.resolve.outputs.flavors) }}"
     assert "needs.resolve.outputs.flavors" in str(jobs["eval"]["steps"])
+
+
+def test_eval_checks_nix_formatting():
+    flake = FLAKE.read_text()
+    assert "formatter.${system}" in flake
+    assert "nix fmt -- --ci" in steps_text("eval")
 
 
 def test_the_workflow_runs_on_its_inputs_nightly_and_on_dispatch():
@@ -219,3 +227,26 @@ def test_the_record_carries_a_branding_row():
     branding = record()["branding"]
     assert set(branding) == {"accent", "gnome_accent", "base", "homage", "plymouth"}
     assert (ROOT / "system_files/usr/share/plymouth/themes" / branding["plymouth"]).is_dir()
+
+
+def flake_inputs():
+    """Every path outside the flake's own file that flake.nix reads."""
+    code = "\n".join(line.split("#", 1)[0] for line in FLAKE.read_text().splitlines())
+    found = {p.rstrip("/") for p in re.findall(r"(?<![\w.])\./([\w][\w./-]*)", code)}
+    return sorted(found)
+
+
+def filter_covers(path, paths):
+    """A `paths:` list covers a file by name, and a file or directory through `<dir>/**`."""
+    return path in paths or any(
+        f.endswith("/**") and (path + "/").startswith(f[:-2]) for f in paths
+    )
+
+
+def test_the_workflow_runs_on_every_input_the_flake_reads():
+    on = triggers()
+    inputs = flake_inputs()
+    assert inputs, "found no ./ path in flake.nix"
+    for event in ("push", "pull_request"):
+        missing = [p for p in inputs if not filter_covers(p, on[event]["paths"])]
+        assert not missing, f"{event} paths miss flake inputs: {missing}"

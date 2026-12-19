@@ -429,8 +429,12 @@ No known variant-specific blocker.
 ### wolffish (Wolfi, `wolfi-base`, experimental) — dispatch-only
 | area | state | action |
 |---|---|---|
-| base | builds on punjab against a local copy of the tunaos-packages `wolfi/` repository; not run in CI | publish `wolfi-publish.yml` with the owner's OK, pin `wolfi-packages`, then dispatch `build-wolffish.yml` with `flavor: base` (#5347) |
-| desktops | no flavor yet | one sub-issue per desktop under #5345 |
+| base | `wolfi-packages` is published and pinned in `image-versions.yaml`; `build-wolffish.yml` built and promoted base on main (run 47457578021); that run skipped the Gate job, which is expected: `base` has no boot gate by design (`excludes_flavors` in `.github/green-criteria.yml`), and the desktop Gates prove it boots. The cell needs only build evidence in the build window | keep dispatch-only. Action: dispatch `build-wolffish.yml` with `flavor=base` and `publish` at its default (approved on #5815) |
+| gnome (#5350), tuna (#5351) | built, Gate passed and promoted on main (runs 47542034118, 47542036804, 2026-12-05) | keep dispatch-only; no ISO, qcow2 or LUKS cell |
+| cosmic (#5354) | built, Desktop contract passed and promoted on main (run 47866566543, 2026-12-07); that run skipped the Gate job | keep dispatch-only; no ISO, qcow2 or LUKS cell |
+| xfce (#5352) | declared in `tunaos.toml` (#5566); not published: the image build failed on main (runs 47890637345, 48190921334) | fix the image build; keep dispatch-only |
+| niri (#5353) | Flavor and [desktops.niri.packages.apk] declared. Image build: proven (Build Wolffish run 49616777518). Desktop contract: proven (run 50080025114, digest in docs/matrix-provenance.json). CI boot check: not run. VM session screenshot reviewed by a person: unproven. | run the boot gate (build-wolffish.yml, flavor=niri; needs the owner's OK to publish), then have a person look at the session screenshot; keep dispatch-only |
+| kde | no flavor; waits for its desktop stack | #5355 |
 
 ### marlin (Arch) — 16/16 build, gates regressed
 | area | state | action |

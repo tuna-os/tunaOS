@@ -244,7 +244,7 @@ jobs:
         # No R2 credentials here on purpose. This step used to export the
         # four R2 secrets plus an UPLOAD_R2 dispatch input, and nothing read
         # any of them: `grep -rn UPLOAD_R2 RCLONE_CONFIG_R2 scripts/ live-iso/`
-        # is empty. Publishing ISOs is publish-isos.yml's job. Dead secret
+        # is empty. No workflow publishes ISOs to R2. Dead secret
         # references still matter on a fork PR, where every secret is empty
         # and the step is the first thing a reviewer suspects
         # (tests/test_fork_safe_workflows.py).

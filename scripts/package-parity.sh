@@ -38,6 +38,29 @@ die() {
 	exit 1
 }
 
+# NAME<TAB>VERSION of every package in image <img>, sorted, read by running
+# the image. PODMAN overrides the runtime ("sudo podman" for an image pulled
+# into root's store, as the build's Desktop contract job does).
+query_image() {
+	local img="$1" podman
+	read -r -a podman <<<"${PODMAN:-podman}"
+	command -v "${podman[-1]}" >/dev/null || die "podman needed to query $img"
+	"${podman[@]}" run --rm --entrypoint sh "$img" -c '
+			if [ -s /usr/share/tunaos/packages.json ] && grep -q "\"name\"" /usr/share/tunaos/packages.json; then
+				if command -v jq >/dev/null 2>&1; then
+					jq -r ".packages[] | [.name, (.version // \"\")] | @tsv" /usr/share/tunaos/packages.json
+				elif command -v python3 >/dev/null 2>&1; then
+					python3 -c "import json; [print(\"\t\".join((p[\"name\"], p.get(\"version\") or \"\"))) for p in json.load(open(\"/usr/share/tunaos/packages.json\")).get(\"packages\", [])]"
+				fi
+			elif command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
+			elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "\${Package}\t\${Version}\n"
+			elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
+			elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
+			elif [ -s /lib/apk/db/installed ]; then
+				awk -F: "/^P:/{n=\$2} /^V:/{print n \"\\t\" \$2}" /lib/apk/db/installed
+			fi' 2>/dev/null | LC_ALL=C sort -u
+}
+
 # NAME<TAB>VERSION, sorted. Artifact first; image query only if we must.
 # Beside the list, <list>.digest records "amd64=sha256:..." of the image the
 # list describes, when that is known: the package artifact's
@@ -83,33 +106,99 @@ fetch() {
 						printf 'amd64=%s\n' "$image_digest" >"$digest_file"
 					fi
 				fi
+				# An artifact without the annotation (pushed before the build
+				# recorded it, or with an empty IMAGE_DIGEST) left parity
+				# digest-unknown, which the matrix does not count
+				# (wolffish:kde, tunaOS#5817). The build pushes the platform
+				# image at <tag>-linux-amd64 beside its .packages artifact, so
+				# the registry names the image the list was published with.
+				if [[ ! -s "$digest_file" ]]; then
+					image_digest=$(oras manifest fetch --descriptor "${REGISTRY}/${repo}:${tag}-linux-amd64" 2>/dev/null |
+						jq -r '.digest // empty' 2>/dev/null || true)
+					if [[ "$image_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+						printf 'amd64=%s\n' "$image_digest" >"$digest_file"
+					fi
+				fi
 			fi
 		fi
 	fi
+	# A marker-only artifact (apt images published one before #5643's fix, and
+	# the flounder-sid cells still carry it) names no package: measuring it
+	# leaves the cell "unmeasured" forever. Query the image instead, and keep
+	# the marker only when the image answers nothing either.
+	local marker=""
+	if [[ -s "$out" && "$ref" != */* ]] && ! grep -qv '^#' "$out"; then
+		marker="$CACHE/${ref//[:\/]/_}.marker"
+		mv "$out" "$marker"
+		rm -f "$digest_file"
+	fi
 	if [[ ! -s "$out" ]]; then
 		echo "  (no published manifest for $ref — querying the image)" >&2
-		command -v podman >/dev/null || die "podman needed to query $ref"
-		podman run --rm --entrypoint sh "$img" -c '
-			if [ -s /usr/share/tunaos/packages.json ]; then
-				if command -v jq >/dev/null 2>&1; then
-					jq -r ".packages[] | \(.name)\t\(.version)" /usr/share/tunaos/packages.json
-				elif command -v python3 >/dev/null 2>&1; then
-					python3 -c "import json; [print(f\"{p[\"name\"]}\t{p.get(\"version\", \"\")}\") for p in json.load(open(\"/usr/share/tunaos/packages.json\")).get(\"packages\", [])]"
-				fi
-			elif command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
-			elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "${Package}\t${Version}\n"
-			elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
-			elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
-			fi' 2>/dev/null | LC_ALL=C sort -u >"$out"
+		query_image "$img" >"$out"
 		if [[ -s "$out" ]] && image_digest=$(platform_manifest_digest "$img" linux/amd64 2>/dev/null); then
 			printf 'amd64=%s\n' "$image_digest" >"$digest_file"
+		fi
+	fi
+	if [[ -n "$marker" ]]; then
+		if [[ -s "$out" ]] && grep -qv '^#' "$out"; then
+			rm -f "$marker"
+		else
+			mv "$marker" "$out"
+			rm -f "$digest_file"
 		fi
 	fi
 	[[ -s "$out" ]] || die "could not obtain a package list for $ref"
 	echo "$out"
 }
 
-names() { cut -f1 "$1" | LC_ALL=C sort -u; }
+# Package names in list <file>. Comment lines are skipped: an image with no
+# package database publishes a "# NO PACKAGE DATABASE IN IMAGE" marker in
+# place of its list (reusable-build-image.yml), which names no package.
+# A marker-only list names nothing: grep then exits 1, which pipefail and
+# set -e turned into a silent exit of the whole --audit at gurnard:base
+# (Package Parity runs 47930091284 and 48157818291, tunaOS#5573).
+names() { { grep -v '^#' "$1" || true; } | cut -f1 | LC_ALL=C sort -u; }
+
+# The audit's verdict for a desktop that adds <delta> packages over its base.
+parity_verdict() {
+	local delta="$1"
+	if ((delta <= 0)); then
+		echo "BROKEN: no more packages than base"
+	elif ((delta < 25)); then
+		echo "suspect: only $delta added"
+	else
+		echo "ok"
+	fi
+}
+
+# One desktop image that is not published yet, against its variant's
+# published base: the --audit verdict for a build's -candidate, so the
+# Desktop contract job can record parity for the exact image Promote then
+# publishes (docs/MATRIX-STATUS.md binds parity to the promoted digest, and
+# the daily audit reads the bare tags, which a nightly rebuild has usually
+# moved by the time the board is generated). Prints "<ok|broken|suspect>
+# <delta>"; exits 1 when either package list cannot be read.
+if [[ "${1:-}" == "--image" ]]; then
+	v="${2:?usage: --image <variant> <desktop> <image-ref>}"
+	de="${3:?usage: --image <variant> <desktop> <image-ref>}"
+	img="${4:?usage: --image <variant> <desktop> <image-ref>}"
+	b=$(fetch "$v:base") || exit 1
+	# A marker-only base (no package database) is no baseline: comparing
+	# against it would call any candidate "ok".
+	[[ -n "$(names "$b")" ]] || die "$v:base publishes no package list to compare against"
+	d="$CACHE/candidate-${v}-${de}.txt"
+	query_image "$img" >"$d"
+	[[ -n "$(names "$d")" ]] || die "could not read a package list from $img"
+	delta=$(($(names "$d" | wc -l) - $(names "$b" | wc -l)))
+	verdict="$(parity_verdict "$delta")"
+	echo "  ${v}:${de} $(names "$d" | wc -l) packages over base's $(names "$b" | wc -l): ${verdict}" >&2
+	case "$verdict" in
+	ok) echo "ok ${delta}" ;;
+	BROKEN*) echo "broken ${delta}" ;;
+	*) echo "suspect ${delta}" ;;
+	esac
+	exit 0
+fi
 
 # One desktop across every variant: the shape that exposes a build applying
 # no desktop at all, which is what marlin's kde/cosmic/niri/xfce do.
@@ -127,7 +216,7 @@ if [[ "${1:-}" == "--audit" ]]; then
 	# dropped five declared variants (wahoo, hummingbird, bonito-rawhide,
 	# gurnard, flounder-sid) and the audit reported on nine of fourteen
 	# while looking complete.
-	variants=(yellowfin albacore skipjack wahoo bonito hummingbird sailfin guppy bonito-rawhide gurnard grouper stingray wolffish marlin flounder flounder-sid)
+	variants=(yellowfin albacore skipjack wahoo bonito hummingbird sailfin guppy bonito-rawhide grouper stingray wolffish marlin flounder flounder-sid)
 	if command -v yq >/dev/null && [[ -f "$BUILD_CONFIG" ]]; then
 		mapfile -t variants < <(yq -r '.variants[].id' "$BUILD_CONFIG")
 	fi
@@ -154,10 +243,16 @@ if [[ "${1:-}" == "--audit" ]]; then
 		}
 		nb=$(names "$b" | wc -l)
 		nd=$(names "$d" | wc -l)
+		# A marker-only list (tunaos-packages#135) is no measurement: a zero
+		# base would call any desktop ok, a zero desktop would call it BROKEN.
+		if ((nb == 0 || nd == 0)); then
+			side=$([[ $nb -eq 0 ]] && echo base || echo "$de")
+			printf '%-12s   (%s publishes no package list)\n' "$v" "$side"
+			emit_json "$v:$de" "unmeasured: $side publishes no package list" 0
+			continue
+		fi
 		delta=$((nd - nb))
-		verdict="ok"
-		((delta <= 0)) && verdict="BROKEN: no more packages than base"
-		((delta > 0 && delta < 25)) && verdict="suspect: only $delta added"
+		verdict="$(parity_verdict "$delta")"
 		printf '%-12s %8d %8d %+9d   %s\n' "$v" "$nb" "$nd" "$delta" "$verdict"
 		# The verdict is about the desktop image; its digest is what it tested.
 		emit_json "$v:$de" "$verdict" "$delta" "$(cat "${d%.txt}.digest" 2>/dev/null || true)"

@@ -36,7 +36,6 @@ PROMOTED = [
     "bonito:kde",
     "bonito:niri",
     "bonito:xfce",
-    "gurnard:pantheon",
     "tromso:kde",
 ]
 GRUB_OSTREE = {"bootloader": "grub2", "composeFsBackend": "false"}
@@ -118,7 +117,7 @@ def test_desktop_to_frontend_map():
     for cell, frontend, installer in (
         ("yellowfin:gnome", "gnome", "gnome-setup"),
         ("yellowfin:tuna", "tuna", "gnome-setup"),
-        ("gurnard:pantheon", "pantheon", "gnome-setup"),
+        ("marlin:pantheon", "pantheon", "gnome-setup"),
         ("bonito:kde", "kde", "org.tunaos.InstallerKde"),
         ("bonito:cosmic", "cosmic", "org.tunaos.InstallerCosmic"),
         ("bonito:niri", "niri", "org.tunaos.InstallerNiri"),
@@ -294,7 +293,7 @@ def test_secure_boot_mode_follows_the_bootloader_and_the_base():
     for cell in ("flounder:kde", "flounder-sid:gnome", "sailfin:gnome"):
         assert (rows[cell]["bootloader"], rows[cell]["secure_boot"]) == ("systemd-boot", "distro-chain")
     # Nobody signs systemd-boot for these bases: tunaOS CI does, and the key is enrolled if safe.
-    for cell in ("marlin:gnome", "guppy:gnome", "grouper:gnome", "gurnard:pantheon", "tromso:kde"):
+    for cell in ("marlin:gnome", "guppy:gnome", "wolffish:gnome", "wolffish:kde", "grouper:gnome", "tromso:kde"):
         assert (rows[cell]["bootloader"], rows[cell]["secure_boot"], rows[cell]["secure_boot_enroll"]) == (
             "systemd-boot",
             "tunaos-key",
@@ -323,7 +322,6 @@ def test_bootloader_target_per_variant():
         "bonito": ("grub", "distro-chain"),
         "hummingbird": ("grub", "distro-chain"),
         "bonito-rawhide": ("grub", "distro-chain"),
-        "gurnard": ("grub", "distro-chain"),
         "grouper": ("grub", "distro-chain"),
         "stingray": ("grub", "distro-chain"),
         "sailfin": ("systemd-boot", "distro-chain"),
@@ -540,8 +538,26 @@ def test_a_cell_can_carry_its_own_live_payload():
     source = with_brussels({**brussels_row("brussels:xfce"), "live_payload": "image"})
     rows = by_cell(medium.resolve(source))
     assert rows["brussels:xfce"]["live_payload"] == "image"
+    # Every other cell keeps what the config declares for it (Snapper's
+    # snapper:gnome carries its own payload too).
+    declared = {entry["cell"]: entry.get("live_payload") for entry in source["installer_medium"]["cells"]}
     others = [row for name, row in rows.items() if name != "brussels:xfce"]
-    assert others and all(row["live_payload"] is None for row in others)
+    assert others and all(row["live_payload"] == declared.get(row["cell"]) for row in others)
+
+
+def test_a_cell_can_wait_longer_for_its_live_session():
+    source = with_brussels({**brussels_row("brussels:xfce"), "live_ready_timeout": 900})
+    rows = by_cell(medium.resolve(source))
+    assert rows["brussels:xfce"]["live_ready_timeout"] == 900
+    # A cell that declares nothing keeps the harness default.
+    assert rows["albacore:gnome"]["live_ready_timeout"] == medium.LIVE_READY_TIMEOUT
+
+
+@pytest.mark.parametrize("value", [60, 7200, "900", 900.0, True])
+def test_live_ready_timeout_fails_closed(value):
+    source = with_brussels({**brussels_row("brussels:xfce"), "live_ready_timeout": value})
+    with pytest.raises(medium.MediumError, match="live_ready_timeout"):
+        medium.resolve(source)
 
 
 @pytest.mark.parametrize(

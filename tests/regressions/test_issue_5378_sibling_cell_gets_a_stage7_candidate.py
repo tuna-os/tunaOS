@@ -9,9 +9,9 @@ a digest, the step wrote `<repo>@sha256:...`. run_e2e.py adds the repository
 itself, so the switch target was `<repo>@<repo>@sha256:...`.
 
 What the test holds: the step's own shell, run with a stub skopeo that serves
-the tags of ghcr.io/tuna-os/brussels, writes as the candidate the digest of
-the newest `nightly-YYYYMMDD` tag that is not the baseline. A caller's digest
-goes through as a bare digest. With no other digest, the candidate stays empty.
+the tags of ghcr.io/tuna-os/brussels, writes a candidate for a dispatch: the
+baseline digest when no nightly is newer (never an older nightly, tunaOS#5494).
+A caller's digest goes through as a bare digest.
 
 Falsification: behavioural. Restore the sibling branch of the step from
 origin/main and `candidate=` is empty for the dispatch case, as in run
@@ -91,10 +91,11 @@ def run_step(tmp_path, tags, caller=""):
     return dict(line.split("=", 1) for line in out.read_text().splitlines() if "=" in line)
 
 
-def test_a_dispatch_of_a_sibling_gets_the_previous_nightly_as_its_candidate(tmp_path):
+def test_a_dispatch_of_a_sibling_gets_a_candidate(tmp_path):
     got = run_step(tmp_path, TAGS)
     assert got["baseline"] == LATEST
-    assert got["candidate"] == NIGHTLY_1201, f"stage 7 gets no candidate: {got!r}"
+    # The baseline is the newest build; an older nightly is a downgrade (#5494).
+    assert got["candidate"] == LATEST, f"stage 7 gets no candidate: {got!r}"
 
 
 def test_a_callers_digest_goes_to_run_e2e_as_a_bare_digest(tmp_path):
@@ -102,9 +103,9 @@ def test_a_callers_digest_goes_to_run_e2e_as_a_bare_digest(tmp_path):
     assert run_step(tmp_path, TAGS, caller=caller)["candidate"] == caller
 
 
-def test_a_sibling_with_one_published_build_keeps_no_candidate(tmp_path):
+def test_a_sibling_with_one_published_build_switches_to_it(tmp_path):
     one = {"latest": LATEST, "nightly-20261202": LATEST}
-    assert run_step(tmp_path, one)["candidate"] == ""
+    assert run_step(tmp_path, one)["candidate"] == LATEST
 
 
 def test_the_pick_skips_undated_tags_and_the_baseline():
@@ -121,5 +122,5 @@ def test_the_pick_skips_undated_tags_and_the_baseline():
         seen.append(ref)
         return TAGS[ref.rpartition(":")[2]]
 
-    assert module.pick(repo, LATEST, list(TAGS), digest) == NIGHTLY_1201
-    assert seen == [f"{repo}:nightly-20261202", f"{repo}:nightly-20261201"]
+    assert module.pick(repo, LATEST, list(TAGS), digest) == LATEST
+    assert seen == [f"{repo}:nightly-20261202"]

@@ -13,6 +13,11 @@ on:
         description: 'Flavor to build across all variants (base, gnome, kde, niri, cosmic, xfce, etc.)'
         required: true
         type: string
+      runner:
+        description: 'Optional self-hosted runner label (e.g. tuna-ci-bihar); empty = GitHub-hosted'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   validate:
@@ -65,11 +70,8 @@ jobs:
     with:
       variant: ${{ matrix.variant }}
       flavor: ${{ needs.validate.outputs.flavor }}
+      runner: ${{ inputs.runner }}
     secrets:
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
       TUNAOS_PUBLISH_USERNAME: ${{ secrets.TUNAOS_PUBLISH_USERNAME }}
       TUNAOS_PUBLISH_PASSWORD: ${{ secrets.TUNAOS_PUBLISH_PASSWORD }}
 
