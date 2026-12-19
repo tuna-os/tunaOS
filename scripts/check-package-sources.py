@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -11,8 +13,63 @@ from urllib.parse import urlparse
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import tunaos_config, tunaos_packages
+
 FORBIDDEN_KEYS = {"copr", "ppa", "obs", "aur"}
 ALLOWED_REPO_HOSTS = ("repo.tunaos.org", "tideforge.org")
+
+
+# Signature checks switched off where a script or Containerfile adds a
+# repository or installs a package. Matched against ADDED lines only, so the
+# sites already on main stay migration inventory (PACKAGE-SOURCING.md
+# §Enforcement) while a new one fails the gate.
+SCRIPT_PATHS = ("Containerfile", "build_scripts/")
+UNSIGNED_PATTERNS = (
+    ("zypper addrepo with -G / --no-gpgcheck", re.compile(r"\baddrepo\b[^|;&\n]*\s(-[A-Za-z]*G[A-Za-z]*|--no-gpgcheck)(\s|$)")),
+    ("zypper --no-gpgcheck", re.compile(r"--no-gpgcheck\b")),
+    ("zypper --gpg-auto-import-keys", re.compile(r"--gpg-auto-import-keys\b")),
+    ("pacman SigLevel Never/TrustAll", re.compile(r"SigLevel\b[^\n]*\b(Never|TrustAll)\b", re.I)),
+    ("sed rewriting SigLevel", re.compile(r"sed\b[^\n]*SigLevel", re.I)),
+    ("gpgcheck=0 / repo_gpgcheck=0", re.compile(r"\bgpgcheck\s*=\s*0\b")),
+    ("dnf --nogpgcheck", re.compile(r"--nogpgcheck\b")),
+    ("rpm --nosignature", re.compile(r"--nosignature\b")),
+)
+EXEMPT_MARKER = "package-source-exempt:"
+
+
+def unsigned_source_errors(diff: str) -> list[str]:
+    """Lines a diff ADDS to a Containerfile or build script that disable signature checks.
+
+    A line carrying `package-source-exempt: <reason>` is allowed; use it only
+    for sources that stay verified another way (a digest-pinned file:// mount).
+    """
+    errors: list[str] = []
+    path = ""
+    lineno = 0
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            path = line[4:].removeprefix("b/")
+        elif line.startswith("@@"):
+            match = re.search(r"\+(\d+)", line)
+            lineno = int(match.group(1)) if match else 0
+        elif line.startswith("+") and not line.startswith("+++"):
+            text = line[1:]
+            if path.startswith(SCRIPT_PATHS) and EXEMPT_MARKER not in text \
+                    and not text.lstrip().startswith("#"):
+                for label, pattern in UNSIGNED_PATTERNS:
+                    if pattern.search(text):
+                        errors.append(f"{path}:{lineno}: {label}; keep repositories signed "
+                                      f"(commit the key and pin it), see PACKAGE-SOURCING.md")
+                        break
+            lineno += 1
+    return errors
+
+
+def added_script_lines(base: str) -> str:
+    return subprocess.check_output(
+        ["git", "diff", "-U0", "--no-color", f"{base}...HEAD", "--", "Containerfile*", "build_scripts"],
+        text=True)
 
 
 def changed_files(base: str) -> list[Path]:
@@ -61,6 +118,58 @@ def violations(value: object, path: str = "") -> list[str]:
     return found
 
 
+def primary_profiles(text):
+    document = tunaos_config.parse(text)
+    return tunaos_packages.legacy_profiles({key: document[key] for key in ('package_groups', 'desktops')})
+
+
+def baseline_profiles(base):
+    try:
+        source = subprocess.check_output(['git', 'show', f'{base}:tunaos.toml'], text=True,
+                                         stderr=subprocess.DEVNULL)
+        parsed = tunaos_config.parse(source, f'{base}:tunaos.toml')
+        if 'desktops' in parsed:
+            return primary_profiles(source)
+    except subprocess.CalledProcessError:
+        pass
+    names = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', base,
+                                     '--', 'manifests/desktops'], text=True).splitlines()
+    return {Path(name).stem: at_revision(base, Path(name)) for name in names if name.endswith('.yaml')}
+
+
+def source_inventory(profiles):
+    """Source identity and native scope survive formatting and group expansion."""
+    records = {}
+    for profile, document in profiles.items():
+        if not isinstance(document, dict):
+            continue
+        for family, policy in document.get('packages', {}).items():
+            if not isinstance(policy, dict):
+                continue
+            for kind in ('copr', 'ppa', 'obs', 'aur', 'repos'):
+                for record in policy.get(kind, []):
+                    if not isinstance(record, dict):
+                        record = {'repo': record}
+                    external = any(isinstance(value, str) and value.startswith(('http://', 'https://'))
+                                   and (urlparse(value).hostname or '') not in ALLOWED_REPO_HOSTS
+                                   for key, value in record.items()
+                                   if key in {'baseurl', 'url', 'uri', 'keyring_url'})
+                    if kind not in FORBIDDEN_KEYS and not external:
+                        continue
+                    # Package selections are not new sources. Native scope and
+                    # source/trust/options are, even if a record is renamed.
+                    identity = {key: value for key, value in record.items() if key not in {'name', 'packages'}}
+                    fingerprint = json.dumps([profile, family, kind, identity], sort_keys=True)
+                    records[fingerprint] = f'{profile}.{family}.{kind}: unapproved source {identity}'
+    return records
+
+
+def primary_source_errors(path, base=None):
+    current = source_inventory(primary_profiles(path.read_text()))
+    previous = source_inventory(baseline_profiles(base)) if base else {}
+    return [message for key, message in current.items() if key not in previous]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", help="base revision used to select changed manifests")
@@ -69,7 +178,14 @@ def main() -> int:
     files = changed_files(args.base) if args.base and not args.files else args.files
     manifests = [path for path in files if path.parts[:1] == ("manifests",) and path.suffix in {".yaml", ".yml"}]
     errors: list[str] = []
+    if Path('tunaos.toml') in files:
+        try:
+            errors.extend('tunaos.toml: ' + error for error in primary_source_errors(Path('tunaos.toml'), args.base))
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+            errors.append(f'tunaos.toml: cannot resolve package source policy: {error}')
     for path in manifests:
+        if not path.exists() and Path('tunaos.toml') in files:
+            continue
         try:
             document = yaml.safe_load(path.read_text()) or {}
         except (OSError, yaml.YAMLError) as error:
@@ -104,12 +220,18 @@ def main() -> int:
                 already = set(violations(baseline))
                 found = [error for error in found if error not in already]
         errors.extend(f"{path}: {error}" for error in found)
+    if args.base:
+        try:
+            errors.extend(unsigned_source_errors(added_script_lines(args.base)))
+        except subprocess.CalledProcessError as error:
+            errors.append(f"cannot diff Containerfiles and build scripts: {error}")
     if errors:
         print("Package source policy violations:", file=sys.stderr)
         print("\n".join(f"- {error}" for error in errors), file=sys.stderr)
         print("Build missing packages in Tideforge or use the base system repository; see PACKAGE-SOURCING.md.", file=sys.stderr)
         return 1
-    print(f"Package source policy OK ({len(manifests)} changed manifest(s) checked).")
+    print(f"Package source policy OK ({len(manifests)} changed manifest(s), "
+          f"{int(Path('tunaos.toml') in files)} primary configuration checked).")
     return 0
 
 

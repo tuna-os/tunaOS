@@ -15,10 +15,10 @@ rpmdb_stage2_guard
 # into our shell so the subscription-manager calls below see them; the
 # secret is gone the moment this RUN completes — no image layer or
 # build-history record retains the values.
-if [[ -f /run/secrets/rhsm ]]; then
-	# shellcheck disable=SC1091 # path only exists at build time
-	. /run/secrets/rhsm
-fi
+# Loaded with xtrace off (lib/rhsm.sh) so the values never reach the build log.
+# shellcheck source=build_scripts/lib/rhsm.sh
+source /run/context/build_scripts/lib/rhsm.sh
+rhsm_load_secret /run/secrets/rhsm
 
 # ── apt (Ubuntu/Debian) path ──────────────────────────────────────────
 if [[ "$PKG_MGR" == "apt" ]]; then
@@ -61,7 +61,8 @@ if [[ "$PKG_MGR" == "apt" ]]; then
 		gstreamer1.0-plugins-bad \
 		gstreamer1.0-plugins-ugly \
 		gstreamer1.0-libav \
-		libavcodec-extra
+		libavcodec-extra \
+		cracklib-runtime
 
 	# Release-dependent extras, best-effort.
 	#
@@ -132,14 +133,8 @@ fi
 if [[ $IS_CENTOS == true ]]; then
 	dnf remove -y subscription-manager
 elif [[ $IS_RHEL == true ]]; then
-	# Check for subscription-manager credentials and register if present
-	if [[ -n "${RHSM_USER:-}" ]] && [[ -n "${RHSM_PASSWORD:-}" ]]; then
-		echo "Registering with Red Hat Subscription Manager using credentials..."
-		warn_on_fail subscription-manager register --username "${RHSM_USER}" --password "${RHSM_PASSWORD}"
-	elif [[ -n "${RHSM_ORG:-}" ]] && [[ -n "${RHSM_ACTIVATION_KEY:-}" ]]; then
-		echo "Registering with Red Hat Subscription Manager using activation key..."
-		warn_on_fail subscription-manager register --org "${RHSM_ORG}" --activationkey "${RHSM_ACTIVATION_KEY}"
-	fi
+	# Register if credentials are present (xtrace off, no argv in warnings).
+	rhsm_register
 
 	# Ensure repositories are enabled after registration
 	warn_on_fail subscription-manager repos --enable "rhel-10-for-x86_64-baseos-rpms"
@@ -231,7 +226,21 @@ if [[ $IS_HUMMINGBIRD == true ]]; then
 name=TunaOS Hummingbird published packages
 baseurl=https://repo.tunaos.org/hummingbird/20251124-$basearch/
 enabled=1
-gpgcheck=0
+# Signed like every manifest-driven repo.tunaos.org consumer
+# (install-desktop.sh's repo writer, tuna-os/tunaOS#1655): every publish
+# pipeline runs `rpmsign --addsign` before upload (tunaos-packages#394).
+# This heredoc is the FIRST writer of this file in the image -- 20-packages.sh
+# and every dnf transaction below run against it before install-desktop.sh's
+# gnome/cosmic stage can overwrite it with the same signed config, and the
+# base/base-hwe/base-nvidia flavors have no desktop stage to overwrite it at
+# all. Measured tuna-os/tunaOS#3664: this shipped gpgcheck=0 with no signing
+# key, so buildah/podman/skopeo/flatpak and friends below installed over the
+# network with no authenticity check, on every Hummingbird image. repo_gpgcheck
+# stays 0: repomd.xml isn't detached-signed (no repomd.xml.asc published), the
+# same tradeoff install-desktop.sh documents for this exact repo.
+gpgcheck=1
+gpgkey=https://repo.tunaos.org/public.gpg
+repo_gpgcheck=0
 priority=5
 REPO
 	# --skip-broken as well as --skip-unavailable: the two are different
@@ -254,7 +263,11 @@ REPO
 		systemd-container \
 		btrfs-progs \
 		xfsprogs \
+		cryptsetup \
 		flatpak \
+		plymouth \
+		plymouth-scripts \
+		plymouth-plugin-script \
 		gcc \
 		gcc-c++ \
 		just || true
@@ -265,6 +278,17 @@ REPO
 	if ! rpm -q xfsprogs >/dev/null 2>&1; then
 		echo "ERROR: xfsprogs did not install — no enabled repo carries it;" >&2
 		echo "       bootc install to-disk cannot format the root without it." >&2
+		dnf repolist >&2 || true
+		exit 1
+	fi
+	# fisherman's encrypted install runs cryptsetup on the live host
+	# (validation.RequiredTools) and the installed initramfs unlocks with it.
+	# The LUKS leg of hummingbird:gnome failed fisherman's preflight with
+	# "missing required host tool" (iso-builder run 45709634234) while the
+	# plain leg installed, and cryptsetup is the one tool encryption adds.
+	if ! rpm -q cryptsetup >/dev/null 2>&1; then
+		echo "ERROR: cryptsetup did not install — no enabled repo carries it;" >&2
+		echo "       encrypted installs and LUKS unlock need it." >&2
 		dnf repolist >&2 || true
 		exit 1
 	fi
@@ -300,6 +324,24 @@ REPO
 		echo "WARNING: flatpak did not install — no enabled repo carries it yet." >&2
 		echo "         This image cannot build a live overlay or an ISO, and has" >&2
 		echo "         no installer app; see tuna-os/tunaOS#1397." >&2
+	fi
+
+	# plymouth draws the LUKS passphrase prompt. Without it the encrypted
+	# install asks on the text console, and the strict ISO check rejects that:
+	# hummingbird:gnome's LUKS leg installed and unlocked but failed with
+	# "asked for the passphrase on the text console, not the branded Plymouth
+	# prompt" (iso-builder run 45799958429; the installed branding check read
+	# "plymouth is not installed; ... want theme bird"). 26-packages-post.sh
+	# builds the initramfs in this base stage, before any desktop installs
+	# packages, so plymouth has to land here. tunaos-hummingbird's x86_64
+	# snapshot resolves it: tunaos-packages' installability baseline
+	# (measured 2026-11-14) has the tuna desktop, which installs plymouth,
+	# resolvable there. Warned about, not fatal: aarch64 still lacks it, and
+	# verify-plymouth-initramfs.sh exempts a hummingbird image with no
+	# plymouth or no script plugin.
+	if ! rpm -q plymouth plymouth-plugin-script >/dev/null 2>&1; then
+		echo "WARNING: plymouth or its script plugin did not install; an encrypted" >&2
+		echo "         install will ask for its passphrase on the text console." >&2
 	fi
 elif [[ ${IS_ELN:-false} == true ]]; then
 	# ── Fedora ELN ───────────────────────────────────────────────────────
@@ -372,6 +414,18 @@ elif [[ ${IS_ELN:-false} == true ]]; then
 	# Listing any of them with --skip-unavailable is how #1555 shipped
 	# images that silently lacked tailscale for ten nightlies. When ELN
 	# grows them, move them up into this transaction.
+	#
+	# fwupd-plugin-uefi-capsule-data: the pinned eln-bootc carries
+	# 2.1.10-1.eln159, which requires fwupd = 2.1.10-1.eln159. eln-baseos
+	# ships fwupd 2.1.10-1.eln160 and no capsule-data subpackage (repoquery,
+	# 2026-12-01), so `dnf install fwupd` below cannot resolve: "cannot
+	# install both fwupd-2.1.10-1.eln160 ... and fwupd-2.1.10-1.eln159"
+	# (wahoo:tuna, jobs 141641404531 and 142859065939). Remove the
+	# subpackage only while no repository carries it.
+	if rpm -q fwupd-plugin-uefi-capsule-data >/dev/null 2>&1 &&
+		[[ -z "$(dnf -q repoquery --available fwupd-plugin-uefi-capsule-data 2>/dev/null)" ]]; then
+		dnf -y remove fwupd-plugin-uefi-capsule-data
+	fi
 	dnf -y install \
 		buildah \
 		podman \
@@ -418,16 +472,31 @@ elif [[ $IS_FEDORA == true ]]; then
 	# detect_fedora_ver (lib.sh) yields "rawhide" on Rawhide images — from
 	# os-release, because `rpm -E %fedora` expands to the numeric NEXT
 	# release there and would leave the tolerance gate below permanently
-	# cold (run 32002010101). Also picks the -rawhide rpmfusion release
-	# RPMs instead of a not-yet-published numeric one.
+	# cold (run 32002010101).
 	FEDORA_VER="$(detect_fedora_ver)"
 	# Install config-manager, RPM Fusion, multimedia, and common packages
 	# in as few transactions as possible (each dnf invocation incurs ~10-20s
 	# metadata resolution overhead).
 	dnf -y install 'dnf5-command(config-manager)' || true
-	dnf -y install \
-		"https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_VER}.noarch.rpm" \
-		"https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VER}.noarch.rpm" || true
+	if [[ "${FEDORA_VER}" == "rawhide" ]]; then
+		# RPM Fusion no longer publishes rpmfusion-*-release-rawhide.noarch.rpm
+		# at the top of free/fedora/ (403 from download1, 404 from the mirrors;
+		# Build Bonito-rawhide run 42873889865, tunaOS#4499). Its rawhide
+		# repo carries rpmfusion-*-release (46-0.4 on 2026-11-11), which
+		# ships rpmfusion-*-rawhide.repo. Install it from that repo through a
+		# transient repo. gpgcheck=0 matches the by-URL install below: the
+		# key comes with the package.
+		dnf -y install \
+			--repofrompath="rpmfusion-free-release-bootstrap,https://download1.rpmfusion.org/free/fedora/development/rawhide/Everything/\$basearch/os/" \
+			--repofrompath="rpmfusion-nonfree-release-bootstrap,https://download1.rpmfusion.org/nonfree/fedora/development/rawhide/Everything/\$basearch/os/" \
+			--setopt=rpmfusion-free-release-bootstrap.gpgcheck=0 \
+			--setopt=rpmfusion-nonfree-release-bootstrap.gpgcheck=0 \
+			rpmfusion-free-release rpmfusion-nonfree-release || true
+	else
+		dnf -y install \
+			"https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_VER}.noarch.rpm" \
+			"https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VER}.noarch.rpm" || true
+	fi
 
 	# RPM Fusion multimedia set — its own transaction, tolerant ONLY on
 	# Rawhide (tunaOS#1810). gstreamer1-plugin-libav is Fedora's own package
@@ -519,7 +588,9 @@ else
 	# Written with curl+sed rather than `dnf config-manager` so the repo
 	# state is identical text on every EL10 base and there is no dnf4/dnf5
 	# syntax split to carry.
-	curl --retry 3 -fsSL https://negativo17.org/repos/epel-multimedia.repo \
+	# --retry alone skips connection failures (curl exit 7), which is what an
+	# outage at negativo17.org looks like; --retry-all-errors covers them.
+	curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL https://negativo17.org/repos/epel-multimedia.repo \
 		-o /etc/yum.repos.d/epel-multimedia.repo
 	# Disabled at rest; enabled per-transaction below (previous behavior).
 	sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/epel-multimedia.repo

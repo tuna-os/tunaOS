@@ -1,0 +1,12 @@
+# Generated from tunaos.toml; scope, app ID, branch, remote. Source is unresolved.
+*	io.github.kolunmi.Bazaar	stable	flathub
+*	org.mozilla.firefox	stable	flathub
+*	org.tunaos.letters	stable	flatpark
+*	org.tunaos.tables	stable	flatpark
+*	org.tunaos.decks	stable	flatpark
+cosmic	org.tunaos.compass	stable	flatpark
+gnome	com.mattjakeman.ExtensionManager	stable	flathub
+gnome	org.tunaos.compass	stable	flatpark
+kde	org.tunaos.compass	stable	flatpark
+niri	org.tunaos.compass	stable	flatpark
+tuna	org.tunaos.compass	stable	flatpark

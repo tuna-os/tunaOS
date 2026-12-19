@@ -1,5 +1,6 @@
 """Tuna Desktop (formerly Roost) admission must preserve signed sourcing and an installed-session gate."""
 import hashlib
+import subprocess
 from pathlib import Path
 import yaml
 
@@ -31,29 +32,164 @@ def test_every_variant_has_an_explicit_tuna_rollout_record():
 def test_tuna_cells_are_amd64_images_without_iso_expansion():
     config = rollout()
     admitted = [v for v in config["variants"] if config["tuna_rollout"][v["id"]]["status"] == "admitted"]
-    assert {v["id"] for v in admitted} == {"marlin", "yellowfin", "albacore", "skipjack", "wahoo", "bonito", "bonito-rawhide", "grouper", "flounder", "flounder-sid", "sailfin"}
+    assert {v["id"] for v in admitted} == {"marlin", "yellowfin", "albacore", "skipjack", "wahoo", "bonito", "bonito-rawhide", "hummingbird", "grouper", "stingray", "flounder", "flounder-sid", "sailfin", "guppy", "wolffish"}
     for variant in admitted:
         flavor = next(f for f in variant["flavors"] if f["id"] == "tuna")
         assert flavor["stage"] == 2
+        # sailfin:tuna is amd64 too: the aarch64 index lacks beta.3 (tunaOS#5813).
         assert flavor["platforms"] == ["linux/amd64"]
+        assert not flavor.get("promotion_hold", False)
         assert not flavor["build_iso"]
         assert not flavor["build_qcow2"]
         assert flavor["luks_e2e"] is False
     manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
-    assert "tunaos/tuna-desktop=1.0.0beta.1-1" in manifest["packages"]["pacman"]
+    assert "tunaos/tuna-desktop=1.0.0beta.3-1" in manifest["packages"]["pacman"]
     assert "orca" in manifest["packages"]["pacman"], "the Screen Reader key needs distribution Orca"
-    assert manifest["display_manager"] == "greetd"
-    assert "greetd-gtkgreet.sh" in manifest["post_install"]
+    assert manifest["display_manager"] == "gdm"
+    assert "tuna-gdm-theme.sh" in manifest["post_install"]
 
+
+def test_guppy_tuna_promotion_hold_reaches_reusable_workflow():
+    matrix_workflow = (ROOT / ".github/workflows/build-variant.yml").read_text()
+    reusable_workflow = (ROOT / ".github/workflows/reusable-build-image.yml").read_text()
+    assert "promotion_hold: (.promotion_hold // false)" in matrix_workflow
+    assert "promotion_hold: .promotion_hold" in matrix_workflow
+    assert "promote: ${{ !matrix.promotion_hold }}" in matrix_workflow
+    assert "inputs.promote" in reusable_workflow
+
+
+def test_all_tuna_bases_use_gdm_and_remove_greetd_components():
+    arch = yaml.safe_load((ROOT / "manifests/desktops/tuna-arch.yaml").read_text())
+    assert arch["display_manager"] == "gdm"
+    assert "tuna-gdm-theme.sh" in arch["post_install"]
+    assert "gdm" in arch["packages"]["pacman"]
+    # tuna-desktop's packaging/marlin/Containerfile admits the tuna-shell
+    # GeoClue agent right after installing the package (v1.0.0-beta.3). Every
+    # format pins beta.3, so the Arch adapter and the shared profile both run it.
+    assert arch["post_install"][0] == "tuna-geoclue-agent-policy.sh"
+    assert "tunaos/tuna-desktop=1.0.0beta.3-1" in arch["packages"]["pacman"]
+    hook = (ROOT / "build_scripts/desktop/tuna-geoclue-agent-policy.sh").read_text()
+    assert "\nTUNA_IMAGE_BUILD=1 /usr/libexec/tuna-geoclue-agent-policy\n" in hook
+
+    shared = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
+    assert shared["display_manager"] == "gdm"
+    assert "tuna-gdm-theme.sh" in shared["post_install"]
+    assert shared["post_install"][0] == "tuna-geoclue-agent-policy.sh"
+    # The helper reads the packaged geoclue.conf. Debian's GNOME packages do
+    # not pull in the GeoClue service, so the apt section names it.
+    assert "geoclue-2.0" in shared["packages"]["apt"]["packages"]
+    removed = {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}
+    assert removed.isdisjoint(arch["packages"]["pacman"])
+    for target in ("el10", "fedora", "eln", "rawhide", "zypper"):
+        section = shared["packages"][target]
+        assert section["display_manager"] == "gdm", target
+        assert "gdm" in section["packages"], target
+        assert removed.isdisjoint(section["packages"]), target
+    apt = shared["packages"]["apt"]
+    assert apt["display_manager"] == "gdm"
+    assert {"gdm3", "gjs"} <= set(apt["packages"])
+    assert removed.isdisjoint(apt["packages"])
+    assert not any("greetd" in script for script in shared["post_install"])
+
+
+def test_pull_requests_build_every_admitted_tuna_image_in_ci():
+    config = rollout()
+    admitted = {
+        variant["id"]
+        for variant in config["variants"]
+        if config["tuna_rollout"][variant["id"]]["status"] == "admitted"
+    }
+    workflow = yaml.safe_load((ROOT / ".github/workflows/tuna-pr-images.yml").read_text())
+    event = workflow.get("on", workflow.get(True))
+    # Pull requests only, and nothing else: these jobs reach the publish
+    # credential resolver, which refuses merge_group. The workflow-level path
+    # filter only decides whether the run starts; the detector below stays the
+    # authority on relevance. tests/test_pr_workflow_path_filters.py checks the
+    # filter is a superset of the detector over every tracked file.
+    assert set(event) == {"pull_request"}
+    assert "paths-ignore" not in event["pull_request"]
+    filter_paths = event["pull_request"]["paths"]
+    for path in ("build_scripts/**", "system_files_overrides/**", "tunaos.toml"):
+        assert path in filter_paths
+    assert workflow["permissions"]["contents"] == "read"
+    detector = workflow["jobs"]["tuna_build_inputs"]
+    assert detector["if"] == "github.event_name == 'pull_request' && !github.event.pull_request.draft"
+    assert detector["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert detector["outputs"]["relevant"] == "${{ steps.filter.outputs.relevant }}"
+
+    job = workflow["jobs"]["tuna_pr_images"]
+    assert job["needs"] == "tuna_build_inputs"
+    assert job["if"] == (
+        "github.event_name == 'pull_request' && "
+        "needs.tuna_build_inputs.outputs.relevant == 'true'"
+    )
+    # actions: write only satisfies GitHub's caller-covers-callee startup
+    # check (reusable-build-image.yml's Live overlay job declares it). That
+    # job never runs on pull_request (#4159), so PR code cannot use it.
+    assert job["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+        "id-token": "write",
+        "actions": "write",
+    }
+    assert "secrets" not in job
+    assert job["uses"] == "$/.github/workflows/build-variant.yml"
+    assert job["with"]["flavor"] == "tuna"
+    assert job["with"]["variant"] == "${{ matrix.variant }}"
+    assert job["strategy"]["matrix"]["variant"] == (
+        "${{ fromJSON(needs.tuna_build_inputs.outputs.variants) }}"
+    )
+    # Shared inputs and the Gentoo recipe must include the newly admitted cell.
+    # Run 41215956243 had no Guppy job when the detector's list omitted it.
+    import json
+    for path in ("build_scripts/lib.sh", "Containerfile.gentoo"):
+        selected = subprocess.run(
+            ["bash", str(ROOT / ".github/scripts/tuna-pr-build-inputs.sh"), "--variants"],
+            input=path + "\n", text=True, capture_output=True, check=True,
+        )
+        all_variants = json.loads(selected.stdout)
+        assert set(all_variants) == admitted, path
+        assert len(all_variants) == len(admitted), path
+    variant_workflow = yaml.safe_load((ROOT / ".github/workflows/build-variant.yml").read_text())
+    build_base = variant_workflow["jobs"]["build_base"]["with"]
+    assert build_base["publish"] == "${{ github.event_name != 'pull_request' }}"
+    assert build_base["sbom"] == "${{ github.event_name != 'pull_request' }}"
+
+
+def test_tuna_build_input_filter_catches_sources_and_ignores_docs():
+    script = ROOT / ".github/scripts/tuna-pr-build-inputs.sh"
+
+    def matches(path):
+        result = subprocess.run(
+            ["bash", str(script)],
+            input=path + "\n",
+            text=True,
+            capture_output=True,
+        )
+        return result.returncode == 0
+
+    for path in (
+        "tunaos.toml",
+        "build_scripts/desktop/tuna-gdm-theme.sh",
+        ".github/scripts/tuna-pr-build-inputs.sh",
+        "system_files_overrides/tuna/example.conf",
+    ):
+        assert matches(path), path
+    assert not matches("docs/CI_SPEC.md")
 
 def test_rpm_cells_install_the_pinned_beta_from_signed_factory_repositories():
     manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
-    for target, nevr in (("el10", "tuna-desktop-1.0.0~beta.1-1.el10"), ("fedora", "tuna-desktop-1.0.0~beta.1-1.fc44"), ("rawhide", "tuna-desktop-1.0.0~beta.1-1.fc46"), ("eln", "tuna-desktop-1.0.0~beta.1-1.eln159")):
+    for target, nevr in (("el10", "tuna-desktop-1.0.0~beta.3-1.el10"), ("fedora", "tuna-desktop-1.0.0~beta.3-1.fc44"), ("rawhide", "tuna-desktop-1.0.0~beta.3-1.fc46"), ("eln", "tuna-desktop-1.0.0~beta.3-1.eln159")):
         section = manifest["packages"][target]
-        assert section["display_manager"] == "greetd"
+        assert section["display_manager"] == "gdm"
         assert nevr in section["packages"]
-        for package in ("greetd", "gtkgreet", "cage", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "gnome-keyring"):
+        for package in ("gdm", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk"):
             assert package in section["packages"], (target, package)
+        # ELN publishes no gnome-keyring; oo7 is its Secret Service (tunaOS#3810).
+        secret_service = ("oo7-daemon", "pam_oo7") if target == "eln" else ("gnome-keyring",)
+        for package in secret_service:
+            assert package in section["packages"], (target, package)
+        assert {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}.isdisjoint(section["packages"]), target
         # tuned-ppd, as each base's GNOME flavor ships, conflicts with
         # power-profiles-daemon (the yellowfin/skipjack package-set dry-run).
         assert "power-profiles-daemon" not in section["packages"], target
@@ -73,7 +209,7 @@ def test_rpm_cells_install_the_pinned_beta_from_signed_factory_repositories():
     base_packages = (ROOT / "build_scripts/10-base-packages.sh").read_text()
     el10_base = base_packages.split("\nelse\n", 1)[1]
     assert "\t\ttuned-ppd \\\n" in el10_base, "the EL10 base must keep supplying tuned-ppd"
-    # ELN ships no gtkgreet; the eln factory index fills it (tunaos-packages#874).
+    # The ELN repository supplies Tuna Desktop; the login manager comes from ELN.
     assert manifest["packages"]["eln"]["repos"] == [{"name": "tunaos-eln", "baseurl": "https://repo.tunaos.org/rpm/eln/x86_64/", "priority": 100}]
     containerfile = (ROOT / "Containerfile.el10").read_text()
     context = containerfile.split("FROM scratch as context\n", 1)[1].split("FROM ", 1)[0]
@@ -82,29 +218,68 @@ def test_rpm_cells_install_the_pinned_beta_from_signed_factory_repositories():
     assert "install-desktop.sh tuna" in stage
 
 
+def test_hummingbird_cell_installs_the_build_chain_beta_beside_utah_packages():
+    """Hummingbird ships no desktop upstream. tuna-desktop comes from the
+    signed build-chain index; the GNOME session pieces, TuneD and TuneD's
+    rpm-ostree come from the digest-pinned utah-packages repository, as for
+    hummingbird:gnome (tunaOS#3200)."""
+    manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
+    section = manifest["packages"]["hummingbird"]
+    assert section["display_manager"] == "gdm"
+    assert "tuna-desktop-1.0.0~beta.3-1.bfin1" in section["packages"]
+    for package in ("gdm", "gnome-keyring", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk",
+                    "dbus-tools", "tuned-ppd"):
+        assert package in section["packages"], package
+    assert "power-profiles-daemon" not in section["packages"]
+    assert {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}.isdisjoint(section["packages"])
+    assert section["repos"] == [
+        {"name": "tunaos-hummingbird", "baseurl": "https://repo.tunaos.org/hummingbird/20251124-$basearch/", "priority": 5},
+        {"name": "utah-packages", "baseurl": "file:///run/utah-packages", "priority": 4, "unsigned": True},
+    ]
+    containerfile = (ROOT / "Containerfile.el10").read_text()
+    stages = containerfile.split("\nFROM ")
+    tuna = next(s for s in stages if s.startswith("base-no-de AS tuna\n"))
+    hummingbird = next(s for s in stages if s.startswith("base-no-de AS tuna-hummingbird\n"))
+    assert "target=/run/utah-packages" in hummingbird and "install-desktop.sh tuna" in hummingbird
+    assert "from=utah-packages" not in tuna, "the other tuna builds must not pull utah-packages"
+    build = (ROOT / "scripts/build-image-inner.sh").read_text()
+    assert '--target="${BUILD_TARGET}"' in build
+    routing = build[build.index('BUILD_TARGET="${DESKTOP_FLAVOR}"'):]
+    routing = routing[:routing.index("\nfi\n") + 4]
+    for variant, target in (("hummingbird", "tuna-hummingbird"), ("bonito", "tuna")):
+        chosen = subprocess.run(["bash", "-c", routing + 'printf %s "$BUILD_TARGET"'],
+                                env={"VARIANT": variant, "DESKTOP_FLAVOR": "tuna", "PATH": "/usr/bin:/bin"},
+                                capture_output=True, text=True, check=True).stdout
+        assert chosen == target, (variant, chosen)
+    installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
+    assert '"${IS_HUMMINGBIRD:-false}" == "true" && "${_TD_DESKTOP}" != "tuna"' in installer, \
+        "Tuna on Hummingbird must take the strict dnf transaction, not --skip-unavailable"
+
+
 def test_apt_cells_install_the_pinned_beta_from_the_signed_tideforge_index_for_their_base():
     manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
     section = manifest["packages"]["apt"]
-    assert "tuna-desktop=1.0.0~beta.1-1" in section["packages"]
-    for package in ("greetd", "gtkgreet", "cage", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "gnome-keyring", "orca", "power-profiles-daemon"):
+    assert section["display_manager"] == "gdm"
+    assert "tuna-desktop=1.0.0~beta.3-1" in section["packages"]
+    for package in ("gdm3", "gjs", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "gnome-keyring", "orca", "power-profiles-daemon"):
         assert package in section["packages"], package
+    assert {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}.isdisjoint(section["packages"])
     repos = {repo["condition"]: repo for repo in section["repos"]}
-    assert set(repos) == {"ubuntu", "debian-sid", "debian-trixie"}
+    assert set(repos) == {"ubuntu", "ubuntu-rolling", "debian-sid", "debian-trixie"}
     # trixie's tuna-desktop carries a private gtk4-layer-shell; Debian's 1.0
     # library must not be installed beside it.
     assert not any(p.startswith("libgtk4-layer-shell") for p in section["packages"])
-    for index in ("ubuntu", "debian-sid", "debian-trixie"):
+    for index in ("ubuntu", "ubuntu-rolling", "debian-sid", "debian-trixie"):
         repo = repos[index]
         assert repo["uri"] == f"https://repo.tunaos.org/tideforge/{index}/"
         # signed-by: apt refuses the index unless the keyring signs it.
         assert repo["keyring_url"] == f"https://repo.tunaos.org/tideforge/{index}/tideforge.gpg"
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
     assert "deb [signed-by=${_TD_AR_KEYRING_PATH}]" in installer
+    assert "ubuntu-rolling) [[" in installer
     assert "debian-sid) [[" in installer
     assert "debian-trixie) [[" in installer
-    greeter = (ROOT / "build_scripts/desktop/greetd-gtkgreet.sh").read_text()
-    assert "greetd greeter _greetd" in greeter, "Debian and Ubuntu name the greeter account _greetd"
-    assert "Conflicts=getty@tty1.service" in greeter, "Debian's greetd.service is written for vt 7"
+
     for name in ("Containerfile.ubuntu", "Containerfile.debian"):
         containerfile = (ROOT / name).read_text()
         context = containerfile.split("FROM scratch AS context\n", 1)[1].split("FROM ", 1)[0]
@@ -113,18 +288,83 @@ def test_apt_cells_install_the_pinned_beta_from_the_signed_tideforge_index_for_t
         assert "install-desktop.sh tuna" in stage, name
 
 
+def test_a_noble_base_installs_beta3_from_the_noble_index_without_ptyxis():
+    """Noble (24.04) has its own apt section, as Rawhide has its own fedora
+    one: its archive lacks ptyxis, and its Tideforge index is its own. gurnard,
+    the noble variant, retired on 2026-12-04 (tunaOS#4731); the section stays
+    for its frozen tags' rebuild path and any later noble base."""
+    manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
+    noble, apt = manifest["packages"]["noble"], manifest["packages"]["apt"]
+    assert noble["display_manager"] == "gdm"
+    assert "tuna-desktop=1.0.0~beta.3-1" in noble["packages"]
+    assert "ptyxis" not in noble["packages"] and "gnome-terminal" in noble["packages"]
+    # Everything else is the shared apt list: only the pin and the terminal differ.
+    assert {p for p in noble["packages"] if not p.startswith("tuna-desktop=")} - {"gnome-terminal"} == \
+        {p for p in apt["packages"] if not p.startswith("tuna-desktop=")} - {"ptyxis"}
+    # The factory's libgtk4-layer-shell0 arrives as tuna-desktop's dependency.
+    assert not any(p.startswith("libgtk4-layer-shell") for p in noble["packages"])
+    assert noble["repos"] == [{
+        "name": "tideforge",
+        "uri": "https://repo.tunaos.org/tideforge/ubuntu-noble/",
+        "suite": "./",
+        "keyring_url": "https://repo.tunaos.org/tideforge/ubuntu-noble/tideforge.gpg",
+        "condition": "ubuntu-noble",
+    }]
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tunaos_packages", ROOT / "scripts/lib/tunaos_packages.py")
+    packages = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(packages)
+    import tomllib
+    document = tomllib.loads((ROOT / "tunaos.toml").read_text())
+    policy = {key: document[key] for key in ("package_groups", "desktops")}
+    assert packages.resolve(policy, "tuna", manager="apt", os_id="ubuntu", noble=True)["family"] == "noble"
+    assert packages.resolve(policy, "tuna", manager="apt", os_id="ubuntu")["family"] == "apt"
+    # A profile without a noble section keeps the shared apt list on noble.
+    assert packages.resolve(policy, "gnome", manager="apt", os_id="ubuntu", noble=True)["family"] == "apt"
+
+
+def test_each_apt_base_selects_exactly_its_own_tideforge_index_and_section():
+    """Every repository is named `tideforge`, so a base matching two
+    conditions would have its first source replaced by the second. A noble base
+    (`ubuntu:noble`) takes ubuntu-noble and stingray (`ubuntu:rolling`) takes
+    ubuntu-rolling; neither ever takes resolute's index."""
+    installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
+    noble = installer.split("\t_td_base_is_noble() {\n", 1)[1].split("\n\t}\n", 1)[0]
+    matcher = installer.split("\t_td_apt_condition_matches() {\n", 1)[1].split("\n\t}\n", 1)[0]
+    script = ("_td_base_is_noble() {\n" + noble + "\n}\n_td_apt_condition_matches() {\n" + matcher + "\n}\n"
+              'for c in ubuntu ubuntu-rolling ubuntu-noble debian-sid debian-trixie; do '
+              'if _td_apt_condition_matches "$c"; then echo "$c"; fi; done; '
+              'if _td_base_is_noble; then echo section=noble; else echo section=apt; fi')
+    bases = {
+        "grouper": ("true", "false", "docker.io/library/ubuntu:resolute@sha256:" + "0" * 64, ["ubuntu", "section=apt"]),
+        "stingray": ("true", "false", "docker.io/library/ubuntu:rolling@sha256:" + "0" * 64, ["ubuntu-rolling", "section=apt"]),
+        "ubuntu-noble": ("true", "false", "docker.io/library/ubuntu:noble@sha256:" + "0" * 64, ["ubuntu-noble", "section=noble"]),
+        "flounder": ("false", "true", "docker.io/library/debian:trixie@sha256:" + "0" * 64, ["debian-trixie", "section=apt"]),
+        "flounder-sid": ("false", "true", "docker.io/library/debian:sid@sha256:" + "0" * 64, ["debian-sid", "section=apt"]),
+    }
+    for variant, (is_ubuntu, is_debian, base, expected) in bases.items():
+        matched = subprocess.run(
+            ["bash", "-c", script],
+            env={"IS_UBUNTU": is_ubuntu, "IS_DEBIAN": is_debian, "BASE_IMAGE": base, "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, check=True,
+        ).stdout.split()
+        assert matched == expected, variant
+    assert '.packages.${_TD_APT}.packages // [] | .[]' in installer
+
+
 def test_zypper_cell_installs_the_pinned_beta_from_the_signed_factory_index():
     manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
     section = manifest["packages"]["zypper"]
-    assert section["display_manager"] == "greetd"
-    assert "tuna-desktop-1.0.0~beta.1-1" in section["packages"]
+    assert section["display_manager"] == "gdm"
+    assert "tuna-desktop-1.0.0~beta.3-1" in section["packages"]
     # dbus-update-activation-environment (tuna-os/tuna-desktop#691) and
     # Tumbleweed's emoji font name.
-    for package in ("dbus-1-tools", "google-noto-coloremoji-fonts", "greetd", "gtkgreet", "cage", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "gnome-keyring", "orca", "power-profiles-daemon"):
+    for package in ("dbus-1-tools", "google-noto-coloremoji-fonts", "gdm", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "gnome-keyring", "orca", "power-profiles-daemon"):
         assert package in section["packages"], package
+    assert {"greetd", "greetd-gtkgreet", "gtkgreet", "cage"}.isdisjoint(section["packages"])
     (repo,) = section["repos"]
-    assert repo["baseurl"] == "https://repo.tunaos.org/rpm/opensuse-tumbleweed/x86_64/"
-    # No priority: Tumbleweed's newer greetd must win over the factory's.
+    assert repo["baseurl"] == "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
+    # No priority: Tumbleweed's newer GDM must win over the factory's.
     assert "priority" not in repo
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
     assert ".packages.zypper.repos[$i].baseurl" in installer
@@ -134,6 +374,151 @@ def test_zypper_cell_installs_the_pinned_beta_from_the_signed_factory_index():
     assert "COPY experiences/tuna /experiences/tuna" in context
     assert "\nFROM desktop AS tuna\n" in containerfile
 
+
+def test_gentoo_cell_installs_the_pinned_signed_native_package_and_session_dependencies():
+    manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
+    section = manifest["packages"]["emerge"]
+    assert section["display_manager"] == "gdm"
+    assert "=gui-wm/tuna-desktop-1.0.0_beta3::tunaos" in section["packages"]
+    for package in (
+        "gnome-base/gdm",
+        "x11-base/xwayland",
+        "app-i18n/ibus",
+        "app-accessibility/orca",
+        "gnome-base/gnome-shell",
+        "gnome-base/gnome-settings-daemon",
+        "gnome-base/gnome-control-center",
+        "gnome-base/gnome-keyring",
+        "gnome-extra/evolution-data-server",
+        "sys-apps/xdg-desktop-portal-gnome",
+        "sys-apps/xdg-desktop-portal-gtk",
+        "media-video/pipewire",
+        "media-video/wireplumber",
+        "sys-power/power-profiles-daemon",
+    ):
+        assert package in section["packages"], package
+    assert "source_repositories" not in section
+    assert section["binrepos"] == [{
+        "name": "tunaos",
+        "priority": 10,
+        "sync_uri": "https://repo.tunaos.org/gentoo/binpkgs/amd64",
+        "verify_signature": True,
+        "key": "experiences/tuna/tideforge-public.gpg",
+        "fingerprint": "4E5CC9F8B3B521793D95266E629BE6EA45188366",
+    }]
+    assert "emerge_accept_keywords" not in manifest
+
+    installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
+    for trust_step in (
+        "getuto",
+        "--quick-lsign-key",
+        "--check-trustdb",
+        'FEATURES="binpkg-request-signature"',
+        "verify-signature = true",
+    ):
+        assert trust_step in installer
+    assert ".packages.emerge.packages[]" in installer
+
+    containerfile = (ROOT / "Containerfile.gentoo").read_text()
+    context = containerfile.split("FROM scratch AS context\n", 1)[1].split("FROM ", 1)[0]
+    assert "COPY experiences /experiences" in context
+    assert "\nFROM desktop AS tuna\n" in containerfile
+
+
+def test_gentoo_remote_desktop_enables_freerdp_server_before_desktop_emerge():
+    # gnome-remote-desktop[rdp] needs freerdp[server]; without the flag the
+    # respect-use=y desktop emerge cannot resolve (run 43631984997).
+    manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
+    assert "net-misc/gnome-remote-desktop" in manifest["packages"]["emerge"]["packages"]
+    containerfile = (ROOT / "Containerfile.gentoo").read_text()
+    pins = containerfile.index("/etc/portage/package.use/tunaos-desktops")
+    assert "\\nnet-misc/freerdp server\\n" in containerfile[containerfile.rindex("printf '", 0, pins):pins]
+    assert pins < containerfile.index("/run/context/build_scripts/desktop/install-desktop.sh ${DESKTOP_FLAVOR}")
+
+
+def test_gentoo_orca_enables_brltty_python_before_dependency_resolution():
+    containerfile = (ROOT / "Containerfile.gentoo").read_text()
+    use_flag = 'echo "app-accessibility/brltty python" >> /etc/portage/package.use/brltty'
+    assert use_flag in containerfile
+    assert containerfile.index(use_flag) < containerfile.index(
+        "RUN emerge --verbose --deep --newuse @world"
+    )
+
+
+def test_gentoo_tuna_configures_wlroots_and_user_audio_services(tmp_path):
+    import subprocess
+
+    manifest = yaml.safe_load((ROOT / "manifests/desktops/tuna.yaml").read_text())
+    assert "gentoo-pipewire-user-services.sh" in manifest["post_install"]
+    containerfile = (ROOT / "Containerfile.gentoo").read_text()
+    wlroots = 'echo "gui-libs/wlroots x11-backend" >> /etc/portage/package.use/wlroots'
+    assert wlroots in containerfile
+    assert containerfile.index(wlroots) < containerfile.index(
+        "RUN emerge --verbose --deep --newuse @world"
+    )
+
+    record = tmp_path / "systemctl-args"
+    systemctl = tmp_path / "systemctl"
+    systemctl.write_text(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$TUNAOS_SYSTEMCTL_ARGS\"\n"
+    )
+    systemctl.chmod(0o755)
+    env = {
+        "PKG_MGR": "emerge",
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+        "TUNAOS_SYSTEMCTL_ARGS": str(record),
+    }
+    result = subprocess.run(
+        ["bash", str(ROOT / "build_scripts/desktop/gentoo-pipewire-user-services.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert record.read_text().splitlines() == [
+        "--global",
+        "enable",
+        "pipewire.socket",
+        "pipewire-pulse.socket",
+        "wireplumber.service",
+    ]
+
+    record.unlink()
+    env["PKG_MGR"] = "dnf"
+    result = subprocess.run(
+        ["bash", str(ROOT / "build_scripts/desktop/gentoo-pipewire-user-services.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not record.exists()
+
+    # Hummingbird (dnf) ships the units disabled by its `disable *` user preset.
+    env["IS_HUMMINGBIRD"] = "true"
+    result = subprocess.run(
+        ["bash", str(ROOT / "build_scripts/desktop/gentoo-pipewire-user-services.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert record.read_text().splitlines() == [
+        "--global",
+        "enable",
+        "pipewire.socket",
+        "pipewire-pulse.socket",
+        "wireplumber.service",
+    ]
+
+    result = subprocess.run(
+        ["/bin/bash", str(ROOT / "build_scripts/desktop/gentoo-pipewire-user-services.sh")],
+        env={"PKG_MGR": "emerge", "PATH": str(tmp_path / "missing")},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "requires systemctl" in result.stderr
 
 def test_tuna_package_signatures_cannot_be_silently_disabled():
     key = (ROOT / "experiences/tuna/tideforge-public.gpg").read_bytes()
@@ -148,36 +533,9 @@ def test_tuna_package_signatures_cannot_be_silently_disabled():
     assert "RUN bootc container lint" in stage
 
 
-def test_tuna_contract_is_a_known_desktop_with_session_and_pam_requirements():
-    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
-    case = script.split("\ntuna)\n", 1)[1].split("\n\t;;", 1)[0]
-    for requirement in ("Exec=tuna-session", "/etc/pam.d/tuna-lock", "tuna-shell-gtk", "tuna-session.target", "require_unit greetd", "tuna-portals.conf", "require_command orca"):
-        assert requirement in case
-
-
-def test_tuna_is_a_selectable_greetd_session_listed_by_name(tmp_path):
-    """gtkgreet lists environments lines verbatim and greetd runs the chosen
-    line as `exec <line>` (tunaOS#3110): the picker shows "Tuna Desktop", and
-    that line runs the shipped launcher, which starts tuna-session."""
-    import os
-    import subprocess
-
-    environments = ROOT / "experiences/tuna/files/etc/greetd/environments"
-    assert environments.read_text().splitlines() == ["Tuna Desktop"]
-    launcher = ROOT / "experiences/tuna/files/usr/bin/Tuna"
-    assert os.access(launcher, os.X_OK), "cp -a must install the launcher executable"
-    (tmp_path / "tuna-session").write_text("#!/bin/sh\necho \"tuna-session $# $XDG_SESSION_TYPE\"\n")
-    (tmp_path / "tuna-session").chmod(0o755)
-    env = {**os.environ, "PATH": f"{launcher.parent}:{tmp_path}:{os.environ['PATH']}",
-           "XDG_SESSION_TYPE": "tty"}
-    started = subprocess.run(["sh", "-c", f"exec {environments.read_text().strip()}"],
-                             env=env, capture_output=True, text=True)
-    assert started.returncode == 0, started.stderr
-    assert started.stdout == "tuna-session 0 wayland\n"
-    for argv in (["Tuna"], ["Tuna", "Desktop", "extra"], ["Tuna", "desktop"]):
-        refused = subprocess.run(argv, env=env, capture_output=True, text=True)
-        assert refused.returncode == 64
-        assert "tuna-session" not in refused.stdout
+def test_gdm_migration_removes_tuna_specific_greetd_assets():
+    assert not (ROOT / "experiences/tuna/files/etc/greetd/environments").exists()
+    assert not (ROOT / "experiences/tuna/files/usr/bin/Tuna").exists()
 
 
 def test_installed_portal_contract_rejects_missing_or_ambiguous_consent_routing(tmp_path):
@@ -221,6 +579,104 @@ def test_dpkg_installed_names_keep_held_packages_and_drop_removed_ones(tmp_path)
     assert result.stdout.split() == ["tuna-desktop", "power-profiles-daemon"]
 
 
+def test_portage_backend_requires_an_installed_database_entry(tmp_path):
+    import subprocess
+
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    function = script.split("tuna_package_backend() {", 1)[1].split(
+        "\ntuna_installed_package_names()", 1
+    )[0]
+    database = tmp_path / "var/db/pkg"
+    database.mkdir(parents=True)
+    command = "tuna_package_backend() {" + function + "\ntuna_package_backend"
+    env = {
+        "PATH": str(tmp_path / "no-tools"),
+        "TUNAOS_PORTAGE_DB": str(database),
+    }
+
+    empty = subprocess.run(
+        ["/bin/bash", "-c", command], capture_output=True, text=True, env=env
+    )
+    assert empty.returncode != 0
+
+    package = database / "gui-wm/tuna-desktop-1"
+    package.mkdir(parents=True)
+    (package / "PF").write_text("tuna-desktop-1\n")
+    populated = subprocess.run(
+        ["/bin/bash", "-c", command], capture_output=True, text=True, env=env
+    )
+    assert populated.returncode == 0, populated.stderr
+    assert populated.stdout.strip() == "portage"
+
+def test_portage_package_names_and_file_owners_use_the_installed_database(tmp_path):
+    import subprocess
+
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    names = script.split("tuna_installed_package_names() {", 1)[1].split("\ntuna_installed_file_owner()", 1)[0]
+    owners = script.split("tuna_installed_file_owner() {", 1)[1].split("\n# How many requirements", 1)[0]
+    database = tmp_path / "var/db/pkg"
+    tuna = database / "gui-wm/tuna-desktop-1.0.0_beta1-r1"
+    power = database / "sys-power/power-profiles-daemon-0.30.0"
+    tuna.mkdir(parents=True)
+    power.mkdir(parents=True)
+    (tuna / "PF").write_text("tuna-desktop-1.0.0_beta1-r1\n")
+    (power / "PF").write_text("power-profiles-daemon-0.30.0\n")
+    (tuna / "CONTENTS").write_text(
+        "obj /usr/bin/tuna-session deadbeef 1\n"
+        "obj /usr/bin/not-the-session deadbeef 1\n"
+    )
+    (power / "CONTENTS").write_text("obj /usr/bin/powerprofilesctl deadbeef 1\n")
+    command = (
+        "tuna_installed_package_names() {" + names
+        + "\ntuna_installed_file_owner() {" + owners
+        + "\ntuna_installed_package_names portage\n"
+        + "tuna_installed_file_owner portage /usr/bin/tuna-session"
+    )
+    result = subprocess.run(
+        ["bash", "-c", command], capture_output=True, text=True,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "TUNAOS_PORTAGE_DB": str(database),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == [
+        "tuna-desktop",
+        "power-profiles-daemon",
+        "tuna-desktop",
+    ]
+
+def test_portage_file_owner_prefers_the_native_index(tmp_path):
+    import subprocess
+
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    owners = script.split("tuna_installed_file_owner() {", 1)[1].split(
+        "\n# How many requirements", 1
+    )[0]
+    portageq = tmp_path / "portageq"
+    portageq.write_text(
+        "#!/bin/sh\n"
+        "[ \"$1\" = owners ] && [ \"$2\" = / ] && "
+        "[ \"$3\" = /usr/bin/tuna-session ]\n"
+        "printf '%s\\n' gui-wm/tuna-desktop-1.0.0_beta1-r1\n"
+    )
+    portageq.chmod(0o755)
+    command = (
+        "tuna_installed_file_owner() {" + owners
+        + "\ntuna_installed_file_owner portage /usr/bin/tuna-session"
+    )
+
+    result = subprocess.run(
+        ["/bin/bash", "-c", command],
+        capture_output=True,
+        text=True,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "tuna-desktop"
+
+
 
 def test_nothing_in_the_image_still_requires_the_roost_package():
     """tuna-desktop provides roost; installing or asserting `roost` by name would
@@ -240,10 +696,10 @@ def test_upgrades_from_the_roost_flavor_are_covered():
     case = script.split("\ntuna)\n", 1)[1].split("\n\t;;", 1)[0]
     for requirement in ("/usr/share/wayland-sessions/roost.desktop", "NoDisplay=true", "/etc/pam.d/roost-lock", '/usr/bin/roost-$name', "grep -qx 'tuna-desktop'"):
         assert requirement in case
-    assert 'require_glob "$compat_link"' in case
-    assert 'if compgen -G "$compat_link" >/dev/null' in case
-    assert 'readlink -- "$compat_link"' in case
-    assert 'cannot read compatibility link' in case
+    # beta.2 dropped the roost-* binary links (tuna-os/tuna-desktop#775); the
+    # session entry and PAM bridge stay, and no old binary may remain.
+    assert 'is still installed' in case
+    assert 'require_glob "$compat_link"' not in case
     # pacman -Q resolves provides, so the old name must be compared exactly.
     assert "pacman -Q roost" not in case and "pacman -Qq roost" not in case
     config = yaml.safe_load((ROOT / ".github/build-config.yml").read_text())
@@ -251,6 +707,18 @@ def test_upgrades_from_the_roost_flavor_are_covered():
     flavor = next(f for f in variant["flavors"] if f["id"] == "tuna")
     assert not flavor.get("tag_aliases")
     assert not any(f["id"] == "roost" for f in variant["flavors"])
+
+
+def test_the_tuna_contract_rejects_the_removed_greeter():
+    """tuna-desktop is GDM-only and stopped shipping tuna-greeter
+    (tuna-os/tunaos-packages#950); the pinned rebuild must not bring it back,
+    nor its roost-greeter link."""
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    case = script.split("\ntuna)\n", 1)[1].split("\n\t;;", 1)[0]
+    code = "\n".join(line for line in case.splitlines() if not line.lstrip().startswith("#"))
+    assert 'echo "/usr/bin/tuna-greeter is still installed"' in code
+    assert "for name in compositor session shell-host shell-gtk ibus-bridge greeter; do" in code
+    assert "for binary in tuna-compositor tuna-session tuna-shell-host tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg; do" in code
 
 
 def test_retired_roost_tags_cannot_be_promoted_by_the_rename():

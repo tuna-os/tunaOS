@@ -1,0 +1,14 @@
+[Unit]
+Description=Apply the gadget's system defaults before snapd seeds (Core does this while seeding)
+Requires=snapd.socket
+After=snapd.socket
+Before=snapd.seeded.service
+ConditionPathExists=/usr/share/snapper/system-defaults.txt
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/snapper-defaults
+
+[Install]
+WantedBy=multi-user.target

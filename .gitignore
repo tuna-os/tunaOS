@@ -48,6 +48,7 @@ __pycache__/
 # QEMU e2e evidence directories (scripts/iso-e2e.sh --output). Serial logs,
 # screenshots, install disks and swtpm state: local run output, never source.
 iso-e2e-out/
+iso-e2e-stage/
 luks-out/
 live-lab-out/
 *-e2e-out/
@@ -58,3 +59,21 @@ live-lab-out/
 # teardown removes it, so it exists only while the suite runs — long enough
 # for a concurrent `git add -A` to commit it, which is how it got in once.
 tests/bats/test_root_tmp/
+
+# Runtime compatibility adapter generated from the primary tunaos.toml.
+/.github/build-config.yml
+
+# Runtime desktop policy projections from the same primary TOML.
+/manifests/desktops/*.yaml
+/manifests/desktop-plans/
+/manifests/desktop-contracts/
+
+# Stable advisory lock used by atomic package authoring (never remove while in use).
+.*.packages.lock
+.flatpak-builder/
+
+# Per-user home artifacts that must never be committed
+/.gnupg/
+/.local/
+# User-site pip installs must never be committed.
+.local/

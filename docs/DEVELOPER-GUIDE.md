@@ -12,7 +12,7 @@ family — [Bluefin](https://projectbluefin.io) (GNOME),
 their artifacts directly where we can (`ghcr.io/projectbluefin/common`,
 `ghcr.io/ublue-os/brew`, `ublue-os/akmods` for NVIDIA, the Zirconium source
 tree for our Niri stack). Where we can't, we re-derive their patterns. What
-defines us is the same desktop on *thirteen different bases*, so most of
+defines us is the same desktop on *14 build variants*, so most of
 their Fedora-only machinery needs a base-agnostic equivalent here.
 
 ---
@@ -54,12 +54,12 @@ flowchart LR
   installs; [INSTALLER-FRONTENDS.md](INSTALLER-FRONTENDS.md) tracks their
   parity matrix.
 
-## 2. The build matrix: 147 cells
+## 2. The build matrix: 162 cells
 
-**`.github/build-config.yml`** drives everything CI does: 14 variants ×
+**`tunaos.toml`** drives everything CI does: 15 variants ×
 their flavors (5 desktops + `base` + hardware tiers) × declared platforms
 (amd64 / amd64-v2 / arm64). A **cell** is one `(variant, flavor)` pair —
-`yellowfin:gnome`, `bonito:kde-nvidia` — and there are 147 of them with
+`yellowfin:gnome`, `bonito:kde-nvidia` — and there are 162 of them with
 `build_image: true`. Every scoreboard, gate, and denominator in the project
 derives from this file, on purpose. A flavor that isn't declared here doesn't
 exist. Tests enforce that the workflows regenerate from this file, and do not
@@ -90,18 +90,18 @@ which fans each cell into the reusable pipeline. This is the heart of CI:
 
 ```mermaid
 flowchart LR
-    B["build_push<br/>per-arch image build<br/>+ rechunk (chunkah)"] --> M["Manifest<br/>multi-arch manifest<br/>→ :tag-testing"]
+    B["build_push<br/>per-arch image build<br/>+ rechunk (chunkah)"] --> M["Manifest<br/>multi-arch manifest<br/>→ :tag-candidate"]
     M --> S["Sign<br/>cosign"]
     M --> SB["Generate SBOM<br/>syft, memory-bounded<br/>(manifest fallback)"]
     M --> GT["Gate<br/>qcow2 via bootc install<br/>boot + verify in QEMU"]
-    S --> PR["Promote<br/>:tag-testing → :tag"]
+    S --> PR["Promote<br/>:tag-candidate → :tag-testing, :tag"]
     GT -.->|"advisory today"| PR
     PR -.->|"run completes"| AT["attest-sbom.yml<br/>separate workflow_run<br/>in-toto attestation"]
 ```
 
 The important details, each one paid for with a real incident:
 
-- **Two tags per cell.** Builds land on `:<tag>-testing`; **Promote** copies
+- **Two tags per cell.** Builds land on `:<tag>-candidate`; **Promote** copies
   to the published `:<tag>` only after the pipeline passes. Users pull only
   the promoted tags.
 - **Rechunk**: `chunkah` re-layers the image into ostree-friendly chunks so
@@ -130,7 +130,8 @@ The important details, each one paid for with a real incident:
   to report `failure`. The README matrix then showed those images as unbuilt
   (#2282). A separate workflow has its own result. Recovery stays the same:
   `rerun-infra-failures.yml` finds the `SIGSTORE_OUTAGE` marker and runs the
-  job again once.
+  job again once, after a 45 minute wait. The wait is the wait timer of the
+  `infra-retry-wait` environment, so it holds no runner.
 
 ### Inside the image build
 
@@ -152,7 +153,9 @@ numbered pipeline from `build_scripts/`:
     absent-on-this-variant units.
 - **`manifests/desktops/<desktop>.yaml`** declares each desktop's package
   sets per base family (`required` = contract surface, `optional` =
-  best-effort), consumed by `install-desktop.sh`. The Niri stack is built
+  best-effort), consumed by `install-desktop.sh`. `python3 scripts/config.py
+  generate` writes it from the `[desktops.<desktop>]` table in `tunaos.toml`;
+  git ignores the generated file, so edit `tunaos.toml`. The Niri stack is built
   from the pinned Zirconium source (`install-zirconium.sh`,
   `image-versions.yaml`).
 - **`build_scripts/checks/`** are the in-build gates.
@@ -187,12 +190,47 @@ This repo's product is largely its pipeline. If you change the
 pipeline's shape, expect a test to tell you which document or generator you
 also need to update.
 
+The PR gate runs pytest with `-n auto` (pytest-xdist). Tests run in
+parallel worker processes in no fixed order. Write scratch files under
+`tmp_path`, never at a fixed path in the repo or `/tmp`.
+
+A test of a retry loop uses the `fake_clock` fixture (`tests/conftest.py`).
+Its `sleep` returns at once and records the duration. Its `date +%s` moves
+forward by the same duration. Thus the test checks backoff, deadlines and
+the last try without a real wait.
+
+The required `Unit Tests` check runs two BATS **files** at a time.
+Cases within each file stay serial. Each file has its own `TMPDIR`, TAP
+report, exit record and log.
+If the check cannot create private scratch space, it runs the files serially.
+
+A failed file does not stop the remaining files or pytest.
+Use `BATS_TEST_TMPDIR` for fixtures and copied scripts'
+caches. `test_lib.bats` must not change the real library's
+`/tmp/tunaos-build-env` while the KDE tests source it. Compact failure
+artifacts keep the existing per-file report layout.
+
+The required `Lint` check uses a cache for verified binaries.
+Its key has runner OS, architecture, `toolchain/lint-tools.json`,
+the installer and the workflow.
+Cache misses use the same checksum-verified pinned releases; hits still
+pass version checks. Brew uses a cache for content-addressed downloads, not
+its mutable Cellar. PyYAML still uses `python3 -m pip`; only downloads enter the
+cache, keyed by interpreter, OS, architecture and workflow. No apt tools
+replace the pins, and merge-queue checks stay the same.
+
+The October 17–31 survey measured 221 seconds for BATS in
+[Test run 41146948261](https://github.com/tuna-os/tunaOS/actions/runs/41146948261).
+It measured 57 seconds for tools and 13 seconds for the parser in
+[Lint run 41151983439](https://github.com/tuna-os/tunaOS/actions/runs/41151983439).
+These samples do not measure aggregate savings or post-change times.
+
 ## 4. Nightly operations
 
 | UTC | What |
 | --- | --- |
 | 22:20 | `check-base-image-pins` — every pinned base digest must still resolve (#1788: upstream GC'd three at once) |
-| staggered, 00:00-23:00 | All 13 `build-<variant>.yml` nightlies, each pinned to its own cron hour to spread runner load |
+| staggered, 00:00-23:00 | All 14 `build-<variant>.yml` nightlies, each pinned to its own cron hour to spread runner load |
 | 08:00 | Desktop contract sweep — pulls every **published** desktop image; §6 |
 | 13:30 | README build-status refresh → automation PR |
 | on cell movement | MATRIX-STATUS regeneration → automation PR |
@@ -237,11 +275,14 @@ Design rules that hold across all factories:
   checksums for RPMs that no longer existed (the gtkgreet drift class).
 - **The Hummingbird factory tracks its upstream automatically.** Its build
   order is *the runtime gap*. It is everything the desktops need, minus
-  everything `public-hummingbird` already ships. `measure-hummingbird-gap.py` measures
-  this gap, from the `membership: runtime` entries in the catalog. Build-only
-  tools come from the buildroot's inherited Rawhide fallback. A daily
-  **gap-drift detector** re-measures the gap when upstream publishes a new
-  repo revision. The detector opens a PR with the adds and drops. When
+  everything `public-hummingbird` already ships.
+  [`measure-target-gap.py`](https://github.com/tuna-os/tunaos-packages/blob/main/scripts/measure-target-gap.py)
+  `--target hummingbird` measures this gap, from the `membership: runtime`
+  entries in the catalog. Build-only tools come from the buildroot's inherited
+  Rawhide fallback. An hourly **upstream drift detector**
+  ([`upstream-drift.yml`](https://github.com/tuna-os/tunaos-packages/blob/main/.github/workflows/upstream-drift.yml))
+  re-measures the gap for each new upstream repo revision and opens a PR
+  with the adds, drops and moves. When
   upstream adopts a package we build, that package drops out of our order.
   Upstream's build then wins by repo priority. Our `.fc43` dist tag sorts
   below their `.hum1` on purpose, so we can never shadow them.
@@ -268,7 +309,7 @@ flowchart LR
     CRIT[".github/green-criteria.yml<br/>enforcement per criterion"]
     GEN["scripts/gen-matrix-status.py<br/>composite scorer"]
     MS["docs/MATRIX-STATUS.md<br/>Composite green — the bar"]
-    RM["README<br/>Built X/147 · composite green Y/147"]
+    RM["README<br/>Built X/162 · composite green Y/162"]
 
     evidence --> GEN
     CRIT --> GEN
@@ -303,7 +344,7 @@ all of it to `blocking`.
 ## 7. Troubleshooting CI — the classes we've already met
 
 Before you debug a red run from scratch, check it against the catalogue:
-[`ci-troubleshooting.md`](ci-troubleshooting.md) and the *Failures that look
+[`ci-troubleshooting/`](ci-troubleshooting/README.md) and the *Failures that look
 like successes* section of [MATRIX-STATUS.md](MATRIX-STATUS.md). Highlights:
 
 - A **cancelled run is not a verdict** — every reader skips superseded runs;
@@ -320,12 +361,12 @@ like successes* section of [MATRIX-STATUS.md](MATRIX-STATUS.md). Highlights:
 
 | Path | What lives there |
 | :--- | :--- |
-| `.github/build-config.yml` | The matrix — single source of truth |
+| `tunaos.toml` | The matrix — single source of truth |
 | `.github/green-criteria.yml` | The bar |
 | `.github/workflows/` | Per-variant entries, `build-variant.yml`, `reusable-build-image.yml`, sweeps and refreshers |
 | `Containerfile.*` | Per-family image definitions |
 | `build_scripts/` | The numbered build pipeline, `lib.sh`, `checks/`, `desktop/` |
-| `manifests/desktops/*.yaml` | Desktop package contracts per base family |
+| `manifests/desktops/*.yaml` | Desktop package contracts per base family, generated from `tunaos.toml` `[desktops.*]` (not in git) |
 | `system_files/` | Plain-file overlay shipped into every image |
 | `just/` + `Justfile` | Local dev entry points (build, qcow2, VMs, tests) |
 | `scripts/` | Pipeline tooling: matrix generator, parity, iso-e2e, SPDX synthesis |

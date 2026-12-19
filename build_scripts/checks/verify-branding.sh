@@ -26,51 +26,107 @@
 # its own logo set. We ship 5.
 #
 # USAGE
-#   verify-branding.sh <variant> [--runtime]
+#   verify-branding.sh <variant>                 build mode
+#   verify-branding.sh [<variant>] --runtime     on the booted system
 #
-# Build mode runs against the filesystem being assembled. --runtime emits a
-# ttyS0 marker for the e2e gate, in the same shape as
-# verify-desktop-experience.sh, so a silent death still produces a verdict.
+# Build mode runs against the filesystem being assembled and checks layers 1
+# and 2 (docs/BRANDING.md). --runtime is the ONE checker the booted system
+# runs (tunaos-branding-contract.service): the same layer 1/2 checks against
+# the running root, the runtime assertions in verify-branding-runtime.sh
+# (os-release, hostname, boot entries, firmware labels, initramfs splash,
+# flatpak remotes, fastfetch, /etc/issue, each account's applied look) and the
+# per-desktop checker. It prints, on the serial console,
+#
+#   TUNAOS_BRANDING_REPORT {"schema":1,...,"checks":[{"id":..,"status":..,"detail":..}]}
+#   TUNAOS_BRANDING_OK variant=<v> desktop=<d> checks=<n> skipped=<k> advisory=<ids>
+#   TUNAOS_BRANDING_FAIL variant=<v> desktop=<d> failed=<id,id,...>
+#
+# and exits non-zero on FAIL, so the unit fails. A check status is pass,
+# fail, skip, or warn: an advisory check's failure (BRANDING_ADVISORY_IDS in
+# verify-branding-runtime.sh), reported and not counted. The verdict line alone is
+# sufficient: consumers (scripts/corral-boot-gate.sh, the strict harness) take
+# the JSON as evidence, the verdict as the result. With no <variant>, runtime
+# reads the publish name from /usr/share/ublue-os/image-info.json.
 
 set -euo pipefail
 
-variant="${1:?usage: verify-branding.sh <variant> [--runtime]}"
-mode="${2:-build}"
+# Non-FHS bases (NixOS, tunaOS#5242): /usr holds only what bootc needs, and the
+# rest is reached through XDG_DATA_DIRS and the system profile. share_resolve
+# prints the first existing spelling of a /usr/share glob, so the asset checks
+# below resolve through the runtime. On FHS images /usr/share is tried first and
+# the result is unchanged. TUNAOS_NONFHS_SW overrides the profile root for tests.
+share_resolve() {
+	local g="$1" rest dir hit
+	local -a dirs
+	hit="$(compgen -G "$g" | head -n 1)"
+	if [[ -n "$hit" ]]; then
+		printf '%s\n' "$hit"
+		return 0
+	fi
+	[[ "$g" == /usr/share/* ]] || return 1
+	rest="${g#/usr/share/}"
+	IFS=: read -r -a dirs <<<"${XDG_DATA_DIRS:-}"
+	[[ -d "${TUNAOS_NONFHS_SW:-/run/current-system/sw}" ]] &&
+		dirs+=("${TUNAOS_NONFHS_SW:-/run/current-system/sw}/share")
+	for dir in "${dirs[@]}"; do
+		[[ -n "$dir" ]] || continue
+		hit="$(compgen -G "${dir%/}/${rest}" | head -n 1)"
+		if [[ -n "$hit" ]]; then
+			printf '%s\n' "$hit"
+			return 0
+		fi
+	done
+	return 1
+}
+share_exists() { share_resolve "$1" >/dev/null; }
+
+# image-info.json under the branding root, else wherever the runtime puts
+# /usr/share on a non-FHS base. Prints the FHS path when neither exists.
+image_info_path() {
+	local f="${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json"
+	[[ -r "$f" ]] || f="$(share_resolve /usr/share/ublue-os/image-info.json)" ||
+		f="${TUNAOS_BRANDING_ROOT:-}/usr/share/ublue-os/image-info.json"
+	printf '%s\n' "$f"
+}
+
+if [[ "${1:-}" == --runtime ]]; then
+	mode=--runtime
+	variant="$(sed -n 's/^[[:space:]]*"image-name":[[:space:]]*"\([^"]*\)".*/\1/p' \
+		"$(image_info_path)" 2>/dev/null | head -1)"
+	variant="${variant:-unknown}"
+else
+	variant="${1:?usage: verify-branding.sh <variant> | verify-branding.sh [<variant>] --runtime}"
+	mode="${2:-build}"
+fi
+
+# The desktop whose checker runs: the unit's environment (written by the
+# desktop stage), else the flavor 90-image-info.sh recorded (gnome-hwe ->
+# gnome). Runtime only.
+desktop="${TUNAOS_BRANDING_DESKTOP:-}"
+if [[ -z "$desktop" && "$mode" == --runtime ]]; then
+	desktop="$(sed -n 's/^[[:space:]]*"image-flavor":[[:space:]]*"\([^"]*\)".*/\1/p' \
+		"$(image_info_path)" 2>/dev/null | head -1)"
+	desktop="${desktop%%-*}"
+fi
+desktop="${desktop:-base}"
 
 marker_emitted=0
 emit_fail_on_early_exit() {
 	local rc=$?
 	if [[ "$mode" == --runtime && "$rc" -ne 0 && "$marker_emitted" -eq 0 ]]; then
-		echo "TUNAOS_BRANDING_FAIL variant=${variant} reason=early_exit rc=${rc}" | tee /dev/ttyS0 2>/dev/null || true
+		echo "TUNAOS_BRANDING_FAIL variant=${variant} desktop=${desktop} failed=early_exit rc=${rc}" | tee /dev/ttyS0 2>/dev/null || true
 	fi
 }
 trap emit_fail_on_early_exit EXIT
 
 fails=0
+fail_messages=()
 fail() {
 	echo "  FAIL: $*" >&2
 	fails=$((fails + 1))
+	fail_messages+=("$*")
 }
 pass() { echo "  ok: $*"; }
-
-# A generated fork input changes only its explicitly supplied URL expectations.
-# Validate the persisted contract and applied asset hashes first. Every other
-# stock check below still runs, including fish identity, vendor and Plymouth.
-fork_manifest=/usr/share/tunaos/fork/fork-config.json
-fork_branding_valid=false
-if [[ -e "$fork_manifest" || -L "$fork_manifest" ]]; then
-	if [[ -f /usr/libexec/tunaos/fork-branding.sh ]]; then
-		# shellcheck source=/dev/null
-		source /usr/libexec/tunaos/fork-branding.sh
-		if tunaos_verify_fork_branding; then
-			fork_branding_valid=true
-		else
-			fail "fork branding manifest or applied values do not match"
-		fi
-	else
-		fail "fork branding manifest exists but its runtime verifier is missing"
-	fi
-fi
 
 # /etc/os-release is conventionally a symlink to /usr/lib/os-release, but the
 # latter is the canonical file: an image can ship it without the /etc link.
@@ -113,39 +169,40 @@ names_upstream() {
 
 # ---------------------------------------------------------------- identity --
 
-# The fish codename is the whole point of the case statement in
-# 90-image-info.sh. If VERSION_CODENAME is a dinosaur, the script's output was
-# overwritten by a later step or never applied.
-# Keys are QUOTED, and the hyphenated ones must stay that way. Unquoted,
-# shfmt reads `[bonito-rawhide]` as an arithmetic subscript and reformats it to
-# `[bonito - rawhide]` — which bash then stores as a key containing spaces, so
-# the lookup for the real variant id silently misses:
-#
-#   FAIL: no fish codename defined for variant 'flounder-sid'
-#        — add it here and in 90-image-info.sh
-#
-# flounder-sid:gnome, LUKS run 31093350820, with all thirteen other branding
-# assertions passing. bonito-rawhide carried the identical corruption and had
-# simply never been run. 90-image-info.sh was unaffected because it spells the
-# same thing as a `case` pattern, which shfmt leaves alone — so the two sources
-# of the codename disagreed with no diff between them to see.
-declare -A FISH=(
-	["yellowfin"]="Thunnus albacares" ["albacore"]="Thunnus alalunga"
-	["skipjack"]="Katsuwonus pelamis" ["bonito"]="Sarda sarda"
-	["bonito-rawhide"]="Sarda sarda" ["sailfin"]="Istiophorus platypterus"
-	["guppy"]="Poecilia reticulata" ["grouper"]="Epinephelus marginatus"
-	["marlin"]="Makaira nigricans" ["flounder"]="Platichthys flesus"
-	["flounder-sid"]="Platichthys flesus" ["gurnard"]="Chelidonichthys lucerna"
-	# Not a fish, and the only one: hummingbird is named for the bird, so the
-	# codename is the family. 90-image-info.sh has always WRITTEN Trochilidae;
-	# this table never had it to CHECK, so every hummingbird build would fail
-	# the branding contract the moment one ran. All four of its declared
-	# flavours are untested, which is the only reason it has not.
-	["hummingbird"]="Trochilidae"
-	# Wahoo (Fedora ELN): a mackerel, and the fastest bony fish in the
-	# Atlantic — the lane exists to run ahead of EL11.
-	["wahoo"]="Acanthocybium solandri"
-)
+# The codename 90-image-info.sh wrote must survive to the finished image. If
+# VERSION_CODENAME is a dinosaur, a later step overwrote it or it never ran.
+# Expected values come from the same generated adapter the writer used, so a
+# fork's own codenames pass and there is no second table to drift out of step
+# (two copies once disagreed for flounder-sid, LUKS run 31093350820). Build mode
+# reads the generated build-context adapter; 90-image-info.sh installs that same
+# adapter at /usr/share/tunaos/identity-config.env for the runtime checker.
+identity_env=""
+local_identity="$(dirname "${BASH_SOURCE[0]}")/../lib/identity.env"
+identity_override=""
+if [[ -f "$local_identity" && -n "${TUNAOS_IDENTITY_ENV:-}" && "${TUNAOS_IDENTITY_TEST_OVERRIDE:-}" != 1 ]]; then
+	echo "ERROR: TUNAOS_IDENTITY_ENV is test-only; branding verification must use ${local_identity}" >&2
+	exit 1
+fi
+# Only the source-tree checker accepts an override. The installed verifier must
+# read the root-owned adapter shipped in the image, never a caller-controlled path.
+if [[ -f "$local_identity" ]]; then
+	identity_override="${TUNAOS_IDENTITY_ENV:-}"
+fi
+for candidate in "$identity_override" "$local_identity" /usr/share/tunaos/identity-config.env; do
+	if [[ -n "$candidate" && -f "$candidate" && -r "$candidate" ]]; then
+		identity_env="$candidate"
+		break
+	fi
+done
+declare -A TUNAOS_CODENAMES=()
+identity_source_failed=false
+if [[ -n "$identity_env" ]]; then
+	# shellcheck source=../lib/identity.env
+	if ! source "$identity_env"; then
+		fail "identity adapter could not be sourced: ${identity_env}"
+		identity_source_failed=true
+	fi
+fi
 
 echo "== identity =="
 if [[ -z "$os_release_file" ]]; then
@@ -153,10 +210,14 @@ if [[ -z "$os_release_file" ]]; then
 else
 	pass "os-release=${os_release_file}"
 fi
-want_codename="${FISH[$variant]:-}"
+want_codename="${TUNAOS_CODENAMES[$variant]:-}"
 got_codename="$(osr VERSION_CODENAME)"
-if [[ -z "$want_codename" ]]; then
-	fail "no fish codename defined for variant '${variant}' — add it here and in 90-image-info.sh"
+if [[ -z "$identity_env" ]]; then
+	fail "no identity adapter readable (build_scripts/lib/identity.env or /usr/share/tunaos/identity-config.env)"
+elif [[ "$identity_source_failed" == true ]]; then
+	: # The source failure above is the authoritative adapter diagnostic.
+elif [[ -z "$want_codename" ]]; then
+	fail "no codename defined in tunaos.toml for variant '${variant}'"
 elif [[ "$got_codename" != "$want_codename" ]]; then
 	fail "VERSION_CODENAME is '${got_codename}', want '${want_codename}' (upstream codename survived)"
 else
@@ -172,26 +233,37 @@ else
 	pass "PRETTY_NAME=${got_pretty}"
 fi
 
-# Every URL must point at us. help.ubuntu.com sends our users to a project
-# that cannot help them with our image.
+# Every URL must point at the project. help.ubuntu.com sends our users to a
+# project that cannot help them with our image.
 #
 # All four, not two. This loop read SUPPORT_URL and BUG_REPORT_URL alone, and
 # the two it skipped were wrong on every single variant — HOME_URL and
 # DOCUMENTATION_URL named projectbluefin.io, inherited from the upstream script
 # (docs/BRANDING.md). A field no check reads is a field nobody notices.
+#
+# Each field is compared with the value generated from tunaos.toml that
+# 90-image-info.sh wrote. A substring test for tuna-os/tunaos failed every fork
+# that names its own project, and passed any URL that merely contained it.
 for field in HOME_URL DOCUMENTATION_URL SUPPORT_URL BUG_REPORT_URL; do
+	want_var=""
 	v="$(osr "$field")"
-	fork_url=""
-	if [[ "$fork_branding_valid" == true ]]; then
-		fork_url="$(tunaos_fork_branding_url "$fork_manifest" "$field")"
-	fi
-	if [[ -n "$fork_url" ]]; then
-		# The helper compared the exact escaped value in both os-release files.
-		pass "${field}=${fork_url} (validated fork override)"
-	elif [[ "$v" == *tuna-os* || "$v" == *tunaos* ]]; then
+	case "$field" in
+	HOME_URL) want_var=TUNAOS_HOME_URL ;;
+	DOCUMENTATION_URL) want_var=TUNAOS_DOCUMENTATION_URL ;;
+	SUPPORT_URL) want_var=TUNAOS_SUPPORT_URL ;;
+	BUG_REPORT_URL) want_var=TUNAOS_BUG_REPORT_URL ;;
+	*)
+		fail "unsupported identity URL field: ${field}"
+		continue
+		;;
+	esac
+	want_url="${!want_var:-}"
+	if [[ -z "$want_url" ]]; then
+		fail "${field}: no expected URL (${want_var} is unset; identity adapter unreadable)"
+	elif [[ "$v" == "$want_url" ]]; then
 		pass "${field}=${v}"
 	else
-		fail "${field} is '${v}' — points away from TunaOS"
+		fail "${field} is '${v}', want '${want_url}'"
 	fi
 done
 
@@ -217,18 +289,47 @@ fi
 # A LOGO= naming a file that does not exist renders as a blank icon in GNOME
 # About, GDM and fastfetch. Assert the referenced asset is actually present.
 if [[ -n "$logo" ]]; then
-	if compgen -G "/usr/share/pixmaps/${logo}.*" >/dev/null ||
-		compgen -G "/usr/share/icons/hicolor/*/apps/${logo}.*" >/dev/null; then
+	if share_exists "/usr/share/pixmaps/${logo}.*" ||
+		share_exists "/usr/share/icons/hicolor/*/apps/${logo}.*"; then
 		pass "logo asset for '${logo}' exists on disk"
 	else
 		fail "LOGO=${logo} but no matching file under /usr/share/pixmaps or hicolor"
 	fi
 fi
 
+# ---------------------------------------------------------- identity tokens --
+
+# system_files writes @TUNAOS_<NAME>@ where a file names the project, and
+# 90-image-info.sh fills them from the identity adapter. A token that survives
+# means that script ran before the file was copied (or not at all), and the
+# image would show "@TUNAOS_PROJECT_NAME@" in KDE settings or systemctl.
+echo "== identity tokens =="
+leftover=""
+for tokenized in /usr/share/plasma/look-and-feel/org.tunaos.desktop/metadata.json \
+	/usr/share/plasma/look-and-feel/org.tunaos.light.desktop/metadata.json \
+	/usr/share/wallpapers/TunaOS/metadata.json \
+	/usr/lib/systemd/system/tunaos-live-ready.service \
+	/usr/lib/systemd/system/tunaos-countme.service \
+	/usr/lib/systemd/system/tunaos-countme.timer \
+	/etc/systemd/system/bootc-image-factory-build.service \
+	/etc/bootc-installer/recipe.json \
+	/usr/share/bootc-installer/credits.json \
+	/usr/share/plymouth/themes/*/*.plymouth; do
+	[[ -f "$tokenized" ]] || continue
+	if grep -q '@TUNAOS_[A-Z_]*@' "$tokenized"; then
+		leftover+=" ${tokenized}"
+	fi
+done
+if [[ -n "$leftover" ]]; then
+	fail "unrendered @TUNAOS_*@ identity token in:${leftover}"
+else
+	pass "no unrendered identity tokens"
+fi
+
 # ---------------------------------------------------------------- manifest --
 
 echo "== image-info.json =="
-info=/usr/share/ublue-os/image-info.json
+info="$(share_resolve /usr/share/ublue-os/image-info.json || echo /usr/share/ublue-os/image-info.json)"
 if [[ ! -f "$info" ]]; then
 	fail "missing ${info}"
 else
@@ -239,13 +340,22 @@ else
 	[[ "$jname" == "$variant" ]] && pass "image-name=${jname}" ||
 		fail "image-name is '${jname}', want '${variant}'"
 	jvendor="$(python3 -c "import json;print(json.load(open('${info}')).get('image-vendor',''))" 2>/dev/null || echo)"
-	if [[ "$fork_branding_valid" == true ]]; then
-		# The validated fork receipt also checked registry, canonical image
-		# name and exact image-ref; a namespace alone cannot prove identity.
-		pass "image-vendor=${jvendor} (validated fork namespace)"
+	# The expected namespace is the one 90-image-info.sh resolved from the
+	# same publish configuration and persisted. A fork that publishes to
+	# its own namespace is stamped with it, so a fixed 'tuna-os' here
+	# failed every zero-config fork desktop build. Build time also holds
+	# the resolved IMAGE_VENDOR; it must agree with the persisted value.
+	vendor_file="$(share_resolve /usr/share/tunaos/image-vendor || echo /usr/share/tunaos/image-vendor)"
+	want_vendor=""
+	[[ -r "$vendor_file" ]] && want_vendor="$(head -n 1 "$vendor_file")"
+	if [[ -z "$want_vendor" ]]; then
+		fail "no persisted publish namespace at ${vendor_file} (90-image-info.sh did not run)"
+	elif [[ -n "${IMAGE_VENDOR:-}" && "${IMAGE_VENDOR}" != "$want_vendor" ]]; then
+		fail "persisted namespace '${want_vendor}' disagrees with build IMAGE_VENDOR '${IMAGE_VENDOR}'"
+	elif [[ "$jvendor" == "$want_vendor" ]]; then
+		pass "image-vendor=${jvendor}"
 	else
-		[[ "$jvendor" == tuna-os ]] && pass "image-vendor=${jvendor}" ||
-			fail "image-vendor is '${jvendor}', want 'tuna-os'"
+		fail "image-vendor is '${jvendor}', want '${want_vendor}'"
 	fi
 fi
 
@@ -255,9 +365,9 @@ echo "== desktop assets =="
 
 # Wallpapers: shipping only the upstream set means a user sees Ubuntu's or
 # Fedora's artwork on first login.
-if compgen -G "/usr/share/backgrounds/tunaos*" >/dev/null ||
-	compgen -G "/usr/share/backgrounds/*/tunaos*" >/dev/null ||
-	compgen -G "/usr/share/backgrounds/bluefin*" >/dev/null; then
+if share_exists "/usr/share/backgrounds/tunaos*" ||
+	share_exists "/usr/share/backgrounds/*/tunaos*" ||
+	share_exists "/usr/share/backgrounds/bluefin*"; then
 	pass "TunaOS wallpaper present"
 else
 	fail "no TunaOS wallpaper under /usr/share/backgrounds (only upstream artwork)"
@@ -280,10 +390,13 @@ for _dcf_dir in /etc/dconf/db/*.d; do
 	fi
 done
 
-# Plymouth: the boot splash is the first branded thing a user sees.
-if [[ -d /usr/share/plymouth/themes/tunaos ]] ||
+# Plymouth: the boot splash is the first branded thing a user sees. This is a
+# presence floor only: every variant ships the tunaos theme, so it cannot tell
+# one variant's splash from another's. Which theme the initramfs actually draws
+# is proven by checks/verify-plymouth-initramfs.sh (tunaOS#4104).
+if share_exists /usr/share/plymouth/themes/tunaos ||
 	[[ "$(readlink -f /usr/share/plymouth/themes/default.plymouth 2>/dev/null)" == *tunaos* ]]; then
-	pass "TunaOS plymouth theme active"
+	pass "TunaOS plymouth themes installed (presence only; not the selected theme)"
 else
 	fail "plymouth default is not a TunaOS theme"
 fi
@@ -292,16 +405,139 @@ fi
 # more; a near-empty directory means the branding layer never ran.
 echo "== ublue-os assets =="
 for asset in image-info.json; do
-	[[ -e "/usr/share/ublue-os/${asset}" ]] && pass "${asset}" || fail "missing /usr/share/ublue-os/${asset}"
+	share_exists "/usr/share/ublue-os/${asset}" && pass "${asset}" || fail "missing /usr/share/ublue-os/${asset}"
 done
 
 # ------------------------------------------------------------------ verdict --
 
 echo
-if [[ "$fails" -gt 0 ]]; then
-	echo "TUNAOS_BRANDING_FAIL variant=${variant} failures=${fails}" | tee /dev/ttyS0 2>/dev/null || true
+if [[ "$mode" != --runtime ]]; then
+	if [[ "$fails" -gt 0 ]]; then
+		echo "TUNAOS_BRANDING_FAIL variant=${variant} failures=${fails}" | tee /dev/ttyS0 2>/dev/null || true
+		marker_emitted=1
+		exit 1
+	fi
+	echo "TUNAOS_BRANDING_OK variant=${variant}" | tee /dev/ttyS0 2>/dev/null || true
+	marker_emitted=1
+	exit 0
+fi
+
+# ------------------------------------------------------------------ runtime --
+
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+runtime_lib="${here}/verify-branding-runtime.sh"
+if [[ ! -r "$runtime_lib" ]]; then
+	echo "TUNAOS_BRANDING_FAIL variant=${variant} desktop=${desktop} failed=checker_incomplete reason=missing_${runtime_lib##*/}" | tee /dev/ttyS0 2>/dev/null || true
 	marker_emitted=1
 	exit 1
 fi
-echo "TUNAOS_BRANDING_OK variant=${variant}" | tee /dev/ttyS0 2>/dev/null || true
+# shellcheck source=verify-branding-runtime.sh
+source "$runtime_lib"
+set +e
+
+if [[ "$fails" -gt 0 ]]; then
+	_image_detail="$(printf '%s; ' "${fail_messages[@]}")"
+	record image fail "${fails} layer 1/2 finding(s): ${_image_detail%; }"
+else
+	record image pass "identity, logos, tokens, image-info.json and assets"
+fi
+
+echo "== runtime =="
+check_os_release
+check_hostname
+check_boot_bls
+check_boot_efi
+check_initramfs_plymouth
+check_initramfs_identity
+check_flatpak_remotes
+check_installer_catalog
+check_fastfetch
+check_issue
+
+# The per-desktop checker takes the CANONICAL variant (identity.env), which
+# differs from the publish name for bonito-rawhide.
+canonical="$(sed -n "s/^TUNAOS_VARIANT=//p" "$(tunaos_share tunaos/identity.env)" 2>/dev/null | tr -d "'\"" | head -1)"
+desktop_checker=""
+case "$desktop" in
+base) ;;
+gnome | tuna) desktop_checker=gnome ;;
+kde | niri | cosmic | xfce | pantheon) desktop_checker="$desktop" ;;
+*) record "desktop.${desktop}" fail "no branding checker for desktop '${desktop}'" ;;
+esac
+if [[ -n "$desktop_checker" ]]; then
+	checker=""
+	for candidate in "${here}/verify-branding-${desktop_checker}" "${here}/verify-branding-${desktop_checker}.sh"; do
+		[[ -x "$candidate" ]] && checker="$candidate" && break
+	done
+	if [[ -z "$checker" ]]; then
+		record "desktop.${desktop}" fail "verify-branding-${desktop_checker} is not installed next to ${BASH_SOURCE[0]}"
+	else
+		echo "== desktop: ${desktop} (${checker##*/}) =="
+		sub_out="$(TUNAOS_BRANDING_DESKTOP="$desktop" "$checker" "${canonical:-$variant}" --runtime 2>&1)"
+		sub_rc=$?
+		printf '%s\n' "$sub_out"
+		sub_fails="$(grep -E '^[[:space:]]*FAIL:' <<<"$sub_out" | sed -E 's/^[[:space:]]*FAIL:[[:space:]]*//' | paste -sd ';' -)"
+		if [[ "$sub_rc" -eq 0 ]]; then
+			record "desktop.${desktop}" pass "$(grep -E '^TUNAOS_BRANDING_[A-Z]+_OK' <<<"$sub_out" | tail -1)"
+		else
+			record "desktop.${desktop}" fail "${sub_fails:-${checker##*/} exited ${sub_rc}}"
+		fi
+	fi
+	check_user_look "$desktop"
+fi
+
+# Companion checkers that ship with their writer and are installed by the
+# desktop stage: GNOME Initial Setup's accent and Ubuntu pages (tunaOS#4408,
+# verify-gnome-initial-setup) and the DMS greeter's wallpaper and mark
+# (verify-dms-greeter). An image built before its checker has none, which is
+# reported as skip, not assumed.
+companion() { # <check id> <checker> <OK marker prefix>
+	local id="$1" checker="${here}/$2" ok="$3" out rc line
+	if [[ ! -x "$checker" ]]; then
+		record "$id" skip "$2 is not installed in this image"
+		return
+	fi
+	out="$("$checker" "${canonical:-$variant}" --runtime 2>&1)"
+	rc=$?
+	printf '%s\n' "$out"
+	line="$(grep -E "^${ok%_OK}_(OK|FAIL)" <<<"$out" | tail -1)"
+	if [[ "$rc" -eq 0 && "$line" == "$ok"* ]]; then
+		record "$id" pass "$line"
+	else
+		record "$id" fail "${line:-$2 exited ${rc}}"
+	fi
+}
+case "$desktop" in
+gnome | tuna) companion "desktop.${desktop}.initial-setup" verify-gnome-initial-setup TUNAOS_INITIAL_SETUP_OK ;;
+niri) companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK ;;
+esac
+
+failed_ids=()
+warned=()
+skipped=0
+checks_json=""
+for id in "${BRANDING_CHECK_IDS[@]}"; do
+	status="${BRANDING_CHECK_STATUS[$id]}"
+	[[ "$status" == fail ]] && failed_ids+=("$id")
+	[[ "$status" == skip ]] && skipped=$((skipped + 1))
+	[[ "$status" == warn ]] && warned+=("$id")
+	checks_json+="${checks_json:+,}{\"id\":$(json_str "$id"),\"status\":$(json_str "$status"),\"detail\":$(json_str "${BRANDING_CHECK_DETAIL[$id]}")}"
+done
+result=ok
+[[ "${#failed_ids[@]}" -eq 0 ]] || result=fail
+failed_json=""
+for id in "${failed_ids[@]}"; do failed_json+="${failed_json:+,}$(json_str "$id")"; done
+report="{\"schema\":1,\"variant\":$(json_str "$variant"),\"canonical\":$(json_str "$canonical"),\"name\":$(json_str "$(osr PRETTY_NAME)"),\"desktop\":$(json_str "$desktop"),\"kernel\":$(json_str "${TUNAOS_BRANDING_KVER:-$(uname -r)}"),\"result\":\"${result}\",\"failed\":[${failed_json}],\"checks\":[${checks_json}]}"
+
+echo
+# One write per line, so the JSON reaches ttyS0 in a single piece.
+printf 'TUNAOS_BRANDING_REPORT %s\n' "$report" | tee /dev/ttyS0 2>/dev/null || true
+if [[ "$result" == fail ]]; then
+	_ids="${failed_ids[*]}"
+	echo "TUNAOS_BRANDING_FAIL variant=${variant} desktop=${desktop} failed=${_ids// /,}" | tee /dev/ttyS0 2>/dev/null || true
+	marker_emitted=1
+	exit 1
+fi
+_warned="${warned[*]}"
+echo "TUNAOS_BRANDING_OK variant=${variant} desktop=${desktop} checks=${#BRANDING_CHECK_IDS[@]} skipped=${skipped} advisory=${_warned// /,}" | tee /dev/ttyS0 2>/dev/null || true
 marker_emitted=1

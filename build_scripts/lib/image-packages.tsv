@@ -1,0 +1,13 @@
+# Image-wide package additions per variant. Generated from [defaults.packages]
+# and each variant's `packages` in tunaos.toml by `scripts/config.py
+# generate-image-packages`; do not edit. `just check` fails when this file and
+# tunaos.toml disagree.
+#
+# build_scripts/30-image-packages.sh installs a variant's rows in the base
+# stage of every Containerfile, so every flavor has them. A variant with no
+# rows builds exactly as before. `remove` rows exist only for a cell admitted
+# in tunaos_config.REMOVAL_ADMISSION (none today); build_scripts/lib/
+# package-removal.sh runs them last, after the additions.
+#
+# variant	manager	add|optional|remove	name
+# variant	manager	repository	id	url	key_url

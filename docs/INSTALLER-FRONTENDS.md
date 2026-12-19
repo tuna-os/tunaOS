@@ -19,6 +19,42 @@ failure mode**:
 a screen or recipe field wired up in one fork silently never lands in the others.
 Nothing about "it built" or "it launched" catches that — this page does.
 
+## Image installer suite (ADR 0018)
+
+The table above is the ISO path. The image installer medium
+(`installer-medium/`, epic #4905) shows one native installer for each desktop
+of every variant:
+
+| Desktop of the flavor | Frontend directory | Installer |
+|---|---|---|
+| `gnome` | `frontends/gnome` | gnome-setup |
+| `tuna` | `frontends/tuna` | gnome-setup (Tuna Desktop runs gnome-shell) |
+| `pantheon` | `frontends/pantheon` | gnome-setup, with LightDM autologin |
+| `kde` | `frontends/kde` | `org.tunaos.InstallerKde` |
+| `cosmic` | `frontends/cosmic` | `org.tunaos.InstallerCosmic` |
+| `niri` | `frontends/niri` | `org.tunaos.InstallerNiri` |
+| `xfce` | `frontends/xfce` | `org.tunaos.InstallerXfce` |
+| `base` | none | No medium: the flavor has no graphical session |
+
+`[installer_medium.frontends]` in `tunaos.toml` holds this map. A hardware
+flavor (`-hwe`, `-nvidia`, `-asahi`, `-x13s`, `-t2`, `-cachyos`, `-zfs`) uses
+the frontend of its desktop. All frontends talk to one backend, `fishermand`,
+through its Varlink sockets. The readiness stamp, the screen contract and the
+behavior contract below apply to them without change.
+
+One standard covers every frontend. It has four parts: the frontend, the
+medium and live session, the end-to-end install from USB and CD, and the
+release. The end-to-end part has seven stages. Each stage needs a run id and a
+person who read the screenshots. Every desktop must also carry a screen
+reader and the setting that turns it on. The standard names the screen reader
+as a requirement, and not every desktop has shown it yet.
+
+- What each cell has proven, with run ids: [WHAT-WE-CAN-PROVE.md](WHAT-WE-CAN-PROVE.md).
+- Every cell and its status: [`installer-medium/docs/cells.md`](../installer-medium/docs/cells.md) (generated).
+- Old adapter to replacement, and what is still missing:
+  [`installer-medium/docs/retire-path.md`](../installer-medium/docs/retire-path.md).
+- The dispatcher contract: [`installer-medium/frontends/README.md`](../installer-medium/frontends/README.md).
+
 ## What CI verifies, and how
 
 `installer-smoke.yml` runs per desktop and checks, in order:
@@ -284,10 +320,10 @@ screen columns only, and tags them.
 
 | Frontend | Source | welcome | disk | encryption | summary | install | done |
 |----------|--------|---------|------|------------|---------|---------|------|
-| KDE | [capture](https://github.com/tuna-os/tuna-installer-kde/actions/runs/33746041451) | ✅ᶜ | ✅ᶜ | ✅ᶜ | ✅ᶜ | ✅ᶜ | ✅ᶜ |
+| KDE | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 | COSMIC | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
-| Niri | [capture](https://github.com/tuna-os/tuna-installer-niri/actions/runs/32732384359) | ✅ᶜ | ✅ᶜ | ✅ᶜ | ✅ᶜ | ✅ᶜ | ✅ᶜ |
-| XFCE | [capture](https://github.com/tuna-os/tuna-installer-xfce/actions/runs/33726957852) | ✅ᶜ | ✅ᶜ | ⬜ᶜ | ✅ᶜ | ✅ᶜ | ✅ᶜ |
+| Niri | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
+| XFCE | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ |
 
 ᶜ = GPU-less offscreen capture in the frontend's own repo.
 **It attests to screen parity only.** It drives pages in-process.
@@ -297,10 +333,10 @@ whether a keypress advances the wizard. The first three columns of
 the matrix above stay the job of the VM walkthrough, and a green
 row here does not replace one.
 
-- **KDE** — 6 pages, 6 passed the pixel audit, 5 transitions. Text from `qml-item-tree`.
-- **COSMIC** — no parity report imported (no run carried a parity report).
-- **Niri** — 6 pages, 6 passed the pixel audit, 5 transitions. Text from `widget-tree`.
-- **XFCE** — 8 pages, 8 passed the pixel audit, 7 transitions. Text from `widget-tree`.
+- **KDE** — no parity report imported (gh run list failed: HTTP 404: workflow screenshots.yml not found on the default branch (https://api.github.com/repos/tuna-os/tuna-installer-).
+- **COSMIC** — no parity report imported (gh run list failed: HTTP 404: workflow screenshots.yml not found on the default branch (https://api.github.com/repos/tuna-os/tuna-installer-).
+- **Niri** — no parity report imported (gh run list failed: HTTP 404: workflow screenshots.yml not found on the default branch (https://api.github.com/repos/tuna-os/tuna-installer-).
+- **XFCE** — no parity report imported (gh run list failed: HTTP 404: workflow screenshots.yml not found on the default branch (https://api.github.com/repos/tuna-os/tuna-installer-).
 
 <!-- END GENERATED — scripts/import-frontend-parity.py -->
 

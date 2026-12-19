@@ -242,3 +242,89 @@ run_layout() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"more than one kernel tree"* ]]
 }
+
+@test "ostree-layout.sh: /boot/dtbs survives the /boot wipe under the kernel's module tree" {
+  # Arch Linux ARM's linux-aarch64 ships device trees only in /boot/dtbs.
+  local kdir="$FIXTURE/usr/lib/modules/7.2.6-1-aarch64-ARCH"
+  mkdir -p "$kdir" "$FIXTURE/boot/dtbs/qcom"
+  echo x13s >"$FIXTURE/boot/dtbs/qcom/x.dtb"
+  echo kernel >"$kdir/vmlinuz"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$kdir/dtb/qcom/x.dtb")" = x13s ]
+  [ -d "$FIXTURE/boot" ]
+  [ -z "$(ls -A "$FIXTURE/boot")" ]
+}
+
+@test "ostree-layout.sh: no /boot/dtbs leaves the module tree without a dtb dir" {
+  local kdir="$FIXTURE/usr/lib/modules/7.2.6-arch1-1"
+  mkdir -p "$kdir"
+  echo kernel >"$kdir/vmlinuz"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ ! -e "$kdir/dtb" ]
+}
+
+@test "ostree-layout.sh: /boot/dtbs with two kernel trees fails instead of guessing" {
+  mkdir -p "$FIXTURE/usr/lib/modules/"{a,b} "$FIXTURE/boot/dtbs/qcom"
+  echo x >"$FIXTURE/boot/dtbs/qcom/x.dtb"
+  run_layout
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"more than one kernel tree"* ]]
+}
+
+@test "Containerfile.arch turns composefs off on aarch64 only (tunaOS#2903)" {
+  # Arch Linux ARM's linux-aarch64 has `# CONFIG_EROFS_FS is not set`, and
+  # composefs mounts its metadata image as EROFS, so an installed marlin arm64
+  # system could not mount its root. The override must sit in the same RUN as
+  # the ostree-layout.sh call (an env var does not survive into another RUN)
+  # and must be conditional: amd64 marlin keeps composefs.
+  local run
+  run=$(grep -n 'bootc/ostree-layout.sh$' "${REPO_ROOT}/Containerfile.arch" | head -1 | cut -d: -f1)
+  [ -n "$run" ]
+  sed -n "$((run - 3)),${run}p" "${REPO_ROOT}/Containerfile.arch" |
+    grep -q 'if \[ "\$(uname -m)" = "aarch64" \]; then export TUNAOS_COMPOSEFS=no; fi'
+  ! grep -qE '^[^#]*TUNAOS_COMPOSEFS=no' <(grep -v 'aarch64' "${REPO_ROOT}/Containerfile.arch")
+}
+
+@test "ostree-layout.sh: merges /usr/etc into /etc, which bootc lint refuses (tunaOS#5345)" {
+  mkdir -p "$FIXTURE/usr/etc/profile.d" "$FIXTURE/etc"
+  echo gawk >"$FIXTURE/usr/etc/profile.d/gawk.sh"
+  echo kept >"$FIXTURE/etc/keep"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ ! -e "$FIXTURE/usr/etc" ]
+  [ "$(cat "$FIXTURE/etc/profile.d/gawk.sh")" = gawk ]
+  [ "$(cat "$FIXTURE/etc/keep")" = kept ]
+}
+
+@test "ostree-layout.sh: /etc wins over /usr/etc for the same file" {
+  mkdir -p "$FIXTURE/usr/etc" "$FIXTURE/etc"
+  echo image >"$FIXTURE/usr/etc/conf"
+  echo etc >"$FIXTURE/etc/conf"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/etc/conf")" = etc ]
+}
+
+@test "ostree-layout.sh: a root shell the image lacks is replaced by one it has (tunaOS#5345)" {
+  mkdir -p "$FIXTURE/etc" "$FIXTURE/usr/bin"
+  printf 'root:x:0:0:root:/root:/bin/ash\nnobody:x:65534:65534::/:/bin/ash\n' >"$FIXTURE/etc/passwd"
+  printf '#!/bin/sh\n' >"$FIXTURE/usr/bin/bash"
+  chmod +x "$FIXTURE/usr/bin/bash"
+  run_layout
+  [ "$status" -eq 0 ]
+  grep -qx 'root:x:0:0:root:/root:/usr/bin/bash' "$FIXTURE/etc/passwd"
+  # Only root: other accounts keep what they had.
+  grep -qx 'nobody:x:65534:65534::/:/bin/ash' "$FIXTURE/etc/passwd"
+}
+
+@test "ostree-layout.sh: a root shell that exists is left alone" {
+  mkdir -p "$FIXTURE/etc" "$FIXTURE/bin"
+  printf 'root:x:0:0:root:/root:/bin/zsh\n' >"$FIXTURE/etc/passwd"
+  printf '#!/bin/sh\n' >"$FIXTURE/bin/zsh"
+  chmod +x "$FIXTURE/bin/zsh"
+  run_layout
+  [ "$status" -eq 0 ]
+  grep -qx 'root:x:0:0:root:/root:/bin/zsh' "$FIXTURE/etc/passwd"
+}

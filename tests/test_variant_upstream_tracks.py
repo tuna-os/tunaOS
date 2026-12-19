@@ -22,7 +22,9 @@ NON_RELEASE_TRACKS = {
     "hummingbird": "experimental",
     "marlin": "rolling",
     "sailfin": "rolling",
+    "stingray": "rolling",
     "wahoo": "experimental",
+    "wolffish": "rolling",
 }
 
 

@@ -6,10 +6,17 @@
 > See the [adoption call](docs/ADOPTION-CALL.md) to self-identify in the public
 > Show-and-tell Discussion, or submit a PR with the same consent details.
 
-**Evidence baseline (2026-08-14):** 0 named production users and 2 named
-development/evaluation entries. The ecosystem table below records projects
-that TunaOS depends on, integrates with, or is inspired by; it is not evidence
-that those projects use TunaOS.
+**Evidence baseline (2026-10-24):** 0 named external production users, 0 external
+evaluation entries, and 2 internal dogfooding entries. The ecosystem table below
+records projects that TunaOS depends on, integrates with, or is inspired by; it
+is not evidence that those projects use TunaOS.
+
+**Q4 "Mature" baseline requirement ([#1348](https://github.com/tuna-os/tunaos/issues/1348), [#3305](https://github.com/tuna-os/tunaos/issues/3305)):**
+TunaOS cannot claim "Mature" status while the external production user baseline
+remains zero. At least one consent-confirmed external production adopter with a
+verifiable reference (deployment, testimonial, case study) must be documented in
+the Production Users table before the Q4 milestone can close. Internal dogfooding
+and ecosystem dependencies do not satisfy this requirement.
 
 ## Production Users
 
@@ -20,7 +27,7 @@ _(None listed yet — see the [adoption call](docs/ADOPTION-CALL.md) and be the 
 > Both current entries are the project itself — the maintainer, and TunaOS's own
 > CI. They are honest as dogfooding records and are **not** external adoption
 > evidence; the adopters KPI in
-> [ADOPTION-METRICS.md](./ADOPTION-METRICS.md) counts external entries only, so
+> [ADOPTION-METRICS.md](./docs/ADOPTION-METRICS.md) counts external entries only, so
 > these do not move it.
 
 | Organization | Use Case | Variant(s) | Since |
@@ -54,12 +61,12 @@ read as, or counted as, adoption.
 | [CentOS Stream](https://centos.org) | Base OS — Skipjack variant built on CentOS Stream 10 | [centos.org](https://centos.org) |
 | [Homebrew](https://brew.sh) | Package manager — baked into all images | [brew.sh](https://brew.sh) |
 | [Flathub](https://flathub.org) | App distribution — pre-enabled in all images | [flathub.org](https://flathub.org) |
-| [BuildStream](https://buildstream.build) | Build tool — used by Tromsø (KDE) and XFCE Linux variants | [buildstream.build](https://buildstream.build) |
+| [BuildStream](https://buildstream.build) | Build tool — used by Tromsø (KDE) and Brussels (XFCE) variants | [buildstream.build](https://buildstream.build) |
 | [bootc-dev/bootc](https://github.com/bootc-dev/bootc) | Upstream bootc project — bootable container technology foundation (CNCF Sandbox) | [github.com/bootc-dev/bootc](https://github.com/bootc-dev/bootc) |
 | [System76 / COSMIC](https://system76.com/cosmic) | Desktop environment — COSMIC variant of TunaOS | [github.com/pop-os/cosmic-epoch](https://github.com/pop-os/cosmic-epoch) |
 | [KDE Community](https://kde.org) | Desktop environment — Tromsø variant built on KDE Plasma 6 | [kde.org](https://kde.org) |
-| [XFCE Community](https://xfce.org) | Desktop environment — XFCE Linux variant built on XFCE 4.20 | [xfce.org](https://xfce.org) |
-| [Project Bluefin (Dakota)](https://github.com/projectbluefin/dakota) | Reference implementation — Tromsø and XFCE Linux modeled on Dakota's BuildStream approach | [github.com/projectbluefin/dakota](https://github.com/projectbluefin/dakota) |
+| [XFCE Community](https://xfce.org) | Desktop environment — Brussels variant built on XFCE | [xfce.org](https://xfce.org) |
+| [Project Bluefin (Dakota)](https://github.com/projectbluefin/dakota) | Reference implementation — Tromsø and Brussels modeled on Dakota's BuildStream approach | [github.com/projectbluefin/dakota](https://github.com/projectbluefin/dakota) |
 | [Debian](https://www.debian.org) | Base OS — Flounder / Flounder Sid variants built on Debian | [debian.org](https://www.debian.org) |
 | [Gentoo](https://www.gentoo.org) | Base OS — Guppy variant built on Gentoo | [gentoo.org](https://www.gentoo.org) |
 | [Arch Linux](https://archlinux.org) | Base OS — Marlin variant built on Arch Linux | [archlinux.org](https://archlinux.org) |
@@ -67,7 +74,7 @@ read as, or counted as, adoption.
 | [Niri](https://github.com/YaLTeR/niri) | Desktop environment — scrollable-tiling Wayland compositor (Bonito variant) | [github.com/YaLTeR/niri](https://github.com/YaLTeR/niri) |
 | [elementary OS](https://elementary.io) | Desktop environment — Pantheon desktop for the Gurnard (Ubuntu 24.04 LTS) variant | [elementary.io](https://elementary.io) |
 | [Fedora COPR](https://copr.fedorainfracloud.org) | Package distribution (legacy/compatibility) — GNOME 49/50 backports for CentOS Stream 10 / Fedora bases; being retired in favor of the native RPM + Cloudflare R2 pipeline below | [copr.fedorainfracloud.org](https://copr.fedorainfracloud.org) |
-| [Cloudflare R2](https://www.cloudflare.com/developer-platform/products/r2/) | Package/artifact distribution — native EL10 RPM repository (GNOME 51 onward), ISOs, and boot screenshots | [cloudflare.com/r2](https://www.cloudflare.com/developer-platform/products/r2/) |
+| [Cloudflare R2](https://www.cloudflare.com/developer-platform/products/r2/) | Package distribution — native EL10 RPM repository (GNOME 51 onward). It hosted ISOs and boot screenshots until 2026-12-06 | [cloudflare.com/r2](https://www.cloudflare.com/developer-platform/products/r2/) |
 | [Tideforge](https://tideforge.org) | Build service — COSMIC packages built from source for the EL10 desktop cells | [tideforge.org](https://tideforge.org) |
 | [GHCR](https://ghcr.io) | Image registry — all published TunaOS image flavors | [github.com/orgs/tuna-os/packages](https://github.com/orgs/tuna-os/packages) |
 | [Asahi Linux](https://asahilinux.org) | Hardware enablement — bootc-installer-asahi's payload layout is modeled on fedora-asahi/nixos-asahi conventions; targets M1/M2 Macs via Asahi's kernel/firmware work | [github.com/AsahiLinux](https://github.com/AsahiLinux) |
@@ -89,4 +96,4 @@ Questions? Reach out on [Matrix](https://matrix.to/#/%23tunaos:reilly.asia) or o
 
 ---
 
-*Maintained by the TunaOS community. Last updated: 2026-08-11.*
+*Maintained by the TunaOS community. Last updated: 2026-10-24.*

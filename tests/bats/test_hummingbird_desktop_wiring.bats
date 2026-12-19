@@ -69,12 +69,13 @@ yq_bin() { command -v yq; }
 	fedora="$(yq -r '.packages.fedora.packages[]' "$GNOME" | sort)"
 	hummingbird="$(yq -r '.packages.hummingbird.packages[]' "$GNOME" | sort)"
 	[ -n "$fedora" ]
-	[ "$fedora" = "$hummingbird" ]
+	# Hummingbird = fedora's list plus the two laptop-audio packages (#2064).
+	[ "$({ printf '%s\n' "$fedora"; printf '%s\n' alsa-firmware alsa-sof-firmware; } | sort -u)" = "$hummingbird" ]
 
-	# and it is literally an alias in the source, not a duplicated block
-	run grep -c 'packages: \*fedora_gnome_packages' "$GNOME"
+	# Both families refer to one authoritative TOML group; hummingbird alone
+	# adds the audio firmware that linux-firmware does not supply.
+	run python3 -c 'import sys; sys.path.insert(0, sys.argv[1]+"/scripts"); from lib import tunaos_config; d=tunaos_config.load(); p=d["desktops"]["gnome"]["packages"]; assert p["fedora"]["include"] == p["hummingbird"]["include"] == ["gnome-fedora"]; assert "required" not in p["fedora"]; assert p["hummingbird"]["required"] == ["alsa-sof-firmware", "alsa-firmware"]' "$REPO_ROOT"
 	[ "$status" -eq 0 ]
-	[ "$output" -ge 1 ]
 }
 
 # Only gnome and cosmic are wired on purpose. kde uses `groups:` and niri
@@ -106,9 +107,9 @@ yq_bin() { command -v yq; }
 	hummingbird="$(yq -r '.packages.hummingbird.packages[]' "$cosmic_yaml" | sort)"
 	[ -n "$fedora" ]
 	[ -n "$hummingbird" ]
-	[ "$fedora" = "$hummingbird" ]
+	# Hummingbird = fedora's list plus the two laptop-audio packages (#2064).
+	[ "$({ printf '%s\n' "$fedora"; printf '%s\n' alsa-firmware alsa-sof-firmware; } | sort -u)" = "$hummingbird" ]
 
-	run grep -c 'packages: \*fedora_cosmic_packages' "$cosmic_yaml"
+	run python3 -c 'import sys; sys.path.insert(0, sys.argv[1]+"/scripts"); from lib import tunaos_config; d=tunaos_config.load(); p=d["desktops"]["cosmic"]["packages"]; assert p["fedora"]["include"] == p["hummingbird"]["include"] == ["cosmic-fedora"]; assert "required" not in p["fedora"]; assert p["hummingbird"]["required"] == ["alsa-sof-firmware", "alsa-firmware"]' "$REPO_ROOT"
 	[ "$status" -eq 0 ]
-	[ "$output" -eq 1 ]
 }

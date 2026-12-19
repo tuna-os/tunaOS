@@ -9,58 +9,164 @@ name: Matrix Status
 
 on:
   schedule:
-    # 06:00 UTC — after the nightly image builds settle, before the working day.
+    # 06:00 UTC: a backstop, so the board refreshes even on a day the sweeps
+    # do not finish. The workflow_run trigger below is what keeps it current.
     - cron: "0 6 * * *"
+  # Regenerate when the day's desktop and parity sweeps finish (tunaOS#5646).
+  # GitHub starts all three schedules hours late but in cron order, so the
+  # 06:00 run always came before the 08:00 sweep and the 08:40 parity run.
+  # Each board then read the previous day's sweeps, and every cell that a
+  # nightly promoted in between was digest-mismatch (2026-12-08: matrix-status
+  # 48119462994 created 17:32, sweep 48148030355 created 19:56).
+  # Completed, not only successful: a sweep with one failing cell still
+  # carries current verdicts for all the others.
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs default-branch code only; the triggering workflows have no pull_request trigger, and publish requires a run from this repository
+    workflows: ["Desktop Contract Sweep", "Package Parity"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
   pull_request:
     # Drift check only (no push): catches a hand-edit inside the generated
     # block, and catches the generator breaking on a build-config change.
     paths:
       - "scripts/gen-matrix-status.py"
+      - "scripts/matrix_snapshot.py"
+      - "scripts/check-matrix-snapshot.py"
+      - "docs/matrix-provenance.json"
+      - "docs/matrix-snapshots/**"
+      - ".github/green-criteria.yml"
       - "scripts/gen-platform-coverage.py"
       - "scripts/matrix_evaluator.py"
-      - ".github/build-config.yml"
+      - "tunaos.toml"
+      - "scripts/config.py"
+      - "scripts/lib/tunaos_config.py"
       - "docs/MATRIX-STATUS.md"
       - "ROADMAP.md"
 
-permissions:
-  contents: write
-  # Needed to open the refresh PR; `main` only accepts merge-queue changes.
-  pull-requests: write
-  # gen-matrix-status.py's Desktop Contract Sweep section (tunaOS#858) reads
-  # desktop-contract-sweep.yml's `desktop-contract-baseline` artifact via
-  # `gh run download` — a cross-run artifact fetch, unlike the `gh run
-  # list`/`run view --json jobs` calls the LUKS/installer-smoke sections
-  # already made, which return run/job metadata rather than artifact
-  # contents. Listing an explicit `permissions:` block restricts every
-  # unlisted scope to none, and GitHub's own docs gate artifact download
-  # specifically behind `actions: read` — without this, the `pull_request`
-  # drift check below (which regenerates the whole document, including this
-  # section, before masking the volatile parts) would fail on that call
-  # alone, on every PR, regardless of what it actually changed.
-  actions: read
+# Each job declares its own token scope. Pull requests run repository-
+# controlled scripts, so the PR job is read-only with no persisted git
+# credential (#3666); only the schedule/dispatch job below can write.
+permissions: {}
 
+# Publication runs (schedule, workflow_run, dispatch) share one group because they
+# force-push automation/matrix-status. Pull-request drift checks push nothing.
+# When they shared that group, GitHub kept only the newest pending run, so each
+# PR push cancelled other PRs' checks and could cancel a queued daily refresh.
+# 41 of the last 98 pull_request runs ended cancelled (2026-10-24, #3813).
 concurrency:
-  group: matrix-status
-  cancel-in-progress: false
+  group: matrix-status-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   regenerate:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # gen-matrix-status.py's Desktop Contract Sweep section (tunaOS#858) reads
+    # desktop-contract-sweep.yml's `desktop-contract-baseline` artifact via
+    # `gh run download`; GitHub gates artifact download behind `actions: read`,
+    # and an explicit `permissions:` block drops every unlisted scope.
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: false
+          # gen-matrix-status.py reads tunaos.toml at an unreadable build
+          # run's head SHA (`git show`) to tell a cell that run could not
+          # have built from one whose verdict it may hold.
+          fetch-depth: 0
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15"
 
       - name: Install deps
         run: pip install --quiet pyyaml
 
+      - name: Prepare build configuration
+        uses: $/.github/actions/prepare-config
+
+      # Byte-exact drift is enforced on the scheduled run (which pushes the
+      # refresh PR), NOT here: the cells, tallies and provenance rows are a
+      # readout of repo-wide CI state, so any LUKS run completing during review
+      # turned this gate red for something the PR neither caused nor could fix,
+      # and the only available "fix" was committing a snapshot that went stale
+      # again within minutes. --check-structure renders the document from the
+      # PR's build-config alone, with NO live evidence: every value it would
+      # have fetched is masked before the comparison anyway, and fetching them
+      # (gh run view --json jobs, retried through HTTP 502s) held a runner for
+      # 20-35 minutes per pull request. A broken generator or a hand-edit inside
+      # the generated block fails exactly as before. No GH_TOKEN here on
+      # purpose: a collector that starts calling the API again fails loudly
+      # instead of silently costing a runner for half an hour.
+      - name: Check generated block
+        run: |
+          python3 scripts/check-matrix-snapshot.py
+          ./scripts/gen-matrix-status.py --check-structure
+          ./scripts/gen-platform-coverage.py --check
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Matrix status"
+            echo
+            sed -n '/BEGIN GENERATED/,/END GENERATED/p' \
+              docs/MATRIX-STATUS.md \
+              | grep -E '^\*\*|^NVIDIA|^Missing' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # gen-matrix-status.py's Desktop Contract Sweep section (tunaOS#858) reads
+    # desktop-contract-sweep.yml's `desktop-contract-baseline` artifact via
+    # `gh run download`; GitHub gates artifact download behind `actions: read`,
+    # and an explicit `permissions:` block drops every unlisted scope.
+    permissions:
+      contents: write
+      # Needed to open the refresh PR; `main` only accepts merge-queue changes.
+      pull-requests: write
+      actions: read
+    steps:
+      # A workflow_run event counts only from this repository's own sweeps. A
+      # fork's `main` also matches `branches: [main]`. This is a step, not a
+      # job `if`, so the job guard stays the plain pull_request exclusion that
+      # tests/test_fork_safe_workflows.py recognises.
+      - name: Require this repository's own sweep
+        if: github.event_name == 'workflow_run'
+        env:
+          SWEEP_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          if [ "$SWEEP_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::sweep ran in $SWEEP_REPO, not $GITHUB_REPOSITORY"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          # No token stays in .git/config. The steps between this checkout
+          # and the push install from PyPI and run the generators, and none of
+          # them needs to write to the repository. The "Open a PR" step gives
+          # git the bot token for its one push.
+          persist-credentials: false
+          # gen-matrix-status.py reads tunaos.toml at an unreadable build
+          # run's head SHA (`git show`) to tell a cell that run could not
+          # have built from one whose verdict it may hold.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Install deps
+        run: pip install --quiet pyyaml
+
+      - name: Prepare build configuration
+        uses: $/.github/actions/prepare-config
+
       - name: Regenerate
-        if: github.event_name != 'pull_request'
         env:
           # gh needs a token; the default one can read Actions runs in-repo.
           GH_TOKEN: ${{ github.token }}
@@ -71,23 +177,7 @@ jobs:
           # be worse than not updating at all.
           ./scripts/gen-matrix-status.py
           ./scripts/gen-platform-coverage.py
-
-      # Byte-exact drift is enforced on the scheduled run (which pushes the
-      # refresh PR), NOT here: the cells, tallies and provenance rows are a
-      # readout of repo-wide CI state, so any LUKS run completing during review
-      # turned this gate red for something the PR neither caused nor could fix,
-      # and the only available "fix" was committing a snapshot that went stale
-      # again within minutes. --check-structure still runs the generator against
-      # the PR's build-config — so a broken generator or a hand-edit inside the
-      # generated block fails exactly as before — while masking values that only
-      # live CI can move.
-      - name: Check generated block (pull_request only)
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ./scripts/gen-matrix-status.py --check-structure
-          ./scripts/gen-platform-coverage.py --check
+          python3 scripts/check-matrix-snapshot.py
 
       # `main` is protected by a "changes must be made through the merge queue"
       # rule, so the direct `git push origin HEAD:main` this used to do was
@@ -104,13 +194,30 @@ jobs:
       # source of truth is worse than a missing one, because nobody doubts it.
       #
       # So push a branch and open a PR, which the merge queue accepts.
+      # Only a run on the default branch publishes (the form the screenshot
+      # workflows use). The branch pushed below is cut from the
+      # checked-out ref, so a manual run on another branch would put that
+      # branch's commits into the refresh PR and arm auto-merge on them. Such
+      # a run still regenerates above and shows the summary: a dry run.
       - name: Open a PR with the refreshed status
-        if: github.event_name != 'pull_request'
+        if: github.event.repository.default_branch == github.ref_name
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The branch is pushed, the PR opened and auto-merge armed with the
+          # bot token. A push made with the built-in Actions token starts no
+          # workflow, so the PR's required checks (Lint, Unit Tests,
+          # gnome-setup series builds) never run and auto-merge never
+          # enqueues. No refresh has landed by itself since 2026-10-30: #4126,
+          # #4257 and #4783 were merged by hand, and #4827 sat blocked from
+          # 2026-11-20 while main's board went stale. BST_BOT_TOKEN (the
+          # tuna-os org's bot token; BOT_TOKEN is the older name), when the
+          # repository can read it, is a real account's token, so its push
+          # runs the checks.
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_BOT_TOKEN: ${{ (secrets.BST_BOT_TOKEN != '' || secrets.BOT_TOKEN != '') && 'yes' || '' }}
           BRANCH: automation/matrix-status
         run: |
           set -euo pipefail
+          python3 scripts/check-matrix-snapshot.py
           if git diff --quiet -- ROADMAP.md docs/MATRIX-STATUS.md docs/matrix-provenance.json; then
             echo "No cells moved — nothing to commit."
             exit 0
@@ -125,6 +232,8 @@ jobs:
           git checkout -b "$BRANCH"
           git add ROADMAP.md docs/MATRIX-STATUS.md docs/matrix-provenance.json
           git commit -m "docs: refresh matrix status ($(date -u +%Y-%m-%d))"
+          # git asks gh for the token in GH_TOKEN; nothing is written to disk.
+          gh auth setup-git
           git push --force origin "$BRANCH"
 
           if [[ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]]; then
@@ -137,18 +246,18 @@ jobs:
             echo "PR already open for $BRANCH — force-push refreshed it."
           fi
 
-          # Arm auto-merge so the refresh lands without a human. A PR opened
-          # with the Actions token triggers no pull_request workflows, so its
-          # own checks sit at "Expected" forever and the PR reads as waiting
-          # for approval — but this repo merges through a MERGE QUEUE, and
-          # the queue runs its required checks itself on the merge group
-          # (queue-initiated, so the bot-token workflow-trigger limitation
-          # does not apply there). Arming auto-merge is therefore sufficient:
-          # the PR enqueues immediately, the group checks run, and the
-          # refresh merges — measured on every auto-merged PR of 2026-08-18,
-          # each of which enqueued before its PR-level checks finished.
-          # Re-armed on every refresh because a merge clears auto-merge and
-          # the next refresh opens a fresh PR.
+          # Arm auto-merge so the refresh lands without a human. That holds
+          # only when the bot token pushed the branch (see this step's env):
+          # this repo merges through a MERGE QUEUE, and the queue admits a PR
+          # only once its own required checks pass. A branch pushed with the
+          # Actions token runs no pull_request workflow, so those checks sit
+          # at "Expected" and the PR waits for a maintainer (see this step's
+          # env for the history). Re-armed on every refresh
+          # because a merge clears auto-merge and the next refresh opens a
+          # fresh PR.
+          if [[ -z "${HAS_BOT_TOKEN}" ]]; then
+            echo "::warning::Neither BST_BOT_TOKEN nor BOT_TOKEN is readable here, so this refresh PR's checks will not run and it needs a maintainer to merge it"
+          fi
           pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
           if [[ -n "$pr" ]]; then
             gh pr merge --auto --merge "$pr" ||

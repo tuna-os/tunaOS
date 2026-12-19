@@ -154,6 +154,33 @@ if ! systemctl enable "${dm}.service"; then
 fi
 systemctl set-default graphical.target
 
+# SDDM without an X server needs a Wayland greeter on the installed system;
+# kde-sddm-wayland.sh holds the measured reason (tunaOS#4459, grouper:kde).
+if [[ "$desktop" == kde && "$dm" == sddm ]]; then
+	/run/context/build_scripts/desktop/kde-sddm-wayland.sh
+fi
+
+# Plasma Setup (Fedora 44's KDE first-run wizard) creates the first account. On
+# TunaOS the installer already did that, so on first boot plasma-setup logged in
+# as its own `plasma-setup` user and showed "Welcome to Plasma Desktop / Begin
+# Setup" instead of the greeter with the account: bonito-kde (iso-builder run
+# 43894673694) installed on both legs and then failed "greeter does not offer
+# the GUI-created account". Every TunaOS installer frontend creates the
+# account, so the wizard is never wanted on an installed system.
+if [[ "$desktop" == kde ]] && systemctl list-unit-files plasma-setup.service --no-legend 2>/dev/null | grep -q '^plasma-setup.service'; then
+	systemctl mask plasma-setup.service
+	echo "configure-desktop-runtime: masked plasma-setup.service (the installer creates the account)"
+fi
+
+# elementary's greeter keeps a stale "Account disabled" card for the account
+# Initial Setup creates; pantheon-greeter-refresh.sh holds the measured reason.
+# pantheon-terminal-shortcut.sh binds Super+T, or confirms that elementary's
+# own override does (it does on Ubuntu's gnome-settings-daemon).
+if [[ "$desktop" == pantheon ]]; then
+	/run/context/build_scripts/desktop/pantheon-greeter-refresh.sh
+	/run/context/build_scripts/desktop/pantheon-terminal-shortcut.sh
+fi
+
 # Debian's lightdm expects /var state that a bootc install never has. The
 # package ships /var/cache/lightdm, /var/lib/lightdm-data and
 # /var/log/lightdm as dpkg directories and creates /var/lib/lightdm in its
@@ -179,22 +206,9 @@ EOF
 	echo "configure-desktop-runtime: wrote tmpfiles.d for lightdm /var state (bootc fresh-/var)"
 fi
 
-# Legacy desktop scripts do not necessarily source lib.sh. Load it only for
-# an explicit generated config, preserving the stock runtime setup path.
-if [[ -e /run/context/manifests/fork-config.json || -L /run/context/manifests/fork-config.json ]]; then
-	# shellcheck source=/dev/null
-	source /run/context/build_scripts/lib.sh
-	# shellcheck source=/dev/null
-	source /run/context/build_scripts/lib/fork-branding.sh
-	tunaos_validate_fork_branding /run/context
-	# shellcheck source=/dev/null
-	source /run/context/build_scripts/lib/fork-packages.sh
-	tunaos_apply_fork_packages /run/context
-fi
-
 # Every desktop family ships an explicit runtime contract plus the
 # snosi-derived installed-system TAP checks (harvested from the serial
-# console by scripts/iso-e2e.sh; the checks ExecStart is non-fatal).
+# console by scripts/iso-e2e.sh; their unit runs only under the E2E harness).
 case "$desktop" in
 gnome | kde | niri | cosmic | xfce | pantheon)
 	# ── Flatpak baseline, BEFORE the contract that asserts it ─────────────
@@ -232,34 +246,26 @@ gnome | kde | niri | cosmic | xfce | pantheon)
 	/run/context/build_scripts/checks/verify-desktop-experience.sh "$desktop"
 	install -Dm0755 /run/context/build_scripts/checks/verify-desktop-experience.sh \
 		/usr/libexec/tunaos/verify-desktop-experience
-	install -Dm0755 /run/context/build_scripts/checks/e2e-runtime-checks.sh \
-		/usr/libexec/tunaos/e2e-runtime-checks
-
-	if [[ -e /run/context/manifests/fork-config.json ]]; then
-		tunaos_apply_fork_branding /run/context
-	fi
 
 	# Branding contract — common to every desktop, plus per-desktop surfaces.
-	# The branding scripts take the VARIANT (fish codename), not the desktop.
+	# Build-time run here; the boot-time run is tunaos-branding-contract.service
+	# (install-branding-contract.sh), named for this desktop by the drop-in
+	# below. The branding scripts take the VARIANT (fish codename), not the
+	# desktop.
 	/run/context/build_scripts/checks/verify-branding.sh "${IMAGE_NAME:-$desktop}"
-	install -Dm0755 /run/context/build_scripts/checks/verify-branding.sh \
-		/usr/libexec/tunaos/verify-branding
 	# Per-desktop artwork, when a variant has some (docs/BRANDING.md).
 	/run/context/build_scripts/desktop/select-wallpaper.sh "$desktop"
-	if [[ -e /run/context/manifests/fork-config.json ]]; then
-		tunaos_apply_fork_branding /run/context
-	fi
-	BRANDING_EXTRA=""
 	case "$desktop" in
 	gnome)
 		# The second path, for the Ubuntu and Debian bases. Wiring branding in
 		# one path only is the mistake kde-set-look-and-feel.sh already made
 		# once; half the matrix shipped unbranded (docs/BRANDING.md).
 		/run/context/build_scripts/desktop/gnome-set-branding.sh
-		/run/context/build_scripts/checks/verify-branding-gnome.sh "${IMAGE_NAME:-$desktop}"
-		install -Dm0755 /run/context/build_scripts/checks/verify-branding-gnome.sh \
-			/usr/libexec/tunaos/verify-branding-gnome
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-gnome ${IMAGE_NAME:-$desktop} --runtime"
+		/run/context/build_scripts/checks/verify-branding-gnome.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-$desktop}}"
+		# Initial Setup reads its own dconf profile and vendor.conf (#4408).
+		/run/context/build_scripts/checks/verify-gnome-initial-setup.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-$desktop}}"
+		install -Dm0755 /run/context/build_scripts/checks/verify-gnome-initial-setup.sh \
+			/usr/libexec/tunaos/verify-gnome-initial-setup
 		;;
 	kde)
 		# Plasma's packages own /etc/xdg/kdeglobals and overwrite the copy
@@ -267,27 +273,29 @@ gnome | kde | niri | cosmic | xfce | pantheon)
 		# be re-asserted here, after the install (#1008).
 		/run/context/build_scripts/desktop/kde-set-look-and-feel.sh
 
-		/run/context/build_scripts/checks/verify-branding-kde.sh "${IMAGE_NAME:-$desktop}"
-		install -Dm0755 /run/context/build_scripts/checks/verify-branding-kde.sh \
-			/usr/libexec/tunaos/verify-branding-kde
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-kde ${IMAGE_NAME:-$desktop} --runtime"
+		/run/context/build_scripts/checks/verify-branding-kde.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-$desktop}}"
 		;;
-	cosmic)
-		# cosmic-bg's package ships its default background config, naming the
-		# stock wallpaper, so this has to run after the install.
-		/run/context/build_scripts/desktop/cosmic-set-branding.sh
+	cosmic | xfce | pantheon)
+		# cosmic-bg's package ships its default background config, xfdesktop
+		# a compiled default backdrop and elementary a :Pantheon schema
+		# override, all naming stock art, so this has to run after the
+		# install. The check stops the build when the session or greeter
+		# default is not the variant wallpaper.
+		"/run/context/build_scripts/desktop/${desktop}-set-branding.sh"
+		/run/context/build_scripts/checks/verify-desktop-wallpaper.sh "$desktop"
+		install -Dm0755 /run/context/build_scripts/checks/verify-desktop-wallpaper.sh \
+			/usr/libexec/tunaos/verify-desktop-wallpaper
 		;;
 	niri)
+		# The second path for the DMS greeter wallpaper and mark (see
+		# install-desktop.sh). No-op where greetd does not run dms-greeter.
+		/run/context/build_scripts/desktop/dms-greeter-set-branding.sh
+		/run/context/build_scripts/checks/verify-dms-greeter.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-$desktop}}"
+		install -Dm0755 /run/context/build_scripts/checks/verify-dms-greeter.sh \
+			/usr/libexec/tunaos/verify-dms-greeter
 		/run/context/build_scripts/checks/verify-branding-niri.sh "${IMAGE_NAME:-$desktop}"
-		install -Dm0755 /run/context/build_scripts/checks/verify-branding-niri.sh \
-			/usr/libexec/tunaos/verify-branding-niri
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-niri ${IMAGE_NAME:-$desktop} --runtime"
 		;;
 	esac
-	if [[ -e /run/context/manifests/fork-config.json ]]; then
-		tunaos_apply_fork_branding /run/context
-		tunaos_verify_fork_branding
-	fi
 	# Wants=, NOT Requires=. With Requires=, a failed display manager takes
 	# the contract down as DEPEND — which silences the one service built to
 	# diagnose that exact failure: verify-desktop-experience --runtime has a
@@ -315,9 +323,6 @@ Wants=display-manager.service
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${desktop} --runtime
-ExecStart=-/usr/libexec/tunaos/verify-branding ${IMAGE_NAME:-${desktop}} --runtime
-${BRANDING_EXTRA}
-ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks ${desktop}
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=90
@@ -326,5 +331,9 @@ TimeoutStartSec=90
 WantedBy=graphical.target
 EOF
 	systemctl enable tunaos-desktop-contract.service
+	/run/context/build_scripts/install-branding-contract.sh --desktop "$desktop"
+	# The installed-system TAP checks: their own unit, E2E harness only
+	# (tunaOS#5193).
+	/run/context/build_scripts/install-e2e-runtime-checks.sh "$desktop"
 	;;
 esac

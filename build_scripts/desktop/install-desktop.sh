@@ -40,6 +40,10 @@ if [[ "${IS_DEBIAN:-false}" == true && -f "${_TD_CTX}/manifests/desktops/${_TD_D
 	_TD_MANIFEST="${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-debian.yaml"
 elif [[ "${PKG_MGR:-}" == "pacman" && -f "${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-arch.yaml" ]]; then
 	_TD_MANIFEST="${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-arch.yaml"
+# Wolfi (wolffish) packages a desktop the way Arch does when its units differ
+# from the generic profile: COSMIC's greeter is cosmic-greeter.service there.
+elif [[ "${PKG_MGR:-}" == "apk" && -f "${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-wolfi.yaml" ]]; then
+	_TD_MANIFEST="${_TD_CTX}/manifests/desktops/${_TD_DESKTOP}-wolfi.yaml"
 fi
 
 if [[ ! -f "${_TD_MANIFEST}" ]]; then
@@ -50,12 +54,38 @@ if [[ ! -f "${_TD_MANIFEST}" ]]; then
 fi
 
 # Ensure yq is available inside the container for manifest parsing.
-# yq is a static binary — download once, use for the rest of the build.
+# yq is a static binary — download once, verify it, and use it for the rest
+# of the build.
 YQ="${YQ:-yq}"
 if ! command -v "$YQ" &>/dev/null; then
-	YQ_ARCH="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
-	curl -fsSL "https://github.com/mikefarah/yq/releases/download/v4.53.3/yq_linux_${YQ_ARCH}" -o /usr/bin/yq
-	chmod +x /usr/bin/yq
+	YQ_VERSION="v4.53.3"
+	case "$(uname -m)" in
+	x86_64)
+		YQ_ARCH="amd64"
+		YQ_SHA256="fa52a4e758c63d38299163fbdd1edfb4c4963247918bf9c1c5d31d84789eded4"
+		;;
+	aarch64)
+		YQ_ARCH="arm64"
+		YQ_SHA256="578648e463a11c1b6db6010cbf41eafed6bee79466fcffa1bb446672cf7945ea"
+		;;
+	*)
+		echo "ERROR: no pinned yq checksum for $(uname -m)" >&2
+		exit 1
+		;;
+	esac
+
+	# Keep the temporary file beside the destination so the final rename is
+	# atomic. The directory is private until the checksum has passed.
+	YQ_TMP="$(mktemp -d /usr/bin/.yq.XXXXXX)"
+	trap 'rm -rf "$YQ_TMP"' EXIT
+	curl -fsSL \
+		"https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${YQ_ARCH}" \
+		-o "$YQ_TMP/yq"
+	echo "${YQ_SHA256}  $YQ_TMP/yq" | sha256sum -c -
+	chmod 0755 "$YQ_TMP/yq"
+	mv -fT "$YQ_TMP/yq" /usr/bin/yq
+	rm -rf "$YQ_TMP"
+	trap - EXIT
 	YQ=/usr/bin/yq
 fi
 printf "::group:: === install-desktop: %s ===\n" "${_TD_DESKTOP}"
@@ -66,6 +96,10 @@ if [[ "$PKG_MGR" == "apt" ]]; then
 	_TD_OS="apt"
 elif [[ "$PKG_MGR" == "pacman" ]]; then
 	_TD_OS="pacman"
+elif [[ "$PKG_MGR" == "apk" ]]; then
+	# Wolfi (wolffish, Containerfile.wolfi). Before the zypper/emerge probes,
+	# which test for a command rather than the base.
+	_TD_OS="apk"
 elif command -v zypper &>/dev/null; then
 	_TD_OS="zypper"
 elif command -v emerge &>/dev/null; then
@@ -349,7 +383,15 @@ fi
 
 # ── Emerge path ────────────────────────────────────────────────────────────────
 if [[ "${_TD_OS}" == "emerge" ]]; then
-	readarray -t _TD_EMERGE_PKGS < <($YQ -r '.packages.emerge[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	# Like zypper/apt, emerge accepts either the historical package list or a
+	# map with signed binary repositories and packages. Keep binrepo setup
+	# declarative so the package transaction cannot run before its trust policy.
+	_TD_EMERGE_NODE_TYPE=$($YQ -r '.packages.emerge | type' "${_TD_MANIFEST}" 2>/dev/null || printf '!!seq\n')
+	if [[ "${_TD_EMERGE_NODE_TYPE}" == "!!map" ]]; then
+		readarray -t _TD_EMERGE_PKGS < <($YQ -r '.packages.emerge.packages[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	else
+		readarray -t _TD_EMERGE_PKGS < <($YQ -r '.packages.emerge[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	fi
 	# Same guard as the zypper/pacman/apt paths, and for the same reason: a
 	# desktop with no emerge section would otherwise install nothing and still
 	# exit 0, publishing a desktop-flavored image with no desktop in it. That
@@ -367,6 +409,72 @@ if [[ "${_TD_OS}" == "emerge" ]]; then
 		fi
 		echo "       This would yield an image tagged ${_TD_DESKTOP} with no desktop in it." >&2
 		exit 1
+	fi
+
+	if [[ "${_TD_EMERGE_NODE_TYPE}" == "!!map" ]]; then
+
+		_TD_EMERGE_BINREPO_COUNT=$($YQ -r '.packages.emerge.binrepos // [] | length' "${_TD_MANIFEST}")
+		if ((_TD_EMERGE_BINREPO_COUNT > 0)); then
+			# getuto establishes Gentoo's local trust root. Portage verifies
+			# binary packages as an unprivileged user, so importing a valid key
+			# is insufficient: locally sign it, update the trustdb and preserve
+			# the world-readable permissions getuto applies.
+			getuto
+		fi
+		for ((i = 0; i < _TD_EMERGE_BINREPO_COUNT; i++)); do
+			_TD_EB_NAME=$($YQ -r ".packages.emerge.binrepos[$i].name" "${_TD_MANIFEST}")
+			_TD_EB_URI=$($YQ -r ".packages.emerge.binrepos[$i].sync_uri" "${_TD_MANIFEST}")
+			_TD_EB_KEY=$($YQ -r ".packages.emerge.binrepos[$i].key" "${_TD_MANIFEST}")
+			_TD_EB_FINGERPRINT=$($YQ -r ".packages.emerge.binrepos[$i].fingerprint" "${_TD_MANIFEST}")
+			_TD_EB_PRIORITY=$($YQ -r ".packages.emerge.binrepos[$i].priority" "${_TD_MANIFEST}")
+			_TD_EB_VERIFY=$($YQ -r ".packages.emerge.binrepos[$i].verify_signature" "${_TD_MANIFEST}")
+			[[ "${_TD_EB_NAME}" =~ ^[a-zA-Z0-9_-]+$ ]] || {
+				echo "ERROR: invalid emerge binrepo name: ${_TD_EB_NAME}" >&2
+				exit 1
+			}
+			[[ "${_TD_EB_URI}" == "https://repo.tunaos.org/"* ]] || {
+				echo "ERROR: emerge binrepo ${_TD_EB_NAME} is not a TunaOS HTTPS source: ${_TD_EB_URI}" >&2
+				exit 1
+			}
+			[[ "${_TD_EB_VERIFY}" == "true" ]] || {
+				echo "ERROR: emerge binrepo ${_TD_EB_NAME} must require package signatures" >&2
+				exit 1
+			}
+			[[ "${_TD_EB_PRIORITY}" =~ ^[1-9][0-9]*$ ]] || {
+				echo "ERROR: emerge binrepo ${_TD_EB_NAME} priority must be a positive integer: ${_TD_EB_PRIORITY}" >&2
+				exit 1
+			}
+			_TD_EB_KEY_PATH="${_TD_CTX}/${_TD_EB_KEY#/}"
+			[[ -f "${_TD_EB_KEY_PATH}" ]] || {
+				echo "ERROR: emerge binrepo key is missing: ${_TD_EB_KEY_PATH}" >&2
+				exit 1
+			}
+			_TD_EB_ACTUAL_FINGERPRINT=$(gpg --homedir /etc/portage/gnupg --batch --with-colons \
+				--show-keys "${_TD_EB_KEY_PATH}" | awk -F: '/^fpr:/ {print $10; exit}')
+			[[ "${_TD_EB_ACTUAL_FINGERPRINT}" == "${_TD_EB_FINGERPRINT}" ]] || {
+				echo "ERROR: emerge binrepo key fingerprint ${_TD_EB_ACTUAL_FINGERPRINT} does not match ${_TD_EB_FINGERPRINT}" >&2
+				exit 1
+			}
+			gpg --homedir /etc/portage/gnupg --batch --import "${_TD_EB_KEY_PATH}"
+			gpg --homedir /etc/portage/gnupg --batch --yes --no-tty \
+				--passphrase-file /etc/portage/gnupg/pass --pinentry-mode loopback \
+				--quick-lsign-key "${_TD_EB_FINGERPRINT}"
+			gpg --homedir /etc/portage/gnupg --batch --check-trustdb
+			chmod ugo+r /etc/portage/gnupg/trustdb.gpg /etc/portage/gnupg/pubring.kbx
+			gpgconf --homedir /etc/portage/gnupg --kill all
+			mkdir -p /etc/portage/binrepos.conf
+			cat >"/etc/portage/binrepos.conf/${_TD_EB_NAME}.conf" <<EOF
+[${_TD_EB_NAME}]
+priority = ${_TD_EB_PRIORITY}
+sync-uri = ${_TD_EB_URI}
+verify-signature = true
+EOF
+		done
+		if ((_TD_EMERGE_BINREPO_COUNT > 0)); then
+			# FEATURES is incremental across make.conf lines. This makes a
+			# missing or invalid detached gpkg signature a hard failure.
+			echo 'FEATURES="binpkg-request-signature"' >>/etc/portage/make.conf
+		fi
 	fi
 
 	# Per-desktop ~amd64 keywords (emerge_accept_keywords in the manifest).
@@ -387,8 +495,15 @@ if [[ "${_TD_OS}" == "emerge" ]]; then
 	# in the anchor package's dependency chain (packages.emerge[0] — the
 	# meta/-light/-4-meta package for kde/gnome/xfce) gets served as binary.
 	# Best-effort and fails open; see the script header for the full story.
+	_TD_EMERGE_ANCHOR="${_TD_EMERGE_PKGS[0]}"
+	while [[ -n "${_TD_EMERGE_ANCHOR}" ]]; do
+		case "${_TD_EMERGE_ANCHOR:0:1}" in
+		'!' | '<' | '>' | '=' | '~') _TD_EMERGE_ANCHOR="${_TD_EMERGE_ANCHOR:1}" ;;
+		*) break ;;
+		esac
+	done
 	"${_TD_CTX}/build_scripts/desktop/gentoo-binhost-version-lock.sh" \
-		"${_TD_EMERGE_PKGS[0]%%/*}" "${_TD_EMERGE_PKGS[@]}" || true
+		"${_TD_EMERGE_ANCHOR%%/*}" "${_TD_EMERGE_PKGS[@]}" || true
 
 	emerge --verbose "${_TD_EMERGE_PKGS[@]}"
 fi
@@ -478,19 +593,37 @@ if [[ "${_TD_OS}" == "apt" ]]; then
 	# is "!!map", never "object") or errored and were swallowed by `|| true`
 	# (package list) — every apt flavor shipped a desktop-less image that
 	# still passed CI.
-	_TD_APT_TYPE=$($YQ -r '.packages.apt | type' "${_TD_MANIFEST}")
+	#
+	# Ubuntu 24.04 (gurnard) reads .packages.noble instead when a manifest
+	# gives it one, as Rawhide reads .packages.rawhide: noble's archive lacks
+	# packages the later Ubuntu and Debian bases have (tuna.yaml: ptyxis), and
+	# its Tideforge index is its own. The base reference decides, not
+	# os-release, which 90-image-info.sh rebrands.
+	_td_base_is_noble() {
+		[[ "$IS_UBUNTU" == true && ("${BASE_IMAGE,,}" == *ubuntu:noble* || "${BASE_IMAGE,,}" == *ubuntu:24.04*) ]]
+	}
+	_TD_APT="apt"
+	if _td_base_is_noble && [[ "$($YQ -r '.packages.noble | type' "${_TD_MANIFEST}" 2>/dev/null)" == "!!map" ]]; then
+		_TD_APT="noble"
+	fi
+	_TD_APT_TYPE=$($YQ -r ".packages.${_TD_APT} | type" "${_TD_MANIFEST}")
 
 	# Handle custom apt repos (e.g. Tideforge — tunaOS#964).
 	# Each entry: name, uri, suite, keyring_url, optional condition.
 	# Added BEFORE PPAs so Tideforge priority beats third-party sources.
-	# A condition names the one base the repository serves: "ubuntu", or
-	# "debian-sid"/"debian-trixie" (Tideforge publishes one index per Debian
-	# suite, and lib.sh's IS_DEBIAN covers both, so the suite comes from the
-	# pinned base image reference).
+	# A condition names the one base the repository serves: "ubuntu" (26.04
+	# resolute, grouper), "ubuntu-rolling" (stingray, Ubuntu's current interim
+	# release) or "ubuntu-noble" (24.04, gurnard), or "debian-sid"/"debian-trixie"
+	# (Tideforge publishes one index per suite, and lib.sh's IS_UBUNTU/IS_DEBIAN
+	# cover every suite, so the suite comes from the pinned base image
+	# reference). The three Ubuntu conditions are exclusive: every repository is
+	# named `tideforge`, so a second match would replace the first one's source.
 	_td_apt_condition_matches() {
 		case "$1" in
 		"") return 0 ;;
-		ubuntu) [[ "$IS_UBUNTU" == true ]] ;;
+		ubuntu) [[ "$IS_UBUNTU" == true && "${BASE_IMAGE,,}" != *ubuntu:rolling* ]] && ! _td_base_is_noble ;;
+		ubuntu-rolling) [[ "$IS_UBUNTU" == true && "${BASE_IMAGE,,}" == *ubuntu:rolling* ]] ;;
+		ubuntu-noble) _td_base_is_noble ;;
 		debian-sid) [[ "${IS_DEBIAN:-false}" == true && "${BASE_IMAGE,,}" == *debian:sid* ]] ;;
 		debian-trixie) [[ "${IS_DEBIAN:-false}" == true && "${BASE_IMAGE,,}" == *debian:trixie* ]] ;;
 		*)
@@ -501,14 +634,14 @@ if [[ "${_TD_OS}" == "apt" ]]; then
 	}
 	_TD_APT_REPO_COUNT=0
 	if [[ "${_TD_APT_TYPE}" == "!!map" ]]; then
-		_TD_APT_REPO_COUNT=$($YQ -r '.packages.apt.repos | length // 0' "${_TD_MANIFEST}" 2>/dev/null || echo 0)
+		_TD_APT_REPO_COUNT=$($YQ -r ".packages.${_TD_APT}.repos | length // 0" "${_TD_MANIFEST}" 2>/dev/null || echo 0)
 	fi
 	for ((i = 0; i < _TD_APT_REPO_COUNT; i++)); do
-		_TD_AR_NAME=$($YQ -r ".packages.apt.repos[$i].name" "${_TD_MANIFEST}")
-		_TD_AR_URI=$($YQ -r ".packages.apt.repos[$i].uri" "${_TD_MANIFEST}")
-		_TD_AR_SUITE=$($YQ -r ".packages.apt.repos[$i].suite" "${_TD_MANIFEST}")
-		_TD_AR_KEYRING=$($YQ -r ".packages.apt.repos[$i].keyring_url" "${_TD_MANIFEST}")
-		_TD_AR_COND=$($YQ -r ".packages.apt.repos[$i].condition // \"\"" "${_TD_MANIFEST}")
+		_TD_AR_NAME=$($YQ -r ".packages.${_TD_APT}.repos[$i].name" "${_TD_MANIFEST}")
+		_TD_AR_URI=$($YQ -r ".packages.${_TD_APT}.repos[$i].uri" "${_TD_MANIFEST}")
+		_TD_AR_SUITE=$($YQ -r ".packages.${_TD_APT}.repos[$i].suite" "${_TD_MANIFEST}")
+		_TD_AR_KEYRING=$($YQ -r ".packages.${_TD_APT}.repos[$i].keyring_url" "${_TD_MANIFEST}")
+		_TD_AR_COND=$($YQ -r ".packages.${_TD_APT}.repos[$i].condition // \"\"" "${_TD_MANIFEST}")
 		# Only add the repo where its condition matches the base.
 		if _td_apt_condition_matches "${_TD_AR_COND}"; then
 			install -d -m 0755 /etc/apt/keyrings
@@ -527,11 +660,11 @@ EOF
 	# Handle PPAs (Ubuntu only — Debian uses native repos)
 	_TD_PPA_COUNT=0
 	if [[ "${_TD_APT_TYPE}" == "!!map" ]]; then
-		_TD_PPA_COUNT=$($YQ -r '.packages.apt.ppa | length' "${_TD_MANIFEST}")
+		_TD_PPA_COUNT=$($YQ -r ".packages.${_TD_APT}.ppa | length" "${_TD_MANIFEST}")
 	fi
 	for ((i = 0; i < _TD_PPA_COUNT; i++)); do
-		_TD_PPA_REPO=$($YQ -r ".packages.apt.ppa[$i].repo" "${_TD_MANIFEST}")
-		_TD_PPA_COND=$($YQ -r ".packages.apt.ppa[$i].condition" "${_TD_MANIFEST}")
+		_TD_PPA_REPO=$($YQ -r ".packages.${_TD_APT}.ppa[$i].repo" "${_TD_MANIFEST}")
+		_TD_PPA_COND=$($YQ -r ".packages.${_TD_APT}.ppa[$i].condition" "${_TD_MANIFEST}")
 		# Only add PPA if condition matches (e.g. "ubuntu" only on Ubuntu)
 		if [[ -z "${_TD_PPA_COND}" ]] || [[ "$IS_UBUNTU" == true && "${_TD_PPA_COND}" == "ubuntu" ]]; then
 			_td_add_ppa "${_TD_PPA_REPO}"
@@ -540,23 +673,47 @@ EOF
 		fi
 	done
 
-	# Install packages (under .packages.apt[] or .packages.apt.packages[])
+	# Install packages (under .packages.apt[] or .packages.apt.packages[]; .packages.noble on noble)
 	_TD_PKGS=()
 	case "${_TD_APT_TYPE}" in
-	"!!map") readarray -t _TD_PKGS < <($YQ -r '.packages.apt.packages // [] | .[]' "${_TD_MANIFEST}") ;;
-	"!!seq") readarray -t _TD_PKGS < <($YQ -r '.packages.apt[]' "${_TD_MANIFEST}") ;;
+	"!!map") readarray -t _TD_PKGS < <($YQ -r ".packages.${_TD_APT}.packages // [] | .[]" "${_TD_MANIFEST}") ;;
+	"!!seq") readarray -t _TD_PKGS < <($YQ -r ".packages.${_TD_APT}[]" "${_TD_MANIFEST}") ;;
 	esac
-	if ((${#_TD_PKGS[@]} > 0)); then
+	if [[ "${IS_DEBIAN:-false}" == true && "${TUNAOS_IMAGE_FLAVOR:-}" == gnome && "$_TD_DESKTOP" == gnome ]]; then
+		# The host binds this contract to the original flavor and native target.
+		# HWE/NVIDIA stages retain the existing adapter path until separately tested.
+		# shellcheck source=build_scripts/lib/desktop-contract.sh
+		source "${_TD_CTX}/build_scripts/lib/desktop-contract.sh"
+		_TD_NATIVE_ARCH=$(dpkg --print-architecture)
+		case "$_TD_NATIVE_ARCH" in
+		amd64 | arm64) ;;
+		*)
+			echo "ERROR: unsupported Debian contract architecture: $_TD_NATIVE_ARCH" >&2
+			exit 1
+			;;
+		esac
+		tunaos_desktop_contract_install \
+			"${_TD_CTX}/manifests/desktop-contracts/${IMAGE_NAME_VARIANT:?}/gnome/linux-${_TD_NATIVE_ARCH}.json" \
+			"${_TD_CTX}/tunaos.toml" "$IMAGE_NAME_VARIANT" gnome "linux/${_TD_NATIVE_ARCH}"
+	elif ((${#_TD_PKGS[@]} > 0)); then
 		pkg_install "${_TD_PKGS[@]}"
 	elif [[ "${_TD_APT_TYPE}" != "!!null" ]]; then
 		# Fail loudly: an apt section exists but nothing parsed out of it.
 		# Silence here is exactly how the desktop-less-image bug shipped.
-		echo "ERROR: ${_TD_MANIFEST} has a packages.apt section but no packages parsed" >&2
+		echo "ERROR: ${_TD_MANIFEST} has a packages.${_TD_APT} section but no packages parsed" >&2
 		exit 1
 	fi
-	# Enable display manager
-	_TD_DM=$($YQ -r '.display_manager' "${_TD_MANIFEST}")
-	if [[ -n "${_TD_DM}" ]]; then
+	# Enable display manager after package installation, preferring apt's base-specific unit.
+	# Debian-family managers may differ from the shared default (gdm3 vs
+	# gdm). Respect a map-shaped apt section's explicit display manager.
+	_TD_DM=""
+	if [[ "${_TD_APT_TYPE}" == "!!map" ]]; then
+		_TD_DM=$($YQ -r ".packages.${_TD_APT}.display_manager // \"\"" "${_TD_MANIFEST}")
+	fi
+	if [[ -z "${_TD_DM}" || "${_TD_DM}" == "null" ]]; then
+		_TD_DM=$($YQ -r '.display_manager // ""' "${_TD_MANIFEST}")
+	fi
+	if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 		systemctl enable "${_TD_DM}" || true
 	fi
 	printf "::endgroup::\n"
@@ -601,7 +758,16 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 		echo "       section, or a manifests/desktops/${_TD_DESKTOP}-arch.yaml." >&2
 		exit 1
 	fi
-	pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
+	# The sync db baked into the base image can be older than the mirror: Arch
+	# Linux ARM drops superseded packages, so the download 404s (tunaOS#5369,
+	# webkitgtk-6.0-2.54.3-1-aarch64). Retrying the same transaction cannot
+	# help, so on failure refresh the db and upgrade (never a bare -Sy, which
+	# is a partial upgrade) and try again.
+	if ! pacman -S --noconfirm --needed "${_TD_PKGS[@]}"; then
+		echo "WARNING: pacman install failed; refreshing sync db and retrying" >&2
+		pacman -Syyu --noconfirm
+		pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
+	fi
 
 	# Enable display manager
 	_TD_DM=$($YQ -r '.display_manager' "${_TD_MANIFEST}")
@@ -616,6 +782,59 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 	# skipping the desktop-experience contract check below — which is exactly
 	# the check that would have caught an image with no session files. Arch
 	# now runs the same gate every other package manager does.
+fi
+
+# ── apk path (Wolfi) ──────────────────────────────────────────────────────────
+# A plain list, like pacman. Containerfile.wolfi adds the wolfi-packages
+# repository and its key before this runs. The display manager is enabled by
+# the shared block below.
+#
+# The section is a plain list, or a map with .packages and .display_manager
+# when the desktop's own display manager is not the profile's: wolffish:xfce
+# runs greetd while the xfce profile names gdm (tunaOS#5352). Branch on the node
+# kind, as the zypper path does.
+if [[ "${_TD_OS}" == "apk" ]]; then
+	if [[ "$($YQ -r '.packages.apk | type' "${_TD_MANIFEST}" 2>/dev/null)" == "!!map" ]]; then
+		readarray -t _TD_PKGS < <($YQ -r '.packages.apk.packages[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	else
+		readarray -t _TD_PKGS < <($YQ -r '.packages.apk[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	fi
+	# Same guard as the pacman path (tunaOS#858): no list is a broken
+	# manifest, not an image with no desktop in it.
+	if ((${#_TD_PKGS[@]} == 0)); then
+		echo "ERROR: ${_TD_MANIFEST} has no .packages.apk list." >&2
+		exit 1
+	fi
+	apk add --no-cache "${_TD_PKGS[@]}"
+	# Wolfi's tpm2-tss installs /usr/etc/tpm2-tss, and `bootc container lint`
+	# fails an image with /usr/etc. Merge it into /etc, as
+	# bootc/ostree-layout.sh does for the base stage.
+	if [[ -d /usr/etc && ! -L /usr/etc ]]; then
+		cp -an /usr/etc/. /etc/
+		rm -rf /usr/etc
+	fi
+	# Wolfi's glib, gdk-pixbuf, shared-mime-info and desktop-file-utils ship
+	# no apk triggers, so nothing compiled the caches: the desktop check failed
+	# with "No such schema org.gnome.shell" (local wolffish:gnome build,
+	# tunaOS#5350). Build them here, once, after the whole desktop transaction.
+	glib-compile-schemas /usr/share/glib-2.0/schemas
+	if command -v gio-querymodules >/dev/null 2>&1 && [[ -d /usr/lib/gio/modules ]]; then
+		gio-querymodules /usr/lib/gio/modules
+	fi
+	if command -v gdk-pixbuf-query-loaders >/dev/null 2>&1; then
+		gdk-pixbuf-query-loaders --update-cache
+	fi
+	if command -v update-mime-database >/dev/null 2>&1; then
+		update-mime-database /usr/share/mime
+	fi
+	if command -v update-desktop-database >/dev/null 2>&1; then
+		update-desktop-database /usr/share/applications
+	fi
+	if command -v gtk4-update-icon-cache >/dev/null 2>&1; then
+		for _TD_ICONS in /usr/share/icons/*/; do
+			[[ -f "${_TD_ICONS}index.theme" ]] && gtk4-update-icon-cache -q -f -t "${_TD_ICONS}"
+		done
+	fi
 fi
 
 # ── DNF path (el10/fedora/hummingbird/eln) ───────────────────────────────────
@@ -711,8 +930,22 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		for exc in "${_TD_GROUP_EXC[@]}"; do
 			[[ -n "$exc" ]] && _TD_EXCL_ARGS+=("-x" "$exc")
 		done
+		# `dnf group install --skip-unavailable` exists only in dnf5. EL10
+		# ships dnf 4.20, which rejects it as "unrecognized arguments" and
+		# installs nothing -- the `|| true` below then hid that for every
+		# el10 desktop since 62543074 (albacore:gnome shipped no emoji font,
+		# no wifi plugin, no CUPS: tunaOS#4308). dnf4's spelling is
+		# --setopt=strict=0 (verified: AlmaLinux 10 `dnf group install -y
+		# --setopt=strict=0 --nobest --allowerasing Fonts ...` exits 0 and
+		# installs google-noto-color-emoji-fonts).
+		if [[ "$(dnf --version 2>/dev/null)" == dnf5* ]]; then
+			_TD_GROUP_SKIP="--skip-unavailable"
+		else
+			_TD_GROUP_SKIP="--setopt=strict=0"
+		fi
 		# shellcheck disable=SC2086 # _TD_GROUP_OPTS may be empty or contain flags
-		dnf group install -y --skip-unavailable ${_TD_GROUP_OPTS} "${_TD_EXCL_ARGS[@]}" "${_TD_GROUPS[@]}" || true
+		dnf group install -y ${_TD_GROUP_SKIP} ${_TD_GROUP_OPTS} "${_TD_EXCL_ARGS[@]}" "${_TD_GROUPS[@]}" ||
+			echo "::warning title=dnf group install failed (${_TD_DESKTOP})::${_TD_GROUPS[*]} were not installed; the desktop continues without them." >&2
 	fi
 
 	# Install packages
@@ -733,7 +966,12 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		# Build Hummingbird #66 (run 32907940350) shipped all 52 gnome
 		# packages that way. tests/test_dnf_flags_land_after_the_
 		# subcommand.py lints for it tree-wide.
-		if [[ "${IS_HUMMINGBIRD:-false}" == "true" ]]; then
+		#
+		# Tuna is admitted on Hummingbird with a complete required set
+		# (tuna_rollout in tunaos.toml), so it takes the strict transaction
+		# below: a missing package must fail the build, not become a
+		# wishlist entry. The other Hummingbird desktops stay best-effort.
+		if [[ "${IS_HUMMINGBIRD:-false}" == "true" && "${_TD_DESKTOP}" != "tuna" ]]; then
 			dnf_retry -y install --skip-unavailable "${_TD_EXCL_ARGS[@]}" "${_TD_PKGS[@]}" || install_available "${_TD_PKGS[@]}"
 			# Whichever branch ran, --skip-unavailable can have dropped
 			# packages without saying so. install_available reports its own
@@ -909,6 +1147,21 @@ if [[ "${_TD_DM}" == "greetd" ]]; then
 fi
 
 if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
+	# One display manager. When the distro's packaging already points
+	# display-manager.service at a different real display manager, `systemctl
+	# enable` fails (safe_enable hides that), but the wants link below would
+	# still pull the manifest's DM into graphical.target next to it. Build job
+	# 141910005064 (bonito:xfce): manifest gdm, alias lightdm, both started on
+	# the installed system and lightdm exited 1 (image-installer run
+	# 46703632252, tunaOS#5257). Fail the build: the manifest names the wrong
+	# display manager for this base. Fix the manifest, or resolve the name
+	# above as for plasmalogin and cosmic-greeter.
+	_TD_DM_HOLDER="$(tunaos_dm_alias_holder "${_TD_DM}")"
+	if [[ -n "${_TD_DM_HOLDER}" ]]; then
+		echo "ERROR: install-desktop: the manifest display manager is ${_TD_DM}, but display-manager.service already points at ${_TD_DM_HOLDER}.service." >&2
+		echo "       Refusing to link ${_TD_DM}.service into graphical.target.wants: two display managers would start on VT 1 (tunaOS#5257)." >&2
+		exit 1
+	fi
 	safe_enable "${_TD_DM}.service"
 	# openSUSE's gdm.service ships only `[Install] Alias=display-manager.service`
 	# with no `WantedBy=graphical.target` (it relies on a distro preset +
@@ -980,6 +1233,86 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 	systemctl set-default graphical.target
 fi
 
+# Wolfi (apk) ships no X server, only Xwayland, and SDDM's built-in default
+# is DisplayServer=x11. configure-desktop-runtime.sh writes the Wayland greeter
+# config through kde-sddm-wayland.sh, but only Containerfile.ubuntu runs it, so
+# the wolffish:kde medium's SDDM ran Xorg, failed three times ("Tried to start
+# Xorg before previous instance exited") and no session started
+# (image-installer run 48794981702, live-boot). kde-sddm-wayland.sh does
+# nothing where an X server exists.
+if [[ "${_TD_OS}" == apk && "${_TD_DM}" == sddm ]]; then
+	"${_TD_CTX}/build_scripts/desktop/kde-sddm-wayland.sh"
+	command -v Xorg >/dev/null 2>&1 || command -v X >/dev/null 2>&1 || test -f /etc/sddm.conf.d/10-tunaos-wayland.conf
+fi
+
+# Wolfi ships no compiled locales: with glibc-locales installed, `locale -a`
+# listed only C, C.utf8 and POSIX, and the installer's language page on the
+# wolffish:gnome live medium was empty (image-installer run 47486712057). Build
+# a UTF-8 locale for every source locale into locale-archive. Measured in
+# wolfi-base on 2026-12-05: 347 locales, 198 MiB, the same scale as Fedora's
+# glibc-all-langpacks. Wolfi's compiled glibc-locale-* packages were larger
+# (315 MiB) and lacked hi_IN and vi_VN. The check after it fails the build on a
+# short list, so an empty language page cannot ship again.
+tunaos_wolfi_compile_locales() {
+	local sources=/usr/share/i18n/locales count missing="" locale
+	# shellcheck disable=SC2016 # $1 and ${l%%@*} expand in the inner sh.
+	find "$sources" -maxdepth 1 -type f -regextype posix-extended \
+		-regex '.*/[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?' -printf '%f\n' |
+		xargs -P "$(nproc)" -I{} sh -c '
+			l="$1"; base="${l%%@*}"; mod=""
+			case "$l" in *@*) mod="@${l#*@}" ;; esac
+			localedef -i "$l" -c -f UTF-8 "${base}.UTF-8${mod}" ||
+				echo "WARNING: localedef ${l} failed" >&2
+		' _ {}
+	count="$(locale -a | grep -c '\.utf8')"
+	for locale in en_US.utf8 de_DE.utf8 fr_FR.utf8 es_ES.utf8 ja_JP.utf8 zh_CN.utf8 ar_EG.utf8 hi_IN.utf8; do
+		locale -a | grep -qx "$locale" || missing+=" ${locale}"
+	done
+	echo "locales: ${count} UTF-8 locales compiled"
+	if ((count < 300)) || [[ -n "$missing" ]]; then
+		echo "ERROR: locale -a lists ${count} UTF-8 locales (need >= 300); missing:${missing:- none}" >&2
+		echo "       The installer's language page and GNOME Initial Setup list only these." >&2
+		exit 1
+	fi
+}
+
+# ── Every language (all OSes but Hummingbird and Gentoo) ─────────────────────
+# A desktop offers every language, as Fedora Workstation does. The installer's
+# language page and GNOME Initial Setup list only the locales that libc has;
+# a base with English only (or C.utf8 only) gave an English-only or empty list
+# (bonito:tuna installer run 45755493549: "Could not read list of available
+# locales from libc"). Installed size, measured 2026-11-26: about 225 MiB.
+# Hummingbird has no glibc-all-langpacks (glibc-langpack-en stays). Gentoo
+# builds locales with locale-gen from /etc/locale.gen; that is a separate
+# change.
+case "${_TD_OS}" in
+el10 | fedora | rawhide | eln) _TD_LOCALES=(glibc-all-langpacks) ;;
+apt) _TD_LOCALES=(locales-all) ;;
+zypper) _TD_LOCALES=(glibc-locale) ;;
+pacman) _TD_LOCALES=(glibc-locales) ;;
+# Wolfi's glibc-locales holds only the locale sources (/usr/share/i18n), and
+# localedef is its own package. tunaos_wolfi_compile_locales builds them below.
+apk) _TD_LOCALES=(glibc-locales localedef) ;;
+*) _TD_LOCALES=() ;;
+esac
+if ((${#_TD_LOCALES[@]} > 0)); then
+	pkg_install "${_TD_LOCALES[@]}"
+fi
+if [[ "${_TD_OS}" == apk ]]; then
+	tunaos_wolfi_compile_locales
+fi
+
+# ── No first-run account wizard ──────────────────────────────────────────────
+# Plasma Setup (Fedora 44's KDE first-run wizard) creates the first account. The
+# TunaOS installer already does, so plasma-setup.service autologged in as its own
+# `plasma-setup` user and showed "Welcome to Plasma Desktop / Begin Setup" instead
+# of the greeter: bonito-kde (iso-builder run 43940117929). tunaOS#4735 masked it
+# only in configure-desktop-runtime.sh, which only Containerfile.ubuntu runs.
+if [[ "${_TD_DESKTOP}" == kde* ]] && systemctl list-unit-files plasma-setup.service --no-legend 2>/dev/null | grep -q '^plasma-setup.service'; then
+	systemctl mask plasma-setup.service
+	echo "install-desktop: masked plasma-setup.service (the installer creates the account)"
+fi
+
 # ── Disable desktop files ────────────────────────────────────────────────────
 readarray -t _TD_DISABLE < <($YQ -r '.disable_desktop_files[]' "${_TD_MANIFEST}" 2>/dev/null || true)
 for df in "${_TD_DISABLE[@]}"; do
@@ -1007,18 +1340,6 @@ for cmd in "${_TD_POST_INLINE[@]}"; do
 	fi
 done
 
-# Fork deltas follow legacy package hooks, before experience/runtime checks.
-# Validate branding before changing packages so a malformed generated input
-# cannot partially apply. An absent file leaves the legacy path untouched.
-if [[ -e "${_TD_CTX}/manifests/fork-config.json" || -L "${_TD_CTX}/manifests/fork-config.json" ]]; then
-	# shellcheck source=/dev/null
-	source "${_TD_CTX}/build_scripts/lib/fork-branding.sh"
-	tunaos_validate_fork_branding "${_TD_CTX}"
-	# shellcheck source=/dev/null
-	source "${_TD_CTX}/build_scripts/lib/fork-packages.sh"
-	tunaos_apply_fork_packages "${_TD_CTX}"
-fi
-
 # Desktop communities own their curated defaults as plain files. This keeps
 # opinions reviewable and portable without creating a package for a few config
 # files; any contributor can maintain experiences/<desktop>/files/.
@@ -1028,13 +1349,26 @@ if [[ -d "${_TD_EXPERIENCE_FILES}" ]]; then
 	cp -a "${_TD_EXPERIENCE_FILES}/." /
 fi
 
+# The desktop transaction can replace selinux-policy (the GNOME 50 repo ships
+# 43.1, whose subs_dist aliases /var/home onto /home while the image generates
+# its home rules under HOME=/var/home). Align the aliases, then fail the build
+# if any home path still resolves to default_t (tunaOS#4047). Both no-op where
+# the image carries no SELinux policy.
+"${_TD_CTX}/build_scripts/selinux-home-labels.sh"
+"${_TD_CTX}/build_scripts/checks/verify-selinux-home-labels.sh"
+
 # A package transaction is not sufficient evidence that the requested desktop
 # exists. Validate its session, compositor and display manager, then install a
-# runtime contract checked by the VM promotion gate. The contract unit also
-# runs the snosi-derived installed-system TAP checks (e2e-runtime-checks.sh)
-# as a second, non-fatal ExecStart — their markers are harvested from the
-# serial console by scripts/iso-e2e.sh.
-if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == tuna ]]; then
+# runtime contract checked by the VM promotion gate. The snosi-derived
+# installed-system TAP checks (e2e-runtime-checks.sh) get their own unit, which
+# runs only under the E2E harness (install-e2e-runtime-checks.sh, tunaOS#5193);
+# scripts/iso-e2e.sh harvests their markers from the serial console.
+# Every desktop verify-desktop-experience.sh accepts belongs here. pantheon was
+# missing: configure-desktop-runtime.sh gave gurnard its unit, but marlin's
+# pantheon takes this path, so marlin:pantheon booted to its greeter with no
+# contract unit and the Gate waited 15 minutes for a marker nothing would
+# print (run 47480398880; tests/test_every_contract_desktop_gets_its_unit.py).
+if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" == niri || "${_TD_DESKTOP}" == cosmic || "${_TD_DESKTOP}" == xfce || "${_TD_DESKTOP}" == pantheon || "${_TD_DESKTOP}" == tuna ]]; then
 	# Compile dconf databases now so verify-desktop-experience.sh doesn't
 	# fail on uncompiled keyfiles. dconf-update.service handles this at
 	# first boot and 40-services.sh runs `dconf update` in the base stage,
@@ -1046,66 +1380,60 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 	"${_TD_CTX}/build_scripts/checks/verify-desktop-experience.sh" "${_TD_DESKTOP}"
 	install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-desktop-experience.sh" \
 		/usr/libexec/tunaos/verify-desktop-experience
-	install -Dm0755 "${_TD_CTX}/build_scripts/checks/e2e-runtime-checks.sh" \
-		/usr/libexec/tunaos/e2e-runtime-checks
-
-	if [[ -e "${_TD_CTX}/manifests/fork-config.json" ]]; then
-		tunaos_apply_fork_branding "${_TD_CTX}"
-	fi
 
 	# Branding contract — common to every desktop, plus per-desktop surfaces.
-	# Same pattern as the desktop-experience check: run at build time, install
-	# as a runtime unit for the VM promotion gate. The branding scripts take
-	# the VARIANT (fish codename lookup), not the desktop flavor.
+	# Run at build time here; at boot tunaos-branding-contract.service runs
+	# the one runtime checker (install-branding-contract.sh, from
+	# 90-image-info.sh), told which desktop this is by the drop-in below. The
+	# branding scripts take the VARIANT (fish codename lookup), not the flavor.
 	"${_TD_CTX}/build_scripts/checks/verify-branding.sh" "${IMAGE_NAME:-${_TD_DESKTOP}}"
-	install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-branding.sh" \
-		/usr/libexec/tunaos/verify-branding
 	# Per-desktop artwork, when a variant has some (docs/BRANDING.md).
 	"${_TD_CTX}/build_scripts/desktop/select-wallpaper.sh" "${_TD_DESKTOP}"
-	if [[ -e "${_TD_CTX}/manifests/fork-config.json" ]]; then
-		tunaos_apply_fork_branding "${_TD_CTX}"
-	fi
-	BRANDING_EXTRA=""
 	case "${_TD_DESKTOP}" in
-	gnome)
+	gnome | tuna)
 		# GNOME reads dconf, not /usr/share/backgrounds. marlin:gnome carried
 		# every asset and showed the stock wallpaper, because no keyfile named
 		# one (docs/BRANDING.md). The script writes the keyfiles AND compiles
 		# them: `dconf update` above already ran, so a keyfile written here
 		# would stay uncompiled until first boot.
-		"${_TD_CTX}/build_scripts/desktop/gnome-set-branding.sh"
-		"${_TD_CTX}/build_scripts/checks/verify-branding-gnome.sh" "${IMAGE_NAME:-${_TD_DESKTOP}}"
-		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-branding-gnome.sh" \
-			/usr/libexec/tunaos/verify-branding-gnome
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-gnome ${IMAGE_NAME:-${_TD_DESKTOP}} --runtime"
+		# Tuna also uses GDM; the post-install helper supplies only its scoped
+		# accent overlay, not the compiled login-screen wordmark setting.
+		TUNAOS_BRANDING_DESKTOP="${_TD_DESKTOP}" "${_TD_CTX}/build_scripts/desktop/gnome-set-branding.sh"
+		TUNAOS_BRANDING_DESKTOP="${_TD_DESKTOP}" "${_TD_CTX}/build_scripts/checks/verify-branding-gnome.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
+		# Initial Setup reads its own dconf profile and vendor.conf (#4408).
+		"${_TD_CTX}/build_scripts/checks/verify-gnome-initial-setup.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
+		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-gnome-initial-setup.sh" \
+			/usr/libexec/tunaos/verify-gnome-initial-setup
 		;;
 	kde)
 		# Plasma's packages own /etc/xdg/kdeglobals and overwrite the copy
 		# system_files laid down in the base stage, so the look-and-feel has to
 		# be re-asserted here, after the install (#1008).
 		"${_TD_CTX}/build_scripts/desktop/kde-set-look-and-feel.sh"
-		"${_TD_CTX}/build_scripts/checks/verify-branding-kde.sh" "${IMAGE_NAME:-${_TD_DESKTOP}}"
-		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-branding-kde.sh" \
-			/usr/libexec/tunaos/verify-branding-kde
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-kde ${IMAGE_NAME:-${_TD_DESKTOP}} --runtime"
+		"${_TD_CTX}/build_scripts/checks/verify-branding-kde.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
 		;;
-	cosmic)
-		# cosmic-bg's package ships its default background config, naming the
-		# stock wallpaper, so this has to run after the install.
-		"${_TD_CTX}/build_scripts/desktop/cosmic-set-branding.sh"
+	cosmic | xfce)
+		# cosmic-bg's package ships its default background config, and
+		# xfdesktop a compiled default backdrop, both naming stock art, so
+		# this has to run after the install. The check stops the build when
+		# the session or greeter default is not the variant wallpaper.
+		"${_TD_CTX}/build_scripts/desktop/${_TD_DESKTOP}-set-branding.sh"
+		"${_TD_CTX}/build_scripts/checks/verify-desktop-wallpaper.sh" "${_TD_DESKTOP}"
+		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-desktop-wallpaper.sh" \
+			/usr/libexec/tunaos/verify-desktop-wallpaper
 		;;
 	niri)
+		# The DMS greeter reads its wallpaper from its cache dir, which starts
+		# empty; without one it draws DMS's mascot. The setter is a no-op where
+		# greetd runs gtkgreet; the check stops the build when the greeter does
+		# not resolve to the variant wallpaper and mark.
+		"${_TD_CTX}/build_scripts/desktop/dms-greeter-set-branding.sh"
+		"${_TD_CTX}/build_scripts/checks/verify-dms-greeter.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
+		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-dms-greeter.sh" \
+			/usr/libexec/tunaos/verify-dms-greeter
 		"${_TD_CTX}/build_scripts/checks/verify-branding-niri.sh" "${IMAGE_NAME:-${_TD_DESKTOP}}"
-		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-branding-niri.sh" \
-			/usr/libexec/tunaos/verify-branding-niri
-		BRANDING_EXTRA="ExecStart=-/usr/libexec/tunaos/verify-branding-niri ${IMAGE_NAME:-${_TD_DESKTOP}} --runtime"
 		;;
 	esac
-	# KDE rewrites its About website; reassert the supplied homepage afterward.
-	if [[ -e "${_TD_CTX}/manifests/fork-config.json" ]]; then
-		tunaos_apply_fork_branding "${_TD_CTX}"
-		tunaos_verify_fork_branding
-	fi
 	cat >/usr/lib/systemd/system/tunaos-desktop-contract.service <<EOF
 [Unit]
 Description=Verify TunaOS ${_TD_DESKTOP} desktop experience
@@ -1122,9 +1450,6 @@ Requires=display-manager.service
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${_TD_DESKTOP} --runtime
-ExecStart=-/usr/libexec/tunaos/verify-branding ${IMAGE_NAME:-${_TD_DESKTOP}} --runtime
-${BRANDING_EXTRA}
-ExecStart=-/usr/libexec/tunaos/e2e-runtime-checks ${_TD_DESKTOP}
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=90
@@ -1133,10 +1458,38 @@ TimeoutStartSec=90
 WantedBy=graphical.target
 EOF
 	safe_enable tunaos-desktop-contract.service
+	"${_TD_CTX}/build_scripts/install-branding-contract.sh" --desktop "${_TD_DESKTOP}"
+	TUNAOS_BUILD_CONTEXT="${_TD_CTX}" "${_TD_CTX}/build_scripts/install-e2e-runtime-checks.sh" "${_TD_DESKTOP}"
 fi
+
+# Refresh the system font cache after every font this stage installed. The
+# rebuilt EL10 fontconfig (gnome50-el10-packages) lacks stock el10's
+# %transfiletriggerin on /usr/share/fonts, so installing a font RPM no
+# longer runs fc-cache. With every mtime at 0 in the deployed image,
+# fontconfig then trusts the stale cache and never sees the new font
+# directories: emoji stayed tofu even with google-noto-color-emoji-fonts
+# installed (tunaOS#4308, reported by keplersj).
+if command -v fc-cache >/dev/null 2>&1; then
+	HOME=/root fc-cache -fs || echo "::warning title=fc-cache failed (${_TD_DESKTOP})::font cache not refreshed" >&2
+fi
+
+# Re-assert TunaOS-owned files over the bluefin payload copied above
+# (ujust shell completions, uupd notification drop-in); also done in
+# 40-services.sh for base images.
+"${_TD_CTX}/build_scripts/install-tunaos-overrides.sh"
 
 "${_TD_CTX}/build_scripts/install-countme.sh"
 
 emit_packages_manifest
+
+# A failed hook, branding check, or package-manifest emission never leaves a
+# successful package receipt. Native package presence is checked by verification.
+if [[ "${_TUNA_DESKTOP_INSTALLED:-0}" == 1 ]]; then
+	tunaos_desktop_contract_commit /usr/share/tunaos/desktop-package-contract.json
+fi
+
+# The dnf runs of this stage (and of install-zirconium.sh before it) wrote
+# /var/log/dnf5.log again after 99-cleanup.sh removed it.
+dnf_log_clean
 
 printf "::endgroup::\n"

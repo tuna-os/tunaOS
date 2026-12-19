@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+# Disable/refuse tracing BEFORE first credential expansion, protecting configured
+# BASH_XTRACEFD and covering the entire lifecycle.
+if [[ $- == *x* ]]; then
+	set +x 2>/dev/null || exit 1
+	if [[ (-n "${TUNAOS_E2E_INSTALL_PASSWORD:-}" && "${TUNAOS_E2E_INSTALL_PASSWORD}" != "tunaose2e") ||
+		(-n "${E2E_INSTALL_PASSWORD:-}" && "${E2E_INSTALL_PASSWORD}" != "tunaose2e") ||
+		(-n "${TUNAOS_E2E_LUKS_PASS:-}" && "${TUNAOS_E2E_LUKS_PASS}" != "tunaos-e2e-luks") ]]; then
+		echo "ERROR: bash tracing (-x) is forbidden when a caller password override is configured" >&2
+		exit 1
+	fi
+fi
+# Unsetting BASH_XTRACEFD closes that descriptor. Preserve stdin/stdout/stderr;
+# tracing is already disabled, so retaining a standard descriptor is safe.
+if [[ "${BASH_XTRACEFD:-}" =~ ^[0-9]+$ ]] && ((BASH_XTRACEFD > 2)); then
+	unset BASH_XTRACEFD
+fi
 # scripts/iso-e2e.sh — TunaOS live-ISO end-to-end smoke test.
 #
 # Boots a pre-built ISO in QEMU under OVMF/AAVMF (UEFI), waits for the TunaOS live
@@ -125,6 +141,11 @@
 #                         tests/install-pipeline-screens.yaml) fatal (exit 9)
 #                         instead of a warning. See
 #                         docs/INSTALL-PIPELINE-CHECKPOINTS.md.
+#   TUNAOS_E2E_VISUAL_JOURNEY=1
+#                         Opt-in one-image GNOME identity journey. Requires
+#                         --luks, exact index/platform digests in
+#                         TUNAOS_VISUAL_{INDEX,PLATFORM}_DIGEST, and a fresh
+#                         output directory. Required missing evidence fails.
 #   E2E_WALL_CLOCK_LIMIT  Seconds before the whole harness gives up and
 #                         terminates itself with a diagnosis (default 10800,
 #                         0 to disable). Relative to when this script starts.
@@ -348,9 +369,29 @@ if [[ "$MODE" == "kickstart" ]] && [[ ! -f "$KICKSTART" ]]; then
 	exit 1
 fi
 [[ "$MODE" == "kickstart" ]] && KICKSTART="$(realpath "$KICKSTART")"
+if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
+	if [[ "$LUKS" -ne 1 || "${FLAVOR:-}" != "gnome" || "$KEEP_VM" -eq 1 ||
+		"${TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK:-0}" -eq 1 ]]; then
+		echo "visual journey requires --luks, GNOME, owned cleanup, and no extra TPM boot" >&2
+		exit 9
+	fi
+	if [[ -d "$OUTPUT_DIR" && -n "$(find "$OUTPUT_DIR" -mindepth 1 -print -quit)" ]]; then
+		echo "visual journey requires a fresh private output directory" >&2
+		exit 9
+	fi
+	export TUNAOS_E2E_SESSION_LOGIN=1 TUNAOS_E2E_REQUIRE_SESSION=1 E2E_CHECKPOINT_STRICT=1
+	export TUNAOS_E2E_INSTALL_USER="$E2E_INSTALL_USER"
+	export TUNAOS_E2E_INSTALL_PASSWORD="$E2E_INSTALL_PASSWORD"
+	export TUNAOS_VISUAL_ISO="$ISO_PATH" SSH_PORT
+	umask 077
+fi
 
 mkdir -p "$OUTPUT_DIR"
 OUTPUT_DIR="$(realpath "$OUTPUT_DIR")"
+if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
+	chmod 700 "$OUTPUT_DIR"
+	mkdir "${OUTPUT_DIR}/.visual-journey-owned" || exit 9
+fi
 
 # ConnectTimeout bounds the handshake; ServerAlive* bounds an already-open
 # connection to a guest that stopped answering. Without the latter, ssh/scp
@@ -388,6 +429,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # orchestration so they can be tested without booting QEMU.
 # shellcheck source=lib/e2e-visual.sh
 . "${SCRIPT_DIR}/lib/e2e-visual.sh"
+
+# Wrap screenshot to enforce the secret-entry capture guard: no screenshots while
+# credentials or passphrase entry surfaces may be active.
+_unprotected_screenshot=$(declare -f screenshot)
+eval "_raw_${_unprotected_screenshot}"
+screenshot() {
+	local label="${1:-screenshot}"
+	if [[ -f "${OUTPUT_DIR}/.visual-secret-entry-active" ]]; then
+		echo "==> screenshot skipped: secret-entry capture guard is active (${label})" >&2
+		return 0
+	fi
+	_raw_screenshot "$@"
+}
 # Extract VARIANT and FLAVOR from ISO filename for screenshot comparison and
 # for the fisherman recipe's image ref (used only as a fallback — callers
 # should set VARIANT/FLAVOR explicitly, e.g. luks-e2e.yml's env: block).
@@ -437,6 +491,14 @@ if [[ -z "${QEMU:-}" ]]; then
 	echo "ERROR: no QEMU system emulator found for $HOST_ARCH" >&2
 	exit 77
 fi
+
+# Every guest boot carries the system credential tunaos.e2e. The image runs
+# its CI-only units on a boot that has it: tunaos-e2e-runtime-checks.service
+# prints the TUNAOS_INSTALL_CHECKS_* block that harvest_install_checks and
+# wait_for_ready read. A user's boot has no such credential, so the image
+# prints none of it there (tunaOS#5193). Only a hypervisor sets SMBIOS
+# credentials.
+E2E_CREDENTIAL_ARGS=(-smbios "type=11,value=io.systemd.credential:tunaos.e2e=1")
 
 # GPU/display selection. niri (and the other Smithay compositors — xfwl4,
 # cosmic-comp) hard-require EGL_EXT_device_drm, which QEMU's plain virtio-gpu
@@ -922,6 +984,23 @@ rm -f "$MONITOR_SOCK" "$SERIAL_LOG" "$QEMU_PIDFILE"
 
 # ── Cleanup on exit ─────────────────────────────────────────────────────────
 
+# SLIRP netdev value for the live/installer VM. With restrict=on the
+# hostfwd SSH forward still works but the guest has no route out, so a
+# successful install is itself the proof that it ran offline (#4903).
+# TBOX_E2E_OFFLINE=0 keeps the full outbound route. The default is 1 in
+# install mode (the lane that proves an offline install) and 0 elsewhere.
+e2e_offline() {
+	local default=0
+	[[ "${MODE:-}" == install ]] && default=1
+	if [[ "${TBOX_E2E_OFFLINE:-$default}" == 1 ]]; then echo 1; else echo 0; fi
+}
+
+e2e_netdev() {
+	local nd="user,id=net0,hostfwd=tcp::${SSH_PORT}-:22"
+	[[ "$(e2e_offline)" == 1 ]] && nd="${nd/user,/user,restrict=on,}"
+	echo "$nd"
+}
+
 # Clear the unix sockets a previous QEMU left behind, immediately before
 # launching the next one. This is bug 1 of #946.
 #
@@ -1044,14 +1123,26 @@ _agent_debug_instructions() {
 	echo "    check serial.log for the display manager before suspecting the ISO."
 	echo
 	echo "Known-failure catalogue, symptom-indexed:"
-	echo "  docs/ci-troubleshooting.md"
+	echo "  docs/ci-troubleshooting/"
 	echo "════════════════════════════════════════════════════════════════════"
 }
 
 _on_exit() {
 	local rc=$?
 	cleanup_vm
+	if [[ -n "${VISUAL_SECRET_RECIPE:-}" ]]; then
+		rm -f "$VISUAL_SECRET_RECIPE"
+	fi
+	if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 && -f "${OUTPUT_DIR}/visual-journey.json" ]]; then
+		local cleanup_rc=0
+		python3 "${SCRIPT_DIR}/install-checkpoints.py" "$OUTPUT_DIR" \
+			--variant "$VARIANT" --flavor "$FLAVOR" --journey-stage cleanup || cleanup_rc=$?
+		if [[ "$cleanup_rc" -ne 0 && "$rc" -eq 0 ]]; then
+			rc=9
+		fi
+	fi
 	_agent_debug_instructions "$rc"
+	[[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]] && exit "$rc"
 	return "$rc"
 }
 trap _on_exit EXIT
@@ -1182,8 +1273,10 @@ boot_live_iso() {
 	fi
 	# Create install disk on first call; reuse if exists (kickstart path).
 	if [[ ! -f "$INSTALL_DISK" ]]; then
-		echo "==> Creating 32G install disk: ${INSTALL_DISK}"
-		if ! qemu-img create -f qcow2 "$INSTALL_DISK" 32G; then
+		# fisherman refuses disks under 50 GiB (disk_too_small), so this
+		# must stay above that. The qcow2 is sparse; size costs no runner disk.
+		echo "==> Creating ${INSTALL_DISK_SIZE:-64G} install disk: ${INSTALL_DISK}"
+		if ! qemu-img create -f qcow2 "$INSTALL_DISK" "${INSTALL_DISK_SIZE:-64G}"; then
 			echo "ERROR: qemu-img create failed" >&2
 			return 1
 		fi
@@ -1222,6 +1315,7 @@ boot_live_iso() {
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-iso-e2e" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
@@ -1240,7 +1334,7 @@ boot_live_iso() {
 		-device "virtio-blk-pci,drive=swapdisk,serial=${SWAP_DISK_SERIAL}" \
 		-drive "if=none,id=scratchdisk,file=${SCRATCH_DISK},format=qcow2" \
 		-device "virtio-blk-pci,drive=scratchdisk,serial=${SCRATCH_DISK_SERIAL}" \
-		-netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \
+		-netdev "$(e2e_netdev)" \
 		-device virtio-net-pci,netdev=net0 \
 		${VSOCK_ARGS[@]+"${VSOCK_ARGS[@]}"} \
 		-monitor "unix:${MONITOR_SOCK},server,nowait" \
@@ -1580,6 +1674,7 @@ PY
 # has no automation agent, so sendkey is the only way in. Mapping copied from
 # projectbluefin/utah's luks-e2e.sh send_keys, which drives GDM the same way.
 send_text() {
+	set +x 2>/dev/null || true
 	local text="$1" ch key i
 	for ((i = 0; i < ${#text}; i++)); do
 		ch="${text:i:1}"
@@ -1591,8 +1686,8 @@ send_text() {
 		".") key="dot" ;;
 		" ") key="spc" ;;
 		*)
-			echo "WARN: no sendkey mapping for '${ch}' — skipping" >&2
-			continue
+			echo "ERROR: unsupported secret-entry key; input aborted" >&2
+			return 1
 			;;
 		esac
 		monitor_cmd "sendkey ${key}" || return 1
@@ -1621,11 +1716,28 @@ send_text() {
 # is not enabled (any non-dev image) cannot answer step 1 at all, and reporting
 # that as a product failure would be wrong.
 run_installed_session_login() {
+	set +x 2>/dev/null || true
 	local user="$E2E_INSTALL_USER" pass="$E2E_INSTALL_PASSWORD"
-	local ssh_installed=(sshpass -p "$pass" ssh
+	local ssh_installed=(env SSHPASS="$pass" sshpass -e ssh
 		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
 		-o ConnectTimeout=10 -o LogLevel=ERROR
 		-p "$SSH_PORT" "${user}@127.0.0.1")
+	if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
+		local adapter=(python3 "${SCRIPT_DIR}/install-checkpoints.py" "$OUTPUT_DIR"
+			--variant "$VARIANT" --flavor "$FLAVOR")
+		# The post-unlock pre-auth observation already retained the first frame.
+		monitor_cmd "sendkey ret" || return 9
+		# Empty password field only: this last pre-secret capture establishes
+		# actual field readiness instead of sleeping a guessed number of seconds.
+		"${adapter[@]}" --journey-stage password-ready || return 9
+		: >"${OUTPUT_DIR}/.visual-secret-entry-active"
+		send_text "$pass" || return 9
+		monitor_cmd "sendkey ret" || return 9
+		# Only the adapter's proven, unlocked active graphical session may clear
+		# the capture guard. Timeout/abort keeps it armed and takes no screenshot.
+		"${adapter[@]}" --journey-stage session || return 9
+		return 0
+	fi
 
 	if ! command -v sshpass &>/dev/null; then
 		echo "==> installed-session: sshpass not installed — skipping"
@@ -1743,6 +1855,7 @@ run_checkpoint_asserts() {
 	[[ -f "$py" ]] || return 0
 
 	local args=(--flavor "${FLAVOR:-gnome}" --variant "${VARIANT:-}")
+	[[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]] && args+=(--visual-journey)
 	[[ "${TUNAOS_CHECKPOINT_NO_GPU:-0}" -eq 1 ]] && args+=(--no-gpu)
 	# The live phase is the only one a boot-only run can satisfy; asserting
 	# the installed phases there would report a missing 30-installed frame as
@@ -1793,6 +1906,7 @@ run_checkpoint_asserts() {
 	# 77 is "tesseract or PyYAML is missing" — a fact about the host, not
 	# about the image. Never let it colour the verdict.
 	if [[ "$rc" -eq 77 ]]; then
+		[[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]] && return 9
 		echo "::warning::screen checkpoints skipped — missing dependency (see above)"
 		return 0
 	fi
@@ -1815,11 +1929,15 @@ run_checkpoint_asserts() {
 # Harvest the installed-system TAP checks from the serial console. The
 # installed system has no SSH user, so the snosi-derived assertions are baked
 # into the image (build_scripts/checks/e2e-runtime-checks.sh, run by
-# tunaos-desktop-contract.service) and emit grep-able markers on ttyS0:
+# tunaos-e2e-runtime-checks.service when the boot has the tunaos.e2e
+# credential, E2E_CREDENTIAL_ARGS) and emit grep-able markers on ttyS0:
 # TUNAOS_INSTALL_CHECKS_BEGIN ... TUNAOS_INSTALL_CHECKS_RESULT pass=N fail=M.
-# The checks ExecStart fires right after the contract marker, so wait
+# The checks unit starts right after the contract marker, so wait
 # briefly for the RESULT line; images built before the checks existed emit
-# nothing — tolerate that so old tags can still be gated/promoted.
+# nothing — tolerate that so old tags can still be gated/promoted. An image
+# that has the unit says so on its contract marker (e2e_checks=installed); for
+# it a missing RESULT line means the credential did not reach the guest, and
+# that fails the run rather than skipping the checks (tunaOS#5193).
 harvest_install_checks() {
 	local deadline=$(($(date +%s) + ${INSTALL_CHECKS_WAIT:-90})) found=0
 	while true; do
@@ -1831,6 +1949,11 @@ harvest_install_checks() {
 		sleep 3
 	done
 	if [[ "$found" -ne 1 ]]; then
+		if grep -qE "TUNAOS_DESKTOP_CONTRACT_OK .*e2e_checks=installed" "$SERIAL_LOG" 2>/dev/null; then
+			echo "ERROR: the image has tunaos-e2e-runtime-checks.service (e2e_checks=installed), but no TUNAOS_INSTALL_CHECKS_RESULT reached the serial console." >&2
+			echo "ERROR: the guest did not get the tunaos.e2e credential (E2E_CREDENTIAL_ARGS), or the checks unit did not finish." >&2
+			return 1
+		fi
 		echo "==> No installed-system TAP checks on serial (image predates e2e-runtime-checks) — skipping"
 		return 0
 	fi
@@ -2226,6 +2349,7 @@ run_install_generic() {
 	# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 	reset_qemu_sockets
 	"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 		${TPM_ARGS} \
 		-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -2267,6 +2391,7 @@ run_install_generic() {
 # This replaces the Anaconda kickstart approach (TunaOS uses bootc, not anaconda).
 run_install() {
 	record_luks_evidence "TUNAOS_LUKS_E2E_INSTALL_STARTED luks=${LUKS}"
+	record_luks_evidence "TUNAOS_LUKS_E2E_NETWORK offline=$(e2e_offline)"
 	# Film the install. Started here rather than at boot so the recording is
 	# the install itself, not the minutes of live-ISO boot that precede it,
 	# and stopped by cleanup_vm's EXIT trap so it ends however the cell ends.
@@ -2276,6 +2401,11 @@ run_install() {
 	# a cell that installs correctly but cannot be filmed stays green.
 	TIMELAPSE_DIR="${OUTPUT_DIR}/timelapse"
 	bash "${SCRIPT_DIR}/record-timelapse.sh" start "$MONITOR_SOCK" "$TIMELAPSE_DIR" || true
+	if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 && -s "${TIMELAPSE_DIR}/.recorder.pid" ]]; then
+		export TUNAOS_VISUAL_RECORDER_PID TUNAOS_VISUAL_RECORDER_START_TICKS
+		TUNAOS_VISUAL_RECORDER_PID="$(cat "${TIMELAPSE_DIR}/.recorder.pid")"
+		TUNAOS_VISUAL_RECORDER_START_TICKS="$(cut -d ' ' -f 22 "/proc/${TUNAOS_VISUAL_RECORDER_PID}/stat")" || return 9
+	fi
 	echo "==> Waiting up to 60s for SSH..."
 	for _ in $(seq 1 30); do
 		check_ssh && break
@@ -2328,8 +2458,8 @@ run_install() {
 	# patching (rd.luks.name=...) so the installed system actually knows how
 	# to unlock at boot — logic that `bootc install to-disk
 	# --block-setup tpm2-luks` doesn't cover the same way and that real users
-	# never exercise directly. See docs/ci-troubleshooting.md's fisherman
-	# glossary entry.
+	# never exercise directly. See the fisherman entries in
+	# docs/ci-troubleshooting/boot-diagnostics.md (glossary).
 	# Does THIS IMAGE ship fisherman? Probed once, before the override lands,
 	# because two separate decisions read it and they need different answers.
 	#
@@ -2458,15 +2588,10 @@ run_install() {
 	# publish-iso-groups.yml use, so there is one definition of the mapping.
 	local published_ref=""
 	if ! published_ref=$(
-		TUNAOS_BUILD_CONFIG="${SCRIPT_DIR}/../.github/build-config.yml" \
-			"${SCRIPT_DIR}/published-image-ref.sh" "${VARIANT:-}" "${FLAVOR:-}" ghcr 2>/dev/null
+		"${SCRIPT_DIR}/published-image-ref.sh" "${VARIANT:-}" "${FLAVOR:-}" ghcr
 	) || [[ -z "$published_ref" ]]; then
-		published_ref="ghcr.io/tuna-os/${VARIANT:-}:${FLAVOR:-}"
-		# Loud, because this fallback is silently wrong for exactly the variants
-		# the resolver exists to handle, and a quiet wrong ref costs 40 minutes.
-		echo "WARNING: published-image-ref.sh failed (is yq installed?);" >&2
-		echo "WARNING: guessing ${published_ref}. This is WRONG for any variant" >&2
-		echo "WARNING: with publish_name/tag_suffix set in build-config.yml." >&2
+		echo "ERROR: cannot resolve the published image; fix the config before installation." >&2
+		return 1
 	fi
 
 	local target_imgref="$published_ref"
@@ -2769,6 +2894,7 @@ run_install() {
 	# (TUNAOS_E2E_SESSION_LOGIN=1) and read the answer on its own, rather than
 	# tangled with the install verdict.
 	local user_json=""
+	set +x 2>/dev/null || true
 	if [[ "${TUNAOS_E2E_SESSION_LOGIN:-0}" -eq 1 ]]; then
 		user_json="  \"user\": {
     \"username\": \"${E2E_INSTALL_USER}\",
@@ -2787,6 +2913,12 @@ run_install() {
 	# reached it, which is exactly the case the override is for.)
 
 	local RECIPE_LOCAL="${OUTPUT_DIR}/e2e-recipe.json"
+	if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
+		# The recipe contains both test secrets. Keep it out of all uploaded
+		# artifacts, and remove it on every exit path through the owned trap.
+		VISUAL_SECRET_RECIPE="$(mktemp "${TMPDIR:-/tmp}/tunaos-visual-recipe.XXXXXX")"
+		RECIPE_LOCAL="$VISUAL_SECRET_RECIPE"
+	fi
 	cat >"$RECIPE_LOCAL" <<EOF
 {
   "disk": "/dev/vda",
@@ -2820,6 +2952,18 @@ EOF
 		echo "WARN: guest swap not enabled (continuing without it)"
 
 	start_guest_heartbeat
+
+	# fisherman treats /etc/bootc-installer/live-iso-mode as "this media embeds
+	# its install source" and then REQUIRES /etc/bootc-installer/media-input.json
+	# (the receipt tacklebox's offline-media path writes), failing with
+	# `local_source_unavailable` before touching the disk. customize-live.sh
+	# writes the marker on every live ISO, but the dev ISO built through the
+	# container-store payload path carries no receipt. This recipe names its
+	# image explicitly and the offline store is discovered separately, so with
+	# no receipt on the guest drop the marker for this run only.
+	echo "==> Checking live-iso-mode marker has its media-input.json receipt..."
+	"${ssh_cmd[@]}" "if sudo test -e /etc/bootc-installer/live-iso-mode && ! sudo test -s /etc/bootc-installer/media-input.json; then echo 'live-iso-mode set without media-input.json: removing the marker for this E2E install'; sudo rm -f /etc/bootc-installer/live-iso-mode; fi" ||
+		echo "WARN: could not check the live-iso-mode marker (continuing)"
 
 	e2e_phase "Running fisherman ${GUEST_HOME}/e2e-recipe.json..."
 	# Bound with `timeout` as a safety net; the image is already local at
@@ -2993,6 +3137,7 @@ EOF
 
 		# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 		"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+			"${E2E_CREDENTIAL_ARGS[@]}" \
 			-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 			${TPM_ARGS} \
 			-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -3012,6 +3157,14 @@ EOF
 			echo "       poweroff_and_wait_vm and still holds ${QEMU_PIDFILE}." >&2
 			return 5
 		}
+		if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
+			# Freeze/stop the existing recorder and all owned capture children
+			# BEFORE any unlock/authentication key. Only actual pre-secret boot
+			# frames are sampled; observers are never resumed into secret entry.
+			python3 "${SCRIPT_DIR}/install-checkpoints.py" "$OUTPUT_DIR" \
+				--variant "$VARIANT" --flavor "$FLAVOR" --journey-stage boot || return 9
+			: >"${OUTPUT_DIR}/.visual-secret-entry-active"
+		fi
 		# 5th arg: keep draining the serial for up to 300s past login waiting
 		# for the desktop contract. See luks-first-boot.py for why.
 		# TUNAOS_LUKS_NO_POWEROFF=1, always: by default luks-first-boot.py
@@ -3037,6 +3190,21 @@ EOF
 			[[ -s "$QEMU_PIDFILE" ]] && kill "$(cat "$QEMU_PIDFILE")" 2>/dev/null || true
 			return 4
 		}
+
+		# This existing helper event is emitted only after sent/reached_login
+		# checks, including its NO_POWEROFF early-return path. It is helper output,
+		# not a synthetic marker injected into guest serial.
+		if [[ "${TUNAOS_E2E_VISUAL_JOURNEY:-0}" -eq 1 ]]; then
+			if ! grep -Fqx '>>> leaving the guest running for the caller'\''s session phase' \
+				"${OUTPUT_DIR}/installed-serial.log"; then
+				echo "ERROR: visual journey could not observe helper unlock success" >&2
+				return 4
+			fi
+			# Keep the guard armed until logind proves the active graphical GDM
+			# session; that adapter observation, not this message, permits capture.
+			python3 "${SCRIPT_DIR}/install-checkpoints.py" "$OUTPUT_DIR" \
+				--variant "$VARIANT" --flavor "$FLAVOR" --journey-stage pre-auth || return 9
+		fi
 		# ── Photograph the installed desktop, BEFORE killing the guest ────
 		# The desktop contract's liveness test is `systemctl is-active
 		# display-manager.service`, which for niri resolves to greetd — so it
@@ -3229,6 +3397,7 @@ EOF
 			reset_qemu_sockets
 			# shellcheck disable=SC2086  # TPM_ARGS is intentionally word-split (empty unless --luks)
 			"$QEMU" -smbios type=1,product=tunaos-countme-disabled -name "tunaos-iso-e2e-installed" -machine "$QEMU_MACHINE" -cpu "$CPU_ARG" \
+				"${E2E_CREDENTIAL_ARGS[@]}" \
 				-accel "$ACCEL" -m "$MEMORY" -smp "$CPUS" \
 				${TPM_ARGS} \
 				-drive "if=pflash,format=raw,readonly=on,file=${UEFI_CODE}" \
@@ -3293,6 +3462,7 @@ EOF
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-iso-e2e-installed" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \
@@ -3435,6 +3605,7 @@ boot_disk_image() {
 	reset_qemu_sockets
 	"$QEMU" \
 		-smbios type=1,product=tunaos-countme-disabled \
+		"${E2E_CREDENTIAL_ARGS[@]}" \
 		-name "tunaos-disk-e2e" \
 		-machine "$QEMU_MACHINE" \
 		-cpu "$CPU_ARG" \

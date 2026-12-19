@@ -24,7 +24,9 @@ setup() {
 #
 # The two halves are matched on the libexec basename: build_scripts installs
 # `install -Dm0755 <src> /usr/libexec/tunaos/<name>` and then writes a unit
-# whose `ExecStart=[-]/usr/libexec/tunaos/<name> …` refers to it. A script
+# whose `ExecStart=[-]/usr/libexec/tunaos/<name> …` refers to it. An installer
+# that takes a destination root writes the target as
+# `"${dest}/usr/libexec/tunaos/<name>"`. A script
 # that is installed but never run by a unit is not this rule's business.
 in_unit_check_scripts() {
 	local names name src flat
@@ -49,7 +51,7 @@ in_unit_check_scripts() {
 			src=$(sed -E 's#^.*/(build_scripts/)#\1#; s#"##g' <<<"$src")
 			[[ "$src" == build_scripts/* && -f "${REPO_ROOT}/${src}" ]] && echo "$src"
 		done < <(printf '%s\n' "$flat" |
-			grep -oE "install -Dm0755[[:space:]]+[^[:space:]]+[[:space:]]+/usr/libexec/tunaos/${name}([[:space:]]|\$)" |
+			grep -oE "install -Dm0755[[:space:]]+[^[:space:]]+[[:space:]]+\"?(\\\$\{[A-Za-z_]+\})?/usr/libexec/tunaos/${name}(\"|[[:space:]]|\$)" |
 			awk '{ print $3 }')
 
 		# Shipped as a file instead of installed by a build script.

@@ -22,11 +22,11 @@ jobs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Setup yq
-        uses: ./.github/actions/setup-yq
+        uses: $/.github/actions/setup-yq
       - name: Generate matrix
         id: set-matrix
         env:
@@ -73,12 +73,12 @@ jobs:
       issues: write
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup TunaOS Build Environment
-        uses: projectbluefin/actions/bootc-build/setup-runner@59f783ed76fd9d449ef6887a6649446801bd5434 # v1 as of 2026-07-02
+        uses: projectbluefin/actions/bootc-build/setup-runner@v1
         with:
           storage-backend: ""
           update-podman: "false"
@@ -91,7 +91,7 @@ jobs:
         run: brew install just
 
       - name: Setup yq
-        uses: ./.github/actions/setup-yq
+        uses: $/.github/actions/setup-yq
 
       - name: Verify image
         id: run_verify
@@ -169,11 +169,13 @@ jobs:
           ISSUE_EOF
           )
 
+          # Search results are ranked full-text matches, not exact titles (#1734).
           EXISTING_ISSUE=$(gh issue list \
-            --search "${TITLE}" \
+            --search "${TITLE} in:title" \
             --state open \
-            --json number \
-            -q '.[0].number')
+            --limit 100 \
+            --json number,title | \
+            jq -r --arg title "${TITLE}" '[.[] | select(.title == $title)][0].number // empty')
 
           if [[ -z "${EXISTING_ISSUE}" ]]; then
             gh issue create \

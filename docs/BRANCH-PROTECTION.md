@@ -1,6 +1,6 @@
 # Branch Protection & Required CI (main)
 
-**Status**: Current-state audit + proposal
+**Status**: Applied 2026-10-29: `Lint` and `Unit Tests` are required on `main`
 **Tracks**: #1167 (Q4 goal — branch protection + required CI, untracked enforcement)
 
 ## Why this doc exists
@@ -40,30 +40,123 @@ exercised, not just theoretically available.
 
 ## Candidate required-check list
 
-Required-status-checks must name individual **job** names (not workflow
-names). Workflows that trigger unconditionally (or near-unconditionally) on
-every PR into `main` today:
+Each required check in a ruleset is a check **context**. For GitHub Actions,
+the context is the job's `name:` (`Lint`, `Unit Tests`), not the job id
+(`lint`, `unit-tests`) and not the workflow name. Workflows that report on
+every PR into `main` and every merge-queue entry:
 
-| Workflow | Job(s) | Trigger |
-|---|---|---|
-| `lint.yml` (Lint and Check) | `lint` | every PR |
-| `test.yml` (Test) | `unit-tests` | every PR (path-filtered) |
+| Workflow | Job id | Check context | Trigger |
+|---|---|---|---|
+| `lint.yml` (Lint and Check) | `lint` | `Lint` | every PR + merge queue; skipped when the PR changes only `**/*.md`, `docs/**`, `LICENSE` |
+| `test.yml` (Test) | `unit-tests` | `Unit Tests` | every PR + merge queue; skipped when the PR changes none of the suite's inputs |
+
+Both workflows used to filter at the workflow level (`paths` in `test.yml`,
+`paths-ignore` in `lint.yml`), and neither ran on `merge_group`. A PR outside
+the filter never got the check. A merge-queue entry never got it either. In
+both cases, the PR or the queue waited forever.
+
+Since #1167 each workflow triggers unconditionally on `pull_request` and
+`merge_group` and decides in a `changes` job (`dorny/paths-filter`, same path
+lists as before). A job skipped by its `if:` reports **Skipped**, which
+satisfies a required check; merge-queue entries always run in full.
+`tests/test_ci_contract.py` pins that shape. The Tuna PR image builds moved
+from `test.yml` to `tuna-pr-images.yml`, because they reach the publish
+credential resolver, which may not run on `merge_group`.
 
 Other `pull_request`-triggered workflows (`iso-e2e.yml`, `just-fix.yml`,
-`matrix-status.yml`, `live-iso-bootc.yml`, `validate-renovate.yaml`) are
-either path-filtered to a narrow subset of PRs or advisory/autofix in nature
-(`just-fix.yml`) — none of them are safe to name as a blanket required check
-without excluding PRs that never trigger them (a required check that never
-runs blocks the PR forever). `conductor-smoke.yml`, previously listed here as
+`matrix-status.yml`, `live-iso-bootc.yml`, `validate-renovate.yaml`,
+`tuna-pr-images.yml`, `actions-security.yml`, `ste.yml`) either
+have workflow-level path filters for a narrow subset of PRs, so the run does not
+start at all when the PR's diff cannot matter, or are advisory.
+`tests/test_pr_workflow_path_filters.py` pins that those filters stay
+supersets of what each workflow reads. On a PR,
+`just-fix.yml` reports format drift read-only; it writes only on a push to
+main (#3666). A required check that never runs blocks the PR forever. So none
+of them is a safe blanket required check unless the ruleset excludes PRs that
+never trigger them. `conductor-smoke.yml`, previously listed here as
 an example of gating speculative code, was removed per #1158 — the ports it
 smoke-checked had no packaging and were never wired into a real build.
 `conductor/` itself has since been deleted under the same issue.
 
 **Proposal**: the minimum required-status-checks list for a `main`-targeting
-ruleset should be `lint` and `unit-tests`. Broader coverage
+ruleset is `Lint` and `Unit Tests`. Broader coverage
 (ISO E2E, Matrix Status) should be phased in only if their triggers are
 widened to run unconditionally, or added as a separate, narrower ruleset
 scoped to the paths they already filter on.
+
+## Applied state (2026-10-29)
+
+Ruleset 10437561 (`main`, active) now has a `required_status_checks` rule.
+It names exactly `Lint` and `Unit Tests` (GitHub Actions, integration 15368).
+The deletion, non-fast-forward, merge-queue and Copilot review rules stay.
+Before this change, #4073 made both checks report on every pull request and
+every `merge_group` entry. When a job's `if:` condition skips it, the job
+reports Skipped, and Skipped satisfies the rule.
+
+The bypass actors stay: OrganizationAdmin, the repository roles 2 and 5, and
+deploy keys. With one maintainer, an emergency fix must not wait on a red
+check that has no relation to it. The rule-suite history of the ruleset
+records each bypass, so an admin merge is visible.
+
+The PR that adds this section is the enforcement test (step 4). It changes
+only documentation, so both checks report Skipped on the PR. The merge queue
+runs them in full before it merges.
+
+## Read again on 2026-11-29
+
+`GET /repos/tuna-os/tunaOS/rulesets/10437561` shows the ruleset `main` as
+active. Its rules are:
+
+- `deletion` and `non_fast_forward`.
+- `merge_queue`: the strategy is `ALLGREEN`. The queue builds up to 5 entries
+  and merges up to 5. It waits 5 minutes for at least 1 entry. A check times
+  out after 180 minutes. The merge method is `MERGE`, so every pull request
+  lands as a merge commit.
+- `required_status_checks`: `Lint`, `Unit Tests` and `gnome-setup series
+  builds` (GitHub Actions, integration 15368). The strict policy is off.
+- `copilot_code_review`, with review of drafts and of pushes off.
+
+The check `gnome-setup series builds` joined the rule on 2026-11-26. The workflow
+`gnome-setup-series.yml` runs on every pull request and every merge-queue
+entry. When no file of the series changed, the build skips, and a skipped job
+satisfies the rule. A pull request that its author last pushed before the rule
+existed needs a merge of `main` to get the check.
+
+The merge method matters for the installer. A pin in `tunaos.toml` names a
+commit of another repository. A squash merge there removes the commit, and the
+pin then points at nothing. The installer pull requests that move `fishermand`
+into `tuna-os/installer` must land as merge commits.
+
+This read did not include the bypass actors. The text about them above
+stays as of 2026-10-29.
+
+## Pull-request checks on the tuna-os cluster (2026-12-19)
+
+GitHub-hosted runners for the org queued pull-request checks for 48 to 76
+minutes. The pull-request side of the required checks now runs on the tuna-os
+k3s cluster through Pipelines-as-Code (GitHub App `konflux-utah`, namespace
+`pac-tuna-os`). `pr.yml` is gone; the PipelineRuns in `.tekton/` replace it:
+
+| PipelineRun (`.tekton/`) | Check run | Replaces | Filter (`.github/pr-filters.yml`) |
+|---|---|---|---|
+| `lint.yaml` | `Pipelines as Code CI / tunaos-lint` | `Lint` | `lint` (every) |
+| `unit-tests.yaml` | `Pipelines as Code CI / tunaos-unit-tests` | `Unit Tests` | `test` |
+| `gnome-setup.yaml` | `Pipelines as Code CI / tunaos-gnome-setup` | `gnome-setup series builds` | `gnome-setup` |
+| `primary-config.yaml` | `Pipelines as Code CI / tunaos-primary-config` | `Primary config` (not required) | `test` |
+
+Each PipelineRun starts on every pull request to `main` and on every push to a
+merge-queue branch (`gh-readonly-queue/main/*`), with no path filter, so the
+check always reports. After the clone, `scripts/ci-pr-changes.py` reads the
+filter and an irrelevant pull request reports success without running. Lint
+and the unit tests run in full on merge-queue branches. `lint.yml`, `test.yml`
+and `gnome-setup-series.yml` keep their `merge_group` trigger, so the old
+contexts still report in the queue until the ruleset names the cluster checks.
+
+To switch, a maintainer replaces the three contexts in the ruleset with the
+three `tunaos-*` check runs above (integration: the PaC GitHub App). After the
+queue has merged an entry on the cluster checks, the `merge_group` triggers
+can go. A pull request from a fork needs `/ok-to-test` from an org member
+before PaC runs it.
 
 ## Maintainer action and verification checklist
 
@@ -76,7 +169,8 @@ must not be silently changed by a code workflow.
 1. Read back `GET /repos/tuna-os/tunaos/rulesets/10437561` and confirm that the
    target is `main` and enforcement is `active`.
 2. Add one `required_status_checks` rule containing exactly these contexts:
-   `lint` and `unit-tests`. Keep the merge-queue rule enabled.
+   `Lint` and `Unit Tests` (integration: GitHub Actions, id 15368). Keep the
+   merge-queue rule enabled.
 3. Decide whether the `OrganizationAdmin` and repository-role bypass actors
    are still necessary. If they remain, document the operational exception;
    if they are removed, verify that the merge queue can still be operated by

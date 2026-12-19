@@ -190,3 +190,97 @@ EOF
   [[ "$output" == *"SIGSTORE_OUTAGE"* ]]
   [ ! -s "${STUB_DIR}/sleep.log" ]
 }
+
+# #3373: a hung cosign used to hold the job until Actions cancelled it (~55 min)
+# because the deadline was only checked between attempts.
+@test "cosign_retry: a hung child is killed at the deadline, not retried" {
+  SIGN_DEADLINE_MINUTES=0
+  local hung="${STUB_DIR}/hung_cmd"
+  printf '#!/usr/bin/env bash\nwhile :; do :; done\n' > "$hung"
+  chmod +x "$hung"
+  local start=$SECONDS
+  run cosign_retry "$hung"
+  [ "$status" -eq 124 ]
+  [ $((SECONDS - start)) -lt 10 ]
+  [[ "$output" == *"COSIGN_TIMEOUT"* ]]
+  [[ "$output" != *"SIGSTORE_OUTAGE"* ]]
+  [ ! -s "${STUB_DIR}/sleep.log" ]
+}
+
+@test "cosign_retry: a child that ignores SIGTERM is SIGKILLed after the grace period" {
+  SIGN_DEADLINE_MINUTES=0
+  SIGN_KILL_AFTER_SECONDS=1
+  local stubborn="${STUB_DIR}/stubborn_cmd"
+  printf '#!/usr/bin/env bash\ntrap "" TERM\nwhile :; do :; done\n' > "$stubborn"
+  chmod +x "$stubborn"
+  local start=$SECONDS
+  run cosign_retry "$stubborn"
+  [ "$status" -eq 137 ]
+  [ $((SECONDS - start)) -lt 10 ]
+  [[ "$output" == *"COSIGN_TIMEOUT"* ]]
+}
+
+@test "cosign_retry: a hang that already printed a Sigstore 502 is reported as SIGSTORE_OUTAGE" {
+  SIGN_DEADLINE_MINUTES=0
+  local hung="${STUB_DIR}/hung_after_502"
+  printf '#!/usr/bin/env bash\necho "rekor.sigstore.dev status 502" >&2\nwhile :; do :; done\n' > "$hung"
+  chmod +x "$hung"
+  run cosign_retry "$hung"
+  [ "$status" -eq 124 ]
+  [[ "$output" == *"SIGSTORE_OUTAGE"* ]]
+  [[ "$output" != *"COSIGN_TIMEOUT"* ]]
+}
+
+@test "cosign_retry: a retry still succeeds under the timeout wrapper" {
+  SIGN_DEADLINE_MINUTES=1
+  local cmd
+  cmd="$(make_cmd 1 "rekor.sigstore.dev status 502")"
+  run cosign_retry "$cmd"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "${STUB_DIR}/sleep.log")" == "15" ]]
+}
+
+@test "cosign_retry: a hung shell function is bounded too" {
+  SIGN_DEADLINE_MINUTES=0
+  hung_fn() { while :; do :; done; }
+  local start=$SECONDS
+  run cosign_retry hung_fn
+  [ "$status" -eq 124 ]
+  [ $((SECONDS - start)) -lt 10 ]
+  [[ "$output" == *"COSIGN_TIMEOUT"* ]]
+}
+
+# ── registry read-after-write lag (#5811) ───────────────────────────────────
+
+# a fake `cosign` that fails `verify` N times with "no signatures found"
+make_cosign() {
+  cat > "${STUB_DIR}/cosign" <<EOF
+#!/usr/bin/env bash
+count="\$(cat "${STUB_DIR}/count" 2>/dev/null || echo 0)"
+count=\$((count + 1)); echo "\$count" > "${STUB_DIR}/count"
+if [ "\$count" -le $1 ]; then echo "Error: no signatures found" >&2; exit 10; fi
+echo verified
+EOF
+  chmod +x "${STUB_DIR}/cosign"
+}
+
+@test "cosign_retry: verify that finds no signature is retried until it appears" {
+  make_cosign 2
+  run cosign_retry cosign verify ghcr.io/x/y@sha256:abc
+  [ "$status" -eq 0 ]
+  [ "$(cat "${STUB_DIR}/count")" = "3" ]
+}
+
+@test "cosign_retry: verify that never finds a signature gives up within the lag budget" {
+  make_cosign 999
+  SIGN_VERIFY_LAG_SECONDS=60 run cosign_retry cosign verify ghcr.io/x/y@sha256:abc
+  [ "$status" -eq 10 ]
+  [ "$(cat "${STUB_DIR}/count")" -le 6 ]
+}
+
+@test "cosign_retry: 'no signatures found' from a non-verify command is not retried" {
+  make_cosign 999
+  run cosign_retry cosign sign ghcr.io/x/y@sha256:abc
+  [ "$status" -eq 10 ]
+  [ "$(cat "${STUB_DIR}/count")" = "1" ]
+}

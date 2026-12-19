@@ -7,7 +7,7 @@
 #   buildah build --build-arg BASE_IMAGE=docker.io/library/debian:trixie \
 #     --target=kde --file Containerfile.debian .
 
-ARG BASE_IMAGE="docker.io/library/debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5"
+ARG BASE_IMAGE="docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6"
 ARG COMMON_IMAGE_REF="ghcr.io/projectbluefin/common:unpinned-must-override"
 
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"
@@ -31,6 +31,7 @@ ARG ORAS_VERSION=1.2.0
 ARG ORAS_SHA256_AMD64=5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0bab336
 ARG ORAS_SHA256_ARM64=27df680a39fc2fcedc549cb737891623bc696c9a92a03fd341e9356a35836bae
 ARG TARGETARCH
+ARG BOOTC_VERSION
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends curl ca-certificates tar gzip && \
     case "${TARGETARCH}" in \
@@ -44,7 +45,7 @@ RUN apt-get update -y && \
     rm -f /tmp/oras.tar.gz && \
     case "${BASE_IMAGE}" in *sid*) TC=sid ;; *) TC=trixie ;; esac && \
     mkdir -p /fetch /output && cd /fetch && \
-    oras pull "ghcr.io/tuna-os/bootc-toolchain-${TC}:latest-${TARGETARCH}" && \
+    oras pull "ghcr.io/tuna-os/bootc-toolchain-${TC}:${BOOTC_VERSION}-${TARGETARCH}" && \
     tar -xzf toolchain.tar.gz -C /output && \
     rm -rf /fetch
 
@@ -54,6 +55,7 @@ COPY system_files /files
 COPY system_files_overrides /overrides
 COPY build_scripts /build_scripts
 COPY manifests /manifests
+COPY tunaos.toml /tunaos.toml
 # Only Tuna's curated files: install-desktop.sh applies experiences/<desktop>
 # whenever it is present, and the other desktops' trees are not part of the
 # apt images today.
@@ -75,12 +77,14 @@ ARG DESKTOP_FLAVOR
 ARG TUNAOS_IMAGE_FLAVOR
 ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
 ARG IMAGE_REGISTRY
+ARG TUNAOS_PUBLISHED_IMAGE_REF
 
 ENV BASE_IMAGE=${BASE_IMAGE}
 ENV IMAGE_NAME=${IMAGE_NAME}
 ENV IMAGE_VENDOR=${IMAGE_VENDOR}
 ENV IMAGE_NAME_VARIANT=${IMAGE_NAME_VARIANT}
 ENV IMAGE_REGISTRY=${IMAGE_REGISTRY}
+ENV TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF}
 ENV ENABLE_SSHD=${ENABLE_SSHD}
 ENV DESKTOP_FLAVOR=${DESKTOP_FLAVOR}
 
@@ -139,15 +143,27 @@ RUN apt-get update -y && \
         # customize-live.sh now catches its absence at ISO-build time.
         sudo \
         systemd \
-        # systemd-boot alone resolves its EFI binary to the signed
-        # systemd-boot-efi-amd64-signed on trixie and sid, which ships only
-        # systemd-bootx64.efi.signed. Corral's bootc backend probe looks for
-        # the plain systemd-bootx64.efi that systemd-boot-efi ships;
-        # without it `corral bootc create` of flounder:tuna-sid fell back to
-        # the ostree backend and died on "bootupd is required for ostree-based
-        # installs". Containerfile.ubuntu already names both packages.
+        # systemd-boot depends on
+        # `systemd-boot-efi-signed | systemd-boot-efi`. Both EFI packages are
+        # named here, because each one alone drops a file that something needs:
+        #
+        # - systemd-boot-efi ships the plain systemd-bootx64.efi. Corral's
+        #   bootc backend probe looks for that file; without it
+        #   `corral bootc create` of flounder:tuna-sid fell back to the ostree
+        #   backend and died on "bootupd is required for ostree-based
+        #   installs". Containerfile.ubuntu names it for the same reason.
+        # - systemd-boot-efi-<arch>-signed ships systemd-bootx64.efi.signed
+        #   (arm64: systemd-bootaa64.efi.signed), which Debian's shim accepts
+        #   (tunaOS#4955). apt does NOT install it when systemd-boot-efi is
+        #   named: measured on trixie (257.13-1~deb13u1) and sid (262.2-1),
+        #   `apt-get install -s systemd-boot systemd-boot-efi` selects only the
+        #   unsigned package. The image then had no signed systemd-boot.
+        #
+        # The RUN after this one fails the build unless the signed file is
+        # present and its signature verifies.
         systemd-boot \
         systemd-boot-efi \
+        "systemd-boot-efi-$(dpkg --print-architecture)-signed" \
         xfsprogs \
         dracut \
         dmsetup \
@@ -204,11 +220,24 @@ RUN apt-get update -y && \
     fi && \
     apt-get clean -y
 
+# Fail the build unless the signed systemd-boot is in the image and its
+# signature chains to the Debian Secure Boot CA (tunaOS#4955). The installer
+# medium uses `distro-chain` for flounder and flounder-sid, which holds only
+# with this file. sbsigntool supplies sbverify for the check and does not stay
+# in the image.
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    apt-get update -y && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sbsigntool && \
+    /run/context/build_scripts/checks/verify-systemd-boot-signed.sh && \
+    apt-get purge -y sbsigntool && \
+    apt-get clean -y
+
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     bash -c "source /run/context/build_scripts/lib.sh && source /run/context/build_scripts/10-base-packages.sh"
 
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
-    /run/context/build_scripts/20-packages.sh
+    /run/context/build_scripts/20-packages.sh && \
+    /run/context/build_scripts/30-image-packages.sh
 
 # remora — the desktop experience contract requires it, and this base does
 # not run 26-packages-post.sh, which is what installs remora on the dnf
@@ -286,10 +315,15 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # dracut config comes from build_scripts/bootc/dracut-config.sh, shared with
 # every other bootc variant — it derives the driver set from the image rather
 # than from a printf that has to be kept in sync by hand.
+# verify-plymouth-initramfs.sh then fails the build unless this initramfs
+# carries the variant's own splash (branding.plymouth in tunaos.toml).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     KVER=$(basename "$(find /usr/lib/modules -maxdepth 1 -mindepth 1 -type d | tail -1)") && \
     /run/context/build_scripts/bootc/dracut-config.sh "${KVER}" && \
-    dracut --force "/usr/lib/modules/${KVER}/initramfs.img" "${KVER}"
+    dracut --force "/usr/lib/modules/${KVER}/initramfs.img" "${KVER}" && \
+    /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+      "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "/usr/lib/modules/${KVER}/initramfs.img" && \
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "/usr/lib/modules/${KVER}/initramfs.img"
 
 LABEL containers.bootc 1
 COPY --from=context /files /

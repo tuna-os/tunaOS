@@ -35,6 +35,38 @@ kde_dm_unit() {
 	fi
 }
 
+# Print the display manager that holds display-manager.service when it is a
+# real unit other than "$1" (a bare name such as "gdm"); print nothing
+# otherwise. An absent or dangling alias, or openSUSE's
+# display-manager-legacy.service (a sysconfig shim, not a display manager), is
+# not held. install-desktop.sh refuses to wire a second display manager into
+# graphical.target when this prints a name: bonito:xfce linked gdm.service
+# next to an alias that pointed at lightdm, and the installed system started
+# both (image-installer run 46703632252, tunaOS#5257). _TD_DM_ROOT lets tests
+# provide an isolated unit tree.
+tunaos_dm_alias_holder() {
+	local root="${_TD_DM_ROOT:-}" want="$1" alias target name
+	alias="${root}/etc/systemd/system/display-manager.service"
+	[[ -L "${alias}" ]] || return 0
+	target="$(readlink "${alias}")"
+	[[ "${target}" == /* ]] || target="/etc/systemd/system/${target}"
+	[[ -e "${root}${target}" ]] || return 0
+	name="$(basename "${target}")"
+	case "${name}" in
+	display-manager-legacy.service | "${want}.service") return 0 ;;
+	esac
+	# Debian and Ubuntu ship gdm3.service, with gdm.service as a symlink to it:
+	# both names are one display manager, not two (grouper:tuna PR build,
+	# tunaOS#5257 follow-up). Compare the unit files, not the names.
+	local unit resolved_target
+	resolved_target="$(readlink -f "${root}${target}")"
+	for unit in "${root}/etc/systemd/system/${want}.service" "${root}/usr/lib/systemd/system/${want}.service"; do
+		[[ -e "${unit}" ]] || continue
+		[[ "$(readlink -f "${unit}")" == "${resolved_target}" ]] && return 0
+	done
+	echo "${name%.service}"
+}
+
 # Guard ublue login banners against non-interactive login shells. greetd and
 # `ssh host command` both source profile.d without a terminal, where a banner
 # can stall the session before its real command starts. TUNAOS_PROFILE_DIR lets

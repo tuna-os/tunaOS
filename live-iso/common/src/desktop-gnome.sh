@@ -22,6 +22,19 @@ AutomaticLogin=liveuser
 GDMEOF
 done
 
+# openSUSE's gdm (gdm-sysconfig-settings.patch) reads autologin from
+# /etc/sysconfig/displaymanager, which takes priority over custom.conf; the
+# shipped DISPLAYMANAGER_AUTOLOGIN="" switches autologin off. iso-builder run
+# 42318394138: the sailfin:gnome live session stopped at the GDM user list.
+_dm_sysconfig=/etc/sysconfig/displaymanager
+if [[ -f "${_dm_sysconfig}" ]]; then
+	if grep -q '^DISPLAYMANAGER_AUTOLOGIN=' "${_dm_sysconfig}"; then
+		sed -i 's/^DISPLAYMANAGER_AUTOLOGIN=.*/DISPLAYMANAGER_AUTOLOGIN="liveuser"/' "${_dm_sysconfig}"
+	else
+		echo 'DISPLAYMANAGER_AUTOLOGIN="liveuser"' >>"${_dm_sysconfig}"
+	fi
+fi
+
 # Set up the GNOME dock for the installer
 tee /usr/share/glib-2.0/schemas/zz2-tunaos-installer.gschema.override <<'EOF'
 [org.gnome.shell]
@@ -52,10 +65,10 @@ EOF
 _gnome_live_extension="tunaos-live-installer@tunaos.org"
 _gnome_live_extension_dir="/usr/share/gnome-shell/extensions/${_gnome_live_extension}"
 mkdir -p "${_gnome_live_extension_dir}"
-tee "${_gnome_live_extension_dir}/metadata.json" <<'METADATAEOF'
+tee "${_gnome_live_extension_dir}/metadata.json" <<METADATAEOF
 {
   "uuid": "tunaos-live-installer@tunaos.org",
-  "name": "TunaOS Live Installer",
+  "name": "${TUNAOS_PROJECT_NAME:?set by customize-live.sh from identity-config.env} Live Installer",
   "description": "Present the installer instead of the startup overview in the live session",
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
 }
@@ -92,10 +105,10 @@ chmod 0755 /usr/libexec/tunaos-live-installer-gnome
 # systemd-xdg-autostart-generator gates on systemd-xdg-autostart-condition
 # against XDG_CURRENT_DESKTOP, and a mismatch silently skips the unit.
 mkdir -p /etc/xdg/autostart
-tee /etc/xdg/autostart/org.tunaos.installer-live.desktop <<'DESKEOF'
+tee /etc/xdg/autostart/org.tunaos.installer-live.desktop <<DESKEOF
 [Desktop Entry]
 Type=Application
-Name=Install TunaOS
+Name=Install ${TUNAOS_PROJECT_NAME:?set by customize-live.sh from identity-config.env}
 Exec=/usr/libexec/tunaos-live-installer-gnome
 Icon=org.bootcinstaller.Installer
 DESKEOF

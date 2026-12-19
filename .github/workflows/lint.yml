@@ -5,8 +5,9 @@ name: Lint and Check
 # tools and excludes as `just check`: shellcheck, yamllint, jq, actionlint
 # and just fmt.
 #
-# Triggered on every PR and push to main to catch regressions before
-# they land. Complements `just-fix.yml` (auto-formatting) by adding
+# Runs on every merge-queue entry to catch regressions before they land. On
+# pull requests the same checks run on the tuna-os cluster instead
+# (.tekton/lint.yaml, Pipelines-as-Code check `tunaos-lint`). Complements `just-fix.yml` (auto-formatting) by adding
 # enforcement of code quality rules.
 #
 # ONE job, not a matrix. This used to be a six-cell matrix plus a source
@@ -19,25 +20,34 @@ name: Lint and Check
 #
 # See quality agent finding: https://github.com/tuna-os/tunaOS/issues/150
 
+# Pull requests no longer run this workflow: GitHub-hosted runners for the
+# org queued PR checks for 48-76 minutes, so the `Lint` gate moved to
+# Pipelines-as-Code on the tuna-os k3s cluster (.tekton/lint.yaml, which runs
+# the same steps and skips prose-only PRs by .github/pr-filters.yml `lint`).
+# Merge-queue entries still lint in full here and report `Lint`, until the
+# cluster check is proven on queue entries too. A workflow-level
+# `paths-ignore` here would leave an entry with a check that never reports.
+#
+# There is deliberately no `push` trigger. The merge queue fast-forwards main to
+# the commit it just linted, so a push run lints the SHA the merge-group run
+# already linted: 140 of 148 push runs in the week of 2026-10-31 were exactly
+# that, ~215 runner-minutes and ~150 queue slots a week spent re-proving a
+# result. The other 8 were direct pushes by a ruleset bypass actor.
 on:
-  pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE'
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE'
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
 
+# Only a pull request's run is superseded by a newer push to it. Unconditional
+# cancelling also cancelled merge-queue runs (the iso-builder#185 / branding#45 pattern).
+# A fixed prefix, not ${{ github.workflow }}: called from pr.yml that is the
+# caller's name, and a called workflow in its caller's group is cancelled as
+# a deadlock.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: lint-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -45,90 +55,60 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           # Full history: the package source policy diffs against the
           # merge base (`BASE...HEAD`).
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Homebrew
-        uses: Homebrew/actions/setup-homebrew@2ebcf16054461267868620b1414507f3ccc765c1 # main as of 2026-06-09
+      - name: Validate and prepare primary configuration
+        uses: $/.github/actions/prepare-config
 
-      - name: Install tools
+      - name: Cache verified tools
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/lint-tools
+          # No fallback key: a changed pin/installer gets a clean binary cache.
+          key: lint-tools-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain/lint-tools.json', 'scripts/lint_tools.py', '.github/workflows/lint.yml') }}
+
+      - name: Install verified tools
         id: tools
         run: |
-          # Install all lint tools; brew is idempotent for already-installed
-          brew install just shellcheck shfmt yamllint jq actionlint 2>/dev/null || true
-          # shfmt is a FORMATTER, so its version is part of this repo's
-          # formatting: a different one reformats the whole tree and `just
-          # check` then fails on files nobody touched. brew installs whatever
-          # is current, so install the PINNED version over the top of it and
-          # let it win on PATH. See image-versions.yaml and just/utilities.just
-          # (_check_shfmt_version), which fails locally on the same mismatch.
-          want="$(sed -n 's/^  shfmt: "v\{0,1\}\([^"]*\)"$/\1/p' image-versions.yaml | head -1)"
-          if [ -n "$want" ]; then
-            echo "Pinned shfmt: v${want}"
-            GOBIN=/usr/local/bin go install "mvdan.cc/sh/v3/cmd/shfmt@v${want}" \
-              || echo "::warning::could not install pinned shfmt v${want}; using $(shfmt --version)"
-          fi
-          # Verify installations
-          shfmt --version
-          shellcheck --version
-          yamllint --version
+          set -euo pipefail
+          # yamllint is pure Python: pip installs it and its two dependencies in
+          # a few seconds. Homebrew spent ~13s setting itself up and ~40s pouring
+          # 16 bottles (libyaml, openssl, ncurses, ...) for the same tool, on
+          # every run of a required check; jq is already on the runner image.
+          # Pinned to what Homebrew shipped when this changed (1.38.0): the
+          # rules are part of the gate, so a new release must arrive as a diff.
+          python3 -m pip install --quiet --break-system-packages "yamllint==1.38.0"
           jq --version
-          actionlint -version
-          just --version
+          bin_dir="$RUNNER_TEMP/lint-tools"
+          python3 scripts/lint_tools.py install --bin-dir "$bin_dir"
+          export PATH="$bin_dir:$PATH"
+          python3 scripts/lint_tools.py verify
+          echo "$bin_dir" >> "$GITHUB_PATH"
 
       - name: Run shellcheck
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        run: |
-          echo "==> Running shellcheck on all .sh files..."
-          # Exclude third-party extensions and build artifacts
-          /usr/bin/find . \
-            -not -path './system_files/usr/share/gnome-shell/extensions/*' \
-            -not -path './packages-repo/*' \
-            -not -path './.build/*' \
-            -not -path './_upstream-snapshots/*' \
-            -iname "*.sh" -type f \
-            -exec shellcheck --severity=error --exclude=SC1091,SC2114 --format=tty {} +
+        run: ./scripts/run-config-lint.sh shellcheck
+
+      - name: Check shell formatting
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: ./scripts/run-config-lint.sh shfmt
 
       - name: Run yamllint
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        run: |
-          echo "==> Running yamllint on all YAML files..."
-          find . \
-            -not -path './system_files/usr/share/gnome-shell/extensions/*' \
-            -not -path './packages-repo/*' \
-            -not -path './.build/*' \
-            -not -path './_upstream-snapshots/*' \
-            \( -name "*.yaml" -o -name "*.yml" \) -type f \
-            -exec yamllint -c ./.yamllint.yml {} +
+        run: ./scripts/run-config-lint.sh yaml
 
       - name: Validate JSON files
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        run: |
-          echo "==> Validating JSON syntax..."
-          find . \
-            -not -path './system_files/usr/share/gnome-shell/extensions/*' \
-            -not -path './packages-repo/*' \
-            -not -path './.build/*' \
-            -name "*.json" -type f \
-            -exec sh -c 'jq . "$1" > /dev/null || { echo "ERROR: invalid JSON in $1"; exit 1; }' _ {} \;
+        run: ./scripts/run-config-lint.sh json
 
       - name: Run actionlint
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        continue-on-error: true  # actionlint is informative, not blocking
-        run: |
-          echo "==> Running actionlint on workflows..."
-          actionlint \
-            -ignore 'permission "id-token" is unknown' \
-            -ignore "SC2086" -ignore "SC2129" -ignore "SC2001" \
-            -ignore "SC2034" -ignore "SC2015" -ignore "SC1001" \
-            -ignore "SC2295" -ignore "SC2016" \
-            -ignore "save-always" \
-            -ignore "cannot be filtered" \
-            .github/workflows/*.yml .github/workflows/*.yaml
+        run: ./scripts/run-config-lint.sh actionlint
 
       - name: Check action pins
         if: ${{ !cancelled() }}
@@ -136,15 +116,21 @@ jobs:
 
       - name: Check Justfile formatting
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: ./scripts/run-config-lint.sh just
+
+      - name: Locate Python dependency cache
+        id: python_cache_paths
+        if: ${{ !cancelled() }}
         run: |
-          echo "==> Checking Justfile format..."
-          just --unstable --fmt --check -f Justfile
-          find . \
-            -not -path './system_files/usr/share/gnome-shell/extensions/*' \
-            -not -path './packages-repo/*' \
-            -not -path './.build/*' \
-            -name "*.just" -type f \
-            -exec just --unstable --fmt --check -f {} \;
+          echo "pip=$(python3 -m pip cache dir)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import sys; print("interpreter=" + sys.implementation.cache_tag)' >> "$GITHUB_OUTPUT"
+
+      - name: Cache Python downloads
+        if: ${{ !cancelled() && steps.python_cache_paths.outcome == 'success' }}
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ steps.python_cache_paths.outputs.pip }}
+          key: lint-pip-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.python_cache_paths.outputs.interpreter }}-${{ hashFiles('.github/workflows/lint.yml') }}
 
       - name: Install YAML parser
         id: pyyaml
@@ -154,5 +140,5 @@ jobs:
       - name: Package source policy
         if: ${{ !cancelled() && steps.pyyaml.outcome == 'success' }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: python3 scripts/check-package-sources.py --base "$BASE_SHA"

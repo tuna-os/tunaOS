@@ -64,8 +64,8 @@ def main():
 
     (out / f"{theme}.plymouth").write_text(
         f"""[Plymouth Theme]
-Name=TunaOS {title}
-Description=TunaOS boot animation ({title})
+Name=@TUNAOS_PROJECT_NAME@ {title}
+Description=@TUNAOS_PROJECT_NAME@ boot animation ({title})
 ModuleName=script
 
 [script]

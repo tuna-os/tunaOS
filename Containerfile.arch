@@ -7,7 +7,7 @@
 #   buildah build --target=base-no-de --file Containerfile.arch .
 #   buildah build --target=kde --file Containerfile.arch .
 
-ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:666eb320e594ee9fa47f58efe108ae861af6e38de779e1708e1bb29cd9e9d6a5"
+ARG BASE_IMAGE="docker.io/archlinux/archlinux:latest@sha256:8d1267eaf1d2714b5973f83f3f6c49982dc88b0edd8b70b2af741a36d6813083"
 ARG COMMON_IMAGE_REF="ghcr.io/projectbluefin/common:unpinned-must-override"
 
 ARG DESKTOP_FLAVOR="${DESKTOP_FLAVOR:-gnome}"
@@ -25,11 +25,23 @@ ARG IMAGE_NAME_VARIANT
 FROM ${BASE_IMAGE} AS bootc-builder
 ARG BOOTC_VERSION
 ARG BOOTUPD_VERSION
+# Explicit local qualification only; production does not set this argument.
+ARG TUNAOS_BOOTC_CANDIDATE=0
+COPY scripts/bootc-candidate.py /tmp/tunaos-bootc-candidate.py
 RUN pacman -Syu --noconfirm make git rust go-md2man ostree glibc pkgconf
-RUN git clone --depth 1 --branch "${BOOTC_VERSION}" https://github.com/bootc-dev/bootc.git /tmp/bootc && \
-    cd /tmp/bootc && \
-    make bin && \
-    make install-all DESTDIR=/output
+RUN if [ "${TUNAOS_BOOTC_CANDIDATE}" = "1" ]; then \
+      pacman -S --noconfirm python && \
+      git clone --depth 1 --branch v1.17.1 https://github.com/bootc-dev/bootc.git /tmp/bootc && \
+      mkdir /output && \
+      python /tmp/tunaos-bootc-candidate.py bootstrap --source /tmp/bootc --destination /output --family arch; \
+    elif [ "${TUNAOS_BOOTC_CANDIDATE}" = "0" ]; then \
+      git clone --depth 1 --branch "${BOOTC_VERSION}" https://github.com/bootc-dev/bootc.git /tmp/bootc && \
+      cd /tmp/bootc && \
+      make bin && \
+      make install-all DESTDIR=/output; \
+    else \
+      echo "Invalid TUNAOS_BOOTC_CANDIDATE: expected 0 or 1" >&2; exit 1; \
+    fi
 RUN git clone --depth 1 --branch "${BOOTUPD_VERSION}" https://github.com/coreos/bootupd.git /tmp/bootupd && \
     cd /tmp/bootupd && \
     make && \
@@ -41,6 +53,7 @@ COPY system_files /files
 COPY system_files_overrides /overrides
 COPY build_scripts /build_scripts
 COPY manifests /manifests
+COPY tunaos.toml /tunaos.toml
 COPY image-versions.yaml /image-versions.yaml
 COPY experiences /experiences
 
@@ -61,12 +74,14 @@ ARG DESKTOP_FLAVOR
 ARG TUNAOS_IMAGE_FLAVOR
 ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
 ARG IMAGE_REGISTRY
+ARG TUNAOS_PUBLISHED_IMAGE_REF
 
 ENV BASE_IMAGE=${BASE_IMAGE}
 ENV IMAGE_NAME=${IMAGE_NAME}
 ENV IMAGE_VENDOR=${IMAGE_VENDOR}
 ENV IMAGE_NAME_VARIANT=${IMAGE_NAME_VARIANT}
 ENV IMAGE_REGISTRY=${IMAGE_REGISTRY}
+ENV TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF}
 ENV ENABLE_HWE=${ENABLE_HWE}
 ENV ENABLE_NVIDIA=${ENABLE_NVIDIA}
 ENV ENABLE_SSHD=${ENABLE_SSHD}
@@ -109,6 +124,11 @@ RUN KERNEL_PKG="linux"; \
         xfsprogs \
         dosfstools \
         cryptsetup \
+        # dracut-config.sh requests the tpm2-tss module only when tpm2_pcrread
+        # exists; without tpm2-tools the initramfs had no libtss2 and no
+        # systemd tpm2 token plugin, so a TPM-enrolled LUKS root never opened
+        # (tunaOS#5175).
+        tpm2-tools \
         device-mapper \
         skopeo \
         podman \
@@ -127,6 +147,9 @@ RUN KERNEL_PKG="linux"; \
         usbutils \
         man-db \
         fzf \
+        # Load-bearing for ujust tab-completion: without it nothing sources
+        # /usr/share/bash-completion or /etc/bash_completion.d (tunaOS#3472).
+        bash-completion \
         bluez \
         bluez-utils \
         pipewire \
@@ -210,8 +233,18 @@ RUN echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen && \
 # Set up bootc/ostree filesystem layout. The shared layout (the /var wipe, the
 # alias symlinks, tmpfiles.d and prepare-root.conf) lives in ostree-layout.sh;
 # only the pacman-specific cache removal is left here.
+#
+# aarch64 turns composefs off (tunaOS#2903). composefs mounts its metadata
+# image as EROFS, and Arch Linux ARM's linux-aarch64 is built with
+# `# CONFIG_EROFS_FS is not set` (archlinuxarm/PKGBUILDs core/linux-aarch64/
+# config at 7.3.1-1, checked 2026-11-06), so ostree-prepare-root could not
+# mount the root of an installed marlin arm64 system. Maintainer decision on
+# #2903: traditional ostree until ALARM enables CONFIG_EROFS_FS; then delete
+# this conditional. dracut-config.sh reads the `enabled = no` that
+# ostree-layout.sh writes and keeps erofs out of the initramfs.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     rm -rf /usr/lib/sysimage/log /usr/lib/sysimage/cache/pacman/pkg && \
+    if [ "$(uname -m)" = "aarch64" ]; then export TUNAOS_COMPOSEFS=no; fi && \
     /run/context/build_scripts/bootc/ostree-layout.sh
 
 # Build initramfs. Live-boot modules are NOT needed here: tacklebox
@@ -267,6 +300,9 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # No `|| true`: a module tree that cannot be indexed is a broken image, and a
 # silent failure here is what produced an hour-downstream error in another
 # repository.
+#
+# verify-plymouth-initramfs.sh then fails the build unless this initramfs
+# carries the variant's own splash (branding.plymouth in tunaos.toml).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     KVER="$(basename "$(find /usr/lib/modules -maxdepth 1 -mindepth 1 -type d ! -name '*.img' | sort -V | tail -1)")" && \
     if [ -z "$KVER" ]; then echo "ERROR: no kernel module directory under /usr/lib/modules" >&2; exit 1; fi && \
@@ -278,7 +314,11 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
       exit 1; \
     fi && \
     /run/context/build_scripts/bootc/dracut-config.sh "$KVER" && \
-    dracut --force "/usr/lib/modules/${KVER}/initramfs.img" "${KVER}"
+    dracut --force "/usr/lib/modules/${KVER}/initramfs.img" "${KVER}" && \
+    /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+      "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "/usr/lib/modules/${KVER}/initramfs.img" && \
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "/usr/lib/modules/${KVER}/initramfs.img" && \
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "/usr/lib/modules/${KVER}/initramfs.img"
 
 # systemd-firstboot asks the CONSOLE for a timezone and blocks there forever.
 #
@@ -326,8 +366,10 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
 # which reads as a broken desktop when the desktop booted fine — grouper gnome,
 # kde, xfce and gnome-zfs all died this way in run 30692866756. The binary is
 # static Go, so there is nothing distro-specific to guard.
+# Then the image-wide additions from tunaos.toml (build_scripts/30-image-packages.sh).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
-    /run/context/build_scripts/install-remora.sh
+    /run/context/build_scripts/install-remora.sh && \
+    /run/context/build_scripts/30-image-packages.sh
 
 # The numbered base scripts (40-services, 90-image-info, 99-cleanup) that
 # other Containerfiles run are NOT wired into this base. 90-image-info.sh is
@@ -418,4 +460,10 @@ RUN bootc container lint
 FROM base-no-de AS xfce
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/desktop/install-desktop.sh xfce
+RUN ln -sf /var/opt /opt 2>/dev/null || true
+
+# Pantheon from Arch extra (manifests/desktops/pantheon-arch.yaml, tunaOS#4731).
+FROM base-no-de AS pantheon
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/desktop/install-desktop.sh pantheon
 RUN ln -sf /var/opt /opt 2>/dev/null || true

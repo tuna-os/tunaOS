@@ -36,11 +36,11 @@ jobs:
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Setup yq
-        uses: ./.github/actions/setup-yq
+        uses: $/.github/actions/setup-yq
       - id: gen
         env:
           WANT_VARIANT: ${{ inputs.variant || 'all' }}
@@ -66,21 +66,25 @@ jobs:
       max-parallel: 6
       matrix: ${{ fromJson(needs.generate-matrix.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Setup yq
-        uses: ./.github/actions/setup-yq
+        uses: $/.github/actions/setup-yq
       - name: Log in to GHCR
-        run: echo "${{ env.GITHUB_TOKEN }}" | podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        run: echo "${GITHUB_TOKEN}" | podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Probe this variant's catalog images
         env:
           WANT_VARIANT: ${{ matrix.variant }}
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
           set -euo pipefail
+          # "<registry>/<namespace>": [build.publish] in tunaos.toml, else
+          # ghcr.io/<owner>. The catalog key is the same path without the host.
+          PUBLISH_DEST="$(bash scripts/publish-destination.sh)"
           # Same selection the browser catalog offers: published desktop images
           # (build_image, plain desktop tags — no -nvidia/-hwe, no base).
           mapfile -t CELLS < <(yq -o=json '.' .github/build-config.yml | jq -r \
@@ -94,7 +98,7 @@ jobs:
 
           echo '{}' > shard.json
           for CELL in "${CELLS[@]}"; do
-            IMG="ghcr.io/tuna-os/${CELL}"
+            IMG="${PUBLISH_DEST}/${CELL}"
             echo "::group::${CELL}"
             # Digest first: it is what the app validates its cache against, and
             # a miss means the image is not published — skip rather than emit
@@ -116,6 +120,21 @@ jobs:
                 || ls /usr/share/wayland-sessions/xfce*.desktop >/dev/null 2>&1; then echo "desktop=xfce"
               else echo "desktop=gnome"; fi
               [ -f /usr/lib/systemd/boot/efi/systemd-bootx64.efi ] && echo "hasSdBoot=true" || echo "hasSdBoot=false"
+              # Same probe as wootc payload/deployer/deploy.sh "Resolve
+              # deployment backend": bootupd GRUB payload => ostree, else a
+              # composefs marker => composefs, else unknown (empty).
+              bb=""
+              if ls /usr/lib/bootupd/updates/EFI/*/grubx64.efi >/dev/null 2>&1 \
+                || { [ -f /usr/lib/bootupd/updates/EFI.json ] \
+                  && [ -n "$(find /usr/lib/efi/grub2 -name grubx64.efi 2>/dev/null | head -1)" ] \
+                  && [ -n "$(find /usr/lib/efi/shim -name shimx64.efi 2>/dev/null | head -1)" ]; }; then
+                bb=ostree
+              elif awk "/^[[:space:]]*\\[/{s=\$1} s==\"[composefs]\" && \$0 ~ /^[[:space:]]*enabled[[:space:]]*=[[:space:]]*(yes|true|1|signed)/{f=1} END{exit !f}" \
+                     /usr/lib/ostree/prepare-root.conf 2>/dev/null \
+                || [ -f /usr/lib/systemd/boot/efi/systemd-bootx64.efi ]; then
+                bb=composefs
+              fi
+              echo "bootBackend=$bb"
               if   command -v dnf >/dev/null 2>&1 || command -v dnf5 >/dev/null 2>&1; then echo "pkgManager=dnf"; echo "repoFamily=fedora"
               elif command -v zypper >/dev/null 2>&1; then echo "pkgManager=zypper"; echo "repoFamily=opensuse"
               elif command -v pacman >/dev/null 2>&1; then echo "pkgManager=pacman"; echo "repoFamily=arch"
@@ -125,11 +144,11 @@ jobs:
             ' 2>/dev/null || true)
 
             get() { echo "$PROBE" | grep "^$1=" | head -1 | cut -d= -f2-; }
-            jq --arg k "tuna-os/${CELL}" --arg d "$DIGEST" \
+            jq --arg k "${PUBLISH_DEST#*/}/${CELL}" --arg d "$DIGEST" \
                --arg de "$(get desktop)" --arg kv "$(get kernelVer)" \
                --arg sb "$(get hasSdBoot)" --arg pm "$(get pkgManager)" \
-               --arg rf "$(get repoFamily)" \
-               '.[$k] = {digest:$d, desktop:$de, kernelVer:$kv,
+               --arg rf "$(get repoFamily)" --arg bb "$(get bootBackend)" \
+               '.[$k] = {digest:$d, bootBackend:(if $bb=="" then null else $bb end), desktop:$de, kernelVer:$kv,
                          hasSdBoot:($sb=="true"), pkgManager:$pm, repoFamily:$rf}' \
                shard.json > shard.tmp && mv shard.tmp shard.json
 
@@ -138,7 +157,7 @@ jobs:
           done
           jq . shard.json
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: facts-${{ matrix.variant }}
           path: shard.json
@@ -149,18 +168,22 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Setup yq
-        uses: ./.github/actions/setup-yq
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: $/.github/actions/setup-yq
+      - uses: actions/download-artifact@v8.0.2
         with:
           pattern: facts-*
           path: shards
       - name: Merge shards and validate browser catalog completeness
+        env:
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
           set -euo pipefail
+          PUBLISH_DEST="$(bash scripts/publish-destination.sh)"
+          export PUBLISH_DEST
           jq -s 'add // {}' shards/*/shard.json > merged.json
           jq --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
              '{generated:$t, images:.}' merged.json > catalog-facts.json
@@ -169,6 +192,7 @@ jobs:
 
           python3 <<'PY'
           import json
+          import os
           import subprocess
           import sys
 
@@ -187,7 +211,7 @@ jobs:
               browser_flavors.update(group.get("offline_flavors", []))
 
           expected = {
-              f"tuna-os/{variant['id']}:{flavor['id']}"
+              f"{os.environ['PUBLISH_DEST'].partition('/')[2]}/{variant['id']}:{flavor['id']}"
               for variant in config.get("variants", [])
               for flavor in variant.get("flavors", [])
               if flavor.get("build_image")
@@ -208,7 +232,7 @@ jobs:
               )
               sys.exit(1)
           PY
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: catalog-facts
           path: catalog-facts.json

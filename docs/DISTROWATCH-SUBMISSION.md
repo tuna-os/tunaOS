@@ -68,8 +68,8 @@ distributions it does not have.
 
 | Variant | Base | Desktops | Status |
 |---------|------|----------|--------|
-| Yellowfin | AlmaLinux Kitten 10 | GNOME, KDE, COSMIC, Niri, XFCE | Stable |
-| Albacore | AlmaLinux 10 | GNOME, KDE, COSMIC, Niri, XFCE | Stable |
+| Yellowfin | AlmaLinux Kitten 10 | GNOME, KDE, COSMIC, Niri, XFCE | Mature |
+| Albacore | AlmaLinux 10 | GNOME, KDE, COSMIC, Niri, XFCE | Mature |
 | Skipjack | CentOS Stream 10 | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Bonito / Bonito Rawhide | Fedora 44 / Rawhide | GNOME, KDE, COSMIC, Niri | Beta |
 | Sailfin | openSUSE Tumbleweed (rolling) | GNOME, KDE, Niri, XFCE | Beta |
@@ -78,10 +78,10 @@ distributions it does not have.
 | Marlin | Arch Linux (rolling), CachyOS overlay | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Flounder / Flounder Sid | Debian 13 Trixie / Sid | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Hummingbird | Fedora Hummingbird (container-native bootc) | Base, GNOME, COSMIC | Experimental (see #1341) |
-| Gurnard | Ubuntu 24.04 Noble | Base, Pantheon | Experimental (see #1341) |
+| Gurnard | Ubuntu 24.04 Noble | Base, Pantheon | Retired 2026-12-04: Pantheon moved to marlin (#4731); tags frozen |
 
 **Status terms** follow [VARIANT-LIFECYCLE.md](../VARIANT-LIFECYCLE.md):
-`Stable` means GA, `Beta` means published for testing. Experimental variants
+`Mature` means GA, `Beta` means published for testing. Experimental variants
 predate the admission gate and have no named owner yet — worth saying plainly
 to an editor instead of listing them alongside GA products.
 
@@ -89,12 +89,13 @@ to an editor instead of listing them alongside GA products.
 
 > "TunaOS brings the bootable-container model to the enterprise desktop:
 > GNOME and KDE on 10-year Enterprise Linux lifecycles, updated atomically
-> like a container fleet. New this quarter: an Ubuntu 24.04 + Pantheon
-> variant (Gurnard, experimental) and in-progress Apple Silicon support."
+> like a container fleet. New this quarter: Pantheon on Arch (Marlin) and
+> in-progress Apple Silicon support."
 
 Deliberately not "Apple Silicon installer support" — that reads as shipped, and
-a DistroWatch reader would reasonably try to download it. Pitch the experimental
-things as experimental; an editor who finds out otherwise remembers.
+a DistroWatch reader would reasonably try to download it. Gurnard is retired:
+Pantheon lives on marlin now, so the pitch must not present the Ubuntu 24.04
+variant as a new download.
 
 ## Submission checklist
 

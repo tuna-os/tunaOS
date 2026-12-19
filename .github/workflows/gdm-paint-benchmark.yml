@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       image:
-        description: "Image to build the base qcow2 from"
+        description: "Image to build the base qcow2 from (empty: <publish destination>/yellowfin:gnome)"
         required: false
-        default: "ghcr.io/tuna-os/yellowfin:gnome"
+        default: ""
       timeout:
         description: "Per-config timeout in seconds"
         required: false
@@ -31,11 +31,14 @@ jobs:
   build-base:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: ublue-os/container-storage-action@dc1f4c8f17b672069e921f001132f7cf98a423a6 # main as of 2026-02-11
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+
+      - uses: ublue-os/container-storage-action@main
 
       - name: Install dependencies
         run: |
@@ -43,21 +46,25 @@ jobs:
           sudo apt-get install -y --no-install-recommends just qemu-utils podman
 
       - name: Log in to GHCR
-        run: echo "${{ env.GITHUB_TOKEN }}" | podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        run: echo "${GITHUB_TOKEN}" | podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build base qcow2
         env:
-          IMAGE: ${{ inputs.image || 'ghcr.io/tuna-os/yellowfin:gnome' }}
+          INPUT_IMAGE: ${{ inputs.image }}
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
         run: |
+          # Default: the flagship image at "<registry>/<namespace>" from
+          # tunaos.toml [build.publish], else ghcr.io/<owner>.
+          IMAGE="${INPUT_IMAGE:-$(bash scripts/publish-destination.sh)/yellowfin:gnome}"
           just qcow2 "${IMAGE}" ghcr
           QCOW2=$(find . -maxdepth 1 -name "*.qcow2" | head -1)
           [[ -n "$QCOW2" ]] || { echo "::error::no qcow2 produced"; exit 1; }
           mv "$QCOW2" base.qcow2
           sudo chown "$USER:$(id -gn)" base.qcow2
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: gdm-bench-base-qcow2
           path: base.qcow2
@@ -90,7 +97,7 @@ jobs:
             vga: std
             cpus: 4
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -106,7 +113,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf socat imagemagick
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: gdm-bench-base-qcow2
 
@@ -132,7 +139,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: gdm-bench-result-${{ matrix.label }}

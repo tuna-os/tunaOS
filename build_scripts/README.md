@@ -13,6 +13,8 @@ build_scripts/
 ├── lib.sh                     # shared library — sourced by everything as
 │                              #   /run/context/build_scripts/lib.sh
 ├── lib/                       # side-effect-free modules exposed by lib.sh
+│   ├── reporting.sh           # CI warnings, bootc lint, package manifest
+│   ├── custom_packages.py     # parse and validate custom/packages.yaml
 │   └── service-policy.sh      # unit, display-manager, and login policy
 │
 │   # ── base-image phases (run in numeric order) ─────────────────────
@@ -23,7 +25,6 @@ build_scripts/
 ├── 26-packages-post.sh        # post-package config (branding, plymouth…)
 ├── 40-services.sh             # systemd service enablement
 ├── 90-image-info.sh           # os-release / image metadata
-├── 91-arch-customizations.sh  # arch-specific tweaks (after image-info)
 ├── 99-cleanup.sh              # final cleanup (always last)
 │
 │   # ── called directly by Containerfiles, not part of the numeric run ──
@@ -37,18 +38,20 @@ build_scripts/
 │
 ├── desktop/                   # desktop stage (per-DE Containerfile targets)
 │   ├── install-desktop.sh     #   manifest-driven installer (dnf/pacman/…)
-│   │                          #   reads manifests/desktops/<de>.yaml
+│   │                          #   reads manifests/desktops/<de>.yaml,
+│   │                          #   generated from tunaos.toml
 │   ├── configure-desktop-runtime.sh  # Ubuntu path: DM + contract wiring
 │   ├── niri.sh xfce.sh        #   the last Ubuntu per-DE installers; being
 │   │                          #   retired in favour of install-desktop.sh
-│   │                          #   (VISION.md). Containerfile.ubuntu is their
+│   │                          #   (docs/VISION.md). Containerfile.ubuntu is their
 │   │                          #   only caller — gnome, kde, cosmic and
 │   │                          #   pantheon are on the manifest path.
 │   ├── zfs.sh                 #   grouper gnome-zfs flavor add-on
-│   └── kcm-ublue.sh tuna-flatpak-remote.sh flatpak-preinstall.sh
-│                              #   post-install helpers; manifests reference
-│                              #   them by bare name (resolved to this dir)
-│
+│   ├── kcm-ublue.sh
+│   ├── tuna-flatpak-remote.sh
+│   ├── flatpak-preinstall.sh
+│   └── tuna-gdm-theme.sh      #   layers the variant accent over GDM styles
+│                              #   manifests reference helpers by bare name
 ├── overlay/                   # Containerfile.overlay, keyed by OVERLAY_TYPE
 │   ├── hwe.sh                 #   OVERLAY_TYPE=hwe
 │   ├── nvidia.sh              #   OVERLAY_TYPE=nvidia
@@ -58,11 +61,12 @@ build_scripts/
 │   ├── verify-desktop-experience.sh  # build: session/DM/launcher/unit
 │   │                          #   validation; --runtime: serial markers
 │   └── e2e-runtime-checks.sh  # snosi-derived installed-system TAP checks,
-│                              #   baked to /usr/libexec/tunaos/ and
-│                              #   harvested by scripts/iso-e2e.sh
+│                              #   baked to /usr/libexec/tunaos/ by
+│                              #   install-e2e-runtime-checks.sh. They run
+│                              #   only when the boot has tunaos.e2e, and
+│                              #   scripts/iso-e2e.sh harvests them.
 │
 ├── bootc/                     # Ubuntu/Debian bootcification (finalize, …)
-├── scripts/                   # in-image utilities (image-info-set)
 └── apply-custom.sh            # Containerfile.custom entry point
 ```
 
@@ -70,11 +74,24 @@ Conventions:
 
 - New base phase? Pick a free number that reflects its position; keep gaps
   so later insertions don't force renumbering.
-- New desktop? Write `manifests/desktops/<name>.yaml` — no script needed
-  (see `desktop/install-desktop.sh`). Ubuntu still needs a `desktop/<name>.sh`
-  until it migrates to the manifest path.
+- New desktop? Add a `[desktops.<name>]` profile to `tunaos.toml` — no
+  script needed. `python3 scripts/config.py generate` writes the gitignored
+  `manifests/desktops/<name>.yaml` that `desktop/install-desktop.sh` reads.
+  Ubuntu still needs a `desktop/<name>.sh` until it migrates to the manifest
+  path.
 - Scripts source the shared library via the absolute build-context path
   (`/run/context/build_scripts/lib.sh`), so scripts can move between
   subdirectories without breaking.
 - Manifest `post_install` entries are bare filenames resolved against
   `build_scripts/desktop/`.
+
+Reporting helpers can be loaded directly from `lib/reporting.sh`. Loading this
+module only defines `warn_on_fail`, `lint_image`, and `emit_packages_manifest`.
+Callers supply image metadata (`IMAGE_NAME`, `MAJOR_VERSION_NUMBER`,
+`DESKTOP_FLAVOR`, `PKG_MGR`) when they call a helper. Existing build stages keep
+sourcing `lib.sh`, which loads the module and retains platform detection.
+
+`tests/test_build_library_contract.py` checks the exported flags and functions
+on RPM, Debian, Arch, openSUSE, and Gentoo fixtures, with and without a cache.
+It also checks that reporting loads without platform state. Platform and package
+extraction remain tracked in #2412.

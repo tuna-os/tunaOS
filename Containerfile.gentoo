@@ -26,9 +26,13 @@ ARG BOOTC_COMMIT="3e76c16556c55e6d15d31bd47602b231e2131cb2"
 # to /run/context/... here would double-nest to /run/context/run/context/...)
 FROM scratch AS context
 COPY manifests /manifests
+COPY tunaos.toml /tunaos.toml
 COPY build_scripts /build_scripts
+COPY experiences /experiences
 COPY system_files /files
 COPY system_files_overrides /overrides
+# In-repo ebuilds for packages ::gentoo does not carry (tunaOS#4426).
+COPY gentoo-overlay /gentoo-overlay
 
 FROM ${COMMON_IMAGE_REF} AS common
 
@@ -81,6 +85,10 @@ RUN NPROC="$(nproc)" && \
     # the transaction, and the same flags resolve without a cycle.
     echo "sys-apps/systemd boot" >> /etc/portage/package.use/systemd && \
     echo "media-video/pipewire extra -ffmpeg" >> /etc/portage/package.use/pipewire && \
+    echo "gui-libs/wlroots x11-backend" >> /etc/portage/package.use/wlroots && \
+    # Orca's Python bindings require brltty[python]; the profile leaves it off.
+    # guppy:tuna run 40890981201 failed dependency resolution without this.
+    echo "app-accessibility/brltty python" >> /etc/portage/package.use/brltty && \
     echo "media-libs/gst-plugins-bad -vulkan" >> /etc/portage/package.use/gst-plugins-bad && \
     echo "sys-libs/minizip-ng compat" >> /etc/portage/package.use/minizip-ng && \
     echo "gui-libs/gtk -vulkan" >> /etc/portage/package.use/gtk && \
@@ -152,11 +160,19 @@ RUN emerge --verbose --deep --newuse @world
 # tpm2-tss is named so the tpm dep is already installed (as a binpkg) when the
 # forced source rebuild runs, keeping --usepkg=n's blast radius to systemd
 # itself.
+#
+# app-crypt/tpm2-tools is named so dracut can install its tpm2-tss module.
+# That module's check() is `require_binaries tpm2`, and dracut-config.sh
+# requests it only when tpm2_pcrread exists. Without it the initramfs held
+# systemd-cryptsetup but no libtss2 and no libcryptsetup-token-systemd-tpm2.so,
+# so the root the installer had enrolled with the TPM asked for the passphrase
+# on every boot (tunaOS#5414, image-installer run 47232649155, stages 4 and 7).
+# Same defect as #5141 (Ubuntu) and #5175 (Arch, openSUSE).
 RUN emerge --verbose --deep --newuse \
         app-arch/cpio btrfs-progs dev-vcs/git dosfstools sys-fs/xfsprogs \
         linux-firmware rust skopeo sys-kernel/gentoo-kernel-bin systemd \
         sys-apps/flatpak app-admin/sudo app-containers/podman \
-        sys-fs/cryptsetup sys-fs/lvm2 app-crypt/tpm2-tss \
+        sys-fs/cryptsetup sys-fs/lvm2 app-crypt/tpm2-tss app-crypt/tpm2-tools \
         net-vpn/tailscale gui-apps/wl-clipboard media-video/ffmpeg media-plugins/gst-plugins-meta && \
     # Now — and only now — grant systemd the flags that need those packages
     # installed first (see the cycle comment above). Overwrite, not append:
@@ -181,6 +197,7 @@ RUN emerge --verbose --deep --newuse \
     command -v systemd-cryptenroll && \
     command -v cryptsetup && \
     command -v dmsetup && \
+    command -v tpm2_pcrread && \
     curl -fsSL -o /tmp/just.tar.gz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" && \
     echo "${JUST_SHA256}  /tmp/just.tar.gz" | sha256sum -c - && \
     tar -xzf /tmp/just.tar.gz -C /usr/bin just && rm /tmp/just.tar.gz && \
@@ -220,8 +237,12 @@ RUN emerge --verbose --deep --newuse \
 # in `system` would reach base-no-de and no desktop image. TPM2 auto-unlock is
 # enrolled post-install (`ujust enable-luks-tpm2`) and both dracut runs below
 # have always passed this same omit, so nothing that worked stops working.
+#
+# tpm2-tss left this list in tunaOS#5414: the emerge layer above now installs
+# app-crypt/tpm2-tools, so the module is satisfiable and dracut-config.sh
+# requests it. pcsc stays: guppy still has no pcscd.
 RUN mkdir -p /usr/lib/dracut/dracut.conf.d && \
-    printf 'omit_dracutmodules+=" tpm2-tss pcsc "\n' \
+    printf 'omit_dracutmodules+=" pcsc "\n' \
         > /usr/lib/dracut/dracut.conf.d/30-omit-unsatisfiable.conf
 
 FROM base AS builder
@@ -238,7 +259,23 @@ ARG BOOTC_COMMIT
 #
 # Gentoo cannot simply copy Arch's throwaway-builder pattern: this stage also
 # emerges dev-util/ostree, which the final system needs at runtime.
-RUN emerge --verbose dev-util/ostree net-misc/openssh && \
+#
+# ostree[archive] (libarchive): flatpak imports every layer of an OCI image
+# through ostree's archive importer, from an OCI remote and from
+# `flatpak build-import-bundle --oci` alike. The live overlay imports the XFCE,
+# KDE, Niri and COSMIC installers as OCI images, so without the flag it died
+# installing the XFCE installer (tunaOS live-overlay run 43435829108, then
+# from an OCI remote):
+#   Error: Failed to install org.tunaos.InstallerXfce: This version of ostree
+#   is not compiled with libarchive support
+# guppy:gnome escaped only because its installer is a .flatpak bundle, not an
+# OCI image. --binpkg-respect-use=y here (the base stage sets =n) so a binhost
+# build without the flag cannot satisfy the atom.
+RUN mkdir -p /etc/portage/package.use && \
+    echo "dev-util/ostree archive" > /etc/portage/package.use/ostree
+RUN emerge --verbose --binpkg-respect-use=y dev-util/ostree net-misc/openssh && \
+    { ldd /usr/lib64/libostree-1.so.1 | grep -q libarchive || \
+      { echo "ERROR: libostree built without libarchive; OCI flatpak installs will fail" >&2; exit 1; }; } && \
     git init /tmp/bootc && \
     git -C /tmp/bootc remote add origin https://github.com/bootc-dev/bootc.git && \
     git -C /tmp/bootc fetch --depth 1 origin "${BOOTC_COMMIT}" && \
@@ -271,6 +308,7 @@ ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
 ARG DESKTOP_FLAVOR
 ARG TUNAOS_IMAGE_FLAVOR
 ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
+ARG TUNAOS_PUBLISHED_IMAGE_REF
 
 ENV BASE_IMAGE=${BASE_IMAGE} \
     IMAGE_NAME=${IMAGE_NAME} \
@@ -279,7 +317,14 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
     IMAGE_NAME_VARIANT=${IMAGE_NAME_VARIANT} \
     SHA_HEAD_SHORT=${SHA_HEAD_SHORT} \
     ENABLE_SSHD=${ENABLE_SSHD} \
-    DESKTOP_FLAVOR=${DESKTOP_FLAVOR}
+    DESKTOP_FLAVOR=${DESKTOP_FLAVOR} \
+    TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF}
+
+# Image-wide additions from tunaos.toml (build_scripts/30-image-packages.sh),
+# before the kernel staging and ostree layout below. The desktop chain does not
+# descend from this stage, so desktop-build runs it too.
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/30-image-packages.sh
 
 # Stage the kernel image into /usr/lib/modules, and move portage's database out
 # of /var. Both must happen BEFORE the ostree layout below, which deletes /boot
@@ -360,7 +405,7 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     KVER="$(ls /usr/lib/modules | head -1)"; \
     IMG="/usr/lib/modules/${KVER}/initramfs.img"; \
     /run/context/build_scripts/bootc/dracut-config.sh "$KVER"; \
-    dracut --force --no-hostonly --reproducible --zstd --omit "tpm2-tss pcsc" \
+    dracut --force --no-hostonly --reproducible --zstd --omit "pcsc" \
       --kver "$KVER" "$IMG"; \
     # Assert the module actually landed, the way Containerfile.opensuse does.
     # A missing 51bootc costs nothing at build time and everything at boot, and
@@ -381,7 +426,14 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
       echo "ERROR: initramfs contains no ostree/bootc files at all" >&2; \
       exit 1; \
     fi; \
-    rm -f /tmp/initramfs.list
+    rm -f /tmp/initramfs.list; \
+    # The splash this initramfs draws. guppy:base has no plymouth here, which
+    # the checker accepts for that flavor only (no_splash_reason).
+    /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+      "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "$IMG"; \
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"; \
+    # A TPM-enrolled LUKS root needs the token plugin in the initramfs (#5414).
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "$IMG"
 
 # Cache-bust so build_scripts edits invalidate the desktop stages' install
 # layers (bind-mounted scripts aren't in the cache key). Inherited by children.
@@ -393,6 +445,15 @@ ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
 # (Matches the main Containerfile's base stage: label it bootable, no lint —
 # the lint gate lives on the desktop stages.)
 FROM system AS base-no-de
+# 90-image-info.sh selects the variant wallpaper from /usr/share/backgrounds/tunaos,
+# which ships in /files. The desktop stages copy it before the same script; the
+# base target did not, and every nightly `guppy:base` build failed with
+# "variant guppy has no wallpaper" (run 42233146589), which also kept
+# guppy:gnome stale since 2026-09-02.
+COPY --from=context /files /
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/90-image-info.sh
 LABEL containers.bootc=1 ostree.bootable=1
 
 # Desktop stage — manifest-driven; the DESKTOP_FLAVOR build-arg selects the DE.
@@ -408,8 +469,8 @@ ENV DESKTOP_FLAVOR=${DESKTOP_FLAVOR}
 # Containerfile satisfies it the same way: the base stage runs the numbered
 # scripts — 90-image-info.sh among them — and the desktop stages build on top
 # of an already-branded image. This branch does not. It goes
-# builder -> desktop-build, while 90-image-info.sh lives in `system`, which is
-# a sibling. So the contract ran against stock Gentoo and reported fourteen
+# builder -> desktop-build, while the base-no-de metadata is a sibling.
+# The contract ran against stock Gentoo and reported fourteen
 # failures at once:
 #
 #   FAIL: no fish codename defined for variant 'xfce'
@@ -434,7 +495,9 @@ ARG IMAGE_VENDOR
 ARG IMAGE_REGISTRY="ghcr.io"
 ARG IMAGE_NAME_VARIANT
 ARG TUNAOS_IMAGE_FLAVOR
+ARG TUNAOS_PUBLISHED_IMAGE_REF
 ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
+ENV TUNAOS_PUBLISHED_IMAGE_REF=${TUNAOS_PUBLISHED_IMAGE_REF}
 ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
 
 ENV BASE_IMAGE=${BASE_IMAGE} \
@@ -444,29 +507,19 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
     IMAGE_NAME_VARIANT=${IMAGE_NAME_VARIANT} \
     ENABLE_SSHD=${ENABLE_SSHD}
 
+COPY --from=context /files /
+COPY --from=common /system_files/shared /
+
+# install-desktop.sh runs the branding contract in this stage. Copy the
+# identity-token files before 90-image-info.sh: its renderer skips paths that
+# do not exist yet, so running it before these COPYs leaves stock tokens in the
+# image and fails the contract.
 RUN --mount=type=tmpfs,dst=/tmp \
   --mount=type=bind,from=context,source=/,target=/run/context \
   /run/context/build_scripts/90-image-info.sh
 
-# The branding contract is not satisfied by os-release alone: three of its
-# fourteen assertions are about files, and those files come from system_files,
-# which this stage did not have. Running 90-image-info.sh here takes the
-# failures from fourteen to three, all of them assets:
-#
-#   FAIL: LOGO=tunaos but no matching file under /usr/share/pixmaps or hicolor
-#   FAIL: no TunaOS wallpaper under /usr/share/backgrounds (only upstream artwork)
-#   FAIL: plymouth default is not a TunaOS theme
-#   TUNAOS_BRANDING_FAIL variant=guppy failures=3
-#
-# (measured in a gentoo/stage3 container against this tree: os-release branded,
-# system_files absent). They are /usr/share/pixmaps/tunaos.svg,
-# /usr/share/backgrounds/tunaos, and the default.plymouth symlink into
-# themes/tunaos — all three carried by these two copies and nothing else. The
-# `desktop` stage below copies them a second time, deliberately: its /var wipe
-# and portage relocation come between, and that stage's copy is what ends up in
-# the shipped image.
-COPY --from=context /files /
-COPY --from=common /system_files/shared /
+# The final desktop stage copies these assets again after its /var cleanup and
+# portage relocation; that second copy is what ships in the finished image.
 
 # Desktop-only portage config, applied AFTER the base @world (any global
 # flag change at base makes @world --newuse schedule from-source multilib
@@ -490,14 +543,34 @@ COPY --from=common /system_files/shared /
 #    rather than adding gtk3 globally, which would reschedule from-source
 #    rebuilds across the whole @world set for one panel dependency).
 #    These few build from source.
+#  - net-misc/freerdp server: gnome-remote-desktop[rdp] (default-on, and
+#    the RDP backend Tuna's Remote Desktop row drives) depends on
+#    >=net-misc/freerdp-3.22.0:=[server], and freerdp's IUSE leaves server
+#    off. With respect-use=y the binhost's server builds don't match the
+#    local USE, so guppy:tuna died in the resolver with
+#      emerge: there are no ebuilds built with USE flags to satisfy
+#      ">=net-misc/freerdp-3.22.0:=[server]"
+#    (run 43631984997, job 132560526221).
 RUN NPROC="$(nproc)" && \
-    printf 'kde-plasma/kwin lock\nkde-plasma/kwin-x11 lock\nnet-libs/ngtcp2 gnutls\nsys-libs/zlib minizip\ngnome-base/gnome-control-center networkmanager\ngnome-base/gnome-shell networkmanager\ndev-libs/libdbusmenu gtk3\n' \
+    printf 'kde-plasma/kwin lock\nkde-plasma/kwin-x11 lock\nnet-libs/ngtcp2 gnutls\nsys-libs/zlib minizip\ngnome-base/gnome-control-center networkmanager\ngnome-base/gnome-shell networkmanager\ndev-libs/libdbusmenu gtk3\nnet-misc/freerdp server\n' \
       >> /etc/portage/package.use/tunaos-desktops && \
     mkdir -p /etc/portage/package.mask && \
     echo "sys-auth/elogind" >> /etc/portage/package.mask/tunaos-systemd && \
     echo "EMERGE_DEFAULT_OPTS=\"--jobs=${NPROC} --load-average=${NPROC} --getbinpkg --binpkg-respect-use=y\"" \
       >> /etc/portage/make.conf
+# Register the in-repo overlay (gentoo-overlay/) before the desktop emerge:
+# gnome-extra/gnome-initial-setup has no ebuild in ::gentoo (tunaOS#4426) and
+# the gnome manifest's emerge list names it. It lives under /var/db/repos next
+# to ::gentoo, so it goes wherever that tree goes when the desktop stage
+# relocates /var/db.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    rm -rf /var/db/repos/tunaos && \
+    cp -a /run/context/gentoo-overlay /var/db/repos/tunaos && \
+    mkdir -p /etc/portage/repos.conf && \
+    printf '[tunaos]\nlocation = /var/db/repos/tunaos\nauto-sync = no\n' \
+      >/etc/portage/repos.conf/tunaos.conf
+RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/30-image-packages.sh && \
     /run/context/build_scripts/desktop/install-desktop.sh ${DESKTOP_FLAVOR}
 
 FROM desktop-build AS desktop
@@ -540,6 +613,16 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
         > /usr/lib/tmpfiles.d/portage-sysimage.conf && \
     mkdir -p /var/db && ln -sfnT ../../usr/lib/sysimage/portage/pkg /var/db/pkg
 
+# Gentoo's sys-apps/shadow ships CREATE_HOME yes. The installer creates its
+# account with `useradd --root <deploy>` and no --create-home (the home is
+# built on first boot from tmpfiles.d). The target's login.defs then makes
+# useradd try /home/<user> -> /var/home, which does not exist under --root:
+# "useradd: cannot create directory /var", exit 12, "Installation failed"
+# (guppy-xfce, iso-builder run 43562471545). Callers that want a home pass
+# --create-home or -m explicitly.
+RUN sed -i 's/^CREATE_HOME[[:space:]].*/CREATE_HOME no/' /etc/login.defs && \
+    grep -qx 'CREATE_HOME no' /etc/login.defs
+
 # Build the initramfs.
 #
 # On build_scripts/bootc/dracut-config.sh, like every other bootc variant, and
@@ -580,7 +663,7 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
     KVER="$(ls /usr/lib/modules | head -1)"; \
     IMG="/usr/lib/modules/${KVER}/initramfs.img"; \
     /run/context/build_scripts/bootc/dracut-config.sh "$KVER"; \
-    dracut --force --no-hostonly --reproducible --zstd --omit "tpm2-tss pcsc" \
+    dracut --force --no-hostonly --reproducible --zstd --omit "pcsc" \
       --kver "$KVER" "$IMG"; \
     # Assert the module actually landed, the way Containerfile.opensuse does.
     # A missing 51bootc costs nothing at build time and everything at boot, and
@@ -601,7 +684,14 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context set -eu; \
       echo "ERROR: initramfs contains no ostree/bootc files at all" >&2; \
       exit 1; \
     fi; \
-    rm -f /tmp/initramfs.list
+    rm -f /tmp/initramfs.list; \
+    # The desktops emerge sys-boot/plymouth: this initramfs must carry the
+    # variant's own splash, or the build stops.
+    /run/context/build_scripts/checks/verify-plymouth-initramfs.sh \
+      "${IMAGE_NAME_VARIANT:-${IMAGE_NAME}}" "$IMG"; \
+    /run/context/build_scripts/checks/verify-initrd-hostname.sh "$IMG"; \
+    # A TPM-enrolled LUKS root needs the token plugin in the initramfs (#5414).
+    /run/context/build_scripts/checks/verify-initramfs-tpm2.sh "$IMG"
 
 LABEL containers.bootc=1 ostree.bootable=1
 COPY --from=context /files /
@@ -688,9 +778,49 @@ RUN bootc container lint
 # build-arg (target and build-arg always agree — see resolve-flavor.sh).
 FROM desktop AS gnome
 COPY --from=common /system_files/bluefin /
+# The bluefin payload ships /etc/dconf/db/distro.d keyfiles and a gschema
+# override, and it lands AFTER install-desktop.sh ran `dconf update` and
+# glib-compile-schemas in the desktop stage. Without recompiling here the
+# distro database never exists and the Desktop contract fails with
+# "keyfiles in /etc/dconf/db/distro.d but /etc/dconf/db/distro is missing"
+# (run 42330408569), so guppy:gnome is never promoted. Containerfile.opensuse
+# recompiles after the same COPY. Unguarded on purpose: the gnome manifest's
+# emerge section installs gnome-base/dconf, so a missing CLI or an empty
+# database is a build error, not a first-boot surprise.
+RUN glib-compile-schemas /usr/share/glib-2.0/schemas && \
+    dconf update && \
+    test -s /etc/dconf/db/distro
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/install-countme.sh
+# Gentoo's gdm-launch-environment PAM stack only lets members of group gdm
+# in ("requirement \"user ingroup gdm\" not met by user \"gnome-initial-setup\""),
+# unlike Fedora's, which names gnome-initial-setup too. GDM therefore cannot
+# start the Initial Setup session on a new install: the machine stays on the
+# text console with every boot check green (iso-builder run 45897503521, both
+# strict legs). sysusers applies this at boot, after it creates the
+# gnome-initial-setup user and group. Only this target ships Initial Setup, so
+# no other image gets the user created by the `m` line.
+#
+# The sysusers line covers the static gnome-initial-setup user only. GDM 50
+# runs Initial Setup as a dynamic user, gnome-initial-setup-N, that it serves
+# over userdb with group gnome-initial-setup, so PAM refused it again and the
+# first boot stayed on a blank console (tunaOS#5437, image-installer run
+# 47232630499: 'requirement "user ingroup gdm" not met by user
+# "gnome-initial-setup-2"'). Accept that group too, as upstream's own Arch PAM
+# file for gdm 50.3 does (data/pam-arch/gdm-launch-environment.pam). The build
+# fails if the edit stops applying.
+RUN printf '# Let GDM start Initial Setup (gdm-launch-environment PAM requires group gdm)\nm gnome-initial-setup gdm\n' \
+      > /usr/lib/sysusers.d/zz-tunaos-gnome-initial-setup-gdm.conf && \
+    f=/etc/pam.d/gdm-launch-environment && \
+    sed -i -E 's/(pam_succeed_if\.so.* user ingroup) gdm$/\1 gdm:gnome-initial-setup/' "$f" && \
+    test "$(grep -c 'user ingroup gdm:gnome-initial-setup$' "$f")" -eq 3 && \
+    ! grep -qE 'user ingroup gdm$' "$f"
 FROM desktop AS kde
+# Tuna Desktop uses the manifest-declared signed gpkg binhost and GDM. The
+# shared desktop stage performs the package ownership, session, portal,
+# display-manager and Lockdown routing contract before this target is
+# publishable.
+FROM desktop AS tuna
 # xfce is declared build_image: true for guppy in build-config.yml and
 # manifests/desktops/xfce.yaml has an emerge section, but this alias was
 # missing — `The target "xfce" was not found in the provided Dockerfile`

@@ -1,0 +1,18 @@
+#%PAM-1.0
+# sshd on wolffish. Wolfi's openssh ships no PAM service (tunaOS#5345).
+#
+# pam_systemd, through base-session, registers each SSH login with logind.
+# The login then gets a session, a user manager and XDG_RUNTIME_DIR, as on
+# Fedora (password-auth) and Arch (system-remote-login). Before this file,
+# sshd ran with Wolfi's `UsePAM no`: the installer e2e's SSH probe had no
+# XDG_RUNTIME_DIR (image-installer run 47514541472).
+#
+# pam_loginuid sets the audit login uid. It is optional, as on Arch: a
+# container without CAP_AUDIT_CONTROL cannot write the uid, and a required
+# module then refuses every SSH login.
+auth       include      base-auth
+account    include      base-account
+password   include      base-password
+session    optional     pam_loginuid.so
+session    optional     pam_keyinit.so force revoke
+session    include      base-session

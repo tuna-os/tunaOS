@@ -23,8 +23,14 @@ on:
       - "scripts/install-corral.sh"
       - "scripts/lib/backend.sh"
       - ".github/workflows/corral-boot-gate.yml"
-      # downloads.corral selects the executable both disk gates run.
-      - "image-versions.yaml"
+      # image-versions.yaml is deliberately NOT a trigger. It is a Renovate digest
+      # target (utah-packages alone pushed 28 commits in one week), and a path
+      # filter cannot tell downloads.corral from any other key, so 48 of the 49
+      # runs measured 2026-10-31..11-06 (~970 of ~1,040 job-min) were digest bumps
+      # that cannot touch the harness. A new corral pin is exercised anyway:
+      # tuna-pr-images.yml treats image-versions.yaml as a full-matrix input and
+      # every cell installs the pinned corral and boots through it
+      # (reusable-build-image.yml, "Boot-verify image (PR gate)").
   workflow_dispatch:
 
 concurrency:
@@ -49,7 +55,7 @@ jobs:
           - variant: sailfin
             desktop: gnome
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -60,7 +66,7 @@ jobs:
           df -h /
 
       - name: Maximize build space
-        uses: ublue-os/container-storage-action@dc1f4c8f17b672069e921f001132f7cf98a423a6 # main as of 2026-02-11
+        uses: ublue-os/container-storage-action@main
 
       - name: Enable KVM
         run: |
@@ -81,7 +87,7 @@ jobs:
           sudo apt-get install -y "${pkgs[@]}"
 
       - name: Set up Go for corral
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27"
           cache: false
@@ -107,11 +113,13 @@ jobs:
 
       - name: Upload boot evidence
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: corral-boot-gate-${{ matrix.variant }}-${{ matrix.desktop }}
           path: |
             verify-out/serial.log
+            verify-out/branding-report.json
+            verify-out/branding-verdict.txt
             verify-out/*.png
             verify-out/timelapse.webm
             verify-out/corral/result.json

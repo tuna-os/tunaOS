@@ -14,6 +14,8 @@ fi
 IMAGE="$1"
 FLAVOR="$2"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Generated desktop adapters are prepared before every direct reader.
+python3 "${REPO_ROOT}/scripts/config.py" generate >/dev/null
 MANIFEST="${REPO_ROOT}/manifests/desktops/${FLAVOR}.yaml"
 
 if [[ ! -f "$MANIFEST" ]]; then
@@ -35,6 +37,15 @@ OS_ID=$(podman run --rm --entrypoint sh "$IMAGE" -c '
 
 OS_ID=$(echo "$OS_ID" | tr -d '\r\n')
 echo "Detected OS inside image: ${OS_ID}"
+
+if [[ "$OS_ID" == debian && "$FLAVOR" == gnome ]]; then
+	# The caller supplies its selected build cell. Never infer provenance from
+	# a mutable image tag or from the installed receipt being verified.
+	: "${VARIANT:?Debian GNOME verification requires selected VARIANT}"
+	: "${PLATFORM:?Debian GNOME verification requires selected PLATFORM}"
+	exec python3 "${REPO_ROOT}/scripts/config.py" verify-debian-image \
+		--image "$IMAGE" --variant "$VARIANT" --desktop "$FLAVOR" --platform "$PLATFORM"
+fi
 
 # 2) Extract package list based on OS type
 PACKAGES=()
@@ -63,16 +74,28 @@ fedora)
 	done < <(yq eval '.packages.fedora[]' "$MANIFEST" 2>/dev/null || true)
 	;;
 ubuntu | debian)
-	# Read apt packages list from manifest
+	# Apt sections may be a plain package list or a map carrying repositories
+	# and a per-base display-manager override.
+	apt_shape="$(yq eval '.packages.apt | tag' "$MANIFEST")"
+	if [[ "$apt_shape" == "!!map" ]]; then
+		apt_query='.packages.apt.packages[]'
+	else
+		apt_query='.packages.apt[]'
+	fi
 	while IFS= read -r pkg; do
 		[[ -n "$pkg" && "$pkg" != "null" ]] && PACKAGES+=("$pkg")
-	done < <(yq eval '.packages.apt[]' "$MANIFEST" 2>/dev/null || true)
+	done < <(yq eval "$apt_query" "$MANIFEST" 2>/dev/null || true)
 	;;
 gentoo)
-	# Read emerge packages list from manifest
+	# Gentoo manifests use either a legacy package list or a mapping with
+	# package metadata alongside the package atoms.
+	emerge_packages_query='.packages.emerge[]'
+	if [[ "$(yq eval '.packages.emerge | tag' "$MANIFEST" 2>/dev/null || true)" == "!!map" ]]; then
+		emerge_packages_query='.packages.emerge.packages[]'
+	fi
 	while IFS= read -r pkg; do
 		[[ -n "$pkg" && "$pkg" != "null" ]] && PACKAGES+=("$pkg")
-	done < <(yq eval '.packages.emerge[]' "$MANIFEST" 2>/dev/null || true)
+	done < <(yq eval -r "$emerge_packages_query" "$MANIFEST" 2>/dev/null || true)
 	;;
 *)
 	echo "Warning: Unsupported OS ID '${OS_ID}', trying to read all package lists" >&2
@@ -107,7 +130,8 @@ for pkg in "${PACKAGES[@]}"; do
 		fi
 		;;
 	ubuntu | debian)
-		if ! podman run --rm --entrypoint dpkg-query "$IMAGE" -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "ok installed"; then
+		query_pkg="${pkg%%=*}"
+		if ! podman run --rm --entrypoint dpkg-query "$IMAGE" -W -f='${Status}' "$query_pkg" 2>/dev/null | grep -q "ok installed"; then
 			echo "❌ Missing package: ${pkg}"
 			FAILED=1
 		else
@@ -115,20 +139,39 @@ for pkg in "${PACKAGES[@]}"; do
 		fi
 		;;
 	gentoo)
-		# Check if package is installed in portage db /var/db/pkg/category/name-*
-		# If package has no category, check under all categories
-		CHECK_CMD=""
-		if [[ "$pkg" == *"/"* ]]; then
-			CHECK_CMD="[ -d /var/db/pkg/${pkg}-* ] || ls -d /var/db/pkg/${pkg}-[0-9]* &>/dev/null"
-		else
-			CHECK_CMD="ls -d /var/db/pkg/*/${pkg}-[0-9]* &>/dev/null"
-		fi
-
-		if ! podman run --rm --entrypoint sh "$IMAGE" -c "${CHECK_CMD}" &>/dev/null; then
-			echo "❌ Missing package: ${pkg}"
-			FAILED=1
-		else
+		# Category-qualified atoms go through Portage's atom matcher. Plain
+		# package names are matched against installed VDB directories instead;
+		# "*/name" is not valid Portage atom syntax.
+		if podman run --rm --entrypoint sh "$IMAGE" -c '
+			set -eu
+			atom=$1
+			case "$atom" in
+				*/*)
+					if command -v portageq >/dev/null 2>&1; then
+						portageq match / "$atom" | grep -q .
+					elif command -v equery >/dev/null 2>&1; then
+						equery match "$atom" | grep -q .
+					else
+						exit 127
+					fi
+					;;
+				*)
+					for package_dir in /var/db/pkg/*/"$atom"-[0-9]*; do
+						[ -d "$package_dir" ] && exit 0
+					done
+					exit 1
+					;;
+			esac
+		' sh "$pkg" &>/dev/null; then
 			echo "✓ ${pkg}"
+		else
+			status=$?
+			if [[ "$status" -eq 127 ]]; then
+				echo "❌ Cannot verify Gentoo atom ${pkg}: image has neither portageq nor equery"
+			else
+				echo "❌ Missing package: ${pkg}"
+			fi
+			FAILED=1
 		fi
 		;;
 	*)
@@ -164,6 +207,7 @@ SYSTEMD_SERVICES=(tailscaled.service systemd-resolved.service)
 # sddm to plasmalogin), and any one of them satisfies the check.
 case "${FLAVOR}" in
 gnome) SYSTEMD_SERVICES+=("gdm.service|gdm3.service") ;;
+tuna) SYSTEMD_SERVICES+=(gdm.service) ;;
 kde) SYSTEMD_SERVICES+=("sddm.service|plasmalogin.service") ;;
 niri | cosmic) SYSTEMD_SERVICES+=(greetd.service) ;;
 esac

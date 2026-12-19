@@ -1,6 +1,131 @@
 # Testing Guide
 
+## Local Checks Before Image or VM Tests
+
+Run these commands from the repository root. Choose the checks for the files
+you change:
+
+| Check | Command | Purpose |
+|---|---|---|
+| Format and lint | `just fix && just check` | Required before each commit; see the [contributor workflow](../CONTRIBUTING.md#pre-commit-mandatory). Run `just ste` for Markdown changes; see [prose checks](../CONTRIBUTING.md#prose-checks-ste). |
+| Unit suites | `just test-bats`, `just test-pytest`, or `just test` | Run shell tests, Python tests, or the full test recipe. |
+| Image and VM checks | `just test-cell <variant> <flavor>` or `just test-e2e <iso>` | Check a published container image or boot an ISO. These need Podman or QEMU; see the ISO instructions below. |
+
+The [source recipes](../just/utilities.just) define the checks and their
+setup steps. `just setup` installs check and test dependencies through
+Homebrew and pip. Setup can download dependencies. Some tests also need
+network access or containers; inspect the selected tests before you run them.
+
+For a focused check, the `test-bats` recipe runs each Bats file with
+`--formatter tap`. Run only the functional dispatcher's unit tests with:
+
+```bash
+bats --formatter tap tests/bats/test_functional_run.bats
+```
+
+This direct command needs Bash, Bats, Python 3, and standard shell utilities
+on `PATH`. The [test file](../tests/bats/test_functional_run.bats) creates
+temporary files and stubs `systemctl`, `bootc`, and `flatpak`. It tests the
+[dispatcher](../tests/functional/run.sh) without an image build, VM, or
+network access. These tests check the dispatcher logic; use the image
+and VM checks to verify a built system.
+
+The CI BATS runner runs two files at a time and each file's cases in series.
+It uses a private `/tmp/tb.XXXXXX` directory and numeric worker IDs for
+temporary files. In CI #4179, a long `RUNNER_TEMP` plus the test filename
+and the suffix from BATS caused `AF_UNIX path too long` in the poweroff test.
+Keep paths for sockets short; do not base them on `RUNNER_TEMP` or test
+filenames.
+
+The runner removes only its own scratch directory. It prints each file's
+complete log in stable order. If worker storage is not available,
+it runs all files in series. The runner behavior tests include a real
+nested BATS run that binds a socket with a long `RUNNER_TEMP`.
+
+## PR Tuna image coverage
+
+`tuna-pr-images.yml` calls `tuna-pr-build-inputs.sh --variants` for its matrix.
+The default script interface remains boolean: exit 0 for image inputs and 1
+for unrelated paths. Docs-only PRs select no images.
+A rename includes the old path and the new path.
+
+The selector unions the consumers of known local inputs:
+
+| Input | Tuna variants |
+|---|---|
+| Arch recipe or `tuna-arch.yaml` | `marlin` |
+| Debian recipe or `tuna-debian.yaml` | `flounder`, `flounder-sid` |
+| Ubuntu or openSUSE recipe | `grouper` or `sailfin`, respectively |
+| Variant override or desktop-contract directory | Its admitted variant; `bonito` and `flounder` overrides include their rolling siblings |
+| Isolated existing variant edits in `tunaos.toml` | The changed admitted variants, compared with the PR base SHA |
+
+`resolve-flavor.sh`, `install-desktop.sh`, and the variant override installer
+show those consumers. Shared recipes (including EL10, final and overlay),
+build logic, shared manifests, pins, shared config, and unknown relevant
+paths keep **all eleven admitted `:tuna` cells**. Missing base history or
+unreadable config also keeps the full matrix. Shared changes never select
+only representative cells.
+
+The five family canaries stay independent of this subset: `albacore:gnome`,
+`bonito:kde`, `marlin:cosmic`, `flounder:xfce` and `hummingbird:cosmic`.
+All five run on the existing `Containerfile*`, `build_scripts/`, or `tunaos.toml` inputs. They keep the
+same desktop contract and boot checks. PR jobs do not log in or push.
+They get no publication secrets. Regression coverage lives in
+`tests/test_pr_canary_cells.py` and `tests/test_tuna_admission.py`.
+
 TunaOS uses a QEMU-based end-to-end test harness to verify ISO images boot correctly and reach the live desktop environment.
+
+## Manual Mesa comparison
+
+The Mesa #3969 lab can check code safety. Graphics need separate proof.
+The existing Test workflow discovers the new pytest cases, including
+`tests/manual/test_mesa_3969_source_smoke.py`. The smoke can check CLI
+refusals, archive integrity and cleanup with synthetic data. It blocks
+build tools and does not verify signatures, load an image or start a guest.
+Run these checks locally; CI runs them too.
+
+`mesa-3969-compare.yml` is a separate, manual-only experiment. Do not dispatch
+it for a source check. A later run needs owner approval of the exact source
+head, the matching `MESA_3969_APPROVED_HEAD` repository variable,
+`reviewed_head`, and confirmation `RUN_MESA_3969_ONCE`.
+This workflow does not create variables or secrets. Admission rejects forks,
+automatic events, head mismatches, repeated runs and a head used by a prior lab run.
+Configure approval before the first dispatch; a failed run is not a
+license to retry the same head.
+
+The lab builds both complete Mesa sets from one frozen buildroot and one
+baseline. It uses the unchanged native Containerfile once, not the normal
+wrapper's retry/global-cleanup loop. Only the run-bound lab container may
+replace RPMs. Never change a host package database.
+
+The pinned probe runs before GDM. The existing real login, lock, unlock and
+VM cleanup stay in use. Reports must link observed output from the software renderer
+to the observed compositor and session. Exit 3 or 4 means an unexercised
+device path, not successful EGL initialization.
+
+An installed package is not proof of loaded code. Each arm records the
+Mesa files mapped by the probe (traced until it exits) and by the greeter's
+`gnome-shell`. It then compares their SHA-256 with the files in that arm's
+transferred RPMs. `comparison.json` `byte_provenance` gives the same files'
+digests in the committed image, Corral's derived image, the guest's ostree
+deployment and the root it booted. The first stage that differs is where the
+patched bytes were lost.
+
+Limits are 8 CPU, 80 GB and 180 minutes for preparation, then 60 minutes for
+sequential KVM control/candidate guests. The lab accepts archives up to
+24 GiB and extracts up to 32 GiB. The evidence limit is 32 MiB, with one day
+of retention. Never upload private keys, raw SSH state, VM disks or ISOs.
+No R2 or production publication is part of this lab.
+
+Runtime state uses the private, run-marked `/tmp/m3969-<run-id>` root.
+Corral homes and VM names stay short enough for Linux socket paths.
+Admission checks the paths of sockets before packages build.
+Local smoke checks with QEMU and swtpm cover sockets and cleanup, not a booted desktop.
+
+Source CI does not qualify Mesa, GDM, encrypted installation or either
+configuration/ISO epic. A real run and review of its retained evidence
+remain separate acceptance.
+
 
 ## Publish Gating
 
@@ -9,8 +134,8 @@ Bluefin's testing→stable promotion model:
 
 | Artifact | Gate | Where |
 |---|---|---|
-| GHCR image `:<flavor>` | Manifest is pushed as `:<flavor>-testing`; a **boot gate** (`verify_boot` job) installs it to a qcow2 with bootc, boots it in QEMU (`scripts/iso-e2e.sh --disk`), and only then the promote job writes `:<flavor>`, `:<flavor>-YYYYMMDD`, and per-arch tags. `base*` flavors skip the boot gate (no desktop) and promote after manifest. | `reusable-build-image.yml` |
-| ISOs on R2 / GitHub Releases | ISO is built, boot-verified in QEMU (`scripts/iso-e2e.sh`, readiness marker **or** screenshot-sanity fallback), and only uploaded if the gate passes. | `reusable-build-artifacts.yml`, `publish-iso-groups.yml` |
+| GHCR image `:<flavor>` | Manifest is pushed as `:<flavor>-candidate`; a **boot gate** (`verify_boot` job) installs it to a qcow2 with bootc, boots it in QEMU (`scripts/iso-e2e.sh --disk`), and only then the promote job writes `:<flavor>`, `:<flavor>-YYYYMMDD`, and per-arch tags. `base*` flavors skip the boot gate (no desktop) and promote after manifest. | `reusable-build-image.yml` |
+| Live ISOs | ISO is built, boot-verified in QEMU (`scripts/iso-e2e.sh`, readiness marker **or** screenshot-sanity fallback) and signed. No ISO is uploaded to R2 or to GitHub Releases: the run keeps it, or only its signed checksum, as a short-lived workflow artifact. Users get media from the GHCR image through the browser builder ([r2-exit.md](r2-exit.md)). | `reusable-build-artifacts.yml`, `publish-iso-groups.yml` |
 | PRs | Build + QEMU boot verification of the locally built image (amd64). | `reusable-build-image.yml` |
 
 The screenshot-sanity fallback exists because the EL10 bootc kernels ship
@@ -25,11 +150,11 @@ just verify-disk yellowfin.qcow2      # boot-gate a disk image
 ./scripts/iso-e2e.sh some.iso         # boot-gate an ISO
 ```
 
-Automated screenshots: `weekly-desktop-screenshots.yml` commits real desktop
-captures for every variant × DE to `docs/images/desktops/`, and
-`installer-screenshots.yml` drives the GUI installer and commits the flow
-captures to `docs/images/installer/` (then boot-verifies the disk the
-walkthrough installed).
+Automated screenshots: `weekly-desktop-screenshots.yml` opens a refresh PR
+that adds real desktop captures for every variant × DE to
+`docs/images/desktops/`. `installer-screenshots.yml` drives the GUI installer
+and opens a refresh PR with the flow captures for `docs/images/installer/`.
+Then it boot-verifies the disk the walkthrough installed.
 
 Each base-DE pair has a LUKS E2E WebM.
 
@@ -62,13 +187,18 @@ in that module; `tests/bats/test_e2e_visual.bats` exercises it without QEMU.
 
 ### Running Locally
 
-```bash
-# Download a pre-built ISO
-wget https://download.tunaos.org/live-isos/yellowfin-gnome-latest.iso
+No workflow publishes a pre-built ISO, so build one from the published image
+first. The `iso` recipe runs its build script with `sudo` itself.
 
-# Run the e2e test
-./scripts/iso-e2e.sh yellowfin gnome ./yellowfin-gnome-latest.iso
+```bash
+just iso yellowfin gnome ghcr
+./scripts/iso-e2e.sh ./yellowfin-gnome-*.iso
 ```
+
+The build script writes the ISO to the repository root as
+`<variant>-<flavor>-<version>-<arch>.iso`. `iso-e2e.sh` takes one ISO path and
+reads the variant and flavor from that name. Set `VARIANT` and `FLAVOR` when
+the name is different.
 
 Requirements:
 - `qemu-system-x86_64` with KVM support
@@ -154,7 +284,7 @@ bats tests/bats/test_functional_run.bats
 
 For desktop environment changes:
 1. Build the ISO: `sudo just iso yellowfin gnome local`
-2. Run the e2e harness: `./scripts/iso-e2e.sh yellowfin gnome .build/iso/yellowfin-gnome.iso`
+2. Run the e2e harness: `./scripts/iso-e2e.sh ./yellowfin-gnome-*.iso`
 3. Verify the screenshot shows the expected desktop
 4. Check serial logs for any unexpected failures
 

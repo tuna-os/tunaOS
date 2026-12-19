@@ -28,7 +28,10 @@
 #
 # `freshness_sla_days` is the maximum age of evidence before a verdict is
 # stale. The schedule that produces the evidence must fire at least that
-# often; the contract test checks the cron against the number.
+# often; the contract test checks the cron against the number. A cell that
+# tunaos.toml builds weekly (variants.<v>.weekly_flavors, or a variant with a
+# weekly cron) is scored against max(this number, 8 days) instead:
+# scripts/matrix_evaluator.py WEEKLY_SLA_DAYS.
 
 version: 1
 raised_on: "2026-08-17"
@@ -56,11 +59,36 @@ graduation:
   maximum_failure_rate: 0.10
   lookback_runs: 20
 
+# Digest binding (tunaOS#3381 / #3474 exit item 4). A result counts toward
+# green only for the image the cell currently publishes: the platform digests
+# its newest successful Promote recorded (`promoted-digest:` step). Every
+# producer records the digest it tested, as a `tested-digest:` step (Gate,
+# LUKS, installer smoke, bootc lifecycle) or a `tested_digest` field in its
+# baseline artifact (desktop contract sweep, package parity). The matrix
+# generator compares the two per cell and axis:
+#
+#   match                        result stands
+#   digest-mismatch              result withdrawn, always
+#   digest-unknown               result withdrawn from unknown_downgrades_from on
+#   promoted-digest-unavailable  result stands; nothing to compare with
+#
+# The cutover keeps the day-one board from going red because evidence was
+# produced before producers recorded digests. 2026-12-04 is the day after
+# the first weekly lifecycle run (Thursday 05:00 UTC) that follows the
+# monthly LUKS sweep of 2026-12-01, so every scheduled producer has run with
+# digest recording by then. Withdrawn results show in docs/MATRIX-STATUS.md
+# and as `downgrade_reason` in docs/matrix-provenance.json. Remove the key
+# to stop downgrading unknown digests; a mismatch is never green either way.
+digest_binding:
+  unknown_downgrades_from: "2026-12-04"
+
 criteria:
   - id: builds
     name: Image builds and promotes
     proves: The image builds for every declared architecture and reaches its published tag.
-    asserted_by: .github/workflows/reusable-build-image.yml (build_push, Manifest, Promote)
+    asserted_by: >-
+      .github/workflows/reusable-build-image.yml (build_push, Manifest, Promote) +
+      .github/workflows/test.yml (primary configuration host compatibility)
     enforcement: blocking
     freshness_sla_days: 2
     gates:
@@ -69,6 +97,12 @@ criteria:
           build_push: Build Image
           manifest: Push Manifest
           tag-image: Pull Image and Apply Tags
+      - workflow: .github/workflows/test.yml
+        jobs:
+          primary-config: Verify primary config on the oldest supported Python
+        scripts:
+          - tests/test_primary_config.py
+          - tests/test_config_parser.py
     status_2026_08_17: "84 of 142 cells"
 
   - id: desktop
@@ -232,7 +266,9 @@ criteria:
       A deployed system can bootc upgrade to a newer build, rebase across
       streams, resolve aliases, and roll back off a bad deployment.
     asserted_by: >-
-      .github/workflows/bootc-lifecycle.yml (weekly, Thu 05:00 UTC; red runs
+      .github/workflows/bootc-lifecycle.yml (weekly, Thu 05:00 UTC; the
+      `installed-lifecycle` job switches, reboots and rolls back an installed
+      yellowfin (ostree) and albacore (composefs) disk; red runs
       auto-retried once by rerun-infra-failures.yml when the failure is
       infra-classified) — cell verdicts feed the scoreboard worst-of-arches
     enforcement: advisory
@@ -240,7 +276,8 @@ criteria:
     gates:
       - workflow: .github/workflows/bootc-lifecycle.yml
         jobs:
-          lifecycle: Validate bootc image update, rebase, rollback & aliases
+          lifecycle: Validate bootc container sanity & aliases
+          installed-lifecycle: Update and roll back on the installed disk
     status_2026_08_17: "0 of 52 cells (0 tested, 52 never tested)"
     status_2026_08_17_pm: >-
       advisory. First full sweep (run 32040213366): 168 jobs, 133 passed,
@@ -346,7 +383,7 @@ criteria:
     asserted_by: >-
       scripts/check-base-image-pins.sh + scripts/check-package-repo-pins.py
       (.github/workflows/check-base-image-pins.yml, nightly 22:20 UTC)
-    enforcement: advisory
+    enforcement: blocking
     freshness_sla_days: 2
     gates:
       - workflow: .github/workflows/check-base-image-pins.yml
@@ -363,6 +400,13 @@ criteria:
       (#391's single point of failure among them), PPAs, and the tideforge
       APT repo + keyring — 14 of 14 resolved at first measurement. Toolchain
       payloads and action pins remain unchecked.
+    status_2026_10_24: >-
+      graduated advisory → blocking (#3466). Weekly graduation check (run
+      39268152217): check-base-image-pins.yml passed 20 consecutive scheduled runs
+      on main, 0 of 20 failed. The composite green count did not drop (120 →
+      120, delta 0), measured from docs/matrix-provenance.json: all base image
+      and package repo pins resolve, and every composite-green cell already
+      satisfies the criterion.
     notes: >-
       A cell that built last night and cannot build tonight was never really
       green. On 2026-08-16 three variants died at once because upstream
@@ -378,7 +422,7 @@ criteria:
       scripts/check-base-image-pins.sh (.github/workflows/check-base-image-pins.yml,
       nightly 22:20 UTC) — every declared platform must exist in the
       variant's base-image manifest list
-    enforcement: advisory
+    enforcement: blocking
     freshness_sla_days: 2
     gates:
       - workflow: .github/workflows/check-base-image-pins.yml
@@ -393,6 +437,13 @@ criteria:
       arch coverage (the hummingbird case proper — the base existed, its
       package source did not) is the remaining gap, shared with W7's
       repo-pin extension.
+    status_2026_10_24: >-
+      graduated advisory → blocking (#3466). Weekly graduation check (run
+      39268152217): check-base-image-pins.yml passed 20 consecutive scheduled runs
+      on main, 0 of 20 failed. The composite green count did not drop (120 →
+      120, delta 0), measured from docs/matrix-provenance.json: all declared
+      platforms exist in base image manifests, and every composite-green cell
+      already satisfies the criterion.
     notes: >-
       Four guaranteed-red cells per night that no change in this repository can
       clear. Declaring an unsatisfiable architecture should be a configuration

@@ -1,0 +1,33 @@
+---
+name: Adoption metrics snapshot
+
+"on":
+  schedule:
+    - cron: '0 9 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  discussions: read
+
+jobs:
+  snapshot:
+    if: github.repository == 'tuna-os/tunaOS'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect public signals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/adoption-snapshot.py --output-dir adoption-snapshot
+      - name: Publish run summary
+        run: cat adoption-snapshot/*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: adoption-snapshot-${{ github.run_id }}
+          path: adoption-snapshot/
+          if-no-files-found: error
+          retention-days: 90

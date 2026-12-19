@@ -32,13 +32,13 @@ how predictable its inputs are. These are separate dimensions. A Beta can
 consume either a fixed release or a rolling repository, but they cannot carry
 the same availability promise.
 
-`.github/build-config.yml` is the machine-readable source for non-release
+`tunaos.toml` is the machine-readable source for non-release
 tracks. A variant without `upstream_track` consumes a fixed release or stream.
 The current exceptions are:
 
 | Upstream track | Variants | Availability promise |
 |---|---|---|
-| **Rolling** | `bonito-rawhide`, `marlin`, `sailfin`, `guppy`, `flounder-sid` | Best effort. A newly resolved upstream snapshot may fail until TunaOS catches up; no next-night promotion or uninterrupted-green promise is made. |
+| **Rolling** | `bonito-rawhide`, `marlin`, `sailfin`, `guppy`, `flounder-sid`, `stingray`, `wolffish` | Best effort. A newly resolved upstream snapshot may fail until TunaOS catches up; no next-night promotion or uninterrupted-green promise is made. |
 | **Experimental** | `hummingbird`, `wahoo` | Evaluation only. No uptime, flavor-completeness, or continued-publication promise; cells can be narrowed or withdrawn when their upstream is incomplete. |
 | **Release/stream** (the default) | Every variant not marked above | CI targets continuous promotion. A red scheduled build is treated as a regression instead of expected upstream churn. |
 
@@ -59,9 +59,13 @@ does not create an obligation to restore promotion by the next nightly. See
 | Stage | Meaning | Entry criteria | Exit criteria |
 |-------|---------|----------------|---------------|
 | **Proposal** | Planned, not yet built | ROADMAP row + owner + acceptance criteria; capacity confirmed (#1174) | Approved → Beta |
-| **Beta** | Published for testing | Build + boot-gate green; on tunaos.org/download | Promotion criteria met → Stable |
-| **Stable** | GA | — | Deprecation criteria met → Deprecated |
+| **Beta** | Published for testing | Build + boot-gate green; on tunaos.org/download | Promotion criteria met → Mature |
+| **Mature** | GA | — | Deprecation criteria met → Deprecated |
 | **Deprecated** | No longer promoted | — | Removed from download after grace period |
+
+The GA stage is called **Mature**, not "Stable": since RFC 018 (#4154),
+"stable" names only the image ring (the bare `:<flavor>` tag promoted from
+`:<flavor>-testing` after the soak window). A Mature variant ships both rings.
 
 ## Stage rules
 
@@ -87,7 +91,7 @@ A new base variant or flavor needs, **before any build work starts**:
      repodata), and publish packages for all declared platforms (`linux/amd64`,
      `linux/arm64`). If an architecture lacks package sources, it must be
      explicitly excluded from the variant's `platforms` — and from any enabled
-     flavor's own `platforms` override — in `.github/build-config.yml` (e.g.
+     flavor's own `platforms` override — in `tunaos.toml` (e.g.
      hummingbird amd64-only until aarch64 repodata converges).
    - **Essential packages for the desktop**: the repository or base must carry
      essential desktop packages (compositor/session, display manager, core shell
@@ -98,7 +102,7 @@ A new base variant or flavor needs, **before any build work starts**:
      `manifests/desktops/<flavor>.yaml` — must contain a concrete
      `packages.<os>` section (e.g. `packages.hummingbird`, `packages.eln`) with
      a non-empty package list for every desktop flavor enabled with
-     `build_image: true` in `.github/build-config.yml`. Declaring flavors
+     `build_image: true` in `tunaos.toml`. Declaring flavors
      without manifest sections is prohibited.
 
 New **output architectures** (e.g. a mkosi DDI sidecar per variant, #999/#1227)
@@ -143,10 +147,55 @@ publishes no functional H.264/H.265 decoder, so no wahoo flavor may be
 promoted or marketed as media-capable regardless of how green it goes. See
 the wahoo section of docs/GREEN-MASTER-PLAN.md.
 
-The cell count is the minimum incremental matrix impact, not a claim that the
-work is free: an ISO cell also consumes grouped-ISO or on-demand publishing
-and boot-gate capacity. The owner must attach a capacity note to the tracker
-before changing a row to **admitted**. That note must record, for the current
+| Addition (opened 2026-11-13) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
+|---|---|---|---:|---|---|
+| `stingray` (Ubuntu interim, `ubuntu:rolling`) — `base`, `gnome`, `kde`, `xfce` | #3252, #3337 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/xfce, monthly) | Base availability measured before the commit (`ubuntu:rolling` OCI index has amd64 and arm64). Each declared cell must build from the PR head, boot under Corral, and pass the desktop contract for its desktop | Admitted as experimental, dispatch-only. No schedule or download entry before a capacity sign-off |
+| `stingray:tuna` (Tuna Desktop, owner decision of 2026-11-14 on tuna-os/tuna-desktop#1050: stingray is required for v1) | tuna-os/tuna-desktop#1050, tunaos-packages `ubuntu-rolling` target | hanthor | 0 nightly; 0 ISO; 0 LUKS (`luks_e2e = false`, amd64 only, like every tuna cell) | tunaos-packages publishes `tuna-desktop` to `tideforge/ubuntu-rolling` and its verify job installs it. The cell builds from the PR head, boots under Corral and passes the Tuna desktop contract | Proposed; dispatch-only with the rest of stingray |
+
+| Evaluation (opened 2026-11-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
+|---|---|---|---:|---|---|
+| `aerynos` (AerynOS, independent distro; moss/boulder `.stone` packages) | #4389 | none named | 0 (no build definition) | Desk evaluation only. No OCI base image: `AerynOS/img-tests` builds ISOs and a `create-aosroot.sh` nspawn rootfs, and `AerynOS/os-tools#19` (`moss compose` to OCI) is open. No bootc, ostree or composefs mention in any AerynOS repository (code search, 2026-11-25). moss owns transactional `/usr` state itself. The step 1 bootc spike was not run | **Deferred**: no named owner, no OCI base, and moss and bootc both want to own `/usr` |
+
+AerynOS stays out of `tunaos.toml` until one of these happens:
+
+- AerynOS publishes an OCI base image or ships `moss compose` (os-tools#19);
+- AerynOS documents bootc support, or someone shows bootc on an AerynOS
+  rootfs;
+- a named owner commits to the variant (this policy's gate item 1).
+
+Then a maintainer reopens the issue and runs the step 1 spike. The spike puts
+bootc and ostree/composefs on an AerynOS rootfs. It runs `bootc container lint`,
+`install to-disk`, a QEMU boot, `upgrade` and `rollback`. The maintainer posts
+the output on the issue.
+
+If the spike passes, the path is: RFC and a `tuna_rollout` record
+(`status = "unsupported"` until a package target exists), a headless `base`
+variant, then `gnome`. A desktop cell needs the usual both-mode receipt
+before any ISO cutover. Package work would add a sixth manager to
+`build_scripts/lib.sh` and its own `IS_*` branch.
+
+Stingray is the only variant for non-LTS Ubuntu releases. LTS releases get their own
+fish (grouper; gurnard until its 2026-12-04 retirement). Interim releases do not: the `rolling` tag and its
+Renovate digest bump move stingray to the next interim release. `stingray:tuna`
+does not move by itself: its package comes from tunaos-packages'
+`ubuntu-rolling` target, which builds one named release (`suites`,
+`probe_image`). Move that target and republish `tuna-desktop` with a new
+`release` before, or with, the digest bump that crosses a release.
+
+| Addition (opened 2026-11-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
+|---|---|---|---:|---|---|
+| `azurelinux` (Azure Linux 4.0, public preview) — `base` only | #4086, #4376 | hanthor | 1 image (amd64); 0 ISO; 0 LUKS until a capacity note says otherwise | Base availability measured: `mcr.microsoft.com/azurelinux-beta/base/core:4.0` pinned by digest (amd64 `sha256:9070b051…`, arm64 `sha256:e541db83…`, [docs/AZURELINUX.md](docs/AZURELINUX.md)). Item 5 is a precondition for the first workflow: package repository HTTP 200 per declared arch, `xfsprogs` and the bootc packages resolve, no desktop declared. The image builds from the PR head, passes `bootc container lint`, boots under Corral and reaches `TUNAOS_BASE_CONTRACT_OK` | Proposal. Experimental tier, dispatch-only. No workflow, Containerfile or `tunaos.toml` row yet. Not Beta: Microsoft publishes no support dates and no official bootc base. Redistribution terms need a maintainer read before the first publish |
+
+Azure Linux builds on **amd64 first**. The base image publishes both amd64 and
+arm64, so the base does not exclude arm64. The build waits on arm64 until `bootc
+install to-disk` works on a native arm64 runner and the aarch64 package
+repository carries every mandatory package. The variant's `platforms` lists
+only the architectures that pass; arm64 joins through an update to this row.
+
+The cell count is the least extra load on the matrix. It does not mean the work
+is free: an ISO cell also uses capacity for grouped-ISO or on-demand
+publication and for the boot gate. The owner must attach a capacity note to the
+tracker before they change a row to **admitted**. That note must record, for the current
 matrix revision:
 
 1. image, ISO, boot-gate, LUKS-E2E, and desktop-contract cell counts;
@@ -189,17 +238,17 @@ promoted or advertised as complete. The non-RPM parity audit and its
 remediation are tracked in ROADMAP under #1294 and
 tuna-os/tunaos-packages#132/#133.
 
-### 3. Stable — promotion criteria (#1175)
+### 3. Mature — promotion criteria (#1175)
 
 The promotion unit is a **published release cell**: base variant × desktop
 flavor × hardware/filesystem edition × supported architecture. A base variant
-may be shown as `Stable` in ROADMAP only when every cell that it advertises as
+may be shown as `Mature` in ROADMAP only when every cell that it advertises as
 part of that variant has passed the applicable gates below. A passing GNOME
 cell does not make a variant with failing KDE, Niri, NVIDIA, ZFS, or arm64
-cells Stable. If coverage is intentionally narrower, the ROADMAP row must say
+cells Mature. If coverage is intentionally narrower, the ROADMAP row must say
 which cells are supported instead of implying that the whole variant is GA.
 
-Promotion Beta → Stable needs **all applicable gates for every advertised
+Promotion Beta → Mature needs **all applicable gates for every advertised
 cell**:
 
 - **Boot-gate green for 4 consecutive weeks** of daily runs with no regressions.
@@ -221,12 +270,19 @@ A variant is deprecated when **any** of:
 
 - Its base is superseded (e.g., Fedora 44 → Fedora 45, #1171). Fedora-based
   variants additionally follow the sequencing and one-active-GA-base rule in
-  [FEDORA-BASE-POLICY.md](FEDORA-BASE-POLICY.md).
+  [FEDORA-BASE-POLICY.md](docs/FEDORA-BASE-POLICY.md).
 - Its base reaches upstream EOL.
 - No green run for 60 consecutive days (unmaintained).
 
 Deprecation is announced in ROADMAP; ISOs leave the download matrix after a
 2-release grace period; the ROADMAP row is marked `Deprecated`.
+
+A variant can also retire by owner decision when its desktop moves to
+another variant. Gurnard (Ubuntu 24.04 + Pantheon) retired on 2026-12-04:
+Pantheon moved to `marlin:pantheon` (#4731). Its build workflow stopped. The
+published `ghcr.io/tuna-os/gurnard` tags stay frozen and users can still
+pull them. Nobody deletes a package. Ubuntu Pantheon users move to `grouper:pantheon` when
+it lands (#5433).
 
 ### 5. Release currency (all published flavors)
 
@@ -234,7 +290,7 @@ Every flavor published on tunaos.org/download that is also advertised on the
 GitHub Releases channel must carry a **current release asset**:
 
 - **GitHub Releases parity** — the scheduled release pipeline
-  (`generate-changelog-release.yml`) must cover every flavor marked `Stable` or
+  (`generate-changelog-release.yml`) must cover every flavor marked `Mature` or
   `Beta` in ROADMAP, not just the gnome default. A flavor whose release has
   gone **>30 days stale** (no new `<flavor>-<YYYYMMDD>` tag) is either
   (a) published by explicit `workflow_dispatch`, or (b) explicitly designated

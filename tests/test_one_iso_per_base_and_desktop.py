@@ -21,13 +21,23 @@ and a typo here is a silently missing ISO rather than an error.
 """
 from __future__ import annotations
 
+import importlib.util
+import json
+import subprocess
+import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / ".github" / "build-config.yml"
 DESKTOPS = ["gnome", "kde", "cosmic", "niri", "xfce"]
+POLICY = ROOT / "scripts" / "iso-delivery-policy.py"
+SPEC = importlib.util.spec_from_file_location("iso_delivery_policy", POLICY)
+POLICY_MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader
+SPEC.loader.exec_module(POLICY_MODULE)
 
 
 def config() -> dict:
@@ -119,3 +129,235 @@ def test_the_intersection_that_makes_partial_variants_safe_still_exists():
         encoding="utf-8")
     assert "iso_groups ∩ variant flavors" in wf
     assert "select(($sel | length) > 0)" in wf
+
+
+def _qualification(flavor: str) -> dict:
+    return {
+        "variant": "fish",
+        "flavor": flavor,
+        "platform": "linux/amd64",
+        "qualification": "browser-qualified",
+        "qualified_at": "2026-10-18",
+        "evidence": "sha256:" + "0" * 64,
+    }
+
+
+def _group_policy_config(targets: list[dict], retained: list[str]) -> dict:
+    return {
+        "iso_delivery": {
+            "cutover_targets": targets,
+            "retained_r2_isos": retained,
+        },
+        "iso_groups": [
+            {
+                "suffix": "kde",
+                "flavors": ["kde"],
+                "offline_flavors": ["kde", "kde-hwe"],
+            }
+        ],
+        "variants": [
+            {
+                "id": "fish",
+                "platforms": ["linux/amd64"],
+                "flavors": [
+                    {"id": "kde", "build_image": True, "build_iso": False},
+                    {"id": "kde-hwe", "build_image": True, "build_iso": False},
+                ],
+            }
+        ],
+    }
+
+
+def _annotate_group(tmp_path: Path, config: dict) -> subprocess.CompletedProcess[str]:
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    matrix = {
+        "include": [
+            {
+                "variant": "fish",
+                "group": "kde",
+                "platform": "linux/amd64",
+                "required_flavors": ["kde", "kde-hwe"],
+            }
+        ]
+    }
+    return subprocess.run(
+        [
+            sys.executable,
+            str(POLICY),
+            "--config-json",
+            str(config_path),
+            "annotate-group-matrix",
+        ],
+        input=json.dumps(matrix),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+def test_matrix_annotation_rejects_non_object_rows(tmp_path: Path):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        json.dumps(_group_policy_config([], [])), encoding="utf-8"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(POLICY),
+            "--config-json",
+            str(config_path),
+            "annotate-target-matrix",
+        ],
+        input='{"include":[null]}',
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert "matrix include entries must be objects" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "row, reason",
+    [
+        ({"variant": "", "flavor": "gnome", "platform": "linux/amd64"}, ".variant"),
+        ({"variant": "fish", "flavor": 7, "platform": "linux/amd64"}, ".flavor"),
+        ({"variant": " fish ", "flavor": "gnome", "platform": "linux/amd64"}, ".variant"),
+        ({"variant": "fish", "flavor": "gnome", "platform": "linux/riscv64"}, "unsupported"),
+    ],
+)
+def test_target_matrix_annotation_rejects_invalid_identity(tmp_path: Path, row: dict, reason: str):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        json.dumps(_group_policy_config([], [])), encoding="utf-8"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(POLICY),
+            "--config-json",
+            str(config_path),
+            "annotate-target-matrix",
+        ],
+        input=json.dumps({"include": [row]}),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert reason in result.stderr
+
+
+@pytest.mark.parametrize(
+    "row, reason",
+    [
+        ({"platform": "linux/amd64", "required_flavors": ["gnome"]}, ".variant"),
+        ({"variant": "fish", "required_flavors": ["gnome"]}, ".platform"),
+        ({"variant": "fish", "platform": "linux/riscv64", "required_flavors": ["gnome"]}, ".platform"),
+        ({"variant": "fish", "platform": "linux/amd64", "required_flavors": [""]}, "required_flavors"),
+        ({"variant": "fish", "platform": "linux/amd64", "required_flavors": [7]}, "required_flavors"),
+    ],
+)
+def test_group_matrix_annotation_rejects_invalid_identity(tmp_path: Path, row: dict, reason: str):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        json.dumps(_group_policy_config([], [])), encoding="utf-8"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(POLICY),
+            "--config-json",
+            str(config_path),
+            "annotate-group-matrix",
+        ],
+        input=json.dumps({"include": [row]}),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert reason in result.stderr
+
+
+def test_nonempty_cutover_without_committed_receipts_is_rejected(tmp_path: Path):
+    result = _annotate_group(
+        tmp_path,
+        _group_policy_config(
+            [_qualification("kde"), _qualification("kde-hwe")],
+            ["fish-kde-latest.iso", "fish-kde-10.2-x86_64.iso"],
+        ),
+    )
+    assert result.returncode != 0
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "unsafe_name",
+    [
+        "bait.iso\n+ *\n- retained.iso",
+        "bait.iso\r\n+ /retained.iso",
+    ],
+)
+def test_retained_inventory_rejects_filter_injection(unsafe_name):
+    with pytest.raises(POLICY_MODULE.PolicyError, match="safe single-line"):
+        POLICY_MODULE.retained_isos({"retained_r2_isos": [unsafe_name]})
+
+
+def test_versioned_target_inventory_does_not_accept_a_sibling_flavor():
+    retained = (
+        "fish-gnome-latest.iso",
+        "fish-gnome-nvidia-10.2-x86_64.iso",
+    )
+    assert not POLICY_MODULE.has_dated_iso(
+        retained, "fish", "gnome", "linux/amd64"
+    )
+    assert POLICY_MODULE.has_dated_iso(
+        retained + ("fish-gnome-10.2-x86_64.iso",),
+        "fish",
+        "gnome",
+        "linux/amd64",
+    )
+    # A rolling base's dated object has an empty version, which still names
+    # its own flavor and architecture.
+    assert POLICY_MODULE.has_dated_iso(
+        ("fish-gnome-latest.iso", "fish-gnome--x86_64.iso"), "fish", "gnome", "linux/amd64"
+    )
+    assert not POLICY_MODULE.has_dated_iso(
+        ("fish-gnome-nvidia--x86_64.iso",), "fish", "gnome", "linux/amd64"
+    )
+
+
+def test_a_fully_cut_over_group_needs_its_latest_pointer_but_no_versioned_object():
+    """Maintainer decision (2026-11-13): the goal is to stop using R2, and R2 holds
+    only <variant>-latest.iso for the grouped ISOs, so a versioned object cannot be
+    demanded as the rollback. The latest pointer is still required."""
+    cfg = _group_policy_config([], [])
+    active = {
+        ("fish", "kde", "linux/amd64"),
+        ("fish", "kde-hwe", "linux/amd64"),
+    }
+    with pytest.raises(POLICY_MODULE.PolicyError, match="does not retain 'fish-kde-latest.iso'"):
+        POLICY_MODULE.validate_group_retention(cfg, active, ("fish-kde-nvidia-10.2-x86_64.iso",))
+    POLICY_MODULE.validate_group_retention(cfg, active, ("fish-kde-latest.iso",))
+
+
+def test_group_without_a_buildable_live_flavor_requires_no_inventory():
+    cfg = {
+        "iso_groups": [{
+            "suffix": "",
+            "flavors": ["gnome-nvidia"],
+            "offline_flavors": ["gnome"],
+        }],
+        "variants": [{
+            "id": "grouper",
+            "platforms": ["linux/amd64"],
+            "flavors": [{"id": "gnome", "build_image": True}],
+        }],
+    }
+    POLICY_MODULE.validate_group_retention(
+        cfg, {("grouper", "gnome", "linux/amd64")}, ()
+    )

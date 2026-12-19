@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=TunaOS Sailboat
-Description=TunaOS boot animation (Sailboat)
+Name=@TUNAOS_PROJECT_NAME@ Sailboat
+Description=@TUNAOS_PROJECT_NAME@ boot animation (Sailboat)
 ModuleName=script
 
 [script]
