@@ -1,6 +1,6 @@
 # RFC 018: `:testing` and `:stable` image rings
 
-- **Status:** Accepted on 2026-10-30. Every recommendation was approved ([approval](https://github.com/tuna-os/tunaOS/issues/4154#issuecomment-6534034193)).
+- **Status:** Accepted on 2026-10-30. The maintainer approved every recommendation ([approval](https://github.com/tuna-os/tunaOS/issues/4154#issuecomment-6534034193)).
 - **Issue:** [#4154](https://github.com/tuna-os/tunaOS/issues/4154)
 - **Branch:** `rfc018-testing-stable-rings`
 - **Owner:** @hanthor
@@ -61,7 +61,7 @@ different name.
 - Pros:
   - Every existing install, every doc and every ISO lands on `:stable` with
     no user action. New installs default to the soaked ring.
-  - It matches what the docs already say: `gnome` is described as "(stable)".
+  - It matches what the docs already say: the docs call `gnome` "(stable)".
 - Cons:
   - It renames the candidate: 16 lines in `reusable-build-image.yml` and one
     each in `build-variant.yml` and `asahi-hw-nightly.yml` (comments
@@ -98,7 +98,7 @@ these:
 3. **Post-publish checks green.** The latest `desktop-contract-sweep` result
    for the cell is `pass`, and the cell's `bootc-lifecycle` sweep is not
    failing.
-4. **Soak-After honoured.** Every commit between the current `:stable`
+4. **Soak-After met.** Every commit between the current `:stable`
    revision and the candidate's `org.opencontainers.image.revision` label is
    checked for a `Soak-After: <N>d` trailer. The candidate waits for the
    longest one. A PR that changes boot, LUKS or the update path can ask for a
@@ -145,7 +145,7 @@ locally with `bootc rollback`".
 **Measures** (reported on #4072):
 
 - regressions caught on `:testing` before they reached `:stable`: issues
-  filed against a digest that never got promoted;
+  filed against a digest that the pipeline never promoted;
 - median days from `:testing` to `:stable` per cell;
 - cells held, and by which rule.
 
