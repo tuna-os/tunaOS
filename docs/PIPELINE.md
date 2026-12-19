@@ -162,6 +162,8 @@ python3 scripts/promote-stable.py evaluate --cell 'albacore:gnome,yellowfin:gnom
 
 The job summary has one row for each cell with the result and the tags written. The workflow runs one at a time and never cancels a run in progress.
 
+The `Rebind overlays` job runs after `Write stable tags` and rebinds the live and hardware overlays of each cell that apply wrote (`PROMOTED` or `ROLLED BACK`; never `SKIPPED`, `FAILED` or a dry run). It reads the apply results file and calls `scripts/dispatch-live-overlay.sh` and `scripts/dispatch-hardware-overlays.sh` with the bare-tag index digest that apply verified. It is the only job with `actions: write`. A dispatch failure leaves an `::error::` annotation and does not fail the promotion.
+
 **Bootstrap.** A new cell has no bare tag. Promote in `reusable-build-image.yml` writes the bare, arch and alias tags of a cell only when the bare `:<tag>` does not exist yet. Thus users can install a new cell before its first soak. If Promote cannot read the bare tag, it does not write it. An alias added to a cell that has a bare tag gets `<alias>:<tag>` at the next promotion of the cell.
 
 For each cell, the script reads the dated tags `<tag>-YYYYMMDD` for the last 30 days, newest first. A dated tag records the day that its digest became the cell's `:testing` image. The script selects the newest digest that has soaked for `soak_days`. The default is 3 days in `[defaults]` of `tunaos.toml`, and a variant can set its own value (yellowfin: 5).

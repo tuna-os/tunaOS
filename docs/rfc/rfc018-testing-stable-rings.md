@@ -98,9 +98,9 @@ these:
 3. **Post-publish checks green.** The latest `desktop-contract-sweep` result
    for the cell is `pass`, and the cell's `bootc-lifecycle` sweep is not
    failing.
-4. **Soak-After met.** Every commit between the current `:stable`
-   revision and the candidate's `org.opencontainers.image.revision` label is
-   checked for a `Soak-After: <N>d` trailer. The candidate waits for the
+4. **Soak-After met.** The script scans every commit between the current
+   `:stable` revision and the candidate's `org.opencontainers.image.revision`
+   label for a `Soak-After: <N>d` trailer. The candidate waits for the
    longest one. A PR that changes boot, LUKS or the update path can ask for a
    longer soak this way.
 

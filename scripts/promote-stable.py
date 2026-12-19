@@ -600,7 +600,9 @@ def plan_entry(cell: Cell, dated_tag: str, digest: str, stable: str | None,
             raise FactError(f"{source} is now {short(seen[source])}, not the evaluated "
                             f"{short(digest)}")
         writes.append({"source": source, "digest": seen[source], "dest": dest})
-    return {"cell": cell.name, "bare": cell.ref(cell.tag), "from": stable, "to": dated_tag,
+    return {"cell": cell.name, "variant": cell.variant, "flavor": cell.flavor,
+            "image": cell.image.rsplit("/", 1)[-1], "tag": cell.tag,
+            "bare": cell.ref(cell.tag), "from": stable, "to": dated_tag,
             "digest": digest, "writes": writes}
 
 
@@ -696,6 +698,19 @@ def apply_summary(plan: dict, results: list[tuple[dict, str, str, list[str]]]) -
     return "\n".join(rows) + "\n"
 
 
+def apply_results(plan: dict, results: list[tuple[dict, str, str, list[str]]]) -> dict:
+    """What the overlay rebind step reads: one row per plan cell. ``written``
+    is true only for a cell whose tags were all written and verified, and
+    ``digest`` is the bare-tag index digest apply verified on it."""
+    done = "ROLLED BACK" if plan["action"] == "rollback" else "PROMOTED"
+    return {"action": plan["action"], "cells": [
+        {"cell": entry["cell"], "variant": entry.get("variant", ""),
+         "flavor": entry.get("flavor", ""), "image": entry.get("image", ""),
+         "tag": entry.get("tag", ""), "digest": entry["digest"], "status": status,
+         "written": status == done}
+        for entry, status, _, _ in results]}
+
+
 def cmd_apply(args) -> int:
     plan = json.loads(Path(args.plan).read_text())
     done = "ROLLED BACK" if plan["action"] == "rollback" else "PROMOTED"
@@ -712,6 +727,9 @@ def cmd_apply(args) -> int:
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as handle:
             handle.write(apply_summary(plan, results))
+    if args.results:
+        Path(args.results).write_text(
+            json.dumps(apply_results(plan, results), indent=2) + "\n", encoding="utf-8")
     return 1 if any(status == "FAILED" for _, status, _, _ in results) else 0
 
 
@@ -882,6 +900,9 @@ def main(argv=None) -> int:
     apply.add_argument("--plan", required=True)
     apply.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY", ""))
     apply.add_argument("--jobs", type=int, default=4)
+    apply.add_argument("--results", default="",
+                       help="write one JSON row per cell (status, verified bare digest) "
+                            "for the overlay rebind step")
     args = parser.parse_args(argv)
     if args.command == "apply":
         return cmd_apply(args)

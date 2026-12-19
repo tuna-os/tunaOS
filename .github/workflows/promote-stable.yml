@@ -61,6 +61,7 @@ concurrency:
 env:
   IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
   PLAN: promote-stable-plan.json
+  RESULTS: promote-stable-results.json
 
 jobs:
   evaluate:
@@ -109,7 +110,7 @@ jobs:
           filter: blob:none
 
       - name: Prepare build configuration
-        uses: ./.github/actions/prepare-config
+        uses: $/.github/actions/prepare-config
       - name: Resolve publish destination
         id: destination
         env:
@@ -232,4 +233,55 @@ jobs:
         run: scripts/publish-registry-login.sh skopeo "$PUBLISH_SCOPE"
 
       - name: Copy and verify the stable tags
-        run: python3 scripts/promote-stable.py apply --plan "$PLAN"
+        run: python3 scripts/promote-stable.py apply --plan "$PLAN" --results "$RESULTS"
+
+      # Also after a failed apply: cells written before the failure moved.
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: promote-stable-results
+          path: ${{ env.RESULTS }}
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # The overlays are bound to the bare tag's index digest (tacklebox refuses an
+  # overlay bound to another base). Promote no longer moves that tag for an
+  # existing cell, so this job rebinds the overlays of each cell apply wrote.
+  # A separate job: only it has actions: write, and apply keeps packages: write.
+  rebind_overlays:
+    name: Rebind overlays
+    needs: apply
+    if: ${{ !cancelled() && needs.apply.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Read live-overlay.yml's state and create its workflow_dispatch event.
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Also generates .github/build-config.yml, which the dispatchers read.
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Download the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: promote-stable-results
+
+      - name: Dispatch the overlays of each written cell
+        # A dispatch failure must not fail the promotion: the stable tags are
+        # written and verified. The ::error:: annotation stays, as in the
+        # Live overlay job of reusable-build-image.yml (#2282).
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: bash scripts/rebind-promoted-overlays.sh "$RESULTS"
