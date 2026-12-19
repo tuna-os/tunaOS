@@ -80,8 +80,9 @@ def test_pr_lane_is_covered_by_the_contributor_ci_contract() -> None:
     assert contract_spec and contract_spec.loader
     contract = importlib.util.module_from_spec(contract_spec)
     contract_spec.loader.exec_module(contract)
-    test_workflow = yaml.safe_load((WORKFLOW_DIR / "test.yml").read_text())
-    paths = contract.pr_input_filter(test_workflow)
+    # Pull requests run Unit Tests on the tuna-os cluster (.tekton/), filtered
+    # by .github/pr-filters.yml; the merge queue runs lint.yml and test.yml.
+    paths = contract.pr_check_filter("test")
     assert "docs/CI_SPEC.md" in paths
     assert "just/**" in paths
 

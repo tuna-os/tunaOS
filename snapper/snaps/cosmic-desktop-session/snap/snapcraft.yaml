@@ -1,0 +1,170 @@
+# cosmic-desktop-session: the COSMIC session of Snapper (issue #5428), built
+# in CI by snapper/ci.sh `snaps` and seeded into the image as a local snap.
+# It is never uploaded to the Snap Store.
+#
+# Sources
+# - Shape: canonical/ubuntu-desktop-session-snap, branch desktop/26 at
+#   857278d, as for xfce-desktop-session: one session app that the base's
+#   core-desktop-session-wrapper.sh starts, base core26, a launcher script.
+# - Payload: the Debian packages that System76 builds from the pop-os
+#   `debian/` packaging (github.com/pop-os/cosmic-session, tag
+#   epoch-1.12.0) for Ubuntu 26.04, from the Pop!_OS archive
+#   http://apt.pop-os.org/release, suite resolute: cosmic-session
+#   1.12.0~1796620792~26.04~3b7be8f and cosmic-comp
+#   0.1~1796756579~26.04~aef7e8b, the versions of its Packages index on
+#   2026-12-09. Signing key 63C46DF0140D738961429F4E204DD8AEC33A7AFF (the
+#   key of that index's InRelease).
+# - Session start: run-session.sh does what `start-cosmic` of
+#   cosmic-session 1.12.0 does.
+#
+# Changes from the GNOME session snap, and why
+# - No gnome-desktop-runtime content snap: the payload comes from the
+#   packages above.
+# - The session runs on a private session bus (dbus-run-session with this
+#   snap's service directories). The host user bus cannot activate the
+#   COSMIC services in this snap.
+# - confinement: devmode, as for xfce-desktop-session: the interface set of
+#   a strict COSMIC session is not written yet.
+name: cosmic-desktop-session
+version: "1.12.0"
+summary: COSMIC session for Snapper (Ubuntu Core Desktop snaps as a bootc image)
+description: |
+  The COSMIC 1.12 desktop as one session snap, for the Snapper image. The
+  display manager starts it through the base's
+  core-desktop-session-wrapper.sh.
+grade: devel
+confinement: devmode
+base: core26
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+
+package-repositories:
+  - type: apt
+    url: http://apt.pop-os.org/release
+    suites: [resolute]
+    components: [main]
+    key-id: 63C46DF0140D738961429F4E204DD8AEC33A7AFF
+    key-server: hkp://keyserver.ubuntu.com:80
+  # The Ubuntu 26.04 archive itself, by name: in --destructive-mode
+  # snapcraft fetches stage-packages only from repositories it knows, not
+  # from the runner's deb822 sources (run 48212053295: "Stage package not
+  # found" for labwc, and for dbus-bin, which is in main).
+  - type: apt
+    url: http://archive.ubuntu.com/ubuntu
+    suites: [resolute, resolute-updates, resolute-security]
+    components: [main, universe]
+    key-id: F6ECB3762474EDA9D21B7022871920D1991BC93C
+    key-server: hkp://keyserver.ubuntu.com:80
+
+environment:
+  HOME: $SNAP_REAL_HOME
+  XDG_CACHE_HOME: $SNAP_USER_COMMON/.cache
+  XDG_CONFIG_HOME: $SNAP_USER_COMMON/.config
+  XDG_DATA_HOME: $SNAP_USER_COMMON/.local/share
+  XDG_STATE_HOME: $SNAP_USER_COMMON/.local/state
+  PATH: "$SNAP/usr/bin:$SNAP/usr/sbin:$SNAP/usr/libexec:$SNAP/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  LD_LIBRARY_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/lib"
+  XDG_DATA_DIRS: "$SNAP/usr/share:/usr/share"
+  XDG_CONFIG_DIRS: "$SNAP/etc/xdg"
+  GSETTINGS_SCHEMA_DIR: "$SNAP/usr/share/glib-2.0/schemas"
+  GIO_MODULE_DIR: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gio/modules"
+  LIBGL_DRIVERS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri"
+  GBM_BACKENDS_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gbm"
+  __EGL_VENDOR_LIBRARY_DIRS: "$SNAP/usr/share/glvnd/egl_vendor.d"
+  XKB_CONFIG_ROOT: "$SNAP/usr/share/xkeyboard-config-2"
+  XCURSOR_PATH: "$SNAP/usr/share/icons:$SNAP/usr/share/pixmaps"
+  LIBINPUT_QUIRKS_DIR: "$SNAP/usr/share/libinput"
+  # The seat comes from logind (GDM opened the session).
+  LIBSEAT_BACKEND: logind
+
+# Paths compiled into the binaries, which the core26 base does not carry.
+layout:
+  /usr/share/cosmic:
+    bind: $SNAP/usr/share/cosmic
+  /usr/share/fonts:
+    bind: $SNAP/usr/share/fonts
+  /etc/fonts:
+    bind: $SNAP/etc/fonts
+  /usr/share/X11/xkb:
+    # xkb-data ships /usr/share/X11/xkb as a symbolic link, which is no
+    # bind source (snap pack, run 48213190637); bind the real directory.
+    bind: $SNAP/usr/share/xkeyboard-config-2
+  /usr/bin/Xwayland:
+    bind-file: $SNAP/usr/bin/Xwayland
+  /usr/bin/xkbcomp:
+    bind-file: $SNAP/usr/bin/xkbcomp
+
+apps:
+  cosmic-desktop-session:
+    command: usr/libexec/cosmic-desktop-session/run-session.sh
+    plugs:
+      - desktop
+      - desktop-legacy
+      - opengl
+      - hardware-observe
+      - login-session-control
+      - network
+      - home
+      - audio-playback
+    slots:
+      - wayland
+      - x11
+
+parts:
+  # dbus-daemon links libdbus's private API, which is tied to one libdbus
+  # version. snapcraft leaves out libdbus-1-3 because the core26 base has
+  # it, and the base's copy is older than the staged daemon (run
+  # 48367285421: "dbus-daemon: undefined symbol:
+  # _dbus_message_get_reply_serial_if_reply, version
+  # LIBDBUS_PRIVATE_1.16.2"). This part ships the matching libdbus; the
+  # snap's LD_LIBRARY_PATH puts it before the base's.
+  libdbus:
+    plugin: nil
+    override-build: |
+      cd "$CRAFT_PART_BUILD"
+      rm -f libdbus-1-3_*.deb
+      apt-get download libdbus-1-3
+      dpkg-deb -x libdbus-1-3_*.deb "$CRAFT_PART_INSTALL"
+      rm -rf "$CRAFT_PART_INSTALL/usr/share"
+
+  launcher:
+    plugin: dump
+    source: scripts/
+    organize:
+      run-session.sh: usr/libexec/cosmic-desktop-session/run-session.sh
+      session.conf: usr/share/cosmic-desktop-session/session.conf
+
+  cosmic:
+    plugin: nil
+    build-packages:
+      - libglib2.0-bin
+    stage-packages:
+      # The session and its Depends, from the Pop!_OS archive
+      - cosmic-session
+      - cosmic-term
+      - cosmic-wallpapers
+      # Its private session bus and settings
+      - dbus-bin
+      - dbus-daemon
+      - dconf-gsettings-backend
+      - dconf-service
+      # Rendering and input (Mesa, keymaps)
+      - libgl1-mesa-dri
+      - libegl-mesa0
+      - libegl1
+      - libgles2
+      - libgbm1
+      - libinput-bin
+      - xkb-data
+      - xwayland
+      - x11-xkb-utils
+      # Fonts and icons
+      - fonts-dejavu-core
+      - fontconfig-config
+      - hicolor-icon-theme
+      - shared-mime-info
+    override-prime: |
+      craftctl default
+      glib-compile-schemas usr/share/glib-2.0/schemas

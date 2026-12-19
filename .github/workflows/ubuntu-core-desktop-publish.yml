@@ -77,9 +77,9 @@ jobs:
           (cd out && sha256sum -c SHA256SUMS)
           ls -la out
 
-      - uses: oras-project/setup-oras@v2.0.3
+      - uses: oras-project/setup-oras@v2.0.4
 
-      - uses: sigstore/cosign-installer@v4.1.3
+      - uses: sigstore/cosign-installer@v4.1.4
 
       - name: Push the image as an OCI artifact
         id: push

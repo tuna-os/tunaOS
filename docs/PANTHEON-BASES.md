@@ -5,6 +5,12 @@ Research for [#4731](https://github.com/tuna-os/tunaos/issues/4731), part of
 question per base: can the Pantheon stack be installed from that base's package
 manager, and what would a flavor need?
 
+**Gurnard retired on 2026-12-04.** Pantheon is on `marlin:pantheon`. The
+`ghcr.io/tuna-os/gurnard` tags stay frozen, and users can still pull them;
+nothing builds them. Ubuntu Pantheon users move to `grouper:pantheon` when it
+lands. The package work for the other bases is in #5433 (apt), #5434 (rpm),
+#5435 (zypper) and #5436 (guppy).
+
 This is a **dated measurement** (2026-11-25), not live status. Repositories
 move; re-run the commands below before acting on a row. The gurnard package set
 in `tunaos.toml` (`[desktops.pantheon.packages.apt]`) is the reference: `gala`,
@@ -50,10 +56,17 @@ package contents, not the harness. Check each one for every family:
   the built image, not the manifest.
 - The `gnome-settings-daemon` and `at-spi2-core` components must be present.
 - `tmp.mount` (#4715) is a Debian-family root-filesystem issue; check it per base.
+- Super+T opens the terminal on elementary OS through the media-keys
+  `terminal` key, which only Ubuntu's `gnome-settings-daemon` has (#5649).
+  On every other base, `pantheon-terminal-shortcut.sh` binds it in
+  `io.elementary.settings-daemon.applications` and enables
+  `io.elementary.settings-daemon.service`. Arch ships that user unit
+  disabled. The desktop contract for Pantheon checks the binding.
 
 On marlin, `[desktops.pantheon-arch]` in `tunaos.toml` names `gnome-session`,
 `gnome-settings-daemon` and `at-spi2-core`. The `pantheon-session-setup`
-operation restarts the greeter after setup and sets the wallpaper, because only
+operation restarts the greeter after setup, sets the wallpaper and binds
+Super+T, because only
 `Containerfile.ubuntu` runs `configure-desktop-runtime.sh`. The installer
 medium sets the X11 login default only when the image has an X11 Pantheon
 session (`installer-medium/live-pantheon-session.sh`).

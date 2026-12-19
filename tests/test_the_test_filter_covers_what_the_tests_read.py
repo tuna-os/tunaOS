@@ -1,7 +1,8 @@
 """The Test workflow must run on the files the tests actually read.
 
-`test.yml` is path-filtered, so a pull request touching nothing in the filter
-gets no Unit Tests at all -- and a PR with every applicable check green reads
+`test.yml` is path-filtered on pull requests (pr.yml's `changes` job, filter
+`test`), so a pull request touching nothing in the filter gets no Unit Tests
+at all -- and a PR with every applicable check green reads
 exactly like a PR that was tested.
 
 That is not theoretical. tunaOS#2475 changed one file,
@@ -49,7 +50,6 @@ import pytest
 yaml = pytest.importorskip("yaml")
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
 
 _spec = importlib.util.spec_from_file_location(
     "check_ci_contract", ROOT / "scripts" / "check-ci-contract.py"
@@ -73,11 +73,12 @@ GATED_ELSEWHERE = {
 
 
 def _filter_paths() -> list[str]:
-    # The filter lives in the `changes` job, not on the trigger: `Unit Tests`
-    # is a required check, and a workflow-level filter would leave it missing
-    # on every PR outside it (tunaOS#1167). The job-level `if:` that reads this
-    # filter is pinned by tests/test_ci_contract.py.
-    return CONTRACT.pr_input_filter(yaml.safe_load(WORKFLOW.read_text(encoding="utf-8")))
+    # The filter lives in .github/pr-filters.yml, read after the clone by the
+    # cluster check (.tekton/unit-tests.yaml), not on a trigger: `Unit Tests`
+    # is a required check, and a trigger filter would leave it missing on
+    # every PR outside it (tunaOS#1167). tests/test_ci_contract.py pins the
+    # pipeline that reads it.
+    return CONTRACT.pr_check_filter("test")
 
 
 def _paths_the_suite_reads() -> dict[str, int]:
@@ -128,7 +129,7 @@ def test_the_selectors_find_something():
     """Guard both sides: either matching nothing would make the assertion
     below vacuously true (tunaOS#1730)."""
     patterns = _filter_paths()
-    assert patterns, "test.yml has no pull_request paths filter any more"
+    assert patterns, ".github/pr-filters.yml has no `test` filter any more"
     reads = _paths_the_suite_reads()
     assert reads, "no repo paths parsed out of the test files"
     for known in ("build_scripts", "scripts", "manifests"):
@@ -140,7 +141,7 @@ def test_schema_only_changes_trigger_the_contract_suite():
     """Schema inputs need coverage even below the MIN_REFS heuristic."""
     assert _is_covered("schemas", _filter_paths()), (
         "the ISO media contract tests read schemas/, but a schema-only pull "
-        "request runs no Unit Tests. Add schemas/** to test.yml's paths filter."
+        "request runs no Unit Tests. Add schemas/** to the `test` filter in .github/pr-filters.yml."
     )
 
 
@@ -150,7 +151,7 @@ def test_schema_only_changes_trigger_the_contract_suite():
 def test_a_path_the_suite_reads_also_triggers_the_suite(name: str):
     patterns = _filter_paths()
     assert _is_covered(name, patterns), (
-        f"the test suite reads {name!r}, but test.yml's paths filter does not "
+        f"the test suite reads {name!r}, but the `test` filter in .github/pr-filters.yml does not "
         f"match it, so a pull request changing only {name!r} runs no Unit "
         f"Tests and still shows every applicable check green.\n"
         f"Add it to the filter, or -- if a different workflow gates it "

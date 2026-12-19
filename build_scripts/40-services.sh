@@ -149,8 +149,8 @@ fi
 # ── flatpak-add-fedora-repos: no Fedora remote on a TunaOS image ───────────
 # Fedora's flatpak package enables this unit. On first boot it adds the
 # `fedora` and `fedora-testing` remotes (tunaOS#4859). A TunaOS image has
-# only the remotes it configures: tuna-os ([flatpak_preinstall] remote_url
-# in tunaos.toml) and Flathub. Masked on every base and before the unit
+# only the remotes it configures: Flathub, FlatPark and a tuna-os remote ([flatpak_preinstall] remote_url
+# in tunaos.toml, none for TunaOS). Masked on every base and before the unit
 # exists, because a desktop stage can install flatpak after this script.
 # checks/verify-flatpak-remotes.sh stops the build if the unit is enabled.
 systemctl mask flatpak-add-fedora-repos.service

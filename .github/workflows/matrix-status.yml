@@ -9,8 +9,21 @@ name: Matrix Status
 
 on:
   schedule:
-    # 06:00 UTC — after the nightly image builds settle, before the working day.
+    # 06:00 UTC: a backstop, so the board refreshes even on a day the sweeps
+    # do not finish. The workflow_run trigger below is what keeps it current.
     - cron: "0 6 * * *"
+  # Regenerate when the day's desktop and parity sweeps finish (tunaOS#5646).
+  # GitHub starts all three schedules hours late but in cron order, so the
+  # 06:00 run always came before the 08:00 sweep and the 08:40 parity run.
+  # Each board then read the previous day's sweeps, and every cell that a
+  # nightly promoted in between was digest-mismatch (2026-12-08: matrix-status
+  # 48119462994 created 17:32, sweep 48148030355 created 19:56).
+  # Completed, not only successful: a sweep with one failing cell still
+  # carries current verdicts for all the others.
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs default-branch code only; the triggering workflows have no pull_request trigger, and publish requires a run from this repository
+    workflows: ["Desktop Contract Sweep", "Package Parity"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
   pull_request:
     # Drift check only (no push): catches a hand-edit inside the generated
@@ -35,7 +48,7 @@ on:
 # credential (#3666); only the schedule/dispatch job below can write.
 permissions: {}
 
-# Publication runs (schedule, dispatch) share one group because they
+# Publication runs (schedule, workflow_run, dispatch) share one group because they
 # force-push automation/matrix-status. Pull-request drift checks push nothing.
 # When they shared that group, GitHub kept only the newest pending run, so each
 # PR push cancelled other PRs' checks and could cancel a queued daily refresh.
@@ -117,19 +130,27 @@ jobs:
       pull-requests: write
       actions: read
     steps:
+      # A workflow_run event counts only from this repository's own sweeps. A
+      # fork's `main` also matches `branches: [main]`. This is a step, not a
+      # job `if`, so the job guard stays the plain pull_request exclusion that
+      # tests/test_fork_safe_workflows.py recognises.
+      - name: Require this repository's own sweep
+        if: github.event_name == 'workflow_run'
+        env:
+          SWEEP_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          if [ "$SWEEP_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::sweep ran in $SWEEP_REPO, not $GITHUB_REPOSITORY"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7.0.1
         with:
-          persist-credentials: true
-          # The refresh branch is pushed with these credentials. A push made
-          # with the built-in Actions token starts no workflow, so the PR's
-          # required checks (Lint, Unit Tests, gnome-setup series builds)
-          # never run and auto-merge never enqueues. No refresh has landed by
-          # itself since 2026-10-30: #4126, #4257 and #4783 were merged by
-          # hand, and #4827 sat blocked from 2026-11-20 while main's board
-          # went stale. BST_BOT_TOKEN (the tuna-os org's bot token; BOT_TOKEN
-          # is the older name), when the repository can read it, is a real
-          # account's token, so its push runs the checks.
-          token: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || github.token }}
+          # No token stays in .git/config. The steps between this checkout
+          # and the push install from PyPI and run the generators, and none of
+          # them needs to write to the repository. The "Open a PR" step gives
+          # git the bot token for its one push.
+          persist-credentials: false
           # gen-matrix-status.py reads tunaos.toml at an unreadable build
           # run's head SHA (`git show`) to tell a cell that run could not
           # have built from one whose verdict it may hold.
@@ -173,11 +194,24 @@ jobs:
       # source of truth is worse than a missing one, because nobody doubts it.
       #
       # So push a branch and open a PR, which the merge queue accepts.
+      # Only a run on the default branch publishes (the form the screenshot
+      # workflows use). The branch pushed below is cut from the
+      # checked-out ref, so a manual run on another branch would put that
+      # branch's commits into the refresh PR and arm auto-merge on them. Such
+      # a run still regenerates above and shows the summary: a dry run.
       - name: Open a PR with the refreshed status
+        if: github.event.repository.default_branch == github.ref_name
         env:
-          # The bot token as for the checkout above: a PR opened, or
-          # auto-merge armed, by the Actions token never gets its required
-          # checks.
+          # The branch is pushed, the PR opened and auto-merge armed with the
+          # bot token. A push made with the built-in Actions token starts no
+          # workflow, so the PR's required checks (Lint, Unit Tests,
+          # gnome-setup series builds) never run and auto-merge never
+          # enqueues. No refresh has landed by itself since 2026-10-30: #4126,
+          # #4257 and #4783 were merged by hand, and #4827 sat blocked from
+          # 2026-11-20 while main's board went stale. BST_BOT_TOKEN (the
+          # tuna-os org's bot token; BOT_TOKEN is the older name), when the
+          # repository can read it, is a real account's token, so its push
+          # runs the checks.
           GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
           HAS_BOT_TOKEN: ${{ (secrets.BST_BOT_TOKEN != '' || secrets.BOT_TOKEN != '') && 'yes' || '' }}
           BRANCH: automation/matrix-status
@@ -198,6 +232,8 @@ jobs:
           git checkout -b "$BRANCH"
           git add ROADMAP.md docs/MATRIX-STATUS.md docs/matrix-provenance.json
           git commit -m "docs: refresh matrix status ($(date -u +%Y-%m-%d))"
+          # git asks gh for the token in GH_TOKEN; nothing is written to disk.
+          gh auth setup-git
           git push --force origin "$BRANCH"
 
           if [[ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]]; then
@@ -211,12 +247,12 @@ jobs:
           fi
 
           # Arm auto-merge so the refresh lands without a human. That holds
-          # only when the bot token pushed the branch (see the checkout step):
+          # only when the bot token pushed the branch (see this step's env):
           # this repo merges through a MERGE QUEUE, and the queue admits a PR
           # only once its own required checks pass. A branch pushed with the
           # Actions token runs no pull_request workflow, so those checks sit
-          # at "Expected" and the PR waits for a maintainer (see the checkout
-          # step for the history). Re-armed on every refresh
+          # at "Expected" and the PR waits for a maintainer (see this step's
+          # env for the history). Re-armed on every refresh
           # because a merge clears auto-merge and the next refresh opens a
           # fresh PR.
           if [[ -z "${HAS_BOT_TOKEN}" ]]; then

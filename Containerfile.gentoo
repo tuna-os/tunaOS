@@ -260,14 +260,16 @@ ARG BOOTC_COMMIT
 # Gentoo cannot simply copy Arch's throwaway-builder pattern: this stage also
 # emerges dev-util/ostree, which the final system needs at runtime.
 #
-# ostree[archive] (libarchive): flatpak imports every layer of an OCI remote
-# through ostree's archive importer. The tuna-os remote is
-# `oci+https://tunaos.org/flatpak`, so without the flag the live overlay died
-# installing the XFCE installer (tunaOS live-overlay run 43435829108):
+# ostree[archive] (libarchive): flatpak imports every layer of an OCI image
+# through ostree's archive importer, from an OCI remote and from
+# `flatpak build-import-bundle --oci` alike. The live overlay imports the XFCE,
+# KDE, Niri and COSMIC installers as OCI images, so without the flag it died
+# installing the XFCE installer (tunaOS live-overlay run 43435829108, then
+# from an OCI remote):
 #   Error: Failed to install org.tunaos.InstallerXfce: This version of ostree
 #   is not compiled with libarchive support
-# guppy:gnome escaped only because its installer does not come from that
-# remote. --binpkg-respect-use=y here (the base stage sets =n) so a binhost
+# guppy:gnome escaped only because its installer is a .flatpak bundle, not an
+# OCI image. --binpkg-respect-use=y here (the base stage sets =n) so a binhost
 # build without the flag cannot satisfy the atom.
 RUN mkdir -p /etc/portage/package.use && \
     echo "dev-util/ostree archive" > /etc/portage/package.use/ostree
