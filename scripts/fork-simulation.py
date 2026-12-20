@@ -34,6 +34,7 @@ EXCLUDED = {
     "build-snapper.yml": "the pull_request job is read-only (gate build and QEMU boot, multi-gigabyte); the push/sign job never runs on pull_request",
     "actions-security.yml": "read-only lockfile and zizmor checks; no secret or write path",
     "build-icefish.yml": "builds multi-gigabyte NixOS images and boots them under KVM; Push and Sign are guarded off on pull_request",
+    "build-toolchain.yml": "builds the bootc toolchain tarballs without publishing; the login and push steps are guarded off on pull_request and checkout does not persist credentials",
     "check-download-checksums.yml": "read-only download verification; no secret or write path",
     "corral-boot-gate.yml": "boots two multi-gigabyte published images under KVM",
     "image-installer.yml": "label-gated multi-hour QEMU run under KVM; same-repository head only, never publishes",

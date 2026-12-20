@@ -390,8 +390,8 @@ jobs:
 
       - name: Save countme npm cache (main only)
         if: github.ref == 'refs/heads/main' && steps.countme_npm_cache.outputs.cache-hit != 'true'
-        # Parallel main runs can race for the same key; one save wins.
-        continue-on-error: true
+        # Parallel main runs can race for the same key; one save wins (a lost
+        # race only warns, so the step needs no continue-on-error).
         uses: actions/cache/save@v6.1.0
         with:
           path: ~/.npm
