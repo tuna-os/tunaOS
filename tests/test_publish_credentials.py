@@ -537,7 +537,7 @@ def cache_step(tmp_path):
 
     def run(mode, is_pr="false"):
         env_file = tmp_path / f"env-{mode}-{is_pr}"
-        env = {"PATH": os.environ["PATH"], "IMAGE_REGISTRY": "quay.io/acme", "IS_PR": is_pr, "IMAGE_NAME": "albacore",
+        env = {"PATH": os.environ["PATH"], "IMAGE_REGISTRY": "quay.io/acme", "IS_PR": is_pr,
                "PUBLISH_MODE": mode, "GITHUB_ENV": str(env_file)}
         subprocess.run(["bash", "-euo", "pipefail", "-c", step["run"]], env=env, check=True)
         return env_file.read_text(encoding="utf-8").strip()
@@ -545,7 +545,7 @@ def cache_step(tmp_path):
 
 
 def test_layer_cache_is_writable_only_on_the_owner_path(cache_step):
-    read_only = "BUILDAH_CACHE_FLAGS=--layers --cache-from quay.io/acme/tunaos-buildcache --cache-from quay.io/acme/albacore:latest"
+    read_only = "BUILDAH_CACHE_FLAGS=--layers --cache-from quay.io/acme/tunaos-buildcache"
     assert cache_step("registry-secret") == read_only
     assert cache_step("github-token") == read_only + " --cache-to quay.io/acme/tunaos-buildcache"
     assert cache_step("none") == read_only + " --cache-to quay.io/acme/tunaos-buildcache"
