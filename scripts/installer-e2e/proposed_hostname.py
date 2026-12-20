@@ -7,14 +7,47 @@ gates on this value.
 
 import re
 
-# "Hostname: x" or "Hostname" and the value on the next line.
-ROW_RE = re.compile(r"^\s*hostname\s*:?[ \t]*(?:\n\s*)?([A-Za-z0-9][A-Za-z0-9._-]*)\s*$", re.IGNORECASE | re.MULTILINE)
+LABEL_RE = re.compile(r"^(?:hostname\b\s*:?\s*)+", re.IGNORECASE)
+VALUE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _value(text):
+    """One hostname token, or the same token twice (GtkLabel name == text)."""
+    tokens = text.split()
+    if not tokens or len(set(tokens)) != 1 or not VALUE_RE.fullmatch(tokens[0]):
+        return None
+    return None if tokens[0].lower() == "hostname" else tokens[0]
 
 
 def proposed_hostname(text):
-    """The value of the Hostname row of the confirm page text, else None."""
-    match = ROW_RE.search(text or "")
-    return match.group(1) if match else None
+    """The value of the Hostname row of the confirm page text, else None.
+
+    Real AT-SPI dumps repeat the label ("Hostname Hostname", or a parent and a
+    child row on two lines); the value is the first non-label text after it."""
+    lines = [ln.strip() for ln in (text or "").splitlines()]
+    for i, line in enumerate(lines):
+        match = LABEL_RE.match(line)
+        if not match:
+            continue
+        rest = line[match.end():].strip()
+        if rest:
+            value = _value(rest)
+            if value:
+                return value
+            continue
+        for nxt in lines[i + 1:]:
+            if not nxt:
+                continue
+            label = LABEL_RE.match(nxt)
+            if label:
+                if nxt[label.end():].strip():
+                    break
+                continue
+            value = _value(nxt)
+            if value:
+                return value
+            break
+    return None
 
 
 def variant_of(cell):

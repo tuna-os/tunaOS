@@ -3099,15 +3099,20 @@ def report_hostname(classify, cell):
 
     Report-only. It never changes the page the classifier returns, and an
     error in the report is swallowed."""
-    from atspi_match import Page, text_of
+    from atspi_match import Page, canon_space
 
     seen = set()
+
+    def node_words(n):
+        # GtkLabel repeats one string in name and text: keep each once.
+        parts = (canon_space(n.get(k) or "") for k in ("name", "text", "description"))
+        return " ".join(dict.fromkeys(p for p in parts if p))
 
     def wrapped(nodes):
         page = classify(nodes)
         if page is Page.INSTALL_CONFIRMATION:
             try:
-                line = proposed_hostname.report_line("\n".join(text_of(n) for n in nodes), cell)
+                line = proposed_hostname.report_line("\n".join(node_words(n) for n in nodes), cell)
                 if line and line not in seen:
                     seen.add(line)
                     print(line)
