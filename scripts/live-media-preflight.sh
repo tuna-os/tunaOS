@@ -101,6 +101,19 @@ if [[ -n "${ISO}" ]]; then
 					exit 1
 				}
 			rm -f "${ISO_WORK}/rootfs${i}.sfs"
+			# tacklebox keeps the offline payload store outside the rootfs, in
+			# LiveOS/store.squashfs.img; at boot it is mounted at
+			# /var/lib/superiso-store. Unpack it there so fisherman sees the
+			# blobs it would hash on the booted medium.
+			if xorriso -indev "${ISO}" -find /LiveOS -type f -name 'store.squashfs.img' 2>/dev/null | grep -q store.squashfs.img; then
+				mkdir -p "${ISO_WORK}/root${i}/var/lib/superiso-store"
+				if ! xorriso -osirrox on -indev "${ISO}" -extract /LiveOS/store.squashfs.img "${ISO_WORK}/store${i}.sfs" >/dev/null 2>&1 ||
+					! unsquashfs -no-progress -f -d "${ISO_WORK}/root${i}/var/lib/superiso-store" "${ISO_WORK}/store${i}.sfs" >/dev/null; then
+					echo "live-media-preflight: cannot unpack LiveOS/store.squashfs.img from ${ISO}" >&2
+					exit 1
+				fi
+				rm -f "${ISO_WORK}/store${i}.sfs"
+			fi
 			"${self}" --root "${ISO_WORK}/root${i}" --fisherman "${FISH}" || exit 1
 			rm -rf "${ISO_WORK}/root${i}"
 		done
