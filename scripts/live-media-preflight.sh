@@ -85,6 +85,8 @@ if [[ -n "${ISO}" ]]; then
 			echo "live-media-preflight: no rootfs image under /LiveOS in ${ISO}" >&2
 			exit 1
 		}
+		STORE_PATH="$(xorriso -indev "${ISO}" -find /LiveOS -type f -name 'store.squashfs.img' 2>/dev/null |
+			sed -E "s/^'(.*)'\$/\1/" | head -n1)"
 		self="${BASH_SOURCE[0]}"
 		i=0
 		for f in "${SFS[@]}"; do
@@ -103,18 +105,26 @@ if [[ -n "${ISO}" ]]; then
 			rm -f "${ISO_WORK}/rootfs${i}.sfs"
 			# tacklebox keeps the offline payload store outside the rootfs, in
 			# LiveOS/store.squashfs.img; at boot it is mounted at
-			# /var/lib/superiso-store. Unpack it there so fisherman sees the
-			# blobs it would hash on the booted medium.
-			if xorriso -indev "${ISO}" -find /LiveOS -type f -name 'store.squashfs.img' 2>/dev/null | grep -q store.squashfs.img; then
-				mkdir -p "${ISO_WORK}/root${i}/var/lib/superiso-store"
-				if ! xorriso -osirrox on -indev "${ISO}" -extract /LiveOS/store.squashfs.img "${ISO_WORK}/store${i}.sfs" >/dev/null 2>&1 ||
-					! unsquashfs -no-progress -f -d "${ISO_WORK}/root${i}/var/lib/superiso-store" "${ISO_WORK}/store${i}.sfs" >/dev/null; then
-					echo "live-media-preflight: cannot unpack LiveOS/store.squashfs.img from ${ISO}" >&2
-					exit 1
+			# /var/lib/superiso-store. Only a medium with a receipt has blobs to
+			# hash, so skip the multi-GB unpack without one, and unpack once
+			# for all rootfs images (moved in and back out per root).
+			have_store=0
+			if [[ -s "${ISO_WORK}/root${i}/etc/bootc-installer/media-input.json" && -n "${STORE_PATH}" ]]; then
+				if [[ ! -d "${ISO_WORK}/store" ]]; then
+					if ! xorriso -osirrox on -indev "${ISO}" -extract "${STORE_PATH}" "${ISO_WORK}/store.sfs" >/dev/null 2>&1 ||
+						! unsquashfs -no-progress -f -d "${ISO_WORK}/store" "${ISO_WORK}/store.sfs" >/dev/null; then
+						echo "live-media-preflight: cannot unpack ${STORE_PATH} from ${ISO}" >&2
+						exit 1
+					fi
+					rm -f "${ISO_WORK}/store.sfs"
 				fi
-				rm -f "${ISO_WORK}/store${i}.sfs"
+				mkdir -p "${ISO_WORK}/root${i}/var/lib"
+				rm -rf "${ISO_WORK}/root${i}/var/lib/superiso-store"
+				mv "${ISO_WORK}/store" "${ISO_WORK}/root${i}/var/lib/superiso-store"
+				have_store=1
 			fi
 			"${self}" --root "${ISO_WORK}/root${i}" --fisherman "${FISH}" || exit 1
+			[[ "${have_store}" = 0 ]] || mv "${ISO_WORK}/root${i}/var/lib/superiso-store" "${ISO_WORK}/store"
 			rm -rf "${ISO_WORK}/root${i}"
 		done
 		exit 0

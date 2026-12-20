@@ -260,6 +260,6 @@ rootfs image under `/LiveOS` with `xorriso`, unpacks each with `unsquashfs` and
 runs the `--root` check on it; it fails when the ISO has no rootfs image. It runs
 in `iso-e2e.yml` (before the VM lane), in `publish-iso-groups.yml` (before the
 boot gate) and in `live-iso-bootc.yml` (before the artifact upload). Tests:
-`tests/bats/test-installer-medium.bats` and `tests/test_live_media_preflight_order.py`
-(step order, truncated-blob fixture), plus the pin test
+`tests/bats/test-installer-medium.bats` (truncated-blob fixture, no-receipt and
+`--iso` cases) and `tests/test_live_media_preflight_order.py` (step order), plus the pin test
 `tests/test_live_media_preflight_pin.py`.
