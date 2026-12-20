@@ -7,11 +7,14 @@
 # (granite 7, GTK 4, libadwaita 1.4). Plugs are separate packages.
 
 EAPI=8
-inherit gnome2-utils meson vala
+inherit gnome2-utils meson vala xdg
 
 DESCRIPTION="Settings host of the Pantheon desktop"
-HOMEPAGE="https://github.com/elementary/switchboard"
-SRC_URI="https://github.com/elementary/${PN}/archive/${PV}.tar.gz -> ${P}.tar.gz"
+HOMEPAGE="https://github.com/elementary/settings"
+# Upstream renamed elementary/switchboard to elementary/settings; the archive
+# (checked with `tar tzf`) unpacks to settings-${PV}/.
+SRC_URI="https://github.com/elementary/settings/archive/${PV}.tar.gz -> ${P}.tar.gz"
+S="${WORKDIR}/settings-${PV}"
 
 LICENSE="LGPL-2.1"
 SLOT="0"
@@ -43,9 +46,11 @@ src_configure() {
 }
 
 pkg_postinst() {
+	xdg_pkg_postinst
 	gnome2_schemas_update
 }
 
 pkg_postrm() {
+	xdg_pkg_postrm
 	gnome2_schemas_update
 }
