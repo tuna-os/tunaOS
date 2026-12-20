@@ -613,6 +613,19 @@ EOF2
 	[ ! -e "${r}/called" ]
 }
 
+@test "live-media-preflight --iso fails on a missing ISO" {
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/nope.iso"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"no such ISO"* ]]
+}
+
+@test "live-media-preflight --iso fails on a file with no /LiveOS rootfs" {
+	command -v xorriso >/dev/null || skip "xorriso not installed"
+	printf 'not an iso' >"${BATS_TEST_TMPDIR}/bad.iso"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/bad.iso"
+	[ "$status" -ne 0 ]
+}
+
 @test "medium-migrate-btrfs adds the target, drops zram and the seed through /var" {
   run env MIGRATE_DRY_RUN=1 MIGRATE_SEED_DEV=/dev/vda3 \
     "${MEDIUM}/hooks/medium-migrate-btrfs" /dev/mapper/root

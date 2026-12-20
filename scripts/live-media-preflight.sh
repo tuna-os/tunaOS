@@ -2,7 +2,7 @@
 # Prove every blob embedded in a live medium verifies, without touching a disk
 # (tunaOS#4904).
 #
-# Usage: scripts/live-media-preflight.sh [--root DIR | --image IMAGE] [--fisherman BIN] [--dry-run]
+# Usage: scripts/live-media-preflight.sh [--root DIR | --image IMAGE | --iso FILE] [--fisherman BIN] [--dry-run]
 #
 # Runs the fisherman SHIPPED in the medium against a recipe whose disk is the
 # sentinel /never-a-device. fisherman validates the media receipt and hashes
@@ -15,6 +15,11 @@
 #   --root DIR     live rootfs mounted or unpacked at DIR (default /): run
 #                  chroot DIR fisherman, or the binary under DIR directly when
 #                  not root.
+#   --iso FILE     built live ISO: xorriso finds every rootfs image under
+#                  /LiveOS, each is unpacked with unsquashfs into a temp dir
+#                  and checked as --root (a group ISO can carry several). Fails
+#                  when the ISO has none. Needs xorriso and squashfs-tools; run
+#                  as root so the unpack keeps ownership and chroot works.
 #   --image IMAGE  run in `podman run IMAGE` against the image's rootfs.
 #   --fisherman    fisherman path inside the root (default: fisherman, looked up
 #                  on PATH, or under DIR/usr/bin and DIR/usr/local/bin as non-root).
@@ -34,6 +39,7 @@ EXPECTED="$(sed -n 's/^expected=//p' "${PIN}")"
 
 ROOT=/
 IMAGE=""
+ISO=""
 FISH=fisherman
 DRY=0
 while [[ $# -gt 0 ]]; do
@@ -46,6 +52,10 @@ while [[ $# -gt 0 ]]; do
 		IMAGE="${2:?--image needs an image}"
 		shift 2
 		;;
+	--iso)
+		ISO="${2:?--iso needs a file}"
+		shift 2
+		;;
 	--fisherman)
 		FISH="${2:?--fisherman needs a path}"
 		shift 2
@@ -55,11 +65,48 @@ while [[ $# -gt 0 ]]; do
 		shift
 		;;
 	*)
-		echo "usage: $0 [--root DIR | --image IMAGE] [--fisherman BIN] [--dry-run]" >&2
+		echo "usage: $0 [--root DIR | --image IMAGE | --iso FILE] [--fisherman BIN] [--dry-run]" >&2
 		exit 2
 		;;
 	esac
 done
+
+if [[ -n "${ISO}" ]]; then
+	[[ -f "${ISO}" ]] || {
+		echo "live-media-preflight: no such ISO: ${ISO}" >&2
+		exit 1
+	}
+	[[ "${DRY}" = 1 ]] || {
+		ISO_WORK="$(mktemp -d)"
+		trap 'rm -rf "${ISO_WORK}"' EXIT
+		mapfile -t SFS < <(xorriso -indev "${ISO}" -find /LiveOS -type f -name '*rootfs*' 2>/dev/null |
+			sed -E "s/^'(.*)'\$/\1/")
+		[[ ${#SFS[@]} -gt 0 ]] || {
+			echo "live-media-preflight: no rootfs image under /LiveOS in ${ISO}" >&2
+			exit 1
+		}
+		self="${BASH_SOURCE[0]}"
+		i=0
+		for f in "${SFS[@]}"; do
+			i=$((i + 1))
+			echo "live-media-preflight: ${f} (${i}/${#SFS[@]})"
+			xorriso -osirrox on -indev "${ISO}" -extract "${f}" "${ISO_WORK}/rootfs${i}.sfs" >/dev/null 2>&1 ||
+				{
+					echo "live-media-preflight: cannot extract ${f} from ${ISO}" >&2
+					exit 1
+				}
+			unsquashfs -no-progress -d "${ISO_WORK}/root${i}" "${ISO_WORK}/rootfs${i}.sfs" >/dev/null ||
+				{
+					echo "live-media-preflight: cannot unpack ${f}" >&2
+					exit 1
+				}
+			rm -f "${ISO_WORK}/rootfs${i}.sfs"
+			"${self}" --root "${ISO_WORK}/root${i}" --fisherman "${FISH}" || exit 1
+			rm -rf "${ISO_WORK}/root${i}"
+		done
+		exit 0
+	}
+fi
 
 if [[ "${DRY}" = 1 ]]; then
 	echo "live-media-preflight: would run ${FISH} against disk ${DISK} in ${IMAGE:-${ROOT}} and expect: ${EXPECTED} (dry run)"
