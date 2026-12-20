@@ -979,7 +979,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 			# database what actually landed.
 			record_unsatisfied_requests "install-desktop.sh:${_TD_DESKTOP}" "${_TD_PKGS[@]}"
 		else
-			dnf_retry -y install "${_TD_EXCL_ARGS[@]}" "${_TD_PKGS[@]}"
+			TUNAOS_DNF_CONTEXT="${_TD_DESKTOP}" dnf_retry -y install "${_TD_EXCL_ARGS[@]}" "${_TD_PKGS[@]}"
 		fi
 	fi
 
@@ -1015,7 +1015,14 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		if [[ "${IS_HUMMINGBIRD:-false}" == "true" ]]; then
 			dnf -y --enablerepo="${_TD_REPO_ID}" install --skip-unavailable ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" || install_available "${_TD_COPR_PKGS[@]}" || true
 		else
-			dnf -y --enablerepo="${_TD_REPO_ID}" install ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" || true
+			# Best-effort, but never silent: a failed COPR install used to
+			# surface only later as a missing binary (#5691).
+			_TD_COPR_LOG=$(mktemp)
+			if ! dnf -y --enablerepo="${_TD_REPO_ID}" install ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" 2>&1 | tee "${_TD_COPR_LOG}"; then
+				echo "::warning title=dnf copr (${_TD_DESKTOP}/${_TD_COPR_REPO})::installed none of: ${_TD_COPR_PKGS[*]}" >&2
+				TUNAOS_DNF_CONTEXT="${_TD_DESKTOP}/${_TD_COPR_REPO}" dnf_annotate_problem warning "${_TD_COPR_LOG}"
+			fi
+			rm -f "${_TD_COPR_LOG}"
 		fi
 	done
 
