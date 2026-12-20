@@ -545,8 +545,7 @@ def cache_step(tmp_path):
 
 
 def test_layer_cache_is_writable_only_on_the_owner_path(cache_step):
-    read_only = ("BUILDAH_CACHE_FLAGS=--layers --cache-from quay.io/acme/tunaos-buildcache"
-                 " --cache-from quay.io/acme/flavor:latest")
+    read_only = ("BUILDAH_CACHE_FLAGS=--layers --cache-from quay.io/acme/tunaos-buildcache")
     assert cache_step("registry-secret") == read_only
     assert cache_step("github-token") == read_only + " --cache-to quay.io/acme/tunaos-buildcache"
     assert cache_step("none") == read_only + " --cache-to quay.io/acme/tunaos-buildcache"

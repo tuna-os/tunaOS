@@ -317,11 +317,10 @@ def test_buildcache_repo_follows_the_project_id(tmp_path):
         return github_env.read_text().strip()
 
     assert flags(ROOT / "build_scripts/lib/identity.env") == \
-        "BUILDAH_CACHE_FLAGS=--layers --cache-from ghcr.io/tuna-os/tunaos-buildcache --cache-from ghcr.io/tuna-os/flavor:latest"
+        "BUILDAH_CACHE_FLAGS=--layers --cache-from ghcr.io/tuna-os/tunaos-buildcache"
     acme = tmp_path / "identity.env"
     acme.write_text("TUNAOS_PROJECT_ID=acme\n")
-    assert flags(acme, "quay.io/acme") == ("BUILDAH_CACHE_FLAGS=--layers --cache-from quay.io/acme/acme-buildcache"
-                                           " --cache-from quay.io/acme/flavor:latest")
+    assert flags(acme, "quay.io/acme") == "BUILDAH_CACHE_FLAGS=--layers --cache-from quay.io/acme/acme-buildcache"
 
 
 def test_parity_script_registry_follows_the_destination():
