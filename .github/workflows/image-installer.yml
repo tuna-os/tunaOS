@@ -119,6 +119,15 @@ on:
       - installer-medium/**
       - .github/workflows/image-installer.yml
       - tunaos.toml
+  # Full promoted matrix on a merge that changes installer images (#5893).
+  # A pull request runs one canary cell; main runs every promoted cell. Never
+  # publishes: PUBLISH needs inputs.publish, which a push does not have.
+  push:
+    branches: [main]
+    paths:
+      - installer-medium/**
+      - .github/workflows/image-installer.yml
+      - tunaos.toml
   # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
   # the testing build and Post-Testing E2E settle. The owner asked for it on
   # 2026-12-01 (#4910). It only tests: a scheduled run never publishes.
