@@ -65,7 +65,7 @@ def _filter(event, **kw):
 def test_push_to_main_triggers_on_installer_paths():
     push = _doc()["on"]["push"]
     assert push["branches"] == ["main"]
-    assert "installer-medium/**" in push["paths"]
+    assert push["paths"] == ["installer-medium/**", ".github/workflows/image-installer.yml"]
 
 
 def test_push_resolves_the_full_promoted_matrix():
@@ -100,3 +100,16 @@ def test_pull_request_cancels_superseded_runs_but_main_does_not():
 def test_push_never_publishes():
     pub = _doc()["jobs"]["e2e"]["env"]["PUBLISH"]
     assert not _eval(pub, "push")
+
+
+def _group(event):
+    expr = _doc()["concurrency"]["group"]
+    parts = re.split(r"(\$\{\{.*?\}\})", expr)
+    return "".join(_eval(p, event) if p.startswith("${{") else p for p in parts)
+
+
+def test_push_has_its_own_concurrency_group():
+    push = _group("push")
+    assert push != _group("schedule")
+    assert push != _group("workflow_dispatch")
+    assert _group("schedule") == _group("workflow_dispatch")
