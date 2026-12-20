@@ -147,10 +147,10 @@ def test_debian_candidate_preserves_selinux_and_existing_libostree_tree():
     result = run_debian('1')
     assert result.returncode == 0, result.stderr
     assert '--branch v1.17.1' in result.stdout
-    assert 'libselinux1-dev libsystemd-dev libclang-dev' in result.stdout
+    assert 'apt-get' not in result.stdout  # -dev packages come from the build-deps pass (#4843)
     assert '--destination /bootc-candidate-output --family debian' in result.stdout
     assert 'cp -a /bootc-candidate-output/. /output/' in result.stdout
-    for failed in ('apt-get', 'git', 'python3'):
+    for failed in ('git', 'python3'):
         result = run_debian('1', failed)
         assert result.returncode != 0
         assert 'cp -a' not in result.stdout
@@ -161,7 +161,7 @@ def test_debian_default_and_invalid_values():
     assert result.returncode == 0, result.stderr
     assert '--branch v1.16.10' in result.stdout
     assert 'make install-all DESTDIR=/output' in result.stdout
-    assert 'apt-get install -y --no-install-recommends libselinux1-dev libsystemd-dev libclang-dev' in result.stdout
+    assert 'apt-get' not in result.stdout
     assert 'bootstrap' not in result.stdout
     assert run_debian('true').returncode != 0
     source = (ROOT / 'toolchain/Containerfile.debian').read_text()

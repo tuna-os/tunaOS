@@ -61,8 +61,8 @@ def test_image_info_stamps_version_id_only_when_missing() -> None:
 
 def test_production_toolchain_builder_has_libclang() -> None:
     cf = (ROOT / "toolchain/Containerfile.debian").read_text()
-    prod = cf.split('"${TUNAOS_BOOTC_CANDIDATE}" = "0"')[1].split("make bin")[0]
-    assert "libclang-dev" in prod  # selinux-sys bindgen, bootc v1.16.11
+    deps = cf.split("build-essential")[1].split("&& rm -rf")[0]
+    assert "libclang-dev" in deps  # selinux-sys bindgen, bootc v1.16.11
 
 
 def test_stamp_block_runs_against_os_release_fixtures(tmp_path: Path) -> None:
