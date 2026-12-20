@@ -158,7 +158,9 @@ def test_workflow_upload_is_narrow_and_pinned():
     assert STEPS['Run pytest tests']['if'] == 'always()'
     assert STEPS['Run BATS tests']['if'] == 'always()'
     assert STEPS['Run BATS tests']['shell'] == 'bash'  # GitHub's explicit bash enables pipefail.
-    assert not any(step.get('continue-on-error') for step in STEPS.values())
+    # Only the main-only cache save may tolerate failure (parallel runs race for one key).
+    tolerant = {name for name, step in STEPS.items() if step.get('continue-on-error')}
+    assert tolerant <= {'Save countme npm cache (main only)'}
 
 
 def test_cli_only_writes_bounded_summary(tmp_path):
