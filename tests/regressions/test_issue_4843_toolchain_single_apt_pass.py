@@ -1,5 +1,8 @@
 """tunaOS#4843: the sid toolchain build broke because a second apt install in the
 bootc RUN step was never built on a PR (runs 50513609352, 50515644088).
+Measured cause: sid renamed libselinux1-dev to libselinux-dev (3.12-1); the
+leftover libselinux1-dev 3.9-2 Depends on libselinux1 (= 3.9-2), which sid no
+longer ships, so apt exits 100. Trixie's libselinux1-dev Provides libselinux-dev.
 
 Falsification: source-pattern -- re-adding an apt-get install to the bootc
 step, moving the -dev packages out of build-deps, or running the push steps on
@@ -14,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CF = (ROOT / "toolchain/Containerfile.debian").read_text()
 WF = (ROOT / ".github/workflows/build-toolchain.yml").read_text()
-DEV = ("libselinux1-dev", "libsystemd-dev", "libclang-dev")
+DEV = ("libselinux-dev", "libsystemd-dev", "libclang-dev")
 
 
 def _run_blocks() -> list[str]:
@@ -43,3 +46,8 @@ def test_pull_request_builds_but_does_not_push() -> None:
     for step in ("Log in to ghcr.io", "Push OCI artifact"):
         block = WF.split(f"- name: {step}\n")[1].split("\n      - name:")[0]
         assert "if: github.event_name != 'pull_request'" in block
+
+
+def test_stale_libselinux1_dev_not_named() -> None:
+    code = [ln for ln in CF.splitlines() if not ln.lstrip().startswith("#")]
+    assert "libselinux1-dev" not in "\n".join(code)
