@@ -32,11 +32,10 @@ spec:
   timeouts:
     pipeline: 50m
   workspaces:
+    # One task, one pod: an emptyDir holds the checkout without provisioning
+    # a PersistentVolumeClaim for every run.
     - name: source
-      volumeClaimTemplate:
-        spec:
-          accessModes: [ReadWriteOnce]
-          resources: {requests: {storage: 4Gi}}
+      emptyDir: {}
     - name: cache
       persistentVolumeClaim: {claimName: tunaos-ci-cache}
   pipelineSpec:
@@ -77,8 +76,10 @@ spec:
           steps:
             - name: clone
               image: mirror.gcr.io/library/python:3.14
+              # A pod reserves the SUM of its steps' requests although the
+              # steps run one at a time: the clone asks for little.
               computeResources:
-                requests: {cpu: 100m, memory: 256Mi}
+                requests: {cpu: 50m, memory: 128Mi}
                 limits: {cpu: "1", memory: 1Gi}
               env:
                 - {name: REPO, value: $(params.repo_url)}
@@ -129,7 +130,8 @@ spec:
               # the check when the two differ.
               image: registry.fedoraproject.org/fedora:43@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51
               computeResources:
-                requests: {cpu: "2", memory: 3Gi}
+                # Request near typical use; the limit lets the build burst.
+                requests: {cpu: "1", memory: 2Gi}
                 limits: {cpu: "6", memory: 8Gi}
               workingDir: $(workspaces.source.path)/src
               env:
