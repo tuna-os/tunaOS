@@ -255,8 +255,11 @@ commit it was read from. `tests/test_live_media_preflight_pin.py` fails when tha
 commit differs from `fisherman` in `image-versions.yaml`. When a new fisherman
 changes the order of validation, update both lines of the pin file.
 A medium without a `media-input.json` receipt embeds no blobs, so the script
-reports "not run" and exits 0. That is not a pass. `.github/workflows/iso-e2e.yml`
-runs the preflight only on its dev ISO, before the VM lane. The published live
-ISO workflows (`live-iso-bootc.yml`, `publish-iso-groups.yml`) do not run it
-yet; #4904 stays open for that work. Tests: `tests/bats/test-installer-medium.bats`
-(truncated-blob fixture) and the pin test.
+reports "not run" and exits 0. That is not a pass. `--iso FILE` finds every
+rootfs image under `/LiveOS` with `xorriso`, unpacks each with `unsquashfs` and
+runs the `--root` check on it; it fails when the ISO has no rootfs image. It runs
+in `iso-e2e.yml` (before the VM lane), in `publish-iso-groups.yml` (before the
+boot gate) and in `live-iso-bootc.yml` (before the artifact upload). Tests:
+`tests/bats/test-installer-medium.bats` (truncated-blob fixture, no-receipt and
+`--iso` cases) and `tests/test_live_media_preflight_order.py` (step order), plus the pin test
+`tests/test_live_media_preflight_pin.py`.

@@ -279,14 +279,7 @@ jobs:
       - name: Live media preflight
         timeout-minutes: 15
         run: |
-          WORK="$(mktemp -d)"
-          trap 'sudo rm -rf "${WORK}"' EXIT
-          SFS="$(xorriso -indev "${ISO_PATH}" -find /LiveOS -type f -name '*rootfs*' 2>/dev/null \
-            | sed -E "s/^'(.*)'$/\1/" | head -n1)"
-          [[ -n "${SFS}" ]] || { echo "::error::no rootfs image under /LiveOS in ${ISO_PATH}"; exit 1; }
-          xorriso -osirrox on -indev "${ISO_PATH}" -extract "${SFS}" "${WORK}/rootfs.sfs" 2>/dev/null
-          sudo unsquashfs -no-progress -d "${WORK}/root" "${WORK}/rootfs.sfs" >/dev/null
-          sudo ./scripts/live-media-preflight.sh --root "${WORK}/root"
+          sudo ./scripts/live-media-preflight.sh --iso "${ISO_PATH}"
 
       - name: Run readiness e2e
         id: e2e
