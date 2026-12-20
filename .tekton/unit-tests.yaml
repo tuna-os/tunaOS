@@ -155,7 +155,11 @@ spec:
                   dconf-cli dconf-gsettings-backend libglib2.0-bin
                 )
                 flock "$CACHE/apt-ubuntu-26.04/lock" apt-get -qq install -y --no-install-recommends --download-only "${packages[@]}" >/dev/null
-                apt-get -qq install -y --no-install-recommends "${packages[@]}" >/dev/null
+                # The debs are all in the cache now; skip apt's archives lock, which
+                # another pod on the shared volume may hold ("Could not get lock
+                # .../archives/lock. It is held by process 0"). dpkg's own lock is
+                # local to this container.
+                apt-get -qq -o Debug::NoLocking=1 install -y --no-install-recommends "${packages[@]}" >/dev/null
                 git config --global --add safe.directory '*'
 
                 # yq, the pin and checksum of .github/actions/setup-yq.
