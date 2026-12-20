@@ -17,7 +17,7 @@ stay free on the ESP after the copy. The NVIDIA initrd is about 224 MB.
 
 ## Proven lanes
 
-The CD-ROM (`media=cdrom`) and USB (`dd`) lanes of the hybrid medium are proven.
+Scheduled run 50487720334 proves the CD-ROM (`media=cdrom`) and USB (`dd`) lanes of the hybrid medium.
 Each lane passes all seven stages for these cells:
 
 | Boot loader | Cell | Job |
