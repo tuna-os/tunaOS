@@ -158,7 +158,12 @@ def test_workflow_upload_is_narrow_and_pinned():
     assert STEPS['Run pytest tests']['if'] == 'always()'
     assert STEPS['Run BATS tests']['if'] == 'always()'
     assert STEPS['Run BATS tests']['shell'] == 'bash'  # GitHub's explicit bash enables pipefail.
-    assert not any(step.get('continue-on-error') for step in STEPS.values())
+    # Only a cache save may tolerate failure: losing a save race must not fail
+    # the job, and that step never touches test results (305dc661c).
+    tolerant = {name for name, step in STEPS.items() if step.get('continue-on-error')}
+    assert all(STEPS[name].get('uses', '').startswith('actions/cache/save@') for name in tolerant)
+    for name in ('Run pytest tests', 'Run BATS tests', 'Summarize test failures', 'Archive test failure summary'):
+        assert not STEPS[name].get('continue-on-error'), name
 
 
 def test_cli_only_writes_bounded_summary(tmp_path):
