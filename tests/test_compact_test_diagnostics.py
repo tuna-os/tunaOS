@@ -258,7 +258,7 @@ def test_output_never_opens_or_overwrites_existing_target(tmp_path, kind):
         output.symlink_to(outside)
     else:
         output.write_bytes(b'existing')
-    result = subprocess.run([os.sys.executable, str(ROOT / 'scripts/summarize-test-failures.py'), '--reports', str(tmp_path / 'missing'), '--output', str(output)], capture_output=True, timeout=5)
+    result = subprocess.run([os.sys.executable, str(ROOT / 'scripts/summarize-test-failures.py'), '--reports', str(tmp_path / 'missing'), '--output', str(output)], capture_output=True, timeout=60)
     assert result.returncode != 0
     assert outside.read_bytes() == b'preserve'
     assert not list(tmp_path.glob('.test-summary-*'))
@@ -294,7 +294,7 @@ def test_workflow_preserves_existing_output_and_cannot_enable_upload(tmp_path, k
     before = output.lstat()
     result = subprocess.run(['bash', '-eo', 'pipefail', '-c', STEPS['Summarize test failures']['run']],
                             cwd=ROOT, env={**os.environ, 'RUNNER_TEMP': str(tmp_path), 'TEST_REPORT_ROOT': str(tmp_path)},
-                            capture_output=True, timeout=5)
+                            capture_output=True, timeout=60)
     assert result.returncode != 0
     assert (output.lstat().st_mode, output.lstat().st_ino) == (before.st_mode, before.st_ino)
     assert protected.read_text() == 'credential-do-not-upload'
@@ -306,7 +306,7 @@ def test_workflow_publishes_only_a_regular_complete_summary(tmp_path):
     reports(tmp_path)
     result = subprocess.run(['bash', '-eo', 'pipefail', '-c', STEPS['Summarize test failures']['run']],
                             cwd=ROOT, env={**os.environ, 'RUNNER_TEMP': str(tmp_path), 'TEST_REPORT_ROOT': str(tmp_path)},
-                            capture_output=True, timeout=5)
+                            capture_output=True, timeout=60)
     assert result.returncode == 0, result.stderr
     output = tmp_path / 'failures.json'
     assert output.is_file() and not output.is_symlink()

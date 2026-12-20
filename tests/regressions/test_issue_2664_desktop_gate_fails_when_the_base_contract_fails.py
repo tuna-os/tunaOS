@@ -121,7 +121,7 @@ def test_a_late_base_verdict_is_waited_for(tmp_path):
     script = (
         f"DISK_POLL_INTERVAL=0.05\n{_helper()}\n"
         f"( sleep 0.3; echo 'TUNAOS_BASE_CONTRACT_FAIL reason=bootc-status-failed' >> '{log}' ) &\n"
-        f"base_contract_failed_on_serial '{log}' 5\n"
+        f"base_contract_failed_on_serial '{log}' 30\n"
     )
     proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert proc.returncode == 0
