@@ -28,11 +28,10 @@ spec:
   timeouts:
     pipeline: 20m
   workspaces:
+    # One task, one pod: an emptyDir holds the checkout without provisioning
+    # a PersistentVolumeClaim for every run.
     - name: source
-      volumeClaimTemplate:
-        spec:
-          accessModes: [ReadWriteOnce]
-          resources: {requests: {storage: 2Gi}}
+      emptyDir: {}
     - name: cache
       persistentVolumeClaim: {claimName: tunaos-ci-cache}
   pipelineSpec:
@@ -72,8 +71,10 @@ spec:
           steps:
             - name: clone
               image: mirror.gcr.io/library/python:3.14
+              # A pod reserves the SUM of its steps' requests although the
+              # steps run one at a time: the clone asks for little.
               computeResources:
-                requests: {cpu: 100m, memory: 256Mi}
+                requests: {cpu: 50m, memory: 128Mi}
                 limits: {cpu: "1", memory: 1Gi}
               env:
                 - {name: REPO, value: $(params.repo_url)}
@@ -124,8 +125,8 @@ spec:
             - name: lint
               image: mirror.gcr.io/library/python:3.14
               computeResources:
-                requests: {cpu: 500m, memory: 1Gi}
-                limits: {cpu: "2", memory: 2Gi}
+                requests: {cpu: 250m, memory: 512Mi}
+                limits: {cpu: "4", memory: 2Gi}
               workingDir: $(workspaces.source.path)/src
               env:
                 - {name: CACHE, value: $(workspaces.cache.path)}
