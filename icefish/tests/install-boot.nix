@@ -248,8 +248,9 @@ in
       # fishermand and the frontend never ran under their complain-mode
       # AppArmor profiles and the artifacts held no AppArmor events. Boot the
       # installed entry with the live argument and exercise both programs.
-      # A green run is the enforce-readiness evidence. Enforce mode and an Enforcing
-      # assertion follow in a later PR.
+      # A green run is the enforce-readiness evidence. The gate also asserts the
+      # module is enabled with a profile loaded. Enforce mode and the status row
+      # follow in a later PR.
       with subtest("AppArmor evidence on the live path"):
         report("apparmor enabled", "cat /sys/module/apparmor/parameters/enabled")
         report("apparmor profiles", "cat /sys/kernel/security/apparmor/profiles")
@@ -307,6 +308,11 @@ in
       with subtest("AppArmor complain-mode gate (tunaOS#5487)"):
         cmdline = machine.succeed("cat /proc/cmdline")
         t.assertIn("tunaos.live", cmdline, "live boot failed: tunaos.live missing from /proc/cmdline")
+        # What stage 6 (run_e2e.py mac_state) reads: the module is enabled and
+        # at least one profile is loaded. Complain-only profiles still report
+        # `none` there, so this asserts the precondition, not Enforcing.
+        t.assertEqual(machine.succeed("cat /sys/module/apparmor/parameters/enabled").strip(), "Y", "apparmor not enabled")
+        t.assertNotEqual(machine.succeed("cat /sys/kernel/security/apparmor/profiles").strip(), "", "no AppArmor profile loaded")
         # Complain mode logs every access the profile does not allow as
         # ALLOWED (never DENIED), so the profile is enforce-ready only with
         # zero ALLOWED and zero DENIED events plus proven attachment.

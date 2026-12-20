@@ -21,6 +21,13 @@ on:
       - toolchain/**
       - image-versions.yaml
       - .github/workflows/build-toolchain.yml
+  # PRs build all four cells without publishing, so a broken toolchain is
+  # measured before it merges (#4843: sid broke on main, never built on a PR).
+  pull_request:
+    paths:
+      - toolchain/**
+      - scripts/bootc-candidate.py
+      - .github/workflows/build-toolchain.yml
   # Renovate bumps the pins on main; rebuild so the :latest artifact tracks them.
 
 # A build in progress on main always finishes; a newer push waits (and replaces
@@ -100,10 +107,12 @@ jobs:
           ls -la toolchain.tar.gz
 
       - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
         run: echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Push OCI artifact
+        if: github.event_name != 'pull_request'
         env:
           VER_BOOTC: ${{ steps.ver.outputs.bootc }}
           OVERRIDE: ${{ steps.ver.outputs.override }}
