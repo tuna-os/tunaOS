@@ -39,7 +39,7 @@ def run(root, enabled, output='report.json', extra=()):
         args += ['-p', 'scripts.compact_pytest_report', '--compact-test-report=' + output]
     env = {k: v for k, v in os.environ.items() if not k.startswith('PYTEST_')}
     env['PYTEST_DISABLE_PLUGIN_AUTOLOAD'] = '1'
-    return subprocess.run(args, cwd=root, env=env, text=True, capture_output=True, timeout=120)
+    return subprocess.run(args, cwd=root, env=env, text=True, capture_output=True, timeout=15)
 
 
 def test_same_exit_and_console_with_private_parameters(tmp_path):
