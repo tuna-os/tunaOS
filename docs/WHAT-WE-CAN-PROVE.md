@@ -89,7 +89,7 @@ The standard for Brussels, Tromsø, Athens, Icefish, Snapper and Ubuntu Core Des
 
 | Image | What we can prove | Run ids | Not proven |
 |---|---|---|---|
-| Brussels (`brussels:xfce`, XFCE on GNOME OS) | The image `9e3a69947bac` is public, signed and XFCE only. With a TPM, stages 1 to 6 pass on USB and CD. | brussels run 46258987240 (build and signature), tunaOS run 46285672565 (stages) | Stage 7: one digest exists, and the test needs two. Without a TPM, stage 4 fails (installer#488 is unmerged). The boot gate before `latest` is not in place. |
+| Brussels (`brussels:xfce`, XFCE on GNOME OS) | The image `9e3a69947bac` is public, signed and XFCE only. With a TPM, stages 1 to 7 pass on USB and CD. | brussels run 46258987240 (build and signature), tunaOS run 46285672565 (stages 1 to 6), tunaOS run 50446897017 (stages 1 to 7) | Without a TPM, stage 4 fails (installer#488 is unmerged). The boot gate before `latest` is not in place. |
 | Tromsø (`tromso:kde`, KDE on BuildStream) | The old published image exists. | None | Any run. The build of `main` was red on 2026-11-26 (tromso run 45899365958). We do not know if the image is signed. |
 | Athens (`athens:pantheon`, Pantheon on GNOME OS) | The BuildStream graph checks. | None | An image. Athens is local-only. |
 | Ubuntu Core Desktop | CI builds the image from Canonical's upstream and boots it. GNOME and KDE passed the gate. | 45935173447 (GNOME), 45935184347 (KDE) | An install test: there is no installer medium. A boot of the image that we keep. The first-boot wizard, `snap refresh` and rollback. We do not publish it. |
