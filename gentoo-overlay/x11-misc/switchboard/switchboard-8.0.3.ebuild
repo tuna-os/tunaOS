@@ -26,6 +26,7 @@ DEPEND="
 "
 RDEPEND="${DEPEND}"
 BDEPEND="
+	dev-lang/sassc
 	$(vala_depend)
 	sys-devel/gettext
 	virtual/pkgconfig

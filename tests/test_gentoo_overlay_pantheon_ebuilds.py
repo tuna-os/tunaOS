@@ -49,3 +49,10 @@ def test_ebuild_builds_from_the_upstream_elementary_tarball(
         text,
     )
     assert "pimvullers" not in re.sub(r"(?m)^#.*$", "", text)
+
+
+def test_switchboard_build_needs_sassc() -> None:
+    # data/styles/meson.build calls find_program('sassc') unconditionally.
+    text = (OVERLAY / "x11-misc/switchboard/switchboard-8.0.3.ebuild").read_text()
+    bdepend = re.search(r'BDEPEND="(.*?)"', text, re.S)
+    assert bdepend and "dev-lang/sassc" in bdepend.group(1)
