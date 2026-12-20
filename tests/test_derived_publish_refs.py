@@ -313,7 +313,7 @@ def test_buildcache_repo_follows_the_project_id(tmp_path):
         github_env = tmp_path / "github-env"
         github_env.write_text("")
         sh(run.replace("build_scripts/lib/identity.env", str(identity)),
-           clean_env(IMAGE_REGISTRY=registry, IMAGE_NAME="flavor", DEFAULT_TAG="latest", IS_PR="true", GITHUB_ENV=str(github_env)))
+           clean_env(IMAGE_REGISTRY=registry, IS_PR="true", GITHUB_ENV=str(github_env)))
         return github_env.read_text().strip()
 
     assert flags(ROOT / "build_scripts/lib/identity.env") == \
