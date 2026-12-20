@@ -105,7 +105,7 @@ def test_required_check_workflows_are_never_path_filtered(name, events):
         )
 
 
-@pytest.mark.parametrize("name", ["tuna-pr-images.yml", "just-fix.yml", "actions-security.yml"])
+@pytest.mark.parametrize("name", ["tuna-pr-images.yml", "just-fix.yml"])
 def test_filtered_workflows_are_not_merge_queue_consumers(name):
     on = _on(name)
     assert "merge_group" not in on
@@ -232,21 +232,15 @@ def test_just_fix_filter_covers_everything_the_fix_recipe_rewrites(tracked):
 # -- actions-security ---------------------------------------------------------
 
 
-def test_actions_security_filter_covers_everything_it_reads(tracked):
-    """Both jobs read workflows, local composite actions, the lock file and
-    dependabot/zizmor config -- all under .github/. A composite action or a
-    zizmor config anywhere else would escape the filter, so there must be none.
-    """
+def test_actions_security_runs_on_every_pr_and_merge_queue():
+    """lockfile and zizmor must report on every PR and merge-queue entry so
+    they can be made required org-wide; a path filter would leave a required
+    check that never reports."""
     on = _on("actions-security.yml")
-    assert on["pull_request"]["paths"] == [".github/**"]
+    assert "paths" not in (on["pull_request"] or {})
+    assert "paths-ignore" not in (on["pull_request"] or {})
+    assert "merge_group" in on
+    assert not {"paths", "paths-ignore"} & set(on["merge_group"] or {})
     assert on["push"]["branches"] == ["main"]
     assert "paths" not in on["push"]
     assert "workflow_dispatch" in on
-    stray = [
-        f
-        for f in tracked
-        if not f.startswith(".github/")
-        and re.search(r"(^|/)(action\.ya?ml|\.?zizmor\.ya?ml)\Z", f)
-        and not f.startswith("_upstream-snapshots/")
-    ]
-    assert not stray, f"outside the actions-security filter: {stray}"
