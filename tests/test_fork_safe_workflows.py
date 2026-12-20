@@ -229,6 +229,11 @@ PR_WRITE_SCOPE_ALLOWED: dict[tuple[str, str], str] = {
         "Sign are guarded off on pull_request and off main, and checkout does not persist "
         "credentials. A fork PR gets a read-only token and no OIDC token"
     ),
+    ("build-toolchain.yml", "toolchain"): (
+        "packages: write serves the push/dispatch publish only; the ghcr login and "
+        "oras push steps are guarded off on pull_request and checkout does not "
+        "persist credentials (#4843)"
+    ),
     ("tuna-pr-images.yml", "tuna_pr_images"): "reusable image build; packages/id-token for the PR image registry",
     ("tuna-pr-images.yml", "canary_cells"): "reusable image build; packages/id-token for the PR image registry",
 }
