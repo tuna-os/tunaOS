@@ -130,6 +130,14 @@ on:
       - installer-medium/**
       - .github/workflows/image-installer.yml
       - tunaos.toml
+  # Full promoted matrix on a merge that changes installer images (#5893).
+  # A pull request runs one canary cell; main runs every promoted cell. Never
+  # publishes: PUBLISH needs inputs.publish, which a push does not have.
+  push:
+    branches: [main]
+    paths:
+      - installer-medium/**
+      - .github/workflows/image-installer.yml
   # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
   # the testing build and Post-Testing E2E settle. The owner asked for it on
   # 2026-12-01 (#4910). It only tests: a scheduled run never publishes.
@@ -144,8 +152,10 @@ permissions: {}
 # queue wait). Schedule and dispatch runs on main still queue, never cancel.
 # A `labeled` event for some other label starts a run whose `resolve` job is
 # skipped; it gets a group of its own so it cannot cancel the real run.
+# A push to main has its own group too: GitHub keeps one pending run per group,
+# so a shared group would let a merge replace a queued nightly or publish run.
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
