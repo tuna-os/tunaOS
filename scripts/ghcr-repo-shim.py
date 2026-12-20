@@ -10,7 +10,8 @@ This script is that Worker, run next to the build instead of on Cloudflare.
 Each artifact is an OCI index whose manifests carry one layer per file. The
 layer's ``org.opencontainers.image.title`` annotation is the file's path under
 the route prefix. ``ghcr-repo-routes.json`` maps prefixes to artifacts; it is
-a copy of ``GHCR_ROUTES`` in tunaos-packages ``workers/wrangler.toml``.
+a copy of ``GHCR_ROUTES`` in tunaos-packages ``workers/wrangler.toml``. In
+tunaos-packages, where there is no copy, the shim reads that file directly.
 
 dnf, zypper, apt, pacman and portage keep talking HTTP to their usual paths,
 and fetch only the files they need: the hummingbird family is ~32 GB, so
@@ -37,6 +38,7 @@ import re
 import sys
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -44,7 +46,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REGISTRY = "https://ghcr.io"
-ROUTES_FILE = Path(__file__).with_name("ghcr-repo-routes.json")
+# tunaOS keeps a JSON copy of the routes next to this file; tunaos-packages
+# reads them from the Worker's own config.
+ROUTES_FILE = next((p for p in (Path(__file__).with_name("ghcr-repo-routes.json"),
+                                Path(__file__).resolve().parents[1] / "workers" / "wrangler.toml")
+                    if p.exists()), Path(__file__).with_name("ghcr-repo-routes.json"))
 INDEX_TYPES = (
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
@@ -67,7 +73,11 @@ def log(msg: str) -> None:
 
 
 def load_routes(path: Path) -> dict[str, str]:
-    routes = json.loads(path.read_text())
+    """Routes from a JSON object, or from GHCR_ROUTES in a wrangler.toml."""
+    if path.suffix == ".toml":
+        routes = json.loads(tomllib.loads(path.read_text())["vars"]["GHCR_ROUTES"])
+    else:
+        routes = json.loads(path.read_text())
     if not isinstance(routes, dict) or not routes:
         raise ValueError(f"{path}: expected a non-empty JSON object")
     for prefix, artifact in routes.items():
