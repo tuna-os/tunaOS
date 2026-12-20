@@ -34,7 +34,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
 | `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual | — |
 | `build-stingray.yml` | post-merge + scheduled | Build Stingray [experimental] | `50 1 * * 0`, manual | — |
-| `build-toolchain.yml` | post-merge | build-toolchain | push, manual | — |
+| `build-toolchain.yml` | PR-deterministic + post-merge | build-toolchain | each PR, push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
 | `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
 | `build-wolffish.yml` | post-merge | Build Wolffish [experimental] | manual | — |

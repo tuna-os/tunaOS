@@ -162,6 +162,10 @@ def test_workflow_upload_is_narrow_and_pinned():
     # unrelated cache-save and artifact-download steps may be best-effort.
     for name in ('Run pytest tests', 'Run BATS tests', 'Summarize test failures', 'Archive test failure summary'):
         assert not STEPS[name].get('continue-on-error'), name
+    # Only best-effort cache save / coverage download may continue on error;
+    # a test or diagnostics step that did can hide a failure.
+    tolerated = {'Save countme npm cache (main only)', 'Download Python coverage'}
+    assert not {n for n, step in STEPS.items() if step.get('continue-on-error')} - tolerated
 
 
 def test_cli_only_writes_bounded_summary(tmp_path):
