@@ -17,6 +17,11 @@ export DESKTOP_FLAVOR
 # shellcheck source=build_scripts/lib/platform.sh
 source "$(realpath "$(dirname "${BASH_SOURCE[0]}")")/lib/platform.sh"
 tunaos_detect_platform
+# shellcheck source=build_scripts/lib/tunaos-repo.sh
+source "$(realpath "$(dirname "${BASH_SOURCE[0]}")")/lib/tunaos-repo.sh"
+if [[ -d /run/context && "$(id -u)" == 0 ]]; then
+	tunaos_repo_activate / >&2
+fi
 
 detected_os() {
 	echo "Detected OS:"

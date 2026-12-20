@@ -218,6 +218,37 @@ if [[ -n "${SOURCE_REVISION}" ]]; then
 	BUILD_ARGS+=("--label" "org.opencontainers.image.revision=${SOURCE_REVISION}")
 fi
 
+# The tunaOS package repositories (repo.tunaos.org paths) come from GHCR through
+# a shim on this host, at the fixed name build_scripts/lib/tunaos-repo.sh
+# writes into repo files (docs/adr/0019-packages-from-ghcr.md).
+TUNAOS_REPO_SHIM_PORT=8735
+TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
+if ! curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1; then
+	python3 scripts/ghcr-repo-shim.py --bind 0.0.0.0 --port "${TUNAOS_REPO_SHIM_PORT}" \
+		--pin-key experiences/tuna/tideforge-public.gpg --exit-with $$ \
+		>"${TUNAOS_REPO_SHIM_LOG}" 2>&1 &
+	for _ in $(seq 1 20); do
+		curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1 && break
+		sleep 0.5
+	done
+	curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null || {
+		cat "${TUNAOS_REPO_SHIM_LOG}" >&2
+		echo "ERROR: the GHCR package shim did not start" >&2
+		exit 1
+	}
+fi
+# Rootful builders (CI runs under sudo) reach the host on its own address;
+# rootless podman reaches it through host-gateway. TUNAOS_REPO_SHIM_HOST
+# overrides both.
+if [[ -z "${TUNAOS_REPO_SHIM_HOST:-}" ]]; then
+	if [[ "$(id -u)" == 0 ]]; then
+		TUNAOS_REPO_SHIM_HOST=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')
+	else
+		TUNAOS_REPO_SHIM_HOST=host-gateway
+	fi
+fi
+BUILD_ARGS+=("--add-host" "tunaos-repo.internal:${TUNAOS_REPO_SHIM_HOST:?no address for the GHCR package shim}")
+
 # Local cache mounts
 if [[ "${USE_CACHE}" == "1" ]]; then
 	readarray -t CACHE_MOUNTS < <(./scripts/setup-build-cache.sh "${VARIANT}")

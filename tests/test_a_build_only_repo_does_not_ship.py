@@ -94,6 +94,7 @@ def test_a_file_repo_is_removed_after_the_install_and_an_https_one_is_not(tmp_pa
     harness = tmp_path / "harness.sh"
     harness.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
+        f'source "{ROOT / "build_scripts" / "lib" / "tunaos-repo.sh"}"\n'
         f'YQ="{yq}"\n_TD_OS=el10\n_TD_MANIFEST="{tmp_path / "manifest.yaml"}"\n'
         + body.replace("/etc/yum.repos.d", str(reposd))
     )
@@ -105,7 +106,9 @@ def test_a_file_repo_is_removed_after_the_install_and_an_https_one_is_not(tmp_pa
         "mount that does not exist on a booted host"
     )
     kept = (reposd / "keep-me.repo").read_text()
-    assert "https://repo.tunaos.org" in kept, (
+    # Written with the build shim's URL; Containerfile.final restores
+    # https://repo.tunaos.org/ (build_scripts/lib/tunaos-repo.sh).
+    assert "baseurl=http://tunaos-repo.internal:8735/xfce/10-stream-x86_64/" in kept, (
         "an https tier is reachable from a booted host; only file:// repos are "
         "build-only"
     )
