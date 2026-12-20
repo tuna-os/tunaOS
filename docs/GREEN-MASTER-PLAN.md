@@ -434,7 +434,7 @@ No known variant-specific blocker.
 | cosmic (#5354) | built, Desktop contract passed and promoted on main (run 47866566543, 2026-12-07); that run skipped the Gate job | keep dispatch-only; no ISO, qcow2 or LUKS cell |
 | xfce (#5352) | declared in `tunaos.toml` (#5566); not published: the image build failed on main (runs 47890637345, 48190921334) | fix the image build; keep dispatch-only |
 | niri (#5353) | Flavor and [desktops.niri.packages.apk] declared. Image build: proven (Build Wolffish run 49616777518). Desktop contract: proven (run 50080025114, digest in docs/matrix-provenance.json). CI boot check: not run. VM session screenshot reviewed by a person: unproven. | run the boot gate (build-wolffish.yml, flavor=niri; needs the owner's OK to publish), then have a person look at the session screenshot; keep dispatch-only |
-| kde | no flavor; waits for its desktop stack | #5355 |
+| kde (#5355) | Flavor and [desktops.kde.packages.apk] declared. Image build: proven (Build Wolffish run 49211835474). Desktop contract: proven (run 50494747404, digest in docs/matrix-provenance.json). CI boot check: proven by the harness. VM session screenshot reviewed by a person: unproven. | have a person look at the session screenshot; keep dispatch-only |
 
 ### marlin (Arch) — 16/16 build, gates regressed
 | area | state | action |
