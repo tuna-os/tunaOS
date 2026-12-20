@@ -220,7 +220,7 @@ PR_WRITE_SCOPE_ALLOWED: dict[tuple[str, str], str] = {
     ("image-installer.yml", "e2e"): (
         "label-gated (run-installer-e2e), same-repository head only, checkout does not "
         "persist credentials; every write step is guarded off on pull_request and PUBLISH "
-        "is forced off there. packages/id-token serve the dispatch-only publish (#4910)"
+        "is forced off there. packages/id-token serve the dispatch and nightly publish (#4910)"
     ),
     ("test.yml", "coverage-upload"): "id-token: write mints the OIDC token for the coverage upload only",
     ("build-icefish.yml", "build"): (
