@@ -29,10 +29,23 @@ TUNAOS_REPO_BUILD_HOST="tunaos-repo.internal"
 TUNAOS_REPO_BUILD_PORT="8735"
 TUNAOS_REPO_BUILD_URL="http://${TUNAOS_REPO_BUILD_HOST}:${TUNAOS_REPO_BUILD_PORT}/"
 
+# True when this build has the shim: build-image-inner.sh maps
+# TUNAOS_REPO_BUILD_HOST with --add-host. Other builds of these scripts (the
+# custom overlay, a plain podman build) keep the canonical URLs, so nothing
+# they ship names a host that exists only during our builds.
+# TUNAOS_REPO_SHIM_PRESENT=1 or 0 overrides the lookup (tests).
+tunaos_repo_shim_present() {
+	case "${TUNAOS_REPO_SHIM_PRESENT:-}" in
+	1) return 0 ;;
+	0) return 1 ;;
+	esac
+	getent hosts "${TUNAOS_REPO_BUILD_HOST}" >/dev/null 2>&1
+}
+
 # Print URL $1, mapped to the build shim if it names repo.tunaos.org.
 tunaos_repo_url() {
 	local url="$1"
-	if [[ "${url}" == "${TUNAOS_REPO_URL}"* ]]; then
+	if [[ "${url}" == "${TUNAOS_REPO_URL}"* ]] && tunaos_repo_shim_present; then
 		printf '%s%s\n' "${TUNAOS_REPO_BUILD_URL}" "${url#"${TUNAOS_REPO_URL}"}"
 	else
 		printf '%s\n' "${url}"
@@ -41,7 +54,11 @@ tunaos_repo_url() {
 
 # Filter stdin: map every repo.tunaos.org URL to the build shim.
 tunaos_repo_filter() {
-	sed "s|${TUNAOS_REPO_URL}|${TUNAOS_REPO_BUILD_URL}|g"
+	if tunaos_repo_shim_present; then
+		sed "s|${TUNAOS_REPO_URL}|${TUNAOS_REPO_BUILD_URL}|g"
+	else
+		cat
+	fi
 }
 
 # Replace URL prefix $2 with $3 in the repo configs under ROOT $1.
@@ -66,6 +83,7 @@ _tunaos_repo_rewrite() {
 # Point repo files that a base image already ships (an overlay or chained
 # build starts FROM a published image) at the build shim.
 tunaos_repo_activate() {
+	tunaos_repo_shim_present || return 0
 	_tunaos_repo_rewrite "${1:-/}" "${TUNAOS_REPO_URL}" "${TUNAOS_REPO_BUILD_URL}"
 }
 

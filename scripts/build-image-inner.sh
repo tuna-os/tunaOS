@@ -221,11 +221,17 @@ fi
 # The tunaOS package repositories (repo.tunaos.org paths) come from GHCR through
 # a shim on this host, at the fixed name build_scripts/lib/tunaos-repo.sh
 # writes into repo files (docs/adr/0019-packages-from-ghcr.md).
+# Each build registers its PID before it looks for a running shim. The shim
+# stops once no registered build is alive, so a second build on the same host
+# can share it without losing it when the first build ends.
 TUNAOS_REPO_SHIM_PORT=8735
 TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
+TUNAOS_REPO_SHIM_USERS="${TMPDIR:-/tmp}/ghcr-repo-shim.users"
+mkdir -p "${TUNAOS_REPO_SHIM_USERS}"
+: >"${TUNAOS_REPO_SHIM_USERS}/$$"
 if ! curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1; then
 	python3 scripts/ghcr-repo-shim.py --bind 0.0.0.0 --port "${TUNAOS_REPO_SHIM_PORT}" \
-		--pin-key experiences/tuna/tideforge-public.gpg --exit-with $$ \
+		--pin-key experiences/tuna/tideforge-public.gpg --users-dir "${TUNAOS_REPO_SHIM_USERS}" \
 		>"${TUNAOS_REPO_SHIM_LOG}" 2>&1 &
 	for _ in $(seq 1 20); do
 		curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1 && break

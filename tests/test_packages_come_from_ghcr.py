@@ -73,8 +73,8 @@ def test_routes_name_only_tuna_os_artifacts(tmp_path):
         shim.load_routes(bad)
 
 
-def _bash(script: str) -> str:
-    return subprocess.run(["bash", "-c", f"set -euo pipefail; source {LIB}; {script}"],
+def _bash(script: str, present: str = "1") -> str:
+    return subprocess.run(["bash", "-c", f"set -euo pipefail; TUNAOS_REPO_SHIM_PRESENT={present}; source {LIB}; {script}"],
                           check=True, capture_output=True, text=True).stdout
 
 
@@ -102,6 +102,19 @@ def test_the_build_starts_the_shim_and_the_final_stage_restores():
     assert '"--add-host" "tunaos-repo.internal:' in inner
     final = (ROOT / "Containerfile.final").read_text()
     assert "tunaos-repo.sh restore /" in final
+    assert "--users-dir" in inner
+
+
+def test_builds_without_the_shim_keep_the_canonical_urls(tmp_path):
+    """The custom overlay and plain podman builds source lib.sh too; with no
+    shim they must not write or activate the build-only host."""
+    assert _bash("tunaos_repo_url https://repo.tunaos.org/public.gpg", present="0") == CANONICAL + "public.gpg\n"
+    assert _bash("printf 'x=https://repo.tunaos.org/a/\\n' | tunaos_repo_filter", present="0") == f"x={CANONICAL}a/\n"
+    repos = tmp_path / "etc" / "yum.repos.d"
+    repos.mkdir(parents=True)
+    (repos / "t.repo").write_text(f"baseurl={CANONICAL}x/\n")
+    _bash(f"tunaos_repo_activate {tmp_path}", present="0")
+    assert (repos / "t.repo").read_text() == f"baseurl={CANONICAL}x/\n"
 
 
 def test_the_pinned_key_is_the_committed_tuna_os_key():

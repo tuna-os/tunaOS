@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-20
 - Context: [r2-exit.md](../r2-exit.md), [the package source policy](../../PACKAGE-SOURCING.md),
-  tunaos-packages `docs/R2-GHCR-MIGRATION.md`
+  [tunaos-packages R2-GHCR-MIGRATION.md](https://github.com/tuna-os/tunaos-packages/blob/main/docs/R2-GHCR-MIGRATION.md)
 
 ## Context
 

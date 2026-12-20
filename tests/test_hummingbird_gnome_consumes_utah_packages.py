@@ -203,7 +203,7 @@ def run_loop(tmp_path: Path, manifest: dict) -> subprocess.CompletedProcess:
     harness = tmp_path / "harness.sh"
     harness.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
-        f'source "{ROOT / "build_scripts" / "lib" / "tunaos-repo.sh"}"\n'
+        f'TUNAOS_REPO_SHIM_PRESENT=1\nsource "{ROOT / "build_scripts" / "lib" / "tunaos-repo.sh"}"\n'
         f'YQ="{yq}"\n_TD_OS=hummingbird\n_TD_MANIFEST="{tmp_path / "manifest.yaml"}"\n'
         # the loop writes to /etc/yum.repos.d; redirect it
         + repo_loop().replace("/etc/yum.repos.d", str(reposd))

@@ -22,7 +22,8 @@ FUNCTIONS = '''_derive_name _yq_array apt_install_available copy_systemfiles_for
  rawhide_rpmdb_probe record_package_wishlist record_unsatisfied_requests
  rpmdb_stage2_guard run_buildscripts_for safe_disable safe_enable
  tunaos_detect_platform tunaos_dm_alias_holder tunaos_guard_login_banners warn_on_fail zypper_retry
- _tunaos_repo_rewrite tunaos_repo_activate tunaos_repo_filter tunaos_repo_restore tunaos_repo_url'''.split()
+ _tunaos_repo_rewrite tunaos_repo_activate tunaos_repo_filter tunaos_repo_restore tunaos_repo_shim_present
+ tunaos_repo_url'''.split()
 
 
 def bash(script, *, env=None):

@@ -94,7 +94,7 @@ def test_a_file_repo_is_removed_after_the_install_and_an_https_one_is_not(tmp_pa
     harness = tmp_path / "harness.sh"
     harness.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
-        f'source "{ROOT / "build_scripts" / "lib" / "tunaos-repo.sh"}"\n'
+        f'TUNAOS_REPO_SHIM_PRESENT=1\nsource "{ROOT / "build_scripts" / "lib" / "tunaos-repo.sh"}"\n'
         f'YQ="{yq}"\n_TD_OS=el10\n_TD_MANIFEST="{tmp_path / "manifest.yaml"}"\n'
         + body.replace("/etc/yum.repos.d", str(reposd))
     )

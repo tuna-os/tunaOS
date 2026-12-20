@@ -38,7 +38,6 @@ import re
 import sys
 import threading
 import time
-import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -75,6 +74,7 @@ def log(msg: str) -> None:
 def load_routes(path: Path) -> dict[str, str]:
     """Routes from a JSON object, or from GHCR_ROUTES in a wrangler.toml."""
     if path.suffix == ".toml":
+        import tomllib  # Python 3.11+, only for the wrangler.toml form
         routes = json.loads(tomllib.loads(path.read_text())["vars"]["GHCR_ROUTES"])
     else:
         routes = json.loads(path.read_text())
@@ -253,6 +253,10 @@ class Handler(BaseHTTPRequestHandler):
             for h in ("Content-Length", "Content-Range", "Accept-Ranges"):
                 if upstream.headers.get(h):
                     self.send_header(h, upstream.headers[h])
+            if not upstream.headers.get("Content-Length"):
+                # No length to frame the body: end it by closing.
+                self.send_header("Connection", "close")
+                self.close_connection = True
             self.end_headers()
             while chunk := upstream.read(CHUNK):
                 self.wfile.write(chunk)
@@ -276,16 +280,33 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
 
-def _exit_with(pid: int) -> None:
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def _exit_with_users(users: Path) -> None:
+    """Stop once no build that registered in USERS is still running.
+
+    Each build writes an empty file named after its PID before it checks
+    /healthz, so a build that reuses this shim keeps it alive too.
+    """
     while True:
         time.sleep(5)
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            log(f"process {pid} exited; stopping")
+        live = False
+        for entry in users.iterdir():
+            if entry.name.isdigit() and _alive(int(entry.name)):
+                live = True
+            else:
+                entry.unlink(missing_ok=True)
+        if not live:
+            log(f"no build registered in {users} is running; stopping")
             os._exit(0)
-        except PermissionError:
-            pass
 
 
 def main() -> int:
@@ -293,7 +314,8 @@ def main() -> int:
     ap.add_argument("--bind", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8735)
     ap.add_argument("--routes", type=Path, default=ROUTES_FILE)
-    ap.add_argument("--exit-with", type=int, metavar="PID", help="stop when process PID exits")
+    ap.add_argument("--users-dir", type=Path, metavar="DIR",
+                    help="stop when no PID named by a file in DIR is running")
     ap.add_argument("--pin-key", type=Path, help="serve /public.gpg only if it equals this file")
     args = ap.parse_args()
     Handler.routes = load_routes(args.routes)
@@ -301,8 +323,8 @@ def main() -> int:
         Handler.pinned_key = args.pin_key.read_bytes()
     server = ThreadingHTTPServer((args.bind, args.port), Handler)
     server.daemon_threads = True
-    if args.exit_with:
-        threading.Thread(target=_exit_with, args=(args.exit_with,), daemon=True).start()
+    if args.users_dir:
+        threading.Thread(target=_exit_with_users, args=(args.users_dir,), daemon=True).start()
     log(f"serving {len(Handler.routes)} routes on http://{args.bind}:{args.port}/")
     server.serve_forever()
     return 0
