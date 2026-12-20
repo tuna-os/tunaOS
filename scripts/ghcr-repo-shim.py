@@ -219,6 +219,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._status(200, "ok")
         if ".." in path.split("/"):
             return self._status(400, "bad path")
+        # apt asks a flat repository for `<uri>/./InRelease`. A WHATWG URL
+        # parser (the old Worker) drops `.` segments; do the same.
+        path = "/".join(seg for seg in path.split("/") if seg != ".")
         hit = route(self.routes, path)
         if hit is None:
             return self._status(404, "no route")

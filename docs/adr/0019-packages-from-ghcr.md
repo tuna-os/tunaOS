@@ -26,15 +26,15 @@ from GHCR, with no new Cloudflare resources.
 
 ## Options
 
-1. **Pull each repository with `oras` into a local directory, and use `file://`.**
+1. **Local copies.** Pull each repository with `oras`, and use `file://`.
    This is the `gnome50-el10-packages` pattern. It fails on size: the
    hummingbird family is about 32 GB, and a build needs a few hundred MB of
    it.
 2. **Serve package paths from `relay.tunaos.org`.** This changes the Worker
    of another repository. Each build then still needs Cloudflare.
-3. **Run the logic of the old Worker on the build host.** A small shim maps
-   each repository path to a GHCR artifact and a file in it. Then it sends the
-   blob. Package managers get only the files that they need.
+3. **A shim on the build host.** It runs the logic of the old Worker. It maps
+   each repository path to a GHCR artifact and a file in it. Then it sends
+   the blob. Package managers get only the files that they need.
 
 ## Decision
 

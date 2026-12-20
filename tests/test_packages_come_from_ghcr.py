@@ -107,3 +107,12 @@ def test_the_build_starts_the_shim_and_the_final_stage_restores():
 def test_the_pinned_key_is_the_committed_tuna_os_key():
     key = (ROOT / "experiences" / "tuna" / "tideforge-public.gpg").read_bytes()
     assert key.startswith(b"-----BEGIN PGP PUBLIC KEY BLOCK-----")
+
+
+def test_apt_flat_repository_paths_resolve():
+    """apt asks a flat repository for `<uri>/./InRelease` (run 50591241293)."""
+    import inspect
+    src = inspect.getsource(shim.Handler.do_GET)
+    assert 'if seg != "."' in src
+    path = "/".join(seg for seg in "/tideforge/debian-sid/./InRelease".split("/") if seg != ".")
+    assert shim.route(ROUTES, path) == ("tuna-os/tunaos-repo/tideforge-debian-sid:current", "InRelease")
