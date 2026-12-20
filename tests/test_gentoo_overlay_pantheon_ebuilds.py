@@ -1,6 +1,6 @@
 """Pantheon ebuilds in the in-repo gentoo-overlay/ (tunaOS#5436, sub-issue of #4731).
 
-Slices so far: granite 7, pantheon-wayland, then granite 6, gala and wingpanel. Each ebuild compiles the upstream
+Slices so far: granite 7, pantheon-wayland, then granite 6, gala, wingpanel and switchboard. Each ebuild compiles the upstream
 elementary release tarball, and its Manifest pins BLAKE2B, SHA256 and SHA512.
 """
 
@@ -18,6 +18,7 @@ EBUILDS = {
     "pantheon-base/pantheon-wayland": [("pantheon-wayland", "1.1.0")],
     "x11-wm/gala": [("gala", "8.6.2")],
     "x11-misc/wingpanel": [("wingpanel", "8.0.4")],
+    "x11-misc/switchboard": [("switchboard", "8.0.3")],
 }
 CASES = [(d, n, v) for d, vs in sorted(EBUILDS.items()) for n, v in vs]
 
