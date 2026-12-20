@@ -30,7 +30,7 @@ prefixes on 2026-12-11. An admin can delete the four `R2_*` secrets. The
 On 2026-12-19 the owner deleted the R2 bucket, and the `repo.tunaos.org` DNS
 record went with it. Image builds now read the package repositories from GHCR,
 through a shim on the build host
-([ADR 0019](adr/0019-packages-from-ghcr.md)). The URLs in config are unchanged.
+([ADR 0019](adr/0019-packages-from-ghcr.md)). The config keeps the same URLs.
 
 The rest of this page is the plan from 2026-11-14. Its numbers are from
 `main` plus tunaOS#4603.
