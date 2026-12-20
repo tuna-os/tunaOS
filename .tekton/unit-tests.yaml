@@ -155,7 +155,7 @@ spec:
                   dconf-cli dconf-gsettings-backend libglib2.0-bin
                 )
                 flock "$CACHE/apt-ubuntu-26.04/lock" apt-get -qq install -y --no-install-recommends --download-only "${packages[@]}" >/dev/null
-                apt-get -qq install -y --no-install-recommends "${packages[@]}" >/dev/null
+                flock "$CACHE/apt-ubuntu-26.04/lock" apt-get -qq install -y --no-install-recommends "${packages[@]}" >/dev/null
                 git config --global --add safe.directory '*'
 
                 # yq, the pin and checksum of .github/actions/setup-yq.
