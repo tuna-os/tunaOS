@@ -1,5 +1,11 @@
-"""Image installer e2e: PRs run one canary cell, main and nightly run the full matrix (#5893)."""
+"""Image installer e2e: PRs run one canary cell, main and nightly run the full matrix (#5893).
+
+The workflow expressions are evaluated for each event, so the test checks
+what a push, a pull request and a schedule run, not the text of the expression.
+"""
+import re
 from pathlib import Path
+from types import SimpleNamespace as NS
 
 import yaml
 
@@ -12,21 +18,85 @@ def _doc():
     return d
 
 
-def test_push_to_main_runs_the_full_matrix_on_installer_paths():
+def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True):
+    """Evaluate the GitHub expression subset the workflow uses."""
+    expr = expr.strip()
+    m = re.fullmatch(r"\$\{\{(.*)\}\}", expr, re.S)
+    py = (m.group(1) if m else expr).strip()
+    py = re.sub(r"contains\(([\w.*]+),\s*('[^']*')\)", r"(\2 in \1)", py)
+    py = py.replace("||", " or ").replace("&&", " and ").replace("!=", " != ")
+    py = re.sub(r"(?<![=!<>])!(?!=)", " not ", py)
+    py = re.sub(r"format\(.*?\)", "'x'", py)
+    py = py.replace("labels.*.name", "labels")
+    py = re.sub(r"\b(github|inputs)\.", r"\1_", py)
+    py = py.replace("event.", "event_").replace("pull_request.", "pr_")
+    ns = {
+        "github_event_name": event,
+        "github_repository": "o/r",
+        "github_event_pr_head_repo_full_name": "o/r" if same_repo else "x/y",
+        "github_event_pull_request_head_repo_full_name": "o/r" if same_repo else "x/y",
+        "github_event_pull_request_labels": list(labels),
+        "github_event_action": "synchronize",
+        "github_event_label_name": "",
+        "github_run_id": 1,
+        "github_ref": "refs/heads/main",
+        "inputs_cell": cell,
+        "inputs_publish": publish,
+        "inputs_tunaos_ref": "",
+        "inputs_live_kargs": "",
+    }
+    py = py.replace("github_event_pull_request_labels", "labels")
+    ns["labels"] = list(labels)
+    class _NS(dict):
+        def __missing__(self, k):
+            if k.startswith("inputs_"):
+                return ""
+            raise NameError(k)
+
+    return eval(py, {}, _NS(ns))
+
+
+def _filter(event, **kw):
+    env = _doc()["jobs"]["resolve"]["steps"]
+    step = next(s for s in env if s.get("id") == "matrix")
+    return _eval(step["env"]["CELL_FILTER"], event, **kw)
+
+
+def test_push_to_main_triggers_on_installer_paths():
     push = _doc()["on"]["push"]
     assert push["branches"] == ["main"]
     assert "installer-medium/**" in push["paths"]
 
 
-def test_pr_runs_a_single_canary_and_cancels_superseded_runs():
-    d = _doc()
-    assert d["on"]["pull_request"]["paths"]
-    assert "pull_request" in d["concurrency"]["cancel-in-progress"]
-    env = d["jobs"]["resolve"]["steps"][1]["env"]["CELL_FILTER"]
-    assert "pull_request' && 'albacore:gnome'" in env
-    assert "schedule' && 'grid'" in env
+def test_push_resolves_the_full_promoted_matrix():
+    assert _filter("push") == ""  # empty filter: every promoted cell
+
+
+def test_pull_request_resolves_one_canary_cell():
+    cell = _filter("pull_request", labels=["run-installer-e2e"])
+    assert re.fullmatch(r"[\w-]+:[\w-]+", cell)
+
+
+def test_schedule_resolves_the_grid():
+    assert _filter("schedule") == "grid"
+
+
+def test_dispatch_cell_overrides_the_event_default():
+    assert _filter("workflow_dispatch", cell="tromso:kde") == "tromso:kde"
+
+
+def test_resolve_job_runs_on_push():
+    cond = _doc()["jobs"]["resolve"]["if"]
+    assert _eval(cond, "push") is True
+
+
+def test_pull_request_cancels_superseded_runs_but_main_does_not():
+    cip = _doc()["concurrency"]["cancel-in-progress"]
+    assert _eval(cip, "pull_request") is True
+    assert _eval(cip, "push") is False
+    assert _eval(cip, "schedule") is False
 
 
 def test_push_never_publishes():
-    env = _doc()["jobs"]["e2e"]["env"]["PUBLISH"]
-    assert "inputs.publish" in env
+    pub = _doc()["jobs"]["e2e"]["env"]["PUBLISH"]
+    assert not _eval(pub, "push")
