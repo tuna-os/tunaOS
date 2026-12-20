@@ -3,6 +3,9 @@
 cosmic-initial-setup lists `locale -a` minus C/POSIX. A base with only C,
 C.utf8 and POSIX gives an empty page and a disabled Next. The build must fail
 on such a base, for every OS that installs a locale set.
+
+Falsification: remove the tunaos_assert_locales call after the locale-set
+install, or make it accept a C/C.utf8/POSIX-only list, and the tests fail.
 """
 
 from __future__ import annotations
