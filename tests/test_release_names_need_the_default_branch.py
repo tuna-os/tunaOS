@@ -23,6 +23,7 @@ yaml = pytest.importorskip("yaml")
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_VARIANT = ROOT / ".github/workflows/build-variant.yml"
 REUSABLE = ROOT / ".github/workflows/reusable-build-image.yml"
+TEST_WORKFLOW = ROOT / ".github/workflows/test.yml"
 
 # The form the repository already uses for publish jobs
 # (weekly-desktop-screenshots.yml, installer-smoke.yml, scorecard.yml). It
@@ -102,3 +103,10 @@ def test_promote_copies_the_digest_the_gates_tested():
         "Copy <repository>@<the Manifest job's digest>."
     )
     assert "-candidate" not in source.group(1)
+
+
+def test_ci_pytest_step_collects_the_tests_tree_once():
+    steps = _jobs(TEST_WORKFLOW)["unit-tests"]["steps"]
+    step = next(step for step in steps if step.get("name") == "Run pytest tests")
+    assert re.search(r"python3 -m pytest .*?\btests/\s+-n auto", step["run"])
+    assert "tests/pytest/" not in step["run"]
