@@ -73,3 +73,22 @@ def test_fishermand_may_do_what_an_install_does():
     assert {"sys_admin", "ipc_lock", "linux_immutable"} <= capabilities
     assert re.search(r"network alg,", text), "cryptsetup uses AF_ALG for keyslots"
     assert re.search(r"(?m)^\s*dbus,", text), "pkcheck and systemctl use the system bus"
+
+
+FLAKE = (ROOT / "flake.nix").read_text()
+
+
+def test_install_boot_node_gets_the_medium_module_and_payload():
+    # The gate is under optionalString (mediumPayload != null); without this
+    # wiring the node has no icefish.medium.payload and the gate never runs.
+    assert "../modules/medium-live.nix" in INSTALL_BOOT
+    assert re.search(r"icefish\.medium\s*=\s*lib\.mkIf \(payload != null\)", INSTALL_BOOT)
+    assert re.search(r"source = mediumSource;", INSTALL_BOOT)
+    call = FLAKE.split('"${ice}/tests/install-boot.nix"', 1)[1].split("}", 3)[0:4]
+    call = "}".join(call)
+    assert 'payload = self.packages.${system}."medium-payload-${name}"' in call
+    assert "mediumSource = tunaos;" in call
+
+
+def test_gnome_without_a_payload_is_an_evaluation_error():
+    assert re.search(r'flavor == "gnome" && payload == null\s+then\s+throw', INSTALL_BOOT)

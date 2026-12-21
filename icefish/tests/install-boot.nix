@@ -16,12 +16,23 @@
   # Give the machine a 3D GPU (virgl through the host's render node). niri
   # draws nothing without one; run this only on a runner with /dev/dri.
   gl ? false,
+  # The installer medium's payload and tunaOS source, the same values
+  # flake.nix mkSystemWith gives the published image. Null for flavors whose
+  # frontend is not packaged. gnome must have one (checked below).
+  payload ? null,
+  mediumSource ? null,
 }:
 { nodes, lib, ... }:
 let
   inherit (nodes.machine) system;
-  # icefish.medium.* exists only on flavors that import modules/medium-live.nix.
-  mediumPayload = lib.attrByPath [ "icefish" "medium" "payload" ] null nodes.machine;
+  # icefish.medium.* exists only where modules/medium-live.nix is imported,
+  # which the machine node below does when a payload is passed. A gnome run
+  # without one would silently drop the AppArmor gate (tunaOS#5487): fail.
+  mediumPayload =
+    if flavor == "gnome" && payload == null then
+      throw "install-boot: gnome needs the medium payload so the AppArmor gate runs (tunaOS#5487)"
+    else
+      lib.attrByPath [ "icefish" "medium" "payload" ] null nodes.machine;
   greetdSession = {
     niri = "niri-session";
     cosmic = "start-cosmic";
@@ -47,7 +58,13 @@ in
         nixos-bootc.nixosModules.default
         ../modules/icefish-base.nix
       ]
-      ++ flavorModules;
+      ++ flavorModules
+      ++ lib.optionals (payload != null) [ ../modules/medium-live.nix ];
+
+      icefish.medium = lib.mkIf (payload != null) {
+        inherit payload;
+        source = mediumSource;
+      };
 
       icefish.flavor = flavor;
       icefish.brand = brand;
