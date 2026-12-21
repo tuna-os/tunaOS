@@ -5045,7 +5045,7 @@ required = [
   "xdg-user-dirs",
   "pipewire",
   "wireplumber",
-  "polkit-kde",
+  "polkit-gnome",
   "NetworkManager-tui",
   "nautilus",
   "pavucontrol",
