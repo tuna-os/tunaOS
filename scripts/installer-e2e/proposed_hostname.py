@@ -9,6 +9,7 @@ import re
 
 LABEL_RE = re.compile(r"^(?:hostname\b\s*:?\s*)+", re.IGNORECASE)
 VALUE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+IMAGE_RE = re.compile(r"^\s*image\s*:\s*(\S+)", re.IGNORECASE)
 
 
 def _value(text):
@@ -53,6 +54,21 @@ def proposed_hostname(text):
 def variant_of(cell):
     """`marlin:pantheon` -> `marlin`."""
     return (cell or "").split(":")[0]
+
+
+def variant_from_summary(text, variant=None):
+    """Get the image variant from the run environment or the summary's Image row."""
+    if variant:
+        return variant.split(":")[0].lower()
+    for line in (text or "").splitlines():
+        match = IMAGE_RE.match(line)
+        if not match:
+            continue
+        image = match.group(1).split("@", 1)[0].rsplit("/", 1)[-1]
+        candidate = image.split(":", 1)[0].lower()
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]*", candidate):
+            return candidate
+    return ""
 
 
 def classify(hostname, cell):

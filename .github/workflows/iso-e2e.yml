@@ -291,7 +291,7 @@ jobs:
           KVM_FLAG=""
           [[ -r /dev/kvm && -w /dev/kvm ]] || KVM_FLAG="--no-kvm"
           set +e
-          sudo --preserve-env=KVM_FLAG,VARIANT,FLAVOR \
+          sudo --preserve-env=KVM_FLAG,VARIANT,FLAVOR,GITHUB_STEP_SUMMARY \
             ./scripts/iso-e2e.sh "${ISO_PATH}" \
               --output iso-e2e-out \
               --timeout 600 \
