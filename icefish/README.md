@@ -27,8 +27,8 @@ root of this repository, and the workflow is
 | `ghcr.io/tuna-os/icefish:pantheon` | Pantheon, Wayland session (LightDM + io.elementary.greeter) | none |
 | `ghcr.io/tuna-os/icefish:tuna` | Tuna Desktop (GDM) | none |
 
-The gnome install-boot job is the first build and measurement of its enforcing
-profiles; this status is unproven until that CI check passes.
+The gnome install-boot job will build and measure these profiles for the first
+time. The status remains unproven until that CI check passes.
 
 Images are x86_64 only. Before CI pushes and signs a tag, it installs that
 exact image on a blank disk in a VM and boots it. Then it gets to the desktop
