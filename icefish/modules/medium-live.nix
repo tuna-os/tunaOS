@@ -60,21 +60,37 @@ in
       fishermand = {
         state = "enforce";
         profile = ''
-          ${root}/usr/libexec/fishermand {
-            # First pass from what the installer daemon does: partition, format,
-            # mount and copy to the target, and serve varlink sockets. Widened
-            # only by events the install-boot gate lists.
+          # Named: without `profile <name>` the kernel names a profile by its
+          # attachment path, and `aa-exec -p fishermand` finds nothing.
+          profile fishermand ${root}/usr/libexec/fishermand {
+            # What the installer daemon does: partition, format, mount and copy
+            # to the target, and serve varlink sockets. Checked against its
+            # source at tunaos.toml's fisherman_ref: it opens unix sockets only
+            # (no inet) and mounts the target below /run/fishermand.
             capability sys_admin, capability mknod, capability dac_override,
             capability dac_read_search, capability chown, capability fowner,
             capability fsetid, capability sys_rawio, capability setuid,
             capability setgid, capability sys_chroot, capability net_admin,
             capability sys_ptrace, capability kill, capability sys_resource,
-            network unix, network netlink,
+            # cryptsetup locks its keys in memory, raises its priority and
+            # opens keyslots through AF_ALG.
+            capability ipc_lock, capability sys_nice,
+            network unix, network netlink, network alg,
+            # pkcheck asks polkit, systemctl asks logind.
+            dbus,
             /nix/store/** mrix,
+            # medium-fishermand mounts the medium's pinned systemd-repart and
+            # systemd-cryptenroll here and puts them on PATH.
+            /run/medium-sysinstall-ext/** mrix,
+            /usr/** r,
             /proc/** r,
             /sys/** r,
-            /dev/** rw,
-            /run/** rwk,
+            # efibootmgr writes the boot entry; efivarfs files are immutable.
+            /sys/firmware/efi/efivars/** rw,
+            capability linux_immutable,
+            # k: systemd-repart locks the target disk.
+            /dev/** rwk,
+            /run/** rwkl,
             /etc/** r,
             /tmp/** rwk,
             /var/** rwk,

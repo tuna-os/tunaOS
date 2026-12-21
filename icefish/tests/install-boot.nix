@@ -286,14 +286,19 @@ in
         evidence("start fishermand", "systemctl start fishermand.service; systemctl status fishermand.service --no-pager")
         evidence("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
         # Exercise the disk path with the same enforce profile as fishermand:
-        # partition a disposable loop disk, format and mount it, then copy a
-        # system file. This is not a full install, but catches rules needed
-        # beyond daemon startup and read-only Varlink.
+        # partition and lock a disposable loop disk, format it, mount it below
+        # the daemon's work directory, copy a system file, and run a program
+        # from the mount point of the medium's pinned systemd tools. This is
+        # not a full install, but catches rules needed beyond daemon startup
+        # and read-only Varlink. PATH leaves out /run/wrappers: the setuid
+        # mount there is not a program that the daemon's PATH reaches.
         disk_rc, disk_out = evidence(
           "fishermand disk operations under enforcement",
           """aa-exec -p fishermand -- /bin/sh -eu -c '
+          PATH=/run/current-system/sw/bin
           image=/tmp/tunaos-apparmor-install.img
-          target=/mnt/tunaos-apparmor-install
+          target=/run/fishermand/apparmor-check
+          tools=/run/medium-sysinstall-ext/apparmor-check
           loop=
           mounted=0
           cleanup() {
@@ -301,13 +306,19 @@ in
             if [ -n "$loop" ]; then losetup -d "$loop" || true; fi
             rm -f "$image"
             rmdir "$target" 2>/dev/null || true
+            rm -f "$tools/true"
+            rmdir "$tools" 2>/dev/null || true
           }
           trap cleanup EXIT
           label=$(cat /proc/self/attr/apparmor/current 2>/dev/null || cat /proc/self/attr/current)
           test "$label" = "fishermand (enforce)"
+          mkdir -p "$tools"
+          cp "$PATH/true" "$tools/true"
+          "$tools/true"
           truncate -s 128M "$image"
           loop=$(losetup --find --show --partscan "$image")
           printf "label: gpt\n,64M,L\n" | sfdisk "$loop"
+          flock "$loop" true
           udevadm settle
           part="$loop"p1
           for i in $(seq 1 50); do
@@ -320,14 +331,11 @@ in
           mount "$part" "$target"
           mounted=1
           cp /etc/os-release "$target/os-release"
-          grep -q "^ID=nixos$" "$target/os-release"
+          cmp /etc/os-release "$target/os-release"
           umount "$target"
           mounted=0
           losetup -d "$loop"
           loop=
-          rm -f "$image"
-          rmdir "$target"
-          trap - EXIT
           '"""
         )
         # Attachment, read from the running process (not inferred from events).
