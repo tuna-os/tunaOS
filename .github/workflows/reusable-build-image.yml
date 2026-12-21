@@ -1553,7 +1553,7 @@ jobs:
   # taken one step further than #1560 took it.
 
   # ── Boot gate ───────────────────────────────────────────────────────────────
-  # Pull the just-pushed :<tag>-candidate manifest, install it to a disk with
+  # Pull the index this run pushed, by digest, install it to a disk with
   # bootc, boot it in QEMU, and require the desktop contract marker on the
   # serial console (scripts/corral-boot-gate.sh, run by Corral). Promotion of the bare
   # tags is blocked while this fails. Skipped for base* flavors (no desktop
@@ -1638,6 +1638,13 @@ jobs:
       IMAGE_NAME: ${{ inputs.image-name }}
       IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || inputs.image-registry || format('ghcr.io/{0}', github.repository_owner) }}
       DEFAULT_TAG: ${{ inputs.default-tag }}
+      # The index the Manifest job pushed and Promote copies. Another run of
+      # this flavor can move the candidate tag before this job pulls it.
+      IMAGE_REF: >-
+        ${{ format('{0}/{1}@{2}',
+        vars.IMAGE_REGISTRY || inputs.image-registry ||
+        format('ghcr.io/{0}', github.repository_owner),
+        inputs.image-name, needs.manifest.outputs.digest) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -1727,7 +1734,6 @@ jobs:
         id: boot
         if: ${{ !(startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4')) }}
         env:
-          TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           # hummingbird probes BACKEND=ostree SEALED=0, so it takes the xfs
           # default and `bootc install to-disk` ABORTS installing the
           # bootloader: BIOS grub2-install cannot read the xfs this base's
@@ -1751,14 +1757,12 @@ jobs:
         run: |
           mkdir -p verify-out
           sudo --preserve-env=TUNAOS_QCOW2_FILESYSTEM,TUNAOS_GDM_LOGIN_CHECK \
-            ./scripts/corral-boot-gate.sh "$TEST_IMAGE" verify-out 900
+            ./scripts/corral-boot-gate.sh "${IMAGE_REF}" verify-out 900
 
       - name: Build qcow2 from testing image (virgl)
         if: ${{ startsWith(inputs.flavor, 'cosmic') || startsWith(inputs.flavor, 'niri') || startsWith(inputs.flavor, 'xfwl4') }}
-        env:
-          TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
         run: |
-          just qcow2 "${TEST_IMAGE}"
+          just qcow2 "${IMAGE_REF}"
 
       - name: Boot and verify (virgl)
         id: boot_virgl
@@ -1775,17 +1779,14 @@ jobs:
             --timeout 900
 
       # The digest this Gate tested, for docs/MATRIX-STATUS.md (tunaOS#3381).
-      # Corral and `just qcow2` pull the -candidate tag themselves and leave no
-      # store to read back, so the record is this run's index (Manifest job)
-      # resolved to amd64, the platform the gate boots -- and only if
-      # -candidate still names that index once the boot is over. A tag another
-      # run moved records nothing, and the result reads digest-unknown.
+      # Corral and `just qcow2` pull IMAGE_REF, this run's index (Manifest
+      # job), so the record is that index resolved to amd64, the platform the
+      # gate boots.
       - name: Resolve tested platform digest
         id: tested
         if: ${{ !cancelled() && (steps.boot.outcome == 'success' || steps.boot.outcome == 'failure' || steps.boot_virgl.outcome == 'success' || steps.boot_virgl.outcome == 'failure') }}
         continue-on-error: true
         env:
-          TEST_IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-candidate
           INDEX_DIGEST: ${{ needs.manifest.outputs.digest }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -1793,7 +1794,7 @@ jobs:
           if [[ "${IMAGE_REGISTRY}" == ghcr.io/* ]]; then
             echo "${GITHUB_TOKEN}" | skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           fi
-          spec="$(scripts/registry-platform-digests.sh "${TEST_IMAGE}" "${INDEX_DIGEST}" amd64)"
+          spec="$(scripts/registry-platform-digests.sh "${IMAGE_REF}" "${INDEX_DIGEST}" amd64)"
           echo "spec=${spec}" >> "$GITHUB_OUTPUT"
 
       # The step NAME is the record gen-matrix-status.py reads from the jobs

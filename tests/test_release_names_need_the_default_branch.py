@@ -129,6 +129,29 @@ def test_hardware_gate_uses_the_manifest_digest():
     assert all("-candidate" not in step["run"] for step in checks)
 
 
+def test_boot_gate_uses_the_manifest_digest():
+    job = _jobs(REUSABLE)["verify_boot"]
+    assert "manifest" in job["needs"]
+    image_ref = (job.get("env") or {}).get("IMAGE_REF", "")
+    assert "format('{0}/{1}@{2}'" in image_ref
+    assert "needs.manifest.outputs.digest" in image_ref
+
+    # Corral, and the qcow2 build of the virgl path.
+    runs = [
+        step["run"]
+        for step in job["steps"]
+        if "corral-boot-gate.sh" in step.get("run", "") or "just qcow2" in step.get("run", "")
+    ]
+    assert len(runs) == 2
+    assert all('"${IMAGE_REF}"' in run for run in runs), runs
+
+    # No step may read the tag another run can move, or shadow IMAGE_REF.
+    for step in job["steps"]:
+        env = step.get("env") or {}
+        assert "IMAGE_REF" not in env, step["name"]
+        assert "-candidate" not in f"{env} {step.get('run', '')}", step["name"]
+
+
 def test_ci_pytest_step_collects_the_tests_tree_once():
     steps = _jobs(TEST_WORKFLOW)["unit-tests"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run pytest tests")

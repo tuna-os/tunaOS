@@ -94,7 +94,7 @@ flowchart LR
     M --> S["Sign<br/>cosign"]
     M --> SB["Generate SBOM<br/>syft, memory-bounded<br/>(manifest fallback)"]
     M --> GT["Gate<br/>qcow2 via bootc install<br/>boot + verify in QEMU"]
-    S --> PR["Promote<br/>:tag-candidate → :tag-testing, :tag"]
+    S --> PR["Promote<br/>tested digest → :tag-testing, :tag"]
     GT -.->|"advisory today"| PR
     PR -.->|"run completes"| AT["attest-sbom.yml<br/>separate workflow_run<br/>in-toto attestation"]
 ```
@@ -103,7 +103,8 @@ The important details, each one paid for with a real incident:
 
 - **Two tags per cell.** Builds land on `:<tag>-candidate`; **Promote** copies
   to the published `:<tag>` only after the pipeline passes. Users pull only
-  the promoted tags.
+  the promoted tags. The gates and Promote use the digest that the Manifest
+  job pushed, not the tag. Only a run on the default branch promotes.
 - **Rechunk**: `chunkah` re-layers the image into ostree-friendly chunks so
   `bootc upgrade` downloads deltas, not the world — same technique as
   Bluefin.
