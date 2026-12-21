@@ -108,6 +108,10 @@ sign-off or migration to Tideforge before it is treated as approved.
 ## R2 build dependency inventory (`repo.tunaos.org`)
 
 This section lists each `https://repo.tunaos.org/` URL that an image build reads.
+The host no longer resolves. Since 2026-12-20 builds read each prefix from its
+GHCR artifact through `scripts/ghcr-repo-shim.py`
+([ADR 0019](docs/adr/0019-packages-from-ghcr.md)). The URL stays the
+repository's name.
 It supports epic [#3470](https://github.com/tuna-os/tunaOS/issues/3470): ISO delivery without Cloudflare R2.
 A build that reads no row below has no R2 package dependency.
 

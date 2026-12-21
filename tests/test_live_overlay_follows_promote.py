@@ -266,7 +266,7 @@ def test_an_unusable_question_is_an_error_not_a_refusal(raw, platform, digest):
 
 # ── Promote reports the index it wrote ───────────────────────────────────────
 
-def run_promote(tmp_path: Path, all_built: str) -> tuple[subprocess.CompletedProcess, dict]:
+def run_promote(tmp_path: Path, all_built: str, bare_exists: bool = False) -> tuple[subprocess.CompletedProcess, dict]:
     """Run the real Promote tag step with root's view of /tmp modelled.
 
     The runner's `sudo` stub runs skopeo as the same user, which would hide
@@ -280,7 +280,11 @@ def run_promote(tmp_path: Path, all_built: str) -> tuple[subprocess.CompletedPro
                 if s.get("name") == "Pull Image and Apply Tags")
     bin_dir = tmp_path / "bin"
     stub(bin_dir, "sudo", 'exec "$@"\n')
+    inspect_cmd = "echo '{}'; exit 0" if bare_exists else "echo 'manifest unknown' >&2; exit 1"
     stub(bin_dir, "skopeo", f"""\
+        if [[ "$1" == inspect ]]; then
+          {inspect_cmd}
+        fi
         while (($#)); do
           if [[ "$1" == --digestfile ]]; then
             dir="$(dirname "$2")"
@@ -325,6 +329,25 @@ def test_promote_reports_the_index_it_wrote_to_the_bare_tag(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert outputs["promoted"] == "true"
     assert outputs["index_digest"] == PROMOTED_INDEX
+
+
+def test_an_existing_cell_does_not_rebind_the_live_overlay_from_testing(tmp_path):
+    proc, outputs = run_promote(tmp_path, "true", bare_exists=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "promoted" not in outputs
+    assert "index_digest" not in outputs
+    assert outputs["testing_promoted"] == "true"
+    assert outputs["testing_index_digest"] == PROMOTED_INDEX
+
+
+def test_promoted_digest_step_reads_the_testing_tag_promote_wrote():
+    steps = yaml.safe_load(REUSABLE.read_text())["jobs"]["tag-image"]["steps"]
+    promoted = next(s for s in steps if s.get("id") == "promoted")
+    assert promoted["env"]["PROMOTED_REF"] == "${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}-testing"
+    assert promoted["env"]["INDEX_DIGEST"] == "${{ steps.tag.outputs.testing_index_digest }}"
+    for name in ("Install cosign for the promoted index", "Sign the promoted index"):
+        step = next(s for s in steps if s.get("name") == name)
+        assert step["if"] == "steps.tag.outputs.testing_promoted == 'true'"
 
 
 def test_a_withheld_promotion_reports_nothing_to_rebind(tmp_path):

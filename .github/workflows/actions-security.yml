@@ -1,14 +1,11 @@
 name: actions-security
 
-# Both jobs read only .github/ (workflows, local composite actions, the lock
-# file, dependabot/zizmor config), so a pull request that changes nothing there
-# cannot change either result and the run is not started. Pushes to main and
-# manual runs are unfiltered. Not a required check (the `main` ruleset requires
-# only `Lint` and `Unit Tests`), so a skipped run blocks nothing.
+# Runs on every pull request and in the merge queue, with no path filter, so
+# `lockfile` and `zizmor` always report and can be required org-wide (a check
+# skipped by path would wait forever). Pushes to main and manual runs too.
 on:
   pull_request:
-    paths:
-      - '.github/**'
+  merge_group:
   push:
     branches:
       - main
@@ -17,7 +14,7 @@ on:
 permissions: {}
 
 # A newer push to a pull request supersedes the run for the older head. Pushes
-# to main and manual runs are never cancelled.
+# to main, merge-queue runs and manual runs are never cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

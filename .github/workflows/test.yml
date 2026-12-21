@@ -4,13 +4,10 @@ name: Test
 # `paths` filter would leave a PR outside it with a required check that never
 # reports, which blocks the PR forever.
 #
-# Pull requests no longer run this workflow: GitHub-hosted runners for the
-# org queued PR checks for 48-76 minutes, so `Unit Tests` and `Primary config`
-# moved to Pipelines-as-Code on the tuna-os k3s cluster
-# (.tekton/unit-tests.yaml and .tekton/primary-config.yaml, checks
-# `tunaos-unit-tests` and `tunaos-primary-config`), gated by the test-input
-# filter in .github/pr-filters.yml (`test`). Merge-queue entries always run in
-# full here.
+# On pull requests this workflow is called by pr.yml. pr.yml's `changes` job
+# evaluates the test-input filter (.github/pr-filters.yml `test`) and skips
+# drafts; pr.yml reports the `Unit Tests` context itself, because a called job
+# reports as `test / Unit Tests`. Merge-queue entries always run in full here.
 #
 # The `push` to main made by the merge queue (github-merge-queue[bot]) lands
 # the exact commit the `merge_group` run just tested: in the week of
@@ -18,6 +15,7 @@ name: Test
 # already green in a merge_group run. Only pushes by a human (bypass merges,
 # which no queue run covers) still run.
 on:
+  workflow_call:
   merge_group:
     types: [checks_requested]
   push:
@@ -42,9 +40,8 @@ concurrency:
 jobs:
   bootc-candidate-compile:
     name: bootc candidate compile (${{ matrix.family }})
-    # Fixed branch scope opts into this manual job. Pull requests no longer
-    # run test.yml (the PR checks run on the tuna-os cluster, .tekton/);
-    # dispatch it on the candidate branch.
+    # Fixed branch scope opts into this manual job: dispatch it on the
+    # candidate branch.
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/candidate/composefs-bootstrap'
     runs-on: ubuntu-24.04
@@ -364,10 +361,22 @@ jobs:
         uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
-          # Cache npm's download cache, keyed on the lockfile; `npm ci` below
-          # is unchanged and still installs exactly what the lockfile pins.
-          cache: npm
-          cache-dependency-path: services/countme/package-lock.json
+
+      # Cache npm's download cache, keyed on the lockfile; `npm ci` below
+      # is unchanged and still installs exactly what the lockfile pins.
+      # Not setup-node's `cache: npm`: that saves under every ref that runs
+      # this workflow, so each PR/merge-queue ref stored its own copy of
+      # the same lockfile hash (76 copies, ~10 GB, tuna-os/ci#24). Restore
+      # everywhere; save only on main, which every other ref can restore
+      # from.
+      - name: Restore countme npm cache
+        id: countme_npm_cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.npm
+          key: node-cache-npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('services/countme/package-lock.json') }}
+          restore-keys: |
+            node-cache-npm-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Test countme collector with D1
         run: |
@@ -375,6 +384,15 @@ jobs:
           npm ci --ignore-scripts --prefix services/countme
           npm test --prefix services/countme
           npm run build --prefix services/countme
+
+      - name: Save countme npm cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.countme_npm_cache.outputs.cache-hit != 'true'
+        # Parallel main runs can race for the same key; one save wins (a lost
+        # race only warns, so the step needs no continue-on-error).
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ steps.countme_npm_cache.outputs.cache-primary-key }}
 
       - name: Test summary
         if: always()

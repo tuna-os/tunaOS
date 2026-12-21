@@ -243,3 +243,23 @@ initrd to append to, and its CD boot has no fix yet.
 - `.github/workflows/` belongs to the CI session.
 - `installer-medium/frontends/{kde,cosmic,niri,xfce}/` belong to the native-frontend session. See `frontends/README.md` for the contract.
 - Never post the vendored patch upstream; systemd#44968 carries it.
+
+## Live-media preflight (tunaOS#4904)
+
+`scripts/live-media-preflight.sh --image IMAGE` (or `--root DIR`) runs the
+fisherman shipped in a live medium against a recipe whose disk is
+`/never-a-device`. fisherman hashes every embedded blob before it validates the
+disk, so the check passes only on that exact disk error and writes nothing. The
+expected line sits in `scripts/live-media-preflight.pin` beside the fisherman
+commit it was read from. `tests/test_live_media_preflight_pin.py` fails when that
+commit differs from `fisherman` in `image-versions.yaml`. When a new fisherman
+changes the order of validation, update both lines of the pin file.
+A medium without a `media-input.json` receipt embeds no blobs, so the script
+reports "not run" and exits 0. That is not a pass. `--iso FILE` finds every
+rootfs image under `/LiveOS` with `xorriso`, unpacks each with `unsquashfs` and
+runs the `--root` check on it; it fails when the ISO has no rootfs image. It runs
+in `iso-e2e.yml` (before the VM lane), in `publish-iso-groups.yml` (before the
+boot gate) and in `live-iso-bootc.yml` (before the artifact upload). Tests:
+`tests/bats/test-installer-medium.bats` (truncated-blob fixture, no-receipt and
+`--iso` cases) and `tests/test_live_media_preflight_order.py` (step order), plus the pin test
+`tests/test_live_media_preflight_pin.py`.
