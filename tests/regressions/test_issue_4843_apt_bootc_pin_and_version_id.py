@@ -7,7 +7,7 @@ reported a queued rollback that was not queued; 1.16.11 fixes it but is held
 for Arch only.
 
 Falsification: source-pattern -- reverting any edit turns it red: dropping
-`bootc_apt` (or setting it below v1.16.10), removing `matchCurrentVersion` from
+`bootc_apt` (or setting it below v1.16.11), removing `matchCurrentVersion` from
 the renovate ceiling, pointing build-image-inner.sh or build-toolchain.yml back
 at `bootc`, or deleting the VERSION_ID stamp from 90-image-info.sh.
 """
@@ -32,9 +32,7 @@ def _ver(v: str) -> tuple[int, ...]:
 
 def test_apt_pin_is_separate_and_arch_ceiling_stays() -> None:
     d = yaml.safe_load((ROOT / "image-versions.yaml").read_text())["downloads"]
-    # Held at 1.16.10 until bootc-toolchain-{trixie,sid}:v1.16.11-<arch> are
-    # published (sid returned 404); raise it only after those tags return 200.
-    assert _ver(d["bootc_apt"]) >= (1, 16, 10)
+    assert _ver(d["bootc_apt"]) >= (1, 16, 11)
     assert d["bootc"] == "v1.16.10"  # Arch has no libselinux
 
 
