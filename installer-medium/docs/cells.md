@@ -17,8 +17,8 @@ each row. The digest is the image the probe inputs came from
 | `yellowfin:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `3af7ca3bc608` read 2026-11-25 |
 | `yellowfin:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `61e05ba9edb8` read 2026-11-25 |
 | `yellowfin:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `6f2993658872` read 2026-11-25 |
-| `yellowfin:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `79a32389e140` read 2026-11-25 |
-| `yellowfin:niri` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `d4269f51c6fa` read 2026-11-25 |
+| `yellowfin:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `79a32389e140` read 2026-11-25 |
+| `yellowfin:niri` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `d4269f51c6fa` read 2026-11-25 |
 | `yellowfin:xfce` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `717b6e1f408c` read 2026-11-25 |
 | `yellowfin:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `94694857102a` read 2026-11-25 |
 | `yellowfin:gnome-asahi` | gnome | gnome-setup | xfs | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
@@ -26,17 +26,17 @@ each row. The digest is the image the probe inputs came from
 | `yellowfin:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
 | `yellowfin:cosmic-hwe` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `7d94d9b97bdf` read 2026-11-25 |
 | `yellowfin:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `4928b37e51ae` read 2026-11-25 |
-| `yellowfin:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `f8a43b2750d0` read 2026-11-25 |
+| `yellowfin:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `f8a43b2750d0` read 2026-11-25 |
 | `yellowfin:kde-nvidia` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `92f8e1755e99` read 2026-11-25 |
-| `yellowfin:niri-hwe` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `932baf866855` read 2026-11-25 |
+| `yellowfin:niri-hwe` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `932baf866855` read 2026-11-25 |
 | `yellowfin:niri-nvidia` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `89f143270298` read 2026-11-25 |
 | `yellowfin:xfce-hwe` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `b7198c98c939` read 2026-11-25 |
 | `yellowfin:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `ce488c9a8a59` read 2026-11-25 |
 | `albacore:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `2f0c20073b61` read 2026-11-25 |
 | `albacore:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | promoted | `8b3ea260fdd2` read 2026-11-25 |
 | `albacore:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `eaa7ff4876e1` read 2026-11-25 |
-| `albacore:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `631b4207cefb` read 2026-11-25 |
-| `albacore:niri` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `c2f5b393aeec` read 2026-11-25 |
+| `albacore:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | promoted | `631b4207cefb` read 2026-11-25 |
+| `albacore:niri` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `c2f5b393aeec` read 2026-11-25 |
 | `albacore:xfce` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `ce167d37455f` read 2026-11-25 |
 | `albacore:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `e1cd1b73ce07` read 2026-11-25 |
 | `albacore:gnome-asahi` | gnome | gnome-setup | xfs | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
@@ -44,17 +44,17 @@ each row. The digest is the image the probe inputs came from
 | `albacore:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
 | `albacore:cosmic-hwe` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `531d6ca1f0e5` read 2026-11-25 |
 | `albacore:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `5595d170c46f` read 2026-11-25 |
-| `albacore:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `dc0038c52fe0` read 2026-11-25 |
+| `albacore:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `dc0038c52fe0` read 2026-11-25 |
 | `albacore:kde-nvidia` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `69b7141c91fb` read 2026-11-25 |
-| `albacore:niri-hwe` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `6e3f49078189` read 2026-11-25 |
+| `albacore:niri-hwe` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `6e3f49078189` read 2026-11-25 |
 | `albacore:niri-nvidia` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `5a00594e4364` read 2026-11-25 |
 | `albacore:xfce-hwe` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `892739d5ace4` read 2026-11-25 |
 | `albacore:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `f8ad9dfa93e9` read 2026-11-25 |
 | `skipjack:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `45d0311a8142` read 2026-11-25 |
 | `skipjack:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `a5a5af2c5fa0` read 2026-11-25 |
 | `skipjack:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `d137ba59666d` read 2026-11-25 |
-| `skipjack:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `e334c0f6b68e` read 2026-11-25 |
-| `skipjack:niri` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `3845d5548448` read 2026-11-25 |
+| `skipjack:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `e334c0f6b68e` read 2026-11-25 |
+| `skipjack:niri` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `3845d5548448` read 2026-11-25 |
 | `skipjack:xfce` | xfce | org.tunaos.InstallerXfce | xfs | grub | ostree | distro-chain | amd64 | supported | `c1a8b25f45de` read 2026-11-25 |
 | `skipjack:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `2fa8fd3ec1f0` read 2026-11-25 |
 | `skipjack:gnome-asahi` | gnome | gnome-setup | xfs | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
@@ -62,21 +62,21 @@ each row. The digest is the image the probe inputs came from
 | `skipjack:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
 | `skipjack:cosmic-hwe` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `e79c4c0e45be` read 2026-11-25 |
 | `skipjack:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `563b9aee3412` read 2026-11-25 |
-| `skipjack:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `ec6fc0b92c9b` read 2026-11-25 |
+| `skipjack:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `ec6fc0b92c9b` read 2026-11-25 |
 | `skipjack:kde-nvidia` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `b4bd6bb4b6be` read 2026-11-25 |
-| `skipjack:niri-hwe` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `33deff82105d` read 2026-11-25 |
+| `skipjack:niri-hwe` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `33deff82105d` read 2026-11-25 |
 | `skipjack:niri-nvidia` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `2a82404f76d2` read 2026-11-25 |
-| `wahoo:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `e4d20fcba364` read 2026-11-25 |
-| `wahoo:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `cc20ba1d9f00` read 2026-11-25 |
-| `wahoo:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64, arm64 | supported | `565a6efef2b3` read 2026-11-25 |
+| `wahoo:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `e4d20fcba364` read 2026-11-25 |
+| `wahoo:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `cc20ba1d9f00` read 2026-11-25 |
+| `wahoo:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `565a6efef2b3` read 2026-11-25 |
 | `wahoo:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `c4957539ef95` read 2026-11-25 |
 | `bonito:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | promoted | `eda20f8f62f4` read 2026-11-25 |
-| `bonito:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `ecdd48c8062e` read 2026-11-25 |
-| `bonito:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `6793503c795a` read 2026-11-25 |
-| `bonito:kde` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `008ce0f0f168` read 2026-11-25 |
-| `bonito:niri` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `a2dcc3b1d7e3` read 2026-11-25 |
-| `bonito:xfce` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64, arm64 | promoted | `c94c945d8b4c` read 2026-11-25 |
-| `bonito:gnome-hwe` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64, arm64 | supported | `7ad9e361a998` read 2026-11-25 |
+| `bonito:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | promoted | `ecdd48c8062e` read 2026-11-25 |
+| `bonito:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64 | promoted | `6793503c795a` read 2026-11-25 |
+| `bonito:kde` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64 | promoted | `008ce0f0f168` read 2026-11-25 |
+| `bonito:niri` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64 | promoted | `a2dcc3b1d7e3` read 2026-11-25 |
+| `bonito:xfce` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64 | promoted | `c94c945d8b4c` read 2026-11-25 |
+| `bonito:gnome-hwe` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `7ad9e361a998` read 2026-11-25 |
 | `bonito:gnome-x13s` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | arm64 | supported | `351c1c55532a` read 2026-11-25 |
 | `bonito:gnome-asahi` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | arm64 | supported | `5d921e0eb8fe` read 2026-11-25 |
 | `bonito:gnome-t2` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `fce35b8ac1a0` read 2026-11-25 |
@@ -88,35 +88,35 @@ each row. The digest is the image the probe inputs came from
 | `hummingbird:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `39140db0d625` read 2026-11-25 |
 | `hummingbird:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `ede5242ee8e2` read 2026-11-25 |
 | `hummingbird:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `325993eb7ffd` read 2026-11-25 |
-| `sailfin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `98c017794d64` read 2026-11-25 |
-| `sailfin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `b21a90192237` read 2026-11-25 |
-| `sailfin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `c83181f01f0d` read 2026-11-25 |
-| `sailfin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `98c437dcb43c` read 2026-11-25 |
-| `sailfin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | distro-chain | amd64, arm64 | supported | `d3ee0e94a622` read 2026-11-25 |
+| `sailfin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `98c017794d64` read 2026-11-25 |
+| `sailfin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `b21a90192237` read 2026-11-25 |
+| `sailfin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `c83181f01f0d` read 2026-11-25 |
+| `sailfin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `98c437dcb43c` read 2026-11-25 |
+| `sailfin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `d3ee0e94a622` read 2026-11-25 |
 | `sailfin:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | distro-chain | amd64 | supported | `6594a962e182` read 2026-11-25 |
 | `guppy:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `2bae4aae730c` read 2026-11-25 |
 | `guppy:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `0a4fa9b68ee5` read 2026-11-25 |
 | `guppy:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `54c8e0bad5b5` read 2026-11-25 |
 | `guppy:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/guppy:tuna answered HTTP 404 |
 | `bonito-rawhide:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `428bcc83e285` read 2026-11-25 |
-| `bonito-rawhide:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64, arm64 | supported | `da8b6511ecd5` read 2026-11-25 |
-| `bonito-rawhide:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64, arm64 | supported | `51ae8912fdbe` read 2026-11-25 |
-| `bonito-rawhide:kde` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64, arm64 | supported | `778a4fb17f7e` read 2026-11-25 |
-| `bonito-rawhide:niri` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64, arm64 | supported | `0beebe86fb55` read 2026-11-25 |
-| `bonito-rawhide:xfce` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64, arm64 | supported | `52ca8e858140` read 2026-11-25 |
-| `bonito-rawhide:gnome-hwe` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64, arm64 | supported | `ebc17d75567e` read 2026-11-25 |
+| `bonito-rawhide:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `da8b6511ecd5` read 2026-11-25 |
+| `bonito-rawhide:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64 | supported | `51ae8912fdbe` read 2026-11-25 |
+| `bonito-rawhide:kde` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64 | supported | `778a4fb17f7e` read 2026-11-25 |
+| `bonito-rawhide:niri` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64 | supported | `0beebe86fb55` read 2026-11-25 |
+| `bonito-rawhide:xfce` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64 | supported | `52ca8e858140` read 2026-11-25 |
+| `bonito-rawhide:gnome-hwe` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `ebc17d75567e` read 2026-11-25 |
 | `bonito-rawhide:gnome-nvidia` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `ec9f27968fdf` read 2026-11-25 |
 | `bonito-rawhide:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64 | supported | `29473ae31eb3` read 2026-11-25 |
 | `bonito-rawhide:kde-nvidia` | kde | org.tunaos.InstallerKde | btrfs | grub | ostree | distro-chain | amd64 | supported | `300cd06ef215` read 2026-11-25 |
 | `bonito-rawhide:niri-nvidia` | niri | org.tunaos.InstallerNiri | btrfs | grub | ostree | distro-chain | amd64 | supported | `91b710995d09` read 2026-11-25 |
 | `bonito-rawhide:xfce-nvidia` | xfce | org.tunaos.InstallerXfce | btrfs | grub | ostree | distro-chain | amd64 | supported | `dbff50b9e52a` read 2026-11-25 |
 | `grouper:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `b07a3ee7fbbc` read 2026-11-25 |
-| `grouper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `eb3bb79102e2` read 2026-11-25 |
+| `grouper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `eb3bb79102e2` read 2026-11-25 |
 | `grouper:gnome-asahi` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | arm64 | supported | `63946bbdbcac` read 2026-11-25 |
-| `grouper:gnome-zfs` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `453683f6cfc5` read 2026-11-25 |
-| `grouper:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `adde887525d4` read 2026-11-25 |
+| `grouper:gnome-zfs` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `453683f6cfc5` read 2026-11-25 |
+| `grouper:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `adde887525d4` read 2026-11-25 |
 | `grouper:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `75db8630bbe1` read 2026-11-25 |
-| `grouper:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `52ec973dc0e4` read 2026-11-25 |
+| `grouper:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `52ec973dc0e4` read 2026-11-25 |
 | `stingray:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `7376e00da965` read 2026-11-25 |
 | `stingray:cosmic` | cosmic | org.tunaos.InstallerCosmic | - | - | - | - | amd64 | unverified | image not published: ghcr.io/tuna-os/stingray:cosmic answered HTTP 404 |
 | `stingray:gnome` | gnome | gnome-setup | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:gnome answered HTTP 404 |
@@ -128,13 +128,13 @@ each row. The digest is the image the probe inputs came from
 | `wolffish:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `04b7cc81ab78` read 2026-12-16 |
 | `wolffish:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `37c42e79e38c` read 2026-12-16 |
 | `wolffish:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `6d1646b2ffd3` read 2026-12-14 |
-| `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `abd4450af137` read 2026-11-25 |
+| `marlin:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `abd4450af137` read 2026-11-25 |
 | `marlin:gnome-x13s` | gnome | gnome-setup | - | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
-| `marlin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `92158c46358b` read 2026-11-25 |
-| `marlin:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `9ca94defa788` read 2026-11-25 |
-| `marlin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `e943b362d853` read 2026-11-25 |
-| `marlin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `a475074d22b8` read 2026-11-25 |
-| `marlin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64, arm64 | supported | `730a601c982c` read 2026-11-25 |
+| `marlin:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `92158c46358b` read 2026-11-25 |
+| `marlin:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `9ca94defa788` read 2026-11-25 |
+| `marlin:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `e943b362d853` read 2026-11-25 |
+| `marlin:niri` | niri | org.tunaos.InstallerNiri | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `a475074d22b8` read 2026-11-25 |
+| `marlin:xfce` | xfce | org.tunaos.InstallerXfce | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `730a601c982c` read 2026-11-25 |
 | `marlin:pantheon` | pantheon | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `992f5960ce4f` read 2026-12-05 |
 | `marlin:gnome-cachyos` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `2661f5bb3a39` read 2026-11-25 |
 | `marlin:kde-cachyos` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `def0092d4da8` read 2026-11-25 |
