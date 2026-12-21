@@ -72,6 +72,14 @@ teardown() {
 	[ -f "$OUT/ready.png" ]
 }
 
+@test "a digest reference reaches corral unchanged (tunaOS#4838)" {
+	export GUEST_CONSOLE='TUNAOS_BASE_CONTRACT_OK state=running\nTUNAOS_DESKTOP_CONTRACT_OK desktop=gnome\n'
+	ref="ghcr.io/tuna-os/yellowfin@sha256:$(printf 'a%.0s' {1..64})"
+	run bash "$GATE_SCRIPT" "$ref" "$OUT" 600
+	[ "$status" -eq 0 ]
+	grep -qF -- "--bootc ${ref} " "$CORRAL_LOG"
+}
+
 @test "an image with the checks unit must print its TAP block (tunaOS#5193)" {
 	export INSTALL_CHECKS_WAIT=0
 	export GUEST_CONSOLE='TUNAOS_BASE_CONTRACT_OK state=running\nTUNAOS_DESKTOP_CONTRACT_OK desktop=gnome experience=gnome e2e_checks=installed\n'

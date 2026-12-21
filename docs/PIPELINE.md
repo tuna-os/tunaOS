@@ -62,7 +62,7 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 3. **Stage 2** — builds DE images via `install-desktop.sh <de>` (reads YAML manifests)
 4. **Stage 3-4** — layers HWE/nvidia via `Containerfile.overlay`
 5. **Rechunk** — chunkah makes ostree-optimized layers for delta updates
-6. **Boot gate** — Corral boots the `-candidate` image under QEMU, and Promote waits for the result (see [Boot gates](#boot-gates)). Promote writes `:<flavor>-testing` and the dated tags. The bare `:<flavor>` tags move later, in `promote-stable.yml`.
+6. **Boot gate** — Corral boots the image under QEMU, and Promote waits for the result (see [Boot gates](#boot-gates)). The gates pull the index digest that the Manifest job pushed, and Promote copies the same digest. Another run can move the `-candidate` tag, so they do not use it. Only a run on the default branch promotes. A manual run on another branch pushes `-candidate` and runs the gates, then stops. Promote writes `:<flavor>-testing` and the dated tags. The bare `:<flavor>` tags move later, in `promote-stable.yml`.
 7. **Publish** — multi-arch manifest pushed to the resolved registry, signed with cosign.
    - `ghcr.io/<owner>` uses `GITHUB_TOKEN`.
    - Any other destination needs the `TUNAOS_PUBLISH_*` credential. [RFC 016](rfc/rfc016-publish-credentials.md) lists the jobs that choose and use it.
@@ -302,7 +302,7 @@ For a KubeVirt cluster, `scripts/boot-gate.sh` checks for `--karg` support in bo
 
 A hardware-profile flavor (for example `bonito:gnome-x13s`) targets a board that CI does not have. Most of these flavors build only for arm64. The Gate and the check of the desktop contract run only on x86, so they never see these images. Promote accepts a skipped gate, so before this gate only Sign came before Promote.
 
-The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `hardware-profile` input is not empty. `build-variant.yml` passes the flavor's `hardware` value in that input. The job uses a runner of the image's architecture and checks the `-candidate` image:
+The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `hardware-profile` input is not empty. `build-variant.yml` passes the flavor's `hardware` value in that input. The job uses a runner of the image's architecture and checks the index digest that the Manifest job pushed:
 
 - `scripts/verify-hardware-overlay.sh` checks the labels and the parent that they name. It reads the inventory that the build wrote and fails on a `MISSING` line. It compares the `kargs.d` file with the profile. It checks that the `devicetree` file is the profile DTB and that the kernel-install hook is present. It checks that the initramfs has the profile drivers and dracut modules and does not have the omitted drivers. It checks that the profile packages are installed. Each package that the image adds to the parent is a profile package, or a profile package needs it. A chain of added packages can link the two. A weak dependency (Recommends) counts as a need. No package of the parent can be missing.
 - `scripts/hardware-overlay-install-smoke.sh` runs `bootc install to-disk` to a loop device. The BLS entry must have each profile karg and a `devicetree` line whose file is the profile DTB. Then the script removes the `devicetree` line and boots the disk on a generic QEMU machine (`virt` on aarch64). It waits for a login prompt on the serial console. The board DTB does not describe that machine. This boot checks GRUB, the kernel, the initramfs, ostree and the kargs, not the board.
