@@ -5,8 +5,8 @@ workflow-level `paths` filter keeps the run from starting at all, which is only
 safe for a workflow that no required check and no merge-queue entry depends on.
 `Lint`, `Unit Tests` and `gnome-setup series builds` are the required checks:
 lint.yml, test.yml and gnome-setup-series.yml on merge-queue entries must
-never be path-filtered (on pull requests they run on the tuna-os cluster,
-.tekton/, which filters after the clone); the filters below belong to
+never be path-filtered (on pull requests pr.yml calls them and filters in its
+`changes` job, then reports the context itself); the filters below belong to
 workflows nothing waits on.
 
 A filter that is narrower than the logic behind it silently drops coverage, so
