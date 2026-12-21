@@ -54,11 +54,11 @@ in
     systemd.packages = [ cfg.payload ];
 
     # The daemon is copied into the payload; the GNOME wrapper executes the
-    # original frontend package's wrapped binary. Complain mode records access.
+    # original frontend package's wrapped binary.
     security.apparmor.enable = true;
     security.apparmor.policies = {
       fishermand = {
-        state = "complain";
+        state = "enforce";
         profile = ''
           ${root}/usr/libexec/fishermand {
             # First pass from what the installer daemon does: partition, format,
@@ -89,7 +89,7 @@ in
     }
     // lib.optionalAttrs (cfg.payload.frontend.pname == "gnome-setup") {
       gnome-setup = {
-        state = "complain";
+        state = "enforce";
         profile = ''
           ${cfg.payload.frontend}/bin/.gnome-setup-wrapped {
             # First pass: the user's home and runtime dir, Wayland and D-Bus

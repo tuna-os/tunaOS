@@ -16,16 +16,19 @@ tunaOS, with its history. The flake is [`flake.nix`](../flake.nix) at the
 root of this repository, and the workflow is
 [`build-icefish.yml`](../.github/workflows/build-icefish.yml).
 
-| Image | Desktop |
-|---|---|
-| `ghcr.io/tuna-os/icefish:base` | none |
-| `ghcr.io/tuna-os/icefish:gnome` | GNOME (GDM) |
-| `ghcr.io/tuna-os/icefish:kde` | KDE Plasma 6 (SDDM, Wayland) |
-| `ghcr.io/tuna-os/icefish:cosmic` | COSMIC (cosmic-greeter) |
-| `ghcr.io/tuna-os/icefish:niri` | niri (greetd + regreet) |
-| `ghcr.io/tuna-os/icefish:xfce` | XFCE, Wayland session (LightDM) |
-| `ghcr.io/tuna-os/icefish:pantheon` | Pantheon, Wayland session (LightDM + io.elementary.greeter) |
-| `ghcr.io/tuna-os/icefish:tuna` | Tuna Desktop (GDM) |
+| Image | Desktop | MAC |
+|---|---|---|
+| `ghcr.io/tuna-os/icefish:base` | none | none |
+| `ghcr.io/tuna-os/icefish:gnome` | GNOME (GDM) | AppArmor (Enforcing) |
+| `ghcr.io/tuna-os/icefish:kde` | KDE Plasma 6 (SDDM, Wayland) | none |
+| `ghcr.io/tuna-os/icefish:cosmic` | COSMIC (cosmic-greeter) | none |
+| `ghcr.io/tuna-os/icefish:niri` | niri (greetd + regreet) | none |
+| `ghcr.io/tuna-os/icefish:xfce` | XFCE, Wayland session (LightDM) | none |
+| `ghcr.io/tuna-os/icefish:pantheon` | Pantheon, Wayland session (LightDM + io.elementary.greeter) | none |
+| `ghcr.io/tuna-os/icefish:tuna` | Tuna Desktop (GDM) | none |
+
+The gnome install-boot job is the first build and measurement of its enforcing
+profiles; this status is unproven until that CI check passes.
 
 Images are x86_64 only. Before CI pushes and signs a tag, it installs that
 exact image on a blank disk in a VM and boots it. Then it gets to the desktop

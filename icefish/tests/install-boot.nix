@@ -241,16 +241,11 @@ in
     report("findmnt /", "findmnt /")
     report("df", "df -h / /sysroot /var")
     ${lib.optionalString (mediumPayload != null) ''
-      # The evidence steps are report-only; the final "complain-mode gate"
-      # subtest is a gate (tunaOS#5487): it fails the job on a failed live boot,
-      # a profile not attached (/proc/<pid>/attr/current lacks "<name> (complain)"),
-      # or any ALLOWED or DENIED event (complain mode logs would-be denials as ALLOWED). PR #5499 booted without the live kernel argument, so
-      # fishermand and the frontend never ran under their complain-mode
-      # AppArmor profiles and the artifacts held no AppArmor events. Boot the
-      # installed entry with the live argument and exercise both programs.
-      # A green run is the enforce-readiness evidence. The gate also asserts the
-      # module is enabled with a profile loaded. Enforce mode and the status row
-      # follow in a later PR.
+      # The evidence steps are report-only; the enforce-mode gate (tunaOS#5487)
+      # fails on a failed live boot, a profile not attached, or any DENIED event.
+      # PR #5499 booted without the live kernel argument, so fishermand and the
+      # frontend never ran under their profiles. Boot the installed entry with
+      # the live argument and exercise both programs.
       with subtest("AppArmor evidence on the live path"):
         report("apparmor enabled", "cat /sys/module/apparmor/parameters/enabled")
         report("apparmor profiles", "cat /sys/kernel/security/apparmor/profiles")
@@ -305,25 +300,20 @@ in
         except Exception as e:
           print(f"APPARMOR SUMMARY FAILED (report only): {e!r}")
 
-      with subtest("AppArmor complain-mode gate (tunaOS#5487)"):
+      with subtest("AppArmor enforce-mode gate (tunaOS#5487)"):
         cmdline = machine.succeed("cat /proc/cmdline")
         t.assertIn("tunaos.live", cmdline, "live boot failed: tunaos.live missing from /proc/cmdline")
-        # What stage 6 (run_e2e.py mac_state) reads: the module is enabled and
-        # at least one profile is loaded. Complain-only profiles still report
-        # `none` there, so this asserts the precondition, not Enforcing.
+        # What stage 6 (run_e2e.py mac_state) reads for AppArmor.
         t.assertEqual(machine.succeed("cat /sys/module/apparmor/parameters/enabled").strip(), "Y", "apparmor not enabled")
         t.assertNotEqual(machine.succeed("cat /sys/kernel/security/apparmor/profiles").strip(), "", "no AppArmor profile loaded")
-        # Complain mode logs every access the profile does not allow as
-        # ALLOWED (never DENIED), so the profile is enforce-ready only with
-        # zero ALLOWED and zero DENIED events plus proven attachment.
-        t.assertIn("fishermand (complain)", fm_attr, f"fishermand not attached: {fm_attr!r}")
+        t.assertIn("fishermand (enforce)", fm_attr, f"fishermand not attached in enforce mode: {fm_attr!r}")
         _, gs_log = machine.execute("cat /tmp/gs.log")
-        t.assertIn(".gnome-setup-wrapped (complain)", gs_attr, f"gnome-setup not attached: {gs_attr!r}; /tmp/gs.log: {gs_log!r}")
+        t.assertIn(".gnome-setup-wrapped (enforce)", gs_attr, f"gnome-setup not attached in enforce mode: {gs_attr!r}; /tmp/gs.log: {gs_log!r}")
         rc, gate_ev = machine.execute("journalctl -b -k -o cat | grep 'apparmor='")
         for prof in ("fishermand", "gnome-setup"):
           mine = [l for l in gate_ev.splitlines() if 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]]
-          bad = [l for l in mine if 'apparmor="ALLOWED"' in l or 'apparmor="DENIED"' in l]
-          t.assertEqual(len(bad), 0, f"profile {prof}: {len(bad)} events the profile does not cover:\n" + "\n".join(bad[:40]))
+          denied = [l for l in mine if 'apparmor="DENIED"' in l]
+          t.assertEqual(len(denied), 0, f"profile {prof}: {len(denied)} denied events:\n" + "\n".join(denied[:40]))
     ''}
   '';
 }
