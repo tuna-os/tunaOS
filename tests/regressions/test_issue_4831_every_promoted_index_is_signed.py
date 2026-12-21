@@ -155,14 +155,18 @@ def test_manifest_outputs_the_candidate_it_pushed(tmp_path):
 
 # ── Promote: record every copy, then sign and verify each one ────────────────
 
-def _run_promote(tmp_path: Path) -> dict[str, str]:
+def _run_promote(tmp_path: Path, bare_exists: bool = False) -> dict[str, str]:
     job = _workflow()["jobs"]["tag-image"]
     step = _step(job, "Pull Image and Apply Tags")
     bindir = tmp_path / "bin"
     _stub(bindir, "sudo", 'exec "$@"\n')
+    inspect_cmd = "echo '{}'; exit 0" if bare_exists else "echo 'manifest unknown' >&2; exit 1"
     # Each repository gets its own rewritten index; the testing tag of the
     # image repository is made to differ too, so every copy must be recorded.
     _stub(bindir, "skopeo", f"""\
+        if [[ "$1" == inspect ]]; then
+          {inspect_cmd}
+        fi
         digestfile="" dest="${{@: -1}}"
         while (($#)); do
           [[ "$1" == --digestfile ]] && digestfile="$2"
@@ -192,13 +196,22 @@ def _run_promote(tmp_path: Path) -> dict[str, str]:
 
 
 def test_promote_records_every_index_it_wrote(tmp_path):
-    outputs = _run_promote(tmp_path)
-    assert outputs["index_digest"] == PROMOTED
-    assert sorted(outputs["published_refs"].splitlines()) == sorted([
+    expected = sorted([
         f"ghcr.io/tuna-os/marlin@{PROMOTED}",
         f"ghcr.io/tuna-os/marlin@{PREVIOUS}",
         f"ghcr.io/tuna-os/tuna@{ALIAS_PROMOTED}",
     ])
+    outputs = _run_promote(tmp_path / "bootstrap", bare_exists=False)
+    assert outputs["index_digest"] == PROMOTED
+    assert outputs["testing_promoted"] == "true"
+    assert outputs["testing_index_digest"] == PREVIOUS
+    assert sorted(outputs["published_refs"].splitlines()) == expected
+
+    testing_only = _run_promote(tmp_path / "existing", bare_exists=True)
+    assert "index_digest" not in testing_only
+    assert testing_only["testing_promoted"] == "true"
+    assert testing_only["testing_index_digest"] == PREVIOUS
+    assert sorted(testing_only["published_refs"].splitlines()) == expected
 
 
 COSIGN_V3 = """\

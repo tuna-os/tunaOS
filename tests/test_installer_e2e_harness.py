@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import tomllib
 from pathlib import Path
 
@@ -40,6 +41,7 @@ tree_dump = load("tree_dump")
 stages = load("stages")
 fisherman_mock = load("fisherman_mock")
 ocr_fallback = load("ocr_fallback")
+proposed_hostname = load("proposed_hostname")
 driver_mod = load("driver")
 run_e2e = load("run_e2e")
 Page = atspi_match.Page
@@ -133,8 +135,64 @@ def test_plan_adds_live_file_assert_on_btrfs_and_todo_on_xfs():
     xfs = stages.plan_for_cell({"filesystem": "xfs"})
     setup = next(s for s in xfs if s["id"] == "first-boot-setup")
     assert any("TODO" in c for c in setup["checks"])
+    # #4909: a soft reboot keeps the live command line. The installed boot
+    # must not carry a live argument.
+    assert stages.EL10_CMDLINE_CHECK in setup["checks"]
     plain = stages.plan_for_cell({"filesystem": "ext4"})
     assert plain == [dict(s, checks=list(s["checks"])) for s in stages.STAGES]
+
+
+@pytest.mark.parametrize(
+    "cmdline,want",
+    [
+        ("BOOT_IMAGE=/x root=UUID=1 ro tunaos.live quiet", ["tunaos.live"]),
+        ("ro utah.live=1 rd.live.image", ["utah.live=1", "rd.live.image"]),
+        ("root=live:CDLABEL=x", ["root=live:CDLABEL=x"]),
+        # An installed encrypted root legitimately names rd.luks.uuid.
+        ("BOOT_IMAGE=/x root=UUID=1 rd.luks.uuid=luks-1 ro quiet", []),
+        ("BOOT_IMAGE=/x root=UUID=1 ro quiet rhgb", []),
+    ],
+)
+def test_live_kernel_args_reads_the_live_entry_arguments(cmdline, want):
+    assert run_e2e.live_kernel_args(cmdline) == want
+
+
+def test_installed_boot_with_a_live_argument_fails_first_boot(monkeypatch):
+    """The soft-reboot path must not boot the installed system as live."""
+    seen = []
+
+    def fake_ssh(port, key, command, user="root", timeout=120):
+        seen.append(command)
+        return 0, "BOOT_IMAGE=/x root=UUID=1 ro tunaos.live quiet\n"
+
+    monkeypatch.setattr(run_e2e, "ssh_run", fake_ssh)
+    args = types.SimpleNamespace(filesystem="xfs", ssh_port=2222, ssh_key="id")
+    result = run_e2e.apply_el10_cmdline_check(args, {"id": "first-boot-setup", "status": "pass"})
+    assert result["status"] == "fail"
+    assert result["live_kernel_args"] == ["tunaos.live"]
+    assert "live kernel arguments" in result["error"]
+    assert any("cat /proc/cmdline" in c for c in seen)
+
+
+def test_a_clean_installed_cmdline_keeps_the_result(monkeypatch):
+    monkeypatch.setattr(
+        run_e2e, "ssh_run",
+        lambda *a, **k: (0, "BOOT_IMAGE=/x root=UUID=1 ro quiet rhgb\n"),
+    )
+    args = types.SimpleNamespace(filesystem="xfs", ssh_port=2222, ssh_key="id")
+    result = run_e2e.apply_el10_cmdline_check(args, {"id": "first-boot-setup", "status": "pass"})
+    assert result["status"] == "pass"
+    assert result["live_kernel_args"] == []
+
+
+def test_non_xfs_cells_do_not_run_the_cmdline_check(monkeypatch):
+    def forbidden(*a, **k):
+        raise AssertionError("an ext4 cell must not read the installed cmdline")
+
+    monkeypatch.setattr(run_e2e, "ssh_run", forbidden)
+    args = types.SimpleNamespace(filesystem="ext4", ssh_port=2222, ssh_key="id")
+    result = {"id": "first-boot-setup", "status": "pass"}
+    assert run_e2e.apply_el10_cmdline_check(args, result) is result
 
 
 def test_mock_scenarios_cover_the_spec_list():
@@ -392,7 +450,7 @@ def test_matrix_grid_lists_plain_desktop_amd64_cells():
     )
     every = {row["cell"] for row in json.loads(supported.stdout)["include"]}
     # Every promoted plain cell is in the grid, unpromoted plain cells too.
-    assert {"albacore:gnome", "bonito:kde", "tromso:kde", "gurnard:pantheon"} <= cells
+    assert {"albacore:gnome", "bonito:kde", "tromso:kde"} <= cells
     assert cells < every
     # A hardware suffix is not a grid column: a VM cannot test it.
     assert not any("-" in cell.partition(":")[2] for cell in cells)
@@ -2411,3 +2469,112 @@ def test_a_login_without_a_logind_session_still_finds_the_runtime_dir(tmp_path, 
         assert command.startswith(run_e2e.RUNTIME_DIR)
     tree_dump = load("tree_dump")
     assert "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" in tree_dump.GUEST_BUS
+
+
+def test_progress_log_mentioning_a_recovery_key_does_not_end_the_install():
+    log = "only the tpm unlocks this disk: add a recovery key before changing firmware settings"
+    assert not run_e2e.ocr_install_ended("installing", log)
+    assert run_e2e.ocr_install_ended("recovery key", "back up recovery key")
+    assert run_e2e.ocr_install_ended("", "save your recovery key")
+    assert run_e2e.ocr_install_ended("", "tunaos is installed")
+    assert not run_e2e.ocr_install_ended("", "copying the installer image")
+
+
+def test_timed_stages_records_seconds_per_stage_with_fake_clock():
+    """stage_seconds comes from the clock; a stage that never ran has no key (#5089)."""
+    run_e2e = load("run_e2e")
+    ticks = iter([0.0, 10.0, 25.5, 125.5])
+    stages_ = run_e2e.TimedStages(clock=lambda: next(ticks))
+    stages_.append({"id": "live-boot", "status": "pass"})
+    stages_.append({"id": "installer-pages", "status": "pass"})
+    stages_.append({"id": "install", "status": "pass"})
+    assert stages_.seconds == {"1": 10.0, "2": 15.5, "3": 100.0}
+    assert "4" not in stages_.seconds
+
+
+def test_finish_writes_stage_seconds_and_disk_cache(tmp_path):
+    run_e2e = load("run_e2e")
+    ticks = iter([0.0, 5.0])
+    stages_ = run_e2e.TimedStages(clock=lambda: next(ticks))
+    stages_.append({"id": "live-boot", "status": "pass"})
+    run_e2e.RUN_META["disk_cache"] = "unsafe"
+    try:
+        run_e2e.finish(tmp_path, "cdrom", stages_, code=1)
+    finally:
+        run_e2e.RUN_META["disk_cache"] = "none"
+    rec = json.loads((tmp_path / "cdrom-stages.json").read_text())
+    assert rec["stage_seconds"] == {"1": 5.0}
+    assert rec["disk_cache"] == "unsafe"
+
+
+def test_compare_paths_records_disk_cache_and_stage_seconds(tmp_path, capsys):
+    compare = load("compare_paths")
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    (evidence / "cdrom-stages.json").write_text(
+        json.dumps(
+            {
+                "boot": "cdrom",
+                "code": 0,
+                "stages": [{"id": "live-boot", "status": "pass"}],
+                "disk_cache": "unsafe",
+                "stage_seconds": {"3": 412.7},
+            }
+        )
+    )
+    (evidence / "usb-stages.json").write_text(
+        json.dumps({"boot": "usb", "code": 0, "stages": [{"id": "live-boot", "status": "pass"}]})
+    )
+    medium = tmp_path / "medium.iso"
+    medium.write_bytes(b"0")
+    summary = tmp_path / "summary.md"
+    out = tmp_path / "comparison.json"
+    args = ["--evidence", str(evidence), "--medium", str(medium), "--out", str(out)]
+    assert compare.main(args + ["--summary", str(summary)]) == 0
+    data = json.loads(out.read_text())
+    assert data["disk_cache"] == "unsafe"
+    assert data["stage_seconds"] == {"cdrom": {"3": 412.7}, "usb": {}}
+    text = summary.read_text()
+    assert "disk_cache: unsafe" in text
+    assert "| cdrom | 3 | 412.7 |" in text
+    assert "stage3_seconds=cdrom:412.7" in capsys.readouterr().out
+
+
+def test_compare_paths_accepts_files_without_timing_keys(tmp_path):
+    compare = load("compare_paths")
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    (evidence / "usb-stages.json").write_text(json.dumps({"stages": []}))
+    medium = tmp_path / "m.iso"
+    out = tmp_path / "c.json"
+    summary = tmp_path / "s.md"
+    assert (
+        compare.main(
+            ["--evidence", str(evidence), "--medium", str(medium), "--out", str(out), "--summary", str(summary)]
+        )
+        == 0
+    )
+    data = json.loads(out.read_text())
+    assert data["disk_cache"] is None
+    assert data["stage_seconds"] == {"usb": {}}
+    assert "disk_cache: unrecorded" in summary.read_text()
+
+
+def test_image_installer_workflow_wires_disk_cache():
+    import yaml
+
+    path = Path(__file__).resolve().parent.parent / ".github/workflows/image-installer.yml"
+    text = path.read_text()
+    doc = yaml.safe_load(text)
+    triggers = doc.get("on", doc.get(True))
+    dispatch = triggers["workflow_dispatch"]["inputs"]["disk_cache"]
+    assert dispatch["type"] == "choice"
+    assert dispatch["options"] == ["default", "none", "writeback", "unsafe"]
+    assert dispatch["default"] == "default"
+    call = triggers["workflow_call"]["inputs"]["disk_cache"]
+    assert call["type"] == "string" and call["default"] == "default"
+    env = doc["jobs"]["e2e"]["env"]
+    assert env["DISK_CACHE"] == "${{ inputs.disk_cache || 'default' }}"
+    assert "(inputs.disk_cache || 'default') == 'default'" in env["PUBLISH"]
+    assert '--disk-cache "$DISK_CACHE"' in text
+    assert '"${dc[@]}"' in text

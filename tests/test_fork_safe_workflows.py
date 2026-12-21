@@ -77,9 +77,9 @@ def _triggers(doc: dict) -> dict:
 
 
 def _pr_workflows() -> list[str]:
-    """Workflows that run on pull_request: directly, or called by the PR entry
-    workflow pr.yml (lint.yml, test.yml, gnome-setup-series.yml), which moved
-    their pull_request trigger there. A called workflow runs PR code with the
+    """Workflows that run on pull_request: directly, or called by a PR entry
+    workflow pr.yml (none since the required checks moved to the tuna-os
+    cluster, .tekton/). A called workflow runs PR code with the
     caller's event, so it gets the same checks. Calls from other PR workflows
     (tuna-pr-images.yml -> reusable-build-image.yml) are reviewed with their
     caller, as before."""
@@ -223,15 +223,16 @@ PR_WRITE_SCOPE_ALLOWED: dict[tuple[str, str], str] = {
         "is forced off there. packages/id-token serve the dispatch-only publish (#4910)"
     ),
     ("test.yml", "coverage-upload"): "id-token: write mints the OIDC token for the coverage upload only",
-    ("pr.yml", "test"): (
-        "calls test.yml, which can use no more than this; test.yml holds the workflow at "
-        "contents: read and grants id-token: write to coverage-upload only (entry above)"
-    ),
     ("build-icefish.yml", "build"): (
         "pushes and signs the exact image its VM tests booted, so the writer cannot be a "
         "separate job without a multi-GB artifact or a rebuild; Push, cosign-installer and "
         "Sign are guarded off on pull_request and off main, and checkout does not persist "
         "credentials. A fork PR gets a read-only token and no OIDC token"
+    ),
+    ("build-toolchain.yml", "toolchain"): (
+        "packages: write serves the push/dispatch publish only; the ghcr login and "
+        "oras push steps are guarded off on pull_request and checkout does not "
+        "persist credentials (#4843)"
     ),
     ("tuna-pr-images.yml", "tuna_pr_images"): "reusable image build; packages/id-token for the PR image registry",
     ("tuna-pr-images.yml", "canary_cells"): "reusable image build; packages/id-token for the PR image registry",

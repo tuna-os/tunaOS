@@ -49,38 +49,29 @@ read -r IMAGE_REGISTRY REPO_ORGANIZATION < <(tunaos_publish_destination "$BUILD_
 # shellcheck source=../build_scripts/lib/identity.env
 source build_scripts/lib/identity.env
 
-# ── Resolve image refs from image-versions.yaml ───────────────────────────────
-common_image="${COMMON_IMAGE:-ghcr.io/projectbluefin/common}"
-brew_image="${BREW_IMAGE:-ghcr.io/ublue-os/brew}"
-
-common_image_sha=$($YQ -r '.images[] | select(.name == "common") | .digest' image-versions.yaml)
-common_image_ref="${common_image}@${common_image_sha}"
-brew_image_sha=$($YQ -r '.images[] | select(.name == "brew") | .digest' image-versions.yaml)
-brew_image_ref="${brew_image}@${brew_image_sha}"
-# Hummingbird's GNOME comes from projectbluefin/utah-packages, an OCI image
-# carrying a dnf repository; Containerfile.el10 bind-mounts it into the gnome,
-# cosmic-hummingbird and tuna-hummingbird stages, and the hummingbird sections
-# of manifests/desktops/gnome.yaml, cosmic.yaml and tuna.yaml point dnf at it. Resolved for
-# every build so the Containerfile has one contract; only those stages read it.
-utah_packages_image="${UTAH_PACKAGES_IMAGE:-ghcr.io/projectbluefin/utah-packages}"
-utah_packages_sha=$($YQ -r '.images[] | select(.name == "utah-packages") | .digest' image-versions.yaml)
-utah_packages_ref="${utah_packages_image}@${utah_packages_sha}"
-# EL10's GNOME comes from this project's own gnome50-el10-x86_64 build chain in
-# tuna-os/tunaos-packages, published the same way: an OCI image carrying a dnf
-# repository. Containerfile.el10 bind-mounts it into the gnome stage and
-# manifests/desktops/gnome.yaml's el10 section points dnf at it. Resolved for
-# every build so the Containerfile has one contract; only el10's gnome stage
-# reads it.
-gnome50_el10_packages_image="${GNOME50_EL10_PACKAGES_IMAGE:-ghcr.io/tuna-os/tunaos-packages}"
-gnome50_el10_packages_sha=$($YQ -r '.images[] | select(.name == "gnome50-el10-packages") | .digest' image-versions.yaml)
-gnome50_el10_packages_ref="${gnome50_el10_packages_image}@${gnome50_el10_packages_sha}"
+# ── Resolve pinned build inputs ───────────────────────────────────────────────
+# scripts/resolve-image.sh is the one resolver for these refs (ADR 0007); the
+# build engine asks it rather than keeping its own copy, so the tests that
+# exercise the resolver exercise what the build passes to buildah.
+# utah-packages carries Hummingbird's GNOME dnf repository (read by the gnome,
+# cosmic-hummingbird and tuna-hummingbird stages) and gnome50-el10-packages
+# carries EL10's (tuna-os/tunaos-packages); both are resolved for every build so
+# Containerfile.el10 has one contract, and only the stages that bind-mount them
+# read them.
+resolve_image_ref() {
+	./scripts/resolve-image.sh "${VARIANT}" "$1"
+}
+common_image_ref="$(resolve_image_ref common)"
+brew_image_ref="$(resolve_image_ref brew)"
+utah_packages_ref="$(resolve_image_ref utah-packages)"
+gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
 # Wolfi's boot stack (linux, bootc, ostree, dracut) and later its desktops come
 # from tuna-os/tunaos-packages wolfi/ (tunaOS#5346), an apk repository shipped
 # as an OCI image. Only Containerfile.wolfi reads it, so it is resolved only for
 # that build, and an unpinned image stops the build here instead of at FROM.
 wolfi_packages_args=()
 if [[ "${CONTAINERFILE:-}" == "Containerfile.wolfi" ]]; then
-	wolfi_packages_ref="$(./scripts/resolve-image.sh "${VARIANT}" wolfi-packages)" || {
+	wolfi_packages_ref="$(resolve_image_ref wolfi-packages)" || {
 		echo "ERROR: wolfi-packages has no digest in image-versions.yaml. Publish tunaos-packages wolfi-publish.yml (owner's OK) and pin it (tunaOS#5346)." >&2
 		exit 1
 	}
@@ -129,7 +120,13 @@ BUILD_ARGS+=("--build-arg" "DESKTOP_FLAVOR=${DESKTOP_FLAVOR}")
 BUILD_ARGS+=("--build-arg" "TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR:?original image flavor is required}")
 BUILD_ARGS+=("--build-arg" "ENABLE_SSHD=${ENABLE_SSHD}")
 BUILD_ARGS+=("--build-arg" "IMAGE_NAME_VARIANT=${VARIANT}")
-BOOTC_VERSION=$($YQ -r '.downloads.bootc' image-versions.yaml)
+# apt bases have their own pin: the Arch libselinux ceiling on `bootc` does not
+# apply to them (tuna-os/tunaos#4843).
+case "${CONTAINERFILE}" in
+Containerfile.debian | Containerfile.ubuntu) BOOTC_PIN=bootc_apt ;;
+*) BOOTC_PIN=bootc ;;
+esac
+BOOTC_VERSION=$($YQ -r ".downloads.${BOOTC_PIN}" image-versions.yaml)
 BOOTUPD_VERSION=$($YQ -r '.downloads.bootupd' image-versions.yaml)
 BUILD_ARGS+=("--build-arg" "BOOTC_VERSION=${BOOTC_VERSION}")
 BUILD_ARGS+=("--build-arg" "BOOTUPD_VERSION=${BOOTUPD_VERSION}")
@@ -143,8 +140,7 @@ if [[ -n "${HARDWARE_PROFILE:-}" ]]; then
 fi
 
 # Akmods version selection
-AKMODS_ORG=$($YQ -r ".variants[] | select(.id == \"${VARIANT}\") | .akmods // \"ublue-os\"" "$BUILD_CONFIG")
-AKMODS_REGISTRY_BASE="$(registry_ref akmods 2>/dev/null || echo "ghcr.io/${AKMODS_ORG}")"
+AKMODS_REGISTRY_BASE="$(resolve_image_ref akmods)"
 BUILD_ARGS+=("--build-arg" "AKMODS_BASE=${AKMODS_REGISTRY_BASE}")
 
 if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
@@ -208,6 +204,56 @@ if [[ -z "$(git status -s)" ]]; then
 else
 	BUILD_ARGS+=("--build-arg" "SHA_HEAD_SHORT=dirty")
 fi
+
+# org.opencontainers.image.revision is the full commit the image was built
+# from. scripts/promote-stable.py reads it to find the commits an image
+# contains and their Soak-After trailers (RFC 018). CI passes SOURCE_REVISION
+# (the PR head on pull requests, where HEAD is a merge commit); a local build
+# uses HEAD. A dirty tree is not that commit, so it gets no label.
+SOURCE_REVISION="${SOURCE_REVISION:-}"
+if [[ -z "${SOURCE_REVISION}" ]] && [[ -z "$(git status -s)" ]]; then
+	SOURCE_REVISION="$(git rev-parse HEAD)"
+fi
+if [[ -n "${SOURCE_REVISION}" ]]; then
+	BUILD_ARGS+=("--label" "org.opencontainers.image.revision=${SOURCE_REVISION}")
+fi
+
+# The tunaOS package repositories (repo.tunaos.org paths) come from GHCR through
+# a shim on this host, at the fixed name build_scripts/lib/tunaos-repo.sh
+# writes into repo files (docs/adr/0019-packages-from-ghcr.md).
+# Each build registers its PID before it looks for a running shim. The shim
+# stops once no registered build is alive, so a second build on the same host
+# can share it without losing it when the first build ends.
+TUNAOS_REPO_SHIM_PORT=8735
+TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
+TUNAOS_REPO_SHIM_USERS="${TMPDIR:-/tmp}/ghcr-repo-shim.users"
+mkdir -p "${TUNAOS_REPO_SHIM_USERS}"
+: >"${TUNAOS_REPO_SHIM_USERS}/$$"
+if ! curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1; then
+	python3 scripts/ghcr-repo-shim.py --bind 0.0.0.0 --port "${TUNAOS_REPO_SHIM_PORT}" \
+		--pin-key experiences/tuna/tideforge-public.gpg --users-dir "${TUNAOS_REPO_SHIM_USERS}" \
+		>"${TUNAOS_REPO_SHIM_LOG}" 2>&1 &
+	for _ in $(seq 1 20); do
+		curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1 && break
+		sleep 0.5
+	done
+	curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null || {
+		cat "${TUNAOS_REPO_SHIM_LOG}" >&2
+		echo "ERROR: the GHCR package shim did not start" >&2
+		exit 1
+	}
+fi
+# Rootful builders (CI runs under sudo) reach the host on its own address;
+# rootless podman reaches it through host-gateway. TUNAOS_REPO_SHIM_HOST
+# overrides both.
+if [[ -z "${TUNAOS_REPO_SHIM_HOST:-}" ]]; then
+	if [[ "$(id -u)" == 0 ]]; then
+		TUNAOS_REPO_SHIM_HOST=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')
+	else
+		TUNAOS_REPO_SHIM_HOST=host-gateway
+	fi
+fi
+BUILD_ARGS+=("--add-host" "tunaos-repo.internal:${TUNAOS_REPO_SHIM_HOST:?no address for the GHCR package shim}")
 
 # Local cache mounts
 if [[ "${USE_CACHE}" == "1" ]]; then

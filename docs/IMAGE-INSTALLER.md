@@ -114,3 +114,21 @@ actionlint .github/workflows/image-installer.yml
 ```
 
 VM boots, builds, and the publish path run in CI only.
+
+## Stage timing and `--disk-cache` (tunaOS#5089)
+
+Every run writes `disk_cache` ("none" when `--disk-cache` is unset) into
+`results.json` and each `<boot>-stages.json`. The stage file also carries
+`stage_seconds`: wall-clock seconds per stage, keyed by stage number
+(`{"3": 412.7}` is the install). A stage that did not run has no key.
+
+To measure whether `cache=unsafe` shortens the install, run one cell twice on
+a KVM host, once with `--disk-cache none` and once with `--disk-cache unsafe`,
+then compare `stage_seconds["3"]` of the two `<boot>-stages.json` files.
+
+In CI, dispatch `image-installer.yml` twice with the `disk_cache` input set to
+`none` and `unsafe`. A non-default value never publishes. `compare_paths.py`
+copies `disk_cache` and `stage_seconds` into `comparison.json` and the job
+summary, and prints a `stage3_seconds=` line.
+
+Result: **not run**. No KVM run has recorded both numbers yet.

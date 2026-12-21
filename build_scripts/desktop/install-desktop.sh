@@ -241,7 +241,7 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 		_TD_ZYPPER_REPO_COUNT=$($YQ -r '.packages.zypper.repos | length // 0' "${_TD_MANIFEST}" 2>/dev/null || echo 0)
 	fi
 	if ((_TD_ZYPPER_REPO_COUNT > 0)); then
-		rpm --import https://repo.tunaos.org/public.gpg
+		rpm --import "$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 	fi
 	for ((i = 0; i < _TD_ZYPPER_REPO_COUNT; i++)); do
 		_TD_RN=$($YQ -r ".packages.zypper.repos[$i].name" "${_TD_MANIFEST}")
@@ -254,13 +254,13 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 		{
 			echo "[${_TD_RN}]"
 			echo "name=${_TD_RN}"
-			echo "baseurl=${_TD_RB}"
+			echo "baseurl=$(tunaos_repo_url "${_TD_RB}")"
 			echo "enabled=1"
 			echo "autorefresh=1"
 			echo "gpgcheck=1"
 			echo "repo_gpgcheck=0"
 			echo "pkg_gpgcheck=1"
-			echo "gpgkey=https://repo.tunaos.org/public.gpg"
+			echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			[[ -n "${_TD_RP}" && "${_TD_RP}" != "null" ]] && echo "priority=${_TD_RP}"
 		} >"/etc/zypp/repos.d/${_TD_RN}.repo"
 		echo "Added zypper repo ${_TD_RN} -> ${_TD_RB}"
@@ -466,7 +466,7 @@ if [[ "${_TD_OS}" == "emerge" ]]; then
 			cat >"/etc/portage/binrepos.conf/${_TD_EB_NAME}.conf" <<EOF
 [${_TD_EB_NAME}]
 priority = ${_TD_EB_PRIORITY}
-sync-uri = ${_TD_EB_URI}
+sync-uri = $(tunaos_repo_url "${_TD_EB_URI}")
 verify-signature = true
 EOF
 		done
@@ -646,10 +646,10 @@ if [[ "${_TD_OS}" == "apt" ]]; then
 		if _td_apt_condition_matches "${_TD_AR_COND}"; then
 			install -d -m 0755 /etc/apt/keyrings
 			_TD_AR_KEYRING_PATH="/etc/apt/keyrings/${_TD_AR_NAME}.gpg"
-			curl -fsSL --retry 3 "${_TD_AR_KEYRING}" -o "${_TD_AR_KEYRING_PATH}"
+			curl -fsSL --retry 3 "$(tunaos_repo_url "${_TD_AR_KEYRING}")" -o "${_TD_AR_KEYRING_PATH}"
 			chmod 0644 "${_TD_AR_KEYRING_PATH}"
 			cat >"/etc/apt/sources.list.d/${_TD_AR_NAME}.list" <<EOF
-deb [signed-by=${_TD_AR_KEYRING_PATH}] ${_TD_AR_URI} ${_TD_AR_SUITE}
+deb [signed-by=${_TD_AR_KEYRING_PATH}] $(tunaos_repo_url "${_TD_AR_URI}") ${_TD_AR_SUITE}
 EOF
 			echo "Added apt repo ${_TD_AR_NAME} -> ${_TD_AR_URI}"
 			# The new repo's index has to be visible to the install below.
@@ -779,7 +779,16 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 		done
 		_TD_PKGS=("${_TD_KEPT[@]}")
 	fi
-	pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
+	# The sync db baked into the base image can be older than the mirror: Arch
+	# Linux ARM drops superseded packages, so the download 404s (tunaOS#5369,
+	# webkitgtk-6.0-2.54.3-1-aarch64). Retrying the same transaction cannot
+	# help, so on failure refresh the db and upgrade (never a bare -Sy, which
+	# is a partial upgrade) and try again.
+	if ! pacman -S --noconfirm --needed "${_TD_PKGS[@]}"; then
+		echo "WARNING: pacman install failed; refreshing sync db and retrying" >&2
+		pacman -Syyu --noconfirm
+		pacman -S --noconfirm --needed "${_TD_PKGS[@]}"
+	fi
 
 	# Enable display manager
 	_TD_DM=$($YQ -r '.display_manager' "${_TD_MANIFEST}")
@@ -895,7 +904,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		{
 			echo "[${_TD_RN}]"
 			echo "name=${_TD_RN}"
-			echo "baseurl=${_TD_RB}"
+			echo "baseurl=$(tunaos_repo_url "${_TD_RB}")"
 			echo "enabled=1"
 			if [[ "${_TD_RU}" == "true" ]]; then
 				echo "gpgcheck=0"
@@ -909,7 +918,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 				# the already-working contrib/install-gnome49.sh pattern rather
 				# than tuna-os/tunaOS#1655's literal ask of both =1.
 				echo "gpgcheck=1"
-				echo "gpgkey=https://repo.tunaos.org/public.gpg"
+				echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			fi
 			echo "repo_gpgcheck=0"
 			echo "skip_if_unavailable=False"
@@ -991,7 +1000,7 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 			# database what actually landed.
 			record_unsatisfied_requests "install-desktop.sh:${_TD_DESKTOP}" "${_TD_PKGS[@]}"
 		else
-			dnf_retry -y install "${_TD_EXCL_ARGS[@]}" "${_TD_PKGS[@]}"
+			TUNAOS_DNF_CONTEXT="${_TD_DESKTOP}" dnf_retry -y install "${_TD_EXCL_ARGS[@]}" "${_TD_PKGS[@]}"
 		fi
 	fi
 
@@ -1027,7 +1036,14 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		if [[ "${IS_HUMMINGBIRD:-false}" == "true" ]]; then
 			dnf -y --enablerepo="${_TD_REPO_ID}" install --skip-unavailable ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" || install_available "${_TD_COPR_PKGS[@]}" || true
 		else
-			dnf -y --enablerepo="${_TD_REPO_ID}" install ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" || true
+			# Best-effort, but never silent: a failed COPR install used to
+			# surface only later as a missing binary (#5691).
+			_TD_COPR_LOG=$(mktemp)
+			if ! dnf -y --enablerepo="${_TD_REPO_ID}" install ${_TD_COPR_OPTS} "${_TD_COPR_PKGS[@]}" 2>&1 | tee "${_TD_COPR_LOG}"; then
+				echo "::warning title=dnf copr (${_TD_DESKTOP}/${_TD_COPR_REPO})::installed none of: ${_TD_COPR_PKGS[*]}" >&2
+				TUNAOS_DNF_CONTEXT="${_TD_DESKTOP}/${_TD_COPR_REPO}" dnf_annotate_problem warning "${_TD_COPR_LOG}"
+			fi
+			rm -f "${_TD_COPR_LOG}"
 		fi
 	done
 

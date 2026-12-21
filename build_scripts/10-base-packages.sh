@@ -119,8 +119,8 @@ fi
 # retries lets librepo re-dial before dnf_retry has to re-run the whole
 # transaction.
 #
-# These are deliberately generous — repo.tunaos.org is a single small host,
-# not a CDN, and the point is to catch a WEDGE, not to fail a slow mirror.
+# These are deliberately generous — the tunaOS repositories come through one
+# shim on the build host (lib/tunaos-repo.sh), not a CDN, and the point is to catch a WEDGE, not to fail a slow mirror.
 if [[ -f /etc/dnf/dnf.conf ]] && ! grep -q '^minrate' /etc/dnf/dnf.conf; then
 	{
 		echo 'minrate=10240'
@@ -221,7 +221,10 @@ if [[ $IS_HUMMINGBIRD == true ]]; then
 	# the same repo the desktop manifests already enable at stage 2 —
 	# so enable it for the base stage too. Left in the image: installed
 	# systems want the tunaOS repo for updates anyway.
-	cat >/etc/yum.repos.d/tunaos-hummingbird.repo <<'REPO'
+	# tunaos_repo_filter (lib/tunaos-repo.sh): the build reads this repository
+	# from GHCR through the build host's shim; Containerfile.final writes the
+	# canonical URLs back.
+	tunaos_repo_filter >/etc/yum.repos.d/tunaos-hummingbird.repo <<'REPO'
 [tunaos-hummingbird]
 name=TunaOS Hummingbird published packages
 baseurl=https://repo.tunaos.org/hummingbird/20251124-$basearch/
@@ -588,7 +591,9 @@ else
 	# Written with curl+sed rather than `dnf config-manager` so the repo
 	# state is identical text on every EL10 base and there is no dnf4/dnf5
 	# syntax split to carry.
-	curl --retry 3 -fsSL https://negativo17.org/repos/epel-multimedia.repo \
+	# --retry alone skips connection failures (curl exit 7), which is what an
+	# outage at negativo17.org looks like; --retry-all-errors covers them.
+	curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL https://negativo17.org/repos/epel-multimedia.repo \
 		-o /etc/yum.repos.d/epel-multimedia.repo
 	# Disabled at rest; enabled per-transaction below (previous behavior).
 	sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/epel-multimedia.repo
