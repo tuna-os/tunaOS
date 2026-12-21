@@ -1,13 +1,6 @@
-"""An installer cell claims only the architectures its image evidence measured (tunaOS#5425).
+"""Probe-backed installer cells claim only their measured architectures (tunaOS#5425)."""
 
-marlin's aarch64 desktops build from tunaos.toml, but installer-medium/evidence
-records linux/amd64 for them. A cell listing arm64 without an arm64 probe, and
-without the seven-stage e2e, would claim a support nobody measured.
-
-Falsification: a probe-backed row that lists an architecture the evidence did
-not measure fails here. Red before the fix: marlin:kde listed amd64 and arm64.
-"""
-
+import copy
 import importlib.util
 from pathlib import Path
 
@@ -25,7 +18,38 @@ config = module("installer_medium_config", ROOT / "scripts/lib/tunaos_config.py"
 medium = config.installer_medium_policy()
 
 
-def test_marlin_kde_claims_only_the_measured_amd64_architecture():
-    rows = {row["cell"]: row for row in medium.resolve(config.load(ROOT / "tunaos.toml"))}
+def fixture():
+    primary = copy.deepcopy(config.load())
+    kde = next(flavor for flavor in primary["variants"]["marlin"]["flavors"] if flavor["id"] == "kde")
+    kde["platforms"] = ["linux/amd64", "linux/arm64"]
+    evidence = {
+        "marlin:kde": {
+            "platform": "linux/amd64",
+            "facts": {"os_release": "ID=arch\n"},
+            "probe": {
+                "filesystem": "ext4",
+                "bootloader": "systemd",
+                "composeFsBackend": "true",
+            },
+        }
+    }
+    return primary, evidence
+
+
+def test_probe_backed_cell_claims_only_its_measured_architecture():
+    primary, evidence = fixture()
+
+    rows = {row["cell"]: row for row in medium.resolve(primary, evidence=evidence, strict=False)}
+
     assert rows["marlin:kde"]["source"] == "probe"
     assert rows["marlin:kde"]["architectures"] == ["amd64"]
+
+
+def test_probe_backed_cell_without_platform_evidence_keeps_declared_architectures():
+    primary, evidence = fixture()
+    evidence["marlin:kde"].pop("platform")
+
+    rows = {row["cell"]: row for row in medium.resolve(primary, evidence=evidence, strict=False)}
+
+    assert rows["marlin:kde"]["source"] == "probe"
+    assert rows["marlin:kde"]["architectures"] == ["amd64", "arm64"]
