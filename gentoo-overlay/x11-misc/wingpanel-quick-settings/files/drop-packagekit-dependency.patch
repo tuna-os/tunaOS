@@ -1,0 +1,10 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -23,1 +22,0 @@
+-packagekit_dep = dependency('packagekit-glib2')
+diff --git a/src/meson.build b/src/meson.build
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -46,1 +45,0 @@
+-        packagekit_dep,
