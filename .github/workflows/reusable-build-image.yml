@@ -1945,7 +1945,11 @@ jobs:
       endsWith(inputs.flavor, '-asahi')
     uses: $/.github/workflows/verify-asahi-one.yml
     with:
-      image: ${{ vars.IMAGE_REGISTRY || inputs.image-registry || format('ghcr.io/{0}', github.repository_owner) }}/${{ inputs.image-name }}:${{ inputs.default-tag }}-candidate
+      image: >-
+        ${{ format('{0}/{1}@{2}',
+        vars.IMAGE_REGISTRY || inputs.image-registry ||
+        format('ghcr.io/{0}', github.repository_owner),
+        inputs.image-name, needs.manifest.outputs.digest) }}
     # No `secrets:` block: verify-asahi-one.yml's workflow_call declares no
     # explicit secrets input (it only uses the auto-provided GITHUB_TOKEN),
     # so `secrets: inherit` was passing every repo/org secret for nothing
@@ -2199,6 +2203,11 @@ jobs:
       IMAGE_NAME: ${{ inputs.image-name }}
       IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || inputs.image-registry || format('ghcr.io/{0}', github.repository_owner) }}
       DEFAULT_TAG: ${{ inputs.default-tag }}
+      IMAGE_REF: >-
+        ${{ format('{0}/{1}@{2}',
+        vars.IMAGE_REGISTRY || inputs.image-registry ||
+        format('ghcr.io/{0}', github.repository_owner),
+        inputs.image-name, needs.manifest.outputs.digest) }}
       HARDWARE_PROFILE: ${{ inputs.hardware-profile }}
     steps:
       - name: Checkout
@@ -2233,12 +2242,12 @@ jobs:
       - name: Verify the image against its hardware profile
         run: |
           sudo --preserve-env=HARDWARE_PROFILE bash scripts/verify-hardware-overlay.sh \
-            "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate" "${HARDWARE_PROFILE}"
+            "${IMAGE_REF}" "${HARDWARE_PROFILE}"
 
       - name: Install to a loop disk and boot it on a generic QEMU machine
         run: |
           sudo bash scripts/hardware-overlay-install-smoke.sh \
-            "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-candidate" "${HARDWARE_PROFILE}" \
+            "${IMAGE_REF}" "${HARDWARE_PROFILE}" \
             "${RUNNER_TEMP}/hardware-smoke"
 
       - name: Upload the serial log

@@ -105,6 +105,30 @@ def test_promote_copies_the_digest_the_gates_tested():
     assert "-candidate" not in source.group(1)
 
 
+def test_asahi_gate_uses_the_manifest_digest():
+    image = _jobs(REUSABLE)["verify_asahi"]["with"]["image"]
+    assert "format('{0}/{1}@{2}'" in image
+    assert "needs.manifest.outputs.digest" in image
+    assert "-candidate" not in image
+
+
+def test_hardware_gate_uses_the_manifest_digest():
+    job = _jobs(REUSABLE)["verify_hardware"]
+    image_ref = (job.get("env") or {}).get("IMAGE_REF", "")
+    assert "format('{0}/{1}@{2}'" in image_ref
+    assert "needs.manifest.outputs.digest" in image_ref
+
+    checks = [
+        step
+        for step in job["steps"]
+        if "verify-hardware-overlay.sh" in step.get("run", "")
+        or "hardware-overlay-install-smoke.sh" in step.get("run", "")
+    ]
+    assert len(checks) == 2
+    assert all('"${IMAGE_REF}"' in step["run"] for step in checks)
+    assert all("-candidate" not in step["run"] for step in checks)
+
+
 def test_ci_pytest_step_collects_the_tests_tree_once():
     steps = _jobs(TEST_WORKFLOW)["unit-tests"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run pytest tests")
