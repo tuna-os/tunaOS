@@ -1930,7 +1930,7 @@ jobs:
 
   # Asahi images are arm64-only, so the x86 QEMU gate above is skipped. Do not
   # treat that skip as proof of an Apple Silicon image: the boot-chain
-  # manifest must pass against the just-pushed testing tag before promotion.
+  # manifest must pass against the index digest this run pushed before promotion.
   # This is also the repository-side safety valve for tunaOS#777: until the
   # EL10 OBS packages provide the missing m1n1/update hooks and userspace,
   # these images remain available as -candidate but cannot become catalog tags.
