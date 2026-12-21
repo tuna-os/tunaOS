@@ -1,4 +1,11 @@
-"""Probe-backed installer cells claim only their measured architectures (tunaOS#5425)."""
+"""tunaOS#5425: Probe-backed installer cells claim only measured architectures.
+
+The resolver must limit a probe-backed cell to the architecture in its evidence,
+and keep declared architectures when the evidence has no platform.
+
+Falsification: Behavioural — reverting measured-platform filtering makes the
+amd64-only fixture claim both declared architectures, failing the first test.
+"""
 
 import copy
 import importlib.util
