@@ -587,7 +587,8 @@ jobs:
           STRICT="--strict"
           if sudo test -S smoke-out/monitor.sock; then
             set +e
-            sudo python3 scripts/installer-walkthrough.py \
+            sudo --preserve-env=GITHUB_STEP_SUMMARY \
+              python3 scripts/installer-walkthrough.py \
               smoke-out/monitor.sock smoke-out 8 "${FLAVOR}" $STRICT \
               2>&1 | tee "smoke-out/walkthrough-${FLAVOR}.tap"
             rc=${PIPESTATUS[0]}
