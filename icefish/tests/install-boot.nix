@@ -101,7 +101,12 @@ in
       };
       # grim takes the GL run's screenshot from inside the session; the test
       # machine has no host Nix store to run it from. Test machine only.
-      environment.systemPackages = lib.optionals gl [ pkgs.grim ];
+      environment.systemPackages =
+        lib.optionals gl [ pkgs.grim ]
+        ++ lib.optionals (mediumPayload != null) [
+          pkgs.e2fsprogs
+          pkgs.util-linux
+        ];
     };
 
   testScript = ''
@@ -280,6 +285,51 @@ in
         # fishermand serves varlink sockets, not D-Bus: one read-only call.
         evidence("start fishermand", "systemctl start fishermand.service; systemctl status fishermand.service --no-pager")
         evidence("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
+        # Exercise the disk path with the same enforce profile as fishermand:
+        # partition a disposable loop disk, format and mount it, then copy a
+        # system file. This is not a full install, but catches rules needed
+        # beyond daemon startup and read-only Varlink.
+        disk_rc, disk_out = evidence(
+          "fishermand disk operations under enforcement",
+          """aa-exec -p fishermand -- /bin/sh -eu -c '
+          image=/tmp/tunaos-apparmor-install.img
+          target=/mnt/tunaos-apparmor-install
+          loop=
+          mounted=0
+          cleanup() {
+            if [ "$mounted" -eq 1 ]; then umount "$target" || true; fi
+            if [ -n "$loop" ]; then losetup -d "$loop" || true; fi
+            rm -f "$image"
+            rmdir "$target" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          label=$(cat /proc/self/attr/apparmor/current 2>/dev/null || cat /proc/self/attr/current)
+          test "$label" = "fishermand (enforce)"
+          truncate -s 128M "$image"
+          loop=$(losetup --find --show --partscan "$image")
+          printf "label: gpt\n,64M,L\n" | sfdisk "$loop"
+          udevadm settle
+          part="$loop"p1
+          for i in $(seq 1 50); do
+            [ -b "$part" ] && break
+            sleep 0.1
+          done
+          test -b "$part"
+          mkfs.ext4 -F "$part"
+          mkdir -p "$target"
+          mount "$part" "$target"
+          mounted=1
+          cp /etc/os-release "$target/os-release"
+          grep -q "^ID=nixos$" "$target/os-release"
+          umount "$target"
+          mounted=0
+          losetup -d "$loop"
+          loop=
+          rm -f "$image"
+          rmdir "$target"
+          trap - EXIT
+          '"""
+        )
         # Attachment, read from the running process (not inferred from events).
         _, fm_attr = evidence("fishermand attachment",
           "p=$(systemctl show -p MainPID --value fishermand.service); "
@@ -309,6 +359,7 @@ in
         t.assertIn("fishermand (enforce)", fm_attr, f"fishermand not attached in enforce mode: {fm_attr!r}")
         _, gs_log = machine.execute("cat /tmp/gs.log")
         t.assertIn(".gnome-setup-wrapped (enforce)", gs_attr, f"gnome-setup not attached in enforce mode: {gs_attr!r}; /tmp/gs.log: {gs_log!r}")
+        t.assertEqual(disk_rc, 0, f"fishermand-profile disk operations failed (rc={disk_rc}):\n{disk_out}")
         rc, gate_ev = machine.execute("journalctl -b -k -o cat | grep 'apparmor='")
         for prof in ("fishermand", "gnome-setup"):
           mine = [l for l in gate_ev.splitlines() if 'profile="' in l and prof in l.split('profile="')[1].split('"')[0]]
