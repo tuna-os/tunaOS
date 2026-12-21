@@ -5039,8 +5039,9 @@ optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
 ]
-# EL10 has no Qt-free polkit agent package: EPEL 10 ships only polkit-kde,
-# which pulls KF6 built against Qt 6.11 (#5691); the DMS built-in agent is used.
+# No polkit agent package: EPEL 10 ships only polkit-kde, whose KF6 needs Qt 6.11,
+# and quickshell-git below needs the Qt 6.10 private ABI. With both, quickshell-git
+# and dms do not install (#5691). The DMS built-in agent is unproven on EL10.
 required = [
   "xdg-desktop-portal-gnome",
   "xdg-desktop-portal-gtk",
