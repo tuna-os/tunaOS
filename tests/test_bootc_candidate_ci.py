@@ -53,8 +53,7 @@ def test_job_scope_permissions_and_bounds():
     assert JOB['strategy']['matrix'] == {'family': ['arch', 'debian']}
     assert 'workflow_dispatch' in JOB['if']
     assert 'refs/heads/candidate/composefs-bootstrap' in JOB['if']
-    # Pull requests no longer run test.yml (the PR checks run on the tuna-os
-    # cluster, .tekton/), so the job is dispatch-only.
+    # The job is dispatch-only; pull requests reach test.yml through pr.yml.
     assert 'pull_request' not in JOB['if']
     assert 'push' not in JOB['if']
     triggers = WORKFLOW.get('on', WORKFLOW.get(True))

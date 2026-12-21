@@ -114,8 +114,8 @@ LOCAL_CALLS = ("$/.github/workflows/", "./.github/workflows/")
 
 def pull_request_workflows() -> list[str]:
     """Workflows that run on pull_request, directly or called by an entry
-    workflow named pr.yml (there is none since the required checks moved to
-    the tuna-os cluster, .tekton/). Calls from other PR workflows
+    workflow named pr.yml (lint.yml, test.yml, gnome-setup-series.yml).
+    Calls from other PR workflows
     (tuna-pr-images.yml -> reusable-build-image.yml) are reviewed with their
     caller, as before."""
     documents = {

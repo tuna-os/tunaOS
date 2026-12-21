@@ -73,11 +73,10 @@ GATED_ELSEWHERE = {
 
 
 def _filter_paths() -> list[str]:
-    # The filter lives in .github/pr-filters.yml, read after the clone by the
-    # cluster check (.tekton/unit-tests.yaml), not on a trigger: `Unit Tests`
-    # is a required check, and a trigger filter would leave it missing on
-    # every PR outside it (tunaOS#1167). tests/test_ci_contract.py pins the
-    # pipeline that reads it.
+    # The filter lives in .github/pr-filters.yml, read by pr.yml's `changes`
+    # job, not on a trigger: `Unit Tests` is a required check, and a trigger
+    # filter would leave it missing on every PR outside it (tunaOS#1167).
+    # tests/test_ci_contract.py pins the job that reads it.
     return CONTRACT.pr_check_filter("test")
 
 
