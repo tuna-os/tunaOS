@@ -125,6 +125,13 @@ def build_qemu_cmd(
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     work = Path(work)
+    target_device = "virtio-blk-pci,drive=target,serial=TARGET"
+    if boot == "disk":
+        # Stage 7 reboots this disk-only VM in place. The USB lane failed at
+        # that reboot while CD-ROM passed with identical digests (run
+        # 49576158474); make the installed disk first in QEMU's boot order
+        # instead of relying on the lane-specific OVMF BootOrder.
+        target_device += ",bootindex=0"
     cmd = [
         "qemu-system-x86_64",
         "-machine",
@@ -151,7 +158,7 @@ def build_qemu_cmd(
         # --disk-cache=unsafe skips flushes: the disk is disposable.
         f"file={target_disk},format=qcow2,if=none,id=target" + (f",cache={disk_cache}" if disk_cache else ""),
         "-device",
-        "virtio-blk-pci,drive=target,serial=TARGET",
+        target_device,
         "-serial",
         f"file:{work}/{serial or f'serial-{boot}.log'}",
         "-qmp",
