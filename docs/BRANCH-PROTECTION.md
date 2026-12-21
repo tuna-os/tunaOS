@@ -138,20 +138,22 @@ tuna-os k3s cluster through Pipelines-as-Code (`tunaos-lint`,
 GitHub-hosted runners for the org then queued pull-request checks for 48 to 76
 minutes.
 
-On 2026-12-21 they came back (hybrid CI: fast gates on GitHub, heavy builds on
-the cluster). On the cluster the checks queued behind Konflux builds, PaC
-status reporting stalled for over an hour (11:57-13:14Z) leaving every required
-check `queued`, and `tunaos-unit-tests` ran a median ~58 min and timed out at
-60, against ~17 min for `Unit Tests` on a hosted runner with no queue. The
-repository is public, so the hosted minutes are free.
+On 2026-12-21 they came back to GitHub. The rule is hybrid CI: fast gates run
+on GitHub, and heavy builds stay on the cluster. On the cluster, the checks
+queued behind Konflux builds. From 11:57Z to 13:14Z, PaC sent no status, so
+every required check stayed `queued`. `tunaos-unit-tests` took a median of 58
+minutes and stopped at the 60-minute timeout. On a hosted runner, `Unit Tests`
+takes 17 minutes and does not queue. The repository is public, so the hosted
+minutes are free.
 
 `pr.yml` is the pull-request entry workflow again: its `changes` job evaluates
 `.github/pr-filters.yml` with `scripts/ci-pr-changes.py`, calls `lint.yml`,
 `test.yml` and `gnome-setup-series.yml` when their filter matches, and reports
 the required contexts `Lint`, `Unit Tests` and `gnome-setup series builds`
 (skipped, which passes, unless the called job failed). The merge queue runs
-the three workflows on `merge_group` as before. Ruleset 10437561 requires the
-three GitHub Actions contexts; the `.tekton/` PipelineRuns were removed.
+the three workflows on `merge_group` as before. Ruleset 10437561 needs the
+three contexts from GitHub Actions. This change removes the `.tekton/`
+PipelineRuns.
 
 ## Maintainer action and verification checklist
 
