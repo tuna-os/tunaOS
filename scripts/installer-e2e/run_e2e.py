@@ -205,13 +205,24 @@ def build_qemu_cmd(
 class Qmp:
     """Minimal QMP client: one connection per call batch."""
 
+    TIMEOUT = 15
+
     def __init__(self, sock):
         self.sock = Path(sock)
 
     def run(self, *commands):
         """Send QMP commands; return replies. Raises DriverError on error."""
+        try:
+            return self._run(*commands)
+        except OSError as exc:
+            # A monitor that accepts and then says nothing. The stages catch
+            # DriverError only, and an OSError that reaches run_boot replaces
+            # the lane's whole record with a failed live boot.
+            raise DriverError(f"QMP: {exc}") from exc
+
+    def _run(self, *commands):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(15)
+            s.settimeout(self.TIMEOUT)
             try:
                 s.connect(str(self.sock))
             except OSError as exc:
@@ -880,10 +891,12 @@ SWITCH_BUDGET = 2400
 SWITCH_POLL = 60
 # The guest journal goes on to the serial port (the installed system has no
 # serial console of its own), so serial-<boot>-installed.log keeps the last
-# lines of the guest when SSH stops answering.
+# lines of the guest when SSH stops answering. DefaultDependencies=no: without
+# it the unit conflicts with shutdown.target, and systemd stops it before the
+# shutdown messages of the stage 7 reboot (tunaOS#5780).
 SERIAL_JOURNAL = (
     "systemctl is-active -q e2e-serial-journal || "
-    "systemd-run --unit=e2e-serial-journal --quiet /bin/sh -c "
+    "systemd-run --unit=e2e-serial-journal --quiet -p DefaultDependencies=no /bin/sh -c "
     "'exec journalctl -f -n 20 -o short-monotonic > /dev/ttyS0'"
 )
 # One line per poll: exit code (empty while bootc runs), boot id, bytes in
@@ -966,6 +979,49 @@ def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, c
         _, diagnostics = root(SWITCH_DIAGNOSTICS, timeout=180)
         result["diagnostics"] = diagnostics
     return result
+
+
+BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
+REBOOT_BUDGET = 600
+REBOOT_POLLS_KEPT = 60
+
+
+def reboot_and_wait(root, want, record, shot, unlock, qmp, serial_log, clock=time.monotonic, sleep=time.sleep):
+    """Reboot the installed system and wait until it answers with a new boot id.
+
+    root(command, timeout) is the one of watched_bootc_switch. WANT is the
+    digest that must boot; it names the screenshots, one a minute. A reboot
+    that never comes back raises DriverError with the last serial lines, and
+    leaves the state of the VM and the old boot id in RECORD: tromso:kde lost
+    its USB lane here twice (runs 49576158474 and 50878293721) with one
+    picture and nothing to name the cause with (tunaOS#5780)."""
+    # No colon: actions/upload-artifact refuses it in a file name.
+    prefix = want.removeprefix("sha256:")[:12]
+    # The forwarder is gone after each boot, so start it again here.
+    root(SERIAL_JOURNAL, timeout=60)
+    _, before = root(BOOT_ID)
+    root("systemctl reboot", timeout=30)
+    begin = clock()
+    shots, next_shot = 0, begin
+    while clock() - begin < REBOOT_BUDGET:
+        sleep(10)
+        if clock() >= next_shot:
+            shots += 1
+            next_shot = clock() + 60
+            shot(f"7-reboot-{prefix}-{shots:02d}")
+        unlock()
+        code, now = root(BOOT_ID, timeout=30)
+        polls = record.setdefault("reboot-polls", [])
+        polls.append(f"want={prefix} t={int(clock() - begin)}s rc={code} boot_id={now.strip()[-200:]}")
+        del polls[:-REBOOT_POLLS_KEPT]
+        if code == 0 and now.strip() and now != before:
+            return
+    record["boot-id-before-reboot"] = before.strip()
+    try:
+        record["qmp-status"] = qmp.run({"execute": "query-status"})[0]["return"]
+    except DriverError as exc:
+        record["qmp-status"] = str(exc)
+    raise DriverError(failed_boot_error("the VM did not come back after the reboot", serial_log))
 
 
 def bootc_digest(status_json):
@@ -1175,7 +1231,7 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def failed_boot_error(exc, serial_log):
-    """The error of a boot that never reached stage 1, with what the guest said last.
+    """The error of a boot that SSH never reached, with what the guest said last.
 
     A guest that SSH never reached still writes to the serial port when the
     live entry has a console (the `live_kargs` input: console=ttyS0 and the
@@ -1562,17 +1618,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         record["candidate"] = target
 
         def reboot_to(want):
-            _, before = root("cat /proc/sys/kernel/random/boot_id")
-            root("systemctl reboot", timeout=30)
-            deadline = time.monotonic() + 600
-            while time.monotonic() < deadline:
-                time.sleep(10)
-                unlock()
-                code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
-                if code == 0 and now.strip() and now != before:
-                    break
-            else:
-                raise DriverError("the VM did not come back after the reboot")
+            serial_log = Path(args.work) / f"serial-{boot}-installed.log"
+            reboot_and_wait(root, want, record, shot, unlock, qmp, serial_log)
             now_status = root("bootc status --format=json")[1]
             got = bootc_digest(now_status)
             # The candidate is the digest of an image index; imageDigest is
