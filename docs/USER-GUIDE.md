@@ -113,17 +113,15 @@ runs that back each cell.
 
 ### Option A — ISO installer
 
-Download an ISO for your variant/desktop (where published), write it to a
-USB stick, boot it, and follow the installer. The published ISOs run
-[fisherman](https://github.com/tuna-os/fisherman) under a GUI
-frontend and support encrypted installs (§10).
+TunaOS does not publish ISO files. Make the installer yourself, in one of two
+ways:
 
-A new installer medium replaces that path. It has one native installer for
-each desktop, on the `fishermand` daemon
-([source](https://github.com/tuna-os/installer)). CI builds one hybrid image
-for each cell. You can write it to a USB drive or burn it to a CD. We have not
-published it for download yet. [What we can prove](WHAT-WE-CAN-PROVE.md) lists
-the cells that passed the full install test.
+- [Escape Hatch](https://github.com/tuna-os/escape-hatch#download), the desktop app for Windows, macOS and Linux, writes a USB installer.
+- The [browser builder](https://iso.tunaos.org) makes an ISO file on your own
+  computer. Write it to a USB drive or use it in a virtual machine.
+
+Then boot the USB drive and follow the installer. [What we can
+prove](WHAT-WE-CAN-PROVE.md) lists the cells that passed the full install test.
 
 ### Option B — from any existing bootc system
 

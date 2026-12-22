@@ -59,7 +59,7 @@ does not create an obligation to restore promotion by the next nightly. See
 | Stage | Meaning | Entry criteria | Exit criteria |
 |-------|---------|----------------|---------------|
 | **Proposal** | Planned, not yet built | ROADMAP row + owner + acceptance criteria; capacity confirmed (#1174) | Approved → Beta |
-| **Beta** | Published for testing | Build + boot-gate green; on tunaos.org/download | Promotion criteria met → Mature |
+| **Beta** | Published for testing | Build + boot-gate green; image on GHCR | Promotion criteria met → Mature |
 | **Mature** | GA | — | Deprecation criteria met → Deprecated |
 | **Deprecated** | No longer promoted | — | Removed from download after grace period |
 
@@ -210,7 +210,8 @@ existing cells without reopening the general Q3 flavor freeze.
 ### 2. Beta
 
 - Image builds and boot-gate green on the publishing track.
-- Published to tunaos.org/download (download pipeline verified working, #561).
+- Image published on GHCR, and offered by the browser ISO builder or Escape
+  Hatch. TunaOS publishes no ISO files.
 - Desktop contract: at minimum a session starts (#916); `*-nvidia` and ZFS
   flavors additionally pass their flavor-specific smoke checks.
 - Desktop completeness: published editions must meet per-desktop package
@@ -286,7 +287,7 @@ it lands (#5433).
 
 ### 5. Release currency (all published flavors)
 
-Every flavor published on tunaos.org/download that is also advertised on the
+Every flavor published on GHCR that is also advertised on the
 GitHub Releases channel must carry a **current release asset**:
 
 - **GitHub Releases parity** — the scheduled release pipeline

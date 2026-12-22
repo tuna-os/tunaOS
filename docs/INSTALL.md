@@ -1,29 +1,31 @@
 # Installing TunaOS
 
 Everything below the quick start that used to live on the front page: building
-your own media, switching an existing system, verifying what you downloaded,
+your own media, switching an existing system, verifying images,
 and registry authentication. For choosing an image, day-2 updates, rollbacks
 and apps, start with the [User Guide](USER-GUIDE.md).
 
-## Use a pre-built ISO
+TunaOS does not publish ISO files. You make the installer yourself, from the
+published images, with Escape Hatch or in your browser.
 
-Browse the published installation media on the download page:
+## Make a USB installer
 
-**[📦 tunaos.org/download](https://tunaos.org/download)**
+[Escape Hatch](https://github.com/tuna-os/escape-hatch#download) is the desktop app for Windows, macOS and Linux. It fetches the
+installer image for your variant and desktop, writes it to a USB drive, and
+reads the drive back to check it.
 
-## Install from Windows (wootc)
+## Move from Windows without a USB drive
 
-If you are coming from Windows, you can install TunaOS directly using **[wootc](https://github.com/tuna-os/wootc)** without writing an ISO to a USB flash drive or repartitioning your disk.
-
-- Download the installer from the [wootc releases](https://github.com/tuna-os/wootc/releases)
-- Run `tunaos-installer.exe` as Administrator, select your desktop and variant, and reboot into TunaOS
-- See the [Migration Guide (From Windows)](../MIGRATION.md#from-windows-wootc) and [wootc documentation](https://github.com/tuna-os/wootc) for full details
+Escape Hatch can also move a Windows computer to TunaOS. Open it and choose
+**Move this computer to TunaOS**. Its
+[migration notes](https://github.com/tuna-os/escape-hatch/blob/main/docs/migrators.md)
+say what is supported.
 
 ## Build your own ISO or VM image
 
 **In your browser — no tools, no root, nothing uploaded:**
 
-**[🛠️ tunaos.org/iso-builder](https://tunaos.org/iso-builder)** — point it
+**[🛠️ iso.tunaos.org](https://iso.tunaos.org)** — point it
 at any TunaOS image (or your own bootc image), pick your flatpaks, and it
 authors a bootable live ISO entirely in WebAssembly using the same
 [tacklebox](https://github.com/tuna-os/tacklebox) engine CI uses.
@@ -72,34 +74,12 @@ first boot. Details: [COUNTME.md](COUNTME.md).
 
 ## Verifying downloads
 
-TunaOS images and ISOs are keylessly signed (Sigstore Cosign, GitHub Actions
-OIDC identity — no project key or password) and published with SBOMs, so you
-can verify what you're running instead of trusting the download blindly.
+TunaOS images are keylessly signed (Sigstore Cosign, GitHub Actions OIDC
+identity — no project key or password) and published with SBOMs, so you can
+verify what you're running instead of trusting it blindly.
 
-**ISOs** ship with a `.iso.sha256` checksum and a `.iso.sigstore.json`
-verification bundle alongside the image:
-
-```bash
-cosign verify-blob tunaos-example.iso.sha256 \
-  --bundle tunaos-example.iso.sigstore.json \
-  --certificate-identity \
-    "https://github.com/tuna-os/tunaOS/.github/workflows/reusable-build-artifacts.yml@refs/heads/main" \
-  --certificate-oidc-issuer \
-    "https://token.actions.githubusercontent.com"
-
-expected="$(awk 'NR == 1 {print $1}' tunaos-example.iso.sha256)"
-printf '%s  %s\n' "$expected" tunaos-example.iso | sha256sum --check --strict -
-```
-
-The order matters. The bundle signs the **checksum file**, not the ISO.
-The first command proves the checksum came from our pipeline. The second checks
-the downloaded ISO against the digest in that file. It does not use the ISO
-filename. Rollback snapshots keep signed checksum bytes and use checksum-based
-ISO names.
-
-The payload is the checksum because `cosign sign-blob` reads what it signs into
-memory, and an ISO above roughly 7 GiB exhausts the runner. Fedora, Debian and
-Arch publish signatures over checksums for the same reason.
+There is no ISO signature to check, because TunaOS publishes no ISO. If you
+built an ISO, verify the container image that you built it from.
 
 **Container images** are signed by digest, with a signed SPDX SBOM
 attestation attached to each platform image:

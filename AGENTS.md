@@ -285,6 +285,12 @@ Where each fact lives:
 If you cannot find a page, run `git grep` for the cell id, the variant name or the
 old value in both repositories. Fix every hit.
 
+### No ISO downloads
+
+TunaOS publishes no ISO, raw or disk image. Users build install media in the
+browser (iso.tunaos.org) or in Escape Hatch, from the images on GHCR. Never add
+an ISO download, or text that promises one. ISOs that CI builds for tests are fine.
+
 ### Pictures
 
 When a screen changes, take the guide pictures again from the e2e run. This holds
