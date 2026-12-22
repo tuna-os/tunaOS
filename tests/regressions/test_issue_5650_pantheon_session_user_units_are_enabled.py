@@ -34,6 +34,7 @@ files but no enablement.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -47,12 +48,13 @@ UNITS = ("io.elementary.desktop.agent-polkit.service", "io.elementary.bluetooth.
 FAKE_SYSTEMCTL = """#!/usr/bin/env bash
 set -u
 root="${FAKE_SYSTEMD_ROOT:?}"
+[[ "$1" == "--root=$root" ]] || { echo "fake systemctl: host state touched: $*" >&2; exit 3; }
 mkdir -p "$root/state"
 case " $* " in
   *" --global enable "*)
     for arg in "$@"; do
       case "$arg" in
-        --global|enable) ;;
+        --global|enable|--root="$root") ;;
         *) printf '%s\\n' "$arg" >> "$root/enable.args"; touch "$root/state/$arg" ;;
       esac
     done
@@ -102,7 +104,7 @@ def _run_helper(root: Path, bindir: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _run_contract(root: Path, bindir: Path) -> subprocess.CompletedProcess[str]:
+def _run_contract(root: Path, bindir: Path, path: str = "") -> subprocess.CompletedProcess[str]:
     match = re.search(
         r"^require_pantheon_session_user_units\(\) \{.*?^\}",
         CHECK.read_text(encoding="utf-8"),
@@ -116,7 +118,7 @@ def _run_contract(root: Path, bindir: Path) -> subprocess.CompletedProcess[str]:
     )
     return subprocess.run(
         ["/bin/bash", "-c", script],
-        env={"PATH": f"{bindir}:/usr/bin:/bin", "FAKE_SYSTEMD_ROOT": str(root)},
+        env={"PATH": path or f"{bindir}:/usr/bin:/bin", "FAKE_SYSTEMD_ROOT": str(root)},
         capture_output=True,
         text=True,
         check=False,
@@ -184,49 +186,36 @@ def test_the_contract_ignores_units_the_base_does_not_install(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
-def test_the_contract_ignores_units_the_base_does_not_install(tmp_path):
-    # gurnard (Ubuntu) ships no io.elementary.bluetooth.service at all: it
-    # starts the daemon from /etc/xdg/autostart. A missing unit is not a
-    # failure; only a unit that ships without enablement is.
-    root = _fake_root(tmp_path, units=("io.elementary.desktop.agent-polkit.service",))
-    bindir = _fake_systemctl(tmp_path)
-    (root / "state").mkdir()
-    (root / "state/io.elementary.desktop.agent-polkit.service").touch()
-
-    result = _run_contract(root, bindir)
-    assert result.returncode == 0, result.stderr
+def _contract_without_systemctl(tmp_path: Path, target: str) -> subprocess.CompletedProcess[str]:
+    """Run the contract where only the .wants links say what is enabled."""
+    root = _fake_root(tmp_path)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "readlink").symlink_to(shutil.which("readlink"))
+    wants = root / "etc/systemd/user/gnome-session-initialized.target.wants"
+    wants.mkdir(parents=True)
+    for unit in UNITS:
+        (wants / unit).symlink_to(target.format(unit=unit))
+    return _run_contract(root, bindir, path=str(bindir))
 
 
 def test_the_contract_accepts_the_wants_link_without_a_systemctl(tmp_path):
-    # A build container may have no systemctl on PATH. `systemctl --global
-    # enable` writes the .wants link; the contract must read that state. PATH
-    # carries bash and coreutils but no systemctl.
+    result = _contract_without_systemctl(tmp_path, "/usr/lib/systemd/user/{unit}")
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_contract_rejects_a_wants_link_to_dev_null(tmp_path):
+    assert _contract_without_systemctl(tmp_path, "/dev/null").returncode != 0
+
+
+def test_the_contract_rejects_a_masked_unit_that_keeps_its_wants_link(tmp_path):
     root = _fake_root(tmp_path)
-    empty_bin = tmp_path / "empty-bin"
-    empty_bin.mkdir()
+    bindir = _fake_systemctl(tmp_path)  # reports every unit as not enabled
     wants = root / "etc/systemd/user/gnome-session-initialized.target.wants"
     wants.mkdir(parents=True)
     for unit in UNITS:
         (wants / unit).symlink_to(f"/usr/lib/systemd/user/{unit}")
-
-    result = subprocess.run(
-        [
-            "/usr/bin/bash",
-            "-c",
-            "set -euo pipefail\n"
-            + re.search(
-                r"^require_pantheon_session_user_units\(\) \{.*?^\}",
-                CHECK.read_text(encoding="utf-8"),
-                re.M | re.S,
-            ).group(0)
-            + f'\nrequire_pantheon_session_user_units "{root}"',
-        ],
-        env={"PATH": f"{empty_bin}:/usr/bin"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
+    assert _run_contract(root, bindir).returncode != 0
 
 
 def test_the_arch_path_runs_the_helper():

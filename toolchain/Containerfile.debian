@@ -53,12 +53,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends equivs && \
 # Build tooling + ostree/bootc/bootupd deps (based on debian-bootc-core). ostree
 # uses --with-curl (no libsoup, dropped in sid). meson+ninja+libfsverity-dev
 # build composefs from source; the rest build ostree and the Rust tools.
+# sid renamed libselinux1-dev to libselinux-dev (3.12-1); the leftover
+# libselinux1-dev 3.9-2 is uninstallable against libselinux1 3.12-1. Trixie's
+# libselinux1-dev Provides libselinux-dev, so this name resolves on both.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl git build-essential pkg-config go-md2man \
         libcurl4-openssl-dev libzstd-dev libssl-dev libarchive-dev libarchive13 \
         meson ninja-build python3 libfsverity-dev libfuse3-dev liblzma-dev \
         e2fslibs-dev libext2fs-dev libgpgme-dev autoconf automake libtool \
         libseccomp-dev libcap-dev libglib2.0-dev bison flex \
+        libselinux-dev libsystemd-dev libclang-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Rust toolchain (minimal) for the bootc and bootupd cargo builds.
@@ -108,15 +112,14 @@ RUN if [ "${BUILD_OSTREE}" = "1" ]; then set -eux; \
       ln -svf /usr/lib/libostree* "/lib/$(arch)-linux-gnu/" || true; \
       ldconfig; \
     else \
-      apt-get update && apt-get install -y --no-install-recommends libostree-dev ostree; \
+      apt-get update && apt-get install -y --no-install-recommends \
+        -o Debug::pkgProblemResolver=yes libostree-dev ostree; \
       rm -rf /var/lib/apt/lists/*; \
     fi
 
 # ── bootc from source ────────────────────────────────────────────────────────
 RUN set -eux; . "${RUSTUP_HOME}/env"; \
     if [ "${TUNAOS_BOOTC_CANDIDATE}" = "1" ]; then \
-      apt-get update; \
-      apt-get install -y --no-install-recommends libselinux1-dev libsystemd-dev libclang-dev; \
       git clone --depth 1 --branch v1.17.1 https://github.com/bootc-dev/bootc.git /src/bootc; \
       mkdir /bootc-candidate-output; \
       python3 /tmp/tunaos-bootc-candidate.py bootstrap --source /src/bootc --destination /bootc-candidate-output --family debian; \

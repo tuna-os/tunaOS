@@ -31,7 +31,7 @@
 # session need.
 #
 #   pantheon-session-user-units.sh           # the running build root
-#   pantheon-session-user-units.sh <root>    # check/write under <root> (tests)
+#   pantheon-session-user-units.sh <root>    # read and write under <root> (tests)
 
 set -euo pipefail
 
@@ -60,10 +60,10 @@ if ((${#to_enable[@]} == 0)); then
 	exit 0
 fi
 
-systemctl --global enable "${to_enable[@]}"
+systemctl ${root:+--root="$root"} --global enable "${to_enable[@]}"
 
 for unit in "${to_enable[@]}"; do
-	state="$(systemctl --global is-enabled "$unit" 2>&1 || true)"
+	state="$(systemctl ${root:+--root="$root"} --global is-enabled "$unit" 2>&1 || true)"
 	# is-enabled prints one state word last; keep the last line only.
 	state="${state##*$'\n'}"
 	if [[ "$state" != "enabled" ]]; then

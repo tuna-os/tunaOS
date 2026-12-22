@@ -410,18 +410,20 @@ require_any_user_unit() {
 # PATH may point at a stub systemctl first (tests); systemd is not running
 # in a build container, and `is-enabled` only reads the unit files.
 require_pantheon_session_user_units() {
-	local root="${1:-}" unit missing=0
+	local root="${1:-}" unit link missing=0
 	for unit in io.elementary.desktop.agent-polkit.service io.elementary.bluetooth.service; do
 		[[ -f "${root}/usr/lib/systemd/user/${unit}" ]] || continue
-		if systemctl --global is-enabled "$unit" 2>/dev/null | grep -qx enabled; then
-			continue
-		fi
-		# `systemctl --global enable` writes this link. Accept it directly
-		# too: a build container may have no systemctl on PATH, and the
-		# link is the state the running session reads.
-		if [[ -L "${root}/etc/systemd/user/gnome-session-initialized.target.wants/${unit}" ]] ||
-			[[ -L "${root}/usr/lib/systemd/user/gnome-session-initialized.target.wants/${unit}" ]]; then
-			continue
+		if command -v systemctl >/dev/null 2>&1; then
+			# `is-enabled` also reports a masked unit, whose .wants link stays.
+			if [[ "$(systemctl ${root:+--root="$root"} --global is-enabled "$unit" 2>/dev/null)" == enabled ]]; then
+				continue
+			fi
+		else
+			# No systemctl on PATH: read the link `systemctl --global enable`
+			# writes. It must name the unit, not /dev/null.
+			for link in "${root}"/{etc,usr/lib}/systemd/user/gnome-session-initialized.target.wants/"${unit}"; do
+				[[ -L "$link" && "$(readlink "$link")" == */"${unit}" ]] && continue 2
+			done
 		fi
 		# Keep the failure legible for a base where the preset is the
 		# mechanism: say which unit and how it is enabled.
