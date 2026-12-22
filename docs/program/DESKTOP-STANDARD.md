@@ -92,17 +92,14 @@ can end.
 
 ## Siblings (BuildStream and other images that are not bootc)
 
-Brussels, Tromsø and Athens meet the same lines A to D as a matrix desktop. Ubuntu
-Core Desktop is the analogue for a disk image. Icefish (Nix) does not meet them
-yet: it has no installer medium (tunaOS#5246). The sibling text and the status
+Brussels, Tromsø and Athens meet the same lines A to D as a matrix desktop.
+Icefish (Nix) does not meet them yet: it has no installer medium (tunaOS#5246). The sibling text and the status
 table are in
 [`installer-medium/docs/retire-path.md`](../../installer-medium/docs/retire-path.md).
 This page only points there.
 
 - **Stages 1 to 5.** The same stages, from USB and from CD. The cell is
-  `<id>:<desktop>` on `image-installer.yml`. A person reads the pictures. Ubuntu
-  Core Desktop has no installer medium. Its analogue is the first boot of the built
-  image (#5130).
+  `<id>:<desktop>` on `image-installer.yml`. A person reads the pictures.
 - **Stage 6.** `bootc status` for a sibling that uses bootc. For the others, the
   update status of the image (`updatectl` or `snap changes`). Record it.
 - **Stage 7.** Switch to a second digest, then roll back. Or use the real A/B

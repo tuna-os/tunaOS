@@ -6,6 +6,7 @@
     "install-hummingbird-utah-codecs": "dnf_retry -y install --setopt=tunaos-hummingbird.excludepkgs='libav*-free,libsw*-free,libpostproc-free,ffmpeg-free*,libjxl*' ffmpeg-free gstreamer1-plugin-libav libjxl"
   },
   "after": {
+    "apt-monospace-font": "apt-monospace-font.sh",
     "tuna-geoclue-agent-policy": "tuna-geoclue-agent-policy.sh",
     "tuna-flatpak-remote": "tuna-flatpak-remote.sh",
     "tuna-gdm-theme": "tuna-gdm-theme.sh",

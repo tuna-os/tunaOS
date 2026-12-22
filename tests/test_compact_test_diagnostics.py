@@ -17,7 +17,7 @@ SPEC = importlib.util.spec_from_file_location('diagnostics', ROOT / 'scripts/sum
 module = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(module)
 WORKFLOW = yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text())
-STEPS = {step.get('name'): step for step in WORKFLOW['jobs']['unit-tests']['steps']} if 'unit-tests' in WORKFLOW['jobs'] else {step.get('name'): step for job in WORKFLOW['jobs'].values() for step in job.get('steps', [])}
+STEPS = {step.get('name'): step for step in WORKFLOW['jobs']['test-suites']['steps']}
 
 
 @pytest.fixture(autouse=True)
@@ -155,8 +155,8 @@ def test_workflow_upload_is_narrow_and_pinned():
     assert upload['uses'] == STEPS['Archive Python coverage']['uses']
     assert upload['with']['path'] == '${{ steps.test_diagnostics.outputs.report_root }}/failures.json'
     assert upload['with']['retention-days'] == 7
-    assert STEPS['Run pytest tests']['if'] == 'always()'
-    assert STEPS['Run BATS tests']['if'] == 'always()'
+    assert STEPS['Run pytest tests']['if'] == "always() && matrix.suite == 'pytest'"
+    assert STEPS['Run BATS tests']['if'] == "always() && matrix.suite == 'bats'"
     assert STEPS['Run BATS tests']['shell'] == 'bash'  # GitHub's explicit bash enables pipefail.
     # Only best-effort cache save / coverage download may continue on error;
     # a test or diagnostics step that did can hide a failure.

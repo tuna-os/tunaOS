@@ -56,6 +56,16 @@ in
     description = "Flavor this system is built as (base, gnome, kde, ...).";
   };
 
+  options.icefish.version = lib.mkOption {
+    type = lib.types.strMatching "[a-z0-9._-]+";
+    description = ''
+      Version of this build: IMAGE_VERSION in os-release and the version that
+      `bootc status` shows. flake.nix sets it from the commit's date and hash.
+      No default, so that a build without one fails instead of shipping a
+      version that never changes (#5981).
+    '';
+  };
+
   # The installed wallpaper, for the desktop modules that set it themselves
   # (GNOME takes it from the overrides below; Pantheon from
   # desktops/pantheon.nix).
@@ -108,11 +118,27 @@ in
     '';
   };
 
+  options.icefish.flatpaks = lib.mkOption {
+    type = lib.types.listOf (
+      lib.types.submodule {
+        options = {
+          id = lib.mkOption { type = lib.types.str; };
+          branch = lib.mkOption { type = lib.types.str; };
+        };
+      }
+    );
+    default = [ ];
+    description = ''
+      Flatpak apps that the first boot with a network installs from Flathub.
+      flake.nix sets them from tunaos.toml [flatpak_preinstall].
+    '';
+  };
+
   config = {
     # ── bootc: sealed composefs image, updated only by bootc/uupd ────────────
     boot.bootc.enable = true;
     system.image.id = brand.id;
-    system.image.version = "0.1.0";
+    system.image.version = cfg.version;
     nix.enable = false;
     system.switch.enable = false;
 
@@ -364,6 +390,58 @@ in
     environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source = pkgs.fetchurl {
       url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
       sha256 = "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a";
+    };
+
+    # The default apps, a browser and an app store among them (#5980). The
+    # declarations have the form that build_scripts/desktop/flatpak-preinstall.sh
+    # writes. An app that the user removes is not installed again.
+    environment.etc."flatpak/preinstall.d/${brand.projectId}-${cfg.flavor}.preinstall" =
+      lib.mkIf (cfg.flatpaks != [ ])
+        {
+          text = lib.concatMapStringsSep "\n" (app: ''
+            [Flatpak Preinstall ${app.id}]
+            Branch=${app.branch}
+            IsRuntime=false
+          '') cfg.flatpaks;
+        };
+    # nixpkgs' flatpak has the command and no unit that runs it. This is the
+    # unit that the other bases take from projectbluefin/common, except for the
+    # retry. Without a connection `flatpak preinstall` prints "Nothing to do."
+    # and exits 0 (measured with 1.18.4), so that unit's Restart=on-failure
+    # does not start it again. Here an unreachable Flathub is a failure, and
+    # the unit tries until there is a connection: often the user joins a Wi-Fi
+    # network only after the first login.
+    systemd.services.flatpak-preinstall = lib.mkIf (cfg.flatpaks != [ ]) {
+      description = "Preinstall Flatpaks";
+      documentation = [ "man:flatpak-preinstall(1)" ];
+      wantedBy = [ "multi-user.target" ];
+      # Without default dependencies the target does not wait for the download.
+      unitConfig = {
+        DefaultDependencies = false;
+        StartLimitIntervalSec = 0;
+      };
+      requires = [ "sysinit.target" ];
+      wants = [ "network-online.target" ];
+      after = [
+        "sysinit.target"
+        "basic.target"
+        "network-online.target"
+      ];
+      conflicts = [ "shutdown.target" ];
+      before = [ "shutdown.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStartPre = "${pkgs.curl}/bin/curl --fail --silent --show-error --location --max-time 20 --output /dev/null https://dl.flathub.org/repo/flathub.flatpakrepo";
+        ExecStart = "${config.services.flatpak.package}/bin/flatpak preinstall -y";
+        RemainAfterExit = true;
+        Restart = "on-failure";
+        # 30 s at first, then longer, up to 5 minutes.
+        RestartSec = 30;
+        RestartSteps = 5;
+        RestartMaxDelaySec = 300;
+        Nice = 10;
+        IOSchedulingClass = "idle";
+      };
     };
 
     virtualisation.podman.enable = true;

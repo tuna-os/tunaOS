@@ -42,6 +42,7 @@ stages = load("stages")
 fisherman_mock = load("fisherman_mock")
 ocr_fallback = load("ocr_fallback")
 proposed_hostname = load("proposed_hostname")
+evidence_checks = load("evidence_checks")
 driver_mod = load("driver")
 run_e2e = load("run_e2e")
 Page = atspi_match.Page
@@ -2819,3 +2820,116 @@ def test_a_boot_that_fails_the_ssh_wait_keeps_the_seed_facts_when_root_answers(t
     assert run_e2e.run_boot(args, "usb", tmp_path, tmp_path) == 1
     seen = [s["id"] for s in json.loads((tmp_path / "usb-stages.json").read_text())["stages"]]
     assert seen == (["live-boot", "seed-sprout"] if answers else ["live-boot"])
+
+
+# What the installed system of grouper:kde and hummingbird:tuna answered in
+# run 50838111534, with the lines of the other commands around it (tunaOS#5982).
+def _desktop_guest(*units):
+    failed = "".join(f"\u25cf {u:<36} loaded failed failed Some description\n" for u in units)
+    return (
+        "Disabled\nactive\nactive\n 8 1000 tester seat0 2141 user tty2 no -\n"
+        + failed
+        + "NAME SIZE TYPE FSTYPE PARTLABEL MOUNTPOINTS\nvda 64G disk\n"
+        "root UUID=1 none tpm2-device=auto,discard\n"
+    )
+
+
+def _locale(lang):
+    return f"--- /etc/locale.conf\nLANG=x\n--- localectl\nSystem Locale: LANG={lang}\n    VC Keymap: (unset)\n"
+
+
+def _lane(units=(), live="en_US.UTF-8", installed="en_US.UTF-8", **live_boot):
+    return [
+        {"id": "live-boot", "status": "pass", "app": "org.tunaos.InstallerNiri",
+         "locale-at-end": _locale(live), **live_boot},
+        {"id": "desktop-status", "status": "pass", "guest": _desktop_guest(*units),
+         "installed-system": f"root=UUID=1\n{_locale(installed)}"},
+    ]
+
+
+def test_a_failed_unit_with_no_issue_is_a_warning_and_a_tracked_one_is_listed():
+    judged = evidence_checks.judge(
+        "grouper:kde", _lane(["bootc-image-factory-build.service", "example.service"])
+    )
+    assert len(judged["warnings"]) == 1
+    assert "example.service" in judged["warnings"][0]
+    assert "bootc-image-factory-build" not in judged["warnings"][0]
+    assert len(judged["known"]) == 1
+    assert "#5976" in judged["known"][0]
+    # The entry holds for its cells only.
+    other = evidence_checks.judge("sailfin:kde", _lane(["bootc-image-factory-build.service"]))
+    assert "bootc-image-factory-build.service" in other["warnings"][0]
+
+
+def test_failed_units_reads_only_the_unit_lines():
+    text = _desktop_guest("user@60578.service", "zswap-setup@default\\x2dswap.service")
+    assert evidence_checks.failed_units(text) == ["user@60578.service", "zswap-setup@default\\x2dswap.service"]
+    assert evidence_checks.failed_units(_desktop_guest()) == []
+    assert evidence_checks.failed_units(None) == []
+    # No bullet, as systemctl prints outside a UTF-8 terminal.
+    assert evidence_checks.failed_units("a.mount loaded failed failed A\n") == ["a.mount"]
+
+
+@pytest.mark.parametrize(
+    ("stage_records", "warns"),
+    [
+        (_lane(installed="C.UTF-8"), True),
+        (_lane(), False),
+        (_lane(installed="C.UTF-8", **{"locale-chosen": "C.UTF-8"}), False),
+        # The niri lanes: the last record is empty, the first one has it.
+        (_lane(installed="C.UTF-8", **{"locale-at-end": "", "locale-at-start": _locale("en_US.UTF-8")}), True),
+        (_lane(installed="C.UTF-8", **{"locale-at-end": "no answer: timeout"}), False),
+        (_lane()[:1], False),
+    ],
+)
+def test_a_locale_that_the_install_lost_is_a_warning(stage_records, warns):
+    warnings = evidence_checks.judge("wolffish:kde", stage_records)["warnings"]
+    assert bool(warnings) is warns
+    if warns:
+        assert "en_US.UTF-8" in warnings[0]
+        assert "C.UTF-8" in warnings[0]
+
+
+def test_a_window_open_with_the_niri_installer_is_a_warning():
+    installer = {"title": "Wolffish Installer", "app_id": "org.quickshell", "is_focused": False}
+    whats_new = {"title": "What's New", "app_id": "org.quickshell", "is_focused": True}
+    alone = evidence_checks.judge("wolffish:niri", _lane(windows=json.dumps([installer])))
+    covered = evidence_checks.judge("wolffish:niri", _lane(windows=json.dumps([installer, whats_new])))
+    assert alone["warnings"] == []
+    assert "What's New" in covered["warnings"][0]
+    assert "Wolffish Installer" not in covered["warnings"][0]
+    for no_answer in ("", "no answer: timeout", None, "{}"):
+        assert evidence_checks.covering_windows(no_answer, "app") == []
+
+
+def test_a_passphrase_prompt_after_the_switch_is_a_warning():
+    asked = [{"id": "switch-rollback", "status": "pass", "disk-passphrase-asked": True}]
+    assert "passphrase" in evidence_checks.judge("tromso:kde", asked)["warnings"][0]
+    assert evidence_checks.judge("tromso:kde", [{"id": "switch-rollback", "status": "pass"}])["warnings"] == []
+
+
+def test_every_known_failed_unit_names_its_issue_units_and_cells():
+    known = evidence_checks.load_known()
+    assert known
+    for entry in known:
+        assert set(entry) == {"issue", "units", "cells"}
+        assert isinstance(entry["issue"], int)
+        assert entry["units"]
+        # Whole-matrix entries would hide a new failure.
+        assert all(":" in cell and not cell.startswith("*") for cell in entry["cells"])
+
+
+def test_the_warnings_reach_the_record_and_the_summary_and_change_no_verdict(tmp_path, monkeypatch, capsys):
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setitem(run_e2e.RUN_META, "cell", "grouper:kde")
+    lane = _lane(["example.service", "speech-dispatcherd.service"], installed="C.UTF-8")
+    assert run_e2e.finish(tmp_path, "usb", lane, 0) == 0
+    record = json.loads((tmp_path / "usb-stages.json").read_text())
+    assert record["code"] == 0
+    assert [s["status"] for s in record["stages"]] == ["pass", "pass"]
+    assert len(record["warnings"]) == 2
+    assert len(record["known-failures"]) == 1
+    text = summary.read_text()
+    assert all(w in text for w in [*record["warnings"], *record["known-failures"]])
+    assert capsys.readouterr().out.count("::warning ") == 2

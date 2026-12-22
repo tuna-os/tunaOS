@@ -279,6 +279,45 @@ efivar() { # <BootNNNN> <label> [loader path]
 	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"is not labelled NAME 'Yellowfin'"* ]]
 }
 
+aleph() { # <time of the installed image> <time of the booted image>
+	mkdir -p "$ROOT/sysroot"
+	printf '{"image":"x","timestamp":"%s"}' "$1" >"$ROOT/sysroot/.bootc-aleph.json"
+	stub bootc "printf '{\"status\":{\"booted\":{\"image\":{\"timestamp\":\"$2\"}}}}'"
+}
+
+@test "an upgraded system keeps the entry its installation wrote: not judged (#5972)" {
+	# Falsification: drop installed_from_older_image and the first case fails;
+	# ignore the times and the fresh installation passes.
+	efivar Boot000A "AlmaLinux Kitten" '\EFI\almalinux\shimx64.efi'
+	aleph 2026-11-07T01:00:00Z 2026-12-19T20:39:52.526880367Z
+	check_boot_efi
+	[ "$(status_of boot.efi)" = skip ]
+	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"Boot000A 'AlmaLinux Kitten'"* ]]
+	aleph 2026-12-19T20:39:52Z 2026-12-19T20:39:52.526880367Z
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+	# An entry that is not the installed system's own is still judged.
+	aleph 2026-11-07T01:00:00Z 2026-12-19T20:39:52Z
+	efivar Boot000B "Fedora" '\EFI\BOOT\BOOTX64.EFI'
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+}
+
+@test "a migration keeps the old system's entry next to a named one (#5972)" {
+	# Falsification: drop the BRANDING_ROLLBACK_ENTRY case and it fails.
+	efivar Boot0008 "Fedora" '\EFI\fedora\shimx64.efi'
+	BRANDING_ROLLBACK_ENTRY=/boot/loader/entries/bootc-migrate-rollback.conf
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+	efivar Boot0009 "Yellowfin" '\EFI\fedora\shimx64.efi'
+	check_boot_efi
+	[ "$(status_of boot.efi)" = pass ]
+	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"Boot0008 'Fedora'"* ]]
+	BRANDING_ROLLBACK_ENTRY=""
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+}
+
 @test "the booted initramfs must carry the variant's own splash theme" {
 	# Falsification: expect the project default (tunaos) and yellowfin passes
 	# with the wrong theme.

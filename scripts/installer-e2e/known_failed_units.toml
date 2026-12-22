@@ -1,0 +1,26 @@
+# Failed units that an open issue already tracks (tunaOS#5982).
+#
+# A unit in `systemctl --failed` of the installed system is a warning of the
+# lane unless an entry here names it. An entry does not hide the unit: the
+# lane record and the run summary still list it, with the issue.
+#
+# Each entry needs an open issue whose text covers that unit on those cells.
+# Remove the entry with the fix. Never add one to make a warning go away.
+# `units` and `cells` take shell patterns.
+
+# First-boot preset policy. #5976 measured grouper and guppy and names the
+# other apt bases (stingray, flounder, flounder-sid) as the same check.
+[[known]]
+issue = 5976
+units = ["systemd-networkd-wait-online.service"]
+cells = ["grouper:*", "guppy:*", "stingray:*", "flounder:*", "flounder-sid:*"]
+
+[[known]]
+issue = 5976
+units = ["bootc-image-factory-build.service", "speech-dispatcherd.service"]
+cells = ["grouper:*", "stingray:*", "flounder:*", "flounder-sid:*"]
+
+[[known]]
+issue = 5976
+units = ["systemd-vconsole-setup.service"]
+cells = ["guppy:kde"]

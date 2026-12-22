@@ -135,6 +135,32 @@ actionlint .github/workflows/image-installer.yml
 
 VM boots, builds, and the publish path run in CI only.
 
+## Warnings: defects that no stage fails on (tunaOS#5982)
+
+A green lane says that the steps could be driven to the end. At the end of
+each lane, `scripts/installer-e2e/evidence_checks.py` also reads the records
+and reports:
+
+| Warning | Source |
+|---|---|
+| A failed unit on the installed system that no issue tracks | `systemctl --failed` in `desktop-status` |
+| The installed system has another language than the live session | `localectl` in `live-boot` and in `installed-system` |
+| A window is open with the installer (niri cells only) | `niri msg --json windows` in `live-boot` |
+| The disk asked for the passphrase after the switch, on a TPM cell | `switch-rollback` |
+
+They go into `warnings` and `known-failures` of `<boot>-stages.json`, the run
+summary, and the job log. They change no stage status and no exit code.
+
+`scripts/installer-e2e/known_failed_units.toml` names the failed units that an
+open issue tracks, for each cell. Such a unit is listed as known with its
+issue, not as a warning. Remove an entry with the fix.
+
+To judge the records of an old run again:
+
+```bash
+python3 scripts/installer-e2e/evidence_checks.py wolffish:kde e2e/evidence/*-stages.json
+```
+
 ## Stage timing and `--disk-cache` (tunaOS#5089)
 
 Every run writes `disk_cache` ("none" when `--disk-cache` is unset) into

@@ -493,8 +493,8 @@ availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO,
 # Not BuildStream either: the Ubuntu Core Desktop snaps (core26-desktop base,
 # pc-kernel, the desktop's session snaps) as a bootc composefs image, built in
 # this repository by build-snapper.yml (tunaOS#5317). A modified image, so it
-# does not carry the Ubuntu name (the unmodified disk image is
-# ubuntu-core-desktop below). One tag per desktop, like Icefish.
+# does not carry the Ubuntu name (the unmodified disk image,
+# ubuntu-core-desktop, is retired). One tag per desktop, like Icefish.
 [[sibling_images]]
 id = "snapper"
 emoji = "🐟"
@@ -510,22 +510,11 @@ branding = { accent = "#C0392B", gnome_accent = "red", base = "Ubuntu Core Deskt
 mark = "https://tunaos.org/img/snapper/snapper-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO"
 
-# ── Disk-image variants ──────────────────────────────────────────────────────
-# Raw disk images that another project builds and releases. They are not OCI
-# images and not bootc: the TunaOS installer medium and the distro x desktop
-# cell counts do not include them. `desktops`, `releases` and `workflows` run
-# in parallel: desktop N is the release asset set `releases[N]` of `repo`, and
-# `workflows[N]` is the workflow that builds it on `branch`. The README reports
-# the latest conclusive run of each workflow. docs/UBUNTU-CORE-DESKTOP.md.
-[[disk_images]]
-id = "ubuntu-core-desktop"
-description = "Ubuntu Core Desktop 26: confined GNOME or KDE session on Ubuntu Core (snaps, dangerous-grade developer preview), built by Canonical"
-repo = "canonical/ubuntu-core-desktop"
-branch = "desktop/26"
-desktops = ["GNOME", "KDE"]
-releases = ["gnome-latest", "kde-latest"]
-workflows = ["build-image.yaml", "build-image-kde.yaml"]
-availability = "Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch and publishes the gated image as a signed OCI artifact; the installer does not install it"
+# ── ubuntu-core-desktop (retired 2026-12-22) ─────────────────────────────────
+# The unmodified Ubuntu Core Desktop disk image is retired (tunaOS#6006).
+# TunaOS keeps three Ubuntu images: snapper (above), grouper and stingray. The
+# published ghcr.io/tuna-os/ubuntu-core-desktop tags stay frozen; nothing
+# builds them. docs/UBUNTU-CORE-DESKTOP.md.
 
 # ── Tuna Desktop rollout ─────────────────────────────────────────────────────
 # tuna-os/tuna-desktop ADR 0008: every variant gets a `tuna` flavor, or is
@@ -3250,6 +3239,10 @@ required = [
   "evince-thumbnailer",
   "evince-previewer",
   "totem-video-thumbnailer",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [package_groups.cosmic-fedora]
@@ -3830,6 +3823,7 @@ url = "https://mirror.cachyos.org/repo/$arch/cachyos"
 [desktops.gnome-debian]
 display_manager = "gdm3"
 after_install = [
+  "apt-monospace-font",
   "tuna-flatpak-remote",
   "flatpak-preinstall",
 ]
@@ -3890,6 +3884,7 @@ versionlock = [
   "xdg-desktop-portal-gnome",
 ]
 after_install = [
+  "apt-monospace-font",
   "tuna-flatpak-remote",
   "flatpak-preinstall",
 ]
@@ -4035,6 +4030,10 @@ required = [
   "yelp",
   "desktop-backgrounds-gnome",
   "pinentry-gnome3",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -4122,6 +4121,10 @@ required = [
   # (tunaOS#4308). Both exist in AlmaLinux 10 AppStream (dnf repoquery).
   "default-fonts-core-emoji",
   "google-noto-color-emoji-fonts",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 exclude = [
   "gnome-software",
@@ -4273,6 +4276,8 @@ required = [
   "dconf",
   "polkit",
   "pinentry-gnome3",
+  # Adwaita Mono, the configured terminal font (tunaOS#5970).
+  "adwaita-fonts",
 ]
 
 [desktops.gnome.packages.emerge]
@@ -5502,6 +5507,8 @@ required = [
   "font-liberation",
   "python3",
   "curl",
+  # Adwaita Mono, the configured terminal font (tunaOS#5970).
+  "adwaita-fonts",
 ]
 
 [desktops.tuna.packages.el10]
@@ -5546,6 +5553,10 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "default-fonts-cjk-sans",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.el10.repos]]
@@ -5602,6 +5613,10 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (bonito:tuna run 45996411588, tunaOS#5114).
   "default-fonts-cjk-sans",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.fedora.repos]]
@@ -5694,6 +5709,10 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "default-fonts-cjk-sans",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.eln.repos]]
@@ -5743,6 +5762,10 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "default-fonts-cjk-sans",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.rawhide.repos]]
@@ -5804,6 +5827,10 @@ required = [
   "alsa-firmware",
   "mesa-dri-drivers",
   "glibc-langpack-en",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.hummingbird.repos]]
@@ -6005,6 +6032,8 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "google-noto-sans-cjk-fonts",
+  # Adwaita Mono, the configured terminal font (tunaOS#5970).
+  "adwaita-fonts",
 ]
 
 [[desktops.tuna.packages.zypper.repos]]
@@ -7352,7 +7381,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "17bde542d0b5951f50035cecbaf312dabd7bae8982f0398587759a2ace18d8f0"
+target_observation_sha256 = "1ebdab3ac3bacc5fd8cc5b4e0b0e6b62ca8f2577020826e9ea4e6f8b8224269f"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
