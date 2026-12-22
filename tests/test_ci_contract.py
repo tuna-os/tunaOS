@@ -314,7 +314,7 @@ def _queue_table() -> dict[str, set[str]]:
     section = text.split("## Checks that run in the merge queue\n", 1)[1].split("\n## ", 1)[0]
     table: dict[str, set[str]] = {}
     for workflow, context in re.findall(
-            r"^\| `([^`]+\.ya?ml)` \| `([^`]+)` \| (?:yes|to add) \|$", section, re.M):
+            r"^\| `([^`]+\.ya?ml)` \| `([^`]+)` \| (?:yes|to add) \|$", section, re.MULTILINE):
         table.setdefault(workflow, set()).add(context)
     return table
 
