@@ -74,6 +74,10 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'ublue-os/container-storage-action@main'
+    '.github/workflows/coverage-upload.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/download-artifact@v8.0.2'
+        - 'codecov/codecov-action@v7.1.1'
     '.github/workflows/daily-verify.yml':
         - 'actions/checkout@v7.0.1'
         - 'homebrew/actions@f830e99d47c69efee99f1ddbf18a8e3144d1b93e'
@@ -233,11 +237,9 @@ workflows:
     '.github/workflows/test.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'actions/download-artifact@v8.0.2'
         - 'actions/setup-node@v7.2.0'
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'codecov/codecov-action@v7.1.1'
         - 'homebrew/actions@f830e99d47c69efee99f1ddbf18a8e3144d1b93e'
         - 'projectbluefin/actions@v1'
     '.github/workflows/tuna-pr-images.yml':
