@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import fnmatch
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -253,10 +254,16 @@ REQUIRED_CHECKS = {
                                "gnome-setup", "gnome-setup-check", "gnome-setup"),
 }
 QUEUE_IF = {
-    # test.yml also skips the push the merge queue makes: that commit is the
-    # one the merge_group run already tested (see the comment in test.yml).
-    "test.yml": ("${{ !(github.event_name == 'push' && "
-                 "github.actor == 'github-merge-queue[bot]') }}"),
+    # test.yml's job reports for its two suites, and is skipped (passing)
+    # when both succeeded; test_the_unit_tests_context_* evaluates this. It
+    # also skips the push the merge queue makes: that commit is the one the
+    # merge_group run already tested (see the comment in test.yml).
+    "test.yml": ("${{ always() && (github.event_name != 'pull_request' || !cancelled()) && "
+                 "!(github.event_name == 'push' && "
+                 "github.actor == 'github-merge-queue[bot]') && "
+                 "(contains(needs.*.result, 'failure') || "
+                 "contains(needs.*.result, 'cancelled') || "
+                 "contains(needs.*.result, 'skipped')) }}"),
     "lint.yml": None,
     # On a merge-queue entry, gnome-setup-series.yml's own `changes` job
     # diffs the trees; a failed detection builds.
@@ -307,6 +314,53 @@ def test_a_required_check_reports_on_every_pr_and_merge_queue_entry(workflow):
     assert "scripts/ci-pr-changes.py" in decide and filter_name in decide
 
 
+@pytest.mark.parametrize("event, actor, cancelled, result, runs", [
+    ("merge_group", "x", False, "success", False),
+    ("merge_group", "x", False, "failure", True),
+    ("merge_group", "x", False, "cancelled", True),
+    ("merge_group", "x", False, "skipped", True),
+    # A cancelled queue run must not pass as "skipped".
+    ("merge_group", "x", True, "cancelled", True),
+    # A newer push cancelled this run; the newer run reports.
+    ("pull_request", "x", True, "cancelled", False),
+    ("pull_request", "x", False, "failure", True),
+    ("push", "x", False, "failure", True),
+    ("push", "github-merge-queue[bot]", False, "skipped", False),
+])
+def test_the_unit_tests_context_fails_unless_both_suites_succeed(
+        event, actor, cancelled, result, runs):
+    """The job runs, and then fails, exactly when a suite did not succeed.
+
+    Skipped satisfies a required check, so a condition that is wrongly false
+    merges untested code. Evaluated, not only pinned as text (#5969)."""
+    expression = QUEUE_IF["test.yml"].removeprefix("${{ ").removesuffix(" }}")
+    for old, new in (("needs.*.result", "results"), ("github.event_name", "event"),
+                     ("github.actor", "actor"), ("&&", "and"), ("||", "or"),
+                     ("!=", "<>"), ("!", " not "), ("<>", "!=")):
+        expression = expression.replace(old, new)
+    assert eval(expression, {  # noqa: S307 -- the pinned constant above
+        "always": lambda: True, "cancelled": lambda: cancelled,
+        "contains": lambda values, value: value in values,
+        "results": [result], "event": event, "actor": actor}) is runs
+
+
+def test_the_unit_tests_job_covers_both_suites():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    gate, suites = jobs["unit-tests"], jobs["test-suites"]
+    assert gate["needs"] == "test-suites"
+    assert gate["steps"][-1]["run"].rstrip().endswith("exit 1")
+    assert not gate.get("continue-on-error") and not suites.get("continue-on-error")
+    assert suites["strategy"]["fail-fast"] is False
+    assert suites["strategy"]["matrix"] == {"suite": ["bats", "pytest"]}
+    runs = {step.get("name"): step for step in suites["steps"]}
+    for name, suite in (("Run BATS tests", "bats"), ("Run pytest tests", "pytest"),
+                        ("Test countme collector with D1", "pytest"),
+                        ("Check generated artwork", "pytest")):
+        assert runs[name]["if"].endswith(f"matrix.suite == '{suite}'"), name
+    # Tests can skip when a tool is missing, so both suites get every tool.
+    assert "if" not in runs["Install test dependencies"]
+
+
 def test_called_workflows_do_not_share_the_callers_concurrency_group():
     """A merge-queue run is never cancelled by another; only a pull request's
     run would be superseded (kept for a manual or future call)."""
@@ -325,6 +379,59 @@ def test_lint_skips_only_prose():
     assert "lint" in doc["every-filters"]
     assert contract.pr_check_filter("lint") == [
         "!**/*.md", "!docs/**", "!LICENSE"]
+
+
+def _queue_table() -> dict[str, set[str]]:
+    """workflow file -> contexts, from docs/BRANCH-PROTECTION.md's queue table."""
+    text = (ROOT / "docs/BRANCH-PROTECTION.md").read_text()
+    section = text.split("## Checks that run in the merge queue\n", 1)[1].split("\n## ", 1)[0]
+    table: dict[str, set[str]] = {}
+    for workflow, context in re.findall(
+            r"^\| `([^`]+\.ya?ml)` \| `([^`]+)` \| (?:yes|to add) \|$", section, re.MULTILINE):
+        table.setdefault(workflow, set()).add(context)
+    return table
+
+
+def _queue_workflows(directory: Path) -> dict[str, set[str]]:
+    """workflow file -> contexts of its jobs, for each merge_group workflow."""
+    found = {}
+    for path in sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")]):
+        doc = yaml.safe_load(path.read_text())
+        if "merge_group" in contract.triggers(doc):
+            found[path.name] = {job.get("name", job_id) for job_id, job in doc["jobs"].items()}
+    return found
+
+
+def _queue_table_errors(workflows, table) -> list[str]:
+    errors = [f"{w} runs on merge_group and has no row" for w in sorted(set(workflows) - set(table))]
+    errors += [f"{w} has a row and does not run on merge_group" for w in sorted(set(table) - set(workflows))]
+    errors += [f"{w} has no job named {c!r}" for w in sorted(set(table) & set(workflows))
+               for c in sorted(table[w] - workflows[w])]
+    return errors
+
+
+def test_every_merge_queue_workflow_has_a_documented_context():
+    """A queue check nobody requires fails without stopping a merge: `Ratchet`
+    failed 66 queue runs in a week and all 66 merged (tunaOS#5967)."""
+    table = _queue_table()
+    assert not _queue_table_errors(_queue_workflows(ROOT / ".github/workflows"), table)
+    for workflow, (_, context, *_) in REQUIRED_CHECKS.items():
+        assert context in table[workflow]
+
+
+def test_an_undocumented_merge_queue_workflow_is_reported(tmp_path):
+    """Guard the check above: a new queue workflow, a dropped trigger and a
+    renamed job each have to be named."""
+    (tmp_path / "new.yml").write_text(
+        "on:\n  merge_group:\njobs:\n  a:\n    name: New\n    steps: []\n")
+    (tmp_path / "ratchet.yml").write_text(
+        "on:\n  merge_group:\njobs:\n  a:\n    name: Renamed\n    steps: []\n")
+    (tmp_path / "lint.yml").write_text("on:\n  push:\njobs:\n  lint:\n    steps: []\n")
+    assert _queue_table_errors(
+        _queue_workflows(tmp_path), {"ratchet.yml": {"Ratchet"}, "lint.yml": {"Lint"}},
+    ) == ["new.yml runs on merge_group and has no row",
+          "lint.yml has a row and does not run on merge_group",
+          "ratchet.yml has no job named 'Ratchet'"]
 
 
 def test_the_filter_match_helper_can_say_no():

@@ -34,6 +34,7 @@ import threading
 import time
 from pathlib import Path
 
+import evidence_checks
 import ocr_fallback
 import proposed_hostname
 from atspi_match import RECOVERY_KEY_RE, qualify
@@ -377,7 +378,7 @@ STALE_FRAME_AFTER = 90
 DISPLAY_RECORDS = {}
 # The QEMU cache mode of the target disk of this run ("none" when the flag is
 # unset), so two runs compare directly (tunaOS#5089). Set by main.
-RUN_META = {"disk_cache": "none"}
+RUN_META = {"cell": "", "disk_cache": "none"}
 
 
 class TimedStages(list):
@@ -439,6 +440,24 @@ GUEST_PICTURE = (
     "| sort -n | tail -1 | cut -d' ' -f2-); "
     "[ -n \"$f\" ] || exit 1; cat \"$f\" && rm -f \"$f\""
 )
+
+
+# The open windows as JSON. Only niri has a command for it; the other desktops
+# are not checked for a window over the installer (tunaOS#5982).
+NIRI_WINDOWS = (
+    "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
+    "NIRI_SOCKET=$(ls $XDG_RUNTIME_DIR/niri.*.sock 2>/dev/null | head -1); export NIRI_SOCKET; "
+    "[ -n \"$NIRI_SOCKET\" ] || exit 1; niri msg --json windows"
+)
+
+
+def niri_windows(args):
+    """What `niri msg --json windows` prints in the live session; never raises."""
+    try:
+        _, out = ssh_run(args.ssh_port, args.ssh_key, NIRI_WINDOWS, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return f"no answer: {exc}"
+    return out
 
 
 def guest_picture(args, png_path):
@@ -1071,6 +1090,8 @@ def run_cell(args):
                 print(f"  stage {stage['id']}: {stage['title']}")
                 for check in stage["checks"]:
                     print(f"    check: {check}")
+                if stage["id"] == "live-boot" and getattr(args, "btrfs_seed", False):
+                    print("  probe seed-sprout: the live root is a btrfs sprout that can migrate")
             print(f"  screenshots: {shots}/{boot}-*.png")
             if args.record_fps:
                 print(
@@ -1090,6 +1111,7 @@ def run_cell(args):
     work.mkdir(parents=True, exist_ok=True)
     shots.mkdir(parents=True, exist_ok=True)
     evidence.mkdir(parents=True, exist_ok=True)
+    RUN_META["cell"] = args.cell
     RUN_META["disk_cache"] = getattr(args, "disk_cache", None) or "none"
     results = {
         "cell": args.cell,
@@ -1129,6 +1151,7 @@ def run_boot(args, boot, shots, evidence):
     vm = None
     # Opt-in: an args namespace built by hand (the tests) has no such field.
     record_fps = getattr(args, "record_fps", 0)
+    seed_records = []
     try:
         if args.tpm:
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
@@ -1204,7 +1227,15 @@ def run_boot(args, boot, shots, evidence):
             except (DriverError, OSError) as exc:
                 print(f"boot screenshot: {exc}", file=sys.stderr)
 
-        wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
+        try:
+            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
+        except DriverError:
+            # Root can answer where the live account does not. No answer at all
+            # adds no record: the live-boot failure already says so.
+            if getattr(args, "btrfs_seed", False) and vm.poll() is None:
+                record = seed_sprout_record(args)
+                seed_records = [record] if "check-exit" in record else []
+            raise
         return run_stages(args, boot, shots, evidence, restart_from_disk)
     except (DriverError, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         print(f"boot {boot} failed: {exc}", file=sys.stderr)
@@ -1218,7 +1249,7 @@ def run_boot(args, boot, shots, evidence):
         except (DriverError, OSError) as shot_exc:
             print(f"screenshot of the failed boot: {shot_exc}", file=sys.stderr)
         error = failed_boot_error(exc, work / f"serial-{boot}.log")
-        return finish(evidence, boot, [{"id": "live-boot", "status": "fail", "error": error}], 1)
+        return finish(evidence, boot, [{"id": "live-boot", "status": "fail", "error": error}, *seed_records], 1)
     finally:
         stop(vm)
         stop_recording(boot)
@@ -1298,13 +1329,17 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     except subprocess.TimeoutExpired as exc:
         cmd = exc.cmd if isinstance(exc.cmd, str) else " ".join(map(str, exc.cmd or ()))
         print(f"boot {boot}: a guest command timed out: {cmd[-300:]}", file=sys.stderr)
+        stalled = stalled_stage(stage_results)
         stage_results.append(
             {
-                "id": stalled_stage(stage_results),
+                "id": stalled,
                 "status": "fail",
                 "error": f"a guest command over SSH did not end in {exc.timeout} s: {cmd[-300:]}",
             }
         )
+        # Only a stalled live boot: a later stage has the record already.
+        if stalled == "live-boot":
+            add_seed_record(args, stage_results)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
 
 
@@ -1372,6 +1407,11 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 tpm_fallback.append(TpmFallback(keys, time.monotonic()))
             if tpm_fallback[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
                 shot(f"unlock-recovery-key-{tpm_fallback[0].typed}")
+                # The TPM opened the first installed boot and not this one.
+                # Both lanes of tromso:kde asked, and the CD-ROM lane passed
+                # (run 50838111534, tunaOS#5927).
+                if stage_results and stage_results[-1].get("id") == "switch-rollback":
+                    stage_results[-1]["disk-passphrase-asked"] = True
             return
         if time.monotonic() - typed_at[0] < 45:
             return
@@ -1411,6 +1451,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 "guest": session,
             }
         )
+        add_seed_record(args, stage_results)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     # A stamp with nothing on the screen is no live boot: niri answers frame
     # callbacks with no renderer (runs 45637943733 and 45651256265, black).
@@ -1430,12 +1471,17 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 "guest": daemon_state(args),
             }
         )
+        add_seed_record(args, stage_results)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     live_record = {"id": "live-boot", "status": "pass", "app": app}
     # What the live session knows about language and keyboard (tunaOS#5064):
     # recorded before and after the pages, never a verdict.
     live_record["locale-at-start"] = locale_state(args, "liveuser")
+    if RUN_META["cell"].endswith(":niri"):
+        live_record["windows"] = niri_windows(args)
     stage_results.append(live_record)
+    # Before the pages: an install changes the disks that the probe reads.
+    add_seed_record(args, stage_results)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
     if args.no_atspi:
@@ -1483,33 +1529,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # cell the first-boot app makes the account, except Snapper GNOME, whose
     # installer carries the user page (tunaOS#5661).
     if installer_made_account(app, args.cell):
-        time.sleep(40)
-        # The image may log in an account of its own on the first boot: leave
-        # that session, so the greeter lists the account the install made.
-        _, listing = ssh_run(args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root")
-        stale = other_seat_sessions(listing)
-        if stale:
-            ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
-            time.sleep(20)
-        png = shot("5-greeter")
-        log_in_at_greeter(args, shot, qmp, png, stale)
-        time.sleep(60)
-        png, dark = settled_shot(shot, "5-login")
-        _, sessions = ssh_run(
-            args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
-        )
-        seated = user_session(sessions)
-        result = {
-            "id": "first-boot-setup",
-            "status": "pass" if seated and not dark else ("fail" if dark else "unverified"),
-            "note": "login with the account that the install made",
-            "guest": f"{proof}\n{sessions}",
-        }
-        if dark:
-            result["error"] = f"{Path(png).name if png else '5-login'}: the screen is blank after the login"
-            result["blank-diagnosis"] = desktop_diagnosis(args)
-        if not seated:
-            result["login-diagnostics"] = login_diagnostics(args)
+        result = installer_account_login(args, shot, qmp, proof)
         result = apply_el10_cmdline_check(args, result)
         stage_results.append(result)
     else:
@@ -1760,6 +1780,75 @@ LOGIN_DIAGNOSTICS = (
     f"cat /var/home/{E2E_USER}/.dmrc 2>&1; ls -ld /var/home /home 2>&1; "
     "echo '--- x server'; tail -n 25 /var/log/lightdm/x-0.log 2>&1; true"
 )
+
+
+# The facts of a btrfs seed medium (tunaOS#4908), one "@@ NAME" line before
+# each. It only looks: nothing here starts a migration. medium-seed-zram runs
+# in the initrd, so its unit can be gone after switch-root; the journal has it.
+SEED_PROBE = (
+    'r() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }; '
+    "echo '@@ seed-dev'; cat /run/medium-seed-dev 2>/dev/null; "
+    "echo '@@ seed-zram'; cat /run/medium-seed-zram 2>/dev/null; "
+    "echo '@@ findmnt'; for m in /var /sysroot; do "
+    'findmnt -n -o TARGET,SOURCE,FSTYPE,OPTIONS -T "$m" 2>&1; done; '
+    "echo '@@ btrfs-show'; r btrfs filesystem show 2>&1; "
+    "echo '@@ units'; systemctl show --no-pager -p Id,LoadState,ActiveState,SubState,Result,ConditionResult "
+    "medium-seed-zram.service medium-live-root.service medium-migrate.socket 2>&1; "
+    "echo '@@ journal'; r journalctl -b --no-pager -u medium-seed-zram -u medium-live-root 2>&1 | tail -30; "
+    "echo '@@ check'; r /usr/libexec/medium-migrate-btrfs --check 2>&1; rc=$?; "
+    "echo '@@ check-exit'; echo $rc"
+)
+
+
+def seed_facts(output):
+    """{name: text} of the sections that SEED_PROBE printed."""
+    facts, name = {}, None
+    for line in output.splitlines():
+        if line.startswith("@@ "):
+            name = line[3:].strip()
+            facts[name] = []
+        elif name is not None:
+            facts[name].append(line)
+    return {name: "\n".join(lines).strip() for name, lines in facts.items()}
+
+
+def seed_sprout_record(args):
+    """The `seed-sprout` record: is the live root a sprout that can migrate?
+
+    An SSH failure is a failed record, never an exception, so the later stages
+    still run. Root is asked when the live account does not answer."""
+    facts = {}
+    for user in ("liveuser", "root"):
+        try:
+            _, out = ssh_run(args.ssh_port, args.ssh_key, SEED_PROBE, user=user, timeout=60)
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        facts = seed_facts(out)
+        if facts:
+            break
+    record = {"id": "seed-sprout", "status": "fail", **facts}
+    if not facts:
+        record["error"] = "SSH gave no answer to the seed probe"
+        return record
+    problems = [
+        f"/run/medium-{name} is missing or empty" for name in ("seed-dev", "seed-zram") if not facts.get(name)
+    ]
+    if facts.get("check-exit") != "0":
+        problems.append(
+            f"medium-migrate-btrfs --check exited {facts.get('check-exit') or 'with no status'}: "
+            f"{facts.get('check') or 'no message'}"
+        )
+    if problems:
+        record["error"] = "; ".join(problems)
+    else:
+        record["status"] = "pass"
+    return record
+
+
+def add_seed_record(args, stage_results):
+    """Append the seed record once, on a --btrfs-seed run only."""
+    if getattr(args, "btrfs_seed", False) and not any(r.get("id") == "seed-sprout" for r in stage_results):
+        stage_results.append(seed_sprout_record(args))
 
 
 def login_diagnostics(args):
@@ -2496,12 +2585,39 @@ def settled_shot(shot, name, tries=6, pause=20):
     return png, True
 
 
+# What a Snapper system says about its first boot: is snapd still seeding, did
+# the units of the desktop start, does the account have its home, what did GDM
+# and the confined session log. Short facts come first: failed_lane_log.py
+# shows only the start of this section in an annotation. Each command has its
+# own limit, because snapd answers slowly while it seeds. Other images print
+# nothing.
+SNAPPER_UNITS = "gdm display-manager snapd snapd.seeded snapper-connect snapper-defaults"
+SNAPPER_DIAG = (
+    "if [ -d /usr/share/snapper ]; then echo '--- snapper'; "
+    f"echo '== active: {SNAPPER_UNITS}'; timeout 20 systemctl is-active {SNAPPER_UNITS} 2>&1 | paste -sd' '; "
+    "echo '== failed'; timeout 20 systemctl --failed --no-legend --no-pager 2>&1; "
+    f"echo '== account'; timeout 20 getent passwd {E2E_USER} 2>&1; "
+    f"timeout 20 ls -ld /home /home/{E2E_USER} /var/home/{E2E_USER} 2>&1; "
+    "echo '== jobs'; timeout 20 systemctl list-jobs --no-pager 2>&1 | head -n 40; "
+    "echo '== snap changes'; timeout 20 snap changes 2>&1 | tail -n 15; "
+    "echo '== snap list'; timeout 20 snap list 2>&1; "
+    "echo '== gdm'; timeout 20 journalctl -b --no-pager -o short-monotonic -u gdm -u gdm3 -n 40 2>&1 | cut -c1-240; "
+    "echo '== session'; timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | "
+    "grep -E 'ubuntu-desktop-session|gnome-content-launch|snap-confine|apparmor=\"DENIED\"|"
+    "Session never registered' | tail -n 60 | cut -c1-240; fi; "
+)
+# The Snapper commands may take 20 s each, on top of the 120 s for the rest.
+DESKTOP_DIAG_TIMEOUT = 120 + 20 * SNAPPER_DIAG.count("timeout 20 ")
+
+
 # What the guest says about its display when the picture is blank: the
 # DRM devices, the seat of each session, the kernel DRM lines, then what the
 # compositor and the shell of the user session logged. Unit start and stop
 # lines are left out: in albacore:kde run 46087879404 they filled the record
 # and pushed the kwin_wayland lines out of it.
 DESKTOP_DIAG = (
+    # First: desktop_diagnosis keeps only the start of the text.
+    SNAPPER_DIAG +
     AS_USER +
     "echo '--- cmdline'; cat /proc/cmdline; echo '--- dri'; ls -l /dev/dri; "
     "echo '--- sessions'; loginctl list-sessions --no-legend | while read -r s _; do "
@@ -2533,7 +2649,7 @@ DESKTOP_DIAG = (
 
 def desktop_diagnosis(args):
     try:
-        _, out = ssh_run(args.ssh_port, args.ssh_key, DESKTOP_DIAG, user="root", timeout=120)
+        _, out = ssh_run(args.ssh_port, args.ssh_key, DESKTOP_DIAG, user="root", timeout=DESKTOP_DIAG_TIMEOUT)
     except subprocess.TimeoutExpired:
         return "no answer"
     return out[:20000]
@@ -3644,6 +3760,105 @@ def pick_greeter_user(shot, qmp, png):
     shot("5-greeter-user")
 
 
+# How long stage 5 waits for the greeter of a Snapper cell, and how often it asks.
+GREETER_TIMEOUT = 900
+GREETER_POLL = 10
+# From the greeter's session record to a painted greeter.
+GREETER_PAINT = 20
+DISPLAY_MANAGER_USERS = ("gdm", "sddm", "lightdm")
+
+
+def greeter_on_seat(listing):
+    """True when a `loginctl list-sessions --no-legend` row is a greeter on seat0.
+
+    Rows: SESSION UID USER SEAT LEADER CLASS TTY ... A greeter has the class
+    `greeter` or belongs to the display manager (gdm, gdm-greeter, sddm,
+    lightdm).
+    """
+    for line in listing.splitlines():
+        fields = line.split()
+        if len(fields) < 4 or fields[3] != "seat0":
+            continue
+        if "greeter" in fields[5:6] or fields[2].startswith(DISPLAY_MANAGER_USERS):
+            return True
+    return False
+
+
+def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
+    """Wait until seat0 has a greeter, or a session that the image logged in.
+
+    Returns {"ready", "greeter", "seconds"}. `greeter` is False when only a
+    session of another account made the seat ready. sshd answers long before
+    the greeter on the first boot of Snapper: snapd still loaded AppArmor
+    profiles and no greeter existed after 120 s (run 48900317732). An SSH
+    command that does not end is a busy guest, not an error.
+    """
+    start = time.monotonic()
+    while True:
+        try:
+            _, listing = ssh_run(
+                args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root", timeout=30
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            listing = ""
+        seconds = round(time.monotonic() - start)
+        greeter = greeter_on_seat(listing)
+        if greeter or other_seat_sessions(listing):
+            return {"ready": True, "greeter": greeter, "seconds": seconds}
+        if seconds >= timeout:
+            return {"ready": False, "greeter": False, "seconds": seconds}
+        time.sleep(GREETER_POLL)
+
+
+def installer_account_login(args, shot, qmp, proof):
+    """Stage 5 with an account that the install made: log in, return the stage result."""
+    result = {
+        "id": "first-boot-setup",
+        "note": "login with the account that the install made",
+        "guest": proof,
+    }
+    # Run 50945174477 (snapper:gnome) had a blank screen after the login on
+    # both lanes. The suspected cause is a password typed before the greeter
+    # existed. That is unproven, and so is the login itself, until an
+    # image-installer run passes this stage (tunaOS#5661).
+    slow_first_boot = args.cell.startswith("snapper:")
+    if slow_first_boot:
+        wait = result["greeter-wait"] = wait_for_greeter(args)
+        if not wait["ready"]:
+            shot("5-greeter")
+            result["status"] = "fail"
+            result["error"] = f"no greeter appeared in {wait['seconds']} s: the login was not typed"
+            result["blank-diagnosis"] = desktop_diagnosis(args)
+            result["login-diagnostics"] = login_diagnostics(args)
+            return result
+        time.sleep(GREETER_PAINT)
+    else:
+        time.sleep(40)
+    # The image may log in an account of its own on the first boot: leave
+    # that session, so the greeter lists the account the install made.
+    _, listing = ssh_run(args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root")
+    stale = other_seat_sessions(listing)
+    if stale:
+        ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
+        time.sleep(20)
+    png = settled_shot(shot, "5-greeter")[0] if slow_first_boot else shot("5-greeter")
+    log_in_at_greeter(args, shot, qmp, png, stale)
+    time.sleep(60)
+    png, dark = settled_shot(shot, "5-login")
+    _, sessions = ssh_run(
+        args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
+    )
+    seated = user_session(sessions)
+    result["status"] = "pass" if seated and not dark else ("fail" if dark else "unverified")
+    result["guest"] = f"{proof}\n{sessions}"
+    if dark:
+        result["error"] = f"{Path(png).name if png else '5-login'}: the screen is blank after the login"
+        result["blank-diagnosis"] = desktop_diagnosis(args)
+    if not seated:
+        result["login-diagnostics"] = login_diagnostics(args)
+    return result
+
+
 def other_seat_sessions(listing):
     """Ids of the sessions on seat0 that belong to neither the installed user nor the display manager.
 
@@ -4165,6 +4380,10 @@ def finish(evidence, boot, stage_results, code, a11y=None):
                 "a stage failed after QEMU's GL display broke on the host: "
                 "a host display fault, not a frontend failure"
             )
+    # Its own field: a warning changes no stage and not the exit code (tunaOS#5982).
+    judged = evidence_checks.judge(RUN_META["cell"], stage_results)
+    record.update({"warnings": judged["warnings"], "known-failures": judged["known"]})
+    evidence_checks.report(RUN_META["cell"], boot, judged)
     text = json.dumps(record, indent=2)
     # A failure record holds the names of the page, and one page shows the key.
     path.write_text(RECOVERY_KEY_RE.sub("<recovery key>", text))
@@ -4209,6 +4428,12 @@ def main(argv=None):
         default=STAMP_TIMEOUT,
         help="seconds after SSH answers to wait for the frontend's readiness stamp "
         "(a cell's installer_medium live_ready_timeout)",
+    )
+    parser.add_argument(
+        "--btrfs-seed",
+        action="store_true",
+        default=False,
+        help="the medium is a btrfs seed (MEDIUM_BTRFS_SEED=1): record the state of the live sprout",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")

@@ -17,7 +17,8 @@ KEYWORDS="~amd64"
 DEPEND="
 	<dev-libs/granite-7:0
 	media-libs/libcanberra
-	media-sound/pulseaudio
+	media-libs/libcanberra-gtk3
+	media-libs/libpulse[glib]
 	x11-libs/gtk+:3
 	x11-libs/libnotify
 	x11-misc/wingpanel

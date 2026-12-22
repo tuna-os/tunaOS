@@ -1,8 +1,8 @@
 name: actions-security
 
-# Runs on every pull request and in the merge queue, with no path filter, so
-# `lockfile` and `zizmor` always report and can be required org-wide (a check
-# skipped by path would wait forever). Pushes to main and manual runs too.
+# Starts on every pull request and in the merge queue, with no path filter, so
+# `lockfile` and `zizmor` always report (a skipped job counts as passed). Pushes
+# to main and manual runs too.
 on:
   pull_request:
   merge_group:
@@ -19,10 +19,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# This repository's own pull requests run these checks on the cluster, in
+# seconds, without waiting for a hosted runner: .tekton/actions-security.yaml,
+# check "Pipelines as Code CI / tunaos-actions-security".
+# The jobs here are skipped for them. A fork's code never runs on the cluster,
+# so forks stay here. Keep tool versions and commands the same in both files.
 jobs:
   # Fails when .github/workflows/actions.lock is out of sync with the
   # workflows or a locked pin no longer verifies upstream.
   lockfile:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-slim
     permissions:
       contents: read
@@ -37,6 +43,7 @@ jobs:
 
   # Security lint for workflows. Fails on any finding.
   zizmor:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read

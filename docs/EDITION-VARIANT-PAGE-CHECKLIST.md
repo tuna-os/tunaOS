@@ -15,6 +15,11 @@ This is the bounded audit of documentation parity that
 [tuna-os/tunaos#1308](https://github.com/tuna-os/tunaos/issues/1308) asks for (context:
 [tuna-os/tunaos#1294](https://github.com/tuna-os/tunaos/issues/1294)).
 
+> **The ISO columns are history.** They record the audit of 2026-07-30. TunaOS
+> no longer publishes ISO files, and `iso-index.json` is empty. Users make an
+> installer with Escape Hatch or in the browser at
+> [iso.tunaos.org](https://iso.tunaos.org). Do not refill these columns.
+
 ## Sources of truth
 
 | # | Source | What it provides |
@@ -173,12 +178,10 @@ on-demand ISOs from the published OCI images.
 
 ## Regenerating
 
-The catalog and download columns above are derived from live sources, not
+The catalog column above is derived from live sources, not
 hand-maintained numbers:
 
 * Variant-page listings: `tuna-os/docs` → `src/data/variants.ts`.
-* Download links: `tuna-os/docs` → `static/iso-index.json` (refreshed by the
-  docs repo's `update-iso-index` workflow).
 * Build reality: `tunaos.toml` (`build_image` / `build_iso`).
 
-Re-check those three when a cell here looks stale.
+Re-check those two when a cell here looks stale.

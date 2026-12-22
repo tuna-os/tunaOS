@@ -28,6 +28,9 @@ the re-run that recovers an outage can read them.
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -198,23 +201,112 @@ def test_the_rerun_classifier_can_still_recover_an_outage():
     )
 
 
-def test_the_outage_marker_the_classifier_greps_for_still_reaches_the_log(attest):
-    """cosign_retry prints SIGSTORE_OUTAGE; the loop captures cosign's output.
+# A verified attestation is one JSON line of several megabytes (2.8 MB for
+# flounder, run 50796482286).
+PAYLOAD_BYTES = 4_000_000
 
-    Capturing it into a variable to decide whether to keep going is exactly
-    how the marker gets lost, and losing it reclassifies an outage as a
-    product failure that is deliberately never re-run.
-    """
+
+def _run_attest_step(attest, tmp_path: Path, verify: str, images: int = 2):
+    """Run the real step script against a stub cosign and *images* images."""
     step = next(
         s for s in attest["jobs"]["attest"]["steps"]
         if s.get("name") == "Attest SPDX SBOMs"
     )
-    assert "cosign-retry.sh" in step["run"]
-    assert "SIGSTORE_OUTAGE" in step["run"]
-    assert "printf '%s\\n' \"$out\" >&2" in step["run"], (
-        "cosign's captured output is never re-emitted, so SIGSTORE_OUTAGE "
-        "never reaches the job log the classifier reads"
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stub = bindir / "cosign"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "$1 ${*: -1}" >>"$COSIGN_CALLS"\n'
+        '[[ "$1" == verify-attestation ]] || exit 0\n'
+        "payload() { printf '{\"payload\":\"'; "
+        f"head -c {PAYLOAD_BYTES} /dev/zero | tr '\\0' A; printf '\"}}\\n'; }}\n"
+        f"{verify}\n"
     )
+    stub.chmod(0o755)
+
+    for n in range(images):
+        stem = f"flavor{n}-linux-amd64"
+        digests = tmp_path / "supply-chain/digests" / stem
+        sboms = tmp_path / "supply-chain/sboms" / stem
+        digests.mkdir(parents=True)
+        sboms.mkdir(parents=True)
+        (digests / f"{stem}.ref").write_text(f"ghcr.io/x/y@sha256:{n:064d}\n")
+        (sboms / f"sbom-{stem}.spdx.json").write_text(json.dumps({
+            "spdxVersion": "SPDX-2.3",
+            "packages": [{"name": "bash", "SPDXID": "SPDXRef-1"}],
+            "relationships": [],
+        }))
+
+    script = tmp_path / "step.sh"
+    script.write_text(step["run"])
+    env = {k: str(v) for k, v in step["env"].items()}
+    env.update(
+        PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}",
+        COSIGN_CALLS=str(tmp_path / "calls"),
+        GITHUB_WORKSPACE=str(ROOT),
+        GITHUB_WORKFLOW_REF="x/y/.github/workflows/attest-sbom.yml@refs/heads/main",
+        GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
+        REPO="x/y",
+        RUN_ID="1",
+        # A Sigstore error gives up at once instead of sleeping.
+        SIGN_DEADLINE_MINUTES="0",
+    )
+    # The runner's own invocation for an unspecified shell on Linux.
+    proc = subprocess.run(
+        ["bash", "-e", str(script)],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120,
+    )
+    calls = (tmp_path / "calls").read_text().splitlines()
+    return proc, calls, (tmp_path / "summary").read_text()
+
+
+def test_a_verified_payload_never_reaches_the_log(attest, tmp_path):
+    """#5964: 90 of 96 runs timed out while the log took in one payload."""
+    proc, calls, summary = _run_attest_step(attest, tmp_path, "payload", images=3)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert [c.split()[0] for c in calls] == ["attest", "verify-attestation"] * 3
+    assert "- Attested: 3" in summary
+    log = proc.stdout + proc.stderr
+    assert '"payload"' not in log
+    assert len(log) < 10_000, f"{len(log)} bytes logged for three healthy images"
+
+
+def test_the_outage_marker_the_classifier_greps_for_still_reaches_the_log(
+    attest, tmp_path
+):
+    """The marker survives the size limit, and one outage stops the loop.
+
+    rerun-infra-failures.yml greps the job log for SIGSTORE_OUTAGE. Losing it
+    reclassifies an outage as a product failure that is never re-run.
+    """
+    proc, calls, summary = _run_attest_step(
+        attest, tmp_path,
+        "payload >&2; "
+        "echo 'Post \"https://rekor.sigstore.dev/api\": status 502 Bad Gateway' >&2; "
+        "exit 1",
+    )
+    assert proc.returncode == 1
+    assert "SIGSTORE_OUTAGE: verify-attestation" in proc.stderr
+    assert "- Skipped after outage: 1" in summary
+    assert len(calls) == 2, "the second image was tried during an outage"
+    limit = int(next(
+        s for s in attest["jobs"]["attest"]["steps"]
+        if s.get("name") == "Attest SPDX SBOMs"
+    )["env"]["LOG_TAIL_BYTES"])
+    assert len(proc.stdout + proc.stderr) < limit + 5_000
+
+
+def test_a_failed_verification_says_why(attest, tmp_path):
+    proc, _, summary = _run_attest_step(
+        attest, tmp_path,
+        "echo 'Error: none of the expected identities matched' >&2; exit 1",
+        images=1,
+    )
+    assert proc.returncode == 1
+    assert "none of the expected identities matched" in proc.stderr
+    assert "SIGSTORE_OUTAGE" not in proc.stderr
+    assert "- Failed: 1" in summary
 
 
 def test_one_outage_does_not_cost_a_full_deadline_per_image(attest):

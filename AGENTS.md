@@ -54,7 +54,7 @@ Key scripts:
 - `scripts/resolve-image.sh` — consolidated image ref lookups
 - `scripts/build-image-inner.sh` — the build engine (env-var driven)
 - `build_scripts/desktop/install-desktop.sh` — generic DE installer
-- `build_scripts/lib.sh` — shared library facade; platform detection lives in `build_scripts/lib/platform.sh` (explicit `tunaos_detect_platform`)
+- `build_scripts/lib.sh` — shared library facade; platform detection lives in `build_scripts/lib/platform.sh` (explicit `tunaos_detect_platform`), package adapters/retries/wishlist in `build_scripts/lib/packages.sh`
 - `build_scripts/README.md` — naming scheme (dirs = code path, numbers = phase order)
 
 Containerfiles:
@@ -284,6 +284,12 @@ Where each fact lives:
 
 If you cannot find a page, run `git grep` for the cell id, the variant name or the
 old value in both repositories. Fix every hit.
+
+### No ISO downloads
+
+TunaOS publishes no ISO, raw or disk image. Users build install media in the
+browser (iso.tunaos.org) or in Escape Hatch, from the images on GHCR. Never add
+an ISO download, or text that promises one. ISOs that CI builds for tests are fine.
 
 ### Pictures
 

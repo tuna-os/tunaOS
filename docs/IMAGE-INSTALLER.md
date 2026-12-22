@@ -86,9 +86,19 @@ The `secure_boot` input boots the VMs with Secure Boot on. It takes
 The `tpm` input set to `false` runs the passphrase path instead. A GRUB cell
 reads its configuration from a stub on the CD (`repart/iso-grub-stub.py`).
 
-Stage 3 also proves a live file survives the install on btrfs cells. The
-seed keeps the live session, so the file must persist. On EL10 cells the
+On btrfs cells, stage 3 also looks for a file that it wrote in the live
+session. That does not prove that the file survives the install: the session
+is still the live one, so the harness records `live-file-survives` as
+`unverified`. On EL10 cells the
 reboot handoff is a TODO marker until #4908 and #4909 land.
+
+The `btrfs_seed` input (default off) marks the btrfs root of the medium as a
+seed (#4908). The harness then adds a `seed-sprout` record after stage 1. It
+says whether the live root is a writable sprout that
+`io.tunaos.Install.Migrate` can move. The build refuses a cell that is not
+btrfs, and a run with this input never publishes. No run has used it yet:
+unproven. See
+[btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch
 
@@ -128,6 +138,32 @@ actionlint .github/workflows/image-installer.yml
 ```
 
 VM boots, builds, and the publish path run in CI only.
+
+## Warnings: defects that no stage fails on (tunaOS#5982)
+
+A green lane says that the steps could be driven to the end. At the end of
+each lane, `scripts/installer-e2e/evidence_checks.py` also reads the records
+and reports:
+
+| Warning | Source |
+|---|---|
+| A failed unit on the installed system that no issue tracks | `systemctl --failed` in `desktop-status` |
+| The installed system has another language than the live session | `localectl` in `live-boot` and in `installed-system` |
+| A window is open with the installer (niri cells only) | `niri msg --json windows` in `live-boot` |
+| The disk asked for the passphrase after the switch, on a TPM cell | `switch-rollback` |
+
+They go into `warnings` and `known-failures` of `<boot>-stages.json`, the run
+summary, and the job log. They change no stage status and no exit code.
+
+`scripts/installer-e2e/known_failed_units.toml` names the failed units that an
+open issue tracks, for each cell. Such a unit is listed as known with its
+issue, not as a warning. Remove an entry with the fix.
+
+To judge the records of an old run again:
+
+```bash
+python3 scripts/installer-e2e/evidence_checks.py wolffish:kde e2e/evidence/*-stages.json
+```
 
 ## Stage timing and `--disk-cache` (tunaOS#5089)
 

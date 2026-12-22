@@ -15,7 +15,7 @@ SLOT="0"
 KEYWORDS="~amd64"
 
 DEPEND="
-	dev-libs/granite:0
+	<dev-libs/granite-7:0
 	dev-libs/libayatana-indicator:3
 	x11-libs/gtk+:3
 	x11-misc/wingpanel

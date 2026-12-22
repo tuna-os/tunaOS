@@ -68,6 +68,12 @@ for NixOS. Tuna is the only session that GDM offers.
   live in `/var`.
 - Apps come from Flatpak (the image adds Flathub), containers (podman,
   distrobox) and Homebrew (`programs.nix-ld` provides the FHS loader).
+- The first boot with a network installs the default apps from Flathub:
+  Firefox, the Bazaar app store and, on GNOME, Extension Manager. The list is
+  `[flatpak_preinstall]` in [`tunaos.toml`](../tunaos.toml), which the other
+  images read too. It takes a few minutes, so the apps can appear after your
+  first login. The apps of that list that come from FlatPark are left out,
+  because Icefish registers only Flathub.
 - To change the system, change the flake and build your own image.
 
 ## How it differs from the other TunaOS bases

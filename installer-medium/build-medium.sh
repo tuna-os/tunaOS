@@ -25,6 +25,15 @@ if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 	DRY=(--dry-run)
 fi
 export MEDIUM_DRY_RUN
+# Opt-in btrfs seed medium (tunaOS#4908). An unknown value stops the build: a
+# silent default would hand the e2e run a medium that is no seed.
+case "${MEDIUM_BTRFS_SEED:-0}" in
+0 | 1) ;;
+*)
+	echo "medium: MEDIUM_BTRFS_SEED must be 0 or 1, not '${MEDIUM_BTRFS_SEED}'" >&2
+	exit 1
+	;;
+esac
 
 # Run one stage. A dry run still executes each stage, which prints its own
 # command and exits 0 (every stage takes --dry-run), so a missing or
@@ -112,5 +121,11 @@ else
 fi
 step "${HERE}/repart/build-hybrid.sh" "${CELL}" "${RAW}" "${OUT}" "${DRY[@]}"
 step "${HERE}/flatpak/bake-flatpaks.sh" "${CELL}" "${OUT}" "${DRY[@]}"
+# After the bake, which mounts the root of the finished image and writes to it:
+# a seed cannot be mounted read-write. Before chunk-publish, which reads the
+# final bytes.
+if [[ "${MEDIUM_BTRFS_SEED:-0}" = "1" ]]; then
+	step "${HERE}/seed-medium.sh" "${CELL}" "${OUT}" "${DRY[@]}"
+fi
 step "${HERE}/publish/chunk-publish.py" "${CELL}" "${OUT}" "$(dirname "${OUT}")/medium-layout" "${DRY[@]}"
 echo "medium: ${OUT} ready"

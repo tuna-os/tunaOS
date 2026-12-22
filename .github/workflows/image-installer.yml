@@ -66,6 +66,11 @@ on:
         required: false
         default: false
         type: boolean
+      btrfs_seed:
+        description: "Mark the btrfs root of the medium as a seed and probe the live sprout (tunaOS#4908; btrfs cells only, never published)"
+        required: false
+        default: false
+        type: boolean
       record:
         description: "Record each VM's screen to an mp4 (the install walkthrough video)"
         required: false
@@ -120,6 +125,11 @@ on:
         required: false
         default: ""
         type: string
+      btrfs_seed:
+        description: "Mark the btrfs root of the medium as a seed and probe the live sprout (tunaOS#4908; btrfs cells only, never published)"
+        required: false
+        default: false
+        type: boolean
       record:
         description: "Record each VM's screen at 10 fps to an mp4 artifact (the install walkthrough video)"
         required: false
@@ -290,8 +300,8 @@ jobs:
       # medium and publishes nothing (#4838). A called run reads the caller's
       # ref, so it publishes only from the caller's default branch.
       # A medium with diagnosis kernel arguments is not the product medium:
-      # it is never published.
-      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
+      # it is never published. Nor is a btrfs seed medium (tunaOS#4908).
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
@@ -524,14 +534,15 @@ jobs:
           # guest that never reaches sshd is in the evidence. A dispatch
           # names its own; with none the medium is the product medium.
           MEDIUM_LIVE_KARGS: ${{ inputs.live_kargs || (github.event_name == 'pull_request' && 'console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1') || '' }}
+          MEDIUM_BTRFS_SEED: ${{ inputs.btrfs_seed && '1' || '0' }}
         run: |
           set -euo pipefail
           # build-medium.sh skips the chain check when the mode is empty: fail closed.
           [[ -z "$MEDIUM_SECURE_BOOT" || "$(sudo printenv MEDIUM_SECURE_BOOT)" == "$MEDIUM_SECURE_BOOT" ]] \
             || { echo "::error::sudo dropped MEDIUM_SECURE_BOOT"; exit 1; }
           ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
-          # sudo drops the environment; name the variable it keeps.
-          sudo --preserve-env=MEDIUM_LIVE_KARGS \
+          # sudo drops the environment; name the variables it keeps.
+          sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_BTRFS_SEED \
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
       - name: End-to-end with screenshots
@@ -541,6 +552,7 @@ jobs:
         env:
           CANDIDATE: ${{ steps.base.outputs.candidate }}
           BASELINE: ${{ steps.base.outputs.baseline }}
+          BTRFS_SEED: ${{ inputs.btrfs_seed || false }}
         run: |
           set -euo pipefail
           eff="$FORCE_INPUT"
@@ -570,6 +582,8 @@ jobs:
           [[ "$RECORD" != "true" ]] || rec=(--record-fps 10)
           dc=()
           [[ "$DISK_CACHE" == "default" || -z "$DISK_CACHE" ]] || dc=(--disk-cache "$DISK_CACHE")
+          seed=()
+          [[ "$BTRFS_SEED" != "true" ]] || seed=(--btrfs-seed)
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
@@ -577,7 +591,7 @@ jobs:
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" "${sb[@]}" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
-            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" 2>&1 | tee "$WORK/e2e.log"
+            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" "${seed[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Show the evidence of a failed lane
         # The proxy of a cloud agent cannot download Actions artifacts, so a
