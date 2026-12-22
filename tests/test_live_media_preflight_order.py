@@ -11,6 +11,7 @@ CASES = {
     "iso-e2e.yml": "iso-e2e.sh",
     "publish-iso-groups.yml": "iso-e2e.sh",
     "live-iso-bootc.yml": "upload-artifact",
+    "reusable-build-artifacts.yml": "iso-e2e.sh",
 }
 
 

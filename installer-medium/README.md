@@ -261,8 +261,9 @@ A medium without a `media-input.json` receipt embeds no blobs, so the script
 reports "not run" and exits 0. That is not a pass. `--iso FILE` finds every
 rootfs image under `/LiveOS` with `xorriso`, unpacks each with `unsquashfs` and
 runs the `--root` check on it; it fails when the ISO has no rootfs image. It runs
-in `iso-e2e.yml` (before the VM lane), in `publish-iso-groups.yml` (before the
-boot gate) and in `live-iso-bootc.yml` (before the artifact upload). Tests:
+in `iso-e2e.yml` (before the VM lane), in `publish-iso-groups.yml` and
+`reusable-build-artifacts.yml` (before the boot gate) and in `live-iso-bootc.yml`
+(before the artifact upload). Tests:
 `tests/bats/test-installer-medium.bats` (truncated-blob fixture, no-receipt and
 `--iso` cases) and `tests/test_live_media_preflight_order.py` (step order), plus the pin test
 `tests/test_live_media_preflight_pin.py`.
