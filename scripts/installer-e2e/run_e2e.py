@@ -1010,6 +1010,8 @@ def run_cell(args):
                 print(f"  stage {stage['id']}: {stage['title']}")
                 for check in stage["checks"]:
                     print(f"    check: {check}")
+                if stage["id"] == "live-boot" and getattr(args, "btrfs_seed", False):
+                    print("  probe seed-sprout: the live root is a btrfs sprout that can migrate")
             print(f"  screenshots: {shots}/{boot}-*.png")
             if args.record_fps:
                 print(
@@ -1062,6 +1064,7 @@ def run_boot(args, boot, shots, evidence):
     vm = None
     # Opt-in: an args namespace built by hand (the tests) has no such field.
     record_fps = getattr(args, "record_fps", 0)
+    seed_records = []
     try:
         if args.tpm:
             swtpm_proc, tpm_sock = start_swtpm(work, boot)
@@ -1136,7 +1139,15 @@ def run_boot(args, boot, shots, evidence):
             except (DriverError, OSError) as exc:
                 print(f"boot screenshot: {exc}", file=sys.stderr)
 
-        wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
+        try:
+            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
+        except DriverError:
+            # Root can answer where the live account does not. No answer at all
+            # adds no record: the live-boot failure already says so.
+            if getattr(args, "btrfs_seed", False) and vm.poll() is None:
+                record = seed_sprout_record(args)
+                seed_records = [record] if "check-exit" in record else []
+            raise
         return run_stages(args, boot, shots, evidence, restart_from_disk)
     except (DriverError, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         print(f"boot {boot} failed: {exc}", file=sys.stderr)
@@ -1150,7 +1161,7 @@ def run_boot(args, boot, shots, evidence):
         except (DriverError, OSError) as shot_exc:
             print(f"screenshot of the failed boot: {shot_exc}", file=sys.stderr)
         error = failed_boot_error(exc, work / f"serial-{boot}.log")
-        return finish(evidence, boot, [{"id": "live-boot", "status": "fail", "error": error}], 1)
+        return finish(evidence, boot, [{"id": "live-boot", "status": "fail", "error": error}, *seed_records], 1)
     finally:
         stop(vm)
         stop_recording(boot)
@@ -1230,13 +1241,17 @@ def run_stages(args, boot, shots, evidence, restart_from_disk):
     except subprocess.TimeoutExpired as exc:
         cmd = exc.cmd if isinstance(exc.cmd, str) else " ".join(map(str, exc.cmd or ()))
         print(f"boot {boot}: a guest command timed out: {cmd[-300:]}", file=sys.stderr)
+        stalled = stalled_stage(stage_results)
         stage_results.append(
             {
-                "id": stalled_stage(stage_results),
+                "id": stalled,
                 "status": "fail",
                 "error": f"a guest command over SSH did not end in {exc.timeout} s: {cmd[-300:]}",
             }
         )
+        # Only a stalled live boot: a later stage has the record already.
+        if stalled == "live-boot":
+            add_seed_record(args, stage_results)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
 
 
@@ -1336,6 +1351,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 "guest": session,
             }
         )
+        add_seed_record(args, stage_results)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     # A stamp with nothing on the screen is no live boot: niri answers frame
     # callbacks with no renderer (runs 45637943733 and 45651256265, black).
@@ -1355,12 +1371,15 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 "guest": daemon_state(args),
             }
         )
+        add_seed_record(args, stage_results)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     live_record = {"id": "live-boot", "status": "pass", "app": app}
     # What the live session knows about language and keyboard (tunaOS#5064):
     # recorded before and after the pages, never a verdict.
     live_record["locale-at-start"] = locale_state(args, "liveuser")
     stage_results.append(live_record)
+    # Before the pages: an install changes the disks that the probe reads.
+    add_seed_record(args, stage_results)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
     if args.no_atspi:
@@ -1681,6 +1700,75 @@ LOGIN_DIAGNOSTICS = (
     f"cat /var/home/{E2E_USER}/.dmrc 2>&1; ls -ld /var/home /home 2>&1; "
     "echo '--- x server'; tail -n 25 /var/log/lightdm/x-0.log 2>&1; true"
 )
+
+
+# The facts of a btrfs seed medium (tunaOS#4908), one "@@ NAME" line before
+# each. It only looks: nothing here starts a migration. medium-seed-zram runs
+# in the initrd, so its unit can be gone after switch-root; the journal has it.
+SEED_PROBE = (
+    'r() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }; '
+    "echo '@@ seed-dev'; cat /run/medium-seed-dev 2>/dev/null; "
+    "echo '@@ seed-zram'; cat /run/medium-seed-zram 2>/dev/null; "
+    "echo '@@ findmnt'; for m in /var /sysroot; do "
+    'findmnt -n -o TARGET,SOURCE,FSTYPE,OPTIONS -T "$m" 2>&1; done; '
+    "echo '@@ btrfs-show'; r btrfs filesystem show 2>&1; "
+    "echo '@@ units'; systemctl show --no-pager -p Id,LoadState,ActiveState,SubState,Result,ConditionResult "
+    "medium-seed-zram.service medium-live-root.service medium-migrate.socket 2>&1; "
+    "echo '@@ journal'; r journalctl -b --no-pager -u medium-seed-zram -u medium-live-root 2>&1 | tail -30; "
+    "echo '@@ check'; r /usr/libexec/medium-migrate-btrfs --check 2>&1; rc=$?; "
+    "echo '@@ check-exit'; echo $rc"
+)
+
+
+def seed_facts(output):
+    """{name: text} of the sections that SEED_PROBE printed."""
+    facts, name = {}, None
+    for line in output.splitlines():
+        if line.startswith("@@ "):
+            name = line[3:].strip()
+            facts[name] = []
+        elif name is not None:
+            facts[name].append(line)
+    return {name: "\n".join(lines).strip() for name, lines in facts.items()}
+
+
+def seed_sprout_record(args):
+    """The `seed-sprout` record: is the live root a sprout that can migrate?
+
+    An SSH failure is a failed record, never an exception, so the later stages
+    still run. Root is asked when the live account does not answer."""
+    facts = {}
+    for user in ("liveuser", "root"):
+        try:
+            _, out = ssh_run(args.ssh_port, args.ssh_key, SEED_PROBE, user=user, timeout=60)
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        facts = seed_facts(out)
+        if facts:
+            break
+    record = {"id": "seed-sprout", "status": "fail", **facts}
+    if not facts:
+        record["error"] = "SSH gave no answer to the seed probe"
+        return record
+    problems = [
+        f"/run/medium-{name} is missing or empty" for name in ("seed-dev", "seed-zram") if not facts.get(name)
+    ]
+    if facts.get("check-exit") != "0":
+        problems.append(
+            f"medium-migrate-btrfs --check exited {facts.get('check-exit') or 'with no status'}: "
+            f"{facts.get('check') or 'no message'}"
+        )
+    if problems:
+        record["error"] = "; ".join(problems)
+    else:
+        record["status"] = "pass"
+    return record
+
+
+def add_seed_record(args, stage_results):
+    """Append the seed record once, on a --btrfs-seed run only."""
+    if getattr(args, "btrfs_seed", False) and not any(r.get("id") == "seed-sprout" for r in stage_results):
+        stage_results.append(seed_sprout_record(args))
 
 
 def login_diagnostics(args):
@@ -4122,6 +4210,12 @@ def main(argv=None):
         default=STAMP_TIMEOUT,
         help="seconds after SSH answers to wait for the frontend's readiness stamp "
         "(a cell's installer_medium live_ready_timeout)",
+    )
+    parser.add_argument(
+        "--btrfs-seed",
+        action="store_true",
+        default=False,
+        help="the medium is a btrfs seed (MEDIUM_BTRFS_SEED=1): record the state of the live sprout",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")

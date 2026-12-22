@@ -82,9 +82,19 @@ disk with the TPM token off.
 The `tpm` input set to `false` runs the passphrase path instead. A GRUB cell
 reads its configuration from a stub on the CD (`repart/iso-grub-stub.py`).
 
-Stage 3 also proves a live file survives the install on btrfs cells. The
-seed keeps the live session, so the file must persist. On EL10 cells the
+On btrfs cells, stage 3 also looks for a file that it wrote in the live
+session. That does not prove that the file survives the install: the session
+is still the live one, so the harness records `live-file-survives` as
+`unverified`. On EL10 cells the
 reboot handoff is a TODO marker until #4908 and #4909 land.
+
+The `btrfs_seed` input (default off) marks the btrfs root of the medium as a
+seed (#4908). The harness then adds a `seed-sprout` record after stage 1. It
+says whether the live root is a writable sprout that
+`io.tunaos.Install.Migrate` can move. The build refuses a cell that is not
+btrfs, and a run with this input never publishes. No run has used it yet:
+unproven. See
+[btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch
 

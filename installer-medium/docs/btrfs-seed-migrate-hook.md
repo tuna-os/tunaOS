@@ -1,7 +1,30 @@
 # No-reboot install on btrfs: hook contract for #4908
 
-CI will mark the medium root read-only once (`btrfstune -S 1`). A seed never
-changes, so the live system can install from it while it runs.
+CI can mark the medium root read-only once (`btrfstune -S 1`). A seed never
+changes, so the live system can install from it while it runs. The seed is an
+opt-in for tests: the default medium has none.
+
+## Build and probe a seed medium
+
+`seed-medium.sh CELL OUT.ISO [--dry-run]` sets the flag on the root partition
+and reads it back. `build-medium.sh` runs it only with `MEDIUM_BTRFS_SEED=1`,
+after the Flatpak bake and before `chunk-publish.py`. A seed cannot be mounted
+read-write, so no later step can write to the root. It refuses a cell whose
+filesystem is not btrfs.
+
+Dispatch it for one btrfs cell. A seed medium is never published:
+
+```bash
+gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
+  -f boot=usb -f btrfs_seed=true -f publish=false
+```
+
+The input also gives `run_e2e.py` the `--btrfs-seed` option. After the live
+boot, the harness adds a `seed-sprout` record to `<boot>-stages.json`. The
+record holds the two `/run/medium-seed-*` files, the mounts, the btrfs devices,
+the unit states and the result of `medium-migrate-btrfs --check`. It passes
+only when both files have content and the check exits 0. A failed record fails
+the lane, but the later stages still run. The probe never calls `Run`.
 
 ## Initrd slot
 
@@ -68,8 +91,9 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 No VM run tested any part of this page. These items remain:
 
-- The seed flag. No build step runs `btrfstune -S 1` yet, so `Check` reports
-  `supported: false` on each current medium.
+- A seed in the default medium. Only a `btrfs_seed` dispatch sets the flag, so
+  `Check` reports `supported: false` on every other medium. No seed medium has
+  booted yet: the sprout, `Check` and the seed itself are unproven in a VM.
 - A caller. `fishermand` and the frontends do not call `Run` yet.
 - fs-verity and the strict loader entry for composefs.
 - The firmware boot entry. `post.d/10-medium-finish` runs offline tools on the
