@@ -29,3 +29,15 @@ def test_walkthrough_ci_caller_preserves_job_summary(workflow, invocation):
     assert re.search(invocation, source), (
         f"{workflow} must preserve GITHUB_STEP_SUMMARY through its walkthrough sudo"
     )
+
+
+def test_installer_smoke_passes_the_variant_to_the_walkthrough():
+    """A dev ISO can show a local image ref, so the Image row cannot name it."""
+    source = (ROOT / ".github/workflows/installer-smoke.yml").read_text(encoding="utf-8")
+    step = source.split("- name: Installer walkthrough + verification", 1)[1]
+    step = step.split("- name:", 1)[0]
+
+    assert "VARIANT: ${{ matrix.variant }}" in step
+    assert re.search(
+        r"sudo\s+--preserve-env=[^\n]*\bVARIANT\b[^\n]*"
+        r"\n\s*python3 scripts/installer-walkthrough\.py", step)
