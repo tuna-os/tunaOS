@@ -86,6 +86,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `r2-dependency-report.yml` | post-merge + scheduled | R2 dependency report | `41 6 * * 1`, manual | — |
 | `randomized-tests.yml` | post-merge + scheduled | Randomized Tests | `30 3 * * *`, manual | — |
 | `ratchet.yml` | PR-deterministic + post-merge | Ratchet | each PR, merge queue, push, manual | — |
+| `renovate-pr-age.yml` | post-merge + scheduled | Renovate PR age | `10 7 * * *`, manual | — |
 | `rerun-infra-failures.yml` | post-merge | Re-run infra failures | workflow completion, manual | — |
 | `rerun-startup-failures.yml` | post-merge + scheduled | Re-run startup failures | `0 */3 * * *`, manual | — |
 | `reusable-build-artifacts.yml` | PR-deterministic + post-merge + scheduled | Artifacts | caller cadence | — |
@@ -93,7 +94,6 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `scheduled-failure-alert.yml` | post-merge | Scheduled failure alert | workflow completion | — |
 | `scorecard.yml` | post-merge + scheduled | Scorecard supply-chain security | `38 0 * * 4`, branch_protection_rule | — |
 | `snapshot-upstreams.yml` | post-merge + scheduled | Snapshot upstreams | `0 9 * * 1`, manual | — |
-| `ste.yml` | PR-deterministic + post-merge | Prose | each PR, manual | — |
 | `test.yml` | PR-deterministic + post-merge | `builds` | merge queue, push, manual, caller cadence | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
 | `ubuntu-core-desktop-image.yml` | post-merge | Ubuntu Core Desktop image | manual | — |

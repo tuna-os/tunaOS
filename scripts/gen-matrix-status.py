@@ -1978,11 +1978,8 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
     out += [""]
     if contract_other:
         out += [
-            # Short, active sentences on purpose. This paragraph appears
-            # only while the newest sweep holds a non-pass cell, so anything
-            # the STE ratchet objects to here moves the repo total with no
-            # human edit — which is how main went over budget on 2026-09-14
-            # and stayed red for three days (tunaOS#2547).
+            # This paragraph appears only while the newest sweep holds a
+            # non-pass cell.
             f"The most recent sweep left {contract_other} cell(s) outside "
             "the counts above. A cell lands there when it has no published "
             "image, when the registry or the runner fails, or when its job "
