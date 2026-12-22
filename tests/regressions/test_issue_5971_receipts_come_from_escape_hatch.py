@@ -6,6 +6,9 @@ iso-builder's, so no target could be qualified again. The receipts committed
 before the move stay valid by digest; iso-builder is refused for any other one,
 and so is its own copy of the strict harness (tunaOS#5522), which no committed
 receipt used.
+
+Falsification: behavioural. With PRODUCER["repository"] set back to
+tuna-os/iso-builder, test_a_receipt_from_escape_hatch_validates fails.
 """
 import copy
 import json
