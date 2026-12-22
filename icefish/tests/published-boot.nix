@@ -17,6 +17,8 @@
   image,
   # flake.nix brandOf: the names the image must carry (from tunaos.toml).
   brand,
+  # flake.nix `build`: the version and date `bootc status` must show.
+  build,
   # Regex the screen must show once the image is up (greeter or login).
   expectText,
 }:
@@ -120,6 +122,15 @@ in
           "[ \"$(id -un)\" = tester ] && id -nG | tr ' ' '\\n' | grep -qx wheel"
           " && echo TESTER-ADMIN-$((40 + 2))\n")
         target.wait_for_console_text(r"TESTER-ADMIN-42", timeout=120)
+
+      with subtest("bootc status shows the version and date of the commit"):
+        # tunaOS#5981: every build said 0.1.0 and 1970. The echoed command has
+        # neither value, so only bootc's own output matches.
+        target.send_console(
+          "echo Tester-pw-1 | sudo -S bootc status --format json"
+          " | jq -r '.status.booted.image | \"BUILD \" + .version + \" \" + .timestamp'\n")
+        target.wait_for_console_text(
+          r"BUILD ${lib.escapeRegex build.version} ${lib.escapeRegex build.created}", timeout=120)
 
       if "${flavor}" != "base":
         with subtest("Published ${flavor} image shows its greeter"):

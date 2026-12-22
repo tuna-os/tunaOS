@@ -16,7 +16,12 @@
     noto-fonts
   ];
 
+  # Trash, removable disks and network shares in the file manager.
+  services.gvfs.enable = true;
+
   environment.systemPackages = with pkgs; [
+    # The file manager of the other niri images (manifests/desktops/niri.yaml).
+    nautilus
     alacritty
     fuzzel
     waybar

@@ -24,13 +24,18 @@ REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   [ "$status" -eq 0 ]
 }
 
-@test "build_scripts/lib.sh: defines pkg_install function" {
-  run grep 'pkg_install()' "${REPO_ROOT}/build_scripts/lib.sh"
+@test "build_scripts/lib/packages.sh: defines pkg_install function" {
+  run grep 'pkg_install()' "${REPO_ROOT}/build_scripts/lib/packages.sh"
   [ "$status" -eq 0 ]
 }
 
-@test "build_scripts/lib.sh: defines pkg_remove function" {
-  run grep 'pkg_remove()' "${REPO_ROOT}/build_scripts/lib.sh"
+@test "build_scripts/lib/packages.sh: defines pkg_remove function" {
+  run grep 'pkg_remove()' "${REPO_ROOT}/build_scripts/lib/packages.sh"
+  [ "$status" -eq 0 ]
+}
+
+@test "build_scripts/lib.sh: loads the package module through its facade" {
+  run grep 'lib/packages.sh' "${REPO_ROOT}/build_scripts/lib.sh"
   [ "$status" -eq 0 ]
 }
 

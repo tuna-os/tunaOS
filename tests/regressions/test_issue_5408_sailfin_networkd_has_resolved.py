@@ -69,6 +69,7 @@ tunaos_networkd_wired_profile() {{ :; }}
         [
             "set -e",
             stub,
+            function("tunaos_first_boot_disable"),
             function("tunaos_enable_network_manager"),
             function("tunaos_enable_systemd_resolved"),
             "tunaos_enable_network_manager",
@@ -79,6 +80,7 @@ tunaos_networkd_wired_profile() {{ :; }}
         "PATH": f"{bindir}:/usr/bin:/bin",
         "PKG_MGR": "zypper",
         "TUNAOS_SYSTEMD_SYSTEM_DIR": str(unit_dir),
+        "TUNAOS_SYSTEMD_PRESET_DIR": str(tmp_path / "usr/lib/systemd/system-preset"),
         "TUNAOS_TMPFILES_DIR": str(tmp_path / "usr/lib/tmpfiles.d"),
     }
     proc = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
