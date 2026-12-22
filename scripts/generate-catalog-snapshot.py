@@ -33,6 +33,13 @@ native/catalog-snapshot.json). This script is the producer of that file:
                   prior snapshot resolved it; otherwise the target is
                   `qualification-receipt-image-undetermined`.
 
+Every run also reports stale pins on stderr (tunaOS#5971): a qualified target
+whose installer predates the fisherman fix for first-boot TPM enrollment, and a
+target pinned to a receipt older than --max-pin-age-days while its tag has a
+newer image. --drop-pre-fix-installers makes the first kind `unqualified` with
+the reason `installer-predates-tpm-fix`. --fail-on-stale-pins exits 1 when a
+stale pin is left in the snapshot, and writes no output.
+
 The same inputs always give the same bytes: targets are sorted, JSON is
 key-sorted, and the only clock reading is the registry-mode default of
 --generated-at. A qualified entry carries only facts the receipt holds; the
@@ -61,7 +68,7 @@ import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -101,6 +108,13 @@ INDEX_TYPES = frozenset({
 # else (403 for an unknown GHCR package, timeouts) is inconclusive.
 ABSENT_MARKERS = ("manifest unknown", "name unknown")
 STATUSES = ("qualified", "local-only", "unqualified", "unsupported")
+# tuna-os/fisherman#433 merged. An older fisherman stages first-boot TPM
+# enrollment, and a copy of the unlock key, where the installed system never
+# reads them (fisherman#360, tunaOS#5971).
+TPM_FIX_MERGED = "2026-11-10T18:31:43Z"
+PRE_FIX_REASON = "installer-predates-tpm-fix"
+MAX_PIN_AGE_DAYS = 30
+STAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # Package manager (tunaos_config.ROUTE_MANAGERS) -> the family name the ISO
 # builder's package search and catalog-facts.yml use.
 REPO_FAMILIES = {"dnf": "fedora", "zypper": "opensuse", "pacman": "arch", "apt": "debian", "emerge": "gentoo"}
@@ -613,6 +627,50 @@ def qualify(target: dict[str, str], digest: str | None,
     return unqualified("no-qualification-receipt"), None, None
 
 
+# ── stale pins (tunaOS#5971) ────────────────────────────────────────────────
+
+
+def pre_fix_installers(receipts: dict[tuple[str, str], list[tuple[str, dict[str, Any]]]]
+                       ) -> dict[str, str]:
+    """installer digest -> its first qualification, for installers in use before the TPM fix.
+
+    A digest names fixed bytes: an installer qualified before the fix merged
+    cannot hold the fix, whatever the date of a later receipt that names it.
+    An installer first seen after the fix is not listed. That does not prove
+    it has the fix; only a TPM unlock run does.
+    """
+    first: dict[str, str] = {}
+    for proven in receipts.values():
+        for _, receipt in proven:
+            installer, when = receipt["inputs"]["installer"], receipt["qualifiedAt"]
+            first[installer] = min(when, first.get(installer, when))
+    return {installer: when for installer, when in first.items() if when < TPM_FIX_MERGED}
+
+
+def stale_pins(snapshot: dict[str, Any], pre_fix: dict[str, str], max_age_days: int) -> list[str]:
+    """One line for each reason a qualified target of the snapshot is stale."""
+    now = datetime.strptime(snapshot["generatedAt"], STAMP_FORMAT)
+    found = []
+    for entry in snapshot["targets"]:
+        qualification, inputs = entry["qualification"], entry["resolvedInputs"]
+        if qualification["status"] != "qualified":
+            continue
+        installer = inputs["installerRevision"]
+        if installer in pre_fix:
+            found.append(f"{entry['targetKey']}: installer {installer} was in use on {pre_fix[installer]}, "
+                         f"before the TPM enrollment fix of {TPM_FIX_MERGED} (fisherman#360)")
+        # An inherited target builds its own current image, and a target whose
+        # tag still publishes the receipt image has nothing newer to install.
+        if inputs["platformManifestDigest"] == entry["facts"]["digest"]:
+            continue
+        age = now - datetime.strptime(qualification["qualifiedAt"], STAMP_FORMAT)
+        if age > timedelta(days=max_age_days):
+            found.append(f"{entry['targetKey']}: installs {inputs['platformManifestDigest']}, qualified "
+                         f"{qualification['qualifiedAt']} ({age.days} days ago, limit {max_age_days}); "
+                         f"the tag now has {entry['facts']['digest']}")
+    return found
+
+
 # ── snapshot ────────────────────────────────────────────────────────────────
 
 
@@ -623,11 +681,13 @@ def build_snapshot(matrix: dict[str, Any], *, destination: str,
                    prior: dict[str, Any] | None, probes: dict[str, dict[str, Any]],
                    managers: dict[str, str], generated_at: str, producer_revision: str,
                    inherits: dict[tuple[str, str, str], str] | None = None,
-                   overlays: dict[str, Any] | None = None) -> dict[str, Any]:
+                   overlays: dict[str, Any] | None = None,
+                   drop_installers: dict[str, str] | None = None) -> dict[str, Any]:
     """`pins` maps repository@digest of a receipt image to its inputs or None
     (see choose_receipt). `inherits` maps (variant, flavor, platform) of an
     nvidia target to the sibling flavor whose receipt it inherits; `overlays`
-    maps its targetKey to observe_overlay's result."""
+    maps its targetKey to observe_overlay's result. `drop_installers` holds the
+    installer digests whose receipts qualify nothing (see pre_fix_installers)."""
     records = built_targets(matrix, destination)
     coverage = sha256(canonical(records))
     namespace = destination.partition("/")[2]
@@ -643,9 +703,12 @@ def build_snapshot(matrix: dict[str, Any], *, destination: str,
         obs = observed.get(key)
         available = bool(obs and obs.get("available"))
         digest = digests.get(key)
+        proven = receipts.get((target["variant"], target["flavor"]), [])
+        usable = [item for item in proven if item[1]["inputs"]["installer"] not in (drop_installers or {})]
         qualification, bound, pin = qualify(
-            target, digest, receipts.get((target["variant"], target["flavor"]), []),
-            prior_by_key.get(key), under(pins, pub["repository"]))
+            target, digest, usable, prior_by_key.get(key), under(pins, pub["repository"]))
+        if proven and not usable and qualification["reason"] == "no-qualification-receipt":
+            qualification = lapsed(PRE_FIX_REASON, *proven[0])
         bounds[key] = bound
         # A pinned target builds its receipt image; facts keep describing the tag.
         source = pin or (obs if available else None)
@@ -742,6 +805,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--generated-at", help="YYYY-MM-DDTHH:MM:SSZ (default: now; offline: the prior's)")
     parser.add_argument("--producer-revision", help="default: tunaos.toml@<HEAD commit>")
     parser.add_argument("--output", type=Path, help="write here instead of stdout")
+    parser.add_argument("--max-pin-age-days", type=int, default=MAX_PIN_AGE_DAYS,
+                        help="report a pinned receipt image older than this (default: %(default)s)")
+    parser.add_argument("--drop-pre-fix-installers", action="store_true",
+                        help=f"make targets unqualified ({PRE_FIX_REASON}) when their installer predates the TPM fix")
+    parser.add_argument("--fail-on-stale-pins", action="store_true",
+                        help="exit 1 and write nothing when the snapshot holds a stale pin")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--skopeo", default="skopeo")
     args = parser.parse_args(argv)
@@ -819,16 +888,24 @@ def main(argv: list[str] | None = None) -> int:
             overlays[key] = found
         generated_at = args.generated_at or (
             prior["generatedAt"] if args.offline and prior
-            else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            else datetime.now(timezone.utc).strftime(STAMP_FORMAT))
+        pre_fix = pre_fix_installers(receipts)
         snapshot = build_snapshot(
             matrix, destination=destination, observed=observed,
             receipts=receipts, pins=pins, prior=prior,
             probes=load_probes(args.facts), generated_at=generated_at,
             managers=tunaos_config.variant_managers(config, list(config["variants"])),
             producer_revision=args.producer_revision or producer_revision_default(),
-            inherits=inherits, overlays=overlays)
+            inherits=inherits, overlays=overlays,
+            drop_installers=pre_fix if args.drop_pre_fix_installers else None)
+        stale = stale_pins(snapshot, pre_fix, args.max_pin_age_days)
     except (CatalogError, tunaos_config.ConfigError) as exc:
         print(f"generate-catalog-snapshot: {exc}", file=sys.stderr)
+        return 1
+    for line in stale:
+        print(f"stale pin: {line}", file=sys.stderr)
+    if stale and args.fail_on_stale_pins:
+        print(f"generate-catalog-snapshot: {len(stale)} stale pin(s); nothing written", file=sys.stderr)
         return 1
     body = render(snapshot)
     if args.output:
