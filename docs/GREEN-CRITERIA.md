@@ -147,6 +147,13 @@ being run (#2250).
 
 ---
 
+That proves the declaration. `scripts/check-gate-liveness.py` proves the
+operation: once a day, a job in `matrix-status.yml` asks GitHub whether every
+gate and every scheduled workflow is enabled and has a recent scheduled run.
+It opens one `ci-failure` issue for each workflow that does not, and closes it
+when the workflow runs again. To excuse a workflow for a time, add it to
+`.github/gate-liveness-exceptions.yml` with a reason and an expiry date.
+
 ## Getting there
 
 The gap is not evenly distributed, and the cheapest wins are not the loudest
