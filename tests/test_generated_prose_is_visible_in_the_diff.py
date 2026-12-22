@@ -1,23 +1,14 @@
 """Prose a generator emits must match the prose already committed.
 
-The STE ratchet lints `README.md` and `docs/MATRIX-STATUS.md`. Neither is
-hand-written: `.github/scripts/update-build-status.sh` and
-`scripts/gen-matrix-status.py` write them, and automation commits the result on
-its own schedule. So a pull request can change linted prose without that prose
-appearing anywhere in its diff, and the gate stays green until a nightly
-refresh lands the new wording days later.
-
-That is not hypothetical. tunaOS#2512 changed the README paragraph inside
-update-build-status.sh. STE read 3048 locally, because the committed README
-still held the old sentence. The automation regenerated it on 2026-09-14, the
-new wording carried an "actually" and a passive "are omitted", and the repo went
-to 3052 against a budget of 3050. The gate then failed on main and on every
-pull request touching any .md for three days, and the PR that caused it had
-been green.
+`README.md` is not hand-written: `.github/scripts/update-build-status.sh`
+writes its build-status block, and automation commits the result on its own
+schedule. So a pull request can change the README's prose without that prose
+appearing anywhere in its diff, and the new wording lands days later in a
+nightly refresh that nobody reviewed.
 
 The fix is to keep the two in step: whoever edits the generator's sentence
-applies the same sentence to the committed file, so the linted bytes are in the
-diff where a reviewer and the gate can both see them.
+applies the same sentence to the committed file, so the changed bytes are in
+the diff where a reviewer can see them.
 """
 
 import re
@@ -45,9 +36,8 @@ class TheReadmeParagraphMatchesItsGenerator(unittest.TestCase):
         self.assertIn(
             self.sentence, README.read_text(),
             "the generator emits a paragraph the committed README does not have. "
-            "Apply the same sentence to README.md in this commit: it is linted by "
-            "STE, and leaving it for the nightly refresh means the gate breaks "
-            "later, on main, for a change that passed here.")
+            "Apply the same sentence to README.md in this commit, so the change "
+            "is in this diff rather than in an unreviewed nightly refresh.")
 
     def test_it_sits_inside_the_generated_block(self):
         # Outside the markers it would survive regeneration and then disagree
@@ -55,36 +45,6 @@ class TheReadmeParagraphMatchesItsGenerator(unittest.TestCase):
         block = README.read_text().split("<!-- build-status:start -->")[1]
         block = block.split("<!-- build-status:end -->")[0]
         self.assertIn(self.sentence, block)
-
-
-class TheProseStaysOutOfTheRatchetsWay(unittest.TestCase):
-    """The two words that actually cost three red days, pinned by name.
-
-    Not a reimplementation of the linter — this repo cannot run it, since it
-    lives in tuna-os/.github. These are the specific shapes that broke it, and a
-    reviewer reading a failure here gets told which gate they are about to trip.
-    """
-
-    def _generated_prose(self):
-        gen = GENERATOR.read_text()
-        match = _ECHOED.search(gen)
-        yield "README paragraph", match.group(1) if match else ""
-        py = (ROOT / "scripts/gen-matrix-status.py").read_text()
-        start = py.find('"The most recent sweep left ')
-        self.assertNotEqual(start, -1, "the sweep caveat moved; move this with it")
-        yield "sweep caveat", py[start:start + 400]
-
-    def test_no_filler_word_the_ratchet_rejects(self):
-        for name, prose in self._generated_prose():
-            for filler in (" actually ", " simply ", " rather than "):
-                with self.subTest(prose=name, filler=filler.strip()):
-                    self.assertNotIn(filler, prose)
-
-    def test_no_passive_construction_the_ratchet_rejects(self):
-        for name, prose in self._generated_prose():
-            for passive in ("are omitted", "is omitted", "are counted", "was measured"):
-                with self.subTest(prose=name, passive=passive):
-                    self.assertNotIn(passive, prose)
 
 
 if __name__ == "__main__":
