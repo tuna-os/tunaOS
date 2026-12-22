@@ -248,7 +248,7 @@ jobs:
       # limit from 60 to 180 jobs, so 25 in parallel still leaves most
       # hosted runners for the rest of the organisation.
       # On AWS, 8 cells of 8 vCPUs use half of the account's 128 spot vCPUs.
-      max-parallel: ${{ inputs.runner == 'runs-on' && 8 || 25 }}
+      max-parallel: ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' && 8 || 25 }}
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     env:
       CELL: ${{ matrix.cell }}

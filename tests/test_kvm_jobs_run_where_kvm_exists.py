@@ -141,3 +141,14 @@ def test_the_installer_e2e_reaches_aws_only_by_choice():
     # A local pool of the same name would replace the shared definition.
     cfg = yaml.safe_load(RUNS_ON.read_text(encoding="utf-8"))
     assert "kvm-amd64" not in cfg["runners"]
+
+
+def test_only_an_aws_run_gets_the_aws_cell_limit():
+    """The limit of 8 fits the shared AWS quota. It must check the event as
+    runs-on does, or a caller that passes runner: runs-on on a push or a
+    schedule stays hosted and still runs 8 cells at a time."""
+    text = (ROOT / ".github/workflows/image-installer.yml").read_text()
+    assert (
+        "max-parallel: ${{ github.event_name == 'workflow_dispatch' "
+        "&& inputs.runner == 'runs-on' && 8 || 25 }}"
+    ) in text
