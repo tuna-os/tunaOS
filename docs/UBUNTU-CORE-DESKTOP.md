@@ -607,6 +607,7 @@ artifacts. The image is not a cell of the installer medium.
 | On classic, snapd lets a plug talk only to the NetworkManager of the host. | `0002-network-manager-snap-on-classic.patch`: the peer is the snap that has the slot. |
 | On classic, snapd offers its own slots for `wayland` and `x11`. The session snap offers them too, so a store app has two candidates and snapd connects none (#6005). | `0003-session-snap-display-slots.patch` removes the slots of snapd: no display server runs on the host. |
 | `payload.sh` brings back a D-Bus policy that the base removed. The keyboard page of the wizard never finishes (#6008). | Remove `org.freedesktop.locale1.read-only.conf`. |
+| Since 2026-12-17 the base links `/etc/subuid` and `/etc/subgid` to `/var/lib/extrausers`. The stock `useradd` does not follow links there, so it makes no account (#6008). | `snapper/build-shadow.sh` builds `useradd`, `usermod`, `userdel` and `newusers` with the patch that the base has for `newuidmap`. The build then makes an account in a throwaway container. |
 | The first start seeds the snaps for some minutes, and the screen shows nothing (#6008). | `snapper-first-start.service` shows the progress on the screen until the display manager starts. |
 
 ### Gaps

@@ -634,6 +634,25 @@ PY
 	sudo cat "$o/var/lib/snapd/seed/seed.yaml" | tee -a "$EV/facts.txt"
 }
 
+# useradd in a throwaway container of the finished image, as the live setup and
+# the first-boot wizard (--extrausers) run it. A base change broke it, and
+# only the live boot, an hour into the job, showed that (#6008).
+check_useradd() {
+	log "useradd works in the finished image"
+	sudo podman run --rm --network none "$IMAGE" /bin/sh -euxc '
+		useradd --create-home --home-dir /var/home/probe-live --user-group --groups sudo probe-live
+		useradd --extrausers --create-home --home-dir /var/home/probe-wizard probe-wizard
+		usermod --home /home/probe-live probe-live
+		for f in /etc/subuid /etc/subgid; do
+			grep "^probe-live:" "$f"
+			grep "^probe-wizard:" "$f"
+			test "$(stat -Lc "%a %u:%g" "$f")" = "644 0:0"
+		done' 2>&1 | tee "$EV/useradd-${VARIANT}.log" || {
+		echo "::error::useradd does not work in the finished image" >&2
+		exit 1
+	}
+}
+
 build() {
 	log "patch the base and gadget with upstream build.sh ($DESKTOP)"
 	patch_snaps
@@ -690,6 +709,8 @@ PY
 		-f snapper/Containerfile . 2>&1 | tee "$EV/build-snapper-${VARIANT}.log"
 	sudo rm -rf "$W/kernel"
 	sudo podman images | tee -a "$EV/facts.txt"
+
+	check_useradd
 
 	log "bootc container lint"
 	sudo podman run --rm "$IMAGE" bootc container lint 2>&1 | tee "$EV/lint-${VARIANT}.log" ||
