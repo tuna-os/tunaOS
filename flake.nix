@@ -137,6 +137,18 @@
             };
             wallpaper = file wallpaper;
             logo = file ./system_files/usr/share/pixmaps/tunaos.svg;
+            # The Plasma look-and-feel packages, their wallpaper package and
+            # the kdeglobals that selects them, at their paths under usr/share.
+            plasma =
+              lib.fileset.toSource {
+                root = ./.;
+                fileset = lib.fileset.unions [
+                  ./system_files/usr/share/plasma/look-and-feel
+                  ./system_files/usr/share/wallpapers
+                  ./system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals
+                ];
+              }
+              + "/system_files";
             # Generated from tunaos.toml (`just check` holds it to the file).
             identityEnv = file ./build_scripts/lib/identity.env;
           };

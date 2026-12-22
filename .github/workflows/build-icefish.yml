@@ -50,6 +50,9 @@ on:
       - "system_files/usr/share/backgrounds/tunaos/**"
       - "system_files/usr/share/pixmaps/tunaos.svg"
       - "system_files/usr/share/plymouth/themes/**"
+      - "system_files/usr/share/plasma/look-and-feel/**"
+      - "system_files/usr/share/wallpapers/**"
+      - "system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals"
       - ".github/workflows/build-icefish.yml"
   pull_request:
     branches: [main]
@@ -78,6 +81,9 @@ on:
       - "system_files/usr/share/backgrounds/tunaos/**"
       - "system_files/usr/share/pixmaps/tunaos.svg"
       - "system_files/usr/share/plymouth/themes/**"
+      - "system_files/usr/share/plasma/look-and-feel/**"
+      - "system_files/usr/share/wallpapers/**"
+      - "system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals"
       - ".github/workflows/build-icefish.yml"
   schedule:
     # Daily 00:50 UTC: before the variant nightlies (02:20 on, build-variant.yml

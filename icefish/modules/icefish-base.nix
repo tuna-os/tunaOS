@@ -57,8 +57,7 @@ in
   };
 
   # The installed wallpaper, for the desktop modules that set it themselves
-  # (GNOME takes it from the overrides below; Pantheon from
-  # desktops/pantheon.nix).
+  # (GNOME takes it from the overrides below).
   options.icefish.wallpaper = lib.mkOption {
     type = lib.types.str;
     readOnly = true;
@@ -72,7 +71,7 @@ in
       The brand, from tunaos.toml (flake.nix `brandOf`): name and id of the
       image, project name, id, URLs and usage-report endpoint, the image
       reference, accent colours, the plymouth theme, and the asset paths
-      (plymouthTheme, wallpaper, logo, identityEnv).
+      (plymouthTheme, wallpaper, logo, plasma, identityEnv).
     '';
   };
 
