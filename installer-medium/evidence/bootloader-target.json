@@ -349,5 +349,251 @@
   "flounder-sid": "Debian sid",
   "tromso": "tromso (BuildStream)",
   "brussels": "brussels (BuildStream)"
+ },
+ "bootc_systemd_boot": {
+  "read": "2026-12-22",
+  "method": "Source of bootc read at the tags v1.15.2, v1.16.10, v1.16.11, v1.17.1 to v1.17.7. v1.16.10 and v1.16.11 are the pins of image-versions.yaml. The other tags cover the versions that the package repositories of the bases carry. No install was run.",
+  "backends": {
+   "composefs": {
+    "accepts": "yes",
+    "evidence": "the composefs install calls install_systemd_boot, which runs bootctl install",
+    "sources": [
+     "https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/bootc_composefs/boot.rs#L1677",
+     "https://github.com/bootc-dev/bootc/blob/v1.16.10/docs/src/bootloaders.md?plain=1#L16"
+    ]
+   },
+   "ostree": {
+    "accepts": "no",
+    "evidence": "the ostree install stops with \"bootupd is required for ostree-based installs\"",
+    "sources": [
+     "https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/install.rs#L1885-L1887",
+     "https://github.com/bootc-dev/bootc/blob/v1.17.7/crates/lib/src/install.rs#L2212-L2214"
+    ]
+   }
+  }
+ },
+ "signed_uki": {
+  "read": "2026-12-22",
+  "method": "Package indexes read for UKI packages. Each UKI named here was downloaded. shim_accepts is the result of sbverify --cert on the UKI with the vendor certificate from the shim of that base. cmdline is the .cmdline section of the UKI. Keys are the row names of installer-medium/secure-boot/bases.toml, plus Wolfi. x86_64 only; nothing was booted.",
+  "bases": {
+   "AlmaLinux 10": {
+    "package": "kernel-uki-virt 6.12.0-264.28.1.el10_3 (BaseOS)",
+    "signed": "yes",
+    "signer": "AlmaLinux Secure Boot Signing / AlmaLinux Secure Boot CA",
+    "shim_accepts": "yes",
+    "cmdline": "console=tty0 console=ttyS0 rd.shell=0 rd.emergency=poweroff systemd.image_policy=root=open",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK",
+    "sources": [
+     "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os/Packages/kernel-uki-virt-6.12.0-264.28.1.el10_3.x86_64.rpm",
+     "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os/Packages/shim-x64-16.1-4.el10.alma.1.x86_64.rpm"
+    ]
+   },
+   "AlmaLinux Kitten 10": {
+    "package": "kernel-uki-virt 6.12.0-295.el10 (BaseOS)",
+    "signed": "yes",
+    "signer": "AlmaLinux Secure Boot Signing / AlmaLinux Secure Boot CA",
+    "shim_accepts": "yes",
+    "cmdline": "console=tty0 console=ttyS0 rd.shell=0 rd.emergency=poweroff systemd.image_policy=root=open",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK",
+    "sources": [
+     "https://kitten.repo.almalinux.org/10-kitten/BaseOS/x86_64/os/Packages/kernel-uki-virt-6.12.0-295.el10.x86_64.rpm",
+     "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os/Packages/shim-x64-16.1-4.el10.alma.1.x86_64.rpm"
+    ]
+   },
+   "CentOS Stream 10": {
+    "package": "kernel-uki-virt 6.12.0-295.el10 (BaseOS)",
+    "signed": "yes",
+    "signer": "CentOS Secure Boot Signing 804 / CentOS Secure Boot CA 8",
+    "shim_accepts": "yes",
+    "cmdline": "console=tty0 console=ttyS0 rd.shell=0 rd.emergency=poweroff systemd.image_policy=root=open",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK",
+    "sources": [
+     "https://mirror.stream.centos.org/10-stream/BaseOS/x86_64/os/Packages/kernel-uki-virt-6.12.0-295.el10.x86_64.rpm",
+     "https://mirror.stream.centos.org/10-stream/BaseOS/x86_64/os/Packages/shim-x64-16.1-1.el10.x86_64.rpm"
+    ]
+   },
+   "RHEL 10": {
+    "package": null,
+    "signed": "unknown",
+    "signer": null,
+    "shim_accepts": "unknown",
+    "cmdline": null,
+    "evidence": "not verified: the RHEL repositories are not public",
+    "sources": []
+   },
+   "Fedora 44": {
+    "package": "kernel-uki-virt 7.3.10-200.fc44 (updates)",
+    "signed": "yes",
+    "signer": "kernel-signer / fedoraca (Fedora Secure Boot CA 20200709)",
+    "shim_accepts": "yes",
+    "cmdline": "console=tty0 console=ttyS0",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK",
+    "sources": [
+     "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/k/kernel-uki-virt-7.3.10-200.fc44.x86_64.rpm",
+     "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/s/shim-x64-16.1-7.x86_64.rpm"
+    ]
+   },
+   "Fedora Rawhide": {
+    "package": "kernel-uki-virt 7.4.0-0.rc7.261218g93204efc930b.57.fc46",
+    "signed": "yes",
+    "signer": "kernel-signer / fedoraca (Fedora Secure Boot CA 20200709)",
+    "shim_accepts": "yes",
+    "cmdline": "console=tty0 console=ttyS0 rd.shell=0 rd.emergency=poweroff systemd.image_policy=root=open",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK",
+    "sources": [
+     "https://dl.fedoraproject.org/pub/fedora/linux/development/rawhide/Everything/x86_64/os/Packages/k/kernel-uki-virt-7.4.0-0.rc7.261218g93204efc930b.57.fc46.x86_64.rpm",
+     "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/s/shim-x64-16.1-7.x86_64.rpm"
+    ]
+   },
+   "Fedora ELN": {
+    "package": "kernel-uki-virt 7.4.0-0.rc7.261218g93204efc930b.57.eln161 (BaseOS)",
+    "signed": "yes",
+    "signer": "kernel-signer / fedoraca (Fedora Secure Boot CA 20200709)",
+    "shim_accepts": "yes",
+    "cmdline": "console=tty0 console=ttyS0 rd.shell=0 rd.emergency=poweroff systemd.image_policy=root=open",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK",
+    "sources": [
+     "https://dl.fedoraproject.org/pub/eln/1/BaseOS/x86_64/os/Packages/kernel-uki-virt-7.4.0-0.rc7.261218g93204efc930b.57.eln161.x86_64.rpm",
+     "https://dl.fedoraproject.org/pub/eln/1/BaseOS/x86_64/os/Packages/shim-x64-16.1-5.x86_64.rpm"
+    ]
+   },
+   "Hummingbird": {
+    "package": null,
+    "signed": "no",
+    "signer": null,
+    "shim_accepts": "no",
+    "cmdline": null,
+    "evidence": "the public-hummingbird index has systemd-ukify and no kernel-uki package; the image takes its kernel from Fedora 44",
+    "sources": [
+     "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/repodata/repomd.xml"
+    ]
+   },
+   "Ubuntu 26.04": {
+    "package": "linux-image-7.0.0-1023-azure-fde 7.0.0-1023.23 (main); Azure only",
+    "signed": "yes",
+    "signer": "Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority",
+    "shim_accepts": "yes",
+    "cmdline": "snapd_recovery_mode=cloudimg-rootfs console=tty1 console=ttyS0 earlyprintk=ttyS0 panic=60",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK",
+    "sources": [
+     "http://archive.ubuntu.com/ubuntu/pool/main/l/linux-signed-azure-fde/linux-image-7.0.0-1023-azure-fde_7.0.0-1023.23_amd64.deb",
+     "http://archive.ubuntu.com/ubuntu/pool/main/s/shim-signed/shim-signed_1.59+15.8-0ubuntu2_amd64.deb"
+    ]
+   },
+   "Ubuntu 24.04": {
+    "package": "linux-image-7.0.0-1023-azure-fde 7.0.0-1023.23~24.04.1 (main); Azure only",
+    "signed": "yes",
+    "signer": "Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority",
+    "shim_accepts": "yes",
+    "cmdline": "snapd_recovery_mode=cloudimg-rootfs console=tty1 console=ttyS0 earlyprintk=ttyS0 panic=60",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK",
+    "sources": [
+     "http://archive.ubuntu.com/ubuntu/pool/main/l/linux-signed-azure-fde-7.0/linux-image-7.0.0-1023-azure-fde_7.0.0-1023.23~24.04.1_amd64.deb",
+     "http://archive.ubuntu.com/ubuntu/pool/main/s/shim-signed/shim-signed_1.58+15.8-0ubuntu1_amd64.deb"
+    ]
+   },
+   "Ubuntu interim": {
+    "package": "linux-image-7.3.0-1005-azure-fde 7.3.0-1005.6 (26.10 main); Azure only",
+    "signed": "yes",
+    "signer": "Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority",
+    "shim_accepts": "yes",
+    "cmdline": "snapd_recovery_mode=cloudimg-rootfs console=tty1 console=ttyS0 earlyprintk=ttyS0 panic=60",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK; 25.10 and 27.04 were not read",
+    "sources": [
+     "http://archive.ubuntu.com/ubuntu/pool/main/l/linux-signed-azure-fde/linux-image-7.3.0-1005-azure-fde_7.3.0-1005.6_amd64.deb",
+     "http://archive.ubuntu.com/ubuntu/pool/main/s/shim-signed/shim-signed_1.59+15.8-0ubuntu2_amd64.deb"
+    ]
+   },
+   "Debian 13": {
+    "package": null,
+    "signed": "no",
+    "signer": null,
+    "shim_accepts": "no",
+    "cmdline": null,
+    "evidence": "the package index has no UKI; systemd-ukify only builds one",
+    "sources": [
+     "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.xz"
+    ]
+   },
+   "Debian sid": {
+    "package": null,
+    "signed": "no",
+    "signer": null,
+    "shim_accepts": "no",
+    "cmdline": null,
+    "evidence": "the package index has no UKI; systemd-ukify only builds one",
+    "sources": [
+     "https://deb.debian.org/debian/dists/sid/main/binary-amd64/Packages.xz"
+    ]
+   },
+   "openSUSE Tumbleweed": {
+    "package": "uki-default 0.1.0_5_k7.3.9-5.32 (oss)",
+    "signed": "yes",
+    "signer": "openSUSE Secure Boot Signkey / openSUSE Secure Boot CA",
+    "shim_accepts": "yes",
+    "cmdline": "rw quiet systemd.show_status=1 console=ttyS0,115200 console=tty0",
+    "evidence": "sbverify --cert with the shim vendor certificate: Signature verification OK; uki-vanilla gives the same result",
+    "sources": [
+     "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/uki-default-0.1.0_5_k7.3.9-5.32.x86_64.rpm",
+     "https://download.opensuse.org/tumbleweed/repo/oss/x86_64/shim-16.1-4.3.x86_64.rpm"
+    ]
+   },
+   "Arch Linux": {
+    "package": null,
+    "signed": "no",
+    "signer": null,
+    "shim_accepts": "no",
+    "cmdline": null,
+    "evidence": "the package search finds only systemd-ukify, which builds a UKI",
+    "sources": [
+     "https://archlinux.org/packages/search/json/?q=uki"
+    ]
+   },
+   "Gentoo": {
+    "package": "gentoo-kernel-bin 7.3.10 (USE=generic-uki)",
+    "signed": "yes",
+    "signer": "Gentoo Distribution Kernel Signing Key (self-signed)",
+    "shim_accepts": "no",
+    "cmdline": "quiet",
+    "evidence": "sbverify --list names one self-signed certificate, and Gentoo has no Microsoft-signed shim that holds it; cmdline is the default of six profiles",
+    "sources": [
+     "https://distfiles.gentoo.org/pub/proj/dist-kernel/binpkg/amd64/7.3/gentoo-kernel-7.3.10-1.amd64.gpkg.tar",
+     "https://raw.githubusercontent.com/gentoo/gentoo/a420365e1ee05948b7c3fd6eaa03c5984a684a56/sys-kernel/gentoo-kernel-bin/gentoo-kernel-bin-7.3.10.ebuild"
+    ]
+   },
+   "tromso (BuildStream)": {
+    "package": null,
+    "signed": "no",
+    "signer": null,
+    "shim_accepts": "no",
+    "cmdline": null,
+    "evidence": "the documentation of the image says that it has no UKI; the image was not pulled",
+    "sources": [
+     "https://github.com/tuna-os/tromso/blob/49e681a494cfed4074fe98fa4ec3460e87baf544/docs/secure-boot.md?plain=1#L73"
+    ]
+   },
+   "brussels (BuildStream)": {
+    "package": null,
+    "signed": "no",
+    "signer": null,
+    "shim_accepts": "no",
+    "cmdline": null,
+    "evidence": "the documentation of the image says that it has no UKI; the image was not pulled",
+    "sources": [
+     "https://github.com/tuna-os/brussels/blob/18e25defe0cab4a956f5b584afc6bffb8558691b/docs/secure-boot.md?plain=1#L95"
+    ]
+   },
+   "Wolfi": {
+    "package": null,
+    "signed": "no",
+    "signer": null,
+    "shim_accepts": "no",
+    "cmdline": null,
+    "evidence": "the package index has no UKI and no kernel image",
+    "sources": [
+     "https://packages.wolfi.dev/os/x86_64/APKINDEX.tar.gz"
+    ]
+   }
+  }
  }
 }
