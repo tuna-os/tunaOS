@@ -576,7 +576,7 @@ artifacts. The image is not a cell of the installer medium.
   image has no account: the first boot starts the setup wizard. The job pushes
   `<image>:<desktop>` (the `image` of the record) and a dated tag, signs the digest with
   `cosign` (keyless) and verifies the signature.
-- The snapd change is the file `snapper/snapd/0001-classic-session-slots.patch`.
+- The snapd changes are the patch files in `snapper/snapd/`.
 
 ### How it is built
 
@@ -602,6 +602,11 @@ artifacts. The image is not a cell of the installer medium.
 | `snap-confine` does not accept a symbolic link for `/home` or `/root` (46921277769, 46928918989). | Real directories, with the `/var` copies bind-mounted on them. |
 | `snap-confine` thinks a root with `/meta/snap.yaml` is Core (46936233034). | Remove `/meta` and `/writable` from the root. |
 | The snapd fork has the session slots (`systemd-user-control`, `gdm-session-control`, `polkit-agent` and others) only on Core (46956505249). | Build the daemon from the same fork commit, with these slots on classic too. |
+
+| The base names NetworkManager as the netplan renderer. The wizard and the network menu also need it (#6008). | Seed the `network-manager` snap from the store. A system that was installed without it keeps networkd (`snapper-network-renderer.service`). |
+| On classic, snapd lets a plug talk only to the NetworkManager of the host. | `0002-network-manager-snap-on-classic.patch`: the peer is the snap that has the slot. |
+| `payload.sh` brings back a D-Bus policy that the base removed. The keyboard page of the wizard never finishes (#6008). | Remove `org.freedesktop.locale1.read-only.conf`. |
+| The first start seeds the snaps for some minutes, and the screen shows nothing (#6008). | `snapper-first-start.service` shows the progress on the screen until the display manager starts. |
 
 ### Gaps
 

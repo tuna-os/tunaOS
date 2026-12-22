@@ -363,7 +363,8 @@ patch_snaps() {
 # The Core Desktop snapd fork offers the session interfaces' system slots
 # only on Core. snapper/snapd/0001-classic-session-slots.patch offers them on
 # classic too (run 46956505249 without it, 46966325294 with it); the patch
-# header names the upstream draft.
+# header names the upstream draft. 0002-network-manager-snap-on-classic.patch
+# lets the confined session talk to the network-manager snap.
 SNAPD_FORK=canonical/ubuntu-core-desktop-snapd
 SNAPD_FORK_SHA=f28d67970c715f6ff63223011304ceb3d3dc0340 # snapd snap 2.76.3+gf28d679
 
@@ -374,7 +375,7 @@ build_snapd() {
 	git init -q "$src"
 	git -C "$src" fetch -q --depth 1 "https://github.com/${SNAPD_FORK}.git" "$SNAPD_FORK_SHA"
 	git -C "$src" checkout -q FETCH_HEAD
-	git -C "$src" apply --verbose "$HERE/snapd/0001-classic-session-slots.patch"
+	git -C "$src" apply --verbose "$HERE"/snapd/*.patch
 	(cd "$src" && go version && go build -o "$W/snapd-classic" ./cmd/snapd) 2>&1 | tail -20
 	ls -la "$W/snapd-classic"
 }
@@ -565,6 +566,12 @@ PY
 		}
 		snaps+=(--snap "$LOCAL/${name}.snap")
 	done
+	# NetworkManager, as in the upstream models: the first-boot wizard and
+	# every session's network menu talk to it, and the base names it as the
+	# netplan renderer (#6008). From the store, with its
+	# assertions: its snap-declaration connects its own plugs and asks for no
+	# brand, and it gets updates.
+	snaps+=(--snap network-manager=26/stable)
 	# The session the base's wrapper starts, and the process the gates wait
 	# for (snapper/bootcify.sh and snapper-report read these).
 	printf '%s\n' "$SESSION_PROCESS" | sudo tee "$o/usr/share/snapper/session-process" >/dev/null
@@ -874,6 +881,13 @@ lifecycle() {
 	log "lifecycle: boot N"
 	vm_start n
 	expect_generation base
+	# SSH is up, so the VM has an address; NetworkManager must be what gave it.
+	sshg 'sudo snap run network-manager.nmcli -t -f DEVICE,TYPE,STATE device; sudo journalctl -b -k -o cat --no-pager | grep DENIED | grep -i networkmanager | tail -5' 2>&1 | tee -a "$EV/lifecycle.log" || true
+	if ! grep -q ':ethernet:connected$' "$EV/lifecycle.log"; then
+		echo "::error::lifecycle: NetworkManager does not run the wired interface" >&2
+		vm_stop
+		exit 1
+	fi
 	log "lifecycle: bootc switch to $next"
 	# In the background inside the VM, so the log shows how far a slow or
 	# stuck pull got (run 46991836852: no output for 40 minutes).
