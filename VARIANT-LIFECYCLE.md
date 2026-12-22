@@ -285,6 +285,14 @@ published `ghcr.io/tuna-os/gurnard` tags stay frozen and users can still
 pull them. Nobody deletes a package. Ubuntu Pantheon users move to `grouper:pantheon` when
 it lands (#5433).
 
+An image can also retire because another image covers it. The Ubuntu Core
+Desktop disk image (`ghcr.io/tuna-os/ubuntu-core-desktop`) retired on
+2026-12-22 (#6006): TunaOS keeps three Ubuntu images, which are Snapper, Grouper
+(LTS) and Stingray (interim releases). Its workflows are gone. The `:gnome` and
+`:kde` tags stay frozen and nobody deletes them. They get no more updates.
+Users move to Snapper, which has the same snaps in a bootc image. That is a new
+installation, not a switch in place: back up the files first.
+
 ### 5. Release currency (all published flavors)
 
 Every flavor published on GHCR that is also advertised on the

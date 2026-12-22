@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       siblings:
-        description: "Space-separated sibling ids to verify (leave empty for tromso, brussels, ubuntu-core-desktop)"
+        description: "Space-separated sibling ids to verify (leave empty for tromso, brussels)"
         required: false
         default: ""
         type: string
@@ -46,7 +46,7 @@ jobs:
           if [[ -n "$INPUT_SIBLINGS" ]]; then
             read -r -a ids <<< "$INPUT_SIBLINGS"
           else
-            ids=(tromso brussels ubuntu-core-desktop)
+            ids=(tromso brussels)
           fi
           rc=0
           bash scripts/verify-sibling-signature.sh "${ids[@]}" >"$RUNNER_TEMP/verify.out" 2>"$RUNNER_TEMP/verify.err" || rc=$?

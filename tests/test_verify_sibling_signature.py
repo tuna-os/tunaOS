@@ -30,7 +30,7 @@ def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedPr
 
 
 def published() -> dict[str, tuple[str, str, str]]:
-    """Return expected id -> (ref, repo, workflow) for published siblings and disk images."""
+    """Return expected id -> (ref, repo, workflow) for published siblings."""
     data = tomllib.loads((ROOT / "tunaos.toml").read_text())
     out: dict[str, tuple[str, str, str]] = {}
     for s in data["sibling_images"]:
@@ -38,16 +38,6 @@ def published() -> dict[str, tuple[str, str, str]]:
             tag = s["desktops"][0].lower() if s.get("tag_per_desktop") else s.get("installer_tag", "latest")
             repo = s.get("repo", "tuna-os/tunaOS")
             out[s["id"]] = (f"{s['image']}:{tag}", repo, s["workflow"])
-    for d in data.get("disk_images", []):
-        publish_wf = f"{d['id']}-publish.yml"
-        if (ROOT / ".github" / "workflows" / publish_wf).is_file():
-            for desktop in d.get("desktops", []):
-                tag = desktop.lower()
-                out[f"{d['id']}:{tag}"] = (
-                    f"ghcr.io/tuna-os/{d['id']}:{tag}",
-                    "tuna-os/tunaOS",
-                    publish_wf,
-                )
     return out
 
 
@@ -64,11 +54,10 @@ def test_every_published_sibling_is_checked_against_its_own_workflow():
         assert re.escape(workflow) in identity
 
 
-def test_ubuntu_core_desktop_selects_all_published_desktop_tags():
-    result = run("--list", "tromso", "brussels", "ubuntu-core-desktop")
+def test_only_the_named_siblings_are_selected():
+    result = run("--list", "tromso", "brussels")
     assert result.returncode == 0, result.stderr
-    ids = [line.split()[0] for line in result.stdout.splitlines()]
-    assert ids == ["tromso", "brussels", "ubuntu-core-desktop:gnome", "ubuntu-core-desktop:kde"]
+    assert [line.split()[0] for line in result.stdout.splitlines()] == ["tromso", "brussels"]
 
 
 def test_unpublished_sibling_is_skipped_and_unknown_id_fails():
@@ -113,12 +102,12 @@ print(json.dumps([{{"critical": {{"image": {{"docker-manifest-digest": "sha256:"
     cosign.chmod(cosign.stat().st_mode | stat.S_IEXEC)
 
     result = run(
-        "tromso", "brussels", "ubuntu-core-desktop",
+        "tromso", "brussels", "snapper",
         env={"PATH": f"{bindir}:{os.environ['PATH']}", "DOCKER_CONFIG": str(caller_docker_cfg)},
     )
     assert result.returncode == 1
     calls = [json.loads(line) for line in calls_log.read_text().splitlines()]
-    assert len(calls) == 4
+    assert len(calls) == 3
     for call in calls:
         assert call["docker_config_empty"] is True
         assert call["docker_config_isolated"] is True
@@ -127,8 +116,7 @@ print(json.dumps([{{"critical": {{"image": {{"docker-manifest-digest": "sha256:"
         assert "https://token.actions.githubusercontent.com" in call["args"]
     assert "FAIL tromso" in result.stderr
     assert "OK   brussels" in result.stdout
-    assert "OK   ubuntu-core-desktop:gnome" in result.stdout
-    assert "OK   ubuntu-core-desktop:kde" in result.stdout
+    assert "OK   snapper" in result.stdout
 
 
 def test_workflow_is_readonly_scheduled_and_sha_pinned():
@@ -146,5 +134,5 @@ def test_workflow_is_readonly_scheduled_and_sha_pinned():
     assert re.search(r"install-cosign\.sh v\d+\.\d+\.\d+\b", cosign_step["run"]), cosign_step["run"]
 
     verify_step = next(s for s in job["steps"] if "run" in s and "verify-sibling-signature.sh" in s["run"])
-    for target in ("tromso", "brussels", "ubuntu-core-desktop"):
+    for target in ("tromso", "brussels"):
         assert target in verify_step["run"]
