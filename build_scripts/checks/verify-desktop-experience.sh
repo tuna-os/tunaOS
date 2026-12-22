@@ -545,6 +545,12 @@ require_monospace_terminal_font() {
 			gsettings get org.gnome.desktop.interface monospace-font-name 2>/dev/null || true)"
 		# 'Adwaita Mono 11' -> Adwaita Mono
 		family="$(sed -E "s/^'(.*)'\$/\1/; s/ [0-9.]+\$//" <<<"$value")"
+		# Pango reads style words at the end as a style: on EL10, 'Red Hat Mono
+		# Regular 10' is the family Red Hat Mono. fc-match takes them as a part
+		# of the family name and answers with another font.
+		while [[ "$family" =~ ^(.+)\ (Regular|Normal|Roman|Book|Thin|Light|Medium|Bold|Heavy|Black|Italic|Oblique|(Extra|Ultra|Semi|Demi)-?(Light|Bold))$ ]]; do
+			family="${BASH_REMATCH[1]}"
+		done
 		match=""
 		[[ -z "$family" ]] || match="$(fc-match -f '%{family}|%{spacing}' "$family" 2>/dev/null || true)"
 		if [[ "${match##*|}" == 100 ]]; then

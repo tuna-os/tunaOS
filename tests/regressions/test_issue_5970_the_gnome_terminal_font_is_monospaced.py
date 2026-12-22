@@ -175,3 +175,19 @@ def test_the_apt_override_beats_bluefins_and_does_not_end_the_installer(tmp_path
             capture_output=True, text=True, check=True,
         ).stdout
         assert value.strip() == "'Monospace 11'"
+
+
+# EL10's own default for the Tuna session. Pango loads Red Hat Mono for it.
+EL10 = {"Tuna:GNOME": "Red Hat Mono Regular 10"}
+
+
+def test_a_style_word_is_not_a_part_of_the_family(tmp_path):
+    fonts = {"Red Hat Mono": ("Red Hat Mono", "100")}
+    result = run_check(tmp_path, fonts=fonts, settings=EL10, sessions={"tuna": "Tuna;GNOME;"})
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_missing_font_with_a_style_word_fails(tmp_path):
+    result = run_check(tmp_path, fonts={}, settings=EL10, sessions={"tuna": "Tuna;GNOME;"})
+    assert result.returncode == 1
+    assert "Noto Sans" in result.stderr
