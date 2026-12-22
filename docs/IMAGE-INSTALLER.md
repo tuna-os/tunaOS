@@ -96,7 +96,10 @@ only once its file is on the default branch.
 
 ## Publish
 
-Dispatch runs publish nothing unless you set `publish`. The nightly
+Dispatch runs publish nothing unless you set `publish`. Only a run on the
+default branch publishes, also with `publish` set. A run on another branch
+builds and tests the medium, then stops. A called run uses the caller's ref,
+so it publishes only from the caller's default branch. The nightly
 schedule is off until the first green dispatch and the owner's go-ahead.
 CI publishes only after all stages pass on a cell. It pushes the OCI
 layout from `chunk-publish.py` to `ghcr.io`, then signs the digest with
@@ -138,4 +141,15 @@ In CI, dispatch `image-installer.yml` twice with the `disk_cache` input set to
 copies `disk_cache` and `stage_seconds` into `comparison.json` and the job
 summary, and prints a `stage3_seconds=` line.
 
-Result: **not run**. No KVM run has recorded both numbers yet.
+Result, stage 3 seconds on `albacore:gnome`, one run per mode:
+
+| `disk_cache` | CD-ROM | USB | Run |
+|---|---|---|---|
+| `none` | 128.9 | 125.8 | [50672697564](https://github.com/tuna-os/tunaOS/actions/runs/50672697564) |
+| `unsafe` | 171.2 | 145.7 | [50646049563](https://github.com/tuna-os/tunaOS/actions/runs/50646049563) |
+
+In this pair `unsafe` was not faster. It is one sample per mode, in separate
+CI runs, so it does not show that `unsafe` is slower in general. It gives no
+reason to change the default: `--disk-cache` stays opt-in. The default leaves
+`cache=` out, which is QEMU's own default and not `none`; this pair did not
+measure it.

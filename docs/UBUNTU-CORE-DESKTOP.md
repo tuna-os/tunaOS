@@ -94,7 +94,8 @@ Limits that remain, from the repository's own notes:
 ## Practices checked against TunaOS
 
 The first version of this section did not check each practice against this
-repository. This version does. Checked on 2026-11-27.
+repository. This version does. Checked on 2026-11-27; the disk cache and PNG
+rows on 2026-12-22.
 
 | Practice | TunaOS today | Verdict |
 | :--- | :--- | :--- |
@@ -102,8 +103,8 @@ repository. This version does. Checked on 2026-11-27.
 | Gate the installer medium every night | `image-installer.yml` runs every night on the grid cells (`matrix.py --grid`), test only. | Partial. The nightly runs, but most cells are not green yet. |
 | Two boots for a slow first boot | The corral gate and the e2e harness wait with long timeouts. | No change. |
 | Check the real mode, not the command line | The harness reads the root device of the installed system (`INSTALLED_PROBE`). | Done. |
-| Disposable images: `cache=unsafe`, four vCPUs | The harness sets only `-m` and `-smp`. | Open. Measure before the change. |
-| PNG screendumps | The harness writes PPM and converts. QEMU 10.2.1 shears PPM when the width is not divisible by 4. | Open. Safe at 1280 pixels, but the runners move to Ubuntu 26.04 and QEMU 10.2. |
+| Disposable images: `cache=unsafe`, four vCPUs | The harness sets `-smp 4` and has an opt-in `--disk-cache` flag. | Cache measured: `unsafe` was not faster in one pair of runs, so the default stays ([numbers](IMAGE-INSTALLER.md#stage-timing-and---disk-cache-tunaos5089)). Four vCPUs: done. |
+| PNG screendumps | The harness asks QEMU for PNG and falls back to PPM. QEMU 10.2.1 shears PPM when the width is not divisible by 4. | Done. |
 | One manifest with each release | `docs/matrix-provenance.json` and the SBOM attestation. | Done. |
 | Land fixes in git | `AGENTS.md` has the rule. | Done. |
 

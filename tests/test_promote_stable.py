@@ -742,7 +742,8 @@ def test_only_the_apply_job_can_write_packages(workflow):
     assert "permissions" not in evaluate
     assert apply["permissions"] == {"contents": "read", "packages": "write"}
     assert apply["needs"] == "evaluate"
-    assert apply["if"] == "needs.evaluate.outputs.apply == 'true'"
+    assert apply["if"] == ("needs.evaluate.outputs.apply == 'true' && "
+                           "github.event.repository.default_branch == github.ref_name")
     reads = "\n".join(s.get("run", "") for s in evaluate["steps"])
     writes = "\n".join(s.get("run", "") for s in apply["steps"])
     assert not re.search(r"skopeo copy|promote-stable.py apply", reads)
