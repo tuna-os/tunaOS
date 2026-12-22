@@ -401,9 +401,19 @@ def _job_matches_cell(job_name: str, variant: str, flavor: str) -> bool:
     return False
 
 
-def _job_result(job: dict, run: dict) -> dict:
+def _cell_result(jobs: list[dict], run: dict) -> dict | None:
+    """One verdict for a cell from its executed jobs in a run, or None.
+
+    A cell runs one job per architecture. A pass on one must not hide a
+    failure on the other, so the first job that did not pass wins. A skipped
+    or unfinished job proves nothing.
+    """
+    executed = [job for job in jobs if job.get("conclusion") not in (None, "skipped")]
+    if not executed:
+        return None
+    job = next((j for j in executed if j["conclusion"] != "success"), executed[0])
     return {
-        "conclusion": job.get("conclusion"),
+        "conclusion": job["conclusion"],
         "html_url": job.get("html_url") or run.get("html_url"),
     }
 
@@ -453,24 +463,20 @@ def _run_jobs(run_id: int) -> list[dict]:
 _BUILD_RUNS_CACHE: dict[str, list[dict]] = {}
 
 
-def _candidate_build_runs(variant: str, primary: dict | None) -> list[dict]:
+def _candidate_build_runs(variant: str, extra: list[dict]) -> list[dict]:
     """Runs to search for a cell, newest first, deduplicated.
 
-    The primary run is the report's build status row. The rest are cached
-    recent completed runs, because cadence gating means the newest run may
-    have skipped this cell's ISO job while an earlier run tested it.
+    `extra` holds the report's build status row and the run that produced the
+    screenshot. The rest are cached recent completed runs, because cadence
+    gating means the newest run may have skipped this cell's ISO job while an
+    earlier run tested it. Run ids grow with time, so they give the order.
     """
     if variant not in _BUILD_RUNS_CACHE:
         _BUILD_RUNS_CACHE[variant] = recent_workflow_runs(
             f"build-{variant}.yml", limit=10, event="schedule"
         )
-    runs = [primary] if primary else []
-    seen = {r.get("id") for r in runs}
-    for run in _BUILD_RUNS_CACHE[variant]:
-        if run.get("id") not in seen:
-            runs.append(run)
-            seen.add(run.get("id"))
-    return runs
+    runs = {run["id"]: run for run in [*extra, *_BUILD_RUNS_CACHE[variant]]}
+    return [runs[run_id] for run_id in sorted(runs, reverse=True)]
 
 
 def e2e_status_for(
@@ -488,31 +494,22 @@ def e2e_status_for(
     68 cells in the 2026-12-08 report even though the build runs had already
     boot-tested them.
 
-    `iso_run_id` is the run that produced the cell's ISO screenshot artifact,
-    which is exactly a run where the cell executed. Otherwise search recent
-    completed build runs, because cadence gating means the newest run may
-    have skipped this cell's ISO job. A skipped job proves nothing, and the
-    workflow's top-level conclusion says nothing about a cell that was not
-    in its matrix.
+    `iso_run_id` is the run that produced the cell's ISO screenshot artifact.
+    It joins the search in date order and gets no priority: a newer run that
+    failed before it uploaded a screenshot is the current state. Older runs
+    matter because cadence gating means the newest run may have skipped this
+    cell's ISO job. The workflow's top-level conclusion says nothing about a
+    cell that was not in its matrix.
     """
     run = build_run if build_run is not None else build_status_for(variant)
-
+    extra = [run] if run else []
     if iso_run_id is not None:
-        evidence_run = {"id": iso_run_id, "html_url": f"https://github.com/{REPO}/actions/runs/{iso_run_id}"}
-        for job in _run_jobs(iso_run_id):
-            if not _job_matches_cell(job.get("name", ""), variant, flavor):
-                continue
-            if job.get("conclusion") in (None, "skipped"):
-                continue
-            return _job_result(job, evidence_run)
+        extra.append({"id": iso_run_id, "html_url": f"https://github.com/{REPO}/actions/runs/{iso_run_id}"})
 
-    for run in _candidate_build_runs(variant, run):
-        for job in _run_jobs(run["id"]):
-            if not _job_matches_cell(job.get("name", ""), variant, flavor):
-                continue
-            if job.get("conclusion") in (None, "skipped"):
-                continue
-            return _job_result(job, run)
+    for run in _candidate_build_runs(variant, extra):
+        jobs = [j for j in _run_jobs(run["id"]) if _job_matches_cell(j.get("name", ""), variant, flavor)]
+        if result := _cell_result(jobs, run):
+            return result
 
     # Dedicated fallback: iso-e2e.yml's scheduled run. It only exercises the
     # fixed albacore:gnome cell, but for that cell it is independent evidence.
@@ -520,18 +517,13 @@ def e2e_status_for(
     if not run:
         return None
     target_name = f"E2E {variant}:{flavor}"
-    for job in _run_jobs(run["id"]):
-        name = job.get("name", "")
-        if not name.startswith(target_name):
-            continue
-        tail = name[len(target_name):]
-        if tail and tail[0] not in " (:":
-            continue
-        if job.get("conclusion") in (None, "skipped"):
-            continue
-        return _job_result(job, run)
+    jobs = [
+        job for job in _run_jobs(run["id"])
+        if (tail := job.get("name", "").removeprefix(target_name)) != job.get("name", "")
+        and (not tail or tail[0] in " (:")
+    ]
     # A workflow-level success only proves the cells in its matrix.
-    return None
+    return _cell_result(jobs, run)
 
 
 # ── Missing-package wishlist ────────────────────────────────────────────────

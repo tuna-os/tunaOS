@@ -185,7 +185,7 @@ def test_e2e_ignores_skipped_iso_jobs_and_uses_the_evidence_run():
         return jobs if run_id == 1 else evidence
 
     with mock.patch.object(gbr, "_run_jobs", side_effect=jobs_for), \
-         mock.patch.object(gbr, "_candidate_build_runs", return_value=[{"id": 1}]), \
+         mock.patch.dict(gbr._BUILD_RUNS_CACHE, {"yellowfin": []}), \
          mock.patch.object(gbr, "latest_workflow_run", return_value=None):
         out = gbr.e2e_status_for("yellowfin", "gnome", {"id": 1}, iso_run_id=2)
 
@@ -207,3 +207,29 @@ def _reset_caches():
     yield
     gbr._E2E_JOBS_CACHE = None
     gbr._BUILD_RUNS_CACHE = {}
+
+
+def _iso_job(arch: str, conclusion: str) -> dict:
+    return {
+        "name": f"x / iso:gnome (linux-{arch}) / ISO yellowfin:gnome",
+        "conclusion": conclusion,
+        "html_url": f"https://job/{arch}/{conclusion}",
+    }
+
+
+def _status(jobs_by_run: dict[int, list[dict]], **kwargs) -> dict | None:
+    with mock.patch.object(gbr, "_run_jobs", side_effect=lambda run_id: jobs_by_run[run_id]), \
+         mock.patch.dict(gbr._BUILD_RUNS_CACHE, {"yellowfin": []}), \
+         mock.patch.object(gbr, "latest_workflow_run", return_value=None):
+        return gbr.e2e_status_for("yellowfin", "gnome", **kwargs)
+
+
+def test_a_pass_on_one_architecture_does_not_hide_a_failure_on_the_other():
+    jobs = [_iso_job("arm64", "success"), _iso_job("amd64", "failure")]
+    for order in (jobs, jobs[::-1]):
+        assert _status({1: order}, build_run={"id": 1})["conclusion"] == "failure"
+
+
+def test_a_newer_failed_run_beats_the_run_that_made_the_screenshot():
+    runs = {9: [_iso_job("amd64", "failure")], 5: [_iso_job("amd64", "success")]}
+    assert _status(runs, build_run={"id": 9}, iso_run_id=5)["conclusion"] == "failure"
