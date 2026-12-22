@@ -325,7 +325,6 @@ These rules came from the installer and desktop program. They stay in force.
   visibility.
 - **Other organizations.** Never post to one. Write the upstream draft in a drafts
   folder and give it to the owner.
-- **STE.** Run the linter (`ste-lint.mjs`) on your prose. Never raise `.ste-budget`.
 - **Tests.** A test must not pin the text of a sentence. Test the fact.
 - **fishermand.** Its home is [tuna-os/installer](https://github.com/tuna-os/installer).
   The old tuna-os/fisherman repository is read-only. Merge a move PR as a merge commit.
@@ -371,3 +370,30 @@ Workflow permission checks live in `scripts/check-workflow-permissions.py`.
 Jobs can inherit an explicit workflow baseline; a job map alone leaves other
 jobs dependent on repository defaults. See `docs/CI-WORKFLOW-PUBLISHING.md`
 for the organization audit and caller/callee permission constraints.
+
+## Working alongside Hive
+
+Hive is an automated agent fleet that claims issues labelled
+`stage/010-actionable` + `approved-direction` in this repository. If you are
+an agent other than Hive, feed and unblock that pipeline; do not run a
+parallel one. Canonical guidance:
+<https://github.com/tuna-os/.github/blob/main/AGENTS.md#working-alongside-hive>
+
+- Do not make or open a PR for a `stage/010-actionable` +
+  `approved-direction` issue unless James explicitly directs you to. Skip
+  anything with a live `hive:claim`, `stage/020-claimed`, or
+  `stage/030-pr-in-progress`.
+- Shape Hive-ready issues (problem, evidence, scope, acceptance checklist),
+  not parallel PRs. Never add `approved-direction` to your own filings:
+  that is a human signal.
+- An open PR for an issue locks Hive out of it
+  (`stage/040-covered-by-pr`), even if red or abandoned. Land it promptly
+  or close it and release the issue. Resolve each review thread promptly.
+- Be CI-light: never re-run a full suite to check greenness (cancelled
+  ≠ failed); do not push no-op updates; batch related changes.
+- Label honestly (`epic` is never-claim; `stage/045-needs-decision`
+  parks for a maintainer ruling) and don't strip Hive's `stage/*`,
+  `agent/*`, or `hive/*` labels.
+- Security-sensitive work (auth, crypto, canonicalisation,
+  account-recovery, sec-check findings) stays human-gated: shape the
+  issue, flag the risk, and stop.

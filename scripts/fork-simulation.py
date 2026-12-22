@@ -47,7 +47,6 @@ EXCLUDED = {
     "nvidia-sync.yml": "the pull_request job is a read-only `nvidia-sync.py --check`; the write sync job never runs on pull_request",
     "live-iso-bootc.yml": "builds a multi-gigabyte live ISO",
     "ratchet.yml": "read-only count-ratchet check of .ratchet.toml; no secret or write path",
-    "ste.yml": "read-only reusable prose workflow; no secret or write path",
     "tuna-pr-images.yml": "builds eleven multi-gigabyte images through the reusable build workflow",
     "validate-renovate.yaml": "read-only configuration validation; no secret or write path",
 }

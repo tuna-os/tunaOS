@@ -66,6 +66,7 @@ esac
         "IMAGE_REGISTRY": REG, "IMAGE_NAME": "albacore", "IMAGE_ALIASES": "almalinux",
         "DEFAULT_TAG": "gnome", "ALL_PLATFORMS_BUILT": built,
         "INPUT_PLATFORMS": "linux/amd64,linux/arm64", "MAX_RETRIES": "1",
+        "CANDIDATE_DIGEST": digest,
         "GITHUB_OUTPUT": str(output),
     }
     proc = subprocess.run(["bash", "-e", "-c", promote_step["run"]], check=False,

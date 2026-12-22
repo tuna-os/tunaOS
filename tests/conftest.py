@@ -96,7 +96,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     if exitstatus != 0:
         terminalreporter.section("reproduce this order")
         terminalreporter.write_line(
-            f"TUNAOS_TEST_SEED={seed} python3 -m pytest tests/ tests/pytest/"
+            f"TUNAOS_TEST_SEED={seed} python3 -m pytest tests/"
         )
     else:
         terminalreporter.write_line(f"order seed: TUNAOS_TEST_SEED={seed}")

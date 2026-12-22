@@ -499,7 +499,8 @@ STUB
   grep -qF 'display-manager-legacy.service' "$script"
   grep -qF 'leaving it' "$script"
   # The bare unconditional force must be gone.
-  run grep -cE '^\t\tln -sf "/usr/lib/systemd/system/\$\{_TD_DM\}\.service" \\$' "$script"
+  run grep -Fc 'ln -sf "/usr/lib/systemd/system/${_TD_DM}.service" \' "$script"
+  [ "$status" -le 1 ]
   [ "$output" -le 1 ]
 }
 

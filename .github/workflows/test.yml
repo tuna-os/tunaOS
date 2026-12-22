@@ -313,7 +313,7 @@ jobs:
           if [[ -n "$TEST_REPORT_ROOT" && -d "$TEST_REPORT_ROOT" && ! -L "$TEST_REPORT_ROOT" ]]; then
             report_args=(-p scripts.compact_pytest_report --compact-test-report="$TEST_REPORT_ROOT/pytest-static.json")
           fi
-          if python3 -m pytest "${report_args[@]}" tests/ tests/pytest/ -n auto -v --tb=short --cov=. --cov-report=term --cov-report=xml:coverage-python.xml; then
+          if python3 -m pytest "${report_args[@]}" tests/ -n auto -v --tb=short --cov=. --cov-report=term --cov-report=xml:coverage-python.xml; then
             status=0
           else
             status=$?

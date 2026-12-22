@@ -5,9 +5,7 @@ Do NOT post from an agent account; a human submits this file's content.
 
 ## Title
 
-<!-- ste-disable: upstream commit subject, must match the patch -->
 recovery-key: Stay on the page when the key is not enrolled
-<!-- ste-enable -->
 
 ## Description
 
