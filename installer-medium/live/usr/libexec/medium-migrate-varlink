@@ -111,16 +111,18 @@ class Migration:
         self.step = STEPS[0]
         self.progress = 0
         self.error = None
+        # Every change, so that a slow watcher misses none. At most one entry
+        # for each step and percent.
+        self.events = [(self.step, self.progress)]
 
     def update(self, step=None, progress=0, error=None):
         with self.changed:
             self.step = step or self.step
             self.progress = max(self.progress, progress)
             self.error = error
+            if self.events[-1] != (self.step, self.progress):
+                self.events.append((self.step, self.progress))
             self.changed.notify_all()
-
-    def finished(self):
-        return self.step == "done" or self.error is not None
 
     def start(self, target):
         """Claim the boot's one migration; the caller has checked the target."""
@@ -173,15 +175,16 @@ class Migration:
 
     def watch(self):
         """Yield (step, progress) at each change; the last one is step done."""
-        seen = None
+        sent = 0
         while True:
             with self.changed:
-                self.changed.wait_for(lambda last=seen: self.finished() or (self.step, self.progress) != last)
-                if self.error is not None:
+                self.changed.wait_for(lambda n=sent: len(self.events) > n or self.error is not None)
+                if len(self.events) == sent:
                     raise VarlinkError("Failed", step=self.step, message=self.error)
-                seen = (self.step, self.progress)
-            yield seen
-            if seen[0] == "done":
+                event = self.events[sent]
+            sent += 1
+            yield event
+            if event[0] == "done":
                 return
 
 

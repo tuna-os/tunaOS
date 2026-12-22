@@ -7,6 +7,7 @@ device is needed. A VM run must still prove the kernel side.
 import json
 import os
 import re
+import runpy
 import socket
 import subprocess
 import time
@@ -217,8 +218,10 @@ def service(live):
     listener = socket.socket(socket.AF_UNIX)
     listener.bind(str(path))
     listener.listen(8)
+    # bash, not sh: dash refuses an fd above 9 ("Bad fd number"), and a pytest
+    # worker on an Ubuntu runner has that many files open.
     proc = subprocess.Popen(
-        ["sh", "-c", f'exec 3<&{listener.fileno()}; exec "$0"', str(SERVICE)],
+        ["bash", "-c", f'exec 3<&{listener.fileno()}; exec "$0"', str(SERVICE)],
         env={**env, "LISTEN_FDS": "1"},
         pass_fds=[listener.fileno()],
     )
@@ -261,6 +264,15 @@ def test_run_streams_progress_and_ends_with_one_final_reply(service):
     asked = (tmp / "pkcheck").read_text()
     assert f"--action-id {IFACE}.Run" in asked
     assert re.search(rf"--process {os.getpid()},\d+,{os.getuid()}\b", asked)
+
+
+def test_a_slow_watcher_still_gets_every_step():
+    # The interface promises a reply for each change, however fast they come.
+    migration = runpy.run_path(str(SERVICE))["Migration"]()
+    for step in ("add_target", "remove_sprout", "copy"):
+        migration.update(step=step)
+    migration.update(step="done", progress=100)
+    assert list(migration.watch()) == [("add_target", 0), ("remove_sprout", 0), ("copy", 0), ("done", 100)]
 
 
 def test_run_goes_on_after_the_client_leaves_and_runs_once(service):
