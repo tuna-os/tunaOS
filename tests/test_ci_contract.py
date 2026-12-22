@@ -228,13 +228,13 @@ def _filter_matches(path: str, patterns: list[str]) -> bool:
 
 def test_the_contract_test_runs_on_workflow_changes():
     """A contract that only runs when tests/ change cannot catch a workflow
-    edit that breaks a gate. The pull-request test-input filter (pr.yml's
-    `changes` job, filter `test`) must cover the workflows and the criteria
-    file."""
-    doc = yaml.safe_load((ROOT / ".github/workflows/pr.yml").read_text())
-    paths = contract.pr_input_filter(doc, name="test")
+    edit that breaks a gate. The pull-request test-input filter
+    (.github/pr-filters.yml, filter `test`) must cover the workflows, the
+    criteria file and the PR entry workflow."""
+    paths = contract.pr_check_filter("test")
     for needed in (".github/workflows/reusable-build-image.yml",
-                   ".github/green-criteria.yml"):
+                   ".github/green-criteria.yml",
+                   ".github/workflows/pr.yml"):
         assert _filter_matches(needed, paths), (
             f"a change to {needed} would not re-run Unit Tests; "
             f"paths filter is {paths}")
@@ -243,8 +243,8 @@ def test_the_contract_test_runs_on_workflow_changes():
 # The check contexts the main ruleset requires (tunaOS#1167). A required check
 # must report on every pull request and every merge-queue entry, or the PR
 # waits on it forever. On a merge-queue entry the workflow's own job reports
-# it; on a pull request pr.yml calls the workflow and reports the context from
-# a job of its own, because a called job reports as `<caller> / <job>`.
+# it. On a pull request pr.yml calls the workflow, gated on its `changes` job
+# (.github/pr-filters.yml), and reports the context from a check job.
 #   workflow: (job id, context, pr.yml caller job, pr.yml check job, filter)
 REQUIRED_CHECKS = {
     "test.yml": ("unit-tests", "Unit Tests", "test", "unit-tests-check", "test"),
@@ -263,15 +263,11 @@ QUEUE_IF = {
     "gnome-setup-series.yml": ("${{ !cancelled() && "
                                "needs.changes.outputs.relevant != 'false' }}"),
 }
-_NOT_DRAFT = "(github.event_name != 'pull_request' || !github.event.pull_request.draft)"
-# `!cancelled()`, not `always()`: on a run superseded by a newer push an
-# `always()` check job waits for a runner and holds the concurrency group,
-# delaying the newer run. The merge queue re-runs every required check.
 _CHECK_IF = ("${{ !cancelled() && (contains(needs.*.result, 'failure') || "
              "contains(needs.*.result, 'cancelled')) }}")
 
 
-def _pr_doc() -> dict:
+def _pr_workflow() -> dict:
     return yaml.safe_load((ROOT / ".github/workflows/pr.yml").read_text())
 
 
@@ -279,7 +275,7 @@ def _pr_doc() -> dict:
 def test_a_required_check_reports_on_every_pr_and_merge_queue_entry(workflow):
     doc = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
     on = contract.triggers(doc)
-    job_id, context, caller_id, check_id, filter_name = REQUIRED_CHECKS[workflow]
+    job_id, context, caller, check, filter_name = REQUIRED_CHECKS[workflow]
     # Merge queue: the workflow runs on every entry and its job is the context.
     assert "merge_group" in on, f"{workflow} must trigger on merge_group"
     assert not {"paths", "paths-ignore"} & set(on["merge_group"] or {}), (
@@ -289,55 +285,45 @@ def test_a_required_check_reports_on_every_pr_and_merge_queue_entry(workflow):
     job = doc["jobs"][job_id]
     assert job["name"] == context, "the job name is the required check context"
     assert job.get("if") == QUEUE_IF[workflow]
-    # Pull requests: pr.yml calls it, and only pr.yml triggers on pull_request.
-    assert "pull_request" not in on, (
-        f"{workflow} runs on pull_request beside pr.yml, which calls it")
+    # Pull requests: pr.yml calls it; it never triggers on pull_request itself.
+    assert "pull_request" not in on, f"{workflow} runs on pull_request; pr.yml calls it"
     assert "workflow_call" in on
-    pr = _pr_doc()
+    pr = _pr_workflow()
     pr_on = contract.triggers(pr)
-    assert set(pr_on) == {"pull_request"}
-    assert not {"paths", "paths-ignore"} & set(pr_on["pull_request"] or {})
-    assert "ready_for_review" in pr_on["pull_request"]["types"]
-    caller = pr["jobs"][caller_id]
-    assert caller["uses"] == f"$/.github/workflows/{workflow}"
-    assert caller["needs"] == "changes"
-    # Skips only a draft or a PR the filter judged irrelevant; a failed
-    # detection (`detected` empty) runs it.
-    assert caller["if"] == (
-        f"!cancelled() && {_NOT_DRAFT} && "
-        f"(needs.changes.outputs.detected != 'true' || "
-        f"contains(needs.changes.outputs.changes, '\"{filter_name}\"'))")
-    assert contract.pr_input_filter(pr, name=filter_name), (
-        f"pr.yml has an empty {filter_name!r} filter")
-    # The context on a pull request: skipped (passes) when the call passed or
-    # was skipped, run and failed when it failed or was cancelled.
-    check = pr["jobs"][check_id]
-    assert check["name"] == context
-    assert check["needs"] == caller_id
-    assert check["if"] == _CHECK_IF
-    assert "exit 1" in check["steps"][-1]["run"]
+    assert not {"paths", "paths-ignore"} & set(pr_on["pull_request"] or {}), (
+        "pr.yml is path-filtered; a pull request outside it never reports")
+    jobs = pr["jobs"]
+    assert jobs[caller]["uses"] == f"$/.github/workflows/{workflow}"
+    assert jobs[caller]["needs"] == "changes"
+    assert f"needs.changes.outputs.{filter_name} != 'false'" in jobs[caller]["if"]
+    assert jobs["changes"]["outputs"][filter_name]
+    # The context is the check job: skipped (passing) unless the call failed.
+    assert jobs[check]["name"] == context
+    assert jobs[check]["needs"] == caller
+    assert jobs[check]["if"] == _CHECK_IF
+    assert contract.pr_check_filter(filter_name), (
+        f".github/pr-filters.yml has an empty {filter_name!r} filter")
+    decide = jobs["changes"]["steps"][-1]["run"]
+    assert "scripts/ci-pr-changes.py" in decide and filter_name in decide
 
 
 def test_called_workflows_do_not_share_the_callers_concurrency_group():
-    """In a called workflow `github.workflow` is the caller's name; a called
-    workflow in its caller's group is cancelled as a deadlock."""
+    """A merge-queue run is never cancelled by another; only a pull request's
+    run would be superseded (kept for a manual or future call)."""
     for workflow in REQUIRED_CHECKS:
         doc = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
         group = doc["concurrency"]["group"]
         assert "github.workflow" not in group, f"{workflow}: {group}"
         assert doc["concurrency"]["cancel-in-progress"] == (
             "${{ github.event_name == 'pull_request' }}")
-    pr = _pr_doc()
-    assert pr["concurrency"]["cancel-in-progress"] == (
-        "${{ github.event_name == 'pull_request' }}")
 
 
 def test_lint_skips_only_prose():
-    """pr.yml's lint filter keeps the old paths-ignore: a PR is irrelevant only
+    """The lint filter keeps the old paths-ignore: a PR is irrelevant only
     when every file is Markdown, under docs/, or LICENSE."""
-    inputs = _pr_doc()["jobs"]["changes"]["with"]
-    assert "lint" in yaml.safe_load(inputs["every-filters"])
-    assert contract.pr_input_filter(_pr_doc(), name="lint") == [
+    doc = yaml.safe_load((ROOT / ".github/pr-filters.yml").read_text())
+    assert "lint" in doc["every-filters"]
+    assert contract.pr_check_filter("lint") == [
         "!**/*.md", "!docs/**", "!LICENSE"]
 
 

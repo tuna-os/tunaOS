@@ -8,7 +8,7 @@
   ],
   "platform": "linux/amd64",
   "base_image": "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6",
-  "observed_at": "2026-12-18T11:15:09Z",
+  "observed_at": "2026-12-22T01:06:55Z",
   "configuration_files": {
     "Containerfile.debian": {
       "sha256": "0dab5a9d91a8ce0edb04c42fce23adb168ea7bf067abc2868659fa945757872d",
@@ -19,16 +19,16 @@
       "size": 3782
     },
     "build_scripts/10-base-packages.sh": {
-      "sha256": "9d3699ccbfa242c93f35c5c4f7895722b271567d7689406effa49ca57e996efc",
-      "size": 30077
+      "sha256": "e9a3919c5fc0e4cbbbf5398a983b49230d75b33220278f7eb77c1d2f72f65a7b",
+      "size": 30313
     },
     "build_scripts/lib.sh": {
-      "sha256": "dafa8a3e58d05d0a444a0449bd0b10ef373a73e35c9472bdfcf169d550bfbd59",
-      "size": 3595
+      "sha256": "d68d230f769e6b2204a9be4635adb109ca9a62e72a1b63015e58a948e8b2284d",
+      "size": 3802
     },
     "build_scripts/lib/packages.sh": {
-      "sha256": "df6802d94cf40f635fa2e27e7c7d7e7541aea458f1a9636a641697ceb28ac8e4",
-      "size": 35364
+      "sha256": "efcf6a6e6e0a3de452c20e3a9f73281fdea5b3fa89655a61e3c91d400cd3bbba",
+      "size": 36024
     },
     "build_scripts/20-packages.sh": {
       "sha256": "76dfeec44ef4d8b489e511af3cbadd6535578213086e828074317a5b84d3a149",
@@ -43,15 +43,15 @@
       "size": 6270
     },
     "build_scripts/desktop/install-desktop.sh": {
-      "sha256": "8db7f133d53f68ff156966016e2fa41c2bb4b3819405eada312bd4ef09df828d",
-      "size": 77560
+      "sha256": "faaf04b57e8a77962bbc6cd1efb3b93273a9ba52376df3efa7ea94115d849cc5",
+      "size": 79482
     }
   },
   "configuration_extracts": {
     "scripts/build-image-inner.sh": {
       "extract": "primary-build-section",
-      "sha256": "4faed7a7056823b458fc2651e8435660860e762e507557a0d0b655b5a4386ca6",
-      "size": 14022
+      "sha256": "c83454f15df72ff4532d705c40187e04f146aa939c5d540277d2dea5c9fa518d",
+      "size": 16766
     },
     "image-versions.yaml": {
       "extract": "common-image-pin",

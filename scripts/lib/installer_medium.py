@@ -554,7 +554,16 @@ def resolve(primary, evidence=None, strict=True):
                         "or ext4 without the btrfs fs-verity fix"
                     )
                 layout["filesystem"] = explicit["filesystem"]
-            row.update(layout, source="probe", digest=record.get("digest"), read=record.get("read"))
+            # A cell claims only the platforms its probe measured (tunaOS#5425):
+            # tunaos.toml may build more, but the evidence decides what is supported.
+            measured = [p.split("/")[1] for p in [record.get("platform")] if p and "/" in p]
+            row.update(
+                layout,
+                source="probe",
+                digest=record.get("digest"),
+                read=record.get("read"),
+                architectures=measured or row["architectures"],
+            )
         elif explicit:
             if len(explicit) != 3:
                 raise MediumError(
