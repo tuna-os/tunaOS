@@ -56,6 +56,13 @@ with what the runner offered. Without virgl, `xfwl4` stopped with
 The baseline and candidate digests come from the published ref of the cell.
 `bonito-rawhide:gnome` publishes as `bonito:gnome-rawhide`.
 
+## The AWS option
+
+A dispatch with `runner=runs-on` runs the e2e cells on the pool `kvm-amd64` of
+[tuna-os/ci](https://github.com/tuna-os/ci/blob/main/docs/runs-on-aws.md), at
+most 8 at a time. All other runs use GitHub's runners. A run on AWS never
+publishes. No cell has run on this pool: unproven.
+
 ## The seven stages
 
 1. Live boot.
