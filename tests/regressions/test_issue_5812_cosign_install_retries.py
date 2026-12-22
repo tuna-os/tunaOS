@@ -84,7 +84,6 @@ KNOWN_RETRYLESS_CALL_SITES = {
     ".github/workflows/build-icefish.yml": 1,
     ".github/workflows/build-snapper.yml": 1,
     ".github/workflows/image-installer.yml": 1,
-    ".github/workflows/publish-iso-groups.yml": 1,
     ".github/workflows/reusable-build-artifacts.yml": 1,
     ".github/workflows/reusable-build-image.yml": 2,
     ".github/workflows/ubuntu-core-desktop-publish.yml": 1,

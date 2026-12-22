@@ -9,7 +9,7 @@ not as a failure of the signing step. The ISO is built and boot-gated by then,
 so the cell goes red having done every expensive thing right. That is the worst
 shape a failure can have: it costs a full build and names nothing.
 
-publish-iso-groups.yml learned this with the step instrumented (job
+publish-iso-groups.yml (now retired) learned this with the step instrumented (job
 97677987562: 8.0 GiB payload, 14.8 GiB available, dead 32s in) and switched to
 signing the ~100-byte .sha256. reusable-build-artifacts.yml did not, and went
 on failing every night on the only flavor big enough to trip it:
@@ -33,7 +33,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = (
     ROOT / ".github/workflows/reusable-build-artifacts.yml",
-    ROOT / ".github/workflows/publish-iso-groups.yml",
 )
 
 
