@@ -62,7 +62,11 @@ in
         profile = ''
           # Named: without `profile <name>` the kernel names a profile by its
           # attachment path, and `aa-exec -p fishermand` finds nothing.
-          profile fishermand ${root}/usr/libexec/fishermand {
+          # attach_disconnected: mount(8) stats a new filesystem before it is
+          # attached to the tree. Without the flag that is DENIED with name=""
+          # "Failed name lookup - disconnected path", and no file rule can allow
+          # it (Build Icefish run 50992678711, gnome).
+          profile fishermand ${root}/usr/libexec/fishermand flags=(attach_disconnected) {
             # What the installer daemon does: partition, format, mount and copy
             # to the target, and serve varlink sockets. Checked against its
             # source at tunaos.toml's fisherman_ref: it opens unix sockets only

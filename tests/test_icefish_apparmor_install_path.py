@@ -81,6 +81,17 @@ def test_fishermand_may_do_what_an_install_does():
     assert re.search(r"(?m)^\s*dbus,", text), "pkcheck and systemctl use the system bus"
 
 
+def test_fishermand_may_stat_a_mount_before_it_is_attached():
+    # mount(8) stats the new filesystem before it has a place in the tree. The
+    # kernel denies that as a disconnected path (name="") whatever the file
+    # rules say; the flag resolves it to `/`, which needs a read rule.
+    _, text = policies()["fishermand"]
+    header = text.split("{\n", 1)[0]
+    flags = re.search(r"flags=\(([^)]*)\)", header)
+    assert flags and "attach_disconnected" in re.split(r"[,\s]+", flags.group(1))
+    assert re.search(r"(?m)^\s*/ r,", text)
+
+
 def test_no_rule_names_a_path_that_icefish_links_into_var():
     # AppArmor matches the resolved path, so a rule on /home/... never applies.
     links = dict(re.findall(r"(?m)^\s*link (\w+) (var/\w+) ", BASE))
