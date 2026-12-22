@@ -27,6 +27,30 @@ docs site reads the release first, so it shows current screenshots.
 - The workflows upload only the `-latest` files. They publish no dated copy.
 - A name with `__` in it, or a character that GitHub would rename, fails the step.
 
+## Where the desktop pictures come from
+
+`weekly-desktop-screenshots.yml` builds and boots nothing. `image-installer.yml`
+installs every grid cell of `tunaos.toml` in a VM each night and photographs the
+desktop after the first login. Each Monday `scripts/desktop_screenshots.py`
+takes those pictures from the newest scheduled runs, up to three nights back.
+
+- **Refused:** a lane whose desktop stage did not pass, a blank or partial
+  screen, a login screen, and a picture that names a recovery key. The script
+  reads one file per boot lane, `<lane>-6-desktop-status.png`, and no installer
+  page.
+- **First-run windows:** GNOME's tour, KDE's Welcome Center, COSMIC's
+  accessibility setup and similar windows hide part of the desktop. Such a
+  picture is published only when the cell has no picture without one.
+- **Kept:** a cell with no usable picture keeps the published one.
+- **Dates:** the release page lists the date and the run of each desktop picture.
+  The asset `desktops.json` holds the same record for scripts. A desktop picture
+  that is not in it is older.
+- **Failure:** a run that finds no new picture fails. A failing cell does not.
+
+To see the choice without publishing, run
+`python3 scripts/desktop_screenshots.py select --repo tuna-os/tunaOS --out DIR`.
+It needs `gh`, `tesseract` and `ffmpeg`.
+
 ## Key to URL
 
 <!-- screenshot-url-table:start -->

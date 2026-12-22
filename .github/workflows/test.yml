@@ -453,41 +453,16 @@ jobs:
           echo "::error::BATS or pytest did not succeed: ${RESULT}. See the 'Test suite' jobs of this run."
           exit 1
 
-  # Codecov authenticates uploads with GitHub OIDC. This job holds the only
-  # id-token: write in the workflow and runs no repository code: it checks out
-  # data, downloads the coverage report the test-suites job produced, and hands
-  # it to the pinned upload action. Fork pull requests are skipped; GitHub does
-  # not issue them an OIDC token anyway.
+  # Not on pull requests: pr.yml's `Unit Tests` waits for every job of this
+  # workflow, and this one waited over 30 minutes for a runner after the suites
+  # had passed (run 51096604787). pr.yml calls the same upload itself.
+  # pr.yml must still grant `test` the id-token scope: GitHub checks the
+  # permissions of every called job, skipped ones too.
   coverage-upload:
     name: Upload coverage
     needs: test-suites
-    if: >-
-      always() && needs.test-suites.result != 'skipped' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: always() && github.event_name != 'pull_request' && needs.test-suites.result != 'skipped'
     permissions:
       contents: read
       id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download Python coverage
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: coverage-python
-        continue-on-error: true
-
-      - name: Upload Python coverage to Codecov
-        if: hashFiles('coverage-python.xml') != ''
-        uses: codecov/codecov-action@v7.1.1
-        with:
-          use_oidc: true
-          files: coverage-python.xml
-          flags: python
-          fail_ci_if_error: false
-
+    uses: $/.github/workflows/coverage-upload.yml

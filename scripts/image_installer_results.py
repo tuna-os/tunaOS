@@ -167,8 +167,8 @@ def _token() -> str:
     ).stdout.strip()
 
 
-def fetch_artifact(repo: str, artifact_id: int) -> dict[str, dict]:
-    """The result files of one artifact. Raises OSError or ValueError."""
+def open_artifact(repo: str, artifact_id: int) -> io.BufferedReader:
+    """One artifact's zip, read in ranges. Costs one API call. Raises OSError."""
     request = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/actions/artifacts/{artifact_id}/zip",
         headers={"Authorization": f"Bearer {_token()}"},
@@ -181,7 +181,12 @@ def fetch_artifact(repo: str, artifact_id: int) -> dict[str, dict]:
         location = error.headers.get("Location")
         if error.code != 302 or not location:
             raise
-    return read_result_files(io.BufferedReader(RangeFile(location), 65536))
+    return io.BufferedReader(RangeFile(location), 65536)
+
+
+def fetch_artifact(repo: str, artifact_id: int) -> dict[str, dict]:
+    """The result files of one artifact. Raises OSError or ValueError."""
+    return read_result_files(open_artifact(repo, artifact_id))
 
 
 @functools.cache

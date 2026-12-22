@@ -299,9 +299,8 @@ jobs:
 
       # SIGN THE CHECKSUM, NOT THE ISO.
       #
-      # publish-iso-groups.yml fixed this in its own signing step and carries
-      # the measurement; this step kept passing $ISO and has been paying for it
-      # every night since. `cosign sign-blob` reads its payload into memory, the
+      # The measurement is in tests/test_cosign_never_signs_the_iso_itself.py.
+      # `cosign sign-blob` reads its payload into memory, the
       # runner has 16 GB and no swap, so an ISO over roughly 7 GiB OOM-kills the
       # runner — which Actions reports as "The runner has received a shutdown
       # signal", not as a failure of this step. The ISO is built and boot-gated
