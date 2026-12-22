@@ -230,7 +230,7 @@ def test_policy_registers_every_action_the_daemon_checks():
         "io.tunaos.Fisherman." + m for m in ("ConfigureTarget", "Install", "Handoff", "Cancel")
     } | {"io.systemd.SysInstall.Run", "io.systemd.CryptEnroll.Enroll", "io.systemd.CryptEnroll.MakeRecoveryKey"} | {
         "io.systemd.Shutdown." + k for k in ("PowerOff", "Reboot", "Halt", "KExec", "SoftReboot")
-    }
+    } | {"io.tunaos.Install.Migrate.Run"}  # medium-migrate-varlink
     assert policy == daemon
     for action in daemon:
         assert f'"{action}"' in rule
