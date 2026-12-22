@@ -21,7 +21,8 @@ menu.
 ## Verified facts
 
 Each row names its source. "Not verified" marks a claim with no source.
-The date of each measurement is 2026-11-25. These tables are evidence with a
+The date of each measurement is 2026-11-25, unless a section gives a different
+date. These tables are evidence with a
 date. They are not a live status.
 
 ### systemd
@@ -155,8 +156,67 @@ Not verified:
 - A boot on real firmware for any row, and the SBAT and dbx state there.
 - aarch64, except Debian 13 (signed, accepted) and Fedora Rawhide (signed,
   refused by the x64 shim certificate).
-- Points 2 and 3 of #4955: bootc support for `--bootloader systemd` per
-  backend, and distro-signed UKIs. This work did not measure them.
+- An install with `--bootloader systemd`, and a boot of a distro UKI. The two
+  sections below come from source and from signature checks.
+
+### bootc and `--bootloader systemd`
+
+This is point 2 of #4955. The data lives in `bootc_systemd_boot` in
+`installer-medium/evidence/bootloader-target.json`. The date is 2026-12-22.
+The rows come from the source of bootc. No install was run.
+
+| Backend | Accepts it | What bootc does | Source |
+|---|---|---|---|
+| composefs | yes | the composefs install calls install_systemd_boot, which runs bootctl install | [v1.16.10 `boot.rs`](https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/bootc_composefs/boot.rs#L1677), [v1.16.10 `bootloaders.md`](https://github.com/bootc-dev/bootc/blob/v1.16.10/docs/src/bootloaders.md?plain=1#L16) |
+| ostree | no | the ostree install stops with "bootupd is required for ostree-based installs" | [v1.16.10 `install.rs`](https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/install.rs#L1885-L1887), [v1.17.7 `install.rs`](https://github.com/bootc-dev/bootc/blob/v1.17.7/crates/lib/src/install.rs#L2212-L2214) |
+
+- The answer is the same at each tag from v1.15.2 to v1.17.7 that was read.
+- So a move of an ostree cell to systemd-boot is also a move to composefs.
+- A UKI in the image also selects the composefs backend
+  ([v1.16.10 `install.rs`](https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/install.rs#L1660-L1662)).
+
+### Signed UKIs per base
+
+This is point 3 of #4955. The data, with each package URL, lives in
+`signed_uki` in `installer-medium/evidence/bootloader-target.json`. The date
+is 2026-12-22. The method is the same as for systemd-boot above.
+
+| Base | UKI package | Signed | Signer | Shim accepts it | Evidence |
+|---|---|---|---|---|---|
+| AlmaLinux 10 | kernel-uki-virt 6.12.0-264.28.1.el10_3 (BaseOS) | yes | AlmaLinux Secure Boot Signing / AlmaLinux Secure Boot CA | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| AlmaLinux Kitten 10 | kernel-uki-virt 6.12.0-295.el10 (BaseOS) | yes | AlmaLinux Secure Boot Signing / AlmaLinux Secure Boot CA | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| CentOS Stream 10 | kernel-uki-virt 6.12.0-295.el10 (BaseOS) | yes | CentOS Secure Boot Signing 804 / CentOS Secure Boot CA 8 | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| RHEL 10 | none | unknown | none | unknown | not verified: the RHEL repositories are not public |
+| Fedora 44 | kernel-uki-virt 7.3.10-200.fc44 (updates) | yes | kernel-signer / fedoraca (Fedora Secure Boot CA 20200709) | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Fedora Rawhide | kernel-uki-virt 7.4.0-0.rc7.261218g93204efc930b.57.fc46 | yes | kernel-signer / fedoraca (Fedora Secure Boot CA 20200709) | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Fedora ELN | kernel-uki-virt 7.4.0-0.rc7.261218g93204efc930b.57.eln161 (BaseOS) | yes | kernel-signer / fedoraca (Fedora Secure Boot CA 20200709) | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Hummingbird | none | no | none | no | the public-hummingbird index has systemd-ukify and no kernel-uki package; the image takes its kernel from Fedora 44 |
+| Ubuntu 26.04 | linux-image-7.0.0-1023-azure-fde 7.0.0-1023.23 (main); Azure only | yes | Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Ubuntu 24.04 | linux-image-7.0.0-1023-azure-fde 7.0.0-1023.23~24.04.1 (main); Azure only | yes | Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority | yes | sbverify --cert with the shim vendor certificate: Signature verification OK |
+| Ubuntu interim | linux-image-7.3.0-1005-azure-fde 7.3.0-1005.6 (26.10 main); Azure only | yes | Canonical Ltd. Secure Boot Signing (2022 v1) / Canonical Ltd. Master Certificate Authority | yes | sbverify --cert with the shim vendor certificate: Signature verification OK; 25.10 and 27.04 were not read |
+| Debian 13 | none | no | none | no | the package index has no UKI; systemd-ukify only builds one |
+| Debian sid | none | no | none | no | the package index has no UKI; systemd-ukify only builds one |
+| openSUSE Tumbleweed | uki-default 0.1.0_5_k7.3.9-5.32 (oss) | yes | openSUSE Secure Boot Signkey / openSUSE Secure Boot CA | yes | sbverify --cert with the shim vendor certificate: Signature verification OK; uki-vanilla gives the same result |
+| Arch Linux | none | no | none | no | the package search finds only systemd-ukify, which builds a UKI |
+| Gentoo | gentoo-kernel-bin 7.3.10 (USE=generic-uki) | yes | Gentoo Distribution Kernel Signing Key (self-signed) | no | sbverify --list names one self-signed certificate, and Gentoo has no Microsoft-signed shim that holds it; cmdline is the default of six profiles |
+| tromso (BuildStream) | none | no | none | no | the documentation of the image says that it has no UKI; the image was not pulled |
+| brussels (BuildStream) | none | no | none | no | the documentation of the image says that it has no UKI; the image was not pulled |
+| Wolfi | none | no | none | no | the package index has no UKI and no kernel image |
+
+**No cell can use a distro UKI as it is.** bootc needs the composefs digest of
+the image on the UKI command line. It refuses a UKI with no digest or with a
+different one
+([v1.16.10 `boot.rs`](https://github.com/bootc-dev/bootc/blob/v1.16.10/crates/lib/src/bootc_composefs/boot.rs#L980-L1013)).
+No UKI in the table has a `composefs=` argument. A distro cannot add it,
+because the digest belongs to the tunaOS image.
+
+- A UKI for a tunaOS image is thus a tunaOS build, and tunaOS must sign it.
+  That needs the tunaOS key and its enrolment on each base.
+- `distro-chain` cells keep Type #1 entries with the distro-signed kernel.
+- From v1.17.3, bootc also reads the digest from a UKI add-on
+  ([v1.17.7 `boot.rs`](https://github.com/bootc-dev/bootc/blob/v1.17.7/crates/lib/src/bootc_composefs/boot.rs#L2100-L2102)).
+  A distro UKI with a tunaOS add-on is then possible. tunaOS must sign that
+  add-on, so it needs the same key. Nobody tested this.
 
 ## The two modes
 

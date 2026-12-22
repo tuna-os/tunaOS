@@ -3726,8 +3726,15 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             # The full-screen niri card hid every account label from the
             # first read (run 46703632252): read the page again for them.
             found = ocr_fallback.form_words(png, found, [label for label, _ in fields])
+            placeholders = placeholders or ocr_fallback.label_at(found, "Enter", "passphrase") is not None
+        # With no TPM row to click and no passphrase entries on the page, the
+        # TPM is already active: the ("Passphrase",) label is then the radio
+        # row, and a click on it turns the TPM off (run 48900317732,
+        # yellowfin:niri). Decided per frame, not latched, so a frame whose
+        # placeholders OCR missed does not stop a later one from filling them.
+        tpm_on = tpm_chosen or (tpm and not placeholders)
         for label, value in fields:
-            if tpm_chosen and "encryption" in last:
+            if tpm_on and "encryption" in last:
                 # "Passphrase" is now the label of a radio row, not an entry.
                 break
             if placeholders and label == ("Passphrase",):

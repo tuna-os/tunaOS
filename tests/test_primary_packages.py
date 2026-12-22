@@ -468,7 +468,7 @@ def test_build_engine_passes_isolated_context_and_containerfile(tmp_path):
     script='''set -e
 builder() { printf '%s\\n' "$@"; }
 BUILDER=builder PLATFORM=linux/amd64 DESKTOP_FLAVOR=gnome PRE_CHUNK_TAG=fixture PULL_FLAG=--pull=never
-BUILD_ARGS=(--build-arg FIXTURE=1)
+BUILD_ARGS=(--build-arg FIXTURE=1) BUILD_LOG=/dev/null
 BUILD_CONTEXT="$1"
 BUILD_CONTAINERFILE="$1/Containerfile.debian"
 '''+block+'\nbuild_primary_image\n'

@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import struct
@@ -669,3 +670,68 @@ def test_bases_table_matches_the_document():
         )
         assert line, f"SECURE-BOOT.md has no row for {row['name']}"
         assert f"`{row['secure_boot']}`" in line and row["bootloader"] in line, line
+
+
+def _target_evidence() -> tuple[dict, str]:
+    record = json.loads((ROOT / "installer-medium/evidence/bootloader-target.json").read_text())
+    return record, (ROOT / "installer-medium/docs/SECURE-BOOT.md").read_text()
+
+
+def _cells(doc: str, heading: str) -> dict[str, list[str]]:
+    """The rows of the first table below a heading, by first cell."""
+    section = doc.split(f"\n### {heading}\n", 1)[1].split("\n#", 1)[0]
+    rows = [line.strip("| ").split(" | ") for line in section.splitlines() if line.startswith("| ")]
+    return {row[0]: row[1:] for row in rows[1:]}
+
+
+def test_bootc_systemd_boot_support_is_recorded_per_backend():
+    """Point 2 of #4955: the resolver's rule rests on this record."""
+    record, doc = _target_evidence()
+    backends = record["bootc_systemd_boot"]["backends"]
+    assert {name: row["accepts"] for name, row in backends.items()} == {
+        "composefs": "yes",
+        "ostree": "no",
+    }
+    table = _cells(doc, "bootc and `--bootloader systemd`")
+    assert set(table) == set(backends)
+    for name, row in backends.items():
+        assert table[name][0] == row["accepts"], name
+        assert row["evidence"] and row["sources"], name
+        for url in row["sources"]:
+            # A tag or a commit, never a branch: a line number on main moves.
+            assert "/blob/main/" not in url and url in doc, url
+
+
+def test_signed_uki_is_recorded_for_every_base_and_variant():
+    """Point 3 of #4955: each base has an answer, and the document agrees."""
+    record, doc = _target_evidence()
+    ukis = record["signed_uki"]["bases"]
+    bases = {
+        row["name"] for row in sb._tomllib().loads((SB_DIR / "bases.toml").read_text())["base"]
+    }
+    assert bases <= set(ukis)
+    for variant in record["variants"]:
+        # wolffish has no bases.toml row, so its evidence base names the row.
+        assert record["secure_boot_bases"].get(variant, record["variants"][variant]) in ukis, (
+            variant
+        )
+    table = _cells(doc, "Signed UKIs per base")
+    assert set(table) == set(ukis)
+    for name, row in ukis.items():
+        assert row["signed"] in ("yes", "no", "unknown"), name
+        assert row["shim_accepts"] in ("yes", "no", "unknown"), name
+        assert row["evidence"], name
+        assert row["sources"] or row["signed"] == "unknown", name
+        assert table[name][:4] == [
+            row["package"] or "none",
+            row["signed"],
+            row["signer"] or "none",
+            row["shim_accepts"],
+        ]
+        if row["signed"] == "yes":
+            assert row["package"] and row["signer"] and row["cmdline"], name
+            # bootc refuses a UKI with no composefs digest. A distribution UKI
+            # that gains one would change the answer in the document.
+            assert "composefs=" not in row["cmdline"], name
+        else:
+            assert row["shim_accepts"] != "yes", name

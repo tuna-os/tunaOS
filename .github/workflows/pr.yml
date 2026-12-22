@@ -107,6 +107,35 @@ jobs:
       contents: read
     uses: $/.github/workflows/gnome-setup-series.yml
 
+  # Links and repository paths in the Markdown this pull request changes must
+  # resolve. Unit Tests runs the same check, but a Markdown-only pull request
+  # skips Unit Tests (#5448), so it runs here for every pull request. It is not
+  # a required check.
+  doc-references:
+    name: Doc references
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      # Some documented paths are generated from tunaos.toml and not in Git.
+      - uses: $/.github/actions/prepare-config
+      - name: Check the changed Markdown
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "${RUNNER_TEMP}/venv"
+          "${RUNNER_TEMP}/venv/bin/pip" install -q pytest
+          "${RUNNER_TEMP}/venv/bin/python" tests/test_doc_references.py --base "${BASE}"
+
   # The required contexts. Skipped (passes) unless the gated job failed or
   # was cancelled; then it runs and fails, naming the job and its result.
   lint-check:
