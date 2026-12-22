@@ -223,9 +223,12 @@ jobs:
             bash ./scripts/build-iso-tacklebox.sh \
             "${VARIANT}" "${FLAVOR}" ghcr "${TAG}"
 
-      # A medium with a corrupt or truncated embedded blob is never booted,
-      # signed or uploaded (tunaOS#4904).
+      # A medium that fails this step is not booted, signed or uploaded: the
+      # upload below needs this step's outcome (tunaOS#4904). `tacklebox build`
+      # writes no media-input.json receipt, so on these ISOs the script reports
+      # "not run" and the offline payload is NOT verified yet.
       - name: Live media preflight
+        id: preflight
         timeout-minutes: 15
         run: |
           ISO=$(find . -maxdepth 1 -name "*.iso" | head -1)
@@ -348,7 +351,7 @@ jobs:
           # The payload is the checksum file, NOT $ISO. See the note above.
           # Sign into a staging name and give the bundle its published name
           # only after verify-blob passes: the artifact upload below runs
-          # if: always(), so the bundle's presence is the proof that signing
+          # even when this step fails, so the bundle's presence is the proof that signing
           # AND verification passed.
           UNVERIFIED="${BUNDLE}.unverified"
           timeout 300 cosign sign-blob --bundle "$UNVERIFIED" "$CHECKSUM"
@@ -358,8 +361,10 @@ jobs:
             --certificate-oidc-issuer "$issuer"
           mv "$UNVERIFIED" "$BUNDLE"
 
+      # Keep the ISO after a boot gate or signing failure, but never after a
+      # preflight failure (tunaOS#4904).
       - name: Upload signed ISO artifact
-        if: always()
+        if: always() && steps.preflight.outcome == 'success'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: iso-${{ inputs.variant }}-${{ inputs.flavor }}-${{ inputs.safeplatform }}

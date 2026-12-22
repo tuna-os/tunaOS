@@ -610,6 +610,10 @@ EOF2
 	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"not run"* ]]
+	# tacklebox ISOs have no receipt but do embed an offline payload, so the
+	# report must not claim that there was nothing to check.
+	[[ "$output" == *"NOT verified"* ]]
+	[[ "$output" != *"embeds no blobs"* ]]
 	[ ! -e "${r}/called" ]
 }
 

@@ -9,7 +9,8 @@
 # every embedded blob BEFORE it validates the disk, so the one outcome that
 # passes is the disk-validation error below: exit 1 plus that exact stderr
 # line. Any other outcome (a blob-hash error, exit 0) fails. A medium with no
-# media-input.json receipt reports "not run" and exits 0.
+# media-input.json receipt reports "not run" and exits 0: nothing was verified,
+# although the medium can embed an offline payload.
 # It takes seconds and needs no VM, so it runs before any boot lane.
 #
 #   --root DIR     live rootfs mounted or unpacked at DIR (default /): run
@@ -182,13 +183,15 @@ fi
 
 # customize-live.sh writes live-iso-mode on every live ISO, and fisherman then
 # requires media-input.json: with the marker and no receipt it stops with
-# local_source_unavailable before it hashes anything. A medium without a
-# receipt embeds no blobs (the iso-e2e dev ISO, built through the
-# container-store payload path), so there is nothing to verify. Report "not
-# run"; it is not a pass.
+# local_source_unavailable before it hashes anything. `tacklebox build`
+# (scripts/build-iso-tacklebox.sh, scripts/build-iso-group.sh) writes no
+# receipt, but its ISOs do embed an offline payload, normally in
+# LiveOS/store.squashfs.img. fisherman cannot verify that payload, so report
+# "not run"; it is not a pass.
 if [[ ! -s "${CFG}/media-input.json" ]]; then
-	echo "live-media-preflight: not run: no media-input.json receipt, the medium embeds no blobs to verify"
-	[[ -z "${GITHUB_ACTIONS:-}" ]] || echo "::notice::live-media-preflight not run: no media-input.json receipt, the medium embeds no blobs to verify"
+	why="no media-input.json receipt, so an embedded offline payload is NOT verified"
+	echo "live-media-preflight: not run: ${why}"
+	[[ -z "${GITHUB_ACTIONS:-}" ]] || echo "::notice::live-media-preflight not run: ${why}"
 	exit 0
 fi
 
