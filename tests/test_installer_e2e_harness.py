@@ -1642,6 +1642,81 @@ def test_the_native_walk_ticks_the_xfce_screen_reader_box(monkeypatch):
     assert a11y == {"status": "not run", "pressed": False} and keys == []
 
 
+class RecoveryPageTree:
+    """The recovery key page of XFCE: Done is sensitive once the box is checked.
+
+    `lost` ticks have no effect. `box_lag` and `done_lag` are the dumps until a
+    tick, and then the button, shows in the tree."""
+
+    def __init__(self, lost=0, box_lag=0, done_lag=0):
+        self.lost, self.box_lag, self.done_lag = lost, box_lag, done_lag
+        self.checked, self.ticks, self.age, self.pressed = False, 0, 0, []
+
+    def dump(self, _app):
+        self.age += 1
+        shown = self.checked and self.age > self.box_lag
+        ready = shown and self.age > self.box_lag + self.done_lag
+        base = ["showing", "visible"]
+        return [
+            {"role": "check box", "name": "I have saved my recovery key", "path": "0.1",
+             "states": [*base, "sensitive", *(["checked"] if shown else [])]},
+            # A sensitive panel with the same name is not the button.
+            {"role": "panel", "name": "Done", "path": "0.2", "states": [*base, "sensitive"]},
+            {"role": "push button", "name": "Done", "path": "0.3",
+             "states": [*base, *(["sensitive"] if ready else [])]},
+        ]
+
+    def press(self, _app, node):
+        self.pressed.append(node["role"])
+        if node["role"] == "check box":
+            self.ticks += 1
+            if self.ticks > self.lost:
+                self.checked, self.age = not self.checked, 0
+
+
+@pytest.fixture
+def fake_clock(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(run_e2e.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    return now
+
+
+def acknowledge(tree):
+    driver = run_e2e.Driver(tree.dump, None, press=tree.press)
+    return run_e2e.acknowledge_recovery_key(driver, "app", lambda *_k: None)
+
+
+def test_the_recovery_key_tick_waits_for_a_late_done_button(fake_clock):
+    """tunaOS#5998: a fixed 2 s sleep missed a button that came later."""
+    tree = RecoveryPageTree(done_lag=8)
+    ack = acknowledge(tree)
+    assert ack["ready"] is True and ack["ticks"] == 1
+    assert "sensitive" in ack["done"] and fake_clock[0] > 2
+
+
+def test_a_slow_recovery_key_tick_is_not_undone(fake_clock):
+    """A second tick on a box that is only slow to show would clear it."""
+    tree = RecoveryPageTree(box_lag=3)
+    ack = acknowledge(tree)
+    assert ack["ready"] is True and tree.ticks == 1 and tree.checked
+
+
+def test_a_lost_recovery_key_tick_is_sent_again(fake_clock):
+    tree = RecoveryPageTree(lost=1)
+    ack = acknowledge(tree)
+    assert ack["ready"] is True and ack["ticks"] == 2 and tree.checked
+
+
+def test_a_done_button_that_stays_insensitive_ends_the_wait(fake_clock):
+    """The wait is bounded and the states of the box and Done are returned."""
+    tree = RecoveryPageTree(done_lag=10**6)
+    ack = acknowledge(tree)
+    assert ack["ready"] is False and ack["ticks"] == 1
+    assert "checked" in ack["box"] and "sensitive" not in ack["done"]
+    assert 20 <= fake_clock[0] < 30
+
+
 def test_the_record_names_the_fishermand_commit(tmp_path, monkeypatch):
     """The record says which fishermand the medium carries."""
     monkeypatch.setenv("E2E_FISHERMAN_REF", "8212b98f64bdb8c50126ca9fea86b06ffa31e082")
