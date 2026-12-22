@@ -269,7 +269,7 @@ def test_boot_gate_uses_the_manifest_digest():
 
 
 def test_ci_pytest_step_collects_the_tests_tree_once():
-    steps = _jobs(TEST_WORKFLOW)["unit-tests"]["steps"]
+    steps = _jobs(TEST_WORKFLOW)["test-suites"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run pytest tests")
     assert re.search(r"python3 -m pytest .*?\btests/\s+-n auto", step["run"])
     assert "tests/pytest/" not in step["run"]

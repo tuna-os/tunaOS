@@ -253,10 +253,16 @@ REQUIRED_CHECKS = {
                                "gnome-setup", "gnome-setup-check", "gnome-setup"),
 }
 QUEUE_IF = {
-    # test.yml also skips the push the merge queue makes: that commit is the
-    # one the merge_group run already tested (see the comment in test.yml).
-    "test.yml": ("${{ !(github.event_name == 'push' && "
-                 "github.actor == 'github-merge-queue[bot]') }}"),
+    # test.yml's job reports for its two suites, and is skipped (passing)
+    # when both succeeded; test_the_unit_tests_context_* evaluates this. It
+    # also skips the push the merge queue makes: that commit is the one the
+    # merge_group run already tested (see the comment in test.yml).
+    "test.yml": ("${{ always() && (github.event_name != 'pull_request' || !cancelled()) && "
+                 "!(github.event_name == 'push' && "
+                 "github.actor == 'github-merge-queue[bot]') && "
+                 "(contains(needs.*.result, 'failure') || "
+                 "contains(needs.*.result, 'cancelled') || "
+                 "contains(needs.*.result, 'skipped')) }}"),
     "lint.yml": None,
     # On a merge-queue entry, gnome-setup-series.yml's own `changes` job
     # diffs the trees; a failed detection builds.
@@ -305,6 +311,53 @@ def test_a_required_check_reports_on_every_pr_and_merge_queue_entry(workflow):
         f".github/pr-filters.yml has an empty {filter_name!r} filter")
     decide = jobs["changes"]["steps"][-1]["run"]
     assert "scripts/ci-pr-changes.py" in decide and filter_name in decide
+
+
+@pytest.mark.parametrize("event, actor, cancelled, result, runs", [
+    ("merge_group", "x", False, "success", False),
+    ("merge_group", "x", False, "failure", True),
+    ("merge_group", "x", False, "cancelled", True),
+    ("merge_group", "x", False, "skipped", True),
+    # A cancelled queue run must not pass as "skipped".
+    ("merge_group", "x", True, "cancelled", True),
+    # A newer push cancelled this run; the newer run reports.
+    ("pull_request", "x", True, "cancelled", False),
+    ("pull_request", "x", False, "failure", True),
+    ("push", "x", False, "failure", True),
+    ("push", "github-merge-queue[bot]", False, "skipped", False),
+])
+def test_the_unit_tests_context_fails_unless_both_suites_succeed(
+        event, actor, cancelled, result, runs):
+    """The job runs, and then fails, exactly when a suite did not succeed.
+
+    Skipped satisfies a required check, so a condition that is wrongly false
+    merges untested code. Evaluated, not only pinned as text (#5969)."""
+    expression = QUEUE_IF["test.yml"].removeprefix("${{ ").removesuffix(" }}")
+    for old, new in (("needs.*.result", "results"), ("github.event_name", "event"),
+                     ("github.actor", "actor"), ("&&", "and"), ("||", "or"),
+                     ("!=", "<>"), ("!", " not "), ("<>", "!=")):
+        expression = expression.replace(old, new)
+    assert eval(expression, {  # noqa: S307 -- the pinned constant above
+        "always": lambda: True, "cancelled": lambda: cancelled,
+        "contains": lambda values, value: value in values,
+        "results": [result], "event": event, "actor": actor}) is runs
+
+
+def test_the_unit_tests_job_covers_both_suites():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    gate, suites = jobs["unit-tests"], jobs["test-suites"]
+    assert gate["needs"] == "test-suites"
+    assert gate["steps"][-1]["run"].rstrip().endswith("exit 1")
+    assert not gate.get("continue-on-error") and not suites.get("continue-on-error")
+    assert suites["strategy"]["fail-fast"] is False
+    assert suites["strategy"]["matrix"] == {"suite": ["bats", "pytest"]}
+    runs = {step.get("name"): step for step in suites["steps"]}
+    for name, suite in (("Run BATS tests", "bats"), ("Run pytest tests", "pytest"),
+                        ("Test countme collector with D1", "pytest"),
+                        ("Check generated artwork", "pytest")):
+        assert runs[name]["if"].endswith(f"matrix.suite == '{suite}'"), name
+    # Tests can skip when a tool is missing, so both suites get every tool.
+    assert "if" not in runs["Install test dependencies"]
 
 
 def test_called_workflows_do_not_share_the_callers_concurrency_group():
