@@ -93,10 +93,24 @@ jobs:
       needs.changes.outputs.test != 'false'
     permissions:
       contents: read
-      # Only test.yml's coverage-upload job takes it; it runs no repository
-      # code, and fork pull requests are skipped there.
+      # test.yml's coverage-upload job declares it, so the call must grant it.
+      # That job is skipped on pull requests; `coverage-upload` below runs.
       id-token: write
     uses: $/.github/workflows/test.yml
+
+  # After the suites, and no check needs it: `Unit Tests` reports without
+  # waiting for this job to get a runner. A red suite still uploads what it
+  # measured. Fork pull requests are skipped; GitHub gives them no OIDC token.
+  coverage-upload:
+    name: Upload coverage
+    needs: test
+    if: >-
+      !cancelled() && needs.test.result != 'skipped' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/coverage-upload.yml
 
   gnome-setup:
     needs: changes
