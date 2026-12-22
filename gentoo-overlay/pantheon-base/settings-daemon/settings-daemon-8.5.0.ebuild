@@ -23,7 +23,7 @@ PATCHES=( "${FILESDIR}/drop-packagekit.patch" )
 DEPEND="
 	app-misc/geoclue:2.0[vala]
 	>=dev-libs/glib-2.32:2
-	>=dev-libs/granite-5.3.0:0
+	<dev-libs/granite-7:0
 	media-libs/gexiv2:0[vala]
 	sys-apps/accountsservice
 	sys-apps/dbus

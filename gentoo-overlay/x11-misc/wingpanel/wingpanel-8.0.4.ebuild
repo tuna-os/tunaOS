@@ -22,7 +22,7 @@ DEPEND="
 	dev-libs/libgee:0.8[introspection]
 	dev-libs/wayland
 	<dev-libs/granite-7:0
-	>=gnome-base/mutter-45:=
+	>=x11-wm/mutter-45:=
 	>=x11-libs/gtk+-3.10:3[wayland,X]
 	x11-libs/libX11
 "
