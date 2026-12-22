@@ -34,6 +34,7 @@ def repo(tmp_path, monkeypatch):
     state = {"runs": [], "artifacts": {}, "collect": None}
     monkeypatch.setattr(importer, "gh", lambda *a, **k: json.dumps({"workflow_runs": state["runs"]}))
     monkeypatch.setattr(collector, "list_artifacts", lambda run: state["artifacts"][run])
+    monkeypatch.setattr(importer, "now", lambda: NOW)
     # Admission of the bytes is the collector's and the policy's job, tested there.
     monkeypatch.setattr(collector, "collect", lambda run, slug, directory: state["collect"](run, slug, directory))
     monkeypatch.setattr(importer.nvidia_sync, "validate_updated_toml", lambda *a: None)
@@ -105,7 +106,49 @@ def test_only_the_newest_run_of_a_target_counts(repo):
     _, _, state = repo
     add_run(state, 1, day=19)
     add_run(state, 2, day=20)
-    assert importer.newest_runs({}) == {"skipjack-gnome": 2}
+    assert importer.newest_runs({}, set("x")) == {"skipjack-gnome": 2}
+
+
+def listed(monkeypatch, state):
+    """Runs whose artifacts were listed: one API request each."""
+    seen = []
+    monkeypatch.setattr(collector, "list_artifacts", lambda run: seen.append(run) or state["artifacts"][run])
+    return seen
+
+
+def test_the_search_stops_when_every_target_has_its_run(repo, monkeypatch):
+    _, _, state = repo
+    for run_id, slug, day in ((1, "bonito-gnome", 19), (2, "skipjack-gnome", 20), (3, "bonito-gnome", 21)):
+        add_run(state, run_id, slug, day)
+    seen = listed(monkeypatch, state)
+    assert importer.newest_runs({}, {"skipjack-gnome", "bonito-gnome"}) == {"bonito-gnome": 3, "skipjack-gnome": 2}
+    assert seen == [3, 2]
+
+
+def test_the_search_stops_at_the_artifact_retention(repo, monkeypatch):
+    _, _, state = repo
+    add_run(state, 1, day="07")
+    add_run(state, 2, "bonito-gnome", day="09")
+    seen = listed(monkeypatch, state)
+    assert importer.newest_runs({}, {"skipjack-gnome", "bonito-gnome"}) == {"bonito-gnome": 2}
+    assert seen == [2]
+
+
+def test_the_import_runs_only_daily_or_by_hand():
+    """Every sweep that ends starts this workflow too, many times a day."""
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github/workflows/matrix-status.yml").read_text())
+
+    def runs(event, branch="main"):
+        condition = workflow["jobs"]["import-receipts"]["if"].replace("&&", "and").replace("||", "or")
+        for name, value in (("github.event.repository.default_branch", "main"),
+                            ("github.event_name", event), ("github.ref_name", branch)):
+            condition = condition.replace(name, repr(value))
+        return eval(condition, {"__builtins__": {}})
+
+    # Every declared trigger, so that a new one has to be decided here.
+    assert {event for event in workflow[True] if runs(event)} == {"schedule", "workflow_dispatch"}
+    assert not runs("workflow_dispatch", "topic")
 
 
 def test_an_older_receipt_never_replaces_a_newer_one(repo):

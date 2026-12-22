@@ -23,6 +23,7 @@ GH_TOKEN needs to read Actions runs and artifacts of the producer repository.
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib.util
 import json
 import re
@@ -49,6 +50,9 @@ collector = _load("collect-qualification-receipt")
 nvidia_sync = _load("nvidia-sync")
 
 ARTIFACT = re.compile(r"qualification-receipt-(?P<slug>.+)-run(?P<run>\d+)-a\d+")
+# How long an automatic strict run keeps its ISO artifact (escape-hatch
+# start-strict-runs.py). Without the ISO a receipt cannot be bound.
+RETENTION = datetime.timedelta(days=14)
 NOTE = "  # Entry below: receipt of {repository} run {run} attempt {attempt}, imported by import-qualification-receipts.\n"
 NOTE_LINE = re.compile(r"  # Entry below: receipt of [^\n]*\n\Z")
 
@@ -62,14 +66,27 @@ def committed(receipts_dir: Path) -> dict[tuple[str, int], str]:
     return found
 
 
-def newest_runs(known: dict) -> dict[str, int]:
-    """Edition slug -> newest successful main run that has a receipt for it."""
+def now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def newest_runs(known: dict, wanted: set[str]) -> dict[str, int]:
+    """Edition slug -> newest successful main run that has a receipt for it.
+
+    Each run costs one artifact listing, so this stops when every slug in
+    `wanted` has its run, and at runs older than RETENTION. An edition whose
+    slug is not <variant>-<flavor> never stops the search early; the age does.
+    """
+    oldest = now() - RETENTION
     workflow = collector.WORKFLOW.rsplit("/", 1)[-1]
     runs = json.loads(gh(["api", f"repos/{collector.REPOSITORY}/actions/workflows/{workflow}/runs"
-                                 "?event=workflow_dispatch&branch=main&status=success&per_page=100"],
+                                 "?event=workflow_dispatch&branch=main&status=success&per_page=100"
+                                 f"&created=%3E%3D{oldest:%Y-%m-%d}"],
                          retries=3))["workflow_runs"]
     newest: dict[str, int] = {}
     for run in sorted(runs, key=lambda run: run["created_at"], reverse=True):
+        if wanted <= newest.keys() or datetime.datetime.fromisoformat(run["created_at"]) < oldest:
+            break
         names = {str(artifact.get("name", "")) for artifact in collector.list_artifacts(run["id"])
                  if artifact.get("expired") is False}
         for name in sorted(names):
@@ -123,7 +140,8 @@ def main() -> int:
     refused = 0
     written: list[Path] = []
     try:
-        runs = newest_runs(known)
+        targets = tunaos_config.parse(text.encode(), args.toml)["iso_delivery"]["cutover_targets"]
+        runs = newest_runs(known, {f"{t['variant']}-{t['flavor']}" for t in targets if "evidence" in t})
         for slug, run_id in sorted(runs.items()):
             if (collector.REPOSITORY, run_id) in known:
                 continue

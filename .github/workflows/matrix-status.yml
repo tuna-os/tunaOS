@@ -149,10 +149,13 @@ jobs:
   # Strict runs in tuna-os/escape-hatch end with an attested receipt. This
   # commits the new ones by pull request, so a requalified target needs nobody
   # to fetch its receipt (#5971). It is a job here because this workflow already
-  # runs daily; the board below shows the targets that stay behind.
+  # runs daily; the board below shows the targets that stay behind. Not after
+  # each sweep: once a day is enough, and the token shares its API limit.
   import-receipts:
     name: Import strict-run receipts
-    if: github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'workflow_run' &&
+      github.event.repository.default_branch == github.ref_name
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
