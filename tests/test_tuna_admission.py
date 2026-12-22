@@ -1,7 +1,9 @@
 """Tuna Desktop (formerly Roost) admission must preserve signed sourcing and an installed-session gate."""
 import hashlib
+import re
 import subprocess
 from pathlib import Path
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -714,16 +716,88 @@ def test_upgrades_from_the_roost_flavor_are_covered():
     assert not any(f["id"] == "roost" for f in variant["flavors"])
 
 
-def test_the_tuna_contract_rejects_the_removed_greeter():
-    """tuna-desktop is GDM-only and stopped shipping tuna-greeter
-    (tuna-os/tunaos-packages#950); the pinned rebuild must not bring it back,
-    nor its roost-greeter link."""
+def greeter_contract(root: Path, owner: str = "tuna-desktop") -> subprocess.CompletedProcess:
+    """Run tuna_greeter_contract on a scratch root with a fixed package owner."""
+    script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
+    function = re.search(r"^tuna_greeter_contract\(\) \{\n.*?^\}$", script, re.M | re.S).group(0)
+    body = f"set -euo pipefail\ntuna_installed_file_owner() {{ echo {owner}; }}\n{function}\ntuna_greeter_contract pacman '{root}' || exit 1"
+    return subprocess.run(["bash", "-c", body], capture_output=True, text=True)
+
+
+def greeter_root(tmp_path: Path, *binaries: str, unit: str | None = None) -> Path:
+    """A root with these programs, and the unit as the beta.4 package has it."""
+    (tmp_path / "usr/bin").mkdir(parents=True)
+    (tmp_path / "usr/lib/systemd/user").mkdir(parents=True)
+    for name in binaries:
+        path = tmp_path / "usr/bin" / name
+        path.write_text("#!/bin/sh\necho 1.0.0-beta.4\n")
+        path.chmod(0o755)
+    if unit:
+        (tmp_path / "usr/lib/systemd/user/tuna-greeter.service").write_text(f"[Service]\nExecStart={unit}\n")
+    return tmp_path
+
+
+GDM_GREETER = "/usr/bin/tuna-compositor --greeter"
+
+
+def test_the_tuna_contract_rejects_the_removed_greeter(tmp_path):
+    """The greetd tuna-greeter left the package (tuna-os/tunaos-packages#950).
+    It had no user unit; neither it nor its roost-greeter link may come back."""
+    result = greeter_contract(greeter_root(tmp_path, "tuna-greeter"))
+    assert result.returncode != 0
     script = (ROOT / "build_scripts/checks/verify-desktop-experience.sh").read_text()
     case = script.split("\ntuna)\n", 1)[1].split("\n\t;;", 1)[0]
     code = "\n".join(line for line in case.splitlines() if not line.lstrip().startswith("#"))
-    assert 'echo "/usr/bin/tuna-greeter is still installed"' in code
+    assert 'tuna_greeter_contract "$tuna_backend" || exit 1' in code
     assert "for name in compositor session shell-host shell-gtk ibus-bridge greeter; do" in code
     assert "for binary in tuna-compositor tuna-session tuna-shell-host tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg; do" in code
+
+
+def test_the_tuna_contract_accepts_a_package_without_a_greeter(tmp_path):
+    """beta.3, which the RPM and DEB indexes serve."""
+    assert greeter_contract(greeter_root(tmp_path)).returncode == 0
+
+
+def test_the_tuna_contract_accepts_the_inactive_gdm_login_screen(tmp_path):
+    """beta.4 (tuna-os/tunaos-packages#1187); marlin:tuna, job 157916144691."""
+    root = greeter_root(tmp_path, "tuna-greeter", "tuna-x11-frames", unit=GDM_GREETER)
+    result = greeter_contract(root)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "binaries,unit,owner",
+    [
+        (("tuna-x11-frames",), GDM_GREETER, "tuna-desktop"),
+        (("tuna-greeter",), GDM_GREETER, "tuna-desktop"),
+        (("tuna-greeter", "tuna-x11-frames"), "/usr/bin/tuna-greeter", "tuna-desktop"),
+        (("tuna-greeter", "tuna-x11-frames"), GDM_GREETER, "other"),
+    ],
+    ids=["no-greeter", "no-x11-frames", "not-the-gdm-unit", "wrong-owner"],
+)
+def test_the_tuna_contract_rejects_an_incomplete_login_screen(tmp_path, binaries, unit, owner):
+    assert greeter_contract(greeter_root(tmp_path, *binaries, unit=unit), owner).returncode != 0
+
+
+@pytest.mark.parametrize("how", ["file", "symlink", "wants"])
+def test_the_tuna_contract_rejects_an_active_login_screen(tmp_path, how):
+    root = greeter_root(tmp_path, "tuna-greeter", "tuna-x11-frames", unit=GDM_GREETER)
+    shipped = root / "usr/share/tuna-desktop/greeter/gnome-login.session.conf"
+    shipped.parent.mkdir(parents=True)
+    shipped.write_text("[Unit]\nRequires=tuna-greeter.service\n")
+    assert greeter_contract(root).returncode == 0
+    if how == "wants":
+        link = root / "etc/systemd/user/gnome-session.target.wants/tuna-greeter.service"
+        link.parent.mkdir(parents=True)
+        link.symlink_to("/usr/lib/systemd/user/tuna-greeter.service")
+    else:
+        drop_in = root / "etc/systemd/user/gnome-session@gnome-login.target.d/gnome-login.session.conf"
+        drop_in.parent.mkdir(parents=True)
+        if how == "file":
+            drop_in.write_text(shipped.read_text())
+        else:
+            drop_in.symlink_to(shipped)
+    assert greeter_contract(root).returncode != 0
 
 
 def test_retired_roost_tags_cannot_be_promoted_by_the_rename():
