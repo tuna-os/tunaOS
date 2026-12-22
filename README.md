@@ -174,9 +174,9 @@ Skipped cells and cells with no test do not count as green. The full per-axis bo
 
 ## Get started
 
-- **Install from an ISO:** [📦 tunaos.org/download](https://tunaos.org/download)
-- **Install from Windows (no USB drive needed):** [🪟 wootc installer](https://github.com/tuna-os/wootc) (download from [releases](https://github.com/tuna-os/wootc/releases) / read the [Migration Guide](MIGRATION.md#from-windows-wootc))
-- **Build your own ISO in the browser:** [🛠️ tunaos.org/iso-builder](https://tunaos.org/iso-builder)
+- **Make a USB installer:** [Escape Hatch](https://github.com/tuna-os/escape-hatch#download), the desktop app for Windows, macOS and Linux
+- **Build an ISO in your browser:** [🛠️ iso.tunaos.org](https://iso.tunaos.org) ([guide](https://tunaos.org/docs/iso-builder))
+- **Move from Windows (no USB drive needed):** [Escape Hatch](https://github.com/tuna-os/escape-hatch#download), "Move this computer to TunaOS"
 - **Switch an existing bootc system:**
 
   ```bash

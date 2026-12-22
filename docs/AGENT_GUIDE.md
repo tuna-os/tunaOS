@@ -227,7 +227,7 @@ No new shell script needed. `install-desktop.sh` handles it.
 
 Issue [#687](https://github.com/tuna-os/tunaOS/issues/687) tracks the outreach and community growth initiatives:
 
-- **Prerequisites & Gating**: Community outreach is gated on working ISO downloads (#561), which is confirmed operational.
+- **Prerequisites & Gating**: Community outreach is gated on a working install path: Escape Hatch or the browser ISO builder. TunaOS publishes no ISO files.
 - **Automated / Repository Actions**:
   - Discussions release announcements & triage response.
   - Triage and tagging of `good-first-issue` items across sub-repositories (`gtk-office-suite`, `Tavern`).

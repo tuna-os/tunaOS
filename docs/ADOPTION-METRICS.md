@@ -25,6 +25,10 @@ publish, and *how* the snapshot feeds roadmap decisions.
 
 ## Metric tiers (funnel)
 
+TunaOS no longer publishes ISO files, and the R2 bucket is gone. The ISO row
+and step 2 below are history: count GHCR pulls and Escape Hatch release
+downloads instead.
+
 | Tier | Metric | Source | Current baseline (08-10) | Target (Q4 2026, "Mature") |
 |------|--------|--------|--------------------------|------------------------------|
 | Discovery | GitHub stars / forks | GitHub API | 56 / 3 | ≥100 stars |

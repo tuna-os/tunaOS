@@ -10,7 +10,7 @@
 
 1. Builds run nightly, each variant on its own staggered cron hour (`build-*.yml` workflows)
 2. Monday boot report (`weekly-boot-report.yml`) validates all variants×desktops
-3. ISOs are auto-published via `live-iso-bootc.yml`
+3. `live-iso-bootc.yml` builds and boots test ISOs in CI. Nothing publishes an ISO; users build their own
 4. GitHub Releases created via `generate-changelog-release.yml`
 
 ### Emergency: If builds fail
