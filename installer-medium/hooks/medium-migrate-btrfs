@@ -2,38 +2,94 @@
 # Migrate the running btrfs seed onto the unlocked target (tunaOS#4908).
 #
 # Usage: medium-migrate-btrfs TARGET_DEV [MOUNT]
+#        medium-migrate-btrfs --check [TARGET_DEV [MOUNT]]
 #   TARGET_DEV  unlocked root device (e.g. /dev/mapper/root) that systemd-repart
 #               made. MOUNT is a writable path on the live root (default /var):
 #               /sysroot is read-only, so every step goes through /var.
+#   --check     only say whether this session, and TARGET_DEV, can migrate.
 #
 # Order: add the target, remove the zram sprout, remove the seed. btrfs copies
 # the data on each remove, so the live files land on the target. repart's
 # BlockDeviceReplace= fails on a seeded filesystem; do not use it.
-# Env: MIGRATE_DRY_RUN=1 prints the commands.
+# There is no resize step: `device add` takes the whole device, and `resize
+# max` means devid 1, which is the seed and gone by then.
+#
+# Exit status: 2 this session cannot migrate, 3 the target is refused, 1 a
+# btrfs step failed. "step: NAME" lines on stdout are the interface that
+# medium-migrate-varlink reads.
+# Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE and MIGRATE_RUN
+# replace /proc/cmdline and /run in tests.
 set -euo pipefail
 
-target="${1:?usage: medium-migrate-btrfs TARGET_DEV [MOUNT]}"
+check=0
+[ "${1:-}" != --check ] || {
+	check=1
+	shift
+}
+[ "$check" = 1 ] || [ -n "${1:-}" ] || {
+	echo "usage: medium-migrate-btrfs [--check] TARGET_DEV [MOUNT]" >&2
+	exit 1
+}
+target="${1:-}"
 mnt="${2:-/var}"
+rundir="${MIGRATE_RUN:-/run}"
+dry="${MIGRATE_DRY_RUN:-0}"
 run() {
 	echo "+ $*"
-	[ "${MIGRATE_DRY_RUN:-0}" = 1 ] || "$@"
+	[ "$dry" = 1 ] || "$@"
+}
+refuse() {
+	echo "ERROR: $2" >&2
+	exit "$1"
 }
 
-[ "${MIGRATE_DRY_RUN:-0}" = 1 ] || {
-	grep -qw tunaos.live /proc/cmdline || { echo "ERROR: not live media" >&2; exit 1; }
-	[ -b "$target" ] || { echo "ERROR: $target is not a block device" >&2; exit 1; }
-}
-
+# medium-seed-zram writes both files in the initrd. The seed cannot be read
+# from the mount: with the sprout added, btrfs names the newest device there.
 zram=""
-[ -f /run/medium-seed-zram ] && zram="/dev/zram$(cat /run/medium-seed-zram)"
+[ ! -s "$rundir/medium-seed-zram" ] || zram="/dev/zram$(cat "$rundir/medium-seed-zram")"
 seed="${MIGRATE_SEED_DEV:-}"
-if [ -z "$seed" ] && [ "${MIGRATE_DRY_RUN:-0}" != 1 ]; then
-	seed="$(findmnt -n -o SOURCE /sysroot | sed 's/\[.*//')"
-fi
-seed="${seed:-SEED}"
+[ -n "$seed" ] || [ ! -s "$rundir/medium-seed-dev" ] || seed="$(cat "$rundir/medium-seed-dev")"
 
+check_session() {
+	grep -qw tunaos.live "${MIGRATE_CMDLINE:-/proc/cmdline}" || refuse 2 "not live media"
+	[ -n "$zram" ] && [ -n "$seed" ] || refuse 2 "the live root is not a btrfs seed with a zram sprout"
+	[ "$(findmnt -n -o FSTYPE -T "$mnt")" = btrfs ] || refuse 2 "$mnt is not on the btrfs live root"
+}
+
+# `device add -f` wipes the target: take only a free partition or an unlocked
+# volume, and nothing that shares a disk with the medium.
+check_target() {
+	local tree type mounted name
+	case "$target" in
+	*/../* | */./*) refuse 3 "$target is not a plain device path" ;;
+	/dev/?*) ;;
+	*) refuse 3 "$target is not a device path" ;;
+	esac
+	tree="$(lsblk -nrspo NAME,TYPE,MOUNTPOINT "$target" 2>/dev/null)" || refuse 3 "$target is not a block device"
+	read -r _ type mounted <<<"$tree"
+	case "$type" in
+	part | crypt) ;;
+	*) refuse 3 "$target is a ${type:-unknown device}, not a partition or an unlocked volume" ;;
+	esac
+	[ -z "$mounted" ] || refuse 3 "$target is mounted on $mounted"
+	while read -r name _; do
+		! grep -qxF -- "$name" <<<"$medium" || refuse 3 "$target is on the medium"
+	done <<<"$tree"
+}
+
+if [ "$dry" != 1 ]; then
+	check_session
+	if [ -n "$target" ]; then
+		medium="$(lsblk -nrspo NAME "$seed" | cut -d' ' -f1)" || refuse 2 "cannot read the seed device $seed"
+		check_target
+	fi
+fi
+[ "$check" = 0 ] || exit 0
+
+echo "step: add_target"
 run btrfs device add -f "$target" "$mnt"
-[ -n "$zram" ] && run btrfs device remove "$zram" "$mnt"
-run btrfs device remove "$seed" "$mnt"
-run btrfs filesystem resize max "$mnt"
+echo "step: remove_sprout"
+[ -z "$zram" ] || run btrfs device remove "$zram" "$mnt"
+echo "step: copy"
+run btrfs device remove "${seed:-SEED}" "$mnt"
 echo "medium-migrate-btrfs: live root now on ${target}"

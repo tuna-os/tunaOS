@@ -86,14 +86,15 @@ RUN set -eux; \
     chmod 0755 /usr/libexec/medium-live-setup /usr/libexec/medium-install-post /usr/libexec/medium-install-post.d/* \
         /usr/libexec/medium-migrate-btrfs /usr/lib/dracut/modules.d/90medium-install/medium-seed-zram \
         /usr/libexec/medium-fishermand /usr/libexec/fishermand /usr/libexec/medium-live-installer \
-        /usr/libexec/medium-live-gdm-session /usr/libexec/medium-live-session-focus; \
+        /usr/libexec/medium-live-gdm-session /usr/libexec/medium-live-session-focus \
+        /usr/libexec/medium-migrate-varlink; \
     systemctl enable medium-live-setup.service medium-live-session-focus.service medium-e2e-ssh.service \
         fishermand-sysinstall.socket fishermand-cryptenroll.socket \
-        fishermand-shutdown.socket fishermand-fisherman.socket; \
+        fishermand-shutdown.socket fishermand-fisherman.socket medium-migrate.socket; \
     for pair in medium-live-setup.service:graphical.target medium-live-session-focus.service:graphical.target \
         medium-e2e-ssh.service:multi-user.target fishermand-sysinstall.socket:sockets.target \
         fishermand-cryptenroll.socket:sockets.target fishermand-shutdown.socket:sockets.target \
-        fishermand-fisherman.socket:sockets.target; do \
+        fishermand-fisherman.socket:sockets.target medium-migrate.socket:sockets.target; do \
         install -d "/usr/lib/systemd/system/${pair##*:}.wants"; \
         ln -sf "../${pair%%:*}" "/usr/lib/systemd/system/${pair##*:}.wants/${pair%%:*}"; \
     done; \

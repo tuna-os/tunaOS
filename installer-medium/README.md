@@ -230,6 +230,8 @@ initrd to append to, and its CD boot has no fix yet.
 
 - `hooks/initrd-90medium-install/`: initrd module slot for the seed,
   migrate, copy, and soft-reboot payload.
+- `medium-migrate.socket`: the Varlink interface `io.tunaos.Install.Migrate`.
+  It runs `hooks/medium-migrate-btrfs`. No medium uses it yet.
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
 - `installer-medium/docs/btrfs-seed-migrate-hook.md`,
