@@ -46,6 +46,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `config-reference-materialization.yml` | post-merge | Materialize customized reference | manual | — |
 | `content-filter.yaml` | post-merge | Check for Spammy Issue Comments | issue_comment | — |
 | `corral-boot-gate.yml` | PR-deterministic + post-merge | Corral Boot Gate | each PR, manual | — |
+| `coverage-upload.yml` | PR-deterministic + post-merge | Coverage upload | caller cadence | — |
 | `daily-verify.yml` | post-merge + scheduled | Daily Image Verification | `0 4 * * *`, manual | — |
 | `dead-gate-report.yml` | post-merge + scheduled | Dead gate report | `17 6 * * 1`, manual | — |
 | `desktop-contract-sweep.yml` | post-merge + scheduled | `desktop`, `no_silent_omissions` | `0 8 * * *`, manual | `desktop`: 2d, `no_silent_omissions`: 2d |
@@ -62,14 +63,13 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
 | `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `0 5 * * 1`, manual | — |
 | `installer-smoke.yml` | post-merge | Installer Smoke | manual | — |
-| `iso-builder-parity.yml` | post-merge | ISO Builder Parity | caller cadence | — |
 | `iso-e2e.yml` | PR-deterministic + post-merge + scheduled | `iso` | each PR, `0 6 * * 1`, manual | `iso`: 8d |
 | `issue-intake-check.yml` | post-merge | Issue intake check | issues | — |
 | `just-fix.yml` | PR-deterministic + post-merge | Just Fix | each PR, push | — |
 | `lint.yml` | PR-deterministic | Lint and Check | merge queue, caller cadence | — |
 | `live-initramfs.yml` | post-merge | Live Initramfs Artifacts | manual | — |
 | `live-iso-bootc.yml` | PR-deterministic + post-merge | Live ISOs (Tacklebox) | each PR, manual | — |
-| `live-overlay.yml` | post-merge + scheduled | Live Overlay Artifacts | `30 9 * * 3`, manual | — |
+| `live-overlay.yml` | post-merge + scheduled | Live Overlay Artifacts | push, `30 9 * * 3`, manual | — |
 | `luks-e2e.yml` | post-merge + scheduled | `install` | `0 7 1 * *`, `0 7 1 */3 *`, manual, caller cadence | `install`: 35d |
 | `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `0 6 * * *`, workflow completion, manual | — |
 | `mesa-3969-compare.yml` | post-merge | Mesa 3969 signed build and controlled comparison | manual | — |
@@ -80,7 +80,6 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `pr-nudges.yml` | PR-deterministic | PR Reminders | each PR | — |
 | `pr.yml` | PR-deterministic | PR | each PR | — |
 | `promote-stable.yml` | post-merge + scheduled | Promote Stable | `0 6 * * *`, manual | — |
-| `publish-iso-groups.yml` | post-merge | Build Grouped Dedup ISOs | manual | — |
 | `qualify-config-only-images.yml` | post-merge | Qualify config-only images | manual | — |
 | `qualify-image-packages.yml` | post-merge | Qualify image packages | manual | — |
 | `r2-dependency-report.yml` | post-merge + scheduled | R2 dependency report | `41 6 * * 1`, manual | — |

@@ -1,339 +1,76 @@
 name: Weekly Desktop Screenshots
 
-# Captures real DESKTOP screenshots of every variant × desktop by building the
-# live ISO (which autologs into the session via livesys) and booting it in
-# QEMU — unlike the QCOW2 path, which lands on the display-manager login screen.
+# Publishes one picture of the installed desktop per grid cell of tunaos.toml
+# to the rolling `screenshots` GitHub Release, as <variant>-<flavor>-latest.png.
+# docs/SCREENSHOT-RELEASE.md gives the URLs for the docs site.
 #
-# Publishes each capture to the rolling `screenshots` GitHub Release as
-# <variant>-<flavor>-latest.png. That release is the only published copy.
-# docs/SCREENSHOT-RELEASE.md gives the URL for the docs site.
+# It builds and boots nothing. image-installer.yml installs every one of those
+# cells in a VM each night and photographs the desktop after the login; this
+# picks the newest usable pictures (scripts/desktop_screenshots.py). A cell
+# without one keeps its published picture. A run with no new picture fails.
 #
-# Also commits the same screenshots to docs/images/desktops/ in this repo
-# (single job at the end, one commit per run) so the repo itself always
-# shows real, current desktops for every variant × DE.
+# The release is the only store: nothing reads a copy in git.
 
 on:
   schedule:
-    # Mondays 02:00 UTC — after the weekend image builds have published.
+    # Mondays 02:00 UTC, after Sunday's image-installer.yml run. That run keeps
+    # its artifacts for 7 days.
     - cron: "0 2 * * 1"
   workflow_dispatch:
-    inputs:
-      variant:
-        description: "Variant (blank = all)"
-        required: false
-        default: ""
-        type: string
-      flavor:
-        description: "Flavor (blank = all: gnome, kde, niri, cosmic)"
-        required: false
-        default: ""
-        type: string
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: weekly-desktop-screenshots
   cancel-in-progress: false
 
 jobs:
+  # Reads the artifacts and the pictures in them, with no write token.
   screenshot:
-    name: ${{ matrix.variant }}/${{ matrix.flavor }}
+    name: Pick the pictures
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [yellowfin, albacore, skipjack, bonito, grouper]
-        flavor: [gnome, kde, niri, cosmic, xfce]
-        exclude:
-          # grouper declares no niri flavour (see .github/build-config.yml:
-          # base, gnome, gnome-asahi, gnome-zfs, kde, cosmic, xfce), so there
-          # is no grouper:niri image to screenshot.
-          - variant: grouper
-            flavor: niri
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - name: Check matrix filter
-        id: filter
-        env:
-          WANT_VARIANT: ${{ github.event.inputs.variant }}
-          WANT_FLAVOR: ${{ github.event.inputs.flavor }}
-        run: |
-          if [[ -n "$WANT_VARIANT" && "$WANT_VARIANT" != "${{ matrix.variant }}" ]]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-          if [[ -n "$WANT_FLAVOR" && "$WANT_FLAVOR" != "${{ matrix.flavor }}" ]]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/checkout@v7.0.1
-        if: steps.filter.outputs.skip != 'true'
         with:
-          submodules: recursive
           persist-credentials: false
 
-      - uses: ublue-os/container-storage-action@main
-        if: steps.filter.outputs.skip != 'true'
-
-      # GitHub-hosted runners ship /dev/kvm as root:kvm 0660; widen it so the
-      # nested QEMU gets KVM acceleration (same rule iso-e2e.yml uses).
-      - name: Enable KVM group permissions
-        if: steps.filter.outputs.skip != 'true'
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
-            sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          ls -la /dev/kvm 2>/dev/null && echo "KVM available" || echo "Warning: no /dev/kvm — QEMU uses TCG"
-
-      - name: Setup yq
-        if: steps.filter.outputs.skip != 'true'
-        uses: $/.github/actions/setup-yq
-
-      - name: Install dependencies
-        if: steps.filter.outputs.skip != 'true'
+      - name: Install the picture checks
+        timeout-minutes: 10
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            just podman jq golang-go git \
-            qemu-system-x86 qemu-utils ovmf socat imagemagick
+          sudo apt-get install -y -qq --no-install-recommends tesseract-ocr ffmpeg
 
-      # The runner image ships podman 5.8.4, which wedges committing a
-      # live-customized rootfs (#1893). Every ISO build needs the Kubic one
-      # instead; this job ran `just iso` without it. Necessary, not
-      # sufficient -- iso-e2e.yml installs this and its commit still exceeded
-      # tacklebox's 600s bound on a GitHub-hosted runner (job 97638514487) --
-      # but a build without it cannot finish at all.
-      - name: setup working podman
-        run: |
-          set -euo pipefail
-          sudo install -d /etc/apt/keyrings
-          curl -fsSL https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/Release.key \
-            | gpg --dearmor | sudo tee /etc/apt/keyrings/kubic.gpg >/dev/null
-          echo 'deb [signed-by=/etc/apt/keyrings/kubic.gpg] https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/ /' \
-            | sudo tee /etc/apt/sources.list.d/kubic.list
-          sudo apt-get update -qq
-          sudo apt-get remove -y podman conmon crun || true
-          sudo apt-get install -y podman
-          for p in /usr/local/bin/podman /usr/local/sbin/podman; do
-            if [ -e "$p" ] && ! dpkg -S "$p" >/dev/null 2>&1; then
-              sudo rm -f "$p"
-            fi
-          done
-          hash -r
-
-      - name: Log in to GHCR
-        if: steps.filter.outputs.skip != 'true'
-        run: echo "${GITHUB_TOKEN}" | podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+      - name: Pick the newest usable picture of each cell
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          # One thread per picture; the script reads several at once.
+          OMP_THREAD_LIMIT: "1"
+        run: python3 scripts/desktop_screenshots.py select --repo "$GITHUB_REPOSITORY" --out shots
 
-      # TACKLEBOX_FROM_SOURCE=1 is what every other ISO-building workflow in
-      # this repo already sets — reusable-build-artifacts, live-iso-bootc,
-      # luks-e2e, publish-iso-groups, installer-smoke and installer-screenshots
-      # (tunaOS#1412). This job was the odd one out, and that is the actual
-      # cause of the DNS failures:
-      #
-      #   curl: (6) Could not resolve host: github.com
-      #   Could not resolve host: kitten.mirrors.almalinux.org
-      #
-      # Without it, tunaos_run_tacklebox() (scripts/lib/tacklebox.sh) runs
-      # tacklebox INSIDE a podman container, and tacklebox then issues its own
-      # `podman run` for the live-customize step — podman-in-podman, whose
-      # nested network namespace does not reliably get a working resolver.
-      # The previous attempt at this (TBOX_CUSTOMIZE_NETWORK=host alone) never
-      # took effect either: it was exported into the *runner's* shell, but a
-      # plain `podman run "$tacklebox_image"` does not forward host env vars
-      # into the container. tunaos_run_tacklebox() now forwards exported
-      # TBOX_* names explicitly (tunaOS#2034), so that half no longer bites —
-      # but a nested container's resolver still does, which is why this job
-      # keeps TACKLEBOX_FROM_SOURCE=1 rather than relying on the knob alone.
-      #
-      # With TACKLEBOX_FROM_SOURCE=1, tacklebox is built and run as a HOST
-      # binary at the SHA pinned in image-versions.yaml, so live-customize is
-      # an ordinary single-level host container with working DNS — and now
-      # that tacklebox's own process actually inherits the environment,
-      # TBOX_CUSTOMIZE_NETWORK=host also reaches its intended `--network host`
-      # escape hatch (internal/install/customize.go) for extra headroom on
-      # hosts whose default podman bridge is otherwise unreliable. golang-go
-      # is already in this job's "Install dependencies" step.
-      - name: Build live ISO (from published GHCR image)
-        if: steps.filter.outputs.skip != 'true'
-        timeout-minutes: 70
-        env:
-          TACKLEBOX_FROM_SOURCE: "1"
-          TBOX_CUSTOMIZE_NETWORK: host
-        run: |
-          # The Justfile's `iso` recipe already does
-          # `sudo -E bash ./scripts/build-iso-tacklebox.sh` itself; wrapping
-          # the whole thing in another plain `sudo` drops the environment
-          # again, which is why installer-smoke.yml and
-          # installer-screenshots.yml both call it unsudoed with
-          # `sudo -E env "PATH=$PATH"` instead — the form measured green
-          # there.
-          . scripts/lib/sudo-env.sh
-          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" \
-            just iso "${{ matrix.variant }}" "${{ matrix.flavor }}" ghcr "${{ matrix.flavor }}"
-
-      - name: Boot ISO and capture desktop screenshot
-        if: steps.filter.outputs.skip != 'true'
-        id: capture
-        timeout-minutes: 20
-        run: |
-          ISO=$(find . -maxdepth 1 -name "${{ matrix.variant }}-${{ matrix.flavor }}-*.iso" | head -1)
-          if [[ -z "$ISO" ]]; then
-            echo "::error::No ISO found for ${{ matrix.variant }}-${{ matrix.flavor }}"
-            exit 1
-          fi
-          KVM_FLAG=""
-          [[ -r /dev/kvm && -w /dev/kvm ]] || KVM_FLAG="--no-kvm"
-
-          # Boot to the live-ready marker, then keep the VM up so the desktop
-          # can finish painting before we grab the screenshot.
-          set +e
-          sudo --preserve-env=KVM_FLAG ./scripts/iso-e2e.sh "$ISO" \
-            --output shot-out --timeout 600 --keep-vm $KVM_FLAG
-          rc=$?
-          set -e
-          echo "iso-e2e rc=$rc"
-
-          # Let the compositor settle, then screendump the live desktop.
-          if [[ -S shot-out/monitor.sock ]]; then
-            sleep 45
-            echo "screendump $(pwd)/shot-out/desktop.ppm" | \
-              sudo socat - "UNIX-CONNECT:shot-out/monitor.sock" || true
-            sleep 3
-            echo "system_powerdown" | \
-              sudo socat - "UNIX-CONNECT:shot-out/monitor.sock" || true
-          fi
-
-          # Prefer the settled desktop shot; fall back to iso-e2e's ready shot.
-          SRC=""
-          for cand in shot-out/desktop.ppm shot-out/10-ready.ppm shot-out/00-boot.ppm; do
-            if sudo test -f "$cand"; then SRC="$cand"; break; fi
-          done
-          if [[ -z "$SRC" ]]; then
-            echo "::warning::No screenshot captured for ${{ matrix.variant }}-${{ matrix.flavor }}"
-            exit 0
-          fi
-          sudo convert "$SRC" screenshot.png 2>/dev/null || sudo cp "$SRC" screenshot.png
-          sudo chown "$(id -u):$(id -g)" screenshot.png || true
-          echo "captured=true" >> "$GITHUB_OUTPUT"
-          echo "==> Captured $(ls -lh screenshot.png) from $SRC"
-
-      - name: Upload screenshot artifact
-        if: steps.filter.outputs.skip != 'true' && steps.capture.outputs.captured == 'true'
+      - name: Hand the pictures to the publish job
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ${{ matrix.variant }}-${{ matrix.flavor }}-desktop-screenshot
-          path: screenshot.png
-          if-no-files-found: warn
+          name: desktop-screenshots
+          path: shots/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
 
-  # ── Commit the fresh screenshots to the repo ────────────────────────────────
-  # One aggregate commit per run so every variant × DE page in docs/ shows a
-  # real, current desktop. Runs even if some cells failed — whatever was
-  # captured gets committed; missing cells keep their previous image.
-  commit-to-repo:
-    name: Commit screenshots to docs/images/desktops
-    needs: screenshot
-    if: always() && !cancelled()
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      # Needed to open the refresh PR; `main` only accepts merge-queue changes.
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: true
-
-      - name: Download all screenshot artifacts
-        uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: "*-desktop-screenshot"
-          path: /tmp/shots
-
-      - name: Stage screenshots
-        id: stage
-        run: |
-          mkdir -p docs/images/desktops
-          count=0
-          for dir in /tmp/shots/*-desktop-screenshot; do
-            [[ -d "$dir" ]] || continue
-            base=$(basename "$dir")
-            base="${base%-desktop-screenshot}"   # <variant>-<flavor>
-            if [[ -f "$dir/screenshot.png" ]]; then
-              cp "$dir/screenshot.png" "docs/images/desktops/${base}.png"
-              count=$((count + 1))
-            fi
-          done
-          echo "staged=${count}" >> "$GITHUB_OUTPUT"
-          echo "Staged ${count} screenshot(s)"
-
-      - name: Regenerate screenshot gallery
-        if: steps.stage.outputs.staged != '0'
-        run: bash scripts/gen-screenshot-gallery.sh
-
-      # Opens a PR; does NOT push to main. `main` is protected by a
-      # repository rule -- "Changes must be made through the merge queue" --
-      # so `git push origin HEAD:main` is rejected outright (GH013). Observed
-      # on installer-smoke.yml run 32704425971, where the identical step had
-      # simply never executed before: it is gated on `staged != 0` and no
-      # flavor had ever produced frames. All three screenshot writers carried
-      # the same line; all three are now the matrix-status.yml shape.
-      - name: Open the screenshot refresh PR
-        if: steps.stage.outputs.staged != '0'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: automation/desktop-screenshots
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/images/desktops docs/SCREENSHOTS.md
-          if git diff --cached --quiet; then
-            echo "No screenshot changes to commit"
-            exit 0
-          fi
-          git checkout -b "$BRANCH"
-          git commit -m "docs: refresh desktop screenshots ($(date -u +%Y-%m-%d))"
-          git push --force origin "$BRANCH"
-
-          if [[ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]]; then
-            gh pr create --base main --head "$BRANCH" \
-              --title "docs: refresh desktop screenshots" \
-              --body "$(printf '%s\n\n%s\n' \
-                'Captured by the weekly desktop screenshot run and staged by `scripts/gen-screenshot-gallery.sh`.' \
-                'Force-updated in place, so this branch always holds the newest capture.')"
-          else
-            echo "PR already open for $BRANCH — force-push refreshed it."
-          fi
-
-          # A PR opened with the Actions token starts no checks of its own;
-          # the merge queue runs the required checks on the merge group, so
-          # arming auto-merge is what actually lands the refresh.
-          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
-          if [[ -n "$pr" ]]; then
-            gh pr merge --auto --merge "$pr" ||
-              echo "::warning::could not arm auto-merge on #$pr — the refresh will wait for a human"
-          fi
-
-  # ── Publish: the rolling `screenshots` release ──────────────────────────────
-  # The only published copy. No step uploads screenshots to R2 (epic #3470).
-  # This job puts the `-latest` PNGs on the `screenshots` release as
-  # <variant>-<flavor>-latest.png. docs/SCREENSHOT-RELEASE.md gives each URL.
-  #
-  # A separate job, so the 24 matrix legs stay read-only and only this one holds
-  # contents: write. It runs only for a push, schedule or dispatch on the
-  # default branch. The token reaches only the publish step.
+  # A separate job, so that only this one holds contents: write. It runs only
+  # for a push, schedule or dispatch on the default branch.
   publish-release:
     name: Publish desktop screenshots to the screenshots release
     needs: screenshot
     if: >-
-      always() && !cancelled() &&
       github.event.repository.default_branch == github.ref_name &&
       contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -341,10 +78,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download all screenshot artifacts
+      - name: Download the pictures
         uses: actions/download-artifact@v8.0.2
         with:
-          pattern: "*-desktop-screenshot"
+          name: desktop-screenshots
           path: /tmp/shots
 
       - name: Publish desktop screenshots to the release
@@ -353,10 +90,9 @@ jobs:
         run: |
           set -euo pipefail
           sources=()
-          for dir in /tmp/shots/*-desktop-screenshot; do
-            [[ -f "$dir/screenshot.png" ]] || continue
-            base="$(basename "$dir")"
-            sources+=("${base%-desktop-screenshot}=${dir}/screenshot.png")
+          for png in /tmp/shots/*.png; do
+            sources+=("$(basename "$png" .png)=$png")
           done
           python3 scripts/screenshot-release.py publish \
-            --kind desktop --repo "$GITHUB_REPOSITORY" "${sources[@]}"
+            --kind desktop --repo "$GITHUB_REPOSITORY" \
+            --record /tmp/shots/desktops.json "${sources[@]}"

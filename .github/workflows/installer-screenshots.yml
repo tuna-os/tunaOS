@@ -125,7 +125,7 @@ jobs:
 
       # TACKLEBOX_FROM_SOURCE=1 is what every other ISO-building workflow in
       # this repo already sets — reusable-build-artifacts, live-iso-bootc,
-      # luks-e2e, publish-iso-groups and installer-smoke. This job was the only
+      # luks-e2e and installer-smoke. This job was the only
       # one that did not, and it is the reason it has never once gone green.
       #
       # Without it, tunaos_run_tacklebox() runs tacklebox INSIDE a podman

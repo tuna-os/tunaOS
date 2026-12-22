@@ -9,7 +9,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # workflow -> substring of the first step that consumes the ISO
 CASES = {
     "iso-e2e.yml": "iso-e2e.sh",
-    "publish-iso-groups.yml": "iso-e2e.sh",
     "live-iso-bootc.yml": "upload-artifact",
 }
 
