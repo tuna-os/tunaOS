@@ -5408,7 +5408,7 @@ after_install = [
 
 [desktops.tuna.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.3-1",
+  "tunaos/tuna-desktop=1.0.0beta.4-1",
   "gdm",
   "xorg-xwayland",
   "ibus",
@@ -7299,7 +7299,7 @@ after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-gdm-t
 
 [desktops.tuna-arch.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.3-1",
+  "tunaos/tuna-desktop=1.0.0beta.4-1",
   "gdm",
   "gnome-initial-setup",
   "xorg-xwayland",
