@@ -261,9 +261,12 @@ jobs:
       # Dispatch publishes only when asked; a pull request and the nightly
       # never do (the nightly is a test of the grid, not a release).
       # A called run (tunaos_ref set) publishes only when the caller asks.
+      # A run on a branch other than the default one builds and tests the
+      # medium and publishes nothing (#4838). A called run reads the caller's
+      # ref, so it publishes only from the caller's default branch.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published.
-      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}

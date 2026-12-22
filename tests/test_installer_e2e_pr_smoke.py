@@ -18,7 +18,7 @@ def _doc():
     return d
 
 
-def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True):
+def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True, branch="main"):
     """Evaluate the GitHub expression subset the workflow uses."""
     expr = expr.strip()
     m = re.fullmatch(r"\$\{\{(.*)\}\}", expr, re.S)
@@ -30,6 +30,7 @@ def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True):
     py = py.replace("labels.*.name", "labels")
     py = re.sub(r"\b(github|inputs)\.", r"\1_", py)
     py = py.replace("event.", "event_").replace("pull_request.", "pr_")
+    py = py.replace("event_repository.", "event_repository_")
     ns = {
         "github_event_name": event,
         "github_repository": "o/r",
@@ -39,7 +40,9 @@ def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True):
         "github_event_action": "synchronize",
         "github_event_label_name": "",
         "github_run_id": 1,
-        "github_ref": "refs/heads/main",
+        "github_ref": f"refs/heads/{branch}",
+        "github_ref_name": branch,
+        "github_event_repository_default_branch": "main",
         "inputs_cell": cell,
         "inputs_publish": publish,
         "inputs_tunaos_ref": "",
@@ -100,6 +103,13 @@ def test_pull_request_cancels_superseded_runs_but_main_does_not():
 def test_push_never_publishes():
     pub = _doc()["jobs"]["e2e"]["env"]["PUBLISH"]
     assert not _eval(pub, "push")
+
+
+def test_a_dispatch_publishes_only_from_the_default_branch():
+    pub = _doc()["jobs"]["e2e"]["env"]["PUBLISH"]
+    assert _eval(pub, "workflow_dispatch", publish=True)
+    assert not _eval(pub, "workflow_dispatch", publish=True, branch="trial")
+    assert not _eval(pub, "workflow_dispatch")
 
 
 def _group(event):

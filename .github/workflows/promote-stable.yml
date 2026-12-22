@@ -181,7 +181,8 @@ jobs:
   apply:
     name: Write stable tags
     needs: evaluate
-    if: needs.evaluate.outputs.apply == 'true'
+    # Only the default branch writes stable tags (#4838); evaluate runs on any.
+    if: needs.evaluate.outputs.apply == 'true' && github.event.repository.default_branch == github.ref_name
     runs-on: ubuntu-latest
     # A fleet-wide promotion copies every cell's bare, arch and alias tags.
     timeout-minutes: 360
