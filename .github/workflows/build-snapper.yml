@@ -48,6 +48,10 @@ concurrency:
 
 env:
   # canonical/ubuntu-core-desktop: build.sh, fix-console and the CI models.
+  # Renovate moves this to the head of desktop/26 (renovate.json); the PR
+  # merges only after this workflow's boot gate passes on it
+  # (renovate-gated-automerge.yml).
+  # renovate: datasource=git-refs depName=canonical/ubuntu-core-desktop ref=desktop/26
   UCD_REF: 7a1e8b2b41fab1dcb957bf4e670dbae372421aa8
 
 jobs:

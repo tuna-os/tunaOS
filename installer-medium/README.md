@@ -84,7 +84,8 @@ new BuildStream image needs.
 `evidence/bootloader-target.json` records, for each base, if the distribution
 publishes a signed systemd-boot and who signs it (tunaOS#4955). The resolver
 reports a target for each variant next to the current bootloader. No cell
-changes its bootloader from that record.
+changes its bootloader from that record. The same file records which bootc
+backend accepts systemd-boot, and which bases publish a signed UKI.
 
 ### Secure Boot
 
