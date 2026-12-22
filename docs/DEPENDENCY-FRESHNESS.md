@@ -92,6 +92,24 @@ The workflow does not arm a PR when one of these conditions is true:
 
 A new push to the PR disarms auto-merge. The next run that passes arms it again.
 
+## Variant base images
+
+Each variant with a digest-pinned `base_image` in `tunaos.toml` has its own
+Renovate PR, on the branch `renovate/base-image-<variant>`. A bad update then
+holds back one variant only. The rules are at the end of `packageRules` in
+`renovate.json`. When you pin the base image of a variant, add a rule for it.
+A regression test fails if the rule is missing.
+
+- A pin that a Containerfile or `image-versions.yaml` repeats moves in the same PR.
+- These PRs do not automerge. The image builds and boots are not required
+  checks, and not every variant boots on a PR. Before you merge, make sure that
+  the build of the variant passed.
+- The org limit of three open Renovate PRs also applies to these PRs. Merge or
+  close them, or they hold back other updates.
+- A `debian:trixie` update fails Unit Tests until you refresh the package
+  observation. Use `scripts/observe-package-base.py`, then
+  `scripts/refresh-package-observation.py`.
+
 ## Renovate and Dependabot coordination
 
 Renovate manages versions and digests on a schedule. Do not add Dependabot
