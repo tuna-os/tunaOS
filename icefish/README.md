@@ -19,7 +19,7 @@ root of this repository, and the workflow is
 | Image | Desktop | MAC |
 |---|---|---|
 | `ghcr.io/tuna-os/icefish:base` | none | none |
-| `ghcr.io/tuna-os/icefish:gnome` | GNOME (GDM) | AppArmor (Enforcing) |
+| `ghcr.io/tuna-os/icefish:gnome` | GNOME (GDM) | AppArmor (enforce profiles, unproven) |
 | `ghcr.io/tuna-os/icefish:kde` | KDE Plasma 6 (SDDM, Wayland) | none |
 | `ghcr.io/tuna-os/icefish:cosmic` | COSMIC (cosmic-greeter) | none |
 | `ghcr.io/tuna-os/icefish:niri` | niri (greetd + regreet) | none |
@@ -27,9 +27,8 @@ root of this repository, and the workflow is
 | `ghcr.io/tuna-os/icefish:pantheon` | Pantheon, Wayland session (LightDM + io.elementary.greeter) | none |
 | `ghcr.io/tuna-os/icefish:tuna` | Tuna Desktop (GDM) | none |
 
-The gnome install-boot job imports the medium module and runs an AppArmor gate
-subtest. The status remains unproven until a run's log shows that subtest
-executing and passing.
+The install-boot job for GNOME imports the medium module and runs an AppArmor
+gate. The status stays unproven until a run log shows that the gate ran and passed.
 
 Images are x86_64 only. Before CI pushes and signs a tag, it installs that
 exact image on a blank disk in a VM and boots it. Then it gets to the desktop

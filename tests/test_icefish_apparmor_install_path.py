@@ -82,8 +82,11 @@ def test_install_boot_node_gets_the_medium_module_and_payload():
     # The gate is under optionalString (mediumPayload != null); without this
     # wiring the node has no icefish.medium.payload and the gate never runs.
     assert "../modules/medium-live.nix" in INSTALL_BOOT
-    assert re.search(r"icefish\.medium\s*=\s*lib\.mkIf \(payload != null\)", INSTALL_BOOT)
-    assert re.search(r"source = mediumSource;", INSTALL_BOOT)
+    assert re.search(
+        r"lib\.optionalAttrs \(payload != null\) \{\s*medium = \{\s*inherit payload;"
+        r"\s*source = mediumSource;",
+        INSTALL_BOOT,
+    )
     call = FLAKE.split('"${ice}/tests/install-boot.nix"', 1)[1].split("}", 3)[0:4]
     call = "}".join(call)
     assert 'payload = self.packages.${system}."medium-payload-${name}"' in call
@@ -92,3 +95,42 @@ def test_install_boot_node_gets_the_medium_module_and_payload():
 
 def test_gnome_without_a_payload_is_an_evaluation_error():
     assert re.search(r'flavor == "gnome" && payload == null\s+then\s+throw', INSTALL_BOOT)
+
+
+def test_flavor_without_a_payload_does_not_define_the_medium_option():
+    # `lib.mkIf false` still defines the option. Those flavors do not import
+    # medium-live.nix, which declares it, so their evaluation stops.
+    assert "lib.optionals (payload != null) [ ../modules/medium-live.nix ]" in INSTALL_BOOT
+    assert not re.search(r"\bmedium\s*=\s*lib\.mkIf", INSTALL_BOOT)
+    assert "icefish.medium =" not in INSTALL_BOOT
+
+
+def test_live_argument_comes_from_a_stub_addon():
+    # A sealed UKI's entry has no options line (add-live-entry.sh). An added
+    # line would replace composefs.digest= of the UKI.
+    assert "^options" not in INSTALL_BOOT
+    assert "--cmdline=tunaos.live" in INSTALL_BOOT
+    install = INSTALL_BOOT.index("/loader/addons/live.addon.efi")
+    boot = INSTALL_BOOT.index("machine.start()", install)
+    gate = INSTALL_BOOT.index('with subtest("AppArmor enforce-mode gate')
+    assert install < boot < gate
+    assert 't.assertIn("composefs.digest=", cmdline' in INSTALL_BOOT[boot:gate]
+
+
+def test_pinned_tools_exist_before_fishermand_starts():
+    # Without them the wrapper exits 1 and no process carries the profile.
+    mount = re.search(r"MEDIUM_SYSEXT_MOUNT:-([^}]+)\}", WRAPPER).group(1)
+    tools = INSTALL_BOOT.index(f"{mount}/usr/libexec/medium-sysinstall")
+    start = INSTALL_BOOT.index("systemctl start fishermand.service")
+    assert tools < start
+    for tool in ("systemd-repart", "systemd-cryptenroll"):
+        assert tool in INSTALL_BOOT[tools:start]
+    gate = INSTALL_BOOT.split('with subtest("AppArmor enforce-mode gate', 1)[1]
+    assert gate.index("fm_active") < gate.index('"fishermand (enforce)"')
+
+
+def test_frontend_runs_as_the_live_session_user():
+    # medium-live-setup gives the live session to liveuser, not to tuna.
+    launch = INSTALL_BOOT.split("/bin/gnome-setup", 1)[0].rsplit("evidence(", 1)[1]
+    assert "runuser -u liveuser" in launch
+    assert "WAYLAND_DISPLAY=wayland-0" in launch

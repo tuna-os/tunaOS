@@ -52,7 +52,12 @@ in
   };
 
   nodes.machine =
-    { lib, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       imports = [
         nixos-bootc.nixosModules.default
@@ -61,16 +66,35 @@ in
       ++ flavorModules
       ++ lib.optionals (payload != null) [ ../modules/medium-live.nix ];
 
-      icefish.medium = lib.mkIf (payload != null) {
-        inherit payload;
-        source = mediumSource;
+      # optionalAttrs, not mkIf: a false mkIf still defines icefish.medium,
+      # and a flavor with no payload does not import the module declaring it
+      # ("The option `icefish.medium' does not exist").
+      icefish = {
+        inherit
+          flavor
+          brand
+          desktopContract
+          brandingContract
+          baseContract
+          ;
+      }
+      // lib.optionalAttrs (payload != null) {
+        medium = {
+          inherit payload;
+          source = mediumSource;
+        };
       };
 
-      icefish.flavor = flavor;
-      icefish.brand = brand;
-      icefish.desktopContract = desktopContract;
-      icefish.brandingContract = brandingContract;
-      icefish.baseContract = baseContract;
+      # The live kernel argument, as a systemd-stub addon: the testScript puts
+      # it on the ESP for the AppArmor gate. Test machine only.
+      environment.etc = lib.optionalAttrs (payload != null) {
+        "tunaos-test/live.addon.efi".source = pkgs.runCommand "live.addon.efi" { } ''
+          ${pkgs.buildPackages.systemdUkify}/lib/systemd/ukify build \
+            --cmdline=tunaos.live \
+            --stub=${config.systemd.package}/lib/systemd/boot/efi/addon${pkgs.stdenv.hostPlatform.efiArch}.efi.stub \
+            --output=$out
+        '';
+      };
 
       users.users.tuna = {
         isNormalUser = true;
@@ -263,31 +287,37 @@ in
     report("findmnt /", "findmnt /")
     report("df", "df -h / /sysroot /var")
     ${lib.optionalString (mediumPayload != null) ''
-      # The evidence steps are report-only; the enforce-mode gate (tunaOS#5487)
-      # fails on a failed live boot, a profile not attached, or any DENIED event.
+      # The evidence() steps are report-only. The live boot and the enforce-mode
+      # gate (tunaOS#5487) fail the job: no live argument, fishermand not active,
+      # a profile not attached, or any DENIED event.
       # PR #5499 booted without the live kernel argument, so fishermand and the
-      # frontend never ran under their profiles. Boot the installed entry with
+      # frontend never ran under their profiles. Boot the installed system with
       # the live argument and exercise both programs.
       with subtest("AppArmor evidence on the live path"):
         report("apparmor enabled", "cat /sys/module/apparmor/parameters/enabled")
         report("apparmor profiles", "cat /sys/kernel/security/apparmor/profiles")
-        # Append the live argument (liveArg in modules/medium-live.nix, read
-        # from the medium's units) to each systemd-boot entry, then cold-boot.
-        # If no entry is found, say so and read the installed boot's events.
-        rc, _ = report(
-          "add live argument to boot entries",
-          "ls /boot/loader/entries/*.conf && sed -i -E '/^options /s/$/ tunaos.live/' /boot/loader/entries/*.conf"
-          " && grep -H '^options' /boot/loader/entries/*.conf")
-        if rc == 0:
-          # A failed live boot is a log line, never a red job.
-          try:
-            machine.shutdown()
-            machine.start()
-            machine.wait_for_unit("multi-user.target", timeout=900)
-          except Exception as e:
-            print(f"LIVE BOOT FAILED (report only): {e!r}")
-        else:
-          print("NO BOOT ENTRY TOOK THE LIVE ARGUMENT: events below are from the installed boot")
+        # Add the live argument (liveArg in modules/medium-live.nix) with a
+        # global systemd-stub addon, then cold-boot. Icefish boots a sealed UKI:
+        # its boot entry has no options line, and an added one would replace
+        # the UKI's composefs.digest= (installer-medium/add-live-entry.sh).
+        # The stub appends an addon's command line to the UKI's own.
+        esps = [
+          f[0] for f in (l.split() for l in machine.succeed("lsblk -nrpo NAME,PARTTYPE").splitlines())
+          if f[1:] == ["c12a7328-f81f-11d2-ba4b-00a0c93ec93b"]
+        ]
+        t.assertEqual(len(esps), 1, f"expected one ESP, found {esps}")
+        machine.succeed(
+          "mkdir -p /run/tunaos-test-esp"
+          f" && mount {esps[0]} /run/tunaos-test-esp"
+          " && mkdir -p /run/tunaos-test-esp/loader/addons"
+          " && cp -L /etc/tunaos-test/live.addon.efi /run/tunaos-test-esp/loader/addons/live.addon.efi"
+          " && sync && umount /run/tunaos-test-esp")
+        machine.shutdown()
+        machine.start()
+        machine.wait_for_unit("multi-user.target", timeout=900)
+        cmdline = machine.succeed("cat /proc/cmdline")
+        t.assertIn("tunaos.live", cmdline, "the stub addon did not add the live argument")
+        t.assertIn("composefs.digest=", cmdline, "the live boot lost the sealed root's digest")
         # Each evidence step is guarded: a raise prints a line, later steps run.
         def evidence(label, cmd):
           try:
@@ -299,9 +329,22 @@ in
         evidence("cmdline", "cat /proc/cmdline")
         evidence("live marker", "mkdir -p /run/tunaos && touch /run/tunaos/live && ls -l /run/tunaos/live")
         evidence("apparmor profiles (second boot)", "cat /sys/kernel/security/apparmor/profiles")
+        # medium-fishermand refuses to start without the medium's pinned systemd
+        # tools, and only build-medium.sh ships their medium-sysinstall.raw. The
+        # image's own tools stand in for that sysext here, so this test does not
+        # prove the pinned build.
+        machine.succeed(
+          "d=/run/medium-sysinstall-ext/usr/libexec/medium-sysinstall; mkdir -p $d"
+          " && for b in systemd-repart systemd-cryptenroll; do"
+          " ln -sfn /run/current-system/sw/bin/$b $d/$b && test -x $d/$b || exit 1; done")
+        # The autostarted frontend can reach the sockets before the tools exist;
+        # clear the failed state that such a start leaves.
+        evidence("reset fishermand", "systemctl reset-failed 'fishermand*'")
         # fishermand serves varlink sockets, not D-Bus: one read-only call.
         evidence("start fishermand", "systemctl start fishermand.service; systemctl status fishermand.service --no-pager")
         evidence("varlinkctl info", "varlinkctl info /run/fisherman/io.tunaos.Fisherman")
+        _, fm_active = evidence("fishermand active", "systemctl is-active fishermand.service")
+        _, fm_journal = evidence("fishermand journal", "journalctl -b -u fishermand.service --no-pager")
         # Exercise the disk path with the same enforce profile as fishermand:
         # partition and lock a disposable loop disk, format it, mount it below
         # the daemon's work directory, copy a system file, and run a program
@@ -359,12 +402,23 @@ in
         _, fm_attr = evidence("fishermand attachment",
           "p=$(systemctl show -p MainPID --value fishermand.service); "
           "cat /proc/$p/attr/apparmor/current 2>/dev/null || cat /proc/$p/attr/current")
-        # The GNOME frontend as tuna for about 30 seconds, then it stops.
-        # The attachment is read ~10 s into the 30 s run, while the process lives.
+        # The GNOME frontend for about 30 seconds, then it stops. On a live boot
+        # medium-live-setup gives GDM's autologin to liveuser, so its session
+        # has the compositor. The attachment is read ~10 s into the run. The
+        # session's own autostarted gnome-setup counts too. The wrapper passes
+        # its argv[0] on, so find the process by its executable, not its command
+        # line.
         _, gs_attr = evidence("launch gnome-setup",
-               "(su - tuna -c 'XDG_RUNTIME_DIR=/run/user/1000 timeout 30 ${mediumPayload.frontend}/bin/gnome-setup' >/tmp/gs.log 2>&1 &); sleep 10; "
-               "for p in $(pgrep -f '[.]gnome-setup-wrapped'); do "
-               "cat /proc/$p/attr/apparmor/current 2>/dev/null || cat /proc/$p/attr/current; echo; done; sleep 22")
+               "for i in $(seq 120); do "
+               "uid=$(id -u liveuser 2>/dev/null) && [ -S /run/user/$uid/wayland-0 ] && break; sleep 1; done; "
+               "if [ -n \"$uid\" ] && [ -S /run/user/$uid/wayland-0 ]; then "
+               "(runuser -u liveuser -- env XDG_RUNTIME_DIR=/run/user/$uid WAYLAND_DISPLAY=wayland-0"
+               " DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus"
+               " timeout 30 ${mediumPayload.frontend}/bin/gnome-setup >/tmp/gs.log 2>&1 &); sleep 10; "
+               "for p in /proc/[0-9]*; do case $(readlink $p/exe) in */.gnome-setup-wrapped) "
+               "cat $p/attr/apparmor/current 2>/dev/null || cat $p/attr/current; echo;; esac; done; sleep 22; "
+               "else echo 'no wayland-0 socket for liveuser'; "
+               "journalctl -b -u medium-live-setup -u display-manager --no-pager; fi")
         rc, ev = evidence("apparmor events", "journalctl -b -k -o cat | grep 'apparmor='")
         try:
           with open(os.path.join(machine.out_dir, "apparmor-events.txt"), "w") as f:
@@ -381,6 +435,7 @@ in
         # What stage 6 (run_e2e.py mac_state) reads for AppArmor.
         t.assertEqual(machine.succeed("cat /sys/module/apparmor/parameters/enabled").strip(), "Y", "apparmor not enabled")
         t.assertNotEqual(machine.succeed("cat /sys/kernel/security/apparmor/profiles").strip(), "", "no AppArmor profile loaded")
+        t.assertEqual(fm_active.strip(), "active", f"fishermand.service is not active; its journal:\n{fm_journal}")
         t.assertIn("fishermand (enforce)", fm_attr, f"fishermand not attached in enforce mode: {fm_attr!r}")
         _, gs_log = machine.execute("cat /tmp/gs.log")
         t.assertIn(".gnome-setup-wrapped (enforce)", gs_attr, f"gnome-setup not attached in enforce mode: {gs_attr!r}; /tmp/gs.log: {gs_log!r}")
