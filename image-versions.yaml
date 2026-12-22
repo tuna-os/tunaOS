@@ -214,7 +214,13 @@ downloads:
   # tunaOS#4506, #5331). Between 02e12e8 and eb13570 the other live-path
   # change is 7d1685c (tacklebox#521): the live erofs root takes SELinux
   # labels from the image's policy.
-  tacklebox: "eb1357059cd6cee75c4084faa8d8dea289b60ecf"
+  #
+  # 401e9e4 is eb13570 plus one commit (tacklebox#600): flatpaks with extra
+  # data (Compass, Decks) install in the customize container. At eb13570
+  # their bwrap sandbox was refused and every live overlay that declares one
+  # failed (tunaOS#5955). The commit is based on eb13570 on purpose, so no
+  # other tacklebox change comes with it.
+  tacklebox: "401e9e4b40a9847d2b3f45459046ba9da9ba4285"
   # 4b307e7 is the merge of tacklebox PR #428: tacklebox reads each
   # environment image's /usr/lib/bootc/kargs.d itself (bootc v1.17.1 rules),
   # puts the recipe's `kargs` after them, and copies
