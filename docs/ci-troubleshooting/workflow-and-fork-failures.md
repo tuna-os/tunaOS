@@ -283,23 +283,6 @@ request, merge queue or comment run tried to publish; such runs never do.
 `tests/test_publish_credentials.py` runs every code against stubs. See
 [RFC 016](../rfc/rfc016-publish-credentials.md).
 
-## Content PR fails with `STE budget exceeded` (#2912)
-
-**Symptom:** a CFP abstract or design contribution adds Markdown and the
-`ste / Simplified Technical English` check fails with `STE budget exceeded`.
-
-**Cause:** the shared linter counts findings across the repository, against
-`.ste-budget`. Content directories have no automatic exemption. The pinned
-linter supports lowercase `ste-disable-file: reason` and paired
-`ste-disable: reason` / `ste-enable` comments; `<!-- STE-DISABLE -->` does not
-match those directives.
-
-**Fix:** run `just ste` and fix new findings in technical instructions. For
-outreach copy or creative briefs, use the reasoned region or file opt-out in
-[the contributor prose policy](../../CONTRIBUTING.md#prose-checks-ste). Keep
-technical steps checked on mixed pages. Run `just ste` again; do not increase
-`.ste-budget` or exclude a whole directory to pass one content change.
-
 ### Opt-in OCI RPM consumer refuses a repository before DNF runs
 
 **Symptom:** `install-oci-rpm-repository.py` reports an absent transport, a checksum mismatch,
