@@ -37,6 +37,7 @@ on:
       - ".github/green-criteria.yml"
       - "scripts/gen-platform-coverage.py"
       - "scripts/matrix_evaluator.py"
+      - "scripts/image_installer_results.py"
       - "tunaos.toml"
       - "scripts/config.py"
       - "scripts/lib/tunaos_config.py"

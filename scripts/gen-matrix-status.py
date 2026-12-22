@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib.gh import gh_json as _gh_json  # noqa: E402
 from lib.gh import run as _gh_run  # noqa: E402
 from lib.publish_destination import registry_and_namespace  # noqa: E402
+import image_installer_results  # noqa: E402
 import matrix_evaluator  # noqa: E402
 from matrix_snapshot import (  # noqa: E402
     CONFIGURATION_FILES, configuration_digest, historical_notice, load_retained_inputs, snapshot_identity,
@@ -1637,6 +1638,155 @@ def excluded_tally(configured_matrix, scheduled_matrix, results, key_fmt):
     return sorted(set(excluded))
 
 
+def installer_grid(config: dict) -> list[str]:
+    """The cells a scheduled image-installer.yml run tests.
+
+    The same selection as `scripts/installer-e2e/matrix.py --grid`.
+    """
+    cells = tunaos_config.installer_medium_policy().cells(config, promoted_only=False)
+    return [c["cell"] for c in cells
+            if "-" not in c["cell"].partition(":")[2] and "amd64" in c["architectures"]]
+
+
+def image_installer_results_by_cell() -> dict[str, dict]:
+    """Newest scheduled image-installer.yml result per cell (tunaOS#5966).
+
+    A run still in progress counts: a cell uploads its artifact once, when it
+    is done. Five runs span the artifacts' 7 days well enough, and a cell that
+    one cancelled run did not reach keeps the result of the run before.
+    """
+    workflow = image_installer_results.WORKFLOW
+    config = tunaos_config.load()
+    registry, namespace = registry_and_namespace()
+
+    def artifacts_of(run_id):
+        pages = gh_json_required(
+            "api", "--paginate", "--slurp",
+            f"repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100")
+        return [a for page in pages for a in page["artifacts"]]
+
+    def image_of(cell):
+        variant, flavor = cell.split(":", 1)
+        return registry, f"{namespace}/{tunaos_config.published_name_tag(config, variant, flavor)[0]}"
+
+    runs = gh_json_required(
+        "run", "list", "--repo", REPO, "--workflow", workflow,
+        "--branch", "main", "--event", "schedule", "--limit", "5",
+        "--json", "databaseId,createdAt")
+    # A sibling image (tromso:kde) is not a cell of this board.
+    cells = {f"image-installer-{cell.replace(':', '-')}": cell
+             for cell in installer_grid(config) if cell.split(":", 1)[0] in config["variants"]}
+    return image_installer_results.collect(
+        REPO, cells, sorted(runs, key=lambda r: r["createdAt"], reverse=True),
+        artifacts_of, image_of)
+
+
+def image_installer_record(result: dict | None, promoted: dict[str, str] | None) -> dict:
+    """One cell's image-installer provenance, bound to the promoted digest."""
+    if result is None:
+        return {"verdict": "untested", "axes": {}, "failed": [],
+                "date": "", "run": "", "evidence": ""}
+    run = matrix_evaluator.run_url(REPO, result["run_id"])
+    status, reason = matrix_evaluator.digest_binding(result["tested"], promoted, True)
+    record = {
+        "verdict": result["verdict"], "axes": result["axes"], "failed": result["failed"],
+        "date": result["date"], "run": run, "evidence": f"{run}#artifacts",
+        "digest_status": status,
+    }
+    if result["tested"]:
+        record["tested_digest"] = result["tested"]
+    if promoted:
+        record["promoted_digest"] = promoted
+    if reason:
+        record["downgrade_reason"] = reason
+    return record
+
+
+def image_installer_section(cells, desktop_matrix, stage, results):
+    """(headline, section, records): the nightly installer run per cell.
+
+    A reported axis, outside the composite, like branding. A cell is proven
+    installable only while the image its result describes is the promoted one.
+    """
+    grid = set(installer_grid(tunaos_config.load()))
+    records = {}
+    for cell in sorted(grid & set(cells)):
+        variant, flavor = cell.split(":", 1)
+        promoted = (stage.get(variant, {}).get("promoted") or {}).get(flavor)
+        records[cell] = image_installer_record(results.get(cell), promoted)
+
+    def proven(record):
+        return (record["verdict"] == "pass"
+                and record.get("digest_status") == matrix_evaluator.DIGEST_MATCH)
+
+    total = len(records)
+    passed = sum(r["verdict"] == "pass" for r in records.values())
+    installable = sum(proven(r) for r in records.values())
+    rollback = sum(r["axes"].get("lifecycle") == "pass" for r in records.values())
+    uncovered = len(set(cells)) - total
+    headline = [
+        f"**{installable} of {total}** cells with an installer test are proven "
+        "installable at their published image; "
+        f"{passed} passed in their newest run, on that image or an older one. "
+        f"The other {uncovered} published cells have no installer test. "
+        "Composite green does not include this: see *Image installer*.",
+        "",
+    ]
+
+    def rendered(cell: str) -> str:
+        record = records.get(cell)
+        if record is None:
+            return NA
+        # A cell that fails before its desktop starts records no image. That
+        # failure still shows; only a pass has to name the published image.
+        failed = (record["verdict"] == "fail"
+                  and record["digest_status"] != matrix_evaluator.DIGEST_MISMATCH)
+        symbol = PASS if proven(record) else FAIL if failed else UNTESTED
+        return f"[{symbol}]({record['evidence']})" if record["evidence"] else symbol
+
+    lines = [
+        "## Image installer",
+        "",
+        f"**{installable} of {total}** cells proven installable at their published "
+        f"image. In the newest run of each cell, {passed} installed and {rollback} "
+        "switched and rolled back.",
+        "",
+        (
+            "`image-installer.yml` builds an installer medium for each cell every "
+            "night and drives it in a VM, booted once as a CD and once as a USB "
+            "disk. ✅ means both lanes passed live boot, the installer pages, "
+            "install, unlock, first-boot setup and the desktop check, on the image "
+            f"that is published now. {FAIL} means a stage failed, on that image or "
+            "before the run could name its image. "
+            f"{UNTESTED} means no result, a stage that no "
+            "lane could verify, or a result on another image or on one this page "
+            "cannot compare with the published one: a cell goes "
+            "back to it when the nightly build publishes a new image, until the "
+            "next installer run. The switch and rollback stage has its own count "
+            "and does not decide the cell. This page reports the axis, but the "
+            "composite ignores it. It is not a green criterion yet."
+        ),
+        "",
+        "| Variant | " + " | ".join(DESKTOPS) + " |",
+        "|---|" + ":--:|" * len(DESKTOPS),
+    ]
+    for variant in sorted(desktop_matrix):
+        row = " | ".join(rendered(f"{variant}:{d}") for d in DESKTOPS)
+        lines.append(f"| **{variant}** | {row} |")
+    lines += ["", "Cells outside the desktop columns are in the count above but not the table.", ""]
+    failures = [
+        f"[`{cell}`]({r['run']}) ({', '.join(r['failed'])})"
+        for cell, r in records.items() if r["failed"]
+    ]
+    if failures:
+        # One line, so VOLATILE_LINE can mask it: which cells fail is live state.
+        lines += ["Image installer failures: " + ", ".join(failures) + ".", ""]
+    dates = sorted({r["date"] for r in records.values() if r["date"]})
+    if dates:
+        lines += [f"Newest result {dates[-1]}, oldest {dates[0]}.", ""]
+    return headline, lines, records
+
+
 def factory_health_summary(
     provenance: dict,
     generated: str,
@@ -1716,6 +1866,14 @@ def factory_health_summary(
         "lifecycle": axis_tally("lifecycle"),
         "parity": axis_tally("parity"),
         "branding": axis_tally("branding"),
+        "image_installer": {
+            **axis_tally("image_installer"),
+            "installable": sum(
+                axes["image_installer"]["verdict"] == "pass"
+                and axes["image_installer"].get("digest_status") == matrix_evaluator.DIGEST_MATCH
+                for axes in provenance.values() if "image_installer" in axes
+            ),
+        },
         "never_tested": never_tested,
         "known_regressions": regressions,
         "last_full_sweep": max((date for date in full_sweep_dates if date), default=""),
@@ -1777,12 +1935,15 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         # see, on the one axis where there is none. Anchor the exclusion instead.
         smoke = latest_results("installer-smoke.yml", r"^(?!build )[^:]+:")
         tags = overlay_tags()
+        installer = image_installer_results_by_cell()
     else:
         # Retained historical inputs carry no full-sweep dates, so
         # FULL_SWEEP_DATES stays empty (unknown) rather than invented.
         luks = inputs["luks"]
         lifecycle = inputs["lifecycle"]
         smoke = inputs["smoke"]
+        # Retained inputs predate this axis, and structure needs no results.
+        installer = {}
         tags = set()
 
     # desktop-contract-sweep.yml schedules from the identical build_image /
@@ -1872,7 +2033,14 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         tested=tested,
         digest_unknown_downgrades_from=load_digest_cutover(),
     )
+    installer_headline, installer_lines, installer_records = image_installer_section(
+        provenance, desktop_matrix, stage, installer)
+    # Next to the composite count, which does not say that a cell installs.
+    count = next(i for i, line in enumerate(composite_lines)
+                 if line.endswith("published cells are composite-green."))
+    composite_lines[count + 2:count + 2] = installer_headline
     out += composite_lines
+    out += installer_lines
 
     out += omissions_section(desktop_matrix, omissions)
     out += parity_section(desktop_matrix, parity)
@@ -1880,7 +2048,8 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
     branding_lines, branding = branding_section(provenance, desktop_matrix, stage)
     for cell_key, record in branding.items():
         provenance[cell_key]["branding"] = record
-
+    for cell_key, record in installer_records.items():
+        provenance[cell_key]["image_installer"] = record
 
     # ── LUKS ────────────────────────────────────────────────────────────────
     total, tested, passed = tally(lmatrix, luks, luks_key)
@@ -2025,10 +2194,11 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         f"**{tested} of {total}** ISO cells have *ever* been "
         f"tested — {pct}% coverage. {passed} of those pass.",
         "",
-        "This is the only axis that checks whether a human could install the "
-        "image. "
-        f"For {total - tested} combinations, nobody has confirmed the "
-        "installer appears on screen.",
+        "This is the ISO of the older installer path, tested by hand-started "
+        "runs of `installer-smoke.yml`. *Image installer* above tests the "
+        "installer medium every night. "
+        f"For {total - tested} combinations, nobody has confirmed that this "
+        "ISO's installer appears on screen.",
         "",
     ]
     out += desktop_table(matrix, smoke, smoke_key)
@@ -2139,6 +2309,8 @@ VOLATILE_LINE = re.compile(
     # Present only while a Gate reports a branding failure; which cells and
     # check ids it names move with every build run.
     r"|Branding failures: "
+    # The same, for the nightly installer run.
+    r"|Image installer failures: "
     r")"
 )
 
