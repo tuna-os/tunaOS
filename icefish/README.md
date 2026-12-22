@@ -7,7 +7,8 @@ sealed [bootc](https://bootc.dev) image on bootc's
 
 > [!WARNING]
 > **Experimental.** The composefs backend has no automatic rollback (no boot
-> counter) yet, and there is no installer ISO. Use Icefish in a VM or on a
+> counter) yet, and its installer medium cell is not promoted
+> ([installer path](../docs/NIXOS-INSTALLER-PATH.md)). Use Icefish in a VM or on a
 > machine you can reinstall. The issue for this work is [tuna-os/tunaOS#5246](https://github.com/tuna-os/tunaOS/issues/5246).
 
 Icefish was the repository tuna-os/icefish. It is now this directory of
@@ -154,7 +155,10 @@ then add the desktop to that record.
 
 The files in this directory are under the MIT license ([`LICENSE`](LICENSE)).
 Built on [nixos-bootc](https://github.com/yeetypete/nixos-bootc) (MIT).
-The image installs the shared contract checker
-[`build_scripts/checks/verify-desktop-experience.sh`](../build_scripts/checks/verify-desktop-experience.sh)
-from the tunaOS tree (`icefish.desktopContract`, set in `flake.nix`). This
-directory does not keep a copy of it.
+The image installs the three shared checkers for the contract —
+[`verify-desktop-experience.sh`](../build_scripts/checks/verify-desktop-experience.sh),
+[`verify-branding.sh`](../build_scripts/checks/verify-branding.sh) and
+[`verify-base-contract.sh`](../build_scripts/checks/verify-base-contract.sh) —
+from the tunaOS tree (`icefish.desktopContract`, `icefish.brandingContract`
+and `icefish.baseContract`, set in `flake.nix`). The VM test runs all three,
+measured and not asserted. This directory does not keep a copy of them.

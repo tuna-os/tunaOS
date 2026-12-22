@@ -93,7 +93,7 @@ check "root filesystem is immutable (ro or composefs/overlay)" \
 	bash -c 'findmnt -n -o FSTYPE / -t overlay,composefs >/dev/null 2>&1 || awk '\''$5 == "/" { exit (/\bro\b/ ? 0 : 1) }'\'' /proc/mounts'
 
 check "/usr is read-only" \
-	test ! -w /usr/bin
+	test ! -w /usr
 
 check "bootc status succeeds" \
 	bootc status

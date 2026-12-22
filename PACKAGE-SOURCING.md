@@ -97,6 +97,7 @@ migration performed by this audit**.
 | Gentoo GURU overlay | Niri and related Gentoo ebuilds | No published consumer | **Tier-3 candidate** | Community overlay supplies packages missing from Gentoo main, but no current manifest enables it; admission is required before adding a consumer. |
 | openSUSE Virtualization repository | Container tooling on openSUSE | `Containerfile.opensuse` | Tier-3 candidate, base-scoped | Official openSUSE project repository, but separate from the base system repos; verify package necessity and signing before admission |
 | In-repo `gentoo-overlay/` (repo name `tunaos`) | `gnome-extra/gnome-initial-setup` 50.1 | `Containerfile.gentoo` (desktop-build stage), `[desktops.gnome.packages.emerge]` in `tunaos.toml` | Built in-house from the upstream GNOME release tarball | No ebuild exists in ::gentoo or any overlay (tunaOS#4426). The ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest (SHA256 equals download.gnome.org's published sha256sum); no third-party binaries |
+| In-repo `gentoo-overlay/` (repo name `tunaos`) | `dev-libs/granite` 7.8.1, `pantheon-base/pantheon-wayland` 1.1.0 (first slice of the Pantheon stack for guppy, #5436) | Not yet consumed: no manifest emerges them | Built in-house from the upstream elementary release tarballs | `::gentoo` has no Pantheon packages. Each ebuild compiles the upstream tarball, whose BLAKE2B/SHA256/SHA512 are pinned in the overlay's Manifest; no third-party binaries. The `pimvullers/elementary` overlay was read for dependencies only and is not a source. Not compiled or emerged yet (no Gentoo build host in the authoring environment) |
 
 The follow-up inventory above covers the previously unreviewed apt, Arch,
 openSUSE, and Gentoo paths. It found no additional AUR or OBS source used by a
@@ -107,6 +108,10 @@ sign-off or migration to Tideforge before it is treated as approved.
 ## R2 build dependency inventory (`repo.tunaos.org`)
 
 This section lists each `https://repo.tunaos.org/` URL that an image build reads.
+The host no longer resolves. Since 2026-12-20 builds read each prefix from its
+GHCR artifact through `scripts/ghcr-repo-shim.py`
+([ADR 0019](docs/adr/0019-packages-from-ghcr.md)). The URL stays the
+repository's name.
 It supports epic [#3470](https://github.com/tuna-os/tunaOS/issues/3470): ISO delivery without Cloudflare R2.
 A build that reads no row below has no R2 package dependency.
 

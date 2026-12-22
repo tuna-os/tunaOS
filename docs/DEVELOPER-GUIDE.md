@@ -54,12 +54,12 @@ flowchart LR
   installs; [INSTALLER-FRONTENDS.md](INSTALLER-FRONTENDS.md) tracks their
   parity matrix.
 
-## 2. The build matrix: 161 cells
+## 2. The build matrix: 162 cells
 
 **`tunaos.toml`** drives everything CI does: 15 variants ×
 their flavors (5 desktops + `base` + hardware tiers) × declared platforms
 (amd64 / amd64-v2 / arm64). A **cell** is one `(variant, flavor)` pair —
-`yellowfin:gnome`, `bonito:kde-nvidia` — and there are 161 of them with
+`yellowfin:gnome`, `bonito:kde-nvidia` — and there are 162 of them with
 `build_image: true`. Every scoreboard, gate, and denominator in the project
 derives from this file, on purpose. A flavor that isn't declared here doesn't
 exist. Tests enforce that the workflows regenerate from this file, and do not
@@ -94,7 +94,7 @@ flowchart LR
     M --> S["Sign<br/>cosign"]
     M --> SB["Generate SBOM<br/>syft, memory-bounded<br/>(manifest fallback)"]
     M --> GT["Gate<br/>qcow2 via bootc install<br/>boot + verify in QEMU"]
-    S --> PR["Promote<br/>:tag-candidate → :tag-testing, :tag"]
+    S --> PR["Promote<br/>tested digest → :tag-testing, :tag"]
     GT -.->|"advisory today"| PR
     PR -.->|"run completes"| AT["attest-sbom.yml<br/>separate workflow_run<br/>in-toto attestation"]
 ```
@@ -103,7 +103,8 @@ The important details, each one paid for with a real incident:
 
 - **Two tags per cell.** Builds land on `:<tag>-candidate`; **Promote** copies
   to the published `:<tag>` only after the pipeline passes. Users pull only
-  the promoted tags.
+  the promoted tags. The gates and Promote use the digest that the Manifest
+  job pushed, not the tag. Only a run on the default branch promotes.
 - **Rechunk**: `chunkah` re-layers the image into ostree-friendly chunks so
   `bootc upgrade` downloads deltas, not the world — same technique as
   Bluefin.
@@ -309,7 +310,7 @@ flowchart LR
     CRIT[".github/green-criteria.yml<br/>enforcement per criterion"]
     GEN["scripts/gen-matrix-status.py<br/>composite scorer"]
     MS["docs/MATRIX-STATUS.md<br/>Composite green — the bar"]
-    RM["README<br/>Built X/161 · composite green Y/161"]
+    RM["README<br/>Built X/162 · composite green Y/162"]
 
     evidence --> GEN
     CRIT --> GEN

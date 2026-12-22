@@ -429,12 +429,12 @@ No known variant-specific blocker.
 ### wolffish (Wolfi, `wolfi-base`, experimental) — dispatch-only
 | area | state | action |
 |---|---|---|
-| base | `wolfi-packages` is published and pinned in `image-versions.yaml`; `build-wolffish.yml` built and promoted base on main (run 47457578021); that run skipped the Gate job | keep dispatch-only |
+| base | `wolfi-packages` is published and pinned in `image-versions.yaml`; `build-wolffish.yml` built and promoted base on main (run 47457578021); that run skipped the Gate job, which is expected: `base` has no boot gate by design (`excludes_flavors` in `.github/green-criteria.yml`), and the desktop Gates prove it boots. The cell needs only build evidence in the build window | keep dispatch-only. Action: dispatch `build-wolffish.yml` with `flavor=base` and `publish` at its default (approved on #5815) |
 | gnome (#5350), tuna (#5351) | built, Gate passed and promoted on main (runs 47542034118, 47542036804, 2026-12-05) | keep dispatch-only; no ISO, qcow2 or LUKS cell |
 | cosmic (#5354) | built, Desktop contract passed and promoted on main (run 47866566543, 2026-12-07); that run skipped the Gate job | keep dispatch-only; no ISO, qcow2 or LUKS cell |
 | xfce (#5352) | declared in `tunaos.toml` (#5566); not published: the image build failed on main (runs 47890637345, 48190921334) | fix the image build; keep dispatch-only |
-| niri (#5353) | flavor and `[desktops.niri.packages.apk]` declared. Not published. The niri packages wait on tuna-os/tunaos-packages #1139 and #1142 (seatd #1130, `qt6-qtwayland` and the other Qt 6 PRs). Image build: not run. VM session: not run | merge the recipes, then build and boot it; keep dispatch-only |
-| kde | no flavor; waits for its desktop stack | #5355 |
+| niri (#5353) | Flavor and [desktops.niri.packages.apk] declared. Image build: proven (Build Wolffish run 49616777518). Desktop contract: proven (run 50080025114, digest in docs/matrix-provenance.json). Installer e2e in a VM: proven by the harness (image-installer run 50590588339). VM session screenshot reviewed by a person: unproven. | a person reads the screenshots of image-installer run 50590588339 and records the result here; keep dispatch-only |
+| kde (#5355) | Flavor and [desktops.kde.packages.apk] declared. Image build: proven (Build Wolffish run 49211835474). Desktop contract: proven (run 50494747404, digest in docs/matrix-provenance.json). CI boot check: proven by the harness. VM session screenshot reviewed by a person: unproven. | have a person look at the session screenshot; keep dispatch-only |
 
 ### marlin (Arch) — 16/16 build, gates regressed
 | area | state | action |

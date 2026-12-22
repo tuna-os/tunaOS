@@ -15,6 +15,26 @@ The kernel and initrd of the live entry sit on the ESP, because a CD boot
 cannot see `/boot`. `add-live-entry.sh` stops the build when fewer than 100 MiB
 stay free on the ESP after the copy. The NVIDIA initrd is about 224 MB.
 
+## Proven lanes
+
+Scheduled run 50487720334 proves the CD-ROM (`media=cdrom`) and USB (`dd`) lanes of the hybrid medium.
+Each lane passes all seven stages for these cells:
+
+| Boot loader | Cell | Job |
+|---|---|---|
+| GRUB with shim | `yellowfin:gnome` | 155796045245 |
+| GRUB with shim | `albacore:gnome` | 155796045170 |
+| systemd-boot | `marlin:gnome` | 155796050505 |
+| systemd-boot | `brussels:xfce` | 155796052009 |
+
+Source: scheduled run 50487720334 of `image-installer.yml` on `main` at
+`d12a9bc6b393793ade6caffdf4616086c916cf78`, with `BOOT=both`.
+
+A green job means both lanes and all seven stages. `run_cell` in
+`scripts/installer-e2e/run_e2e.py` runs the `cdrom` and `usb` lanes, and it
+returns 0 only when both lanes return 0. `finish()` sets exit code 3 when any
+stage is not `pass`.
+
 ## Third-party tools: not yet verified
 
 This page has no result for these, and makes no claim about them. Run each

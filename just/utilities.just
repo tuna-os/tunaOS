@@ -50,6 +50,7 @@ check: _ensure_check_deps
     python3 "{{ justfile_directory() }}/scripts/config.py" check-hardware-profiles >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-drawn-artwork >/dev/null || exit 1
     python3 "{{ justfile_directory() }}/scripts/config.py" check-builder-flavors >/dev/null || exit 1
+    python3 "{{ justfile_directory() }}/scripts/nvidia-sync.py" --check >/dev/null || exit 1
     echo "Checking syntax of shell scripts..."
     ./scripts/run-config-lint.sh shellcheck
     echo "Checking shell formatting (shfmt)..."
@@ -102,7 +103,7 @@ test: _ensure_test_deps
     set -euo pipefail; FAILED=0
     cd {{ justfile_directory() }}
     for f in tests/bats/*.bats; do [[ -f "$f" ]] || continue; bats --formatter tap "$f" || FAILED=1; done
-    python3 -m pytest tests/ tests/pytest/ -v --tb=short || FAILED=1
+    python3 -m pytest tests/ -v --tb=short || FAILED=1
     python3 {{ justfile_directory() }}/scripts/generate-countme-allowlist.py --check || FAILED=1
     npm ci --ignore-scripts --prefix services/countme || FAILED=1
     npm test --prefix services/countme || FAILED=1
@@ -117,7 +118,7 @@ test-bats: _ensure_test_deps
 test-pytest: _ensure_test_deps
     #!/usr/bin/env bash
     cd {{ justfile_directory() }}
-    python3 -m pytest tests/ tests/pytest/ -v --tb=short
+    python3 -m pytest tests/ -v --tb=short
 
 # --- Contributor contract (epic #2250 item 14) ---
 #
@@ -148,7 +149,7 @@ setup:
 test-fast: _ensure_test_deps
     #!/usr/bin/env bash
     cd {{ justfile_directory() }}
-    python3 -m pytest tests/ tests/pytest/ -q --tb=short -x
+    python3 -m pytest tests/ -q --tb=short -x
 
 # The CI contract: every green gate exists, is reachable, and meets its freshness SLA
 test-contract:
@@ -168,7 +169,7 @@ test-random seed='': _ensure_test_deps
     # bats files in a seed-derived order; pytest shuffles itself from the env var
     readarray -t FILES < <(ls tests/bats/*.bats | shuf --random-source=<(yes "$seed"))
     for f in "${FILES[@]}"; do bats --formatter tap "$f" || FAILED=1; done
-    python3 -m pytest tests/ tests/pytest/ -q --tb=short || FAILED=1
+    python3 -m pytest tests/ -q --tb=short || FAILED=1
     if [[ "$FAILED" -ne 0 ]]; then echo "==> FAILED under TUNAOS_TEST_SEED=$seed"; fi
     exit $FAILED
 

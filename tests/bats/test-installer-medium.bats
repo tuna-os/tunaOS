@@ -350,6 +350,43 @@ print(tomllib.load(open(sys.argv[1] + "/tunaos.toml", "rb"))["installer_medium"]
   [ "$status" -ne 0 ]
 }
 
+# verify-hybrid is the gate that keeps both lanes: stub sfdisk and xorriso so
+# the GPT and El Torito verdicts are tested without a built medium (#4913).
+_verify_hybrid_stubs() {
+  bin="$(mktemp -d)"
+  cat >"${bin}/sfdisk" <<EOF
+#!/bin/sh
+printf '%s' '{"partitiontable":{"label":"$1","partitions":[{"type":"$2"}]}}'
+EOF
+  printf '#!/bin/sh\necho "%s"\n' "$3" >"${bin}/xorriso"
+  chmod +x "${bin}/sfdisk" "${bin}/xorriso"
+}
+
+@test "verify-hybrid accepts a GPT with an ESP and a UEFI El Torito image" {
+  _verify_hybrid_stubs gpt C12A7328-F81F-11D2-BA4B-00A0C93EC93B "El Torito boot img :   1  UEFI  y  none  0x0000  0x00  8192  42"
+  PATH="${bin}:${PATH}" run "${MEDIUM}/repart/verify-hybrid.sh" /dev/null
+  rm -rf "${bin}"
+  [ "$status" -eq 0 ]
+}
+
+@test "verify-hybrid rejects an image with no El Torito boot image" {
+  _verify_hybrid_stubs gpt C12A7328-F81F-11D2-BA4B-00A0C93EC93B "No El Torito info found"
+  PATH="${bin}:${PATH}" run "${MEDIUM}/repart/verify-hybrid.sh" /dev/null
+  rm -rf "${bin}"
+  [ "$status" -ne 0 ]
+}
+
+@test "verify-hybrid rejects an MBR table and a GPT without an ESP" {
+  _verify_hybrid_stubs dos C12A7328-F81F-11D2-BA4B-00A0C93EC93B "El Torito boot img : 1 UEFI"
+  PATH="${bin}:${PATH}" run "${MEDIUM}/repart/verify-hybrid.sh" /dev/null
+  [ "$status" -ne 0 ]
+  rm -rf "${bin}"
+  _verify_hybrid_stubs gpt 0FC63DAF-8483-4772-8E79-3D69D8477DE4 "El Torito boot img : 1 UEFI"
+  PATH="${bin}:${PATH}" run "${MEDIUM}/repart/verify-hybrid.sh" /dev/null
+  rm -rf "${bin}"
+  [ "$status" -ne 0 ]
+}
+
 # The dry-run tests above never ran live-entry.py, so a wrong argument order
 # in add-live-entry.sh reached the first real build (run 45551665028). These
 # two run the script for real on a scratch tree; they need no root.
@@ -521,6 +558,72 @@ STUB
   grep -q -- '-pf /tmp/labels.pseudo' "${MEDIUM}/sysext/build-sysext.sh"
   grep -q 'Number of xattr ids' "${MEDIUM}/sysext/build-sysext.sh"
   rm -rf "${T}"
+}
+
+# ── live-media-preflight (tunaOS#4904) ───────────────────────────────────────
+_preflight_root() {
+	local r="${BATS_TEST_TMPDIR}/root" mode="$1"
+	mkdir -p "${r}/etc/bootc-installer" "${r}/bin"
+	cat >"${r}/etc/bootc-installer/recipe.json" <<'JSON'
+{"imgref":"ghcr.io/tuna-os/x:latest","bootloader":"grub2","composeFsBackend":false,"filesystem":"xfs"}
+JSON
+	cat >"${r}/etc/bootc-installer/media-input.json" <<'JSON'
+{"image":"containers-storage:ghcr.io/tuna-os/x:latest","targetImgref":"ghcr.io/tuna-os/x:latest"}
+JSON
+	cat >"${r}/bin/fisherman" <<EOF2
+#!/usr/bin/env bash
+# Fake fisherman: ${mode}. Blob hashing runs before disk validation.
+case "${mode}" in
+ok) echo "fisherman: fatal: invalid recipe: disk /never-a-device: stat /never-a-device: no such file or directory" >&2; exit 1 ;;
+truncated) echo "fisherman: fatal: blob sha256:abc: hash mismatch (truncated blob)" >&2; exit 1 ;;
+installs) exit 0 ;;
+esac
+EOF2
+	chmod +x "${r}/bin/fisherman"
+	echo "${r}"
+}
+
+@test "live-media-preflight passes only on the post-validation disk error" {
+	r="$(_preflight_root ok)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"every embedded blob verified"* ]]
+}
+
+@test "live-media-preflight fails on a truncated blob fixture" {
+	r="$(_preflight_root truncated)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"hash mismatch"* ]]
+}
+
+@test "live-media-preflight fails if fisherman would proceed to install" {
+	r="$(_preflight_root installs)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+}
+
+@test "live-media-preflight reports not run on a root with no receipt and never calls fisherman" {
+	r="$(_preflight_root ok)"
+	rm "${r}/etc/bootc-installer/media-input.json"
+	printf '#!/usr/bin/env bash\ntouch "%s/called"\nexit 1\n' "${r}" >"${r}/bin/fisherman"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not run"* ]]
+	[ ! -e "${r}/called" ]
+}
+
+@test "live-media-preflight --iso fails on a missing ISO" {
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/nope.iso"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"no such ISO"* ]]
+}
+
+@test "live-media-preflight --iso fails on a file with no /LiveOS rootfs" {
+	command -v xorriso >/dev/null || skip "xorriso not installed"
+	printf 'not an iso' >"${BATS_TEST_TMPDIR}/bad.iso"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/bad.iso"
+	[ "$status" -ne 0 ]
 }
 
 @test "medium-migrate-btrfs adds the target, drops zram and the seed through /var" {

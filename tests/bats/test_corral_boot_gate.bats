@@ -72,6 +72,14 @@ teardown() {
 	[ -f "$OUT/ready.png" ]
 }
 
+@test "a digest reference reaches corral unchanged (tunaOS#4838)" {
+	export GUEST_CONSOLE='TUNAOS_BASE_CONTRACT_OK state=running\nTUNAOS_DESKTOP_CONTRACT_OK desktop=gnome\n'
+	ref="ghcr.io/tuna-os/yellowfin@sha256:$(printf 'a%.0s' {1..64})"
+	run bash "$GATE_SCRIPT" "$ref" "$OUT" 600
+	[ "$status" -eq 0 ]
+	grep -qF -- "--bootc ${ref} " "$CORRAL_LOG"
+}
+
 @test "an image with the checks unit must print its TAP block (tunaOS#5193)" {
 	export INSTALL_CHECKS_WAIT=0
 	export GUEST_CONSOLE='TUNAOS_BASE_CONTRACT_OK state=running\nTUNAOS_DESKTOP_CONTRACT_OK desktop=gnome experience=gnome e2e_checks=installed\n'
@@ -134,6 +142,26 @@ teardown() {
 	VMTEST_RC=6 run bash "$GATE_SCRIPT" img "$OUT"
 	[ "$status" -eq 6 ]
 	[[ "$output" == *"serial| Entering emergency mode"* ]]
+}
+
+@test "exit 7 annotates the console lines that name the post-boot hook" {
+	export GUEST_CONSOLE="Detected first boot.\nRemoved '/etc/systemd/system/multi-user.target.wants/corral-postboot.service'.\n"
+	VMTEST_RC=7 run bash "$GATE_SCRIPT" img "$OUT"
+	[ "$status" -eq 7 ]
+	[[ "$output" == *"::error title=corral exit 7::Removed '/etc/systemd/system/multi-user.target.wants/corral-postboot.service'."* ]]
+}
+
+@test "exit 7 with no hook line on the console says so" {
+	export GUEST_CONSOLE='Reached target Graphical Interface\n'
+	VMTEST_RC=7 run bash "$GATE_SCRIPT" img "$OUT"
+	[ "$status" -eq 7 ]
+	[[ "$output" == *"::error title=corral exit 7::the console never mentions the post-boot hook"* ]]
+}
+
+@test "a passing boot prints no exit 7 annotation" {
+	export GUEST_CONSOLE='corral-postboot.service started\n'
+	VMTEST_RC=0 run bash "$GATE_SCRIPT" img "$OUT"
+	[[ "$output" != *"title=corral exit 7"* ]]
 }
 
 @test "a corral without --fail-marker is refused before any build" {

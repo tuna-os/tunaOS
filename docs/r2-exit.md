@@ -27,10 +27,10 @@ last dispatch of `prune-r2.yml` emptied the `live-isos/` and `screenshots/`
 prefixes on 2026-12-11. An admin can delete the four `R2_*` secrets. The
 `r2_cutover` gate and `retained_r2_isos` stay in `tunaos.toml` until then.
 
-Image builds still read the package repositories at `repo.tunaos.org` over
-HTTP (`PACKAGE-SOURCING.md`, `r2-dependency-report.yml`). The Worker of
-tunaos-packages serves them from R2. Do not empty the bucket's package
-paths until those repositories move off R2.
+On 2026-12-19 the owner deleted the R2 bucket, and the `repo.tunaos.org` DNS
+record went with it. Image builds now read the package repositories from GHCR,
+through a shim on the build host
+([ADR 0019](adr/0019-packages-from-ghcr.md)). The config keeps the same URLs.
 
 The rest of this page is the plan from 2026-11-14. Its numbers are from
 `main` plus tunaOS#4603.

@@ -130,6 +130,34 @@ into `tuna-os/installer` must land as merge commits.
 This read did not include the bypass actors. The text about them above
 stays as of 2026-10-29.
 
+## Pull-request checks: cluster trial and return to GitHub (2026-12)
+
+On 2026-12-19 the pull-request side of the required checks moved to the
+tuna-os k3s cluster through Pipelines-as-Code. The checks were `tunaos-lint`,
+`tunaos-unit-tests`, `tunaos-gnome-setup` and `tunaos-primary-config`. At
+that time, the checks of a pull request waited 48 to 76 minutes for a
+GitHub-hosted runner.
+
+On 2026-12-21 they came back to GitHub. The rule is hybrid CI: fast gates run
+on GitHub, and heavy builds stay on the cluster. On the cluster, the checks
+queued behind Konflux builds. From 11:57Z to 13:14Z, PaC sent no status, so
+every required check stayed `queued`.
+
+`tunaos-unit-tests` took a median of 58 minutes and stopped at the 60-minute
+timeout. On a hosted runner, `Unit Tests` takes 17 minutes and does not
+queue. The repository is public, so the hosted minutes are free.
+
+`pr.yml` is the pull-request entry workflow again. Its `changes` job
+evaluates `.github/pr-filters.yml` with `scripts/ci-pr-changes.py`. When a
+filter matches, it calls `lint.yml`, `test.yml` or `gnome-setup-series.yml`.
+It reports the required contexts `Lint`, `Unit Tests` and `gnome-setup
+series builds`. GitHub skips a context, which passes, unless the called
+job failed.
+
+The merge queue runs the three workflows on `merge_group` as before.
+Ruleset 10437561 needs the three contexts from GitHub Actions. This change
+removes the `.tekton/` PipelineRuns.
+
 ## Maintainer action and verification checklist
 
 This is the remaining live-repository work for #1167. A maintainer with

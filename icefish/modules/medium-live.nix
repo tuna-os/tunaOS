@@ -23,18 +23,16 @@ let
   # The medium's own identifiers, read from installer-medium rather than
   # written here: the kernel argument of a live boot (the condition of its
   # units) and the frontend's autostart entry (live-session.sh ls_entry).
-  liveArg =
-    builtins.head (
-      builtins.match ".*ConditionKernelCommandLine=([^[:space:]]+).*" (
-        builtins.readFile "${sr0Dir}/medium-sr0@.service"
-      )
-    );
-  autostart =
-    builtins.head (
-      builtins.match ".*ls_entry=/etc/(xdg/autostart/[^[:space:]]+\\.desktop).*" (
-        builtins.readFile "${cfg.source}/installer-medium/frontends/live-session.sh"
-      )
-    );
+  liveArg = builtins.head (
+    builtins.match ".*ConditionKernelCommandLine=([^[:space:]]+).*" (
+      builtins.readFile "${sr0Dir}/medium-sr0@.service"
+    )
+  );
+  autostart = builtins.head (
+    builtins.match ".*ls_entry=/etc/(xdg/autostart/[^[:space:]]+\\.desktop).*" (
+      builtins.readFile "${cfg.source}/installer-medium/frontends/live-session.sh"
+    )
+  );
   brandName = config.icefish.brand.name;
 in
 {
@@ -63,18 +61,59 @@ in
         state = "complain";
         profile = ''
           ${root}/usr/libexec/fishermand {
-            /nix/store/** mr,
+            # First pass from what the installer daemon does: partition, format,
+            # mount and copy to the target, and serve varlink sockets. Widened
+            # only by events the install-boot gate lists.
+            capability sys_admin, capability mknod, capability dac_override,
+            capability dac_read_search, capability chown, capability fowner,
+            capability fsetid, capability sys_rawio, capability setuid,
+            capability setgid, capability sys_chroot, capability net_admin,
+            capability sys_ptrace, capability kill, capability sys_resource,
+            network unix, network netlink,
+            /nix/store/** mrix,
             /proc/** r,
+            /sys/** r,
+            /dev/** rw,
+            /run/** rwk,
+            /etc/** r,
+            /tmp/** rwk,
+            /var/** rwk,
+            /boot/** rwk,
+            /mnt/** rwkl,
+            mount, umount, pivot_root,
+            signal,
+            ptrace,
           }
         '';
       };
-    } // lib.optionalAttrs (cfg.payload.frontend.pname == "gnome-setup") {
+    }
+    // lib.optionalAttrs (cfg.payload.frontend.pname == "gnome-setup") {
       gnome-setup = {
         state = "complain";
         profile = ''
           ${cfg.payload.frontend}/bin/.gnome-setup-wrapped {
-            /nix/store/** mr,
+            # First pass: the user's home and runtime dir, Wayland and D-Bus
+            # sockets, fonts, icons and dri. Widened only by gate events.
+            network unix,
+            network netlink,
+            /nix/store/** mrix,
             /proc/** r,
+            /sys/** r,
+            /etc/** r,
+            /usr/** r,
+            /run/** rw,
+            /run/user/*/** rwk,
+            /dev/dri/** rw,
+            /dev/null rw,
+            /dev/urandom r,
+            /dev/shm/** rwk,
+            /tmp/** rwk,
+            /var/** r,
+            /home/*/** rwk,
+            /root/** r,
+            signal,
+            ptrace,
+            dbus,
           }
         '';
       };
@@ -122,12 +161,17 @@ in
       authorizedKeysFiles = [ "/etc/ssh/installer-e2e_authorized_keys" ];
     };
     systemd.services.sshd.wantedBy = lib.mkForce [ ];
-    systemd.sockets = lib.genAttrs [
-      "fishermand-sysinstall"
-      "fishermand-cryptenroll"
-      "fishermand-shutdown"
-      "fishermand-fisherman"
-    ] (_: { wantedBy = [ "sockets.target" ]; });
+    systemd.sockets =
+      lib.genAttrs
+        [
+          "fishermand-sysinstall"
+          "fishermand-cryptenroll"
+          "fishermand-shutdown"
+          "fishermand-fisherman"
+        ]
+        (_: {
+          wantedBy = [ "sockets.target" ];
+        });
 
     # The payload names FHS paths. The root is a transient overlay of the
     # image, so link them at boot, as Icefish does for /usr/share/ublue-os.
@@ -154,7 +198,8 @@ in
     '';
 
     # The first account comes from the installer frontend on a medium.
-    systemd.services."${config.icefish.brand.id}-firstboot".unitConfig.ConditionKernelCommandLine = "!${liveArg}";
+    systemd.services."${config.icefish.brand.id}-firstboot".unitConfig.ConditionKernelCommandLine =
+      "!${liveArg}";
 
     # tunaOS's 90medium-sr0 module: Linux scans no partitions on an sr
     # device, so on a CD boot the root named by the live entry never shows
@@ -167,6 +212,13 @@ in
     # directory" and the CD boot timed out on the root (tunaOS run
     # 47010241407, CD lane).
     boot.initrd.kernelModules = [ "loop" ];
+
+    # fishermand seals the LUKS root with systemd-repart and
+    # systemd-cryptenroll, which dlopen() libtss2-tcti-device.so.0 (tunaOS
+    # installer-medium/live-tpm2-tcti.sh, #5307). The initrd that unlocks the
+    # installed root needs the tpm2 units too.
+    security.tpm2.enable = lib.mkDefault true;
+    boot.initrd.systemd.tpm2.enable = lib.mkDefault true;
 
     # medium-live-root.service of the payload, in the NixOS initrd: with
     # tunaos.live, a tmpfs overlay over /sysroot before bootc-root-setup
