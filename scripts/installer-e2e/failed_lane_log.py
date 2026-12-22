@@ -90,6 +90,9 @@ def print_verdicts(stages):
             line = one_line(f"{path.stem} {stage.get('id')}: {stage.get('status')}")
             error = "" if stage.get("status") == "pass" else short_error(stage)
             print(f"{line}: {error}" if error else line)
+        # Defects that no stage fails on (evidence_checks.py).
+        for warning in lane.get("warnings", []):
+            print(one_line(f"{path.stem} warning: {warning}"))
 
 
 def distinct_tail(text, lines):
