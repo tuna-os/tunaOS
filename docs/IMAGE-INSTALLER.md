@@ -96,7 +96,10 @@ only once its file is on the default branch.
 
 ## Publish
 
-Dispatch runs publish nothing unless you set `publish`. The nightly
+Dispatch runs publish nothing unless you set `publish`. Only a run on the
+default branch publishes, also with `publish` set. A run on another branch
+builds and tests the medium, then stops. A called run uses the caller's ref,
+so it publishes only from the caller's default branch. The nightly
 schedule is off until the first green dispatch and the owner's go-ahead.
 CI publishes only after all stages pass on a cell. It pushes the OCI
 layout from `chunk-publish.py` to `ghcr.io`, then signs the digest with
