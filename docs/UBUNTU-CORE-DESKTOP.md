@@ -606,7 +606,7 @@ artifacts. The image is not a cell of the installer medium.
 | The base names NetworkManager as the netplan renderer. The wizard and the network menu also need it (#6008). | Seed the `network-manager` snap from the store. A system that was installed without it keeps networkd (`snapper-network-renderer.service`). |
 | On classic, snapd lets a plug talk only to the NetworkManager of the host. | `0002-network-manager-snap-on-classic.patch`: the peer is the snap that has the slot. |
 | `payload.sh` brings back a D-Bus policy that the base removed. The keyboard page of the wizard never finishes (#6008). | Remove `org.freedesktop.locale1.read-only.conf`. |
-| Since 2026-12-17 the base links `/etc/subuid` and `/etc/subgid` to `/var/lib/extrausers`. The stock `useradd` does not follow links there, so it makes no account (#6008). | `snapper/build-shadow.sh` builds `useradd`, `usermod`, `userdel` and `newusers` with the patch that the base has for `newuidmap`. The build then makes an account in a throwaway container. |
+| Since 2026-12-17 the base links `/etc/subuid` and `/etc/subgid` to `/var/lib/extrausers`. The stock `useradd` does not follow links there, so it makes no account (#6008). | `snapper/build-shadow.sh` builds `useradd`, `usermod`, `userdel` and `newusers` with the patch that the base has for `newuidmap`, and with one that writes next to the link target: `/etc` and `/var` are two mounts on a booted system, and a rename does not cross them (51116713942). The build then makes an account in a throwaway container with the same split. |
 | The first start seeds the snaps for some minutes, and the screen shows nothing (#6008). | `snapper-first-start.service` shows the progress on the screen until the display manager starts. |
 
 ### Gaps

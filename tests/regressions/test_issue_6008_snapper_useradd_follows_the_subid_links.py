@@ -3,14 +3,18 @@
 Since 2026-12-17 the base links /etc/subuid and /etc/subgid to
 /var/lib/extrausers. The stock useradd opens them with O_NOFOLLOW: "useradd:
 cannot open /etc/subuid", exit 16. The live session had no account, an hour
-into the job.
+into the job. With the links followed, it failed one step later (run
+51116713942): it renamed /etc/subuid+ into /var, which is another mount on a
+booted system. The build check passed, because a container has one mount.
 
-The tests hold: the image takes the patched account tools, an updated system
+The tests hold: the image takes the account tools with both patches, the build
+check runs with /etc and /var/lib/extrausers on two mounts, an updated system
 gets the files without a change to its entries, and the build stops when
 useradd fails in the finished image.
 
 Falsification: behavioural for the build check, which runs the real function
-with a stub podman: drop its `exit 1` and the failing case passes. Structural
+with a stub podman: drop its `exit 1` and the failing case fails; drop the
+tmpfs and both cases fail. Structural
 for the image: remove the COPY or a tmpfiles line and the matching test fails.
 """
 
@@ -38,6 +42,9 @@ def test_the_image_takes_the_patched_account_tools():
     assert build.index('patch -d "$src"') < build.index("dpkg-buildpackage -d")
     patch = (SNAPPER / "shadow/0001-follow-subid-symlinks.patch").read_text()
     assert re.search(r"^\+.*nofollow \? O_NOFOLLOW : 0", patch, re.MULTILINE)
+    patch = (SNAPPER / "shadow/0002-write-next-to-the-link-target.patch").read_text()
+    assert "+\tif (lrename (buf, target) != 0) {" in patch
+    assert '+\tif (SNPRINTF(buf, "%s+", target) == -1)' in patch
 
 
 @pytest.mark.parametrize("name", ["subuid", "subgid"])
@@ -59,7 +66,10 @@ sudo() {{ echo "$@" >>{tmp_path}/calls; return {status}; }}
 check_useradd"""
     result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert (result.returncode == 0) is (status == 0)
-    assert "podman run --rm --network none image" in (tmp_path / "calls").read_text()
+    call = (tmp_path / "calls").read_text()
+    assert "podman run --rm --network none --tmpfs /var/lib/extrausers:rw,mode=0755 image" in call
+    # The check proves its own condition: two mounts, or it stops.
+    assert call.index('test "$(stat -c %m /etc)" != "$(stat -Lc %m /etc/subuid)"') < call.index("useradd --create-home")
 
 
 def test_the_check_runs_on_the_finished_image():

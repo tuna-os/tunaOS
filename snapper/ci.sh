@@ -637,9 +637,16 @@ PY
 # useradd in a throwaway container of the finished image, as the live setup and
 # the first-boot wizard (--extrausers) run it. A base change broke it, and
 # only the live boot, an hour into the job, showed that (#6008).
+#
+# On a booted system /etc and /var are two mounts; in a container they are
+# one, and a rename from one to the other then works (run 51116713942: this
+# check passed and the live boot failed). The tmpfs, which podman fills with
+# the content of the image, puts that border back; the first test makes sure
+# that it is there.
 check_useradd() {
 	log "useradd works in the finished image"
-	sudo podman run --rm --network none "$IMAGE" /bin/sh -euxc '
+	sudo podman run --rm --network none --tmpfs /var/lib/extrausers:rw,mode=0755 "$IMAGE" /bin/sh -euxc '
+		test "$(stat -c %m /etc)" != "$(stat -Lc %m /etc/subuid)"
 		useradd --create-home --home-dir /var/home/probe-live --user-group --groups sudo probe-live
 		useradd --extrausers --create-home --home-dir /var/home/probe-wizard probe-wizard
 		usermod --home /home/probe-live probe-live
@@ -647,7 +654,10 @@ check_useradd() {
 			grep "^probe-live:" "$f"
 			grep "^probe-wizard:" "$f"
 			test "$(stat -Lc "%a %u:%g" "$f")" = "644 0:0"
-		done' 2>&1 | tee "$EV/useradd-${VARIANT}.log" || {
+			test -L "$f"
+		done
+		userdel probe-live
+		! grep "^probe-live:" /etc/subuid /etc/subgid' 2>&1 | tee "$EV/useradd-${VARIANT}.log" || {
 		echo "::error::useradd does not work in the finished image" >&2
 		exit 1
 	}
