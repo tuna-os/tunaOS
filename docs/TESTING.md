@@ -150,9 +150,10 @@ just verify-disk yellowfin.qcow2      # boot-gate a disk image
 ./scripts/iso-e2e.sh some.iso         # boot-gate an ISO
 ```
 
-Automated screenshots: `weekly-desktop-screenshots.yml` opens a refresh PR
-that adds real desktop captures for every variant × DE to
-`docs/images/desktops/`. `installer-screenshots.yml` drives the GUI installer
+Automated screenshots: `weekly-desktop-screenshots.yml` publishes the
+desktop picture of each cell from the nightly `image-installer.yml` runs to the
+[`screenshots` release](https://github.com/tuna-os/tunaOS/releases/tag/screenshots)
+([SCREENSHOT-RELEASE.md](SCREENSHOT-RELEASE.md)). `installer-screenshots.yml` drives the GUI installer
 and opens a refresh PR with the flow captures for `docs/images/installer/`.
 Then it boot-verifies the disk the walkthrough installed.
 
