@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import fnmatch
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -378,6 +379,59 @@ def test_lint_skips_only_prose():
     assert "lint" in doc["every-filters"]
     assert contract.pr_check_filter("lint") == [
         "!**/*.md", "!docs/**", "!LICENSE"]
+
+
+def _queue_table() -> dict[str, set[str]]:
+    """workflow file -> contexts, from docs/BRANCH-PROTECTION.md's queue table."""
+    text = (ROOT / "docs/BRANCH-PROTECTION.md").read_text()
+    section = text.split("## Checks that run in the merge queue\n", 1)[1].split("\n## ", 1)[0]
+    table: dict[str, set[str]] = {}
+    for workflow, context in re.findall(
+            r"^\| `([^`]+\.ya?ml)` \| `([^`]+)` \| (?:yes|to add) \|$", section, re.MULTILINE):
+        table.setdefault(workflow, set()).add(context)
+    return table
+
+
+def _queue_workflows(directory: Path) -> dict[str, set[str]]:
+    """workflow file -> contexts of its jobs, for each merge_group workflow."""
+    found = {}
+    for path in sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")]):
+        doc = yaml.safe_load(path.read_text())
+        if "merge_group" in contract.triggers(doc):
+            found[path.name] = {job.get("name", job_id) for job_id, job in doc["jobs"].items()}
+    return found
+
+
+def _queue_table_errors(workflows, table) -> list[str]:
+    errors = [f"{w} runs on merge_group and has no row" for w in sorted(set(workflows) - set(table))]
+    errors += [f"{w} has a row and does not run on merge_group" for w in sorted(set(table) - set(workflows))]
+    errors += [f"{w} has no job named {c!r}" for w in sorted(set(table) & set(workflows))
+               for c in sorted(table[w] - workflows[w])]
+    return errors
+
+
+def test_every_merge_queue_workflow_has_a_documented_context():
+    """A queue check nobody requires fails without stopping a merge: `Ratchet`
+    failed 66 queue runs in a week and all 66 merged (tunaOS#5967)."""
+    table = _queue_table()
+    assert not _queue_table_errors(_queue_workflows(ROOT / ".github/workflows"), table)
+    for workflow, (_, context, *_) in REQUIRED_CHECKS.items():
+        assert context in table[workflow]
+
+
+def test_an_undocumented_merge_queue_workflow_is_reported(tmp_path):
+    """Guard the check above: a new queue workflow, a dropped trigger and a
+    renamed job each have to be named."""
+    (tmp_path / "new.yml").write_text(
+        "on:\n  merge_group:\njobs:\n  a:\n    name: New\n    steps: []\n")
+    (tmp_path / "ratchet.yml").write_text(
+        "on:\n  merge_group:\njobs:\n  a:\n    name: Renamed\n    steps: []\n")
+    (tmp_path / "lint.yml").write_text("on:\n  push:\njobs:\n  lint:\n    steps: []\n")
+    assert _queue_table_errors(
+        _queue_workflows(tmp_path), {"ratchet.yml": {"Ratchet"}, "lint.yml": {"Lint"}},
+    ) == ["new.yml runs on merge_group and has no row",
+          "lint.yml has a row and does not run on merge_group",
+          "ratchet.yml has no job named 'Ratchet'"]
 
 
 def test_the_filter_match_helper_can_say_no():
