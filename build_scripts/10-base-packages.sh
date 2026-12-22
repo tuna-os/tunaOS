@@ -142,7 +142,11 @@ elif [[ $IS_RHEL == true ]]; then
 fi
 
 dnf -y install 'dnf-command(versionlock)' || true
-if dnf versionlock --help >/dev/null 2>&1; then
+if [[ $IS_CENTOS == true && $IS_ALMALINUX != true ]]; then
+	# Updates the base image's packages, then locks the kernel (tunaOS#6068).
+	# Before the libselinux ceiling below, which moves that one package back.
+	/run/context/build_scripts/update-base-packages.sh
+elif dnf versionlock --help >/dev/null 2>&1; then
 	dnf versionlock add kernel kernel-devel kernel-devel-matched kernel-core kernel-modules kernel-modules-core kernel-modules-extra kernel-uki-virt || true
 fi
 

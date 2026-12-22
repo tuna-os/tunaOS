@@ -78,18 +78,6 @@ if [[ "$IS_ALMALINUX" = true ]] || [[ "$IS_ALMALINUXKITTEN" = true ]]; then
 	done
 fi
 
-# Enable the same compose repos during our build that the centos-bootc image
-# uses during its build.  This avoids downgrading packages in the image that
-# have strict NVR requirements.
-if [[ "$IS_CENTOS" = true ]] && ! [[ "$IS_ALMALINUX" = true ]]; then
-	curl --retry 3 --fail -Lo "/etc/yum.repos.d/compose.repo" "https://gitlab.com/redhat/centos-stream/containers/bootc/-/raw/c${MAJOR_VERSION_NUMBER}s/cs.repo"
-	sed -i \
-		-e "s@- (BaseOS|AppStream)@& - Compose@" \
-		-e "s@\(baseos\|appstream\)@&-compose@" \
-		-e "/^\[.*compose\]/a skip_if_unavailable=True" \
-		/etc/yum.repos.d/compose.repo
-	cat /etc/yum.repos.d/compose.repo
-fi
 # ── Free UID 1000 for the live ISO user ─────────────────────────────────────
 #
 # The stock accounts that sit at UID 1000 on some bases (ubuntu, alarm) are
