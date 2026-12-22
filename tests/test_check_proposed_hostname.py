@@ -9,7 +9,8 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "check-proposed-hostname.py"
+SCRIPT = ROOT / "scripts" / "installer-e2e" / "check_proposed_hostname.py"
+TUNA_DETECTOR = ROOT / ".github" / "scripts" / "tuna-pr-build-inputs.sh"
 WORKFLOW = ROOT / ".github" / "workflows" / "installer-smoke.yml"
 
 
@@ -196,3 +197,11 @@ def test_the_smoke_job_accepts_pantheon(workflow):
     pantheon = comps("pantheon")
     assert (pantheon.returncode, pantheon.stdout.strip()) == (0, "gala")
     assert comps("no-such-desktop").returncode == 1
+
+
+def test_the_script_is_no_tuna_image_input():
+    """No image runs it. As an image input, its edits would build all 15 Tuna cells."""
+    result = subprocess.run(["bash", str(TUNA_DETECTOR), "--variants"],
+                            input=f"{SCRIPT.relative_to(ROOT)}\n",
+                            capture_output=True, text=True, check=True)
+    assert json.loads(result.stdout) == []

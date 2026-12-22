@@ -925,7 +925,7 @@ jobs:
       - name: Check the proposed hostname
         env:
           MATRIX: ${{ needs.generate-matrix.outputs.matrix }}
-        run: python3 scripts/check-proposed-hostname.py smoke-artifacts "${MATRIX}"
+        run: python3 scripts/installer-e2e/check_proposed_hostname.py smoke-artifacts "${MATRIX}"
 
   # Publishes the walkthrough-*.png frames captured above to docs, the same
   # way installer-screenshots.yml already does for its gnome/cosmic full-install

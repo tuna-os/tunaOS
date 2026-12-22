@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pass only if every requested installer walkthrough proposed a branded hostname (#5533).
 
-Usage: check-proposed-hostname.py <dir> <matrix>
+Usage: check_proposed_hostname.py <dir> <matrix>
 
 <matrix> is the smoke job's matrix, {"include": [{"variant": …, "flavor": …}]}.
 Each leg in it must have a walkthrough-<flavor>.json under <dir> with a branded
