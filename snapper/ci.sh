@@ -212,10 +212,38 @@ fetch() {
 # local snap; none goes to the Snap Store.
 LOCAL="$W/local-snaps"
 
+# The project's package host is gone; its files are in public GHCR artifacts
+# that scripts/ghcr-repo-shim.py serves over HTTP, as for the image builds
+# (build_scripts/lib/tunaos-repo.sh). snapcraft runs on this host, not in a
+# build container, so the mapped URLs name the loopback address. The shim
+# stops by itself after this script ends (--users-dir).
+package_shim() {
+	# shellcheck source=build_scripts/lib/tunaos-repo.sh
+	. "$ROOT/build_scripts/lib/tunaos-repo.sh"
+	local health="http://127.0.0.1:${TUNAOS_REPO_BUILD_PORT}/healthz" users="$W/package-shim.users"
+	# Both are read by tunaos_repo_url.
+	TUNAOS_REPO_SHIM_PRESENT=1
+	TUNAOS_REPO_BUILD_URL="http://127.0.0.1:${TUNAOS_REPO_BUILD_PORT}/"
+	export TUNAOS_REPO_SHIM_PRESENT TUNAOS_REPO_BUILD_URL
+	curl -fsS --max-time 2 "$health" >/dev/null 2>&1 && return 0
+	mkdir -p "$users"
+	: >"$users/$$"
+	python3 -I "$ROOT/scripts/ghcr-repo-shim.py" --port "$TUNAOS_REPO_BUILD_PORT" \
+		--users-dir "$users" >"$EV/package-shim.log" 2>&1 &
+	for _ in $(seq 1 20); do
+		curl -fsS --max-time 2 "$health" >/dev/null 2>&1 && return 0
+		sleep 0.5
+	done
+	cat "$EV/package-shim.log" >&2
+	echo "::error::the GHCR package shim did not start" >&2
+	exit 1
+}
+
 # A recipe that stages the project's own packages names their apt repository
 # as @PROJECT_APT_URI@ and @PROJECT_APT_KEY_ID@. Both come from the config:
 # the `ubuntu` repository of [desktops.<APT_DESKTOP>.packages.apt] and the key
-# at its keyring_url, which goes to snap/keys/ as snapcraft wants it.
+# at its keyring_url, which goes to snap/keys/ as snapcraft wants it. Both
+# URLs are mapped to the package shim.
 project_apt_repo() {
 	local d="$1" uri keyring fpr
 	grep -q '@PROJECT_APT_URI@' "$d/snapcraft.yaml" || return 0
@@ -233,8 +261,9 @@ print(r["uri"].rstrip("/"))
 print(r["keyring_url"])
 PY
 	)
-	uri="${repo[0]}"
-	keyring="${repo[1]}"
+	package_shim
+	uri="$(tunaos_repo_url "${repo[0]}")"
+	keyring="$(tunaos_repo_url "${repo[1]}")"
 	curl -fsSL "$keyring" -o "$W/project-apt.key"
 	fpr="$(gpg --show-keys --with-colons "$W/project-apt.key" | awk -F: '/^fpr:/{print $10; exit}')"
 	[[ "$fpr" =~ ^[0-9A-F]{40}$ ]] || {
