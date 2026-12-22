@@ -276,8 +276,8 @@ jobs:
       # run the fisherman shipped in the live rootfs against disk
       # /never-a-device. scripts/live-media-preflight.sh passes only on
       # fisherman's post-validation disk error. An ISO without a
-      # media-input.json receipt reports "not run": its offline payload is
-      # NOT verified.
+      # media-input.json receipt reports "not run": its images are checked for
+      # truncation only, and the blobs of its offline payload are NOT verified.
       - name: Live media preflight
         timeout-minutes: 15
         run: |

@@ -623,11 +623,93 @@ EOF2
 	[[ "$output" == *"no such ISO"* ]]
 }
 
+# Real ISO fixtures. The names and trees are the ones tacklebox writes
+# (internal/target/iso.go, combinedSquashScript in internal/install/live.go).
+_need_iso_tools() {
+	{ command -v xorriso && command -v mksquashfs; } >/dev/null || skip "xorriso or squashfs-tools not installed"
+}
+
+# _preflight_iso OUT NAME=TREE...: OUT with one squashfs LiveOS/NAME per TREE.
+_preflight_iso() {
+	local out="$1" tree="${BATS_TEST_TMPDIR}/iso" pair
+	shift
+	mkdir -p "${tree}/LiveOS"
+	for pair in "$@"; do
+		mksquashfs "${pair#*=}" "${tree}/LiveOS/${pair%%=*}" -noappend -no-xattrs -quiet -no-progress >/dev/null
+	done
+	xorriso -outdev "${out}" -map "${tree}" / >/dev/null 2>&1
+}
+
+_preflight_store() {
+	mkdir -p "${BATS_TEST_TMPDIR}/store/overlay"
+	head -c 300000 /dev/urandom >"${BATS_TEST_TMPDIR}/store/overlay/layer"
+	echo "${BATS_TEST_TMPDIR}/store"
+}
+
 @test "live-media-preflight --iso fails on a file with no /LiveOS rootfs" {
-	command -v xorriso >/dev/null || skip "xorriso not installed"
+	_need_iso_tools
 	printf 'not an iso' >"${BATS_TEST_TMPDIR}/bad.iso"
 	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/bad.iso"
 	[ "$status" -ne 0 ]
+	[[ "$output" == *"no rootfs image"* ]]
+}
+
+@test "live-media-preflight --iso reports not run on a per-cell tacklebox ISO, with and without a store" {
+	_need_iso_tools
+	r="$(_preflight_root installs)"
+	rm "${r}/etc/bootc-installer/media-input.json" "${r}/etc/bootc-installer/recipe.json"
+	# X13s media: one rootfs image and no offline store.
+	_preflight_iso "${BATS_TEST_TMPDIR}/x13s.iso" "bonito-gnome-x13s.rootfs.sfs=${r}"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/x13s.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not run"* ]]
+	_preflight_iso "${BATS_TEST_TMPDIR}/cell.iso" "store.squashfs.img=$(_preflight_store)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/cell.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"NOT verified"* ]]
+	[[ "$output" != *"every embedded blob verified"* ]]
+}
+
+@test "live-media-preflight --iso fails on a truncated offline store without a receipt" {
+	_need_iso_tools
+	r="$(_preflight_root ok)"
+	rm "${r}/etc/bootc-installer/media-input.json"
+	_preflight_iso "${BATS_TEST_TMPDIR}/a.iso" "x-gnome.rootfs.sfs=${r}" "store.squashfs.img=$(_preflight_store)"
+	truncate -s 200000 "${BATS_TEST_TMPDIR}/iso/LiveOS/store.squashfs.img"
+	_preflight_iso "${BATS_TEST_TMPDIR}/b.iso"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/b.iso" --fisherman /bin/fisherman
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"store.squashfs.img"*"truncated or corrupt"* ]]
+}
+
+@test "live-media-preflight --iso checks every desktop of a combined group ISO" {
+	_need_iso_tools
+	c="${BATS_TEST_TMPDIR}/combined"
+	mkdir -p "${c}"
+	r="$(_preflight_root ok)"
+	cp -a "${r}" "${c}/yellowfin-gnome"
+	cp -a "${r}" "${c}/yellowfin-kde"
+	rm "${c}/yellowfin-gnome/etc/bootc-installer/media-input.json"
+	_preflight_iso "${BATS_TEST_TMPDIR}/ok.iso" "combined.rootfs.sfs=${c}" "store.squashfs.img=$(_preflight_store)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/ok.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"yellowfin-gnome"*"not run"*"yellowfin-kde"*"every embedded blob verified"* ]]
+	# The last desktop's blob is truncated: the whole medium fails.
+	_preflight_root truncated >/dev/null
+	cp "${r}/bin/fisherman" "${c}/yellowfin-kde/bin/fisherman"
+	_preflight_iso "${BATS_TEST_TMPDIR}/bad.iso" "combined.rootfs.sfs=${c}"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/bad.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"hash mismatch"* ]]
+}
+
+@test "live-media-preflight --iso names a missing tool instead of blaming the ISO" {
+	mkdir "${BATS_TEST_TMPDIR}/path"
+	for t in bash dirname sed; do ln -s "$(command -v "$t")" "${BATS_TEST_TMPDIR}/path/$t"; done
+	touch "${BATS_TEST_TMPDIR}/x.iso"
+	run env PATH="${BATS_TEST_TMPDIR}/path" bash "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/x.iso"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"xorriso is not installed"* ]]
 }
 
 @test "medium-migrate-btrfs adds the target, drops zram and the seed through /var" {

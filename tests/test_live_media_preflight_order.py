@@ -34,6 +34,26 @@ def test_preflight_precedes_consumer(wf, consumer):
     assert pre[0] < use[0], f"{wf}: preflight must come before {consumer}"
 
 
+@pytest.mark.parametrize("wf", CASES)
+def test_preflight_tools_are_installed_first(wf):
+    """The preflight's job installs both tools in an unconditional step before
+    it, so the amd64 and arm64 legs of a job both have them."""
+    doc = yaml.safe_load((ROOT / ".github/workflows" / wf).read_text())
+    job = next(
+        j for j in doc["jobs"].values()
+        if any("live-media-preflight.sh" in s.get("run", "") for s in j.get("steps", []))
+    )
+    installed = set()
+    for step in job["steps"]:
+        run = step.get("run", "")
+        if "live-media-preflight.sh" in run:
+            break
+        if "apt-get install" in run and "if" not in step:
+            code = "\n".join(line for line in run.splitlines() if not line.lstrip().startswith("#"))
+            installed |= set(re.findall(r"[\w.+-]+", code))
+    assert {"xorriso", "squashfs-tools"} <= installed
+
+
 def _uploads_after_failed_preflight(steps):
     """Names of the ISO uploads that run although the preflight failed or
     did not come first."""

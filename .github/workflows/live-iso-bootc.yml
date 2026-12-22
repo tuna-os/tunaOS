@@ -269,8 +269,9 @@ jobs:
           sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
 
       # A medium that fails this step is not uploaded (tunaOS#4904). An ISO
-      # without a media-input.json receipt reports "not run": its offline
-      # payload is NOT verified.
+      # without a media-input.json receipt reports "not run": its images are
+      # checked for truncation only, and the blobs of its offline payload are
+      # NOT verified.
       - name: Live media preflight
         timeout-minutes: 15
         run: |

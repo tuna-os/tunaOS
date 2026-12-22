@@ -72,6 +72,8 @@ jobs:
     name: "ISO ${{ inputs.variant }}:${{ inputs.flavor }}"
     if: inputs.build-iso
     runs-on: ${{ contains(inputs.platform, 'arm64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    # The step limits below add up to 90. The other 15 are for the steps that
+    # declare no limit, the same headroom as before the preflight step.
     timeout-minutes: 105
     # This reusable build never mutates a GitHub Release, so its callers
     # never need contents:write.
@@ -224,9 +226,11 @@ jobs:
             "${VARIANT}" "${FLAVOR}" ghcr "${TAG}"
 
       # A medium that fails this step is not booted, signed or uploaded: the
-      # upload below needs this step's outcome (tunaOS#4904). `tacklebox build`
-      # writes no media-input.json receipt, so on these ISOs the script reports
-      # "not run" and the offline payload is NOT verified yet.
+      # upload below needs this step's outcome (tunaOS#4904). On these ISOs it
+      # is only a check that the rootfs and offline store images are present
+      # and complete: `tacklebox build` writes no media-input.json receipt, so
+      # the script reports the blob check as "not run", and the blobs of the
+      # offline payload are NOT verified.
       - name: Live media preflight
         id: preflight
         timeout-minutes: 15
