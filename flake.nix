@@ -400,6 +400,11 @@
                 inherit brand brandingContract;
                 desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
                 baseContract = ./build_scripts/checks/verify-base-contract.sh;
+
+                # Same payload and source as mkSystemWith, so the AppArmor
+                # gate in install-boot.nix runs (tunaOS#5487).
+                payload = self.packages.${system}."medium-payload-${name}" or null;
+                mediumSource = tunaos;
               }
             )
           )
