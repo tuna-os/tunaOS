@@ -219,6 +219,9 @@ jobs:
           # bounds nothing on its own: 24 refs x 2 calls x 10m is four hours of
           # red. This is the bound that actually holds.
           ATTEST_BUDGET_MINUTES: "30"
+          # Most cosign output to log per call; a megabyte line stalls the
+          # runner's log processing (#5964).
+          LOG_TAIL_BYTES: "16384"
         run: |
           set -uo pipefail
 
@@ -286,16 +289,23 @@ jobs:
                   out="$(cosign_retry cosign attest --type spdxjson --predicate "$predicate" "$ref" 2>&1)" || ok=0
                   ;;
                 verify)
+                  # On success cosign_retry prints cosign's output to stdout,
+                  # and that is the whole verified payload on one line (2.8 MB
+                  # for flounder). Logging it held the step until its timeout:
+                  # run 50796482286 attested one image in 10s, then logged
+                  # nothing for 17 minutes (#5964). The exit status is the
+                  # verdict. Failures and SIGSTORE_OUTAGE arrive on stderr.
                   out="$(cosign_retry cosign verify-attestation "$ref" \
                     --type spdxjson \
                     --certificate-identity "$identity" \
-                    --certificate-oidc-issuer "$issuer" 2>&1)" || ok=0
+                    --certificate-oidc-issuer "$issuer" 2>&1 >/dev/null)" || ok=0
                   ;;
               esac
               # Re-emit either way: SIGSTORE_OUTAGE is a marker
               # rerun-infra-failures.yml greps these job logs for, and it only
-              # exists in cosign_retry's output.
-              printf '%s\n' "$out" >&2
+              # exists in cosign_retry's output. The marker is its last line,
+              # so a size limit that keeps the tail keeps the marker.
+              printf '%s\n' "$out" | tail -c "$LOG_TAIL_BYTES" >&2
               if (( ok == 0 )); then
                 grep -q 'SIGSTORE_OUTAGE' <<<"$out" && outage="yes"
                 break
