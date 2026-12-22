@@ -328,3 +328,15 @@ run_layout() {
   [ "$status" -eq 0 ]
   grep -qx 'root:x:0:0:root:/root:/bin/zsh' "$FIXTURE/etc/passwd"
 }
+
+@test "ostree-layout.sh: creates missing /etc/skel and keeps existing skel files (tunaOS#5394)" {
+  rm -rf "$FIXTURE/etc/skel"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ -d "$FIXTURE/etc/skel" ]
+
+  echo custom >"$FIXTURE/etc/skel/.bashrc"
+  run_layout
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FIXTURE/etc/skel/.bashrc")" = custom ]
+}

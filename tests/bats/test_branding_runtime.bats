@@ -540,6 +540,30 @@ dm() { # <unit>
 	grep -q 'niri) companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK' "${REPO_ROOT}/build_scripts/checks/verify-branding.sh"
 }
 
+
+@test "companion: *_SKIP with exit 0 records skip rather than fail (tunaOS#5394)" {
+	# Falsification: remove the *_SKIP branch in verify-branding.sh companion()
+	# and verify-dms-greeter emitting TUNAOS_DMS_GREETER_SKIP records fail.
+	here="$STUB"
+	eval "$(sed -n '/^companion()/,/^}/p' "${REPO_ROOT}/build_scripts/checks/verify-branding.sh")"
+
+	stub verify-dms-greeter 'echo "TUNAOS_DMS_GREETER_SKIP variant=sailfin reason=greeter-not-dms greeter=greetd mode=runtime"'
+	companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK
+	[ "$(status_of desktop.niri.greeter)" = skip ]
+
+	stub verify-dms-greeter 'echo "TUNAOS_DMS_GREETER_OK variant=yellowfin greeter=dms mode=runtime"'
+	companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK
+	[ "$(status_of desktop.niri.greeter)" = pass ]
+
+	stub verify-dms-greeter 'echo "TUNAOS_DMS_GREETER_SKIP variant=sailfin"; exit 1'
+	companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK || true
+	[ "$(status_of desktop.niri.greeter)" = fail ]
+
+	stub verify-dms-greeter 'echo "no marker"'
+	companion desktop.niri.greeter verify-dms-greeter TUNAOS_DMS_GREETER_OK || true
+	[ "$(status_of desktop.niri.greeter)" = fail ]
+}
+
 # tunaOS#5242: a non-FHS base (NixOS) keeps /usr for bootc only; the identity
 # files are reached through XDG_DATA_DIRS and the system profile.
 @test "tunaos_share prefers the FHS path, then XDG_DATA_DIRS, then the system profile" {
