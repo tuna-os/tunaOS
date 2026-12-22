@@ -2817,12 +2817,56 @@ def test_the_workflow_secure_boot_input_is_off_by_default_and_never_publishes():
     for trigger in ("workflow_dispatch", "workflow_call"):
         entry = triggers[trigger]["inputs"]["secure_boot"]
         assert entry["type"] == "boolean" and entry["default"] is False
-    env = doc["jobs"]["e2e"]["env"]
-    assert "!inputs.secure_boot" in [term.strip(" ${}") for term in env["PUBLISH"].split("&&")]
+    publishing = [s for s in doc["jobs"]["e2e"]["steps"] if "env.PUBLISH" in str(s.get("if", ""))]
+    assert publishing
+    for step in publishing:
+        # Every term is joined with &&: an || could let a Secure Boot run through.
+        assert "||" not in step["if"], step["name"]
+        assert "!inputs.secure_boot" in [term.strip(" ${}") for term in step["if"].split("&&")], step["name"]
     build = _step(doc, "e2e", "Build the medium")
     assert build["env"]["MEDIUM_SECURE_BOOT"] == "${{ inputs.secure_boot && matrix.secure_boot || '' }}"
-    kept = re.search(r"--preserve-env=(\S+)", build["run"]).group(1).split(",")
-    assert {"MEDIUM_LIVE_KARGS", "MEDIUM_SECURE_BOOT"} <= set(kept)
+
+
+@pytest.mark.parametrize("secure_boot", ["true", "false"])
+def test_the_install_step_keeps_the_secure_boot_mode_through_sudo_only_when_asked(secure_boot):
+    """Runs the step's own SECURE_BOOT block with a sudo that prints its command and input."""
+    doc, _ = _installer_workflow()
+    run = next(s["run"] for s in doc["jobs"]["e2e"]["steps"] if "sbsigntool" in str(s.get("run", "")))
+    block = re.search(r'^if \[\[ "\$SECURE_BOOT" == "true" \]\]; then\n.*?^fi$', run, re.MULTILINE | re.DOTALL)
+    assert block, "the install step has no SECURE_BOOT block"
+    assert "MEDIUM_SECURE_BOOT" not in run.replace(block.group(0), "")
+    # The stub writes to stderr: the block sends the output of tee to /dev/null.
+    stub = 'sudo() { echo "sudo $*" >&2; [[ "$1" != tee ]] || cat >&2; }'
+    done = subprocess.run(
+        ["bash", "-c", f"{stub}\nset -euo pipefail\n{block.group(0)}"],
+        env={"PATH": "/usr/bin:/bin", "SECURE_BOOT": secure_boot}, capture_output=True, text=True, check=True,
+    )
+    wanted = secure_boot == "true"
+    assert ('Defaults env_keep += "MEDIUM_SECURE_BOOT"' in done.stderr) == wanted
+    assert ("sudo visudo -c" in done.stderr) == wanted
+
+
+@pytest.mark.parametrize(
+    "mode,sudo_keeps,ok",
+    [("distro-chain", True, True), ("distro-chain", False, False), ("", False, True)],
+)
+def test_the_build_step_stops_when_sudo_drops_the_secure_boot_mode(tmp_path, mode, sudo_keeps, ok):
+    """build-medium.sh skips the chain check when the mode is empty, so a dropped mode must fail."""
+    doc, _ = _installer_workflow()
+    drop = "" if sudo_keeps else "unset MEDIUM_SECURE_BOOT; "
+    # A sudo that keeps or drops the mode, and reports the build instead of running it.
+    stub = (
+        f'sudo() ( {drop}[[ "$1" != --preserve-env=* ]] || shift\n'
+        '  if [[ "$1" == installer-medium/build-medium.sh ]]; then echo BUILD; else "$@"; fi )\n'
+        "ssh-keygen() { :; }"
+    )
+    done = subprocess.run(
+        ["bash", "-c", f'{stub}\n{_step(doc, "e2e", "Build the medium")["run"]}'],
+        env={"PATH": "/usr/bin:/bin", "WORK": str(tmp_path), "CELL": "bonito:kde", "MEDIUM_SECURE_BOOT": mode},
+        capture_output=True, text=True, check=False,
+    )
+    assert (done.returncode == 0) == ok, done.stdout + done.stderr
+    assert ("BUILD" in done.stdout) == ok
 
 
 @pytest.mark.parametrize(

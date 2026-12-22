@@ -291,7 +291,7 @@ jobs:
       # ref, so it publishes only from the caller's default branch.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published.
-      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && !inputs.secure_boot && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
@@ -370,7 +370,13 @@ jobs:
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
             openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso
           # sbverify: secure-boot/stage-medium.sh checks the signed chain with it.
-          [[ "$SECURE_BOOT" != "true" ]] || sudo apt-get install -y sbsigntool
+          # env_keep: the build step passes the mode to build-medium.sh through sudo.
+          if [[ "$SECURE_BOOT" == "true" ]]; then
+            sudo apt-get install -y sbsigntool
+            echo 'Defaults env_keep += "MEDIUM_SECURE_BOOT"' | sudo tee /etc/sudoers.d/medium-secure-boot >/dev/null
+            sudo chmod 0440 /etc/sudoers.d/medium-secure-boot
+            sudo visudo -c
+          fi
           # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
           # create its socket under $WORK: unload that profile.
           if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
@@ -520,9 +526,12 @@ jobs:
           MEDIUM_LIVE_KARGS: ${{ inputs.live_kargs || (github.event_name == 'pull_request' && 'console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1') || '' }}
         run: |
           set -euo pipefail
+          # build-medium.sh skips the chain check when the mode is empty: fail closed.
+          [[ -z "$MEDIUM_SECURE_BOOT" || "$(sudo printenv MEDIUM_SECURE_BOOT)" == "$MEDIUM_SECURE_BOOT" ]] \
+            || { echo "::error::sudo dropped MEDIUM_SECURE_BOOT"; exit 1; }
           ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
-          # sudo drops the environment; name the variables it keeps.
-          sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_SECURE_BOOT \
+          # sudo drops the environment; name the variable it keeps.
+          sudo --preserve-env=MEDIUM_LIVE_KARGS \
             installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
 
       - name: End-to-end with screenshots
@@ -632,14 +641,14 @@ jobs:
           path: ${{ env.WORK }}/e2e/recordings/
 
       - name: Install Cosign
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         uses: sigstore/cosign-installer@v4.1.4
         timeout-minutes: 5
         with:
           cosign-release: v3.1.6
 
       - name: Publish the installer image by digest
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
@@ -719,7 +728,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_ENV"
 
       - name: Upload receipt
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         uses: actions/upload-artifact@v7.0.2
         with:
           name: image-installer-${{ matrix.tag }}-receipt
@@ -735,7 +744,7 @@ jobs:
             ${{ env.WORK }}/comparison.json
 
       - name: Retain the latest dated tags
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
