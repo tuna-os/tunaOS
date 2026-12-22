@@ -593,6 +593,74 @@ STUB
   [ -x "${REPO_ROOT}/build_scripts/install-remora.sh" ]
 }
 
+@test "every base that installs Remora installs the TunaOS System helper" {
+  # Without the helper the app opens and can do nothing: D-Bus answers "The name
+  # is not activatable" (docs/SYSTEM-GUI.md).
+  local file
+  for file in "${REPO_ROOT}"/Containerfile.* "${REPO_ROOT}/build_scripts/26-packages-post.sh"; do
+    grep -q '/install-remora.sh' "$file" || continue
+    run grep -c '^[^#]*/install-tuna-system.sh' "$file"
+    [ "$status" -eq 0 ] || { echo "no helper in $file"; return 1; }
+  done
+}
+
+# Runs install-tuna-system.sh with a tarball made from the files given.
+run_install_tuna_system() {
+  local work="${BATS_TEST_TMPDIR}/helper" file
+  rm -rf "$work"
+  mkdir -p "$work/src" "$work/bin"
+  for file in "$@"; do
+    mkdir -p "$work/src/$(dirname "$file")"
+    # Closed modes, as a build with a strict umask gives.
+    (umask 077; echo "$file" >"$work/src/$file")
+  done
+  tar -C "$work/src" -czf "$work/helper.tar.gz" usr
+  local sum
+  sum="$(sha256sum "$work/helper.tar.gz" | cut -d' ' -f1)"
+  sed -E "s/(TUNA_SYSTEM_SHA256=)\"[0-9a-f]{64}\"/\1\"${HELPER_SUM:-$sum}\"/" \
+    "${REPO_ROOT}/build_scripts/install-tuna-system.sh" >"$work/run.sh"
+  cat >"$work/bin/curl" <<EOF
+#!/bin/bash
+while [ \$# -gt 0 ]; do [ "\$1" = -o ] && cp "$work/helper.tar.gz" "\$2"; shift; done
+EOF
+  chmod +x "$work/bin/curl"
+  HELPER_ROOT="$work/root"
+  run env PATH="$work/bin:$PATH" TUNA_SYSTEM_ROOT="$HELPER_ROOT" bash "$work/run.sh"
+}
+
+HELPER_FILES=(
+  usr/lib/systemd/system/tuna-system-helper.service
+  usr/libexec/tuna-system-helper
+  usr/share/dbus-1/system-services/org.tunaos.System1.service
+  usr/share/dbus-1/system.d/org.tunaos.System1.conf
+  usr/share/polkit-1/actions/org.tunaos.System1.policy
+)
+
+@test "install-tuna-system.sh: installs each file with a mode that D-Bus can read" {
+  run_install_tuna_system "${HELPER_FILES[@]}"
+  [ "$status" -eq 0 ]
+  local file mode
+  for file in "${HELPER_FILES[@]}"; do
+    mode=644
+    [[ $file == usr/libexec/* ]] && mode=755
+    [ "$(stat -c %a "$HELPER_ROOT/$file")" = "$mode" ]
+  done
+}
+
+@test "install-tuna-system.sh: refuses a wrong checksum, an extra file and a missing file" {
+  HELPER_SUM="$(printf '0%.0s' {1..64})" run_install_tuna_system "${HELPER_FILES[@]}"
+  [ "$status" -ne 0 ]
+  [ ! -e "$HELPER_ROOT" ]
+
+  run_install_tuna_system "${HELPER_FILES[@]}" usr/lib/systemd/system/surprise.service
+  [ "$status" -ne 0 ]
+  [ ! -e "$HELPER_ROOT" ]
+
+  run_install_tuna_system "${HELPER_FILES[@]:0:4}"
+  [ "$status" -ne 0 ]
+  [ ! -e "$HELPER_ROOT" ]
+}
+
 @test "every DE installs the installed-system TAP checks, gated on the E2E harness" {
   # Both installer paths (manifest-driven and Ubuntu runtime-configure) must
   # install the checks through install-e2e-runtime-checks.sh, and the desktop
@@ -1588,6 +1656,8 @@ STUB
   # Stub remora installer: leaves a file behind like a failed/partial run.
   printf '#!/bin/bash\ntouch "$TEST_DL/leftover"\n' >"$work/install-remora.sh"
   chmod +x "$work/install-remora.sh"
+  printf '#!/bin/bash\nexit 0\n' >"$work/install-tuna-system.sh"
+  chmod +x "$work/install-tuna-system.sh"
   # Stub the Flathub descriptor helper (lib/fetch-flathub-repo.sh, #5482): it
   # fetches over the network and is tested in test_fetch_flathub_repo.bats.
   mkdir -p "$work/lib"
