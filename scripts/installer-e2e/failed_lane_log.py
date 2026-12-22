@@ -17,6 +17,8 @@ and 48663829672. A second group holds every line of the display manager and
 the login session, wherever it is in the log: a crash loop (orca, tromso:kde
 run 48670474189) can fill the tail after the session has gone. Recovery keys
 are masked.
+The start of the first blank-diagnosis of a lane is also an annotation: a
+reader with no access to the job log or the artifact sees only those.
 It never fails: a missing file is reported and skipped.
 """
 
@@ -31,6 +33,7 @@ RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
 # Every other key of a stage that did not pass is printed: guest,
 # steps, first-boot-diagnostics, login-diagnostics, blank-diagnosis.
 SHOWN_KEYS = {"id", "status", "error", "title", "checks"}
+DIAGNOSIS_CHARS = 1500
 KERNEL_STAMP_RE = re.compile(r"^\[\s*\d+\.\d+\]\s*")
 SESSION_RE = re.compile(
     r"sddm|plasmalogin|gdm|lightdm|greetd|autologin|display-manager|"
@@ -51,6 +54,18 @@ def one_line(text):
 
 def short_error(stage):
     return one_line(str(stage.get("error", stage.get("note", ""))))[:200]
+
+
+def short_diagnosis(text):
+    """The Snapper section of a blank-diagnosis, else its start, on one line.
+
+    The mask runs on the whole text first: a key that the cut splits would
+    not match it.
+    """
+    text = mask(text)
+    section = re.search(r"^--- snapper$.*?(?=^--- |\Z)", text, re.MULTILINE | re.DOTALL)
+    line = one_line(section.group() if section else text)
+    return re.sub(r"\s+", " ", line).strip()[:DIAGNOSIS_CHARS]
 
 
 def read_lane(path):
@@ -112,6 +127,7 @@ def main(argv):
             continue
         print(f"::group::{path.name}: code {lane.get('code')}")
         annotations = []
+        diagnosed = False
         for stage in lane.get("stages", []):
             stage_id = stage.get("id")
             status = stage.get("status")
@@ -131,6 +147,11 @@ def main(argv):
                 annotations.append(f"::notice title={title}::pass")
             else:
                 annotations.append(f"::error title={title}::{one_line(str(status))}: {short_error(stage)}")
+                # One for each lane: GitHub caps the annotations of a step.
+                if stage.get("blank-diagnosis") and not diagnosed:
+                    diagnosed = True
+                    diagnosis = short_diagnosis(str(stage["blank-diagnosis"]))
+                    annotations.append(f"::error title={title} diagnosis::{diagnosis}")
         print("::endgroup::")
         for annotation in annotations:
             print(annotation)
