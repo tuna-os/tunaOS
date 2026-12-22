@@ -1,6 +1,7 @@
 """The #5533 close criterion must be readable from a job conclusion."""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -75,6 +76,61 @@ def test_null_fails_as_not_measured(tmp_path):
     assert result.returncode == 1
     [error] = _errors(result)
     assert "not measured" in error
+
+
+def _unmeasured(tmp_path, summary_reached, texts=("Confirm installation",), **extra):
+    """The verdict on a report that has screens and OCR text but no hostname."""
+    report = {
+        "flavor": "pantheon", "proposed_hostname": None, "frames": 25,
+        "visual_states": len(texts), "vm_gone_step": None,
+        "screens": {"welcome": True, "summary": summary_reached},
+        "tap": [{"ok": False, "desc": "enforced-failure", "enforced": True},
+                {"ok": False, "desc": "advisory-failure", "enforced": False},
+                {"ok": True, "desc": "passed-check", "enforced": True}],
+        "ocr_states": [{"state": i, "frame": f"walkthrough-pantheon-{i:02d}.png", "text": text}
+                       for i, text in enumerate(texts)], **extra}
+    leg = _leg(tmp_path, "pantheon")
+    (leg / "walkthrough-pantheon.json").write_text(json.dumps(report), encoding="utf-8")
+    result = _run(tmp_path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    [error] = _errors(result)
+    assert "not measured" in error
+    assert result.stdout.splitlines()[-1] == error
+    return result.stdout, error
+
+
+def test_an_unreached_and_a_misread_summary_differ(tmp_path):
+    out, unreached = _unmeasured(tmp_path / "a", False)
+    _, misread = _unmeasured(tmp_path / "b", True)
+    _, unknown = _unmeasured(tmp_path / "c", None)
+    assert len({unreached, misread, unknown}) == 3
+    assert "enforced-failure" in out
+    assert "advisory-failure" not in out and "passed-check" not in out
+
+
+def test_the_ocr_text_is_in_the_log(tmp_path):
+    out, _ = _unmeasured(tmp_path, True, ["Welcome", "Confirm\ninstallation\nH0stname marlin"])
+    [line] = [ln for ln in out.splitlines() if "walkthrough-pantheon-01.png" in ln]
+    assert "Confirm installation H0stname marlin" in line
+
+
+@pytest.mark.parametrize("text", [
+    "::error::injected", "ok\n::error::injected", "ok\r::error::injected", "##[error]injected"])
+def test_ocr_text_cannot_be_a_workflow_command(tmp_path, text):
+    out, error = _unmeasured(tmp_path, True, [text])
+    assert "injected" in out and "injected" not in error
+    assert not [ln for ln in re.split(r"[\r\n]", out)[:-2] if ln.lstrip().startswith("::")]
+    assert "##[" not in out
+
+
+def test_the_diagnosis_fits_a_log_tail(tmp_path):
+    page = "word " * 200 + "\nHostname: b@d value\n" + "word " * 200
+    out, _ = _unmeasured(tmp_path, True, [page] * 60)
+    lines = out.splitlines()
+    assert len(lines) < 40
+    assert max(map(len, lines)) < 360
+    last = next(ln for ln in lines if "walkthrough-pantheon-59.png" in ln)
+    assert "b@d value" in last
 
 
 @pytest.mark.parametrize("name", ["", "never-created"])
@@ -176,6 +232,17 @@ def test_the_verdict_keeps_artifacts_apart(workflow):
                     if "download-artifact" in s.get("uses", ""))
     assert download["with"]["pattern"] == "installer-smoke-*"
     assert not download["with"].get("merge-multiple")
+
+
+def test_only_a_measurement_run_takes_more_steps(workflow):
+    step = next(s for s in workflow["jobs"]["smoke"]["steps"]
+                if "installer-walkthrough.py" in str(s.get("run", "")))
+    [(name, value)] = [(k, v) for k, v in step["env"].items() if "inputs." in v]
+    choice = re.fullmatch(
+        r"\$\{\{ inputs\.require_branded_hostname && (\d+) \|\| (\d+) \}\}", value)
+    assert choice.groups() == ("24", "8")
+    assert f'monitor.sock smoke-out "${{{name}}}" ' in step["run"]
+    assert "${{" not in step["run"]
 
 
 def test_a_measurement_run_publishes_no_gallery(workflow):

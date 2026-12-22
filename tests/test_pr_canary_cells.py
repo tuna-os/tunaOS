@@ -188,9 +188,10 @@ def test_tuna_selection_unions_paths_and_keeps_stable_unique_order():
     ".github/actions/setup-yq/action.yml", ".github/scripts/install-oras.sh",
     ".github/scripts/canary-cell-inputs.sh", ".github/scripts/tunaos-config-scope.py",
     # imported or run by generate_matrix, or by the build recipe
-    "scripts/iso-delivery-policy.py", "scripts/gen-matrix-status.py",
-    "scripts/lib/qualification_receipt.py", "scripts/generate-catalog-snapshot.py",
+    "scripts/iso-delivery-policy.py", "scripts/lib/qualification_receipt.py",
     "scripts/iso-e2e.sh", "scripts/corral-boot-gate.sh",
+    # a script nobody has classified yet
+    "scripts/new-tool.py", "scripts/lib/new_module.py",
 ])
 def test_shared_or_unknown_inputs_restore_every_tuna_cell(path):
     assert selected_variants("Containerfile.arch", path) == all_variants()

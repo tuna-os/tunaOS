@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 E2E = Path(__file__).resolve().parents[1] / "scripts" / "installer-e2e"
 spec = importlib.util.spec_from_file_location("proposed_hostname", E2E / "proposed_hostname.py")
 ph = importlib.util.module_from_spec(spec)
@@ -55,6 +57,37 @@ def test_adwactionrow_parent_and_child_labels():
 
 def test_label_without_value_is_none():
     assert ph.proposed_hostname("Hostname Hostname \nHostname") is None
+
+
+@pytest.mark.parametrize("row", [
+    "© Hostname: marlin-a1b2", "|_| Hostname marlin-a1b2", "ea Hostname marlin-a1b2",
+    "@ 5) hostname: marlin-a1b2", "Hostname marlin-a1b2 >", "Hostname: marlin-a1b2›",
+    "Hostname marlin-a1b2 7", "= Hostname: marlin-a1b2 | ZA", "© Hostname\n\nmarlin-a1b2 >"])
+def test_icon_noise_around_the_row(row):
+    assert ph.proposed_hostname(f"Confirm installation\n{row}\nDisk: /dev/vda") == "marlin-a1b2"
+
+
+@pytest.mark.parametrize("text", [
+    "The hostname marlin", "Set the hostname later", "a hostname\nmarlin", "to hostname marlin",
+    "x y z hostname marlin", "Hostname is required", "Hostname of", "Hostname marlin is",
+    "Your computer gets a hostname from the image"])
+def test_prose_is_no_row(text):
+    assert ph.proposed_hostname(text) is None
+
+
+@pytest.mark.parametrize("row", [
+    "© Hostname: tunaos-countme-disab-d3f9 >", "ea Hostname tunaos-countme-disab-d3f9 7"])
+def test_noise_does_not_brand_the_dmi_sentinel(row):
+    value = ph.proposed_hostname(row)
+    assert value == "tunaos-countme-disab-d3f9"
+    assert ph.classify(value, "marlin:pantheon") == "not-branded"
+
+
+@pytest.mark.parametrize("row", [
+    "Hostname marlin…", "Hostname marlin...", "Hostname marlin -d3", "Hostname marlin-",
+    "Hostname marlin-alb2 >", "Hostname marlin-a1b 2"])
+def test_a_damaged_value_is_never_branded(row):
+    assert ph.classify(ph.proposed_hostname(row), "marlin:pantheon") == "not-branded"
 
 
 def _load_run_e2e():

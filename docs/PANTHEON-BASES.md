@@ -30,7 +30,7 @@ session settings, default settings, icon theme, terminal and settings daemon.
 | grouper | Ubuntu 26.04 resolute | Archive: `plank`, icon theme only. PPA publishes `gala` for resolute but not wingpanel, greeter, initial-setup, polkit agent, settings-daemon | **Unsupported** (already recorded in `tunaos.toml`). Revisit when the PPA publishes the rest for 26.04 |
 | stingray | Ubuntu rolling (26.10 stonking) | Archive: `plank`, icon theme only. PPA publishes nothing for stonking | **Unsupported** |
 | sailfin | openSUSE Tumbleweed | Partial: `pantheon-*` apps, `switchboard` 8.0.3, `pantheon-agent-polkit`, `pantheon-settings-daemon`, `pantheon-dock`, lightdm. No `gala`, `wingpanel`, greeter, initial-setup. `X11:Pantheon` OBS repo returns 404 | **Unsupported** without in-house `gala`/`wingpanel`/greeter packages |
-| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **Deferred.** An overlay is outside the sourcing policy without an allowlist entry, and a source build of the stack is slow |
+| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress, unproven.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). `guppy:pantheon` is not declared yet, and no Portage build of these ebuilds has been proven |
 | wahoo | Fedora ELN (tracks Rawhide) | Not measured directly; ELN follows Rawhide, where `gala`/`wingpanel` are retired | **Unsupported** (inference from Rawhide) |
 | hummingbird | Rawhide fork | Ships no desktop by design (`docs/HUMMINGBIRD.md`) and Rawhide has no gala | **Unsupported** |
 
@@ -96,6 +96,23 @@ session (`installer-medium/live-pantheon-session.sh`).
   `io.elementary.gala.target`.
 - `settings-daemon` 8.5.0 builds without PackageKit, because `::gentoo` does not
   have it. The patch removes the `SystemUpdate` D-Bus object and its timer.
+- `greeter` 8.1.2 supports mutter 45 to 49, but `::gentoo` has 48.8 and 50
+  (2026-12-22). The ebuild applies three upstream commits made after 8.1.2:
+  libmutter-18 support, a Wayland session type for LightDM, and a fix for a
+  crash at start with mutter 47 and later. It does not build with mutter 51.
+- `bluetooth-daemon` must be 8.0.0. Release 1.1.0 has no systemd user unit, so
+  `pantheon-session-user-units.sh` has nothing to enable.
+
+Atoms to use in an ebuild of this overlay:
+
+- Granite 6 (GTK 3) is `<dev-libs/granite-7:0`. `::gentoo` has granite 7 in
+  `SLOT=0`, so `dev-libs/granite:0` selects a library without `granite.pc`.
+- Mutter is `x11-wm/mutter`, not `gnome-base/mutter`.
+
+The `emerge` section must set `USE=non-root` for `x11-misc/lightdm`. Without it,
+`::gentoo` runs the greeter as root, and the polkit rule of Initial Setup names
+the `lightdm` user. It must also name `icons`, `stylesheet` and `wallpapers`,
+because no other ebuild depends on them.
 
 ## Recommendation
 
@@ -118,7 +135,10 @@ session (`installer-medium/live-pantheon-session.sh`).
    them in the coverage page that #4730 tracks. Revisit a base when its
    package route changes. For example, the PPA publishes for 26.04, Fedora
    adopts gala again, or a maintainer approves in-house builds.
-4. **guppy** waits for a decision about Gentoo overlays.
+4. **guppy** takes the stack from the in-repo `gentoo-overlay/` (#5436). The
+   switchboard plugs, the `emerge` section of the pantheon profile and the
+   `guppy:pantheon` flavor are not there yet. No Portage build of these ebuilds
+   has been proven.
 
 ## Reproduce
 

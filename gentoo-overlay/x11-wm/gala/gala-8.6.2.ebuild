@@ -26,7 +26,7 @@ DEPEND="
 	app-accessibility/at-spi2-core:2
 	app-i18n/ibus
 	gnome-base/gnome-desktop:4
-	>=gnome-base/mutter-46:=
+	>=x11-wm/mutter-46:=
 	gui-libs/gtk:4[introspection]
 	gui-libs/libhandy:1
 	media-libs/mesa

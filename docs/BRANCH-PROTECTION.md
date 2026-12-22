@@ -158,6 +158,12 @@ The merge queue runs the three workflows on `merge_group` as before.
 Ruleset 10437561 needs the three contexts from GitHub Actions. This change
 removes the `.tekton/` PipelineRuns.
 
+One PipelineRun is back since 2026-12-22: `.tekton/actions-security.yaml` runs
+`lockfile` and `zizmor` on the cluster for this repository's own pull requests
+(check `Pipelines as Code CI / tunaos-actions-security`). It is not a required
+context. The two GitHub jobs still run for forks, in the merge queue and on
+`main`.
+
 ## Maintainer action and verification checklist
 
 This is the remaining live-repository work for #1167. A maintainer with

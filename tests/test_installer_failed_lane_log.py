@@ -3,7 +3,8 @@
 Falsification: drop the step from image-installer.yml, stop printing a
 failed stage's error, its guest report or the serial tail, print a
 repeated message more than once or the SSH probe's messages, print a
-recovery key, print a group with --verdicts-only, or move the Lane
+recovery key, cut a diagnosis before it is masked, print more than one
+diagnosis annotation for a lane, print a group with --verdicts-only, or move the Lane
 verdicts step off the end of the job, and a test here fails.
 """
 import json
@@ -64,6 +65,44 @@ def test_annotations_and_final_verdicts_follow_serial_output(tmp_path):
     verdicts = out.split("=== lane verdicts ===", 1)[1]
     assert "usb-stages live-boot: pass" in verdicts
     assert "usb-stages desktop-status: fail" in verdicts
+
+
+def diagnosis_annotations(tmp_path, *diagnoses):
+    (tmp_path / "evidence").mkdir()
+    stages = [{"id": "live-boot", "status": "pass", "blank-diagnosis": "a stage that passed"}]
+    stages += [{"id": name, "status": "fail", "error": "blank", "blank-diagnosis": text}
+               for name, text in zip(("first-boot-setup", "desktop-status"), diagnoses)]
+    for lane in ("cdrom", "usb"):
+        (tmp_path / "evidence" / f"{lane}-stages.json").write_text(json.dumps({"code": 1, "stages": stages}))
+    out = subprocess.run(["python3", "-I", str(SCRIPT), str(tmp_path)],
+                         capture_output=True, text=True, check=True).stdout
+    assert KEY not in out
+    verdicts = subprocess.run(["python3", "-I", str(SCRIPT), "--verdicts-only", str(tmp_path)],
+                              capture_output=True, text=True, check=True).stdout
+    assert "diagnosis" not in verdicts
+    return [line.split("::", 2)[1:] for line in out.splitlines()
+            if line.startswith("::error") and " diagnosis::" in line]
+
+
+def test_the_first_diagnosis_of_each_lane_is_an_annotation(tmp_path):
+    found = diagnosis_annotations(
+        tmp_path,
+        f"--- dri\ncard0\n--- snapper\n== failed\ngdm.service\n{KEY}\n--- cmdline\nquiet\n",
+        "--- snapper\nthe second one\n")
+    assert found == [
+        [f"error title={lane}-stages first-boot-setup diagnosis",
+         "--- snapper == failed gdm.service <recovery key>"]
+        for lane in ("cdrom", "usb")
+    ]
+
+
+def test_a_long_diagnosis_is_masked_and_then_cut(tmp_path):
+    # The limit falls inside the key: a cut before the mask would show half of it.
+    found = diagnosis_annotations(tmp_path, "x" * 1470 + f" {KEY} " + "y" * 5000)
+    assert len(found) == 2
+    for _, text in found:
+        assert len(text) == 1500
+        assert text.startswith("x" * 1470) and "cbdefghi" not in text
 
 
 def test_verdicts_only_prints_no_groups_or_serial_tail(tmp_path):
