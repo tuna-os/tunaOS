@@ -53,6 +53,11 @@ on:
         # this default kept it from ever running.
         default: "gnome,kde,cosmic,niri,xfce"
         type: string
+      require_branded_hostname:
+        description: "Fail unless the installer proposes <variant> or <variant>-xxxx (#5533)"
+        required: false
+        default: false
+        type: boolean
 # schedule:
   #   # Weekly, after the Tuesday image builds settle. Disabled until window readiness stamp under OVMF software GL is resolved (#1396)
   #   - cron: "0 9 * * 3"
@@ -348,6 +353,7 @@ jobs:
             niri)   COMPS="niri" ;;
             xfce)   COMPS="xfwl4 labwc wayfire xfwm4" ;;
             gnome)  COMPS="gnome-shell" ;;
+            pantheon) COMPS="gala" ;;
             *)      echo "::error::unsupported installer-smoke flavor: ${FLAVOR}"; exit 1 ;;
           esac
           session_ok=0; COMP=""
@@ -568,7 +574,14 @@ jobs:
       # frontend forks. Must run before the screenshot step kills QEMU.
       - name: Installer walkthrough + verification
         env:
+          # The hostname probe compares against this. A dev ISO can show a
+          # local image ref, so the summary's Image row cannot supply it.
+          VARIANT: ${{ matrix.variant }}
           FLAVOR: ${{ matrix.flavor }}
+          # A measurement run must get to the confirm page. Each step with no
+          # visual change adds one tab, up to 8, so one stalled page can use
+          # all 8 steps (#5533).
+          STEPS: ${{ inputs.require_branded_hostname && 24 || 8 }}
         run: |
           # Every flavor is strict. This used to exempt niri and xfce on the
           # premise that "Smithay compositors cannot render without virgl, so a
@@ -587,9 +600,9 @@ jobs:
           STRICT="--strict"
           if sudo test -S smoke-out/monitor.sock; then
             set +e
-            sudo --preserve-env=GITHUB_STEP_SUMMARY \
+            sudo --preserve-env=GITHUB_STEP_SUMMARY,VARIANT \
               python3 scripts/installer-walkthrough.py \
-              smoke-out/monitor.sock smoke-out 8 "${FLAVOR}" $STRICT \
+              smoke-out/monitor.sock smoke-out "${STEPS}" "${FLAVOR}" $STRICT \
               2>&1 | tee "smoke-out/walkthrough-${FLAVOR}.tap"
             rc=${PIPESTATUS[0]}
             set -e
@@ -890,6 +903,34 @@ jobs:
             smoke-out/*.log
           if-no-files-found: warn
 
+  # Opt-in (#5533). The walkthrough only reports the proposed hostname, and the
+  # log of a green run is not read, so this job's conclusion carries the answer.
+  # No colon in the name: gen-matrix-status.py reads such names as cells.
+  hostname-verdict:
+    name: Branded hostname verdict
+    # generate-matrix names every requested leg, including one that uploaded nothing.
+    needs: [generate-matrix, smoke]
+    if: ${{ !cancelled() && inputs.require_branded_hostname }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download walkthrough artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: installer-smoke-*
+          path: smoke-artifacts
+
+      - name: Check the proposed hostname
+        env:
+          MATRIX: ${{ needs.generate-matrix.outputs.matrix }}
+        run: python3 scripts/installer-e2e/check_proposed_hostname.py smoke-artifacts "${MATRIX}"
+
   # Publishes the walkthrough-*.png frames captured above to docs, the same
   # way installer-screenshots.yml already does for its gnome/cosmic full-install
   # flow. That workflow only covers two flavors because it drives a hardcoded
@@ -902,7 +943,8 @@ jobs:
   publish-screenshots:
     name: Publish installer screenshots
     needs: smoke
-    if: always() && !cancelled()
+    # A hostname measurement run must not open a gallery PR.
+    if: always() && !cancelled() && !inputs.require_branded_hostname
     runs-on: ubuntu-latest
     permissions:
       contents: write

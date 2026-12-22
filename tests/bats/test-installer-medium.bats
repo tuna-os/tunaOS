@@ -646,3 +646,35 @@ EOF2
   sh -n "${MEDIUM}/hooks/initrd-90medium-install/medium-seed-zram"
   bash -n "${MEDIUM}/hooks/medium-migrate-btrfs"
 }
+
+@test "the default build never seeds the medium (tunaOS#4908)" {
+  run env -u MEDIUM_BTRFS_SEED "${MEDIUM}/build-medium.sh" bonito:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"seed-medium.sh"* ]]
+  [[ "$output" != *"btrfstune"* ]]
+  default="$output"
+  run env MEDIUM_BTRFS_SEED=0 "${MEDIUM}/build-medium.sh" bonito:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -eq 0 ]
+  [ "$output" = "$default" ]
+}
+
+@test "MEDIUM_BTRFS_SEED=1 seeds after the Flatpak bake and before chunk-publish" {
+  run env MEDIUM_BTRFS_SEED=1 "${MEDIUM}/build-medium.sh" bonito:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -eq 0 ]
+  # A seed cannot be mounted read-write, and the bake writes to the root.
+  order="$(grep -oE '^medium: [^ ]*/(bake-flatpaks\.sh|seed-medium\.sh|chunk-publish\.py)' <<<"$output" | sed 's|.*/||' | paste -sd' ')"
+  [ "$order" = "bake-flatpaks.sh seed-medium.sh chunk-publish.py" ]
+  [[ "$output" == *"btrfstune -S 1"* ]]
+}
+
+@test "a btrfs seed build refuses an xfs cell and an unknown switch value" {
+  run "${MEDIUM}/seed-medium.sh" albacore:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"albacore:gnome"*"xfs"* ]]
+  [[ "$output" != *"btrfstune"* ]]
+  run env MEDIUM_BTRFS_SEED=1 "${MEDIUM}/build-medium.sh" albacore:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -ne 0 ]
+  run env MEDIUM_BTRFS_SEED=true "${MEDIUM}/build-medium.sh" bonito:gnome /tmp/medium-test.iso --dry-run
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"MEDIUM_BTRFS_SEED"* ]]
+}

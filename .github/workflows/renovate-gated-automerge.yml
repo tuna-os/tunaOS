@@ -1,0 +1,134 @@
+name: Renovate gated automerge
+
+# Two Renovate updates are proven only by a workflow that is not a required
+# check, so Renovate's own automerge (platformAutomerge: GitHub auto-merge
+# gated by the required checks) would merge them without that proof:
+#
+#   * the Icefish flake.lock refresh: Build Icefish builds every flavor and
+#     runs its published-boot and install-boot VM tests;
+#   * the canonical/ubuntu-core-desktop pin (build-snapper.yml UCD_REF and the
+#     ubuntu-core-desktop-image.yml default): Build Snapper boots the gate
+#     image of each desktop and fails unless the session starts.
+#
+# renovate.json sets `automerge: false` for both. This workflow arms GitHub
+# auto-merge on such a PR only after the proving workflow succeeded on the
+# PR's current head; the merge queue then runs the required checks as for any
+# PR. A later push to the PR branch disarms it, and the next successful run
+# on the new head arms it again. The disarm job runs on `push` to the two
+# Renovate branches, not on `pull_request`, so no job that a fork PR can
+# reach holds a write token.
+#
+# No checkout and no artifacts: the jobs read PR metadata through the API and
+# act only on a Renovate PR from this repository whose diff is the update and
+# nothing else.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] no checkout or artifacts, the job reads PR metadata only and acts on Renovate PRs from this repository whose diff it checks
+    workflows: ["Build Icefish", "Build Snapper"]
+    types: [completed]
+  push:
+    # The branches renovate.json gives the two gated updates.
+    branches:
+      - renovate/icefish-flake-lock
+      - renovate/canonical-ubuntu-core-desktop-digest
+
+permissions: {}
+
+jobs:
+  arm:
+    name: arm auto-merge
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["renovate/icefish-flake-lock","renovate/canonical-ubuntu-core-desktop-digest"]'), github.event.workflow_run.head_branch)
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: renovate-gated-automerge-${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Arm auto-merge if the PR is exactly the gated update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          pr_json=$(gh pr list --head "$BRANCH" --state open --json number,headRefOid,author,isCrossRepository)
+          pr=$(jq -r '.[0].number // empty' <<<"$pr_json")
+          if [[ -z "$pr" ]]; then
+            echo "No open PR for $BRANCH."
+            exit 0
+          fi
+          author=$(jq -r '.[0].author.login' <<<"$pr_json")
+          head=$(jq -r '.[0].headRefOid' <<<"$pr_json")
+          cross=$(jq -r '.[0].isCrossRepository' <<<"$pr_json")
+          if [[ "$author" != "app/renovate" || "$cross" != "false" ]]; then
+            echo "#$pr is not a Renovate PR from this repository ($author); not arming."
+            exit 0
+          fi
+          if [[ "$head" != "$SHA" ]]; then
+            echo "#$pr moved to $head after the $WORKFLOW run on $SHA; the next run decides."
+            exit 0
+          fi
+
+          files=$(gh api --paginate "repos/${GH_REPO}/pulls/${pr}/files" --jq '.[].filename' | sort)
+          case "$WORKFLOW" in
+            "Build Icefish")
+              if [[ "$files" != "flake.lock" ]]; then
+                echo "#$pr changes more than flake.lock; not arming:"; echo "$files"
+                exit 0
+              fi
+              ;;
+            "Build Snapper")
+              allowed=$'.github/workflows/build-snapper.yml\n.github/workflows/ubuntu-core-desktop-image.yml'
+              if [[ -z "$files" ]] || grep -qvxF -f <(echo "$allowed") <<<"$files"; then
+                echo "#$pr changes files other than the two pin sites; not arming:"; echo "$files"
+                exit 0
+              fi
+              # Every changed line must be a `key: <40-hex SHA>` pin line.
+              if gh pr diff "$pr" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' \
+                | grep -qvE '^[-+][[:space:]]*[A-Za-z_-]+:[[:space:]]*[0-9a-f]{40}[[:space:]]*$'; then
+                echo "#$pr changes lines other than the commit pins; not arming."
+                exit 0
+              fi
+              ;;
+            *)
+              echo "::error::unexpected workflow $WORKFLOW"
+              exit 1
+              ;;
+          esac
+
+          gh pr merge "$pr" --auto --merge --match-head-commit "$SHA"
+          echo "Armed auto-merge on #$pr at $SHA after $WORKFLOW succeeded." >> "$GITHUB_STEP_SUMMARY"
+
+  disarm:
+    name: disarm auto-merge
+    if: github.event_name == 'push'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Disarm until the proving workflow passes on the new head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          pr_json=$(gh pr list --head "$BRANCH" --state open --json number,autoMergeRequest)
+          PR=$(jq -r '.[0].number // empty' <<<"$pr_json")
+          if [[ -z "$PR" ]] || jq -e '.[0].autoMergeRequest == null' <<<"$pr_json" >/dev/null; then
+            echo "No armed PR for $BRANCH."
+            exit 0
+          fi
+          gh pr merge "$PR" --disable-auto
+          echo "Disarmed auto-merge on #$PR: a new commit needs its own gate run." >> "$GITHUB_STEP_SUMMARY"

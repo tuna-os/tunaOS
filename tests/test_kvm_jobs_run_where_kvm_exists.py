@@ -23,8 +23,12 @@ journal, across all five flavors instead of one hardcoded flavor.
 
 What is worth keeping is the RULE, because the next person to add a QEMU step
 will pick a runner the same way. Every job in this repository that touches KVM
-must run on a GitHub-hosted `ubuntu-*` runner. Today four do and all four are
-correct; the one that was not is gone.
+must run on a GitHub-hosted `ubuntu-*` runner, or on a runner that is listed in
+KVM_SELF_HOSTED below with the reason it has KVM.
+
+EC2 has since added nested virtualization on some non-metal families. The pool
+`kvm-amd64` of tuna-os/ci uses it. The pools in this repository's own
+runs-on.yml do not, so the ban still holds for them.
 """
 from __future__ import annotations
 
@@ -64,8 +68,22 @@ def test_the_sweep_examines_something():
 # tuna-iso-gpu is the bare-metal ARC scale set on karnataka with KVM and a
 # render node. Its job-started hook admits build-icefish.yml on push to main,
 # schedule and dispatch only.
+# image-installer.yml is hosted unless a dispatch or the VM_TEST_RUNNER
+# variable asks for the EC2 pool kvm-amd64, which tuna-os/ci defines with
+# nested virtualization.
+ON_AWS = (
+    "(github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' "
+    "|| contains(fromJSON('[\"push\",\"schedule\"]'), github.event_name) "
+    "&& github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on')"
+)
 KVM_SELF_HOSTED = {
     ("build-icefish.yml", "niri-gpu", "tuna-iso-gpu"),
+    (
+        "image-installer.yml",
+        "e2e",
+        f"${{{{ {ON_AWS} "
+        "&& format('runs-on={0}/runner=kvm-amd64', github.run_id) || 'ubuntu-24.04' }}",
+    ),
 }
 
 
@@ -77,8 +95,8 @@ def test_every_kvm_job_runs_on_a_github_hosted_runner():
         and (wf, job, runner) not in KVM_SELF_HOSTED
     ]
     assert not offenders, (
-        "these jobs use KVM on a runner that cannot provide /dev/kvm "
-        f"(EC2 exposes it only on .metal instance types): {offenders}"
+        "these jobs use KVM on a runner that is not known to provide /dev/kvm "
+        f"(plain EC2 instances do not): {offenders}"
     )
 
 
@@ -114,3 +132,35 @@ def test_live_iso_bootc_no_longer_boots_anything():
     # removed the job's reason to exist.
     assert any("Build Live ISO" in n for n in names), names
     assert any("Upload Artifact" in n for n in names), names
+
+
+def test_the_installer_e2e_reaches_aws_only_by_choice():
+    doc = yaml.safe_load((WORKFLOWS / "image-installer.yml").read_text(encoding="utf-8"))
+    triggers = doc[True]
+    runner = triggers["workflow_dispatch"]["inputs"]["runner"]
+    assert runner["default"] == "hosted"
+    # In a called run the event name is the caller's, so the runs-on check in
+    # KVM_SELF_HOSTED above also stops a call from a pull request.
+    assert triggers["workflow_call"]["inputs"]["runner"]["default"] == "hosted"
+    job = doc["jobs"]["e2e"]
+    assert "(inputs.runner || 'hosted') == 'hosted'" in job["env"]["PUBLISH"]
+    # A local pool of the same name would replace the shared definition.
+    cfg = yaml.safe_load(RUNS_ON.read_text(encoding="utf-8"))
+    assert "kvm-amd64" not in cfg["runners"]
+
+
+def test_only_an_aws_run_gets_the_aws_cell_limit():
+    """The limit of 8 fits the shared AWS quota. It must check the event as
+    runs-on does, or a caller that passes runner: runs-on on a push or a
+    schedule stays hosted and still runs 8 cells at a time."""
+    text = (ROOT / ".github/workflows/image-installer.yml").read_text()
+    assert f"max-parallel: ${{{{ {ON_AWS} && 8 || 25 }}}}" in text
+
+
+def test_the_helper_job_follows_the_cells_to_aws():
+    """A hosted `resolve` keeps an AWS run waiting in GitHub's queue."""
+    doc = yaml.safe_load((WORKFLOWS / "image-installer.yml").read_text(encoding="utf-8"))
+    assert doc["jobs"]["resolve"]["runs-on"] == (
+        f"${{{{ {ON_AWS} && format('runs-on={{0}}/runner=small-amd64', github.run_id) "
+        "|| 'ubuntu-latest' }}"
+    )

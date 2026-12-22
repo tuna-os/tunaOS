@@ -106,13 +106,14 @@ jobs:
           gzip -f toolchain.tar
           ls -la toolchain.tar.gz
 
+      # A run on another branch builds the toolchain and pushes nothing (#4838).
       - name: Log in to ghcr.io
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name
         run: echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Push OCI artifact
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name
         env:
           VER_BOOTC: ${{ steps.ver.outputs.bootc }}
           OVERRIDE: ${{ steps.ver.outputs.override }}

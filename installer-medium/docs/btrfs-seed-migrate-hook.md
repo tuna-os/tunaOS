@@ -1,7 +1,30 @@
 # No-reboot install on btrfs: hook contract for #4908
 
-CI marks the medium root read-only once (`btrfstune -S`). A seed never
-changes, so the live system can install from it while it runs.
+CI can mark the medium root read-only once (`btrfstune -S 1`). A seed never
+changes, so the live system can install from it while it runs. The seed is an
+opt-in for tests: the default medium has none.
+
+## Build and probe a seed medium
+
+`seed-medium.sh CELL OUT.ISO [--dry-run]` sets the flag on the root partition
+and reads it back. `build-medium.sh` runs it only with `MEDIUM_BTRFS_SEED=1`,
+after the Flatpak bake and before `chunk-publish.py`. A seed cannot be mounted
+read-write, so no later step can write to the root. It refuses a cell whose
+filesystem is not btrfs.
+
+Dispatch it for one btrfs cell. A seed medium is never published:
+
+```bash
+gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
+  -f boot=usb -f btrfs_seed=true -f publish=false
+```
+
+The input also gives `run_e2e.py` the `--btrfs-seed` option. After the live
+boot, the harness adds a `seed-sprout` record to `<boot>-stages.json`. The
+record holds the two `/run/medium-seed-*` files, the mounts, the btrfs devices,
+the unit states and the result of `medium-migrate-btrfs --check`. It passes
+only when both files have content and the check exits 0. A failed record fails
+the lane, but the later stages still run. The probe never calls `Run`.
 
 ## Initrd slot
 
@@ -35,19 +58,50 @@ waits for no other install step. Each hook in
 - `hooks/initrd-90medium-install/medium-seed-zram` and its unit add a zram
   device to the mounted seed after `sysroot.mount` and before
   `bootc-root-setup.service` and `ostree-prepare-root.service`. It does
-  nothing off the live medium or on a non-seed root.
+  nothing off the live medium or on a non-seed root. It writes the seed device
+  to `/run/medium-seed-dev` and the zram number to `/run/medium-seed-zram`.
+- `medium-live-root.service` does not run when `/run/medium-seed-zram` exists.
+  Its tmpfs overlay would keep the live writes in memory, and the migrate step
+  would not copy them.
 - `hooks/medium-migrate-btrfs TARGET_DEV` runs `btrfs device add` on the
-  unlocked target, then removes zram and the seed through `/var`.
+  unlocked target, then removes zram and the seed through `/var`. It refuses a
+  session with no sprout. It also refuses a whole disk, a mounted device, and
+  a device on the disk of the medium.
+- `medium-migrate.socket` and `medium-migrate.service` serve the Varlink
+  interface `io.tunaos.Install.Migrate` in the live session.
 
-Not yet done, and not tested on a VM:
+## Varlink interface
 
-- the `io.tunaos.Install.Migrate` Varlink service
-- fs-verity and the strict loader entry for composefs
-- the firmware boot entry
-- ostree on a seed
-- the QEMU + swtpm + Secure Boot run that the issue names as done
+The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
+`/run/varlink/registry`. The service returns its full interface description.
+
+| Method | Reply | Authorization |
+|---|---|---|
+| `Check()` | `supported`, `reason` | None |
+| `Run(target)` | `step`, `progress` | polkit action `io.tunaos.Install.Migrate.Run` |
+
+- Call `Run` with `more` to get a reply for each change. `step` is
+  `add_target`, `remove_sprout`, `copy` or `done`. `progress` is a percentage.
+- The migration continues when the caller disconnects.
+- `Run` starts one migration in a boot. A later call gets `AlreadyStarted` with
+  the current step. After `Failed`, restart the medium. The seed is unchanged.
+- `InvalidTarget` and `NotSupported` change nothing. The caller can try again.
+
+## Not yet done
+
+No VM run tested any part of this page. These items remain:
+
+- A seed in the default medium. Only a `btrfs_seed` dispatch sets the flag, so
+  `Check` reports `supported: false` on every other medium. No seed medium has
+  booted yet: the sprout, `Check` and the seed itself are unproven in a VM.
+- A caller. `fishermand` and the frontends do not call `Run` yet.
+- fs-verity and the strict loader entry for composefs.
+- The firmware boot entry. `post.d/10-medium-finish` runs offline tools on the
+  root, and a migrated root is mounted.
+- ostree on a seed.
+- The QEMU, swtpm and Secure Boot run that the issue names as done.
 
 ## Out of scope
 
-Seed creation (`btrfstune -S`) runs in CI at build time. It never runs on
+Seed creation (`btrfstune -S 1`) belongs in CI at build time. It never runs on
 the installed machine.

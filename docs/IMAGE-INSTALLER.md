@@ -56,6 +56,13 @@ with what the runner offered. Without virgl, `xfwl4` stopped with
 The baseline and candidate digests come from the published ref of the cell.
 `bonito-rawhide:gnome` publishes as `bonito:gnome-rawhide`.
 
+## The AWS option
+
+A dispatch with `runner=runs-on` runs the e2e cells on the pool `kvm-amd64` of
+[tuna-os/ci](https://github.com/tuna-os/ci/blob/main/docs/runs-on-aws.md), at
+most 8 at a time. All other runs use GitHub's runners. A run on AWS never
+publishes. No cell has run on this pool: unproven.
+
 ## The seven stages
 
 1. Live boot.
@@ -75,9 +82,19 @@ disk with the TPM token off.
 The `tpm` input set to `false` runs the passphrase path instead. A GRUB cell
 reads its configuration from a stub on the CD (`repart/iso-grub-stub.py`).
 
-Stage 3 also proves a live file survives the install on btrfs cells. The
-seed keeps the live session, so the file must persist. On EL10 cells the
+On btrfs cells, stage 3 also looks for a file that it wrote in the live
+session. That does not prove that the file survives the install: the session
+is still the live one, so the harness records `live-file-survives` as
+`unverified`. On EL10 cells the
 reboot handoff is a TODO marker until #4908 and #4909 land.
+
+The `btrfs_seed` input (default off) marks the btrfs root of the medium as a
+seed (#4908). The harness then adds a `seed-sprout` record after stage 1. It
+says whether the live root is a writable sprout that
+`io.tunaos.Install.Migrate` can move. The build refuses a cell that is not
+btrfs, and a run with this input never publishes. No run has used it yet:
+unproven. See
+[btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch
 
@@ -89,7 +106,10 @@ only once its file is on the default branch.
 
 ## Publish
 
-Dispatch runs publish nothing unless you set `publish`. The nightly
+Dispatch runs publish nothing unless you set `publish`. Only a run on the
+default branch publishes, also with `publish` set. A run on another branch
+builds and tests the medium, then stops. A called run uses the caller's ref,
+so it publishes only from the caller's default branch. The nightly
 schedule is off until the first green dispatch and the owner's go-ahead.
 CI publishes only after all stages pass on a cell. It pushes the OCI
 layout from `chunk-publish.py` to `ghcr.io`, then signs the digest with
@@ -131,4 +151,15 @@ In CI, dispatch `image-installer.yml` twice with the `disk_cache` input set to
 copies `disk_cache` and `stage_seconds` into `comparison.json` and the job
 summary, and prints a `stage3_seconds=` line.
 
-Result: **not run**. No KVM run has recorded both numbers yet.
+Result, stage 3 seconds on `albacore:gnome`, one run per mode:
+
+| `disk_cache` | CD-ROM | USB | Run |
+|---|---|---|---|
+| `none` | 128.9 | 125.8 | [50672697564](https://github.com/tuna-os/tunaOS/actions/runs/50672697564) |
+| `unsafe` | 171.2 | 145.7 | [50646049563](https://github.com/tuna-os/tunaOS/actions/runs/50646049563) |
+
+In this pair `unsafe` was not faster. It is one sample per mode, in separate
+CI runs, so it does not show that `unsafe` is slower in general. It gives no
+reason to change the default: `--disk-cache` stays opt-in. The default leaves
+`cache=` out, which is QEMU's own default and not `none`; this pair did not
+measure it.

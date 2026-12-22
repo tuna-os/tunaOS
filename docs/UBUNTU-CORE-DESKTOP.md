@@ -94,7 +94,8 @@ Limits that remain, from the repository's own notes:
 ## Practices checked against TunaOS
 
 The first version of this section did not check each practice against this
-repository. This version does. Checked on 2026-11-27.
+repository. This version does. Checked on 2026-11-27; the disk cache and PNG
+rows on 2026-12-22.
 
 | Practice | TunaOS today | Verdict |
 | :--- | :--- | :--- |
@@ -102,8 +103,8 @@ repository. This version does. Checked on 2026-11-27.
 | Gate the installer medium every night | `image-installer.yml` runs every night on the grid cells (`matrix.py --grid`), test only. | Partial. The nightly runs, but most cells are not green yet. |
 | Two boots for a slow first boot | The corral gate and the e2e harness wait with long timeouts. | No change. |
 | Check the real mode, not the command line | The harness reads the root device of the installed system (`INSTALLED_PROBE`). | Done. |
-| Disposable images: `cache=unsafe`, four vCPUs | The harness sets only `-m` and `-smp`. | Open. Measure before the change. |
-| PNG screendumps | The harness writes PPM and converts. QEMU 10.2.1 shears PPM when the width is not divisible by 4. | Open. Safe at 1280 pixels, but the runners move to Ubuntu 26.04 and QEMU 10.2. |
+| Disposable images: `cache=unsafe`, four vCPUs | The harness sets `-smp 4` and has an opt-in `--disk-cache` flag. | Cache measured: `unsafe` was not faster in one pair of runs, so the default stays ([numbers](IMAGE-INSTALLER.md#stage-timing-and---disk-cache-tunaos5089)). Four vCPUs: done. |
+| PNG screendumps | The harness asks QEMU for PNG and falls back to PPM. QEMU 10.2.1 shears PPM when the width is not divisible by 4. | Done. |
 | One manifest with each release | `docs/matrix-provenance.json` and the SBOM attestation. | Done. |
 | Land fixes in git | `AGENTS.md` has the rule. | Done. |
 
@@ -159,9 +160,11 @@ Inputs:
 
 - `desktop`: `gnome` or `kde`.
 - `upstream_ref`: a full 40-character commit of `canonical/ubuntu-core-desktop`.
-  The default is `f1d47eb8a9e4a69281b1d6542d914b07335052d9`. The snaps are the
-  moving `desktop-26-latest` assets. When an old commit no longer seeds them,
-  move the default (failure catalog row 130).
+  The snaps are the moving `desktop-26-latest` assets. With an old commit, the
+  seed of these snaps can stop (failure catalog row 130). Renovate moves the
+  default to the head of `desktop/26` once a day. The same PR moves `UCD_REF` in
+  `build-snapper.yml`. The PR merges only after the Snapper boot gate passes
+  on it (`renovate-gated-automerge.yml`).
 - `gate`: `true` by default. With `false` the run skips the boot gate.
 
 Steps:

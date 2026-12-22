@@ -54,32 +54,69 @@ in
     systemd.packages = [ cfg.payload ];
 
     # The daemon is copied into the payload; the GNOME wrapper executes the
-    # original frontend package's wrapped binary. Complain mode records access.
+    # original frontend package's wrapped binary.
     security.apparmor.enable = true;
     security.apparmor.policies = {
       fishermand = {
-        state = "complain";
+        state = "enforce";
         profile = ''
-          ${root}/usr/libexec/fishermand {
-            # First pass from what the installer daemon does: partition, format,
-            # mount and copy to the target, and serve varlink sockets. Widened
-            # only by events the install-boot gate lists.
+          # Named: without `profile <name>` the kernel names a profile by its
+          # attachment path, and `aa-exec -p fishermand` finds nothing.
+          # attach_disconnected: mount(8) stats a new filesystem before it is
+          # attached to the tree. Without the flag that is DENIED with name=""
+          # "Failed name lookup - disconnected path", and no file rule can allow
+          # it (Build Icefish run 50992678711, gnome).
+          profile fishermand ${root}/usr/libexec/fishermand flags=(attach_disconnected) {
+            # What the installer daemon does: partition, format, mount and copy
+            # to the target, and serve varlink sockets. Checked against its
+            # source at tunaos.toml's fisherman_ref: it opens unix sockets only
+            # (no inet) and mounts the target below /run/fishermand.
             capability sys_admin, capability mknod, capability dac_override,
             capability dac_read_search, capability chown, capability fowner,
             capability fsetid, capability sys_rawio, capability setuid,
             capability setgid, capability sys_chroot, capability net_admin,
             capability sys_ptrace, capability kill, capability sys_resource,
-            network unix, network netlink,
+            # cryptsetup locks its keys in memory, raises its priority and
+            # opens keyslots through AF_ALG.
+            capability ipc_lock, capability sys_nice,
+            network unix, network netlink, network alg,
+            # pkcheck asks polkit, systemctl asks logind.
+            dbus,
+            # The kernel matches resolved paths: /home, /root and /mnt are links
+            # into /var here (icefish-base.nix), so rules name the /var path.
+            # `/dir/**` does not match `/dir/` itself; listing needs its rule.
+            / r,
+            /nix/store/ r,
             /nix/store/** mrix,
+            # medium-fishermand mounts the medium's pinned systemd-repart and
+            # systemd-cryptenroll here and puts them on PATH.
+            /run/medium-sysinstall-ext/** mrix,
+            /usr/ r,
+            /usr/** r,
+            /proc/ r,
             /proc/** r,
+            /sys/ r,
             /sys/** r,
-            /dev/** rw,
-            /run/** rwk,
+            # The daemon looks for the ostree and bootc stores here.
+            /sysroot/ r,
+            /sysroot/** r,
+            # efibootmgr writes the boot entry; efivarfs files are immutable.
+            /sys/firmware/efi/efivars/** rw,
+            capability linux_immutable,
+            # k: systemd-repart locks the target disk.
+            /dev/ r,
+            /dev/** rwk,
+            /run/ r,
+            /run/** rwkl,
+            /etc/ r,
             /etc/** r,
+            /tmp/ r,
             /tmp/** rwk,
-            /var/** rwk,
+            # l: container storage and a target below /var/mnt hold hard links.
+            /var/ r,
+            /var/** rwkl,
+            /boot/ r,
             /boot/** rwk,
-            /mnt/** rwkl,
             mount, umount, pivot_root,
             signal,
             ptrace,
@@ -89,28 +126,43 @@ in
     }
     // lib.optionalAttrs (cfg.payload.frontend.pname == "gnome-setup") {
       gnome-setup = {
-        state = "complain";
+        state = "enforce";
         profile = ''
           ${cfg.payload.frontend}/bin/.gnome-setup-wrapped {
             # First pass: the user's home and runtime dir, Wayland and D-Bus
-            # sockets, fonts, icons and dri. Widened only by gate events.
+            # sockets, fonts, icons and dri. As above, rules name resolved
+            # paths, and a directory needs its own rule to be listed.
             network unix,
             network netlink,
+            / r,
+            /nix/store/ r,
             /nix/store/** mrix,
+            /proc/ r,
             /proc/** r,
+            /sys/ r,
             /sys/** r,
+            /etc/ r,
             /etc/** r,
+            /usr/ r,
             /usr/** r,
+            /run/ r,
             /run/** rw,
             /run/user/*/** rwk,
+            # GTK 4 lists /dev/dri at startup and opens udmabuf read-write.
+            /dev/dri/ r,
             /dev/dri/** rw,
+            /dev/udmabuf rw,
             /dev/null rw,
             /dev/urandom r,
+            /dev/shm/ r,
             /dev/shm/** rwk,
+            /tmp/ r,
             /tmp/** rwk,
+            /var/ r,
             /var/** r,
-            /home/*/** rwk,
-            /root/** r,
+            # The live user's home (medium-live-setup). l: fontconfig locks its
+            # cache with a hard link.
+            /var/home/*/** rwkl,
             signal,
             ptrace,
             dbus,
