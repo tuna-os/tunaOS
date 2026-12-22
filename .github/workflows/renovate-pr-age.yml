@@ -1,0 +1,76 @@
+name: Renovate PR age
+
+# One issue lists every Renovate PR that has been open more than 7 days, so a
+# held bump does not wait unseen. Held bumps are the usual case: a checksum-
+# pinned download (automerge: false in renovate.json) needs a person to run
+# scripts/check-download-checksums.py --fix on the branch, and before this
+# check #4494 (chezmoi) stayed open 23 days and #4885 (uupd) 12 days with red
+# checks that no one read.
+#
+# The issue is created, rewritten in place while PRs stay old, and closed when
+# none are. Read-only on code: no checkout, only PR metadata and the issue.
+
+on:
+  schedule:
+    # Daily 07:10 UTC, after Renovate's before-06:00 window.
+    - cron: "10 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: renovate-pr-age
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Renovate PRs older than 7 days
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Create, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAX_DAYS: "7"
+        run: |
+          set -euo pipefail
+          title="[deps] Renovate PRs open longer than ${MAX_DAYS} days"
+          cutoff=$(date -u -d "-${MAX_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)
+          old=$(gh pr list --author app/renovate --state open --limit 200 \
+            --json number,title,createdAt,url,isDraft \
+            | jq -c --arg cutoff "$cutoff" '[.[] | select(.createdAt < $cutoff)] | sort_by(.createdAt)')
+          count=$(jq length <<<"$old")
+          # Exact-title match: a search query would also hit near-duplicates.
+          existing=$(gh issue list --state open --label dependencies --limit 200 --json number,title \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t) | .number] | first // empty')
+
+          if [[ "$count" -eq 0 ]]; then
+            if [[ -n "$existing" ]]; then
+              gh issue close "$existing" --comment "No Renovate PR is older than ${MAX_DAYS} days. Closing; the next old PR opens a new issue."
+            fi
+            echo "No Renovate PR older than ${MAX_DAYS} days." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          rows=$(jq -r '.[] | "| #\(.number) | \(.createdAt[0:10]) | \(.title | gsub("\\|"; "/")) |"' <<<"$old")
+          body=$(printf '%s\n' \
+            "These Renovate PRs have been open more than ${MAX_DAYS} days. Each one needs a person: merge it, fix it, or close it with a reason." \
+            "" \
+            "A checksum-pinned download (\`automerge: false\` in renovate.json) needs \`python3 scripts/check-download-checksums.py --fix\` on its branch." \
+            "" \
+            "| PR | Opened | Title |" \
+            "|---|---|---|" \
+            "$rows" \
+            "" \
+            "Rewritten daily by \`.github/workflows/renovate-pr-age.yml\`; closed when no PR is older than ${MAX_DAYS} days.")
+
+          if [[ -n "$existing" ]]; then
+            gh issue edit "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --label dependencies --body "$body"
+          fi
+          printf '%s Renovate PR(s) older than %s days.\n' "$count" "$MAX_DAYS" >> "$GITHUB_STEP_SUMMARY"

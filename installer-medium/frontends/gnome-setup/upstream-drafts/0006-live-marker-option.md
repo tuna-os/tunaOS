@@ -7,9 +7,7 @@ own identity first (`git commit --amend --author` after `git am`).
 
 ## Title
 
-<!-- ste-disable: upstream commit subject, must match the patch -->
 build: Make the live-medium marker path configurable
-<!-- ste-enable -->
 
 ## Description
 

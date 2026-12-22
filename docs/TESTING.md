@@ -7,7 +7,7 @@ you change:
 
 | Check | Command | Purpose |
 |---|---|---|
-| Format and lint | `just fix && just check` | Required before each commit; see the [contributor workflow](../CONTRIBUTING.md#pre-commit-mandatory). Run `just ste` for Markdown changes; see [prose checks](../CONTRIBUTING.md#prose-checks-ste). |
+| Format and lint | `just fix && just check` | Required before each commit; see the [contributor workflow](../CONTRIBUTING.md#pre-commit-mandatory). |
 | Unit suites | `just test-bats`, `just test-pytest`, or `just test` | Run shell tests, Python tests, or the full test recipe. |
 | Image and VM checks | `just test-cell <variant> <flavor>` or `just test-e2e <iso>` | Check a published container image or boot an ISO. These need Podman or QEMU; see the ISO instructions below. |
 
