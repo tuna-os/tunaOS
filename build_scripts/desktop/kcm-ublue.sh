@@ -90,6 +90,15 @@ for pkg in "${BUILD_DEPS[@]}"; do
 	fi
 done
 
+# The cleanup below removes only what this build adds. The image keeps the
+# packages it already had: 10-base-packages.sh installs gcc-c++ for Homebrew
+# source builds, and krunner-bazaar compiles with it right after this
+# (canary bonito:kde, run 50285103792, removed it).
+added_deps=()
+for pkg in "${BUILD_DEPS[@]}"; do
+	rpm -q "$pkg" >/dev/null 2>&1 || added_deps+=("$pkg")
+done
+
 if ((${#missing_deps[@]} > 0)); then
 	printf '::warning title=kcm_ublue skipped (%s)::build deps unavailable in the active repos: %s\n' \
 		"${IMAGE_NAME:-?}" "${missing_deps[*]}"
@@ -119,7 +128,9 @@ else
 	cd - >/dev/null
 
 	# Clean up build dependencies
-	dnf -y remove "${BUILD_DEPS[@]}" || true
+	if ((${#added_deps[@]} > 0)); then
+		dnf -y remove "${added_deps[@]}" || true
+	fi
 	dnf -y autoremove || true
 
 	echo "kcm_ublue ${KCM_UBLUE_REF} installed."

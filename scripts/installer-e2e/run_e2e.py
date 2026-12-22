@@ -35,6 +35,7 @@ import time
 from pathlib import Path
 
 import ocr_fallback
+import proposed_hostname
 from atspi_match import RECOVERY_KEY_RE, qualify
 from driver import Driver, DriverError
 from qmp_input import click_at
@@ -124,6 +125,13 @@ def build_qemu_cmd(
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     work = Path(work)
+    target_device = "virtio-blk-pci,drive=target,serial=TARGET"
+    if boot == "disk":
+        # Stage 7 reboots this disk-only VM in place. The USB lane failed at
+        # that reboot while CD-ROM passed with identical digests (run
+        # 49576158474); make the installed disk first in QEMU's boot order
+        # instead of relying on the lane-specific OVMF BootOrder.
+        target_device += ",bootindex=0"
     cmd = [
         "qemu-system-x86_64",
         "-machine",
@@ -150,7 +158,7 @@ def build_qemu_cmd(
         # --disk-cache=unsafe skips flushes: the disk is disposable.
         f"file={target_disk},format=qcow2,if=none,id=target" + (f",cache={disk_cache}" if disk_cache else ""),
         "-device",
-        "virtio-blk-pci,drive=target,serial=TARGET",
+        target_device,
         "-serial",
         f"file:{work}/{serial or f'serial-{boot}.log'}",
         "-qmp",
@@ -1392,9 +1400,10 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             }
         )
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
-    # A native frontend made the account in the install: log in as it. On a
-    # GNOME or Pantheon cell the first-boot app makes the account.
-    if app.startswith(NATIVE_APP_PREFIX):
+    # The install made the account: log in as it. On a GNOME or Pantheon
+    # cell the first-boot app makes the account, except Snapper GNOME, whose
+    # installer carries the user page (tunaOS#5661).
+    if installer_made_account(app, args.cell):
         time.sleep(40)
         # The image may log in an account of its own on the first boot: leave
         # that session, so the greeter lists the account the install made.
@@ -2247,12 +2256,18 @@ def resolve_app(dump, app, attempts=30, pause=5.0):
     return app
 
 
-def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT):
-    """Click the primary action of each page until the disk page shows."""
-    from atspi_match import Page
+def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None):
+    """Click the primary action of each page until the disk page shows.
+
+    With act given, empty sensitive entries get the e2e account first:
+    Snapper GNOME shows the user page here (tunaOS#5661) and its Next stays
+    off until the entries hold values. Pages without entries walk as before.
+    """
+    from atspi_match import Page, is_sensitive, is_showing
 
     deadline = time.monotonic() + timeout
     clicks = 0
+    filled = {}
     while time.monotonic() < deadline:
         page = driver.poll(app)
         if page is Page.FAILURE:
@@ -2262,6 +2277,23 @@ def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT):
         if page is Page.WAIT and not driver.last_nodes:
             time.sleep(driver.poll_interval)
             continue
+        if act is not None:
+            wrote = False
+            for entry in [n for n in driver.last_nodes if is_showing(n)]:
+                if entry.get("role") not in ENTRY_ROLES or not is_sensitive(entry) or entry.get("text"):
+                    continue
+                value = setup_entry_value(entry, "")
+                if value is None:
+                    continue
+                key = (entry.get("path"), entry.get("name"))
+                if filled.get(key, 0) >= 1:
+                    continue
+                filled[key] = 1
+                act(app, "settext", entry, value)
+                wrote = True
+            if wrote:
+                time.sleep(2)
+                continue
         if clicks >= max_pages:
             break
         try:
@@ -2590,6 +2622,20 @@ def marker_first(args):
 NATIVE_APP_PREFIX = "org.tunaos.Installer"
 NATIVE_NAMES = ("Install now", "Erase and Install", "Install", "Get started", "Next", "Continue")
 ENTRY_ROLES = ("text", "entry", "password text")
+
+
+def installer_made_account(app, cell):
+    """True when the install made the account, so stage 5 logs in as it.
+
+    Native frontends (org.tunaos.Installer*) always do. Snapper GNOME does
+    too (pages-snapper.conf with the user page, tunaOS#5661), even though its
+    app id is org.gnome.Setup: without this the harness would drive a
+    first-boot wizard that never runs (the account exists) and record
+    unverified.
+    """
+    return app.startswith(NATIVE_APP_PREFIX) or cell.startswith("snapper:")
+
+
 # Values for the account page and the passphrase page. The VM is thrown away;
 # the same password lets stage 5 and stage 6 log in.
 
@@ -3055,6 +3101,39 @@ class GuestAtspi:
         return rc == 0
 
 
+def report_hostname(classify, cell):
+    """Wrap a page classifier: print the proposed hostname once (#5533).
+
+    Report-only. It never changes the page the classifier returns, and an
+    error in the report is swallowed."""
+    from atspi_match import Page, canon_space
+
+    seen = set()
+
+    def node_words(n):
+        # GtkLabel repeats one string in name and text: keep each once.
+        parts = (canon_space(n.get(k) or "") for k in ("name", "text", "description"))
+        return " ".join(dict.fromkeys(p for p in parts if p))
+
+    def wrapped(nodes):
+        page = classify(nodes)
+        if page is Page.INSTALL_CONFIRMATION:
+            try:
+                line = proposed_hostname.report_line("\n".join(node_words(n) for n in nodes), cell)
+                if line and line not in seen:
+                    seen.add(line)
+                    print(line)
+                    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+                    if summary:
+                        with open(summary, "a") as fh:
+                            fh.write(line + "\n\n")
+            except Exception as exc:  # report-only: never affect the stage
+                print(f"proposed hostname: not reported ({exc})", file=sys.stderr)
+        return page
+
+    return wrapped
+
+
 def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     """Stages 2-4 through AT-SPI matchers. Returns 0, else 1 with fail staged."""
     from atspi_match import Page, classify_native, classify_page, lists_target
@@ -3080,7 +3159,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
         width=SCREEN_W,
         height=SCREEN_H,
         press=press,
-        classify=classify_native if native else classify_page,
+        classify=report_hostname(classify_native if native else classify_page, args.cell),
     )
     # The stamp names the application id (org.gnome.Setup); the AT-SPI name
     # of the same process can be its program name. Take the first candidate
@@ -3108,7 +3187,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
             marker_first(args)
             walk_native(driver, app, shot, act, qmp.send_keys, record, a11y=a11y)
         else:
-            walk_to_disk(driver, app, shot)
+            walk_to_disk(driver, app, shot, act=act)
             for _ in range(15):
                 driver.poll(app)
                 record(driver.last_nodes)

@@ -61,8 +61,28 @@ in
         state = "complain";
         profile = ''
           ${root}/usr/libexec/fishermand {
-            /nix/store/** mr,
+            # First pass from what the installer daemon does: partition, format,
+            # mount and copy to the target, and serve varlink sockets. Widened
+            # only by events the install-boot gate lists.
+            capability sys_admin, capability mknod, capability dac_override,
+            capability dac_read_search, capability chown, capability fowner,
+            capability fsetid, capability sys_rawio, capability setuid,
+            capability setgid, capability sys_chroot, capability net_admin,
+            capability sys_ptrace, capability kill, capability sys_resource,
+            network unix, network netlink,
+            /nix/store/** mrix,
             /proc/** r,
+            /sys/** r,
+            /dev/** rw,
+            /run/** rwk,
+            /etc/** r,
+            /tmp/** rwk,
+            /var/** rwk,
+            /boot/** rwk,
+            /mnt/** rwkl,
+            mount, umount, pivot_root,
+            signal,
+            ptrace,
           }
         '';
       };
@@ -72,8 +92,28 @@ in
         state = "complain";
         profile = ''
           ${cfg.payload.frontend}/bin/.gnome-setup-wrapped {
-            /nix/store/** mr,
+            # First pass: the user's home and runtime dir, Wayland and D-Bus
+            # sockets, fonts, icons and dri. Widened only by gate events.
+            network unix,
+            network netlink,
+            /nix/store/** mrix,
             /proc/** r,
+            /sys/** r,
+            /etc/** r,
+            /usr/** r,
+            /run/** rw,
+            /run/user/*/** rwk,
+            /dev/dri/** rw,
+            /dev/null rw,
+            /dev/urandom r,
+            /dev/shm/** rwk,
+            /tmp/** rwk,
+            /var/** r,
+            /home/*/** rwk,
+            /root/** r,
+            signal,
+            ptrace,
+            dbus,
           }
         '';
       };

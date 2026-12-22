@@ -73,6 +73,34 @@ def test_kcm_ublue_build_deps_use_fedora_and_epel_package_names():
     assert not bad_kf6, f"KF6 packages on Fedora/EPEL10 require kf6-k* prefix, got: {bad_kf6}"
 
 
+def test_kcm_ublue_cleanup_keeps_packages_the_image_already_had(tmp_path):
+    """The base image's gcc-c++ and git survive; the headers this build added go."""
+    text = KCM_SCRIPT.read_text(encoding="utf-8")
+    block = text[text.index("BUILD_DEPS=(") : text.index("# ---- Bazaar:")]
+    log = tmp_path / "removed"
+    stubs = f"""
+KCM_UBLUE_REF=ref
+rpm() {{ [[ "$2" == gcc-c++ || "$2" == git ]]; }}
+dnf() {{
+  case "$*" in
+    *repoquery*) echo "${{!#}}" ;;
+    "-y remove"*) shift 2; printf '%s\\n' "$@" >"{log}" ;;
+  esac
+}}
+dnf_retry() {{ :; }}
+curl() {{ :; }}
+tar() {{ :; }}
+cmake() {{ :; }}
+"""
+    res = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", stubs + block], capture_output=True, text=True, check=False
+    )
+    assert res.returncode == 0, res.stderr
+    removed = log.read_text(encoding="utf-8").split()
+    assert "kf6-kconfig-devel" in removed and "cmake" in removed
+    assert not {"gcc-c++", "git"} & set(removed)
+
+
 def test_verify_desktop_experience_supplies_xdg_runtime_dir_and_man_no():
     block = _extract_systemd_verify_block()
     with tempfile.TemporaryDirectory() as td:
