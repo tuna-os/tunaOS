@@ -202,6 +202,19 @@ available on your image.
 you're on your tailnet. Prefer another VPN? `sudo tailscale down` and use
 NetworkManager as usual.
 
+### SSH, off by default
+
+Every image includes the SSH server, but it does not start. To turn it on now
+and at every boot:
+
+```bash
+sudo systemctl enable --now sshd
+```
+
+On the Debian and Ubuntu images the service is `ssh`, not `sshd`.
+
+Updates keep your choice. To turn it off, use `disable --now`.
+
 ### Changing system defaults
 
 bootc keeps the OS in an immutable `/usr`; **your** configuration lives in

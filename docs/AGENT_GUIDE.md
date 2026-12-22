@@ -156,7 +156,8 @@ artifacts.
 | `--luks`, `--ssh-only`, `--kickstart`, `--app-launch` | SSH | **dev ISOs only** |
 | `--published` | QEMU monitor (`sendkey` + `screendump` + OCR) | **any ISO, including published** |
 
-Production images ship sshd disabled (`40-services.sh` turns it off unless
+Production images ship sshd disabled (`40-services.sh` turns it off, and
+`checks/sshd-default.sh` keeps it off through the first boot, unless
 `ENABLE_SSHD=1`), so every SSH-based mode fails on media a user can download
 — `--luks` dies at `ERROR: SSH not available`. For years that meant the LUKS
 gate, the smoke checks and the installer GUI checks only ever ran against dev
