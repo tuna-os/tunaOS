@@ -154,6 +154,18 @@
             };
             wallpaper = file wallpaper;
             logo = file ./system_files/usr/share/pixmaps/tunaos.svg;
+            # The Plasma look-and-feel packages, their wallpaper package and
+            # the kdeglobals that selects them, at their paths under usr/share.
+            plasma =
+              lib.fileset.toSource {
+                root = ./.;
+                fileset = lib.fileset.unions [
+                  ./system_files/usr/share/plasma/look-and-feel
+                  ./system_files/usr/share/wallpapers
+                  ./system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals
+                ];
+              }
+              + "/system_files";
             # Generated from tunaos.toml (`just check` holds it to the file).
             identityEnv = file ./build_scripts/lib/identity.env;
           };
@@ -260,8 +272,11 @@
         niri = {
           modules = [ "${ice}/modules/desktops/niri.nix" ];
           session = "niri";
-          # What the published image's screen shows once booted (OCR).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
+          # What the published image's screen shows once booted (OCR). regreet:
+          # on the wallpaper, OCR can miss the clock and the "Login" button and
+          # read only the card (run 51101727570). "Session:" must start a line:
+          # a console log line can contain "gnome-session:".
+          expect = "(?im)welcome back|^session:|[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
         xfce = {
           modules = [ "${ice}/modules/desktops/xfce.nix" ];
@@ -274,8 +289,10 @@
           # gala is Pantheon's compositor in the pantheon-wayland session.
           session = "gala";
           # What the published image's screen shows once booted (OCR).
-          # io.elementary.greeter: the clock, the account's card.
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
+          # io.elementary.greeter: the clock, the account's card. On the
+          # wallpaper, OCR misses the clock (run 51101727570). The card has the
+          # name of the account that the test made, alone on its line.
+          expect = "(?im)^tester$|[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
         tuna = {
           modules = [ "${ice}/modules/desktops/tuna.nix" ];
