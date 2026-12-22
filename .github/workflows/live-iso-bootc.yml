@@ -268,6 +268,15 @@ jobs:
           . scripts/lib/sudo-env.sh
           sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
 
+      # A medium with a corrupt or truncated embedded blob is never uploaded
+      # (tunaOS#4904).
+      - name: Live media preflight
+        timeout-minutes: 15
+        run: |
+          ISO="$(find . -maxdepth 1 -name '*.iso' | head -1)"
+          [[ -n "$ISO" ]] || { echo "::error::build produced no ISO"; exit 1; }
+          sudo ./scripts/live-media-preflight.sh --iso "$ISO"
+
       # RETENTION IS NOT OPTIONAL ON A MULTI-GIGABYTE ARTIFACT.
       #
       # This had no `retention-days`, so every run — including every PR run —

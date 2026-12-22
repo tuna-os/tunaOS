@@ -1,16 +1,15 @@
-# Pull-request change filters for the required checks, run on the tuna-os
-# cluster by Pipelines-as-Code (.tekton/). Moved verbatim from pr.yml's
-# `changes` job (tuna-os/.github reusable-pr-changes) when the checks left
-# GitHub-hosted runners; scripts/ci-pr-changes.py evaluates them.
+# Pull-request change filters for the required checks. pr.yml's `changes` job
+# evaluates them with scripts/ci-pr-changes.py and calls lint.yml, test.yml
+# and gnome-setup-series.yml only when their filter matches.
 #
 # `filters`: a check is relevant when ANY changed file matches its list.
 # `every-filters`: a check is relevant when a changed file matches EVERY
 # pattern of its list (the old lint.yml paths-ignore).
 #
 # A required check must report on every pull request, so these lists never
-# stop a PipelineRun from starting: an irrelevant pull request runs the
-# pipeline, which reports success after the clone. A missing file or a failed
-# diff runs the full check.
+# stop pr.yml from starting: for an irrelevant pull request the gated call is
+# skipped and pr.yml's check job reports the context as skipped, which
+# satisfies the ruleset. A missing file or a failed diff runs the full check.
 filters:
   test:
     # Every path the suite asserts on, so that a change to one of them
@@ -51,7 +50,7 @@ filters:
     # bug, so this covers it wholesale. It also keeps the CI contract
     # (tests/test_ci_contract.py) re-running when the gates it proves move.
     - '.github/**'
-    # The Pipelines-as-Code definitions of the checks themselves.
+    # Pipelines-as-Code definitions of the cluster checks.
     - '.tekton/**'
     # Build inputs.
     - 'manifests/**'
@@ -107,7 +106,8 @@ filters:
     - 'installer-medium/frontends/gnome/build.sh'
     - 'installer-medium/Containerfile.live'
     # The check's own definition and the code that decides it.
-    - '.tekton/gnome-setup.yaml'
+    - '.github/workflows/gnome-setup-series.yml'
+    - '.github/workflows/pr.yml'
     - '.github/pr-filters.yml'
     - 'scripts/ci-pr-changes.py'
 every-filters:

@@ -35,6 +35,37 @@ def test_prints_failed_stage_and_serial_tail_without_keys(tmp_path):
     assert KEY not in out and "<recovery key>" in out
 
 
+def test_annotations_and_final_verdicts_follow_serial_output(tmp_path):
+    (tmp_path / "evidence").mkdir()
+    (tmp_path / "evidence" / "usb-stages.json").write_text(json.dumps({
+        "code": 1,
+        "stages": [
+            {"id": "live-boot", "status": "pass"},
+            {"id": "desktop-status", "status": "fail", "error": f"login failed {KEY}"},
+        ],
+    }))
+    (tmp_path / "serial-usb.log").write_text("serial output\n")
+
+    out = subprocess.run(
+        ["python3", "-I", str(SCRIPT), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert "::notice title=usb-stages live-boot::pass" in out
+    assert (
+        "::error title=usb-stages desktop-status::fail: "
+        "login failed <recovery key>"
+    ) in out
+    assert KEY not in out
+    assert out.index("serial output") < out.index("=== lane verdicts ===")
+    assert out.rstrip().endswith("usb-stages desktop-status: fail")
+    verdicts = out.split("=== lane verdicts ===", 1)[1]
+    assert "usb-stages live-boot: pass" in verdicts
+    assert "usb-stages desktop-status: fail" in verdicts
+
+
 def test_a_repeated_message_is_printed_once(tmp_path):
     log = [f"[  {i}.000001] unique {i}" for i in range(5)]
     log += ["[  6.000001] sddm[900]: Autologin failed for liveuser"]

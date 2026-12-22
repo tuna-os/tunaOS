@@ -45,6 +45,10 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "installer-e2e"))
+import proposed_hostname
+
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 flags = [a for a in sys.argv[1:] if a.startswith("--")]
 mon_path = args[0]
@@ -686,6 +690,34 @@ if have_ocr:
 else:
     note("tesseract not installed — screen detection skipped")
 
+hostname_report = None
+if have_ocr:
+    summary_screen = next((sc for sc in spec if sc["id"] == "summary"), {})
+    summary_keywords = [kw.lower() for kw in summary_screen.get("keywords", [])]
+    for text in frame_text:
+        if not any(keyword in text for keyword in summary_keywords):
+            continue
+        hostname = proposed_hostname.proposed_hostname(text)
+        variant = proposed_hostname.variant_from_summary(
+            text, os.environ.get("VARIANT"))
+        if hostname is None or not variant:
+            continue
+        hostname_report = {
+            "value": hostname,
+            "classification": proposed_hostname.classify(hostname, variant),
+            "variant": variant,
+        }
+        line = proposed_hostname.report_line(text, variant)
+        print(line, flush=True)
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            try:
+                with open(summary_path, "a") as summary_file:
+                    summary_file.write(line + "\n")
+            except OSError as exc:
+                note(f"could not append hostname report to job summary: {exc}")
+        break
+
 note(f"{n_states} distinct visual state(s) across {len(frames)} frames")
 if n_states <= 1 and have_ocr:
     note("installer never advanced, so only its opening screen can be "
@@ -855,6 +887,7 @@ summary = {
     "activation_key": activation,
     "ocr": have_ocr,
     "screens": reached,
+    "proposed_hostname": hostname_report,
     "strict": strict,
     "failures": _fails,
     # The assertions themselves, not just how many failed. A bare count says

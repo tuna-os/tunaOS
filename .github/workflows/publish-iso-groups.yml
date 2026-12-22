@@ -228,6 +228,15 @@ jobs:
           sudo --preserve-env=GITHUB_REPOSITORY_OWNER,TACKLEBOX_FROM_SOURCE,TACKLEBOX_SHA \
             just iso-group "$GROUP_VARIANT" "$GROUP_ID" ghcr
 
+      - name: Live media preflight
+        timeout-minutes: 15
+        env:
+          GROUP_BASENAME: ${{ matrix.basename }}
+        run: |
+          ISO=$(find . -maxdepth 1 -name "${GROUP_BASENAME}-*.iso" | head -1)
+          [[ -n "$ISO" ]] || { echo "::error::no ISO for ${GROUP_BASENAME}"; exit 1; }
+          sudo ./scripts/live-media-preflight.sh --iso "$ISO"
+
       - name: Install QEMU for boot gate
         run: |
           sudo apt-get install -y \

@@ -39,7 +39,9 @@ BASE_PACKAGES = ROOT / "build_scripts" / "10-base-packages.sh"
 # bash -- no variable expansion happens before dnf reads it -- so treating it
 # as plain INI text here mirrors how dnf itself will parse the file.
 REPO_HEREDOC = re.compile(
-    r"cat\s*>\s*(?P<target>\S+\.repo)\s*<<'REPO'\n(?P<body>.*?)\nREPO",
+    # tunaos_repo_filter writes the heredoc with its repo.tunaos.org URLs
+    # mapped to the build's GHCR shim (build_scripts/lib/tunaos-repo.sh).
+    r"(?:cat|tunaos_repo_filter)\s*>\s*(?P<target>\S+\.repo)\s*<<'REPO'\n(?P<body>.*?)\nREPO",
     re.S,
 )
 
