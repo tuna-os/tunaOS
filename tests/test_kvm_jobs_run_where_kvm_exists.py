@@ -155,3 +155,12 @@ def test_only_an_aws_run_gets_the_aws_cell_limit():
     schedule stays hosted and still runs 8 cells at a time."""
     text = (ROOT / ".github/workflows/image-installer.yml").read_text()
     assert f"max-parallel: ${{{{ {ON_AWS} && 8 || 25 }}}}" in text
+
+
+def test_the_helper_job_follows_the_cells_to_aws():
+    """A hosted `resolve` keeps an AWS run waiting in GitHub's queue."""
+    doc = yaml.safe_load((WORKFLOWS / "image-installer.yml").read_text(encoding="utf-8"))
+    assert doc["jobs"]["resolve"]["runs-on"] == (
+        f"${{{{ {ON_AWS} && format('runs-on={{0}}/runner=small-amd64', github.run_id) "
+        "|| 'ubuntu-latest' }}"
+    )

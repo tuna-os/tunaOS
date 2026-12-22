@@ -180,7 +180,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'run-installer-e2e')
       && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e'))
-    runs-on: ubuntu-latest
+    # When the cells run on AWS this must too: this 10-second job waited 16
+    # minutes in GitHub's queue and held the AWS job behind it (run 51037835036).
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && format('runs-on={0}/runner=small-amd64', github.run_id) || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read
