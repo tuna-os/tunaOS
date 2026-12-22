@@ -136,6 +136,82 @@ def test_a_target_that_is_not_a_free_volume_is_refused(live, target):
     assert calls(tmp) == []
 
 
+# --- seed-medium.sh (build time) --------------------------------------------
+
+SEED_FAKES = {
+    "id": "echo 0\n",
+    "udevadm": "",
+    "losetup": 'echo "losetup $*" >>"$T/calls"; case "$1" in --find) echo "$T/loop0" ;; esac\n',
+    # p1 the ESP, p2 /boot (ext4), p3 the root.
+    "blkid": """
+for last; do :; done
+case "$*" in
+*PART_ENTRY_TYPE*)
+  case "$last" in
+  *p1) echo C12A7328-F81F-11D2-BA4B-00A0C93EC93B ;;
+  *p2) echo bc13c2ff-59e6-4262-a352-b275fd6f7172 ;;
+  *) echo 4f68bce3-e8cd-4db1-96e7-fbcaf984b709 ;;
+  esac ;;
+*) case "$last" in *p1) echo vfat ;; *p2) echo ext4 ;; *) [ -n "$ROOTTYPE" ] || exit 2; echo "$ROOTTYPE" ;; esac ;;
+esac
+""",
+    "btrfstune": 'echo "btrfstune $*" >>"$T/calls"\n',
+    "btrfs": """
+echo "btrfs $*" >>"$T/calls"
+printf 'flags\\t\\t\\t0x3\\n\\t\\t\\t( WRITTEN |\\n\\t\\t\\t  %s )\\n' "$SEEDFLAG"
+""",
+}
+
+
+def seed_medium(tmp, *args, roottype="btrfs", seedflag="SEEDING"):
+    fakes = tmp / "bin"
+    fakes.mkdir()
+    for name, body in SEED_FAKES.items():
+        (fakes / name).write_text("#!/bin/sh\n" + body)
+        (fakes / name).chmod(0o755)
+    for n in (1, 2, 3):
+        (tmp / f"loop0p{n}").touch()
+    env = {**os.environ, "T": str(tmp), "PATH": f"{fakes}:{os.environ['PATH']}",
+           "ROOTTYPE": roottype, "SEEDFLAG": seedflag}
+    r = subprocess.run([str(MEDIUM / "seed-medium.sh"), *args], env=env, capture_output=True, text=True, check=False)
+    log = tmp / "calls"
+    return r, log.read_text().splitlines() if log.exists() else []
+
+
+def test_seed_medium_flags_the_root_partition_and_reads_the_flag_back(tmp_path):
+    r, done = seed_medium(tmp_path, "bonito:gnome", "out.iso")
+    assert r.returncode == 0, r.stderr
+    root = f"{tmp_path}/loop0p3"
+    assert done == [
+        "losetup --find --show --partscan out.iso",
+        f"btrfstune -S 1 {root}",
+        f"btrfs inspect-internal dump-super {root}",
+        f"losetup -d {tmp_path}/loop0",
+    ]
+
+
+def test_seed_medium_fails_when_the_flag_did_not_stick(tmp_path):
+    r, done = seed_medium(tmp_path, "bonito:gnome", "out.iso", seedflag="OTHER")
+    assert r.returncode != 0 and "SEEDING" in r.stderr
+    assert done[-1] == f"losetup -d {tmp_path}/loop0"
+
+
+@pytest.mark.parametrize("roottype", ["xfs", ""])
+def test_seed_medium_refuses_a_root_that_is_not_btrfs(tmp_path, roottype):
+    r, done = seed_medium(tmp_path, "bonito:gnome", "out.iso", roottype=roottype)
+    assert r.returncode != 0 and r.stderr
+    assert not [c for c in done if c.startswith("btrfstune")]
+    assert done[-1] == f"losetup -d {tmp_path}/loop0"
+
+
+def test_seed_medium_touches_nothing_in_a_dry_run_or_for_an_xfs_cell(tmp_path):
+    r, done = seed_medium(tmp_path, "bonito:gnome", "out.iso", "--dry-run")
+    assert r.returncode == 0 and "btrfstune -S 1" in r.stdout and done == []
+    (tmp_path / "xfs").mkdir()
+    r, done = seed_medium(tmp_path / "xfs", "albacore:gnome", "out.iso")
+    assert r.returncode != 0 and "xfs" in r.stderr and done == []
+
+
 # --- initrd -----------------------------------------------------------------
 
 
