@@ -21,11 +21,11 @@ name: Lint and Check
 
 # `Lint` is a required status check on main (tunaOS#1167). On pull requests
 # this workflow is called by pr.yml, which decides from its `changes` job
-# whether the PR touches anything but prose, skips drafts, and reports the
-# `Lint` context itself (a called job reports as `lint / Lint`). A
-# workflow-level `paths-ignore` here would leave a prose-only PR with a
-# required check that never reports. Merge-queue entries always lint in full
-# and report `Lint` from this workflow.
+# (.github/pr-filters.yml `lint`) whether the PR touches anything but prose,
+# skips drafts, and reports the `Lint` context itself (a called job reports as
+# `lint / Lint`). A workflow-level `paths-ignore` here would leave a
+# prose-only PR with a required check that never reports. Merge-queue entries
+# always lint in full and report `Lint` from this workflow.
 #
 # There is deliberately no `push` trigger. The merge queue fast-forwards main to
 # the commit it just linted, so a push run lints the SHA the merge-group run

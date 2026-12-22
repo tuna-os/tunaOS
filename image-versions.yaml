@@ -128,10 +128,10 @@ downloads:
   # release-asset digest before Flatpak parses it (tunaOS#2536). These values
   # come from the release API's assets[].digest fields.
   # renovate: datasource=github-releases depName=tuna-os/bootc-installer
-  bootc_installer: "v2026.10.31-23e47c51"
+  bootc_installer: "v2026.12.18-5df59313"
   bootc_installer_sha256:
-    x86_64: "ff28c254d0f0c3fc303cdcd2d7cae1632a55e6f92f1f887c4c6f00559d82417b"
-    aarch64: "e5e4d7f8d30f0b660fb3b1b82b1b9ede0ac8566edc523ebef96419064e91d7e3"
+    x86_64: "020299cea403ed4f3f7d0bbff54291101f253ea02eedaa1914c86ddafe5b4815"
+    aarch64: "4e804ebfef597562c2cb13b793e2acda767a8d7fedc48615dd850d4eac372cbf"
   # The KDE, Niri, COSMIC and XFCE live ISOs build their installer Flatpak in
   # from the OCI image tuna-os/installer publishes to
   # ghcr.io/tuna-os/bootc-installer:<desktop>-<arch>. live-iso/common/src/
@@ -299,6 +299,15 @@ downloads:
   # completes. renovate.json carries a matching allowedVersions ceiling so
   # this cannot be silently bumped back.
   bootc: "v1.16.10"
+  # Same upstream, separate pin: the apt images (Debian/Ubuntu toolchains,
+  # Containerfile.debian and Containerfile.ubuntu) link libselinux from apt,
+  # so the Arch-only ceiling above does not apply to them. v1.16.10 reports a
+  # queued rollback after `bootc upgrade` on the GRUB layout when none is
+  # queued; v1.16.11 fixes it (tuna-os/tunaos#4843).
+  # bootc_apt tracks v1.16.11 for the GRUB rollback fix (#4843); the versioned
+  # toolchain tags were published by build-toolchain run 50613172564.
+  # renovate: datasource=github-releases depName=bootc-dev/bootc
+  bootc_apt: "v1.16.11"
   # renovate: datasource=github-releases depName=coreos/bootupd
   bootupd: "v0.4.1"
   # ostree from source only for bases whose packaged ostree is older than

@@ -41,6 +41,7 @@ tree_dump = load("tree_dump")
 stages = load("stages")
 fisherman_mock = load("fisherman_mock")
 ocr_fallback = load("ocr_fallback")
+proposed_hostname = load("proposed_hostname")
 driver_mod = load("driver")
 run_e2e = load("run_e2e")
 Page = atspi_match.Page
@@ -2545,3 +2546,76 @@ def test_finish_writes_stage_seconds_and_disk_cache(tmp_path):
     rec = json.loads((tmp_path / "cdrom-stages.json").read_text())
     assert rec["stage_seconds"] == {"1": 5.0}
     assert rec["disk_cache"] == "unsafe"
+
+
+def test_compare_paths_records_disk_cache_and_stage_seconds(tmp_path, capsys):
+    compare = load("compare_paths")
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    (evidence / "cdrom-stages.json").write_text(
+        json.dumps(
+            {
+                "boot": "cdrom",
+                "code": 0,
+                "stages": [{"id": "live-boot", "status": "pass"}],
+                "disk_cache": "unsafe",
+                "stage_seconds": {"3": 412.7},
+            }
+        )
+    )
+    (evidence / "usb-stages.json").write_text(
+        json.dumps({"boot": "usb", "code": 0, "stages": [{"id": "live-boot", "status": "pass"}]})
+    )
+    medium = tmp_path / "medium.iso"
+    medium.write_bytes(b"0")
+    summary = tmp_path / "summary.md"
+    out = tmp_path / "comparison.json"
+    args = ["--evidence", str(evidence), "--medium", str(medium), "--out", str(out)]
+    assert compare.main(args + ["--summary", str(summary)]) == 0
+    data = json.loads(out.read_text())
+    assert data["disk_cache"] == "unsafe"
+    assert data["stage_seconds"] == {"cdrom": {"3": 412.7}, "usb": {}}
+    text = summary.read_text()
+    assert "disk_cache: unsafe" in text
+    assert "| cdrom | 3 | 412.7 |" in text
+    assert "stage3_seconds=cdrom:412.7" in capsys.readouterr().out
+
+
+def test_compare_paths_accepts_files_without_timing_keys(tmp_path):
+    compare = load("compare_paths")
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    (evidence / "usb-stages.json").write_text(json.dumps({"stages": []}))
+    medium = tmp_path / "m.iso"
+    out = tmp_path / "c.json"
+    summary = tmp_path / "s.md"
+    assert (
+        compare.main(
+            ["--evidence", str(evidence), "--medium", str(medium), "--out", str(out), "--summary", str(summary)]
+        )
+        == 0
+    )
+    data = json.loads(out.read_text())
+    assert data["disk_cache"] is None
+    assert data["stage_seconds"] == {"usb": {}}
+    assert "disk_cache: unrecorded" in summary.read_text()
+
+
+def test_image_installer_workflow_wires_disk_cache():
+    import yaml
+
+    path = Path(__file__).resolve().parent.parent / ".github/workflows/image-installer.yml"
+    text = path.read_text()
+    doc = yaml.safe_load(text)
+    triggers = doc.get("on", doc.get(True))
+    dispatch = triggers["workflow_dispatch"]["inputs"]["disk_cache"]
+    assert dispatch["type"] == "choice"
+    assert dispatch["options"] == ["default", "none", "writeback", "unsafe"]
+    assert dispatch["default"] == "default"
+    call = triggers["workflow_call"]["inputs"]["disk_cache"]
+    assert call["type"] == "string" and call["default"] == "default"
+    env = doc["jobs"]["e2e"]["env"]
+    assert env["DISK_CACHE"] == "${{ inputs.disk_cache || 'default' }}"
+    assert "(inputs.disk_cache || 'default') == 'default'" in env["PUBLISH"]
+    assert '--disk-cache "$DISK_CACHE"' in text
+    assert '"${dc[@]}"' in text
