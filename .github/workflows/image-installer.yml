@@ -511,13 +511,13 @@ jobs:
         # 247 builds that passed (2026-12-02 to 2026-12-04): max 31 min.
         timeout-minutes: 60
         env:
+          # Empty (every other run): build-medium.sh skips the chain check.
+          MEDIUM_SECURE_BOOT: ${{ inputs.secure_boot && matrix.secure_boot || '' }}
           # Extra kernel arguments of the live entry, for a diagnosis run. A
           # pull request run gets a serial console, so the boot log of a
           # guest that never reaches sshd is in the evidence. A dispatch
           # names its own; with none the medium is the product medium.
           MEDIUM_LIVE_KARGS: ${{ inputs.live_kargs || (github.event_name == 'pull_request' && 'console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1') || '' }}
-          # Empty (every other run): build-medium.sh skips the chain check.
-          MEDIUM_SECURE_BOOT: ${{ inputs.secure_boot && matrix.secure_boot || '' }}
         run: |
           set -euo pipefail
           ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
@@ -565,10 +565,10 @@ jobs:
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
           python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
-            --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
+            --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" "${sb[@]}" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
-            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" "${sb[@]}" 2>&1 | tee "$WORK/e2e.log"
+            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Show the evidence of a failed lane
         # The proxy of a cloud agent cannot download Actions artifacts, so a

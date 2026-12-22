@@ -2601,26 +2601,6 @@ def test_compare_paths_accepts_files_without_timing_keys(tmp_path):
     assert "disk_cache: unrecorded" in summary.read_text()
 
 
-def test_image_installer_workflow_wires_disk_cache():
-    import yaml
-
-    path = Path(__file__).resolve().parent.parent / ".github/workflows/image-installer.yml"
-    text = path.read_text()
-    doc = yaml.safe_load(text)
-    triggers = doc.get("on", doc.get(True))
-    dispatch = triggers["workflow_dispatch"]["inputs"]["disk_cache"]
-    assert dispatch["type"] == "choice"
-    assert dispatch["options"] == ["default", "none", "writeback", "unsafe"]
-    assert dispatch["default"] == "default"
-    call = triggers["workflow_call"]["inputs"]["disk_cache"]
-    assert call["type"] == "string" and call["default"] == "default"
-    env = doc["jobs"]["e2e"]["env"]
-    assert env["DISK_CACHE"] == "${{ inputs.disk_cache || 'default' }}"
-    assert "(inputs.disk_cache || 'default') == 'default'" in env["PUBLISH"]
-    assert '--disk-cache "$DISK_CACHE"' in text
-    assert '"${dc[@]}"' in text
-
-
 def _qemu(tmp_path, **kwargs):
     return run_e2e.build_qemu_cmd(
         "m.iso", "t.qcow2", tmp_path, 2222, "usb", "/code.fd", ovmf_vars="/vars.fd", kvm=False, **kwargs
@@ -2891,3 +2871,23 @@ def test_the_resolve_step_refuses_cells_that_ci_cannot_sign(tmp_path, secure_boo
     assert out.read_text().startswith("matrix=") == ok
     if not ok:
         assert "::error::" in done.stdout
+
+
+def test_image_installer_workflow_wires_disk_cache():
+    import yaml
+
+    path = Path(__file__).resolve().parent.parent / ".github/workflows/image-installer.yml"
+    text = path.read_text()
+    doc = yaml.safe_load(text)
+    triggers = doc.get("on", doc.get(True))
+    dispatch = triggers["workflow_dispatch"]["inputs"]["disk_cache"]
+    assert dispatch["type"] == "choice"
+    assert dispatch["options"] == ["default", "none", "writeback", "unsafe"]
+    assert dispatch["default"] == "default"
+    call = triggers["workflow_call"]["inputs"]["disk_cache"]
+    assert call["type"] == "string" and call["default"] == "default"
+    env = doc["jobs"]["e2e"]["env"]
+    assert env["DISK_CACHE"] == "${{ inputs.disk_cache || 'default' }}"
+    assert "(inputs.disk_cache || 'default') == 'default'" in env["PUBLISH"]
+    assert '--disk-cache "$DISK_CACHE"' in text
+    assert '"${dc[@]}"' in text
