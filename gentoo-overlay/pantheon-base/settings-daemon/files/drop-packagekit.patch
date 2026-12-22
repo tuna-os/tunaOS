@@ -1,0 +1,79 @@
+Build without PackageKit, which ::gentoo does not carry.
+
+SystemUpdate.vala is the only compiled PackageKit user once ubuntu_drivers is
+off. Drop it, its D-Bus object, and the timer that calls it. TunaOS updates
+through bootc, not PackageKit.
+
+diff --git a/data/meson.build b/data/meson.build
+index 5a913ae..ec31277 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -61,18 +61,6 @@ if systemd_system_unit_dir != 'no' and systemd_user_unit_dir != 'no'
+         install_dir: systemd_system_unit_dir
+     )
+ 
+-    configure_file(
+-        input: meson.project_name() + '.system-update.service.in',
+-        output: meson.project_name() + '.system-update.service',
+-        configuration: service_config,
+-        install_dir: systemd_user_unit_dir
+-    )
+-
+-    install_data(
+-        meson.project_name() + '.system-update.timer',
+-        install_dir: systemd_user_unit_dir
+-    )
+-
+     configure_file(
+         input: meson.project_name() + '.service.in',
+         output: meson.project_name() + '.service',
+diff --git a/meson.build b/meson.build
+index 78d5afd..93eee93 100644
+--- a/meson.build
++++ b/meson.build
+@@ -13,7 +13,6 @@ glib_dep = dependency('glib-2.0')
+ granite_dep = dependency('granite', version: '>= 5.3.0')
+ gdk_pixbuf_dep = dependency('gdk-pixbuf-2.0')
+ gexiv2_dep = dependency('gexiv2')
+-pk_dep = dependency('packagekit-glib2')
+ i18n = import('i18n')
+ gettext_name = meson.project_name()
+ 
+diff --git a/src/Application.vala b/src/Application.vala
+index 3e9de93..674edbd 100644
+--- a/src/Application.vala
++++ b/src/Application.vala
+@@ -80,8 +80,6 @@ public sealed class SettingsDaemon.Application : Gtk.Application {
+     protected override bool dbus_register (DBusConnection connection, string object_path) throws Error {
+         base.dbus_register (connection, object_path);
+ 
+-        connection.register_object (object_path, new Backends.SystemUpdate ());
+-
+ #if UBUNTU_DRIVERS
+         connection.register_object (object_path, new Backends.UbuntuDrivers ());
+ #endif
+diff --git a/src/meson.build b/src/meson.build
+index e5cb550..41da33b 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -10,10 +10,8 @@ sources = files(
+     'Backends/NightLightSettings.vala',
+     'Backends/PowerProfilesSync.vala',
+     'Backends/PrefersColorSchemeSettings.vala',
+-    'Backends/SystemUpdate.vala',
+     'DBus/DesktopIntegration.vala',
+     'DBus/ShellKeyGrabber.vala',
+-    'Utils/PkUtils.vala',
+     'Utils/SessionUtils.vala',
+     'Utils/SunriseSunsetCalculator.vala',
+ )
+@@ -37,8 +35,7 @@ executable(
+         gdk_pixbuf_dep,
+         gexiv2_dep,
+         libgeoclue_dep,
+-        m_dep,
+-        pk_dep
++        m_dep
+     ],
+     vala_args: args,
+     install: true,
