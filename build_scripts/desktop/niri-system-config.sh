@@ -35,7 +35,17 @@ if [[ -f "${_nsc_src}" ]]; then
 		# releases read ~/.config/dms/ (dux-shell FirstLaunchService.qml).
 		install -D -m 0644 /dev/null "${_nsc_root}/etc/skel/.config/DankMaterialShell/.firstlaunch"
 		install -D -m 0644 /dev/null "${_nsc_root}/etc/skel/.config/dms/.firstlaunch"
-		echo "niri-system-config: ${_nsc_dst} without the session-shell lines; dms.service on for every user; no DMS welcome window"
+		# On any other launch DMS 2.1 opens "What's New" instead, once for each
+		# release line, unless .changelog-<major.minor> exists
+		# (ChangelogService.qml). So the marker above brought up that window
+		# (wolffish:niri run 50838111534, usb-5-login.png, tunaOS#5975).
+		# verify-dms-first-login.sh stops the build when the marker is missing.
+		_nsc_dms="$("$(dirname "${BASH_SOURCE[0]}")/dms-release-line.sh" "${_nsc_root}")"
+		if [[ -n "${_nsc_dms}" ]]; then
+			install -D -m 0644 /dev/null "${_nsc_root}/etc/skel/.config/DankMaterialShell/.changelog-${_nsc_dms}"
+			install -D -m 0644 /dev/null "${_nsc_root}/etc/skel/.config/dms/.changelog-${_nsc_dms}"
+		fi
+		echo "niri-system-config: ${_nsc_dst} without the session-shell lines; dms.service on for every user; no DMS welcome or What's New (${_nsc_dms:-unknown}) window"
 	else
 		echo "niri-system-config: ${_nsc_dst} from ${_nsc_src}"
 	fi
@@ -58,4 +68,4 @@ EOF
 else
 	echo "::warning title=niri config missing::${_nsc_src} does not exist; niri users get niri's built-in default" >&2
 fi
-unset _nsc_root _nsc_src _nsc_dst
+unset _nsc_root _nsc_src _nsc_dst _nsc_dms

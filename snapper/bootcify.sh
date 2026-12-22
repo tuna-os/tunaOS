@@ -91,6 +91,19 @@ for f in /usr/lib/tmpfiles.d/*.conf; do
 	fi
 done
 
+# ── Network renderer ─────────────────────────────────────────────────────────
+# Since 2026-12-11 the base makes NetworkManager the netplan renderer
+# (canonical/core-base-desktop 1d64f75, 00-default-nm-renderer.yaml), because
+# its images carry the network-manager snap. Without that snap nothing takes
+# the interfaces: netplan writes no networkd configuration, and the VM had no
+# address (run 50970512346: "lookup api.snapcraft.io on 127.0.0.53:53:
+# server misbehaving" from the first boot, and no SSH). With the file gone,
+# networkd runs DHCP from the base's 00-snapd-config.yaml, as before.
+if ! ls /var/lib/snapd/seed/snaps/network-manager_*.snap >/dev/null 2>&1; then
+	rm -f /etc/netplan/00-default-nm-renderer.yaml
+fi
+grep -H '' /etc/netplan/*.yaml
+
 # ── /var-backed directories ──────────────────────────────────────────────────
 mkdir -p /etc/systemd/system/local-fs.target.wants
 # /home, /root, /srv, /opt and /mnt stay real directories with their /var

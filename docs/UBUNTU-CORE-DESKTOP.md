@@ -385,6 +385,7 @@ artifacts. The image is not a cell of the installer medium.
 | A store snap declaration blocks `polkit` and `dbus` plugs on the `generic` brand (46928918989). | Seed local rebuilds of the snaps, without assertions. |
 | `snap-confine` does not accept a symbolic link for `/home` or `/root` (46921277769, 46928918989). | Real directories, with the `/var` copies bind-mounted on them. |
 | `snap-confine` thinks a root with `/meta/snap.yaml` is Core (46936233034). | Remove `/meta` and `/writable` from the root. |
+| The base makes NetworkManager the netplan renderer (since 2026-12-11), and the image has no `network-manager` snap: no address, no DNS, no SSH (50970512346). | Remove `00-default-nm-renderer.yaml` when the seed has no `network-manager` snap. networkd then does DHCP. |
 | The snapd fork has the session slots (`systemd-user-control`, `gdm-session-control`, `polkit-agent` and others) only on Core (46956505249). | Build the daemon from the same fork commit, with these slots on classic too. |
 
 ### Gaps
