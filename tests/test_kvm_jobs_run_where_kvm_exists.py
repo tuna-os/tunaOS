@@ -68,14 +68,20 @@ def test_the_sweep_examines_something():
 # tuna-iso-gpu is the bare-metal ARC scale set on karnataka with KVM and a
 # render node. Its job-started hook admits build-icefish.yml on push to main,
 # schedule and dispatch only.
-# image-installer.yml is hosted unless a dispatch asks for the EC2 pool
-# kvm-amd64, which tuna-os/ci defines with nested virtualization.
+# image-installer.yml is hosted unless a dispatch or the VM_TEST_RUNNER
+# variable asks for the EC2 pool kvm-amd64, which tuna-os/ci defines with
+# nested virtualization.
+ON_AWS = (
+    "(github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' "
+    "|| contains(fromJSON('[\"push\",\"schedule\"]'), github.event_name) "
+    "&& github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on')"
+)
 KVM_SELF_HOSTED = {
     ("build-icefish.yml", "niri-gpu", "tuna-iso-gpu"),
     (
         "image-installer.yml",
         "e2e",
-        "${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' "
+        f"${{{{ {ON_AWS} "
         "&& format('runs-on={0}/runner=kvm-amd64', github.run_id) || 'ubuntu-24.04' }}",
     ),
 }
@@ -148,7 +154,4 @@ def test_only_an_aws_run_gets_the_aws_cell_limit():
     runs-on does, or a caller that passes runner: runs-on on a push or a
     schedule stays hosted and still runs 8 cells at a time."""
     text = (ROOT / ".github/workflows/image-installer.yml").read_text()
-    assert (
-        "max-parallel: ${{ github.event_name == 'workflow_dispatch' "
-        "&& inputs.runner == 'runs-on' && 8 || 25 }}"
-    ) in text
+    assert f"max-parallel: ${{{{ {ON_AWS} && 8 || 25 }}}}" in text
