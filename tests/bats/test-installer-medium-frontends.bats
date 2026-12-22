@@ -386,6 +386,19 @@ toml_ok() {
 	[ -f "${R}/var/home/liveuser/.config/dms/.firstlaunch" ]
 }
 
+@test "niri: the live user gets the image's DMS changelog marker" {
+	# DMS 2.1 opened "What's New" over the installer (run 50838111534, #5975).
+	stage niri
+	image greetd.service greetd
+	have niri-session
+	mkdir -p "${R}/usr/share/niri" "${R}/etc/skel/.config/dms"
+	printf 'spawn-at-startup "waybar"\n' >"${R}/usr/share/niri/config.kdl"
+	touch "${R}/etc/skel/.config/dms/.changelog-2.1"
+	hook niri
+	[ "$status" -eq 0 ]
+	[ -f "${R}/var/home/liveuser/.config/dms/.changelog-2.1" ]
+}
+
 @test "niri: the installer window opens full screen, no ring or border, one rule" {
 	stage niri
 	image greetd.service greetd

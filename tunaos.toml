@@ -7381,7 +7381,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "c18f72691185ea88d50b5e1d8672238d1d496a0940377a5a8f78e01451908294"
+target_observation_sha256 = "712b66881d0a0d4750e7feb9688338a6843a3732efcef7d25712ab8a98a240fa"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

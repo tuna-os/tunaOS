@@ -16,6 +16,12 @@
 # published overlay's org.tunaos.live-overlay.base-digest follows the base
 # instead of going stale until the weekly run. tacklebox refuses an overlay
 # bound to any other base (fail-closed since #425).
+#
+# A push to main that changes image-versions.yaml rebuilds only the overlays
+# whose installer differs from the one pinned there
+# (scripts/live_overlay_installer_pin.py). Most such pushes move another pin
+# and then build nothing. Without this, a fixed installer reached the browser
+# media only with the weekly run (#5971).
 name: Live Overlay Artifacts
 
 on:
@@ -39,6 +45,14 @@ on:
         required: false
         default: ""
         type: string
+      only_stale:
+        description: "Build only overlays whose installer is not the one pinned on main"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+    paths: [image-versions.yaml]
   schedule:
     # Weekly, after image builds.
     - cron: "30 9 * * 3"
@@ -47,9 +61,13 @@ on:
 # is no longer the tag's. Runs over different selections can still overlap
 # (the weekly 'all' run beside a per-cell one), so publish-compatible-index
 # also refuses to bind a base the tag no longer names.
+#
+# Stale runs wait for each other instead: image-versions.yaml changes often for
+# other pins, and such a push must not cancel a rebuild that is half done. The
+# waiting run compares again when it starts, so it builds what is still stale.
 concurrency:
-  group: live-overlay-${{ inputs.variant || 'all' }}-${{ inputs.flavors || 'all' }}
-  cancel-in-progress: true
+  group: live-overlay-${{ (github.event_name == 'push' || inputs.only_stale) && 'stale' || format('{0}-{1}', inputs.variant || 'all', inputs.flavors || 'all') }}
+  cancel-in-progress: ${{ !(github.event_name == 'push' || inputs.only_stale) }}
 
 permissions:
   contents: read
@@ -80,6 +98,8 @@ jobs:
           WANT_VARIANT: ${{ inputs.variant || 'all' }}
           WANT_FLAVOR: ${{ inputs.flavors || 'all' }}
           BASE_INDEX_DIGEST: ${{ inputs.base_index_digest }}
+          ONLY_STALE: ${{ github.event_name == 'push' || inputs.only_stale }}
+          PUBLISH_DEST: ${{ steps.dest.outputs.destination }}
         run: |
           # The selection (and why it is what it is) lives in the script, which
           # Promote's dispatch shares so the two cannot disagree on a cell.
@@ -94,7 +114,10 @@ jobs:
               exit 1
             fi
           fi
-          MATRIX="$(bash scripts/live-overlay-matrix.sh "$WANT_VARIANT" "$WANT_FLAVOR")"
+          STALE_ARGS=()
+          [[ "$ONLY_STALE" != "true" ]] || STALE_ARGS=(--stale "${PUBLISH_DEST:?}")
+          MATRIX="$(bash scripts/live-overlay-matrix.sh "$WANT_VARIANT" "$WANT_FLAVOR" |
+            python3 scripts/live_overlay_installer_pin.py "${STALE_ARGS[@]}")"
           COUNT=$(echo "$MATRIX" | jq '.include | length')
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
@@ -114,6 +137,9 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # A moved installer pin can make every cell stale at once (about 160
+      # jobs); image builds need the hosted runners too.
+      max-parallel: 8
       matrix: ${{ fromJson(needs.generate-matrix.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -151,6 +177,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
           PLATFORM: ${{ matrix.platform }}
           SAFEPLATFORM: ${{ matrix.safeplatform }}
+          INSTALLER_PIN: ${{ matrix.installer_pin }}
           TACKLEBOX_BIN: ${{ steps.tbx.outputs.bin }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISH_DEST: ${{ needs.generate-matrix.outputs.destination }}
@@ -311,8 +338,13 @@ jobs:
           sudo chown "$(id -u):$(id -g)" "$PROVENANCE_FILE"
           ACTUAL_INSTALLER_APP="$(jq -er '.installer_app_id | strings | select(length > 0)' "$PROVENANCE_FILE")"
           ACTUAL_INSTALLER_REV="$(jq -er '.installer_revision | select(test("^[0-9a-f]{64}$"))' "$PROVENANCE_FILE")"
+          if [[ "${INSTALLER_PIN%@*}" != "$ACTUAL_INSTALLER_APP" ]]; then
+            echo "::error::installed ${ACTUAL_INSTALLER_APP}, but the pin is ${INSTALLER_PIN}"
+            exit 1
+          fi
           sudo podman commit --quiet \
             --change "LABEL org.tunaos.live-overlay.installer=${ACTUAL_INSTALLER_APP}@${ACTUAL_INSTALLER_REV}" \
+            --change "LABEL org.tunaos.live-overlay.installer-pin=${INSTALLER_PIN}" \
             "$PROVENANCE_CTR" "$OUT" >/dev/null
           sudo podman rm -f "$PROVENANCE_CTR" >/dev/null
           PROVENANCE_CTR=""

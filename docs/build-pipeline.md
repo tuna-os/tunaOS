@@ -94,8 +94,11 @@ identity. Each entry also needs `browser-qualified` status, a date, and an
 `evidence` digest. If no entry matches, scheduled and explicit publication
 continue through the prebuilt path.
 
-The evidence is a `BrowserIsoQualificationReceipt/v1` from the `ci.yml`
-workflow of `tuna-os/iso-builder` on `main`. The receipt is for one ISO from
+The evidence is a `BrowserIsoQualificationReceipt/v1` from the
+`iso-builder-ci.yml` workflow of `tuna-os/escape-hatch` on `main`. Before the
+builder moved there, `tuna-os/iso-builder` made the receipts. Those stay valid
+by digest (`iso-qualification/retired-producer-receipts.txt`), and a new
+receipt from that repository is refused. The receipt is for one ISO from
 the browser builder. That ISO passed the plain leg and the LUKS leg of the
 strict guest test. Each leg installs through the GUI and boots cold without
 the ISO. It then creates the GNOME account. A warm boot with a new boot ID and
@@ -121,6 +124,15 @@ To add a target, do these steps:
    CI also checks sync with `scripts/nvidia-sync.py --check` and refreshes
    missing entries via `.github/workflows/nvidia-sync.yml`.
 4. Commit `tunaos.toml` and the receipt file in one pull request.
+
+For a target that already has an entry, the job `import-receipts` of the
+`Matrix Status` workflow does these steps each day
+(`scripts/import-qualification-receipts.py`) and opens one pull request from
+`automation/strict-receipts`. It adds no new targets. It needs the ISO artifact
+of the run, because the receipt names it. A strict run keeps that artifact for
+3 days unless the dispatch sets `retain_iso_artifact_days`. *Live overlay* in
+`docs/MATRIX-STATUS.md` lists the targets whose receipt has been behind the
+pinned installer for more than 3 days.
 
 The script prints only a `linux/amd64` entry, also when the flavor builds
 arm64. The policy refuses an arm64 entry in `cutover_targets`, because an
@@ -166,7 +178,8 @@ arm64 keeps its native ISO.
 With `--offline --prior <file>`, the script reads no registry and keeps the
 availability and facts of the old snapshot. It keeps a receipt image only if
 the old snapshot used that image. Give the output to
-`scripts/sync-catalog-snapshot.py` in the `tuna-os/iso-builder` repository.
+`iso-builder/scripts/sync-catalog-snapshot.py` in the `tuna-os/escape-hatch`
+repository.
 
 A `qualified` target can still install an old system. Each run prints a
 `stale pin:` line on stderr for these two cases (tunaOS#5971):
