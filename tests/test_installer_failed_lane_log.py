@@ -2,9 +2,9 @@
 
 Falsification: drop the step from image-installer.yml, stop printing a
 failed stage's error, its guest report or the serial tail, print a
-repeated message more than once or the SSH probe's messages, or print a
-recovery key, and a
-test here fails.
+repeated message more than once or the SSH probe's messages, print a
+recovery key, print a group with --verdicts-only, or move the Lane
+verdicts step off the end of the job, and a test here fails.
 """
 import json
 import subprocess
@@ -66,6 +66,53 @@ def test_annotations_and_final_verdicts_follow_serial_output(tmp_path):
     assert "usb-stages desktop-status: fail" in verdicts
 
 
+def test_verdicts_only_prints_no_groups_or_serial_tail(tmp_path):
+    (tmp_path / "evidence").mkdir()
+    (tmp_path / "evidence" / "usb-stages.json").write_text(json.dumps({
+        "code": 1,
+        "stages": [
+            {"id": "live-boot", "status": "pass"},
+            {"id": "first-boot-setup", "status": "unverified", "note": "no\nsteps"},
+            {"id": "desktop-status", "status": "fail",
+             "error": f"login failed {KEY} " + "x" * 300, "guest": "guest report"},
+        ],
+    }))
+    (tmp_path / "evidence" / "cdrom-stages.json").write_text("{not json")
+    (tmp_path / "serial-usb.log").write_text("serial output\n")
+
+    out = subprocess.run(
+        ["python3", "-I", str(SCRIPT), "--verdicts-only", str(tmp_path)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+
+    lines = out.splitlines()
+    assert lines[0] == "=== lane verdicts ==="
+    assert lines[1].startswith("cdrom-stages.json: unreadable")
+    assert lines[2:4] == [
+        "usb-stages live-boot: pass",
+        "usb-stages first-boot-setup: unverified: no steps",
+    ]
+    prefix = "usb-stages desktop-status: fail: "
+    assert lines[4].startswith(prefix + "login failed <recovery key> x")
+    assert len(lines[4]) == len(prefix) + 200
+    assert len(lines) == 5
+    assert KEY not in out
+    assert "::" not in out and "serial" not in out and "guest report" not in out
+
+
+def test_verdicts_only_never_fails(tmp_path):
+    (tmp_path / "evidence").mkdir()
+    for args in ([str(tmp_path)], []):
+        result = subprocess.run(["python3", "-I", str(SCRIPT), "--verdicts-only", *args],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+    (tmp_path / "evidence" / "usb-stages.json").write_text("[]")
+    result = subprocess.run(["python3", "-I", str(SCRIPT), "--verdicts-only", str(tmp_path)],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "usb-stages.json: unreadable" in result.stdout
+
+
 def test_a_repeated_message_is_printed_once(tmp_path):
     log = [f"[  {i}.000001] unique {i}" for i in range(5)]
     log += ["[  6.000001] sddm[900]: Autologin failed for liveuser"]
@@ -94,3 +141,12 @@ def test_workflow_runs_it_on_failure_before_the_upload():
     assert step["if"] == "failure()"
     assert "failed_lane_log.py" in step["run"]
     assert names.index("Show the evidence of a failed lane") < names.index("Upload evidence")
+
+
+def test_the_verdicts_are_the_last_step_of_the_job():
+    steps = yaml.safe_load((ROOT / ".github/workflows/image-installer.yml").read_text())["jobs"]["e2e"]["steps"]
+    step = steps[-1]
+    assert step["name"] == "Lane verdicts"
+    assert step["if"] == "always()"
+    assert step["timeout-minutes"] == 1
+    assert "failed_lane_log.py --verdicts-only" in step["run"]

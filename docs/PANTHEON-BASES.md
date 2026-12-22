@@ -85,6 +85,18 @@ Super+T and enables the session user units, because only
 medium sets the X11 login default only when the image has an X11 Pantheon
 session (`installer-medium/live-pantheon-session.sh`).
 
+## Version limits for the guppy overlay
+
+`gentoo-overlay/` follows the elementary OS 8 releases, because it has gala
+8.6.2. Do not update one of these packages alone:
+
+- `session-settings` must be 9.0.0. Release 8.1.0 reads autostart files that
+  `gnome-settings-daemon` 49 removed, so its build fails. Release 9.1.0 needs
+  `io.elementary.gala.service`, but gala 8.6.2 installs
+  `io.elementary.gala.target`.
+- `settings-daemon` 8.5.0 builds without PackageKit, because `::gentoo` does not
+  have it. The patch removes the `SystemUpdate` D-Bus object and its timer.
+
 ## Recommendation
 
 1. Use **marlin** as the second reference base. It is the only base where
