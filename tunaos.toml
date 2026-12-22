@@ -3250,6 +3250,10 @@ required = [
   "evince-thumbnailer",
   "evince-previewer",
   "totem-video-thumbnailer",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [package_groups.cosmic-fedora]
@@ -3830,6 +3834,7 @@ url = "https://mirror.cachyos.org/repo/$arch/cachyos"
 [desktops.gnome-debian]
 display_manager = "gdm3"
 after_install = [
+  "apt-monospace-font",
   "tuna-flatpak-remote",
   "flatpak-preinstall",
 ]
@@ -3890,6 +3895,7 @@ versionlock = [
   "xdg-desktop-portal-gnome",
 ]
 after_install = [
+  "apt-monospace-font",
   "tuna-flatpak-remote",
   "flatpak-preinstall",
 ]
@@ -4035,6 +4041,10 @@ required = [
   "yelp",
   "desktop-backgrounds-gnome",
   "pinentry-gnome3",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -4122,6 +4132,10 @@ required = [
   # (tunaOS#4308). Both exist in AlmaLinux 10 AppStream (dnf repoquery).
   "default-fonts-core-emoji",
   "google-noto-color-emoji-fonts",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 exclude = [
   "gnome-software",
@@ -4273,6 +4287,8 @@ required = [
   "dconf",
   "polkit",
   "pinentry-gnome3",
+  # Adwaita Mono, the configured terminal font (tunaOS#5970).
+  "adwaita-fonts",
 ]
 
 [desktops.gnome.packages.emerge]
@@ -5502,6 +5518,8 @@ required = [
   "font-liberation",
   "python3",
   "curl",
+  # Adwaita Mono, the configured terminal font (tunaOS#5970).
+  "adwaita-fonts",
 ]
 
 [desktops.tuna.packages.el10]
@@ -5546,6 +5564,10 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "default-fonts-cjk-sans",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.el10.repos]]
@@ -5602,6 +5624,10 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (bonito:tuna run 45996411588, tunaOS#5114).
   "default-fonts-cjk-sans",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.fedora.repos]]
@@ -5694,6 +5720,10 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "default-fonts-cjk-sans",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.eln.repos]]
@@ -5743,6 +5773,10 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "default-fonts-cjk-sans",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.rawhide.repos]]
@@ -5804,6 +5838,10 @@ required = [
   "alsa-firmware",
   "mesa-dri-drivers",
   "glibc-langpack-en",
+  # The configured terminal font (Adwaita Mono 11) and interface font. Nothing
+  # requires them here, so the terminal fell back to Noto Sans (tunaOS#5970).
+  "adwaita-mono-fonts",
+  "adwaita-sans-fonts",
 ]
 
 [[desktops.tuna.packages.hummingbird.repos]]
@@ -6005,6 +6043,8 @@ required = [
   # The language page lists Chinese and Japanese names: without a CJK font they
   # render as boxes (albacore:tuna run 46196582757, tunaOS#5114).
   "google-noto-sans-cjk-fonts",
+  # Adwaita Mono, the configured terminal font (tunaOS#5970).
+  "adwaita-fonts",
 ]
 
 [[desktops.tuna.packages.zypper.repos]]
