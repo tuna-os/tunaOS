@@ -32,6 +32,7 @@ on:
       # The medium payload and the installer pins of the flake.
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
+      - "scripts/icefish-changed-flavors.py"
       - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
@@ -60,6 +61,7 @@ on:
       - "tunaos.toml"
       - "installer-medium/**"
       - "scripts/icefish-flavors.py"
+      - "scripts/icefish-changed-flavors.py"
       - "scripts/sibling-flavors.py"
       - "scripts/lib/tunaos_config.py"
       # Files flake.nix reads from the rest of the tree: the shared contract
@@ -184,10 +186,51 @@ jobs:
           file -L result/libexec/fishermand
           ! ldd result/libexec/fishermand
 
+  # A pull request builds and boots only the flavors that it alters. Nix can
+  # say which: the derivation path of an image is a hash of all that goes into
+  # it. Most pull requests come here through an edit of tunaos.toml that
+  # concerns another variant, and built eight images identical to main's
+  # (about 420 runner-minutes each, 2026-12-22). A change to this workflow or
+  # to the comparison builds everything.
+  changed:
+    name: Flavors that change
+    needs: resolve
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      flavors: ${{ steps.compare.outputs.flavors }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its first parent, the base branch.
+          fetch-depth: 2
+      - uses: cachix/install-nix-action@v32.1.0
+      - name: Compare each flavor with the base branch
+        id: compare
+        env:
+          FLAVORS: ${{ needs.resolve.outputs.flavors }}
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- .github/workflows/build-icefish.yml scripts/icefish-changed-flavors.py; then
+            flavors=$FLAVORS
+          else
+            git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+            git worktree add --detach "$RUNNER_TEMP/head" HEAD
+            flavors=$(python3 scripts/icefish-changed-flavors.py \
+              --base "$RUNNER_TEMP/base" --head "$RUNNER_TEMP/head" --flavors "$FLAVORS")
+          fi
+          echo "flavors=${flavors}" >> "$GITHUB_OUTPUT"
+          echo "Icefish flavors that this pull request changes: ${flavors}" | tee -a "$GITHUB_STEP_SUMMARY"
+
   build:
     name: ${{ matrix.flavor }}
-    needs: resolve
-    if: ${{ !inputs.gpu_only && !inputs.boot_loop }}
+    needs: [resolve, changed]
+    # Off pull requests, and if the comparison job fails, every flavor runs.
+    if: >-
+      ${{ !cancelled() && !inputs.gpu_only && !inputs.boot_loop
+      && needs.resolve.result == 'success'
+      && needs.changed.outputs.flavors != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     permissions:
@@ -197,7 +240,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flavor: ${{ fromJSON(needs.resolve.outputs.flavors) }}
+        flavor: ${{ fromJSON(needs.changed.outputs.flavors || needs.resolve.outputs.flavors) }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:

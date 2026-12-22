@@ -135,7 +135,8 @@ def test_derivations_read_filtered_sources_not_the_whole_tree():
 def test_the_matrix_comes_from_the_resolve_job():
     jobs = workflow()["jobs"]
     assert "scripts/icefish-flavors.py" in steps_text("resolve")
-    assert jobs["build"]["strategy"]["matrix"]["flavor"] == "${{ fromJSON(needs.resolve.outputs.flavors) }}"
+    assert jobs["build"]["strategy"]["matrix"]["flavor"] == (
+        "${{ fromJSON(needs.changed.outputs.flavors || needs.resolve.outputs.flavors) }}")
     assert "needs.resolve.outputs.flavors" in str(jobs["eval"]["steps"])
 
 
