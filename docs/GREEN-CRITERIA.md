@@ -145,14 +145,14 @@ lifecycle workflow ran once, for nine seconds, while the matrix believed it
 was covered. A test existing in the repository is not the same as a test
 being run (#2250).
 
----
-
 That proves the declaration. `scripts/check-gate-liveness.py` proves the
 operation: once a day, a job in `matrix-status.yml` asks GitHub whether every
 gate and every scheduled workflow is enabled and has a recent scheduled run.
 It opens one `ci-failure` issue for each workflow that does not, and closes it
 when the workflow runs again. To excuse a workflow for a time, add it to
 `.github/gate-liveness-exceptions.yml` with a reason and an expiry date.
+
+---
 
 ## Getting there
 
