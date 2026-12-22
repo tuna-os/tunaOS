@@ -40,6 +40,15 @@ newer image. --drop-pre-fix-installers makes the first kind `unqualified` with
 the reason `installer-predates-tpm-fix`. --fail-on-stale-pins exits 1 when a
 stale pin is left in the snapshot, and writes no output.
 
+--installer-results reads the nightly image-installer results
+(docs/matrix-provenance.json) and adds `offer.app` to every entry: whether the
+desktop app offers the target (`offered`), hides it behind a switch as not
+tested (`untested`) or never offers it (`withheld`), with the evidence and its
+date. scripts/lib/catalog_offer.py holds the rule. Without the option no entry
+has `offer`. The run fails and writes nothing when the results cannot be read,
+and when more offered targets than usual would go at once
+(--accept-offer-drop allows that).
+
 The same inputs always give the same bytes: targets are sorted, JSON is
 key-sorted, and the only clock reading is the registry-mode default of
 --generated-at. A qualified entry carries only facts the receipt holds; the
@@ -73,7 +82,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import qualification_receipt, tunaos_config
+from lib import catalog_offer, qualification_receipt, tunaos_config
 from lib.publish_destination import publish_destination
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -533,13 +542,32 @@ def observe_overlay(fetch: Fetch, ref: str, platform: str) -> dict[str, str] | N
     return {"digest": found[0]["digest"], "baseDigest": base}
 
 
-def observe_overlays(wanted: dict[str, tuple[str, str]], fetch: Fetch, jobs: int
-                     ) -> dict[str, dict[str, str] | None | Inconclusive]:
+def observe_installer(fetch: Fetch, ref: str, platform: str) -> dict[str, Any] | None:
+    """{pin, installer, baseDigest} of an overlay, named by tag or by the digest
+    of a platform manifest; None when it is not published."""
+    if "@" in ref:
+        base, image = None, ref
+    else:
+        overlay = observe_overlay(fetch, ref, platform)
+        if overlay is None:
+            return None
+        base, image = overlay["baseDigest"], f"{ref.rpartition(':')[0]}@{overlay['digest']}"
+    raw = fetch(image, True)
+    if raw is None:
+        return None
+    labels = (_json(raw, image + " config").get("config") or {}).get("Labels") or {}
+    return {"baseDigest": base, "installer": labels.get(catalog_offer.INSTALLER_LABEL),
+            "pin": labels.get(catalog_offer.PIN_LABEL)}
+
+
+def observe_overlays(wanted: dict[str, tuple[str, str]], fetch: Fetch, jobs: int,
+                     observe: Callable[..., Any] = observe_overlay
+                     ) -> dict[str, dict[str, Any] | None | Inconclusive]:
     """targetKey -> overlay facts, None (absent) or the Inconclusive error."""
     def get(item: tuple[str, tuple[str, str]]):
         key, (ref, platform) = item
         try:
-            return key, observe_overlay(fetch, ref, platform)
+            return key, observe(fetch, ref, platform)
         except Inconclusive as exc:
             return key, exc
 
@@ -669,6 +697,42 @@ def stale_pins(snapshot: dict[str, Any], pre_fix: dict[str, str], max_age_days: 
                          f"{qualification['qualifiedAt']} ({age.days} days ago, limit {max_age_days}); "
                          f"the tag now has {entry['facts']['digest']}")
     return found
+
+
+def add_offers(snapshot: dict[str, Any], results: dict[str, dict[str, Any]], prior: dict[str, Any] | None,
+               receipts: dict[tuple[str, str], list[tuple[str, dict[str, Any]]]], fetch: Fetch | None,
+               jobs: int, accept_drop: bool) -> list[str]:
+    """Add offer.app to every entry (see lib/catalog_offer.py); return the reads
+    that gave no answer. `fetch` is None offline."""
+    entries = snapshot["targets"]
+    prior_by_key = {e.get("targetKey"): e for e in (prior or {}).get("targets") or []}
+    pre_fix = pre_fix_installers(receipts)
+    wanted = {e["targetKey"]: (overlay_ref(e["publication"]), e["target"]["platform"])
+              for e in entries if e["availability"]["available"] and not is_base(e["target"]["flavor"])}
+    old_receipts = [(e["publication"]["repository"].rpartition("/")[0], receipt)
+                    for e in entries if e["target"]["platform"] in BASIS_PLATFORMS
+                    for _, receipt in receipts.get((e["target"]["variant"], e["target"]["flavor"]), [])
+                    if receipt["inputs"]["installer"] in pre_fix]
+    samples = {ref: (ref, "linux/amd64") for destination, receipt in old_receipts
+               for ref in [f"{destination}/live-overlay@{receipt['inputs']['overlay']}"]}
+    found: dict[str, Any] = dict.fromkeys([*wanted, *samples], Inconclusive("offline"))
+    if fetch is not None:
+        found = observe_overlays({**wanted, **samples}, fetch, jobs, observe_installer)
+    unread = {key for key in wanted if isinstance(found[key], Inconclusive)}
+    commits = {found[ref]["installer"] for ref in samples
+               if isinstance(found[ref], dict) and found[ref]["installer"]}
+    offers = catalog_offer.app_offers(
+        entries, results, {key: found[key] for key in wanted if key not in unread}, unread, prior_by_key,
+        pre_fix, commits,
+        {cell for cell, proven in receipts.items()
+         if all(receipt["inputs"]["installer"] in pre_fix for _, receipt in proven)},
+        catalog_offer.day(snapshot["generatedAt"]))
+    for entry in entries:
+        entry["offer"] = {"app": offers[entry["targetKey"]]}
+    if not accept_drop:
+        catalog_offer.refuse_a_mass_drop(entries, prior_by_key)
+    snapshot["snapshotDigest"] = sha256(canonical(entries))
+    return [f"{key} live overlay: {found[key]}" for key in sorted(unread)]
 
 
 # ── snapshot ────────────────────────────────────────────────────────────────
@@ -811,6 +875,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help=f"make targets unqualified ({PRE_FIX_REASON}) when their installer predates the TPM fix")
     parser.add_argument("--fail-on-stale-pins", action="store_true",
                         help="exit 1 and write nothing when the snapshot holds a stale pin")
+    parser.add_argument("--installer-results", type=Path, metavar="FILE",
+                        help="docs/matrix-provenance.json; adds offer.app to every entry")
+    parser.add_argument("--accept-offer-drop", action="store_true",
+                        help="write the snapshot although many offered targets go at once")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--skopeo", default="skopeo")
     args = parser.parse_args(argv)
@@ -899,7 +967,13 @@ def main(argv: list[str] | None = None) -> int:
             inherits=inherits, overlays=overlays,
             drop_installers=pre_fix if args.drop_pre_fix_installers else None)
         stale = stale_pins(snapshot, pre_fix, args.max_pin_age_days)
-    except (CatalogError, tunaos_config.ConfigError) as exc:
+        late = None
+        if args.installer_results:
+            results = catalog_offer.load_results(args.installer_results)
+            late = catalog_offer.nightly_is_late(results, catalog_offer.day(generated_at))
+            unresolved += add_offers(snapshot, results, prior, receipts, None if args.offline else fetch,
+                                     max(1, args.jobs), args.accept_offer_drop)
+    except (CatalogError, catalog_offer.OfferError, tunaos_config.ConfigError) as exc:
         print(f"generate-catalog-snapshot: {exc}", file=sys.stderr)
         return 1
     for line in stale:
@@ -918,6 +992,13 @@ def main(argv: list[str] | None = None) -> int:
     available = sum(entry["availability"]["available"] for entry in snapshot["targets"])
     print(f"{len(snapshot['targets'])} targets, {available} available: "
           + ", ".join(f"{n} {s}" for s, n in counts.items()), file=sys.stderr)
+    if args.installer_results:
+        states = [entry["offer"]["app"]["state"] for entry in snapshot["targets"]
+                  if entry["availability"]["available"] and not is_base(entry["target"]["flavor"])]
+        print("desktop app: " + ", ".join(f"{states.count(s)} {s}" for s in ("offered", "untested", "withheld")),
+              file=sys.stderr)
+    if late:
+        print(f"nightly installer test is late: {late}", file=sys.stderr)
     for line in undetermined:
         print(f"availability undetermined: {line}", file=sys.stderr)
     for line in unresolved:
