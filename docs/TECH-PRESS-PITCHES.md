@@ -32,7 +32,7 @@ look at Gurnard, TunaOS's new Ubuntu 24.04 LTS + Pantheon image? The hook is
 practical: readers can try the elementary-style desktop on a standard Ubuntu
 LTS base, with image-based updates and rollback, instead of reading about a
 new desktop concept. Gurnard is explicitly experimental, and a maintainer can
-answer questions or supply a current ISO/image link from
+answer questions or supply current image and install links from
 <https://tunaos.org/download>.
 
 ### Linux Magazine — immutable desktops for administrators
@@ -71,7 +71,7 @@ and the [hardware table](HARDWARE.md#arm-laptop-status).
 | Resource | Link | Use |
 |---|---|---|
 | Project home | <https://tunaos.org> | One-line project context |
-| Downloads and ISOs | <https://tunaos.org/download> | Current try-it link; verify before sending |
+| Install TunaOS (Escape Hatch, browser ISO builder) | <https://tunaos.org/download> | Current try-it link; verify before sending |
 | Source repository | <https://github.com/tuna-os/tunaOS> | Code, issues, and release context |
 | Gurnard announcement | [Announcing Gurnard](https://tunaos.org/blog/2026/08/12/announcing-gurnard-ubuntu-pantheon) | Ubuntu/Pantheon story |
 | Apple Silicon announcement | [TunaOS on Apple Silicon](https://tunaos.org/blog/2026/08/12/tunaos-on-apple-silicon) | M1/M2 story |
@@ -104,7 +104,7 @@ or a non-experimental support tier until those details are confirmed.
 
 ## Maintainer handoff checklist
 
-- [ ] Confirm the current download page, image tags, ISO availability, and
+- [ ] Confirm the current download page, image tags, installer steps, and
       architecture claims on the day of outreach.
 - [ ] Select one maintainer contact and confirm interview availability,
       preferred timezone, and whether email or Matrix is appropriate.

@@ -6,9 +6,9 @@ name: Renovate gated automerge
 #
 #   * the Icefish flake.lock refresh: Build Icefish builds every flavor and
 #     runs its published-boot and install-boot VM tests;
-#   * the canonical/ubuntu-core-desktop pin (build-snapper.yml UCD_REF and the
-#     ubuntu-core-desktop-image.yml default): Build Snapper boots the gate
-#     image of each desktop and fails unless the session starts.
+#   * the canonical/ubuntu-core-desktop pin (build-snapper.yml UCD_REF): Build
+#     Snapper boots the gate image of each desktop and fails unless the
+#     session starts.
 #
 # renovate.json sets `automerge: false` for both. This workflow arms GitHub
 # auto-merge on such a PR only after the proving workflow succeeded on the
@@ -87,15 +87,14 @@ jobs:
               fi
               ;;
             "Build Snapper")
-              allowed=$'.github/workflows/build-snapper.yml\n.github/workflows/ubuntu-core-desktop-image.yml'
-              if [[ -z "$files" ]] || grep -qvxF -f <(echo "$allowed") <<<"$files"; then
-                echo "#$pr changes files other than the two pin sites; not arming:"; echo "$files"
+              if [[ "$files" != ".github/workflows/build-snapper.yml" ]]; then
+                echo "#$pr changes more than build-snapper.yml; not arming:"; echo "$files"
                 exit 0
               fi
               # Every changed line must be a `key: <40-hex SHA>` pin line.
               if gh pr diff "$pr" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' \
                 | grep -qvE '^[-+][[:space:]]*[A-Za-z_-]+:[[:space:]]*[0-9a-f]{40}[[:space:]]*$'; then
-                echo "#$pr changes lines other than the commit pins; not arming."
+                echo "#$pr changes lines other than the commit pin; not arming."
                 exit 0
               fi
               ;;

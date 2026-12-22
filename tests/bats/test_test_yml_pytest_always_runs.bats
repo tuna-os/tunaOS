@@ -63,7 +63,7 @@ WORKFLOW="${REPO_ROOT}/.github/workflows/test.yml"
 prepare_bats_workflow_fixture() {
   FIXTURE="${BATS_TEST_TMPDIR}/parallel-bats"
   mkdir -p "$FIXTURE"/{bin,temp,records,tests/bats,reports}
-  yq -r '.jobs["unit-tests"].steps[] | select(.name == "Run BATS tests") | .run' \
+  yq -r '.jobs["test-suites"].steps[] | select(.name == "Run BATS tests") | .run' \
     "$WORKFLOW" > "$FIXTURE/runner"
   export RUNNER_TEMP="$FIXTURE/temp"
   export BATS_RUNNER_RECORDS="$FIXTURE/records"

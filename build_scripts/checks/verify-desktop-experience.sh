@@ -517,6 +517,51 @@ pantheon_terminal_shortcut_contract() {
 	echo "(run build_scripts/desktop/pantheon-terminal-shortcut.sh)" >&2
 	exit 1
 }
+# The configured terminal font must resolve to a monospaced font. yellowfin:gnome
+# and albacore:gnome set "Adwaita Mono 11" and did not ship it: fontconfig
+# answered with Noto Sans and the terminal had wide gaps between the letters
+# (tunaOS#5970). A missing font is not an error to fontconfig, so ask what the
+# name resolves to: spacing 100 is FC_MONO, and a proportional font has none.
+#
+# A schema override can hold one value per session ([...interface:ubuntu]), so
+# read the key once for each XDG_CURRENT_DESKTOP the image's sessions set. The
+# memory backend reads the compiled schema default, not a user's dconf.
+# A non-FHS base reports and does not fail: no such image was measured.
+# $1 is a filesystem root for the regression test; empty in the image.
+require_monospace_terminal_font() {
+	local root="${1:-}" session names value family match failed=0
+	local -A seen=()
+	require_command gsettings
+	require_command fc-match
+	while IFS= read -r session; do
+		names="$(sed -n 's/^DesktopNames=//p' "$session" | head -n 1)"
+		names="${names%;}"
+		names="${names//;/:}"
+		[[ -n "$names" ]] && seen["$names"]=1
+	done < <(tunaos_glob_matches "${root}/usr/share/wayland-sessions/*.desktop")
+	((${#seen[@]} > 0)) || seen[GNOME]=1
+	for names in "${!seen[@]}"; do
+		value="$(XDG_CURRENT_DESKTOP="$names" GSETTINGS_BACKEND=memory \
+			gsettings get org.gnome.desktop.interface monospace-font-name 2>/dev/null || true)"
+		# 'Adwaita Mono 11' -> Adwaita Mono
+		family="$(sed -E "s/^'(.*)'\$/\1/; s/ [0-9.]+\$//" <<<"$value")"
+		match=""
+		[[ -z "$family" ]] || match="$(fc-match -f '%{family}|%{spacing}' "$family" 2>/dev/null || true)"
+		if [[ "${match##*|}" == 100 ]]; then
+			echo "terminal font (${names}): ${family} -> ${match%|*}"
+			continue
+		fi
+		echo "terminal font is not monospaced: session ${names} sets monospace-font-name=${value:-<unreadable>}, which resolves to '${match%|*}' (spacing '${match##*|}', want 100)" >&2
+		failed=1
+	done
+	((failed)) || return 0
+	if [[ "${IS_HUMMINGBIRD:-false}" == "true" ]]; then
+		waive
+		return 0
+	fi
+	[[ -z "$(tunaos_nonfhs_sw)" ]] || return 0
+	exit 1
+}
 # contract-helpers: end
 
 # xfce's greeter is the one desktop piece NO other gate can see missing.
@@ -1260,6 +1305,10 @@ x11_display_manager_has_a_server
 
 # Outside the case on purpose: every desktop needs a screen reader.
 require_screen_reader
+# Only the GNOME-shell sessions read this key for their terminal.
+if [[ "$desktop" == gnome || "$desktop" == tuna ]]; then
+	require_monospace_terminal_font
+fi
 
 # A graphical login is not operable without the system message bus. Some
 # display managers (SDDM and greetd) remain active when dbus-broker has failed,

@@ -59,7 +59,7 @@ does not create an obligation to restore promotion by the next nightly. See
 | Stage | Meaning | Entry criteria | Exit criteria |
 |-------|---------|----------------|---------------|
 | **Proposal** | Planned, not yet built | ROADMAP row + owner + acceptance criteria; capacity confirmed (#1174) | Approved → Beta |
-| **Beta** | Published for testing | Build + boot-gate green; on tunaos.org/download | Promotion criteria met → Mature |
+| **Beta** | Published for testing | Build + boot-gate green; image on GHCR | Promotion criteria met → Mature |
 | **Mature** | GA | — | Deprecation criteria met → Deprecated |
 | **Deprecated** | No longer promoted | — | Removed from download after grace period |
 
@@ -210,7 +210,8 @@ existing cells without reopening the general Q3 flavor freeze.
 ### 2. Beta
 
 - Image builds and boot-gate green on the publishing track.
-- Published to tunaos.org/download (download pipeline verified working, #561).
+- Image published on GHCR, and offered by the browser ISO builder or Escape
+  Hatch. TunaOS publishes no ISO files.
 - Desktop contract: at minimum a session starts (#916); `*-nvidia` and ZFS
   flavors additionally pass their flavor-specific smoke checks.
 - Desktop completeness: published editions must meet per-desktop package
@@ -284,9 +285,17 @@ published `ghcr.io/tuna-os/gurnard` tags stay frozen and users can still
 pull them. Nobody deletes a package. Ubuntu Pantheon users move to `grouper:pantheon` when
 it lands (#5433).
 
+An image can also retire because another image covers it. The Ubuntu Core
+Desktop disk image (`ghcr.io/tuna-os/ubuntu-core-desktop`) retired on
+2026-12-22 (#6006): TunaOS keeps three Ubuntu images, which are Snapper, Grouper
+(LTS) and Stingray (interim releases). Its workflows are gone. The `:gnome` and
+`:kde` tags stay frozen and nobody deletes them. They get no more updates.
+Users move to Snapper, which has the same snaps in a bootc image. That is a new
+installation, not a switch in place: back up the files first.
+
 ### 5. Release currency (all published flavors)
 
-Every flavor published on tunaos.org/download that is also advertised on the
+Every flavor published on GHCR that is also advertised on the
 GitHub Releases channel must carry a **current release asset**:
 
 - **GitHub Releases parity** — the scheduled release pipeline

@@ -73,7 +73,6 @@ ALLOWED = {
     "build-yellowfin.yml": VIA_BUILD_VARIANT,
     "build-icefish.yml": "the push steps and the niri PUSH variable require refs/heads/main",
     "build-snapper.yml": "the publish job requires refs/heads/main",
-    "ubuntu-core-desktop-publish.yml": "the publish job exits unless the ref is refs/heads/main",
     "attest-sbom.yml": "attaches SBOM attestations to digests a build run pushed; it writes no image tag",
 }
 
@@ -269,7 +268,7 @@ def test_boot_gate_uses_the_manifest_digest():
 
 
 def test_ci_pytest_step_collects_the_tests_tree_once():
-    steps = _jobs(TEST_WORKFLOW)["unit-tests"]["steps"]
+    steps = _jobs(TEST_WORKFLOW)["test-suites"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run pytest tests")
     assert re.search(r"python3 -m pytest .*?\btests/\s+-n auto", step["run"])
     assert "tests/pytest/" not in step["run"]

@@ -141,10 +141,9 @@
     },
     {
       "customType": "regex",
-      "description": "Track the canonical/ubuntu-core-desktop commit that build-snapper.yml (UCD_REF) and ubuntu-core-desktop-image.yml (the upstream_ref default) check out. The snaps both workflows download are the moving desktop-26-latest release assets, so a commit pinned by hand fell behind them: the GNOME seed stalled in snapd.seeded until the pin moved (tunaOS#5323, failure-catalog row 130). The comment line names the upstream branch; the 40-character SHA on the next line is the digest Renovate moves to that branch's head.",
+      "description": "Track the canonical/ubuntu-core-desktop commit that build-snapper.yml (UCD_REF) checks out. The snaps the workflow downloads are the moving desktop-26-latest release assets, so a commit pinned by hand fell behind them: the GNOME seed stalled in snapd.seeded until the pin moved (tunaOS#5323, failure-catalog row 130). The comment line names the upstream branch; the 40-character SHA on the next line is the digest Renovate moves to that branch's head.",
       "managerFilePatterns": [
-        "/^\\.github/workflows/build-snapper\\.yml$/",
-        "/^\\.github/workflows/ubuntu-core-desktop-image\\.yml$/"
+        "/^\\.github/workflows/build-snapper\\.yml$/"
       ],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>git-refs)\\s+depName=(?<depName>[^\\s]+)\\s+ref=(?<currentValue>[^\\s]+)\\n\\s*[\\w-]+:\\s*(?<currentDigest>[0-9a-f]{40})\\b"

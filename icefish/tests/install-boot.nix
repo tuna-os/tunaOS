@@ -7,12 +7,16 @@
   flavorModules,
   # flake.nix brandOf: the names the image must carry (from tunaos.toml).
   brand,
+  # flake.nix `build.version`: the version `bootc status` must show.
+  version,
   # Process that proves the autologin desktop session started; null for base.
   session,
   # Shared contract checkers from flake.nix.
   desktopContract,
   brandingContract,
   baseContract,
+  # flake.nix `flatpaksOf`: the default apps this flavor must declare.
+  flatpaks,
   # Give the machine a 3D GPU (virgl through the host's render node). niri
   # draws nothing without one; run this only on a runner with /dev/dri.
   gl ? false,
@@ -72,10 +76,12 @@ in
       icefish = {
         inherit
           flavor
+          version
           brand
           desktopContract
           brandingContract
           baseContract
+          flatpaks
           ;
       }
       // lib.optionalAttrs (payload != null) {
@@ -181,6 +187,7 @@ in
       print("bootc booted:", json.dumps(booted, indent=1))
       t.assertEqual(booted["composefs"]["verity"], digest)
       t.assertEqual(booted["image"]["image"]["image"], "${brand.image}:${flavor}")
+      t.assertEqual(booted["image"]["version"], "${version}")
 
     with subtest("Branding"):
       osr = machine.succeed("cat /etc/os-release")
@@ -197,6 +204,26 @@ in
       machine.succeed("systemctl is-enabled uupd.timer")
       machine.succeed("command -v flatpak podman distrobox")
       machine.succeed("flatpak remotes --system --columns=name | grep -qx flathub")
+
+    with subtest("Default apps are declared, and a unit installs them"):
+      # tunaOS#5980: no browser. The expected list is tunaos.toml's.
+      apps = json.loads(${builtins.toJSON (builtins.toJSON (map (app: app.id) flatpaks))})
+      declared = machine.succeed(
+        # No file at all is right for base, so a missing one is an empty list.
+        "sed -n 's/^\\[Flatpak Preinstall \\(.*\\)\\]$/\\1/p'"
+        " /etc/flatpak/preinstall.d/*.preinstall 2>/dev/null || true").split()
+      t.assertEqual(declared, apps)
+      if "${flavor}" == "base":
+        t.assertEqual(apps, [])
+      else:
+        t.assertIn("org.mozilla.firefox", apps)
+        t.assertIn("io.github.kolunmi.Bazaar", apps)
+        machine.succeed("systemctl is-enabled flatpak-preinstall.service")
+        machine.succeed("systemctl cat flatpak-preinstall.service | grep -q '/bin/flatpak preinstall -y'")
+    ${lib.optionalString (flavor == "niri") ''
+      with subtest("niri has a file manager"):
+        machine.succeed("command -v nautilus && test -e /run/current-system/sw/share/applications/org.gnome.Nautilus.desktop")
+    ''}
 
     ${lib.optionalString (session != null) ''
       with subtest("${flavor} reaches an autologin session"):
@@ -259,6 +286,24 @@ in
              "bash /etc/${brand.projectId}/verify-branding --runtime")
       report("verify-base-contract --runtime",
              "bash /etc/${brand.projectId}/verify-base-contract --runtime")
+
+    if apps:
+      with subtest("Default apps install when Flathub answers (measured)"):
+        # Flathub is an outside service, so no connection or a slow download
+        # is a line in the log, not a failure. But when the unit says it is
+        # done, the apps must be there. Without a connection, do not wait.
+        rc, _ = machine.execute(
+          "curl -fsS --max-time 30 -o /dev/null https://dl.flathub.org/repo/flathub.flatpakrepo"
+          " && timeout 900 sh -c 'until systemctl is-active --quiet flatpak-preinstall.service; do sleep 5; done'",
+          timeout=930)
+        report("flatpak-preinstall journal", "journalctl -b -u flatpak-preinstall.service --no-pager | tail -30")
+        if rc == 0:
+          installed = machine.succeed("flatpak list --system --app --columns=application").split()
+          print("=== default apps installed:", installed)
+          for app in apps:
+            t.assertIn(app, installed)
+        else:
+          print("=== default apps NOT PROVEN: no connection to Flathub, or not finished in 900 s")
 
     with subtest("User data, /etc, users and the machine ID survive a reboot"):
       machine_id = machine.succeed("cat /etc/machine-id").strip()

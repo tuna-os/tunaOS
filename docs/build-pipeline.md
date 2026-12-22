@@ -168,6 +168,22 @@ availability and facts of the old snapshot. It keeps a receipt image only if
 the old snapshot used that image. Give the output to
 `scripts/sync-catalog-snapshot.py` in the `tuna-os/iso-builder` repository.
 
+A `qualified` target can still install an old system. Each run prints a
+`stale pin:` line on stderr for these two cases (tunaOS#5971):
+
+- The installer was in use before the TPM enrollment fix of 2026-11-10
+  (fisherman#360). A later receipt for the same installer digest does not
+  change this, because the digest names the same bytes.
+- The receipt is older than `--max-pin-age-days` (default 30) and the tag has a
+  newer image.
+
+`--fail-on-stale-pins` stops the run with exit code 1 if such a target is left.
+`--drop-pre-fix-installers` makes the targets of the first case `unqualified`
+with the reason `installer-predates-tpm-fix`. That removes their browser
+download, so the owner decides when to use it. A new receipt with a newer
+installer makes the target `qualified` again. No report is not a proof that TPM
+unlock works: the receipt has no TPM result.
+
 The workflow closes R2 publication for a group only if every buildable flavor
 in its offline store has an exact cutover entry. Partial qualification keeps
 the group open. `scripts/iso-delivery-policy.py` evaluates both matrix forms.

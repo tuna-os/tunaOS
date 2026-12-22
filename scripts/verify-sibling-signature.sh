@@ -29,7 +29,7 @@ for arg in "$@"; do
 	esac
 done
 
-# id, image:tag, identity regexp: one line per published sibling or disk image.
+# id, image:tag, identity regexp: one line per published sibling.
 records="$(
 	python3 -I - "$root" "${ids[@]}" <<'PY'
 import os, pathlib, re, sys, tomllib
@@ -56,29 +56,6 @@ for s in data.get("sibling_images", []):
     # the first desktop.
     tag = s["desktops"][0].lower() if s.get("tag_per_desktop") else s.get("installer_tag", "latest")
     print(s["id"], f"{s['image']}:{tag}", ident)
-
-for d in data.get("disk_images", []):
-    did = d["id"]
-    tags = [desktop.lower() for desktop in d.get("desktops", [])]
-    tag_ids = [f"{did}:{t}" for t in tags]
-    matched_tags = [t for t, tid in zip(tags, tag_ids) if not want or did in want or tid in want]
-    if not matched_tags:
-        continue
-    if did in want:
-        seen.add(did)
-    for tid in tag_ids:
-        if tid in want:
-            seen.add(tid)
-    publish_wf = f"{did}-publish.yml"
-    if not (root / ".github" / "workflows" / publish_wf).is_file():
-        print(f"skip {did} unpublished", file=sys.stderr)
-        continue
-    repo = os.environ.get("GITHUB_REPOSITORY") or "tuna-os/tunaOS"
-    owner = repo.split("/")[0].lower()
-    ident = "^https://github.com/%s/\\.github/workflows/%s@.*$" % (
-        re.escape(repo), re.escape(publish_wf))
-    for t in matched_tags:
-        print(f"{did}:{t}", f"ghcr.io/{owner}/{did}:{t}", ident)
 
 missing = want - seen
 if missing:
