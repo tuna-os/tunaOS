@@ -143,6 +143,23 @@
         };
       brand = brandOf config;
 
+      # The default Flatpak apps of a flavor, from the list that every image
+      # reads (tunaos.toml [flatpak_preinstall], docs/FLATPAK-DECLARATIONS.md):
+      # `common`, then the additions of the flavor's desktop. Icefish registers
+      # Flathub only, so apps from another remote are left out. `base` has no
+      # desktop and gets none, as on the other bases.
+      flatpaksOf =
+        flavor:
+        let
+          policy = config.flatpak_preinstall;
+          apps = policy.common ++ policy.desktop_additions.${flavor} or [ ];
+        in
+        lib.optionals (flavor != "base") (
+          map (app: { inherit (app) id branch; }) (
+            builtins.filter (app: app.remote or "flathub" == "flathub") apps
+          )
+        );
+
       # The installer pins are tunaOS's own, read from this tree:
       # [installer_medium] fisherman_ref and the gnome-setup PIN.
       medium = config.installer_medium;
@@ -333,6 +350,7 @@
               nixpkgs.hostPlatform = system;
               icefish.flavor = flavor;
               icefish.brand = brand;
+              icefish.flatpaks = flatpaksOf flavor;
               # The installer medium's payload, for desktops whose frontend
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
@@ -396,6 +414,7 @@
                 nixos-bootc = bootcInput;
                 flavor = name;
                 flavorModules = f.modules;
+                flatpaks = flatpaksOf name;
                 inherit (f) session;
                 inherit brand brandingContract;
                 desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
@@ -493,6 +512,7 @@
               nixos-bootc = bootcInput;
               flavor = "niri";
               flavorModules = flavors.niri.modules;
+              flatpaks = flatpaksOf "niri";
               inherit (flavors.niri) session;
               inherit brand brandingContract;
               desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
