@@ -69,7 +69,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `lint.yml` | PR-deterministic | Lint and Check | merge queue, caller cadence | — |
 | `live-initramfs.yml` | post-merge | Live Initramfs Artifacts | manual | — |
 | `live-iso-bootc.yml` | PR-deterministic + post-merge | Live ISOs (Tacklebox) | each PR, manual | — |
-| `live-overlay.yml` | post-merge + scheduled | Live Overlay Artifacts | `30 9 * * 3`, manual | — |
+| `live-overlay.yml` | post-merge + scheduled | Live Overlay Artifacts | push, `30 9 * * 3`, manual | — |
 | `luks-e2e.yml` | post-merge + scheduled | `install` | `0 7 1 * *`, `0 7 1 */3 *`, manual, caller cadence | `install`: 35d |
 | `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `0 6 * * *`, workflow completion, manual | — |
 | `mesa-3969-compare.yml` | post-merge | Mesa 3969 signed build and controlled comparison | manual | — |
