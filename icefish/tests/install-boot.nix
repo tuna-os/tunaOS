@@ -271,11 +271,13 @@ in
         else:
           machine.screenshot("${flavor}-session")
 
-      ${lib.optionalString (wallpaperChecks ? ${flavor}) ''
+      wallpaper_checks = json.loads(${
+        builtins.toJSON (builtins.toJSON (wallpaperChecks.${flavor} or [ ]))
+      })
+      if wallpaper_checks:
         with subtest("${flavor} shows the brand's wallpaper"):
-          for check in json.loads(${builtins.toJSON (builtins.toJSON wallpaperChecks.${flavor})}):
+          for check in wallpaper_checks:
             machine.wait_until_succeeds(check, timeout=120)
-      ''}
 
       with subtest("Shared desktop contract, unchanged (measured, not asserted)"):
         report("verify-desktop-experience ${flavor} --runtime",
