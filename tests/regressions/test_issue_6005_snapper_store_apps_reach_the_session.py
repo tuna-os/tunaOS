@@ -33,6 +33,14 @@ def test_snapd_offers_no_display_slot_of_its_own():
         assert re.search(r"^\+\s+implicitOnClassic:\s+false,$", part, re.MULTILINE | re.IGNORECASE)
 
 
+def test_the_greeter_snap_is_no_candidate_on_other_desktops():
+    # snapd reads the file that seed_overlay writes: "<snap> <session type>".
+    marker = "/usr/share/snapper/session"
+    assert marker in PATCH and f'"$o{marker}"' in CI
+    assert PATCH.count("return slotOfUserSession(slot)") == 2
+    assert "TestStoreAppSkipsGreeterDisplay" in PATCH
+
+
 @pytest.mark.parametrize(("status", "is_open"), [(124, True), (1, False)])
 def test_the_report_tells_an_open_app_from_a_dead_one(tmp_path, status, is_open):
     function = re.search(r"^STORE_APP=.*?^\}$", CI, re.MULTILINE | re.DOTALL).group(0)
