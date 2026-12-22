@@ -544,7 +544,10 @@ unbranded.
 - The UEFI entry name changes only on a new install. bootupd writes the
   firmware entry in `bootupctl backend install`, not on update. An existing
   install keeps "AlmaLinux Kitten" or "Fedora". Reinstall, or rename the entry
-  with `efibootmgr`.
+  with `efibootmgr`. On a system installed from an older image, `boot.efi`
+  reports the old name and does not judge it. `/sysroot/.bootc-aleph.json`
+  records the installed image. After a migration, the old system's entry is
+  exempt while `bootc-migrate-rollback.conf` exists.
 - GDM keeps the styles from its package. Tuna adds an accent for its variant.
   These checks do not prove what the greeter draws.
 - cosmic-greeter draws a background compiled into its binary
