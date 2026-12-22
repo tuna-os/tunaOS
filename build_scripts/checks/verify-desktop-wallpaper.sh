@@ -19,10 +19,9 @@
 # <desktop>-set-branding.sh, at both install call sites. A failure stops the
 # build.
 #
-# cosmic-greeter is the one greeter no config reaches. Before a user's first
-# login it draws a background compiled into the binary (cosmic-greeter
-# src/common.rs fallback_background, res/background.png). It reports
-# greeter_status=open, and docs/BRANDING.md lists it as open.
+# cosmic-greeter reads no system configuration, only each user's cosmic-bg
+# state. The check asserts that its unit runs cosmic-greeter-wallpaper, which
+# writes that state before the first login (tunaOS#5978).
 #
 # USAGE
 #   verify-desktop-wallpaper.sh <cosmic|xfce|pantheon> [--root DIR] [--runtime]
@@ -238,6 +237,17 @@ check_pantheon_gsettings() {
 	done
 }
 
+check_cosmic_greeter() { # <display manager>
+	local helper=/usr/libexec/tunaos/cosmic-greeter-wallpaper
+	if [[ ! -x "${root}${helper}" ]]; then
+		fail "${helper} is missing; cosmic-greeter draws its compiled-in image before the first login"
+		return
+	fi
+	expect_wallpaper "cosmic-greeter-wallpaper" "$(sed -n 's/^WALLPAPER=//p' "${root}${helper}")"
+	grep -qsxE "ExecStartPre=-?${helper}" "${root}/usr/lib/systemd/system/$1.service.d/"*.conf ||
+		fail "$1.service does not run ${helper} before the greeter"
+}
+
 check_greeter() {
 	local dm cmd
 	dm="$(active_dm)"
@@ -286,8 +296,7 @@ check_greeter() {
 	esac
 	greeter_status=checked
 	if [[ "$greeter" == cosmic-greeter ]]; then
-		greeter_status=open
-		echo "  open: cosmic-greeter draws its compiled-in background until the user's first login"
+		check_cosmic_greeter "$dm"
 	fi
 }
 

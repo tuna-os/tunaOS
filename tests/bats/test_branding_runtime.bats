@@ -385,10 +385,18 @@ dm() { # <unit>
 	ln -sfn "/usr/lib/systemd/system/$1" "$ROOT/etc/systemd/system/display-manager.service"
 }
 
+greeter_state() { # what cosmic-set-branding.sh installs for the greeter
+	mkdir -p "$ROOT/usr/libexec/tunaos" "$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d"
+	install -m0755 "${BATS_TEST_DIRNAME}/../../build_scripts/desktop/cosmic-greeter-wallpaper.sh" "$ROOT/usr/libexec/tunaos/cosmic-greeter-wallpaper"
+	printf '[Service]\nExecStartPre=-/usr/libexec/tunaos/cosmic-greeter-wallpaper\n' \
+		>"$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d/50-tunaos-wallpaper.conf"
+}
+
 @test "cosmic: the stock cosmic-bg default fails, the variant's passes" {
 	# Falsification: check only that the config file exists and stock passes.
 	wallpapers
 	dm cosmic-greeter.service
+	greeter_state
 	mkdir -p "$ROOT/usr/share/cosmic/com.system76.CosmicBackground/v1"
 	echo '(output: "all", source: Path("/usr/share/backgrounds/cosmic/orion.jpg"))' >"$ROOT/usr/share/cosmic/com.system76.CosmicBackground/v1/all"
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin
@@ -444,17 +452,22 @@ dm() { # <unit>
 	[ "$status" -eq 0 ]
 }
 
-@test "cosmic: a theme-specific default naming stock art fails; the greeter fallback is only noted" {
-	# Falsification: ignore CosmicBackground.Dark and the stock dark default passes.
+@test "cosmic: a theme-specific default naming stock art fails, and so does a greeter with no state" {
+	# Falsification: ignore CosmicBackground.Dark and the stock dark default
+	# passes; drop check_greeter_state and the missing drop-in passes.
 	wallpapers
 	dm cosmic-greeter.service
+	greeter_state
 	for id in com.system76.CosmicBackground com.system76.CosmicBackground.Dark; do
 		mkdir -p "$ROOT/usr/share/cosmic/$id/v1"
 		echo '(source: Path("/usr/share/backgrounds/tunaos/tunaos-default.jpg"))' >"$ROOT/usr/share/cosmic/$id/v1/all"
 	done
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"compiled-in fallback (open, not judged)"* ]]
+	rm "$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d/50-tunaos-wallpaper.conf"
+	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
+	[ "$status" -eq 1 ]
+	greeter_state
 	echo '(source: Path("/usr/share/backgrounds/cosmic/orion_nebula.jpg"))' >"$ROOT/usr/share/cosmic/com.system76.CosmicBackground.Dark/v1/all"
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
 	[ "$status" -eq 1 ]
