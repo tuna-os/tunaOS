@@ -328,6 +328,7 @@ check_boot_bls() {
 			# purpose. Only this exact file name is exempt.
 			if [[ "${f##*/}" == bootc-migrate-rollback.conf ]]; then
 				rollback="${f#"$R"}"
+				BRANDING_ROLLBACK_ENTRY="$rollback"
 				continue
 			fi
 			title="$(sed -n 's/^title[[:space:]]\+//p' "$f" | head -1)"
@@ -400,8 +401,19 @@ efibootmgr_entries() {
 	done
 }
 
+# True when the system was installed from an older image than the booted one.
+# bootc writes .bootc-aleph.json once, at the installation. False when either
+# time is unknown, so the check stays strict.
+installed_from_older_image() {
+	local installed booted
+	installed="$(jq -r '.timestamp // empty' "${R}/sysroot/.bootc-aleph.json" 2>/dev/null)"
+	booted="$(bootc status --json 2>/dev/null | jq -r '.status.booted.image.timestamp // empty' 2>/dev/null)"
+	# Both are RFC 3339 in UTC; compare to the second.
+	[[ -n "$installed" && -n "$booted" && "${installed:0:19}" < "${booted:0:19}" ]]
+}
+
 check_boot_efi() {
-	local entries num label path hits bad="" shims="" n=0 name file="${R}/etc/os-release"
+	local entries num label path hits bad="" shims="" stale="" named=0 n=0 name file="${R}/etc/os-release"
 	[[ -r "$file" ]] || file="${R}/usr/lib/os-release"
 	name="$(osr_get "$file" NAME)"
 	if [[ ! -d "${R}/sys/firmware/efi" ]]; then
@@ -416,22 +428,45 @@ check_boot_efi() {
 	while IFS=$'\t' read -r num label path; do
 		[[ -n "$num" ]] || continue
 		n=$((n + 1))
-		hits="$(deny_hits "$label")"
-		[[ -z "$hits" ]] || bad+="${num} '${label}' (${hits}); "
 		# The entry bootupd/shim's fallback creates for the installed system
 		# (\EFI\<vendor>\shim*.efi) carries the system's name. Composefs /
 		# systemd-boot bases create none.
 		if grep -qiE '\\EFI\\[^\\|]+\\shim[^\\|)]*\.efi' <<<"$path"; then
 			shims+="${num}='${label}' "
-			[[ -n "$name" && "$label" == "$name" ]] || bad+="${num} '${label}' loads $(grep -oiE '\\EFI\\[^\\|]+\\shim[^\\|)]*\.efi' <<<"$path" | head -1) but is not labelled NAME '${name}'; "
+			if [[ -n "$name" && "$label" == "$name" ]]; then
+				named=1
+				hits="$(deny_hits "$label")"
+				[[ -z "$hits" ]] || bad+="${num} '${label}' (${hits}); "
+			else
+				stale+="${num} '${label}' loads $(grep -oiE '\\EFI\\[^\\|]+\\shim[^\\|)]*\.efi' <<<"$path" | head -1) but is not labelled NAME '${name}'; "
+			fi
+		else
+			hits="$(deny_hits "$label")"
+			[[ -z "$hits" ]] || bad+="${num} '${label}' (${hits}); "
 		fi
 	done <<<"$entries"
+	# A shim entry with another name is a branding fault of this image, except
+	# where the image did not write it (tunaOS#5972):
+	#   - a move from another system keeps that system's entry until the user
+	#     commits, next to one with this system's name;
+	#   - bootupd writes the entry at the installation and never renames it, so
+	#     an upgraded system keeps the name that its first image wrote.
+	local kept=""
+	if [[ -n "$stale" && "$named" -eq 1 && -n "${BRANDING_ROLLBACK_ENTRY:-}" ]]; then
+		kept="$stale"
+		stale=""
+	fi
+	if [[ -z "$bad" && -n "$stale" ]] && installed_from_older_image; then
+		record boot.efi skip "installed from an older image, which wrote: ${stale%; }"
+		return
+	fi
+	bad+="$stale"
 	if [[ "$n" -eq 0 ]]; then
 		record boot.efi fail "UEFI boot but no Boot#### entry readable (efibootmgr/efivarfs)"
 	elif [[ -n "$bad" ]]; then
 		record boot.efi fail "firmware boot entries: ${bad%; }"
 	else
-		record boot.efi pass "${n} firmware boot entries, none names upstream; shim entries: ${shims:-none}"
+		record boot.efi pass "${n} firmware boot entries, none names upstream; shim entries: ${shims:-none}${kept:+(not checked, a migration can still go back: ${kept%; })}"
 	fi
 }
 

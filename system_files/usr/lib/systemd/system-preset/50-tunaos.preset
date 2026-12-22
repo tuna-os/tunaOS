@@ -58,6 +58,11 @@ enable tailscaled.service
 
 # ── Suppressions ─────────────────────────────────────────────────────────────
 #
+# mcelog.service fails at every boot on AMD (tunaOS#5972). 40-services.sh
+# disables it, but Fedora's and EL's 90-default.preset enables it: the
+# published yellowfin:gnome image of 2026-12-19 has it enabled.
+disable mcelog.service
+
 # tracker-extract-3.service: installed by tracker3 package but not
 # needed in our build environments. Without this preset, systemd emits
 # a warning on every bootc deployment.
