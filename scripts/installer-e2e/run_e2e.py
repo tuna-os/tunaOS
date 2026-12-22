@@ -35,6 +35,7 @@ import time
 from pathlib import Path
 
 import ocr_fallback
+import proposed_hostname
 from atspi_match import RECOVERY_KEY_RE, qualify
 from driver import Driver, DriverError
 from qmp_input import click_at
@@ -124,6 +125,13 @@ def build_qemu_cmd(
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
     work = Path(work)
+    target_device = "virtio-blk-pci,drive=target,serial=TARGET"
+    if boot == "disk":
+        # Stage 7 reboots this disk-only VM in place. The USB lane failed at
+        # that reboot while CD-ROM passed with identical digests (run
+        # 49576158474); make the installed disk first in QEMU's boot order
+        # instead of relying on the lane-specific OVMF BootOrder.
+        target_device += ",bootindex=0"
     cmd = [
         "qemu-system-x86_64",
         "-machine",
@@ -150,7 +158,7 @@ def build_qemu_cmd(
         # --disk-cache=unsafe skips flushes: the disk is disposable.
         f"file={target_disk},format=qcow2,if=none,id=target" + (f",cache={disk_cache}" if disk_cache else ""),
         "-device",
-        "virtio-blk-pci,drive=target,serial=TARGET",
+        target_device,
         "-serial",
         f"file:{work}/{serial or f'serial-{boot}.log'}",
         "-qmp",
@@ -3093,6 +3101,39 @@ class GuestAtspi:
         return rc == 0
 
 
+def report_hostname(classify, cell):
+    """Wrap a page classifier: print the proposed hostname once (#5533).
+
+    Report-only. It never changes the page the classifier returns, and an
+    error in the report is swallowed."""
+    from atspi_match import Page, canon_space
+
+    seen = set()
+
+    def node_words(n):
+        # GtkLabel repeats one string in name and text: keep each once.
+        parts = (canon_space(n.get(k) or "") for k in ("name", "text", "description"))
+        return " ".join(dict.fromkeys(p for p in parts if p))
+
+    def wrapped(nodes):
+        page = classify(nodes)
+        if page is Page.INSTALL_CONFIRMATION:
+            try:
+                line = proposed_hostname.report_line("\n".join(node_words(n) for n in nodes), cell)
+                if line and line not in seen:
+                    seen.add(line)
+                    print(line)
+                    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+                    if summary:
+                        with open(summary, "a") as fh:
+                            fh.write(line + "\n\n")
+            except Exception as exc:  # report-only: never affect the stage
+                print(f"proposed hostname: not reported ({exc})", file=sys.stderr)
+        return page
+
+    return wrapped
+
+
 def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     """Stages 2-4 through AT-SPI matchers. Returns 0, else 1 with fail staged."""
     from atspi_match import Page, classify_native, classify_page, lists_target
@@ -3118,7 +3159,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
         width=SCREEN_W,
         height=SCREEN_H,
         press=press,
-        classify=classify_native if native else classify_page,
+        classify=report_hostname(classify_native if native else classify_page, args.cell),
     )
     # The stamp names the application id (org.gnome.Setup); the AT-SPI name
     # of the same process can be its program name. Take the first candidate

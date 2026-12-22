@@ -120,7 +120,13 @@ BUILD_ARGS+=("--build-arg" "DESKTOP_FLAVOR=${DESKTOP_FLAVOR}")
 BUILD_ARGS+=("--build-arg" "TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR:?original image flavor is required}")
 BUILD_ARGS+=("--build-arg" "ENABLE_SSHD=${ENABLE_SSHD}")
 BUILD_ARGS+=("--build-arg" "IMAGE_NAME_VARIANT=${VARIANT}")
-BOOTC_VERSION=$($YQ -r '.downloads.bootc' image-versions.yaml)
+# apt bases have their own pin: the Arch libselinux ceiling on `bootc` does not
+# apply to them (tuna-os/tunaos#4843).
+case "${CONTAINERFILE}" in
+Containerfile.debian | Containerfile.ubuntu) BOOTC_PIN=bootc_apt ;;
+*) BOOTC_PIN=bootc ;;
+esac
+BOOTC_VERSION=$($YQ -r ".downloads.${BOOTC_PIN}" image-versions.yaml)
 BOOTUPD_VERSION=$($YQ -r '.downloads.bootupd' image-versions.yaml)
 BUILD_ARGS+=("--build-arg" "BOOTC_VERSION=${BOOTC_VERSION}")
 BUILD_ARGS+=("--build-arg" "BOOTUPD_VERSION=${BOOTUPD_VERSION}")
@@ -198,6 +204,56 @@ if [[ -z "$(git status -s)" ]]; then
 else
 	BUILD_ARGS+=("--build-arg" "SHA_HEAD_SHORT=dirty")
 fi
+
+# org.opencontainers.image.revision is the full commit the image was built
+# from. scripts/promote-stable.py reads it to find the commits an image
+# contains and their Soak-After trailers (RFC 018). CI passes SOURCE_REVISION
+# (the PR head on pull requests, where HEAD is a merge commit); a local build
+# uses HEAD. A dirty tree is not that commit, so it gets no label.
+SOURCE_REVISION="${SOURCE_REVISION:-}"
+if [[ -z "${SOURCE_REVISION}" ]] && [[ -z "$(git status -s)" ]]; then
+	SOURCE_REVISION="$(git rev-parse HEAD)"
+fi
+if [[ -n "${SOURCE_REVISION}" ]]; then
+	BUILD_ARGS+=("--label" "org.opencontainers.image.revision=${SOURCE_REVISION}")
+fi
+
+# The tunaOS package repositories (repo.tunaos.org paths) come from GHCR through
+# a shim on this host, at the fixed name build_scripts/lib/tunaos-repo.sh
+# writes into repo files (docs/adr/0019-packages-from-ghcr.md).
+# Each build registers its PID before it looks for a running shim. The shim
+# stops once no registered build is alive, so a second build on the same host
+# can share it without losing it when the first build ends.
+TUNAOS_REPO_SHIM_PORT=8735
+TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
+TUNAOS_REPO_SHIM_USERS="${TMPDIR:-/tmp}/ghcr-repo-shim.users"
+mkdir -p "${TUNAOS_REPO_SHIM_USERS}"
+: >"${TUNAOS_REPO_SHIM_USERS}/$$"
+if ! curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1; then
+	python3 scripts/ghcr-repo-shim.py --bind 0.0.0.0 --port "${TUNAOS_REPO_SHIM_PORT}" \
+		--pin-key experiences/tuna/tideforge-public.gpg --users-dir "${TUNAOS_REPO_SHIM_USERS}" \
+		>"${TUNAOS_REPO_SHIM_LOG}" 2>&1 &
+	for _ in $(seq 1 20); do
+		curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1 && break
+		sleep 0.5
+	done
+	curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null || {
+		cat "${TUNAOS_REPO_SHIM_LOG}" >&2
+		echo "ERROR: the GHCR package shim did not start" >&2
+		exit 1
+	}
+fi
+# Rootful builders (CI runs under sudo) reach the host on its own address;
+# rootless podman reaches it through host-gateway. TUNAOS_REPO_SHIM_HOST
+# overrides both.
+if [[ -z "${TUNAOS_REPO_SHIM_HOST:-}" ]]; then
+	if [[ "$(id -u)" == 0 ]]; then
+		TUNAOS_REPO_SHIM_HOST=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')
+	else
+		TUNAOS_REPO_SHIM_HOST=host-gateway
+	fi
+fi
+BUILD_ARGS+=("--add-host" "tunaos-repo.internal:${TUNAOS_REPO_SHIM_HOST:?no address for the GHCR package shim}")
 
 # Local cache mounts
 if [[ "${USE_CACHE}" == "1" ]]; then

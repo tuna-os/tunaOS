@@ -45,6 +45,12 @@ RUN for f in /etc/sudoers /usr/etc/sudoers; do \
 RUN --mount=type=bind,source=build_scripts/checks/pristine-machine-id.sh,target=/run/tunaos-pristine-machine-id.sh \
     bash /run/tunaos-pristine-machine-id.sh
 
+# The build read the tunaOS package repositories from GHCR through a shim on
+# the build host (build_scripts/lib/tunaos-repo.sh). Write the canonical
+# repo.tunaos.org URLs back, so no shipped repo file names the build shim.
+RUN --mount=type=bind,source=build_scripts/lib/tunaos-repo.sh,target=/run/tunaos-repo.sh \
+    bash /run/tunaos-repo.sh restore /
+
 # Retain build provenance in the final non-empty layer. A LABEL-only stage
 # produces an empty tar that bootc cannot import (tuna-os/tunaOS#3378).
 RUN mkdir -p /usr/share/tunaos && \
