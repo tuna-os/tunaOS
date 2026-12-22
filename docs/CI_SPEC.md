@@ -11,7 +11,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 
 | Workflow | Lane | Assertion | Cadence | Freshness SLA |
 |---|---|---|---|---|
-| `actions-security.yml` | PR-deterministic + post-merge | actions-security | each PR, push, manual | — |
+| `actions-security.yml` | PR-deterministic + post-merge | actions-security | each PR, merge queue, push, manual | — |
 | `add-help-wanted.yml` | post-merge | Add Help Wanted | issues | — |
 | `adoption-metrics.yml` | post-merge + scheduled | Adoption metrics snapshot | `0 9 1 * *`, manual | — |
 | `asahi-hw-nightly-one.yml` | post-merge + scheduled | Asahi hardware smoke (one) | caller cadence | — |
@@ -34,7 +34,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-skipjack.yml` | post-merge + scheduled | Build Skipjack | `20 11 * * *`, manual | — |
 | `build-snapper.yml` | PR-deterministic + post-merge | Build Snapper | each PR, push, manual | — |
 | `build-stingray.yml` | post-merge + scheduled | Build Stingray [experimental] | `50 1 * * 0`, manual | — |
-| `build-toolchain.yml` | post-merge | build-toolchain | push, manual | — |
+| `build-toolchain.yml` | PR-deterministic + post-merge | build-toolchain | each PR, push, manual | — |
 | `build-variant.yml` | PR-deterministic + post-merge + scheduled | Unified Build | caller cadence | — |
 | `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
 | `build-wolffish.yml` | post-merge | Build Wolffish [experimental] | manual | — |
@@ -58,7 +58,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `ghcr-partial-pull-check.yml` | post-merge + scheduled | GHCR Partial-Pull Compatibility Canary | `30 8 * * 1`, manual | — |
 | `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | merge queue, caller cadence | — |
 | `graduation-check.yml` | post-merge + scheduled | Graduation Check | `0 7 * * 1`, manual | — |
-| `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, `23 6 * * *`, manual, caller cadence | — |
+| `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * *`, manual, caller cadence | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
 | `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `0 5 * * 1`, manual | — |
 | `installer-smoke.yml` | post-merge | Installer Smoke | manual | — |

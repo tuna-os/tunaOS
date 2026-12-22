@@ -142,6 +142,14 @@ for persona in "$@"; do
 			echo "external simulation attempted a synthetic API mutation" >&2
 			[[ $rc -ne 0 ]] || rc=65
 		fi
+		# The job summary lives in the audit dir, which is deleted below. Print
+		# it for a failing run so the formatting drift (or other report) that
+		# failed an internal persona is readable in this log (#5774).
+		if [[ $rc -ne 0 && -s "$summary" ]]; then
+			echo "::group::job summary: ${workflow} — ${persona}"
+			cat "$summary"
+			echo "::endgroup::"
+		fi
 		echo "::endgroup::"
 		if [[ $rc -eq 0 ]]; then
 			status=pass

@@ -13,7 +13,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text())
-PR_WORKFLOW = yaml.safe_load((ROOT / '.github/workflows/pr.yml').read_text())
 JOB = WORKFLOW['jobs']['bootc-candidate-compile']
 _spec = importlib.util.spec_from_file_location('check_ci_contract', ROOT / 'scripts/check-ci-contract.py')
 assert _spec and _spec.loader
@@ -52,19 +51,18 @@ def test_job_scope_permissions_and_bounds():
     assert JOB['timeout-minutes'] == 60
     assert JOB['strategy']['max-parallel'] == 1
     assert JOB['strategy']['matrix'] == {'family': ['arch', 'debian']}
-    assert 'workflow_dispatch' in JOB['if'] and 'pull_request' in JOB['if']
+    assert 'workflow_dispatch' in JOB['if']
     assert 'refs/heads/candidate/composefs-bootstrap' in JOB['if']
-    assert "github.head_ref == 'candidate/composefs-bootstrap'" in JOB['if']
+    # The job is dispatch-only; pull requests reach test.yml through pr.yml.
+    assert 'pull_request' not in JOB['if']
     assert 'push' not in JOB['if']
     triggers = WORKFLOW.get('on', WORKFLOW.get(True))
-    # Pull requests reach test.yml through pr.yml, which filters them in its
-    # `changes` job (Unit Tests is a required check, tunaOS#1167).
-    assert 'workflow_dispatch' in triggers and 'workflow_call' in triggers
-    assert PR_WORKFLOW['jobs']['test']['uses'] == '$/.github/workflows/test.yml'
+    assert 'workflow_dispatch' in triggers and 'pull_request' not in triggers
+    # A change to the candidate inputs still re-runs Unit Tests on the PR.
     for path in ('Containerfile.arch', 'toolchain/Containerfile.debian',
                  'scripts/bootc-candidate.py', 'tests/test_bootc_candidate_ci.py'):
         assert any(fnmatch.fnmatch(path, pattern)
-                   for pattern in CONTRACT.pr_input_filter(PR_WORKFLOW, name='test'))
+                   for pattern in CONTRACT.pr_check_filter('test'))
     # Superseded pull request runs are cancelled; runs on main never are.
     assert WORKFLOW['concurrency']['cancel-in-progress'] == "${{ github.event_name == 'pull_request' }}"
     checkout = JOB['steps'][0]
@@ -130,7 +128,7 @@ def run_debian(value, failed=''):
     # Keep real set -e control flow; replace only the environment-file source.
     body = body.replace('. "${RUSTUP_HOME}/env";', ':;').replace('\\\n', ' ')
     stubs = []
-    for tool in ('git', 'mkdir', 'python3', 'cp', 'cd', 'make'):
+    for tool in ('git', 'mkdir', 'python3', 'cp', 'cd', 'make', 'rm'):
         status = 8 if tool == failed else 0
         stubs.append(f'{tool}() {{ printf "%s\\n" "{tool} $*"; return {status}; }}')
     with tempfile.TemporaryDirectory() as name:
@@ -148,10 +146,10 @@ def test_debian_candidate_preserves_selinux_and_existing_libostree_tree():
     result = run_debian('1')
     assert result.returncode == 0, result.stderr
     assert '--branch v1.17.1' in result.stdout
-    assert 'libselinux1-dev libsystemd-dev libclang-dev' in result.stdout
+    assert 'apt-get' not in result.stdout  # -dev packages come from the build-deps pass (#4843)
     assert '--destination /bootc-candidate-output --family debian' in result.stdout
     assert 'cp -a /bootc-candidate-output/. /output/' in result.stdout
-    for failed in ('apt-get', 'git', 'python3'):
+    for failed in ('git', 'python3'):
         result = run_debian('1', failed)
         assert result.returncode != 0
         assert 'cp -a' not in result.stdout
@@ -162,7 +160,8 @@ def test_debian_default_and_invalid_values():
     assert result.returncode == 0, result.stderr
     assert '--branch v1.16.10' in result.stdout
     assert 'make install-all DESTDIR=/output' in result.stdout
-    assert 'apt-get' not in result.stdout and 'bootstrap' not in result.stdout
+    assert 'apt-get' not in result.stdout
+    assert 'bootstrap' not in result.stdout
     assert run_debian('true').returncode != 0
     source = (ROOT / 'toolchain/Containerfile.debian').read_text()
     assert 'ARG TUNAOS_BOOTC_CANDIDATE=0' in source

@@ -499,7 +499,8 @@ STUB
   grep -qF 'display-manager-legacy.service' "$script"
   grep -qF 'leaving it' "$script"
   # The bare unconditional force must be gone.
-  run grep -cE '^\t\tln -sf "/usr/lib/systemd/system/\$\{_TD_DM\}\.service" \\$' "$script"
+  run grep -Fc 'ln -sf "/usr/lib/systemd/system/${_TD_DM}.service" \' "$script"
+  [ "$status" -le 1 ]
   [ "$output" -le 1 ]
 }
 
@@ -1556,7 +1557,9 @@ STUB
   block="$(awk '/for \(\(i = 0; i < _TD_REPO_COUNT/,/^\tdone$/' "$script")"
   [ -n "$block" ]
   grep -qF 'echo "gpgcheck=1"' <<<"$block"
-  grep -qF 'echo "gpgkey=https://repo.tunaos.org/public.gpg"' <<<"$block"
+  # The key URL goes through tunaos_repo_url: at build time it is read from
+  # GHCR through the build shim (build_scripts/lib/tunaos-repo.sh).
+  grep -qF 'echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"' <<<"$block"
   grep -qF 'echo "repo_gpgcheck=0"' <<<"$block"
   # gpgcheck=0 exists exactly once, and only under the unsigned branch.
   [ "$(grep -cF 'echo "gpgcheck=0"' <<<"$block")" -eq 1 ]

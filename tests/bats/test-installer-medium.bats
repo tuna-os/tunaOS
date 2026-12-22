@@ -560,6 +560,72 @@ STUB
   rm -rf "${T}"
 }
 
+# ── live-media-preflight (tunaOS#4904) ───────────────────────────────────────
+_preflight_root() {
+	local r="${BATS_TEST_TMPDIR}/root" mode="$1"
+	mkdir -p "${r}/etc/bootc-installer" "${r}/bin"
+	cat >"${r}/etc/bootc-installer/recipe.json" <<'JSON'
+{"imgref":"ghcr.io/tuna-os/x:latest","bootloader":"grub2","composeFsBackend":false,"filesystem":"xfs"}
+JSON
+	cat >"${r}/etc/bootc-installer/media-input.json" <<'JSON'
+{"image":"containers-storage:ghcr.io/tuna-os/x:latest","targetImgref":"ghcr.io/tuna-os/x:latest"}
+JSON
+	cat >"${r}/bin/fisherman" <<EOF2
+#!/usr/bin/env bash
+# Fake fisherman: ${mode}. Blob hashing runs before disk validation.
+case "${mode}" in
+ok) echo "fisherman: fatal: invalid recipe: disk /never-a-device: stat /never-a-device: no such file or directory" >&2; exit 1 ;;
+truncated) echo "fisherman: fatal: blob sha256:abc: hash mismatch (truncated blob)" >&2; exit 1 ;;
+installs) exit 0 ;;
+esac
+EOF2
+	chmod +x "${r}/bin/fisherman"
+	echo "${r}"
+}
+
+@test "live-media-preflight passes only on the post-validation disk error" {
+	r="$(_preflight_root ok)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"every embedded blob verified"* ]]
+}
+
+@test "live-media-preflight fails on a truncated blob fixture" {
+	r="$(_preflight_root truncated)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"hash mismatch"* ]]
+}
+
+@test "live-media-preflight fails if fisherman would proceed to install" {
+	r="$(_preflight_root installs)"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 1 ]
+}
+
+@test "live-media-preflight reports not run on a root with no receipt and never calls fisherman" {
+	r="$(_preflight_root ok)"
+	rm "${r}/etc/bootc-installer/media-input.json"
+	printf '#!/usr/bin/env bash\ntouch "%s/called"\nexit 1\n' "${r}" >"${r}/bin/fisherman"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --root "${r}" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not run"* ]]
+	[ ! -e "${r}/called" ]
+}
+
+@test "live-media-preflight --iso fails on a missing ISO" {
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/nope.iso"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"no such ISO"* ]]
+}
+
+@test "live-media-preflight --iso fails on a file with no /LiveOS rootfs" {
+	command -v xorriso >/dev/null || skip "xorriso not installed"
+	printf 'not an iso' >"${BATS_TEST_TMPDIR}/bad.iso"
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/bad.iso"
+	[ "$status" -ne 0 ]
+}
+
 @test "medium-migrate-btrfs adds the target, drops zram and the seed through /var" {
   run env MIGRATE_DRY_RUN=1 MIGRATE_SEED_DEV=/dev/vda3 \
     "${MEDIUM}/hooks/medium-migrate-btrfs" /dev/mapper/root
