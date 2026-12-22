@@ -190,7 +190,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'run-installer-e2e')
       && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e'))
-    runs-on: ubuntu-latest
+    # When the cells run on AWS this must too: this 10-second job waited 16
+    # minutes in GitHub's queue and held the AWS job behind it (run 51037835036).
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && format('runs-on={0}/runner=small-amd64', github.run_id) || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -242,12 +244,16 @@ jobs:
   e2e:
     name: e2e (${{ matrix.cell }})
     needs: resolve
-    # AWS only when a person asks for it in a dispatch (tuna-os/ci decision
-    # 0004). A pull request, push or nightly stays hosted, and so does a call
-    # from one. The pool is in tuna-os/ci .github/runs-on.yml: EC2
-    # machines with nested virtualization, so the VMs get /dev/kvm.
+    # AWS for a dispatch that asks for it, and for pushes to main and the
+    # nightly while the variable VM_TEST_RUNNER is `runs-on` (tuna-os/ci
+    # decision 0004; delete the variable to go back). A pull request always
+    # stays hosted, and so does a call from one. The pool is in tuna-os/ci
+    # .github/runs-on.yml: EC2 machines with nested virtualization, so the VMs
+    # get /dev/kvm.
     runs-on: >-
-      ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on'
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on'
+      || contains(fromJSON('["push","schedule"]'), github.event_name)
+      && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on')
       && format('runs-on={0}/runner=kvm-amd64', github.run_id) || 'ubuntu-24.04' }}
     # The sum of the step budgets below (90 + build 60 + e2e 120 + failed-lane
     # log 2 + lane verdicts 1), which
@@ -267,7 +273,7 @@ jobs:
       # limit from 60 to 180 jobs, so 25 in parallel still leaves most
       # hosted runners for the rest of the organisation.
       # On AWS, 8 cells of 8 vCPUs use half of the account's 128 spot vCPUs.
-      max-parallel: ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' && 8 || 25 }}
+      max-parallel: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && 8 || 25 }}
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     env:
       CELL: ${{ matrix.cell }}
