@@ -404,9 +404,20 @@ jobs:
           image="$(installer-medium/resolve-cell-image.sh "$CELL")"
           baseline=$(skopeo inspect --format '{{.Digest}}' "docker://$image-testing")
           candidate=$(skopeo inspect --format '{{.Digest}}' "docker://$image-candidate" || true)
-          if [[ -z "$candidate" || "$candidate" == "$baseline" ]]; then
-            echo "candidate is missing or already :testing - switch stage stays a TODO marker"
-            candidate=""
+          # No usable :candidate: switch to the baseline, as a sibling does.
+          # An empty candidate left stage 7 `todo` and the cell exited 3
+          # after stages 1-6 passed, every night (yellowfin:kde,
+          # yellowfin:niri, skipjack:niri; runs 48900317732 to 50063937566,
+          # tunaOS#5829). Their :candidate was unreadable: an index with only
+          # an amd64/v2 manifest (yellowfin) or with no manifest (skipjack).
+          # The installed system boots the medium's own build of the image
+          # (yellowfin:kde booted sha256:5fe8d8cb, published sha256:f854678b,
+          # run 49858859852), so a switch to the baseline is a real switch.
+          if [[ -z "$candidate" ]]; then
+            echo "::warning::$image-candidate is missing or unreadable; stage 7 switches to the baseline $image-testing"
+            candidate="$baseline"
+          elif [[ "$candidate" == "$baseline" ]]; then
+            echo "candidate is already :testing; stage 7 switches to it"
           fi
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"

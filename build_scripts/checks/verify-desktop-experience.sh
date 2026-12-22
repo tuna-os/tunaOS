@@ -391,6 +391,52 @@ require_any_user_unit() {
 	exit 1
 }
 
+# The Pantheon session user units Arch's packages install but do not enable
+# (tunaOS#5650). Both are WantedBy=gnome-session-initialized.target; Arch's
+# PKGBUILDs only run the upstream meson install, so on marlin:pantheon the published
+# image reported `systemctl --global is-enabled` = disabled for
+# io.elementary.desktop.agent-polkit.service and io.elementary.bluetooth.service
+# (sha256:5f45098a3b8d6d2e455bd2d146ae77c5e76ed06c0c273410bac6eba55b5ecfa0).
+# No polkit agent raises the authentication dialogs, and no bluetooth daemon
+# serves the wingpanel indicator and Settings.
+#
+# elementary OS enables them (the polkit agent's deb postinst runs
+# `deb-systemd-helper --user enable`; Ubuntu's bluetooth daemon starts from
+# /etc/xdg/autostart). So a unit that is not installed here is not judged:
+# gurnard has no io.elementary.bluetooth.service at all and starts the daemon
+# through autostart. Only a shipped unit must be enabled for every user.
+#
+# $1 is a filesystem root for the regression test; empty in the image.
+# PATH may point at a stub systemctl first (tests); systemd is not running
+# in a build container, and `is-enabled` only reads the unit files.
+require_pantheon_session_user_units() {
+	local root="${1:-}" unit link missing=0
+	for unit in io.elementary.desktop.agent-polkit.service io.elementary.bluetooth.service; do
+		[[ -f "${root}/usr/lib/systemd/user/${unit}" ]] || continue
+		if command -v systemctl >/dev/null 2>&1; then
+			# `is-enabled` also reports a masked unit, whose .wants link stays.
+			if [[ "$(systemctl ${root:+--root="$root"} --global is-enabled "$unit" 2>/dev/null)" == enabled ]]; then
+				continue
+			fi
+		else
+			# No systemctl on PATH: read the link `systemctl --global enable`
+			# writes. It must name the unit, not /dev/null.
+			for link in "${root}"/{etc,usr/lib}/systemd/user/gnome-session-initialized.target.wants/"${unit}"; do
+				[[ -L "$link" && "$(readlink "$link")" == */"${unit}" ]] && continue 2
+			done
+		fi
+		# Keep the failure legible for a base where the preset is the
+		# mechanism: say which unit and how it is enabled.
+		echo "missing enabled Pantheon session user unit: ${unit}" >&2
+		echo "   (systemctl --global enable ${unit}, WantedBy=gnome-session-initialized.target)" >&2
+		missing=1
+	done
+	if ((missing)); then
+		exit 1
+	fi
+	return 0
+}
+
 # The Secret Service (org.freedesktop.secrets) provider the GNOME-family
 # sessions keep credentials in. It is /usr/bin/gnome-keyring-daemon on every
 # base except Fedora ELN, which dropped gnome-keyring for oo7 (tunaOS#3810;
@@ -1200,6 +1246,7 @@ pantheon)
 		'/usr/share/wayland-sessions/pantheon*.desktop'
 	require_any_unit lightdm
 	pantheon_terminal_shortcut_contract
+	require_pantheon_session_user_units
 	dm_pattern='^lightdm\.service$'
 	;;
 *) exit 0 ;;
@@ -1303,10 +1350,37 @@ else
 	# executables and broken dependency graphs before the image ships.
 	# Warn-only by default (upstream units carry pre-existing noise on some
 	# variants); SYSTEMD_VERIFY_FATAL=1 enforces, mirroring BOOTC_LINT_FATAL.
+	#
+	# --man=no matches e2e-runtime-checks.sh (bootc images strip man pages,
+	# which fails systemd-analyze's man-existence check). --recursive-errors=no
+	# verifies the target itself without warning on upstream units we do not
+	# ship; the transitive sweep stays informational below. --user needs
+	# XDG_RUNTIME_DIR in container builds (without a logind session it exits 1
+	# with "Failed to lookup RuntimeDirectory path: No such device or address").
 	if command -v systemd-analyze >/dev/null 2>&1; then
 		verify_rc=0
-		systemd-analyze verify --recursive-errors=yes graphical.target || verify_rc=$?
-		systemd-analyze verify --user --recursive-errors=yes default.target || verify_rc=$?
+		systemd-analyze verify --man=no --recursive-errors=no graphical.target || verify_rc=$?
+		_xdg_runtime_tmp=""
+		_xdg_runtime_dir="${XDG_RUNTIME_DIR:-}"
+		if [[ -z "$_xdg_runtime_dir" ]]; then
+			_xdg_runtime_tmp="$(mktemp -d)"
+			chmod 700 "$_xdg_runtime_tmp"
+			_xdg_runtime_dir="$_xdg_runtime_tmp"
+		fi
+		XDG_RUNTIME_DIR="$_xdg_runtime_dir" \
+			systemd-analyze verify --user --man=no --recursive-errors=no default.target || verify_rc=$?
+		_sys_warnings="$(systemd-analyze verify --man=no --recursive-errors=yes graphical.target 2>&1 || true)"
+		if [[ -n "$_sys_warnings" ]]; then
+			echo "# systemd-analyze warnings across graphical.target (informational):"
+			sed 's/^/#   /' <<<"$_sys_warnings"
+		fi
+		_user_warnings="$(XDG_RUNTIME_DIR="$_xdg_runtime_dir" \
+			systemd-analyze verify --user --man=no --recursive-errors=yes default.target 2>&1 || true)"
+		if [[ -n "$_user_warnings" ]]; then
+			echo "# systemd-analyze warnings across user default.target (informational):"
+			sed 's/^/#   /' <<<"$_user_warnings"
+		fi
+		[[ -n "$_xdg_runtime_tmp" ]] && rm -rf "$_xdg_runtime_tmp"
 		if [[ "$verify_rc" -ne 0 ]]; then
 			echo "::warning::systemd-analyze verify reported unit problems (desktop=${desktop})"
 			if [[ "${SYSTEMD_VERIFY_FATAL:-0}" -eq 1 ]]; then
