@@ -19,13 +19,13 @@ criteria the issue proposed):
 ## What's ready to send today
 
 Verified live (`curl -I`, 2026-08-14) instead of assumed from the original
-issue draft, which named two artifacts that don't exist yet — see
-**Known gap** below before sending anything.
+issue draft, which named two artifacts that don't exist — see
+**Leave Gurnard out** below before sending anything.
 
 | Story | Variant | Download | Notes |
 |---|---|---|---|
-| Enterprise Linux desktop, stable | Yellowfin GNOME | [Build in the browser](https://iso.tunaos.org/?image=tuna-os%2Fyellowfin%3Agnome) or TunaOS Media Writer | The flagship, most-tested variant |
-| Fedora desktop | Bonito GNOME | [Build in the browser](https://iso.tunaos.org/?image=tuna-os%2Fbonito%3Agnome) or TunaOS Media Writer | Bonito is still Beta (GA tracked in #272) — say so if it comes up |
+| Enterprise Linux desktop, stable | Yellowfin GNOME | [Build in the browser](https://iso.tunaos.org/?image=tuna-os%2Fyellowfin%3Agnome) or Escape Hatch | The flagship, most-tested variant |
+| Fedora desktop | Bonito GNOME | [Build in the browser](https://iso.tunaos.org/?image=tuna-os%2Fbonito%3Agnome) or Escape Hatch | Bonito is still Beta (GA tracked in #272) — say so if it comes up |
 | ThinkPad X13s (Snapdragon 8cx Gen 3 / SC8280XP) | `bonito:gnome-x13s` | None. CI builds an experimental live ISO but does not publish it | Preview, unverified on hardware. CI rebuilds the image after each `bonito:gnome` promotion. Do not send to reviewers; see [X13S-SUPPORT.md](X13S-SUPPORT.md) |
 
 `download.tunaos.org` no longer has the old `bonito-x13s` and `dakota-x13s`
@@ -35,34 +35,12 @@ There are no prebuilt ISOs. The builder makes each ISO from the current
 GHCR image, so a reviewer always gets the latest build. **Before sending a
 link**, build that ISO once yourself and boot it.
 
-## Known gap: Gurnard has no downloadable ISO yet
+## Leave Gurnard out
 
-The issue this kit answers assumed a ready "Gurnard pantheon" ISO to send
-alongside the others. Checked live against `tunaos.org/iso-index.json`
-(189 total published artifacts, all 8 categories) and directly against
-`download.tunaos.org`: **zero Gurnard entries exist anywhere.**
-
-Root cause, confirmed in `.github/build-config.yml`: Gurnard's `pantheon`
-flavor has `build_image: true` but no `build_iso: true` — the pipeline never
-builds a live ISO for it, only the container image. This matches Gurnard's
-status in [ROADMAP.md](../ROADMAP.md): **Experimental**, predating the
-variant admission gate (#1196), pending the 2026-08-22 Q3 checkpoint
-decision (#1341).
-
-Also checked: the issue's proposed "Bonito niri" doesn't exist as a
-published ISO either — only `bonito-gnome` and `bonito-gnome-nvidia` are
-live; niri isn't in Bonito's published-ISO set today.
-
-**Recommendation**: don't include Gurnard in the first wave. Sending a
-reviewer a 404 (or asking them to build their own ISO from source) on a
-project's *first* pitch to a channel with 100k+ subscribers is worse than
-not pitching the Gurnard story yet. Lead with Yellowfin/Bonito (stable,
-verified downloads) instead. Hold the ARM laptop story too: the X13s image
-has no ISO and no hardware boot yet. Revisit Gurnard once
-`build_iso: true` lands for it and a real download exists — worth its own
-follow-up issue if a maintainer wants to prioritize that ahead of the
-09-01 Hacktoberfest registration window, since it also feeds the
-Reddit/Lemmy launch content that already references Gurnard.
+Issue #1535 assumed a ready "Gurnard pantheon" ISO. Gurnard retired on
+2026-12-04 and Pantheon moved to `marlin:pantheon`. Lead with Yellowfin and
+Bonito. Hold the ARM laptop story too: nobody has booted the X13s image on
+the hardware yet.
 
 ## One-page "what's different" brief
 
@@ -102,8 +80,8 @@ identity — see [VERIFY-ARTIFACTS.md](./VERIFY-ARTIFACTS.md) for the full
 `cosign verify` / `cosign verify-attestation` walkthrough a technical
 reviewer can show on camera. For the live ISOs specifically:
 
-Build the ISO at [iso.tunaos.org](https://iso.tunaos.org) or with TunaOS Media
-Writer, then run the boot gate that CI uses:
+Build the ISO at [iso.tunaos.org](https://iso.tunaos.org), then run the boot
+gate that CI uses:
 
 ```bash
 ./scripts/iso-e2e.sh ./tunaos-yellowfin-gnome-amd64.iso --published --output out
@@ -118,6 +96,5 @@ Writer, then run the boot gate that CI uses:
    The Linux Experiment (in that priority order) — this agent does not
    contact external parties.
 3. Track replies on [#1535](https://github.com/tuna-os/tunaOS/issues/1535).
-4. Second wave: Michael Horn + ARM-focused channels, once Gurnard has a
-   real download or the ARM story alone is judged strong enough to lead
-   with.
+4. Second wave: Michael Horn + ARM-focused channels, once the ARM story is
+   strong enough to lead with.

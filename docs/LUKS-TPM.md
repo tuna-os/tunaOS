@@ -12,6 +12,31 @@ The installer sets a passphrase and schedules one-time enrollment for the next b
 isn't enrolled yet at that point, so the passphrase is still required. Every
 boot after that should be prompt-free.
 
+## Installs from an ISO with an old installer
+
+An installer built before 2026-11-10 wrote the enrollment unit and its key to a
+folder that the installed system does not read
+([fisherman#360](https://github.com/tuna-os/fisherman/issues/360), tunaOS#5971).
+TPM enrollment never ran there, so each boot asks for the passphrase. An upgrade
+does not repair this. Look for the key file:
+
+```sh
+sudo ls -l /sysroot/etc/fisherman/tpm2-enroll.key
+```
+
+If the file exists, it contains your passphrase or your recovery key in plain
+text. Only root can read it, and it is on the encrypted disk. Make sure that you
+know your passphrase or recovery key. Then delete the file and enroll the TPM:
+
+```sh
+sudo mount -o remount,rw /sysroot
+sudo rm /sysroot/etc/fisherman/tpm2-enroll.key
+ujust enable-luks-tpm2
+```
+
+These repair steps come from the installer source. No test has run them on an
+affected install.
+
 ## Re-enrolling manually
 
 You can also run enrollment by hand if you disabled it or need to re-seal after a firmware or Secure Boot change invalidates the old seal:

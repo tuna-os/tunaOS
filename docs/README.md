@@ -67,7 +67,7 @@ user-facing site:
 | [CI_SPEC.md](CI_SPEC.md) | CI behavior specification |
 | [JUSTFILE-MODULARIZATION.md](JUSTFILE-MODULARIZATION.md) | Justfile module standard and cross-repo migration checklist (#508) |
 | [R2-COST-VISIBILITY.md](R2-COST-VISIBILITY.md) | Cloudflare R2 cost, retention, and ownership runbook (#1618) |
-| [r2-exit.md](r2-exit.md) | What still publishes live ISOs to R2, and the order to retire it |
+| [r2-exit.md](r2-exit.md) | History of how live ISO publication to R2 was retired |
 | [TESTING.md](TESTING.md) | ISO end-to-end test harness |
 | [INSTALL-PIPELINE-CHECKPOINTS.md](INSTALL-PIPELINE-CHECKPOINTS.md) | OCR screen checkpoints and visual assertions for ISO installation pipeline runs |
 | [SYSTEM-GUI.md](SYSTEM-GUI.md) | TunaOS System: the design for an app to see, update and roll back the system without a terminal. No image ships it yet |
@@ -77,7 +77,7 @@ user-facing site:
 | [PANTHEON-ON-UBUNTU.md](PANTHEON-ON-UBUNTU.md) | `gurnard:pantheon`: the packages, the session fix, and the GTK 4.14 exception of gnome-setup, each with its run |
 | [NIXOS-UPSTREAM-GAPS.md](NIXOS-UPSTREAM-GAPS.md) | The upstream gaps that block shipping the NixOS base (Icefish) to users (#5245) |
 | [NIXOS-INSTALLER-PATH.md](NIXOS-INSTALLER-PATH.md) | How the NixOS base (Icefish) gets an installer: why Tacklebox does not apply, and the decision (#5244) |
-| [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Ubuntu Core Desktop as a disk-image variant: CI build and boot gate from Canonical's upstream, not published |
+| [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Snapper (the Ubuntu Core Desktop snaps as a bootc image): design and status. Background on the retired Ubuntu Core Desktop disk image |
 | [variant-coverage.md](variant-coverage.md) | The coverage decision for each non-nvidia variant in the browser-built ISO matrix (#4733) |
 | [MATRIX-STATUS.md](MATRIX-STATUS.md) | Which variant×desktop combinations are actually verified — and which have never been tested |
 | [EDITION-VARIANT-PAGE-CHECKLIST.md](EDITION-VARIANT-PAGE-CHECKLIST.md) | Every published edition from the tunaos-packages#133 audit vs its tunaos.org variant page & download link (#1308) |

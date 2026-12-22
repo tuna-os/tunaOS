@@ -37,6 +37,7 @@ on:
       - ".github/green-criteria.yml"
       - "scripts/gen-platform-coverage.py"
       - "scripts/matrix_evaluator.py"
+      - "scripts/image_installer_results.py"
       - "tunaos.toml"
       - "scripts/config.py"
       - "scripts/lib/tunaos_config.py"
@@ -116,6 +117,34 @@ jobs:
               docs/MATRIX-STATUS.md \
               | grep -E '^\*\*|^NVIDIA|^Missing' || true
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The board shows a result until it is stale; it does not say that the
+  # workflow behind it is switched off. This does, once a day, and opens an
+  # issue (#5965). It is a job here because this workflow already runs daily. A
+  # manual run only reports.
+  gate-liveness:
+    name: Gate liveness
+    if: github.event_name != 'pull_request' && github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install deps
+        run: python3 -m pip install --quiet pyyaml --break-system-packages
+
+      - name: Check that every gate and scheduled workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC: ${{ github.event_name == 'schedule' && '--sync-issues' || '' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/check-gate-liveness.py --run-url "$RUN_URL" ${SYNC:+"$SYNC"}
 
   publish:
     if: github.event_name != 'pull_request'

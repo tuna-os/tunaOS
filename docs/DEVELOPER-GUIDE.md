@@ -200,12 +200,15 @@ Its `sleep` returns at once and records the duration. Its `date +%s` moves
 forward by the same duration. Thus the test checks backoff, deadlines and
 the last try without a real wait.
 
-The required `Unit Tests` check runs two BATS **files** at a time.
+The required `Unit Tests` check covers two jobs of `test.yml` that run side by
+side: `Test suite (bats)` and `Test suite (pytest)`. It fails when one of them
+fails, is cancelled or is skipped. The BATS job runs four **files** at a time.
 Cases within each file stay serial. Each file has its own `TMPDIR`, TAP
 report, exit record and log.
 If the check cannot create private scratch space, it runs the files serially.
 
-A failed file does not stop the remaining files or pytest.
+A failed file does not stop the remaining files or pytest. Each suite uploads
+its own `test-failures-<suite>-*` artifact, which has no results for the other.
 Use `BATS_TEST_TMPDIR` for fixtures and copied scripts'
 caches. `test_lib.bats` must not change the real library's
 `/tmp/tunaos-build-env` while the KDE tests source it. Compact failure

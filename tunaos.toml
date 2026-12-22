@@ -493,8 +493,8 @@ availability = "Experimental · GHCR OCI reference, one tag per desktop; no ISO,
 # Not BuildStream either: the Ubuntu Core Desktop snaps (core26-desktop base,
 # pc-kernel, the desktop's session snaps) as a bootc composefs image, built in
 # this repository by build-snapper.yml (tunaOS#5317). A modified image, so it
-# does not carry the Ubuntu name (the unmodified disk image is
-# ubuntu-core-desktop below). One tag per desktop, like Icefish.
+# does not carry the Ubuntu name (the unmodified disk image,
+# ubuntu-core-desktop, is retired). One tag per desktop, like Icefish.
 [[sibling_images]]
 id = "snapper"
 emoji = "🐟"
@@ -510,22 +510,11 @@ branding = { accent = "#C0392B", gnome_accent = "red", base = "Ubuntu Core Deskt
 mark = "https://tunaos.org/img/snapper/snapper-logo.svg"
 availability = "Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO"
 
-# ── Disk-image variants ──────────────────────────────────────────────────────
-# Raw disk images that another project builds and releases. They are not OCI
-# images and not bootc: the TunaOS installer medium and the distro x desktop
-# cell counts do not include them. `desktops`, `releases` and `workflows` run
-# in parallel: desktop N is the release asset set `releases[N]` of `repo`, and
-# `workflows[N]` is the workflow that builds it on `branch`. The README reports
-# the latest conclusive run of each workflow. docs/UBUNTU-CORE-DESKTOP.md.
-[[disk_images]]
-id = "ubuntu-core-desktop"
-description = "Ubuntu Core Desktop 26: confined GNOME or KDE session on Ubuntu Core (snaps, dangerous-grade developer preview), built by Canonical"
-repo = "canonical/ubuntu-core-desktop"
-branch = "desktop/26"
-desktops = ["GNOME", "KDE"]
-releases = ["gnome-latest", "kde-latest"]
-workflows = ["build-image.yaml", "build-image-kde.yaml"]
-availability = "Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch and publishes the gated image as a signed OCI artifact; the installer does not install it"
+# ── ubuntu-core-desktop (retired 2026-12-22) ─────────────────────────────────
+# The unmodified Ubuntu Core Desktop disk image is retired (tunaOS#6006).
+# TunaOS keeps three Ubuntu images: snapper (above), grouper and stingray. The
+# published ghcr.io/tuna-os/ubuntu-core-desktop tags stay frozen; nothing
+# builds them. docs/UBUNTU-CORE-DESKTOP.md.
 
 # ── Tuna Desktop rollout ─────────────────────────────────────────────────────
 # tuna-os/tuna-desktop ADR 0008: every variant gets a `tuna` flavor, or is
@@ -5408,7 +5397,7 @@ after_install = [
 
 [desktops.tuna.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.3-1",
+  "tunaos/tuna-desktop=1.0.0beta.4-1",
   "gdm",
   "xorg-xwayland",
   "ibus",
@@ -7299,7 +7288,7 @@ after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-gdm-t
 
 [desktops.tuna-arch.packages.pacman]
 required = [
-  "tunaos/tuna-desktop=1.0.0beta.3-1",
+  "tunaos/tuna-desktop=1.0.0beta.4-1",
   "gdm",
   "gnome-initial-setup",
   "xorg-xwayland",
@@ -7352,7 +7341,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "fa3659a29c0e2c372712023feb762aa0f0957c747cd6bb59983a4cc55c27c3d8"
+target_observation_sha256 = "7f79e151ddfc72783b4be69da6effb1c978033a749937f29a5a50c0d167a54d3"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

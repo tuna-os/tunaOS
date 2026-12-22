@@ -8,8 +8,9 @@
   #
   # Nix copies the tracked tree of the repository to the store once for each
   # evaluation of a commit (the git fetcher caches it by revision). The
-  # derivations do not depend on that copy: they read the two file sets
-  # below, so a change elsewhere in tunaOS rebuilds nothing here.
+  # packages do not depend on that copy: they read the two file sets below, so
+  # a change elsewhere in tunaOS does not rebuild them. The images do change
+  # with every commit, because each one carries its commit (`build` below).
 
   inputs = {
     nixos-bootc.url = "github:yeetypete/nixos-bootc";
@@ -28,6 +29,22 @@
       inherit (nixpkgs) lib;
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+
+      # Which commit this is, for `bootc status` and bug reports (#5981). From
+      # the source, never from the clock: the same commit gives the same image.
+      # nixpkgs' image builder leaves the date at 1970 without it.
+      build =
+        let
+          # YYYYMMDDHHMMSS in UTC: the commit's date, also in a shallow
+          # checkout. In a tree with local changes, the date of HEAD.
+          d = self.lastModifiedDate;
+          part = builtins.substring;
+        in
+        {
+          version = "${part 0 8 d}.${self.shortRev or self.dirtyShortRev or "unknown"}";
+          created = "${part 0 4 d}-${part 4 2 d}-${part 6 2 d}T${part 8 2 d}:${part 10 2 d}:${part 12 2 d}Z";
+          revision = self.rev or self.dirtyRev or "unknown";
+        };
 
       # The Nix sources of Icefish (modules, packages, tests, patches). Its
       # README, docs and CI scripts are left out, so editing them does not
@@ -142,6 +159,23 @@
           };
         };
       brand = brandOf config;
+
+      # The default Flatpak apps of a flavor, from the list that every image
+      # reads (tunaos.toml [flatpak_preinstall], docs/FLATPAK-DECLARATIONS.md):
+      # `common`, then the additions of the flavor's desktop. Icefish registers
+      # Flathub only, so apps from another remote are left out. `base` has no
+      # desktop and gets none, as on the other bases.
+      flatpaksOf =
+        flavor:
+        let
+          policy = config.flatpak_preinstall;
+          apps = policy.common ++ policy.desktop_additions.${flavor} or [ ];
+        in
+        lib.optionals (flavor != "base") (
+          map (app: { inherit (app) id branch; }) (
+            builtins.filter (app: app.remote or "flathub" == "flathub") apps
+          )
+        );
 
       # The installer pins are tunaOS's own, read from this tree:
       # [installer_medium] fisherman_ref and the gnome-setup PIN.
@@ -269,7 +303,8 @@
       # image's profile because bootc re-executes parts of the install in the
       # host's mount namespace, where /nix/store does not exist. The config
       # is not part of the file system tree, so the composefs digest sealed
-      # into the UKI does not change.
+      # into the UKI does not change. `created` is the date `bootc status`
+      # shows; without --history.created, umoci takes a date of its own.
       publishedImage = flavor: imageOf flavor self.nixosConfigurations.${flavor};
       imageOf =
         name: system:
@@ -282,6 +317,10 @@
           umoci config --image $out:latest \
             --config.env "PATH=${top}/sw/bin:${top}/sw/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin" \
             --config.env HOME=/root \
+            --created ${build.created} \
+            --history.created ${build.created} \
+            --config.label org.opencontainers.image.created=${build.created} \
+            --config.label org.opencontainers.image.revision=${build.revision} \
             --config.label ${lib.escapeShellArg "org.opencontainers.image.title=${brand.name}"} \
             --config.label ${lib.escapeShellArg "org.opencontainers.image.vendor=${brand.projectName}"} \
             --config.label ${lib.escapeShellArg "org.opencontainers.image.url=${brand.website}"} \
@@ -332,7 +371,9 @@
             {
               nixpkgs.hostPlatform = system;
               icefish.flavor = flavor;
+              icefish.version = build.version;
               icefish.brand = brand;
+              icefish.flatpaks = flatpaksOf flavor;
               # The installer medium's payload, for desktops whose frontend
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
@@ -396,7 +437,9 @@
                 nixos-bootc = bootcInput;
                 flavor = name;
                 flavorModules = f.modules;
+                flatpaks = flatpaksOf name;
                 inherit (f) session;
+                inherit (build) version;
                 inherit brand brandingContract;
                 desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
                 baseContract = ./build_scripts/checks/verify-base-contract.sh;
@@ -418,7 +461,7 @@
                 # The exact image CI pushes.
                 image = publishedImage name;
                 expectText = f.expect;
-                inherit brand;
+                inherit brand build;
               }
             )
           )
@@ -493,7 +536,9 @@
               nixos-bootc = bootcInput;
               flavor = "niri";
               flavorModules = flavors.niri.modules;
+              flatpaks = flatpaksOf "niri";
               inherit (flavors.niri) session;
+              inherit (build) version;
               inherit brand brandingContract;
               desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
               baseContract = ./build_scripts/checks/verify-base-contract.sh;
