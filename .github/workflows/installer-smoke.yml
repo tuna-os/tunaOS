@@ -904,7 +904,8 @@ jobs:
   # No colon in the name: gen-matrix-status.py reads such names as cells.
   hostname-verdict:
     name: Branded hostname verdict
-    needs: smoke
+    # generate-matrix names every requested leg, including one that uploaded nothing.
+    needs: [generate-matrix, smoke]
     if: ${{ !cancelled() && inputs.require_branded_hostname }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -922,7 +923,9 @@ jobs:
           path: smoke-artifacts
 
       - name: Check the proposed hostname
-        run: python3 scripts/check-proposed-hostname.py smoke-artifacts
+        env:
+          MATRIX: ${{ needs.generate-matrix.outputs.matrix }}
+        run: python3 scripts/check-proposed-hostname.py smoke-artifacts "${MATRIX}"
 
   # Publishes the walkthrough-*.png frames captured above to docs, the same
   # way installer-screenshots.yml already does for its gnome/cosmic full-install

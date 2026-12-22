@@ -17,58 +17,117 @@ def _report(value, classification):
     return {"value": value, "classification": classification, "variant": "marlin"}
 
 
-def _write(directory, proposed, flavor="pantheon"):
-    leg = directory / f"installer-smoke-marlin-{flavor}"
+def _leg(directory, flavor, variant="marlin"):
+    leg = directory / f"installer-smoke-{variant}-{flavor}"
     leg.mkdir(parents=True)
+    return leg
+
+
+def _write(leg, proposed, flavor="pantheon"):
     (leg / f"walkthrough-{flavor}.json").write_text(
         json.dumps({"flavor": flavor, "proposed_hostname": proposed}), encoding="utf-8")
 
 
-def _run(directory):
-    return subprocess.run([sys.executable, str(SCRIPT), str(directory)],
-                          capture_output=True, text=True, check=False)
+def _matrix(*cells):
+    legs = [dict(zip(("variant", "flavor"), cell.split(":"), strict=True)) for cell in cells]
+    return json.dumps({"include": legs})
+
+
+def _run(directory, *cells):
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), str(directory), _matrix(*cells or ["marlin:pantheon"])],
+        capture_output=True, text=True, check=False)
+
+
+def _errors(result):
+    return [ln for ln in result.stdout.splitlines() if ln.startswith("::error::")]
 
 
 def test_branded_passes(tmp_path):
+    _write(_leg(tmp_path, "gnome"), _report("marlin", "branded"), "gnome")
+    _write(_leg(tmp_path, "pantheon"), _report("marlin-a1b2", "branded"))
+    result = _run(tmp_path, "marlin:gnome", "marlin:pantheon")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "marlin-a1b2" in result.stdout
+    assert not _errors(result)
+
+
+def test_a_lone_artifact_has_no_directory_of_its_own(tmp_path):
+    """download-artifact v8 extracts a single pattern match straight into `path`."""
     _write(tmp_path, _report("marlin-a1b2", "branded"))
     result = _run(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "marlin-a1b2" in result.stdout
-    assert "::error::" not in result.stdout
 
 
 def test_unbranded_fails_and_names_the_value(tmp_path):
-    _write(tmp_path, _report("tunaos-countme-disab-d3f9", "not-branded"))
+    _write(_leg(tmp_path, "pantheon"), _report("tunaos-countme-disab-d3f9", "not-branded"))
     result = _run(tmp_path)
     assert result.returncode == 1
-    error = next(ln for ln in result.stdout.splitlines() if ln.startswith("::error::"))
+    [error] = _errors(result)
     assert "tunaos-countme-disab-d3f9" in error
     assert "not measured" not in error
 
 
 def test_null_fails_as_not_measured(tmp_path):
-    _write(tmp_path, None)
+    _write(_leg(tmp_path, "pantheon"), None)
     result = _run(tmp_path)
     assert result.returncode == 1
-    assert "::error::" in result.stdout
-    assert "not measured" in result.stdout
+    [error] = _errors(result)
+    assert "not measured" in error
 
 
 @pytest.mark.parametrize("name", ["", "never-created"])
 def test_no_json_fails_distinctly(tmp_path, name):
     result = _run(tmp_path / name)
     assert result.returncode == 1
-    assert "::error::" in result.stdout
-    assert "not measured" not in result.stdout
-    assert "not-branded" not in result.stdout
+    [error] = _errors(result)
+    assert "not measured" not in error
+    assert "not-branded" not in error
 
 
 def test_one_bad_flavor_fails_the_whole_verdict(tmp_path):
-    _write(tmp_path, _report("marlin-a1b2", "branded"))
-    _write(tmp_path, None, flavor="gnome")
-    result = _run(tmp_path)
+    _write(_leg(tmp_path, "pantheon"), _report("marlin-a1b2", "branded"))
+    _write(_leg(tmp_path, "gnome"), None, "gnome")
+    result = _run(tmp_path, "marlin:gnome", "marlin:pantheon")
     assert result.returncode == 1
     assert "marlin-a1b2" in result.stdout
+
+
+@pytest.mark.parametrize("artifact", ["log only", "none"])
+def test_a_requested_flavor_without_a_report_fails(tmp_path, artifact):
+    if artifact == "log only":
+        _write(_leg(tmp_path, "gnome"), _report("marlin-a1b2", "branded"), "gnome")
+        (_leg(tmp_path, "pantheon") / "serial.log").write_text("boot\n", encoding="utf-8")
+    else:
+        # The one artifact that was uploaded gets no directory.
+        _write(tmp_path, _report("marlin-a1b2", "branded"), "gnome")
+    result = _run(tmp_path, "marlin:gnome", "marlin:pantheon")
+    assert result.returncode == 1
+    [error] = _errors(result)
+    assert "marlin:pantheon" in error
+    assert "not measured" in error
+
+
+@pytest.mark.parametrize("lone", [True, False])
+def test_a_report_does_not_count_for_another_variant(tmp_path, lone):
+    """Two variants write the same file name; one report must not cover both."""
+    _write(tmp_path if lone else _leg(tmp_path, "gnome"),
+           _report("marlin-a1b2", "branded"), "gnome")
+    result = _run(tmp_path, "marlin:gnome", "yellowfin:gnome")
+    assert result.returncode == 1
+    [error] = _errors(result)
+    assert "yellowfin:gnome" in error
+    assert "not measured" in error
+
+
+@pytest.mark.parametrize("matrix", ["", '{"include": []}'])
+def test_no_requested_leg_is_not_a_pass(tmp_path, matrix):
+    """The matrix output is empty when generate-matrix failed."""
+    _write(_leg(tmp_path, "pantheon"), _report("marlin-a1b2", "branded"))
+    result = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path), matrix],
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert len(_errors(result)) == 1
 
 
 @pytest.fixture(scope="module")
@@ -90,12 +149,25 @@ def _verdict(workflow):
 
 def test_the_verdict_job_runs_after_a_red_smoke_leg(workflow):
     job = _verdict(workflow)
-    assert job["needs"] == "smoke"
+    assert "smoke" in job["needs"]
     assert "!cancelled()" in job["if"]
     assert "inputs.require_branded_hostname" in job["if"]
     assert job["permissions"] == {"contents": "read"}
     # gen-matrix-status.py reads a job name with a colon as a matrix cell.
     assert ":" not in job["name"]
+
+
+def test_the_verdict_knows_every_requested_leg(workflow):
+    """The list must be the one the smoke job ran, not a second copy of the default."""
+    job = _verdict(workflow)
+    step = next(s for s in job["steps"] if SCRIPT.name in str(s.get("run", "")))
+    source = "${{ needs.generate-matrix.outputs.matrix }}"
+    name = next(key for key, value in step["env"].items() if value == source)
+    assert "generate-matrix" in job["needs"]
+    assert f'"${{{name}}}"' in step["run"]
+    assert "${{" not in step["run"]
+    assert workflow["jobs"]["smoke"]["strategy"]["matrix"] == (
+        "${{ fromJson(needs.generate-matrix.outputs.matrix) }}")
 
 
 def test_the_verdict_keeps_artifacts_apart(workflow):
