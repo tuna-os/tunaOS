@@ -93,7 +93,6 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `scheduled-failure-alert.yml` | post-merge | Scheduled failure alert | workflow completion | — |
 | `scorecard.yml` | post-merge + scheduled | Scorecard supply-chain security | `38 0 * * 4`, branch_protection_rule | — |
 | `snapshot-upstreams.yml` | post-merge + scheduled | Snapshot upstreams | `0 9 * * 1`, manual | — |
-| `ste.yml` | PR-deterministic + post-merge | Prose | each PR, manual | — |
 | `test.yml` | PR-deterministic + post-merge | `builds` | merge queue, push, manual, caller cadence | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
 | `ubuntu-core-desktop-image.yml` | post-merge | Ubuntu Core Desktop image | manual | — |

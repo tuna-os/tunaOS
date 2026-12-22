@@ -1,9 +1,10 @@
 """Pantheon ebuilds in the in-repo gentoo-overlay/ (tunaOS#5436, sub-issue of #4731).
 
 Slices so far: granite 7, pantheon-wayland, granite 6, gala, wingpanel,
-switchboard, eight panel indicators, quick settings and the polkit agent. Each
-ebuild compiles the upstream elementary release tarball, and its Manifest pins
-BLAKE2B, SHA256 and SHA512.
+switchboard, eight panel indicators, quick settings, the polkit agent, and the
+session layer (settings-daemon, session-settings, default-settings,
+notifications, dock, applications-menu). Each ebuild compiles the upstream
+elementary release tarball, and its Manifest pins BLAKE2B, SHA256 and SHA512.
 """
 
 from __future__ import annotations
@@ -34,6 +35,12 @@ EBUILDS = {
     "x11-misc/wingpanel-indicator-sound": [("wingpanel-indicator-sound", "8.0.3")],
     "x11-misc/wingpanel-quick-settings": [("wingpanel-quick-settings", "1.4.0")],
     "pantheon-extra/pantheon-agent-polkit": [("pantheon-agent-polkit", "8.1.0")],
+    "pantheon-base/settings-daemon": [("settings-daemon", "8.5.0")],
+    "pantheon-base/session-settings": [("session-settings", "9.0.0")],
+    "pantheon-base/default-settings": [("default-settings", "8.1.1")],
+    "pantheon-base/notifications": [("notifications", "8.1.2")],
+    "pantheon-base/dock": [("dock", "8.3.3")],
+    "pantheon-base/applications-menu": [("applications-menu", "8.0.4")],
 }
 CASES = [(d, n, v) for d, vs in sorted(EBUILDS.items()) for n, v in vs]
 SOURCE_REPO = {
@@ -52,6 +59,12 @@ SOURCE_REPO = {
     "wingpanel-indicator-sound": "wingpanel-indicator-sound",
     "wingpanel-quick-settings": "quick-settings",
     "pantheon-agent-polkit": "pantheon-agent-polkit",
+    "settings-daemon": "settings-daemon",
+    "session-settings": "session-settings",
+    "default-settings": "default-settings",
+    "notifications": "notifications",
+    "dock": "dock",
+    "applications-menu": "applications-menu",
 }
 
 
@@ -121,6 +134,12 @@ ARCHIVE_TOP_DIR = {
     "wingpanel-indicator-sound-8.0.3": "panel-sound-8.0.3",
     "wingpanel-quick-settings-1.4.0": "quick-settings-1.4.0",
     "pantheon-agent-polkit-8.1.0": "${P}",
+    "settings-daemon-8.5.0": "${P}",
+    "session-settings-9.0.0": "${P}",
+    "default-settings-8.1.1": "${P}",
+    "notifications-8.1.2": "${P}",
+    "dock-8.3.3": "${P}",
+    "applications-menu-8.0.4": "${P}",
 }
 
 
@@ -145,12 +164,45 @@ def test_switchboard_updates_the_icon_and_desktop_caches() -> None:
     assert "xdg_pkg_postinst" in text and "xdg_pkg_postrm" in text
 
 
-def test_quick_settings_patch_is_pinned_in_the_manifest() -> None:
-    patch = OVERLAY / "x11-misc/wingpanel-quick-settings/files/drop-packagekit-dependency.patch"
-    data = patch.read_bytes()
-    line = (OVERLAY / "x11-misc/wingpanel-quick-settings/Manifest").read_text().splitlines()
+@pytest.mark.parametrize(
+    ("pkgdir", "patch_name"),
+    [
+        ("x11-misc/wingpanel-quick-settings", "drop-packagekit-dependency.patch"),
+        ("pantheon-base/settings-daemon", "drop-packagekit.patch"),
+    ],
+)
+def test_patch_is_applied_and_pinned_in_the_manifest(pkgdir: str, patch_name: str) -> None:
+    pkg = OVERLAY / pkgdir
+    data = (pkg / "files" / patch_name).read_bytes()
     expected = (
-        f"AUX {patch.name} {len(data)} BLAKE2B {hashlib.blake2b(data).hexdigest()} "
+        f"AUX {patch_name} {len(data)} BLAKE2B {hashlib.blake2b(data).hexdigest()} "
         f"SHA256 {hashlib.sha256(data).hexdigest()} SHA512 {hashlib.sha512(data).hexdigest()}"
     )
-    assert expected in line
+    assert expected in (pkg / "Manifest").read_text().splitlines()
+    ebuild = next(pkg.glob("*.ebuild")).read_text()
+    assert f"${{FILESDIR}}/{patch_name}" in ebuild
+
+
+def test_settings_daemon_does_not_build_against_packagekit() -> None:
+    # ::gentoo has no PackageKit, so packagekit-glib2 cannot be resolved there.
+    pkg = OVERLAY / "pantheon-base/settings-daemon"
+    patch = (pkg / "files/drop-packagekit.patch").read_text()
+    assert "-pk_dep = dependency('packagekit-glib2')" in patch
+    assert "-        pk_dep" in patch
+    # UbuntuDrivers.vala is the other PackageKit user; upstream enables it.
+    ebuild = (pkg / "settings-daemon-8.5.0.ebuild").read_text()
+    assert "-Dubuntu_drivers=false" in ebuild
+
+
+def test_session_settings_needs_no_removed_autostart_files() -> None:
+    # gnome-settings-daemon 49 dropped its autostart files; session-settings
+    # reads them when it finds an older version, and then also needs orca.
+    text = (OVERLAY / "pantheon-base/session-settings/session-settings-9.0.0.ebuild").read_text()
+    assert ">=gnome-base/gnome-settings-daemon-49" in text
+
+
+def test_default_settings_drops_the_ubuntu_only_terminal_key() -> None:
+    # The media-keys `terminal` key exists only in Ubuntu's
+    # gnome-settings-daemon; see build_scripts/desktop/pantheon-terminal-shortcut.sh.
+    text = (OVERLAY / "pantheon-base/default-settings/default-settings-8.1.1.ebuild").read_text()
+    assert "/^terminal=/d" in text
