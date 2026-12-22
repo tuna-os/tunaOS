@@ -1404,33 +1404,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # cell the first-boot app makes the account, except Snapper GNOME, whose
     # installer carries the user page (tunaOS#5661).
     if installer_made_account(app, args.cell):
-        time.sleep(40)
-        # The image may log in an account of its own on the first boot: leave
-        # that session, so the greeter lists the account the install made.
-        _, listing = ssh_run(args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root")
-        stale = other_seat_sessions(listing)
-        if stale:
-            ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
-            time.sleep(20)
-        png = shot("5-greeter")
-        log_in_at_greeter(args, shot, qmp, png, stale)
-        time.sleep(60)
-        png, dark = settled_shot(shot, "5-login")
-        _, sessions = ssh_run(
-            args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
-        )
-        seated = user_session(sessions)
-        result = {
-            "id": "first-boot-setup",
-            "status": "pass" if seated and not dark else ("fail" if dark else "unverified"),
-            "note": "login with the account that the install made",
-            "guest": f"{proof}\n{sessions}",
-        }
-        if dark:
-            result["error"] = f"{Path(png).name if png else '5-login'}: the screen is blank after the login"
-            result["blank-diagnosis"] = desktop_diagnosis(args)
-        if not seated:
-            result["login-diagnostics"] = login_diagnostics(args)
+        result = installer_account_login(args, shot, qmp, proof)
         result = apply_el10_cmdline_check(args, result)
         stage_results.append(result)
     else:
@@ -2417,12 +2391,39 @@ def settled_shot(shot, name, tries=6, pause=20):
     return png, True
 
 
+# What a Snapper system says about its first boot: is snapd still seeding, did
+# the units of the desktop start, does the account have its home, what did GDM
+# and the confined session log. Short facts come first: failed_lane_log.py
+# shows only the start of this section in an annotation. Each command has its
+# own limit, because snapd answers slowly while it seeds. Other images print
+# nothing.
+SNAPPER_UNITS = "gdm display-manager snapd snapd.seeded snapper-connect snapper-defaults"
+SNAPPER_DIAG = (
+    "if [ -d /usr/share/snapper ]; then echo '--- snapper'; "
+    f"echo '== active: {SNAPPER_UNITS}'; timeout 20 systemctl is-active {SNAPPER_UNITS} 2>&1 | paste -sd' '; "
+    "echo '== failed'; timeout 20 systemctl --failed --no-legend --no-pager 2>&1; "
+    f"echo '== account'; timeout 20 getent passwd {E2E_USER} 2>&1; "
+    f"timeout 20 ls -ld /home /home/{E2E_USER} /var/home/{E2E_USER} 2>&1; "
+    "echo '== jobs'; timeout 20 systemctl list-jobs --no-pager 2>&1 | head -n 40; "
+    "echo '== snap changes'; timeout 20 snap changes 2>&1 | tail -n 15; "
+    "echo '== snap list'; timeout 20 snap list 2>&1; "
+    "echo '== gdm'; timeout 20 journalctl -b --no-pager -o short-monotonic -u gdm -u gdm3 -n 40 2>&1 | cut -c1-240; "
+    "echo '== session'; timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | "
+    "grep -E 'ubuntu-desktop-session|gnome-content-launch|snap-confine|apparmor=\"DENIED\"|"
+    "Session never registered' | tail -n 60 | cut -c1-240; fi; "
+)
+# The Snapper commands may take 20 s each, on top of the 120 s for the rest.
+DESKTOP_DIAG_TIMEOUT = 120 + 20 * SNAPPER_DIAG.count("timeout 20 ")
+
+
 # What the guest says about its display when the picture is blank: the
 # DRM devices, the seat of each session, the kernel DRM lines, then what the
 # compositor and the shell of the user session logged. Unit start and stop
 # lines are left out: in albacore:kde run 46087879404 they filled the record
 # and pushed the kwin_wayland lines out of it.
 DESKTOP_DIAG = (
+    # First: desktop_diagnosis keeps only the start of the text.
+    SNAPPER_DIAG +
     AS_USER +
     "echo '--- cmdline'; cat /proc/cmdline; echo '--- dri'; ls -l /dev/dri; "
     "echo '--- sessions'; loginctl list-sessions --no-legend | while read -r s _; do "
@@ -2454,7 +2455,7 @@ DESKTOP_DIAG = (
 
 def desktop_diagnosis(args):
     try:
-        _, out = ssh_run(args.ssh_port, args.ssh_key, DESKTOP_DIAG, user="root", timeout=120)
+        _, out = ssh_run(args.ssh_port, args.ssh_key, DESKTOP_DIAG, user="root", timeout=DESKTOP_DIAG_TIMEOUT)
     except subprocess.TimeoutExpired:
         return "no answer"
     return out[:20000]
@@ -3563,6 +3564,105 @@ def pick_greeter_user(shot, qmp, png):
     qmp.run(*click_at(user[1] + user[3] // 2, user[2] + user[4] // 2, SCREEN_W, SCREEN_H))
     time.sleep(3)
     shot("5-greeter-user")
+
+
+# How long stage 5 waits for the greeter of a Snapper cell, and how often it asks.
+GREETER_TIMEOUT = 900
+GREETER_POLL = 10
+# From the greeter's session record to a painted greeter.
+GREETER_PAINT = 20
+DISPLAY_MANAGER_USERS = ("gdm", "sddm", "lightdm")
+
+
+def greeter_on_seat(listing):
+    """True when a `loginctl list-sessions --no-legend` row is a greeter on seat0.
+
+    Rows: SESSION UID USER SEAT LEADER CLASS TTY ... A greeter has the class
+    `greeter` or belongs to the display manager (gdm, gdm-greeter, sddm,
+    lightdm).
+    """
+    for line in listing.splitlines():
+        fields = line.split()
+        if len(fields) < 4 or fields[3] != "seat0":
+            continue
+        if "greeter" in fields[5:6] or fields[2].startswith(DISPLAY_MANAGER_USERS):
+            return True
+    return False
+
+
+def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
+    """Wait until seat0 has a greeter, or a session that the image logged in.
+
+    Returns {"ready", "greeter", "seconds"}. `greeter` is False when only a
+    session of another account made the seat ready. sshd answers long before
+    the greeter on the first boot of Snapper: snapd still loaded AppArmor
+    profiles and no greeter existed after 120 s (run 48900317732). An SSH
+    command that does not end is a busy guest, not an error.
+    """
+    start = time.monotonic()
+    while True:
+        try:
+            _, listing = ssh_run(
+                args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root", timeout=30
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            listing = ""
+        seconds = round(time.monotonic() - start)
+        greeter = greeter_on_seat(listing)
+        if greeter or other_seat_sessions(listing):
+            return {"ready": True, "greeter": greeter, "seconds": seconds}
+        if seconds >= timeout:
+            return {"ready": False, "greeter": False, "seconds": seconds}
+        time.sleep(GREETER_POLL)
+
+
+def installer_account_login(args, shot, qmp, proof):
+    """Stage 5 with an account that the install made: log in, return the stage result."""
+    result = {
+        "id": "first-boot-setup",
+        "note": "login with the account that the install made",
+        "guest": proof,
+    }
+    # Run 50945174477 (snapper:gnome) had a blank screen after the login on
+    # both lanes. The suspected cause is a password typed before the greeter
+    # existed. That is unproven, and so is the login itself, until an
+    # image-installer run passes this stage (tunaOS#5661).
+    slow_first_boot = args.cell.startswith("snapper:")
+    if slow_first_boot:
+        wait = result["greeter-wait"] = wait_for_greeter(args)
+        if not wait["ready"]:
+            shot("5-greeter")
+            result["status"] = "fail"
+            result["error"] = f"no greeter appeared in {wait['seconds']} s: the login was not typed"
+            result["blank-diagnosis"] = desktop_diagnosis(args)
+            result["login-diagnostics"] = login_diagnostics(args)
+            return result
+        time.sleep(GREETER_PAINT)
+    else:
+        time.sleep(40)
+    # The image may log in an account of its own on the first boot: leave
+    # that session, so the greeter lists the account the install made.
+    _, listing = ssh_run(args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root")
+    stale = other_seat_sessions(listing)
+    if stale:
+        ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
+        time.sleep(20)
+    png = settled_shot(shot, "5-greeter")[0] if slow_first_boot else shot("5-greeter")
+    log_in_at_greeter(args, shot, qmp, png, stale)
+    time.sleep(60)
+    png, dark = settled_shot(shot, "5-login")
+    _, sessions = ssh_run(
+        args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
+    )
+    seated = user_session(sessions)
+    result["status"] = "pass" if seated and not dark else ("fail" if dark else "unverified")
+    result["guest"] = f"{proof}\n{sessions}"
+    if dark:
+        result["error"] = f"{Path(png).name if png else '5-login'}: the screen is blank after the login"
+        result["blank-diagnosis"] = desktop_diagnosis(args)
+    if not seated:
+        result["login-diagnostics"] = login_diagnostics(args)
+    return result
 
 
 def other_seat_sessions(listing):

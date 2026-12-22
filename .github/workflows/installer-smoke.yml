@@ -578,6 +578,10 @@ jobs:
           # local image ref, so the summary's Image row cannot supply it.
           VARIANT: ${{ matrix.variant }}
           FLAVOR: ${{ matrix.flavor }}
+          # A measurement run must get to the confirm page. Each step with no
+          # visual change adds one tab, up to 8, so one stalled page can use
+          # all 8 steps (#5533).
+          STEPS: ${{ inputs.require_branded_hostname && 24 || 8 }}
         run: |
           # Every flavor is strict. This used to exempt niri and xfce on the
           # premise that "Smithay compositors cannot render without virgl, so a
@@ -598,7 +602,7 @@ jobs:
             set +e
             sudo --preserve-env=GITHUB_STEP_SUMMARY,VARIANT \
               python3 scripts/installer-walkthrough.py \
-              smoke-out/monitor.sock smoke-out 8 "${FLAVOR}" $STRICT \
+              smoke-out/monitor.sock smoke-out "${STEPS}" "${FLAVOR}" $STRICT \
               2>&1 | tee "smoke-out/walkthrough-${FLAVOR}.tap"
             rc=${PIPESTATUS[0]}
             set -e
