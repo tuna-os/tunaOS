@@ -265,6 +265,19 @@ EOF
 	done
 fi
 
+# ── Display of the store apps ────────────────────────────────────────────────
+# The base's session wrapper links /run/user/<uid>/wayland-0 to a socket of the
+# same name in the session snap's directory. Not every compositor uses that
+# name; snapper-link-wayland links the socket that the session makes (#6005).
+# The wrapper execs the session, so $$ is the session's process.
+wrapper=/usr/bin/core-desktop-session-wrapper.sh
+grep -qxF 'ln -sf "snap.$snap_name/wayland-0" $XDG_RUNTIME_DIR/wayland-0' "$wrapper"
+sed -i '/^ln -sf "snap\.$snap_name\/wayland-0" /a\
+wayland_marker="$(mktemp "$runtime_dir/.snapper-wayland.XXXXXX")"\
+/usr/libexec/snapper-link-wayland "$runtime_dir" "$snap_name" "$$" "$wayland_marker" \&' "$wrapper"
+grep -q '^/usr/libexec/snapper-link-wayland .* &$' "$wrapper"
+tail -8 "$wrapper"
+
 # ── KDE accent ───────────────────────────────────────────────────────────────
 # Plasma reads /etc/xdg/kdeglobals through XDG_CONFIG_DIRS; the accent comes
 # from the config (snapper/branding.py).
