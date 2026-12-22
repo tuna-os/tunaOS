@@ -881,6 +881,29 @@ expect_generation() {
 	[ "$got" = "$want" ]
 }
 
+# Install one app from the store and open it in the session of the gate account
+# (#6005). This is a report: the store and the app are not ours,
+# so a failure is a warning and does not stop the build.
+STORE_APP=gnome-calculator
+store_app_report() {
+	log "lifecycle: open a store app ($STORE_APP)"
+	sshg "sudo timeout 600 snap install $STORE_APP 2>&1 | tail -3; snap connections $STORE_APP
+		export XDG_RUNTIME_DIR=/run/user/\$(id -u)
+		export DBUS_SESSION_BUS_ADDRESS=unix:path=\$XDG_RUNTIME_DIR/bus
+		ls -l \$XDG_RUNTIME_DIR/wayland-*
+		for s in \$XDG_RUNTIME_DIR/wayland-[0-9]; do [ -S \$s ] && export WAYLAND_DISPLAY=\${s##*/} && break; done
+		timeout 45 snap run $STORE_APP; echo store-app-exit=\$?
+		sudo journalctl -b -k -o cat --no-pager | grep DENIED | grep snap.$STORE_APP | tail -10" \
+		2>&1 | tee -a "$EV/lifecycle.log" "$EV/store-app.log" || true
+	# timeout stops an app that is still open after 45 seconds with 124.
+	if grep -q '^store-app-exit=124$' "$EV/store-app.log"; then
+		echo "store app: $STORE_APP stayed open for 45 seconds" | tee -a "$EV/facts.txt"
+	else
+		echo "::warning::lifecycle: the store app $STORE_APP did not stay open on $DESKTOP (#6005)"
+		echo "store app: $STORE_APP did not stay open" >>"$EV/facts.txt"
+	fi
+}
+
 lifecycle() {
 	log "lifecycle: next image with generation=next"
 	printf 'FROM %s\nRUN echo next >/usr/share/snapper/generation\nLABEL containers.bootc=1\n' "$IMAGE" >"$W/Containerfile.next"
@@ -957,6 +980,7 @@ lifecycle() {
 		vm_stop
 		exit 1
 	fi
+	store_app_report
 	vm_stop
 	trap - EXIT
 	sudo podman rm -f snapper-registry >/dev/null 2>&1 || true

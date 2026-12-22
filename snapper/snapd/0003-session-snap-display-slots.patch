@@ -1,0 +1,124 @@
+Snapper: connect store apps to the display server of the session snap.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679).
+
+On classic, snapd itself offers a system slot for wayland and for x11, for a
+display server that runs on the host. On Snapper the display server runs in
+the session snap, which has these slots too. An app from the store then has
+two candidates, and snapd connects neither ("cannot auto-connect plug
+app:wayland, candidates found: ..."), so the app cannot open a window. The
+system slots lead to no display server here. Without them the slot of the
+session snap is the only candidate, and the usual policy connects it.
+
+Downstream only: a normal classic system needs the system slots.
+
+diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
+index cfa6bd9..ad793e6 100644
+--- a/interfaces/builtin/wayland.go
++++ b/interfaces/builtin/wayland.go
+@@ -137,7 +137,7 @@ func (iface *waylandInterface) Name() string {
+ func (iface *waylandInterface) StaticInfo() interfaces.StaticInfo {
+ 	return interfaces.StaticInfo{
+ 		Summary:              waylandSummary,
+-		ImplicitOnClassic:    true,
++		ImplicitOnClassic:    false,
+ 		BaseDeclarationSlots: waylandBaseDeclarationSlots,
+ 	}
+ }
+diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
+index 616bfa1..cb0079d 100644
+--- a/interfaces/builtin/wayland_test.go
++++ b/interfaces/builtin/wayland_test.go
+@@ -211,7 +211,7 @@ KERNEL=="tty[0-9]*", TAG+="snap_wayland_app1"`)
+ func (s *WaylandInterfaceSuite) TestStaticInfo(c *C) {
+ 	si := interfaces.StaticInfoOf(s.iface)
+ 	c.Assert(si.ImplicitOnCore, Equals, false)
+-	c.Assert(si.ImplicitOnClassic, Equals, true)
++	c.Assert(si.ImplicitOnClassic, Equals, false)
+ 	c.Assert(si.Summary, Equals, `allows access to compositors supporting wayland protocol`)
+ 	c.Assert(si.BaseDeclarationSlots, testutil.Contains, "wayland")
+ }
+diff --git a/interfaces/builtin/x11.go b/interfaces/builtin/x11.go
+index 04aa54c..9959f9c 100644
+--- a/interfaces/builtin/x11.go
++++ b/interfaces/builtin/x11.go
+@@ -276,7 +276,7 @@ func init() {
+ 	registerIface(&x11Interface{commonInterface{
+ 		name:                  "x11",
+ 		summary:               x11Summary,
+-		implicitOnClassic:     true,
++		implicitOnClassic:     false,
+ 		baseDeclarationSlots:  x11BaseDeclarationSlots,
+ 		connectedPlugAppArmor: x11ConnectedPlugAppArmor,
+ 		connectedPlugSecComp:  x11ConnectedPlugSecComp,
+diff --git a/interfaces/builtin/x11_test.go b/interfaces/builtin/x11_test.go
+index afeb67f..4f39d74 100644
+--- a/interfaces/builtin/x11_test.go
++++ b/interfaces/builtin/x11_test.go
+@@ -296,7 +296,7 @@ KERNEL=="tty[0-9]*", TAG+="snap_x11_app"`)
+ func (s *X11InterfaceSuite) TestStaticInfo(c *C) {
+ 	si := interfaces.StaticInfoOf(s.iface)
+ 	c.Assert(si.ImplicitOnCore, Equals, false)
+-	c.Assert(si.ImplicitOnClassic, Equals, true)
++	c.Assert(si.ImplicitOnClassic, Equals, false)
+ 	c.Assert(si.Summary, Equals, `allows interacting with or running as an X11 server`)
+ 	c.Assert(si.BaseDeclarationSlots, testutil.Contains, "x11")
+ 	c.Assert(si.AffectsPlugOnRefresh, Equals, true)
+diff --git a/overlord/ifacestate/ifacestate_test.go b/overlord/ifacestate/ifacestate_test.go
+index 580ccfb..679409a 100644
+--- a/overlord/ifacestate/ifacestate_test.go
++++ b/overlord/ifacestate/ifacestate_test.go
+@@ -5539,7 +5539,7 @@ func (s *interfaceManagerSuite) TestAutoConnectSetupSecurityOnceWithMultiplePlug
+ 
+ 	repo := mgr.Repository()
+ 
+-	for _, ifaceName := range []string{"network", "home", "x11", "wayland"} {
++	for _, ifaceName := range []string{"network", "home"} {
+ 		cref := &interfaces.ConnRef{PlugRef: interfaces.PlugRef{Snap: "snap", Name: ifaceName}, SlotRef: interfaces.SlotRef{Snap: "ubuntu-core", Name: ifaceName}}
+ 		conn, _ := repo.Connection(cref)
+ 		c.Check(conn, NotNil, Commentf("missing connection for %s interface", ifaceName))
+@@ -15054,3 +15054,43 @@ func (s *interfaceManagerSuite) TestDelayedEffectsHandlingOfRestartRequestsNotBr
+ 	c.Check(chg.Err(), ErrorMatches, `cannot perform the following tasks:\n.*inject error for "producer".*`)
+ 	c.Check(processTask.Status(), Equals, state.DoneStatus)
+ }
++
++// The display server runs in the session snap, so its slots must be the only
++// candidates for an app from the store.
++func (s *interfaceManagerSuite) TestStoreAppConnectsToSessionSnapDisplay(c *C) {
++	s.MockModel(c, nil)
++	s.mockSnap(c, ubuntuCoreSnapYaml)
++	s.mockSnap(c, `
++name: some-desktop-session
++version: 1
++slots:
++  wayland:
++  x11:
++`)
++	app := s.mockSnap(c, `
++name: store-app
++version: 1
++plugs:
++  desktop:
++  gsettings:
++  wayland:
++  x11:
++`)
++	s.manager(c)
++	change := s.addSetupSnapSecurityChange(c, &snapstate.SnapSetup{
++		SideInfo: &snap.SideInfo{RealName: app.SnapName(), Revision: app.Revision},
++	})
++	s.settle(c)
++
++	s.state.Lock()
++	defer s.state.Unlock()
++	c.Assert(change.Status(), Equals, state.DoneStatus)
++	var conns map[string]any
++	c.Assert(s.state.Get("conns", &conns), IsNil)
++	c.Check(conns, DeepEquals, map[string]any{
++		"store-app:desktop ubuntu-core:desktop":          map[string]any{"interface": "desktop", "auto": true},
++		"store-app:gsettings ubuntu-core:gsettings":      map[string]any{"interface": "gsettings", "auto": true},
++		"store-app:wayland some-desktop-session:wayland": map[string]any{"interface": "wayland", "auto": true},
++		"store-app:x11 some-desktop-session:x11":         map[string]any{"interface": "x11", "auto": true},
++	})
++}
