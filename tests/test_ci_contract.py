@@ -308,6 +308,26 @@ def test_a_required_check_reports_on_every_pr_and_merge_queue_entry(workflow):
     assert "scripts/ci-pr-changes.py" in decide and filter_name in decide
 
 
+def test_called_workflows_do_not_share_the_callers_concurrency_group():
+    """A merge-queue run is never cancelled by another; only a pull request's
+    run would be superseded (kept for a manual or future call)."""
+    for workflow in REQUIRED_CHECKS:
+        doc = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
+        group = doc["concurrency"]["group"]
+        assert "github.workflow" not in group, f"{workflow}: {group}"
+        assert doc["concurrency"]["cancel-in-progress"] == (
+            "${{ github.event_name == 'pull_request' }}")
+
+
+def test_lint_skips_only_prose():
+    """The lint filter keeps the old paths-ignore: a PR is irrelevant only
+    when every file is Markdown, under docs/, or LICENSE."""
+    doc = yaml.safe_load((ROOT / ".github/pr-filters.yml").read_text())
+    assert "lint" in doc["every-filters"]
+    assert contract.pr_check_filter("lint") == [
+        "!**/*.md", "!docs/**", "!LICENSE"]
+
+
 def _queue_table() -> dict[str, set[str]]:
     """workflow file -> contexts, from docs/BRANCH-PROTECTION.md's queue table."""
     text = (ROOT / "docs/BRANCH-PROTECTION.md").read_text()
@@ -359,26 +379,6 @@ def test_an_undocumented_merge_queue_workflow_is_reported(tmp_path):
     ) == ["new.yml runs on merge_group and has no row",
           "lint.yml has a row and does not run on merge_group",
           "ratchet.yml has no job named 'Ratchet'"]
-
-
-def test_called_workflows_do_not_share_the_callers_concurrency_group():
-    """A merge-queue run is never cancelled by another; only a pull request's
-    run would be superseded (kept for a manual or future call)."""
-    for workflow in REQUIRED_CHECKS:
-        doc = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
-        group = doc["concurrency"]["group"]
-        assert "github.workflow" not in group, f"{workflow}: {group}"
-        assert doc["concurrency"]["cancel-in-progress"] == (
-            "${{ github.event_name == 'pull_request' }}")
-
-
-def test_lint_skips_only_prose():
-    """The lint filter keeps the old paths-ignore: a PR is irrelevant only
-    when every file is Markdown, under docs/, or LICENSE."""
-    doc = yaml.safe_load((ROOT / ".github/pr-filters.yml").read_text())
-    assert "lint" in doc["every-filters"]
-    assert contract.pr_check_filter("lint") == [
-        "!**/*.md", "!docs/**", "!LICENSE"]
 
 
 def test_the_filter_match_helper_can_say_no():

@@ -158,6 +158,12 @@ The merge queue runs the three workflows on `merge_group` as before.
 Ruleset 10437561 needs the three contexts from GitHub Actions. This change
 removes the `.tekton/` PipelineRuns.
 
+One PipelineRun is back since 2026-12-22: `.tekton/actions-security.yaml` runs
+`lockfile` and `zizmor` on the cluster for this repository's own pull requests
+(check `Pipelines as Code CI / tunaos-actions-security`). It is not a required
+context. The two GitHub jobs still run for forks, in the merge queue and on
+`main`.
+
 ## Checks that run in the merge queue
 
 A check that runs in the queue without being required costs a runner and
@@ -180,7 +186,9 @@ names a job that the workflow does not have.
 ruleset, so update this column with each change to it.
 
 `Ratchet`, `lockfile` and `zizmor` have no path filter, and report on every
-pull request and every queue entry. To add them, a ruleset administrator opens
+pull request and every queue entry. On this repository's own pull requests
+`lockfile` and `zizmor` report Skipped, which passes, because the cluster runs
+them there; the queue runs them for real. To add them, a ruleset administrator opens
 Settings, Rules, Rulesets, `main` (10437561), Require status checks to pass, and
 adds the three contexts with GitHub Actions (integration 15368) as the source.
 
