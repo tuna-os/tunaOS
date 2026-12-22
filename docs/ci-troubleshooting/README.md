@@ -41,14 +41,13 @@ Gate failures with a known cause and fix, numbered 9 and up.
 
 ### [Workflow, Fork, Package and Matrix Failures](workflow-and-fork-failures.md)
 
-Failures in workflows, forks, packages, the STE budget and the matrix board.
+Failures in workflows, forks, packages and the matrix board.
 
 - [`Fork source pin changes after tests`](workflow-and-fork-failures.md#fork-source-pin-changes-after-tests)
 - [`Fork preview reuses stock packages/art or rejects a changed checkout`](workflow-and-fork-failures.md#fork-preview-reuses-stock-packagesart-or-rejects-a-changed-checkout)
 - [`Package authoring refuses an add or asks for an editor dependency`](workflow-and-fork-failures.md#package-authoring-refuses-an-add-or-asks-for-an-editor-dependency)
 - [`Package addition conflicts with a DNF exclusion or exceeds the size limit`](workflow-and-fork-failures.md#package-addition-conflicts-with-a-dnf-exclusion-or-exceeds-the-size-limit)
 - [`Workflow inherits repository token defaults (#2916)`](workflow-and-fork-failures.md#workflow-inherits-repository-token-defaults-2916)
-- [`` Content PR fails with `STE budget exceeded` (#2912) ``](workflow-and-fork-failures.md#content-pr-fails-with-ste-budget-exceeded-2912)
 - [`Matrix board and provenance disagree after a merge (#3813)`](workflow-and-fork-failures.md#matrix-board-and-provenance-disagree-after-a-merge-3813)
 - [`Rustup version changed but installer hashes stayed old`](workflow-and-fork-failures.md#rustup-version-changed-but-installer-hashes-stayed-old)
 - [`Daily verification failure appears on a passing cell's issue`](workflow-and-fork-failures.md#daily-verification-failure-appears-on-a-passing-cells-issue)

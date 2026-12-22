@@ -238,9 +238,6 @@ workflows:
         - 'ossf/scorecard-action@v2.6.0'
     '.github/workflows/snapshot-upstreams.yml':
         - 'actions/checkout@v7.0.1'
-    '.github/workflows/ste.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/setup-node@v7.2.0'
     '.github/workflows/test.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
