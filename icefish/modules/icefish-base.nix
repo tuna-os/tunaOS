@@ -56,6 +56,16 @@ in
     description = "Flavor this system is built as (base, gnome, kde, ...).";
   };
 
+  options.icefish.version = lib.mkOption {
+    type = lib.types.strMatching "[a-z0-9._-]+";
+    description = ''
+      Version of this build: IMAGE_VERSION in os-release and the version that
+      `bootc status` shows. flake.nix sets it from the commit's date and hash.
+      No default, so that a build without one fails instead of shipping a
+      version that never changes (#5981).
+    '';
+  };
+
   # The installed wallpaper, for the desktop modules that set it themselves
   # (GNOME takes it from the overrides below; Pantheon from
   # desktops/pantheon.nix).
@@ -128,7 +138,7 @@ in
     # ── bootc: sealed composefs image, updated only by bootc/uupd ────────────
     boot.bootc.enable = true;
     system.image.id = brand.id;
-    system.image.version = "0.1.0";
+    system.image.version = cfg.version;
     nix.enable = false;
     system.switch.enable = false;
 
