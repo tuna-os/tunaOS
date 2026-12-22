@@ -65,7 +65,7 @@ spec:
               emptyDir: {}
             # The two tool archives (digests checked every time), git mirrors.
             - name: tools
-              hostPath: {path: /var/lib/konflux-cache/pac/actions-security, type: DirectoryOrCreate}
+              hostPath: {path: /var/lib/tuna-ci-cache/actions-security, type: DirectoryOrCreate}
             - name: token
               secret: {secretName: "{{ git_auth_secret }}"}
           steps:
