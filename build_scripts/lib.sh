@@ -17,6 +17,11 @@ export DESKTOP_FLAVOR
 # shellcheck source=build_scripts/lib/platform.sh
 source "$(realpath "$(dirname "${BASH_SOURCE[0]}")")/lib/platform.sh"
 tunaos_detect_platform
+# shellcheck source=build_scripts/lib/tunaos-repo.sh
+source "$(realpath "$(dirname "${BASH_SOURCE[0]}")")/lib/tunaos-repo.sh"
+if [[ -d /run/context && "$(id -u)" == 0 ]]; then
+	tunaos_repo_activate / >&2
+fi
 
 detected_os() {
 	echo "Detected OS:"
@@ -240,6 +245,15 @@ dnf_log_clean() {
 #
 # Usage: dnf_retry install -y foo bar
 #        dnf_retry -y install --setopt=… foo
+# Emit the last dnf problem lines as ONE annotation so the job summary names
+# the cause (#5691: niri failed every night with only "exit 1" on the surface).
+# $1 = severity (error|warning), $2 = log file. Context: TUNAOS_DNF_CONTEXT.
+dnf_annotate_problem() {
+	local level="$1" log="$2" lines
+	lines=$(grep -E 'Problem|nothing provides|No match for argument|conflict|requires|Error:|Failed' "$log" 2>/dev/null | tail -n 6 | tr '\n' ' ' | tr -s ' ' || true)
+	echo "::${level} title=dnf (${TUNAOS_DNF_CONTEXT:-unknown})::${lines:-no dnf problem line found; see the step log}" >&2
+}
+
 dnf_retry() {
 	local max_attempts="${DNF_RETRY_ATTEMPTS:-4}"
 	local attempt=1
@@ -260,6 +274,7 @@ dnf_retry() {
 		# is certain to reproduce the identical failure.
 		if [[ "$out" == *"nothing provides"* || "$out" == *"No match for argument"* || "$out" == *"Problem: conflicting requests"* ]]; then
 			echo "dnf attempt ${attempt}/${max_attempts}: unresolvable transaction (not a transient error) — not retrying" >&2
+			dnf_annotate_problem error "$tmp_out"
 			rm -f "$tmp_out"
 			return "$rc"
 		fi
@@ -283,6 +298,7 @@ dnf_retry() {
 		sleep "$((attempt * 5))"
 		attempt=$((attempt + 1))
 	done
+	dnf_annotate_problem error "$tmp_out"
 	rm -f "$tmp_out"
 	echo "dnf failed after ${max_attempts} attempts" >&2
 	return "$rc"

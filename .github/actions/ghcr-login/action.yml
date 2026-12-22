@@ -79,17 +79,8 @@ runs:
         for i in $(seq "${MAX_RETRIES}"); do
           sudo rm -f /dev/shm/libpod_lock* 2>/dev/null || true
           sudo podman system renumber 2>&1 || true
-          # Pin the auth file and export it: where root podman login writes
-          # by default depends on HOME/XDG_RUNTIME_DIR as sudo passes them,
-          # which differs between GitHub-hosted and self-hosted (ARC)
-          # runners. On bihar (run 50360650503) the login succeeded but
-          # sudo buildah did not find the credential, so the --cache-to
-          # push went out anonymous and GHCR answered 403.
-          # REGISTRY_AUTH_FILE is the one location every containers/image
-          # consumer (podman, buildah) checks first; callers that cross
-          # sudo must --preserve-env it (reusable-build-image.yml does).
           if sudo TOKEN="$GHCR_TOKEN" ACTOR="$GHCR_ACTOR" \
-              bash -c 'ulimit -n 4096 && mkdir -p /run/containers/0 && echo "$TOKEN" | podman login --authfile /run/containers/0/auth.json -u "$ACTOR" --password-stdin ghcr.io'; then
+              bash -c 'ulimit -n 4096 && echo "$TOKEN" | podman login -u "$ACTOR" --password-stdin ghcr.io'; then
             login_ok=1
             break
           fi
@@ -99,8 +90,5 @@ runs:
         if [[ "$login_ok" -ne 1 ]]; then
           echo "::error::sudo podman login failed after ${MAX_RETRIES} attempts"
           exit 1
-        fi
-        if [[ -n "${GITHUB_ENV:-}" ]]; then
-          echo "REGISTRY_AUTH_FILE=/run/containers/0/auth.json" >> "$GITHUB_ENV"
         fi
       shell: bash

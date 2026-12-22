@@ -68,7 +68,7 @@ does. It does not say what a screenshot shows.
 | Copy system facts | About page, *System Details* copy row (Markdown report) | Copy buttons exist in the About code. Not checked in the QML. | No copy button | Unverified | No copy button | Text can be selected. No copy button. |
 | Secure Boot and TPM | Settings, Privacy & Security, Device Security (needs `fwupd`) | Info Center, Firmware Security (needs `fwupd` and `aha`) | No page | No | No | No |
 | Disk encryption and recovery key | No page shows it. GNOME Disks is in the image. | No page shows it | No page | No page | No page | No page |
-| A password dialog for polkit | Built into the shell | `polkit-kde-agent` | `cosmic-osd` | **None named in the package list. Verify.** | Built into DMS (needs a recent Quickshell) | `pantheon-agent-polkit` |
+| A password dialog for polkit | Built into the shell | `polkit-kde-agent` | `cosmic-osd` | **None named in the package list. Verify.** | Built into DMS (needs a recent Quickshell); on Yellowfin (EL10), no separate agent package exists and the dialog is unproven | `pantheon-agent-polkit` |
 
 What the table tells us:
 

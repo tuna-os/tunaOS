@@ -1,0 +1,152 @@
+name: PR
+
+# The one entry workflow for pull requests. Lint, Test and gnome-setup series
+# are called as reusable workflows, gated on one `changes` job, and drafts are
+# skipped (`ready_for_review` starts the run).
+#
+# History: on 2026-12-19 these checks moved to Pipelines-as-Code on the tuna-os
+# k3s cluster because GitHub-hosted runners for the org then queued PR checks
+# for 48-76 minutes. On the cluster the same checks queued behind Konflux
+# builds, lost status reporting for over an hour (2026-12-21 11:57-13:14Z), and
+# Unit Tests ran ~58 min and timed out at 60, against ~17 min here. Fast gates
+# are back on GitHub-hosted runners (the repository is public, so the minutes
+# are free); heavy image builds stay on the cluster.
+#
+# merge_group and push are not handled here. lint.yml, test.yml and
+# gnome-setup-series.yml keep those triggers and report their contexts
+# themselves in the merge queue.
+#
+# Required checks (main ruleset 10437561): `Lint`, `Unit Tests` and
+# `gnome-setup series builds`. A job in a called workflow reports as
+# `<caller job> / <job>` (for example `lint / Lint`), so on pull requests the
+# three contexts come from the `*-check` jobs at the end of this file. Each is
+# skipped -- and Skipped satisfies a required check -- when its gated job
+# succeeded or was skipped (draft, or no relevant change), and runs and fails
+# when that job failed or was cancelled.
+#
+# The check jobs use `!cancelled()`, not `always()`. When a newer push cancels
+# a run, an `always()` job still waits for a runner, and the newer run waits in
+# the concurrency group behind it.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+# Only a pull request's run is superseded by a newer push to it. The called
+# workflows use their own fixed-prefix groups: a called workflow that shares
+# its caller's group is cancelled as a deadlock.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    # The filters live in .github/pr-filters.yml and scripts/ci-pr-changes.py
+    # evaluates them against the pull request's merge base. A failed or
+    # skipped detection leaves the outputs empty, which runs every gated job
+    # rather than skipping it.
+    name: Detect changed inputs
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      lint: ${{ steps.decide.outputs.lint }}
+      test: ${{ steps.decide.outputs.test }}
+      gnome-setup: ${{ steps.decide.outputs.gnome-setup }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          # Commits and trees only: enough for the merge base and the diff.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Decide which checks the diff touches
+        id: decide
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q pyyaml 2>/dev/null || true
+          for check in lint test gnome-setup; do
+            echo "${check}=$(python3 scripts/ci-pr-changes.py "${check}" --base "${BASE}")" >>"${GITHUB_OUTPUT}"
+          done
+          cat "${GITHUB_OUTPUT}"
+
+  lint:
+    needs: changes
+    if: >-
+      !cancelled() && !github.event.pull_request.draft &&
+      needs.changes.outputs.lint != 'false'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/lint.yml
+
+  test:
+    needs: changes
+    if: >-
+      !cancelled() && !github.event.pull_request.draft &&
+      needs.changes.outputs.test != 'false'
+    permissions:
+      contents: read
+      # Only test.yml's coverage-upload job takes it; it runs no repository
+      # code, and fork pull requests are skipped there.
+      id-token: write
+    uses: $/.github/workflows/test.yml
+
+  gnome-setup:
+    needs: changes
+    if: >-
+      !cancelled() && !github.event.pull_request.draft &&
+      needs.changes.outputs.gnome-setup != 'false'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/gnome-setup-series.yml
+
+  # The required contexts. Skipped (passes) unless the gated job failed or
+  # was cancelled; then it runs and fails, naming the job and its result.
+  lint-check:
+    name: Lint
+    needs: lint
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Report the failed job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | select(.value.result | IN("success","skipped") | not) | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          exit 1
+
+  unit-tests-check:
+    name: Unit Tests
+    needs: test
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Report the failed job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | select(.value.result | IN("success","skipped") | not) | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          exit 1
+
+  gnome-setup-check:
+    name: gnome-setup series builds
+    needs: gnome-setup
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Report the failed job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | select(.value.result | IN("success","skipped") | not) | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          exit 1

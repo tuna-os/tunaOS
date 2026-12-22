@@ -160,10 +160,9 @@ EOF
 
 # The layer cache is an optimization, never a gate. First bihar self-hosted
 # dispatch (run 50360650503, yellowfin kde) built its layers fine and died
-# pushing them to the GHCR buildcache repo: the sudo podman login's auth
-# file was not where sudo buildah looked, the push went out anonymous, and
-# GHCR answered 403 on all three attempts. A cache-push failure must drop
-# --cache-to (keep --cache-from: reads are public) and retry, not fail.
+# pushing them to the GHCR buildcache repo: GHCR answered 403 on all three
+# attempts. A cache-push failure must drop --cache-to (keep --cache-from:
+# reads are public) and retry, not fail.
 @test "a cache-push failure retries without --cache-to" {
 	run bash -c "
 		BUILDER=buildah
