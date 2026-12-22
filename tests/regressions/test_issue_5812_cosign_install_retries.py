@@ -17,8 +17,6 @@ import stat
 import subprocess
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / ".github/scripts/install-cosign.sh"
 ASSETS = {
@@ -30,9 +28,13 @@ ASSETS = {
 
 
 def _run(tmp_path, bad_sum=False, fails=2):
-    asset = ASSETS.get(platform.machine().lower())
-    if asset is None:
-        pytest.skip(f"unsupported arch {platform.machine()}")
+    # Fail, not skip, on an unknown arch: the fake release must be named the
+    # asset install-cosign.sh will request, and CI runs only x86_64/aarch64.
+    # A skip here pushed the Ratchet python-skips count to 43 over a budget
+    # of 42 (main, 2026-12-18); skipping hides an untested platform.
+    machine = platform.machine().lower()
+    assert machine in ASSETS, f"install-cosign.sh has no asset for arch {machine!r}"
+    asset = ASSETS[machine]
     body = b"#!/bin/sh\necho cosign fake\n"
     digest = "0" * 64 if bad_sum else hashlib.sha256(body).hexdigest()
     rel = tmp_path / "rel" / "v9"

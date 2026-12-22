@@ -5,9 +5,9 @@ name: Test
 # reports, which blocks the PR forever.
 #
 # On pull requests this workflow is called by pr.yml. pr.yml's `changes` job
-# holds the test-input filter (`test:`) and skips drafts; pr.yml reports the
-# `Unit Tests` context itself, because a called job reports as
-# `test / Unit Tests`. Merge-queue entries always run in full here.
+# evaluates the test-input filter (.github/pr-filters.yml `test`) and skips
+# drafts; pr.yml reports the `Unit Tests` context itself, because a called job
+# reports as `test / Unit Tests`. Merge-queue entries always run in full here.
 #
 # The `push` to main made by the merge queue (github-merge-queue[bot]) lands
 # the exact commit the `merge_group` run just tested: in the week of
@@ -40,10 +40,10 @@ concurrency:
 jobs:
   bootc-candidate-compile:
     name: bootc candidate compile (${{ matrix.family }})
-    # Fixed branch scope opts into this existing PR/manual workflow.
+    # Fixed branch scope opts into this manual job: dispatch it on the
+    # candidate branch.
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/candidate/composefs-bootstrap') ||
-      (github.event_name == 'pull_request' && github.head_ref == 'candidate/composefs-bootstrap')
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/candidate/composefs-bootstrap'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -313,7 +313,7 @@ jobs:
           if [[ -n "$TEST_REPORT_ROOT" && -d "$TEST_REPORT_ROOT" && ! -L "$TEST_REPORT_ROOT" ]]; then
             report_args=(-p scripts.compact_pytest_report --compact-test-report="$TEST_REPORT_ROOT/pytest-static.json")
           fi
-          if python3 -m pytest "${report_args[@]}" tests/ tests/pytest/ -n auto -v --tb=short --cov=. --cov-report=term --cov-report=xml:coverage-python.xml; then
+          if python3 -m pytest "${report_args[@]}" tests/ -n auto -v --tb=short --cov=. --cov-report=term --cov-report=xml:coverage-python.xml; then
             status=0
           else
             status=$?
@@ -361,10 +361,22 @@ jobs:
         uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
-          # Cache npm's download cache, keyed on the lockfile; `npm ci` below
-          # is unchanged and still installs exactly what the lockfile pins.
-          cache: npm
-          cache-dependency-path: services/countme/package-lock.json
+
+      # Cache npm's download cache, keyed on the lockfile; `npm ci` below
+      # is unchanged and still installs exactly what the lockfile pins.
+      # Not setup-node's `cache: npm`: that saves under every ref that runs
+      # this workflow, so each PR/merge-queue ref stored its own copy of
+      # the same lockfile hash (76 copies, ~10 GB, tuna-os/ci#24). Restore
+      # everywhere; save only on main, which every other ref can restore
+      # from.
+      - name: Restore countme npm cache
+        id: countme_npm_cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.npm
+          key: node-cache-npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('services/countme/package-lock.json') }}
+          restore-keys: |
+            node-cache-npm-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Test countme collector with D1
         run: |
@@ -372,6 +384,15 @@ jobs:
           npm ci --ignore-scripts --prefix services/countme
           npm test --prefix services/countme
           npm run build --prefix services/countme
+
+      - name: Save countme npm cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.countme_npm_cache.outputs.cache-hit != 'true'
+        # Parallel main runs can race for the same key; one save wins (a lost
+        # race only warns, so the step needs no continue-on-error).
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ steps.countme_npm_cache.outputs.cache-primary-key }}
 
       - name: Test summary
         if: always()

@@ -221,6 +221,20 @@ osr_set() {
 # OS Release File (changed in order with upstream)
 osr_set NAME "${IMAGE_PRETTY_NAME}"
 osr_set VERSION_CODENAME "${CODE_NAME}"
+# Rolling bases (Debian sid, Arch) ship no VERSION_ID. bootc names the GRUB BLS
+# entries from it and falls back to the deployment digest, so the default entry
+# order after `bootc upgrade` is arbitrary (bootc-dev/bootc#2669,
+# tuna-os/tunaos#4843). bootc v1.16.11 sorts entry files by version before the
+# priority suffix, and rollback only changes the suffix. A per-build value
+# would keep the newer entry first after rollback, so stamp one constant:
+# the suffix then decides the order. Bases that define a VERSION_ID (trixie,
+# Ubuntu, EL, Fedora) keep theirs.
+VERSION_ID_FALLBACK="1"
+for _osr in "${OS_RELEASE_FILES[@]}"; do
+	if ! grep -q '^VERSION_ID=' "$_osr"; then
+		echo "VERSION_ID=\"${VERSION_ID_FALLBACK}\"" >>"$_osr"
+	fi
+done
 osr_set VARIANT_ID "${IMAGE_NAME}"
 osr_set PRETTY_NAME "${IMAGE_PRETTY_NAME}"
 osr_set HOME_URL "${HOME_URL}"

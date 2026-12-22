@@ -71,6 +71,11 @@ on:
         required: false
         default: false
         type: boolean
+      disk_cache:
+        description: "QEMU cache mode of the target disk: default, none, writeback or unsafe (a non-default run is never published)"
+        required: false
+        default: "default"
+        type: string
   workflow_dispatch:
     inputs:
       cell:
@@ -110,6 +115,12 @@ on:
         required: false
         default: false
         type: boolean
+      disk_cache:
+        description: "QEMU cache mode of the target disk, to compare stage 3 time (a non-default run is never published)"
+        required: false
+        default: "default"
+        type: choice
+        options: [default, none, writeback, unsafe]
   # A branch run needs no merge: label the PR `run-installer-e2e`. workflow_dispatch
   # only lists a workflow once its file is on the default branch. Never
   # publishes; the label gate and the paths keep it off unrelated PRs.
@@ -119,6 +130,14 @@ on:
       - installer-medium/**
       - .github/workflows/image-installer.yml
       - tunaos.toml
+  # Full promoted matrix on a merge that changes installer images (#5893).
+  # A pull request runs one canary cell; main runs every promoted cell. Never
+  # publishes: PUBLISH needs inputs.publish, which a push does not have.
+  push:
+    branches: [main]
+    paths:
+      - installer-medium/**
+      - .github/workflows/image-installer.yml
   # Nightly test of every cell of the tunaos.org grid (matrix.py --grid), after
   # the testing build and Post-Testing E2E settle. The owner asked for it on
   # 2026-12-01 (#4910). It only tests: a scheduled run never publishes.
@@ -133,8 +152,10 @@ permissions: {}
 # queue wait). Schedule and dispatch runs on main still queue, never cancel.
 # A `labeled` event for some other label starts a run whose `resolve` job is
 # skipped; it gets a group of its own so it cannot cancel the real run.
+# A push to main has its own group too: GitHub keeps one pending run per group,
+# so a shared group would let a merge replace a queued nightly or publish run.
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -193,11 +214,11 @@ jobs:
     needs: resolve
     runs-on: ubuntu-24.04
     # The sum of the step budgets below (90 + build 60 + e2e 120 + failed-lane
-    # log 2), which
+    # log 2 + lane verdicts 1), which
     # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
     # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
     # longest failed ones took 109-113 min and still uploaded their evidence.
-    timeout-minutes: 272
+    timeout-minutes: 273
     permissions:
       contents: read
       packages: write
@@ -224,10 +245,11 @@ jobs:
       # A called run (tunaos_ref set) publishes only when the caller asks.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published.
-      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
+      DISK_CACHE: ${{ inputs.disk_cache || 'default' }}
       FORCE_INPUT: ${{ inputs.input }}
       # Opt-in screen recording (docs/install-guide/video in tuna-os/docs).
       RECORD: ${{ inputs.record || false }}
@@ -470,6 +492,8 @@ jobs:
           [[ -z "$BASELINE" ]] || base=(--baseline "$BASELINE")
           rec=()
           [[ "$RECORD" != "true" ]] || rec=(--record-fps 10)
+          dc=()
+          [[ "$DISK_CACHE" == "default" || -z "$DISK_CACHE" ]] || dc=(--disk-cache "$DISK_CACHE")
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
@@ -477,7 +501,7 @@ jobs:
             --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
-            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" 2>&1 | tee "$WORK/e2e.log"
+            "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" 2>&1 | tee "$WORK/e2e.log"
 
       - name: Show the evidence of a failed lane
         # The proxy of a cloud agent cannot download Actions artifacts, so a
@@ -685,3 +709,12 @@ jobs:
             gh api --method DELETE "$api/packages/container/$package/versions/$id" --silent
             echo "pruned installer:$old"
           done
+
+      - name: Lane verdicts
+        # Keep this step last. The log tail of run 50862565013 (snapper:gnome)
+        # held only the post-job cleanup: the evidence step above runs before
+        # the comparison, upload and publish steps, so nobody could read which
+        # stage failed.
+        if: always()
+        timeout-minutes: 1
+        run: python3 scripts/installer-e2e/failed_lane_log.py --verdicts-only "$WORK/e2e"
