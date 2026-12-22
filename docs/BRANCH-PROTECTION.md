@@ -130,33 +130,33 @@ into `tuna-os/installer` must land as merge commits.
 This read did not include the bypass actors. The text about them above
 stays as of 2026-10-29.
 
-## Pull-request checks on the tuna-os cluster (2026-12-19)
+## Pull-request checks: cluster trial and return to GitHub (2026-12)
 
-GitHub-hosted runners for the org queued pull-request checks for 48 to 76
-minutes. The pull-request side of the required checks now runs on the tuna-os
-k3s cluster through Pipelines-as-Code (GitHub App `konflux-utah`, namespace
-`pac-tuna-os`). `pr.yml` is gone; the PipelineRuns in `.tekton/` replace it:
+On 2026-12-19 the pull-request side of the required checks moved to the
+tuna-os k3s cluster through Pipelines-as-Code. The checks were `tunaos-lint`,
+`tunaos-unit-tests`, `tunaos-gnome-setup` and `tunaos-primary-config`. At
+that time, the checks of a pull request waited 48 to 76 minutes for a
+GitHub-hosted runner.
 
-| PipelineRun (`.tekton/`) | Check run | Replaces | Filter (`.github/pr-filters.yml`) |
-|---|---|---|---|
-| `lint.yaml` | `Pipelines as Code CI / tunaos-lint` | `Lint` | `lint` (every) |
-| `unit-tests.yaml` | `Pipelines as Code CI / tunaos-unit-tests` | `Unit Tests` | `test` |
-| `gnome-setup.yaml` | `Pipelines as Code CI / tunaos-gnome-setup` | `gnome-setup series builds` | `gnome-setup` |
-| `primary-config.yaml` | `Pipelines as Code CI / tunaos-primary-config` | `Primary config` (not required) | `test` |
+On 2026-12-21 they came back to GitHub. The rule is hybrid CI: fast gates run
+on GitHub, and heavy builds stay on the cluster. On the cluster, the checks
+queued behind Konflux builds. From 11:57Z to 13:14Z, PaC sent no status, so
+every required check stayed `queued`.
 
-Each PipelineRun starts on every pull request to `main` and on every push to a
-merge-queue branch (`gh-readonly-queue/main/*`), with no path filter, so the
-check always reports. After the clone, `scripts/ci-pr-changes.py` reads the
-filter and an irrelevant pull request reports success without running. Lint
-and the unit tests run in full on merge-queue branches. `lint.yml`, `test.yml`
-and `gnome-setup-series.yml` keep their `merge_group` trigger, so the old
-contexts still report in the queue until the ruleset names the cluster checks.
+`tunaos-unit-tests` took a median of 58 minutes and stopped at the 60-minute
+timeout. On a hosted runner, `Unit Tests` takes 17 minutes and does not
+queue. The repository is public, so the hosted minutes are free.
 
-To switch, a maintainer replaces the three contexts in the ruleset with the
-three `tunaos-*` check runs above (integration: the PaC GitHub App). After the
-queue has merged an entry on the cluster checks, the `merge_group` triggers
-can go. A pull request from a fork needs `/ok-to-test` from an org member
-before PaC runs it.
+`pr.yml` is the pull-request entry workflow again. Its `changes` job
+evaluates `.github/pr-filters.yml` with `scripts/ci-pr-changes.py`. When a
+filter matches, it calls `lint.yml`, `test.yml` or `gnome-setup-series.yml`.
+It reports the required contexts `Lint`, `Unit Tests` and `gnome-setup
+series builds`. GitHub skips a context, which passes, unless the called
+job failed.
+
+The merge queue runs the three workflows on `merge_group` as before.
+Ruleset 10437561 needs the three contexts from GitHub Actions. This change
+removes the `.tekton/` PipelineRuns.
 
 ## Maintainer action and verification checklist
 

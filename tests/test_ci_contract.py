@@ -230,11 +230,11 @@ def test_the_contract_test_runs_on_workflow_changes():
     """A contract that only runs when tests/ change cannot catch a workflow
     edit that breaks a gate. The pull-request test-input filter
     (.github/pr-filters.yml, filter `test`) must cover the workflows, the
-    criteria file and the cluster pipelines."""
+    criteria file and the PR entry workflow."""
     paths = contract.pr_check_filter("test")
     for needed in (".github/workflows/reusable-build-image.yml",
                    ".github/green-criteria.yml",
-                   ".tekton/unit-tests.yaml"):
+                   ".github/workflows/pr.yml"):
         assert _filter_matches(needed, paths), (
             f"a change to {needed} would not re-run Unit Tests; "
             f"paths filter is {paths}")
@@ -243,15 +243,14 @@ def test_the_contract_test_runs_on_workflow_changes():
 # The check contexts the main ruleset requires (tunaOS#1167). A required check
 # must report on every pull request and every merge-queue entry, or the PR
 # waits on it forever. On a merge-queue entry the workflow's own job reports
-# it. On a pull request it runs on the tuna-os k3s cluster as a
-# Pipelines-as-Code PipelineRun (.tekton/), which starts on every pull request
-# and decides after its clone, from .github/pr-filters.yml, whether to run.
-#   workflow: (job id, context, .tekton PipelineRun, filter)
+# it. On a pull request pr.yml calls the workflow, gated on its `changes` job
+# (.github/pr-filters.yml), and reports the context from a check job.
+#   workflow: (job id, context, pr.yml caller job, pr.yml check job, filter)
 REQUIRED_CHECKS = {
-    "test.yml": ("unit-tests", "Unit Tests", "unit-tests.yaml", "test"),
-    "lint.yml": ("lint", "Lint", "lint.yaml", "lint"),
+    "test.yml": ("unit-tests", "Unit Tests", "test", "unit-tests-check", "test"),
+    "lint.yml": ("lint", "Lint", "lint", "lint-check", "lint"),
     "gnome-setup-series.yml": ("build", "gnome-setup series builds",
-                               "gnome-setup.yaml", "gnome-setup"),
+                               "gnome-setup", "gnome-setup-check", "gnome-setup"),
 }
 QUEUE_IF = {
     # test.yml also skips the push the merge queue makes: that commit is the
@@ -264,21 +263,19 @@ QUEUE_IF = {
     "gnome-setup-series.yml": ("${{ !cancelled() && "
                                "needs.changes.outputs.relevant != 'false' }}"),
 }
-# Every pull request to main and every merge-queue branch, with no path filter:
-# a PipelineRun that never starts never reports its check.
-_PAC_TRIGGER = ('(event == "pull_request" && target_branch == "main") || '
-                '(event == "push" && target_branch.contains("gh-readonly-queue/main/"))')
+_CHECK_IF = ("${{ !cancelled() && (contains(needs.*.result, 'failure') || "
+             "contains(needs.*.result, 'cancelled')) }}")
 
 
-def _pipeline_run(name: str) -> dict:
-    return yaml.safe_load((ROOT / ".tekton" / name).read_text())
+def _pr_workflow() -> dict:
+    return yaml.safe_load((ROOT / ".github/workflows/pr.yml").read_text())
 
 
 @pytest.mark.parametrize("workflow", sorted(REQUIRED_CHECKS))
 def test_a_required_check_reports_on_every_pr_and_merge_queue_entry(workflow):
     doc = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
     on = contract.triggers(doc)
-    job_id, context, tekton, filter_name = REQUIRED_CHECKS[workflow]
+    job_id, context, caller, check, filter_name = REQUIRED_CHECKS[workflow]
     # Merge queue: the workflow runs on every entry and its job is the context.
     assert "merge_group" in on, f"{workflow} must trigger on merge_group"
     assert not {"paths", "paths-ignore"} & set(on["merge_group"] or {}), (
@@ -288,25 +285,26 @@ def test_a_required_check_reports_on_every_pr_and_merge_queue_entry(workflow):
     job = doc["jobs"][job_id]
     assert job["name"] == context, "the job name is the required check context"
     assert job.get("if") == QUEUE_IF[workflow]
-    # Pull requests run the check on the cluster, not on a GitHub-hosted runner.
-    assert "pull_request" not in on, (
-        f"{workflow} runs on pull_request; the check runs from .tekton/{tekton}")
-    assert "workflow_call" not in on
-    run = _pipeline_run(tekton)
-    assert run["kind"] == "PipelineRun"
-    annotations = run["metadata"]["annotations"]
-    trigger = annotations["pipelinesascode.tekton.dev/on-cel-expression"]
-    assert " ".join(trigger.split()) == _PAC_TRIGGER
-    assert not any("on-path-change" in key for key in annotations), (
-        f"{tekton} is path-filtered; a pull request outside it never reports")
+    # Pull requests: pr.yml calls it; it never triggers on pull_request itself.
+    assert "pull_request" not in on, f"{workflow} runs on pull_request; pr.yml calls it"
+    assert "workflow_call" in on
+    pr = _pr_workflow()
+    pr_on = contract.triggers(pr)
+    assert not {"paths", "paths-ignore"} & set(pr_on["pull_request"] or {}), (
+        "pr.yml is path-filtered; a pull request outside it never reports")
+    jobs = pr["jobs"]
+    assert jobs[caller]["uses"] == f"$/.github/workflows/{workflow}"
+    assert jobs[caller]["needs"] == "changes"
+    assert f"needs.changes.outputs.{filter_name} != 'false'" in jobs[caller]["if"]
+    assert jobs["changes"]["outputs"][filter_name]
+    # The context is the check job: skipped (passing) unless the call failed.
+    assert jobs[check]["name"] == context
+    assert jobs[check]["needs"] == caller
+    assert jobs[check]["if"] == _CHECK_IF
     assert contract.pr_check_filter(filter_name), (
         f".github/pr-filters.yml has an empty {filter_name!r} filter")
-    # The clone step decides with that filter; an undecidable diff runs.
-    clone = run["spec"]["pipelineSpec"]["tasks"][0]["taskSpec"]["steps"][0]
-    assert clone["name"] == "clone"
-    env = {e["name"]: e["value"] for e in clone["env"]}
-    assert env["CHECK"] == filter_name
-    assert "scripts/ci-pr-changes.py" in clone["script"]
+    decide = jobs["changes"]["steps"][-1]["run"]
+    assert "scripts/ci-pr-changes.py" in decide and filter_name in decide
 
 
 def test_called_workflows_do_not_share_the_callers_concurrency_group():

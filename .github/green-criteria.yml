@@ -234,6 +234,7 @@ criteria:
           e2e: Run readiness e2e
         scripts:
           - scripts/iso-e2e.sh
+          - scripts/live-media-preflight.sh
     status_2026_08_17: "31 of 36 ISO cells ever tested; 0 pass"
     blocked_by: ["#1772", "#1556"]
     notes: >-

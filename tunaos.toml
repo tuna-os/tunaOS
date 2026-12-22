@@ -2647,8 +2647,15 @@ build_image = true
 # cosmic (#5354), xfce (#5352), niri (#5353) and kde (#5355) declare their
 # apk lists and flavors; each builds from the published stacks. wolffish:tuna builds and boots in CI (Build Wolffish run
 # 49616752054, docs/matrix-provenance.json). Its VM screenshot has no human
-# review, and signing and promotion wait for the owner. ISO and qcow2 stay off
-# until #5350 closes.
+# review, and image signing and promotion wait for the owner. ISO and qcow2
+# stay off until #5350 closes.
+# Construct sets CONFIG_MODULE_SIG_FORCE=y and
+# CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y, with a key that exists only during
+# the kernel build. Later-built out-of-tree modules (including NVIDIA) cannot
+# load. Keep strict signing: no -nvidia flavors, nouveau only.
+# Revisit co-building modules in the kernel recipe if a wolffish NVIDIA flavor
+# is requested; a persistent TunaOS signing key remains an unapproved owner
+# decision.
 emoji = "🐺"
 codename = "Anarhichas lupus"
 branding = { accent = "#6226FB", gnome_accent = "purple", base = "Wolfi", homage = "Wolfi purple", plymouth = "wolf" }
@@ -2791,6 +2798,7 @@ luks_e2e = false
 # for Arch. Same pattern as guppy's absent niri/cosmic flavors above.
 id = "kde"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 build_iso = true
 
@@ -2801,7 +2809,7 @@ build_iso = true
 # tuna-os/tuna-desktop#536 renamed the project.
 id = "tuna"
 stage = 2
-platforms = ["linux/amd64"]
+platforms = ["linux/amd64", "linux/arm64"]
 # Owner decision: stop publishing the former roost tag immediately.
 build_image = true
 build_iso = false
@@ -2812,16 +2820,19 @@ luks_e2e = false
 [[variants.marlin.flavors]]
 id = "cosmic"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
 id = "niri"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
 id = "xfce"
 stage = 2
+platforms = ["linux/amd64", "linux/arm64"]
 build_image = true
 
 [[variants.marlin.flavors]]
@@ -7335,7 +7346,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "efd458c31ef5cc2578bea7251be50984bc9992b454dd1b1a100ef09c0950f4e5"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "e4ec47b406644882b43dc21d21c5f8e25f6f9a95acc510aa917348f5bdf84b6c"
+target_observation_sha256 = "a31cba4937d813df5349879bb813267a99c95d0a1d9dda3115c3b500f242c881"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
