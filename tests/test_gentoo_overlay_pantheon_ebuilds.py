@@ -1,9 +1,11 @@
 """Pantheon ebuilds in the in-repo gentoo-overlay/ (tunaOS#5436, sub-issue of #4731).
 
 Slices so far: granite 7, pantheon-wayland, granite 6, gala, wingpanel,
-switchboard, eight panel indicators, quick settings, the polkit agent, and the
+switchboard, eight panel indicators, quick settings, the polkit agent, the
 session layer (settings-daemon, session-settings, default-settings,
-notifications, dock, applications-menu). Each ebuild compiles the upstream
+notifications, dock, applications-menu), and the login, theme and basic-app
+layer (greeter, initial-setup, bluetooth-daemon, icons, stylesheet,
+wallpapers, terminal, files). Each ebuild compiles the upstream
 elementary release tarball, and its Manifest pins BLAKE2B, SHA256 and SHA512.
 """
 
@@ -41,6 +43,14 @@ EBUILDS = {
     "pantheon-base/notifications": [("notifications", "8.1.2")],
     "pantheon-base/dock": [("dock", "8.3.3")],
     "pantheon-base/applications-menu": [("applications-menu", "8.0.4")],
+    "pantheon-base/greeter": [("greeter", "8.1.2")],
+    "pantheon-base/initial-setup": [("initial-setup", "8.0.1")],
+    "pantheon-base/bluetooth-daemon": [("bluetooth-daemon", "8.0.0")],
+    "pantheon-base/icons": [("icons", "8.2.0")],
+    "pantheon-base/stylesheet": [("stylesheet", "8.2.2")],
+    "pantheon-base/wallpapers": [("wallpapers", "8.0.0")],
+    "pantheon-base/terminal": [("terminal", "8.1.0")],
+    "pantheon-base/files": [("files", "7.3.3")],
 }
 CASES = [(d, n, v) for d, vs in sorted(EBUILDS.items()) for n, v in vs]
 SOURCE_REPO = {
@@ -65,6 +75,14 @@ SOURCE_REPO = {
     "notifications": "notifications",
     "dock": "dock",
     "applications-menu": "applications-menu",
+    "greeter": "greeter",
+    "initial-setup": "initial-setup",
+    "bluetooth-daemon": "bluetooth-daemon",
+    "icons": "icons",
+    "stylesheet": "stylesheet",
+    "wallpapers": "wallpapers",
+    "terminal": "terminal",
+    "files": "files",
 }
 
 
@@ -140,6 +158,14 @@ ARCHIVE_TOP_DIR = {
     "notifications-8.1.2": "${P}",
     "dock-8.3.3": "${P}",
     "applications-menu-8.0.4": "${P}",
+    "greeter-8.1.2": "${P}",
+    "initial-setup-8.0.1": "${P}",
+    "bluetooth-daemon-8.0.0": "${P}",
+    "icons-8.2.0": "${P}",
+    "stylesheet-8.2.2": "${P}",
+    "wallpapers-8.0.0": "${P}",
+    "terminal-8.1.0": "${P}",
+    "files-7.3.3": "${P}",
 }
 
 
@@ -169,6 +195,9 @@ def test_switchboard_updates_the_icon_and_desktop_caches() -> None:
     [
         ("x11-misc/wingpanel-quick-settings", "drop-packagekit-dependency.patch"),
         ("pantheon-base/settings-daemon", "drop-packagekit.patch"),
+        ("pantheon-base/greeter", "hex-colors.patch"),
+        ("pantheon-base/greeter", "mutter-50.patch"),
+        ("pantheon-base/greeter", "wayland-session.patch"),
     ],
 )
 def test_patch_is_applied_and_pinned_in_the_manifest(pkgdir: str, patch_name: str) -> None:
@@ -206,3 +235,65 @@ def test_default_settings_drops_the_ubuntu_only_terminal_key() -> None:
     # gnome-settings-daemon; see build_scripts/desktop/pantheon-terminal-shortcut.sh.
     text = (OVERLAY / "pantheon-base/default-settings/default-settings-8.1.1.ebuild").read_text()
     assert "/^terminal=/d" in text
+
+
+def _depend(pkgdir: str, name: str, variable: str) -> str:
+    version = dict(EBUILDS[pkgdir])[name]
+    text = (OVERLAY / pkgdir / f"{name}-{version}.ebuild").read_text()
+    match = re.search(rf'(?m)^{variable}="(.*?)"', text, re.DOTALL)
+    assert match, f"{name} has no {variable}"
+    return match.group(1)
+
+
+def test_bluetooth_indicator_pulls_in_the_bluetooth_daemon() -> None:
+    # The daemon ships the io.elementary.desktop.bluetooth schema. Without it
+    # wingpanel crash-looped (gurnard run 46154695400).
+    rdepend = _depend(
+        "x11-misc/wingpanel-indicator-bluetooth", "wingpanel-indicator-bluetooth", "RDEPEND"
+    )
+    assert "pantheon-base/bluetooth-daemon" in rdepend.split()
+
+
+def test_greeter_pulls_in_what_it_starts() -> None:
+    # MainWindow.vala starts Initial Setup when the disk has no account. The
+    # compositor reads gala's background schema and starts wingpanel, the
+    # notification server and the settings daemon.
+    rdepend = _depend("pantheon-base/greeter", "greeter", "RDEPEND").split()
+    for package in (
+        "pantheon-base/initial-setup",
+        "pantheon-base/notifications",
+        "pantheon-base/settings-daemon",
+        "x11-misc/wingpanel",
+        "x11-wm/gala",
+    ):
+        assert package in rdepend
+    # Initial Setup's polkit rule names the lightdm user. ::gentoo runs the
+    # greeter as root unless USE=non-root.
+    assert "x11-misc/lightdm[non-root]" in rdepend
+
+
+def test_greeter_runs_as_a_wayland_session() -> None:
+    # mutter 49 dropped X11 sessions; LightDM starts an X server by default.
+    patch = (OVERLAY / "pantheon-base/greeter/files/wayland-session.patch").read_text()
+    assert "+X-LightDM-Session-Type=wayland" in patch.splitlines()
+
+
+def test_icons_install_nothing_in_the_root_directory() -> None:
+    # Upstream installs /.VolumeIcon.icns and /.VolumeIcon.png by default.
+    text = (OVERLAY / "pantheon-base/icons/icons-8.2.0.ebuild").read_text()
+    assert "-Dvolume_icons=false" in text
+
+
+@pytest.mark.parametrize(("pkgdir", "name", "version"), CASES)
+def test_dependencies_use_atoms_that_gentoo_can_resolve(
+    pkgdir: str, name: str, version: str
+) -> None:
+    text = (OVERLAY / pkgdir / f"{name}-{version}.ebuild").read_text()
+    atoms = re.sub(r"(?m)#.*$", "", text).split()
+    # Measured in ::gentoo on 2026-12-22: mutter is x11-wm/mutter, and
+    # PulseAudio's client library is media-libs/libpulse.
+    assert not [a for a in atoms if "gnome-base/mutter" in a or a == "media-sound/pulseaudio"]
+    # ::gentoo has granite 7 in SLOT 0, so an atom for granite 6 (GTK 3) must
+    # exclude it or Portage picks the library without granite.pc.
+    slot0 = [a for a in atoms if re.search(r"dev-libs/granite\b.*:0$", a)]
+    assert set(slot0) <= {"<dev-libs/granite-7:0"}

@@ -15,7 +15,7 @@ SLOT="0"
 KEYWORDS="~amd64"
 
 DEPEND="
-	>=dev-libs/granite-6:0
+	<dev-libs/granite-7:0
 	dev-libs/libportal
 	dev-libs/wayland
 	gui-libs/libhandy:1
