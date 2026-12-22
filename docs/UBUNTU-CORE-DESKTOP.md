@@ -603,7 +603,6 @@ artifacts. The image is not a cell of the installer medium.
 | `snap-confine` thinks a root with `/meta/snap.yaml` is Core (46936233034). | Remove `/meta` and `/writable` from the root. |
 | The base makes NetworkManager the netplan renderer (since 2026-12-11), and the image has no `network-manager` snap: no address, no DNS, no SSH (50970512346). | Remove `00-default-nm-renderer.yaml` when the seed has no `network-manager` snap. networkd then does DHCP. |
 | The snapd fork has the session slots (`systemd-user-control`, `gdm-session-control`, `polkit-agent` and others) only on Core (46956505249). | Build the daemon from the same fork commit, with these slots on classic too. |
-
 | The base names NetworkManager as the netplan renderer. The wizard and the network menu also need it (#6008). | Seed the `network-manager` snap from the store. A system that was installed without it keeps networkd (`snapper-network-renderer.service`). |
 | On classic, snapd lets a plug talk only to the NetworkManager of the host. | `0002-network-manager-snap-on-classic.patch`: the peer is the snap that has the slot. |
 | `payload.sh` brings back a D-Bus policy that the base removed. The keyboard page of the wizard never finishes (#6008). | Remove `org.freedesktop.locale1.read-only.conf`. |
