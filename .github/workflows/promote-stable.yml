@@ -130,6 +130,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: echo "$GITHUB_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
+      # The gates read their age limits from green-criteria.yml. A rollback
+      # does not, so it never waits on PyPI.
+      - name: Install PyYAML
+        if: steps.mode.outputs.command == 'evaluate'
+        run: python3 -m pip install --quiet pyyaml --break-system-packages
+
       - name: Evaluate every cell
         if: steps.mode.outputs.command == 'evaluate'
         env:
