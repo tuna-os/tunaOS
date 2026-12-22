@@ -34,6 +34,7 @@ import threading
 import time
 from pathlib import Path
 
+import evidence_checks
 import ocr_fallback
 import proposed_hostname
 from atspi_match import RECOVERY_KEY_RE, qualify
@@ -358,7 +359,7 @@ STALE_FRAME_AFTER = 90
 DISPLAY_RECORDS = {}
 # The QEMU cache mode of the target disk of this run ("none" when the flag is
 # unset), so two runs compare directly (tunaOS#5089). Set by main.
-RUN_META = {"disk_cache": "none"}
+RUN_META = {"cell": "", "disk_cache": "none"}
 
 
 class TimedStages(list):
@@ -420,6 +421,24 @@ GUEST_PICTURE = (
     "| sort -n | tail -1 | cut -d' ' -f2-); "
     "[ -n \"$f\" ] || exit 1; cat \"$f\" && rm -f \"$f\""
 )
+
+
+# The open windows as JSON. Only niri has a command for it; the other desktops
+# are not checked for a window over the installer (tunaOS#5982).
+NIRI_WINDOWS = (
+    "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
+    "NIRI_SOCKET=$(ls $XDG_RUNTIME_DIR/niri.*.sock 2>/dev/null | head -1); export NIRI_SOCKET; "
+    "[ -n \"$NIRI_SOCKET\" ] || exit 1; niri msg --json windows"
+)
+
+
+def niri_windows(args):
+    """What `niri msg --json windows` prints in the live session; never raises."""
+    try:
+        _, out = ssh_run(args.ssh_port, args.ssh_key, NIRI_WINDOWS, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return f"no answer: {exc}"
+    return out
 
 
 def guest_picture(args, png_path):
@@ -1031,6 +1050,7 @@ def run_cell(args):
     work.mkdir(parents=True, exist_ok=True)
     shots.mkdir(parents=True, exist_ok=True)
     evidence.mkdir(parents=True, exist_ok=True)
+    RUN_META["cell"] = args.cell
     RUN_META["disk_cache"] = getattr(args, "disk_cache", None) or "none"
     results = {"cell": args.cell, "boot": {}, "offline": bool(args.offline), "disk_cache": RUN_META["disk_cache"]}
     boots = ["cdrom", "usb"] if args.boot == "both" else [args.boot]
@@ -1312,6 +1332,11 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 tpm_fallback.append(TpmFallback(keys, time.monotonic()))
             if tpm_fallback[0].step(qmp, shots / f"{boot}-unlock-probe.ppm", time.monotonic()):
                 shot(f"unlock-recovery-key-{tpm_fallback[0].typed}")
+                # The TPM opened the first installed boot and not this one.
+                # Both lanes of tromso:kde asked, and the CD-ROM lane passed
+                # (run 50838111534, tunaOS#5927).
+                if stage_results and stage_results[-1].get("id") == "switch-rollback":
+                    stage_results[-1]["disk-passphrase-asked"] = True
             return
         if time.monotonic() - typed_at[0] < 45:
             return
@@ -1377,6 +1402,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # What the live session knows about language and keyboard (tunaOS#5064):
     # recorded before and after the pages, never a verdict.
     live_record["locale-at-start"] = locale_state(args, "liveuser")
+    if RUN_META["cell"].endswith(":niri"):
+        live_record["windows"] = niri_windows(args)
     stage_results.append(live_record)
     # Before the pages: an install changes the disks that the probe reads.
     add_seed_record(args, stage_results)
@@ -4272,6 +4299,10 @@ def finish(evidence, boot, stage_results, code, a11y=None):
                 "a stage failed after QEMU's GL display broke on the host: "
                 "a host display fault, not a frontend failure"
             )
+    # Its own field: a warning changes no stage and not the exit code (tunaOS#5982).
+    judged = evidence_checks.judge(RUN_META["cell"], stage_results)
+    record.update({"warnings": judged["warnings"], "known-failures": judged["known"]})
+    evidence_checks.report(RUN_META["cell"], boot, judged)
     text = json.dumps(record, indent=2)
     # A failure record holds the names of the page, and one page shows the key.
     path.write_text(RECOVERY_KEY_RE.sub("<recovery key>", text))

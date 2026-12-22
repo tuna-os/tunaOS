@@ -163,8 +163,51 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	# Scripts and actions the PR image path does not run. Everything not listed
 	# stays a full-matrix input. tests/test_pr_canary_cells.py checks that no
 	# build entry point (Containerfiles, build_scripts/, the build recipe, the
-	# two reusable jobs, the local actions) names a path listed here.
+	# two reusable jobs, the local actions) names a path listed here, and
+	# tests/test_tuna_pr_inert_scripts.py follows the scripts that those call.
+	# Add a script here and to the `paths` of tuna-pr-images.yml.
 	scripts/installer-walkthrough.py | scripts/run-walkthrough.sh | scripts/install-checkpoints.py | scripts/iso_*.py | scripts/collect-qualification-receipt.py | scripts/nvidia-sync.py | scripts/summarize-strict-legs.py | scripts/strict-journal-extract.py | scripts/live-overlay-matrix.sh | scripts/dispatch-live-overlay.sh | scripts/fork-simulation.py | scripts/fork-simulation-gh | scripts/run-fork-simulation.sh | scripts/ci-cleanup.py | scripts/ci-reap-stale.py | scripts/lib/ci-scope.sh | scripts/check-installer-fisherman-pins.py | scripts/installer-e2e/*)
+		continue
+		;;
+	# The matrix board, promotion, gate reports, catalog, workflow generators
+	# and CI checks: they read images or runs that exist already.
+	scripts/adoption-snapshot.py | \
+		scripts/check-ci-contract.py | \
+		scripts/check-gate-liveness.py | \
+		scripts/check-issue-intake.py | \
+		scripts/check-matrix-snapshot.py | \
+		scripts/check-release-parity.py | \
+		scripts/check-renovate-automerge-policy.py | \
+		scripts/check-workflow-permissions.py | \
+		scripts/check-workflow-push.sh | \
+		scripts/ci-pr-changes.py | \
+		scripts/compact_pytest_report.py | \
+		scripts/detect-dead-gates.py | \
+		scripts/gen-ci-lanes.py | \
+		scripts/gen-installer-medium-cells.py | \
+		scripts/gen-matrix-status.py | \
+		scripts/gen-platform-coverage.py | \
+		scripts/gen-roadmap-coverage.py | \
+		scripts/gen-screenshot-gallery.sh | \
+		scripts/generate-boot-report.py | \
+		scripts/generate-catalog-snapshot.py | \
+		scripts/generate-countme-allowlist.py | \
+		scripts/generate-workflows.py | \
+		scripts/gfi-pool-report.sh | \
+		scripts/graduation-check.py | \
+		scripts/image_installer_results.py | \
+		scripts/import-frontend-parity.py | \
+		scripts/lib/gh.py | \
+		scripts/lint_tools.py | \
+		scripts/matrix_evaluator.py | \
+		scripts/matrix_snapshot.py | \
+		scripts/promote-stable.py | \
+		scripts/r2-dependency-report.py | \
+		scripts/rebind-promoted-overlays.sh | \
+		scripts/render-release-verification.py | \
+		scripts/rerun-startup-failures.py | \
+		scripts/screenshot-release.py | \
+		scripts/summarize-test-failures.py)
 		continue
 		;;
 	# .github/actions/ and .github/scripts/: only what the build path calls

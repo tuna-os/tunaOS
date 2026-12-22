@@ -181,8 +181,8 @@ Rules that the code and its tests keep:
   which has its own polkit check.
 
 `bootc rollback` swaps the boot order. A second call undoes it. This gives the
-*Undo* button. It also drops an update that waits to install. The Go back
-page says so before the person confirms.
+*Undo* button. It also drops an update that waits to install. The Previous
+Version page says so before the person confirms.
 
 ## The pages
 
@@ -192,15 +192,15 @@ rollback, polkit, and others).
 
 | Page | Shows | Buttons | Built |
 |---|---|---|---|
-| Overview | System name, version, build date, image name, image fingerprint, and one line: *Up to date*, *Update available* or *Update ready* | Copy system information, copy fingerprint | yes |
-| Updates | The same line, with a spinner while a call runs | Check for updates, Download and install, Restart now | yes |
-| Go back | The previous version, or "No earlier version yet" on a new install | Go back to version X, then Restart now or Undo | yes |
+| Overview | System name, version, build date, image name, image fingerprint, and one line: *Up to Date*, *Update Available* or *Update Ready* | The line opens Updates. Copy System Information, copy fingerprint | yes |
+| Updates | The same line, with a spinner while a call runs | Check for Updates, Download and Install, Restart Now | yes |
+| Previous Version | The previous version, or "No Previous Version Yet" on a new install | Go Back, then Restart Now or Undo | yes |
 | Disk protection | See below | See below | no |
 | Copy system information | A text block with version, update state, kernel, desktop, Secure Boot and TPM. No user name, host name, address or home path. | One button on Overview and in the menu | yes |
 
 An answer of "up to date" needs a check. `bootc` does not record a check. The app checks once when it opens. It says
-*Up to date* only after that check succeeds. Before it, the line reads
-*No update found yet*.
+*Up to Date* only after that check succeeds. Before it, the line reads
+*Not Checked Yet*.
 
 ### Disk protection page (not built)
 
@@ -229,12 +229,12 @@ Rules for the words:
 
 1. **Automatic updates can undo a go back.** `uupd` runs `bootc upgrade` on a
    timer. After a go back, the next run can stage the newer version again. The
-   `bootc rollback` manual says the same. The Go back page states that the newer
+   `bootc rollback` manual says the same. The Previous Version page states that the newer
    version can return. A durable fix is a "pause automatic updates" switch: two
    more helper calls that stop and start `uupd.timer`. **Owner decision.**
 2. **The window handles a computer that is not an image system.** `bootc
    status` then reports no booted image, or `bootc` is missing. The app says
-   *This app cannot update this computer* and hides the buttons. A unit test reads a
+   *This Computer Cannot Be Updated Here* and hides the buttons. A unit test reads a
    real `bootc 1.17.1` answer from a container.
 3. **A live session is read only.** `bootc` sets `readOnly`. The app says that
    nothing is installed.
