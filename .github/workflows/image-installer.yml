@@ -214,11 +214,11 @@ jobs:
     needs: resolve
     runs-on: ubuntu-24.04
     # The sum of the step budgets below (90 + build 60 + e2e 120 + failed-lane
-    # log 2), which
+    # log 2 + lane verdicts 1), which
     # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
     # e2e jobs from 2026-12-02 to 2026-12-04 took 25-57 min (p50 32); the
     # longest failed ones took 109-113 min and still uploaded their evidence.
-    timeout-minutes: 272
+    timeout-minutes: 273
     permissions:
       contents: read
       packages: write
@@ -705,3 +705,12 @@ jobs:
             gh api --method DELETE "$api/packages/container/$package/versions/$id" --silent
             echo "pruned installer:$old"
           done
+
+      - name: Lane verdicts
+        # Keep this step last. The log tail of run 50862565013 (snapper:gnome)
+        # held only the post-job cleanup: the evidence step above runs before
+        # the comparison, upload and publish steps, so nobody could read which
+        # stage failed.
+        if: always()
+        timeout-minutes: 1
+        run: python3 scripts/installer-e2e/failed_lane_log.py --verdicts-only "$WORK/e2e"
