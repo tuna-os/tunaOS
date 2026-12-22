@@ -718,6 +718,19 @@ if have_ocr:
                 note(f"could not append hostname report to job summary: {exc}")
         break
 
+# The text behind each verdict, so a reader of the JSON can tell a page that was
+# never reached from a page that OCR misread (#5533). A frame that shows a
+# hostname wins inside its state; otherwise the most readable one does.
+ocr_states = []
+for s in range(n_states if have_ocr else 0):
+    best = max((i for i, st in enumerate(state_of) if st == s),
+               key=lambda i: ("hostname" in frame_text[i], _text_score(frame_text[i])))
+    ocr_states.append({
+        "state": s,
+        "frame": os.path.basename(frames[best]),
+        "text": proposed_hostname.clip(frame_text[best], 600),
+    })
+
 note(f"{n_states} distinct visual state(s) across {len(frames)} frames")
 if n_states <= 1 and have_ocr:
     note("installer never advanced, so only its opening screen can be "
@@ -888,6 +901,7 @@ summary = {
     "ocr": have_ocr,
     "screens": reached,
     "proposed_hostname": hostname_report,
+    "ocr_states": ocr_states,
     "strict": strict,
     "failures": _fails,
     # The assertions themselves, not just how many failed. A bare count says

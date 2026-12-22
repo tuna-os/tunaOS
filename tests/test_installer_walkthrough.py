@@ -221,6 +221,29 @@ class TestRendersAdvancesScreens:
         assert "proposed hostname: marlin-a1b2 (branded" in (
             run_walkthrough.last_job_summary)
 
+    def test_ocr_states_carry_the_text_of_each_page(self):
+        filler = "some words that fill the page\n" * 40
+        proc, summary = run_walkthrough(
+            {"00": "Welcome to TunaOS installer. Get Started",
+             "01": "Confirm installation\nImage: marlin\nH0stname: marlin",
+             "02": f"Confirm installation\n{filler}% Hostname: m@rlin\n{filler}"},
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        states = summary["ocr_states"]
+        assert [s["state"] for s in states] == [0, 1, 2]
+        assert states[1]["frame"] == "walkthrough-de-01.png"
+        assert states[1]["text"] == "confirm installation\nimage: marlin\nh0stname: marlin"
+        assert len(states[2]["text"]) <= 600
+        assert "hostname: m@rlin" in states[2]["text"]
+
+    def test_ocr_states_use_the_most_readable_frame_of_a_state(self):
+        _, summary = run_walkthrough(
+            {"00": "hm", "01": "Confirm installation of the system", "02": "i]"},
+            magick_ae=0,
+        )
+        [state] = summary["ocr_states"]
+        assert state["frame"] == "walkthrough-de-01.png"
+
     def test_happy_path_reaches_welcome_and_disk(self):
         proc, summary = run_walkthrough(
             {"00": "Welcome to TunaOS installer. Get Started",
