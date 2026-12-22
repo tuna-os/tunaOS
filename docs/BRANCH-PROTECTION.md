@@ -158,6 +158,44 @@ The merge queue runs the three workflows on `merge_group` as before.
 Ruleset 10437561 needs the three contexts from GitHub Actions. This change
 removes the `.tekton/` PipelineRuns.
 
+## Checks that run in the merge queue
+
+A check that runs in the queue without being required costs a runner and
+stops nothing. From 2026-12-15 to 2026-12-21, `Ratchet` failed 66 queue runs,
+and every one of them merged (#5967). So each workflow with a `merge_group`
+trigger has a row here with the context that decides the merge.
+`tests/test_ci_contract.py` fails when a workflow has no row, or when a row
+names a job that the workflow does not have.
+
+| Workflow | Queue context | Required |
+|---|---|---|
+| `lint.yml` | `Lint` | yes |
+| `test.yml` | `Unit Tests` | yes |
+| `gnome-setup-series.yml` | `gnome-setup series builds` | yes |
+| `ratchet.yml` | `Ratchet` | to add |
+| `actions-security.yml` | `lockfile` | to add |
+| `actions-security.yml` | `zizmor` | to add |
+
+`Required` is the ruleset as read on 2026-12-22. A test cannot read the
+ruleset, so update this column with each change to it.
+
+`Ratchet`, `lockfile` and `zizmor` have no path filter, and report on every
+pull request and every queue entry. To add them, a ruleset administrator opens
+Settings, Rules, Rulesets, `main` (10437561), Require status checks to pass, and
+adds the three contexts with GitHub Actions (integration 15368) as the source.
+
+Two limits of `Ratchet` to know before that change:
+
+- A count under the budget fails too. Two pull requests that each remove one
+  skip both lower the budget from 42 to 41. Together they count 40, so the
+  second one fails in the queue and must update its budget. The rule is in
+  the `count-ratchet` action of `tuna-os/.github`, which needs an option to
+  report this as a notice first.
+- An unrelated label event reports a skipped `Ratchet`, and a skipped check
+  counts as passed. That can hide a failure on the pull request, but not in
+  the queue, where the job always runs. Only the raised-budget rule is checked
+  on the pull request alone.
+
 ## Maintainer action and verification checklist
 
 This is the remaining live-repository work for #1167. A maintainer with
