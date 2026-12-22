@@ -52,6 +52,7 @@ build_scripts/
 │   ├── kcm-ublue.sh
 │   ├── tuna-flatpak-remote.sh
 │   ├── flatpak-preinstall.sh
+│   ├── apt-monospace-font.sh  #   Debian/Ubuntu GNOME: no Adwaita Mono package
 │   └── tuna-gdm-theme.sh      #   layers the variant accent over GDM styles
 │                              #   manifests reference helpers by bare name
 ├── overlay/                   # Containerfile.overlay, keyed by OVERLAY_TYPE

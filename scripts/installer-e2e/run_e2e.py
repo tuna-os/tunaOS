@@ -37,7 +37,7 @@ from pathlib import Path
 import evidence_checks
 import ocr_fallback
 import proposed_hostname
-from atspi_match import RECOVERY_KEY_RE, qualify
+from atspi_match import PRESS_ROLES, RECOVERY_KEY_RE, qualify
 from driver import Driver, DriverError
 from qmp_input import click_at
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
@@ -2780,6 +2780,55 @@ def key_press(driver, app, keys, name, role, tries=10):
     return False
 
 
+# The check box of the recovery key page: gnome-setup, then the native frontends.
+RECOVERY_ACK_NAMES = ("I backed up my recovery key", "I have saved my recovery key")
+RECOVERY_DONE_NAMES = ("Done", "Next", "Continue")
+
+
+def acknowledge_recovery_key(driver, app, keys, timeout=20, settle=5):
+    """Tick the recovery key box and wait until Done is ready (tunaOS#5998).
+
+    Returns the last states of the box and of the button (None when the tree
+    has no such node) and the number of ticks. "ready" is True when the box is
+    checked and the button is sensitive. A second tick is sent only when the
+    tree still says "unchecked" `settle` seconds after the last one: a tick
+    that is only slow to show must not be undone.
+    """
+    seen = {"ready": False, "ticks": 0, "box": None, "done": None}
+    deadline = time.monotonic() + timeout
+    ticked_at = None
+    while True:
+        nodes = driver.dump(app)
+        driver.last_nodes = nodes
+        box = next(
+            (n for name in RECOVERY_ACK_NAMES
+             if (n := qualify(nodes, name, role="check box", sensitive=False))), None)
+        done = next(
+            (n for name in RECOVERY_DONE_NAMES for role in PRESS_ROLES for sensitive in (True, False)
+             if (n := qualify(nodes, name, role=role, sensitive=sensitive))), None)
+        seen["box"] = sorted(box.get("states", [])) if box else None
+        seen["done"] = sorted(done.get("states", [])) if done else None
+        checked = "checked" in (seen["box"] or [])
+        if checked and "sensitive" in (seen["done"] or []):
+            seen["ready"] = True
+            return seen
+        now = time.monotonic()
+        if now >= deadline:
+            return seen
+        if box and not checked and (ticked_at is None or now - ticked_at >= settle):
+            # A GTK check box has no accessible action on EL10 (run
+            # 45651057509): it takes Space.
+            try:
+                driver.click_named(app, box["name"], role="check box")
+                sent = True
+            except DriverError:
+                sent = key_press(driver, app, keys, box["name"], "check box")
+            if sent:
+                seen["ticks"] += 1
+                ticked_at = time.monotonic()
+        time.sleep(1)
+
+
 # The first-boot account app: gnome-initial-setup (GNOME), or
 # io.elementary.initial-setup, which io.elementary.greeter runs as the
 # greeter user on its X11 display when the system has no user (Pantheon).
@@ -3367,19 +3416,15 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     # and wait for the done page: a reboot before it could cut the
     # post-install step short. A failure here is in the stage record.
     done_page = False
+    ack = None
     try:
         if driver.poll(app) is Page.RECOVERY_KEY:
-            # gnome-setup, then the native frontends. A GTK check box has no
-            # accessible action on EL10 (run 45651057509): it takes Space.
-            for name in ("I backed up my recovery key", "I have saved my recovery key"):
-                try:
-                    driver.click_named(app, name, role="check box")
-                    break
-                except DriverError:
-                    if key_press(driver, app, qmp.send_keys, name, "check box"):
-                        break
-            time.sleep(2)
-            driver.click_primary(app, names=("Done", "Next", "Continue"))
+            ack = acknowledge_recovery_key(driver, app, qmp.send_keys)
+            if not ack["ready"]:
+                shot("4-ack-timeout")
+                print(f"unlock: the recovery key page is not ready: {ack}", file=sys.stderr)
+            # Still raises when no button is sensitive, so the stage fails.
+            driver.click_primary(app, names=RECOVERY_DONE_NAMES)
             time.sleep(5)
             shot("4-after-key")
         driver.wait_for(app, Page.COMPLETE, timeout=900)
@@ -3398,6 +3443,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
             "status": "pass" if key is not None and done_page else "fail",
             "recovery-key-present": key is not None,
             "done-page": done_page,
+            "acknowledgement": ack,
             "tpm": bool(args.tpm),
         }
     )

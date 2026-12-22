@@ -477,6 +477,11 @@ Requires=tunaos-live-ssh-credentials.service
 After=tunaos-live-ssh-credentials.service
 EOF
 	systemctl enable tunaos-live-ssh-credentials.service "$SSH_UNIT"
+	# A published image carries a preset that turns SSH off (tunaOS#6031). If the
+	# live boot is a first boot, this earlier file keeps the two units on.
+	mkdir -p /usr/lib/systemd/system-preset
+	printf 'enable %s\n' tunaos-live-ssh-credentials.service "$SSH_UNIT" \
+		>/usr/lib/systemd/system-preset/00-tunaos-live-e2e.preset
 
 	# ── Dev-ISO diagnostics dump ──────────────────────────────────────────
 	#

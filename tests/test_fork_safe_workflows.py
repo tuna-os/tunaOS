@@ -222,10 +222,14 @@ PR_WRITE_SCOPE_ALLOWED: dict[tuple[str, str], str] = {
         "persist credentials; every write step is guarded off on pull_request and PUBLISH "
         "is forced off there. packages/id-token serve the dispatch-only publish (#4910)"
     ),
-    ("test.yml", "coverage-upload"): "id-token: write mints the OIDC token for the coverage upload only",
     ("pr.yml", "test"): (
         "calls test.yml, which can use no more than this; test.yml holds the workflow at "
-        "contents: read and grants id-token: write to coverage-upload only (entry above)"
+        "contents: read and grants id-token: write to coverage-upload only"
+    ),
+    ("coverage-upload.yml", "upload"): "id-token: write mints the OIDC token for the coverage upload only",
+    ("pr.yml", "coverage-upload"): (
+        "calls coverage-upload.yml: one job that runs no repository code and mints the OIDC "
+        "token for the Codecov upload; same-repository heads only"
     ),
     ("build-icefish.yml", "build"): (
         "pushes and signs the exact image its VM tests booted, so the writer cannot be a "

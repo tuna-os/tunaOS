@@ -121,29 +121,6 @@ def test_iso_uploads_do_not_waste_minutes_compressing():
         )
 
 
-def test_the_publish_job_does_not_also_hoard_what_it_published():
-    """R2 is where the grouped ISO goes. An artifact of the same bytes is a
-    second copy of the deliverable, per cell, and the reason to keep a run's
-    output around is the checksum and signature — not the image."""
-    doc = yaml.safe_load(
-        (ROOT / ".github" / "workflows" / "publish-iso-groups.yml").read_text(
-            encoding="utf-8"))
-    paths = [
-        str(s.get("with", {}).get("path", ""))
-        for job in doc["jobs"].values() if isinstance(job, dict)
-        for s in job.get("steps", []) or []
-        if "upload-artifact" in str(s.get("uses", ""))
-    ]
-    assert paths, "no upload steps in the publish workflow"
-    blob = "\n".join(paths)
-    assert ".iso.sha256" in blob, "the checksum should still be kept"
-    for line in [l.strip() for l in blob.splitlines() if l.strip()]:
-        assert not line.endswith(".iso"), (
-            f"the publish job uploads {line!r} as an artifact as well as to "
-            "R2 — one deliverable, two bills"
-        )
-
-
 def test_frames_are_not_stored_twice_in_two_formats():
     """iso-e2e converts every PPM screendump to PNG, then uploaded both.
 

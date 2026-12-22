@@ -279,6 +279,45 @@ efivar() { # <BootNNNN> <label> [loader path]
 	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"is not labelled NAME 'Yellowfin'"* ]]
 }
 
+aleph() { # <time of the installed image> <time of the booted image>
+	mkdir -p "$ROOT/sysroot"
+	printf '{"image":"x","timestamp":"%s"}' "$1" >"$ROOT/sysroot/.bootc-aleph.json"
+	stub bootc "printf '{\"status\":{\"booted\":{\"image\":{\"timestamp\":\"$2\"}}}}'"
+}
+
+@test "an upgraded system keeps the entry its installation wrote: not judged (#5972)" {
+	# Falsification: drop installed_from_older_image and the first case fails;
+	# ignore the times and the fresh installation passes.
+	efivar Boot000A "AlmaLinux Kitten" '\EFI\almalinux\shimx64.efi'
+	aleph 2026-11-07T01:00:00Z 2026-12-19T20:39:52.526880367Z
+	check_boot_efi
+	[ "$(status_of boot.efi)" = skip ]
+	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"Boot000A 'AlmaLinux Kitten'"* ]]
+	aleph 2026-12-19T20:39:52Z 2026-12-19T20:39:52.526880367Z
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+	# An entry that is not the installed system's own is still judged.
+	aleph 2026-11-07T01:00:00Z 2026-12-19T20:39:52Z
+	efivar Boot000B "Fedora" '\EFI\BOOT\BOOTX64.EFI'
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+}
+
+@test "a migration keeps the old system's entry next to a named one (#5972)" {
+	# Falsification: drop the BRANDING_ROLLBACK_ENTRY case and it fails.
+	efivar Boot0008 "Fedora" '\EFI\fedora\shimx64.efi'
+	BRANDING_ROLLBACK_ENTRY=/boot/loader/entries/bootc-migrate-rollback.conf
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+	efivar Boot0009 "Yellowfin" '\EFI\fedora\shimx64.efi'
+	check_boot_efi
+	[ "$(status_of boot.efi)" = pass ]
+	[[ "${BRANDING_CHECK_DETAIL[boot.efi]}" == *"Boot0008 'Fedora'"* ]]
+	BRANDING_ROLLBACK_ENTRY=""
+	check_boot_efi
+	[ "$(status_of boot.efi)" = fail ]
+}
+
 @test "the booted initramfs must carry the variant's own splash theme" {
 	# Falsification: expect the project default (tunaos) and yellowfin passes
 	# with the wrong theme.
@@ -385,10 +424,18 @@ dm() { # <unit>
 	ln -sfn "/usr/lib/systemd/system/$1" "$ROOT/etc/systemd/system/display-manager.service"
 }
 
+greeter_state() { # what cosmic-set-branding.sh installs for the greeter
+	mkdir -p "$ROOT/usr/libexec/tunaos" "$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d"
+	install -m0755 "${BATS_TEST_DIRNAME}/../../build_scripts/desktop/cosmic-greeter-wallpaper.sh" "$ROOT/usr/libexec/tunaos/cosmic-greeter-wallpaper"
+	printf '[Service]\nExecStartPre=-/usr/libexec/tunaos/cosmic-greeter-wallpaper\n' \
+		>"$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d/50-tunaos-wallpaper.conf"
+}
+
 @test "cosmic: the stock cosmic-bg default fails, the variant's passes" {
 	# Falsification: check only that the config file exists and stock passes.
 	wallpapers
 	dm cosmic-greeter.service
+	greeter_state
 	mkdir -p "$ROOT/usr/share/cosmic/com.system76.CosmicBackground/v1"
 	echo '(output: "all", source: Path("/usr/share/backgrounds/cosmic/orion.jpg"))' >"$ROOT/usr/share/cosmic/com.system76.CosmicBackground/v1/all"
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin
@@ -444,17 +491,22 @@ dm() { # <unit>
 	[ "$status" -eq 0 ]
 }
 
-@test "cosmic: a theme-specific default naming stock art fails; the greeter fallback is only noted" {
-	# Falsification: ignore CosmicBackground.Dark and the stock dark default passes.
+@test "cosmic: a theme-specific default naming stock art fails, and so does a greeter with no state" {
+	# Falsification: ignore CosmicBackground.Dark and the stock dark default
+	# passes; drop check_greeter_state and the missing drop-in passes.
 	wallpapers
 	dm cosmic-greeter.service
+	greeter_state
 	for id in com.system76.CosmicBackground com.system76.CosmicBackground.Dark; do
 		mkdir -p "$ROOT/usr/share/cosmic/$id/v1"
 		echo '(source: Path("/usr/share/backgrounds/tunaos/tunaos-default.jpg"))' >"$ROOT/usr/share/cosmic/$id/v1/all"
 	done
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"compiled-in fallback (open, not judged)"* ]]
+	rm "$ROOT/usr/lib/systemd/system/cosmic-greeter.service.d/50-tunaos-wallpaper.conf"
+	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
+	[ "$status" -eq 1 ]
+	greeter_state
 	echo '(source: Path("/usr/share/backgrounds/cosmic/orion_nebula.jpg"))' >"$ROOT/usr/share/cosmic/com.system76.CosmicBackground.Dark/v1/all"
 	run "${CHECKS}/verify-branding-cosmic.sh" yellowfin --runtime
 	[ "$status" -eq 1 ]

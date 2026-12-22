@@ -300,11 +300,11 @@ def test_r2_key_maps_to_a_release_asset_url(kind, name, key, asset):
 
 
 def test_the_workflow_matrices_map_to_distinct_assets():
-    desktop = _load("weekly-desktop-screenshots.yml")["jobs"]["screenshot"]["strategy"]["matrix"]
-    excluded = {(e["variant"], e["flavor"]) for e in desktop.get("exclude", [])}
-    cells = [(v, f) for v in desktop["variant"] for f in desktop["flavor"] if (v, f) not in excluded]
+    grid = subprocess.run([sys.executable, str(ROOT / "scripts/installer-e2e/matrix.py"), "--grid"],
+                          capture_output=True, text=True, check=True).stdout
+    cells = [row["tag"] for row in json.loads(grid)["include"]]
     boot = [(c["variant"], c["flavor"]) for c in _load("weekly-qcow2-screenshots.yml")["jobs"]["screenshot"]["strategy"]["matrix"]["include"]]
-    assets = [sr.asset_name(sr.r2_key("desktop", f"{v}-{f}")) for v, f in cells]
+    assets = [sr.asset_name(sr.r2_key("desktop", tag)) for tag in cells]
     assets += [sr.asset_name(sr.r2_key("boot", f"{v}-{f}")) for v, f in boot]
     assert len(cells) > 20 and len(boot) == 16
     assert len(assets) == len(set(assets))
@@ -367,8 +367,13 @@ if [[ "$1 $2" == "release create" ]]; then
   touch "$FAKE_GH_STATE/exists"; exit 0
 fi
 if [[ "$1 $2" == "release upload" ]]; then
+  [[ -e "$FAKE_GH_STATE/flaky" ]] && { rm "$FAKE_GH_STATE/flaky"; echo "upload failed" >&2; exit 1; }
   for a in "$@"; do [[ -f "$a" ]] && cp "$a" "$FAKE_GH_STATE/uploaded-$(basename "$a")"; done
   exit 0
+fi
+if [[ "$1 $2" == "release edit" ]]; then
+  while [[ "$1" != --notes-file ]]; do shift; done
+  cp "$2" "$FAKE_GH_STATE/notes"; exit 0
 fi
 exit 99
 """
@@ -471,6 +476,28 @@ def test_a_release_that_cannot_be_created_fails_loudly_and_uploads_nothing(gh, t
     assert r.returncode == 1
     assert "cannot create release screenshots" in r.stderr
     assert not any(c.startswith("release upload") for c in _calls(gh))
+
+
+def test_a_failed_upload_is_tried_again(gh, tmp_path, monkeypatch):
+    """--clobber has already deleted the old asset when an upload fails."""
+    (gh / "flaky").touch()
+    monkeypatch.setattr(sr.time, "sleep", lambda _: None)
+    sr.publish("desktop", "tuna-os/tunaos", [_png(tmp_path, "yellowfin-gnome", b"x")])
+    assert (gh / "uploaded-yellowfin-gnome-latest.png").exists()
+
+
+def test_the_record_goes_last_and_dates_each_picture_on_the_release_page(gh, tmp_path):
+    record = tmp_path / "in.json"
+    record.write_text(json.dumps({"schema": 1, "pictures": {
+        "bonito-gnome": {"cell": "bonito:gnome", "taken": "2026-12-21T15:47:44Z", "run_id": 7,
+                         "lane": "usb", "image": "", "first_run_window": True}}}))
+    r = _run("publish", "--kind", "desktop", "--repo", "tuna-os/tunaos",
+             "--record", str(record), _png(tmp_path, "bonito-gnome", b"x"))
+    assert r.returncode == 0, r.stderr
+    uploads = [c for c in _calls(gh) if c.startswith("release upload")]
+    assert "bonito-gnome-latest.png" in uploads[0] and uploads[-1].endswith(sr.RECORD)
+    row = next(line for line in (gh / "notes").read_text().splitlines() if "bonito-gnome" in line)
+    assert "2026-12-21" in row and "/actions/runs/7" in row
 
 
 def test_dry_run_and_empty_input_never_call_gh(gh, tmp_path):

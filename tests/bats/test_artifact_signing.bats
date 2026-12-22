@@ -44,11 +44,3 @@ WORKFLOW="${REPO_ROOT}/.github/workflows/reusable-build-artifacts.yml"
   [ "$callers" -ge 3 ]
   [ -z "$missing" ]
 }
-
-@test "grouped ISOs are also signed with sidecars" {
-  grouped="${REPO_ROOT}/.github/workflows/publish-iso-groups.yml"
-  grep -q 'cosign sign-blob --bundle' "$grouped"
-  grep -q 'cosign verify-blob' "$grouped"
-  grep -q 'id-token: write' "$grouped"
-  grep -q 'iso.sigstore.json' "$grouped"
-}

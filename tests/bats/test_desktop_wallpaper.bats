@@ -49,7 +49,16 @@ _cosmic_upstream() {
   "${REPO_ROOT}/build_scripts/desktop/cosmic-set-branding.sh" "$ROOT"
   run "$CHECK" cosmic --root "$ROOT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"TUNAOS_DESKTOP_WALLPAPER_OK desktop=cosmic wallpaper=${WALL} greeter=cosmic-greeter greeter_status=open"* ]]
+  [[ "$output" == *"TUNAOS_DESKTOP_WALLPAPER_OK desktop=cosmic wallpaper=${WALL} greeter=cosmic-greeter greeter_status=checked"* ]]
+}
+
+@test "cosmic: a greeter that does not write the user's state first fails" {
+  _cosmic_upstream
+  "${REPO_ROOT}/build_scripts/desktop/cosmic-set-branding.sh" "$ROOT"
+  rm "${ROOT}/usr/lib/systemd/system/cosmic-greeter.service.d/50-tunaos-wallpaper.conf"
+  run "$CHECK" cosmic --root "$ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cosmic-greeter.service does not run"* ]]
 }
 
 @test "cosmic: a per-mode id left at the package default fails" {
