@@ -11,12 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULE = (ROOT / "icefish/modules/medium-live.nix").read_text()
 INSTALL_BOOT = (ROOT / "icefish/tests/install-boot.nix").read_text()
 WRAPPER = (ROOT / "installer-medium/live/usr/libexec/medium-fishermand").read_text()
+LIVE_SETUP = (ROOT / "installer-medium/live/usr/libexec/medium-live-setup").read_text()
+BASE = (ROOT / "icefish/modules/icefish-base.nix").read_text()
 
 
 def policies():
     """{policy key: (state, profile text without comments)}"""
     found = re.findall(
-        r"([\w-]+) = \{\s*state = \"(\w+)\";\s*profile = ''\n(.*?)\n\s*'';", MODULE, re.S
+        r"([\w-]+) = \{\s*state = \"(\w+)\";\s*profile = ''\n(.*?)\n\s*'';", MODULE, re.DOTALL
     )
     return {key: (state, re.sub(r"(?m)#.*$", "", text)) for key, state, text in found}
 
@@ -27,10 +29,14 @@ def profile_name(text):
     return head[1] if head[0] == "profile" else head[0]
 
 
+def file_rules(text):
+    return re.findall(r"(?m)^\s*(/\S+)\s+([a-z]+),", text)
+
+
 def granted(text, path):
     """Union of the permissions that the file rules grant on path."""
     perms = set()
-    for glob, mode in re.findall(r"(?m)^\s*(/\S+)\s+([a-z]+),", text):
+    for glob, mode in file_rules(text):
         pattern = re.escape(glob).replace(r"\*\*", ".+").replace(r"\*", "[^/]+")
         if re.fullmatch(pattern, path):
             perms |= set(mode)
@@ -73,6 +79,53 @@ def test_fishermand_may_do_what_an_install_does():
     assert {"sys_admin", "ipc_lock", "linux_immutable"} <= capabilities
     assert re.search(r"network alg,", text), "cryptsetup uses AF_ALG for keyslots"
     assert re.search(r"(?m)^\s*dbus,", text), "pkcheck and systemctl use the system bus"
+
+
+def test_no_rule_names_a_path_that_icefish_links_into_var():
+    # AppArmor matches the resolved path, so a rule on /home/... never applies.
+    links = dict(re.findall(r"(?m)^\s*link (\w+) (var/\w+) ", BASE))
+    assert links["home"] == "var/home"
+    for name, (_, text) in policies().items():
+        dead = [g for g, _ in file_rules(text) if g.split("/")[1] in links]
+        assert not dead, f"{name}: {dead} cannot match, use the path in /var"
+
+
+def test_a_tree_rule_also_lets_the_program_list_the_directory():
+    # `/dir/**` needs one more character, so it does not match `/dir/`.
+    for name, (_, text) in policies().items():
+        for glob, mode in file_rules(text):
+            if glob.endswith("/**") and "r" in mode:
+                directory = glob[: -len("**")].replace("*", "x")
+                assert "r" in granted(text, directory), f"{name}: cannot list {directory}"
+
+
+def test_frontend_may_use_the_live_users_home():
+    # medium-live-setup's home=/var/home/${user}. fontconfig locks its cache
+    # with a hard link; mesa and dconf write below the home too.
+    user = re.search(r"(?m)^user=(\S+)$", LIVE_SETUP).group(1)
+    home = re.search(r"(?m)^home=(\S+)$", LIVE_SETUP).group(1).replace("${user}", user)
+    _, text = policies()["gnome-setup"]
+    assert "r" in granted(text, f"{home}/")
+    for path in (".cache/", ".cache/fontconfig/x.LCK", ".cache/mesa_shader_cache/marker"):
+        assert {"r", "w", "k", "l"} <= granted(text, f"{home}/{path}"), path
+    assert "w" not in granted(text, "/var/lib/nixos/x")
+    assert "w" not in granted(text, "/var/home/")
+
+
+def test_frontend_may_open_what_gtk_opens_in_dev():
+    _, text = policies()["gnome-setup"]
+    assert "r" in granted(text, "/dev/dri/")
+    assert {"r", "w"} <= granted(text, "/dev/dri/renderD128")
+    assert {"r", "w"} <= granted(text, "/dev/udmabuf")
+    assert not granted(text, "/dev/vda")
+
+
+def test_fishermand_may_use_the_resolved_target_and_the_physical_root():
+    # Its default target is /mnt/fisherman-target, which is /var/mnt/... here.
+    # It reads the ostree and bootc stores below /sysroot.
+    _, text = policies()["fishermand"]
+    assert {"r", "w", "k", "l"} <= granted(text, "/var/mnt/fisherman-target/etc/passwd")
+    assert granted(text, "/sysroot/ostree/bootc/storage/overlay-images/images.json") == {"r"}
 
 
 FLAKE = (ROOT / "flake.nix").read_text()
@@ -134,3 +187,7 @@ def test_frontend_runs_as_the_live_session_user():
     launch = INSTALL_BOOT.split("/bin/gnome-setup", 1)[0].rsplit("evidence(", 1)[1]
     assert "runuser -u liveuser" in launch
     assert "WAYLAND_DISPLAY=wayland-0" in launch
+    # runuser -u keeps the test shell's HOME=/root. File modes stop access to
+    # it before AppArmor logs anything, so the gate would miss a denied home.
+    assert "HOME=$(getent passwd liveuser | cut -d: -f6)" in launch
+    assert "USER=liveuser LOGNAME=liveuser" in launch

@@ -407,12 +407,15 @@ in
         # has the compositor. The attachment is read ~10 s into the run. The
         # session's own autostarted gnome-setup counts too. The wrapper passes
         # its argv[0] on, so find the process by its executable, not its command
-        # line.
+        # line. runuser keeps this shell's HOME=/root, which file modes close to
+        # liveuser before AppArmor logs anything: set the live user's home, so
+        # that the gate sees a denied write there.
         _, gs_attr = evidence("launch gnome-setup",
                "for i in $(seq 120); do "
                "uid=$(id -u liveuser 2>/dev/null) && [ -S /run/user/$uid/wayland-0 ] && break; sleep 1; done; "
                "if [ -n \"$uid\" ] && [ -S /run/user/$uid/wayland-0 ]; then "
-               "(runuser -u liveuser -- env XDG_RUNTIME_DIR=/run/user/$uid WAYLAND_DISPLAY=wayland-0"
+               "(runuser -u liveuser -- env HOME=$(getent passwd liveuser | cut -d: -f6)"
+               " USER=liveuser LOGNAME=liveuser XDG_RUNTIME_DIR=/run/user/$uid WAYLAND_DISPLAY=wayland-0"
                " DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus"
                " timeout 30 ${mediumPayload.frontend}/bin/gnome-setup >/tmp/gs.log 2>&1 &); sleep 10; "
                "for p in /proc/[0-9]*; do case $(readlink $p/exe) in */.gnome-setup-wrapped) "
