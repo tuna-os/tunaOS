@@ -76,6 +76,11 @@ on:
         required: false
         default: "default"
         type: string
+      runner:
+        description: "hosted, or runs-on for the AWS pool kvm-amd64; used only when a dispatch started the caller"
+        required: false
+        default: hosted
+        type: string
   workflow_dispatch:
     inputs:
       cell:
@@ -121,6 +126,12 @@ on:
         default: "default"
         type: choice
         options: [default, none, writeback, unsafe]
+      runner:
+        description: "Where the e2e cells run: GitHub's runners, or the AWS pool kvm-amd64 (such a run is never published)"
+        required: false
+        default: hosted
+        type: choice
+        options: [hosted, runs-on]
   # A branch run needs no merge: label the PR `run-installer-e2e`. workflow_dispatch
   # only lists a workflow once its file is on the default branch. Never
   # publishes; the label gate and the paths keep it off unrelated PRs.
@@ -212,7 +223,13 @@ jobs:
   e2e:
     name: e2e (${{ matrix.cell }})
     needs: resolve
-    runs-on: ubuntu-24.04
+    # AWS only when a person asks for it in a dispatch (tuna-os/ci decision
+    # 0004). A pull request, push or nightly stays hosted, and so does a call
+    # from one. The pool is in tuna-os/ci .github/runs-on.yml: EC2
+    # machines with nested virtualization, so the VMs get /dev/kvm.
+    runs-on: >-
+      ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on'
+      && format('runs-on={0}/runner=kvm-amd64', github.run_id) || 'ubuntu-24.04' }}
     # The sum of the step budgets below (90 + build 60 + e2e 120 + failed-lane
     # log 2 + lane verdicts 1), which
     # tests/test_a_job_budget_covers_its_own_steps.py requires. 122 successful
@@ -230,7 +247,8 @@ jobs:
       # Enterprise on 2026-12-17, which raised the hosted concurrency
       # limit from 60 to 180 jobs, so 25 in parallel still leaves most
       # hosted runners for the rest of the organisation.
-      max-parallel: 25
+      # On AWS, 8 cells of 8 vCPUs use half of the account's 128 spot vCPUs.
+      max-parallel: ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' && 8 || 25 }}
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     env:
       CELL: ${{ matrix.cell }}
@@ -245,7 +263,7 @@ jobs:
       # A called run (tunaos_ref set) publishes only when the caller asks.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published.
-      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && !inputs.live_kargs && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
@@ -327,6 +345,11 @@ jobs:
           sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
           sudo mount --bind /mnt/containers /var/lib/containers
           sudo chown "$USER" "$WORK"
+          # The AWS pool exists for its KVM. Without it QEMU falls back to
+          # TCG and the cell burns paid hours before it times out.
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted && ! -c /dev/kvm ]]; then
+            echo "::error::this AWS machine has no /dev/kvm (tuna-os/ci pool kvm-amd64)"; exit 1
+          fi
           test -c /dev/kvm && sudo chmod a+rw /dev/kvm
           # A hosted runner has no GPU. vgem gives QEMU a render node, and Mesa
           # renders in software on it, so the guest of a cosmic or niri cell
