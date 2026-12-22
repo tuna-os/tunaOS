@@ -63,3 +63,10 @@ enable tailscaled.service
 # a warning on every bootc deployment.
 
 disable tracker-extract-3.service
+
+# The image factory is for Redfin build hosts: it builds localhost/redfin and
+# then runs `bootc switch` to it. An administrator enables the timer by hand
+# (docs/rhel-setup.md). Without these lines a base with no `disable *` preset
+# enables it on the first boot (tunaOS#5976).
+disable bootc-image-factory-build.service
+disable bootc-image-factory-build.timer
