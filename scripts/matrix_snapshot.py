@@ -153,6 +153,23 @@ def validate_snapshot(document: str, payload: dict, root: Path | None = None) ->
                                    r".*?(\d+) of those pass",
                             ("tested", "total", "passed")),
     }
+    if any("image_installer" in axes for axes in cells.values()):
+        installable = sum(
+            axes["image_installer"]["verdict"] == "pass"
+            and axes["image_installer"].get("digest_status") == matrix_evaluator.DIGEST_MATCH
+            for axes in cells.values() if "image_installer" in axes
+        )
+        expected = tally("image_installer")
+        counts = (installable, expected["total"], expected["passed"])
+        for pattern in (
+            r"\*\*(\d+) of (\d+)\*\* cells with an installer test are proven installable "
+            r"at their published image; (\d+) passed",
+            r"\*\*(\d+) of (\d+)\*\* cells proven installable at their published image\. "
+            r"In the newest run of each cell, (\d+) installed",
+        ):
+            match = re.search(pattern, document)
+            if not match or tuple(map(int, match.groups())) != counts:
+                raise ValueError("matrix image_installer headline disagrees with retained cells")
     for title, (axis, pattern, order) in sections.items():
         body = document.split(f"## {title}\n", 1)
         match = re.search(pattern, body[1].split("\n## ", 1)[0], re.DOTALL) if len(body) == 2 else None
