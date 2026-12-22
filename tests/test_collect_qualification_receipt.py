@@ -1,7 +1,7 @@
 """scripts/collect-qualification-receipt.py admits only authenticated receipts.
 
 The collector runs as a real subprocess. Only the network is replaced: a fake
-`gh` on PATH serves the iso-builder run, its artifact list, the artifact
+`gh` on PATH serves the escape-hatch run, its artifact list, the artifact
 download, and the `gh attestation verify` result. Everything else (receipt
 validation, tunaos.toml platform lookup, the receipt file, and the printed
 TOML) is the real code path.
@@ -99,10 +99,10 @@ class Fake:
                         FAKE_GH_STATE=str(self.state))
         self.state.mkdir()
         self.run = {
-            "id": RUN_ID, "path": ".github/workflows/ci.yml", "head_branch": "main",
+            "id": RUN_ID, "path": ".github/workflows/iso-builder-ci.yml", "head_branch": "main",
             "event": "workflow_dispatch", "status": "completed", "conclusion": "success",
-            "head_sha": SHA, "repository": {"full_name": "tuna-os/iso-builder"},
-            "head_repository": {"full_name": "tuna-os/iso-builder"},
+            "head_sha": SHA, "repository": {"full_name": "tuna-os/escape-hatch"},
+            "head_repository": {"full_name": "tuna-os/escape-hatch"},
         }
         self.artifacts: list[dict] = []
         self.publish(_receipt(variant, flavor), attempt=1)
@@ -125,7 +125,7 @@ class Fake:
     def attest(self, receipt_file: Path, attempt: int,
                invocation: str | None = None) -> None:
         (self.state / "attested-digest").write_text(hashlib.sha256(receipt_file.read_bytes()).hexdigest())
-        uri = invocation or f"https://github.com/tuna-os/iso-builder/actions/runs/{RUN_ID}/attempts/{attempt}"
+        uri = invocation or f"https://github.com/tuna-os/escape-hatch/actions/runs/{RUN_ID}/attempts/{attempt}"
         (self.state / "attestation.json").write_text(json.dumps([
             {"verificationResult": {"signature": {"certificate": {"runInvocationURI": uri}}}}]))
 
@@ -171,8 +171,8 @@ def test_collects_an_authenticated_receipt(tmp_path, arm64):
         POLICY.check_receipt(entry, fake.receipts)
 
     verify = next(c for c in fake.calls() if c[:2] == ["attestation", "verify"])
-    for flag, value in (("--repo", "tuna-os/iso-builder"),
-                        ("--signer-workflow", "tuna-os/iso-builder/.github/workflows/ci.yml"),
+    for flag, value in (("--repo", "tuna-os/escape-hatch"),
+                        ("--signer-workflow", "tuna-os/escape-hatch/.github/workflows/iso-builder-ci.yml"),
                         ("--source-ref", "refs/heads/main"), ("--source-digest", SHA)):
         assert verify[verify.index(flag) + 1] == value
     assert verify[verify.index("--bundle") + 1].endswith("bundle.jsonl")
@@ -209,7 +209,14 @@ def test_refuses_an_unqualified_run(tmp_path, field, value):
 
 def test_refuses_a_fork_run(tmp_path):
     fake = Fake(tmp_path, *_flavor(False))
-    fake.run["head_repository"] = {"full_name": "someone/iso-builder"}
+    fake.run["head_repository"] = {"full_name": "someone/escape-hatch"}
+    _refuse(fake)
+
+
+def test_refuses_a_run_of_the_retired_producer(tmp_path):
+    fake = Fake(tmp_path, *_flavor(False))
+    fake.run.update(path=".github/workflows/ci.yml", repository={"full_name": "tuna-os/iso-builder"},
+                    head_repository={"full_name": "tuna-os/iso-builder"})
     _refuse(fake)
 
 
@@ -222,7 +229,7 @@ def test_refuses_a_receipt_the_attestation_does_not_cover(tmp_path):
 def test_refuses_an_attestation_from_another_run_attempt(tmp_path):
     fake = Fake(tmp_path, *_flavor(False))
     receipt_file = next((fake.state / "artifacts").glob("*/receipt.json"))
-    fake.attest(receipt_file, 1, f"https://github.com/tuna-os/iso-builder/actions/runs/{RUN_ID}/attempts/2")
+    fake.attest(receipt_file, 1, f"https://github.com/tuna-os/escape-hatch/actions/runs/{RUN_ID}/attempts/2")
     _refuse(fake)
 
 
