@@ -8,7 +8,7 @@
 #
 # Every step is fatal. An image that is half updated must not be published.
 #
-# `dnf upgrade` alone returns 0 and leaves two defects (measured on
+# `dnf upgrade` alone returns 0 and leaves three kinds of defects (measured on
 # centos-bootc@sha256:0df2ed8f, 2026-12-22, kernel -284 -> -295 and GRUB
 # 2.12-58 -> 2.12-61):
 #   * No initramfs for the new kernel. kernel-core's %posttrans fails with
@@ -18,12 +18,22 @@
 #   * Old boot files. `bootc install` copies shim and GRUB from bootupd's
 #     payload in /usr/lib/bootupd/updates, not from the packages, and no
 #     scriptlet updates the payload.
+#   * The changes that rpm-ostree made when CentOS composed the base image are
+#     undone, because an update writes the files of the package again:
+#     systemd-firstboot is back and waits at the console, `/home` has no SELinux
+#     label, and the new policy modules go to /var/lib/selinux, which this image
+#     does not read, so the old policy stays active.
 #
 # TUNAOS_SYSROOT prefixes every image path; it is empty in a build.
 set -euo pipefail
 
 R="${TUNAOS_SYSROOT:-}"
 UPDATES="${R}/usr/lib/bootupd/updates"
+SELINUX="${R}/etc/selinux/targeted"
+ALIASES="${SELINUX}/contexts/files/file_contexts.subs_dist"
+PACKAGE_STORE="${R}/var/lib/selinux/targeted/active/modules/100"
+# Files that rpm-ostree writes in place of the one in the systemd package.
+COMPOSE_FILES=(/usr/lib/kernel/install.conf /usr/lib/tmpfiles.d/provision.conf)
 KERNEL_PACKAGES=(kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra kernel-uki-virt kernel-devel kernel-devel-matched)
 
 # shellcheck source=build_scripts/lib/packages.sh
@@ -37,12 +47,46 @@ die() {
 # ── 1. packages ──────────────────────────────────────────────────────────────
 package_list() { rpm -qa --queryformat '%{NAME}.%{ARCH} %{VERSION}-%{RELEASE}\n' | LC_ALL=C sort; }
 before="$(package_list)"
+saved="$(mktemp -d)"
+trap 'rm -rf "${saved}"' EXIT
+for file in "${COMPOSE_FILES[@]}"; do
+	[[ ! -f "${R}${file}" ]] || install -Dpm0644 "${R}${file}" "${saved}${file}"
+done
+# Files that a package owns and the compose removed. rpm returns 1 when it
+# prints any difference.
+mapfile -t removed < <({ rpm -Va --nodeps --nodigest --nosignature --nofiledigest || true; } |
+	awk '$1 == "missing" && $NF ~ "^/(usr|etc)/" { print $NF }')
+# rpm-ostree puts a comment with its own URL above each alias that it adds.
+ostree_aliases="$(awk '/^#.*\/rpm-ostree\// { url = $0; next } url && NF == 2 { print url; print } { url = "" }' "${ALIASES}")"
 dnf_retry -y upgrade --refresh
 after="$(package_list)"
 echo "== packages changed by the base update (< base image, > this build) =="
 diff <(printf '%s\n' "${before}") <(printf '%s\n' "${after}") | grep '^[<>]' || echo "(none)"
 
-# ── 2. exactly one kernel ────────────────────────────────────────────────────
+# ── 2. the changes of the base image compose ─────────────────────────────────
+for file in "${removed[@]}"; do
+	[[ -e "${R}${file}" || -L "${R}${file}" ]] || continue
+	echo "removing again: ${file}"
+	rm -rf "${R}${file}"
+done
+for file in "${COMPOSE_FILES[@]}"; do
+	[[ -f "${saved}${file}" ]] || continue
+	cmp -s "${saved}${file}" "${R}${file}" || { echo "restoring: ${file}" && cp "${saved}${file}" "${R}${file}"; }
+done
+while read -r url && read -r path target; do
+	awk -v path="${path}" '$1 == path { found = 1 } END { exit !found }' "${ALIASES}" && continue
+	echo "restoring the SELinux path alias: ${path} ${target}"
+	printf '%s\n%s %s\n' "${url}" "${path}" "${target}" >>"${ALIASES}"
+done <<<"${ostree_aliases}"
+if [[ -d "${PACKAGE_STORE}" ]] && grep -q '^store-root=/etc/selinux$' "${R}/etc/selinux/semanage.conf"; then
+	echo "moving the updated SELinux modules to /etc/selinux"
+	rm -rf "${SELINUX}/active/modules/100"
+	cp -a "${PACKAGE_STORE}" "${SELINUX}/active/modules/100"
+	rm -rf "${R}/var/lib/selinux"
+	semodule -n -B -s targeted
+fi
+
+# ── 3. exactly one kernel ────────────────────────────────────────────────────
 mapfile -t kernels < <(rpm -q --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core)
 ((${#kernels[@]} == 1)) || die "expected one kernel-core, found: ${kernels[*]}"
 kver="${kernels[0]}"
@@ -62,7 +106,7 @@ for file in vmlinuz modules.dep; do
 	[[ -s "${R}/usr/lib/modules/${kver}/${file}" ]] || die "kernel ${kver} has no ${file}"
 done
 
-# ── 3. the boot files that `bootc install` copies ────────────────────────────
+# ── 4. the boot files that `bootc install` copies ────────────────────────────
 mapfile -t boot_packages < <(rpm -qa --queryformat '%{NAME}\n' | grep -E '^(shim|grub2-efi)-(x64|aa64)$')
 ((${#boot_packages[@]} == 2)) || die "expected a shim and a GRUB package, found: ${boot_packages[*]}"
 
@@ -95,7 +139,7 @@ stale="$(stale_boot_files)"
 [[ -z "${stale}" ]] || die "the bootupd payload does not match ${boot_packages[*]}: ${stale//$'\n'/, }"
 echo "boot files: $(rpm -q "${boot_packages[@]}" | paste -sd' ')"
 
-# ── 4. lock the kernel again ─────────────────────────────────────────────────
+# ── 5. lock the kernel again ─────────────────────────────────────────────────
 # A later transaction must not add a second kernel, or a kernel-devel for a
 # different one. The full version is needed: for a package that is not
 # installed, a bare name locks every available version and holds nothing.

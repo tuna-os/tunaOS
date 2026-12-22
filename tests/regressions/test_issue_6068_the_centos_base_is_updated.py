@@ -2,12 +2,14 @@
 
 CentOS stopped rebuilding its bootc image and nothing updated the packages in
 it. `dnf upgrade` alone returns 0 with old boot files and can leave a second
-kernel directory, so the update script checks both.
+kernel directory, so the update script checks both. The update also undoes what
+rpm-ostree changed when the base image was composed: a CI build failed because
+/home had no SELinux label. The script applies those changes again.
 
 Falsification: behavioural. The tests run update-base-packages.sh against a
-temporary image root with fake `rpm`, `dnf` and `bootupctl` commands. Without
-the update, the one-kernel check, the payload refresh, the digest check or the
-kernel lock, a test fails.
+temporary image root with fake `rpm`, `dnf`, `bootupctl` and `semodule`
+commands. Without the update, the compose changes, the one-kernel check, the
+payload refresh, the digest check or the kernel lock, a test fails.
 """
 
 from __future__ import annotations
@@ -36,9 +38,18 @@ FILES = {"shim-x64": "/boot/efi/EFI/centos/shimx64.efi", "grub2-efi-x64": "/boot
 def write(package):
     path = root / FILES[package].lstrip("/"); path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(package + s[package])
+PACKAGED = {
+    "usr/lib/kernel/install.conf": "#layout=bls\n",
+    "usr/lib/tmpfiles.d/provision.conf": "d- /root/.ssh\n",
+    "etc/selinux/targeted/contexts/files/file_contexts.subs_dist": "/var/roothome /root\n",
+    "usr/lib/systemd/system/sysinit.target.wants/systemd-firstboot.service": "unit",
+    "var/lib/selinux/targeted/active/modules/100/ssh/cil": "new policy",
+}
 if name == "dnf":
     if "upgrade" in args:
         if s.get("upgrade_fails"): print("Problem: conflicting requests"); sys.exit(1)
+        for file, text in PACKAGED.items():
+            (root / file).parent.mkdir(parents=True, exist_ok=True); (root / file).write_text(text)
         s["kernel"] = [OLD, NEW] if s.get("two_kernels") else [NEW]
         tree = root / "usr/lib/modules" / (NEW + ".x86_64"); tree.mkdir(parents=True, exist_ok=True)
         for f in ("vmlinuz", "modules.dep"): (tree / f).write_text("new")
@@ -54,6 +65,13 @@ elif name == "bootupctl":
         target.mkdir(parents=True); source.rename(target / "EFI")
         (target / "EFI.json").write_text(json.dumps({"version": ",".join(
             p + "-" + ("1:" if p.startswith("grub") else "") + s[p] + ".x86_64" for p in ("grub2-efi-x64", "shim-x64"))}))
+elif name == "semodule":
+    s["policy"] = (root / "etc/selinux/targeted/active/modules/100/ssh/cil").read_text()
+    if s.get("semodule_fails"): sys.exit(1)
+elif "-Va" in args:
+    for file in PACKAGED:
+        if not (root / file).exists(): print("missing    ", "/" + file)
+    sys.exit(1)
 elif "--dump" in args:
     for p in FILES:
         if p in args: print(FILES[p], 1, 1, digest(p), "0100700 root root 0 0 0 X")
@@ -72,8 +90,23 @@ state.write_text(json.dumps(s))
 ''' % {"old": OLD, "new": NEW}
 
 
+SUBS = "etc/selinux/targeted/contexts/files/file_contexts.subs_dist"
+COMPOSED = {
+    "usr/lib/kernel/install.conf": "layout=ostree\n",
+    "usr/lib/tmpfiles.d/provision.conf": "d- /var/roothome/.ssh\n",
+    SUBS: "/var/roothome /root\n/gone-from-the-package /x\n"
+          "# https://github.com/projectatomic/rpm-ostree/pull/1754\n/home /var/home\n",
+    "etc/selinux/semanage.conf": "store-root=/etc/selinux\n",
+    "etc/selinux/targeted/active/modules/100/ssh/cil": "old policy",
+    "etc/selinux/targeted/active/modules/200/container/cil": "container policy",
+}
+
+
 def run(tmp_path: Path, **options):
     root = tmp_path / "root"
+    for file, text in COMPOSED.items():
+        (root / file).parent.mkdir(parents=True, exist_ok=True)
+        (root / file).write_text(text)
     payload = root / "usr/lib/bootupd/updates/EFI/centos"
     payload.mkdir(parents=True)
     state = {"kernel": [OLD], "shim-x64": "16.1-1.el10", "grub2-efi-x64": "2.12-58.el10", **options}
@@ -88,7 +121,7 @@ def run(tmp_path: Path, **options):
     (tmp_path / "state").write_text(json.dumps(state))
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    for name in ("rpm", "dnf", "bootupctl"):
+    for name in ("rpm", "dnf", "bootupctl", "semodule"):
         (bindir / name).write_text(FAKE)
         (bindir / name).chmod(0o755)
     result = subprocess.run(["bash", str(SCRIPT)], capture_output=True, text=True, env={
@@ -105,6 +138,25 @@ def test_the_update_leaves_one_locked_kernel_and_names_the_packages(tmp_path):
     assert f"> kernel-core.x86_64 {NEW}" in result.stdout
     # kernel-devel is not installed; only a full version holds it.
     assert {f"kernel-core-{NEW}", f"kernel-devel-{NEW}"} <= set(state["locks"])
+
+
+def test_the_update_keeps_the_changes_of_the_base_image_compose(tmp_path):
+    result, root, _, _ = run(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert not (root / "usr/lib/systemd/system/sysinit.target.wants/systemd-firstboot.service").exists()
+    for file in ("usr/lib/kernel/install.conf", "usr/lib/tmpfiles.d/provision.conf"):
+        assert (root / file).read_text() == COMPOSED[file]
+    # Only the alias of rpm-ostree returns, not one that the package dropped.
+    assert [line for line in (root / SUBS).read_text().splitlines() if line[0] != "#"] == [
+        "/var/roothome /root", "/home /var/home"]
+
+
+def test_the_updated_selinux_modules_are_the_ones_in_use(tmp_path):
+    result, root, _, state = run(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert state["policy"] == "new policy"
+    assert (root / "etc/selinux/targeted/active/modules/200/container/cil").exists()
+    assert not (root / "var/lib/selinux").exists()
 
 
 def test_bootc_gets_the_boot_files_of_the_updated_packages(tmp_path):
@@ -124,6 +176,7 @@ def test_a_current_payload_is_not_rebuilt(tmp_path):
 
 @pytest.mark.parametrize("fault", [
     {"upgrade_fails": True},
+    {"semodule_fails": True},
     {"two_kernels": True},
     {"modules": [OLD]},
     {"bootupctl_is_broken": True},
