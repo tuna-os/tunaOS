@@ -15,7 +15,7 @@ SLOT="0"
 KEYWORDS="~amd64"
 
 DEPEND="
-	dev-libs/granite:0
+	<dev-libs/granite-7:0
 	gui-libs/libhandy:1
 	sys-apps/accountsservice
 	x11-libs/gtk+:3

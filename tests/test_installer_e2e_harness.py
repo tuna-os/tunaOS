@@ -2619,3 +2619,203 @@ def test_image_installer_workflow_wires_disk_cache():
     assert "(inputs.disk_cache || 'default') == 'default'" in env["PUBLISH"]
     assert '--disk-cache "$DISK_CACHE"' in text
     assert '"${dc[@]}"' in text
+
+
+def _workflow():
+    import yaml
+
+    doc = yaml.safe_load((ROOT / ".github/workflows/image-installer.yml").read_text())
+    return doc.get("on", doc.get(True)), doc["jobs"]["e2e"]
+
+
+def test_image_installer_workflow_wires_btrfs_seed_and_never_publishes_it():
+    triggers, job = _workflow()
+    for event in ("workflow_dispatch", "workflow_call"):
+        entry = triggers[event]["inputs"]["btrfs_seed"]
+        assert entry["type"] == "boolean" and entry["default"] is False
+    # An && chain with no || at the top level: the term is a veto.
+    terms = [t.strip() for t in job["env"]["PUBLISH"].strip("${} ").split("&&")]
+    assert "!inputs.btrfs_seed" in terms
+    steps = {s.get("name"): s for s in job["steps"]}
+    build = steps["Build the medium"]
+    assert "inputs.btrfs_seed" in build["env"]["MEDIUM_BTRFS_SEED"]
+    kept = re.search(r"--preserve-env=(\S+)", build["run"]).group(1).split(",")
+    assert {"MEDIUM_LIVE_KARGS", "MEDIUM_BTRFS_SEED"} <= set(kept)
+    e2e = steps["End-to-end with screenshots"]
+    assert "inputs.btrfs_seed" in e2e["env"]["BTRFS_SEED"]
+    assert "seed=(--btrfs-seed)" in e2e["run"] and '"${seed[@]}"' in e2e["run"]
+
+
+SEEDED = {
+    "seed-dev": "/dev/vda3",
+    "seed-zram": "0",
+    "findmnt": "/var /dev/zram0[/var] btrfs rw",
+    "btrfs-show": "devid 1 path /dev/vda3",
+    "units": "Id=medium-migrate.socket\nActiveState=active",
+    "check": "",
+    "check-exit": "0",
+}
+
+
+def _probe_output(**changes):
+    facts = {**SEEDED, **{k.replace("_", "-"): v for k, v in changes.items()}}
+    return "motd noise\n" + "".join(f"@@ {name}\n{text}\n" for name, text in facts.items())
+
+
+def _seed_args(**extra):
+    return types.SimpleNamespace(ssh_port=2222, ssh_key="/k", **extra)
+
+
+def test_the_seed_probe_passes_on_a_sprout_that_can_migrate(monkeypatch):
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, _probe_output()))
+    record = run_e2e.seed_sprout_record(_seed_args())
+    assert record["id"] == "seed-sprout" and record["status"] == "pass"
+    assert record["seed-dev"] == "/dev/vda3" and record["check-exit"] == "0"
+    assert "medium-migrate.socket" in record["units"]
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({"seed_dev": ""}, "/run/medium-seed-dev"),
+        ({"seed_zram": ""}, "/run/medium-seed-zram"),
+        ({"check": "ERROR: not live media", "check_exit": "2"}, "ERROR: not live media"),
+        ({"check_exit": ""}, "--check"),
+    ],
+)
+def test_the_seed_probe_fails_with_the_reason(monkeypatch, changes, message):
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, _probe_output(**changes)))
+    record = run_e2e.seed_sprout_record(_seed_args())
+    assert record["status"] == "fail" and message in record["error"]
+
+
+def test_the_seed_probe_asks_root_when_the_live_user_does_not_answer(monkeypatch):
+    def ssh_run(*_a, user="liveuser", **_k):
+        if user == "liveuser":
+            raise subprocess.TimeoutExpired("ssh", 60)
+        return 0, _probe_output()
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    assert run_e2e.seed_sprout_record(_seed_args())["status"] == "pass"
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (255, ""))
+    record = run_e2e.seed_sprout_record(_seed_args())
+    assert record["status"] == "fail" and "SSH" in record["error"]
+
+
+def test_the_seed_probe_script_reads_a_guest(tmp_path):
+    """The real shell, with no sprout on this host: every section is there and
+    a missing file reads as empty, not as cat's error text."""
+    fakes = tmp_path / "bin"
+    fakes.mkdir()
+    # No sudo password prompt and no guest tools here.
+    for name in ("sudo", "findmnt", "btrfs", "systemctl", "journalctl"):
+        (fakes / name).write_text('#!/bin/sh\ncase "$*" in *migrate-btrfs*) echo "ERROR: no" >&2; exit 2 ;; esac\n')
+        (fakes / name).chmod(0o755)
+    (fakes / "id").write_text("#!/bin/sh\necho 1000\n")
+    (fakes / "id").chmod(0o755)
+    out = subprocess.run(
+        ["sh", "-c", run_e2e.SEED_PROBE], env={"PATH": f"{fakes}:/usr/bin:/bin"},
+        capture_output=True, text=True, check=True,
+    ).stdout
+    facts = run_e2e.seed_facts(out)
+    assert set(SEEDED) <= set(facts)
+    assert facts["seed-dev"] == "" and facts["seed-zram"] == ""
+    assert facts["check"] == "ERROR: no" and facts["check-exit"] == "2"
+    # The probe only looks: it never starts a migration.
+    assert ".Run" not in run_e2e.SEED_PROBE
+
+
+def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None):
+    """_run_stages up to the installer pages, which are a stub that fails."""
+    order = []
+
+    class NoQmp:
+        def __init__(self, *_a):
+            pass
+
+        def screendump(self, _p):
+            raise DriverError("no QMP in the test")
+
+    def ssh_run(_port, _key, command, **_k):
+        if command == run_e2e.SEED_PROBE:
+            order.append("probe")
+            return 0, probe or _probe_output()
+        return (stamp_rc, "app_id=org.gnome.Setup\n") if command == run_e2e.STAMP_LOOKUP else (0, "")
+
+    def pages(_args, _shot, _qmp, stage_results, *_a):
+        order.append("pages")
+        stage_results.append({"id": "installer-pages", "status": "fail"})
+        return 1
+
+    monkeypatch.setattr(run_e2e, "Qmp", NoQmp)
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    monkeypatch.setattr(run_e2e, "to_png", lambda *_a: tmp_path / "live.png")
+    monkeypatch.setattr(run_e2e, "blank", lambda _p: False)
+    monkeypatch.setattr(run_e2e, "locale_state", lambda *_a: "")
+    monkeypatch.setattr(run_e2e, "middle_stages_atspi", pages)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(NoQmp, "screendump", lambda _self, _p: None)
+    args = _seed_args(work=str(tmp_path), virgl=False, tpm=True, no_atspi=False, stamp_timeout=-1,
+                      **({"btrfs_seed": True} if seed else {}))
+    code = run_e2e.run_stages(args, "usb", tmp_path, tmp_path, lambda: None)
+    record = json.loads((tmp_path / "usb-stages.json").read_text())
+    return code, order, {s["id"]: s["status"] for s in record["stages"]}
+
+
+def test_the_seed_probe_runs_between_the_live_boot_and_the_pages(monkeypatch, tmp_path):
+    bad = _probe_output(seed_dev="")
+    code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, probe=bad)
+    # A failed probe does not stop the later stages.
+    assert order == ["probe", "pages"] and code != 0
+    assert list(seen.items())[:2] == [("live-boot", "pass"), ("seed-sprout", "fail")]
+
+
+def test_the_seed_probe_is_off_by_default(monkeypatch, tmp_path):
+    _, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=False)
+    assert order == ["pages"] and "seed-sprout" not in seen
+
+
+def test_a_failed_live_boot_still_gets_the_seed_facts(monkeypatch, tmp_path):
+    code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, stamp_rc=1)
+    assert code == 1 and order == ["probe"]
+    assert seen == {"live-boot": "fail", "seed-sprout": "pass"}
+
+
+def test_a_failed_seed_record_fails_a_lane_whose_stages_pass(tmp_path):
+    # finish() takes a stage 4 without this field as a key that nobody tried.
+    stages_seen = [
+        {"id": i, "status": "pass", "recovery-key-opens-the-disk": True} for i in stages.stage_ids()
+    ]
+    assert run_e2e.finish(tmp_path, "usb", stages_seen, 0) == 0
+    assert run_e2e.finish(tmp_path, "usb", [*stages_seen, {"id": "seed-sprout", "status": "fail"}], 0) != 0
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_boot_that_fails_the_ssh_wait_keeps_the_seed_facts_when_root_answers(tmp_path, monkeypatch, answers):
+    import io
+
+    (tmp_path / "key.pub").write_text("ssh-ed25519 AAAA test\n")
+    (tmp_path / "vars.fd").write_text("")
+    (tmp_path / "target-usb.qcow2").write_text("")
+    args = _seed_args(
+        work=str(tmp_path), medium="m.iso", ovmf_code="/code.fd", ovmf_vars=str(tmp_path / "vars.fd"),
+        target_size="1G", tpm=False, offline=False, virgl=False, kvm=False, btrfs_seed=True,
+    )
+    args.ssh_key = str(tmp_path / "key")
+    vm = types.SimpleNamespace(poll=lambda: None, terminate=lambda: None, wait=lambda **_k: 0, stderr=io.BytesIO())
+    monkeypatch.setattr(run_e2e, "build_qemu_cmd", lambda *_a, **_k: ["qemu"])
+    monkeypatch.setattr(run_e2e.subprocess, "Popen", lambda _c, **_k: vm)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+
+    def fail(*_a, **_k):
+        raise DriverError("guest sshd never answered")
+
+    monkeypatch.setattr(run_e2e, "wait_ssh", fail)
+    monkeypatch.setattr(run_e2e, "Qmp", fail)
+    monkeypatch.setattr(
+        run_e2e, "ssh_run",
+        lambda *_a, user="liveuser", **_k: (0, _probe_output()) if answers and user == "root" else (255, ""),
+    )
+    assert run_e2e.run_boot(args, "usb", tmp_path, tmp_path) == 1
+    seen = [s["id"] for s in json.loads((tmp_path / "usb-stages.json").read_text())["stages"]]
+    assert seen == (["live-boot", "seed-sprout"] if answers else ["live-boot"])

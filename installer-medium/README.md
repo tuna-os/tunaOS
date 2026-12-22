@@ -154,6 +154,7 @@ Steps in order:
    `[flatpak_preinstall]` into `/var/lib/flatpak`, then
    `scripts/check-flatpak-medium.py --store` reads the deployed store
    (`flatpak list`) and proves it equals the generated policy.
+   With `MEDIUM_BTRFS_SEED=1` only, `seed-medium.sh` runs next.
 7. `publish/chunk-publish.py`: chunks, compresses, and writes the OCI
    layout that `tacklebox write-medium` reads.
 
@@ -232,7 +233,11 @@ initrd to append to, and its CD boot has no fix yet.
 - `hooks/initrd-90medium-install/`: initrd module slot for the seed,
   migrate, copy, and soft-reboot payload.
 - `medium-migrate.socket`: the Varlink interface `io.tunaos.Install.Migrate`.
-  It runs `hooks/medium-migrate-btrfs`. No medium uses it yet.
+  It runs `hooks/medium-migrate-btrfs`. No medium uses it by default.
+- `seed-medium.sh`: marks the btrfs root of a finished medium as a seed. It is
+  an opt-in: `MEDIUM_BTRFS_SEED=1`, or the `btrfs_seed` input of
+  `image-installer.yml`. Such a medium is never published, and no VM has
+  booted one yet (unproven).
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
 - `installer-medium/docs/btrfs-seed-migrate-hook.md`,

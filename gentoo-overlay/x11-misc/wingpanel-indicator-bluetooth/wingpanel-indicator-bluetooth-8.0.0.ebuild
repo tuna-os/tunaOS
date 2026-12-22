@@ -23,6 +23,7 @@ DEPEND="
 "
 RDEPEND="${DEPEND}
 	net-wireless/bluez
+	pantheon-base/bluetooth-daemon
 "
 BDEPEND="
 	$(vala_depend)

@@ -17,7 +17,7 @@ KEYWORDS="~amd64"
 
 DEPEND="
 	dev-libs/glib:2
-	>=dev-libs/granite-6.1.0:0
+	<dev-libs/granite-7:0
 	dev-libs/json-glib
 	dev-libs/libgee:0.8[introspection]
 	gui-libs/libhandy:1[vala]
