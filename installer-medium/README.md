@@ -275,8 +275,8 @@ is **unproven**.
 a root per desktop in its top-level directories. Only a root with a receipt is
 unpacked in full. `--iso` fails when the ISO has no rootfs image, or when a rootfs
 or store image is truncated. It runs in `iso-e2e.yml` (before the VM lane), in
-`publish-iso-groups.yml` and `reusable-build-artifacts.yml` (before the boot
-gate) and in `live-iso-bootc.yml` (before the artifact upload). An ISO that
+`reusable-build-artifacts.yml` (before the boot gate) and in
+`live-iso-bootc.yml` (before the artifact upload). An ISO that
 fails the preflight is not uploaded by any of them. Tests:
 `tests/bats/test-installer-medium.bats` (truncated-blob fixture, no-receipt cases
 and small real ISOs for `--iso`) and `tests/test_live_media_preflight_order.py` (step order and
