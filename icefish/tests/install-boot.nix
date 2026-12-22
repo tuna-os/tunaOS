@@ -7,6 +7,8 @@
   flavorModules,
   # flake.nix brandOf: the names the image must carry (from tunaos.toml).
   brand,
+  # flake.nix `build.version`: the version `bootc status` must show.
+  version,
   # Process that proves the autologin desktop session started; null for base.
   session,
   # Shared contract checkers from flake.nix.
@@ -72,6 +74,7 @@ in
       icefish = {
         inherit
           flavor
+          version
           brand
           desktopContract
           brandingContract
@@ -181,6 +184,7 @@ in
       print("bootc booted:", json.dumps(booted, indent=1))
       t.assertEqual(booted["composefs"]["verity"], digest)
       t.assertEqual(booted["image"]["image"]["image"], "${brand.image}:${flavor}")
+      t.assertEqual(booted["image"]["version"], "${version}")
 
     with subtest("Branding"):
       osr = machine.succeed("cat /etc/os-release")

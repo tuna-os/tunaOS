@@ -69,6 +69,11 @@ for NixOS. Tuna is the only session that GDM offers.
 - Apps come from Flatpak (the image adds Flathub), containers (podman,
   distrobox) and Homebrew (`programs.nix-ld` provides the FHS loader).
 - To change the system, change the flake and build your own image.
+- The version is the date and short hash of the tunaOS commit, for example
+  `20261222.6147b77`. `bootc status` shows it with the date of that commit,
+  and `/etc/os-release` has it as `IMAGE_VERSION`. The full hash is the
+  image label `org.opencontainers.image.revision`. The build takes these from
+  the source, not from the clock, so the same commit gives the same image.
 
 ## How it differs from the other TunaOS bases
 
