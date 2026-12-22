@@ -146,6 +146,90 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 scripts/check-gate-liveness.py --run-url "$RUN_URL" ${SYNC:+"$SYNC"}
 
+  # Strict runs in tuna-os/escape-hatch end with an attested receipt. This
+  # commits the new ones by pull request, so a requalified target needs nobody
+  # to fetch its receipt (#5971). It is a job here because this workflow already
+  # runs daily; the board below shows the targets that stay behind.
+  import-receipts:
+    name: Import strict-run receipts
+    if: github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Import new receipts
+        id: import
+        env:
+          # Reading the artifacts of another repository needs a token with
+          # `actions: read` there. The built-in token may not have it.
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          status=0
+          python3 scripts/import-qualification-receipts.py | tee "$RUNNER_TEMP/receipts.txt" || status=$?
+          # 3: some receipts were refused. The others still get their pull
+          # request; the last step then fails this job.
+          if ((status != 0 && status != 3)); then exit "$status"; fi
+          echo "refused=$([[ "$status" == 3 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          python3 scripts/nvidia-sync.py --write
+          python3 scripts/config.py generate
+
+      - name: Open a PR with the new receipts
+        env:
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_BOT_TOKEN: ${{ (secrets.BST_BOT_TOKEN != '' || secrets.BOT_TOKEN != '') && 'yes' || '' }}
+          BRANCH: automation/strict-receipts
+        run: |
+          set -euo pipefail
+          if [[ ! -s "$RUNNER_TEMP/receipts.txt" ]]; then
+            echo "No new receipt."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add tunaos.toml iso-qualification/receipts
+          git commit -m "feat(iso): import strict-run receipts"
+          gh auth setup-git
+          git push --force origin "$BRANCH"
+          {
+            echo 'New receipts of strict runs that passed, authenticated by `scripts/collect-qualification-receipt.py`:'
+            echo
+            sed 's/^/- /' "$RUNNER_TEMP/receipts.txt"
+            echo
+            echo 'The `Matrix Status` workflow updates this pull request in place.'
+          } >"$RUNNER_TEMP/body.md"
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [[ -n "$pr" ]]; then
+            gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" \
+              --title "feat(iso): import strict-run receipts" --body-file "$RUNNER_TEMP/body.md"
+            pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          fi
+          if [[ -z "${HAS_BOT_TOKEN}" ]]; then
+            echo "::warning::Neither BST_BOT_TOKEN nor BOT_TOKEN is readable here, so this PR's checks will not run and it needs a maintainer to merge it"
+          fi
+          gh pr merge --auto --merge "$pr" ||
+            echo "::warning::could not arm auto-merge on #$pr — it will wait for a human"
+
+      - name: Fail when a receipt was refused
+        if: steps.import.outputs.refused == 'true'
+        run: |
+          echo "::error::a strict run passed, but its receipt was not imported; see the import step"
+          exit 1
+
   publish:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest

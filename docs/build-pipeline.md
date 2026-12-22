@@ -122,6 +122,15 @@ To add a target, do these steps:
    missing entries via `.github/workflows/nvidia-sync.yml`.
 4. Commit `tunaos.toml` and the receipt file in one pull request.
 
+For a target that already has an entry, the job `import-receipts` of the
+`Matrix Status` workflow does these steps each day
+(`scripts/import-qualification-receipts.py`) and opens one pull request from
+`automation/strict-receipts`. It adds no new targets. It needs the ISO artifact
+of the run, because the receipt names it. A strict run keeps that artifact for
+3 days unless the dispatch sets `retain_iso_artifact_days`. *Live overlay* in
+`docs/MATRIX-STATUS.md` lists the targets whose receipt has been behind the
+pinned installer for more than 3 days.
+
 The script prints only a `linux/amd64` entry, also when the flavor builds
 arm64. The policy refuses an arm64 entry in `cutover_targets`, because an
 amd64 receipt does not prove arm64. The policy also refuses an entry if the
