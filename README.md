@@ -107,7 +107,7 @@ What we have not proven:
 
 - Every cell that the list above does not name has no complete run.
 - Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
-- Ubuntu Core Desktop has a CI build and a boot gate. A dispatch publishes the gated image as a signed OCI artifact. The installer does not install it. No test has run its first-boot wizard, `snap refresh` or rollback.
+- The Ubuntu Core Desktop disk image is retired since 2026-12-22 and gets no more updates. [Snapper](docs/UBUNTU-CORE-DESKTOP.md) replaces it, as a new installation. The Ubuntu images are Snapper, Grouper (26.04 LTS) and Stingray (the current interim release).
 - The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
 ## Live build matrix
@@ -150,12 +150,6 @@ _Each cell reports the newest conclusive main-branch run that asserted it, so a 
 | <img width="28" alt="" src="https://tunaos.org/img/buildstream/athens/athens-logo.svg" /> | `oci/athens.bst` (local-only) | [athens](https://github.com/tuna-os/athens) | Pantheon | Experimental · local-only; no public image | — (graph checks only; no image build) |
 | <img width="28" alt="" src="https://tunaos.org/img/icefish/icefish-logo.svg" /> | `ghcr.io/tuna-os/icefish` | [icefish](https://github.com/tuna-os/icefish) | GNOME, KDE, COSMIC, Niri, XFCE | Experimental · GHCR OCI reference, one tag per desktop; no ISO, no automatic rollback | ⬜ not fetched |
 | <img width="28" alt="" src="https://tunaos.org/img/snapper/snapper-logo.svg" /> | `ghcr.io/tuna-os/snapper` | [snapper](snapper/) | GNOME, KDE, XFCE, COSMIC, Niri, Tuna, Pantheon | Experimental · GHCR OCI reference, one tag per desktop; downstream snapd patch; no ISO | [✅ 2026-12-03](https://github.com/tuna-os/tunaOS/actions/runs/47019556878) |
-
-**Disk-image variants.** These raw disk images come from other projects. TunaOS lists them and reports the latest conclusive build of the project on its release branch. They are not OCI images, the TunaOS installer does not install them, and they stay outside the cell counts.
-
-| Variant | Release | Project | Desktop | Availability | Latest build |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `ubuntu-core-desktop` | `gnome-latest`, `kde-latest` | [canonical/ubuntu-core-desktop](https://github.com/canonical/ubuntu-core-desktop) | GNOME, KDE | Developer preview · upstream disk image; TunaOS CI builds and boot-gates it on dispatch and publishes the gated image as a signed OCI artifact; the installer does not install it | GNOME [✅ 2026-12-02](https://github.com/canonical/ubuntu-core-desktop/actions/runs/46815244687) · KDE [✅ 2026-12-02](https://github.com/canonical/ubuntu-core-desktop/actions/runs/46815248331) |
 
 **Built 139/147 · composite green 120/147 (94% built)** — The remainder has **2 failures** and **6 never reached** (stale: 5); no job asserted the latter. We show the two values separately. A cell with no job has no test, but it can still work.
 

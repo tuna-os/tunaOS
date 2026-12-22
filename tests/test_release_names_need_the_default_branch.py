@@ -73,7 +73,6 @@ ALLOWED = {
     "build-yellowfin.yml": VIA_BUILD_VARIANT,
     "build-icefish.yml": "the push steps and the niri PUSH variable require refs/heads/main",
     "build-snapper.yml": "the publish job requires refs/heads/main",
-    "ubuntu-core-desktop-publish.yml": "the publish job exits unless the ref is refs/heads/main",
     "attest-sbom.yml": "attaches SBOM attestations to digests a build run pushed; it writes no image tag",
 }
 

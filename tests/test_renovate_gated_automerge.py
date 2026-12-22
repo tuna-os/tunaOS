@@ -28,7 +28,7 @@ RULES = SETTINGS["packageRules"]
 GATE_TEXT = (WORKFLOWS / "renovate-gated-automerge.yml").read_text(encoding="utf-8")
 GATE = yaml.safe_load(GATE_TEXT)
 UCD = "canonical/ubuntu-core-desktop"
-PIN_SITES = ("build-snapper.yml", "ubuntu-core-desktop-image.yml")
+PIN_SITES = ("build-snapper.yml",)
 
 
 def _on(document: dict) -> dict:
@@ -57,7 +57,7 @@ def test_the_flake_lock_is_maintained_and_held_for_the_gate() -> None:
     assert "digest" in inputs["matchUpdateTypes"]
 
 
-def test_the_ucd_pin_is_tracked_at_both_sites() -> None:
+def test_the_ucd_pin_of_snapper_is_tracked() -> None:
     manager = _ucd_manager()
     pattern = re.compile(manager["matchStrings"][0].replace("(?<", "(?P<"))
     for site in PIN_SITES:

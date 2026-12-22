@@ -274,7 +274,7 @@ Where each fact lives:
 | What has a run id, and what has none | `docs/WHAT-WE-CAN-PROVE.md` (evidence table) |
 | Installer retirement, siblings standard and table | `installer-medium/docs/retire-path.md` |
 | Installer frontends and their pictures | `docs/INSTALLER-FRONTENDS.md`, `docs/INSTALLER_SCREENSHOTS.md` |
-| Ubuntu Core Desktop | `docs/UBUNTU-CORE-DESKTOP.md` |
+| Snapper: design and status (and the retired Ubuntu Core Desktop image) | `docs/UBUNTU-CORE-DESKTOP.md` |
 | TunaOS System | `docs/SYSTEM-GUI.md` |
 | Website front-page grid | `src/data/experience.ts` in tuna-os/docs |
 | Website test standard and status | `docs/validation.mdx` in tuna-os/docs |
