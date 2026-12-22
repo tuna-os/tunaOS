@@ -13,7 +13,7 @@ bootc-fetch-apply-updates.timer.
 
 Falsification: behavioural. The tests run the functions and the apt SSH branch
 of 40-services.sh against a scratch root, then apply the presets with the real
-`systemctl preset-all`. Remove a `tunaos_first_boot_disable` call, a shared
+`systemctl preset-all`, so they need systemctl. Remove a `tunaos_first_boot_disable` call, a shared
 preset line or the mask, and the matching test fails.
 """
 
@@ -41,8 +41,6 @@ NETWORKD = (
 )
 SSH = ("ssh.service", "ssh.socket", "sshd.service", "sshd.socket")
 FACTORY = ("bootc-image-factory-build.service", "bootc-image-factory-build.timer")
-
-needs_systemctl = pytest.mark.skipif(shutil.which("systemctl") is None, reason="needs systemctl")
 
 
 def function(name: str) -> str:
@@ -102,13 +100,11 @@ def first_boot(root: Path, units: tuple[str, ...]) -> set[str]:
     return {p.name for p in wants.iterdir()} & set(units) if wants.exists() else set()
 
 
-@needs_systemctl
 def test_an_unnamed_unit_is_enabled_so_this_test_measures_the_presets(tmp_path):
     root = build(tmp_path, ("other.service",), ":")
     assert first_boot(root, ("other.service",)) == {"other.service"}
 
 
-@needs_systemctl
 @pytest.mark.parametrize("distro", ["", "enable systemd-networkd.service\nenable systemd-networkd-wait-online.service\n"])
 def test_networkd_stays_off_where_networkmanager_has_the_links(tmp_path, distro):
     root = build(tmp_path, ("NetworkManager.service", *NETWORKD), "tunaos_enable_network_manager")
@@ -116,27 +112,23 @@ def test_networkd_stays_off_where_networkmanager_has_the_links(tmp_path, distro)
     assert first_boot(root, NETWORKD) == set()
 
 
-@needs_systemctl
 def test_networkd_starts_where_it_is_the_network_manager(tmp_path):
     """sailfin and guppy:xfce have no NetworkManager (tunaOS#5286)."""
     root = build(tmp_path, NETWORKD, "tunaos_enable_network_manager")
     assert "systemd-networkd.service" in first_boot(root, NETWORKD)
 
 
-@needs_systemctl
 def test_ssh_and_speech_dispatcher_stay_off_on_the_apt_bases(tmp_path):
     units = (*SSH, "speech-dispatcherd.service")
     root = build(tmp_path, units, apt_ssh_and_speech(), ENABLE_SSHD="0")
     assert first_boot(root, units) == set()
 
 
-@needs_systemctl
 def test_a_development_image_keeps_ssh(tmp_path):
     root = build(tmp_path, SSH, apt_ssh_and_speech(), ENABLE_SSHD="1")
     assert "ssh.service" in first_boot(root, SSH)
 
 
-@needs_systemctl
 def test_the_redfin_image_factory_stays_off(tmp_path):
     root = build(tmp_path, FACTORY, ":")
     assert first_boot(root, FACTORY) == set()
