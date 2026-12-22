@@ -27,6 +27,8 @@ docs/HUMMINGBIRD.md :: system_files_overrides/hummingbird/.../50-tunaos-hummingb
 AGENTS.md :: docs/validation.mdx :: lives in tuna-os/docs, not this repository
 AGENTS.md :: docs/siblings.md :: lives in tuna-os/docs, not this repository
 AGENTS.md :: docs/install-guide/ :: lives in tuna-os/docs, not this repository
+docs/ci-troubleshooting/confirmed-gate-failures.md :: .github/workflows/publish-tideforge-debs.yml :: lives in tuna-os/tunaos-packages, which the entry names
+docs/ci-troubleshooting/confirmed-gate-failures.md :: system_files_overrides/marlin/.../50-tunaos-marlin.preset :: an elided path: the dots stand for the directories between
 docs/CONFIG-WIRING.md :: scripts/lib/tunaos_config.py:matrix :: names the matrix function in that file
 docs/CONFIG-WIRING.md :: scripts/lib/tunaos_packages.py:desktop_outputs :: names the desktop_outputs function in that file
 docs/CONFIG-WIRING.md :: scripts/lib/tunaos_packages.py:validate :: names the validate function in that file
