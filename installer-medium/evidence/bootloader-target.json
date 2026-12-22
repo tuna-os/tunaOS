@@ -331,6 +331,32 @@
   "flounder-sid": "Debian sid",
   "wolffish": "Wolfi"
  },
+ "decisions": {
+  "grouper": {
+   "target": "systemd-boot",
+   "secure_boot": "tunaos-key",
+   "reason": "keeps systemd-boot and composefs, because bootc ties GRUB to the ostree backend; tunaOS CI signs systemd-boot. Revisit when Ubuntu ships a signed systemd-boot that its shim accepts",
+   "decided": "2026-11-25",
+   "reference": "tunaOS#4955",
+   "source": "https://github.com/tuna-os/tunaOS/issues/4955#issuecomment-7152700988"
+  },
+  "gurnard": {
+   "target": "systemd-boot",
+   "secure_boot": "tunaos-key",
+   "reason": "keeps systemd-boot and composefs, because bootc ties GRUB to the ostree backend; tunaOS CI signs systemd-boot. Revisit when Ubuntu ships a signed systemd-boot that its shim accepts",
+   "decided": "2026-11-25",
+   "reference": "tunaOS#4955",
+   "source": "https://github.com/tuna-os/tunaOS/issues/4955#issuecomment-7152700988"
+  },
+  "stingray": {
+   "target": "systemd-boot",
+   "secure_boot": "tunaos-key",
+   "reason": "keeps systemd-boot and composefs, because bootc ties GRUB to the ostree backend; tunaOS CI signs systemd-boot. Revisit when Ubuntu ships a signed systemd-boot that its shim accepts",
+   "decided": "2026-11-25",
+   "reference": "tunaOS#4955",
+   "source": "https://github.com/tuna-os/tunaOS/issues/4955#issuecomment-7152700988"
+  }
+ },
  "secure_boot_bases": {
   "yellowfin": "AlmaLinux Kitten 10",
   "albacore": "AlmaLinux 10",

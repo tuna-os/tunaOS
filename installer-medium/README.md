@@ -84,7 +84,8 @@ new BuildStream image needs.
 `evidence/bootloader-target.json` records, for each base, if the distribution
 publishes a signed systemd-boot and who signs it (tunaOS#4955). The resolver
 reports a target for each variant next to the current bootloader. No cell
-changes its bootloader from that record. The same file records which bootc
+changes its bootloader from that record. A maintainer decision in `decisions`
+replaces the derived target of a variant. The same file records which bootc
 backend accepts systemd-boot, and which bases publish a signed UKI.
 
 ### Secure Boot
@@ -206,8 +207,8 @@ it in both, so the pin move is a `tunaos.toml` change only.
 ## Secure Boot
 
 `secure-boot/stage-medium.sh MODE ROOT ESP` runs after the live entry exists.
-`MODE` is `distro-chain` or `tunaos-key`; CI sets `MEDIUM_SECURE_BOOT` until
-each cell has a `secure_boot` field. `distro-chain` verifies the distro files
+`MODE` is `distro-chain` or `tunaos-key`. A `secure_boot` dispatch sets
+`MEDIUM_SECURE_BOOT` from the cell. `distro-chain` verifies the distro files
 and stages nothing. `tunaos-key` stages shim, MokManager, the certificate and
 the key bundle. Only CI signs (`secure-boot/ci-sign.sh`). See
 `docs/SECURE-BOOT.md` for the facts per base, the flows and the threat notes.

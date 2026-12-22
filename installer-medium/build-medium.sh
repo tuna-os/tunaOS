@@ -74,8 +74,8 @@ cleanup() {
 trap cleanup EXIT
 
 # Secure Boot policy (tunaOS#4955). The mode is explicit and has no default:
-# CI sets MEDIUM_SECURE_BOOT until the resolver gives each cell a
-# `secure_boot` field. It runs after the live entry exists, so the check sees
+# image-installer.yml sets MEDIUM_SECURE_BOOT from the `secure_boot` field of the
+# cell, and only for a `secure_boot` dispatch. It runs after the live entry exists, so the check sees
 # every boot binary the medium ships. An unknown mode stops the build.
 secure_boot() {
 	[[ -n "${MEDIUM_SECURE_BOOT:-}" ]] || return 0

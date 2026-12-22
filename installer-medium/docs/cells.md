@@ -182,8 +182,9 @@ tunaOS signs systemd-boot, and the medium enrolls the tunaOS key as the
 The Bootloader column above is what each image carries today, and a
 medium built today must use it. This table is the separate target:
 systemd-boot where the base publishes a signed systemd-boot that its shim
-accepts. No cell switches bootloader from this table. RHEL 10 (Redfin)
-has no row: GRUB on the distro chain is the assumption there; no scan has read it.
+accepts, or what the maintainer decided for the variant (`decisions` in
+`evidence/bootloader-target.json`). No cell switches bootloader from this
+table. RHEL 10 (Redfin) has no row: GRUB on the distro chain is the assumption there; no scan has read it.
 The BuildStream images (`tromso`, `brussels`) sign nothing, so their
 target is systemd-boot with the tunaOS key.
 
@@ -198,8 +199,8 @@ target is systemd-boot with the tunaOS key.
 | `sailfin` | openSUSE Tumbleweed | systemd-boot/composefs | yes | CN=openSUSE Secure Boot Signkey (issuer CN=openSUSE Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot 262.2-1.1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1-4.2) |
 | `guppy` | Gentoo | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (built from source and signed with a local key only; the binhost builds systemd without USE=boot) |
 | `bonito-rawhide` | Fedora Rawhide | grub/ostree | yes | CN=fedora-signer-20250530 (issuer CN=fedora-ca-20250530) | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | systemd-boot-x64 262-1.fc46 is signed, but the shim rejects the signer; Secure Boot needs shim and GRUB (signed with the 2025 Fedora CA only; shim-x64 16.1-7 embeds the 2020 CA and sbverify fails) |
-| `grouper` | Ubuntu 26.04 resolute | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
-| `stingray` | Ubuntu 26.10 stonking (rolling) | systemd-boot/composefs | no | - | applies: the images use the composefs backend | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
+| `grouper` | Ubuntu 26.04 resolute | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | maintainer decision, tunaOS#4955: keeps systemd-boot and composefs, because bootc ties GRUB to the ostree backend; tunaOS CI signs systemd-boot. Revisit when Ubuntu ships a signed systemd-boot that its shim accepts (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
+| `stingray` | Ubuntu 26.10 stonking (rolling) | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | maintainer decision, tunaOS#4955: keeps systemd-boot and composefs, because bootc ties GRUB to the ostree backend; tunaOS CI signs systemd-boot. Revisit when Ubuntu ships a signed systemd-boot that its shim accepts (systemd-boot-efi is unsigned; nothing provides systemd-boot-efi-signed) |
 | `wolffish` | Wolfi | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (unsigned systemd-boot and no shim; sign with the TunaOS key, as guppy and marlin do) |
 | `marlin` | Arch Linux | systemd-boot/composefs | no | - | applies: the images use the composefs backend | systemd-boot | tunaos-key | the base signs nothing for Secure Boot, so no shim is needed and tunaOS CI signs systemd-boot (the systemd package ships an unsigned binary; the official repositories have no signed shim) |
 | `flounder` | Debian 13 trixie | systemd-boot/composefs | yes | CN=Debian Secure Boot Signer 2024 - 20425036 - systemd-boot (issuer CN=Debian Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot-efi-amd64-signed 257.13-1~deb13u1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1) |

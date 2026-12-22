@@ -670,6 +670,16 @@ def load_signed_boot(path=None):
     for variant, name in variants.items():
         if name not in bases:
             raise MediumError(f"{path.name}: variants.{variant} names unknown base {name!r}")
+    for variant, decision in document.get("decisions", {}).items():
+        where = f"{path.name}: decisions.{variant}"
+        if variant not in variants:
+            raise MediumError(f"{where}: unknown variant")
+        if decision.get("target") not in BOOTLOADERS or decision.get("secure_boot") not in SECURE_BOOT:
+            raise MediumError(f"{where}: needs a target and a secure_boot mode")
+        if decision["secure_boot"] == "tunaos-key" and decision["target"] != "systemd-boot":
+            raise MediumError(f"{where}: tunaos-key needs systemd-boot")
+        if not (decision.get("reason") and decision.get("reference")):
+            raise MediumError(f"{where}: needs a reason and a reference")
     return document
 
 
@@ -680,7 +690,8 @@ def bootloader_targets(primary, evidence=None, signed=None):
     systemd-boot that its shim accepts; shim and GRUB only where Secure Boot
     needs them. `today` is the measured bootloader/backend of the variant's
     images. `target` is `systemd-boot`, `grub` or `unknown`, with the reason;
-    nothing here changes a cell.
+    nothing here changes a cell. A maintainer decision in the `decisions` table
+    replaces the derived target, never the measured facts next to it.
     """
     evidence = load_evidence() if evidence is None else evidence
     signed = load_signed_boot() if signed is None else signed
@@ -745,4 +756,10 @@ def bootloader_targets(primary, evidence=None, signed=None):
             entry["reason"] = notes or "not established"
         if notes and base["signed"] != "unknown":
             entry["reason"] += f" ({notes})"
+        decision = signed.get("decisions", {}).get(variant)
+        if decision:
+            entry.update(target=decision["target"], secure_boot=decision["secure_boot"])
+            entry["reason"] = f"maintainer decision, {decision['reference']}: {decision['reason']}"
+            if notes:
+                entry["reason"] += f" ({notes})"
     return out

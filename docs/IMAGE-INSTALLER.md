@@ -82,6 +82,10 @@ disk with the TPM token off.
 The `tpm` input set to `false` runs the passphrase path instead. A GRUB cell
 reads its configuration from a stub on the CD (`repart/iso-grub-stub.py`).
 
+The `secure_boot` input boots the VMs with Secure Boot on. It takes
+`distro-chain` cells only and never publishes. See
+[SECURE-BOOT.md](../installer-medium/docs/SECURE-BOOT.md#the-e2e-run-with-secure-boot-on).
+
 Stage 3 also proves a live file survives the install on btrfs cells. The
 seed keeps the live session, so the file must persist. On EL10 cells the
 reboot handoff is a TODO marker until #4908 and #4909 land.

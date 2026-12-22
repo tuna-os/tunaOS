@@ -10,6 +10,7 @@ cap all fail validation.
 
 import copy
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -322,8 +323,9 @@ def test_bootloader_target_per_variant():
         "bonito": ("grub", "distro-chain"),
         "hummingbird": ("grub", "distro-chain"),
         "bonito-rawhide": ("grub", "distro-chain"),
-        "grouper": ("grub", "distro-chain"),
-        "stingray": ("grub", "distro-chain"),
+        # tunaOS#4955, maintainer decision: Ubuntu keeps systemd-boot + composefs.
+        "grouper": ("systemd-boot", "tunaos-key"),
+        "stingray": ("systemd-boot", "tunaos-key"),
         "sailfin": ("systemd-boot", "distro-chain"),
         "flounder": ("systemd-boot", "distro-chain"),
         "flounder-sid": ("systemd-boot", "distro-chain"),
@@ -333,14 +335,57 @@ def test_bootloader_target_per_variant():
     }
 
 
-def test_the_target_never_changes_a_cell():
+def test_the_target_never_changes_a_cell(monkeypatch):
     source = config.load()
-    rows = by_cell(medium.resolve(source))
-    # Ubuntu's target is GRUB, and its images boot systemd-boot today: the cell says today.
-    assert rows["grouper:gnome"]["bootloader"] == "systemd-boot"
+    rows = medium.resolve(source)
+    signed = medium.load_signed_boot()
+    flipped = {"bonito": {"target": "systemd-boot", "secure_boot": "tunaos-key", "reason": "r", "reference": "x"}}
+    monkeypatch.setattr(medium, "load_signed_boot", lambda *_a: {**signed, "decisions": flipped})
+    targets = {t["variant"]: t["target"] for t in medium.bootloader_targets(source)}
+    # The target of Fedora moves and the one of Ubuntu falls back to GRUB; the cells say today.
+    assert (targets["bonito"], targets["grouper"]) == ("systemd-boot", "grub")
+    assert medium.resolve(source) == rows
     # Rawhide publishes a signed systemd-boot that its shim rejects: GRUB stays.
     target = next(t for t in medium.bootloader_targets(source) if t["variant"] == "bonito-rawhide")
     assert target["signed"] == "yes" and target["target"] == "grub" and "rejects" in target["reason"]
+
+
+def test_a_recorded_decision_replaces_the_target_and_keeps_the_measured_facts():
+    signed = medium.load_signed_boot()
+    assert set(signed["decisions"]) == {"grouper", "gurnard", "stingray"}
+    source = config.load()
+    decided = {t["variant"]: t for t in medium.bootloader_targets(source, signed=signed)}
+    derived = {
+        t["variant"]: t for t in medium.bootloader_targets(source, signed={**signed, "decisions": {}})
+    }
+    for variant in ("grouper", "stingray"):
+        assert derived[variant]["target"] == "grub"
+        assert "tunaOS#4955" in decided[variant]["reason"]
+        for fact in ("today", "signed", "package", "signer", "bootc_systemd"):
+            assert decided[variant][fact] == derived[variant][fact]
+    assert decided["bonito"] == derived["bonito"]
+
+
+@pytest.mark.parametrize(
+    "variant,change",
+    [
+        ("nosuch", {}),
+        ("grouper", {"target": "lilo"}),
+        ("grouper", {"target": "grub"}),
+        ("grouper", {"secure_boot": "mok"}),
+        ("grouper", {"reason": ""}),
+        ("grouper", {"reference": ""}),
+    ],
+)
+def test_a_bad_decision_record_is_an_error(tmp_path, variant, change):
+    record = json.loads(medium.TARGETS.read_text())
+    good = {"target": "systemd-boot", "secure_boot": "tunaos-key", "reason": "r", "reference": "tunaOS#4955"}
+    path = tmp_path / "bootloader-target.json"
+    path.write_text(json.dumps({**record, "decisions": {"grouper": good}}))
+    medium.load_signed_boot(path)
+    path.write_text(json.dumps({**record, "decisions": {variant: {**good, **change}}}))
+    with pytest.raises(medium.MediumError):
+        medium.load_signed_boot(path)
 
 
 @pytest.mark.parametrize(

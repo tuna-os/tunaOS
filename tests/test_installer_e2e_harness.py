@@ -2619,3 +2619,275 @@ def test_image_installer_workflow_wires_disk_cache():
     assert "(inputs.disk_cache || 'default') == 'default'" in env["PUBLISH"]
     assert '--disk-cache "$DISK_CACHE"' in text
     assert '"${dc[@]}"' in text
+
+
+def _qemu(tmp_path, **kwargs):
+    return run_e2e.build_qemu_cmd(
+        "m.iso", "t.qcow2", tmp_path, 2222, "usb", "/code.fd", ovmf_vars="/vars.fd", kvm=False, **kwargs
+    )
+
+
+def test_secure_boot_adds_smm_and_the_protected_store_and_nothing_else(tmp_path):
+    """tunaOS#4955: without the flag the QEMU command is the one of every earlier run."""
+    plain, secure = _qemu(tmp_path), _qemu(tmp_path, secure_boot=True)
+    assert plain == _qemu(tmp_path, secure_boot=False)
+    assert plain[plain.index("-machine") + 1] == "q35" and "-global" not in plain
+    at = secure.index("-machine")
+    assert secure[at + 1 : at + 4] == ["q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"]
+    assert secure[: at + 1] + ["q35"] + secure[at + 4 :] == plain
+
+
+def _parsed(monkeypatch, *argv):
+    """The args that main() gives to run_cell."""
+    seen = []
+    monkeypatch.setattr(run_e2e, "run_cell", lambda args: seen.append(args) or 0)
+    assert run_e2e.main(["--dry-run", *argv]) == 0
+    return seen[0]
+
+
+def test_the_firmware_files_follow_the_flag_and_explicit_paths_win(monkeypatch):
+    share = "/usr/share/OVMF/"
+    args = _parsed(monkeypatch)
+    assert (args.secure_boot, args.ovmf_code, args.ovmf_vars) == (
+        False, share + "OVMF_CODE_4M.fd", share + "OVMF_VARS_4M.fd",
+    )
+    args = _parsed(monkeypatch, "--secure-boot")
+    assert (args.secure_boot, args.ovmf_code, args.ovmf_vars) == (
+        True, share + "OVMF_CODE_4M.secboot.fd", share + "OVMF_VARS_4M.ms.fd",
+    )
+    args = _parsed(monkeypatch, "--secure-boot", "--ovmf-code", "/c.fd", "--ovmf-vars", "/v.fd")
+    assert (args.ovmf_code, args.ovmf_vars) == ("/c.fd", "/v.fd")
+
+
+def test_secure_boot_refuses_the_virgl_firmware(tmp_path, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        run_e2e.main(["--dry-run", "--secure-boot", "--virgl", "--work", str(tmp_path / "w")])
+    assert stopped.value.code != 0
+    err = capsys.readouterr().err
+    assert "--secure-boot" in err and "--virgl" in err
+    with pytest.raises(ValueError):
+        _qemu(tmp_path, secure_boot=True, virgl=True)
+
+
+@pytest.mark.parametrize("flag,mode", [([], "off"), (["--secure-boot"], "on")])
+def test_the_dry_run_names_the_secure_boot_mode(tmp_path, capsys, flag, mode):
+    assert run_e2e.main(["--dry-run", "--boot", "usb", "--work", str(tmp_path / "w"), *flag]) == 0
+    assert f"secure-boot={mode}" in capsys.readouterr().out
+
+
+SB_ANSWERS = [
+    ((0, "   6   0   0   0   1\n"), True, 1),
+    ((0, "   6   0   0   0   0\n"), False, 0),
+    ((1, "od: SecureBoot-8be4df61: No such file or directory\n"), False, None),
+    ((0, ""), False, None),
+    # Cut short: the 1 is an attribute byte, not the value.
+    ((0, "   6   0   0   1\n"), False, None),
+    (subprocess.TimeoutExpired("ssh", 60), False, None),
+]
+
+
+def _guest_answers(monkeypatch, answer):
+    asked = []
+
+    def ssh_run(_port, _key, command, **_k):
+        asked.append(command)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    return asked
+
+
+@pytest.mark.parametrize("answer,enabled,value", SB_ANSWERS)
+def test_secure_boot_state_comes_from_the_guest_variable(monkeypatch, answer, enabled, value):
+    asked = _guest_answers(monkeypatch, answer)
+    state = run_e2e.secure_boot_state(types.SimpleNamespace(ssh_port=2222, ssh_key="id"))
+    assert "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c" in asked[0]
+    assert (state["enabled"], state["value"]) == (enabled, value)
+    assert ("error" in state) == (value is None)
+
+
+def _stage_args(tmp_path, secure_boot):
+    return types.SimpleNamespace(
+        cell="bonito:kde", work=str(tmp_path), ssh_port=2222, ssh_key="id", secure_boot=secure_boot,
+        virgl=False, tpm=False, no_atspi=False, filesystem="btrfs", stamp_timeout=0, candidate="", baseline="",
+    )
+
+
+def _run_the_stages(monkeypatch, tmp_path, secure_boot, live, installed):
+    """The stage loop with a guest whose SecureBoot reads `live`, then `installed`."""
+    calls = {"restarts": 0, "reads": 0}
+    monkeypatch.setattr(run_e2e, "SECURE_BOOT_RECORDS", {})
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_e2e, "to_png", lambda _ppm, png: png)
+    monkeypatch.setattr(run_e2e, "blank", lambda _png: False)
+    monkeypatch.setattr(run_e2e, "locale_state", lambda *_a: "")
+    monkeypatch.setattr(run_e2e, "middle_stages_atspi", lambda *_a: 0)
+    monkeypatch.setattr(run_e2e, "wait_installed_system", lambda *_a, **_k: (True, "installed"))
+    monkeypatch.setattr(run_e2e, "installer_made_account", lambda *_a: (_ for _ in ()).throw(DriverError("stage 5")))
+    monkeypatch.setattr(run_e2e, "Qmp", lambda _p: types.SimpleNamespace(screendump=lambda _ppm: None))
+
+    def ssh_run(_port, _key, command, **_k):
+        if "SecureBoot-" in command:
+            calls["reads"] += 1
+            return 0, f"6 0 0 0 {installed if calls['restarts'] else live}"
+        return 0, "app_id=org.tunaos.Installer\n"
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+
+    def restart():
+        calls["restarts"] += 1
+
+    reached_login = False
+    try:
+        run_e2e.run_stages(_stage_args(tmp_path, secure_boot), "usb", tmp_path, tmp_path, restart)
+    except DriverError:
+        reached_login = True
+    path = tmp_path / "usb-stages.json"
+    return calls, reached_login, json.loads(path.read_text()) if path.exists() else None
+
+
+def test_a_live_session_without_secure_boot_fails_stage_1_before_the_install(monkeypatch, tmp_path):
+    calls, login, record = _run_the_stages(monkeypatch, tmp_path, True, live=0, installed=1)
+    assert not login and calls["restarts"] == 0 and record["code"] != 0
+    assert [(s["id"], s["status"]) for s in record["stages"]] == [("live-boot", "fail")]
+    assert record["secure_boot"] == {"live": {"enabled": False, "value": 0}}
+
+
+def test_an_installed_system_without_secure_boot_fails_first_boot(monkeypatch, tmp_path):
+    calls, login, record = _run_the_stages(monkeypatch, tmp_path, True, live=1, installed=0)
+    assert not login and calls["restarts"] == 1 and record["code"] != 0
+    assert (record["stages"][-1]["id"], record["stages"][-1]["status"]) == ("first-boot-setup", "fail")
+    assert record["secure_boot"]["live"]["enabled"] and not record["secure_boot"]["installed"]["enabled"]
+
+
+def test_secure_boot_on_in_both_systems_goes_on_to_the_login(monkeypatch, tmp_path):
+    calls, login, _ = _run_the_stages(monkeypatch, tmp_path, True, live=1, installed=1)
+    assert login and calls["reads"] == 2
+
+
+def test_a_default_lane_never_asks_for_secure_boot(monkeypatch, tmp_path):
+    calls, login, _ = _run_the_stages(monkeypatch, tmp_path, False, live=0, installed=0)
+    assert login and calls["reads"] == 0
+
+
+def test_the_variable_store_survives_the_restart_into_the_installed_system(monkeypatch, tmp_path):
+    import io
+
+    (tmp_path / "key.pub").write_text("ssh-ed25519 AAAA test\n")
+    (tmp_path / "vars.fd").write_text("enrolled")
+    (tmp_path / "target-usb.qcow2").write_text("")
+    started = []
+
+    def build(*args, **kwargs):
+        store = Path(kwargs["ovmf_vars"])
+        started.append((args[4], kwargs["secure_boot"], store, store.read_text()))
+        return ["qemu"]
+
+    def stages(_args, _boot, _shots, _evidence, restart):
+        started[0][2].write_text("enrolled + boot entry")
+        restart()
+        return 0
+
+    vm = lambda *_a, **_k: types.SimpleNamespace(
+        poll=lambda: 0, terminate=lambda: None, wait=lambda **_k: 0, stderr=io.BytesIO()
+    )
+    monkeypatch.setattr(run_e2e, "build_qemu_cmd", build)
+    monkeypatch.setattr(run_e2e, "run_stages", stages)
+    monkeypatch.setattr(run_e2e, "wait_ssh", lambda *_a, **_k: None)
+    monkeypatch.setattr(run_e2e.subprocess, "Popen", vm)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    args = types.SimpleNamespace(
+        work=str(tmp_path), medium="m.iso", ssh_port=2222, ssh_key=str(tmp_path / "key"), ovmf_code="/code.fd",
+        ovmf_vars=str(tmp_path / "vars.fd"), target_size="1G", tpm=False, offline=False, virgl=False, kvm=False,
+        secure_boot=True,
+    )
+    assert run_e2e.run_boot(args, "usb", tmp_path, tmp_path) == 0
+    assert [(s[0], s[1], s[3]) for s in started] == [
+        ("usb", True, "enrolled"), ("disk", True, "enrolled + boot entry"),
+    ]
+    # The template itself is never written.
+    assert (tmp_path / "vars.fd").read_text() == "enrolled"
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_results_json_records_the_secure_boot_mode(monkeypatch, tmp_path, asked):
+    monkeypatch.setattr(run_e2e, "run_boot", lambda *_a: 0)
+    args = types.SimpleNamespace(
+        cell="bonito:kde", work=str(tmp_path), dry_run=False, boot="usb", offline=True, secure_boot=asked
+    )
+    assert run_e2e.run_cell(args) == 0
+    assert json.loads((tmp_path / "evidence/results.json").read_text())["secure_boot"] is asked
+
+
+def _installer_workflow():
+    import yaml
+
+    doc = yaml.safe_load((ROOT / ".github/workflows/image-installer.yml").read_text())
+    return doc, doc.get("on", doc.get(True))
+
+
+def _step(doc, job, name):
+    return next(s for s in doc["jobs"][job]["steps"] if s.get("name") == name)
+
+
+def test_the_workflow_secure_boot_input_is_off_by_default_and_never_publishes():
+    doc, triggers = _installer_workflow()
+    for trigger in ("workflow_dispatch", "workflow_call"):
+        entry = triggers[trigger]["inputs"]["secure_boot"]
+        assert entry["type"] == "boolean" and entry["default"] is False
+    env = doc["jobs"]["e2e"]["env"]
+    assert "!inputs.secure_boot" in [term.strip(" ${}") for term in env["PUBLISH"].split("&&")]
+    build = _step(doc, "e2e", "Build the medium")
+    assert build["env"]["MEDIUM_SECURE_BOOT"] == "${{ inputs.secure_boot && matrix.secure_boot || '' }}"
+    kept = re.search(r"--preserve-env=(\S+)", build["run"]).group(1).split(",")
+    assert {"MEDIUM_LIVE_KARGS", "MEDIUM_SECURE_BOOT"} <= set(kept)
+
+
+@pytest.mark.parametrize(
+    "secure_boot,gpu,want,refused",
+    [("false", "true", "--virgl", "--secure-boot"), ("true", "true", "--secure-boot", "--virgl")],
+)
+def test_the_e2e_step_swaps_virgl_for_secure_boot(tmp_path, secure_boot, gpu, want, refused):
+    """Runs the step's own shell lines that choose the display and firmware flags."""
+    doc, _ = _installer_workflow()
+    run = _step(doc, "e2e", "End-to-end with screenshots")["run"]
+    node = tmp_path / "renderD128"
+    node.write_text("")
+    choice = run[run.index("virgl=()") : run.index("# Hardware acceleration")].replace("/dev/dri/renderD128", str(node))
+    script = f'sudo() {{ "$@"; }}\nset -euo pipefail\n{choice}\necho "${{virgl[@]}}" "${{sb[@]}}"'
+    done = subprocess.run(
+        ["bash", "-c", script], env={"PATH": "/usr/bin:/bin", "SECURE_BOOT": secure_boot, "CELL_GPU": gpu},
+        capture_output=True, text=True, check=True,
+    )
+    assert want in done.stdout.split() and refused not in done.stdout.split()
+    assert '"${sb[@]}"' in run[run.index("run_e2e.py") :]
+
+
+@pytest.mark.parametrize(
+    "secure_boot,cell,ok",
+    [
+        ("true", "bonito:kde", True),
+        ("true", "flounder:kde", True),
+        ("true", "marlin:gnome", False),
+        ("false", "marlin:gnome", True),
+        ("true", "grid", False),
+    ],
+)
+def test_the_resolve_step_refuses_cells_that_ci_cannot_sign(tmp_path, secure_boot, cell, ok):
+    doc, _ = _installer_workflow()
+    out = tmp_path / "output"
+    out.write_text("")
+    done = subprocess.run(
+        ["bash", "-c", _step(doc, "resolve", "Matrix from the resolved installer_medium cells")["run"]],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+        env={
+            "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin", "GITHUB_OUTPUT": str(out),
+            "SECURE_BOOT": secure_boot, "CELL_FILTER": cell,
+        },
+    )
+    assert (done.returncode == 0) == ok, done.stdout + done.stderr
+    assert out.read_text().startswith("matrix=") == ok
+    if not ok:
+        assert "::error::" in done.stdout
