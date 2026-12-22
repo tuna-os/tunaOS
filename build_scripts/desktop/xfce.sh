@@ -57,8 +57,10 @@ case "${1:-}" in
 			# URL follows the rename: the github-copr path still resolves only
 			# via GitHub's rename redirect (byte-identical content), which a
 			# future repo of that name would silently break.
-			curl -fsSLo /etc/yum.repos.d/tuna-os.repo \
-				https://raw.githubusercontent.com/tuna-os/tunaos-packages/main/contrib/tuna-os.repo
+			# tunaos_repo_filter: read it from GHCR through the build shim
+			# (lib/tunaos-repo.sh); Containerfile.final restores the URLs.
+			curl -fsSL https://raw.githubusercontent.com/tuna-os/tunaos-packages/main/contrib/tuna-os.repo |
+				tunaos_repo_filter >/etc/yum.repos.d/tuna-os.repo
 
 			# xfce4-wayland is the meta package tracking the whole adapted
 			# stack (xfwl4, panel, session, xfdesktop, settings, thunar,

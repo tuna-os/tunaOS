@@ -36,7 +36,7 @@ def load(name):
     return module
 
 
-for _name in ("atspi_match", "qmp_input", "tree_dump", "stages", "ocr_fallback", "driver"):
+for _name in ("atspi_match", "qmp_input", "tree_dump", "stages", "ocr_fallback", "driver", "proposed_hostname"):
     load(_name)
 run_e2e = load("run_e2e")
 

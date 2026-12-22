@@ -231,6 +231,25 @@ attestations, add another contributor's sign-off, or block work on a missing
 `Signed-off-by` trailer. Preserve existing trailers and commit history.
 License, attribution, security, review, and merge queue rules still apply.
 
+### Soak-After trailer
+
+Add the commit trailer `Soak-After: 7d` when a PR changes one of these paths:
+
+- `build_scripts/desktop/**`
+- `files/usr/bin/tunaos-luks-*`
+- `files/usr/share/ublue-os/just/60-tunaos-luks.just`
+- bootloader or initramfs configuration
+- `system_files/**` paths that change updates: `bootc`, `rpm-ostree` or `systemd` update units
+
+The format is `Soak-After: <N>d`, where N is 1 to 30. Put the trailer in the
+commit message body, next to other trailers.
+
+The trailer holds promotion to `:stable` for N days. Each image that contains
+the commit stays on `:testing` for at least N days. The variant soak
+(`soak_days`) still applies, and the longer period wins.
+`scripts/promote-stable.py` reads the trailer; see
+[docs/PIPELINE.md](docs/PIPELINE.md#soak-after-trailer).
+
 ## Keep docs and the website up to date
 
 A change is not done until the docs say what it did. This holds for a change to
@@ -352,3 +371,30 @@ Workflow permission checks live in `scripts/check-workflow-permissions.py`.
 Jobs can inherit an explicit workflow baseline; a job map alone leaves other
 jobs dependent on repository defaults. See `docs/CI-WORKFLOW-PUBLISHING.md`
 for the organization audit and caller/callee permission constraints.
+
+## Working alongside Hive
+
+Hive is an automated agent fleet that claims issues labelled
+`stage/010-actionable` + `approved-direction` in this repository. If you are
+an agent other than Hive, feed and unblock that pipeline; do not run a
+parallel one. Canonical guidance:
+<https://github.com/tuna-os/.github/blob/main/AGENTS.md#working-alongside-hive>
+
+- Do not make or open a PR for a `stage/010-actionable` +
+  `approved-direction` issue unless James explicitly directs you to. Skip
+  anything with a live `hive:claim`, `stage/020-claimed`, or
+  `stage/030-pr-in-progress`.
+- Shape Hive-ready issues (problem, evidence, scope, acceptance checklist),
+  not parallel PRs. Never add `approved-direction` to your own filings:
+  that is a human signal.
+- An open PR for an issue locks Hive out of it
+  (`stage/040-covered-by-pr`), even if red or abandoned. Land it promptly
+  or close it and release the issue. Resolve each review thread promptly.
+- Be CI-light: never re-run a full suite to check greenness (cancelled
+  ≠ failed); do not push no-op updates; batch related changes.
+- Label honestly (`epic` is never-claim; `stage/045-needs-decision`
+  parks for a maintainer ruling) and don't strip Hive's `stage/*`,
+  `agent/*`, or `hive/*` labels.
+- Security-sensitive work (auth, crypto, canonicalisation,
+  account-recovery, sec-check findings) stays human-gated: shape the
+  issue, flag the risk, and stop.

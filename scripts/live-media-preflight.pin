@@ -1,0 +1,7 @@
+# Read by scripts/live-media-preflight.sh; checked against image-versions.yaml
+# by tests/test_live_media_preflight_pin.py (tunaOS#4904).
+# fisherman validates the receipt and hashes every blob BEFORE it validates
+# the disk. On a fisherman bump, re-read its validation order, then update
+# both lines. The test fails until `fisherman=` equals image-versions.yaml.
+fisherman=9d66c94be6673e400cfac482ae95a5e2000e6ca8
+expected=fisherman: fatal: invalid recipe: disk /never-a-device: stat /never-a-device: no such file or directory

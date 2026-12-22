@@ -1,7 +1,7 @@
-"""scripts/ci-pr-changes.py decides whether a cluster check runs on a PR.
+"""scripts/ci-pr-changes.py decides whether a required check runs on a PR.
 
-The required checks run on the tuna-os cluster (.tekton/) and always start;
-this script is what skips them. A wrong `false` merges an untested change, so
+pr.yml always starts and always reports the required contexts; this script,
+in its `changes` job, is what skips the gated calls. A wrong `false` merges an untested change, so
 the glob semantics must match the paths-filter job it replaced (picomatch:
 `**/` also matches no directory) and anything undecidable must run.
 """
@@ -41,7 +41,7 @@ def test_the_three_required_checks_have_filters():
     (["docs/CI_SPEC.md"], False),
     (["README.md", "scripts/x.sh"], True),
     (["docs/iso-builder.config.json"], False),
-    ([".tekton/lint.yaml"], True),
+    ([".github/workflows/pr.yml"], True),
 ])
 def test_lint_skips_only_prose(paths, expected):
     assert _relevant("lint", *paths) is expected
@@ -52,7 +52,7 @@ def test_lint_skips_only_prose(paths, expected):
     (["docs/CI_SPEC.md"], True),
     (["Containerfile.arch"], True),
     ([".github/workflows/test.yml"], True),
-    ([".tekton/unit-tests.yaml"], True),
+    ([".github/workflows/pr.yml"], True),
     (["installer-medium/frontends/gnome-setup/patches/0001-x.patch"], True),
 ])
 def test_unit_test_filter(paths, expected):
@@ -62,7 +62,7 @@ def test_unit_test_filter(paths, expected):
 @pytest.mark.parametrize("paths, expected", [
     (["installer-medium/frontends/gnome-setup/patches/0001-x.patch"], True),
     (["installer-medium/Containerfile.live"], True),
-    ([".tekton/gnome-setup.yaml"], True),
+    ([".github/workflows/gnome-setup-series.yml"], True),
     (["installer-medium/frontends/kde/build.sh"], False),
     (["scripts/x.sh"], False),
 ])

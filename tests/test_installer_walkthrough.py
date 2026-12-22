@@ -168,6 +168,8 @@ def run_walkthrough(tess, magick_ae=5000, magick_stddev=0.5, steps="2",
         env["PATH"] = str(fakebin) + os.pathsep + env.get("PATH", "")
         env["MAGICK_AE"] = str(magick_ae)
         env["MAGICK_STDDEV"] = str(magick_stddev)
+        job_summary = tmp / "job-summary.md"
+        env["GITHUB_STEP_SUMMARY"] = str(job_summary)
         # The settle waits exist for a real guest to redraw; the fake monitor
         # has written the frame before it answers, so they only cost time.
         env["TBOX_WALKTHROUGH_WAIT_SCALE"] = "0"
@@ -189,6 +191,8 @@ def run_walkthrough(tess, magick_ae=5000, magick_stddev=0.5, steps="2",
         if summary_path.exists():
             summary = json.loads(summary_path.read_text())
         run_walkthrough.last_commands = list(mon.commands)
+        run_walkthrough.last_job_summary = (
+            job_summary.read_text() if job_summary.exists() else "")
         return proc, summary
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -197,6 +201,26 @@ def run_walkthrough(tess, magick_ae=5000, magick_stddev=0.5, steps="2",
 # ── Scenarios ────────────────────────────────────────────────────────────────
 
 class TestRendersAdvancesScreens:
+    def test_summary_reports_the_proposed_hostname_without_gating(self):
+        proc, summary = run_walkthrough(
+            {"00": "Welcome to TunaOS installer. Get Started",
+             "01": "Choose the disk where the system will be installed.",
+             "02": "Confirm installation\n"
+                   "Image: ghcr.io/tuna-os/marlin:pantheon\n"
+                   "Hostname: marlin-a1b2\n"
+                   "Disk: /dev/vda"},
+        )
+
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert summary["proposed_hostname"] == {
+            "value": "marlin-a1b2",
+            "classification": "branded",
+            "variant": "marlin",
+        }
+        assert "proposed hostname: marlin-a1b2 (branded" in proc.stdout
+        assert "proposed hostname: marlin-a1b2 (branded" in (
+            run_walkthrough.last_job_summary)
+
     def test_happy_path_reaches_welcome_and_disk(self):
         proc, summary = run_walkthrough(
             {"00": "Welcome to TunaOS installer. Get Started",
