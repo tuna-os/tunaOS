@@ -135,15 +135,22 @@ jobs:
           python -m pytest -q tests/test_primary_config.py tests/test_config_parser.py tests/test_package_authoring.py \
             tests/test_package_catalogs.py tests/test_signed_apt.py tests/test_search_base_packages.py
 
-  unit-tests:
-    name: Unit Tests
-    # Required check. On pull requests pr.yml skips the whole call when its
-    # `changes` job finds nothing in the suite's inputs, and reports the context.
+  # BATS and pytest side by side, each on its own runner. In one job they ran
+  # one after the other: over 60 merge-queue runs (2026-12-20..22) BATS took a
+  # median of 447 s, pytest 403 s and everything else 93 s, and the queue
+  # waited for the sum (#5969). Both suites get the same setup, because a test
+  # may skip when a tool is missing.
+  test-suites:
+    name: Test suite (${{ matrix.suite }})
     if: ${{ !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
     runs-on: ubuntu-latest
-    # 44 successful runs (2026-12-03/04): p50 14 min, p90 17, max 38.
     # Without a limit a hung job holds a runner for the 6 h default.
     timeout-minutes: 60
+    strategy:
+      # A red run reports the failures of both suites.
+      fail-fast: false
+      matrix:
+        suite: [bats, pytest]
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -203,6 +210,7 @@ jobs:
       # Marks, lettermarks and fastfetch letters follow each variant's emoji,
       # name and accent in tunaos.toml; a fork's edits must regenerate them.
       - name: Check generated artwork
+        if: matrix.suite == 'pytest'
         run: python3 scripts/branding/check-artwork.py
 
       - name: Prepare test diagnostics
@@ -218,7 +226,7 @@ jobs:
           fi
 
       - name: Run BATS tests
-        if: always()
+        if: always() && matrix.suite == 'bats'
         shell: bash
         env:
           TEST_REPORT_ROOT: ${{ steps.test_diagnostics.outputs.report_root }}
@@ -303,7 +311,7 @@ jobs:
           exit "$FAILED"
 
       - name: Run pytest tests
-        if: always()
+        if: always() && matrix.suite == 'pytest'
         env:
           COVERAGE_CORE: sysmon
           TEST_REPORT_ROOT: ${{ steps.test_diagnostics.outputs.report_root }}
@@ -336,7 +344,7 @@ jobs:
         if: failure() && steps.test_failure_summary.outcome == 'success'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: test-failures-${{ github.run_id }}-${{ github.run_attempt }}
+          name: test-failures-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.test_diagnostics.outputs.report_root }}/failures.json
           retention-days: 7
           if-no-files-found: warn
@@ -358,6 +366,7 @@ jobs:
       # npm 10 `npm ci` rejects the npm 11 lockfile with "Missing: ws@8.21.0".
       # Use the same npm major that writes the lockfile.
       - name: Setup Node.js for countme
+        if: matrix.suite == 'pytest'
         uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
@@ -370,6 +379,7 @@ jobs:
       # everywhere; save only on main, which every other ref can restore
       # from.
       - name: Restore countme npm cache
+        if: matrix.suite == 'pytest'
         id: countme_npm_cache
         uses: actions/cache/restore@v6.1.0
         with:
@@ -379,6 +389,7 @@ jobs:
             node-cache-npm-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Test countme collector with D1
+        if: matrix.suite == 'pytest'
         run: |
           python3 scripts/generate-countme-allowlist.py --check
           npm ci --ignore-scripts --prefix services/countme
@@ -386,7 +397,7 @@ jobs:
           npm run build --prefix services/countme
 
       - name: Save countme npm cache (main only)
-        if: github.ref == 'refs/heads/main' && steps.countme_npm_cache.outputs.cache-hit != 'true'
+        if: matrix.suite == 'pytest' && github.ref == 'refs/heads/main' && steps.countme_npm_cache.outputs.cache-hit != 'true'
         # Parallel main runs can race for the same key; one save wins (a lost
         # race only warns, so the step needs no continue-on-error).
         uses: actions/cache/save@v6.1.0
@@ -395,7 +406,7 @@ jobs:
           key: ${{ steps.countme_npm_cache.outputs.cache-primary-key }}
 
       - name: Test summary
-        if: always()
+        if: always() && matrix.suite == 'pytest'
         run: |
           BATS_COUNT=$(find tests/bats -name "*.bats" -type f | wc -l)
           PY_COUNT=$(find tests/pytest -name "*.py" -type f 2>/dev/null | wc -l)
@@ -409,7 +420,7 @@ jobs:
           echo "| Python coverage | Codecov + xml artifact |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Archive Python coverage
-        if: always()
+        if: always() && matrix.suite == 'pytest'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-python
@@ -417,16 +428,38 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+  # The required context on merge-queue entries. Like the *-check jobs in
+  # pr.yml it is skipped, which satisfies the check and needs no runner, unless
+  # a suite did not succeed; then it runs and fails. On pull requests pr.yml
+  # reports the context.
+  #
+  # `always()` outside pull requests: a cancelled merge-queue run must fail the
+  # check, because a skipped job would pass it. A skipped suite fails too; the
+  # only push that skips the suites is the queue's own.
+  unit-tests:
+    name: Unit Tests
+    needs: test-suites
+    if: ${{ always() && (github.event_name != 'pull_request' || !cancelled()) && !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')) }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Report the failed suites
+        env:
+          RESULT: ${{ needs.test-suites.result }}
+        run: |
+          echo "::error::BATS or pytest did not succeed: ${RESULT}. See the 'Test suite' jobs of this run."
+          exit 1
+
   # Codecov authenticates uploads with GitHub OIDC. This job holds the only
   # id-token: write in the workflow and runs no repository code: it checks out
-  # data, downloads the coverage report the unit-tests job produced, and hands
+  # data, downloads the coverage report the test-suites job produced, and hands
   # it to the pinned upload action. Fork pull requests are skipped; GitHub does
   # not issue them an OIDC token anyway.
   coverage-upload:
     name: Upload coverage
-    needs: unit-tests
+    needs: test-suites
     if: >-
-      always() && needs.unit-tests.result != 'skipped' &&
+      always() && needs.test-suites.result != 'skipped' &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest

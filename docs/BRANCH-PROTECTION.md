@@ -48,7 +48,7 @@ every PR into `main` and every merge-queue entry:
 | Workflow | Job id | Check context | Trigger |
 |---|---|---|---|
 | `lint.yml` (Lint and Check) | `lint` | `Lint` | every PR + merge queue; skipped when the PR changes only `**/*.md`, `docs/**`, `LICENSE` |
-| `test.yml` (Test) | `unit-tests` | `Unit Tests` | every PR + merge queue; skipped when the PR changes none of the suite's inputs |
+| `test.yml` (Test) | `unit-tests` | `Unit Tests` | every PR + merge queue; skipped when the PR changes none of the suite's inputs. The job reports for `test-suites` (BATS and pytest) and is skipped when both pass |
 
 Both workflows used to filter at the workflow level (`paths` in `test.yml`,
 `paths-ignore` in `lint.yml`), and neither ran on `merge_group`. A PR outside
