@@ -130,7 +130,7 @@ the session to use it, and that something differs per desktop.
 | gtkgreet | `greetd-gtkgreet.sh` writes a stylesheet with the wallpaper | configuration contract (`verify-desktop-wallpaper.sh`) |
 | io.elementary.greeter | `pantheon-set-branding.sh` links `/usr/share/backgrounds/elementaryos-default`, its fixed fallback, to the wallpaper | configuration contract (`verify-desktop-wallpaper.sh`) |
 | GDM on XFCE | `xfce-set-branding.sh` runs the GDM-only lettermark setter that Tuna uses | configuration contract (`verify-desktop-wallpaper.sh`) |
-| cosmic-greeter | none; before the first login it draws an image compiled into the binary | open |
+| cosmic-greeter | `cosmic-greeter-wallpaper.sh` runs before the greeter and writes the cosmic-bg state of each user who has none; the greeter reads only that state | configuration contract (`verify-desktop-wallpaper.sh`) |
 
 ### COSMIC, XFCE and Pantheon
 
@@ -162,7 +162,7 @@ We measured these defects in built images before the fix:
 The output of the check is one of these lines:
 
 ```text
-TUNAOS_DESKTOP_WALLPAPER_OK desktop=<desktop> wallpaper=/usr/share/backgrounds/tunaos/tunaos-default.jpg greeter=<greeter> greeter_status=<checked|open> mode=build
+TUNAOS_DESKTOP_WALLPAPER_OK desktop=<desktop> wallpaper=/usr/share/backgrounds/tunaos/tunaos-default.jpg greeter=<greeter> greeter_status=<checked|none> mode=build
 TUNAOS_DESKTOP_WALLPAPER_FAIL desktop=<desktop> greeter=<greeter> failures=<n> mode=build
 ```
 
@@ -550,11 +550,9 @@ unbranded.
   exempt while `bootc-migrate-rollback.conf` exists.
 - GDM keeps the styles from its package. Tuna adds an accent for its variant.
   These checks do not prove what the greeter draws.
-- cosmic-greeter draws a background compiled into its binary
-  (`src/common.rs` `fallback_background`) until the user's first login. No
-  config reaches it. After that login it shows the user's cosmic-bg wallpaper.
-  The check reports `greeter_status=open`. A fix needs cosmic-greeter to fall
-  back to the system cosmic-bg config.
+- cosmic-greeter shows its compiled-in image on an output that was not there
+  when the greeter started, such as a dock connected later, and for a user of
+  systemd-homed.
 - `verify-desktop-wallpaper.sh` asserts configuration. No gate renders the
   COSMIC, XFCE or Pantheon desktop or greeter.
 - Initial Setup's language page shows a logo picked by the os-release `ID`.

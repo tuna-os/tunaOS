@@ -103,6 +103,48 @@ tuna_installed_package_names() {
 	esac
 }
 
+# tuna_greeter_contract BACKEND [ROOT]: GDM is the only login path of Tuna.
+#
+# Two programs had the name tuna-greeter. The greetd greeter left the package
+# in 1.0.0-beta.2 release 2 (tuna-os/tunaos-packages#950) and must not return.
+# Since beta.4 the name is GDM's own login screen (tuna-os/tuna-desktop#1164),
+# which the package installs inactive (tuna-os/tunaos-packages#1187). Its user
+# unit tells them apart. An image that starts it would change the login screen,
+# so that is an error too.
+tuna_greeter_contract() {
+	local backend="$1" root="${2:-}" binary active
+	local unit="$root/usr/lib/systemd/user/tuna-greeter.service"
+	if [[ ! -e "$unit" ]]; then
+		if [[ -e "$root/usr/bin/tuna-greeter" || -L "$root/usr/bin/tuna-greeter" ]]; then
+			echo "/usr/bin/tuna-greeter is still installed" >&2
+			return 1
+		fi
+		return 0
+	fi
+	grep -qx 'ExecStart=/usr/bin/tuna-compositor --greeter' "$unit" || {
+		echo "tuna-greeter.service does not start the GDM login screen of tuna-compositor" >&2
+		return 1
+	}
+	for binary in tuna-greeter tuna-x11-frames; do
+		"$root/usr/bin/$binary" --version || {
+			echo "/usr/bin/$binary is missing or does not run" >&2
+			return 1
+		}
+		[[ "$(tuna_installed_file_owner "$backend" "/usr/bin/$binary")" == tuna-desktop ]] || {
+			echo "/usr/bin/$binary is not owned by the installed tuna-desktop package" >&2
+			return 1
+		}
+	done
+	# Any other unit or drop-in that names it, and any enablement link.
+	active="$(find "$root/etc/systemd/user" "$root/usr/lib/systemd/user" "$root/usr/local/lib/systemd/user" \
+		! -path "$unit" \( -name tuna-greeter.service -o ! -type d -exec grep -q '^[^#;]*tuna-greeter\.service' {} \; \) \
+		-print 2>/dev/null || true)"
+	if [[ -n "$active" ]]; then
+		echo "the tuna-greeter login screen is active, but GDM must use its own: ${active//$'\n'/ }" >&2
+		return 1
+	fi
+}
+
 tuna_installed_file_owner() {
 	case "$1" in
 	pacman) pacman -Qqo "$2" ;;
@@ -964,12 +1006,7 @@ tuna)
 		echo "the old roost package is installed beside tuna-desktop" >&2
 		exit 1
 	fi
-	# tuna-desktop is GDM-only: since tuna-os/tunaos-packages#950 the package
-	# no longer ships a greeter, so tuna-greeter must be absent.
-	if [[ -e /usr/bin/tuna-greeter || -L /usr/bin/tuna-greeter ]]; then
-		echo "/usr/bin/tuna-greeter is still installed" >&2
-		exit 1
-	fi
+	tuna_greeter_contract "$tuna_backend" || exit 1
 	for binary in tuna-compositor tuna-session tuna-shell-host tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg; do
 		require_command "$binary"
 		"$binary" --version

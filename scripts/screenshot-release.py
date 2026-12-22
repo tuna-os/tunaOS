@@ -14,7 +14,7 @@ remaining `/` written as `__`. docs/SCREENSHOT-RELEASE.md holds the mapping
 table; `table` prints it and tests/test_screenshot_release.py keeps the two
 equal.
 
-    screenshot-release.py publish --kind KIND --repo OWNER/REPO NAME=PATH...
+    screenshot-release.py publish --kind KIND --repo OWNER/REPO [--record FILE] NAME=PATH...
     screenshot-release.py table [--repo OWNER/REPO]
 
 KIND selects the old R2 key layout for the asset name:
@@ -25,19 +25,26 @@ KIND selects the old R2 key layout for the asset name:
 
 Only the `-latest` pointers go to the release. Dated copies would grow without
 bound on a release, and nothing reads them.
+
+--record is the desktops.json of scripts/desktop_screenshots.py: which nightly
+run each desktop picture is from. It goes to the release after the pictures,
+and the release page shows it as a table, so an old picture has a visible date.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 RELEASE_TAG = "screenshots"
+RECORD = "desktops.json"
 R2_ROOT = "screenshots/"
 ASSET_SEP = "__"
 DEFAULT_REPO = "tuna-os/tunaos"
@@ -55,6 +62,11 @@ RELEASE_NOTES = (
     "Rolling store for the latest workflow screenshots. Assets are replaced in "
     "place by the screenshot workflows; do not delete this release. "
     "Asset names and URLs: docs/SCREENSHOT-RELEASE.md."
+)
+
+RECORD_INTRO = (
+    "Each picture shows an installed system after the first login, from a nightly "
+    "installer run. A desktop picture that is not in this table is older."
 )
 
 
@@ -123,8 +135,35 @@ def _ensure_release(repo: str) -> None:
         raise RuntimeError(f"cannot create release {RELEASE_TAG}: {created.stderr.strip()}")
 
 
-def publish(kind: str, repo: str, sources: list[str], dry_run: bool = False) -> list[dict]:
+def _upload(repo: str, files: list[str], attempts: int = 3) -> None:
+    """Replace assets. --clobber deletes the old asset before the new one is
+    there, so one failed upload would leave a dead URL: try again."""
+    for attempt in range(1, attempts + 1):
+        done = _gh("release", "upload", RELEASE_TAG, "--repo", repo, "--clobber", *files, check=False)
+        if done.returncode == 0:
+            return
+        if attempt == attempts:
+            raise RuntimeError(f"gh release upload failed: {done.stderr.strip()}")
+        time.sleep(5 * attempt)
+
+
+def record_notes(repo: str, record: dict) -> str:
+    """The release notes with the date and the run of each desktop picture."""
+    lines = [RELEASE_NOTES, "", "## Desktop pictures", "",
+             RECORD_INTRO, "",
+             "| Picture | Taken | Run | Shows |", "|---|---|---|---|"]
+    for name, row in sorted(record["pictures"].items()):
+        shows = "the desktop behind a first-run window" if row["first_run_window"] else "the desktop"
+        run = f"https://github.com/{repo}/actions/runs/{int(row['run_id'])}"
+        lines.append(f"| [{name}]({asset_url(repo, r2_key('desktop', name))}) | {row['taken'][:10]} "
+                     f"| [{int(row['run_id'])}]({run}) | {shows} |")
+    return "\n".join(lines) + "\n"
+
+
+def publish(kind: str, repo: str, sources: list[str], dry_run: bool = False,
+            record: Path | None = None) -> list[dict]:
     rows = plan(kind, repo, sources)
+    notes = record_notes(repo, json.loads(record.read_text(encoding="utf-8"))) if record else ""
     if dry_run or not rows:
         return rows
     _ensure_release(repo)
@@ -134,10 +173,18 @@ def publish(kind: str, repo: str, sources: list[str], dry_run: bool = False) -> 
             dest = Path(tmp) / row["asset"]
             shutil.copyfile(row["path"], dest)
             staged.append(str(dest))
-        try:
-            _gh("release", "upload", RELEASE_TAG, "--repo", repo, "--clobber", *staged)
-        except subprocess.CalledProcessError as exc:
-            raise RuntimeError(f"gh release upload failed: {exc.stderr.strip()}") from exc
+        _upload(repo, staged)
+        if record:
+            # After the pictures: the record must not name one that is not there.
+            copy = Path(tmp) / RECORD
+            shutil.copyfile(record, copy)
+            _upload(repo, [str(copy)])
+            page = Path(tmp) / "notes.md"
+            page.write_text(notes, encoding="utf-8")
+            edited = _gh("release", "edit", RELEASE_TAG, "--repo", repo,
+                         "--notes-file", str(page), check=False)
+            if edited.returncode != 0:
+                raise RuntimeError(f"cannot update the release notes: {edited.stderr.strip()}")
     return rows
 
 
@@ -168,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     pub.add_argument("--kind", required=True, choices=sorted(KINDS))
     pub.add_argument("--repo", required=True)
     pub.add_argument("--dry-run", action="store_true", help="print the mapping, change nothing")
+    pub.add_argument("--record", type=Path, help="desktops.json to publish after the pictures")
     pub.add_argument("sources", nargs="*", metavar="NAME=PATH")
     tab = sub.add_parser("table", help="print the docs mapping table")
     tab.add_argument("--repo", default=DEFAULT_REPO)
@@ -177,8 +225,8 @@ def main(argv: list[str] | None = None) -> int:
         print(render_table(args.repo), end="")
         return 0
     try:
-        rows = publish(args.kind, args.repo, args.sources, args.dry_run)
-    except (ValueError, RuntimeError) as exc:
+        rows = publish(args.kind, args.repo, args.sources, args.dry_run, args.record)
+    except (KeyError, OSError, ValueError, RuntimeError) as exc:
         print(f"::error::screenshot release: {exc}", file=sys.stderr)
         return 1
     if not rows:

@@ -45,6 +45,14 @@ RUN for f in /etc/sudoers /usr/etc/sudoers; do \
 RUN --mount=type=bind,source=build_scripts/checks/pristine-machine-id.sh,target=/run/tunaos-pristine-machine-id.sh \
     bash /run/tunaos-pristine-machine-id.sh
 
+# SSH stays off through the first boot, or stays on for ENABLE_SSHD=1
+# (tunaOS#6031). Here and not in 40-services.sh, because overlay images chain
+# on a published parent. After every package install, so the check sees the
+# last enablement and the last preset file.
+ARG ENABLE_SSHD="${ENABLE_SSHD:-0}"
+RUN --mount=type=bind,source=build_scripts/checks/sshd-default.sh,target=/run/tunaos-sshd-default.sh --mount=type=tmpfs,target=/tmp \
+    ENABLE_SSHD="${ENABLE_SSHD}" bash /run/tunaos-sshd-default.sh
+
 # The build read the tunaOS package repositories from GHCR through a shim on
 # the build host (build_scripts/lib/tunaos-repo.sh). Write the canonical
 # repo.tunaos.org URLs back, so no shipped repo file names the build shim.

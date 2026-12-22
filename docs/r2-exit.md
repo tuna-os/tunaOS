@@ -13,7 +13,7 @@ Hatch writes it. So this change does steps 4 to 7 below in one pull request:
 
 - This change deletes `publish-isos.yml` and the publish-iso-r2.sh script.
 - `publish-iso-groups.yml` builds, boot-gates and signs the group ISOs. It
-  uploads nothing.
+  uploads nothing. (Retired on 2026-12-22, #6050.)
 - `reusable-build-artifacts.yml` has no `upload-r2` input and no R2 secrets.
   `build-variant.yml` has no `publish-isos` input.
 - The NVIDIA audit read only R2, so this change deletes it too.

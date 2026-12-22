@@ -10,6 +10,7 @@ inspection alone cannot produce a passing result.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -329,6 +330,20 @@ def validate_phase_transition(
             raise fail(f"booted {booted}, expected baseline {baseline}")
     else:
         raise PilotFailure("invalid_input", f"unknown lifecycle phase {phase!r}")
+
+
+def start_sshd_args() -> list[str]:
+    """QEMU arguments that start sshd in the guest, with no change to the disk.
+
+    The published images ship sshd off (tunaOS#6031). systemd 256 and later
+    reads this credential from SMBIOS; the pilot cells are EL10, which has 257.
+    """
+    dropin = base64.b64encode(b"[Unit]\nWants=sshd.service\n").decode()
+    return [
+        "-smbios",
+        "type=11,value=io.systemd.credential.binary:"
+        f"systemd.unit-dropin.multi-user.target={dropin}",
+    ]
 
 
 class CommandRunner:
@@ -690,6 +705,7 @@ class LocalQemuBackend:
             "none",
             "-serial",
             "stdio",
+            *start_sshd_args(),
         ]
         self.qemu_started = time.monotonic()
         self.qemu_process = subprocess.Popen(
