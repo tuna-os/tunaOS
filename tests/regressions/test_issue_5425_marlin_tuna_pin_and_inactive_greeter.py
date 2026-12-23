@@ -6,7 +6,9 @@ resolving when beta.4 replaced it. beta.4 also ships /usr/bin/tuna-greeter,
 inactive, so the desktop contract must accept it until a drop-in starts it.
 
 Falsification: Structural for the pin — put 1.0.0beta.3-1 back in one of the
-two pacman lists or in the README and the first test fails. Behavioural for the
+two pacman lists or in the README and the first test fails. Remove the cell name
+from a README paragraph that names a package and the second fails, because the
+bases do not install the same release. Behavioural for the
 greeter — the contract function runs on scratch trees, and the drop-in tree
 fails only because of the drop-in.
 """
@@ -43,6 +45,15 @@ def test_both_pacman_lists_and_the_readme_name_the_same_exact_pin():
     assert re.fullmatch(r"tunaos/tuna-desktop=[^=]+-\d+", pin), "the pin must be exact"
     assert pacman_pin("tuna-arch") == pin
     assert set(re.findall(r"tunaos/tuna-desktop=[\w.]+-\d+", README.read_text())) == {pin}
+
+
+def test_each_readme_paragraph_about_a_package_names_its_cell():
+    """The bases pin different releases, so a version without a cell misleads."""
+    package = re.compile(r"tuna-desktop[-=]1\.0\.0[~_]?beta")
+    paragraphs = [line for line in README.read_text().splitlines() if package.search(line)]
+    assert paragraphs
+    for paragraph in paragraphs:
+        assert re.search(r"`[a-z]+:tuna(-[a-z]+)?`", paragraph), f"no cell named: {paragraph[:120]}"
 
 
 def greeter_contract(root):

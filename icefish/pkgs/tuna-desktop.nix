@@ -3,7 +3,8 @@
 #
 # Packaged from tuna-os/tunaos-packages packages/tuna-desktop/package.yaml at
 # commit 1eabe10309980e3014a1583be95aa3b1570616fb (version 1.0.0~beta.3, the
-# release tunaos.toml [desktops.tuna] pins on the other bases), which mirrors
+# release tunaos.toml [desktops.tuna] pins on the RPM, DEB and Gentoo bases;
+# the Arch pin is newer), which mirrors
 # upstream's packaging/arch/PKGBUILD at tag v1.0.0-beta.3. Kept from it:
 #   - the release tarball and the vendored crates.io closure (the recipe's
 #     release asset), both by the recipe's sha256; Cargo.lock has no git
