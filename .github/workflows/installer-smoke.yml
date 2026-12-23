@@ -567,6 +567,19 @@ jobs:
               echo "${FLAVOR}: window class ${STAMP_WINDOW}" ;;
           esac
 
+      # Three measurement runs never reached the confirm page (#5533), so ask
+      # the function that seeds its Hostname field. This goes before the
+      # walkthrough, which can power off the VM. A failure writes no value; the
+      # verdict job then has only the walkthrough's reading.
+      - name: Ask the installer for its proposed hostname
+        if: ${{ inputs.require_branded_hostname && (matrix.flavor == 'gnome' || matrix.flavor == 'pantheon') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          VARIANT: ${{ matrix.variant }}
+          FLAVOR: ${{ matrix.flavor }}
+        run: python3 scripts/installer-e2e/probe_proposed_hostname.py "${VARIANT}" "${FLAVOR}" smoke-out
+
       # Capturing frames proves nothing on its own, so this also asserts the
       # installer RENDERS (non-blank), ADVANCES (frames differ), and WHICH
       # spec'd screens it reached (OCR vs tests/installer-screens.yaml) — the
@@ -906,7 +919,7 @@ jobs:
             smoke-out/*.log
           if-no-files-found: warn
 
-  # Opt-in (#5533). The walkthrough only reports the proposed hostname, and the
+  # Opt-in (#5533). The smoke job only reports the proposed hostname, and the
   # log of a green run is not read, so this job's conclusion carries the answer.
   # No colon in the name: gen-matrix-status.py reads such names as cells.
   hostname-verdict:
