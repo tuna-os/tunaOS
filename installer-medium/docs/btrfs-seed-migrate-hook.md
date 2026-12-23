@@ -86,8 +86,8 @@ the restart. Nobody has opened and reviewed its artifact,
 
 `Run` moves the root only. `/usr/libexec/medium-migrate-finish TARGET_DISK`
 makes the disk bootable. Run it as root in the live session, after `Run` replied
-`done` and before the restart. `--dry-run` does the checks and prints the
-commands. It does these steps:
+`done` and before the restart. `--dry-run` does the same checks, prints the
+commands and writes to no disk. It does these steps:
 
 1. Copy the ESP and `/boot` of the medium over those of `TARGET_DISK`. It finds
    them by GPT type. All data in these two target partitions is lost.
@@ -100,14 +100,21 @@ commands. It does these steps:
 6. Add a firmware boot entry. If that fails, print a warning: the firmware must
    then start `EFI/BOOT`.
 
-It refuses these cases before it writes:
+It refuses these cases before it writes to a disk, also with `--dry-run`. To
+check the medium, it mounts the ESP and `/boot` of the medium read-only for a
+moment, or reads them where the live system has them mounted:
 
 - The session is not live, or its root was no seed.
 - The live root is not on one LUKS volume of `TARGET_DISK`.
 - `TARGET_DISK` is the medium, or is not a whole disk.
 - The medium or the target has no ESP or no separate `/boot`. A systemd-boot
   medium has no `/boot`.
-- A target partition is smaller than that of the medium, or is mounted.
+- `/boot` of the medium has no GRUB directory, or no entry other than the live
+  one that names the root of the seed.
+- The ESP of the medium has no `EFI/BOOT` loader for this architecture.
+- A target partition is smaller than that of the medium, is mounted, or holds
+  an open volume.
+- A tool that it needs, or `post_finish.py`, is absent.
 
 Limits:
 

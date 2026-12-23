@@ -13,7 +13,8 @@
 # ESP can look for /boot by UUID. Take the medium out before the restart.
 # Never run btrfstune -u here: the root is mounted.
 #
-# --dry-run checks everything, prints the commands and writes nothing.
+# Every refusal (2 or 3) comes before the first write to a disk. --dry-run makes
+# the same checks, prints the commands and writes to no disk.
 # Exit status: 2 this session is not a finished migration of a GRUB medium,
 # 3 TARGET_DISK is refused, 1 a step failed.
 # Env: MIGRATE_CMDLINE and MIGRATE_RUN replace /proc/cmdline and /run in
@@ -28,6 +29,7 @@ refuse() {
 	exit "$1"
 }
 
+args=("$@")
 dry=0
 [[ "${1:-}" != --dry-run ]] || {
 	dry=1
@@ -42,9 +44,9 @@ case "${target}" in
 esac
 
 # The mounts below are seen by this script only, and end with it.
-if [[ "${dry}" = 0 && -z "${MIGRATE_FINISH_PRIVATE:-}" ]]; then
+if [[ -z "${MIGRATE_FINISH_PRIVATE:-}" ]]; then
 	export MIGRATE_FINISH_PRIVATE=1
-	exec unshare --mount --propagation private -- "${BASH_SOURCE[0]}" "${target}"
+	exec unshare --mount --propagation private -- "${BASH_SOURCE[0]}" "${args[@]}"
 fi
 
 run() {
@@ -56,6 +58,10 @@ rundir="${MIGRATE_RUN:-/run}"
 finish_py="${MEDIUM_POST_FINISH:-/usr/libexec/medium-post-finish.py}"
 
 # --- the session
+for tool in blkid btrfs dd findmnt lsblk mount python3 umount; do
+	command -v "${tool}" >/dev/null || refuse 2 "the live session has no ${tool}"
+done
+[[ -f "${finish_py}" ]] || refuse 2 "${finish_py} is absent"
 grep -qw tunaos.live "${MIGRATE_CMDLINE:-/proc/cmdline}" || refuse 2 "not live media"
 [[ -s "${rundir}/medium-seed-dev" ]] || refuse 2 "${rundir}/medium-seed-dev is absent: the live root was no btrfs seed"
 seed="$(<"${rundir}/medium-seed-dev")"
@@ -114,24 +120,73 @@ for pair in "${medium_esp} ${esp}" "${medium_boot} ${boot}"; do
 	room="$(lsblk -bdnro SIZE "${to}")"
 	[[ "${need}" =~ ^[0-9]+$ && "${room}" =~ ^[0-9]+$ ]] || refuse 3 "cannot read the size of ${from} and ${to}"
 	((room >= need)) || refuse 3 "${to} is smaller than ${from} of the medium"
-	mounted="$(lsblk -dnro MOUNTPOINT "${to}")"
-	[[ -z "${mounted}" ]] || refuse 3 "${to} is mounted on ${mounted}"
+	# A second line is a volume in the partition, for example the live root.
+	use="$(lsblk -nrpo NAME,MOUNTPOINT "${to}")" || refuse 3 "cannot read ${to}"
+	[[ "${use% }" = "${to}" ]] || refuse 3 "${to} is mounted or in use: ${use//$'\n'/, }"
+done
+
+work="$(mktemp -d "${rundir}/medium-finish.XXXXXX")"
+# rmdir, never rm -r: a mount that stays must not lose its files.
+cleanup() {
+	local dir
+	for dir in medium-esp medium-boot esp root/boot root; do
+		umount "${work:?}/${dir}" 2>/dev/null || true
+	done
+	rm -f -- "${work:?}/uuids.json"
+	for dir in medium-esp medium-boot esp root ""; do
+		rmdir -- "${work:?}/${dir}" 2>/dev/null || true
+	done
+}
+trap cleanup EXIT
+mkdir "${work}/root" "${work}/esp" "${work}/medium-boot" "${work}/medium-esp"
+
+# --- the boot files of the medium: the copy needs all of them
+# look PARTITION DIR TYPE OPTIONS: print where the files of PARTITION are. A
+# partition that the live system has mounted refuses a read-only second mount.
+look() {
+	local at
+	at="$(lsblk -dnro MOUNTPOINT "$1")"
+	if [[ -z "${at}" ]]; then
+		mount -t "$3" -o "$4" "$1" "$2" >&2 || refuse 2 "cannot read $1 of the medium as $3"
+		at="$2"
+	fi
+	echo "${at}"
+}
+# has_entry BOOT_DIR KARG...: an entry that is not live has every KARG. UUIDs
+# match in any case, as in post_finish.py.
+has_entry() {
+	local entry options karg dir="$1"
+	shift
+	for entry in "${dir}"/loader/entries/*.conf; do
+		[[ -f "${entry}" ]] || continue
+		options=" $(sed -n 's/^options[[:space:]]*//p' "${entry}") "
+		[[ "${options}" != *" tunaos.live "* ]] || continue
+		for karg; do
+			[[ "${options,,}" = *" ${karg,,} "* ]] || continue 2
+		done
+		return 0
+	done
+	return 1
+}
+case "$(uname -m)" in
+aarch64) loader=BOOTAA64.EFI ;;
+*) loader=BOOTX64.EFI ;;
+esac
+# noload: a read-only ext4 mount can still write, to replay the journal.
+from="$(look "${medium_boot}" "${work}/medium-boot" ext4 ro,noload)"
+[[ -d "${from}/grub2" || -d "${from}/grub" ]] ||
+	refuse 2 "/boot of the medium has no GRUB directory: not a GRUB medium"
+has_entry "${from}" "root=UUID=${old_uuid}" ||
+	refuse 2 "/boot of the medium has no boot entry for the installed system with root=UUID=${old_uuid}"
+from="$(look "${medium_esp}" "${work}/medium-esp" vfat ro)"
+[[ -f "${from}/EFI/BOOT/${loader}" ]] || refuse 2 "the ESP of the medium has no EFI/BOOT/${loader}"
+for dir in medium-esp medium-boot; do
+	# Not mounted when the live system has the partition mounted.
+	umount "${work:?}/${dir}" 2>/dev/null || true
 done
 
 # --- the copy
-work="${rundir}/medium-finish.XXXXXX"
 if [[ "${dry}" = 0 ]]; then
-	work="$(mktemp -d "${work}")"
-	# rmdir, never rm -r: a mount that stays must not lose its files.
-	cleanup() {
-		umount "${work:?}/esp" 2>/dev/null || true
-		umount "${work:?}/root/boot" 2>/dev/null || true
-		umount "${work:?}/root" 2>/dev/null || true
-		rm -f -- "${work:?}/uuids.json"
-		rmdir -- "${work:?}/esp" "${work:?}/root" "${work:?}" 2>/dev/null || true
-	}
-	trap cleanup EXIT
-	mkdir "${work}/root" "${work}/esp"
 	printf '{"%s": "%s"}\n' "${old_uuid}" "${new_uuid}" >"${work}/uuids.json"
 	sync
 fi
@@ -143,29 +198,16 @@ run dd "if=${medium_boot}" "of=${boot}" bs=4M conv=fsync status=none
 run mount -o rw,subvolid=5 "${root_dev}" "${work}/root"
 run mount -o rw "${boot}" "${work}/root/boot"
 run mount -o rw "${esp}" "${work}/esp"
-[[ "${dry}" = 1 || -d "${work}/root/boot/grub2" || -d "${work}/root/boot/grub" ]] ||
-	refuse 2 "/boot of the medium has no GRUB directory: not a GRUB medium"
 
 # --- the boot files
 echo "medium-migrate-finish: root UUID ${old_uuid} -> ${new_uuid}"
 run python3 "${finish_py}" "${work}/root" "${work}/esp" "${work}/uuids.json" --luks "${luks_uuid}"
 run rm -rf -- "${work:?}/esp/EFI/tunaos-live"
 
-case "$(uname -m)" in
-aarch64) loader=BOOTAA64.EFI ;;
-*) loader=BOOTX64.EFI ;;
-esac
 if [[ "${dry}" = 0 ]]; then
-	good=0
-	for entry in "${work}"/root/boot/loader/entries/*.conf; do
-		[[ -f "${entry}" ]] || continue
-		options=" $(sed -n 's/^options[[:space:]]*//p' "${entry}") "
-		[[ "${options}" != *" tunaos.live "* ]] || refuse 1 "${entry##*/} still starts the live system"
-		if [[ "${options}" = *" root=UUID=${new_uuid} "* && "${options}" = *" rd.luks.uuid=${luks_uuid} "* ]]; then
-			good=1
-		fi
-	done
-	[[ "${good}" = 1 ]] || refuse 1 "no boot entry names root=UUID=${new_uuid} and rd.luks.uuid=${luks_uuid}"
+	! grep -qsw tunaos.live "${work}"/root/boot/loader/entries/*.conf || refuse 1 "a boot entry still starts the live system"
+	has_entry "${work}/root/boot" "root=UUID=${new_uuid}" "rd.luks.uuid=${luks_uuid}" ||
+		refuse 1 "no boot entry names root=UUID=${new_uuid} and rd.luks.uuid=${luks_uuid}"
 	[[ -f "${work}/esp/EFI/BOOT/${loader}" ]] || refuse 1 "the ESP has no EFI/BOOT/${loader}"
 	sync
 	umount "${work:?}/esp"

@@ -43,7 +43,8 @@ case "$*" in
   case "$last" in /dev/vdb) boot="${TARGET_BOOT-1}" ;; *) boot="${MEDIUM_BOOT-1}" ;; esac
   [ -z "$boot" ] || echo "$last${p}2 bc13c2ff-59e6-4262-a352-b275fd6f7172"
   echo "$last${p}3 4f68bce3-e8cd-4db1-96e7-fbcaf984b709" ;;
-*MOUNTPOINT*) echo "${MOUNTED-}" ;;
+*NAME,MOUNTPOINT*) echo "$last ${MOUNTED-}"; [ -z "${HOLDER-}" ] || echo "$HOLDER " ;;
+*MOUNTPOINT*) case "$last" in *2) echo "${MEDIUM_MOUNT-}" ;; *) echo ;; esac ;;
 *SIZE*) case "$last" in /dev/vdb2) echo "${TARGET_SIZE-2000}" ;; *) echo 2000 ;; esac ;;
 esac
 """,
@@ -64,7 +65,9 @@ case "$to" in /dev/vdb?) cp -a "$T/medium/$(name "$from")" "$T/disk/$(name "$to"
     "mount": """
 echo "mount $*" >>"$T/calls"
 for a; do dev="${last-}"; last="$a"; done
-case "$dev" in /dev/mapper/root) tree=root ;; /dev/vdb2) tree=boot ;; /dev/vdb1) tree=esp ;; *) exit 1 ;; esac
+case "$dev" in /dev/mapper/root) tree=root ;; /dev/vdb2) tree=boot ;; /dev/vdb1) tree=esp ;;
+/dev/sda1|/dev/loop0p1) tree=../medium/esp; [ -z "${NO_VFAT-}" ] || exit 32 ;;
+/dev/sda2|/dev/loop0p2) tree=../medium/boot ;; *) exit 1 ;; esac
 rmdir "$last" && ln -s "$T/disk/$tree" "$last"
 """,
     "umount": 'echo "umount $*" >>"$T/calls"; [ -L "$1" ] && rm "$1" && mkdir "$1"',
@@ -120,7 +123,11 @@ def moved(tmp_path):
 
 
 def writes(calls):
-    return [c for c in calls if c.split()[0] in ("dd", "mount", "efibootmgr", "btrfstune")]
+    """The calls that can change a disk. A read-only mount of the medium cannot."""
+    reads = ("mount -t ext4 -o ro,noload ", "mount -t vfat -o ro ")
+    return [
+        c for c in calls if c.split()[0] in ("dd", "mount", "efibootmgr", "btrfstune") and not c.startswith(reads)
+    ]
 
 
 def tree(root):
@@ -187,9 +194,13 @@ def test_a_cd_medium_is_read_through_its_loop_device(moved):
         ("/dev/vdb", {"TARGET_BOOT": ""}, "/boot"),
         ("/dev/vdb", {"TARGET_SIZE": "1999"}, "smaller"),
         ("/dev/vdb", {"MOUNTED": "/mnt"}, "mounted"),
+        ("/dev/vdb", {"HOLDER": "/dev/mapper/root"}, "in use"),
+        ("/dev/vdb", {"NO_VFAT": "1"}, "cannot read /dev/sda1"),
+        ("/dev/vdb", {"MEDIUM_POST_FINISH": "/absent/post_finish.py"}, "/absent/post_finish.py"),
     ],
 )
-def test_a_refusal_names_the_reason_and_writes_nothing(moved, target, env, message):
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]], ids=["real", "dry"])
+def test_a_refusal_names_the_reason_and_writes_nothing(moved, dry, target, env, message):
     tmp, run = moved
     env = dict(env)
     if "cmdline" in env:
@@ -197,7 +208,7 @@ def test_a_refusal_names_the_reason_and_writes_nothing(moved, target, env, messa
     if "seed" in env:
         env.pop("seed")
         (tmp / "run/medium-seed-dev").unlink()
-    done, calls = run(target, **env)
+    done, calls = run(*dry, target, **env)
     assert done.returncode in (2, 3) and message in done.stderr, done.stderr
     assert writes(calls) == []
 
@@ -209,30 +220,58 @@ def test_a_dry_run_prints_the_commands_and_runs_none(moved):
     for text in ("if=/dev/sda1 of=/dev/vdb1", "if=/dev/sda2 of=/dev/vdb2", "subvolid=5", OLD, NEW, f"--luks {LUKS}"):
         assert text in done.stdout, text
     assert writes(calls) == [] and not (tmp / "disk/boot").exists()
-    # A dry run still refuses.
-    assert run("--dry-run", "/dev/sda")[0].returncode == 3
+    assert [p.name for p in (tmp / "run").iterdir()] == ["medium-seed-dev"]
 
 
-@pytest.mark.parametrize("entry", ["other-root", "live-only"])
-def test_a_disk_with_no_entry_for_the_new_root_is_a_failure(moved, entry):
+def _other_root(tmp):
+    entry = tmp / "medium/boot/loader/entries/ostree-1.conf"
+    entry.write_text(ENTRY.format(u="99999999-9999-4999-8999-999999999999"))
+
+
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]], ids=["real", "dry"])
+@pytest.mark.parametrize(
+    "spoil, message",
+    [
+        (lambda t: (t / "medium/boot/grub2").rename(t / "medium/boot/other"), "GRUB"),
+        (_other_root, "no boot entry"),
+        (lambda t: (t / "medium/boot/loader/entries/ostree-1.conf").unlink(), "no boot entry"),
+        (lambda t: (t / "medium/esp/EFI/BOOT").rename(t / "medium/esp/EFI/other"), "EFI/BOOT"),
+    ],
+    ids=["no-grub", "other-root", "live-only", "no-loader"],
+)
+def test_a_medium_that_cannot_boot_the_target_is_refused_before_a_write(moved, dry, spoil, message):
     tmp, run = moved
-    conf = tmp / "medium/boot/loader/entries/ostree-1.conf"
-    if entry == "live-only":
-        conf.unlink()
-    else:
-        conf.write_text(ENTRY.format(u="99999999-9999-4999-8999-999999999999"))
-    done, calls = run("/dev/vdb")
+    spoil(tmp)
+    done, calls = run(*dry, "/dev/vdb")
+    assert done.returncode == 2 and message in done.stderr, done.stderr
+    assert writes(calls) == [] and not (tmp / "disk/boot").exists()
+    # The mounts of the medium are gone after a refusal too.
+    assert [p.name for p in (tmp / "run").iterdir()] == ["medium-seed-dev"]
+
+
+def test_a_boot_partition_that_the_live_system_mounted_is_read_there(moved):
+    tmp, run = moved
+    done, calls = run("/dev/vdb", MEDIUM_MOUNT=str(tmp / "medium/boot"))
+    assert done.returncode == 0, done.stderr
+    assert not [c for c in calls if c.startswith("mount") and "/dev/sda2" in c]
+
+
+def test_boot_files_that_were_not_edited_are_a_failure(moved):
+    tmp, run = moved
+    (tmp / "noop.py").write_text("")
+    (tmp / "medium/boot/loader/entries/medium-live.conf").unlink()
+    done, calls = run("/dev/vdb", MEDIUM_POST_FINISH=str(tmp / "noop.py"))
     assert done.returncode == 1 and "no boot entry" in done.stderr
     assert not [c for c in calls if c.startswith("efibootmgr")]
     # The mounts are gone after a failure too.
     assert [p.name for p in (tmp / "run").iterdir()] == ["medium-seed-dev"]
 
 
-def test_a_boot_partition_without_grub_is_refused(moved):
+def test_a_live_entry_that_stays_is_a_failure(moved):
     tmp, run = moved
-    (tmp / "medium/boot/grub2").rename(tmp / "medium/boot/other")
-    done, _ = run("/dev/vdb")
-    assert done.returncode == 2 and "GRUB" in done.stderr
+    (tmp / "noop.py").write_text("")
+    done, _ = run("/dev/vdb", MEDIUM_POST_FINISH=str(tmp / "noop.py"))
+    assert done.returncode == 1 and "live system" in done.stderr
 
 
 def test_no_firmware_entry_is_a_warning(moved):
