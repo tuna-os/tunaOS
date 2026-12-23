@@ -371,7 +371,19 @@ elif [[ ${IS_ELN:-false} == true ]]; then
 	# Yellowfin's. A preview lane exists to surface EL11 API/ABI and desktop
 	# breakage early; it is not a media-complete edition, and it must not be
 	# promoted as one until an ELN-branch codec source exists.
+	#
+	# gstreamer1-plugin-libav comes from the Buildroot repository of the same
+	# compose. AppStream, BaseOS, CRB and Extras do not publish it (measured
+	# 2026-12-23, Fedora-eln-20261223.n.0, x86_64 and aarch64), and dnf stopped
+	# with "No match for argument: gstreamer1-plugin-libav". The desktop
+	# contract requires its libgstlibav.so. Buildroot is for build-only
+	# packages, so includepkgs admits this one name; the repo exists for this
+	# transaction only. fedora-eln.repo does not define it.
 	dnf -y install \
+		--repofrompath="eln-buildroot,https://dl.fedoraproject.org/pub/eln/1/Buildroot/\$basearch/os/" \
+		--setopt=eln-buildroot.includepkgs=gstreamer1-plugin-libav \
+		--setopt=eln-buildroot.gpgcheck=1 \
+		--setopt=eln-buildroot.gpgkey=file:///usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-eln-primary \
 		ffmpeg-free \
 		gstreamer1-plugins-good \
 		gstreamer1-plugins-base \

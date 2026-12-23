@@ -63,6 +63,31 @@ CONTRACT="${REPO_ROOT}/build_scripts/checks/verify-desktop-experience.sh"
   [[ "$output" != *"rpmfusion"* ]]
 }
 
+# The options and packages of the ELN codec transaction, as dnf receives them.
+eln_codec_argv() {
+  local block
+  block="$(awk '/IS_ELN:-false/,/IS_FEDORA == true/' "$BASE_PKGS" |
+    awk '/^\tdnf -y install/,/[^\\]$/' | awk '/^\tdnf/{n++} n==1')"
+  bash -euo pipefail -c "dnf() { printf '%s\n' \"\$@\"; }
+${block}"
+}
+
+@test "ELN leg takes only the libav plugin from Buildroot, signed" {
+  # ELN stopped publishing gstreamer1-plugin-libav in AppStream, BaseOS, CRB
+  # and Extras; only the Buildroot repository of the compose has it
+  # (failure-catalog row 245). Buildroot also has build-only packages, so
+  # nothing else may come from it, and its package must pass the key check.
+  run eln_codec_argv
+  [ "$status" -eq 0 ]
+  grep -qx 'gstreamer1-plugin-libav' <<<"$output"
+  grep -qx -- '--repofrompath=eln-buildroot,https://.*/Buildroot/\$basearch/os/' <<<"$output"
+  grep -qx -- '--setopt=eln-buildroot.includepkgs=gstreamer1-plugin-libav' <<<"$output"
+  grep -qx -- '--setopt=eln-buildroot.gpgcheck=1' <<<"$output"
+  grep -q -- '^--setopt=eln-buildroot.gpgkey=file:///usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-eln-' <<<"$output"
+  # A miss stays fatal: the contract requires libgstlibav.so.
+  ! grep -qE -- '--skip-(unavailable|broken)|--no-gpgchecks' <<<"$output"
+}
+
 @test "Fedora leg installs gstreamer1-plugin-libav alongside RPM Fusion ffmpeg" {
   # Both must appear inside the same Fedora branch (between the IS_FEDORA
   # test and the following elif).
