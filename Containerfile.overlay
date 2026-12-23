@@ -26,11 +26,15 @@ ARG OVERLAY_TYPE="hwe"
 ARG HARDWARE_PROFILE
 ARG COMMON_IMAGE_REF
 ARG BREW_IMAGE_REF
+# One noarch RPM, read only by the EL10 nvidia overlay when negativo17.org is
+# down (tunaOS#6060). scripts/build-image-inner.sh passes the pinned digest.
+ARG NVIDIA_DRIVER_SELINUX_IMAGE_REF="ghcr.io/tuna-os/tunaos-packages:unpinned-must-override"
 ARG AKMODS_BASE="ghcr.io/ublue-os"
 ARG IMAGE_REGISTRY="ghcr.io"
 ARG IMAGE_NAME_VARIANT
 
 FROM ${AKMODS_BASE}/akmods-nvidia-open:${AKMODS_NVIDIA_VERSION} AS akmods_nvidia_open
+FROM ${NVIDIA_DRIVER_SELINUX_IMAGE_REF} AS nvidia-driver-selinux
 FROM ${COMMON_IMAGE_REF} AS common
 FROM ${BREW_IMAGE_REF} AS brew
 
@@ -81,6 +85,7 @@ RUN \
   --mount=type=tmpfs,dst=/boot \
   --mount=type=bind,from=akmods_nvidia_open,src=/rpms,dst=/tmp/akmods-nvidia-open-rpms \
   --mount=type=bind,from=akmods_nvidia_open,src=/kernel-rpms,dst=/tmp/kernel-rpms \
+  --mount=type=bind,from=nvidia-driver-selinux,src=/repository,dst=/run/nvidia-driver-selinux \
   --mount=type=bind,from=context,source=/,target=/run/context \
     bash -c 'case "${OVERLAY_TYPE}" in \
       hwe) /run/context/build_scripts/overlay/hwe.sh ;; \
