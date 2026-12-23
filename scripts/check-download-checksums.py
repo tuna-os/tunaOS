@@ -232,7 +232,7 @@ def version_at(pin: Pin, ref: str) -> str | None:
     """The version that git revision `ref` pins; None when it has no such pin."""
     shown = subprocess.run(
         ["git", "show", f"{ref}:{pin.version_file}"],
-        cwd=REPO_ROOT, capture_output=True, text=True,
+        cwd=REPO_ROOT, capture_output=True, text=True, check=False,
     )
     m = re.search(pin.version_re, shown.stdout, re.MULTILINE)
     return m.group(1) if shown.returncode == 0 and m else None
