@@ -26,8 +26,8 @@ permissions:
 #    report (iso-e2e 06:00, report 10:00).
 #
 # Within that, at most two variants, of at most 4 flavors each, sit inside the
-# 04:00-09:00 proving window (daily-verify 04:00, verify-asahi 05:40,
-# matrix-status & catalog-facts 06:00, desktop-contract-sweep 08:00), and every
+# 04:00-09:00 proving window (verify-asahi 05:40, matrix-status &
+# catalog-facts 06:00, desktop-contract-sweep 08:00), and every
 # build starts at least 2h after check-base-image-pins (22:20).
 # Nightly (every day):
 #   02:20 albacore(21fl)    02:50 marlin(19)       03:20 bonito(18)

@@ -35,9 +35,8 @@ WORKFLOWS = ROOT / ".github/workflows"
 VARIANT_WORKFLOW = WORKFLOWS / "build-variant.yml"
 BUILD_CONFIG = ROOT / ".github/build-config.yml"
 
-# The proving workflows this window is reserved for: daily-verify 04:00,
-# verify-asahi 05:40, matrix-status & catalog-facts 06:00,
-# desktop-contract-sweep 08:00.
+# The proving workflows this window is reserved for: verify-asahi 05:40,
+# matrix-status & catalog-facts 06:00, desktop-contract-sweep 08:00.
 PROVING_WINDOW = (4, 9)
 MAX_IN_PROVING_WINDOW = 2
 # A variant may sit inside the window only if it is SMALL. Today guppy has
@@ -162,8 +161,8 @@ def test_the_proving_window_carries_only_small_builds() -> None:
     scheduling change that nothing about the contention justifies.
 
     The hazard is unchanged and is what gets asserted instead: a BIG build
-    inside the reserved window queues against daily-verify, verify-asahi,
-    matrix-status, catalog-facts and desktop-contract-sweep under the org's
+    inside the reserved window queues against verify-asahi, matrix-status,
+    catalog-facts and desktop-contract-sweep under the org's
     20-concurrent-job ceiling. That is a question of size against a threshold,
     not of rank. Both guards stay -- how MANY variants sit in the window, and
     how BIG each is -- so the two ways it can be spoiled are still covered.
