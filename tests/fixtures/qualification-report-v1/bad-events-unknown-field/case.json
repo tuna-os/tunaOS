@@ -1,0 +1,3 @@
+{
+  "description": "An event has an undeclared field with a private value; the report must not copy it."
+}

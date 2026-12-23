@@ -1,0 +1,3 @@
+{"assertion": "build", "status": "passed", "timestamp": "2026-01-02T03:01:00Z"}
+{"assertion": "boot", "status": "failed", "timestamp": "2026-01-02T03:02:00Z", "failure": {"classification": "unknown", "reasonCode": "unknown", "commandId": null, "exitCode": null, "evidenceIds": ["run-log"]}}
+{"assertion": "cleanup", "status": "passed", "timestamp": "2026-01-02T03:05:00Z"}
