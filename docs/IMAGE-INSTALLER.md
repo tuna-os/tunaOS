@@ -164,10 +164,17 @@ and reports:
 | The installed system has another language than the live session | `localectl` in `live-boot` and in `installed-system` |
 | A window is open with the installer (niri cells only) | `niri msg --json windows` in `live-boot` |
 | No window of the installer has the focus (AT-SPI cells only: not niri, not COSMIC) | `installer-windows` in `live-boot` |
+| The first-boot language page was not measured (COSMIC cells only) | `language-page` in `desktop-status` |
 | The disk asked for the passphrase after the switch, on a TPM cell | `switch-rollback` |
 
 They go into `warnings` and `known-failures` of `<boot>-stages.json`, the run
 summary, and the job log. They change no stage status and no exit code.
+
+`language-page` (tunaOS#4517) is `pass` when the "Select a language" page of
+cosmic-initial-setup lists 3 or more rows. It is `fail`, and fails
+`desktop-status`, when the page lists fewer or `locale -a` has no UTF-8 name
+other than `C.utf8`. All other results are `unverified`, with a reason. The
+picture is `<boot>-6-language-page.png`.
 
 `scripts/installer-e2e/known_failed_units.toml` names the failed units that an
 open issue tracks, for each cell. Such a unit is listed as known with its

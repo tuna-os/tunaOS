@@ -101,6 +101,9 @@ def print_verdicts(stages):
                 summarised = True
                 name = one_line(f"{path.stem} {stage.get('id')}")
                 print(f"{name} login: {bounded_line(str(stage['login-summary']))}")
+            language = stage.get("language-page")
+            if isinstance(language, dict):
+                print(one_line(f"{path.stem} language-page: {language.get('status')}: {language.get('reason')}")[:300])
         # Defects that no stage fails on (evidence_checks.py).
         for warning in lane.get("warnings", []):
             print(one_line(f"{path.stem} warning: {warning}"))

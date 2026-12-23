@@ -120,12 +120,12 @@ def unfocused_installer(windows):
 
 
 def judge(cell, stages, known=None):
-    """{"warnings": [...], "known": [...]} for the stage records of one lane."""
+    """{"warnings": [...], "known": [...], "notices": [...]} for the stage records of one lane."""
     known = load_known() if known is None else known
     by_id = {s.get("id"): s for s in stages}
     live = by_id.get("live-boot", {})
     installed = by_id.get("desktop-status", {})
-    warnings, tracked = [], []
+    warnings, tracked, notices = [], [], []
 
     others = covering_windows(live.get("windows"), live.get("app"))
     if others:
@@ -147,16 +147,30 @@ def judge(cell, stages, known=None):
     if lost:
         warnings.append(f"desktop-status: {lost}")
 
+    # The COSMIC cells only (tunaOS#4517). A `fail` fails the stage itself.
+    language = installed.get("language-page") or {}
+    if language.get("status") == "unverified":
+        reason = " ".join(str(language.get("reason")).split())
+        warnings.append(f"desktop-status: the language page is unverified: {reason}")
+    elif language.get("status") == "pass":
+        notices.append(
+            f"desktop-status: the language page shows {language.get('rows')} rows, "
+            f"locale -a lists {language.get('utf8-locales')} UTF-8 locales"
+        )
+
     if by_id.get("switch-rollback", {}).get("disk-passphrase-asked"):
         warnings.append(
             "switch-rollback: the TPM opened the disk on the first boot, "
             "and after the switch the system asked for the passphrase"
         )
-    return {"warnings": warnings, "known": tracked}
+    return {"warnings": warnings, "known": tracked, "notices": notices}
 
 
 def report(cell, boot, result):
     """Print the result: annotations in the job log, a list in the run summary."""
+    for text in result["notices"]:
+        print(f"measured: {cell} {boot}: {text}")
+        print(f"::notice title={cell} {boot}::{text}")
     if not result["warnings"] and not result["known"]:
         return
     for text in result["warnings"]:
