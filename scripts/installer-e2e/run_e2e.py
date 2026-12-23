@@ -1801,6 +1801,43 @@ LOGIN_DIAGNOSTICS = (
 )
 
 
+# Does the account exist? getent exits 0 for yes and 2 for no.
+ACCOUNT_PROBE = f"timeout 20 getent passwd {E2E_USER}"
+
+# The short form of LOGIN_DIAGNOSTICS for an annotation: (label, command) in the
+# order of use, because failed_lane_log.py shows only the start. The password
+# line is the first four characters of the field, never the hash.
+LOGIN_SUMMARY_FACTS = (
+    ("seat0", "timeout 20 loginctl list-sessions --no-legend | grep -w seat0"),
+    ("account", ACCOUNT_PROBE),
+    ("password type", f"timeout 20 getent shadow {E2E_USER} | cut -d: -f2 | cut -c1-4"),
+    ("home", f"timeout 20 ls -ld /home/{E2E_USER} /var/home/{E2E_USER} 2>&1"),
+    ("nsswitch", "timeout 20 grep '^passwd' /etc/nsswitch.conf 2>&1"),
+    ("account file", f"timeout 20 grep -ls '^{E2E_USER}:' /etc/passwd /var/lib/extrausers/passwd"),
+    (
+        "AccountsService",
+        (
+            "timeout 20 busctl call org.freedesktop.Accounts /org/freedesktop/Accounts "
+            "org.freedesktop.Accounts ListCachedUsers 2>&1"
+        ),
+    ),
+    ("gdm config", "timeout 20 grep -E '^[[:space:]]*(AutomaticLogin|InitialSetup)' /etc/gdm3/custom.conf 2>&1"),
+)
+# Printed last: the longest part. The root logins of this harness write pam_
+# lines of sshd and systemd-user that would fill the tail.
+LOGIN_SUMMARY_JOURNAL = (
+    "journal, newest first",
+    (
+        "timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | grep -E 'gdm|pam_' "
+        "| grep -vE 'sshd|systemd-user.*user root' | tail -n 8 | tac | cut -c1-200"
+    ),
+)
+LOGIN_SUMMARY = "".join(
+    f"out=$({command}); echo \"{label}: ${{out:-none}}\"; "
+    for label, command in (*LOGIN_SUMMARY_FACTS, LOGIN_SUMMARY_JOURNAL)
+)
+
+
 # The facts of a btrfs seed medium (tunaOS#4908), one "@@ NAME" line before
 # each. It only looks: seed_migrate_record migrates. medium-seed-zram runs
 # in the initrd, so its unit can be gone after switch-root; the journal has it.
@@ -1976,6 +2013,45 @@ def login_diagnostics(args):
     except (subprocess.TimeoutExpired, OSError) as exc:
         return f"no answer: {exc}"
     return out
+
+
+def picture_words(png):
+    """The OCR words of a picture, at most 200 characters; never raises."""
+    if png is None:
+        return "no picture"
+    try:
+        return ocr_fallback.page_text(ocr_fallback.words(png))[:200] or "none"
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return f"not read: {exc}"[:200]
+
+
+def login_summary(args, pictures):
+    """The short facts of a login without a session, most useful first; never raises.
+
+    `pictures` maps a name to a picture path. Their words stand before the
+    journal, which the cut in failed_lane_log.py may shorten.
+    """
+    try:
+        _, out = ssh_run(
+            args.ssh_port, args.ssh_key, LOGIN_SUMMARY, user="root", timeout=20 * LOGIN_SUMMARY.count("timeout 20 ") + 30
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        out = f"no answer: {type(exc).__name__}"
+    read = []
+    if ocr_fallback.ocr_available():
+        read = [f"{name} words: {picture_words(png)}" for name, png in pictures.items()]
+    facts, label, journal = out.partition(f"{LOGIN_SUMMARY_JOURNAL[0]}: ")
+    return "\n".join(part for part in (facts.strip(), *read, (label + journal).strip()) if part)
+
+
+def account_state(args):
+    """Whether the installed system finds the test account, as words; never raises."""
+    try:
+        rc, _ = ssh_run(args.ssh_port, args.ssh_key, ACCOUNT_PROBE, user="root", timeout=30)
+    except (subprocess.TimeoutExpired, OSError):
+        rc = None
+    verdict = {0: "exists", 2: "does not exist"}.get(rc, "could not be checked")
+    return f"the account {E2E_USER} {verdict}"
 
 
 # The processes that make a desktop of its environment, by flavor. A session of
@@ -3994,7 +4070,23 @@ GREETER_TIMEOUT = 900
 GREETER_POLL = 10
 # From the greeter's session record to a painted greeter.
 GREETER_PAINT = 20
+# How long a first-boot wizard may hold seat0 before a login greeter replaces it.
+WIZARD_GRACE = 60
 DISPLAY_MANAGER_USERS = ("gdm", "sddm", "lightdm")
+# GDM runs the first-boot wizard as this user, in a session of class `greeter`.
+WIZARD_USER = "gnome-initial-setup"
+
+
+def seat0_users(listing):
+    """The users of the sessions on seat0, from `loginctl list-sessions --no-legend`."""
+    rows = [line.split() for line in listing.splitlines()]
+    return [fields[2] for fields in rows if len(fields) >= 4 and fields[3] == "seat0"]
+
+
+def wizard_on_seat(listing):
+    """True when a first-boot wizard holds seat0 and no other session is there."""
+    users = seat0_users(listing)
+    return bool(users) and all(user.startswith(WIZARD_USER) for user in users)
 
 
 def greeter_on_seat(listing):
@@ -4014,15 +4106,28 @@ def greeter_on_seat(listing):
 
 
 def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
-    """Wait until seat0 has a greeter, or a session that the image logged in.
+    """Wait until seat0 has a login greeter, or a session that the image logged in.
 
-    Returns {"ready", "greeter", "seconds"}. `greeter` is False when only a
-    session of another account made the seat ready. sshd answers long before
-    the greeter on the first boot of Snapper: snapd still loaded AppArmor
-    profiles and no greeter existed after 120 s (run 48900317732). An SSH
-    command that does not end is a busy guest, not an error.
+    Returns {"ready", "greeter", "wizard", "seat0-user", "seconds"}. `greeter`
+    is False when only a session of another account made the seat ready.
+    `wizard` is True when a first-boot wizard held the seat for WIZARD_GRACE:
+    it has the class of a greeter, but takes no login. sshd answers long
+    before the greeter on the first boot of Snapper: snapd still loaded
+    AppArmor profiles and no greeter existed after 120 s (run 48900317732). An
+    SSH command that does not end is a busy guest, not an error.
     """
     start = time.monotonic()
+    wizard_since, users = None, []
+
+    def verdict(ready, greeter):
+        return {
+            "ready": ready,
+            "greeter": greeter,
+            "wizard": wizard_since is not None,
+            "seat0-user": ", ".join(users),
+            "seconds": seconds,
+        }
+
     while True:
         try:
             _, listing = ssh_run(
@@ -4030,12 +4135,22 @@ def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
             )
         except (subprocess.TimeoutExpired, OSError):
             listing = ""
-        seconds = round(time.monotonic() - start)
+        now = time.monotonic()
+        seconds = round(now - start)
+        wizard = wizard_on_seat(listing)
+        if wizard and wizard_since is None:
+            wizard_since = now
+        elif listing.strip() and not wizard:
+            wizard_since = None
+        # No answer keeps what the last answer said.
+        if listing.strip():
+            users = seat0_users(listing)
         greeter = greeter_on_seat(listing)
-        if greeter or other_seat_sessions(listing):
-            return {"ready": True, "greeter": greeter, "seconds": seconds}
-        if seconds >= timeout:
-            return {"ready": False, "greeter": False, "seconds": seconds}
+        if not wizard and (greeter or other_seat_sessions(listing)):
+            return verdict(True, greeter)
+        in_grace = wizard_since is not None and now - wizard_since < WIZARD_GRACE
+        if not in_grace and (wizard or seconds >= timeout):
+            return verdict(False, False)
         time.sleep(GREETER_POLL)
 
 
@@ -4053,6 +4168,16 @@ def installer_account_login(args, shot, qmp, proof):
     slow_first_boot = args.cell.startswith("snapper:")
     if slow_first_boot:
         wait = result["greeter-wait"] = wait_for_greeter(args)
+        if wait["wizard"]:
+            png, _ = settled_shot(shot, "5-greeter")
+            result["status"] = "fail"
+            result["error"] = (
+                f"the first-boot wizard runs on seat0 ({wait['seat0-user']}): "
+                f"the login was not typed; {account_state(args)}"
+            )
+            result["login-summary"] = login_summary(args, {"5-greeter": png})
+            result["login-diagnostics"] = login_diagnostics(args)
+            return result
         if not wait["ready"]:
             shot("5-greeter")
             result["status"] = "fail"
@@ -4071,6 +4196,7 @@ def installer_account_login(args, shot, qmp, proof):
         ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
         time.sleep(20)
     png = settled_shot(shot, "5-greeter")[0] if slow_first_boot else shot("5-greeter")
+    pictures = {"5-greeter": png}
     log_in_at_greeter(args, shot, qmp, png, stale)
     time.sleep(60)
     png, dark = settled_shot(shot, "5-login")
@@ -4084,6 +4210,11 @@ def installer_account_login(args, shot, qmp, proof):
         result["error"] = f"{Path(png).name if png else '5-login'}: the screen is blank after the login"
         result["blank-diagnosis"] = desktop_diagnosis(args)
     if not seated:
+        if slow_first_boot:
+            holder = ", ".join(seat0_users(sessions)) or "nobody"
+            unseated = f"no session of {E2E_USER} after the login: seat0 has {holder}; {account_state(args)}"
+            result["error"] = f"{result['error']}; {unseated}" if dark else unseated
+            result["login-summary"] = login_summary(args, {**pictures, "5-login": png})
         result["login-diagnostics"] = login_diagnostics(args)
     return result
 
