@@ -58,7 +58,9 @@ CONTRACT="${REPO_ROOT}/build_scripts/checks/verify-desktop-experience.sh"
   run bash -c "awk '/IS_ELN:-false/,/IS_FEDORA == true/' '$BASE_PKGS' | grep -vE '^\\s*#'"
   [ "$status" -eq 0 ]
   [[ "$output" == *"ffmpeg-free"* ]]
-  [[ "$output" == *"gstreamer1-plugin-libav"* ]]
+  # Gone from the ELN repositories on 2026-12-23 (run log of wahoo:tuna: "No
+  # match for argument: gstreamer1-plugin-libav").
+  [[ "$output" != *"gstreamer1-plugin-libav"* ]]
   [[ "$output" != *"gstreamer1-plugins-ugly"* ]]
   [[ "$output" != *"rpmfusion"* ]]
 }

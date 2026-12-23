@@ -376,7 +376,6 @@ elif [[ ${IS_ELN:-false} == true ]]; then
 		gstreamer1-plugins-good \
 		gstreamer1-plugins-base \
 		gstreamer1-plugins-bad-free \
-		gstreamer1-plugin-libav \
 		lame
 
 	# Base set, strict. Every name here was verified present in
@@ -408,6 +407,14 @@ elif [[ ${IS_ELN:-false} == true ]]; then
 	#                   this very transaction — all still resolve, which is
 	#                   what rules out a broken compose. Move it back up the
 	#                   moment ELN ships it again.
+	#   gstreamer1-plugin-libav — in no ELN repository on 2026-12-23
+	#                   (dl.fedoraproject.org/pub/eln/1, AppStream+BaseOS+CRB+
+	#                   Extras, x86_64 and aarch64); every other name in these two
+	#                   transactions is there. wahoo:tuna stopped with "No match
+	#                   for argument: gstreamer1-plugin-libav". GStreamer apps
+	#                   then have no libavcodec decoders. The desktop contract
+	#                   waives the missing plugin on ELN only, with the marker
+	#                   TUNAOS_CODEC_GAP. Remove that waiver when this returns.
 	#
 	# glow, gum, tuned-ppd, system-reinstall-bootc, fpaste and the libcamera
 	# set are EPEL packages on the EL10 family but are IN ELN (eln-appstream

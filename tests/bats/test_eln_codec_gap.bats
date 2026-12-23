@@ -56,3 +56,38 @@ BASE_PKGS="${REPO_ROOT}/build_scripts/10-base-packages.sh"
   run bash -c "awk '/IS_ELN:-false/,/IS_FEDORA == true/' '$BASE_PKGS' | grep -vE '^\\\\s*#' | grep -F noopenh264"
   [ "$status" -ne 0 ]
 }
+
+# Run the libav-plugin half of the codec block against an image without the
+# plugin. The stub require_any_glob fails as the real one does.
+run_libav_check() {
+  local block
+  block="$(awk '/── Codec baseline ──/,/^\trequire_command ffmpeg$/' "$CONTRACT")"
+  [[ "$block" == *libgstlibav.so* ]] || return 99
+  IS_ELN="$1" PLUGIN_PRESENT="$2" bash -c "
+    set -euo pipefail
+    tunaos_glob_exists() { [[ \$PLUGIN_PRESENT == true ]]; }
+    require_any_glob() { tunaos_glob_exists && return 0; echo 'missing required path' >&2; exit 1; }
+    require_command() { :; }
+    waive() { echo WAIVED; }
+    ${block}
+  " 2>&1
+}
+
+@test "ELN without the GStreamer libav plugin is waived with the marker" {
+  run run_libav_check true false
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"TUNAOS_CODEC_GAP:"* ]]
+  [[ "$output" == *"WAIVED"* ]]
+}
+
+@test "any other base without the GStreamer libav plugin still fails" {
+  run run_libav_check false false
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"WAIVED"* ]]
+}
+
+@test "ELN with the GStreamer libav plugin is not waived" {
+  run run_libav_check true true
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"WAIVED"* ]]
+}
