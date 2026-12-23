@@ -1,10 +1,9 @@
 name: Renovate PR age
 
 # One issue lists every Renovate PR that has been open more than 7 days, so a
-# held bump does not wait unseen. Held bumps are the usual case: a checksum-
-# pinned download (automerge: false in renovate.json) needs a person to run
-# scripts/check-download-checksums.py --fix on the branch, and before this
-# check #4494 (chezmoi) stayed open 23 days and #4885 (uupd) 12 days with red
+# held bump does not wait unseen. Held bumps are the usual case: a person must
+# review and merge a checksum-pinned download (automerge: false in
+# renovate.json), and before this check #4494 (chezmoi) stayed open 23 days and #4885 (uupd) 12 days with red
 # checks that no one read.
 #
 # The issue is created, rewritten in place while PRs stay old, and closed when
@@ -60,7 +59,7 @@ jobs:
           body=$(printf '%s\n' \
             "These Renovate PRs have been open more than ${MAX_DAYS} days. Each one needs a person: merge it, fix it, or close it with a reason." \
             "" \
-            "A checksum-pinned download (\`automerge: false\` in renovate.json) needs \`python3 scripts/check-download-checksums.py --fix\` on its branch." \
+            "A checksum-pinned download has a branch \`renovate/checksum-pin-*\`. The \`Renovate checksum pins\` workflow adds its checksums; when that failed, run \`python3 scripts/check-download-checksums.py --fix\` on the branch." \
             "" \
             "| PR | Opened | Title |" \
             "|---|---|---|" \

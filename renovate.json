@@ -10,6 +10,9 @@
   "automergeType": "pr",
   "automergeStrategy": "squash",
   "rebaseWhen": "conflicted",
+  "gitIgnoredAuthors": [
+    "41898282+github-actions[bot]@users.noreply.github.com"
+  ],
   "prHourlyLimit": 2,
   "vulnerabilityAlerts": {
     "schedule": [
@@ -73,7 +76,8 @@
       "managerFilePatterns": [
         "/^build_scripts/.+\\.sh$/",
         "/^scripts/.+\\.sh$/",
-        "/^toolchain/Containerfile\\.debian$/"
+        "/^toolchain/Containerfile\\.debian$/",
+        "/^icefish/pkgs/.+\\.nix$/"
       ],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>[^\\s]+)\\s+depName=(?<depName>[^\\s]+)\\n.*?(?<currentValue>v?\\d+\\.\\d+[^\\s/\"]*)"
@@ -571,6 +575,42 @@
       "groupName": "flounder-sid base image",
       "groupSlug": "base-image-flounder-sid",
       "commitMessageTopic": "flounder-sid base image digest"
+    },
+    {
+      "description": "A version with a sha256 next to it (tunaOS#5684). Renovate cannot update the sha256, so its bump fails every image build; uupd kept the combined PR red from 2026-12-11. Each such download gets its own PR. renovate-checksum-pins.yml runs on this branch prefix and adds the new checksums. A person merges: the checksums of some downloads have no signature, and the image builds are not required checks.",
+      "matchDepNames": [
+        "tuna-os/remora",
+        "twpayne/chezmoi",
+        "AvengeMedia/DankMaterialShell",
+        "tuna-os/bootc-installer",
+        "ublue-os/uupd",
+        "rust-lang/rustup"
+      ],
+      "groupName": null,
+      "additionalBranchPrefix": "checksum-pin-",
+      "automerge": false,
+      "prBodyNotes": [
+        "The `Renovate checksum pins` workflow adds the checksums in a second commit. The message of that commit says which proof each checksum has. Do not merge without it."
+      ]
+    },
+    {
+      "description": "The bootc toolchain (tunaOS#5684). Debian and Ubuntu images download ghcr.io/tuna-os/bootc-toolchain-<base>:<version>, and build-toolchain.yml publishes that version only from main. So their builds fail on the PR that bumps bootc, and that PR must not hold other updates. No automerge: a person checks the build-toolchain result on the PR and watches the publish run after the merge.",
+      "matchDepNames": [
+        "bootc-dev/bootc",
+        "coreos/bootupd",
+        "ostreedev/ostree",
+        "containers/composefs"
+      ],
+      "groupName": "bootc toolchain",
+      "automerge": false
+    },
+    {
+      "description": "These two have `automerge: false` above. In the combined PR they turn off its automerge, and renovate-gated-automerge.yml waits for a branch of its own for ubuntu-core-desktop.",
+      "matchDepNames": [
+        "tuna-os/fisherman",
+        "canonical/ubuntu-core-desktop"
+      ],
+      "groupName": null
     }
   ]
 }
