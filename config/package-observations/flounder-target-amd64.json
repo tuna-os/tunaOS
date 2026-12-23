@@ -15,8 +15,8 @@
       "size": 20290
     },
     "scripts/resolve-image.sh": {
-      "sha256": "444b077fc94e085d1d9e14bc6cc38cfcda5c2bb8da9b66194e88d2d5ac4350d7",
-      "size": 4201
+      "sha256": "df71a3aa740a3cd78140394360558501540b486efb21baa6f56b53d438e58586",
+      "size": 3782
     },
     "build_scripts/10-base-packages.sh": {
       "sha256": "e9a3919c5fc0e4cbbbf5398a983b49230d75b33220278f7eb77c1d2f72f65a7b",
@@ -50,8 +50,8 @@
   "configuration_extracts": {
     "scripts/build-image-inner.sh": {
       "extract": "primary-build-section",
-      "sha256": "634436635a1d9a1f72d7c417f043ac5b050a607fe58586f412e1f28ea0f1e9f4",
-      "size": 18172
+      "sha256": "d665b5961973d85e5b8de2e20a5d31a3b2d513f5b0c94d1804dd1bb80c3ff55a",
+      "size": 18157
     },
     "image-versions.yaml": {
       "extract": "common-image-pin",

@@ -51,25 +51,9 @@ images:
     registry: ghcr
     path: ublue-os
 
-  # The kernel and NVIDIA modules of every *-nvidia flavor, one entry per
-  # stream: akmods-nvidia-open-<tag>. scripts/build-image-inner.sh picks the
-  # stream; a stream with no digest here stops the build.
-  #
-  # SECURITY: upstream re-pushes both tags, and 10-kernel-swap.sh installs the
-  # kernel with --nosignature, so this digest is the only check on its bytes
-  # (tunaOS#4697). Each digest is an index for amd64 and arm64. Renovate
-  # proposes each bump and does not merge it.
-  akmods-nvidia-open-centos-10:
+  akmods-nvidia-open:
     registry: ghcr
     path: ublue-os/akmods-nvidia-open
-    digest: sha256:24703cde965f4dc439ecea2b2524784718318e5f3e18e16a1ee0fbca366d205e
-    tag: centos-10
-
-  akmods-nvidia-open-coreos-stable-44:
-    registry: ghcr
-    path: ublue-os/akmods-nvidia-open
-    digest: sha256:8a47c4602ef664c4ca97ebe184f0c7383c2ec2e154636b2487b94f9aeb126ed7
-    tag: coreos-stable-44
 
   # --- Bootc base images ---
   almalinux-bootc:
