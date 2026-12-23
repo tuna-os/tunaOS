@@ -149,11 +149,16 @@ and reports:
 |---|---|
 | A failed unit on the installed system that no issue tracks | `systemctl --failed` in `desktop-status` |
 | The installed system has another language than the live session | `localectl` in `live-boot` and in `installed-system` |
+| The installed system has no keymap, or another one than the live session | The same records: the first `X11 Layout`, else `VC Keymap` |
 | A window is open with the installer (niri cells only) | `niri msg --json windows` in `live-boot` |
 | The disk asked for the passphrase after the switch, on a TPM cell | `switch-rollback` |
 
 They go into `warnings` and `known-failures` of `<boot>-stages.json`, the run
 summary, and the job log. They change no stage status and no exit code.
+
+Each lane also prints one notice with the `LANG` and the keymap of the live
+session and of the installed system. `none` is a value that is not set.
+`no answer` is a value that the records do not hold.
 
 `scripts/installer-e2e/known_failed_units.toml` names the failed units that an
 open issue tracks, for each cell. Such a unit is listed as known with its

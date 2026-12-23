@@ -1521,6 +1521,100 @@ def test_the_ocr_walk_picks_the_disk_when_ocr_loses_a_slash(monkeypatch):
     assert disk_page.get("target") is True
 
 
+def _ocr_words(*texts, y=300):
+    return [(t, 60 + 80 * i, y, 60, 12) for i, t in enumerate(texts)]
+
+
+COSMIC_DISK_HEADER = _ocr_words("Step", "5", "of", "13", "-", y=20) + [("Select", 400, 20, 24, 12), ("disk", 430, 20, 24, 12)]
+COSMIC_INSTALLING = _ocr_words("Step", "12", "of", "13", "-", y=20) + [("Installing", 440, 20, 60, 12)]
+
+
+def _ocr_stage(monkeypatch, tmp_path, frames):
+    """The installer-pages record of the OCR stages over `frames`: [(first read, contrast read)]."""
+    clicks, frame = [], {"n": -1}
+
+    class FakeQmp:
+        def run(self, *commands):
+            clicks.append(commands)
+
+    def shot(_name):
+        frame["n"] = min(frame["n"] + 1, len(frames) - 1)
+        return tmp_path / "page.png"
+
+    def words(_png, contrast=False):
+        return frames[frame["n"]][1 if contrast else 0]
+
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_e2e, "marker_first", lambda _args: None)
+    monkeypatch.setattr(run_e2e, "daemon_state", lambda _args: "")
+    monkeypatch.setattr(ocr_fallback, "ocr_available", lambda: True)
+    monkeypatch.setattr(ocr_fallback, "words", words)
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: b"")
+    monkeypatch.setattr(ocr_fallback, "accent_button", lambda *_a: (914, 659))
+    records = []
+    # The last frame reports a failure, so stage 3 ends at once.
+    run_e2e.middle_stages_ocr(types.SimpleNamespace(tpm=False), shot, FakeQmp(), records, "app")
+    return next(r for r in records if r["id"] == "installer-pages"), clicks
+
+
+OCR_FAILED_FRAME = (_ocr_words("Installation", "failed"), [])
+
+
+def test_the_cosmic_disk_row_that_the_first_read_loses_is_read_with_contrast(monkeypatch, tmp_path):
+    """bonito:cosmic, run 51247506725: installer-pages was unverified on both lanes."""
+    row = ("/dev/vda", 57, 234, 47, 12)
+    record, clicks = _ocr_stage(
+        monkeypatch, tmp_path,
+        [(COSMIC_DISK_HEADER, [*COSMIC_DISK_HEADER, row]), (COSMIC_INSTALLING, []), OCR_FAILED_FRAME],
+    )
+    assert record["status"] == "pass"
+    assert "error" not in record
+    assert "/dev/vda" in record["text"]
+    # The row, then Continue.
+    assert clicks[0] == tuple(run_e2e.click_at(914, 230, run_e2e.SCREEN_W, run_e2e.SCREEN_H))
+
+
+def test_the_selected_disk_row_of_cosmic_is_readable_with_contrast(ocr_tools):
+    """The disk page of tuna-os/installer f8b89f12 (docs/walkthrough/cosmic/11-disk.png).
+
+    The selected row has a lighter background (#4a4a4a on #2e2e2e)."""
+    found = ocr_fallback.words(KEY_FIXTURES / "disk-page-cosmic.png", contrast=True)
+    row = next(w for w in found if w[0].startswith("/dev/sda"))
+    assert 225 <= row[2] <= 240
+    assert "disk" in ocr_fallback.step_name(found)
+
+
+def test_a_disk_row_the_first_read_serves_is_not_read_again():
+    found = [("/devivda", 78, 302, 60, 20)]
+
+    def read(_png):
+        raise AssertionError("the contrast read was taken")
+
+    assert ocr_fallback.target_disk_row("page.png", found, read) == (found[0], found)
+
+
+def test_a_disk_page_without_the_target_stays_unverified_and_says_what_it_read(monkeypatch, tmp_path):
+    other = [*COSMIC_DISK_HEADER, *_ocr_words("Everything", "x" * 300, "VirtIO", "/dev/vdb")]
+    record, _ = _ocr_stage(
+        monkeypatch, tmp_path, [(COSMIC_DISK_HEADER, other), (COSMIC_INSTALLING, []), OCR_FAILED_FRAME]
+    )
+    assert record["status"] == "unverified"
+    assert "target" not in record
+    # failed_lane_log.py cuts the annotation at 200 characters.
+    assert "/dev/vdb" in record["error"][:200]
+    assert "disk page" in record["error"][:200]
+
+
+def test_a_walk_with_no_disk_page_stays_unverified_and_names_the_pages(monkeypatch, tmp_path):
+    welcome = _ocr_words("Step", "1", "of", "13", "-", y=20) + [("Language", 440, 20, 60, 12)]
+    record, _ = _ocr_stage(
+        monkeypatch, tmp_path, [(welcome, []), (welcome, []), (COSMIC_INSTALLING, []), OCR_FAILED_FRAME]
+    )
+    assert record["status"] == "unverified"
+    assert "no disk page" in record["error"]
+    assert record["error"].count("language") == 1
+
+
 def test_the_a11y_result_needs_the_key_the_done_marker_and_the_record():
     on = (
         "gsettings=true\ndconf-profile=cosmic\nfirst-login-done=yes\natspi=b true\n"
@@ -3279,6 +3373,56 @@ def test_a_locale_that_the_install_lost_is_a_warning(stage_records, warns):
     if warns:
         assert "en_US.UTF-8" in warnings[0]
         assert "C.UTF-8" in warnings[0]
+
+
+def _keymap(vc="(unset)", x11="(unset)", lang="en_US.UTF-8"):
+    return f"--- localectl\nSystem Locale: LANG={lang}\n    VC Keymap: {vc}\n   X11 Layout: {x11}\n--- end\n"
+
+
+@pytest.mark.parametrize(
+    ("live", "installed", "warns"),
+    [
+        (_keymap(x11="us"), _keymap(), True),
+        (_keymap(x11="de"), _keymap(vc="us"), True),
+        # The installer takes the first X11 layout, else the console keymap.
+        (_keymap(vc="us", x11="de,us"), _keymap(vc="de"), False),
+        (_keymap(vc="us", x11="n/a"), _keymap(vc="us", x11="us"), False),
+        (_keymap(), _keymap(), False),
+        (_keymap(), _keymap(vc="us"), False),
+        (_keymap(x11="us"), "no answer: timeout", False),
+        ("no answer: timeout", _keymap(), False),
+    ],
+)
+def test_a_keymap_that_the_install_lost_is_a_warning(live, installed, warns):
+    lane = _lane(**{"locale-at-end": live})
+    lane[1]["installed-system"] = installed
+    warnings = evidence_checks.judge("wolffish:kde", lane)["warnings"]
+    assert bool(warnings) is warns
+    if warns:
+        assert "keymap" in warnings[0]
+    lane[0]["locale-chosen"] = "de_DE.UTF-8"
+    assert evidence_checks.judge("wolffish:kde", lane)["warnings"] == []
+
+
+def test_each_lane_prints_one_notice_with_the_language_and_the_keymap(capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    def notice(lane):
+        evidence_checks.report("wolffish:kde", "usb", evidence_checks.judge("wolffish:kde", lane))
+        lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("::notice ")]
+        assert len(lines) == 1
+        return lines[0].split("::")[2].split(";")
+
+    lane = _lane(**{"locale-at-end": _keymap(x11="us")})
+    lane[1]["installed-system"] = _keymap(lang="C.UTF-8")
+    live, installed = notice(lane)
+    assert "LANG=en_US.UTF-8" in live and "keymap=us" in live
+    assert "LANG=C.UTF-8" in installed and "keymap=none" in installed
+    # A lane that stopped before the installed system booted.
+    live, installed = notice(lane[:1])
+    assert "no answer" not in live
+    assert installed.count("no answer") == 2
+    assert "".join(notice([])).count("no answer") == 4
 
 
 def test_a_window_open_with_the_niri_installer_is_a_warning():
