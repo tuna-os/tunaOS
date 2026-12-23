@@ -1,0 +1,152 @@
+name: arm64 boot probe
+
+# Installs and boots the published linux/arm64 marlin images (#5425). The boot
+# Gate and the installer lanes are x86-only, so nothing else does. This is a
+# probe, not a gate: it runs by hand, publishes nothing, and no job waits for
+# it. What a pass proves, and what it does not: docs/PIPELINE.md, "arm64 boot
+# probe".
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: "marlin flavor with an arm64 image (or 'all')"
+        required: false
+        default: "all"
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  matrix:
+    name: Select flavors
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      flavors: ${{ steps.gen.outputs.flavors }}
+      destination: ${{ steps.dest.outputs.destination }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Resolve publish destination
+        id: dest
+        env:
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+        run: echo "destination=$(bash scripts/publish-destination.sh)" >> "$GITHUB_OUTPUT"
+
+      # The list comes from tunaos.toml through the generated build config, so
+      # a new arm64 cell joins the probe without an edit here.
+      - name: Select the marlin arm64 flavors
+        id: gen
+        env:
+          FLAVOR: ${{ inputs.flavor }}
+        run: |
+          set -euo pipefail
+          flavors="$(yq -o=json '.' .github/build-config.yml | jq -c --arg flavor "$FLAVOR" '
+            [.variants[] | select(.id == "marlin") | . as $variant
+             | .flavors[] | select(.build_image == true and .id != "base")
+             | select((.platforms // $variant.platforms // []) | index("linux/arm64"))
+             | .id | select($flavor == "all" or . == $flavor)]')"
+          if [[ "$(jq length <<<"$flavors")" -eq 0 ]]; then
+            echo "::error::No marlin flavor with an arm64 image matches the input"
+            exit 1
+          fi
+          echo "Flavors: ${flavors}"
+          echo "flavors=${flavors}" >> "$GITHUB_OUTPUT"
+
+  probe:
+    name: "marlin:${{ matrix.flavor }} (arm64)"
+    needs: matrix
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: ${{ fromJSON(needs.matrix.outputs.flavors) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      # Never install podman over a preinstalled one, and clear a stale lock
+      # segment: bootc-lifecycle.yml has the measured cause (#1556).
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          pkgs=(skopeo jq qemu-system-arm qemu-efi-aarch64)
+          if sudo sh -c 'command -v podman' >/dev/null 2>&1; then
+            echo "podman already present: $(sudo podman --version)"
+          else
+            pkgs+=(podman)
+          fi
+          sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+          sudo rm -f /dev/shm/libpod_lock /dev/shm/libpod_rootless_lock_* || true
+
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: echo "${GITHUB_TOKEN}" | sudo podman login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+
+      # Read the tag once. The tag can move during the run, and the digest of
+      # the index does not say which platform was tested.
+      - name: Resolve the linux/arm64 digest
+        id: resolve
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          PUBLISH_DEST: ${{ needs.matrix.outputs.destination }}
+        run: |
+          set -euo pipefail
+          repo="${PUBLISH_DEST:?}/marlin"
+          digest="$(sudo skopeo inspect --raw "docker://${repo}:${FLAVOR}" | jq -r '
+            [.manifests[]? | select(.platform.os == "linux" and .platform.architecture == "arm64")
+             | .digest][0] // ""')"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::${repo}:${FLAVOR} has no linux/arm64 manifest"
+            exit 1
+          fi
+          echo "image=${repo}@${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Install to a disk and boot it
+        env:
+          IMAGE: ${{ steps.resolve.outputs.image }}
+        run: sudo bash scripts/arm64-boot-probe.sh "$IMAGE" "${RUNNER_TEMP}/arm64-boot-probe"
+
+      - name: Write the summary
+        if: always()
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          IMAGE: ${{ steps.resolve.outputs.image }}
+        run: |
+          {
+            echo "### marlin:${FLAVOR} (linux/arm64)"
+            echo "Image: \`${IMAGE:-not resolved}\`"
+            echo '```json'
+            cat "${RUNNER_TEMP}/arm64-boot-probe/verdict.json" 2>/dev/null || echo '"no verdict"'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the logs and the verdict
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: arm64-boot-probe-marlin-${{ matrix.flavor }}
+          path: |
+            ${{ runner.temp }}/arm64-boot-probe/install.log
+            ${{ runner.temp }}/arm64-boot-probe/serial.log
+            ${{ runner.temp }}/arm64-boot-probe/verdict.json
+          if-no-files-found: warn
