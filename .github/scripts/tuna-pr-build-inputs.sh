@@ -169,9 +169,11 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	scripts/installer-walkthrough.py | scripts/run-walkthrough.sh | scripts/install-checkpoints.py | scripts/iso_*.py | scripts/collect-qualification-receipt.py | scripts/nvidia-sync.py | scripts/summarize-strict-legs.py | scripts/strict-journal-extract.py | scripts/live-overlay-matrix.sh | scripts/dispatch-live-overlay.sh | scripts/fork-simulation.py | scripts/fork-simulation-gh | scripts/run-fork-simulation.sh | scripts/ci-cleanup.py | scripts/ci-reap-stale.py | scripts/lib/ci-scope.sh | scripts/check-installer-fisherman-pins.py | scripts/installer-e2e/*)
 		continue
 		;;
-	# The matrix board, promotion, gate reports, catalog, workflow generators
-	# and CI checks: they read images or runs that exist already.
+	# The matrix board, promotion, gate reports, catalog, workflow generators,
+	# CI checks and the arm64 boot probe: they read images or runs that exist
+	# already.
 	scripts/adoption-snapshot.py | \
+		scripts/arm64-boot-probe.sh | \
 		scripts/check-base-image-age.py | \
 		scripts/check-ci-contract.py | \
 		scripts/check-gate-liveness.py | \
