@@ -13,8 +13,8 @@
 # or executes repository code; every value read from the event is passed
 # through `env:`, never interpolated into the script.
 #
-# daily-verify.yml is not listed: it already files one issue per
-# variant:flavor itself.
+# daily-verify.yml is not listed: it has no schedule. Its checks run in the
+# Desktop Contract Sweep (#5856), which is listed.
 name: Scheduled failure alert
 
 on:

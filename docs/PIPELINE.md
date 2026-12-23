@@ -213,6 +213,28 @@ Add `Soak-After: 7d` when a change can break a boot or an update:
 
 ---
 
+## Scheduled verification cadence
+
+[#5856](https://github.com/tuna-os/tunaOS/issues/5856) asked for fewer scheduled job-minutes. Three decisions came from it:
+
+| Workflow | Decision | Reason |
+|---|---|---|
+| `build-sailfin.yml`, `build-yellowfin.yml`, `build-skipjack.yml` | Stay daily | The issue asked for fewer runs only until these variants are green. When the decision was made, [MATRIX-STATUS.md](MATRIX-STATUS.md) showed nearly all of their desktop cells green. One failed flavor makes a run red while the other flavors still publish. |
+| `desktop-contract-sweep.yml` | Stays daily | Its criteria have `freshness_sla_days: 2` in `.github/green-criteria.yml`. Stable promotion also needs a sweep result from after the candidate entered `:testing`. |
+| `daily-verify.yml` | Manual only | It pulled three images each day that the sweep also covers. The sweep now runs the same checks on each image that it pulls. |
+
+The sweep records these checks in `bootc_status` and `bootc_reason` in `result.json` and `all.json`:
+
+- The label `containers.bootc` is `1`.
+- The label `ostree.bootable` is `1`.
+- `bootc install print-configuration` exits 0.
+
+`bootc_status` is `pass`, `fail` or `untested`. A `fail` makes the sweep run red, and `scheduled-failure-alert.yml` then opens an issue. It does not change `status` or `omissions_status`, so it does not hold a stable promotion. `guppy` is always `untested` ([#657](https://github.com/tuna-os/tunaOS/issues/657), [#658](https://github.com/tuna-os/tunaOS/issues/658)).
+
+**Not yet measured.** The issue asks for a before/after comparison over at least 7 days: job-minutes per day, jobs per run, peak concurrent slots, wall critical path and failure rate. Nobody has done it yet, so this page claims no saving. Expect far less than the 500-1,150 job-minutes per day in the issue, because the three builds and the sweep stay daily.
+
+---
+
 ## Flavor Resolution
 
 `scripts/resolve-flavor.sh` maps any flavor to its build parameters:

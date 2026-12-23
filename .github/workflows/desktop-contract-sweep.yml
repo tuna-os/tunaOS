@@ -14,6 +14,11 @@
 #   missing  no such published image — NOT a pass and NOT a fail
 #   error    the pull or the runner failed — the cell is still UNTESTED
 #
+# The same pull also feeds two separate axes, each with its own fields in
+# result.json: `omissions_status` (green criterion 8) and `bootc_status` (the
+# bootc labels and install config that daily-verify.yml checked on its own
+# cron until #5856). Neither changes `status`.
+#
 # Heavy work belongs on runners, not in a session: each cell pulls a multi-GB
 # image, so this is one job per cell with a bounded fan-out.
 name: Desktop Contract Sweep
@@ -167,6 +172,12 @@ jobs:
           # it (tunaOS#3381); empty when the image was never pulled.
           tested_digest=""
           omissions_status=untested; omissions_reason="image not read"
+          bootc_status=untested; bootc_reason="image not read"
+          # guppy (Gentoo) is excluded, as in daily-verify.yml: its images are
+          # experimental and not reliably published (#657, #658).
+          if [[ "$VARIANT" == guppy ]]; then
+            bootc_reason="guppy is excluded from the bootc checks (#657, #658)"
+          fi
           # Existence check WITHOUT pulling: a cell with no image is untested,
           # not failing, and must not cost a multi-GB download to discover.
           #
@@ -278,6 +289,33 @@ jobs:
               omissions_reason=$(grep -m1 -E '^TUNAOS_WISHLIST_(OK|FAIL|SKIPPED)' <<<"$wl_out" \
                 || echo "gate exited ${wl_exit} without its verdict line")
               echo "$wl_out" | tail -20
+
+              # Same pulled image, third axis: the daily-verify.yml checks
+              # (#5856). Recorded only in bootc_*: promote-stable.py and
+              # gen-matrix-status.py read `status` and `omissions_status`,
+              # and a bootc failure must not change what those mean.
+              if [[ "$VARIANT" != guppy ]]; then
+                if ! labels=$(sudo podman image inspect "$REF" | jq -ce '.[0].Config.Labels // {}'); then
+                  bootc_reason="could not read the labels of the pulled image"
+                elif [[ "$(jq -r '."containers.bootc" // ""' <<<"$labels")" != 1 ]]; then
+                  bootc_status=fail; bootc_reason="missing label containers.bootc=1"
+                elif [[ "$(jq -r '."ostree.bootable" // ""' <<<"$labels")" != 1 ]]; then
+                  bootc_status=fail; bootc_reason="missing label ostree.bootable=1"
+                else
+                  bootc_out=$(sudo podman run --rm --privileged \
+                    -v "$PWD/system_files/usr/lib/bootc/install/00-tunaos.toml:/usr/lib/bootc/install/00-tunaos.toml:ro" \
+                    "$REF" bootc install print-configuration 2>&1)
+                  bootc_exit=$?
+                  if [[ "$bootc_exit" -eq 0 ]]; then
+                    bootc_status=pass; bootc_reason="labels present, install configuration valid"
+                  else
+                    bootc_status=fail
+                    bootc_reason="bootc install print-configuration exited ${bootc_exit}: $(grep -v '^[[:space:]]*$' <<<"$bootc_out" | tail -1)"
+                  fi
+                  echo "$bootc_out" | tail -20
+                fi
+              fi
+              echo "bootc checks: ${bootc_status} — ${bootc_reason}"
             fi
           fi
 
@@ -287,7 +325,10 @@ jobs:
                 --arg reason "$reason" --arg exitcode "${exitcode:-}" \
                 --arg om "$omissions_status" --arg omr "$omissions_reason" \
                 --arg td "$tested_digest" \
-             '{cell:$cell,variant:$variant,desktop:$desktop,status:$status,reason:$reason,exit:$exitcode,omissions_status:$om,omissions_reason:$omr,tested_digest:$td}' \
+                --arg bs "$bootc_status" --arg br "$bootc_reason" \
+             '{cell:$cell,variant:$variant,desktop:$desktop,status:$status,reason:$reason,exit:$exitcode,
+               omissions_status:$om,omissions_reason:$omr,tested_digest:$td,
+               bootc_status:$bs,bootc_reason:$br}' \
              > "result.json"
 
       - name: Collect evidence
@@ -368,7 +409,9 @@ jobs:
                           desktop: (.cell|split(":")[1]), status: "lost",
                           reason: "job produced no result (see its log)", exit: "",
                           omissions_status: "untested",
-                          omissions_reason: "job produced no result"} ]
+                          omissions_reason: "job produced no result",
+                          bootc_status: "untested",
+                          bootc_reason: "job produced no result"} ]
             | sort_by(.cell)' found.json expected.json > reconciled.json
 
           pass=$(jq '[.[]|select(.status=="pass")]|length' reconciled.json)
@@ -408,6 +451,21 @@ jobs:
               echo "|---|---|"
               jq -r '.[] | select(.omissions_status=="fail")
                 | "| \(.cell) | \(.omissions_reason) |"' reconciled.json
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY" >> baseline.md
+
+          bootc_pass=$(jq '[.[]|select(.bootc_status=="pass")]|length' reconciled.json)
+          bootc_fail=$(jq '[.[]|select(.bootc_status=="fail")]|length' reconciled.json)
+          bootc_untested=$(jq '[.[]|select(.bootc_status=="untested")]|length' reconciled.json)
+          {
+            echo
+            echo "**bootc labels and install configuration: ${bootc_pass} pass, ${bootc_fail} fail, ${bootc_untested} untested.**"
+            if (( bootc_fail > 0 )); then
+              echo
+              echo "| cell | bootc failure |"
+              echo "|---|---|"
+              jq -r '.[] | select(.bootc_status=="fail")
+                | "| \(.cell) | \(.bootc_reason) |"' reconciled.json
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY" >> baseline.md
 
@@ -459,8 +517,18 @@ jobs:
           miss=$(jq '[.[]|select(.status=="missing")]|length' all.json)
           err=$(jq '[.[]|select(.status=="error")]|length' all.json)
           lost=$(jq '[.[]|select(.status=="lost")]|length' all.json)
+          bootc_failed=$(jq -r '[.[]|select(.bootc_status=="fail")|.cell]|join(", ")' all.json)
+          # Report both verdicts before failing, so one cannot hide the other.
+          failed=no
           if (( fail + miss + err + lost > 0 )); then
             echo "::error::desktop completeness gate failed: ${fail} failed, ${miss} missing, ${err} errored, ${lost} lost"
+            failed=yes
+          fi
+          if [[ -n "$bootc_failed" ]]; then
+            echo "::error::bootc label or install configuration checks failed: ${bootc_failed}"
+            failed=yes
+          fi
+          if [[ "$failed" == yes ]]; then
             exit 1
           fi
-          echo "desktop completeness gate passed: every dispatched cell reported pass"
+          echo "desktop completeness gate passed: every dispatched cell reported pass, no bootc check failed"
