@@ -1,0 +1,4 @@
+{
+  "description": "Project URLs have one value; a variant cannot override them.",
+  "command": "validate"
+}

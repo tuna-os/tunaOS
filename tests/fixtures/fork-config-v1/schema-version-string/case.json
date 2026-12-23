@@ -1,0 +1,4 @@
+{
+  "description": "The version is an integer, not a string.",
+  "command": "validate"
+}

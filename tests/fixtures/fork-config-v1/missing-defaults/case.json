@@ -1,0 +1,4 @@
+{
+  "description": "Without [defaults.branding] there is nothing to inherit.",
+  "command": "validate"
+}

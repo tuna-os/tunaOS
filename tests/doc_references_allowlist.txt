@@ -22,6 +22,7 @@ docs/HUMMINGBIRD.md :: scripts/build-chain.sh :: lives in tuna-os/tunaos-package
 docs/HUMMINGBIRD.md :: scripts/run-package-factory-cell.sh :: lives in tuna-os/tunaos-packages, which the section names
 docs/HUMMINGBIRD.md :: scripts/check-upstream-shadowing.py :: lives in tuna-os/tunaos-packages, which the sentence names
 docs/build-pipeline.md :: scripts/sync-catalog-snapshot.py :: a path in tuna-os/iso-builder, which the paragraph names
+docs/FORK-DELIVERY.md :: scripts/plan-full-matrix.py :: a path in tuna-os/iso-builder, which the sentence names
 docs/HUMMINGBIRD.md :: system_files_overrides/hummingbird/.../50-tunaos-hummingbird.preset :: an elided path: the dots stand for the directories between
 AGENTS.md :: docs/validation.mdx :: lives in tuna-os/docs, not this repository
 AGENTS.md :: docs/siblings.md :: lives in tuna-os/docs, not this repository
