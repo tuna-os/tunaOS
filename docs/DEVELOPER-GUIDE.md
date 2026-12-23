@@ -233,7 +233,7 @@ These samples do not measure aggregate savings or post-change times.
 
 | UTC | What |
 | --- | --- |
-| 22:20 | `check-base-image-pins` — every pinned base digest must still resolve (#1788: upstream GC'd three at once) |
+| 22:20 | `check-base-image-pins` — every pinned base digest must still resolve (#1788: upstream GC'd three at once). Its `age` job keeps one issue with the variants whose base image is older than 14 days (#6068) |
 | staggered, 00:00-23:00 | All 14 `build-<variant>.yml` nightlies, each pinned to its own cron hour to spread runner load |
 | 08:00 | Desktop contract sweep — pulls every **published** desktop image; §6 |
 | 13:30 | README build-status refresh → automation PR |
