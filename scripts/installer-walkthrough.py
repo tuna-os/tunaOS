@@ -34,6 +34,10 @@ Environment:
                                The waits give a real guest time to redraw;
                                the test suite drives a fake monitor that
                                answers instantly and sets 0.
+  TBOX_WALKTHROUGH_STOP_AT_HOSTNAME
+                               "true" stops the walk at a summary screen with a
+                               readable hostname, before a key can start the
+                               install (#5533). Default: take every step.
 """
 import glob
 import json
@@ -68,6 +72,7 @@ vnc_sock = next((f.split("=", 1)[1] for f in flags if f.startswith("--vnc=")),
                 os.path.join(outdir, "vnc.sock"))
 vnc_port = int(os.environ.get("TBOX_WALKTHROUGH_VNC_PORT", "5998"))
 wait_scale = float(os.environ.get("TBOX_WALKTHROUGH_WAIT_SCALE", "1"))
+stop_at_hostname = os.environ.get("TBOX_WALKTHROUGH_STOP_AT_HOSTNAME") == "true"
 os.makedirs(outdir, exist_ok=True)
 
 BLANK_STDDEV = 0.02   # same floor iso-e2e.sh uses for "screen looks blank"
@@ -112,21 +117,26 @@ def note(msg):
 vm_gone = None
 
 
+def monitor_lost(cmd, error):
+    """Record the first HMP command that found the monitor gone."""
+    global vm_gone
+    if vm_gone is None:
+        vm_gone = f"{cmd.split()[0]}: {error.strerror}"
+        print(f"!!! QEMU monitor gone ({vm_gone}) — the VM powered off "
+              f"or crashed", flush=True)
+
+
 def hmp(cmd):
     """Send one HMP command over the monitor socket, return the reply.
 
     Returns "" and records vm_gone if the monitor is no longer there.
     """
-    global vm_gone
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         s.connect(mon_path)
     except (FileNotFoundError, ConnectionRefusedError) as e:
         s.close()
-        if vm_gone is None:
-            vm_gone = f"{cmd.split()[0]}: {e.strerror}"
-            print(f"!!! QEMU monitor gone ({vm_gone}) — the VM powered off "
-                  f"or crashed", flush=True)
+        monitor_lost(cmd, e)
         return ""
     s.settimeout(5)
     settle(0.2)
@@ -147,6 +157,45 @@ def hmp(cmd):
         pass
     s.close()
     return out.decode("utf-8", "replace")
+
+
+def hmp_batch(cmds):
+    """Send many HMP commands over one monitor connection.
+
+    QEMU keeps the connection open after a reply, so each hmp() call waits for
+    its 5 second timeout. A sweep of about 70 keys would need 7 minutes that
+    way. Here the next command follows the prompt that ends a reply.
+    """
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(1)
+
+        def wait_for_prompt():
+            reply = b""
+            try:
+                while b"(qemu) " not in reply:
+                    data = s.recv(65536)
+                    if not data:
+                        # No more replies. If the VM is gone, the next send
+                        # or the next connection fails.
+                        break
+                    reply += data
+            except socket.timeout:
+                pass
+
+        cmd = cmds[0]
+        try:
+            s.connect(mon_path)
+            wait_for_prompt()  # the banner
+            for cmd in cmds:
+                s.sendall(cmd.encode() + b"\n")
+                wait_for_prompt()
+                # sendkey holds a key for 100 ms.
+                settle(0.15)
+        except (FileNotFoundError, ConnectionError) as e:
+            monitor_lost(cmd, e)
+        except socket.timeout:
+            print(f"!!! QEMU monitor did not accept '{cmd}' — the rest of the "
+                  f"keys were not sent", flush=True)
 
 
 def vnc_capture(png):
@@ -238,8 +287,10 @@ elif _ppm_to_png is None:
          "frames cannot be saved; install imagemagick or netpbm")
 
 
-def shot(idx, label):
-    png = os.path.abspath(f"{outdir}/walkthrough-{flavor}-{idx:02d}.png")
+def shot(idx, label, subdir=""):
+    png = os.path.abspath(os.path.join(
+        outdir, subdir, f"walkthrough-{flavor}-{idx:02d}.png"))
+    os.makedirs(os.path.dirname(png), exist_ok=True)
 
     # VNC first: on the virgl path it is the only thing that works, and on the
     # non-GL path there is no vnc.sock so this costs one os.path.exists().
@@ -440,6 +491,90 @@ def load_spec(path):
     return screens
 
 
+# ── Page detection ───────────────────────────────────────────────────────
+# The walk reads each frame before it chooses the next keys (#5533). Without
+# tesseract, or on a page that nothing here matches, `page` is None and the
+# walk uses the blind escalation in the capture section.
+spec = load_spec(spec_path)
+have_ocr = shutil.which("tesseract") is not None
+PAGE_RANK = {sc["id"]: i for i, sc in enumerate(spec)}
+PAGE_KEYWORDS = {sc["id"]: [k.lower() for k in sc.get("keywords", [])]
+                 for sc in spec}
+PASSPHRASE_WORDS = ("passphrase", "password")
+# Typing on a page with one of these would replace the value to measure.
+HOSTNAME_WORDS = ("hostname", "computer name", "device name")
+
+_frame_text = {}
+
+
+def read_frame(png):
+    """The OCR text of a frame, read once. "" without tesseract."""
+    if png not in _frame_text:
+        _frame_text[png] = (ocr(png) or "") if have_ocr else ""
+    return _frame_text[png]
+
+
+def matches(page_id, text):
+    return sum(k in text for k in PAGE_KEYWORDS.get(page_id, []))
+
+
+def may_type(text):
+    """Whether this is a passphrase page that shows no hostname."""
+    return ((matches("encryption", text) or
+             any(w in text for w in PASSPHRASE_WORDS))
+            and not any(w in text for w in HOSTNAME_WORDS)
+            and not matches("summary", text))
+
+
+def detect_page(text):
+    """The spec id of the page that `text` shows, or None.
+
+    Encryption goes first: "begin" and "welcome" also occur in the prose of
+    other pages. Then the page with the most keywords wins, and the later page
+    wins a tie, because the "Begin Installation" button of a summary matches
+    the welcome keyword "begin"."""
+    if matches("encryption", text) and may_type(text):
+        return "encryption"
+    hits = [(matches(pid, text), i, pid) for pid, i in PAGE_RANK.items()
+            if pid != "encryption" and matches(pid, text)]
+    if hits:
+        return max(hits)[2]
+    return "encryption" if may_type(text) else None
+
+
+def is_earlier(page_id, other):
+    """Whether page_id comes before other. False if the spec lacks one."""
+    return (page_id in PAGE_RANK and other in PAGE_RANK
+            and PAGE_RANK[page_id] < PAGE_RANK[other])
+
+
+def shows_hostname(text):
+    return (matches("summary", text) > 0
+            and proposed_hostname.proposed_hostname(text) is not None)
+
+
+# ── Passphrase entry ─────────────────────────────────────────────────────
+# The passphrase and its confirmation must be equal, and the tab order is not
+# known, so every focus position gets the same value. Letters and digits do
+# not activate a button or a switch; Space and Return do.
+SWEEP_POSITIONS = 8
+SWEEP_TEXT = "tuna2026"
+
+
+def fill_passphrase(idx):
+    """Type the throwaway value at each focus position. Returns the new frame."""
+    print(f"  # passphrase page — typing a test value at {SWEEP_POSITIONS} "
+          f"focus positions", flush=True)
+    hmp_batch([f"sendkey {k}" for _ in range(SWEEP_POSITIONS)
+               for k in ("tab", *SWEEP_TEXT)])
+    settle(1)
+    if vm_gone:
+        return None
+    # A subdirectory: the gallery jobs publish every PNG beside the numbered
+    # frames.
+    return shot(idx, "passphrase entries filled", subdir="filled")
+
+
 # ── Capture ──────────────────────────────────────────────────────────────
 settle(5)  # let the installer settle on its first screen
 frames = []
@@ -525,20 +660,143 @@ MAX_TABS = 8
 escaped = False
 # Step at which the monitor vanished (0 = before the walk started).
 vm_gone_step = 0
+
+
+def escape_modal():
+    """Close whatever is on top of the wizard."""
+    send_keys("esc")
+    settle(2)
+
+
+def click_primary_action():
+    """Click the primary button over VNC, if VNC is available."""
+    if not (os.path.exists(vnc_sock) and shutil.which("vncdo")
+            and shutil.which("socat")):
+        return
+    # Primary action buttons ("Get Started", "Next", "Continue") sit near bottom right / center bottom
+    print("  # keyboard navigation exhausted — attempting VNC mouse click on primary action button", flush=True)
+    bridge = subprocess.Popen(
+        ["socat", f"TCP-LISTEN:{vnc_port},reuseaddr,fork", f"UNIX-CONNECT:{vnc_sock}"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        settle(1)
+        # Click center-right / bottom-right region (x=700, y=550 for 1024x768 framebuffer)
+        subprocess.run(["vncdo", "-s", f"127.0.0.1::{vnc_port}", "move", "700", "550", "click", "1"],
+                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    finally:
+        bridge.terminate()
+        try:
+            bridge.wait(timeout=5)
+        except Exception:
+            bridge.kill()
+
+
+# Memory for a detected page (#5533). Run 51070237717 left the encryption page
+# through Back, opened Credits from Welcome, and would have done so again.
+#
+# A choice is (tabs from the first focus, activation key). `tried` holds the
+# choices that did not lead to a later page; `went_back` is the part of them
+# that left the page in the wrong direction, which no new sweep repeats.
+# Focus stays where it is while the page stays, so a step sends only the tabs
+# that are missing.
+tried, went_back = {}, {}
+focus = 0
+
+
+def next_choice(page_id, typed):
+    """The first choice for this page that is not used up, or None."""
+    sweep = range(MAX_TABS + 1)
+    order = [(0, "ret")] + [(t, "spc") for t in sweep]
+    if typed:
+        # Space in an entry changes the passphrase, so Return goes first.
+        order = [(t, "ret") for t in sweep] + [(t, "spc") for t in sweep]
+    return next((c for c in order if c not in tried.get(page_id, ())), None)
+
+
+# The page that the next keys act on: its frame, its text and its spec id.
+before = frames[-1] if frames else None
+text = read_frame(before) if before else ""
+page = detect_page(text)
+filled = False       # the passphrase sweep ran since this page came up
+credits_open = page is None and "credits" in text
+activation_used = activation
 for i in range(1, steps + 1):
-    send_keys(*(["tab"] * tabs), activation)
+    if stop_at_hostname and shows_hostname(text):
+        note("the summary shows a hostname — stopping before the install")
+        break
+    if credits_open:
+        print("  # Credits is on top — sending 'esc'", flush=True)
+        escape_modal()
+        credits_open = False
+    if not filled and may_type(text):
+        before = fill_passphrase(i) or before
+        filled = True
+        focus = 0
+    choice = None
+    if page is None:
+        keys = ["tab"] * tabs + [activation]
+    else:
+        choice = next_choice(page, filled)
+        if choice is None:
+            # Every choice is used up: the same two hatches as below, then a
+            # new sweep without the choices that went back.
+            if not escaped:
+                escaped = True
+                escape_modal()
+            else:
+                click_primary_action()
+            tried[page] = set(went_back.get(page, ()))
+            choice = next_choice(page, filled)
+            if choice is None:
+                tried[page], went_back[page] = set(), set()
+                choice = next_choice(page, filled)
+            focus = 0
+        target, key = choice
+        # A target behind the focus starts a new sweep from where focus is.
+        keys = ["tab"] * (target - focus if target >= focus else target) + [key]
+        focus = target
+    send_keys(*keys)
     settle(3)
     p = shot(i, f"after advance {i}")
     if vm_gone:
         vm_gone_step = i
         break
     if p:
-        prev = frames[-1] if frames else None
+        prev = before
         frames.append(p)
         moved = bool(prev) and changed_pixels(prev, p) > DIFF_PIXELS
+        if choice and not moved:
+            tried.setdefault(page, set()).add(choice)
+            print(f"  # no change on '{page}' from {choice[0]} tab(s) + "
+                  f"'{choice[1]}'", flush=True)
+        if moved or not prev:
+            new_text = read_frame(p)
+            new_page = detect_page(new_text)
+            # A dialog has no page of its own, or shows the page behind it.
+            # A different page that has a Credits button is not the dialog.
+            credits_open = "credits" in new_text and new_page in (None, page)
+            back = credits_open or is_earlier(new_page, page)
+            if choice and (back or new_page == page):
+                tried.setdefault(page, set()).add(choice)
+            if choice and back:
+                went_back.setdefault(page, set()).add(choice)
+                print(f"  # {choice[0]} tab(s) + '{choice[1]}' left '{page}' "
+                      f"in the wrong direction — not using it again", flush=True)
+            if not (credits_open and prev):
+                # 'esc' returns from Credits to the page that opened it, so
+                # that page stays the current one in the other case.
+                before, text = p, new_text
+                if new_page != page or page is None:
+                    filled = False
+                    focus = 0
+                page = new_page
+        else:
+            before = p
         if moved:
             tabs = 0          # new page: try its default action first, again
             escaped = False   # re-arm the modal escape for the next stall
+        elif choice:
+            pass              # a detected page has its own escalation above
         elif prev:
             if not switched and activation == "ret":
                 activation = "spc"
@@ -574,26 +832,12 @@ for i in range(1, steps + 1):
                 print("  # focus sweep exhausted — sending 'esc' in case a "
                       "modal (Credits, About, a file chooser) is on top",
                       flush=True)
-                send_keys("esc")
-                settle(2)
-            elif os.path.exists(vnc_sock) and shutil.which("vncdo") and shutil.which("socat"):
+                escape_modal()
+            else:
                 # Fallback to mouse click on primary button location via VNC if keyboard navigation stalls
-                # Primary action buttons ("Get Started", "Next", "Continue") sit near bottom right / center bottom
-                print("  # keyboard navigation exhausted — attempting VNC mouse click on primary action button", flush=True)
-                bridge = subprocess.Popen(
-                    ["socat", f"TCP-LISTEN:{vnc_port},reuseaddr,fork", f"UNIX-CONNECT:{vnc_sock}"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                try:
-                    settle(1)
-                    # Click center-right / bottom-right region (x=700, y=550 for 1024x768 framebuffer)
-                    subprocess.run(["vncdo", "-s", f"127.0.0.1::{vnc_port}", "move", "700", "550", "click", "1"],
-                                   check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                finally:
-                    bridge.terminate()
-                    try:
-                        bridge.wait(timeout=5)
-                    except Exception:
-                        bridge.kill()
+                click_primary_action()
+
+    activation_used = choice[1] if choice else activation
 
 print(f"\n# walkthrough verification ({flavor}) — {len(frames)} frames, "
       f"strict={strict}\n", flush=True)
@@ -653,7 +897,7 @@ tap(advanced > 0, f"{flavor}: screen changes between steps",
     f">0 is not by itself evidence the installer moved — a clock will do it)",
     enforced=strict)
 note(f"{advanced}/{max(len(frames) - 1, 0)} transitions changed >{DIFF_PIXELS}px"
-     + (f"; primary action activated with '{activation}'" if advanced else ""))
+     + (f"; primary action activated with '{activation_used}'" if advanced else ""))
 
 # ── 3. SCREENS (feature parity) ──────────────────────────────────────────
 # OCR is matched PER FRAME, and a frame only counts for a screen if the
@@ -672,8 +916,6 @@ note(f"{advanced}/{max(len(frames) - 1, 0)} transitions changed >{DIFF_PIXELS}px
 # distinct visual states, and refuse to credit any screen beyond the first to
 # state 0. If the installer never advanced there is exactly one state, and the
 # only screen that can honestly be claimed is the one it opened on.
-spec = load_spec(spec_path)
-have_ocr = shutil.which("tesseract") is not None
 
 # Group frames into distinct visual states (consecutive near-identical frames
 # are the same screen). state_of[i] is the state index of frame i.
@@ -686,7 +928,7 @@ n_states = (state_of[-1] + 1) if state_of else 0
 
 frame_text = []
 if have_ocr:
-    frame_text = [(ocr(f) or "") for f in frames]
+    frame_text = [read_frame(f) for f in frames]
 else:
     note("tesseract not installed — screen detection skipped")
 
@@ -897,7 +1139,7 @@ summary = {
     # How many genuinely different screens were seen. 1 means the installer
     # never advanced, which caps how much the "screens" map below can claim.
     "visual_states": n_states,
-    "activation_key": activation,
+    "activation_key": activation_used,
     "ocr": have_ocr,
     "screens": reached,
     "proposed_hostname": hostname_report,

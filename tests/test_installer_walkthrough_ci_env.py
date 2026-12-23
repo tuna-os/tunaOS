@@ -41,3 +41,16 @@ def test_installer_smoke_passes_the_variant_to_the_walkthrough():
     assert re.search(
         r"sudo\s+--preserve-env=[^\n]*\bVARIANT\b[^\n]*"
         r"\n\s*python3 scripts/installer-walkthrough\.py", step)
+
+
+def test_only_a_measurement_run_stops_at_the_hostname():
+    """The walk must stop at the summary before a key starts an install (#5533)."""
+    source = (ROOT / ".github/workflows/installer-smoke.yml").read_text(encoding="utf-8")
+    step = source.split("- name: Installer walkthrough + verification", 1)[1]
+    step = step.split("- name:", 1)[0]
+    name = "TBOX_WALKTHROUGH_STOP_AT_HOSTNAME"
+
+    assert f"{name}: ${{{{ inputs.require_branded_hostname }}}}" in step
+    assert re.search(
+        rf"sudo\s+--preserve-env=[^\n]*\b{name}\b[^\n]*"
+        r"\n\s*python3 scripts/installer-walkthrough\.py", step)

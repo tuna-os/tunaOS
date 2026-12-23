@@ -237,7 +237,7 @@ def test_the_verdict_keeps_artifacts_apart(workflow):
 def test_only_a_measurement_run_takes_more_steps(workflow):
     step = next(s for s in workflow["jobs"]["smoke"]["steps"]
                 if "installer-walkthrough.py" in str(s.get("run", "")))
-    [(name, value)] = [(k, v) for k, v in step["env"].items() if "inputs." in v]
+    [(name, value)] = [(k, v) for k, v in step["env"].items() if "&&" in v]
     choice = re.fullmatch(
         r"\$\{\{ inputs\.require_branded_hostname && (\d+) \|\| (\d+) \}\}", value)
     assert choice.groups() == ("24", "8")
