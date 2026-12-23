@@ -362,8 +362,10 @@ A test pins it and fails one year before the expiry date.
 ## The e2e run with Secure Boot on
 
 `image-installer.yml` has the input `secure_boot`, off by default. A nightly,
-a push and a pull request never set it. **No run with this input has been made, so
-each cell is unproven with Secure Boot on.**
+a push and a pull request never set it. **Each cell is unproven with Secure Boot
+on.** Run 51235381040 (`albacore:gnome`) had this input on, but it stopped in
+`Prepare host`, before the medium was built. So it says nothing about the boot
+chain.
 
 With the input on:
 
@@ -548,7 +550,8 @@ How the installer avoids a lockout:
 - **Fedora Rawhide on systemd-boot**, until a shim with the 2025 CA ships.
 - **A boot test.** The e2e track (#4910) must prove each mode with Secure
   Boot on. The harness can now do that for `distro-chain`
-  ([above](#the-e2e-run-with-secure-boot-on)). No run has been made.
+  ([above](#the-e2e-run-with-secure-boot-on)). No run has booted a medium
+  with Secure Boot on: run 51235381040 stopped before the medium was built.
 
 ## Config fields for the resolver
 
