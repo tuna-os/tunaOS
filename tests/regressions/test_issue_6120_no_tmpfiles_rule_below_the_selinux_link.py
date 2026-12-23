@@ -1,8 +1,11 @@
-"""99-cleanup.sh writes no tmpfiles rule below rpm-ostree's /var/lib/selinux link.
+"""tunaOS#6120: 99-cleanup.sh writes no tmpfiles rule below rpm-ostree's /var/lib/selinux link.
 
 A rule for /var/lib/selinux/targeted follows the link at boot and relabels
 /etc/selinux/targeted, so dbus, logind and resolved cannot read the policy and
 the image does not reach the desktop (failure-catalog row 246).
+
+Falsification: without the islink check in 99-cleanup.sh the generator writes
+`d /var/lib/selinux/targeted`, and test_a_linked_selinux_store_gets_no_rule fails.
 """
 
 import re
