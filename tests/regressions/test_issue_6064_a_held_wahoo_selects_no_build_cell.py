@@ -26,8 +26,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
-yaml = pytest.importorskip("yaml")
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/build-variant.yml").read_text())
@@ -40,8 +39,7 @@ CALLERS = [("schedule", "all"), ("pull_request", "tuna")]
 
 def generate(tmp_path: Path, config: dict, variant: str, event: str, flavor: str) -> dict:
     """Run the matrix step on `config` and return its outputs."""
-    if shutil.which("jq") is None:
-        pytest.skip("jq is not installed")
+    assert shutil.which("jq"), "the matrix step needs jq"
     step = next(s for s in WORKFLOW["jobs"]["generate_matrix"]["steps"]
                 if s.get("id") == "set-matrix")
     # yq turns the config into JSON. Other reads ([build.publish]) are unset here.
