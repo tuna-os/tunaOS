@@ -261,7 +261,6 @@ systemd` installs only systemd-boot. `secureboot.py stage-distro` copies them:
 
 The check, for each cell:
 
-
 - The trust root is the shim on the ESP. A Microsoft UEFI CA must sign it.
 - The loader and each kernel must verify against a certificate inside that
   shim. The check runs `sbverify --cert`; it never compares names.
