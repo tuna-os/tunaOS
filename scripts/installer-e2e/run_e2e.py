@@ -442,8 +442,8 @@ GUEST_PICTURE = (
 )
 
 
-# The open windows as JSON. Only niri has a command for it; the other desktops
-# are not checked for a window over the installer (tunaOS#5982).
+# The open windows as JSON. Only niri has a command for it. The AT-SPI lanes
+# read the focus instead (installer_windows); COSMIC has neither (tunaOS#5982).
 NIRI_WINDOWS = (
     "export XDG_RUNTIME_DIR=/run/user/$(id -u); "
     "NIRI_SOCKET=$(ls $XDG_RUNTIME_DIR/niri.*.sock 2>/dev/null | head -1); export NIRI_SOCKET; "
@@ -2424,6 +2424,33 @@ def resolve_app(dump, app, attempts=30, pause=5.0):
     return app
 
 
+def installer_windows(dump, app, tries=5, pause=2.0):
+    """The windows of the installer with their states, before any page; never raises.
+
+    A window that maps late has no "active" state yet, so the read repeats
+    until one window has it. The children of the application are its windows
+    in each toolkit; their role names differ.
+    """
+    windows = []
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(pause)
+        try:
+            nodes = dump(app)
+        except DriverError as exc:
+            # The walk that follows meets the same silent guest and reports it.
+            print(f"installer windows: {exc}", file=sys.stderr)
+            break
+        found = [
+            {"name": n.get("name", ""), "role": n["role"], "states": n["states"]}
+            for n in nodes if n["path"].count(".") == 1
+        ]
+        windows = found or windows
+        if any("active" in w["states"] for w in found):
+            break
+    return windows
+
+
 def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None):
     """Click the primary action of each page until the disk page shows.
 
@@ -3409,6 +3436,9 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
     # of the same process can be its program name. Take the first candidate
     # that has a tree.
     app = resolve_app(dump, app)
+    # For evidence_checks.py: does the installer have the focus (tunaOS#5982)?
+    for live_record in (r for r in stage_results if r.get("id") == "live-boot"):
+        live_record["installer-windows"] = installer_windows(dump, app)
     # Stage 2: installer pages through the driver. The wizard shows other
     # pages before the disk page (language, keyboard, try or install):
     # walk_to_disk clicks through them.

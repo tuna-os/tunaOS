@@ -151,6 +151,7 @@ and reports:
 | The installed system has another language than the live session | `localectl` in `live-boot` and in `installed-system` |
 | The installed system has no keymap, or another one than the live session | The same records: the first `X11 Layout`, else `VC Keymap` |
 | A window is open with the installer (niri cells only) | `niri msg --json windows` in `live-boot` |
+| No window of the installer has the focus (AT-SPI cells only: not niri, not COSMIC) | `installer-windows` in `live-boot` |
 | The disk asked for the passphrase after the switch, on a TPM cell | `switch-rollback` |
 
 They go into `warnings` and `known-failures` of `<boot>-stages.json`, the run

@@ -1,0 +1,7803 @@
+{
+ "schemaVersion": 1,
+ "kind": "build-health",
+ "generatedAt": "2026-12-23T05:35:35Z",
+ "sourceRevision": "fa26fce07290c6e79ac194e64c1c098a3f3326df",
+ "coverageDigest": "sha256:57e32ab025ae01116a3efcbd1ae0ef62c61a81de415605f14b92e9c60bb88e44",
+ "collection": {
+  "status": "degraded",
+  "sources": [
+   {
+    "id": "matrix-provenance",
+    "repository": "tuna-os/tunaOS",
+    "status": "available",
+    "evidence": []
+   },
+   {
+    "id": "github-actions-runs",
+    "repository": "tuna-os/tunaOS",
+    "status": "unavailable",
+    "evidence": []
+   },
+   {
+    "id": "package-receipts",
+    "repository": "tuna-os/tunaos-packages",
+    "status": "unavailable",
+    "evidence": []
+   }
+  ]
+ },
+ "freshnessPolicy": {
+  "buildSeconds": 172800,
+  "feedSeconds": 86400
+ },
+ "targets": [
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "cosmic-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "kde-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "niri-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "xfce-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "xfce-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "xfce-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-20"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-20"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito-rawhide"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-15",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-t2",
+    "hardwareScope": "apple-t2",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-19"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-x13s",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-18"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder-sid"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "flounder"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-zfs",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-zfs",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "guppy"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "hummingbird"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "hummingbird"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "hummingbird"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "hummingbird"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "hummingbird"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "hummingbird"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "hummingbird"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "hummingbird"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "pantheon",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "pantheon",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-cachyos",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "marlin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "sailfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "skipjack"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-13",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-13",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "failed",
+   "reasons": [
+    "The boot test failed",
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-20"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-15"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-15"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-14"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-15"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-15"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-15"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wolffish"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "cosmic-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "kde-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "niri-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "niri-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "stale",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The last build result is from 2026-12-21"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "xfce-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v2",
+    "flavor": "xfce-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64/v2",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "xfce-nvidia",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "yellowfin"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The metadata of the build run was not readable",
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": null
+  }
+ ]
+}
