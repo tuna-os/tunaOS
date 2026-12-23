@@ -9,17 +9,21 @@
 # every embedded blob BEFORE it validates the disk, so the one outcome that
 # passes is the disk-validation error below: exit 1 plus that exact stderr
 # line. Any other outcome (a blob-hash error, exit 0) fails. A medium with no
-# media-input.json receipt reports "not run" and exits 0.
-# It takes seconds and needs no VM, so it runs before any boot lane.
+# media-input.json receipt reports "not run" and exits 0: nothing was verified,
+# although the medium can embed an offline payload. On an --iso without a
+# receipt this is only a check that the images are present and complete.
+# It needs no VM, so it runs before any boot lane.
 #
 #   --root DIR     live rootfs mounted or unpacked at DIR (default /): run
 #                  chroot DIR fisherman, or the binary under DIR directly when
 #                  not root.
 #   --iso FILE     built live ISO: xorriso finds every rootfs image under
-#                  /LiveOS, each is unpacked with unsquashfs into a temp dir
-#                  and checked as --root (a group ISO can carry several). Fails
-#                  when the ISO has none. Needs xorriso and squashfs-tools; run
-#                  as root so the unpack keeps ownership and chroot works.
+#                  /LiveOS, and each root in it is checked as --root (a group
+#                  ISO carries one root per desktop in combined.rootfs.sfs).
+#                  Fails when the ISO has no rootfs image, or when a rootfs
+#                  image or the offline store image is truncated. Only a root
+#                  with a receipt is unpacked in full. Needs xorriso and
+#                  squashfs-tools; run as root so chroot works.
 #   --image IMAGE  run in `podman run IMAGE` against the image's rootfs.
 #   --fisherman    fisherman path inside the root (default: fisherman, looked up
 #                  on PATH, or under DIR/usr/bin and DIR/usr/local/bin as non-root).
@@ -77,55 +81,76 @@ if [[ -n "${ISO}" ]]; then
 		exit 1
 	}
 	[[ "${DRY}" = 1 ]] || {
-		ISO_WORK="$(mktemp -d)"
-		trap 'rm -rf "${ISO_WORK}"' EXIT
-		mapfile -t SFS < <(xorriso -indev "${ISO}" -find /LiveOS -type f -name '*rootfs*' 2>/dev/null |
-			sed -E "s/^'(.*)'\$/\1/")
-		[[ ${#SFS[@]} -gt 0 ]] || {
-			echo "live-media-preflight: no rootfs image under /LiveOS in ${ISO}" >&2
+		iso_fail() {
+			echo "live-media-preflight: $*" >&2
 			exit 1
 		}
-		STORE_PATH="$(xorriso -indev "${ISO}" -find /LiveOS -type f -name 'store.squashfs.img' 2>/dev/null |
-			sed -E "s/^'(.*)'\$/\1/" | head -n1)"
+		for tool in xorriso unsquashfs; do
+			command -v "${tool}" >/dev/null || iso_fail "${tool} is not installed"
+		done
+		ISO_WORK="$(mktemp -d)"
+		trap 'rm -rf "${ISO_WORK}"' EXIT
+
+		# find_images GLOB: paths under /LiveOS whose name matches GLOB.
+		find_images() {
+			xorriso -indev "${ISO}" -find /LiveOS -type f -name "$1" 2>/dev/null |
+				sed -E "s/^'(.*)'\$/\1/"
+		}
+		# extract_image PATH FILE: copy an image out of the ISO, then read its
+		# tables. A squashfs keeps them at its end, so a truncated image fails
+		# here. This does not read the data blocks and is not a blob check.
+		extract_image() {
+			xorriso -osirrox on -indev "${ISO}" -extract "$1" "$2" >/dev/null 2>&1 ||
+				iso_fail "cannot extract $1 from ${ISO}"
+			unsquashfs -max-depth 1 -ls "$2" >"${ISO_WORK}/ls" ||
+				iso_fail "$1 is truncated or corrupt"
+		}
+
+		mapfile -t SFS < <(find_images '*rootfs*')
+		[[ ${#SFS[@]} -gt 0 ]] || iso_fail "no rootfs image under /LiveOS in ${ISO}"
+		# tacklebox keeps the offline payload store outside the rootfs, in
+		# LiveOS/store.squashfs.img; at boot it is mounted at
+		# /var/lib/superiso-store. X13s media has none.
+		mapfile -t STORES < <(find_images store.squashfs.img)
+		if [[ ${#STORES[@]} -gt 0 ]]; then
+			extract_image "${STORES[0]}" "${ISO_WORK}/store.sfs"
+			echo "live-media-preflight: ${STORES[0]}: image complete (blobs not hashed)"
+		fi
+
 		self="${BASH_SOURCE[0]}"
-		i=0
 		for f in "${SFS[@]}"; do
-			i=$((i + 1))
-			echo "live-media-preflight: ${f} (${i}/${#SFS[@]})"
-			xorriso -osirrox on -indev "${ISO}" -extract "${f}" "${ISO_WORK}/rootfs${i}.sfs" >/dev/null 2>&1 ||
-				{
-					echo "live-media-preflight: cannot extract ${f} from ${ISO}" >&2
-					exit 1
-				}
-			unsquashfs -no-progress -d "${ISO_WORK}/root${i}" "${ISO_WORK}/rootfs${i}.sfs" >/dev/null ||
-				{
-					echo "live-media-preflight: cannot unpack ${f}" >&2
-					exit 1
-				}
-			rm -f "${ISO_WORK}/rootfs${i}.sfs"
-			# tacklebox keeps the offline payload store outside the rootfs, in
-			# LiveOS/store.squashfs.img; at boot it is mounted at
-			# /var/lib/superiso-store. Only a medium with a receipt has blobs to
-			# hash, so skip the multi-GB unpack without one, and unpack once
-			# for all rootfs images (moved in and back out per root).
-			have_store=0
-			if [[ -s "${ISO_WORK}/root${i}/etc/bootc-installer/media-input.json" && -n "${STORE_PATH}" ]]; then
-				if [[ ! -d "${ISO_WORK}/store" ]]; then
-					if ! xorriso -osirrox on -indev "${ISO}" -extract "${STORE_PATH}" "${ISO_WORK}/store.sfs" >/dev/null 2>&1 ||
-						! unsquashfs -no-progress -f -d "${ISO_WORK}/store" "${ISO_WORK}/store.sfs" >/dev/null; then
-						echo "live-media-preflight: cannot unpack ${STORE_PATH} from ${ISO}" >&2
-						exit 1
-					fi
-					rm -f "${ISO_WORK}/store.sfs"
-				fi
-				mkdir -p "${ISO_WORK}/root${i}/var/lib"
-				rm -rf "${ISO_WORK}/root${i}/var/lib/superiso-store"
-				mv "${ISO_WORK}/store" "${ISO_WORK}/root${i}/var/lib/superiso-store"
-				have_store=1
+			extract_image "${f}" "${ISO_WORK}/rootfs.sfs"
+			# combined.rootfs.sfs (shared_store.dedup, scripts/build-iso-group.sh)
+			# holds one root per desktop, each in a top-level directory. Every
+			# other image is itself one root.
+			SUBROOTS=("")
+			if [[ "${f##*/}" = combined.rootfs.sfs ]]; then
+				mapfile -t SUBROOTS < <(sed -n 's|^squashfs-root/||p' "${ISO_WORK}/ls")
+				[[ ${#SUBROOTS[@]} -gt 0 ]] || iso_fail "no desktop in ${f}"
 			fi
-			"${self}" --root "${ISO_WORK}/root${i}" --fisherman "${FISH}" || exit 1
-			[[ "${have_store}" = 0 ]] || mv "${ISO_WORK}/root${i}/var/lib/superiso-store" "${ISO_WORK}/store"
-			rm -rf "${ISO_WORK}/root${i}"
+			for sub in "${SUBROOTS[@]}"; do
+				echo "live-media-preflight: checking ${f}${sub:+ (${sub})}"
+				# Unpack only the installer configuration first. A full root is
+				# many GB, and only a root with a receipt needs it.
+				root="${ISO_WORK}/root${sub:+/${sub}}"
+				cfg="${sub:+${sub}/}etc/bootc-installer"
+				mkdir -p "${root}"
+				unsquashfs -no-progress -no-xattrs -f -d "${ISO_WORK}/root" "${ISO_WORK}/rootfs.sfs" "${cfg}" >/dev/null ||
+					iso_fail "cannot read ${cfg} in ${f}"
+				if [[ -s "${root}/etc/bootc-installer/media-input.json" ]]; then
+					unsquashfs -no-progress -no-xattrs -f -d "${ISO_WORK}/root" "${ISO_WORK}/rootfs.sfs" ${sub:+"${sub}"} >/dev/null ||
+						iso_fail "cannot unpack ${f}"
+					if [[ ${#STORES[@]} -gt 0 ]]; then
+						mkdir -p "${root}/var/lib"
+						rm -rf "${root}/var/lib/superiso-store"
+						unsquashfs -no-progress -no-xattrs -d "${root}/var/lib/superiso-store" "${ISO_WORK}/store.sfs" >/dev/null ||
+							iso_fail "cannot unpack ${STORES[0]}"
+					fi
+				fi
+				"${self}" --root "${root}" --fisherman "${FISH}" || exit 1
+				rm -rf "${ISO_WORK}/root"
+			done
+			rm -f "${ISO_WORK}/rootfs.sfs"
 		done
 		exit 0
 	}
@@ -178,19 +203,21 @@ else
 	CFG="${ROOT%/}/etc/bootc-installer"
 fi
 [[ ! -e "${ROOT%/}${DISK}" ]] || fail "sentinel ${DISK} exists in the medium"
-[[ -s "${CFG}/recipe.json" ]] || fail "missing ${CFG}/recipe.json"
 
 # customize-live.sh writes live-iso-mode on every live ISO, and fisherman then
 # requires media-input.json: with the marker and no receipt it stops with
-# local_source_unavailable before it hashes anything. A medium without a
-# receipt embeds no blobs (the iso-e2e dev ISO, built through the
-# container-store payload path), so there is nothing to verify. Report "not
-# run"; it is not a pass.
+# local_source_unavailable before it hashes anything. `tacklebox build`
+# (scripts/build-iso-tacklebox.sh, scripts/build-iso-group.sh) writes no
+# receipt, but its ISOs do embed an offline payload, normally in
+# LiveOS/store.squashfs.img. fisherman cannot verify that payload, so report
+# "not run"; it is not a pass.
 if [[ ! -s "${CFG}/media-input.json" ]]; then
-	echo "live-media-preflight: not run: no media-input.json receipt, the medium embeds no blobs to verify"
-	[[ -z "${GITHUB_ACTIONS:-}" ]] || echo "::notice::live-media-preflight not run: no media-input.json receipt, the medium embeds no blobs to verify"
+	why="no media-input.json receipt, so an embedded offline payload is NOT verified"
+	echo "live-media-preflight: not run: ${why}"
+	[[ -z "${GITHUB_ACTIONS:-}" ]] || echo "::notice::live-media-preflight not run: ${why}"
 	exit 0
 fi
+[[ -s "${CFG}/recipe.json" ]] || fail "missing ${CFG}/recipe.json"
 
 python3 -I - "${CFG}" "${WORK}/recipe.json" "${DISK}" <<'PY' || fail "cannot build the preflight recipe"
 import json, pathlib, sys

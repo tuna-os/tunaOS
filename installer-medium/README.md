@@ -263,11 +263,23 @@ expected line sits in `scripts/live-media-preflight.pin` beside the fisherman
 commit it was read from. `tests/test_live_media_preflight_pin.py` fails when that
 commit differs from `fisherman` in `image-versions.yaml`. When a new fisherman
 changes the order of validation, update both lines of the pin file.
-A medium without a `media-input.json` receipt embeds no blobs, so the script
-reports "not run" and exits 0. That is not a pass. `--iso FILE` finds every
-rootfs image under `/LiveOS` with `xorriso`, unpacks each with `unsquashfs` and
-runs the `--root` check on it; it fails when the ISO has no rootfs image. It runs
-in `iso-e2e.yml` (before the VM lane) and in `live-iso-bootc.yml` (before the artifact upload). Tests:
-`tests/bats/test-installer-medium.bats` (truncated-blob fixture, no-receipt and
-`--iso` cases) and `tests/test_live_media_preflight_order.py` (step order), plus the pin test
+Without a `media-input.json` receipt fisherman cannot verify the medium, so the
+script reports "not run" and exits 0. That is not a pass. `tacklebox build`
+writes no receipt, but its ISOs embed an offline payload, normally in
+`LiveOS/store.squashfs.img` (X13s media has none). On these ISOs the preflight
+only checks that the rootfs and store images are present and not truncated. It
+does not hash the blobs of that payload: for the ISOs that `scripts/build-iso-tacklebox.sh` builds, which
+include every ISO of `reusable-build-artifacts.yml`, embedded-blob verification
+is **unproven**.
+`--iso FILE` finds every rootfs image under `/LiveOS` with `xorriso` and runs the
+`--root` check on each root in it. A group ISO has one `combined.rootfs.sfs` with
+a root per desktop in its top-level directories. Only a root with a receipt is
+unpacked in full. `--iso` fails when the ISO has no rootfs image, or when a rootfs
+or store image is truncated. It runs in `iso-e2e.yml` (before the VM lane), in
+`reusable-build-artifacts.yml` (before the boot gate) and in
+`live-iso-bootc.yml` (before the artifact upload). An ISO that
+fails the preflight is not uploaded by any of them. Tests:
+`tests/bats/test-installer-medium.bats` (truncated-blob fixture, no-receipt cases
+and small real ISOs for `--iso`) and `tests/test_live_media_preflight_order.py` (step order and
+upload condition), plus the pin test
 `tests/test_live_media_preflight_pin.py`.
