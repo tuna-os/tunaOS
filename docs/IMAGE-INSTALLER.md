@@ -97,7 +97,20 @@ seed (#4908). The harness then adds a `seed-sprout` record after stage 1. It
 says whether the live root is a writable sprout that
 `io.tunaos.Install.Migrate` can move. The build refuses a cell that is not
 btrfs, and a run with this input never publishes. No run has used it yet:
-unproven. See
+unproven.
+
+The `btrfs_migrate` input (default off) builds the same seed medium and calls
+`io.tunaos.Install.Migrate` in the VM. The lane then has only the records
+`live-boot`, `seed-sprout` and `seed-migrate`: stages 2 to 7 do not run. It
+checks that a live file survives the move to an encrypted disk without a
+restart. It does not check that the disk boots. It never publishes:
+
+```bash
+gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
+  -f boot=usb -f btrfs_migrate=true -f publish=false
+```
+
+The migration in a VM is unproven until a run id exists. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch
