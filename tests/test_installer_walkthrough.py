@@ -38,10 +38,14 @@ PPM = "P3\n1 1\n255\n255 255 255\n"
 MAGICK_STUB = r"""#!/bin/bash
 # Fake ImageMagick. Serves the three call shapes installer-walkthrough.py uses:
 #   magick compare -metric AE -fuzz 5% a b null:   -> MAGICK_AE to stderr
+#                                    (MAGICK_AE_NN wins for frame b = NN)
 #   magick in.png ... %[fx:standard_deviation] ... -> MAGICK_STDDEV to stdout
 #   magick in out                                 -> copy/convert (any bytes ok)
 if [ "$1" = "compare" ]; then
-  echo "${MAGICK_AE:-0}" >&2
+  b="${@: -2:1}"
+  nn=$(printf '%s' "$b" | sed -n 's/.*-\([0-9][0-9]\)\.png$/\1/p')
+  var="MAGICK_AE_${nn:-none}"
+  echo "${!var:-${MAGICK_AE:-0}}" >&2
   exit 0
 fi
 for a in "$@"; do
@@ -94,6 +98,8 @@ class FakeQEMUMonitor:
         # the run finished. The overview-dismissal fix is entirely about
         # sending 'esc' BEFORE anything else.
         self.commands = []
+        # The same commands, one list per connection.
+        self.connections = []
         self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._srv.bind(sock_path)
         self._srv.listen(8)
@@ -109,31 +115,32 @@ class FakeQEMUMonitor:
             except OSError:
                 return
             try:
-                conn.settimeout(2)
+                conn.settimeout(10)
                 conn.sendall(b"(qemu) ")
-                data = b""
-                while b"\n" not in data:
-                    chunk = conn.recv(4096)
-                    if not chunk:
-                        break
-                    data += chunk
-                cmd = data.decode("utf-8", "replace").strip()
-                self.commands.append(cmd)
-                if cmd.startswith("screendump "):
-                    ppm = cmd.split(None, 1)[1]
-                    with open(ppm, "w") as f:
-                        f.write(PPM)
-                conn.sendall(b"\r\n(qemu) ")
-                if (self.power_off_after_sendkeys is not None and
-                        sum(c.startswith("sendkey ") for c in self.commands)
-                        >= self.power_off_after_sendkeys):
-                    self._srv.close()
-                    os.unlink(self.sock_path)
-                    return
-                try:
-                    conn.shutdown(socket.SHUT_WR)
-                except OSError:
-                    pass
+                served = []
+                self.connections.append(served)
+                # The client may send more commands until it closes.
+                with conn.makefile("rb") as lines:
+                    for line in lines:
+                        cmd = line.decode("utf-8", "replace").strip()
+                        self.commands.append(cmd)
+                        served.append(cmd)
+                        if cmd.startswith("screendump "):
+                            ppm = cmd.split(None, 1)[1]
+                            with open(ppm, "w") as f:
+                                f.write(PPM)
+                        if len(served) == 1:
+                            conn.sendall(b"\r\n(qemu) ")
+                        if (self.power_off_after_sendkeys is not None and
+                                sum(c.startswith("sendkey ") for c in self.commands)
+                                >= self.power_off_after_sendkeys):
+                            self._srv.close()
+                            os.unlink(self.sock_path)
+                            return
+                        if len(served) == 1:
+                            # No more replies, so a client that reads until
+                            # EOF does not wait for its timeout.
+                            conn.shutdown(socket.SHUT_WR)
             except Exception:
                 pass
             finally:
@@ -142,7 +149,8 @@ class FakeQEMUMonitor:
 
 def run_walkthrough(tess, magick_ae=5000, magick_stddev=0.5, steps="2",
                     flavor="de", strict=False, timeout=120, tess_neg=None,
-                    spec=None, power_off_after_sendkeys=None):
+                    spec=None, power_off_after_sendkeys=None,
+                    have_tesseract=True, extra_env=None):
     """Run the script against the fake monitor + stubs.
 
     *tess* maps frame number (str) -> OCR text. *tess_neg* is the same for the
@@ -157,15 +165,23 @@ def run_walkthrough(tess, magick_ae=5000, magick_stddev=0.5, steps="2",
         fakebin = tmp / "bin"
         fakebin.mkdir()
         (fakebin / "magick").write_text(MAGICK_STUB)
-        (fakebin / "tesseract").write_text(TESSERACT_STUB)
         (fakebin / "magick").chmod(0o755)
-        (fakebin / "tesseract").chmod(0o755)
+        if have_tesseract:
+            (fakebin / "tesseract").write_text(TESSERACT_STUB)
+            (fakebin / "tesseract").chmod(0o755)
+        else:
+            # The host can have a real tesseract, so give the script only the
+            # tools that the magick stub needs.
+            for tool in ("cp", "sed"):
+                (fakebin / tool).symlink_to(shutil.which(tool))
 
         mon = FakeQEMUMonitor(sock, str(outdir), power_off_after_sendkeys)
         mon.start()
 
         env = dict(os.environ)
         env["PATH"] = str(fakebin) + os.pathsep + env.get("PATH", "")
+        if not have_tesseract:
+            env["PATH"] = str(fakebin)
         env["MAGICK_AE"] = str(magick_ae)
         env["MAGICK_STDDEV"] = str(magick_stddev)
         job_summary = tmp / "job-summary.md"
@@ -177,6 +193,8 @@ def run_walkthrough(tess, magick_ae=5000, magick_stddev=0.5, steps="2",
             env[f"TESS_{k}"] = v
         for k, v in (tess_neg or {}).items():
             env[f"TESSNEG_{k}"] = v
+
+        env.update(extra_env or {})
 
         cmd = [sys.executable, str(SCRIPT), sock, str(outdir), steps, flavor]
         if strict:
@@ -191,6 +209,9 @@ def run_walkthrough(tess, magick_ae=5000, magick_stddev=0.5, steps="2",
         if summary_path.exists():
             summary = json.loads(summary_path.read_text())
         run_walkthrough.last_commands = list(mon.commands)
+        run_walkthrough.last_connections = [list(c) for c in mon.connections]
+        run_walkthrough.last_files = sorted(
+            str(f.relative_to(outdir)) for f in outdir.rglob("*") if f.is_file())
         run_walkthrough.last_job_summary = (
             job_summary.read_text() if job_summary.exists() else "")
         return proc, summary
@@ -434,3 +455,187 @@ class TestVmPowersOffMidWalk:
             {"00": "Welcome", "01": "Disk", "02": "Disk"})
         assert summary["vm_gone_step"] is None
         assert _find_tap(summary, "VM stayed up")["ok"] is True
+
+
+WELCOME = "Welcome to Marlin\nGet Started"
+DISK = "Select a disk\nvda 64 GB"
+ENCRYPTION = "Disk encryption\nEncrypt this disk\nType Passphrase\nPassphrase\nConfirm"
+SUMMARY = ("Confirm installation\nImage: ghcr.io/tuna-os/marlin:pantheon\n"
+           "Hostname: marlin-a1b2\nDisk encryption: Passphrase")
+CREDITS = "Credits\nCode by the contributors"
+ACTIVATE = {"ret", "spc"}
+
+
+def _steps():
+    """The keys sent before each numbered frame, without the overview probe."""
+    steps, keys = [], []
+    for command in run_walkthrough.last_commands:
+        verb, arg = command.split(None, 1)
+        if verb == "sendkey":
+            keys.append(arg)
+        elif "/filled/" not in arg:
+            steps.append(keys)
+            keys = []
+    # Frame 00 is taken twice: before and after the 'esc' of the probe.
+    assert steps[:2] == [[], ["esc"]]
+    return steps[2:]
+
+
+def _typed(keys):
+    """What was typed at each focus position: the text after each Tab."""
+    return [entry for entry in
+            "".join(" " if k == "tab" else k for k in keys if k not in ACTIVATE).split()]
+
+
+class TestPassphrasePage:
+    """Run 51070237717: the walk never typed a passphrase, so the page never
+    let it continue to the summary (#5533)."""
+
+    def test_the_same_value_goes_to_several_focus_positions(self):
+        proc, _ = run_walkthrough({"00": ENCRYPTION, "01": SUMMARY}, steps="1")
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        [keys] = _steps()
+        values = _typed(keys)
+        assert len(values) >= 6
+        assert len(set(values)) == 1
+        assert values[0].isalnum() and values[0].islower() and values[0][0].isalpha()
+        first = next(i for i, key in enumerate(keys) if key in ACTIVATE)
+        assert _typed(keys[:first]) == values, "a key activated a widget mid-sweep"
+
+    def test_the_sweep_uses_one_monitor_connection(self):
+        run_walkthrough({"00": ENCRYPTION, "01": SUMMARY}, steps="1")
+        [sweep] = [c for c in run_walkthrough.last_connections if len(c) > 1]
+        assert len(_typed([c.split()[1] for c in sweep])) >= 6
+
+    def test_the_filled_page_is_captured_apart_from_the_numbered_frames(self):
+        _, summary = run_walkthrough({"00": ENCRYPTION, "01": SUMMARY}, steps="1")
+        assert summary["frames"] == 2
+        filled = [f for f in run_walkthrough.last_files if f.startswith("filled/")]
+        assert len(filled) == 1
+        assert len([f for f in run_walkthrough.last_files
+                    if f.endswith(".png") and "/" not in f]) == 2
+
+    def test_one_sweep_per_arrival(self):
+        run_walkthrough({"00": ENCRYPTION, "01": ENCRYPTION, "02": WELCOME,
+                         "03": ENCRYPTION, "04": SUMMARY}, steps="4")
+        assert [bool(_typed(keys)) for keys in _steps()] == [True, False, False, True]
+
+    @pytest.mark.parametrize("text", [
+        SUMMARY,
+        "Review your choices\nPassphrase: set",
+        "Your account\nPassword\nComputer name",
+        "Your account\nPassword\nDevice name",
+        "Disk encryption\nPassphrase\nHostname",
+    ])
+    def test_it_never_types_where_the_hostname_can_be(self, text):
+        run_walkthrough({"00": text, "01": text, "02": text}, steps="2")
+        assert not any(_typed(keys) for keys in _steps())
+
+    def test_a_password_page_without_a_spec_entry_is_filled(self):
+        run_walkthrough({"00": "Your account\nPassword", "01": SUMMARY}, steps="1")
+        assert _typed(_steps()[0])
+
+    def test_a_spec_without_an_encryption_page_does_not_crash(self, tmp_path):
+        spec = tmp_path / "screens.yaml"
+        spec.write_text('screens:\n  - id: welcome\n    keywords: ["welcome"]\n')
+        proc, summary = run_walkthrough(
+            {"00": ENCRYPTION, "01": WELCOME, "02": ENCRYPTION}, steps="3", spec=spec)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert summary["frames"] == 4
+
+    def test_a_vm_that_dies_during_the_sweep_is_reported(self):
+        proc, summary = run_walkthrough(
+            {"00": ENCRYPTION}, steps="3", power_off_after_sendkeys=10)
+        assert "Traceback" not in proc.stderr, proc.stderr
+        assert proc.returncode == 1
+        assert summary["vm_gone_step"] == 1
+
+
+class TestKeyMemory:
+    def _choice(self, keys):
+        """(tabs, activation key) of a step, without the typing sweep."""
+        last = max((i for i, k in enumerate(keys) if k not in ACTIVATE | {"tab"}),
+                   default=-1)
+        rest = keys[last + 1:]
+        return rest.count("tab"), rest[-1]
+
+    def test_a_choice_that_went_back_is_not_repeated(self):
+        run_walkthrough({"00": WELCOME, "01": ENCRYPTION, "02": WELCOME,
+                         "03": ENCRYPTION, "04": WELCOME, "05": ENCRYPTION,
+                         "06": SUMMARY}, steps="6")
+        steps = [self._choice(keys) for keys in _steps()]
+        on_encryption = [steps[1], steps[3], steps[5]]
+        assert len(set(on_encryption)) == 3
+        # The next tab count, not a new start from 0.
+        assert [tabs for tabs, _ in on_encryption] == [0, 1, 2]
+        # The choice that led forward from Welcome is used again.
+        assert steps[0] == steps[2] == steps[4]
+
+    def test_credits_is_closed_and_its_choice_is_not_repeated(self):
+        run_walkthrough({"00": WELCOME, "01": CREDITS, "02": DISK}, steps="2")
+        first, second = _steps()
+        assert "esc" not in first
+        assert second[0] == "esc"
+        assert self._choice(first) != self._choice(second)
+
+    def test_a_choice_that_stays_on_the_page_is_not_repeated(self):
+        """A toggled switch changes pixels, but the page is the same."""
+        run_walkthrough({f"{i:02d}": DISK for i in range(6)}, steps="5")
+        keys = _steps()
+        assert keys[0] == ["ret"]
+        assert keys[1] == ["spc"]
+        # Focus stays where it is, so one more Tab reaches the next widget.
+        assert keys[2:] == [["tab", "spc"]] * 3
+
+    def test_return_is_tried_again_on_a_new_page(self):
+        run_walkthrough({"00": WELCOME, "01": WELCOME, "02": DISK, "03": SUMMARY},
+                        steps="3", extra_env={"MAGICK_AE_01": "0"})
+        assert _steps() == [["ret"], ["spc"], ["ret"]]
+
+    def test_a_long_stall_neither_crashes_nor_stops_the_walk(self):
+        proc, summary = run_walkthrough(
+            {f"{i:02d}": DISK for i in range(25)}, magick_ae=0, steps="24")
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert summary["frames"] == 25
+        assert any("esc" in keys for keys in _steps())
+
+
+class TestWithoutPageDetection:
+    # ret, spc, then one more tab per step to 8, then esc and a new sweep.
+    EXPECTED = ([["ret"], ["spc"]] + [["tab"] * n + ["spc"] for n in range(1, 9)]
+                + [["esc", "spc"], ["tab", "spc"]])
+
+    def test_no_tesseract_keeps_the_key_sequence(self):
+        proc, summary = run_walkthrough({"00": ENCRYPTION}, magick_ae=0, steps="12",
+                                        have_tesseract=False)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert summary["ocr"] is False
+        assert _steps() == self.EXPECTED
+
+    def test_an_unknown_page_keeps_the_key_sequence(self):
+        run_walkthrough({"00": "clock ticking"}, magick_ae=0, steps="12")
+        assert _steps() == self.EXPECTED
+
+
+class TestStopAtHostname:
+    FRAMES = {"00": WELCOME, "01": SUMMARY, "02": "Installing image"}
+    STOP = {"TBOX_WALKTHROUGH_STOP_AT_HOSTNAME": "true"}
+
+    def test_a_measurement_run_stops_at_a_readable_hostname(self):
+        proc, summary = run_walkthrough(self.FRAMES, steps="5", extra_env=self.STOP)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert len(_steps()) == 1
+        assert summary["frames"] == 2
+        assert summary["proposed_hostname"]["value"] == "marlin-a1b2"
+
+    @pytest.mark.parametrize("env", [
+        {}, {"TBOX_WALKTHROUGH_STOP_AT_HOSTNAME": "false"},
+        {"TBOX_WALKTHROUGH_STOP_AT_HOSTNAME": ""}])
+    def test_a_normal_run_takes_every_step(self, env):
+        run_walkthrough(self.FRAMES, steps="3", extra_env=env)
+        assert len(_steps()) == 3
+
+    def test_a_summary_without_a_readable_hostname_does_not_stop(self):
+        frames = dict(self.FRAMES, **{"01": "Confirm installation\nHostname: ma"})
+        run_walkthrough(frames, steps="3", extra_env=self.STOP)
+        assert len(_steps()) == 3
