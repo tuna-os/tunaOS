@@ -2775,23 +2775,36 @@ def installer_windows(dump, app, tries=5, pause=2.0):
     return windows
 
 
-def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None):
+def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None, need_account=False):
     """Click the primary action of each page until the disk page shows.
 
     With act given, empty sensitive entries get the e2e account first:
     Snapper GNOME shows the user page here (tunaOS#5661) and its Next stays
     off until the entries hold values. Pages without entries walk as before.
+
+    need_account: the disk page is an error until a username and a password
+    were typed. gnome-setup skips a page name that it does not know, and the
+    walk then passed with no account made (run 51308820651).
     """
     from atspi_match import Page, is_sensitive, is_showing
 
     deadline = time.monotonic() + timeout
     clicks = 0
     filled = {}
+    typed = set()
     while time.monotonic() < deadline:
         page = driver.poll(app)
         if page is Page.FAILURE:
             raise DriverError(f"installer failed before the disk page: {driver.last_nodes!r}")
         if page is Page.DISK:
+            missing = [
+                what for what, value in (("username", E2E_USER), ("password", E2E_PASSWORD)) if value not in typed
+            ]
+            if need_account and missing:
+                raise DriverError(
+                    f"the installer reached the disk page and the walk typed no {' and no '.join(missing)}: "
+                    "no usable user page was shown, so the install makes no account (tunaOS#5661)"
+                )
             return clicks
         if page is Page.WAIT and not driver.last_nodes:
             time.sleep(driver.poll_interval)
@@ -2808,7 +2821,8 @@ def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None
                 if filled.get(key, 0) >= 1:
                     continue
                 filled[key] = 1
-                act(app, "settext", entry, value)
+                if act(app, "settext", entry, value):
+                    typed.add(value)
                 wrote = True
             if wrote:
                 time.sleep(2)
@@ -3785,7 +3799,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
             marker_first(args)
             walk_native(driver, app, shot, act, qmp.send_keys, record, a11y=a11y)
         else:
-            walk_to_disk(driver, app, shot, act=act)
+            walk_to_disk(driver, app, shot, act=act, need_account=installer_made_account(app, args.cell))
             for _ in range(15):
                 driver.poll(app)
                 record(driver.last_nodes)
