@@ -71,6 +71,8 @@ as a requirement, and not every desktop has shown it yet.
 Checks 3–5 come from `scripts/installer-walkthrough.py`. It drives the UI with
 QEMU `sendkey` (compositor-agnostic — no ydotool/Wayland tooling in the guest).
 It screendumps each screen, and emits TAP plus `walkthrough-<flavor>.json`.
+On a passphrase page it types a test value at each focus position. The frame of
+the filled page goes to `filled/`, apart from the numbered frames.
 
 Checks 1–2b are also available as a reusable TAP script:
 `scripts/e2e-installer-gui-checks.sh`. It runs inside the live guest over SSH
