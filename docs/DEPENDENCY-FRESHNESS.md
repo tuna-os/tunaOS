@@ -62,8 +62,8 @@ Dependencies executed during a build or CI run use an immutable identity:
   intended release line.
 - Git submodules use the reviewed commit recorded by the parent repository.
 - Downloaded release artifacts use a fixed version and verified upstream
-  checksum. When Renovate cannot update both values, set `automerge: false`
-  for that package. Update the version and checksum in the same change.
+  checksum. When Renovate cannot update both values, see
+  [Downloads with a checksum](#downloads-with-a-checksum).
 
 A branch ref, mutable action tag, bare container tag, or `latest` download URL
 needs a documented exception with an owner and exit condition.
@@ -110,6 +110,44 @@ A regression test fails if the rule is missing.
   observation. Use `scripts/observe-package-base.py`, then
   `scripts/refresh-package-observation.py`.
 
+## Downloads with a checksum
+
+Renovate can update a version but not the sha256 next to it. Each such download
+has its own Renovate PR, on a branch `renovate/checksum-pin-*`, so a stale
+checksum cannot hold back other updates.
+
+1. Renovate opens the PR with the new version.
+2. `renovate-checksum-pins.yml` runs
+   `scripts/check-download-checksums.py --fix --origin --bumped-since main` and
+   pushes the new checksums as a second commit.
+3. The checks run on that commit. A person reads its message and merges.
+   There is no automerge.
+
+The commit message says which proof each checksum has:
+
+| Download | Proof |
+|---|---|
+| chezmoi | GitHub's signature on the immutable release |
+| bootc-installer | Signed build provenance of the release workflow |
+| uupd unit files | Read from the signed commit of the tag. No checksum is published |
+| uupd, remora, DankMaterialShell, rustup | The publisher's checksum file only. No signature exists |
+
+A checksum file from the same release shows that the download is the published
+one. It does not show that the release is good, so review those PRs with more
+care.
+
+The workflow refuses a new checksum for a version that `main` already pins. That
+is a release that was published again. Find out why before you change the pin.
+
+When you add a download with a checksum, add a `Pin` to the script and the
+package to the rule in `renovate.json`. A regression test fails if one is
+missing. The checksums of oras, yq, act, xfwm4 and the Gentoo tools have no
+Renovate marker. Renovate does not update them, so they are not in this list.
+
+The bootc toolchain (bootc, bootupd, ostree, composefs) also has its own PR.
+Debian and Ubuntu images download the toolchain that `build-toolchain.yml`
+publishes from `main`, so their builds fail on the PR that raises bootc.
+
 ## Renovate and Dependabot coordination
 
 Renovate manages versions and digests on a schedule. Do not add Dependabot
@@ -137,9 +175,7 @@ you close it.
 
 In tunaOS, `renovate-pr-age.yml` runs each day. It keeps one issue with the
 label `dependencies`. The issue lists each Renovate PR that is older than
-7 days. When no PR is that old, the workflow closes the issue. A held bump
-for a checksum-pinned download needs a person. That person runs
-`scripts/check-download-checksums.py --fix` on the branch.
+7 days. When no PR is that old, the workflow closes the issue.
 
 ## Fleet rollout checklist
 
