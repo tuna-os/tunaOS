@@ -154,7 +154,8 @@ writes the GDM autologin because `/etc/gdm` exists.
 
 1. Take both manifest digests from one publish run. Check that the `index.json`
    of each run artifact (`oci-<frontend>-<arch>`) has the digest of the tag.
-2. Set `SOURCE_COMMIT` to the commit of that run.
+2. Set `SOURCE_COMMIT` to the commit of that run. Name the run in `pin.env` only
+   when step 1 matched its artifacts. A run found by its time is a guess.
 3. Unpack the layers of both architectures and search all files for the daemon
    client. Set `DAEMON_CLIENT_IN_DIGEST=yes` only when both hold it.
 4. Read `runtime=` in the `metadata` file of the bundle. When it changed, update
@@ -171,8 +172,8 @@ backend variable of the frontend:
 | `xfce` | `files/lib/tuna-installer-xfce/tuna_installer_xfce/daemon.py` | `BOOTC_INSTALLER_BACKEND` |
 
 The KDE binary stores the socket path as UTF-16 (`QStringLiteral`), so a plain
-`grep` does not find it. Use `strings -e l`. Since tuna-os/installer#663 it joins
-the directory and the interface name at run time, so search for the directory:
+`grep` does not find it. Use `strings -e l`. The binary of
+`f8b89f12` does not hold the whole path, so search for the directory:
 
 ```bash
 grep -rlaF /run/fisherman/io.tunaos.Fisherman TREE

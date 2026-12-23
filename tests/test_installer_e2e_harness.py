@@ -1574,14 +1574,36 @@ def test_the_cosmic_disk_row_that_the_first_read_loses_is_read_with_contrast(mon
     assert clicks[0] == tuple(run_e2e.click_at(914, 230, run_e2e.SCREEN_W, run_e2e.SCREEN_H))
 
 
-def test_the_selected_disk_row_of_cosmic_is_readable_with_contrast(ocr_tools):
+def test_the_selected_disk_row_of_cosmic_is_found_on_the_picture(ocr_tools, monkeypatch):
     """The disk page of tuna-os/installer f8b89f12 (docs/walkthrough/cosmic/11-disk.png).
 
-    The selected row has a lighter background (#4a4a4a on #2e2e2e)."""
-    found = ocr_fallback.words(KEY_FIXTURES / "disk-page-cosmic.png", contrast=True)
-    row = next(w for w in found if w[0].startswith("/dev/sda"))
+    The selected row has a lighter background (#4a4a4a on #2e2e2e). Its disk is
+    /dev/sda, so the pattern of the harness is used with that name."""
+    pattern = ocr_fallback.TARGET_DISK_RE.pattern
+    monkeypatch.setattr(ocr_fallback, "TARGET_DISK_RE", re.compile(pattern.replace("vda", "sda")))
+    png = KEY_FIXTURES / "disk-page-cosmic.png"
+    row, found = ocr_fallback.target_disk_row(png, ocr_fallback.words(png))
+    assert row is not None, ocr_fallback.page_text(found)
     assert 225 <= row[2] <= 240
     assert "disk" in ocr_fallback.step_name(found)
+
+
+@pytest.mark.parametrize(
+    ("word", "is_target"),
+    [
+        ("/dev/vda", True),
+        ("/devi/vda", True),
+        ("/devivda", True),
+        # tesseract 5.5.5 reads the first slash of disk-page-cosmic.png as a J.
+        ("Jdev/vda", True),
+        ("/dev/vdb", False),
+        ("/dev/sda", False),
+        ("vda", False),
+    ],
+)
+def test_the_target_disk_is_known_by_its_path(word, is_target):
+    found = [(word, 57, 230, 47, 12)]
+    assert (ocr_fallback.target_disk_row("page.png", found, lambda _png: [])[0] is not None) is is_target
 
 
 def test_a_disk_row_the_first_read_serves_is_not_read_again():

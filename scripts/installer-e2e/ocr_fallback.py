@@ -201,8 +201,9 @@ def form_words(png_path, found, labels, read=None):
 
 
 # OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as "/devivda"
-# (niri full screen, run 46308610826).
-TARGET_DISK_RE = re.compile(r"/dev\w?/?vda")
+# (niri full screen, run 46308610826). tesseract 5.5.5 reads the first slash of
+# tests/fixtures/installer-e2e/disk-page-cosmic.png as a "J", so it is not required.
+TARGET_DISK_RE = re.compile(r"dev\w?/?vda")
 
 
 def target_disk_row(png_path, found, read=None):
