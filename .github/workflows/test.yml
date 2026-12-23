@@ -185,13 +185,16 @@ jobs:
           # dconf-cli, dconf-gsettings-backend, libglib2.0-bin: tests/regressions/
           # test_issue_5260_* runs the GNOME live-settings hook, which compiles
           # the live user's dconf database and reads it back through GSettings.
+          # xorriso, squashfs-tools: tests/bats/test-installer-medium.bats builds
+          # small live ISOs for the preflight, and skips when they are missing.
           # Refresh the index first. The runner image's lists can name a
           # package version that the archive has already replaced, and the
           # install then fails with 404 (runs 48555709219 and 48582198256:
           # libsndfile1 1.2.2-4ubuntu0.26.04.1).
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
-            dconf-cli dconf-gsettings-backend libglib2.0-bin
+            dconf-cli dconf-gsettings-backend libglib2.0-bin \
+            xorriso squashfs-tools
 
           # pytest for Python tests; xdist spreads them over the runner's cores
           pip3 install pytest pytest-cov pytest-xdist -r requirements-config.txt --break-system-packages 2>/dev/null || pip3 install pytest pytest-cov pytest-xdist -r requirements-config.txt --user

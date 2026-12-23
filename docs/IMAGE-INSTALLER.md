@@ -79,6 +79,10 @@ Every stage runs on the USB lane and on the CD lane. The `boot` input picks
 `todo: needs 2 digests`. Stage 4 passes only when the recovery key opens the
 disk with the TPM token off.
 
+The `secure_boot` input boots the VMs with Secure Boot on. It takes
+`distro-chain` cells only and never publishes. See
+[SECURE-BOOT.md](../installer-medium/docs/SECURE-BOOT.md#the-e2e-run-with-secure-boot-on).
+
 The `tpm` input set to `false` runs the passphrase path instead. A GRUB cell
 reads its configuration from a stub on the CD (`repart/iso-grub-stub.py`).
 

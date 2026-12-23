@@ -679,6 +679,7 @@ run_swap() {
   rm "${BATS_TEST_TMPDIR}/bin/sha256sum"
   run_swap
   [ "$status" -ne 0 ]
+  [[ "$output" == *"akmods-ublue.der: FAILED"* ]]
 }
 
 @test "kernel-swap fetches the MOK certificate from a commit and checks its hash" {

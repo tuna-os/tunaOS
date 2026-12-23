@@ -86,6 +86,11 @@ on:
         required: false
         default: hosted
         type: string
+      secure_boot:
+        description: "Boot the VMs with Secure Boot on (distro-chain cells only; such a run is never published)"
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       cell:
@@ -142,6 +147,11 @@ on:
         default: hosted
         type: choice
         options: [hosted, runs-on]
+      secure_boot:
+        description: "Boot the VMs with Secure Boot on (distro-chain cells only; such a run is never published)"
+        required: false
+        default: false
+        type: boolean
   # A branch run needs no merge: label the PR `run-installer-e2e`. workflow_dispatch
   # only lists a workflow once its file is on the default branch. Never
   # publishes; the label gate and the paths keep it off unrelated PRs.
@@ -211,6 +221,7 @@ jobs:
         id: matrix
         timeout-minutes: 5
         env:
+          SECURE_BOOT: ${{ inputs.secure_boot || false }}
           # A labelled pull request runs one canary cell, not every promoted
           # cell: ten six-hour jobs per push is not a review aid.
           CELL_FILTER: ${{ inputs.cell || (github.event_name == 'pull_request' && 'albacore:gnome') || (github.event_name == 'schedule' && 'grid') || '' }}
@@ -229,6 +240,14 @@ jobs:
           fi
           [[ $(jq '.include | length' <<<"$matrix") -gt 0 ]] \
             || { echo "::error::the cell matrix is empty"; exit 1; }
+          # CI has no signing step for the tunaOS key, so such a medium cannot
+          # boot with Secure Boot on. Stop here, before any cell builds.
+          if [[ "$SECURE_BOOT" == "true" ]]; then
+            refused=$(jq -r '[.include[] | select(.secure_boot != "distro-chain")
+              | "\(.cell) (\(if .secure_boot == "" then "no mode" else .secure_boot end))"] | join(", ")' <<<"$matrix")
+            [[ -z "$refused" ]] \
+              || { echo "::error::secure_boot takes distro-chain cells only; CI does not sign the medium for: $refused"; exit 1; }
+          fi
           echo "$matrix" | jq .
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -290,6 +309,8 @@ jobs:
       FORCE_INPUT: ${{ inputs.input }}
       # Opt-in screen recording (docs/install-guide/video in tuna-os/docs).
       RECORD: ${{ inputs.record || false }}
+      # Opt-in Secure Boot proof (tunaOS#4955): never published.
+      SECURE_BOOT: ${{ inputs.secure_boot || false }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -358,6 +379,14 @@ jobs:
           # xorriso: repart/verify-hybrid.sh reads the El Torito catalog of the medium.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools \
             openssh-client skopeo zstd tesseract-ocr ffmpeg btrfs-progs flatpak wl-clipboard xorriso
+          # sbverify: secure-boot/stage-medium.sh checks the signed chain with it.
+          # env_keep: the build step passes the mode to build-medium.sh through sudo.
+          if [[ "$SECURE_BOOT" == "true" ]]; then
+            sudo apt-get install -y sbsigntool
+            echo 'Defaults env_keep += "MEDIUM_SECURE_BOOT"' | sudo tee /etc/sudoers.d/medium-secure-boot >/dev/null
+            sudo chmod 0440 /etc/sudoers.d/medium-secure-boot
+            sudo visudo -c
+          fi
           # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
           # create its socket under $WORK: unload that profile.
           if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
@@ -498,6 +527,8 @@ jobs:
         # 247 builds that passed (2026-12-02 to 2026-12-04): max 31 min.
         timeout-minutes: 60
         env:
+          # Empty (every other run): build-medium.sh skips the chain check.
+          MEDIUM_SECURE_BOOT: ${{ inputs.secure_boot && matrix.secure_boot || '' }}
           # Extra kernel arguments of the live entry, for a diagnosis run. A
           # pull request run gets a serial console, so the boot log of a
           # guest that never reaches sshd is in the evidence. A dispatch
@@ -506,6 +537,9 @@ jobs:
           MEDIUM_BTRFS_SEED: ${{ inputs.btrfs_seed && '1' || '0' }}
         run: |
           set -euo pipefail
+          # build-medium.sh skips the chain check when the mode is empty: fail closed.
+          [[ -z "$MEDIUM_SECURE_BOOT" || "$(sudo printenv MEDIUM_SECURE_BOOT)" == "$MEDIUM_SECURE_BOOT" ]] \
+            || { echo "::error::sudo dropped MEDIUM_SECURE_BOOT"; exit 1; }
           ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
           # sudo drops the environment; name the variables it keeps.
           sudo --preserve-env=MEDIUM_LIVE_KARGS,MEDIUM_BTRFS_SEED \
@@ -531,6 +565,9 @@ jobs:
           # 46051637474, 46051990086; found by the XFCE agent).
           [[ ! -e /dev/dri/renderD128 ]] || sudo chmod a+rw /dev/dri/renderD128
           [[ "$CELL_GPU" != "true" || ! -w /dev/dri/renderD128 ]] || virgl=(--virgl)
+          # The virgl path boots firmware with no Secure Boot variable store.
+          sb=()
+          [[ "$SECURE_BOOT" != "true" ]] || { sb=(--secure-boot); virgl=(); }
           # Hardware acceleration when the runner exposes KVM, TCG otherwise.
           kvm=()
           [[ -w /dev/kvm ]] || kvm=(--no-kvm)
@@ -551,7 +588,7 @@ jobs:
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF
           python3 scripts/installer-e2e/run_e2e.py --cell "$CELL" --medium "$WORK/medium.iso" \
-            --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" \
+            --work "$WORK/e2e" --filesystem "$FILESYSTEM" --boot "$BOOT" "${sb[@]}" \
             --ssh-port 2222 --ssh-key "$WORK/id_ed25519" --stamp-timeout "$CELL_READY_TIMEOUT" \
             "${kvm[@]}" "${tpm[@]}" "${no_atspi[@]}" \
             "${virgl[@]}" "${cand[@]}" "${base[@]}" "${rec[@]}" "${dc[@]}" "${seed[@]}" 2>&1 | tee "$WORK/e2e.log"
@@ -618,14 +655,14 @@ jobs:
           path: ${{ env.WORK }}/e2e/recordings/
 
       - name: Install Cosign
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         uses: sigstore/cosign-installer@v4.1.4
         timeout-minutes: 5
         with:
           cosign-release: v3.1.6
 
       - name: Publish the installer image by digest
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
@@ -705,7 +742,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_ENV"
 
       - name: Upload receipt
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         uses: actions/upload-artifact@v7.0.2
         with:
           name: image-installer-${{ matrix.tag }}-receipt
@@ -721,7 +758,7 @@ jobs:
             ${{ env.WORK }}/comparison.json
 
       - name: Retain the latest dated tags
-        if: github.event_name != 'pull_request' && env.PUBLISH == 'true'
+        if: github.event_name != 'pull_request' && env.PUBLISH == 'true' && !inputs.secure_boot
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}

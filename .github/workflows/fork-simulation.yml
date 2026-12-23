@@ -18,7 +18,7 @@ permissions: {}
 env:
   ACT_VERSION: v0.2.89
   ACT_SHA256: 0191d6f1f3b716b5c55820032605d05fc3c1cdbf581ebeff655019e5dd1524c0
-  ACT_IMAGE: ghcr.io/catthehacker/ubuntu:act-22.04@sha256:f5f5c29208c4fd541704fe7b8df33d3bf620ce4ac46f36853b7abeb0159705c4
+  ACT_IMAGE: ghcr.io/catthehacker/ubuntu:act-22.04@sha256:0e32bd8aad68cf9eb9685d7ee2827e593c1e484290d3fa78b4fdf1909083698c
 
 jobs:
   simulate-fork:
