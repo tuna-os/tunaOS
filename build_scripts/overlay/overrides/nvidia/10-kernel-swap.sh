@@ -200,12 +200,12 @@ else
 	#
 	# on all six kernel packages uniformly (run 31663771496,
 	# bonito-rawhide gnome-nvidia) -- a property of the bundle, not
-	# corruption of a subset. The actual trust boundary for this content
-	# is already the pinned OCI digest of the akmods_nvidia_open build
-	# stage (Containerfile.overlay); the GPG check on top of that is
-	# redundant for a source that was never signed to begin with, and
-	# failing on its absence here blocks every *-nvidia flavor of the one
+	# corruption of a subset. A signature check cannot pass on packages that
+	# were never signed; it would block every *-nvidia flavor of the one
 	# variant that runs on a base image strict enough to enforce it.
+	# Nothing else checks these bytes yet: Containerfile.overlay still
+	# selects the akmods_nvidia_open stage by tag, not by digest. The
+	# digest pin is tracked in tunaOS#4697.
 	# The kernel RPM's %posttrans runs rpm-ostree kernel-install, which invokes
 	# dracut before this script's explicit rebuild below. /boot is a tmpfs mount
 	# in Containerfile.overlay; keep dracut's temporary output on that same
@@ -264,5 +264,11 @@ dnf versionlock add \
 # mounts above.
 CERTS_DIR="${TUNAOS_AKMODS_CERT_DIR:-/etc/pki/akmods/certs}"
 mkdir -p "$CERTS_DIR"
+# Users enroll this file in their firmware's MOK list (docs/SECURE-BOOT.md), so
+# it is pinned by commit and SHA-256. The akmods image does not carry it. If
+# upstream rotates the key, change both values together.
+AKMODS_CERT_COMMIT="9dfb07447a148d6de7bb3d0d50fdf19e35e16411"
+AKMODS_CERT_SHA256="4e5c68474cb133fd8984d9599762cece9100c3e6cd8a9709aeaabd85dd9e70d1"
 curl --retry 3 -fsSLo "${CERTS_DIR}/akmods-ublue.der" \
-	"https://github.com/ublue-os/akmods/raw/main/certs/public_key.der"
+	"https://github.com/ublue-os/akmods/raw/${AKMODS_CERT_COMMIT}/certs/public_key.der"
+echo "${AKMODS_CERT_SHA256}  ${CERTS_DIR}/akmods-ublue.der" | sha256sum --check -
