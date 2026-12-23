@@ -68,6 +68,28 @@ tree_hash() { tar -C "$1" -cf - . | sha256sum; }
 	done
 }
 
+# tunaOS#5983: the builds before tuna-os/installer#653 install LANG=C.UTF-8 and
+# no keymap on a default click-through. A revert to one of them fails here.
+@test "the kde, cosmic and niri pins are not builds without the live region default" {
+	for d in kde cosmic niri; do
+		pin="${FE}/${d}/pin.env"
+		for old in 25452dd3d942737da0383a1b8e81fb383726cebe \
+			5643cf17e2edaeb0d4c1ca6e7d111199ea4c0dc4 \
+			sha256:1f7f7a7db1818bece29ee68f6d0a0c553e67a53994a7782f253ae0466724f547 \
+			sha256:76b62a766c75f41c649597036eed6f37101ba20b29e1aa5786697e717caa8447 \
+			sha256:5afaad7eaf8bc550857a0066e0503043496d422d9a1fe1297437d6952a9d51d9 \
+			sha256:127c125605f8bab9ffd53af7cdcccdf9e6e184edc538b0da994a4685d237d2fc \
+			sha256:291e100631db178535201b5a28fbc58f9ed07bd898715d9ac877e6b20e0acc4f \
+			sha256:6c29de87db443a763d180c077eac13e735a0800eae2a187eca2b8c75ba4bc157; do
+			run grep -F "=${old}" "${pin}"
+			[ "$status" -eq 1 ] || {
+				echo "${d}: ${output} predates tuna-os/installer#653"
+				false
+			}
+		done
+	done
+}
+
 @test "a floating reference fails the pin check" {
 	for d in ${DESKTOPS}; do
 		for mut in 'OCI_DIGEST_x86_64=kde-x86_64' 'OCI_DIGEST_x86_64=latest' \
