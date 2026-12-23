@@ -71,6 +71,11 @@ on:
         required: false
         default: false
         type: boolean
+      btrfs_migrate:
+        description: "Build a seed medium and only move the live system to the target disk, with no installer stage (tunaOS#4908; btrfs cells only, never published)"
+        required: false
+        default: false
+        type: boolean
       record:
         description: "Record each VM's screen to an mp4 (the install walkthrough video)"
         required: false
@@ -127,6 +132,11 @@ on:
         type: string
       btrfs_seed:
         description: "Mark the btrfs root of the medium as a seed and probe the live sprout (tunaOS#4908; btrfs cells only, never published)"
+        required: false
+        default: false
+        type: boolean
+      btrfs_migrate:
+        description: "Build a seed medium and only move the live system to the target disk, with no installer stage (tunaOS#4908; btrfs cells only, never published)"
         required: false
         default: false
         type: boolean
@@ -301,7 +311,7 @@ jobs:
       # ref, so it publishes only from the caller's default branch.
       # A medium with diagnosis kernel arguments is not the product medium:
       # it is never published. Nor is a btrfs seed medium (tunaOS#4908).
-      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch == github.ref_name && !inputs.live_kargs && !inputs.btrfs_seed && !inputs.btrfs_migrate && (inputs.boot || 'both') == 'both' && (inputs.disk_cache || 'default') == 'default' && (inputs.runner || 'hosted') == 'hosted' && inputs.publish }}
       TPM: ${{ (github.event_name != 'workflow_dispatch' && !inputs.tunaos_ref) || inputs.tpm }}
       SIBLING_IMAGE: ${{ matrix.sibling && matrix.image || '' }}
       BOOT: ${{ inputs.boot || 'both' }}
@@ -539,7 +549,7 @@ jobs:
           # guest that never reaches sshd is in the evidence. A dispatch
           # names its own; with none the medium is the product medium.
           MEDIUM_LIVE_KARGS: ${{ inputs.live_kargs || (github.event_name == 'pull_request' && 'console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1') || '' }}
-          MEDIUM_BTRFS_SEED: ${{ inputs.btrfs_seed && '1' || '0' }}
+          MEDIUM_BTRFS_SEED: ${{ (inputs.btrfs_seed || inputs.btrfs_migrate) && '1' || '0' }}
         run: |
           set -euo pipefail
           # build-medium.sh skips the chain check when the mode is empty: fail closed.
@@ -558,6 +568,7 @@ jobs:
           CANDIDATE: ${{ steps.base.outputs.candidate }}
           BASELINE: ${{ steps.base.outputs.baseline }}
           BTRFS_SEED: ${{ inputs.btrfs_seed || false }}
+          BTRFS_MIGRATE: ${{ inputs.btrfs_migrate || false }}
         run: |
           set -euo pipefail
           eff="$FORCE_INPUT"
@@ -589,6 +600,7 @@ jobs:
           [[ "$DISK_CACHE" == "default" || -z "$DISK_CACHE" ]] || dc=(--disk-cache "$DISK_CACHE")
           seed=()
           [[ "$BTRFS_SEED" != "true" ]] || seed=(--btrfs-seed)
+          [[ "$BTRFS_MIGRATE" != "true" ]] || seed+=(--btrfs-migrate)
           # The fishermand commit of this medium, named in the stages record.
           E2E_FISHERMAN_REF=$(python3 -c 'import tomllib; print(tomllib.load(open("tunaos.toml","rb"))["installer_medium"]["fisherman_ref"])')
           export E2E_FISHERMAN_REF

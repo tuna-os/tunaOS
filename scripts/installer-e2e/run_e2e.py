@@ -1086,12 +1086,17 @@ def run_cell(args):
                 f"boot {boot}: qemu OVMF swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
                 f"display={display} secure-boot={secure_boot}"
             )
+            migrate = getattr(args, "btrfs_migrate", False)
             for stage in plan_for_cell({"filesystem": args.filesystem}):
+                if migrate and stage["id"] != "live-boot":
+                    continue  # the lane ends after the migration probe
                 print(f"  stage {stage['id']}: {stage['title']}")
                 for check in stage["checks"]:
                     print(f"    check: {check}")
                 if stage["id"] == "live-boot" and getattr(args, "btrfs_seed", False):
                     print("  probe seed-sprout: the live root is a btrfs sprout that can migrate")
+                if migrate:
+                    print("  probe seed-migrate: io.tunaos.Install.Migrate moves the live root to the target disk")
             print(f"  screenshots: {shots}/{boot}-*.png")
             if args.record_fps:
                 print(
@@ -1482,6 +1487,20 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     stage_results.append(live_record)
     # Before the pages: an install changes the disks that the probe reads.
     add_seed_record(args, stage_results)
+    if getattr(args, "btrfs_migrate", False):
+        # The migration takes the target disk, so no installer stage can follow.
+        sprout = next((r for r in stage_results if r.get("id") == "seed-sprout"), {})
+        if sprout.get("status") == "pass":
+            record = seed_migrate_record(args, sprout)
+            shot("seed-migrate")
+        else:
+            record = {
+                "id": "seed-migrate",
+                "status": "fail",
+                "error": "the live root is no sprout that can migrate (see seed-sprout): no disk was touched",
+            }
+        stage_results.append(record)
+        return finish(evidence, boot, stage_results, a11y=a11y, code=0 if record["status"] == "pass" else 1)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
     if args.no_atspi:
@@ -1820,7 +1839,7 @@ LOGIN_SUMMARY = "".join(
 
 
 # The facts of a btrfs seed medium (tunaOS#4908), one "@@ NAME" line before
-# each. It only looks: nothing here starts a migration. medium-seed-zram runs
+# each. It only looks: seed_migrate_record migrates. medium-seed-zram runs
 # in the initrd, so its unit can be gone after switch-root; the journal has it.
 SEED_PROBE = (
     'r() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }; '
@@ -1886,6 +1905,105 @@ def add_seed_record(args, stage_results):
     """Append the seed record once, on a --btrfs-seed run only."""
     if getattr(args, "btrfs_seed", False) and not any(r.get("id") == "seed-sprout" for r in stage_results):
         stage_results.append(seed_sprout_record(args))
+
+
+# The migration of --btrfs-migrate (tunaOS#4908). The guest script stops the
+# call at MIGRATE_LIMIT; the SSH limit is for a guest that no longer answers.
+MIGRATE_PROBE = Path(__file__).with_name("migrate_probe.sh").read_text()
+MIGRATE_LIMIT = 1800
+MIGRATE_SSH_LIMIT = MIGRATE_LIMIT + 300
+MIGRATE_DIAGNOSTICS = (
+    "echo '@@ journal'; sudo -n journalctl -b --no-pager -u medium-migrate.service 2>&1 | tail -n 50; "
+    "echo '@@ kernel'; sudo -n journalctl -b -k --no-pager 2>&1 | grep -i btrfs | tail -n 50; true"
+)
+
+
+def migrate_replies(text):
+    """(replies of Run, the other lines) of what the Varlink client printed."""
+    replies, other = [], []
+    for line in text.splitlines():
+        # varlinkctl --more puts a record separator (0x1e) before each reply.
+        line = line.strip("\x1e \t")
+        try:
+            reply = json.loads(line)
+        except ValueError:
+            reply = None
+        if isinstance(reply, dict) and set(reply) == {"step", "progress"}:
+            replies.append(reply)
+        elif line:
+            other.append(line)
+    return replies, "\n".join(other)
+
+
+def migrate_problems(facts, replies, output, sprout):
+    """The checks of the migration that failed, in words; [] when it worked."""
+    if "problem" in facts:
+        return [f"no migration started: {facts['problem']}"]
+    problems = []
+    status = facts.get("run-exit")
+    if status in ("124", "137"):
+        problems.append(f"Run did not end in {MIGRATE_LIMIT} s")
+    elif status != "0":
+        problems.append(f"Run exited {status or 'with no status'}: {output[-500:] or 'no message'}")
+    last = replies[-1] if replies else None
+    if last != {"step": "done", "progress": 100}:
+        problems.append(f"the last reply is not step done at 100: {last}")
+    devices = re.findall(r"^\s*devid\s.*?\spath\s+(\S+)", facts.get("devices-after", ""), re.MULTILINE)
+    if len(devices) != 1 or devices[0] not in facts.get("mapper", "").split():
+        problems.append(
+            f"the live root must have exactly one device, the target mapper; it has: {', '.join(devices) or 'none'}"
+        )
+    if f"/dev/zram{sprout.get('seed-zram')}" in devices:
+        problems.append("the zram device is still in the live root")
+    if sprout.get("seed-dev") in devices:
+        problems.append("the seed is still in the live root")
+    for name, what in (("sha", "the marker file has another sha256"), ("boot-id", "the boot_id changed")):
+        before, after = facts.get(f"{name}-before"), facts.get(f"{name}-after")
+        if not before or before != after:
+            problems.append(f"{what}: {before or 'none'} before, {after or 'none'} after")
+    if facts.get("write-exit") != "0":
+        problems.append("a new file below /var cannot be written and synced")
+    return problems
+
+
+def seed_migrate_record(args, sprout):
+    """The `seed-migrate` record: move the live root to the target disk.
+
+    SPROUT is the seed-sprout record. sudo, because the service asks polkit
+    about any other user, and an SSH session is no active local session.
+    A timeout or an SSH failure is a failed record, never an exception."""
+    start, stopped = time.monotonic(), None
+    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} 2>&1"
+    try:
+        _, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=MIGRATE_SSH_LIMIT)
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout or ""
+        # subprocess gives bytes here, also with text=True.
+        out = out.decode(errors="replace") if isinstance(out, bytes) else out
+        stopped = f"the migration probe did not end in {MIGRATE_SSH_LIMIT} s"
+    except OSError as exc:
+        out, stopped = "", f"SSH did not start the migration probe: {exc}"
+    facts = seed_facts(out)
+    replies, output = migrate_replies(facts.pop("replies", ""))
+    if stopped is None and not facts:
+        stopped = f"the migration probe gave no answer: {out.strip()[-300:] or 'no output'}"
+    problems = [stopped] if stopped else migrate_problems(facts, replies, output, sprout)
+    record = {
+        "id": "seed-migrate",
+        "status": "fail" if problems else "pass",
+        **facts,
+        "replies": replies,
+        "elapsed-seconds": round(time.monotonic() - start, 1),
+    }
+    if problems:
+        record["error"] = "; ".join(problems)
+        record["run-output"] = output
+        try:
+            _, diagnostics = ssh_run(args.ssh_port, args.ssh_key, MIGRATE_DIAGNOSTICS, timeout=60)
+            record.update(seed_facts(diagnostics))
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            record["journal"] = f"no answer: {exc}"
+    return record
 
 
 def login_diagnostics(args):
@@ -4677,6 +4795,13 @@ def main(argv=None):
         default=False,
         help="the medium is a btrfs seed (MEDIUM_BTRFS_SEED=1): record the state of the live sprout",
     )
+    parser.add_argument(
+        "--btrfs-migrate",
+        action="store_true",
+        default=False,
+        help="after the live boot, move the live system to the target disk with "
+        "io.tunaos.Install.Migrate and stop there: no installer stage runs (implies --btrfs-seed)",
+    )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
     parser.add_argument("--kvm", dest="kvm", action="store_true", default=True)
@@ -4695,6 +4820,10 @@ def main(argv=None):
         return 0
     if args.secure_boot and args.virgl:
         parser.error(SECURE_BOOT_NEEDS_NO_VIRGL)
+    if args.btrfs_migrate:
+        if args.filesystem != "btrfs":
+            parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
+        args.btrfs_seed = True
     code, variables = OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
     args.ovmf_vars = args.ovmf_vars or variables

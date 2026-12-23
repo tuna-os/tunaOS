@@ -24,7 +24,42 @@ boot, the harness adds a `seed-sprout` record to `<boot>-stages.json`. The
 record holds the two `/run/medium-seed-*` files, the mounts, the btrfs devices,
 the unit states and the result of `medium-migrate-btrfs --check`. It passes
 only when both files have content and the check exits 0. A failed record fails
-the lane, but the later stages still run. The probe never calls `Run`.
+the lane, but the later stages still run. This probe never calls `Run`.
+
+## Migrate in a VM
+
+The `btrfs_migrate` input also builds a seed medium, then calls `Run`. It is
+off by default, and a run with it never publishes:
+
+```bash
+gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
+  -f boot=usb -f btrfs_migrate=true -f publish=false
+```
+
+`run_e2e.py` gets `--btrfs-migrate`. The lane ends after `live-boot`,
+`seed-sprout` and `seed-migrate`: no installer page and no later stage runs.
+If `seed-sprout` fails, `seed-migrate` fails too and no disk is touched.
+
+`scripts/installer-e2e/migrate_probe.sh` runs as root in the live session. It
+takes only the disk with the QEMU serial `TARGET`, and only when that disk is
+empty and is not the medium. It makes one LUKS volume with a throwaway key and
+calls `Run` through the socket, for at most 30 minutes. The record passes only
+when all of these are true:
+
+- The last reply has `step` `done` and `progress` 100.
+- The live root has one btrfs device, the LUKS volume. The zram device and the
+  seed are gone.
+- A file written before the migration has the same sha256.
+- The `boot_id` is the same: the system did not restart.
+- A new file below `/var` can be written and synced.
+
+The record also holds the replies, the devices before and after, and the
+elapsed seconds. A failed record adds the journal of the service and the btrfs
+lines of the kernel log.
+
+The probe does not prove that the target disk boots. It makes no ESP, no
+bootloader and no TPM enrolment, and it throws the key away. The migration in a
+VM is `unproven` until this page names a run id.
 
 ## Initrd slot
 
@@ -94,7 +129,9 @@ No VM run tested any part of this page. These items remain:
 - A seed in the default medium. Only a `btrfs_seed` dispatch sets the flag, so
   `Check` reports `supported: false` on every other medium. No seed medium has
   booted yet: the sprout, `Check` and the seed itself are unproven in a VM.
-- A caller. `fishermand` and the frontends do not call `Run` yet.
+- A run of the `btrfs_migrate` probe. The migration in a VM is unproven.
+- A caller. `fishermand` and the frontends do not call `Run` yet. Only the
+  probe does.
 - fs-verity and the strict loader entry for composefs.
 - The firmware boot entry. `post.d/10-medium-finish` runs offline tools on the
   root, and a migrated root is mounted.
