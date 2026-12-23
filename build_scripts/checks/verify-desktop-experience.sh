@@ -43,6 +43,22 @@ trap emit_fail_on_early_exit EXIT
 source /run/context/build_scripts/lib.sh 2>/dev/null || true
 detected_os 2>/dev/null || true
 
+# A desktop with no compiled locales shows an empty language page (tunaOS#4517).
+# Build only: the script is not in the image. Hummingbird and Gentoo install no
+# locale set. Bases whose locale count no build log has measured only warn.
+if [[ "$mode" == build && -x /run/context/build_scripts/checks/verify-locales.sh ]]; then
+	if [[ "${IS_HUMMINGBIRD:-false}" == true || "${IS_GENTOO:-false}" == true ]]; then
+		echo "locales: not checked, this base installs no locale set"
+	elif [[ "${IS_FEDORA:-false}" == true || "${IS_ELN:-false}" == true ||
+		"${IS_RHEL:-false}" == true || "${IS_ALMALINUX:-false}" == true ||
+		"${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true ||
+		"${IS_WOLFI:-false}" == true ]]; then
+		/run/context/build_scripts/checks/verify-locales.sh fail
+	else
+		/run/context/build_scripts/checks/verify-locales.sh warn
+	fi
+fi
+
 # Tuna Desktop ships on Arch (pacman), the RPM bases, the apt bases, Gentoo
 # (Portage) and Wolfi (apk). Query the native database for installed names and file owners,
 # never virtual provides or a repository's availability (adapted from

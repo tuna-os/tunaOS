@@ -39,8 +39,8 @@
       "size": 6270
     },
     "build_scripts/desktop/install-desktop.sh": {
-      "sha256": "cb6088fc776e6a7b35a0252fecda4b58194efa13eabe9606f15fe19922924f95",
-      "size": 79535
+      "sha256": "66c9d5537b827eb5119e2bf863be1d7e7499093827ce3022d041ebe1f5ba91cd",
+      "size": 78068
     }
   },
   "configuration_extracts": {
