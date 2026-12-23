@@ -386,14 +386,13 @@
       "commitMessageTopic": "albacore base image digest"
     },
     {
-      "description": "`stream10` (tunaos.toml) and `c10s` (image-versions.yaml) are two tags of one image and move together.",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
         "quay.io/centos-bootc/centos-bootc"
       ],
-      "matchCurrentValue": "/^(?:stream10|c10s)$/",
+      "matchCurrentValue": "stream10",
       "matchFileNames": [
         "!.github/workflows/**",
         "!installer-medium/**"
