@@ -170,7 +170,8 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		continue
 		;;
 	# The matrix board, promotion, gate reports, catalog, workflow generators
-	# and CI checks: they read images or runs that exist already.
+	# and CI checks: they read images or runs that exist already. The Gentoo
+	# overlay probe runs only from its own manual workflow.
 	scripts/adoption-snapshot.py | \
 		scripts/check-base-image-age.py | \
 		scripts/check-ci-contract.py | \
@@ -202,6 +203,7 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		scripts/lint_tools.py | \
 		scripts/matrix_evaluator.py | \
 		scripts/matrix_snapshot.py | \
+		scripts/probe-gentoo-overlay.sh | \
 		scripts/promote-stable.py | \
 		scripts/r2-dependency-report.py | \
 		scripts/rebind-promoted-overlays.sh | \

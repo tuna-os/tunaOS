@@ -181,6 +181,13 @@ def test_board_and_promotion_scripts_start_no_build(path):
     assert not _selects(path)
 
 
+def test_the_manual_overlay_probe_starts_no_build():
+    """Only guppy-pantheon-overlay-probe.yml, a manual workflow, runs it (#5436)."""
+    path = "scripts/probe-gentoo-overlay.sh"
+    assert (ROOT / path).is_file()
+    assert not _selects(path)
+
+
 @pytest.mark.parametrize("path", ["scripts/brand-new.py", "scripts/lib/brand_new.sh"])
 def test_an_unknown_script_still_builds(path):
     assert _selects(path)
