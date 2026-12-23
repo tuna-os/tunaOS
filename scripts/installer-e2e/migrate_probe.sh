@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
 # Guest side of `run_e2e.py --btrfs-migrate` (tunaOS#4908).
 #
-# Usage: migrate_probe.sh LIMIT_SECONDS   (as root, in the live session)
+# Usage: migrate_probe.sh LIMIT_SECONDS <PASSPHRASE   (as root, in the live session)
 #
-# Puts one LUKS volume on the empty target disk and asks the Varlink service
-# io.tunaos.Install.Migrate to move the live root there. It prints one
-# "@@ NAME" line before each fact; run_e2e.py judges them. A "@@ problem"
-# section means that it stopped before the migration.
+# Puts an ESP, a /boot and one LUKS volume on the empty target disk and asks
+# the Varlink service io.tunaos.Install.Migrate to move the live root there.
+# Then medium-migrate-finish makes the disk bootable. It prints one "@@ NAME"
+# line before each fact; run_e2e.py judges them. A "@@ problem" section means
+# that it stopped before the migration. GRUB cells only.
 #
 # It wipes a disk, so the target is only ever the QEMU serial TARGET, and only
-# when that disk is empty and is not the medium. The key is never printed.
+# when that disk is empty and is not the medium. The passphrase is the first
+# line of stdin, so that the harness can type it after the restart. It is
+# never printed and never on a command line.
 set -uo pipefail
 
 limit="$1"
+finish=/usr/libexec/medium-migrate-finish
+esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+boot_type=bc13c2ff-59e6-4262-a352-b275fd6f7172
+root_type=4f68bce3-e8cd-4db1-96e7-fbcaf984b709 # Linux root for x86-64
 link=/dev/disk/by-id/virtio-TARGET
 address=/run/tunaos/io.tunaos.Install.Migrate
 method=io.tunaos.Install.Migrate.Run
@@ -25,10 +32,25 @@ fail() {
 }
 sha() { sha256sum <"$marker" | cut -d' ' -f1; }
 devices() { btrfs filesystem show --raw "$mnt" 2>&1; }
+# The partitions of DISK that have the GPT TYPE.
+parts() { lsblk -nrpo NAME,PARTTYPE "$1" | awk -v t="$2" 'tolower($2) == t { print $1 }'; }
+# The size of the one partition of the medium with that TYPE, in MiB, rounded up.
+medium_mib() {
+	local found bytes
+	found="$(parts "$medium_disk" "$1")"
+	[ -n "$found" ] && [ "$(wc -l <<<"$found")" = 1 ] || return 1
+	bytes="$(lsblk -bdnro SIZE "$found")"
+	[[ "$bytes" =~ ^[0-9]+$ ]] || return 1
+	echo $(((bytes + 1048575) / 1048576))
+}
 
 for tool in btrfs cryptsetup findmnt lsblk sfdisk udevadm wipefs; do
 	command -v "$tool" >/dev/null || fail "the live session has no $tool"
 done
+[ -x "$finish" ] || fail "the live session has no $finish"
+IFS= read -r passphrase || true
+exec </dev/null
+[ -n "$passphrase" ] || fail "no passphrase on stdin"
 
 # --- the disk guard: nothing is written before it ends
 [ -e "$link" ] || fail "$link is absent"
@@ -42,6 +64,9 @@ seed="$(cat /run/medium-seed-dev)"
 [ -n "$seed" ] || fail "/run/medium-seed-dev names no seed"
 medium="$(lsblk -nrspo NAME "$seed")" || fail "lsblk cannot read the seed $seed"
 ! grep -qxF -- "$disk" <<<"$medium" || fail "$disk is the disk of the medium"
+medium_disk="$(tail -n 1 <<<"$medium")"
+{ esp_mib="$(medium_mib "$esp_type")" && boot_mib="$(medium_mib "$boot_type")"; } ||
+	fail "$medium_disk has no ESP and separate /boot: the probe needs a GRUB medium"
 [ "$(findmnt -n -o FSTYPE -T /var/tmp)" = btrfs ] || fail "/var/tmp is not on the btrfs live root"
 # `btrfs filesystem show` takes a mount point, not any path.
 mnt="$(findmnt -n -o TARGET -T /var/tmp)"
@@ -52,6 +77,8 @@ echo "$disk"
 marker="$(mktemp /var/tmp/medium-migrate-marker.XXXXXX)" || fail "no marker file"
 head -c 1048576 /dev/urandom >"$marker" || fail "cannot write the marker file"
 sync
+say marker
+echo "$marker"
 say sha-before
 sha
 say boot-id-before
@@ -60,18 +87,19 @@ say devices-before
 devices
 
 # --- the unlocked target
-# The type is the Linux root partition for x86-64.
-out="$(sfdisk --quiet --label gpt "$disk" 2>&1 <<<'type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709')" ||
-	fail "sfdisk failed: $out"
+out="$(printf '%s\n' "size=${esp_mib}MiB, type=$esp_type" "size=${boot_mib}MiB, type=$boot_type" "type=$root_type" |
+	sfdisk --quiet --label gpt "$disk" 2>&1)" || fail "sfdisk failed: $out"
 udevadm settle --timeout=30
-part="$(lsblk -nrpo NAME,TYPE "$disk" | awk '$2 == "part" { print $1 }')"
-[ -n "$part" ] && [ "$(wc -l <<<"$part")" = 1 ] || fail "$disk has not one partition: $part"
+part="$(parts "$disk" "$root_type")"
+[ -n "$part" ] && [ "$(wc -l <<<"$part")" = 1 ] || fail "$disk has not one root partition: $part"
 n=0
 while [ -e "/dev/mapper/medium-migrate$n" ]; do n=$((n + 1)); done
 mapper="/dev/mapper/medium-migrate$n"
 key="$(umask 077 && mktemp /run/medium-migrate-key.XXXXXX)" || fail "no key file"
 trap 'rm -f -- "$key"' EXIT
-head -c 64 /dev/urandom >"$key" || fail "cannot write the key file"
+# No newline: the key file must equal what is typed at the prompt.
+printf '%s' "$passphrase" >"$key" || fail "cannot write the key file"
+unset passphrase
 out="$(cryptsetup luksFormat --batch-mode --type luks2 --key-file "$key" "$part" 2>&1)" ||
 	fail "cryptsetup luksFormat failed: $out"
 out="$(cryptsetup open --type luks2 --key-file "$key" "$part" "${mapper##*/}" 2>&1)" ||
@@ -81,6 +109,8 @@ udevadm settle --timeout=30
 say mapper
 echo "$mapper"
 readlink -f -- "$mapper"
+say luks-uuid
+cryptsetup luksUUID "$part"
 
 # --- the migration
 client="$(
@@ -120,9 +150,9 @@ case "$(varlinkctl --help 2>/dev/null)" in
 	;;
 *) timeout --kill-after=10 "$limit" python3 -c "$client" "$address" "$method" "$mapper" 2>&1 ;;
 esac
-rc=$?
+run_rc=$?
 say run-exit
-echo "$rc"
+echo "$run_rc"
 
 # --- what is true now
 say devices-after
@@ -138,3 +168,12 @@ new="$(mktemp /var/tmp/medium-migrate-new.XXXXXX)" && echo new >"$new" && sync "
 rc=$?
 say write-exit
 echo "$rc"
+
+# --- the boot files, only on a disk that has the root
+if [ "$run_rc" = 0 ]; then
+	say finish
+	"$finish" "$disk" 2>&1
+	rc=$?
+	say finish-exit
+	echo "$rc"
+fi

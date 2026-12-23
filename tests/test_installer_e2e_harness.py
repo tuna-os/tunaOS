@@ -6,6 +6,7 @@ itself offline, a bootc digest read from the wrong deployment, or a
 `--dry-run` that creates files all fail this module.
 """
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -3239,6 +3240,10 @@ MIGRATED = {
     "sha-after": "aa11",
     "boot-id-after": "b-1",
     "write-exit": "0",
+    "marker": "/var/tmp/medium-migrate-marker.abc",
+    "luks-uuid": "33333333-3333-4333-8333-333333333333",
+    "finish": "+ dd if=/dev/sda1 of=/dev/vda1",
+    "finish-exit": "0",
 }
 LEFT = MIGRATED["devices-after"] + "\n\tdevid 1 size 9 used 9 path "
 
@@ -3251,11 +3256,13 @@ def _guest(monkeypatch, answer):
     """ssh_run for the migration record; returns the commands the guest got."""
     sent = []
 
-    def ssh_run(_port, _key, command, user="liveuser", timeout=120):
+    def ssh_run(_port, _key, command, user="liveuser", timeout=120, stdin=None):
         sent.append(command)
         if command == run_e2e.MIGRATE_DIAGNOSTICS:
             return 0, "@@ journal\nERROR: error removing device\n@@ kernel\nBTRFS error (device dm-0)\n"
         assert user == "liveuser" and command.startswith("sudo -n ")
+        # The passphrase goes over stdin, never on a command line.
+        assert stdin == run_e2e.E2E_PASSWORD + "\n" and stdin.strip() not in command
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -3291,6 +3298,8 @@ def test_the_migrate_record_passes_and_keeps_the_evidence(monkeypatch):
         ({"run-exit": "124"}, "did not end in"),
         ({"replies": '{"step":"copy","progress":99}'}, "last reply"),
         ({"write-exit": "1"}, "new file"),
+        ({"finish-exit": "3", "finish": "ERROR: no ESP"}, "ERROR: no ESP"),
+        ({"finish-exit": "", "finish": ""}, "no status"),
         ({"problem": "/dev/disk/by-id/virtio-TARGET is absent"}, "is absent"),
     ],
 )
@@ -3324,10 +3333,147 @@ def test_a_guest_that_refuses_sudo_is_a_failed_record(monkeypatch):
 @pytest.mark.parametrize("works", [True, False])
 def test_a_migrate_lane_runs_no_installer_page(monkeypatch, tmp_path, works):
     verdict = {"id": "seed-migrate", "status": "pass" if works else "fail"}
+    reboot = {"id": "seed-reboot", "status": "pass"}
     monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda _a, _s: dict(verdict))
+    monkeypatch.setattr(run_e2e, "seed_reboot_record", lambda *_a: dict(reboot))
     code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
     assert order == ["probe"] and (code == 0) is works
-    assert seen == {"live-boot": "pass", "seed-sprout": "pass", "seed-migrate": verdict["status"]}
+    records = {"live-boot": "pass", "seed-sprout": "pass", "seed-migrate": verdict["status"]}
+    # A migration that failed leaves nothing to start.
+    assert seen == ({**records, "seed-reboot": "pass"} if works else records)
+
+
+def test_a_failed_reboot_fails_the_migrate_lane(monkeypatch, tmp_path):
+    monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda *_a: {"id": "seed-migrate", "status": "pass"})
+    monkeypatch.setattr(run_e2e, "seed_reboot_record", lambda *_a: {"id": "seed-reboot", "status": "fail"})
+    code, _, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
+    assert code != 0 and seen["seed-reboot"] == "fail"
+
+
+# What the migrated system answers after the restart.
+LUKS_NAME = "/dev/mapper/luks-33333333-3333-4333-8333-333333333333"
+REBOOTED = {
+    "cmdline": "root=UUID=2 rw rd.luks.uuid=33333333-3333-4333-8333-333333333333",
+    "boot-id": "b-2",
+    "root-fstype": "btrfs",
+    "devices": f"Label: 'root'  uuid: 2\n\tTotal devices 1 FS bytes used 1\n\tdevid 3 size 9 used 9 path {LUKS_NAME}",
+    "chain": f"{LUKS_NAME} crypt btrfs 2\n/dev/vda3 part crypto_LUKS 33333333-3333-4333-8333-333333333333\n/dev/vda disk",
+    "sha": "aa11",
+}
+
+
+def _reboot(monkeypatch, tmp_path, answer, boots=True, restart=None):
+    """seed_reboot_record with a guest that gives ANSWER to the reboot probe."""
+    did = []
+
+    def ssh_run(_port, _key, command, user="liveuser", timeout=120):
+        if "poweroff" in command:
+            did.append("poweroff")
+            raise subprocess.TimeoutExpired("ssh", timeout)  # The guest goes away.
+        assert user == "root" and MIGRATED["marker"] in command
+        if isinstance(answer, Exception):
+            raise answer
+        return 0, answer
+
+    def wait(_args, _shot, unlock):
+        unlock()
+        return boots, "cmdline of the guest"
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    monkeypatch.setattr(run_e2e, "wait_installed_system", wait)
+    monkeypatch.setattr(run_e2e, "capture_emergency_shell", lambda *_a: did.append("emergency"))
+    (tmp_path / "serial-usb-installed.log").write_text("dracut: Failed to mount /sysroot\n")
+    record = run_e2e.seed_reboot_record(
+        _seed_args(work=str(tmp_path)), "usb", {"id": "seed-migrate", **MIGRATED}, None, lambda _n: None,
+        restart or (lambda: did.append("restart")), lambda: did.append("unlock"),
+    )
+    assert record["id"] == "seed-reboot"
+    return record, did
+
+
+def test_the_reboot_record_passes_on_the_migrated_system(monkeypatch, tmp_path):
+    record, did = _reboot(monkeypatch, tmp_path, _sections(REBOOTED))
+    assert record["status"] == "pass", record
+    assert did == ["poweroff", "restart", "unlock"] and record["boot-id"] == "b-2"
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({"cmdline": "root=UUID=2 ro tunaos.live"}, "live system"),
+        ({"cmdline": ""}, "command line"),
+        ({"root-fstype": "xfs"}, "btrfs"),
+        ({"boot-id": "b-1"}, "boot_id"),
+        ({"boot-id": ""}, "boot_id"),
+        ({"sha": "bb22"}, "sha256"),
+        ({"sha": ""}, "sha256"),
+        ({"devices": REBOOTED["devices"] + "\n\tdevid 2 size 9 used 9 path /dev/zram0"}, "zram"),
+        ({"devices": REBOOTED["devices"] + "\n\tdevid 1 size 9 used 9 path /dev/sda3"}, "exactly one device"),
+        ({"devices": REBOOTED["devices"] + "\n\t*** Some devices missing"}, "missing"),
+        ({"chain": "/dev/vda3 part btrfs 2\n/dev/vda disk"}, "LUKS"),
+        ({"chain": REBOOTED["chain"].replace("LUKS 3", "LUKS 4")}, "LUKS"),
+    ],
+)
+def test_each_failed_reboot_check_is_named(monkeypatch, tmp_path, changes, message):
+    record, _ = _reboot(monkeypatch, tmp_path, _sections({**REBOOTED, **changes}))
+    assert record["status"] == "fail" and message in record["error"]
+
+
+def test_a_disk_that_does_not_boot_leaves_the_serial_and_the_emergency_shell(monkeypatch, tmp_path):
+    record, did = _reboot(monkeypatch, tmp_path, "", boots=False)
+    assert record["status"] == "fail" and did[-1] == "emergency"
+    assert "Failed to mount /sysroot" in record["error"]
+
+
+@pytest.mark.parametrize("fault", ["probe-timeout", "probe-oserror", "no-answer", "restart"])
+def test_a_reboot_fault_is_a_failed_record_and_never_an_exception(monkeypatch, tmp_path, fault):
+    def broken():
+        raise DriverError("swtpm did not start")
+
+    answer = {
+        "probe-timeout": subprocess.TimeoutExpired("ssh", 60), "probe-oserror": OSError("no ssh"), "no-answer": "",
+    }.get(fault, _sections(REBOOTED))
+    record, _ = _reboot(monkeypatch, tmp_path, answer, restart=broken if fault == "restart" else None)
+    assert record["status"] == "fail" and record["error"]
+
+
+def test_the_migrated_disk_gets_the_typed_passphrase_on_a_tpm_lane(monkeypatch, tmp_path):
+    # Nothing is enrolled in the TPM, so the normal --tpm path would only wait.
+    typed = []
+    monkeypatch.setattr(run_e2e, "type_disk_passphrase", lambda *_a: typed.append(1) or True)
+    monkeypatch.setattr(run_e2e, "TpmFallback", None)
+    monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda *_a: {"id": "seed-migrate", "status": "pass"})
+
+    def reboot(_args, _boot, _record, _qmp, _shot, _restart, unlock):
+        unlock()
+        return {"id": "seed-reboot", "status": "pass"}
+
+    monkeypatch.setattr(run_e2e, "seed_reboot_record", reboot)
+    monkeypatch.setattr(run_e2e.time, "monotonic", lambda: 1000.0)
+    code, _, _ = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
+    assert code == 0 and typed == [1]
+
+
+def test_the_reboot_probe_script_reads_a_guest(tmp_path):
+    marker = tmp_path / "a marker"
+    marker.write_text("live\n")
+    fakes = tmp_path / "bin"
+    fakes.mkdir()
+    for name, body in {
+        "findmnt": "echo btrfs",
+        "btrfs": "printf '\\tdevid 3 size 9 used 9 path /dev/mapper/luks-x\\n'",
+        "lsblk": 'echo "$* crypt"',
+    }.items():
+        (fakes / name).write_text(f"#!/bin/sh\n{body}\n")
+        (fakes / name).chmod(0o755)
+    out = subprocess.run(
+        ["sh", "-c", run_e2e.reboot_probe(str(marker))], env={"PATH": f"{fakes}:/usr/bin:/bin"},
+        capture_output=True, text=True, check=True,
+    ).stdout
+    facts = run_e2e.seed_facts(out)
+    assert set(facts) == set(REBOOTED)
+    assert facts["sha"] == hashlib.sha256(b"live\n").hexdigest()
+    assert "/dev/mapper/luks-x crypt" in facts["chain"] and facts["root-fstype"] == "btrfs"
 
 
 def test_a_missing_sprout_touches_no_disk(monkeypatch, tmp_path):
@@ -3359,10 +3505,11 @@ def test_the_migrate_plan_lists_the_probe_and_no_later_stage(capsys):
     assert run_e2e.main(["--dry-run", "--btrfs-migrate", "--boot", "usb"]) == 0
     plan = capsys.readouterr().out
     assert "probe seed-sprout" in plan and "probe seed-migrate" in plan
+    assert "probe seed-reboot" in plan
     assert re.findall(r"^  stage (\S+):", plan, re.MULTILINE) == ["live-boot"]
     run_e2e.main(["--dry-run", "--btrfs-seed", "--boot", "usb"])
     plan = capsys.readouterr().out
-    assert "seed-migrate" not in plan
+    assert "seed-migrate" not in plan and "seed-reboot" not in plan
     assert re.findall(r"^  stage (\S+):", plan, re.MULTILINE) == stages.stage_ids()
 
 
@@ -3415,6 +3562,12 @@ case "$*" in "filesystem show"*)
 for last; do :; done
 case "$*" in
 *-nrspo*) [ "$last" = /dev/sda3 ] && printf '/dev/sda3\\n%s\\n' "${SEED_DISK-/dev/sda}" ;;
+*SIZE*) case "$last" in /dev/sda1) echo 536870912 ;; *) echo 2147483649 ;; esac ;;
+*PARTTYPE*) if [ "$last" = /dev/sda ]; then
+     printf '/dev/sda \\n/dev/sda1 C12A7328-F81F-11D2-BA4B-00A0C93EC93B\\n'
+     [ -n "${NO_BOOT-}" ] || echo '/dev/sda2 bc13c2ff-59e6-4262-a352-b275fd6f7172'
+   fi
+   echo "${last}3 4f68bce3-e8cd-4db1-96e7-fbcaf984b709" ;;
 *-dnro*) echo "${KIND-disk}" ;;
 *) printf '%s disk\\n' "$last"
    [ -z "${OLD_PART-}" ] && [ ! -e "$T/parted" ] || printf '%s1 part\\n' "$last" ;;
@@ -3427,6 +3580,7 @@ esac
 echo "cryptsetup $*" >>"$T/calls"
 while [ $# -gt 0 ]; do [ "$1" != --key-file ] || cat "$2" >>"$T/key"; verb="${verb:-$1}"; last="$1"; shift; done
 [ "$verb" != open ] || : >"$T/dev/mapper/$last"
+[ "$verb" != luksUUID ] || echo 33333333-3333-4333-8333-333333333333
 """,
     "sync": "",
     # As absent: the host may have a real one, of any version.
@@ -3453,8 +3607,12 @@ def _migrate_guest(tmp_path):
     (tmp_path / "dev/vda").write_text("")
     (tmp_path / "dev/disk/by-id/virtio-TARGET").symlink_to(tmp_path / "dev/vda")
     (tmp_path / "run/medium-seed-dev").write_text("/dev/sda3\n")
+    finish = tmp_path / "usr/libexec/medium-migrate-finish"
+    finish.parent.mkdir(parents=True)
+    finish.write_text('#!/bin/sh\necho "finish $*" >>"$T/calls"; echo "ERROR: fake" >&2; exit "${FINISH-0}"\n')
+    finish.chmod(0o755)
     script = MIGRATE_SCRIPT_FILE.read_text()
-    for path in ("/dev/disk/", "/dev/mapper/", "/run/", "/var/tmp"):
+    for path in ("/dev/disk/", "/dev/mapper/", "/run/", "/var/tmp", "/usr/libexec/"):
         assert path in script
         script = script.replace(path, f"{tmp_path}{path}")
 
@@ -3462,6 +3620,7 @@ def _migrate_guest(tmp_path):
         out = subprocess.run(
             ["bash", "-c", script, "migrate-probe", "20"], capture_output=True, text=True, check=False, timeout=60,
             env={"PATH": f"{fakes}:/usr/bin:/bin", "T": str(tmp_path), **env},
+            input=env.pop("STDIN", "secret passphrase\n"),
         )
         log = tmp_path / "calls"
         return run_e2e.seed_facts(out.stdout), log.read_text() if log.exists() else "", out
@@ -3485,6 +3644,8 @@ def test_the_migrate_script_parses():
         ({"SIGNATURE": "0x0 xfs"}, "signature"),
         ({"SEED_DISK": "TARGET"}, "medium"),
         ({"ROOTFS": "tmpfs"}, "btrfs"),
+        ({"NO_BOOT": "1"}, "GRUB"),
+        ({"STDIN": ""}, "passphrase"),
     ],
 )
 def test_the_disk_guard_writes_nothing_to_a_wrong_target(migrate_guest, env, message):
@@ -3532,18 +3693,26 @@ def test_the_migrate_script_calls_the_real_service(migrate_guest, migrate_servic
         (tmp / "fail").write_text("")
     facts, calls, out = run()
     mapper = f"{tmp}/dev/mapper/medium-migrate0"
-    assert "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709" in (tmp / "table").read_text().upper()
+    # The boot partitions are at least as large as those of the medium.
+    assert (tmp / "table").read_text().upper().split("\n")[:3] == [
+        "SIZE=512MIB, TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+        "SIZE=2049MIB, TYPE=BC13C2FF-59E6-4262-A352-B275FD6F7172",
+        "TYPE=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",
+    ]
     assert f"device add {mapper}" in calls and "luksFormat" in calls
-    # One random key opens what it formatted, and nothing of it is left.
-    key = (tmp / "key").read_bytes()
-    assert len(key) == 128 and key[:64] == key[64:]
+    # The passphrase that the harness types after the restart, with no newline,
+    # and nothing of it is left or printed.
+    assert (tmp / "key").read_text() == "secret passphrase" * 2
     assert not list((tmp / "run").glob("*key*"))
-    assert key[:64] not in out.stdout.encode(errors="surrogateescape")
+    assert "secret" not in out.stdout + out.stderr + calls
+    # The finish step runs only after a migration that worked.
+    assert (f"finish {tmp}/dev/vda" in calls) is works and ("finish-exit" in facts) is works
     _guest(monkeypatch, (0, out.stdout))
     record = run_e2e.seed_migrate_record(_seed_args(), SPROUT)
     if works:
         assert record["status"] == "pass", record
         assert record["replies"][-1] == {"step": "done", "progress": 100}
+        assert Path(record["marker"]).is_file() and record["luks-uuid"] and "ERROR: fake" in record["finish"]
     else:
         assert record["status"] == "fail" and "No space left" in record["error"]
 

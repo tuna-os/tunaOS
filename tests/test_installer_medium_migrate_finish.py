@@ -1,0 +1,288 @@
+"""medium-migrate-finish: boot files for a disk that the live system moved to (tunaOS#4908).
+
+The disk tools are fakes on PATH, and a "mounted" file system is a directory
+tree. post_finish.py is the real one. A VM run must still prove the boot.
+"""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+MEDIUM = Path(__file__).resolve().parents[1] / "installer-medium"
+SCRIPT = MEDIUM / "hooks/medium-migrate-finish"
+OLD = "11111111-1111-4111-8111-111111111111"
+NEW = "22222222-2222-4222-8222-222222222222"
+LUKS = "33333333-3333-4333-8333-333333333333"
+ENTRY = "title Bonito (ostree:0)\nversion 1\noptions root=UUID={u} rw ostree=/x\nlinux /ostree/v\n"
+
+FAKES = {
+    "findmnt": 'case "$*" in *FSTYPE*) echo "${ROOTFS-btrfs}" ;; *) echo /var ;; esac',
+    "btrfs": """
+echo "btrfs $*" >>"$T/calls"
+printf "Label: 'root'  uuid: %s\\n\\tTotal devices 1 FS bytes used 1\\n" "$NEW"
+for d in ${DEVICES-/dev/mapper/root}; do printf '\\tdevid 3 size 9 used 9 path %s\\n' "$d"; done
+""",
+    # The medium is /dev/sda (ESP 1, /boot 2, root 3) or the loop of a CD; the
+    # target is /dev/vdb (ESP 1, /boot 2, LUKS 3).
+    "lsblk": """
+for last; do :; done
+case "$*" in
+*NAME,TYPE*) case "$last" in
+  /dev/mapper/root) printf '/dev/mapper/root crypt\\n/dev/vdb3 part\\n/dev/vdb disk\\n' ;;
+  /dev/loop0p3) printf '/dev/loop0p3 part\\n/dev/loop0 loop\\n' ;;
+  /dev/sda|/dev/vdb|/dev/vdc) echo "$last disk" ;;
+  /dev/sd*|/dev/vdb?) printf '%s part\\n%s disk\\n' "$last" "${last%?}" ;;
+  *) exit 32 ;;
+  esac ;;
+*NAME,PARTTYPE*)
+  case "$last" in /dev/loop*) p=p ;; *) p= ;; esac
+  echo "$last "
+  echo "$last${p}1 C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+  case "$last" in /dev/vdb) boot="${TARGET_BOOT-1}" ;; *) boot="${MEDIUM_BOOT-1}" ;; esac
+  [ -z "$boot" ] || echo "$last${p}2 bc13c2ff-59e6-4262-a352-b275fd6f7172"
+  echo "$last${p}3 4f68bce3-e8cd-4db1-96e7-fbcaf984b709" ;;
+*NAME,MOUNTPOINT*) echo "$last ${MOUNTED-}"; [ -z "${HOLDER-}" ] || echo "$HOLDER " ;;
+*MOUNTPOINT*) case "$last" in *2) echo "${MEDIUM_MOUNT-}" ;; *) echo ;; esac ;;
+*SIZE*) case "$last" in /dev/vdb2) echo "${TARGET_SIZE-2000}" ;; *) echo 2000 ;; esac ;;
+esac
+""",
+    "blkid": """
+for last; do :; done
+case "$*" in
+*"-s TYPE"*) echo "${CONTAINER-crypto_LUKS}" ;;
+*) case "$last" in /dev/vdb3) echo "$LUKS" ;; *) echo "$OLD" ;; esac ;;
+esac
+""",
+    "dd": """
+echo "dd $*" >>"$T/calls"
+for a; do case "$a" in if=*) from="${a#if=}" ;; of=*) to="${a#of=}" ;; esac; done
+name() { case "$1" in *1) echo esp ;; *2) echo boot ;; esac; }
+case "$to" in /dev/vdb?) cp -a "$T/medium/$(name "$from")" "$T/disk/$(name "$to")" ;; *) exit 1 ;; esac
+""",
+    # A mount is a link to the tree that stands for the partition.
+    "mount": """
+echo "mount $*" >>"$T/calls"
+for a; do dev="${last-}"; last="$a"; done
+case "$dev" in /dev/mapper/root) tree=root ;; /dev/vdb2) tree=boot ;; /dev/vdb1) tree=esp ;;
+/dev/sda1|/dev/loop0p1) tree=../medium/esp; [ -z "${NO_VFAT-}" ] || exit 32 ;;
+/dev/sda2|/dev/loop0p2) tree=../medium/boot ;; *) exit 1 ;; esac
+rmdir "$last" && ln -s "$T/disk/$tree" "$last"
+""",
+    "umount": 'echo "umount $*" >>"$T/calls"; [ -L "$1" ] && rm "$1" && mkdir "$1"',
+    "unshare": 'echo "unshare $*" >>"$T/calls"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"',
+    "efibootmgr": 'echo "efibootmgr $*" >>"$T/calls"; [ -z "${NO_EFIVARS-}" ]',
+    "btrfstune": 'echo "btrfstune $*" >>"$T/calls"',
+    "sync": 'echo sync >>"$T/calls"',
+}
+
+
+@pytest.fixture
+def moved(tmp_path):
+    """A live session that already runs from /dev/mapper/root on /dev/vdb."""
+    fakes = tmp_path / "bin"
+    fakes.mkdir()
+    for name, body in FAKES.items():
+        (fakes / name).write_text(f"#!/bin/sh\n{body}\n")
+        (fakes / name).chmod(0o755)
+    boot, esp = tmp_path / "medium/boot", tmp_path / "medium/esp"
+    (boot / "loader.0/entries").mkdir(parents=True)
+    (boot / "loader").symlink_to("loader.0")
+    entries = boot / "loader/entries"
+    (entries / "ostree-1.conf").write_text(ENTRY.format(u=OLD))
+    (entries / "medium-live.conf").write_text(ENTRY.format(u=OLD).replace(" rw", " ro tunaos.live"))
+    (boot / "grub2").mkdir()
+    (boot / "grub2/custom.cfg").write_text('# x\nset default="medium-live"\n')
+    (esp / "EFI/BOOT").mkdir(parents=True)
+    (esp / "EFI/BOOT/BOOTX64.EFI").write_text("shim")
+    (esp / "EFI/BOOT/BOOTAA64.EFI").write_text("shim")
+    (esp / "EFI/tunaos-live").mkdir()
+    (esp / "EFI/tunaos-live/vmlinuz").write_text("k")
+    (tmp_path / "disk/root/boot").mkdir(parents=True)
+    etc = tmp_path / "disk/root/ostree/deploy/default/deploy/abc.0/etc"
+    etc.mkdir(parents=True)
+    (etc / "fstab").write_text(f"UUID={OLD} / btrfs defaults 0 0\n")
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run/medium-seed-dev").write_text("/dev/sda3\n")
+    (tmp_path / "cmdline").write_text("quiet tunaos.live\n")
+
+    def run(*args, **env):
+        done = subprocess.run(
+            [str(SCRIPT), *args], capture_output=True, text=True, check=False, timeout=60,
+            env={
+                "PATH": f"{fakes}:{os.environ['PATH']}", "T": str(tmp_path), "OLD": OLD, "NEW": NEW, "LUKS": LUKS,
+                "MIGRATE_CMDLINE": str(tmp_path / "cmdline"), "MIGRATE_RUN": str(tmp_path / "run"),
+                "MEDIUM_POST_FINISH": str(MEDIUM / "hooks/post_finish.py"), **env,
+            },
+        )
+        log = tmp_path / "calls"
+        return done, log.read_text().splitlines() if log.exists() else []
+
+    return tmp_path, run
+
+
+def writes(calls):
+    """The calls that can change a disk. A read-only mount of the medium cannot."""
+    reads = ("mount -t ext4 -o ro,noload ", "mount -t vfat -o ro ")
+    return [
+        c for c in calls if c.split()[0] in ("dd", "mount", "efibootmgr", "btrfstune") and not c.startswith(reads)
+    ]
+
+
+def tree(root):
+    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def test_the_target_gets_boot_files_that_name_the_new_root(moved):
+    tmp, run = moved
+    before = tree(tmp / "medium")
+    done, calls = run("/dev/vdb")
+    assert done.returncode == 0, done.stderr
+    entries = tmp / "disk/boot/loader/entries"
+    assert [p.name for p in entries.iterdir()] == ["ostree-1.conf"]
+    text = (entries / "ostree-1.conf").read_text()
+    # The old UUID is of the seed, the new one of the live file system.
+    assert f"root=UUID={NEW}" in text and f"rd.luks.uuid={LUKS}" in text and OLD not in text
+    fstab = next((tmp / "disk/root").glob("ostree/deploy/*/deploy/*/etc/fstab")).read_text()
+    assert NEW in fstab and OLD not in fstab
+    assert "medium-live" not in (tmp / "disk/boot/grub2/custom.cfg").read_text()
+    assert not (tmp / "disk/esp/EFI/tunaos-live").exists()
+    assert (tmp / "disk/esp/EFI/BOOT/BOOTX64.EFI").exists()
+    # The medium is only read, and a mounted btrfs keeps its UUID.
+    assert tree(tmp / "medium") == before
+    assert all(" of=/dev/vdb" in c for c in calls if c.startswith("dd "))
+    assert not [c for c in calls if c.startswith("btrfstune")]
+
+
+def test_the_mounts_are_private_and_gone_at_the_end(moved):
+    tmp, run = moved
+    done, calls = run("/dev/vdb")
+    assert done.returncode == 0, done.stderr
+    assert calls[0].startswith("unshare --mount --propagation private")
+    assert not [c for c in calls if c.startswith("mount") and "/sysroot" in c]
+    assert [p.name for p in (tmp / "run").iterdir()] == ["medium-seed-dev"]
+    assert "sync" in calls
+
+
+def test_a_cd_medium_is_read_through_its_loop_device(moved):
+    tmp, run = moved
+    (tmp / "run/medium-seed-dev").write_text("/dev/loop0p3\n")
+    done, calls = run("/dev/vdb")
+    assert done.returncode == 0, done.stderr
+    assert any("if=/dev/loop0p1 of=/dev/vdb1" in c for c in calls)
+    assert any("if=/dev/loop0p2 of=/dev/vdb2" in c for c in calls)
+
+
+@pytest.mark.parametrize(
+    "target, env, message",
+    [
+        ("", {}, "usage"),
+        ("vdb", {}, "absolute"),
+        ("/dev/../etc/x", {}, "plain"),
+        ("/dev/absent", {}, "not a block device"),
+        ("/dev/vdb2", {}, "whole disk"),
+        ("/dev/sda", {}, "medium"),
+        ("/dev/vdc", {}, "not on /dev/vdc"),
+        ("/dev/vdb", {"cmdline": "quiet\n"}, "not live media"),
+        ("/dev/vdb", {"seed": ""}, "medium-seed-dev"),
+        ("/dev/vdb", {"ROOTFS": "overlay"}, "btrfs"),
+        ("/dev/vdb", {"DEVICES": "/dev/mapper/root /dev/zram0"}, "one device"),
+        ("/dev/vdb", {"DEVICES": "/dev/vdb3"}, "LUKS"),
+        ("/dev/vdb", {"CONTAINER": "btrfs"}, "LUKS"),
+        ("/dev/vdb", {"MEDIUM_BOOT": ""}, "/boot"),
+        ("/dev/vdb", {"TARGET_BOOT": ""}, "/boot"),
+        ("/dev/vdb", {"TARGET_SIZE": "1999"}, "smaller"),
+        ("/dev/vdb", {"MOUNTED": "/mnt"}, "mounted"),
+        ("/dev/vdb", {"HOLDER": "/dev/mapper/root"}, "in use"),
+        ("/dev/vdb", {"NO_VFAT": "1"}, "cannot read /dev/sda1"),
+        ("/dev/vdb", {"MEDIUM_POST_FINISH": "/absent/post_finish.py"}, "/absent/post_finish.py"),
+    ],
+)
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]], ids=["real", "dry"])
+def test_a_refusal_names_the_reason_and_writes_nothing(moved, dry, target, env, message):
+    tmp, run = moved
+    env = dict(env)
+    if "cmdline" in env:
+        (tmp / "cmdline").write_text(env.pop("cmdline"))
+    if "seed" in env:
+        env.pop("seed")
+        (tmp / "run/medium-seed-dev").unlink()
+    done, calls = run(*dry, target, **env)
+    assert done.returncode in (2, 3) and message in done.stderr, done.stderr
+    assert writes(calls) == []
+
+
+def test_a_dry_run_prints_the_commands_and_runs_none(moved):
+    tmp, run = moved
+    done, calls = run("--dry-run", "/dev/vdb")
+    assert done.returncode == 0, done.stderr
+    for text in ("if=/dev/sda1 of=/dev/vdb1", "if=/dev/sda2 of=/dev/vdb2", "subvolid=5", OLD, NEW, f"--luks {LUKS}"):
+        assert text in done.stdout, text
+    assert writes(calls) == [] and not (tmp / "disk/boot").exists()
+    assert [p.name for p in (tmp / "run").iterdir()] == ["medium-seed-dev"]
+
+
+def _other_root(tmp):
+    entry = tmp / "medium/boot/loader/entries/ostree-1.conf"
+    entry.write_text(ENTRY.format(u="99999999-9999-4999-8999-999999999999"))
+
+
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]], ids=["real", "dry"])
+@pytest.mark.parametrize(
+    "spoil, message",
+    [
+        (lambda t: (t / "medium/boot/grub2").rename(t / "medium/boot/other"), "GRUB"),
+        (_other_root, "no boot entry"),
+        (lambda t: (t / "medium/boot/loader/entries/ostree-1.conf").unlink(), "no boot entry"),
+        (lambda t: (t / "medium/esp/EFI/BOOT").rename(t / "medium/esp/EFI/other"), "EFI/BOOT"),
+    ],
+    ids=["no-grub", "other-root", "live-only", "no-loader"],
+)
+def test_a_medium_that_cannot_boot_the_target_is_refused_before_a_write(moved, dry, spoil, message):
+    tmp, run = moved
+    spoil(tmp)
+    done, calls = run(*dry, "/dev/vdb")
+    assert done.returncode == 2 and message in done.stderr, done.stderr
+    assert writes(calls) == [] and not (tmp / "disk/boot").exists()
+    # The mounts of the medium are gone after a refusal too.
+    assert [p.name for p in (tmp / "run").iterdir()] == ["medium-seed-dev"]
+
+
+def test_a_boot_partition_that_the_live_system_mounted_is_read_there(moved):
+    tmp, run = moved
+    done, calls = run("/dev/vdb", MEDIUM_MOUNT=str(tmp / "medium/boot"))
+    assert done.returncode == 0, done.stderr
+    assert not [c for c in calls if c.startswith("mount") and "/dev/sda2" in c]
+
+
+def test_boot_files_that_were_not_edited_are_a_failure(moved):
+    tmp, run = moved
+    (tmp / "noop.py").write_text("")
+    (tmp / "medium/boot/loader/entries/medium-live.conf").unlink()
+    done, calls = run("/dev/vdb", MEDIUM_POST_FINISH=str(tmp / "noop.py"))
+    assert done.returncode == 1 and "no boot entry" in done.stderr
+    assert not [c for c in calls if c.startswith("efibootmgr")]
+    # The mounts are gone after a failure too.
+    assert [p.name for p in (tmp / "run").iterdir()] == ["medium-seed-dev"]
+
+
+def test_a_live_entry_that_stays_is_a_failure(moved):
+    tmp, run = moved
+    (tmp / "noop.py").write_text("")
+    done, _ = run("/dev/vdb", MEDIUM_POST_FINISH=str(tmp / "noop.py"))
+    assert done.returncode == 1 and "live system" in done.stderr
+
+
+def test_no_firmware_entry_is_a_warning(moved):
+    _, run = moved
+    done, calls = run("/dev/vdb", NO_EFIVARS="1")
+    assert any(c.startswith("efibootmgr") for c in calls)
+    assert done.returncode == 0 and "WARNING" in done.stderr and "EFI/BOOT" in done.stderr
+
+
+def test_the_live_layer_installs_the_script_executable():
+    layer = (MEDIUM / "Containerfile.live").read_text()
+    path = "/usr/libexec/medium-migrate-finish"
+    assert f"COPY hooks/medium-migrate-finish {path}" in layer
+    assert path in layer.split("chmod 0755", 1)[1].split(";", 1)[0]
