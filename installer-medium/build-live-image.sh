@@ -39,7 +39,9 @@ repo = row["image"].rsplit("@", 1)[0].rsplit(":", 1)[0]
 sibling = any(s.get("image") == repo for s in primary.get("sibling_images", []))
 print("squash" if sibling and row["backend"] == "composefs" else "layers")
 print(row["bootloader"])
-print(row["secure_boot_shim_package"] or "")
+# The base row of the variant names the package with the distro's signed shim.
+base = medium.load_signed_boot().get("secure_boot_bases", {}).get(sys.argv[2].partition(":")[0])
+print(medium.load_secure_boot_bases().get(base, {}).get("shim_package", ""))
 PY
 )
 [[ ${#cfg[@]} -eq 7 ]] || {
