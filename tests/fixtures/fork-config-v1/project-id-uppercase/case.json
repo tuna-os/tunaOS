@@ -1,0 +1,4 @@
+{
+  "description": "The project id is a lowercase identifier.",
+  "command": "validate"
+}

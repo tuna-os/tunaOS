@@ -1,0 +1,4 @@
+{
+  "description": "A variant plymouth overrides [defaults.branding] for that variant only; its neighbour still inherits.",
+  "command": "validate"
+}

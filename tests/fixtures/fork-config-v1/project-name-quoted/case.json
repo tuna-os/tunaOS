@@ -1,0 +1,4 @@
+{
+  "description": "The name reaches os-release, so it has no quotes.",
+  "command": "validate"
+}

@@ -1,0 +1,4 @@
+{
+  "description": "Identity has no stock fallback, so [project] is required.",
+  "command": "validate"
+}

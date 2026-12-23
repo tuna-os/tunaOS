@@ -1,0 +1,4 @@
+{
+  "description": "Each variant needs a codename.",
+  "command": "validate"
+}

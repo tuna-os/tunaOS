@@ -1,0 +1,4 @@
+{
+  "description": "A site root has no trailing slash.",
+  "command": "validate"
+}

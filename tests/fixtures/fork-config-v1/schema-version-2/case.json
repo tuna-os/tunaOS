@@ -1,0 +1,4 @@
+{
+  "description": "A future version is refused, not read as version 1.",
+  "command": "validate"
+}
