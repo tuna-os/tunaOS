@@ -31,7 +31,7 @@ SPEC = importlib.util.spec_from_file_location(
 primary_config = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(primary_config)
 
-REQUIRED = {"id", "emoji", "description", "desktops", "mark", "availability"}
+REQUIRED = {"id", "emoji", "description", "desktops", "availability"}
 
 
 def siblings() -> list[dict]:
@@ -95,7 +95,12 @@ def test_the_readme_lists_brand_and_output_for_every_family_image():
         output = sibling.get("image", sibling.get("target"))
         assert f"`{output}`" in text, f"{sibling['id']} is missing from Choose your image"
         assert f"({project_link(sibling)})" in text
-        assert sibling["mark"] in text
+
+
+def test_the_snapper_rows_load_no_missing_logo():
+    """https://tunaos.org/img/snapper/snapper-logo.svg is a 404 (#5984)."""
+    for path in (README, CONFIG):
+        assert "snapper-logo.svg" not in path.read_text(), path.name
 
 
 def choose_your_image_rows() -> list[str]:
@@ -111,11 +116,14 @@ def choose_your_image_rows() -> list[str]:
 
 
 @pytest.mark.parametrize("sibling", siblings(), ids=lambda s: s["id"])
-def test_choose_your_image_lists_each_sibling_exactly_once_with_its_mark(sibling):
+def test_choose_your_image_lists_each_sibling_exactly_once_with_its_declared_mark(sibling):
     rows = [r for r in choose_your_image_rows() if f"({project_link(sibling)})" in r]
     assert len(rows) == 1, f"{sibling['id']}: {len(rows)} rows, expected 1"
     cell = rows[0].split("|")[1]
-    assert f'<img src="{sibling["mark"]}" width="28" alt="" />' in cell, "every sibling uses its mark, not an emoji"
+    if "mark" in sibling:
+        assert f'<img src="{sibling["mark"]}" width="28" alt="" />' in cell, "a declared mark is shown, not an emoji"
+    else:
+        assert "<img" not in cell, "no declared mark, so no image to load"
     columns = [c.strip() for c in rows[0].strip().strip("|").split("|")]
     assert len(columns) == 5, "same five columns as every variant row"
     output = sibling.get("image", sibling.get("target"))
@@ -125,8 +133,8 @@ def test_choose_your_image_lists_each_sibling_exactly_once_with_its_mark(sibling
 
 def test_choose_your_image_lists_the_siblings_after_the_distro_variants():
     rows = choose_your_image_rows()
-    marks = [s["mark"] for s in siblings()]
-    is_sibling = lambda row: any(mark in row for mark in marks)
+    links = [f"({project_link(s)})" for s in siblings()]
+    is_sibling = lambda row: any(link in row for link in links)
     first = next(i for i, r in enumerate(rows) if is_sibling(r))
     assert all(is_sibling(r) for r in rows[first:]), "distro variant rows follow a sibling row"
 
@@ -146,8 +154,11 @@ def test_a_readme_build_verdict_always_links_a_run_of_the_sibling_repo():
     for sibling in siblings():
         if not sibling.get("image"):
             continue
-        rows = [l for l in text.splitlines() if l.startswith("| <img width=") and f"[{sibling['id']}](" in l]
+        rows = [l for l in text.splitlines() if f"| [{sibling['id']}](" in l]
         assert len(rows) == 1, sibling["id"]
+        brand = rows[0].split("|")[1].strip()
+        expected = f'<img width="28" alt="" src="{sibling["mark"]}" />' if "mark" in sibling else ""
+        assert brand == expected, sibling["id"]
         status = rows[0].rstrip("| ").rsplit("|", 1)[1].strip()
         branch = sibling.get("branch", "main")
         on_branch = "" if branch == "main" else f" on `{re.escape(branch)}`"
@@ -243,6 +254,9 @@ def test_renders_published_runs_and_local_target_without_fabricating_status(tmp_
     assert "Experimental · local-only; no public image" in athens
     assert "graph checks only; no image build" in athens
     assert "[athens](https://github.com/tuna-os/athens)" in athens
+    # No declared mark: an empty brand cell, not an image that cannot load.
+    snapper = next(r for r in rows if "`ghcr.io/tuna-os/snapper`" in r)
+    assert snapper.startswith("|  | `ghcr.io/tuna-os/snapper` |")
     header = [l for l in proc.stdout.splitlines() if l.startswith("| Brand")]
     assert header == ["| Brand | Image or target | Project | Desktop | Availability | Latest build |"]
 

@@ -115,7 +115,8 @@ line needs evidence: a file in this repository, or a run id. A line without
 evidence stays open, and the table above says so.
 
 1. **Record.** `[[sibling_images]]` in `tunaos.toml` has the fields `id`,
-   `emoji`, `description`, `repo`, `desktops`, `mark` and `availability`. The
+   `emoji`, `description`, `repo`, `desktops`, `mark` and `availability`. Omit
+   `mark` when there is no published logo with a clear license. The
    repository is `tuna-os/<id>`. An in-tree sibling has `path` and no `repo`:
    this repository builds it from the directory `path`, and its `branding`
    row (as a variant's) sets its accent and boot splash. A published image also has `image`
