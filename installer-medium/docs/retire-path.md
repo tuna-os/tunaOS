@@ -34,9 +34,9 @@ guess gives a black screen. The result of each cell on a real boot is in
 | Old frontend | Old backend | Replacement | Still missing |
 |---|---|---|---|
 | GNOME: `org.bootcinstaller.Installer` (upstream bootc-installer) | Its own disk backend | gnome-setup from `frontends/gnome-setup/` (pinned commit and patch series), for `gnome`, `tuna` and `pantheon` | The patch series is not upstream (`frontends/gnome-setup/upstream-drafts/`). |
-| KDE: `org.tunaos.InstallerKde` | fisherman through `recipe.json` | The same application, pinned by digest, with `TUNA_INSTALLER_BACKEND=daemon` | A pin with the fixes. `albacore:kde` passes all seven stages on a test build of the frontend. The pinned digest (`25452dd3`) is older. |
-| COSMIC: `org.tunaos.InstallerCosmic` | fisherman through `recipe.json` | The same application with `TUNA_USE_FISHERMAND=1` | A pin with the fixes. `bonito:cosmic` passes all seven stages on a test build. No tested AT-SPI tree: the run uses OCR. |
-| Niri: `org.tunaos.InstallerNiri` | fisherman through `recipe.json` | The same application with `TUNA_INSTALLER_BACKEND=daemon` | A pin with the fixes. The pinned frontend fails stage 4 (installer#512). `bonito:niri` passes all seven stages on a test build. OCR input. |
+| KDE: `org.tunaos.InstallerKde` | fisherman through `recipe.json` | The same application, pinned by digest, with `TUNA_INSTALLER_BACKEND=daemon` | A run on the pinned frontend (`f8b89f12`): unproven. `albacore:kde` passes all seven stages on a test build of the frontend. |
+| COSMIC: `org.tunaos.InstallerCosmic` | fisherman through `recipe.json` | The same application with `TUNA_USE_FISHERMAND=1` | A run on the pinned frontend (`f8b89f12`): unproven. `bonito:cosmic` passes all seven stages on a test build. No tested AT-SPI tree: the run uses OCR. |
+| Niri: `org.tunaos.InstallerNiri` | fisherman through `recipe.json` | The same application with `TUNA_INSTALLER_BACKEND=daemon` | A run on the pinned frontend (`f8b89f12`, which has the fix for installer#512): unproven. `bonito:niri` passes all seven stages on a test build. OCR input. |
 | XFCE: `org.tunaos.InstallerXfce` | fisherman through `recipe.json` | The same application with `BOOTC_INSTALLER_BACKEND=daemon` | Nothing known. `bonito:xfce` passes all seven stages on the pinned frontend. |
 
 ## Recipe and backend
