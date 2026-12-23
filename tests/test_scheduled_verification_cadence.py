@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -28,8 +27,6 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 REF = "ghcr.io/tuna-os/published:tag"
 GOOD_LABELS = {"containers.bootc": "1", "ostree.bootable": "1"}
-
-needs_jq = pytest.mark.skipif(not shutil.which("jq"), reason="jq not installed")
 
 PODMAN = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$CALLS"
@@ -64,7 +61,7 @@ def _bash(script: str, cwd: Path, **env: str) -> subprocess.CompletedProcess:
     # The flags GitHub uses for `shell: bash`.
     return subprocess.run(
         ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
-        cwd=cwd, env={**os.environ, **env}, text=True, capture_output=True,
+        cwd=cwd, env={**os.environ, **env}, text=True, capture_output=True, check=False,
     )
 
 
@@ -100,7 +97,6 @@ def _check_cell(tmp_path: Path, variant: str = "yellowfin", labels: dict | None 
     return json.loads((tmp_path / "result.json").read_text()), calls.read_text().splitlines()
 
 
-@needs_jq
 def test_a_good_image_passes_with_one_pull_of_the_published_ref(tmp_path):
     result, calls = _check_cell(tmp_path)
     assert result["bootc_status"] == "pass"
@@ -110,7 +106,6 @@ def test_a_good_image_passes_with_one_pull_of_the_published_ref(tmp_path):
     assert re.search(r"system_files/usr/lib/bootc/install/00-tunaos\.toml:\S+:ro", run)
 
 
-@needs_jq
 @pytest.mark.parametrize(
     ("labels", "bootc_rc", "named"),
     [
@@ -128,13 +123,11 @@ def test_a_bootc_failure_leaves_the_other_verdicts_alone(tmp_path, labels, bootc
     assert result["omissions_status"] == "pass"
 
 
-@needs_jq
 def test_a_contract_failure_does_not_become_a_bootc_failure(tmp_path):
     result, _ = _check_cell(tmp_path, STUB_CONTRACT_RC="1")
     assert (result["status"], result["bootc_status"]) == ("fail", "pass")
 
 
-@needs_jq
 @pytest.mark.parametrize(
     ("stub", "status"),
     [({"STUB_EXISTS": "no"}, "missing"), ({"STUB_PULL_RC": "1"}, "error"),
@@ -146,7 +139,6 @@ def test_an_image_that_was_not_read_is_untested(tmp_path, stub, status):
     assert result["bootc_reason"]
 
 
-@needs_jq
 def test_guppy_stays_excluded_and_says_so(tmp_path):
     result, calls = _check_cell(tmp_path, variant="guppy", labels={}, STUB_BOOTC_RC="1")
     assert result["bootc_status"] == "untested"
@@ -176,7 +168,6 @@ def _collate(tmp_path: Path, bootc: dict[str, str], lost: tuple[str, ...] = ()):
     return gate, rows, (tmp_path / "baseline.md").read_text()
 
 
-@needs_jq
 def test_a_bootc_failure_trips_the_gate_and_names_the_cell(tmp_path):
     gate, rows, table = _collate(
         tmp_path, {"a:gnome": "pass", "b:kde": "fail", "c:niri": "fail", "d:xfce": "untested"})
@@ -188,13 +179,11 @@ def test_a_bootc_failure_trips_the_gate_and_names_the_cell(tmp_path):
     assert "| b:kde | why b:kde |" in table and "| d:xfce | why" not in table
 
 
-@needs_jq
 def test_an_untested_bootc_result_does_not_trip_the_gate(tmp_path):
     gate, _, _ = _collate(tmp_path, {"a:gnome": "pass", "guppy:gnome": "untested"})
     assert gate.returncode == 0, gate.stdout
 
 
-@needs_jq
 def test_a_lost_cell_is_untested_and_still_trips_the_gate(tmp_path):
     gate, rows, _ = _collate(tmp_path, {"a:gnome": "pass"}, lost=("b:kde",))
     assert rows["b:kde"]["status"] == "lost"
@@ -208,7 +197,6 @@ def test_the_sweep_is_daily_and_daily_verify_is_manual():
     assert set(_triggers("daily-verify.yml")) == {"workflow_dispatch"}
 
 
-@needs_jq
 def test_the_manual_verify_reads_the_published_ref_and_reports_it(tmp_path):
     """bonito-rawhide:kde publishes as bonito:kde-rawhide."""
     _executable(tmp_path / "scripts/published-image-ref.sh",
