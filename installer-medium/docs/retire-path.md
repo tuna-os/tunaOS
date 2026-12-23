@@ -105,8 +105,9 @@ key bundle on the medium is in tuna-os/tunaOS#4958. The harness can boot with
 Secure Boot on (`secure_boot` input,
 [SECURE-BOOT.md](SECURE-BOOT.md#the-e2e-run-with-secure-boot-on)), but it
 refuses a `tunaos-key` cell, because CI does not sign the medium for that mode
-yet. So a run today proves this cell with Secure Boot off only. No Secure Boot
-run of any cell has been made: each cell is unproven with Secure Boot on.
+yet. So a run today proves this cell with Secure Boot off only. Each cell is
+unproven with Secure Boot on: run 51235381040 (`albacore:gnome`) stopped in
+`Prepare host`, before the medium was built.
 
 ### Onboarding checklist
 
@@ -157,7 +158,9 @@ evidence stays open, and the table above says so.
    module of the image reports `Enforcing`: SELinux on an SELinux image,
    AppArmor on an AppArmor image. `none` also covers loaded complain-only
    AppArmor profiles. Icefish's GNOME flavor ships medium profiles in enforce
-   mode with the status "unproven". Its other flavors have no medium payload and
+   mode. The `gnome` job of Build Icefish run 51032076295 (`main`, 2026-12-22)
+   passed the AppArmor enforce-mode gate. The stage 6 record and a full install
+   under the profiles are not run. Its other flavors have no medium payload and
    record `none`. Check the `lsm` field to distinguish AppArmor from its
    absence. An image with neither records `none`, and its status row says so.
    A person has opened the pictures of each stage. The run id is
@@ -180,7 +183,7 @@ silent: the table below says `unproven` or names the issue.
 | Stage 7 | Switch to a second published digest, then roll back to the baseline with `bootc rollback`. The caller passes the digest as `candidate`, or the workflow takes the newest other `nightly-YYYYMMDD` tag (#5378). It must differ from the baseline and pull anonymously. The status table records both digests and the run id. When no newer nightly exists, the baseline digest is a valid candidate, because the installed system boots the medium's own build (see `scripts/installer-e2e/sibling_candidate.py`). With no candidate at all, write `todo: needs 2 digests` (#5128). | The real A/B or `snap revert` rollback of the image, or the same `todo`. |
 | Signature | An anonymous pull, then `cosign verify` against the workflow identity (#5125). `.github/workflows/verify-sibling-signatures.yml` runs `scripts/verify-sibling-signature.sh` on a schedule and dispatch for `tromso` and `brussels`. Record the run id or the date. | The same once published. |
 | Public image | Anonymous pull of `installer_tag` works. Only the owner sets visibility. | Athens: none today (#5129). |
-| Security module | Stage 6 records the module and mode in `mac` (#5126). The expected value is `Enforcing` for SELinux or AppArmor. `none` means either no module or loaded complain-only AppArmor profiles; the `lsm` field distinguishes them. Icefish's GNOME flavor ships medium profiles in enforce mode with the status "unproven". Other Icefish flavors have no profiles. The install-boot gate checks the GNOME payload, but no sibling image-installer run has recorded the stage 6 field yet. | The same rule, in the same `mac` field (#5126). Same: no run id yet. |
+| Security module | Stage 6 records the module and mode in `mac` (#5126). The expected value is `Enforcing` for SELinux or AppArmor. `none` means either no module or loaded complain-only AppArmor profiles; the `lsm` field distinguishes them. Icefish's GNOME flavor ships medium profiles in enforce mode. The `gnome` job of Build Icefish run 51032076295 (`main`, 2026-12-22) passed the AppArmor enforce-mode gate. A full install under the profiles is not run. Other Icefish flavors have no profiles. No sibling image-installer run has recorded the stage 6 field yet. | The same rule, in the same `mac` field (#5126). Same: no run id yet. |
 | Boot gate | The sibling CI boots the image before it publishes `latest` (#5087). | The same (#5129). |
 | Screen reader | The image ships one and the setting reaches the installed system (#5127). The harness records `a11y` in the stage evidence: `orca-installed`, `orca-running`, the setting and the first-login marker, with the picture `6-screen-reader`. No sibling run shows it yet: unproven. | The same (#5127). |
 

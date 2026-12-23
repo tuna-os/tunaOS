@@ -120,6 +120,19 @@
     },
     {
       "customType": "regex",
+      "description": "Update the akmods-nvidia-open digests in registry-map.yaml, one per stream tag (tunaOS#4697). The quay manager above does not read ghcr entries.",
+      "managerFilePatterns": [
+        "/^registry-map\\.yaml$/"
+      ],
+      "matchStrings": [
+        "registry: ghcr\\n\\s+path: (?<packageName>ublue-os/akmods-nvidia-open)\\n\\s+digest: (?<currentDigest>sha256:[a-f0-9]+)\\n\\s+tag: (?<currentValue>[^\\n]+)"
+      ],
+      "datasourceTemplate": "docker",
+      "registryUrlTemplate": "https://ghcr.io",
+      "depNameTemplate": "{{{packageName}}}"
+    },
+    {
+      "customType": "regex",
       "description": "Update base image digests in tunaos.toml. Automates freshness for digest-pinned base images so Renovate opens freshness bumps before upstream garbage collection causes manifest-unknown build failures (tunaOS#2113).",
       "managerFilePatterns": [
         "/^tunaos\\.toml$/"
@@ -610,6 +623,15 @@
         "canonical/ubuntu-core-desktop"
       ],
       "groupName": null
+    },
+    {
+      "description": "The kernel of every *-nvidia flavor, installed with rpm --nosignature: a person reviews each new digest (tunaOS#4697). It has its own group because in the combined `all non-major dependencies` PR its `automerge: false` turns off automerge for every other update.",
+      "matchDepNames": [
+        "ublue-os/akmods-nvidia-open"
+      ],
+      "groupName": "akmods kernel",
+      "groupSlug": "akmods-nvidia-open",
+      "automerge": false
     }
   ]
 }

@@ -2903,8 +2903,8 @@ def test_the_workflow_secure_boot_input_is_off_by_default_and_never_publishes():
     assert build["env"]["MEDIUM_SECURE_BOOT"] == "${{ inputs.secure_boot && matrix.secure_boot || '' }}"
 
 
-@pytest.mark.parametrize("secure_boot", ["true", "false"])
-def test_the_install_step_keeps_the_secure_boot_mode_through_sudo_only_when_asked(secure_boot):
+@pytest.mark.parametrize("secure_boot,visudo_exit", [("true", 0), ("true", 1), ("false", 0)])
+def test_the_install_step_keeps_the_secure_boot_mode_through_sudo_only_when_asked(secure_boot, visudo_exit):
     """Runs the step's own SECURE_BOOT block with a sudo that prints its command and input."""
     doc, _ = _installer_workflow()
     run = next(s["run"] for s in doc["jobs"]["e2e"]["steps"] if "sbsigntool" in str(s.get("run", "")))
@@ -2912,14 +2912,23 @@ def test_the_install_step_keeps_the_secure_boot_mode_through_sudo_only_when_aske
     assert block, "the install step has no SECURE_BOOT block"
     assert "MEDIUM_SECURE_BOOT" not in run.replace(block.group(0), "")
     # The stub writes to stderr: the block sends the output of tee to /dev/null.
-    stub = 'sudo() { echo "sudo $*" >&2; [[ "$1" != tee ]] || cat >&2; }'
+    stub = (
+        'sudo() { echo "sudo $*" >&2; [[ "$1" != tee ]] || cat >&2; '
+        f'[[ "$1" != visudo ]] || return {visudo_exit}; }}'
+    )
     done = subprocess.run(
         ["bash", "-c", f"{stub}\nset -euo pipefail\n{block.group(0)}"],
-        env={"PATH": "/usr/bin:/bin", "SECURE_BOOT": secure_boot}, capture_output=True, text=True, check=True,
+        env={"PATH": "/usr/bin:/bin", "SECURE_BOOT": secure_boot}, capture_output=True, text=True, check=False,
     )
     wanted = secure_boot == "true"
+    assert done.returncode == visudo_exit, done.stdout + done.stderr
     assert ('Defaults env_keep += "MEDIUM_SECURE_BOOT"' in done.stderr) == wanted
-    assert ("sudo visudo -c" in done.stderr) == wanted
+    # Without -f, visudo also checks files of the runner image (run 51235381040).
+    drop_in = "/etc/sudoers.d/medium-secure-boot"
+    calls = [line.split()[2:] for line in done.stderr.splitlines() if line.startswith("sudo visudo")]
+    assert calls in ([["-cf", drop_in]], [["-c", "-f", drop_in]]) if wanted else calls == []
+    errors = [line for line in done.stdout.splitlines() if line.startswith("::error::")]
+    assert any(drop_in in line for line in errors) == (visudo_exit != 0)
 
 
 @pytest.mark.parametrize(
@@ -3117,7 +3126,7 @@ def test_the_seed_probe_script_reads_a_guest(tmp_path):
     assert ".Run" not in run_e2e.SEED_PROBE
 
 
-def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None):
+def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, migrate=False):
     """_run_stages up to the installer pages, which are a stub that fails."""
     order = []
 
@@ -3148,7 +3157,7 @@ def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None):
     monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
     monkeypatch.setattr(NoQmp, "screendump", lambda _self, _p: None)
     args = _seed_args(work=str(tmp_path), virgl=False, tpm=True, no_atspi=False, stamp_timeout=-1,
-                      **({"btrfs_seed": True} if seed else {}))
+                      **({"btrfs_seed": True} if seed else {}), **({"btrfs_migrate": True} if migrate else {}))
     code = run_e2e.run_stages(args, "usb", tmp_path, tmp_path, lambda: None)
     record = json.loads((tmp_path / "usb-stages.json").read_text())
     return code, order, {s["id"]: s["status"] for s in record["stages"]}
@@ -3211,6 +3220,346 @@ def test_a_boot_that_fails_the_ssh_wait_keeps_the_seed_facts_when_root_answers(t
     assert run_e2e.run_boot(args, "usb", tmp_path, tmp_path) == 1
     seen = [s["id"] for s in json.loads((tmp_path / "usb-stages.json").read_text())["stages"]]
     assert seen == (["live-boot", "seed-sprout"] if answers else ["live-boot"])
+
+
+# --- the migration probe, --btrfs-migrate (tunaOS#4908) ---------------------
+
+MIGRATE_SCRIPT_FILE = E2E / "migrate_probe.sh"
+MIGRATED = {
+    "target": "/dev/vda",
+    "devices-before": "Label: none  uuid: 1\n\tTotal devices 1 FS bytes used 1\n"
+    "\tdevid    2 size 2147483648 used 9 path /dev/zram0",
+    "sha-before": "aa11",
+    "boot-id-before": "b-1",
+    "mapper": "/dev/mapper/medium-migrate0\n/dev/dm-0",
+    "replies": '{"step":"add_target","progress":0}\n\x1e{"step":"copy","progress":40}\n{"step":"done","progress":100}',
+    "run-exit": "0",
+    "devices-after": "Label: none  uuid: 1\n\tTotal devices 1 FS bytes used 1\n"
+    "\tdevid    3 size 68717379584 used 9 path /dev/mapper/medium-migrate0",
+    "sha-after": "aa11",
+    "boot-id-after": "b-1",
+    "write-exit": "0",
+}
+LEFT = MIGRATED["devices-after"] + "\n\tdevid 1 size 9 used 9 path "
+
+
+def _sections(facts):
+    return "".join(f"@@ {name}\n{text}\n" for name, text in facts.items())
+
+
+def _guest(monkeypatch, answer):
+    """ssh_run for the migration record; returns the commands the guest got."""
+    sent = []
+
+    def ssh_run(_port, _key, command, user="liveuser", timeout=120):
+        sent.append(command)
+        if command == run_e2e.MIGRATE_DIAGNOSTICS:
+            return 0, "@@ journal\nERROR: error removing device\n@@ kernel\nBTRFS error (device dm-0)\n"
+        assert user == "liveuser" and command.startswith("sudo -n ")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    return sent
+
+
+SPROUT = {"id": "seed-sprout", "status": "pass", "seed-dev": "/dev/sda3", "seed-zram": "0"}
+
+
+def test_the_migrate_record_passes_and_keeps_the_evidence(monkeypatch):
+    sent = _guest(monkeypatch, (0, _sections(MIGRATED)))
+    record = run_e2e.seed_migrate_record(_seed_args(), SPROUT)
+    assert (record["id"], record["status"]) == ("seed-migrate", "pass"), record
+    assert record["replies"][0] == {"step": "add_target", "progress": 0} and len(record["replies"]) == 3
+    assert "zram0" in record["devices-before"] and "medium-migrate0" in record["devices-after"]
+    assert record["elapsed-seconds"] >= 0 and "error" not in record
+    assert len(sent) == 1  # The diagnostics are for a failure only.
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({"sha-after": "bb22"}, "marker"),
+        ({"sha-before": "", "sha-after": ""}, "marker"),
+        ({"boot-id-after": "b-2"}, "boot_id"),
+        ({"devices-after": LEFT + "/dev/sda3"}, "seed"),
+        ({"devices-after": LEFT + "/dev/zram0"}, "zram"),
+        ({"devices-after": MIGRATED["devices-before"]}, "zram"),
+        ({"devices-after": ""}, "exactly one device"),
+        ({"run-exit": "1", "replies": 'ERROR: io.tunaos.Install.Migrate.Failed {"step": "copy"}'}, "Migrate.Failed"),
+        ({"run-exit": "124"}, "did not end in"),
+        ({"replies": '{"step":"copy","progress":99}'}, "last reply"),
+        ({"write-exit": "1"}, "new file"),
+        ({"problem": "/dev/disk/by-id/virtio-TARGET is absent"}, "is absent"),
+    ],
+)
+def test_each_failed_migrate_check_is_named(monkeypatch, changes, message):
+    _guest(monkeypatch, (0, _sections({**MIGRATED, **changes})))
+    record = run_e2e.seed_migrate_record(_seed_args(), SPROUT)
+    assert record["status"] == "fail" and message in record["error"]
+    assert "error removing device" in record["journal"] and "BTRFS" in record["kernel"]
+
+
+def test_the_mapper_may_show_as_its_dm_node(monkeypatch):
+    after = MIGRATED["devices-after"].replace("/dev/mapper/medium-migrate0", "/dev/dm-0")
+    _guest(monkeypatch, (0, _sections({**MIGRATED, "devices-after": after})))
+    assert run_e2e.seed_migrate_record(_seed_args(), SPROUT)["status"] == "pass"
+
+
+@pytest.mark.parametrize("partial", [None, _sections({"replies": '{"step":"copy","progress":7}'}).encode()])
+def test_a_probe_that_never_ends_is_a_failed_record(monkeypatch, partial):
+    _guest(monkeypatch, subprocess.TimeoutExpired("ssh", 9, output=partial))
+    record = run_e2e.seed_migrate_record(_seed_args(), SPROUT)
+    assert record["status"] == "fail" and "did not end in" in record["error"]
+    assert record["replies"] == ([{"step": "copy", "progress": 7}] if partial else [])
+
+
+def test_a_guest_that_refuses_sudo_is_a_failed_record(monkeypatch):
+    _guest(monkeypatch, (1, "sudo: a password is required\n"))
+    record = run_e2e.seed_migrate_record(_seed_args(), SPROUT)
+    assert record["status"] == "fail" and "a password is required" in record["error"]
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_a_migrate_lane_runs_no_installer_page(monkeypatch, tmp_path, works):
+    verdict = {"id": "seed-migrate", "status": "pass" if works else "fail"}
+    monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda _a, _s: dict(verdict))
+    code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
+    assert order == ["probe"] and (code == 0) is works
+    assert seen == {"live-boot": "pass", "seed-sprout": "pass", "seed-migrate": verdict["status"]}
+
+
+def test_a_missing_sprout_touches_no_disk(monkeypatch, tmp_path):
+    def never(*_a):
+        raise AssertionError("the probe ran without a sprout")
+
+    monkeypatch.setattr(run_e2e, "seed_migrate_record", never)
+    code, order, seen = _run_live_stages(
+        monkeypatch, tmp_path, seed=True, migrate=True, probe=_probe_output(seed_dev="")
+    )
+    assert code != 0 and order == ["probe"]
+    assert seen == {"live-boot": "pass", "seed-sprout": "fail", "seed-migrate": "fail"}
+    record = json.loads((tmp_path / "usb-stages.json").read_text())["stages"][-1]
+    assert "sprout" in record["error"]
+
+
+def test_btrfs_migrate_is_opt_in_and_needs_btrfs(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(run_e2e, "run_cell", lambda args: seen.append(args) or 0)
+    run_e2e.main(["--dry-run"])
+    run_e2e.main(["--dry-run", "--btrfs-migrate"])
+    assert [(a.btrfs_seed, a.btrfs_migrate) for a in seen] == [(False, False), (True, True)]
+    with pytest.raises(SystemExit) as stopped:
+        run_e2e.main(["--dry-run", "--btrfs-migrate", "--filesystem", "xfs"])
+    assert stopped.value.code == 2 and "btrfs" in capsys.readouterr().err
+
+
+def test_the_migrate_plan_lists_the_probe_and_no_later_stage(capsys):
+    assert run_e2e.main(["--dry-run", "--btrfs-migrate", "--boot", "usb"]) == 0
+    plan = capsys.readouterr().out
+    assert "probe seed-sprout" in plan and "probe seed-migrate" in plan
+    assert re.findall(r"^  stage (\S+):", plan, re.MULTILINE) == ["live-boot"]
+    run_e2e.main(["--dry-run", "--btrfs-seed", "--boot", "usb"])
+    plan = capsys.readouterr().out
+    assert "seed-migrate" not in plan
+    assert re.findall(r"^  stage (\S+):", plan, re.MULTILINE) == stages.stage_ids()
+
+
+def test_the_workflow_wires_btrfs_migrate_and_never_publishes_it():
+    triggers, job = _workflow()
+    for event in ("workflow_dispatch", "workflow_call"):
+        entry = triggers[event]["inputs"]["btrfs_migrate"]
+        assert entry["type"] == "boolean" and entry["default"] is False
+    terms = [t.strip() for t in job["env"]["PUBLISH"].strip("${} ").split("&&")]
+    assert "!inputs.btrfs_migrate" in terms and "!inputs.btrfs_seed" in terms
+    steps = {s.get("name"): s for s in job["steps"]}
+    seed = steps["Build the medium"]["env"]["MEDIUM_BTRFS_SEED"].strip("${} ")
+    assert seed == "(inputs.btrfs_seed || inputs.btrfs_migrate) && '1' || '0'"
+    e2e = steps["End-to-end with screenshots"]
+    assert "inputs.btrfs_migrate" in e2e["env"]["BTRFS_MIGRATE"]
+    assert "seed+=(--btrfs-migrate)" in e2e["run"]
+
+
+def test_the_evidence_readers_accept_a_migrate_lane(tmp_path, capsys):
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    records = [
+        {"id": "live-boot", "status": "pass"},
+        {"id": "seed-sprout", "status": "pass"},
+        {"id": "seed-migrate", "status": "fail", "error": "boot_id changed", "replies": [{"step": "copy"}]},
+    ]
+    run_e2e.finish(evidence, "usb", records, 1)
+    summary = tmp_path / "summary.md"
+    argv = ["--evidence", str(evidence), "--medium", "none.iso", "--out", str(tmp_path / "c.json")]
+    assert load("compare_paths").main([*argv, "--summary", str(summary)]) == 0
+    assert "| live-boot | — | pass |" in summary.read_text()
+    assert len(json.loads((tmp_path / "c.json").read_text())["stages"]["usb"]) == 3
+    capsys.readouterr()
+    assert load("failed_lane_log").main(["x", str(tmp_path)]) == 0
+    assert "seed-migrate: fail: boot_id changed" in capsys.readouterr().out
+
+
+# The guest script itself, with fakes for the disk tools and the real Varlink
+# service behind the socket. It names its paths outright, with no override, so
+# the test rewrites them.
+MIGRATE_FAKES = {
+    "findmnt": 'case "$*" in *FSTYPE*) echo "${ROOTFS-btrfs}" ;; *) echo /var ;; esac',
+    "btrfs": """
+case "$*" in "device add"*) echo "$*" >>"$T/calls"; touch "$T/moved" ;; "device remove"*) echo "$*" >>"$T/calls" ;; esac
+case "$*" in "filesystem show"*)
+  if [ -e "$T/moved" ]; then printf '\\tdevid 3 size 9 used 9 path %s\\n' "$T/dev/mapper/medium-migrate0"
+  else printf '\\tdevid 2 size 9 used 9 path /dev/zram0\\n'; fi ;; esac
+""",
+    "lsblk": """
+for last; do :; done
+case "$*" in
+*-nrspo*) [ "$last" = /dev/sda3 ] && printf '/dev/sda3\\n%s\\n' "${SEED_DISK-/dev/sda}" ;;
+*-dnro*) echo "${KIND-disk}" ;;
+*) printf '%s disk\\n' "$last"
+   [ -z "${OLD_PART-}" ] && [ ! -e "$T/parted" ] || printf '%s1 part\\n' "$last" ;;
+esac
+""",
+    "wipefs": 'printf "%s" "${SIGNATURE-}"',
+    "sfdisk": 'cat >"$T/table"; echo "sfdisk $*" >>"$T/calls"; touch "$T/parted"',
+    "udevadm": "",
+    "cryptsetup": """
+echo "cryptsetup $*" >>"$T/calls"
+while [ $# -gt 0 ]; do [ "$1" != --key-file ] || cat "$2" >>"$T/key"; verb="${verb:-$1}"; last="$1"; shift; done
+[ "$verb" != open ] || : >"$T/dev/mapper/$last"
+""",
+    "sync": "",
+    # As absent: the host may have a real one, of any version.
+    "varlinkctl": "exit 1",
+}
+
+
+@pytest.fixture
+def migrate_guest():
+    # Not tmp_path: under xdist it makes the socket path longer than the 107
+    # bytes of AF_UNIX, and bind() fails.
+    with tempfile.TemporaryDirectory(prefix="mg", dir="/tmp") as root:
+        yield _migrate_guest(Path(root))
+
+
+def _migrate_guest(tmp_path):
+    fakes = tmp_path / "bin"
+    fakes.mkdir()
+    for name, body in MIGRATE_FAKES.items():
+        (fakes / name).write_text(f"#!/bin/sh\n{body}\n")
+        (fakes / name).chmod(0o755)
+    for name in ("dev/disk/by-id", "dev/mapper", "run/tunaos", "var/tmp"):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "dev/vda").write_text("")
+    (tmp_path / "dev/disk/by-id/virtio-TARGET").symlink_to(tmp_path / "dev/vda")
+    (tmp_path / "run/medium-seed-dev").write_text("/dev/sda3\n")
+    script = MIGRATE_SCRIPT_FILE.read_text()
+    for path in ("/dev/disk/", "/dev/mapper/", "/run/", "/var/tmp"):
+        assert path in script
+        script = script.replace(path, f"{tmp_path}{path}")
+
+    def run(**env):
+        out = subprocess.run(
+            ["bash", "-c", script, "migrate-probe", "20"], capture_output=True, text=True, check=False, timeout=60,
+            env={"PATH": f"{fakes}:/usr/bin:/bin", "T": str(tmp_path), **env},
+        )
+        log = tmp_path / "calls"
+        return run_e2e.seed_facts(out.stdout), log.read_text() if log.exists() else "", out
+
+    return tmp_path, run
+
+
+def test_the_migrate_script_parses():
+    subprocess.run(["bash", "-n", str(MIGRATE_SCRIPT_FILE)], check=True)
+    # The service is under test, and the target is never guessed.
+    code = re.sub(r"^\s*#.*$", "", MIGRATE_SCRIPT_FILE.read_text(), flags=re.MULTILINE)
+    assert "medium-migrate-btrfs" not in code and "/dev/vd" not in code
+
+
+@pytest.mark.parametrize(
+    "env, message",
+    [
+        ({"absent": "1"}, "absent"),
+        ({"KIND": "part"}, "whole disk"),
+        ({"OLD_PART": "1"}, "partitions"),
+        ({"SIGNATURE": "0x0 xfs"}, "signature"),
+        ({"SEED_DISK": "TARGET"}, "medium"),
+        ({"ROOTFS": "tmpfs"}, "btrfs"),
+    ],
+)
+def test_the_disk_guard_writes_nothing_to_a_wrong_target(migrate_guest, env, message):
+    tmp, run = migrate_guest
+    if env.pop("absent", None):
+        (tmp / "dev/disk/by-id/virtio-TARGET").unlink()
+    if "SEED_DISK" in env:
+        env["SEED_DISK"] = str(tmp / "dev/vda")
+    facts, calls, _ = run(**env)
+    assert message in facts["problem"] and calls == ""
+    assert "replies" not in facts
+
+
+@pytest.fixture
+def migrate_service(migrate_guest):
+    """The real medium-migrate-varlink, its peer check off (no polkit here)."""
+    tmp, _ = migrate_guest
+    step = tmp / "step"
+    step.write_text(
+        '#!/bin/sh\n[ "$1" != --check ] || exit 0\necho "step: add_target"\nbtrfs device add "$1"\n'
+        'echo "step: copy"\n[ ! -e "$T/fail" ] || { echo "ERROR: No space left"; exit 1; }\n'
+    )
+    step.chmod(0o755)
+    (tmp / "bin/pkcheck").write_text("#!/bin/sh\n")
+    (tmp / "bin/pkcheck").chmod(0o755)
+    service = ROOT / "installer-medium/live/usr/libexec/medium-migrate-varlink"
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(tmp / "run/tunaos/io.tunaos.Install.Migrate"))
+        listener.listen()
+        proc = subprocess.Popen(
+            ["bash", "-c", f'exec 3<&{listener.fileno()}; exec "{sys.executable}" "{service}"'],
+            pass_fds=[listener.fileno()],
+            env={"PATH": f"{tmp}/bin:/usr/bin:/bin", "T": str(tmp), "LISTEN_FDS": "1", "MIGRATE_SCRIPT": str(step),
+                 "MIGRATE_RUN": str(tmp / "run"), "MIGRATE_POLL": "0.05"},
+        )
+        yield tmp
+        proc.kill()
+        proc.wait()
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_the_migrate_script_calls_the_real_service(migrate_guest, migrate_service, monkeypatch, works):
+    tmp, run = migrate_guest
+    if not works:
+        (tmp / "fail").write_text("")
+    facts, calls, out = run()
+    mapper = f"{tmp}/dev/mapper/medium-migrate0"
+    assert "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709" in (tmp / "table").read_text().upper()
+    assert f"device add {mapper}" in calls and "luksFormat" in calls
+    # One random key opens what it formatted, and nothing of it is left.
+    key = (tmp / "key").read_bytes()
+    assert len(key) == 128 and key[:64] == key[64:]
+    assert not list((tmp / "run").glob("*key*"))
+    assert key[:64] not in out.stdout.encode(errors="surrogateescape")
+    _guest(monkeypatch, (0, out.stdout))
+    record = run_e2e.seed_migrate_record(_seed_args(), SPROUT)
+    if works:
+        assert record["status"] == "pass", record
+        assert record["replies"][-1] == {"step": "done", "progress": 100}
+    else:
+        assert record["status"] == "fail" and "No space left" in record["error"]
+
+
+def test_the_migrate_script_gives_varlinkctl_no_short_timeout(migrate_guest):
+    tmp, run = migrate_guest
+    fake = tmp / "bin/varlinkctl"
+    fake.write_text(
+        '#!/bin/sh\ncase "$*" in *--help*) echo "  --timeout=SECS" ; exit ;; esac\n'
+        'echo "varlinkctl $*" >>"$T/calls"; printf \'\\036{"step":"done","progress":100}\\n\'\n'
+    )
+    fake.chmod(0o755)
+    facts, calls, _ = run()
+    # varlinkctl stops after 45 s with no reply unless it is told not to.
+    assert "--more" in calls and "--timeout=infinity" in calls
+    assert run_e2e.migrate_replies(facts["replies"])[0] == [{"step": "done", "progress": 100}]
 
 
 # What the installed system of grouper:kde and hummingbird:tuna answered in

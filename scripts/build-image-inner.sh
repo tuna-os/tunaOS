@@ -139,23 +139,22 @@ if [[ -n "${HARDWARE_PROFILE:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "HARDWARE_PROFILE=${HARDWARE_PROFILE}")
 fi
 
-# Akmods version selection
-AKMODS_REGISTRY_BASE="$(resolve_image_ref akmods)"
-BUILD_ARGS+=("--build-arg" "AKMODS_BASE=${AKMODS_REGISTRY_BASE}")
-
-if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
-	# Keep this default equal to the Justfile's (Justfile:4). Nothing in
-	# .github/workflows sets COREOS_STABLE_VERSION, and every real build goes
-	# through `just`, which exports it — so this fallback only fires when the
-	# script is invoked directly, which is exactly why it sat two Fedora
-	# releases behind (41) without anyone noticing. tests/bats/
-	# test_fedora_base_currency.bats now compares the two (tunaOS#1171).
-	COREOS_STABLE="${COREOS_STABLE_VERSION:-44}"
-	BUILD_ARGS+=("--build-arg" "AKMODS_VERSION=coreos-stable-${COREOS_STABLE}")
-	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=coreos-stable-${COREOS_STABLE}")
-else
-	BUILD_ARGS+=("--build-arg" "AKMODS_VERSION=centos-10")
-	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=centos-10")
+# The akmods image (kernel and NVIDIA modules), by the digest in
+# registry-map.yaml. Only Containerfile.overlay reads it.
+if [[ "${CONTAINERFILE}" == "Containerfile.overlay" ]]; then
+	if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
+		# Keep this default equal to the Justfile's (Justfile:4). Nothing in
+		# .github/workflows sets COREOS_STABLE_VERSION, and every real build goes
+		# through `just`, which exports it — so this fallback only fires when the
+		# script is invoked directly, which is exactly why it sat two Fedora
+		# releases behind (41) without anyone noticing. tests/bats/
+		# test_fedora_base_currency.bats now compares the two (tunaOS#1171).
+		COREOS_STABLE="${COREOS_STABLE_VERSION:-44}"
+		akmods_nvidia_ref="$(resolve_image_ref "akmods-nvidia-open-coreos-stable-${COREOS_STABLE}")"
+	else
+		akmods_nvidia_ref="$(resolve_image_ref akmods-nvidia-open-centos-10)"
+	fi
+	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_IMAGE_REF=${akmods_nvidia_ref}")
 fi
 
 # RHSM secret (RHEL only). The block expands the credentials, so xtrace stays
