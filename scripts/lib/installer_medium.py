@@ -450,13 +450,22 @@ def _secure_boot(name, where, entry, bootloader, signed, sb_bases, record=None):
             f"{where}.secure_boot: systemd-boot on the distro chain needs a base whose shim accepts it "
             f"(shim_accepts = yes); {name} has none"
         )
-    out = {"secure_boot": mode, "secure_boot_reason": reason, "secure_boot_enroll": None, "secure_boot_vendor_sha256": []}
+    out = {
+        "secure_boot": mode,
+        "secure_boot_reason": reason,
+        "secure_boot_enroll": None,
+        "secure_boot_vendor_sha256": [],
+        "secure_boot_shim_package": None,
+    }
     if mode == "tunaos-key":
         out["secure_boot_enroll"] = entry.get("secure_boot_enroll", "if-safe")
     else:
         out["secure_boot_vendor_sha256"] = list(
             entry.get("secure_boot_vendor_sha256") or (sb_row or {}).get("shim_vendor_sha256", [])
         )
+        # bootc installs systemd-boot alone; the image of a GRUB cell has shim.
+        if bootloader == "systemd-boot":
+            out["secure_boot_shim_package"] = (sb_row or {}).get("shim_package")
     return out
 
 
@@ -500,6 +509,7 @@ def resolve(primary, evidence=None, strict=True):
             "secure_boot": None,
             "secure_boot_enroll": None,
             "secure_boot_vendor_sha256": [],
+            "secure_boot_shim_package": None,
             "secure_boot_reason": "",
             "live_payload": entry.get("live_payload"),
             "live_ready_timeout": entry.get("live_ready_timeout", LIVE_READY_TIMEOUT),

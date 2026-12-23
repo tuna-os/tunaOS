@@ -5,7 +5,16 @@
 #
 # MODE is `distro-chain` or `tunaos-key`; anything else stops the build.
 #   distro-chain  verifies shim, the loader and every kernel against the
-#                 certificate inside shim. Stages nothing.
+#                 certificate inside shim. A GRUB cell gets no new file: its
+#                 image installs the chain. On a systemd-boot cell the distro's
+#                 shim and signed systemd-boot are verified and staged first,
+#                 because bootc installs systemd-boot only. No key is enrolled.
+#                 build-medium.sh sets both inputs, for systemd-boot cells only:
+#                   MEDIUM_SB_DISTRO_DIR  the two files (distro-files.sh). Not
+#                                         below ROOT: on a composefs medium ROOT
+#                                         is the sysroot, not the deployment.
+#                   MEDIUM_SB_PINS        sha256 of the vendor certificate in
+#                                         shim (bases.toml), space separated
 #   tunaos-key    verifies, then stages shim, MokManager, the certificate and
 #                 the key bundle. Inputs (CI sets them; the defaults name the
 #                 image contract in docs/SECURE-BOOT.md):
@@ -35,13 +44,21 @@ distro-chain | tunaos-key) ;;
 esac
 
 if [[ "${DRY_RUN}" = "--dry-run" ]]; then
-	exec "${TOOL[@]}" plan "${MODE}" --arch "${ARCH}"
+	DISTRO=()
+	[[ -n "${MEDIUM_SB_DISTRO_DIR:-}" ]] && DISTRO=(--distro-dir "${MEDIUM_SB_DISTRO_DIR}")
+	exec "${TOOL[@]}" plan "${MODE}" --arch "${ARCH}" "${DISTRO[@]}"
 fi
 
 if [[ "${MODE}" = "distro-chain" ]]; then
 	BOOT=()
 	[[ -d "${ROOT}/boot/loader/entries" ]] && BOOT=(--boot "${ROOT}/boot")
-	exec "${TOOL[@]}" check --esp "${ESP}" "${BOOT[@]}" --arch "${ARCH}"
+	PINS=()
+	if [[ -n "${MEDIUM_SB_DISTRO_DIR:-}" ]]; then
+		for pin in ${MEDIUM_SB_PINS:-}; do PINS+=(--pin-sha256 "${pin}"); done
+		"${TOOL[@]}" stage-distro --esp "${ESP}" --distro-dir "${MEDIUM_SB_DISTRO_DIR}" \
+			--arch "${ARCH}" "${PINS[@]}"
+	fi
+	exec "${TOOL[@]}" check --esp "${ESP}" "${BOOT[@]}" --arch "${ARCH}" "${PINS[@]}"
 fi
 
 SHARE="${ROOT}/usr/lib/tunaos/secure-boot"

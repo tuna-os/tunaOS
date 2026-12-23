@@ -14,6 +14,10 @@
 #   systemd-boot + tunaos-key    nobody signs for this base; tunaOS CI does
 # shim_vendor_sha256 pins the distro certificate for
 # `secureboot.py check --pin-sha256`.
+# shim_package names the distro package that holds the signed shim, for a
+# systemd-boot base whose image does not ship one. The live layer downloads it
+# (live-distro-shim.sh). A systemd-boot + distro-chain base without this field
+# has no shim source yet, and a Secure Boot build of its cells stops.
 #
 # tests/test_installer_medium_secure_boot.py keeps docs/SECURE-BOOT.md in
 # step with this file.
@@ -177,6 +181,7 @@ package = "systemd-boot-efi-amd64-signed 257.13-1~deb13u1 (main)"
 signer = "Debian Secure Boot Signer 2024 - systemd-boot / Debian Secure Boot CA"
 shim = "shim-signed 1.51~1+deb13u1+16.1-2~deb13u1, vendor Debian Secure Boot CA"
 shim_vendor_sha256 = ["079646974bce09b1f04da67bd722d1fb0947ae4c4010bccdbba52d5b23cbf1a2"]
+shim_package = "shim-signed"
 kernel = "6.12.118+deb13-amd64: accepted by shim"
 evidence = "sbverify --cert <shim vendor cert> systemd-bootx64.efi.signed: Signature verification OK"
 
@@ -190,6 +195,7 @@ package = "systemd-boot-efi-amd64-signed 262.2-1 (main)"
 signer = "Debian Secure Boot Signer 2024 - systemd-boot / Debian Secure Boot CA"
 shim = "shim-signed 1.51+16.1-2, vendor Debian Secure Boot CA"
 shim_vendor_sha256 = ["079646974bce09b1f04da67bd722d1fb0947ae4c4010bccdbba52d5b23cbf1a2"]
+shim_package = "shim-signed"
 kernel = "not verified"
 evidence = "sbverify --cert <shim vendor cert> systemd-bootx64.efi.signed: Signature verification OK"
 
