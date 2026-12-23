@@ -3420,11 +3420,20 @@ while [ $# -gt 0 ]; do [ "$1" != --key-file ] || cat "$2" >>"$T/key"; verb="${ve
 [ "$verb" != open ] || : >"$T/dev/mapper/$last"
 """,
     "sync": "",
+    # As absent: the host may have a real one, of any version.
+    "varlinkctl": "exit 1",
 }
 
 
 @pytest.fixture
-def migrate_guest(tmp_path):
+def migrate_guest():
+    # Not tmp_path: under xdist it makes the socket path longer than the 107
+    # bytes of AF_UNIX, and bind() fails.
+    with tempfile.TemporaryDirectory(prefix="mg", dir="/tmp") as root:
+        yield _migrate_guest(Path(root))
+
+
+def _migrate_guest(tmp_path):
     fakes = tmp_path / "bin"
     fakes.mkdir()
     for name, body in MIGRATE_FAKES.items():
