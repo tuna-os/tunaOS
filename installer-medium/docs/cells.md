@@ -8,8 +8,8 @@ each row. The digest is the image the probe inputs came from
 (`installer-medium/evidence/images.json`).
 
 - Promoted (nightly): 9
-- Supported, not promoted (dispatch by cell name): 127
-- Unverified (no medium until a change removes the reason): 14
+- Supported, not promoted (dispatch by cell name): 123
+- Unverified (no medium until a change removes the reason): 18
 - No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -66,10 +66,10 @@ each row. The digest is the image the probe inputs came from
 | `skipjack:kde-nvidia` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `b4bd6bb4b6be` read 2026-11-25 |
 | `skipjack:niri-hwe` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `33deff82105d` read 2026-11-25 |
 | `skipjack:niri-nvidia` | niri | org.tunaos.InstallerNiri | xfs | grub | ostree | distro-chain | amd64 | supported | `2a82404f76d2` read 2026-11-25 |
-| `wahoo:gnome` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `e4d20fcba364` read 2026-11-25 |
-| `wahoo:cosmic` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `cc20ba1d9f00` read 2026-11-25 |
-| `wahoo:kde` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `565a6efef2b3` read 2026-11-25 |
-| `wahoo:tuna` | tuna | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `c4957539ef95` read 2026-11-25 |
+| `wahoo:gnome` | gnome | gnome-setup | - | - | - | - | amd64, arm64 | unverified | not built: build_image is false in tunaos.toml |
+| `wahoo:cosmic` | cosmic | org.tunaos.InstallerCosmic | - | - | - | - | amd64, arm64 | unverified | not built: build_image is false in tunaos.toml |
+| `wahoo:kde` | kde | org.tunaos.InstallerKde | - | - | - | - | amd64, arm64 | unverified | not built: build_image is false in tunaos.toml |
+| `wahoo:tuna` | tuna | gnome-setup | - | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
 | `bonito:tuna` | tuna | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | promoted | `eda20f8f62f4` read 2026-11-25 |
 | `bonito:gnome` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | promoted | `ecdd48c8062e` read 2026-11-25 |
 | `bonito:cosmic` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64 | promoted | `6793503c795a` read 2026-11-25 |
@@ -193,7 +193,7 @@ target is systemd-boot with the tunaOS key.
 | `yellowfin` | AlmaLinux 10 and Kitten 10 | grub/ostree | no | - | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-unsigned only; GRUB verifies against the AlmaLinux shim) |
 | `albacore` | AlmaLinux 10 and Kitten 10 | grub/ostree | no | - | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-unsigned only; GRUB verifies against the AlmaLinux shim) |
 | `skipjack` | CentOS Stream 10 | grub/ostree | no | - | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-unsigned only; GRUB verifies against the CentOS shim) |
-| `wahoo` | Fedora ELN | grub/ostree | no | - | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-unsigned only; the signed Rawhide package is not in the ELN compose) |
+| `wahoo` | Fedora ELN | - | no | - | unknown: no image of this variant was read | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-unsigned only; the signed Rawhide package is not in the ELN compose) |
 | `bonito` | Fedora 44 | grub/ostree | no | - | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-unsigned only; no signed package in release, updates or updates-testing) |
 | `hummingbird` | Fedora Hummingbird | grub/ostree | no | - | does not apply today: bootc takes it with the composefs backend only, and the images are ostree | grub | distro-chain | no signed systemd-boot; Secure Boot needs the signed shim and GRUB of the base (systemd-boot-unsigned only, and the image does not install it; the image boots Fedora shim and GRUB) |
 | `sailfin` | openSUSE Tumbleweed | systemd-boot/composefs | yes | CN=openSUSE Secure Boot Signkey (issuer CN=openSUSE Secure Boot CA) | applies: the images use the composefs backend | systemd-boot | distro-chain | systemd-boot 262.2-1.1 is signed and the shim accepts the signer (sbverify passes against the vendor certificate of shim 16.1-4.2) |

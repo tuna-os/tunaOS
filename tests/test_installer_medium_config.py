@@ -271,18 +271,26 @@ def test_explicit_rows_are_checked_against_evidence_and_policy(entry):
         medium.resolve(source, evidence={"bonito:gnome": record("bonito:gnome")})
 
 
+def load_with_wahoo_built():
+    """Wahoo is on hold (tunaOS#6064). Its layout rules must hold when it returns."""
+    source = copy.deepcopy(config.load())
+    for flavor in source["variants"]["wahoo"]["flavors"]:
+        flavor["build_image"] = True
+    return source
+
+
 def test_wahoo_is_el_like_and_gets_xfs():
     # Fedora ELN carries `rhel` in ID_LIKE. The EL rule (xfs) is the intended
     # result for it (owner decision, tunaOS#4955 thread); btrfs here would
     # mean the resolver read ID=fedora first.
-    rows = by_cell(medium.resolve(config.load()))
+    rows = by_cell(medium.resolve(load_with_wahoo_built()))
     wahoo = [row for cell, row in rows.items() if cell.startswith("wahoo:") and row.get("filesystem")]
     assert wahoo
     assert {row["filesystem"] for row in wahoo} == {"xfs"}
 
 
 def test_secure_boot_mode_follows_the_bootloader_and_the_base():
-    rows = by_cell(medium.resolve(config.load()))
+    rows = by_cell(medium.resolve(load_with_wahoo_built()))
     # GRUB cells boot the chain the distribution signs.
     for cell in ("albacore:gnome", "bonito:kde", "wahoo:gnome", "hummingbird:gnome", "bonito-rawhide:gnome"):
         assert (rows[cell]["bootloader"], rows[cell]["secure_boot"], rows[cell]["secure_boot_enroll"]) == (

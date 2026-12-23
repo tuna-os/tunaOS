@@ -60,7 +60,7 @@ no boot.
 
 ---
 
-The configured image matrix now has 161 cells. Fifteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Wahoo, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450).
+The configured image matrix now has 157 cells. Fourteen of them are Tuna Desktop (formerly Roost) cells for amd64. They are Marlin, Yellowfin, Albacore, Skipjack, Bonito, Bonito Rawhide, Hummingbird, Grouper, Stingray, Guppy, Flounder, Flounder Sid, Sailfin and Wolffish. The `guppy:gnome` cell is back (2026-10-07, #2450). All five Wahoo cells are on hold since 2026-12-23 (#6064), and `tunaos.toml` records the retry condition.
 
 The X13s profile adds one ARM64 cell, `bonito:gnome-x13s`; `marlin:gnome-x13s` stays off. Stingray adds five dispatch-only cells for Ubuntu interim releases: `base`, `gnome`, `kde`, `xfce` and `tuna`. This status snapshot is from before these additions and does not mark them green; each needs its own image, desktop and boot evidence.
 

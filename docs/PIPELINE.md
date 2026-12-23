@@ -311,6 +311,17 @@ The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `har
 
 The gate does not show that the board works. Hardware results go in [X13S-SUPPORT.md](X13S-SUPPORT.md).
 
+#### arm64 boot probe
+
+`arm64-boot-probe.yml` installs and boots the published `linux/arm64` marlin images. It runs by hand only (`workflow_dispatch`). The `flavor` input selects one flavor, and the default is `all`. The flavor list comes from `tunaos.toml`. Each job reads the `marlin:<flavor>` tag once and tests the `linux/arm64` digest that the tag names. `scripts/arm64-boot-probe.sh` runs `bootc install to-disk` and boots the disk on the QEMU `virt` machine. The job uploads `install.log`, `serial.log` and `verdict.json`.
+
+This is a probe, not a gate. It publishes nothing, and Promote does not wait for it.
+
+- **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
+- **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
+
+Status: the boot of marlin on arm64 is **unproven**. It stays unproven until this page names a run id. The installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+
 ### PR canary cells (TUNA-2)
 
 `tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required.

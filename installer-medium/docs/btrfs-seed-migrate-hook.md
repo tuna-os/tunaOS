@@ -37,14 +37,17 @@ gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
 ```
 
 `run_e2e.py` gets `--btrfs-migrate`. The lane ends after `live-boot`,
-`seed-sprout` and `seed-migrate`: no installer page and no later stage runs.
-If `seed-sprout` fails, `seed-migrate` fails too and no disk is touched.
+`seed-sprout`, `seed-migrate` and `seed-reboot`: no installer page and no later
+stage runs. If `seed-sprout` fails, `seed-migrate` fails too and no disk is
+touched. If `seed-migrate` fails, there is no restart.
 
 `scripts/installer-e2e/migrate_probe.sh` runs as root in the live session. It
 takes only the disk with the QEMU serial `TARGET`, and only when that disk is
-empty and is not the medium. It makes one LUKS volume with a throwaway key and
-calls `Run` through the socket, for at most 30 minutes. The record passes only
-when all of these are true:
+empty and is not the medium. The medium must be a GRUB medium. The probe makes
+an ESP, a `/boot` and one LUKS volume. The passphrase is the test passphrase of
+the harness, which comes over stdin. Then it calls `Run` through the socket, for
+at most 30 minutes, and runs `medium-migrate-finish`. The `seed-migrate` record
+passes only when all of these are true:
 
 - The last reply has `step` `done` and `progress` 100.
 - The live root has one btrfs device, the LUKS volume. The zram device and the
@@ -52,14 +55,79 @@ when all of these are true:
 - A file written before the migration has the same sha256.
 - The `boot_id` is the same: the system did not restart.
 - A new file below `/var` can be written and synced.
+- `medium-migrate-finish` exited 0.
 
 The record also holds the replies, the devices before and after, and the
 elapsed seconds. A failed record adds the journal of the service and the btrfs
 lines of the kernel log.
 
-The probe does not prove that the target disk boots. It makes no ESP, no
-bootloader and no TPM enrolment, and it throws the key away. The migration in a
-VM is `unproven` until this page names a run id.
+Then the harness powers off, takes the medium out and starts the same VM from
+the target disk. It types the passphrase, because nothing is enrolled in the
+TPM. The `seed-reboot` record passes only when all of these are true:
+
+- `tunaos.live` is not on the kernel command line.
+- `/sysroot` is btrfs on one device, the LUKS volume of the migration. No zram
+  device and no missing device is in it.
+- The file written live has the same sha256.
+- The `boot_id` is not the one of the live session.
+
+A disk that does not start leaves the last serial lines and the output of the
+emergency shell in the evidence.
+
+Run [51343050057](https://github.com/tuna-os/tunaOS/actions/runs/51343050057)
+on `bonito:gnome` was a green job of the lane before it had the finish step and
+the restart. Nobody has opened and reviewed its artifact,
+`image-installer-bonito-gnome`. Status:
+
+- The migration in a VM: `unproven`.
+- The restart from the migrated disk: `unproven`. No run has tried it.
+
+## Boot files on the target
+
+`Run` moves the root only. `/usr/libexec/medium-migrate-finish TARGET_DISK`
+makes the disk bootable. Run it as root in the live session, after `Run` replied
+`done` and before the restart. `--dry-run` does the same checks, prints the
+commands and writes to no disk. It does these steps:
+
+1. Copy the ESP and `/boot` of the medium over those of `TARGET_DISK`. It finds
+   them by GPT type. All data in these two target partitions is lost.
+2. Mount the live btrfs at its top level, `/boot` and the ESP in a private mount
+   namespace. `/sysroot` is not remounted.
+3. Run `post_finish.py`. It replaces the UUID of the seed with the new UUID of
+   the live file system, adds `rd.luks.uuid` and removes the live entry.
+4. Remove `EFI/tunaos-live` from the target ESP.
+5. Fail if no boot entry names the new root and the LUKS volume.
+6. Add a firmware boot entry. If that fails, print a warning: the firmware must
+   then start `EFI/BOOT`.
+
+It refuses these cases before it writes to a disk, also with `--dry-run`. To
+check the medium, it mounts the ESP and `/boot` of the medium read-only for a
+moment, or reads them where the live system has them mounted:
+
+- The session is not live, or its root was no seed.
+- The live root is not on one LUKS volume of `TARGET_DISK`.
+- `TARGET_DISK` is the medium, or is not a whole disk.
+- The medium or the target has no ESP or no separate `/boot`. A systemd-boot
+  medium has no `/boot`.
+- `/boot` of the medium has no GRUB directory, or no entry other than the live
+  one that names the root of the seed.
+- The ESP of the medium has no `EFI/BOOT` loader for this architecture.
+- A target partition is smaller than that of the medium, is mounted, or holds
+  an open volume.
+- A tool that it needs, or `post_finish.py`, is absent.
+
+Limits:
+
+- The copy keeps the UUIDs of `/boot` and the ESP, because the `grub.cfg` of the
+  ESP can find `/boot` by UUID. Remove the medium before the restart. With both
+  disks attached, two file systems have the same UUID.
+- The live root has no tmpfs overlay, so the changes of the live session stay on
+  the installed disk. These include the account `liveuser` with no password, its
+  sudo rule with no password, its automatic login and the medium-only sysext. No
+  step removes them yet. Do not offer this path to users before one does.
+
+`post.d/10-medium-finish` is not part of this path. It changes the UUID of a
+root that is not mounted.
 
 ## Initrd slot
 
@@ -102,6 +170,8 @@ waits for no other install step. Each hook in
   unlocked target, then removes zram and the seed through `/var`. It refuses a
   session with no sprout. It also refuses a whole disk, a mounted device, and
   a device on the disk of the medium.
+- `hooks/medium-migrate-finish TARGET_DISK` puts the boot files on the disk of
+  the migrated root. See "Boot files on the target".
 - `medium-migrate.socket` and `medium-migrate.service` serve the Varlink
   interface `io.tunaos.Install.Migrate` in the live session.
 
@@ -124,19 +194,20 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 ## Not yet done
 
-No VM run tested any part of this page. These items remain:
+These items remain:
 
-- A seed in the default medium. Only a `btrfs_seed` dispatch sets the flag, so
-  `Check` reports `supported: false` on every other medium. No seed medium has
-  booted yet: the sprout, `Check` and the seed itself are unproven in a VM.
-- A run of the `btrfs_migrate` probe. The migration in a VM is unproven.
-- A caller. `fishermand` and the frontends do not call `Run` yet. Only the
-  probe does.
-- fs-verity and the strict loader entry for composefs.
-- The firmware boot entry. `post.d/10-medium-finish` runs offline tools on the
-  root, and a migrated root is mounted.
-- ostree on a seed.
-- The QEMU, swtpm and Secure Boot run that the issue names as done.
+- A review of the evidence of run 51343050057, and a run of the lane with the
+  restart.
+- A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
+  sets the flag, so `Check` reports `supported: false` on every other medium.
+- A caller. `fishermand` and the frontends do not call `Run` or
+  `medium-migrate-finish` yet. Only the probe does.
+- Removal of the live account and its settings from the migrated root.
+- TPM enrolment, and an unlock with no prompt.
+- Secure Boot.
+- fs-verity and the strict loader entry for composefs, and systemd-boot cells.
+- `bootc upgrade` and rollback on the migrated system.
+- New UUIDs for `/boot` and the ESP.
 
 ## Out of scope
 

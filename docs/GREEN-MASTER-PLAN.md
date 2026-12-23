@@ -367,7 +367,12 @@ The fully-diagnosed one: **#1755**.
 | dconf branding failure | **deliberately left failing** — guarding it would green cells that contain no desktop | fix only after manifest sections exist |
 | convergence | tunaos-packages seed grew for the first time since 08-09 (7170→7673); reserve budget stops *between* tiers (tunaos-packages#401), cosmic/niri/kde runs lost to the 6h ceiling | in-loop deadline check (#401), tier failures layer-00/01/02/07/10/11 to classify (#402/#403/#404 candidates) |
 
-### wahoo (Fedora ELN, experimental) — 4/4 build; gnome + kde Gate-green and promoted (08-27)
+### wahoo (Fedora ELN, experimental) — 4/4 build; gnome + kde Gate-green and promoted (08-27); on hold since 12-23
+**On hold since 2026-12-23 (#6064).** All flavors have `build_image = false`:
+ELN does not publish `gstreamer1-plugin-libav`, so the base does not build.
+`tunaos.toml` records the measurement and the retry condition. The rest of this
+section is the state before the hold.
+
 New 2026-08-25 (#2042); cosmic + kde added 08-27 (#2103). The EL11
 early-warning lane: ELN is Rawhide sources built with Enterprise Linux
 macros. Its os-release already reads `ID=eln`, `VERSION_ID=11`,

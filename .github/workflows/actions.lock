@@ -10,6 +10,9 @@ workflows:
     '.github/workflows/adoption-metrics.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/arm64-boot-probe.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/asahi-hw-nightly-one.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/asahi-hw-nightly.yml':

@@ -823,10 +823,11 @@ def ssh_base(ssh_port, key_path, user="liveuser"):
     ]
 
 
-def ssh_run(ssh_port, key_path, *remote, user="liveuser", timeout=120):
-    """Run one command in the guest; return (rc, stdout)."""
+def ssh_run(ssh_port, key_path, *remote, user="liveuser", timeout=120, stdin=None):
+    """Run one command in the guest; return (rc, stdout). STDIN is text for the command."""
     proc = subprocess.run(
         [*ssh_base(ssh_port, key_path, user), "--", *remote],
+        input=stdin,
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -1097,6 +1098,7 @@ def run_cell(args):
                     print("  probe seed-sprout: the live root is a btrfs sprout that can migrate")
                 if migrate:
                     print("  probe seed-migrate: io.tunaos.Install.Migrate moves the live root to the target disk")
+                    print("  probe seed-reboot: the target disk starts without the medium and keeps the live file")
             print(f"  screenshots: {shots}/{boot}-*.png")
             if args.record_fps:
                 print(
@@ -1404,6 +1406,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     typed_at = [0.0]
     tpm_fallback = []
 
+    def type_passphrase():
+        if time.monotonic() - typed_at[0] < 45:
+            return
+        if type_disk_passphrase(qmp, shots / f"{boot}-unlock-probe.ppm"):
+            typed_at[0] = time.monotonic()
+            shot(f"unlock-typed-{int(typed_at[0]) % 100000}")
+
     def unlock():
         """A no-TPM install asks for the disk passphrase at every boot."""
         if args.tpm:
@@ -1418,11 +1427,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 if stage_results and stage_results[-1].get("id") == "switch-rollback":
                     stage_results[-1]["disk-passphrase-asked"] = True
             return
-        if time.monotonic() - typed_at[0] < 45:
-            return
-        if type_disk_passphrase(qmp, shots / f"{boot}-unlock-probe.ppm"):
-            typed_at[0] = time.monotonic()
-            shot(f"unlock-typed-{int(typed_at[0]) % 100000}")
+        type_passphrase()
 
     # sshd answers before the session starts: wait for the stamp.
     deadline = time.monotonic() + getattr(args, "stamp_timeout", STAMP_TIMEOUT)
@@ -1500,6 +1505,11 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 "error": "the live root is no sprout that can migrate (see seed-sprout): no disk was touched",
             }
         stage_results.append(record)
+        if record["status"] == "pass":
+            # Nothing is enrolled in the TPM: type the passphrase on every lane.
+            record = seed_reboot_record(args, boot, record, qmp, shot, restart_from_disk, type_passphrase)
+            shot("seed-reboot")
+            stage_results.append(record)
         return finish(evidence, boot, stage_results, a11y=a11y, code=0 if record["status"] == "pass" else 1)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
@@ -1965,6 +1975,12 @@ def migrate_problems(facts, replies, output, sprout):
             problems.append(f"{what}: {before or 'none'} before, {after or 'none'} after")
     if facts.get("write-exit") != "0":
         problems.append("a new file below /var cannot be written and synced")
+    # The guest runs the finish step only after a Run that worked.
+    if status == "0" and facts.get("finish-exit") != "0":
+        problems.append(
+            f"medium-migrate-finish exited {facts.get('finish-exit') or 'with no status'}: "
+            f"{facts.get('finish', '')[-500:] or 'no message'}"
+        )
     return problems
 
 
@@ -1977,7 +1993,7 @@ def seed_migrate_record(args, sprout):
     start, stopped = time.monotonic(), None
     command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} 2>&1"
     try:
-        _, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=MIGRATE_SSH_LIMIT)
+        _, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=MIGRATE_SSH_LIMIT, stdin=f"{E2E_PASSWORD}\n")
     except subprocess.TimeoutExpired as exc:
         out = exc.stdout or ""
         # subprocess gives bytes here, also with text=True.
@@ -2005,6 +2021,91 @@ def seed_migrate_record(args, sprout):
             record.update(seed_facts(diagnostics))
         except (subprocess.TimeoutExpired, OSError) as exc:
             record["journal"] = f"no answer: {exc}"
+    return record
+
+
+def reboot_probe(marker):
+    """The command that reads the migrated system after its restart, as "@@ NAME" sections."""
+    return (
+        "echo '@@ cmdline'; cat /proc/cmdline; "
+        "echo '@@ boot-id'; cat /proc/sys/kernel/random/boot_id; "
+        "echo '@@ root-fstype'; findmnt -n -o FSTYPE /sysroot; "
+        "show=$(btrfs filesystem show --raw /sysroot 2>&1); "
+        "echo '@@ devices'; echo \"$show\"; "
+        "echo '@@ chain'; for d in $(echo \"$show\" | awk '$1 == \"devid\" {print $NF}'); do "
+        "lsblk -nrspo NAME,TYPE,FSTYPE,UUID \"$d\" 2>&1; done; "
+        f"echo '@@ sha'; sha256sum <{shlex.quote(marker)} | cut -d' ' -f1"
+    )
+
+
+def seed_reboot_problems(facts, migrated):
+    """The checks of the restart that failed, in words; [] when it worked."""
+    problems = []
+    cmdline = facts.get("cmdline", "").split()
+    if not cmdline:
+        problems.append("the kernel command line was not read")
+    elif "tunaos.live" in cmdline:
+        problems.append("this is still the live system: tunaos.live is on the kernel command line")
+    if facts.get("root-fstype") != "btrfs":
+        problems.append(f"/sysroot is {facts.get('root-fstype') or 'not read'}, not btrfs")
+    show = facts.get("devices", "")
+    devices = re.findall(r"^\s*devid\s.*?\spath\s+(\S+)", show, re.MULTILINE)
+    if len(devices) != 1:
+        problems.append(f"the root must have exactly one device; it has: {', '.join(devices) or 'none'}")
+    # The seed left with the medium: were it still a device, btrfs would say missing.
+    if "missing" in show:
+        problems.append("btrfs says that a device of the root is missing")
+    if any(device.startswith("/dev/zram") for device in devices):
+        problems.append("a zram device is still in the root")
+    chain = [line.split() for line in facts.get("chain", "").splitlines() if line.strip()]
+    luks = migrated.get("luks-uuid")
+    if not (luks and chain and "crypt" in chain[0] and any(c[-2:] == ["crypto_LUKS", luks] for c in chain)):
+        problems.append(f"the root is not on the LUKS volume {luks or '(no UUID read)'} of the migration")
+    if not facts.get("boot-id") or facts["boot-id"] == migrated.get("boot-id-before"):
+        problems.append(f"the boot_id does not show a restart: {facts.get('boot-id') or 'none'}")
+    if not facts.get("sha") or facts["sha"] != migrated.get("sha-before"):
+        problems.append(
+            f"the file written live has another sha256: {migrated.get('sha-before') or 'none'} live, "
+            f"{facts.get('sha') or 'none'} now"
+        )
+    return problems
+
+
+def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unlock):
+    """The `seed-reboot` record: does the migrated disk start without the medium?
+
+    MIGRATED is the passed seed-migrate record; UNLOCK types the disk
+    passphrase when the screen asks for it. A timeout, an SSH failure or a VM
+    that does not start is a failed record, never an exception."""
+    start, facts, error = time.monotonic(), {}, None
+    try:
+        try:
+            ssh_run(args.ssh_port, args.ssh_key, "sudo systemctl poweroff", timeout=30)
+        except (subprocess.TimeoutExpired, OSError):
+            pass  # The guest goes away under the command.
+        restart_from_disk()
+        installed, proof = wait_installed_system(args, shot, unlock=unlock)
+        if installed:
+            command = reboot_probe(migrated.get("marker", ""))
+            _, out = ssh_run(args.ssh_port, args.ssh_key, command, user="root", timeout=120)
+            facts = seed_facts(out)
+            error = "; ".join(seed_reboot_problems(facts, migrated))
+        else:
+            capture_emergency_shell(qmp, shot)
+            error = failed_boot_error(
+                f"the VM did not start the migrated system; last answer: {proof or 'none'}",
+                Path(args.work) / f"serial-{boot}-installed.log",
+            )
+    except (DriverError, subprocess.SubprocessError, OSError) as exc:
+        error = f"the restart from the migrated disk stopped: {exc}"
+    record = {
+        "id": "seed-reboot",
+        "status": "fail" if error else "pass",
+        **facts,
+        "elapsed-seconds": round(time.monotonic() - start, 1),
+    }
+    if error:
+        record["error"] = error
     return record
 
 
@@ -4944,7 +5045,8 @@ def main(argv=None):
         action="store_true",
         default=False,
         help="after the live boot, move the live system to the target disk with "
-        "io.tunaos.Install.Migrate and stop there: no installer stage runs (implies --btrfs-seed)",
+        "io.tunaos.Install.Migrate, start that disk without the medium and stop there: "
+        "no installer stage runs (GRUB cells only, implies --btrfs-seed)",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
     parser.add_argument("--no-virgl", dest="virgl", action="store_false")
