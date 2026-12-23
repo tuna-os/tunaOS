@@ -89,6 +89,20 @@ def kvm_args(kvm=True):
 # restart into the installed system, which boots by the removable path.
 OVMF_RAM_VARS = "/usr/share/ovmf/OVMF.fd"
 
+# The two halves of Ubuntu's ovmf package, by --secure-boot. `ms` is the
+# variable store with the Microsoft keys enrolled and Secure Boot active;
+# `secboot` is the build that stops when QEMU has no SMM (README.Debian of
+# ovmf 2024.02-2ubuntu0.10, tunaOS#4955).
+OVMF_FILES = {
+    False: ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+    True: ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"),
+}
+
+SECURE_BOOT_NEEDS_NO_VIRGL = (
+    "--secure-boot does not work with --virgl: a virgl lane boots "
+    f"-bios {OVMF_RAM_VARS}, which has no Secure Boot variable store"
+)
+
 
 def firmware_args(ovmf_code, ovmf_vars=None, virgl=False):
     """OVMF as two pflash drives: the code read-only, the variables writable.
@@ -123,8 +137,11 @@ def build_qemu_cmd(
     serial=None,
     record=False,
     disk_cache=None,
+    secure_boot=False,
 ):
     """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
+    if secure_boot and virgl:
+        raise ValueError(SECURE_BOOT_NEEDS_NO_VIRGL)
     work = Path(work)
     target_device = "virtio-blk-pci,drive=target,serial=TARGET"
     if boot == "disk":
@@ -136,7 +153,9 @@ def build_qemu_cmd(
     cmd = [
         "qemu-system-x86_64",
         "-machine",
-        "q35",
+        # Only SMM may write the variable store, so the guest cannot turn
+        # Secure Boot off behind the firmware's back.
+        *(["q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"] if secure_boot else ["q35"]),
         # cosmic-comp is killed for memory in 4 GiB (installer-smoke.yml, run
         # 31216208138); the live root is a tmpfs overlay on top of that.
         "-m",
@@ -855,6 +874,46 @@ def wait_ssh(ssh_port, key_path, timeout=SSH_TIMEOUT, vm=None, progress=None):
     raise DriverError(f"guest sshd never answered; ssh: {last}; root: {rc}: {state[-6000:]}")
 
 
+SECURE_BOOT_VAR = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+
+# The SecureBoot value of each lane, read in the guest: boot -> {"live", "installed"}.
+SECURE_BOOT_RECORDS = {}
+
+
+def secure_boot_state(args):
+    """The SecureBoot EFI variable as the running guest reads it.
+
+    The flag and the firmware file prove nothing by themselves. efivarfs puts
+    four attribute bytes before the data, and the data is one byte: 1 is on.
+    Returns `{"enabled": bool, "value": int or None}`, with the reason in
+    `error` when the variable cannot be read. Never raises.
+    """
+    try:
+        rc, out = ssh_run(
+            args.ssh_port, args.ssh_key, f"od -An -v -tu1 {SECURE_BOOT_VAR} 2>&1", user="root", timeout=60
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return {"enabled": False, "value": None, "error": f"no answer: {exc}"}
+    data = out.split()
+    if rc != 0 or len(data) != 5 or not all(byte.isdigit() for byte in data):
+        return {"enabled": False, "value": None, "error": f"SecureBoot variable not read (rc {rc}): {out.strip()[-300:]}"}
+    value = int(data[-1])
+    return {"enabled": value == 1, "value": value}
+
+
+def secure_boot_fault(args, boot, phase):
+    """Why this phase does not run with Secure Boot on; None when it does or the lane does not ask."""
+    if not getattr(args, "secure_boot", False):
+        return None
+    state = secure_boot_state(args)
+    SECURE_BOOT_RECORDS.setdefault(boot, {})[phase] = state
+    if state["enabled"]:
+        return None
+    return f"--secure-boot, but the {phase} system does not run with Secure Boot on: " + (
+        state.get("error") or f"SecureBoot is {state['value']}"
+    )
+
+
 def start_swtpm(work, name):
     """Start a software TPM2 with state under work; return its socket path."""
     if not shutil.which("swtpm"):
@@ -1022,8 +1081,10 @@ def run_cell(args):
             net = "offline=1" if args.offline else "offline=0"
             frontend = "ocr-fallback" if args.no_atspi else "atspi"
             display = "virgl" if args.virgl else "vga"
+            secure_boot = "on" if getattr(args, "secure_boot", False) else "off"
             print(
-                f"boot {boot}: qemu OVMF swtpm={'on' if args.tpm else 'off'} {net} input={frontend} display={display}"
+                f"boot {boot}: qemu OVMF swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
+                f"display={display} secure-boot={secure_boot}"
             )
             for stage in plan_for_cell({"filesystem": args.filesystem}):
                 print(f"  stage {stage['id']}: {stage['title']}")
@@ -1052,7 +1113,13 @@ def run_cell(args):
     evidence.mkdir(parents=True, exist_ok=True)
     RUN_META["cell"] = args.cell
     RUN_META["disk_cache"] = getattr(args, "disk_cache", None) or "none"
-    results = {"cell": args.cell, "boot": {}, "offline": bool(args.offline), "disk_cache": RUN_META["disk_cache"]}
+    results = {
+        "cell": args.cell,
+        "boot": {},
+        "offline": bool(args.offline),
+        "disk_cache": RUN_META["disk_cache"],
+        "secure_boot": bool(getattr(args, "secure_boot", False)),
+    }
     boots = ["cdrom", "usb"] if args.boot == "both" else [args.boot]
     for boot in boots:
         # Every lane runs: the CD-ROM and USB paths fail for different
@@ -1110,6 +1177,7 @@ def run_boot(args, boot, shots, evidence):
                 ovmf_vars=vars_copy,
                 serial=log,
                 record=bool(record_fps),
+                secure_boot=getattr(args, "secure_boot", False),
             )
             # QEMU's own messages (its GL display among them) go on to the
             # job log as before and into a file per boot, which the stages
@@ -1321,6 +1389,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             display["guest-picture"] = own.name if own else "none: the guest gave no picture"
         return png
 
+    # Before the install: a lane without Secure Boot cannot prove the chain.
+    fault = secure_boot_fault(args, boot, "live")
+    if fault:
+        shot("1-live-boot")
+        stage_results.append({"id": "live-boot", "status": "fail", "error": fault})
+        return finish(evidence, boot, stage_results, a11y=a11y, code=1)
+
     typed_at = [0.0]
     tpm_fallback = []
 
@@ -1445,6 +1520,10 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
                 "guest": proof,
             }
         )
+        return finish(evidence, boot, stage_results, a11y=a11y, code=1)
+    fault = secure_boot_fault(args, boot, "installed")
+    if fault:
+        stage_results.append({"id": "first-boot-setup", "status": "fail", "error": fault, "guest": proof})
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     # The install made the account: log in as it. On a GNOME or Pantheon
     # cell the first-boot app makes the account, except Snapper GNOME, whose
@@ -4372,6 +4451,8 @@ def finish(evidence, boot, stage_results, code, a11y=None):
     if a11y is not None:
         # Its own field: it never changes a stage verdict or the exit code.
         record["a11y"] = a11y
+    if boot in SECURE_BOOT_RECORDS:
+        record["secure_boot"] = dict(SECURE_BOOT_RECORDS[boot])
     if boot in DISPLAY_RECORDS:
         # Its own field too: a broken host display is not a frontend failure.
         record["display"] = dict(DISPLAY_RECORDS[boot])
@@ -4399,8 +4480,14 @@ def main(argv=None):
     parser.add_argument("--boot", choices=("cdrom", "usb", "both"), default="both")
     parser.add_argument("--ssh-port", type=int, default=2222)
     parser.add_argument("--ssh-key", default="id_ed25519")
-    parser.add_argument("--ovmf-code", default="/usr/share/OVMF/OVMF_CODE_4M.fd")
-    parser.add_argument("--ovmf-vars", default="/usr/share/OVMF/OVMF_VARS_4M.fd")
+    parser.add_argument("--ovmf-code", default=None, help="OVMF code image (default: by --secure-boot)")
+    parser.add_argument("--ovmf-vars", default=None, help="OVMF variable template (default: by --secure-boot)")
+    parser.add_argument(
+        "--secure-boot",
+        action="store_true",
+        default=False,
+        help="boot OVMF with the Microsoft keys enrolled, and fail unless the guest reads SecureBoot=1",
+    )
     parser.add_argument("--target-size", default="64G", help="size of the install target disk")
     parser.add_argument("--candidate", default="", help="digest for the bootc switch stage")
     parser.add_argument("--baseline", default="", help="expected booted digest before the switch")
@@ -4445,6 +4532,11 @@ def main(argv=None):
     if args.list_stages:
         print("\n".join(stage_ids()))
         return 0
+    if args.secure_boot and args.virgl:
+        parser.error(SECURE_BOOT_NEEDS_NO_VIRGL)
+    code, variables = OVMF_FILES[args.secure_boot]
+    args.ovmf_code = args.ovmf_code or code
+    args.ovmf_vars = args.ovmf_vars or variables
     if args.dry_run:
         return run_cell(args)
     if os.geteuid() == 0:

@@ -143,7 +143,12 @@ What the rows mean:
   GRUB has two signatures and still verifies. Rawhide stays on GRUB until a
   shim with the 2025 CA ships.
 - **EL10, Fedora 44, ELN, Hummingbird and each Ubuntu release** ship only an
-  unsigned systemd-boot. They stay on GRUB with `distro-chain`.
+  unsigned systemd-boot. They stay on GRUB with `distro-chain`. The Ubuntu
+  variants are the exception, by the maintainer decision of 2026-11-25
+  ([#4955](https://github.com/tuna-os/tunaOS/issues/4955#issuecomment-7152700988)):
+  grouper, gurnard and stingray keep systemd-boot and composefs, with
+  `tunaos-key`. The rows above stay as measured; `decisions` in
+  `installer-medium/evidence/bootloader-target.json` holds the decision.
 - **Arch, Gentoo, tromso and brussels** have no distro signature that a
   Microsoft-signed shim accepts. tunaOS must sign: `tunaos-key`.
 - No base has a systemd-boot with a Microsoft signature.
@@ -354,6 +359,39 @@ valid to 2036-11-22. Its SHA-256 fingerprint is
 `D2:6E:13:44:87:FC:8F:99:43:0E:41:6B:3F:BD:8F:AE:EF:4B:CD:FC:A1:09:B1:39:7E:29:A7:B3:1B:3C:48:2C`.
 A test pins it and fails one year before the expiry date.
 
+## The e2e run with Secure Boot on
+
+`image-installer.yml` has the input `secure_boot`, off by default. A nightly,
+a push and a pull request never set it. **No run with this input has been made, so
+each cell is unproven with Secure Boot on.**
+
+With the input on:
+
+- The medium build gets `MEDIUM_SECURE_BOOT` from the cell, so
+  `stage-medium.sh` checks the chain.
+- `run_e2e.py --secure-boot` boots `OVMF_CODE_4M.secboot.fd` with a copy of
+  `OVMF_VARS_4M.ms.fd` (Microsoft keys enrolled) and SMM. The copy stays for
+  the restart into the installed system.
+- The harness reads the `SecureBoot` EFI variable in the guest, in the live
+  session and again in the installed system. Stage 1 or stage 5 fails when the
+  value is not 1 or cannot be read. `secure_boot` in `<boot>-stages.json` holds
+  both values, and `secure_boot` in `results.json` holds the mode.
+- The run never publishes.
+- The run has no virgl, because that path boots firmware with no Secure Boot
+  store. A cell whose compositor needs virgl (COSMIC, niri) can fail for that
+  reason alone.
+
+The input takes `distro-chain` cells only. The run stops before the build when
+a selected cell has another mode. So name one cell; `grid` always stops.
+
+Not done yet:
+
+- a CI step that signs a `tunaos-key` medium;
+- shim on Debian and openSUSE media whose image does not ship it;
+- `systemd-sysinstall` in `fishermand`;
+- the bootloader switch of each variant, one PR each with a booted upgrade
+  and a rollback.
+
 ## What the user sees
 
 ### `distro-chain` cell
@@ -508,8 +546,9 @@ How the installer avoids a lockout:
 - **Key rotation and revocation** for the tunaOS key, and an SBAT entry for
   the files that tunaOS signs.
 - **Fedora Rawhide on systemd-boot**, until a shim with the 2025 CA ships.
-- **A boot test.** Stage 4 of the e2e track (#4910) must prove each mode
-  with Secure Boot on. No test here boots firmware.
+- **A boot test.** The e2e track (#4910) must prove each mode with Secure
+  Boot on. The harness can now do that for `distro-chain`
+  ([above](#the-e2e-run-with-secure-boot-on)). No run has been made.
 
 ## Config fields for the resolver
 
