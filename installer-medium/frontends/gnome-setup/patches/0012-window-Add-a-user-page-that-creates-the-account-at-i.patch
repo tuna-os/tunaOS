@@ -1,0 +1,417 @@
+From 300c335086c667b582eb375d7866424f63013cdd Mon Sep 17 00:00:00 2001
+From: tunaOS Contributor <contrib@tunaos.invalid>
+Date: Wed, 23 Dec 2026 18:56:56 +0000
+Subject: [PATCH] window: Add a user page that creates the account at install
+ time
+
+pages.conf can name a `user` page, but setup had no such page: it logged
+"Pages config contains unsupported page" and went on. On a live medium
+whose image has no first-boot setup of its own, the installed system
+then had no account at all.
+
+Add the page. It asks for a full name, a username and a password (entered
+twice) and gives them to the installer service through ConfigureTarget of
+io.tunaos.Fisherman, which creates the account when the installation runs.
+Setup goes on only after the service took the values. A refused value, a
+missing service or a failed call shows an error and stays on the page. The
+password is kept out of the debug output of the call.
+---
+ src/interfaces/fisherman.rs                  |  72 +++++++++++
+ src/interfaces/fisherman/tunaos_fisherman.rs |  55 +++++++++
+ src/interfaces/mod.rs                        |   2 +
+ src/page/mod.rs                              |   2 +
+ src/page/user/mod.rs                         | 121 +++++++++++++++++++
+ src/page/user/page.blp                       |  54 +++++++++
+ src/window.rs                                |   3 +-
+ 7 files changed, 308 insertions(+), 1 deletion(-)
+ create mode 100644 src/interfaces/fisherman.rs
+ create mode 100644 src/interfaces/fisherman/tunaos_fisherman.rs
+ create mode 100644 src/page/user/mod.rs
+ create mode 100644 src/page/user/page.blp
+
+diff --git a/src/interfaces/fisherman.rs b/src/interfaces/fisherman.rs
+new file mode 100644
+index 0000000..848a8d7
+--- /dev/null
++++ b/src/interfaces/fisherman.rs
+@@ -0,0 +1,72 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++
++mod tunaos_fisherman;
++
++use log::info;
++
++use tunaos_fisherman::{Fisherman as FishermanTrait, User};
++
++const SOCKET_PATH: &str = "/run/fisherman/io.tunaos.Fisherman";
++
++/// Why the installer did not take the account.
++#[derive(Debug, thiserror::Error)]
++pub enum ConfigureUserError {
++    /// The installer refused the values; the text says what to change.
++    #[error("{0}")]
++    Refused(String),
++    /// The call itself failed, for example because no service listens.
++    #[error(transparent)]
++    Call(#[from] anyhow::Error),
++}
++
++#[derive(Debug)]
++pub struct Fisherman {}
++
++impl Fisherman {
++    pub fn new() -> Self {
++        Self {}
++    }
++
++    /// Have the installation create this administrator account on the installed system.
++    ///
++    /// The service only keeps the values here and applies them when the installation runs, so
++    /// calling this again replaces the account.
++    pub async fn configure_user(
++        &self,
++        username: &str,
++        full_name: &str,
++        password: &str,
++    ) -> Result<(), ConfigureUserError> {
++        if crate::is_demo() {
++            info!("Not configuring a user since setup is run in demo mode");
++            return Ok(());
++        }
++
++        let user = User {
++            username,
++            full_name: (!full_name.is_empty()).then_some(full_name),
++            password,
++            admin: true,
++        };
++
++        let mut connection =
++            zlink::unix::connect(SOCKET_PATH).await.map_err(anyhow::Error::from)?;
++        let result = connection
++            .configure_target(&user)
++            .await
++            .map_err(anyhow::Error::from)?
++            .map_err(|error| anyhow::anyhow!("ConfigureTarget failed: {error:?}"))?;
++
++        if result.configured {
++            return Ok(());
++        }
++
++        let messages: Vec<String> = result
++            .errors
++            .unwrap_or_default()
++            .into_iter()
++            .map(|error| error.message)
++            .collect();
++        Err(ConfigureUserError::Refused(messages.join("\n")))
++    }
++}
+diff --git a/src/interfaces/fisherman/tunaos_fisherman.rs b/src/interfaces/fisherman/tunaos_fisherman.rs
+new file mode 100644
+index 0000000..1d354ab
+--- /dev/null
++++ b/src/interfaces/fisherman/tunaos_fisherman.rs
+@@ -0,0 +1,55 @@
++//! API for choosing what the installation sets up on the installed system.
++
++use serde::{Deserialize, Serialize};
++use zlink::{proxy, ReplyError};
++
++/// Proxy trait for calling methods on the interface.
++#[proxy("io.tunaos.Fisherman")]
++pub trait Fisherman {
++    /// Record the first user. It reaches the target when the installation runs. Problems with
++    /// the values come back as data, not as an error.
++    async fn configure_target(
++        &mut self,
++        user: &User<'_>,
++    ) -> zlink::Result<Result<ConfigureTargetOutput, FishermanError>>;
++}
++
++/// The first user of the installed system.
++#[derive(Serialize)]
++pub struct User<'a> {
++    pub username: &'a str,
++    #[serde(rename = "fullName", skip_serializing_if = "Option::is_none")]
++    pub full_name: Option<&'a str>,
++    pub password: &'a str,
++    pub admin: bool,
++}
++
++// By hand: zlink can log a call with its parameters, and the password must not get there.
++impl std::fmt::Debug for User<'_> {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("User").field("username", &self.username).finish_non_exhaustive()
++    }
++}
++
++/// Output parameters for the ConfigureTarget method.
++#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
++pub struct ConfigureTargetOutput {
++    pub configured: bool,
++    pub errors: Option<Vec<ValidationError>>,
++}
++
++/// A value the installation cannot use.
++#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
++pub struct ValidationError {
++    pub field: String,
++    pub code: String,
++    pub message: String,
++}
++
++/// Errors that can occur in this interface.
++#[derive(Debug, Clone, PartialEq, ReplyError)]
++#[zlink(interface = "io.tunaos.Fisherman")]
++pub enum FishermanError {
++    /// The installation already runs, so the target can no longer be configured.
++    InstallInProgress,
++}
+diff --git a/src/interfaces/mod.rs b/src/interfaces/mod.rs
+index 9a7a9d5..438e9f7 100644
+--- a/src/interfaces/mod.rs
++++ b/src/interfaces/mod.rs
+@@ -1,12 +1,14 @@
+ /* SPDX-License-Identifier: GPL-3.0-or-later */
+ 
+ mod crypt_enroll;
++mod fisherman;
+ mod localed;
+ mod shutdown;
+ mod sysinstall;
+ mod systemd_manager;
+ 
+ pub use crypt_enroll::{has_tpm2, installed_luks_node, CryptEnroll};
++pub use fisherman::{ConfigureUserError, Fisherman};
+ pub use localed::LocaledProxy;
+ pub use shutdown::Shutdown;
+ pub use sysinstall::{installed_node, luks_partition, set_post_install_unit, SysInstall};
+diff --git a/src/page/mod.rs b/src/page/mod.rs
+index ecd7299..ce05280 100644
+--- a/src/page/mod.rs
++++ b/src/page/mod.rs
+@@ -9,6 +9,7 @@ mod language;
+ mod passphrase;
+ mod prerelease;
+ mod recovery_key;
++mod user;
+ mod welcome;
+ 
+ pub use base::{BasePage, BasePageExt};
+@@ -20,6 +21,7 @@ pub use language::LanguagePage;
+ pub use passphrase::PassphrasePage;
+ pub use prerelease::PrereleasePage;
+ pub use recovery_key::RecoveryKeyPage;
++pub use user::UserPage;
+ pub use welcome::WelcomePage;
+ 
+ #[allow(unused_imports)]
+diff --git a/src/page/user/mod.rs b/src/page/user/mod.rs
+new file mode 100644
+index 0000000..379ed8a
+--- /dev/null
++++ b/src/page/user/mod.rs
+@@ -0,0 +1,121 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++
++use adw::prelude::*;
++use adw::subclass::prelude::*;
++use gettextrs::gettext;
++use gtk::glib;
++use log::warn;
++
++use crate::page::base::{BasePage, BasePageExt, BasePageImpl, BasePagePropertiesExt};
++
++glib::wrapper! {
++    pub struct UserPage(ObjectSubclass<imp::UserPage>)
++        @extends gtk::Widget, adw::NavigationPage, BasePage,
++        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
++}
++
++impl UserPage {
++    pub fn new() -> Self {
++        glib::Object::new()
++    }
++}
++
++mod imp {
++    use super::*;
++
++    use crate::interfaces::{ConfigureUserError, Fisherman};
++
++    #[derive(Debug, Default, gtk::CompositeTemplate)]
++    #[template(file = "src/page/user/page.blp")]
++    pub struct UserPage {
++        #[template_child]
++        entries: TemplateChild<gtk::ListBox>,
++        #[template_child]
++        full_name_row: TemplateChild<adw::EntryRow>,
++        #[template_child]
++        username_row: TemplateChild<adw::EntryRow>,
++        #[template_child]
++        password_row: TemplateChild<adw::PasswordEntryRow>,
++        #[template_child]
++        confirm_row: TemplateChild<adw::PasswordEntryRow>,
++        #[template_child]
++        error_label: TemplateChild<gtk::Label>,
++    }
++
++    #[glib::object_subclass]
++    impl ObjectSubclass for UserPage {
++        const NAME: &'static str = "SetupUserPage";
++        type Type = super::UserPage;
++        type ParentType = BasePage;
++
++        fn class_init(klass: &mut Self::Class) {
++            klass.bind_template();
++            klass.bind_template_callbacks();
++        }
++
++        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
++            obj.init_template();
++        }
++    }
++
++    impl ObjectImpl for UserPage {}
++    impl WidgetImpl for UserPage {}
++    impl NavigationPageImpl for UserPage {}
++    impl BasePageImpl for UserPage {}
++
++    #[gtk::template_callbacks]
++    impl UserPage {
++        fn show_error(&self, message: &str) {
++            self.error_label.set_label(message);
++            self.error_label.set_visible(true);
++        }
++
++        #[template_callback]
++        fn update_ready(&self) {
++            let password = self.password_row.text();
++            let confirm = self.confirm_row.text();
++            let matches = password == confirm;
++
++            self.error_label.set_visible(false);
++            if !matches && !confirm.is_empty() {
++                self.show_error(&gettext("The passwords do not match."));
++            }
++            self.obj()
++                .set_ready(!self.username_row.text().is_empty() && !password.is_empty() && matches);
++        }
++
++        #[template_callback]
++        async fn next(&self) {
++            let obj = self.obj();
++            if !obj.ready() {
++                return;
++            }
++            // Nothing may change while the service looks at the values.
++            obj.set_ready(false);
++            self.entries.set_sensitive(false);
++
++            let result = Fisherman::new()
++                .configure_user(
++                    &self.username_row.text(),
++                    self.full_name_row.text().trim(),
++                    &self.password_row.text(),
++                )
++                .await;
++
++            // Also after a success: the user can come back to this page.
++            self.entries.set_sensitive(true);
++            obj.set_ready(true);
++
++            match result {
++                Ok(()) => obj.go_next(),
++                Err(ConfigureUserError::Refused(message)) if !message.is_empty() => {
++                    self.show_error(&message);
++                }
++                Err(error) => {
++                    warn!("Unable to configure the user of the installed system: {error}");
++                    self.show_error(&gettext("The account could not be set up. Try again."));
++                }
++            }
++        }
++    }
++}
+diff --git a/src/page/user/page.blp b/src/page/user/page.blp
+new file mode 100644
+index 0000000..6ab6725
+--- /dev/null
++++ b/src/page/user/page.blp
+@@ -0,0 +1,54 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++using Gtk 4.0;
++using Adw 1;
++
++template $SetupUserPage : $SetupBasePage {
++  title: _("User Account");
++
++  ready: false;
++  next => $next() swapped;
++
++  child: Adw.StatusPage {
++    title: _("Create Your Account");
++    description: _("Sign in to the new system with this account. It can change system settings.");
++    icon-name: "avatar-default-symbolic";
++
++    Gtk.Box {
++      orientation: vertical;
++      spacing: 12;
++
++      Gtk.ListBox entries {
++        selection-mode: none;
++
++        Adw.EntryRow full_name_row {
++          title: _("Full Name");
++        }
++
++        Adw.EntryRow username_row {
++          title: _("Username");
++          changed => $update_ready() swapped;
++        }
++
++        Adw.PasswordEntryRow password_row {
++          title: _("Password");
++          changed => $update_ready() swapped;
++        }
++
++        Adw.PasswordEntryRow confirm_row {
++          title: _("Confirm Password");
++          changed => $update_ready() swapped;
++          entry-activated => $next() swapped;
++        }
++
++        styles [ "boxed-list" ]
++      }
++
++      Gtk.Label error_label {
++        visible: false;
++        wrap: true;
++        xalign: 0;
++        styles [ "error" ]
++      }
++    }
++  };
++}
+diff --git a/src/window.rs b/src/window.rs
+index 1af995f..9c92d7b 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -14,7 +14,7 @@ use crate::models::keyboard::KeyboardModel;
+ use crate::models::language::{Language, LanguageModel};
+ use crate::page::{
+     BasePage, BasePageExt, DonePage, EulaPage, InstallerPage, KeyboardPage, LanguagePage,
+-    PassphrasePage, PrereleasePage, RecoveryKeyPage, WelcomePage,
++    PassphrasePage, PrereleasePage, RecoveryKeyPage, UserPage, WelcomePage,
+ };
+ 
+ use crate::config::PAGES_CONFIG_DIR;
+@@ -193,6 +193,7 @@ mod imp {
+                 }
+                 "prerelease-warning" => PrereleasePage::new()?.upcast(),
+                 "eula" => EulaPage::new()?.upcast(),
++                "user" => UserPage::new().upcast(),
+                 "try-or-install" => WelcomePage::new().upcast(),
+                 page_name => {
+                     warn!("Pages config contains unsupported page `{page_name}`");
