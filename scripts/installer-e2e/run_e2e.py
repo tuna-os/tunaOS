@@ -1663,6 +1663,8 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         a11y.update(a11y_result(seen))
         # A picture of the installed desktop with the reader on, for a person.
         settled_shot(shot, "6-screen-reader")
+    if desktop and flavor in COSMIC_FLAVORS:
+        add_language_page(result, cosmic_language_page(shot, qmp, root))
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -2246,6 +2248,134 @@ def missing_shell(flavor, processes):
     return [name for name in SHELL_PROCESSES.get(flavor, ()) if name not in processes]
 
 
+# The "Select a language" page of cosmic-initial-setup on the installed system
+# (tunaOS#4517: skipjack:cosmic, iso-builder run 43167831576, had an empty list
+# and a disabled Next). The app starts for a normal user too, unless one of the
+# done markers exists. The build gate (verify-locales.sh) counts locales in the
+# image; only this reads the page.
+COSMIC_FLAVORS = ("cosmic", "cosmic-hwe", "cosmic-nvidia")
+# The app always adds the current LANG as a row, so one row proves no list.
+MIN_LANGUAGE_ROWS = 3
+# The pages before it are accessibility and, with a Wi-Fi device, Wi-Fi.
+LANGUAGE_PAGE_PRESSES = 4
+LANGUAGE_PAGE_LOOKS = 12
+# `locale -a` prints alias names in Latin-1, which ssh_run cannot decode: only
+# ASCII goes through.
+LANGUAGE_PROBE = (
+    f"home=$(getent passwd {E2E_USER} | cut -d: -f6); "
+    "names=$(timeout 20 locale -a 2>/dev/null); rc=$?; "
+    "echo '@@ locale-a'; printf '%s\\n' \"$names\" | LC_ALL=C tr -cd '\\n\\040-\\176'; "
+    "echo '@@ locale-a-exit'; echo \"$rc\"; "
+    "echo '@@ localectl-locales'; timeout 20 localectl list-locales --no-pager 2>/dev/null | grep -c .; "
+    "echo '@@ localectl-status'; timeout 20 localectl status 2>&1; "
+    "echo '@@ done-markers'; for name in cosmic gnome; do "
+    '[ -e "$home/.config/$name-initial-setup-done" ] && echo "$name-initial-setup-done"; done; '
+    f"echo '@@ process'; pgrep -u {E2E_USER} -af cosmic-initial-setup; "
+    "echo '@@ journal'; timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 "
+    "| grep -F cosmic-initial-setup | tail -n 40; true"
+)
+
+
+def language_verdict(guest, page):
+    """The `language-page` record from the LANGUAGE_PROBE text and the OCR facts.
+
+    `page` is an ocr_fallback.language_page result, with `error` when the walk
+    did not reach the page. A base without locales fails first: rows that OCR
+    saw there are no list of languages."""
+    facts = seed_facts(guest)
+    names = [n.lower().replace(".utf-8", ".utf8") for n in facts.get("locale-a", "").split()]
+    utf8 = [n for n in names if ".utf8" in n]
+    answered = bool(names) and facts.get("locale-a-exit") == "0"
+    count = facts.get("localectl-locales", "")
+    record = {
+        "utf8-locales": len(utf8) if answered else None,
+        "localectl-locales": int(count) if count.isdigit() else None,
+        "lang": evidence_checks.system_locale(facts.get("localectl-status")),
+        "done-markers": facts.get("done-markers", "").split(),
+        "process": facts.get("process", ""),
+        "journal": facts.get("journal", ""),
+        **page,
+    }
+    rows = page.get("rows")
+    if answered and not any(n != "c.utf8" for n in utf8):
+        status, reason = "fail", "locale -a lists no UTF-8 locale other than C.utf8"
+    elif page.get("title") and rows is not None:
+        status = "pass" if rows >= MIN_LANGUAGE_ROWS else "fail"
+        reason = f"the page lists {rows} rows, {MIN_LANGUAGE_ROWS} or more prove a list"
+    elif page.get("title"):
+        status, reason = "unverified", "the page shows, but OCR found no button row below the list"
+    elif "process" not in facts:
+        status, reason = "unverified", page.get("error") or "the guest gave no answer to the probe"
+    elif record["process"]:
+        status, reason = "unverified", page.get("error") or "the walk did not reach the page"
+    elif record["done-markers"]:
+        status, reason = "unverified", f"the app does not run: {', '.join(record['done-markers'])} exists"
+    else:
+        status, reason = "unverified", "cosmic-initial-setup does not run"
+    return {"status": status, "reason": reason, **record}
+
+
+def walk_to_language_page(shot, qmp):
+    """Press forward until the language page shows, and read it; never past it."""
+    if not ocr_fallback.ocr_available():
+        return {"title": False, "error": "no OCR on this host"}
+
+    def look(name):
+        png = shot(name)
+        if png is None:
+            return "", None, {"title": False}
+        found = ocr_fallback.words(png)
+        button = ocr_fallback.accent_button(ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H)
+        return ocr_fallback.page_text(found), button, ocr_fallback.language_page(found, button)
+
+    presses, text = 0, ""
+    for step in range(LANGUAGE_PAGE_LOOKS):
+        text, button, page = look(f"6-setup-{step:02d}")
+        if page["title"]:
+            break
+        # A page that names a language may be the one whose title OCR missed:
+        # look again, a press there would leave it.
+        if button is not None and "language" not in text:
+            if presses == LANGUAGE_PAGE_PRESSES:
+                break
+            presses += 1
+            qmp.run(*click_at(*button, SCREEN_W, SCREEN_H))
+        time.sleep(5)
+    if not page["title"]:
+        error = f"the language page did not show after {presses} presses; last page: {text[:200] or 'no text'}"
+        return {"title": False, "presses": presses, "error": error}
+    # The list may still load, so a short one is read again.
+    for _ in range(3):
+        _, _, again = look("6-language-page")
+        if again["title"] and (again["rows"] or 0) >= (page["rows"] or 0):
+            page = again
+        if (page["rows"] or 0) >= MIN_LANGUAGE_ROWS:
+            break
+        time.sleep(5)
+    return {**page, "presses": presses}
+
+
+def cosmic_language_page(shot, qmp, root):
+    """The `language-page` record of a COSMIC session; never raises."""
+    guest, page = "", {"title": False}
+    try:
+        _, guest = root(LANGUAGE_PROBE)
+        if seed_facts(guest).get("process"):
+            page = walk_to_language_page(shot, qmp)
+    except (DriverError, OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:
+        page = {"title": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+    return language_verdict(guest, page)
+
+
+def add_language_page(result, language):
+    """Put the record in the stage 6 result. Only a `fail` changes the stage."""
+    result["language-page"] = language
+    if language["status"] == "fail":
+        result["status"] = "fail"
+        error = f"the COSMIC language page: {language['reason']}"
+        result["error"] = f"{result['error']}; {error}" if result.get("error") else error
+
+
 MAC_PROBE = (
     "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
     "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
@@ -2645,23 +2775,36 @@ def installer_windows(dump, app, tries=5, pause=2.0):
     return windows
 
 
-def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None):
+def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None, need_account=False):
     """Click the primary action of each page until the disk page shows.
 
     With act given, empty sensitive entries get the e2e account first:
     Snapper GNOME shows the user page here (tunaOS#5661) and its Next stays
     off until the entries hold values. Pages without entries walk as before.
+
+    need_account: the disk page is an error until a username and a password
+    were typed. gnome-setup skips a page name that it does not know, and the
+    walk then passed with no account made (run 51308820651).
     """
     from atspi_match import Page, is_sensitive, is_showing
 
     deadline = time.monotonic() + timeout
     clicks = 0
     filled = {}
+    typed = set()
     while time.monotonic() < deadline:
         page = driver.poll(app)
         if page is Page.FAILURE:
             raise DriverError(f"installer failed before the disk page: {driver.last_nodes!r}")
         if page is Page.DISK:
+            missing = [
+                what for what, value in (("username", E2E_USER), ("password", E2E_PASSWORD)) if value not in typed
+            ]
+            if need_account and missing:
+                raise DriverError(
+                    f"the installer reached the disk page and the walk typed no {' and no '.join(missing)}: "
+                    "no usable user page was shown, so the install makes no account (tunaOS#5661)"
+                )
             return clicks
         if page is Page.WAIT and not driver.last_nodes:
             time.sleep(driver.poll_interval)
@@ -2678,7 +2821,8 @@ def walk_to_disk(driver, app, shot, max_pages=12, timeout=PAGE_TIMEOUT, act=None
                 if filled.get(key, 0) >= 1:
                     continue
                 filled[key] = 1
-                act(app, "settext", entry, value)
+                if act(app, "settext", entry, value):
+                    typed.add(value)
                 wrote = True
             if wrote:
                 time.sleep(2)
@@ -3655,7 +3799,7 @@ def middle_stages_atspi(args, shot, qmp, stage_results, app, a11y=None):
             marker_first(args)
             walk_native(driver, app, shot, act, qmp.send_keys, record, a11y=a11y)
         else:
-            walk_to_disk(driver, app, shot, act=act)
+            walk_to_disk(driver, app, shot, act=act, need_account=installer_made_account(app, args.cell))
             for _ in range(15):
                 driver.poll(app)
                 record(driver.last_nodes)

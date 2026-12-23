@@ -30,6 +30,12 @@ def _write(leg, proposed, flavor="pantheon"):
         json.dumps({"flavor": flavor, "proposed_hostname": proposed}), encoding="utf-8")
 
 
+def _write_probe(leg, value, classification, variant="marlin", flavor="pantheon"):
+    (leg / f"proposed-hostname-{flavor}.json").write_text(json.dumps({
+        "variant": variant, "value": value, "classification": classification,
+        "source": "installer-code"}), encoding="utf-8")
+
+
 def _matrix(*cells):
     legs = [dict(zip(("variant", "flavor"), cell.split(":"), strict=True)) for cell in cells]
     return json.dumps({"include": legs})
@@ -174,6 +180,49 @@ def test_a_report_does_not_count_for_another_variant(tmp_path, lone):
     assert result.returncode == 1
     [error] = _errors(result)
     assert "yellowfin:gnome" in error
+    assert "not measured" in error
+
+
+@pytest.mark.parametrize("walkthrough", ["unreached", "missing"])
+@pytest.mark.parametrize("lone", [True, False])
+def test_a_branded_probe_passes_without_a_summary_value(tmp_path, walkthrough, lone):
+    leg = tmp_path if lone else _leg(tmp_path, "pantheon")
+    if walkthrough == "unreached":
+        _write(leg, None)
+    _write_probe(leg, "marlin-a1b2", "branded")
+    result = _run(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not _errors(result)
+    assert "marlin-a1b2" in result.stdout and "installer-code" in result.stdout
+
+
+def test_an_unbranded_probe_fails_and_names_the_value(tmp_path):
+    leg = _leg(tmp_path, "pantheon")
+    _write(leg, _report("marlin-a1b2", "branded"))
+    _write_probe(leg, "tunaos-countme-disab-d3f9", "not-branded")
+    result = _run(tmp_path)
+    assert result.returncode == 1
+    [error] = _errors(result)
+    assert "tunaos-countme-disab-d3f9" in error and "installer-code" in error
+
+
+def test_a_branded_probe_does_not_hide_an_unbranded_summary(tmp_path):
+    leg = _leg(tmp_path, "pantheon")
+    _write(leg, _report("framework-13-a7c3", "not-branded"))
+    _write_probe(leg, "marlin-a1b2", "branded")
+    result = _run(tmp_path)
+    assert result.returncode == 1
+    [error] = _errors(result)
+    assert "framework-13-a7c3" in error and "installer-code" not in error
+
+
+@pytest.mark.parametrize("lone", [True, False])
+def test_a_probe_does_not_count_for_another_variant(tmp_path, lone):
+    leg = tmp_path if lone else _leg(tmp_path, "pantheon")
+    _write_probe(leg, "yellowfin-a1b2", "branded", variant="yellowfin")
+    result = _run(tmp_path)
+    assert result.returncode == 1
+    [error] = _errors(result)
     assert "not measured" in error
 
 
