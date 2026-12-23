@@ -1,7 +1,7 @@
 # Matrix status — what is actually verified
 
 **Regenerated daily at 06:00 UTC** by `scripts/gen-matrix-status.py` (workflow:
-`.github/workflows/matrix-status.yml`). It pushes only when a cell moves. Every
+`.github/workflows/matrix-status.yml`). This page changes only when a cell moves. Every
 cell traces to the run that proved it.
 This page infers nothing. A combination that no run has tested reads as
 untested, not as a blank.
