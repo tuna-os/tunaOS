@@ -40,10 +40,27 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
    packages, image identity and installer inputs. Reuse current contracts.
    Put frontend changes in their own repositories and test the same fixture
    version there. Keep differences in backend capabilities explicit.
-   Fixture families so far: `tests/fixtures/portable-add-plan-v1/` (package
-   plans), `tests/fixtures/qualification-evidence-v1/` (installer evidence
-   reuse receipts) and `tests/fixtures/fork-config-v1/` (brand settings in the
-   primary `tunaos.toml`). Each has a README that names its schema and test.
+   Fixture families so far, each at schema version 1:
+   - `tests/fixtures/portable-add-plan-v1/`: package plans. Validator:
+     `scripts/lib/portable_add.py`. Test:
+     `tests/test_portable_add_conformance.py`.
+   - `tests/fixtures/qualification-evidence-v1/`: installer evidence reuse
+     receipts. Validator: `scripts/qualification-evidence.py verify-reuse`.
+     Test: `tests/test_qualification_evidence_conformance.py`.
+   - `tests/fixtures/qualification-report-v1/`: public qualification reports.
+     Validator: `scripts/qualification-evidence.py report`. Test:
+     `tests/test_qualification_report_conformance.py`.
+   - `tests/fixtures/fork-config-v1/`: brand settings in the primary
+     `tunaos.toml`. Validator: `scripts/lib/tunaos_config.py`. Test:
+     `tests/test_fork_config_conformance.py`.
+   - `tests/fixtures/install-checkpoints-v1/`: screen checkpoints of an
+     install. Validator: `scripts/install-checkpoints.py`. Tests:
+     `tests/test_install_checkpoints_corpus.py` and
+     `tests/test_install_checkpoints_regions.py`.
+
+   A change of meaning needs a new schema version and a new corpus directory.
+   A frontend links the fixture version that it tests. A pass on these fixtures
+   is not install evidence.
 5. **Fast tests and useful failures.**
    [#3476](https://github.com/tuna-os/tunaOS/issues/3476) tracks how to reuse verified images and invalidate results.
    It also defines bounded reports for the first failure. Separate

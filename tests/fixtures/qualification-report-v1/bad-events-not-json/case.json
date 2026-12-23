@@ -1,0 +1,3 @@
+{
+  "description": "A line in the event stream is not JSON; valid events after it are not read."
+}

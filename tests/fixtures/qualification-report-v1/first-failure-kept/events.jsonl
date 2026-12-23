@@ -1,0 +1,5 @@
+{"assertion": "build", "status": "passed", "timestamp": "2026-01-02T03:01:00Z"}
+{"assertion": "boot", "status": "passed", "timestamp": "2026-01-02T03:02:00Z"}
+{"assertion": "install", "status": "failed", "timestamp": "2026-01-02T03:03:00Z", "failure": {"classification": "product", "reasonCode": "assertion-failed", "commandId": "native-installer", "exitCode": 7, "evidenceIds": ["screenshots"]}}
+{"assertion": "target-reboot", "status": "skipped", "timestamp": "2026-01-02T03:04:00Z", "reasonCode": "blocked-by-prior-failure"}
+{"assertion": "cleanup", "status": "failed", "timestamp": "2026-01-02T03:05:00Z", "failure": {"classification": "harness", "reasonCode": "cleanup-failed", "commandId": "vm-cleanup", "exitCode": 1, "evidenceIds": ["run-log"]}}
