@@ -7,10 +7,9 @@ from the Actions API through `gh`. When a run cannot be read, its row has no
 attempt and the feed says that the source is unavailable.
 
 The Worker in tuna-os/docs (src/data/build-health.mjs) answers 503 unless the
-feed names exactly the targets in schemas/build-health-required.json, with the
-same coverage digest. That file and the two schemas are copies of the ones in
-tuna-os/docs. Change them only together with that repository. A cell that the
-list does not have is named on stderr and left out.
+feed names exactly the targets in its copy of schemas/build-health-required.json,
+with the same coverage digest. scripts/contracts/targets.py writes that file from
+tunaos.toml. Change the list and the two schemas together with tuna-os/docs.
 
 No row is "healthy". The Worker accepts that word only with a signed package
 receipt and matching image digests, and nothing here collects those. A promoted
@@ -24,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import re
 import subprocess
@@ -32,7 +30,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import tunaos_config
+from contracts.targets import load_matrix, scheduled_platforms
 from lib.gh import gh_json
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,22 +42,6 @@ RUN_URL = re.compile(rf"https://github\.com/{REPO}/actions/runs/([1-9]\d*)\Z")
 # The Worker refuses any other build limit, and a feed limit above one day.
 BUILD_SECONDS = 172800
 FEED_SECONDS = 86400
-
-_spec = importlib.util.spec_from_file_location(
-    "gen_platform_coverage", ROOT / "scripts" / "gen-platform-coverage.py")
-_platform_coverage = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_platform_coverage)
-
-
-def scheduled_platforms(config: dict) -> dict[str, set[str]]:
-    """cell -> the platforms that the build matrix gives it now."""
-    return {
-        f"{variant['id']}:{flavor['id']}":
-            _platform_coverage.flavor_platforms(config, variant, flavor)
-        for variant in config["variants"]
-        for flavor in variant.get("flavors", [])
-        if flavor.get("build_image")
-    }
 
 
 def fetch_runs(cells: dict) -> dict[str, dict]:
@@ -190,18 +172,11 @@ def main() -> int:
 
     provenance = json.loads(PROVENANCE.read_text(encoding="utf-8"))
     coverage = json.loads(COVERAGE.read_text(encoding="utf-8"))
-    config = tunaos_config.matrix(tunaos_config.load())
-    required = {f"{r['target']['variant']}:{r['target']['flavor']}" for r in coverage["targets"]}
-    left_out = sorted(scheduled_platforms(config).keys() - required)
-    if left_out:
-        print(f"warning: not in {COVERAGE.relative_to(ROOT)}, so not in the feed: "
-              + ", ".join(left_out), file=sys.stderr)
-
     runs = fetch_runs(provenance["cells"])
     revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True,
                               capture_output=True, text=True).stdout.strip()
     now = dt.datetime.now(dt.UTC).replace(microsecond=0)
-    feed = build_feed(provenance, coverage, config, runs, now, revision)
+    feed = build_feed(provenance, coverage, load_matrix(), runs, now, revision)
     args.output.write_text(json.dumps(feed, indent=1) + "\n", encoding="utf-8")
     print(f"{args.output}: {len(feed['targets'])} targets, {len(runs)} runs read")
     return 0

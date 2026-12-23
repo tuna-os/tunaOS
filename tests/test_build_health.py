@@ -10,6 +10,8 @@ import datetime as dt
 import importlib.util
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import jsonschema
@@ -28,6 +30,15 @@ COVERAGE = json.loads((SCHEMAS / "build-health-required.json").read_text())
 def health():
     spec = importlib.util.spec_from_file_location(
         "gen_build_health", ROOT / "scripts" / "gen-build-health.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def targets():
+    spec = importlib.util.spec_from_file_location(
+        "contract_targets", ROOT / "scripts" / "contracts" / "targets.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -141,6 +152,79 @@ def test_unreadable_run_metadata_is_reported_and_invents_nothing(health):
     assert rows["linux/amd64"]["latestAttempt"] is None
     sources = {source["id"]: source["status"] for source in feed["collection"]["sources"]}
     assert sources["github-actions-runs"] == "unavailable"
+
+
+def test_the_target_list_is_the_current_matrix(targets):
+    """A matrix change without a new list drops cells from the public page.
+
+    To fix a failure: python3 scripts/contracts/targets.py --output
+    schemas/build-health-required.json, then scripts/gen-build-health.py.
+    """
+    matrix = targets.load_matrix()
+    assert COVERAGE == targets.coverage_document(matrix)
+    listed = {}
+    for row in COVERAGE["targets"]:
+        target = row["target"]
+        listed.setdefault(f"{target['variant']}:{target['flavor']}", set()).add(target["platform"])
+    scheduled = targets.scheduled_platforms(matrix)
+    assert listed.keys() == scheduled.keys()
+    for name, platforms in scheduled.items():
+        assert platforms <= listed[name], name
+
+
+def test_the_resolver_prints_the_list_for_the_docs_check():
+    """tuna-os/docs runs this exact command on its pinned checkout."""
+    done = subprocess.run([sys.executable, "scripts/contracts/targets.py"], cwd=ROOT,
+                          check=True, capture_output=True, text=True)
+    assert json.loads(done.stdout) == COVERAGE
+
+
+def resolved(targets, variant, flavor, **variant_extra):
+    matrix = config()
+    matrix["variants"] = [{"id": variant, "flavors": [{"build_image": True, **flavor}],
+                           **variant_extra}]
+    return targets.coverage_document(matrix)["targets"]
+
+
+@pytest.mark.parametrize(("variant", "flavor", "scheduled", "expected"), [
+    # A platform that supply problems remove from the schedule stays listed.
+    ("guppy", "gnome", ["linux/amd64"], {"linux/amd64", "linux/arm64"}),
+    ("yellowfin", "cosmic", ["linux/amd64"], {"linux/amd64", "linux/amd64/v2", "linux/arm64"}),
+    # A scheduled platform outside the support policy is listed too.
+    ("skipjack", "gnome", ["linux/amd64", "linux/amd64/v2"],
+     {"linux/amd64", "linux/amd64/v2", "linux/arm64"}),
+    # The hardware limits these flavors to one architecture.
+    ("yellowfin", "gnome-nvidia", ["linux/amd64"], {"linux/amd64"}),
+    ("bonito", "gnome-t2", ["linux/amd64"], {"linux/amd64"}),
+    ("bonito", "gnome-asahi", ["linux/arm64"], {"linux/arm64"}),
+    ("bonito", "gnome-x13s", ["linux/arm64"], {"linux/arm64"}),
+])
+def test_the_list_joins_the_support_policy_and_the_schedule(
+        targets, variant, flavor, scheduled, expected):
+    rows = resolved(targets, variant, {"id": flavor, "platforms": scheduled})
+    assert {row["target"]["platform"] for row in rows} == expected
+
+
+def test_a_flavor_that_builds_no_image_is_not_listed(targets):
+    assert resolved(targets, "bonito", {"id": "gnome", "build_image": False}) == []
+
+
+def test_the_list_names_the_published_image_and_its_cpu(targets):
+    rows = resolved(targets, "bonito-rawhide", {"id": "gnome"},
+                    publish_name="bonito", tag_suffix="rawhide")
+    assert {tuple(row["publication"].values()) for row in rows} == {
+        ("ghcr.io/tuna-os/bonito", "gnome-rawhide")}
+    # EL10 amd64 needs x86-64-v3. The Alma v2 build is a separate platform.
+    rows = resolved(targets, "yellowfin", {"id": "gnome"})
+    assert {row["target"]["platform"]: row["target"]["cpuBaseline"] for row in rows} == {
+        "linux/amd64": "x86-64-v3", "linux/amd64/v2": "x86-64-v2", "linux/arm64": "armv8-a"}
+
+
+def test_a_schedule_change_inside_the_policy_keeps_the_digest(targets):
+    """The Worker answers 503 on a new digest, so only a new target may change it."""
+    both = targets.coverage_document(config())
+    assert targets.coverage_document(config(("linux/amd64",))) == both
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", both["coverageDigest"])
 
 
 def test_the_committed_feed_is_valid():

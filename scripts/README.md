@@ -22,6 +22,7 @@ Invoked by:
 | `qualify-image-packages.py` | Verifies stock/addition base, desktop and overlay images for all six native package routes and emits retained per-route evidence |
 | `config-only-image-qualification.py` | Uses the primary TOML compiler to build/gate local stock and config+owned-asset-only Yellowfin/RPM and Grouper/APT image evidence; no publication or install/boot claim |
 | `gen-build-health.py` | Writes `docs/build-health.json`, the feed of tunaos.org/build-health, from `docs/matrix-provenance.json` and Actions run metadata |
+| `contracts/targets.py` | Derives `schemas/build-health-required.json`, the targets that the build-health feed must report, from `tunaos.toml`. tuna-os/docs runs it at this path to check its copy |
 | `gen-ci-lanes.py` | Generates the PR/post-merge/scheduled workflow inventory in `docs/CI_SPEC.md` |
 | `fork-simulation.py` | Classifies PR workflows and generates synthetic fork events for the weekly `act` simulation |
 | `run-fork-simulation.sh` | Executes the classified workflows under `act` for the requested contributor personas |
