@@ -125,6 +125,15 @@ To add a target, do these steps:
    missing entries via `.github/workflows/nvidia-sync.yml`.
 4. Commit `tunaos.toml` and the receipt file in one pull request.
 
+For a target that already has an entry, the job `import-receipts` of the
+`Matrix Status` workflow does these steps each day
+(`scripts/import-qualification-receipts.py`) and opens one pull request from
+`automation/strict-receipts`. It adds no new targets. It needs the ISO artifact
+of the run, because the receipt names it. A strict run keeps that artifact for
+3 days unless the dispatch sets `retain_iso_artifact_days`. *Live overlay* in
+`docs/MATRIX-STATUS.md` lists the targets whose receipt has been behind the
+pinned installer for more than 3 days.
+
 The script prints only a `linux/amd64` entry, also when the flavor builds
 arm64. The policy refuses an arm64 entry in `cutover_targets`, because an
 amd64 receipt does not prove arm64. The policy also refuses an entry if the
@@ -187,6 +196,34 @@ with the reason `installer-predates-tpm-fix`. That removes their browser
 download, so the owner decides when to use it. A new receipt with a newer
 installer makes the target `qualified` again. No report is not a proof that TPM
 unlock works: the receipt has no TPM result.
+
+Escape Hatch does not offer every target. With
+`--installer-results docs/matrix-provenance.json` the script adds `offer.app` to
+each entry (`scripts/lib/catalog_offer.py`):
+
+| State | Meaning | In Escape Hatch |
+| --- | --- | --- |
+| `offered` | The newest result for this target is a pass: the nightly `image-installer.yml` run, or the target's own browser receipt. | In the normal list. |
+| `untested` | No result, or a pass older than 14 days on another image. | Only with the "Show untested images" switch, labelled "Not tested". |
+| `withheld` | The newest result is a failure, or the live overlay carries an installer from before the TPM fix. | Never. |
+
+- The entry names the test, its run, its date, and both digests: the image that
+  was tested and the image of the tag. The nightly test installs the image with
+  an installer medium. It does not test the ISO that the app builds.
+- A pass counts only for the target it ran on. An arm64, amd64/v2 or NVIDIA
+  target stays `untested`, and `related` names the result of the nearest target
+  that has one.
+- Nobody edits a list. A target comes back at the next catalog refresh after it
+  passes, or after its overlay is rebuilt with a newer installer.
+- A failure stays until a newer pass. A result that is missing from the board
+  keeps the one from the prior snapshot, with its date.
+- The script writes nothing and exits 1 if the board cannot be read, or if more
+  than 15% (at least 5) of the offered targets go in one refresh. The catalog
+  then stays as it was. `--accept-offer-drop` accepts such a drop after a person
+  has checked the evidence.
+
+The browser builder ignores `offer.app` for its own downloads: it needs a
+receipt (`qualification`).
 
 The workflow closes R2 publication for a group only if every buildable flavor
 in its offline store has an exact cutover entry. Partial qualification keeps

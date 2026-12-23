@@ -2,6 +2,7 @@
 { stdenvNoCC, fetchurl }:
 stdenvNoCC.mkDerivation rec {
   pname = "remora";
+  # renovate: datasource=github-releases depName=tuna-os/remora
   version = "v0.4.6";
   src = fetchurl {
     url = "https://github.com/tuna-os/remora/releases/download/${version}/remora-linux-amd64";

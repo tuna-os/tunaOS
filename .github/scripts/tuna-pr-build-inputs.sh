@@ -172,6 +172,7 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	# The matrix board, promotion, gate reports, catalog, workflow generators
 	# and CI checks: they read images or runs that exist already.
 	scripts/adoption-snapshot.py | \
+		scripts/check-base-image-age.py | \
 		scripts/check-ci-contract.py | \
 		scripts/check-gate-liveness.py | \
 		scripts/check-issue-intake.py | \

@@ -209,6 +209,8 @@ def test_renovate_proposes_each_akmods_bump_and_a_person_merges_it():
     rules = config["packageRules"]
     (hold,) = [i for i, r in enumerate(rules) if r.get("matchDepNames") == [AKMODS]]
     assert rules[hold]["automerge"] is False
+    # In the combined PR, this rule's automerge: false would hold every other update.
+    assert rules[hold].get("groupName") not in (None, "all non-major dependencies")
     assert not [
         r
         for r in rules[hold + 1 :]

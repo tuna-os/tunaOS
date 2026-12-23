@@ -5,6 +5,7 @@
   lib,
 }:
 let
+  # renovate: datasource=github-releases depName=ublue-os/uupd
   version = "v1.5.5";
   unit =
     name: sha256:

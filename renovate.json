@@ -10,6 +10,9 @@
   "automergeType": "pr",
   "automergeStrategy": "squash",
   "rebaseWhen": "conflicted",
+  "gitIgnoredAuthors": [
+    "41898282+github-actions[bot]@users.noreply.github.com"
+  ],
   "prHourlyLimit": 2,
   "vulnerabilityAlerts": {
     "schedule": [
@@ -73,7 +76,8 @@
       "managerFilePatterns": [
         "/^build_scripts/.+\\.sh$/",
         "/^scripts/.+\\.sh$/",
-        "/^toolchain/Containerfile\\.debian$/"
+        "/^toolchain/Containerfile\\.debian$/",
+        "/^icefish/pkgs/.+\\.nix$/"
       ],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>[^\\s]+)\\s+depName=(?<depName>[^\\s]+)\\n.*?(?<currentValue>v?\\d+\\.\\d+[^\\s/\"]*)"
@@ -331,10 +335,303 @@
       "automerge": false
     },
     {
-      "description": "The kernel of every *-nvidia flavor, installed with rpm --nosignature: a person reviews each new digest (tunaOS#4697).",
+      "description": "Variant base images (tunaOS#6068). The org throttle preset puts every non-major update in one `all non-major dependencies` PR; that PR was red from 2026-12-11 to 2026-12-22 and held back all base images with it. The rules after this one give each variant its own PR. No automerge: Lint and Unit Tests are the only required checks, so a base that fails its image build or boot would merge itself. Behind other updates in the queue (prPriority), because the org limit of 3 open PRs counts these too. Workflow files and the installer medium pin some of the same images for other uses and keep the general rules.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "quay.io/almalinuxorg/almalinux-bootc",
+        "quay.io/centos-bootc/centos-bootc",
+        "registry.fedoraproject.org/eln-bootc",
+        "quay.io/hummingbird-community/bootc-os",
+        "docker.io/gentoo/stage3",
+        "docker.io/library/ubuntu",
+        "cgr.dev/chainguard/wolfi-base",
+        "docker.io/archlinux/archlinux",
+        "docker.io/library/debian"
+      ],
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "automerge": false,
+      "prPriority": -1
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "quay.io/almalinuxorg/almalinux-bootc"
+      ],
+      "matchCurrentValue": "10-kitten",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "yellowfin base image",
+      "groupSlug": "base-image-yellowfin",
+      "commitMessageTopic": "yellowfin base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "quay.io/almalinuxorg/almalinux-bootc"
+      ],
+      "matchCurrentValue": "10",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "albacore base image",
+      "groupSlug": "base-image-albacore",
+      "commitMessageTopic": "albacore base image digest"
+    },
+    {
+      "description": "`stream10` (tunaos.toml) and `c10s` (image-versions.yaml) are two tags of one image and move together.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "quay.io/centos-bootc/centos-bootc"
+      ],
+      "matchCurrentValue": "/^(?:stream10|c10s)$/",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "skipjack base image",
+      "groupSlug": "base-image-skipjack",
+      "commitMessageTopic": "skipjack base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "registry.fedoraproject.org/eln-bootc"
+      ],
+      "matchCurrentValue": "latest",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "wahoo base image",
+      "groupSlug": "base-image-wahoo",
+      "commitMessageTopic": "wahoo base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "quay.io/hummingbird-community/bootc-os"
+      ],
+      "matchCurrentValue": "latest",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "hummingbird base image",
+      "groupSlug": "base-image-hummingbird",
+      "commitMessageTopic": "hummingbird base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.io/gentoo/stage3"
+      ],
+      "matchCurrentValue": "latest",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "guppy base image",
+      "groupSlug": "base-image-guppy",
+      "commitMessageTopic": "guppy base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.io/library/ubuntu"
+      ],
+      "matchCurrentValue": "resolute",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "grouper base image",
+      "groupSlug": "base-image-grouper",
+      "commitMessageTopic": "grouper base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.io/library/ubuntu"
+      ],
+      "matchCurrentValue": "rolling",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "stingray base image",
+      "groupSlug": "base-image-stingray",
+      "commitMessageTopic": "stingray base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "cgr.dev/chainguard/wolfi-base"
+      ],
+      "matchCurrentValue": "latest",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "wolffish base image",
+      "groupSlug": "base-image-wolffish",
+      "commitMessageTopic": "wolffish base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.io/archlinux/archlinux"
+      ],
+      "matchCurrentValue": "latest",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "marlin base image",
+      "groupSlug": "base-image-marlin",
+      "commitMessageTopic": "marlin base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.io/library/debian"
+      ],
+      "matchCurrentValue": "trixie",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "flounder base image",
+      "groupSlug": "base-image-flounder",
+      "commitMessageTopic": "flounder base image digest"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.io/library/debian"
+      ],
+      "matchCurrentValue": "sid",
+      "matchFileNames": [
+        "!.github/workflows/**",
+        "!installer-medium/**"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "flounder-sid base image",
+      "groupSlug": "base-image-flounder-sid",
+      "commitMessageTopic": "flounder-sid base image digest"
+    },
+    {
+      "description": "A version with a sha256 next to it (tunaOS#5684). Renovate cannot update the sha256, so its bump fails every image build; uupd kept the combined PR red from 2026-12-11. Each such download gets its own PR. renovate-checksum-pins.yml runs on this branch prefix and adds the new checksums. A person merges: the checksums of some downloads have no signature, and the image builds are not required checks.",
+      "matchDepNames": [
+        "tuna-os/remora",
+        "twpayne/chezmoi",
+        "AvengeMedia/DankMaterialShell",
+        "tuna-os/bootc-installer",
+        "ublue-os/uupd",
+        "rust-lang/rustup"
+      ],
+      "groupName": null,
+      "additionalBranchPrefix": "checksum-pin-",
+      "automerge": false,
+      "prBodyNotes": [
+        "The `Renovate checksum pins` workflow adds the checksums in a second commit. The message of that commit says which proof each checksum has. Do not merge without it."
+      ]
+    },
+    {
+      "description": "The bootc toolchain (tunaOS#5684). Debian and Ubuntu images download ghcr.io/tuna-os/bootc-toolchain-<base>:<version>, and build-toolchain.yml publishes that version only from main. So their builds fail on the PR that bumps bootc, and that PR must not hold other updates. No automerge: a person checks the build-toolchain result on the PR and watches the publish run after the merge.",
+      "matchDepNames": [
+        "bootc-dev/bootc",
+        "coreos/bootupd",
+        "ostreedev/ostree",
+        "containers/composefs"
+      ],
+      "groupName": "bootc toolchain",
+      "automerge": false
+    },
+    {
+      "description": "These two have `automerge: false` above. In the combined PR they turn off its automerge, and renovate-gated-automerge.yml waits for a branch of its own for ubuntu-core-desktop.",
+      "matchDepNames": [
+        "tuna-os/fisherman",
+        "canonical/ubuntu-core-desktop"
+      ],
+      "groupName": null
+    },
+    {
+      "description": "The kernel of every *-nvidia flavor, installed with rpm --nosignature: a person reviews each new digest (tunaOS#4697). It has its own group because in the combined `all non-major dependencies` PR its `automerge: false` turns off automerge for every other update.",
       "matchDepNames": [
         "ublue-os/akmods-nvidia-open"
       ],
+      "groupName": "akmods kernel",
+      "groupSlug": "akmods-nvidia-open",
       "automerge": false
     }
   ]

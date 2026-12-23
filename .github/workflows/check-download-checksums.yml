@@ -16,8 +16,8 @@ name: Check download checksums
 # (docs/BRANCH-PROTECTION.md), so #2308 merged with this check red and every
 # variant's nightly base build failed closed at install-remora.sh on
 # 2026-09-03. What holds the merge is renovate.json: downloads paired with a
-# hand-pinned sha256 are `automerge: false`, so a human runs `--fix` on the
-# branch first. The schedule catches the other case -- a release re-published
+# hand-pinned sha256 are `automerge: false`. renovate-checksum-pins.yml adds the
+# new checksums to Renovate's branch, and this check then verifies them. The schedule catches the other case -- a release re-published
 # under the same tag with different content -- and a bump that slipped past
 # both, which is how the two remora breakages of 09-02/09-03 were found.
 on:
@@ -26,6 +26,9 @@ on:
       - 'image-versions.yaml'
       - 'build_scripts/install-remora.sh'
       - 'build_scripts/install-uupd.sh'
+      - 'toolchain/Containerfile.debian'
+      - 'icefish/pkgs/remora.nix'
+      - 'icefish/pkgs/uupd.nix'
       - 'scripts/check-download-checksums.py'
       - '.github/workflows/check-download-checksums.yml'
   schedule:
@@ -53,4 +56,5 @@ jobs:
       - name: Verify every pinned checksum matches its pinned release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/check-download-checksums.py
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-download-checksums.py --origin
