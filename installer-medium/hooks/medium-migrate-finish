@@ -1,0 +1,180 @@
+#!/bin/bash
+# Make the disk that the live system moved to bootable (tunaOS#4908).
+#
+# Usage: medium-migrate-finish [--dry-run] TARGET_DISK   (whole disk, as root)
+#
+# Run it in the live session after io.tunaos.Install.Migrate replied `done`.
+# medium-migrate-btrfs moves the root only. This copies the ESP and /boot of
+# the medium over the ESP and /boot of TARGET_DISK, points the boot entry at
+# the new root and its LUKS volume, and removes the live entry. The medium is
+# only read. GRUB/ostree media only: a systemd-boot medium has no /boot.
+#
+# The block copy keeps the UUIDs of /boot and of the ESP: the grub.cfg on the
+# ESP can look for /boot by UUID. Take the medium out before the restart.
+# Never run btrfstune -u here: the root is mounted.
+#
+# --dry-run checks everything, prints the commands and writes nothing.
+# Exit status: 2 this session is not a finished migration of a GRUB medium,
+# 3 TARGET_DISK is refused, 1 a step failed.
+# Env: MIGRATE_CMDLINE and MIGRATE_RUN replace /proc/cmdline and /run in
+# tests, MEDIUM_POST_FINISH the path of post_finish.py.
+set -euo pipefail
+
+ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+BOOT_TYPE=bc13c2ff-59e6-4262-a352-b275fd6f7172
+
+refuse() {
+	echo "ERROR: $2" >&2
+	exit "$1"
+}
+
+dry=0
+[[ "${1:-}" != --dry-run ]] || {
+	dry=1
+	shift
+}
+target="${1:-}"
+[[ -n "${target}" && $# -eq 1 ]] || refuse 3 "usage: medium-migrate-finish [--dry-run] TARGET_DISK"
+case "${target}" in
+*/../* | */./*) refuse 3 "${target} is not a plain device path" ;;
+/dev/?*) ;;
+*) refuse 3 "${target} is not an absolute device path" ;;
+esac
+
+# The mounts below are seen by this script only, and end with it.
+if [[ "${dry}" = 0 && -z "${MIGRATE_FINISH_PRIVATE:-}" ]]; then
+	export MIGRATE_FINISH_PRIVATE=1
+	exec unshare --mount --propagation private -- "${BASH_SOURCE[0]}" "${target}"
+fi
+
+run() {
+	echo "+ $*"
+	[[ "${dry}" = 1 ]] || "$@"
+}
+
+rundir="${MIGRATE_RUN:-/run}"
+finish_py="${MEDIUM_POST_FINISH:-/usr/libexec/medium-post-finish.py}"
+
+# --- the session
+grep -qw tunaos.live "${MIGRATE_CMDLINE:-/proc/cmdline}" || refuse 2 "not live media"
+[[ -s "${rundir}/medium-seed-dev" ]] || refuse 2 "${rundir}/medium-seed-dev is absent: the live root was no btrfs seed"
+seed="$(<"${rundir}/medium-seed-dev")"
+[[ "$(findmnt -n -o FSTYPE -T /var)" = btrfs ]] || refuse 2 "/var is not on the btrfs live root"
+
+# A device and what it stands on, "NAME TYPE" lines; the last is the disk.
+chain() { lsblk -nrspo NAME,TYPE "$1" 2>/dev/null; }
+
+disk="$(readlink -f -- "${target}")"
+[[ -n "${disk}" ]] || refuse 3 "${target} is not a block device"
+self="$(chain "${disk}")" || refuse 3 "${target} is not a block device"
+[[ "${self}" = "${disk} disk" ]] || refuse 3 "${target} is not a whole disk"
+# The medium is a USB disk, or the loop device that medium-sr0 puts on a CD.
+seed_chain="$(chain "${seed}")" || refuse 2 "cannot read the seed device ${seed}"
+read -r medium medium_type <<<"${seed_chain##*$'\n'}"
+[[ "${medium_type}" = disk || "${medium_type}" = loop ]] || refuse 2 "the medium ${medium} is a ${medium_type}, not a disk"
+[[ "${medium}" != "${disk}" ]] || refuse 3 "${target} is the disk of the medium"
+
+# --- the migrated root: one device, a LUKS volume on the target disk
+# `btrfs filesystem show` takes a mount point, not any path.
+show="$(btrfs filesystem show --raw "$(findmnt -n -o TARGET -T /var)")" || refuse 2 "cannot read the live btrfs"
+root_dev="$(awk '$1 == "devid" { print $NF }' <<<"${show}")"
+[[ -n "${root_dev}" && "${root_dev}" != *$'\n'* ]] ||
+	refuse 2 "the live root must have one device after the migration; it has: ${root_dev//$'\n'/, }"
+root_chain="$(chain "${root_dev}")" || refuse 2 "cannot read ${root_dev}"
+[[ "${root_chain##*$'\n'}" = "${disk} disk" ]] || refuse 3 "the live root ${root_dev} is not on ${target}"
+{
+	read -r _ root_type
+	read -r luks_part _
+} <<<"${root_chain}"
+[[ "${root_type}" = crypt && "$(blkid -p -s TYPE -o value "${luks_part}")" = crypto_LUKS ]] ||
+	refuse 2 "the live root ${root_dev} is not on a LUKS volume"
+luks_uuid="$(blkid -p -s UUID -o value "${luks_part}")"
+# btrfs gives a sprout a new UUID. The boot files still name that of the seed.
+new_uuid="$(sed -n 's/.*uuid: *\([0-9a-fA-F-]*\).*/\1/p' <<<"${show}" | head -n 1)"
+old_uuid="$(blkid -p -s UUID -o value "${seed}")"
+[[ -n "${luks_uuid}" && -n "${new_uuid}" && -n "${old_uuid}" ]] ||
+	refuse 2 "a UUID is missing: seed '${old_uuid}', live root '${new_uuid}', LUKS '${luks_uuid}'"
+
+# --- the boot partitions
+# part STATUS DISK GPT_TYPE WHAT
+part() {
+	local found
+	found="$(lsblk -nrpo NAME,PARTTYPE "$2" | awk -v t="$3" 'tolower($2) == t { print $1 }')"
+	[[ -n "${found}" && "${found}" != *$'\n'* ]] ||
+		refuse "$1" "$2 must have one $4 partition (a GRUB layout); it has: ${found:-none}"
+	echo "${found}"
+}
+medium_esp="$(part 2 "${medium}" "${ESP_TYPE}" ESP)"
+medium_boot="$(part 2 "${medium}" "${BOOT_TYPE}" /boot)"
+esp="$(part 3 "${disk}" "${ESP_TYPE}" ESP)"
+boot="$(part 3 "${disk}" "${BOOT_TYPE}" /boot)"
+for pair in "${medium_esp} ${esp}" "${medium_boot} ${boot}"; do
+	read -r from to <<<"${pair}"
+	need="$(lsblk -bdnro SIZE "${from}")"
+	room="$(lsblk -bdnro SIZE "${to}")"
+	[[ "${need}" =~ ^[0-9]+$ && "${room}" =~ ^[0-9]+$ ]] || refuse 3 "cannot read the size of ${from} and ${to}"
+	((room >= need)) || refuse 3 "${to} is smaller than ${from} of the medium"
+	mounted="$(lsblk -dnro MOUNTPOINT "${to}")"
+	[[ -z "${mounted}" ]] || refuse 3 "${to} is mounted on ${mounted}"
+done
+
+# --- the copy
+work="${rundir}/medium-finish.XXXXXX"
+if [[ "${dry}" = 0 ]]; then
+	work="$(mktemp -d "${work}")"
+	# rmdir, never rm -r: a mount that stays must not lose its files.
+	cleanup() {
+		umount "${work:?}/esp" 2>/dev/null || true
+		umount "${work:?}/root/boot" 2>/dev/null || true
+		umount "${work:?}/root" 2>/dev/null || true
+		rm -f -- "${work:?}/uuids.json"
+		rmdir -- "${work:?}/esp" "${work:?}/root" "${work:?}" 2>/dev/null || true
+	}
+	trap cleanup EXIT
+	mkdir "${work}/root" "${work}/esp"
+	printf '{"%s": "%s"}\n' "${old_uuid}" "${new_uuid}" >"${work}/uuids.json"
+	sync
+fi
+run dd "if=${medium_esp}" "of=${esp}" bs=4M conv=fsync status=none
+run dd "if=${medium_boot}" "of=${boot}" bs=4M conv=fsync status=none
+
+# A second mount of the live file system, at its top level. /sysroot stays
+# read-only.
+run mount -o rw,subvolid=5 "${root_dev}" "${work}/root"
+run mount -o rw "${boot}" "${work}/root/boot"
+run mount -o rw "${esp}" "${work}/esp"
+[[ "${dry}" = 1 || -d "${work}/root/boot/grub2" || -d "${work}/root/boot/grub" ]] ||
+	refuse 2 "/boot of the medium has no GRUB directory: not a GRUB medium"
+
+# --- the boot files
+echo "medium-migrate-finish: root UUID ${old_uuid} -> ${new_uuid}"
+run python3 "${finish_py}" "${work}/root" "${work}/esp" "${work}/uuids.json" --luks "${luks_uuid}"
+run rm -rf -- "${work:?}/esp/EFI/tunaos-live"
+
+case "$(uname -m)" in
+aarch64) loader=BOOTAA64.EFI ;;
+*) loader=BOOTX64.EFI ;;
+esac
+if [[ "${dry}" = 0 ]]; then
+	good=0
+	for entry in "${work}"/root/boot/loader/entries/*.conf; do
+		[[ -f "${entry}" ]] || continue
+		options=" $(sed -n 's/^options[[:space:]]*//p' "${entry}") "
+		[[ "${options}" != *" tunaos.live "* ]] || refuse 1 "${entry##*/} still starts the live system"
+		if [[ "${options}" = *" root=UUID=${new_uuid} "* && "${options}" = *" rd.luks.uuid=${luks_uuid} "* ]]; then
+			good=1
+		fi
+	done
+	[[ "${good}" = 1 ]] || refuse 1 "no boot entry names root=UUID=${new_uuid} and rd.luks.uuid=${luks_uuid}"
+	[[ -f "${work}/esp/EFI/BOOT/${loader}" ]] || refuse 1 "the ESP has no EFI/BOOT/${loader}"
+	sync
+	umount "${work:?}/esp"
+	umount "${work:?}/root/boot"
+	umount "${work:?}/root"
+fi
+
+# shellcheck disable=SC1091 # The os-release of the live system.
+label="$(. /usr/lib/os-release && echo "${NAME:-Linux}")" || label=Linux
+run efibootmgr --create --disk "${disk}" --part "${esp##*[!0-9]}" --label "${label}" --loader "\\EFI\\BOOT\\${loader}" ||
+	echo "WARNING: no firmware boot entry; the firmware must start EFI/BOOT/${loader}" >&2
+[[ "${dry}" = 1 ]] || echo "medium-migrate-finish: ${target} has its boot files"
