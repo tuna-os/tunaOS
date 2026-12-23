@@ -32,7 +32,6 @@ ROLES = {
     "BREW_IMAGE_REF": "brew",
     "UTAH_PACKAGES_IMAGE_REF": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE_REF": "gnome50-el10-packages",
-    "AKMODS_BASE": "akmods",
 }
 OVERRIDES = {
     "COMMON_IMAGE": "common",
@@ -78,7 +77,20 @@ def test_a_tag_on_the_override_gives_way_to_the_pin(variable, role):
     assert ref.startswith("mirror.example/x@sha256:"), ref
 
 
-def test_every_pinned_build_argument_is_the_resolvers_output(tmp_path):
+# (variant, Containerfile, resolver role for AKMODS_NVIDIA_IMAGE_REF). Only
+# Containerfile.overlay reads the akmods image; the variant picks the stream
+# (tunaOS#4697).
+@pytest.mark.parametrize(
+    "variant,containerfile,akmods_role",
+    [
+        ("yellowfin", "Containerfile.el10", None),
+        ("yellowfin", "Containerfile.overlay", "akmods-nvidia-open-centos-10"),
+        ("bonito", "Containerfile.overlay", "akmods-nvidia-open-coreos-stable-44"),
+    ],
+)
+def test_every_pinned_build_argument_is_the_resolvers_output(
+    tmp_path, variant, containerfile, akmods_role
+):
     """Run the real engine against a copy of the tracked sources, with a stub
     podman that records its arguments, and compare the build arguments."""
     context = tmp_path / "context"
@@ -121,10 +133,10 @@ esac
         **os.environ,
         "BUILDER_LOG": str(log),
         "PATH": f"{binaries}{os.pathsep}{os.environ['PATH']}",
-        "IMAGE_TAG": "localhost/acme/yellowfin:gnome",
-        "VARIANT": "yellowfin",
-        "PUBLIC_IMAGE_NAME": "yellowfin",
-        "CONTAINERFILE": "Containerfile.el10",
+        "IMAGE_TAG": f"localhost/acme/{variant}:gnome",
+        "VARIANT": variant,
+        "PUBLIC_IMAGE_NAME": variant,
+        "CONTAINERFILE": containerfile,
         "BASE_IMAGE": "localhost/base:1",
         "PLATFORM": "linux/amd64",
         "DESKTOP_FLAVOR": "gnome",
@@ -142,6 +154,7 @@ esac
         "COMMON_IMAGE": "localhost:5000/mirror/common",
     }
     env.pop("TUNAOS_BUILD_CONFIG", None)
+    env.pop("COREOS_STABLE_VERSION", None)
     result = subprocess.run(
         ["bash", "scripts/build-image-inner.sh"],
         check=False,
@@ -156,6 +169,10 @@ esac
     for build_arg, role in ROLES.items():
         assert args[build_arg] == resolve(role, cwd=context, **resolver_env), build_arg
     assert args["COMMON_IMAGE_REF"].startswith("localhost:5000/mirror/common@sha256:")
+    if akmods_role is None:
+        assert "AKMODS_NVIDIA_IMAGE_REF" not in args
+    else:
+        assert args["AKMODS_NVIDIA_IMAGE_REF"] == resolve(akmods_role, cwd=context)
 
 
 # AKMODS_BASE as scripts/build-image-inner.sh computed it on main before it
@@ -173,8 +190,7 @@ AKMODS_REGISTRY_BASE="$(registry_ref akmods 2>/dev/null || echo "ghcr.io/${AKMOD
 printf '%s\n' "${AKMODS_REGISTRY_BASE}"
 """
 
-# AKMODS_BASE as the engine computes it now: the same sourced environment, then
-# the resolver (resolve_image_ref akmods).
+# AKMODS_BASE as the resolver computes it now, in the same sourced environment.
 BRANCH_AKMODS_BASE = r"""
 set -euo pipefail
 source scripts/_registry.sh

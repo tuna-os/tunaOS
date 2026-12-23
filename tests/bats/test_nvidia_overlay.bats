@@ -645,10 +645,10 @@ run_swap() {
   # 31663771496 died here on fedora-bootc:rawhide with "does not verify:
   # no signature" on all six kernel packages, while bonito installs the
   # identical unsigned set from the identical akmods bundle without
-  # incident. --nosignature drops a GPG check that these packages can
-  # never pass. No digest checks the bytes yet either: the
-  # akmods_nvidia_open stage is still selected by tag, and the digest pin
-  # is tracked in tunaOS#4697.
+  # incident. The RPMs' bytes are fixed by the akmods-nvidia-open
+  # digest in registry-map.yaml (tunaOS#4697); --nosignature drops
+  # a GPG check that source was never going to pass, not one that would
+  # have caught tampering.
   make_swap_stubs "6.12.0-250.el10.x86_64"
   make_swap_fixture
   run_swap
