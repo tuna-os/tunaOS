@@ -19,7 +19,7 @@ root of this repository, and the workflow is
 | Image | Desktop | MAC |
 |---|---|---|
 | `ghcr.io/tuna-os/icefish:base` | none | none |
-| `ghcr.io/tuna-os/icefish:gnome` | GNOME (GDM) | AppArmor (enforce profiles, unproven) |
+| `ghcr.io/tuna-os/icefish:gnome` | GNOME (GDM) | AppArmor (enforce profiles for the installer daemon and frontend; install-boot gate proven, run 51032076295) |
 | `ghcr.io/tuna-os/icefish:kde` | KDE Plasma 6 (SDDM, Wayland) | none |
 | `ghcr.io/tuna-os/icefish:cosmic` | COSMIC (cosmic-greeter) | none |
 | `ghcr.io/tuna-os/icefish:niri` | niri (greetd + regreet) | none |
@@ -27,8 +27,17 @@ root of this repository, and the workflow is
 | `ghcr.io/tuna-os/icefish:pantheon` | Pantheon, Wayland session (LightDM + io.elementary.greeter) | none |
 | `ghcr.io/tuna-os/icefish:tuna` | Tuna Desktop (GDM) | none |
 
-The install-boot job for GNOME imports the medium module and runs an AppArmor
-gate. The status stays unproven until a run log shows that the gate ran and passed.
+The `gnome` job of [Build Icefish run 51032076295](https://github.com/tuna-os/tunaOS/actions/runs/51032076295)
+(`main`, 2026-12-22) passed the AppArmor enforce-mode gate. The gate proves:
+
+- AppArmor is enabled and has profiles loaded.
+- `fishermand` and `gnome-setup` run under their profiles in enforce mode.
+- Partition, format, mount and copy operations on a loop disk work under the
+  `fishermand` profile.
+- The kernel logs no `DENIED` event for either profile.
+
+Two items are not run: a full install through the frontend under the profiles,
+and the `mac` field of a stage 6 `image-installer.yml` run.
 
 Images are x86_64 only. Before CI pushes and signs a tag, it installs that
 exact image on a blank disk in a VM and boots it. Then it gets to the desktop

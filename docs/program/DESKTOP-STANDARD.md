@@ -111,8 +111,9 @@ This page only points there.
   ships: SELinux or AppArmor. `none` also covers AppArmor with loaded
   complain-only profiles, which observe accesses but do not enforce policy.
   Icefish's GNOME flavor uses AppArmor profiles in enforce mode for fishermand
-  and gnome-setup. These profiles stay unproven until the log of an install-boot
-  run for GNOME shows that the AppArmor gate passed. Flavors without
+  and gnome-setup. The `gnome` job of Build Icefish run 51032076295 (`main`,
+  2026-12-22) passed the AppArmor enforce-mode gate. The stage 6 record and a
+  full install under the profiles are not run. Flavors without
   the medium payload ship no AppArmor profiles and record `none`. The `lsm` field records the kernel's
   LSM list to distinguish AppArmor from its absence. An image with neither
   module records `none` and says so (#5126).
