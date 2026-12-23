@@ -355,12 +355,13 @@ jobs:
           # is not the same object. Push OCI explicitly, then replace this tag
           # with the same manifest plus the provenance annotation.
           sudo podman push --format oci "$OUT"
-          (
+          PLATFORM_DIGEST="$(
+            set -e # bash does not carry it into a command substitution
             manifest_dir="$(mktemp -d)"
             trap 'rm -rf "$manifest_dir"' EXIT
             raw="${manifest_dir}/manifest.json"
             annotated="${manifest_dir}/annotated.json"
-            skopeo inspect --raw "docker://${OUT}" >"$raw"
+            read_pushed_manifest "$OUT" >"$raw"
             jq --arg key "org.tunaos.live-overlay.base-digest" \
               --arg value "$BASE_DIGEST" '
                 if .mediaType != "application/vnd.oci.image.manifest.v1+json"
@@ -386,12 +387,13 @@ jobs:
                 --request PUT \
                 --header "Content-Type: application/vnd.oci.image.manifest.v1+json" \
                 --data-binary "@${annotated}" \
-                "https://${overlay_registry}/v2/${overlay_path}/manifests/${OUT##*:}"
-            skopeo inspect --raw "docker://${OUT}" |
-              jq -e --arg value "$BASE_DIGEST" \
-                '.annotations["org.tunaos.live-overlay.base-digest"] == $value' >/dev/null
-          )
-          PLATFORM_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${OUT}")"
+                "https://${overlay_registry}/v2/${overlay_path}/manifests/${OUT##*:}" >&2
+            # Read it back by digest. The tag was overwritten, and GHCR can
+            # still answer with the old manifest for a while (run 51192711616).
+            digest="sha256:$(sha256sum "$annotated" | cut -d' ' -f1)"
+            read_pushed_manifest "${overlay_repo}@${digest}" >/dev/null
+            echo "$digest"
+          )"
           jq -n \
             --arg variant "$VARIANT" \
             --arg flavor "$FLAVOR" \
