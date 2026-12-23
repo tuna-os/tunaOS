@@ -3293,6 +3293,77 @@ def test_a_window_open_with_the_niri_installer_is_a_warning():
         assert evidence_checks.covering_windows(no_answer, "app") == []
 
 
+def _window(*states):
+    return {"name": "Install Wolffish", "role": "frame", "states": ["showing", "visible", *states]}
+
+
+@pytest.mark.parametrize(
+    ("windows", "warns"),
+    [
+        ([_window()], True),
+        ([_window("active")], False),
+        # A dialog of the installer has the focus: nothing covers it.
+        ([_window(), _window("active")], False),
+        # No tree is no evidence, and neither is a record of an older run.
+        ([], False),
+        (None, False),
+    ],
+)
+def test_an_installer_window_without_the_focus_is_a_warning(windows, warns):
+    warnings = evidence_checks.judge("wolffish:kde", _lane(**{"installer-windows": windows}))["warnings"]
+    assert bool(warnings) is warns
+    if warns:
+        assert "Install Wolffish" in warnings[0]
+
+
+def _tree(*states):
+    return [
+        {"name": "setup", "role": "application", "states": [], "path": "0"},
+        {"name": "Installer", "role": "frame", "states": ["showing", *states], "path": "0.0"},
+        {"name": "Next", "role": "push button", "states": ["showing"], "path": "0.0.1"},
+    ]
+
+
+def test_the_record_holds_the_windows_of_the_installer_and_waits_for_the_focus():
+    late = iter([[], _tree(), _tree("active")])
+    assert run_e2e.installer_windows(lambda _app: next(late), "setup", pause=0) == [
+        {"name": "Installer", "role": "frame", "states": ["showing", "active"]}
+    ]
+    # Never the focus: the last reading that had a window is the record.
+    never = iter([_tree(), _tree(), []])
+    assert run_e2e.installer_windows(lambda _app: next(never), "setup", tries=3, pause=0) == [
+        {"name": "Installer", "role": "frame", "states": ["showing"]}
+    ]
+
+    def stalled(_app):
+        raise DriverError("the guest did not answer SSH")
+
+    assert run_e2e.installer_windows(stalled, "setup", pause=0) == []
+
+
+def test_the_atspi_stages_record_the_windows_before_they_press_anything(monkeypatch):
+    pressed = []
+    guest = types.SimpleNamespace(
+        dump=lambda _app: _tree(), press=lambda *_a: pressed.append(1), act=lambda *_a: pressed.append(1)
+    )
+    monkeypatch.setattr(run_e2e, "GuestAtspi", lambda _args: guest)
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, ""))
+    monkeypatch.setattr(run_e2e, "daemon_state", lambda _args: "")
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    records = [{"id": "live-boot", "status": "pass"}, {"id": "seed-sprout", "status": "pass"}]
+
+    def walk(*_a, **_k):
+        assert records[0]["installer-windows"][0]["name"] == "Installer"
+        assert not pressed
+        raise DriverError("stop here")
+
+    monkeypatch.setattr(run_e2e, "walk_to_disk", walk)
+    args = types.SimpleNamespace(ssh_port=1, ssh_key="k", cell="yellowfin:gnome")
+    assert run_e2e.middle_stages_atspi(args, lambda _n: None, None, records, "setup") == 1
+    # The check changes no verdict.
+    assert records[0]["status"] == "pass"
+
+
 def test_a_passphrase_prompt_after_the_switch_is_a_warning():
     asked = [{"id": "switch-rollback", "status": "pass", "disk-passphrase-asked": True}]
     assert "passphrase" in evidence_checks.judge("tromso:kde", asked)["warnings"][0]

@@ -106,6 +106,19 @@ def covering_windows(windows, app):
     return others
 
 
+def unfocused_installer(windows):
+    """A warning when no window of the installer has the focus.
+
+    WINDOWS is the AT-SPI record of the live session before the first page.
+    Another window in front takes the focus, and the toolkit then drops the
+    "active" state. An empty record is no evidence.
+    """
+    if not windows or any("active" in w.get("states", []) for w in windows):
+        return None
+    names = ", ".join(repr(w.get("name") or "") for w in windows)
+    return f"no window of the installer has the focus: {names}"
+
+
 def judge(cell, stages, known=None):
     """{"warnings": [...], "known": [...]} for the stage records of one lane."""
     known = load_known() if known is None else known
@@ -117,6 +130,9 @@ def judge(cell, stages, known=None):
     others = covering_windows(live.get("windows"), live.get("app"))
     if others:
         warnings.append("live-boot: another window is open with the installer: " + ", ".join(others))
+    unfocused = unfocused_installer(live.get("installer-windows"))
+    if unfocused:
+        warnings.append(f"live-boot: {unfocused}")
 
     new, issues = judge_failed_units(installed.get("guest"), cell, known)
     if new:
