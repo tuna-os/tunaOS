@@ -4078,9 +4078,6 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
         found = ocr_fallback.words(png)
         text = ocr_fallback.page_text(found)
         last = ocr_fallback.step_name(found)
-        pages = disk_page.setdefault("pages", [])
-        if last and last not in pages:
-            pages.append(last)
         if "installation failed" in text or "no disks found" in text:
             raise DriverError(f"the frontend reports a failure: {text[:400]}")
         if last.startswith(("installing", "recovery", "handoff", "done", "finished")):
@@ -4097,8 +4094,10 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
             after = f"2-ocr-{steps:02d}-a11y"
             png = press_screen_reader(found, qmp, a11y, lambda name=after: shot(name)) or png
         if "disk" in last and "encryption" not in last:
-            row, disk_words = ocr_fallback.target_disk_row(png, found)
-            disk_page["text"] = (ocr_fallback.page_text(disk_words) or text)[:600]
+            # OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as
+            # "/devivda" (niri full screen, run 46308610826).
+            row = next((w for w in found if re.search(r"/dev\w?/?vda", w[0])), None)
+            disk_page["text"] = text[:600]
             if row is not None:
                 disk_page["target"] = True
                 qmp.run(*click_at(button[0], row[2] - 4, SCREEN_W, SCREEN_H))
@@ -4185,20 +4184,6 @@ def walk_ocr(shot, qmp, disk_page, max_steps=40, timeout=PAGE_TIMEOUT, tpm=False
     raise DriverError(f"the install did not start after {steps} steps; last page {last!r}")
 
 
-def disk_page_error(disk_page):
-    """Why the OCR walk has no target disk, or {} when it read one.
-
-    failed_lane_log.py shows 200 characters of it in the annotation, which was
-    empty in run 51247506725. The disk rows are at the end of the page.
-    """
-    if disk_page.get("target"):
-        return {}
-    if "text" in disk_page:
-        return {"error": f"disk page seen, but OCR read no /dev/vda on it: ...{disk_page['text'][-130:]}"}
-    walked = ", ".join(disk_page.get("pages", [])) or "none that OCR could name"
-    return {"error": f"no disk page seen; pages walked: {walked}"}
-
-
 def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
     """Stages 2-4 without AT-SPI: QEMU keys plus tesseract OCR (niri, cosmic)."""
     if not ocr_fallback.ocr_available():
@@ -4218,13 +4203,7 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
     except DriverError as exc:
         status = "pass" if disk_page.get("target") else "fail"
         stage_results.append(
-            {
-                "id": "installer-pages",
-                "status": status,
-                "input": "ocr-fallback",
-                **disk_page,
-                **disk_page_error(disk_page),
-            }
+            {"id": "installer-pages", "status": status, "input": "ocr-fallback", **disk_page}
         )
         stage_results.append(
             {"id": "install", "status": "fail", "error": str(exc), "guest": daemon_state(args)}
@@ -4237,7 +4216,6 @@ def middle_stages_ocr(args, shot, qmp, stage_results, app, a11y=None):
             "input": "ocr-fallback",
             "steps": steps,
             **disk_page,
-            **disk_page_error(disk_page),
         }
     )
     # Stage 3: watch the header of the frontend until the copy ends.

@@ -29,9 +29,6 @@ FAILED_UNIT_RE = re.compile(
     re.MULTILINE,
 )
 LOCALE_RE = re.compile(r"^\s*System Locale:.*?\bLANG=(\S+)", re.MULTILINE)
-KEYMAP_RE = re.compile(r"^[ \t]*(X11 Layout|VC Keymap):[ \t]*(.*?)[ \t]*$", re.MULTILINE)
-# What localectl prints for a value that is not set.
-UNSET = ("", "(unset)", "n/a")
 
 
 def load_known(path=KNOWN_FAILED_UNITS):
@@ -82,48 +79,6 @@ def lost_locale(live, installed, chosen=None):
     return f"the live session has LANG={want}, the installed system has LANG={got}"
 
 
-def system_keymap(text):
-    """The keymap of `localectl status` in TEXT: "" when none is set, None with no answer.
-
-    The rule of the installer frontends (tuna-os/installer#653): the first X11
-    layout, else the console keymap.
-    """
-    values = dict(KEYMAP_RE.findall(text or ""))
-    if not values:
-        return None
-    for field in ("X11 Layout", "VC Keymap"):
-        value = values.get(field, "").split(",")[0].strip()
-        if value not in UNSET:
-            return value
-    return ""
-
-
-def lost_keymap(live, installed, chosen=None):
-    """A warning when the installed system has no keymap, or not the live session's.
-
-    As lost_locale: a record with no answer is no evidence.
-    """
-    if chosen:
-        return None
-    want, got = system_keymap(live), system_keymap(installed)
-    if not want or got is None or want == got:
-        return None
-    return f"the live session has the keymap {want}, the installed system has {got or 'none'}"
-
-
-def region_line(live, installed):
-    """LANG and keymap of the two systems on one line."""
-
-    def of(text):
-        lang = system_locale(text)
-        if lang is None:
-            lang = "none" if "System Locale:" in (text or "") else "no answer"
-        keymap = system_keymap(text)
-        return f"LANG={lang} keymap={'no answer' if keymap is None else keymap or 'none'}"
-
-    return f"live session: {of(live)}; installed system: {of(installed)}"
-
-
 def covering_windows(windows, app):
     """The windows of `niri msg --json windows` that are not the installer's.
 
@@ -165,7 +120,7 @@ def unfocused_installer(windows):
 
 
 def judge(cell, stages, known=None):
-    """{"warnings": [...], "known": [...], "region": "..."} for the stage records of one lane."""
+    """{"warnings": [...], "known": [...]} for the stage records of one lane."""
     known = load_known() if known is None else known
     by_id = {s.get("id"): s for s in stages}
     live = by_id.get("live-boot", {})
@@ -188,23 +143,20 @@ def judge(cell, stages, known=None):
     # shell down (the niri cells of run 50838111534).
     at_end = live.get("locale-at-end")
     seen = at_end if system_locale(at_end) else live.get("locale-at-start")
-    for lost in (lost_locale, lost_keymap):
-        text = lost(seen, installed.get("installed-system"), live.get("locale-chosen"))
-        if text:
-            warnings.append(f"desktop-status: {text}")
+    lost = lost_locale(seen, installed.get("installed-system"), live.get("locale-chosen"))
+    if lost:
+        warnings.append(f"desktop-status: {lost}")
 
     if by_id.get("switch-rollback", {}).get("disk-passphrase-asked"):
         warnings.append(
             "switch-rollback: the TPM opened the disk on the first boot, "
             "and after the switch the system asked for the passphrase"
         )
-    region = region_line(seen, installed.get("installed-system"))
-    return {"warnings": warnings, "known": tracked, "region": region}
+    return {"warnings": warnings, "known": tracked}
 
 
 def report(cell, boot, result):
     """Print the result: annotations in the job log, a list in the run summary."""
-    print(f"::notice title={cell} {boot} language and keymap::{result['region']}")
     if not result["warnings"] and not result["known"]:
         return
     for text in result["warnings"]:

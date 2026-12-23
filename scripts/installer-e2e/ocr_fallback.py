@@ -200,32 +200,6 @@ def form_words(png_path, found, labels, read=None):
     return found
 
 
-# OCR read "/dev/vda" as "/devi/vda" (run 45652764616) and as "/devivda"
-# (niri full screen, run 46308610826). tesseract 5.5.5 reads the first slash of
-# tests/fixtures/installer-e2e/disk-page-cosmic.png as a "J", so it is not required.
-TARGET_DISK_RE = re.compile(r"dev\w?/?vda")
-
-
-def target_disk_row(png_path, found, read=None):
-    """(word, words): the path of the QEMU target disk, and the read that holds it.
-
-    The contrast read (FORM_FILTER) is taken only when `found` has no such
-    path. COSMIC draws the selected row on a lighter grey (#4a4a4a) since
-    tuna-os/installer f8b89f12, and the first read of its disk page picture
-    loses that whole row (tests/fixtures/installer-e2e/disk-page-cosmic.png).
-    When neither read has the path: (None, the contrast read).
-    """
-
-    def path_in(read_words):
-        return next((w for w in read_words if TARGET_DISK_RE.search(w[0])), None)
-
-    row = path_in(found)
-    if row is not None:
-        return row, found
-    again = (read or (lambda png: words(png, contrast=True)))(png_path)
-    return path_in(again), again
-
-
 def entry_x(rgb, width, y, left, right, min_width=120):
     """The x to click in the outlined entry of the form row at `y`, or None.
 
