@@ -392,7 +392,8 @@ patch_snaps() {
 # The Core Desktop snapd fork offers the session interfaces' system slots
 # only on Core. snapper/snapd/0001-classic-session-slots.patch offers them on
 # classic too (run 46956505249 without it, 46966325294 with it); the patch
-# header names the upstream draft.
+# header names the upstream draft. 0002-network-manager-snap-on-classic.patch
+# lets the confined session talk to the network-manager snap.
 SNAPD_FORK=canonical/ubuntu-core-desktop-snapd
 SNAPD_FORK_SHA=f28d67970c715f6ff63223011304ceb3d3dc0340 # snapd snap 2.76.3+gf28d679
 
@@ -403,7 +404,7 @@ build_snapd() {
 	git init -q "$src"
 	git -C "$src" fetch -q --depth 1 "https://github.com/${SNAPD_FORK}.git" "$SNAPD_FORK_SHA"
 	git -C "$src" checkout -q FETCH_HEAD
-	git -C "$src" apply --verbose "$HERE/snapd/0001-classic-session-slots.patch"
+	git -C "$src" apply --verbose "$HERE"/snapd/*.patch
 	(cd "$src" && go version && go build -o "$W/snapd-classic" ./cmd/snapd) 2>&1 | tail -20
 	ls -la "$W/snapd-classic"
 }
@@ -594,6 +595,12 @@ PY
 		}
 		snaps+=(--snap "$LOCAL/${name}.snap")
 	done
+	# NetworkManager, as in the upstream models: the first-boot wizard and
+	# every session's network menu talk to it, and the base names it as the
+	# netplan renderer (#6008). From the store, with its
+	# assertions: its snap-declaration connects its own plugs and asks for no
+	# brand, and it gets updates.
+	snaps+=(--snap network-manager=26/stable)
 	# The session the base's wrapper starts, and the process the gates wait
 	# for (snapper/bootcify.sh and snapper-report read these).
 	printf '%s\n' "$SESSION_PROCESS" | sudo tee "$o/usr/share/snapper/session-process" >/dev/null
@@ -625,6 +632,35 @@ PY
 	sudo mkdir -p "$o/var/lib/snapd"
 	sudo cp -a "$W/seedroot/var/lib/snapd/seed" "$o/var/lib/snapd/"
 	sudo cat "$o/var/lib/snapd/seed/seed.yaml" | tee -a "$EV/facts.txt"
+}
+
+# useradd in a throwaway container of the finished image, as the live setup and
+# the first-boot wizard (--extrausers) run it. A base change broke it, and
+# only the live boot, an hour into the job, showed that (#6008).
+#
+# On a booted system /etc and /var are two mounts; in a container they are
+# one, and a rename from one to the other then works (run 51116713942: this
+# check passed and the live boot failed). The tmpfs, which podman fills with
+# the content of the image, puts that border back; the first test makes sure
+# that it is there.
+check_useradd() {
+	log "useradd works in the finished image"
+	sudo podman run --rm --network none --tmpfs /var/lib/extrausers:rw,mode=0755 "$IMAGE" /bin/sh -euxc '
+		test "$(stat -c %m /etc)" != "$(stat -Lc %m /etc/subuid)"
+		useradd --create-home --home-dir /var/home/probe-live --user-group --groups sudo probe-live
+		useradd --extrausers --create-home --home-dir /var/home/probe-wizard probe-wizard
+		usermod --home /home/probe-live probe-live
+		for f in /etc/subuid /etc/subgid; do
+			grep "^probe-live:" "$f"
+			grep "^probe-wizard:" "$f"
+			test "$(stat -Lc "%a %u:%g" "$f")" = "644 0:0"
+			test -L "$f"
+		done
+		userdel probe-live
+		! grep "^probe-live:" /etc/subuid /etc/subgid' 2>&1 | tee "$EV/useradd-${VARIANT}.log" || {
+		echo "::error::useradd does not work in the finished image" >&2
+		exit 1
+	}
 }
 
 build() {
@@ -683,6 +719,8 @@ PY
 		-f snapper/Containerfile . 2>&1 | tee "$EV/build-snapper-${VARIANT}.log"
 	sudo rm -rf "$W/kernel"
 	sudo podman images | tee -a "$EV/facts.txt"
+
+	check_useradd
 
 	log "bootc container lint"
 	sudo podman run --rm "$IMAGE" bootc container lint 2>&1 | tee "$EV/lint-${VARIANT}.log" ||
@@ -903,6 +941,13 @@ lifecycle() {
 	log "lifecycle: boot N"
 	vm_start n
 	expect_generation base
+	# SSH is up, so the VM has an address; NetworkManager must be what gave it.
+	sshg 'sudo snap run network-manager.nmcli -t -f DEVICE,TYPE,STATE device; sudo journalctl -b -k -o cat --no-pager | grep DENIED | grep -i networkmanager | tail -5' 2>&1 | tee -a "$EV/lifecycle.log" || true
+	if ! grep -q ':ethernet:connected$' "$EV/lifecycle.log"; then
+		echo "::error::lifecycle: NetworkManager does not run the wired interface" >&2
+		vm_stop
+		exit 1
+	fi
 	log "lifecycle: bootc switch to $next"
 	# In the background inside the VM, so the log shows how far a slow or
 	# stuck pull got (run 46991836852: no output for 40 minutes).

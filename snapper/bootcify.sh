@@ -91,6 +91,14 @@ for f in /usr/lib/tmpfiles.d/*.conf; do
 	fi
 done
 
+# ── Keyboard page of the first-boot wizard ───────────────────────────────────
+# This D-Bus policy, from Debian's systemd package, denies SetX11Keyboard to
+# every user, and the wizard's keyboard page then never finishes. The base
+# removes it (core-base-desktop hooks/027-remove-locale1-readonly.chroot), but
+# payload.sh and medium-payload.sh copy each file of their packages that the
+# base lacks, so it came back with systemd (#6008).
+rm -f /usr/share/dbus-1/system.d/org.freedesktop.locale1.read-only.conf
+
 # ── Network renderer ─────────────────────────────────────────────────────────
 # Since 2026-12-11 the base makes NetworkManager the netplan renderer
 # (canonical/core-base-desktop 1d64f75, 00-default-nm-renderer.yaml), because
@@ -177,6 +185,9 @@ find /usr/lib/systemd/system -maxdepth 1 -name 'snapd*' | sort
 mkdir -p /etc/systemd/system/multi-user.target.wants
 ln -sf /usr/lib/systemd/system/snapper-connect.service /etc/systemd/system/multi-user.target.wants/snapper-connect.service
 ln -sf /usr/lib/systemd/system/snapper-defaults.service /etc/systemd/system/multi-user.target.wants/snapper-defaults.service
+ln -sf /usr/lib/systemd/system/snapper-first-start.service /etc/systemd/system/multi-user.target.wants/snapper-first-start.service
+mkdir -p /etc/systemd/system/sysinit.target.wants
+ln -sf /usr/lib/systemd/system/snapper-network-renderer.service /etc/systemd/system/sysinit.target.wants/snapper-network-renderer.service
 for dm in gdm sddm display-manager; do
 	mkdir -p "/etc/systemd/system/${dm}.service.d"
 	printf '[Unit]\nWants=snapper-connect.service\nAfter=snapper-connect.service\n' \

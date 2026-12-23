@@ -58,6 +58,8 @@ proc="$(cat /usr/share/snapper/session-process 2>/dev/null || true)"
 if [ -n "$proc" ] && ps -eo user,args | grep -E "^gate .*${proc}" | grep -qv grep; then
 	echo "SNAPPER-SESSION-UP gate"
 fi
+echo "--- network-manager"
+snap run network-manager.nmcli device status 2>&1 | head -8
 echo "--- snap service errors"
 journalctl -b -u "snap.*" --no-pager -o cat 2>&1 | grep -i -E "cannot|error|denied|failed" | sort | uniq -c | sort -rn | head -15
 echo "--- gate user journal"
