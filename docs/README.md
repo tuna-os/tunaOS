@@ -80,6 +80,7 @@ user-facing site:
 | [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Snapper (the Ubuntu Core Desktop snaps as a bootc image): design and status. Background on the retired Ubuntu Core Desktop disk image |
 | [variant-coverage.md](variant-coverage.md) | The coverage decision for each non-nvidia variant in the browser-built ISO matrix (#4733) |
 | [MATRIX-STATUS.md](MATRIX-STATUS.md) | Which variant×desktop combinations are actually verified — and which have never been tested |
+| [build-health.json](build-health.json) | The feed of <https://tunaos.org/build-health>. `scripts/gen-build-health.py` writes it in the `Matrix Status` workflow; do not edit it |
 | [EDITION-VARIANT-PAGE-CHECKLIST.md](EDITION-VARIANT-PAGE-CHECKLIST.md) | Every published edition from the tunaos-packages#133 audit vs its tunaos.org variant page & download link (#1308) |
 | [ASAHI-HARDWARE-TIERS.md](ASAHI-HARDWARE-TIERS.md) | Real Apple Silicon hardware CI: rented Scaleway rental + personal-machine tiers, and the m1n1/boot.bin safety rule both must follow |
 | [ASAHI-EL10-OBS-PROJECT.md](ASAHI-EL10-OBS-PROJECT.md) | Open Build Service project for EL10 Asahi packages (#777) |

@@ -59,6 +59,9 @@ ALLOWED = {
         "upstream dependency, resolved here for scripts/build-image-inner.sh",
     ("scripts/get-base-image.sh", "ghcr.io/tuna-os/archlinuxarm:latest"):
         "the Arch Linux ARM base image TunaOS builds and publishes; a base, not the fork's output",
+    ("scripts/contracts/targets.py", "ghcr.io/tuna-os/{variants[variant]"):
+        "the target list of the tunaos.org build-health page, which reports TunaOS's own images; "
+        "tuna-os/docs compares it byte for byte with its copy",
     ("scripts/installed-lifecycle-pilot.py", "ghcr.io/tuna-os/{config.variant}@sha256"):
         "error text of the installed-lifecycle pilot, which is pinned by image_re() to TunaOS's own "
         "skipjack/yellowfin/albacore digests (a qualification harness for TunaOS images, not a fork build path)",
