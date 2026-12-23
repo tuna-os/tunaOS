@@ -385,7 +385,12 @@ jobs:
             sudo apt-get install -y sbsigntool
             echo 'Defaults env_keep += "MEDIUM_SECURE_BOOT"' | sudo tee /etc/sudoers.d/medium-secure-boot >/dev/null
             sudo chmod 0440 /etc/sudoers.d/medium-secure-boot
-            sudo visudo -c
+            # -f: check our own file only. A bare `visudo -c` also checks files
+            # of the runner image; it is the inferred cause of the exit 1 here
+            # in run 51235381040. "Build the medium" checks that sudo keeps the mode.
+            if ! sudo visudo -cf /etc/sudoers.d/medium-secure-boot; then
+              echo "::error::visudo refused /etc/sudoers.d/medium-secure-boot"; exit 1
+            fi
           fi
           # Ubuntu confines swtpm to libvirt paths with AppArmor, so it cannot
           # create its socket under $WORK: unload that profile.

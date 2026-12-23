@@ -2903,8 +2903,8 @@ def test_the_workflow_secure_boot_input_is_off_by_default_and_never_publishes():
     assert build["env"]["MEDIUM_SECURE_BOOT"] == "${{ inputs.secure_boot && matrix.secure_boot || '' }}"
 
 
-@pytest.mark.parametrize("secure_boot", ["true", "false"])
-def test_the_install_step_keeps_the_secure_boot_mode_through_sudo_only_when_asked(secure_boot):
+@pytest.mark.parametrize("secure_boot,visudo_exit", [("true", 0), ("true", 1), ("false", 0)])
+def test_the_install_step_keeps_the_secure_boot_mode_through_sudo_only_when_asked(secure_boot, visudo_exit):
     """Runs the step's own SECURE_BOOT block with a sudo that prints its command and input."""
     doc, _ = _installer_workflow()
     run = next(s["run"] for s in doc["jobs"]["e2e"]["steps"] if "sbsigntool" in str(s.get("run", "")))
@@ -2912,14 +2912,23 @@ def test_the_install_step_keeps_the_secure_boot_mode_through_sudo_only_when_aske
     assert block, "the install step has no SECURE_BOOT block"
     assert "MEDIUM_SECURE_BOOT" not in run.replace(block.group(0), "")
     # The stub writes to stderr: the block sends the output of tee to /dev/null.
-    stub = 'sudo() { echo "sudo $*" >&2; [[ "$1" != tee ]] || cat >&2; }'
+    stub = (
+        'sudo() { echo "sudo $*" >&2; [[ "$1" != tee ]] || cat >&2; '
+        f'[[ "$1" != visudo ]] || return {visudo_exit}; }}'
+    )
     done = subprocess.run(
         ["bash", "-c", f"{stub}\nset -euo pipefail\n{block.group(0)}"],
-        env={"PATH": "/usr/bin:/bin", "SECURE_BOOT": secure_boot}, capture_output=True, text=True, check=True,
+        env={"PATH": "/usr/bin:/bin", "SECURE_BOOT": secure_boot}, capture_output=True, text=True, check=False,
     )
     wanted = secure_boot == "true"
+    assert done.returncode == visudo_exit, done.stdout + done.stderr
     assert ('Defaults env_keep += "MEDIUM_SECURE_BOOT"' in done.stderr) == wanted
-    assert ("sudo visudo -c" in done.stderr) == wanted
+    # Without -f, visudo also checks files of the runner image (run 51235381040).
+    drop_in = "/etc/sudoers.d/medium-secure-boot"
+    calls = [line.split()[2:] for line in done.stderr.splitlines() if line.startswith("sudo visudo")]
+    assert calls in ([["-cf", drop_in]], [["-c", "-f", drop_in]]) if wanted else calls == []
+    errors = [line for line in done.stdout.splitlines() if line.startswith("::error::")]
+    assert any(drop_in in line for line in errors) == (visudo_exit != 0)
 
 
 @pytest.mark.parametrize(

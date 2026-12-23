@@ -105,8 +105,9 @@ key bundle on the medium is in tuna-os/tunaOS#4958. The harness can boot with
 Secure Boot on (`secure_boot` input,
 [SECURE-BOOT.md](SECURE-BOOT.md#the-e2e-run-with-secure-boot-on)), but it
 refuses a `tunaos-key` cell, because CI does not sign the medium for that mode
-yet. So a run today proves this cell with Secure Boot off only. No Secure Boot
-run of any cell has been made: each cell is unproven with Secure Boot on.
+yet. So a run today proves this cell with Secure Boot off only. Each cell is
+unproven with Secure Boot on: run 51235381040 (`albacore:gnome`) stopped in
+`Prepare host`, before the medium was built.
 
 ### Onboarding checklist
 
