@@ -18,7 +18,9 @@ the login session, wherever it is in the log: a crash loop (orca, tromso:kde
 run 48670474189) can fill the tail after the session has gone. Recovery keys
 are masked.
 The start of the first blank-diagnosis of a lane is also an annotation: a
-reader with no access to the job log or the artifact sees only those.
+reader with no access to the job log or the artifact sees only those. So is
+the start of its first login-summary, which the verdict block of
+--verdicts-only shows too.
 It never fails: a missing file is reported and skipped.
 """
 
@@ -31,7 +33,7 @@ RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
 
 
 # Every other key of a stage that did not pass is printed: guest,
-# steps, first-boot-diagnostics, login-diagnostics, blank-diagnosis.
+# steps, first-boot-diagnostics, login-diagnostics, login-summary, blank-diagnosis.
 SHOWN_KEYS = {"id", "status", "error", "title", "checks"}
 DIAGNOSIS_CHARS = 1500
 KERNEL_STAMP_RE = re.compile(r"^\[\s*\d+\.\d+\]\s*")
@@ -56,16 +58,20 @@ def short_error(stage):
     return one_line(str(stage.get("error", stage.get("note", ""))))[:200]
 
 
-def short_diagnosis(text):
-    """The Snapper section of a blank-diagnosis, else its start, on one line.
+def bounded_line(text):
+    """The start of the text on one line.
 
     The mask runs on the whole text first: a key that the cut splits would
     not match it.
     """
+    return re.sub(r"\s+", " ", mask(text)).strip()[:DIAGNOSIS_CHARS]
+
+
+def short_diagnosis(text):
+    """The Snapper section of a blank-diagnosis, else its start, on one line."""
     text = mask(text)
     section = re.search(r"^--- snapper$.*?(?=^--- |\Z)", text, re.MULTILINE | re.DOTALL)
-    line = one_line(section.group() if section else text)
-    return re.sub(r"\s+", " ", line).strip()[:DIAGNOSIS_CHARS]
+    return bounded_line(section.group() if section else text)
 
 
 def read_lane(path):
@@ -86,10 +92,15 @@ def print_verdicts(stages):
         except (OSError, ValueError) as exc:
             print(one_line(f"{path.name}: unreadable ({exc})"))
             continue
+        summarised = False
         for stage in lane.get("stages", []):
             line = one_line(f"{path.stem} {stage.get('id')}: {stage.get('status')}")
             error = "" if stage.get("status") == "pass" else short_error(stage)
             print(f"{line}: {error}" if error else line)
+            if stage.get("status") != "pass" and stage.get("login-summary") and not summarised:
+                summarised = True
+                name = one_line(f"{path.stem} {stage.get('id')}")
+                print(f"{name} login: {bounded_line(str(stage['login-summary']))}")
         # Defects that no stage fails on (evidence_checks.py).
         for warning in lane.get("warnings", []):
             print(one_line(f"{path.stem} warning: {warning}"))
@@ -130,7 +141,7 @@ def main(argv):
             continue
         print(f"::group::{path.name}: code {lane.get('code')}")
         annotations = []
-        diagnosed = False
+        diagnosed = summarised = False
         for stage in lane.get("stages", []):
             stage_id = stage.get("id")
             status = stage.get("status")
@@ -155,6 +166,10 @@ def main(argv):
                     diagnosed = True
                     diagnosis = short_diagnosis(str(stage["blank-diagnosis"]))
                     annotations.append(f"::error title={title} diagnosis::{diagnosis}")
+                if stage.get("login-summary") and not summarised:
+                    summarised = True
+                    summary = bounded_line(str(stage["login-summary"]))
+                    annotations.append(f"::error title={title} login::{summary}")
         print("::endgroup::")
         for annotation in annotations:
             print(annotation)
