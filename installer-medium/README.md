@@ -271,11 +271,21 @@ only checks that the rootfs and store images are present and not truncated. It
 does not hash the blobs of that payload: for the ISOs that `scripts/build-iso-tacklebox.sh` builds, which
 include every ISO of `reusable-build-artifacts.yml`, embedded-blob verification
 is **unproven**.
+The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
+receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
+the ISO, and its `LiveOS/<id>.rootfs.sfs` is an EROFS image. For a root with a
+receipt, `--iso` mounts the ISO at `/run/initramfs/live` and the store at
+`/var/lib/superiso-store`, both read-only, because fisherman refuses a layout or
+store on a writable filesystem. These mounts and every EROFS image need root and
+loop devices. Without root, a squashfs root is checked without the mounts and the
+script says so. The strict path on a real receipt-carrying ISO is still
+**unproven** until a CI run shows it.
 `--iso FILE` finds every rootfs image under `/LiveOS` with `xorriso` and runs the
 `--root` check on each root in it. A group ISO has one `combined.rootfs.sfs` with
-a root per desktop in its top-level directories. Only a root with a receipt is
-unpacked in full. `--iso` fails when the ISO has no rootfs image, or when a rootfs
-or store image is truncated. It runs in `iso-e2e.yml` (before the VM lane), in
+a root per desktop in its top-level directories. A squashfs root is unpacked in
+full only when it has a receipt; an EROFS root is mounted. `--iso` fails when the
+ISO has no rootfs image, when a squashfs rootfs or store image is truncated, or
+when an EROFS image cannot be mounted. It runs in `iso-e2e.yml` (before the VM lane), in
 `reusable-build-artifacts.yml` (before the boot gate) and in
 `live-iso-bootc.yml` (before the artifact upload). An ISO that
 fails the preflight is not uploaded by any of them. Tests:

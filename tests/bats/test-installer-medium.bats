@@ -629,13 +629,18 @@ _need_iso_tools() {
 	{ command -v xorriso && command -v mksquashfs; } >/dev/null || skip "xorriso or squashfs-tools not installed"
 }
 
-# _preflight_iso OUT NAME=TREE...: OUT with one squashfs LiveOS/NAME per TREE.
+# _preflight_iso OUT NAME=SRC...: OUT with one LiveOS/NAME per SRC. A directory
+# becomes a squashfs; a file is placed as it is.
 _preflight_iso() {
 	local out="$1" tree="${BATS_TEST_TMPDIR}/iso" pair
 	shift
 	mkdir -p "${tree}/LiveOS"
 	for pair in "$@"; do
-		mksquashfs "${pair#*=}" "${tree}/LiveOS/${pair%%=*}" -noappend -no-xattrs -quiet -no-progress >/dev/null
+		if [ -f "${pair#*=}" ]; then
+			cp "${pair#*=}" "${tree}/LiveOS/${pair%%=*}"
+		else
+			mksquashfs "${pair#*=}" "${tree}/LiveOS/${pair%%=*}" -noappend -no-xattrs -quiet -no-progress >/dev/null
+		fi
 	done
 	xorriso -outdev "${out}" -map "${tree}" / >/dev/null 2>&1
 }
@@ -693,7 +698,7 @@ _preflight_store() {
 	_preflight_iso "${BATS_TEST_TMPDIR}/ok.iso" "combined.rootfs.sfs=${c}" "store.squashfs.img=$(_preflight_store)"
 	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/ok.iso" --fisherman /bin/fisherman
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"yellowfin-gnome"*"not run"*"yellowfin-kde"*"every embedded blob verified"* ]]
+	[[ "$output" == *"yellowfin-gnome"*"not run"*"yellowfin-kde"*"skipped"*"every embedded blob verified"* ]]
 	# The last desktop's blob is truncated: the whole medium fails.
 	_preflight_root truncated >/dev/null
 	cp "${r}/bin/fisherman" "${c}/yellowfin-kde/bin/fisherman"
@@ -701,6 +706,81 @@ _preflight_store() {
 	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/bad.iso" --fisherman /bin/fisherman
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"hash mismatch"* ]]
+}
+
+# _preflight_erofs FILE: a plain file with the EROFS magic and nothing else.
+_preflight_erofs() {
+	head -c 8192 /dev/zero >"$1"
+	printf '\xe2\xe1\xf5\xe0' | dd of="$1" bs=1 seek=1024 conv=notrunc status=none
+}
+
+@test "live-media-preflight --iso does not call an EROFS rootfs.sfs a corrupt squashfs" {
+	_need_iso_tools
+	_preflight_erofs "${BATS_TEST_TMPDIR}/erofs"
+	_preflight_iso "${BATS_TEST_TMPDIR}/e.iso" "x.rootfs.sfs=${BATS_TEST_TMPDIR}/erofs"
+	# As root the mount fails; as another user the script asks for root.
+	run "${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/e.iso" --fisherman /bin/fisherman
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"x.rootfs.sfs"*"EROFS"* ]]
+	[[ "$output" != *"truncated or corrupt"* ]]
+}
+
+# Stubs for the root route: they record each mount, and copy the fixture root in
+# place of the EROFS and overlay mounts.
+_preflight_mount_stubs() {
+	local b="${BATS_TEST_TMPDIR}/stubs"
+	mkdir -p "${b}"
+	printf '#!/bin/sh\necho 0\n' >"${b}/id"
+	cat >"${b}/mount" <<EOF2
+#!/usr/bin/env bash
+echo "mount \$*" >>"${BATS_TEST_TMPDIR}/log"
+case "\$*" in *"-t erofs"* | *"-t overlay"*) cp -a "$1/." "\${@: -1}/" ;; esac
+EOF2
+	cat >"${b}/umount" <<EOF2
+#!/usr/bin/env bash
+echo "umount \${@: -1}" >>"${BATS_TEST_TMPDIR}/log"
+[ ! -e "${BATS_TEST_TMPDIR}/busy" ]
+EOF2
+	printf '#!/usr/bin/env bash\n"$1$2" "${@:3}"\n' >"${b}/chroot"
+	chmod +x "${b}"/*
+	mkdir -p "${BATS_TEST_TMPDIR}/work"
+	: >"${BATS_TEST_TMPDIR}/log"
+}
+
+@test "live-media-preflight --iso mounts the ISO and the store read-only in an EROFS root, then unmounts in reverse" {
+	_need_iso_tools
+	r="$(_preflight_root ok)"
+	mkdir -p "${r}/tmp" "${r}/run" "${r}/var/lib"
+	_preflight_mount_stubs "${r}"
+	_preflight_erofs "${BATS_TEST_TMPDIR}/erofs"
+	_preflight_iso "${BATS_TEST_TMPDIR}/e.iso" "x.rootfs.sfs=${BATS_TEST_TMPDIR}/erofs" "store.squashfs.img=$(_preflight_store)"
+	log="${BATS_TEST_TMPDIR}/log"
+	run env PATH="${BATS_TEST_TMPDIR}/stubs:${PATH}" TMPDIR="${BATS_TEST_TMPDIR}/work" \
+		"${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/e.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+	[[ "$output" == *"every embedded blob verified"* ]]
+	grep -Eq 'mount .*loop,ro .*e\.iso .*/run/initramfs/live$' "${log}"
+	grep -Eq 'mount .*loop,ro .*/var/lib/superiso-store$' "${log}"
+	[ "$(sed -n 's/^umount //p' "${log}")" = "$(sed -n 's/^mount .* //p' "${log}" | tac)" ]
+	[ -z "$(ls -A "${BATS_TEST_TMPDIR}/work")" ]
+
+	# No receipt: "not run", and only the image itself is mounted.
+	rm "${r}/etc/bootc-installer/media-input.json"
+	: >"${log}"
+	run env PATH="${BATS_TEST_TMPDIR}/stubs:${PATH}" TMPDIR="${BATS_TEST_TMPDIR}/work" \
+		"${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/e.iso" --fisherman /bin/fisherman
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not run"* ]]
+	[ "$(grep -c '^mount' "${log}")" -eq 1 ]
+
+	# A failed unmount: a delete could reach the mounted medium, so keep the directory.
+	touch "${BATS_TEST_TMPDIR}/busy"
+	run env PATH="${BATS_TEST_TMPDIR}/stubs:${PATH}" TMPDIR="${BATS_TEST_TMPDIR}/work" \
+		"${REPO_ROOT}/scripts/live-media-preflight.sh" --iso "${BATS_TEST_TMPDIR}/e.iso" --fisherman /bin/fisherman
+	[ "$status" -ne 0 ]
+	kept=("${BATS_TEST_TMPDIR}/work"/*)
+	[ -d "${kept[0]}" ]
+	[[ "$output" == *"${kept[0]}"* ]]
 }
 
 @test "live-media-preflight --iso names a missing tool instead of blaming the ISO" {
