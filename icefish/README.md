@@ -57,7 +57,7 @@ session and on the greeter. The accent is the elementary stylesheet of the
 record's `gnome_accent` (blue is blueberry).
 
 **Tuna** is Tuna Desktop 1.0.0-beta.3, the release that `tunaos.toml` pins
-for the other bases. No distribution packages it for Nix, so
+for the RPM, DEB and Gentoo bases (Arch has beta.4). No distribution packages it for Nix, so
 [`pkgs/tuna-desktop.nix`](pkgs/tuna-desktop.nix) builds it. That file names
 its source (the tunaos-packages recipe and its commit) and what it changes
 for NixOS. Tuna is the only session that GDM offers.
