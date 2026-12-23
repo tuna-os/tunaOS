@@ -1,23 +1,24 @@
 image := env("IMAGE_FULL", "localhost/zirconium:latest")
 image_name := "zirconium"
 filesystem := env("BUILD_FILESYSTEM", "btrfs")
+just := just_executable()
 
 iterate-sysupdate $IMAGE_NAME=image_name:
     #!/usr/bin/env bash
     set -xeuo pipefail
-    just build-sysupdate
-    LATEST_IMAGE="$(find mkosi.output -iname "${IMAGE_NAME^}_*_$(uname -m | tr '_' '-').raw" | tail -n-1)"
+    {{ just }} build-sysupdate
+    LATEST_IMAGE="$(find mkosi.output -iname "${IMAGE_NAME^}_*_$(uname -m | tr '_' '-' | sed 's/aarch/arm/').raw" | tail -n-1)"
     qemu-img resize "${LATEST_IMAGE}" +40G
     vmbuddy -f "${LATEST_IMAGE}"
 
 iterate-bootc:
     #!/usr/bin/env bash
     set -xeuo pipefail
-    just build
-    sudo just load
-    sudo just lint
-    sudo just rechunk
-    sudo env BUILD_BASE_DIR=/tmp just disk-image
+    {{ just }} build
+    sudo {{ just }} load
+    sudo {{ just }} lint
+    sudo {{ just }} rechunk
+    sudo env BUILD_BASE_DIR=/tmp {{ just }} disk-image
     vmbuddy -f /tmp/bootable.img
 
 build: build-ostree
@@ -28,8 +29,36 @@ build-ostree:
 build-sysupdate:
     mkosi -B --debug-shell --profile=base,base-desktop,sysupdate,brew,base
 
-build-iso:
-    mkosi -B --debug --profile=iso
+build-iso $iso_name=image_name $EMBEDDED_IMAGE="ghcr.io/zirconium-dev/zirconium:latest":
+    {{ just }} build-iso-chroot $EMBEDDED_IMAGE
+    {{ just }} pack-iso-chroot $iso_name
+
+iterate-iso: build-iso
+
+build-iso-chroot $EMBEDDED_IMAGE=image:
+    #!/usr/bin/env bash
+    mkosi -B -E "LIVEISO_TARGET_IMAGE=${EMBEDDED_IMAGE}" --debug-shell --profile=liveiso-bootc-ostree,base,base-desktop
+
+pack-iso-chroot $iso_name=image_name $IMAGE_NAME=image_name:
+    #!/usr/bin/env bash
+    set -x
+    LATEST_IMAGE="$(find mkosi.output -iname "${IMAGE_NAME^}_*_$(uname -m | tr '_' '-' | sed 's/aarch/arm/')" | tail -n-1)"
+    # We need root because of xorriso
+    TARGET_WORKING_DIR="${TARGET_WORKING_DIR:-$(realpath .)}"
+    mkdir -p "${TARGET_WORKING_DIR}/out" "${TARGET_WORKING_DIR}/work"
+    sudo podman run --rm -it --privileged \
+     -v "$(realpath .)/lonicera:/lonicera:Z,ro" \
+     -v "./${LATEST_IMAGE}:/input:Z,ro" \
+     -v "${TARGET_WORKING_DIR}/out:/out:Z,rw" \
+     -v "${TARGET_WORKING_DIR}/work:/tmp/work:Z,rw" \
+     -w /tmp/work \
+     -e LONICERA_INCREMENTAL=1 \
+     -e LONICERA_DISTRO_UGLYNAME="zirconium" \
+     -e LONICERA_OUTPUT_ISO_NAME="${iso_name:-"${LONICERA_DISTRO_UGLYNAME}"}" \
+     -e LONICERA_OUTPUT_NAME="${IMAGE_NAME}" \
+     fedora:latest \
+     sh -c 'dnf install -y erofs-utils dosfstools squashfs-tools mtools xorriso && /lonicera/lonicera /input /out'
+    (cd "${TARGET_WORKING_DIR}/out" && sha256sum "${iso_name}.iso" | tee "${iso_name}.iso-CHECKSUM")
 
 lint:
     podman run --rm -it --entrypoint=bootc {{ image }} container lint
@@ -56,7 +85,7 @@ disk-image $filesystem=filesystem:
     if [ ! -e "${BUILD_BASE_DIR:-.}/bootable.img" ] ; then
         fallocate -l 20G "${BUILD_BASE_DIR:-.}/bootable.img"
     fi
-    just bootc install to-disk --generic-image --bootloader grub --via-loopback /data/bootable.img --filesystem "${filesystem}" --wipe
+    {{ just }} bootc install to-disk --generic-image --bootloader grub --via-loopback /data/bootable.img --filesystem "${filesystem}" --wipe
 
 rechunk $image_name=image:
     #!/usr/bin/env bash
@@ -83,4 +112,4 @@ rechunk $image_name=image:
 
 clean:
     mkosi clean
-    sudo rm -r mkosi.tools/ mkosi.cache/
+    sudo rm -rf mkosi.tools/ mkosi.cache/ mkosi.output/ out/ work
