@@ -270,7 +270,7 @@ writes no receipt, but its ISOs embed an offline payload, normally in
 only checks that the rootfs and store images are present and not truncated. It
 does not hash the blobs of that payload: for the ISOs that `scripts/build-iso-tacklebox.sh` builds, which
 include every ISO of `reusable-build-artifacts.yml`, embedded-blob verification
-is **unproven**.
+is **unproven**. The `cmd/purebuild` run below does not cover these ISOs.
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
 the ISO, and its `LiveOS/<id>.rootfs.sfs` is an EROFS image. For a root with a
@@ -278,8 +278,17 @@ receipt, `--iso` mounts the ISO at `/run/initramfs/live` and the store at
 `/var/lib/superiso-store`, both read-only, because fisherman refuses a layout or
 store on a writable filesystem. These mounts and every EROFS image need root and
 loop devices. Without root, a squashfs root is checked without the mounts and the
-script says so. The strict path on a real receipt-carrying ISO is still
-**unproven** until a CI run shows it.
+script says so.
+The strict check is **proven** on one real ISO with a receipt: tacklebox
+`pure-iso` [run 51270468465](https://github.com/tuna-os/tacklebox/actions/runs/51270468465),
+image `tuna-os/yellowfin:niri`, built with `cmd/purebuild`, with this script at
+`6a973badf1d845503a17504f0a97499909d36afc`. The job requires
+`every embedded blob verified` and fails on "not run". It then changes one byte
+in one layer blob and requires fisherman to refuse that blob with a hash
+mismatch. The live boot gate passed after it. The job used `--root`:
+tacklebox [ci-pure-preflight.sh](https://github.com/tuna-os/tacklebox/blob/d916db7e0773cf03efd49533bdeeef489a2f41b2/scripts/ci-pure-preflight.sh) mounted the ISO, the EROFS root and an
+overlay. Still **unproven**: ISOs from the browser build, other editions, and
+`--iso` on a real ISO with an EROFS live root.
 `--iso FILE` finds every rootfs image under `/LiveOS` with `xorriso` and runs the
 `--root` check on each root in it. A group ISO has one `combined.rootfs.sfs` with
 a root per desktop in its top-level directories. A squashfs root is unpacked in
