@@ -1570,17 +1570,33 @@ platforms = ["linux/amd64", "linux/arm64"]
 #
 # No ISO and no qcow2 on any flavor — a preview lane publishes images to
 # `bootc switch` onto, not installer media.
+#
+# HELD since 2026-12-23 (#6064): build_image = false on every flavor below.
+# 10-base-packages.sh installs libavcodec-free and gstreamer1-plugin-libav
+# strictly, and the ELN compose does not carry both, so no wahoo base builds
+# (run 51120540747, job 157917756683). Measured in the primary.xml of BaseOS,
+# AppStream, CRB and Extras on dl.fedoraproject.org/pub/eln/1, both arches:
+#   2026-12-22  libavcodec-free 9.0.2-5.eln159 needs libcodec2.so.1.2, and
+#               codec2 1.3.0-1.eln161 provides only libcodec2.so.1.3.
+#   2026-12-23  libavcodec-free 9.0.3-3.eln161 needs libcodec2.so.1.3, so
+#               that half is repaired. No package has the name
+#               gstreamer1-plugin-libav or provides it.
+# Retry condition, on x86_64 AND aarch64: the libcodec2 soname that
+# libavcodec-free requires is provided, and gstreamer1-plugin-libav is
+# present. Then set the five flags back to true, and undo the rest of the
+# hold as row 245 of docs/ci-troubleshooting/failure-catalog.md says.
+# Do not end the hold by removing a codec from the install list.
 [[variants.wahoo.flavors]]
 id = "base"
 stage = 1
-build_image = true
+build_image = false
 build_iso = false
 build_qcow2 = false
 
 [[variants.wahoo.flavors]]
 id = "gnome"
 stage = 2
-build_image = true
+build_image = false
 build_iso = false
 build_qcow2 = false
 
@@ -1591,7 +1607,7 @@ build_qcow2 = false
 # keeps arm64: ELN has fprintd-1.94.5-6.eln158 in eln-appstream (#2049).
 id = "cosmic"
 stage = 2
-build_image = true
+build_image = false
 build_iso = false
 build_qcow2 = false
 
@@ -1601,7 +1617,7 @@ build_qcow2 = false
 # extras carried as `optional:` (#2050).
 id = "kde"
 stage = 2
-build_image = true
+build_image = false
 build_iso = false
 build_qcow2 = false
 
@@ -1612,7 +1628,7 @@ build_qcow2 = false
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
-build_image = true
+build_image = false
 build_iso = false
 build_qcow2 = false
 luks_e2e = false
