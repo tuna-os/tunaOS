@@ -181,6 +181,11 @@ def test_board_and_promotion_scripts_start_no_build(path):
     assert not _selects(path)
 
 
+def test_the_arm64_boot_probe_starts_no_build():
+    """It tests published images, from a dispatch-only workflow (#5425)."""
+    assert not _selects("scripts/arm64-boot-probe.sh")
+
+
 @pytest.mark.parametrize("path", ["scripts/brand-new.py", "scripts/lib/brand_new.sh"])
 def test_an_unknown_script_still_builds(path):
     assert _selects(path)
