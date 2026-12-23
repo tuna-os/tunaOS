@@ -135,7 +135,7 @@ Bluefin's testing→stable promotion model:
 | Artifact | Gate | Where |
 |---|---|---|
 | GHCR image `:<flavor>` | Manifest is pushed as `:<flavor>-candidate`; a **boot gate** (`verify_boot` job) installs it to a qcow2 with bootc, boots it in QEMU (`scripts/iso-e2e.sh --disk`), and only then the promote job writes `:<flavor>`, `:<flavor>-YYYYMMDD`, and per-arch tags. `base*` flavors skip the boot gate (no desktop) and promote after manifest. | `reusable-build-image.yml` |
-| Live ISOs | ISO is built, boot-verified in QEMU (`scripts/iso-e2e.sh`, readiness marker **or** screenshot-sanity fallback) and signed. No ISO is uploaded to R2 or to GitHub Releases: the run keeps it, or only its signed checksum, as a short-lived workflow artifact. Users get media from the GHCR image through the browser builder ([r2-exit.md](r2-exit.md)). | `reusable-build-artifacts.yml`, `publish-iso-groups.yml` |
+| Live ISOs | ISO is built, boot-verified in QEMU (`scripts/iso-e2e.sh`, readiness marker **or** screenshot-sanity fallback) and signed. No ISO is uploaded to R2 or to GitHub Releases: the run keeps it, or only its signed checksum, as a short-lived workflow artifact. Users get media from the GHCR image through the browser builder ([r2-exit.md](r2-exit.md)). | `reusable-build-artifacts.yml` |
 | PRs | Build + QEMU boot verification of the locally built image (amd64). | `reusable-build-image.yml` |
 
 The screenshot-sanity fallback exists because the EL10 bootc kernels ship
@@ -150,9 +150,10 @@ just verify-disk yellowfin.qcow2      # boot-gate a disk image
 ./scripts/iso-e2e.sh some.iso         # boot-gate an ISO
 ```
 
-Automated screenshots: `weekly-desktop-screenshots.yml` opens a refresh PR
-that adds real desktop captures for every variant × DE to
-`docs/images/desktops/`. `installer-screenshots.yml` drives the GUI installer
+Automated screenshots: `weekly-desktop-screenshots.yml` publishes the
+desktop picture of each cell from the nightly `image-installer.yml` runs to the
+[`screenshots` release](https://github.com/tuna-os/tunaOS/releases/tag/screenshots)
+([SCREENSHOT-RELEASE.md](SCREENSHOT-RELEASE.md)). `installer-screenshots.yml` drives the GUI installer
 and opens a refresh PR with the flow captures for `docs/images/installer/`.
 Then it boot-verifies the disk the walkthrough installed.
 

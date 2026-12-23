@@ -7,6 +7,8 @@
   flavorModules,
   # flake.nix brandOf: the names the image must carry (from tunaos.toml).
   brand,
+  # flake.nix `build.version`: the version `bootc status` must show.
+  version,
   # Process that proves the autologin desktop session started; null for base.
   session,
   # Shared contract checkers from flake.nix.
@@ -38,6 +40,28 @@ let
   greetdSession = {
     niri = "niri-session";
     cosmic = "start-cosmic";
+  };
+  # Commands that hold once the session shows the brand's wallpaper, and that
+  # the greeter is set to it (tunaOS#5979). Each reads what the desktop itself
+  # wrote or runs, not the default that this image ships.
+  wallpaper = nodes.machine.icefish.wallpaper;
+  wallpaperName = baseNameOf wallpaper;
+  wallpaperChecks = {
+    kde = [
+      # Plasma's own config: the layout script of the look-and-feel ran.
+      "grep -q '^Image=.*/share/wallpapers/TunaOS' /home/tuna/.config/plasma-org.kde.plasma.desktop-appletsrc"
+      "cmp /run/current-system/sw/share/wallpapers/TunaOS/contents/images/*.jpg ${wallpaper}"
+      "grep -qx 'background=${wallpaper}' /run/current-system/sw/share/sddm/themes/breeze/theme.conf.user"
+      "test -f /run/current-system/sw/share/sddm/themes/breeze/Main.qml"
+    ];
+    cosmic = [
+      # cosmic-bg writes the picture it draws on each output here.
+      "grep -q '/${wallpaperName}' /home/tuna/.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers"
+    ];
+    niri = [
+      "pgrep -u tuna -f 'swaybg.*/${wallpaperName}'"
+      "grep -q '${wallpaper}' /etc/greetd/regreet.toml"
+    ];
   };
 in
 {
@@ -74,6 +98,7 @@ in
       icefish = {
         inherit
           flavor
+          version
           brand
           desktopContract
           brandingContract
@@ -184,6 +209,7 @@ in
       print("bootc booted:", json.dumps(booted, indent=1))
       t.assertEqual(booted["composefs"]["verity"], digest)
       t.assertEqual(booted["image"]["image"]["image"], "${brand.image}:${flavor}")
+      t.assertEqual(booted["image"]["version"], "${version}")
 
     with subtest("Branding"):
       osr = machine.succeed("cat /etc/os-release")
@@ -271,6 +297,14 @@ in
           t.assertGreater(len(png), 20000, "niri's frame is blank")
         else:
           machine.screenshot("${flavor}-session")
+
+      wallpaper_checks = json.loads(${
+        builtins.toJSON (builtins.toJSON (wallpaperChecks.${flavor} or [ ]))
+      })
+      if wallpaper_checks:
+        with subtest("${flavor} shows the brand's wallpaper"):
+          for check in wallpaper_checks:
+            machine.wait_until_succeeds(check, timeout=120)
 
       with subtest("Shared desktop contract, unchanged (measured, not asserted)"):
         report("verify-desktop-experience ${flavor} --runtime",

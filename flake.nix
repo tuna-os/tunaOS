@@ -8,8 +8,9 @@
   #
   # Nix copies the tracked tree of the repository to the store once for each
   # evaluation of a commit (the git fetcher caches it by revision). The
-  # derivations do not depend on that copy: they read the two file sets
-  # below, so a change elsewhere in tunaOS rebuilds nothing here.
+  # packages do not depend on that copy: they read the two file sets below, so
+  # a change elsewhere in tunaOS does not rebuild them. The images do change
+  # with every commit, because each one carries its commit (`build` below).
 
   inputs = {
     nixos-bootc.url = "github:yeetypete/nixos-bootc";
@@ -28,6 +29,22 @@
       inherit (nixpkgs) lib;
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+
+      # Which commit this is, for `bootc status` and bug reports (#5981). From
+      # the source, never from the clock: the same commit gives the same image.
+      # nixpkgs' image builder leaves the date at 1970 without it.
+      build =
+        let
+          # YYYYMMDDHHMMSS in UTC: the commit's date, also in a shallow
+          # checkout. In a tree with local changes, the date of HEAD.
+          d = self.lastModifiedDate;
+          part = builtins.substring;
+        in
+        {
+          version = "${part 0 8 d}.${self.shortRev or self.dirtyShortRev or "unknown"}";
+          created = "${part 0 4 d}-${part 4 2 d}-${part 6 2 d}T${part 8 2 d}:${part 10 2 d}:${part 12 2 d}Z";
+          revision = self.rev or self.dirtyRev or "unknown";
+        };
 
       # The Nix sources of Icefish (modules, packages, tests, patches). Its
       # README, docs and CI scripts are left out, so editing them does not
@@ -137,6 +154,18 @@
             };
             wallpaper = file wallpaper;
             logo = file ./system_files/usr/share/pixmaps/tunaos.svg;
+            # The Plasma look-and-feel packages, their wallpaper package and
+            # the kdeglobals that selects them, at their paths under usr/share.
+            plasma =
+              lib.fileset.toSource {
+                root = ./.;
+                fileset = lib.fileset.unions [
+                  ./system_files/usr/share/plasma/look-and-feel
+                  ./system_files/usr/share/wallpapers
+                  ./system_files/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals
+                ];
+              }
+              + "/system_files";
             # Generated from tunaos.toml (`just check` holds it to the file).
             identityEnv = file ./build_scripts/lib/identity.env;
           };
@@ -243,8 +272,11 @@
         niri = {
           modules = [ "${ice}/modules/desktops/niri.nix" ];
           session = "niri";
-          # What the published image's screen shows once booted (OCR).
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
+          # What the published image's screen shows once booted (OCR). regreet:
+          # on the wallpaper, OCR can miss the clock and the "Login" button and
+          # read only the card (run 51101727570). "Session:" must start a line:
+          # a console log line can contain "gnome-session:".
+          expect = "(?im)welcome back|^session:|[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
         xfce = {
           modules = [ "${ice}/modules/desktops/xfce.nix" ];
@@ -257,8 +289,10 @@
           # gala is Pantheon's compositor in the pantheon-wayland session.
           session = "gala";
           # What the published image's screen shows once booted (OCR).
-          # io.elementary.greeter: the clock, the account's card.
-          expect = "(?i)[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
+          # io.elementary.greeter: the clock, the account's card. On the
+          # wallpaper, OCR misses the clock (run 51101727570). The card has the
+          # name of the account that the test made, alone on its line.
+          expect = "(?im)^tester$|[0-9]{1,2}:[0-9]{2}|(mon|tues|wednes|thurs|fri|satur|sun)day|password|username|log ?in";
         };
         tuna = {
           modules = [ "${ice}/modules/desktops/tuna.nix" ];
@@ -286,7 +320,8 @@
       # image's profile because bootc re-executes parts of the install in the
       # host's mount namespace, where /nix/store does not exist. The config
       # is not part of the file system tree, so the composefs digest sealed
-      # into the UKI does not change.
+      # into the UKI does not change. `created` is the date `bootc status`
+      # shows; without --history.created, umoci takes a date of its own.
       publishedImage = flavor: imageOf flavor self.nixosConfigurations.${flavor};
       imageOf =
         name: system:
@@ -299,6 +334,10 @@
           umoci config --image $out:latest \
             --config.env "PATH=${top}/sw/bin:${top}/sw/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin" \
             --config.env HOME=/root \
+            --created ${build.created} \
+            --history.created ${build.created} \
+            --config.label org.opencontainers.image.created=${build.created} \
+            --config.label org.opencontainers.image.revision=${build.revision} \
             --config.label ${lib.escapeShellArg "org.opencontainers.image.title=${brand.name}"} \
             --config.label ${lib.escapeShellArg "org.opencontainers.image.vendor=${brand.projectName}"} \
             --config.label ${lib.escapeShellArg "org.opencontainers.image.url=${brand.website}"} \
@@ -349,6 +388,7 @@
             {
               nixpkgs.hostPlatform = system;
               icefish.flavor = flavor;
+              icefish.version = build.version;
               icefish.brand = brand;
               icefish.flatpaks = flatpaksOf flavor;
               # The installer medium's payload, for desktops whose frontend
@@ -416,6 +456,7 @@
                 flavorModules = f.modules;
                 flatpaks = flatpaksOf name;
                 inherit (f) session;
+                inherit (build) version;
                 inherit brand brandingContract;
                 desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
                 baseContract = ./build_scripts/checks/verify-base-contract.sh;
@@ -437,7 +478,7 @@
                 # The exact image CI pushes.
                 image = publishedImage name;
                 expectText = f.expect;
-                inherit brand;
+                inherit brand build;
               }
             )
           )
@@ -514,6 +555,7 @@
               flavorModules = flavors.niri.modules;
               flatpaks = flatpaksOf "niri";
               inherit (flavors.niri) session;
+              inherit (build) version;
               inherit brand brandingContract;
               desktopContract = ./build_scripts/checks/verify-desktop-experience.sh;
               baseContract = ./build_scripts/checks/verify-base-contract.sh;

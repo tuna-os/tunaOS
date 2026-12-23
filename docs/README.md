@@ -77,7 +77,7 @@ user-facing site:
 | [PANTHEON-ON-UBUNTU.md](PANTHEON-ON-UBUNTU.md) | `gurnard:pantheon`: the packages, the session fix, and the GTK 4.14 exception of gnome-setup, each with its run |
 | [NIXOS-UPSTREAM-GAPS.md](NIXOS-UPSTREAM-GAPS.md) | The upstream gaps that block shipping the NixOS base (Icefish) to users (#5245) |
 | [NIXOS-INSTALLER-PATH.md](NIXOS-INSTALLER-PATH.md) | How the NixOS base (Icefish) gets an installer: why Tacklebox does not apply, and the decision (#5244) |
-| [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Ubuntu Core Desktop as a disk-image variant: CI build and boot gate from Canonical's upstream, not published |
+| [UBUNTU-CORE-DESKTOP.md](UBUNTU-CORE-DESKTOP.md) | Snapper (the Ubuntu Core Desktop snaps as a bootc image): design and status. Background on the retired Ubuntu Core Desktop disk image |
 | [variant-coverage.md](variant-coverage.md) | The coverage decision for each non-nvidia variant in the browser-built ISO matrix (#4733) |
 | [MATRIX-STATUS.md](MATRIX-STATUS.md) | Which variant×desktop combinations are actually verified — and which have never been tested |
 | [EDITION-VARIANT-PAGE-CHECKLIST.md](EDITION-VARIANT-PAGE-CHECKLIST.md) | Every published edition from the tunaos-packages#133 audit vs its tunaos.org variant page & download link (#1308) |

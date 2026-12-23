@@ -372,6 +372,23 @@ def test_called_workflows_do_not_share_the_callers_concurrency_group():
             "${{ github.event_name == 'pull_request' }}")
 
 
+def test_the_pull_request_unit_tests_context_does_not_wait_for_the_coverage_upload():
+    """A called workflow finishes with its last job. test.yml's coverage-upload
+    waited over 30 minutes for a runner after the suites had passed, and held
+    the required context on the pull request (run 51096604787)."""
+    pr = _pr_workflow()["jobs"]
+    queue = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    upload = "$/.github/workflows/coverage-upload.yml"
+    assert "github.event_name != 'pull_request'" in queue["coverage-upload"]["if"]
+    assert "||" not in queue["coverage-upload"]["if"]
+    assert pr["unit-tests-check"]["needs"] == "test"
+    assert [job for job, spec in pr.items() if "coverage-upload" in str(spec.get("needs", ""))] == []
+    # Coverage still goes up on both paths, from a red suite too.
+    assert queue["coverage-upload"]["uses"] == pr["coverage-upload"]["uses"] == upload
+    assert pr["coverage-upload"]["needs"] == "test"
+    assert pr["coverage-upload"]["if"].startswith("!cancelled() && needs.test.result != 'skipped'")
+
+
 def test_lint_skips_only_prose():
     """The lint filter keeps the old paths-ignore: a PR is irrelevant only
     when every file is Markdown, under docs/, or LICENSE."""

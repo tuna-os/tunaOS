@@ -91,6 +91,27 @@ for f in /usr/lib/tmpfiles.d/*.conf; do
 	fi
 done
 
+# ── Keyboard page of the first-boot wizard ───────────────────────────────────
+# This D-Bus policy, from Debian's systemd package, denies SetX11Keyboard to
+# every user, and the wizard's keyboard page then never finishes. The base
+# removes it (core-base-desktop hooks/027-remove-locale1-readonly.chroot), but
+# payload.sh and medium-payload.sh copy each file of their packages that the
+# base lacks, so it came back with systemd (#6008).
+rm -f /usr/share/dbus-1/system.d/org.freedesktop.locale1.read-only.conf
+
+# ── Network renderer ─────────────────────────────────────────────────────────
+# Since 2026-12-11 the base makes NetworkManager the netplan renderer
+# (canonical/core-base-desktop 1d64f75, 00-default-nm-renderer.yaml), because
+# its images carry the network-manager snap. Without that snap nothing takes
+# the interfaces: netplan writes no networkd configuration, and the VM had no
+# address (run 50970512346: "lookup api.snapcraft.io on 127.0.0.53:53:
+# server misbehaving" from the first boot, and no SSH). With the file gone,
+# networkd runs DHCP from the base's 00-snapd-config.yaml, as before.
+if ! ls /var/lib/snapd/seed/snaps/network-manager_*.snap >/dev/null 2>&1; then
+	rm -f /etc/netplan/00-default-nm-renderer.yaml
+fi
+grep -H '' /etc/netplan/*.yaml
+
 # ── /var-backed directories ──────────────────────────────────────────────────
 mkdir -p /etc/systemd/system/local-fs.target.wants
 # /home, /root, /srv, /opt and /mnt stay real directories with their /var
@@ -164,6 +185,9 @@ find /usr/lib/systemd/system -maxdepth 1 -name 'snapd*' | sort
 mkdir -p /etc/systemd/system/multi-user.target.wants
 ln -sf /usr/lib/systemd/system/snapper-connect.service /etc/systemd/system/multi-user.target.wants/snapper-connect.service
 ln -sf /usr/lib/systemd/system/snapper-defaults.service /etc/systemd/system/multi-user.target.wants/snapper-defaults.service
+ln -sf /usr/lib/systemd/system/snapper-first-start.service /etc/systemd/system/multi-user.target.wants/snapper-first-start.service
+mkdir -p /etc/systemd/system/sysinit.target.wants
+ln -sf /usr/lib/systemd/system/snapper-network-renderer.service /etc/systemd/system/sysinit.target.wants/snapper-network-renderer.service
 for dm in gdm sddm display-manager; do
 	mkdir -p "/etc/systemd/system/${dm}.service.d"
 	printf '[Unit]\nWants=snapper-connect.service\nAfter=snapper-connect.service\n' \

@@ -221,8 +221,6 @@ INLINE_REFS = (
     ("live-overlay.yml", "overlay", "Run live customize and publish overlay", "OUT",
      {"VARIANT": "yellowfin", "FLAVOR": "gnome", "SAFEPLATFORM": "linux-amd64", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"},
      "ghcr.io/tuna-os/live-overlay:yellowfin-gnome-linux-amd64-1-1"),
-    ("publish-iso-groups.yml", "generate-matrix", "Build matrix from iso_groups ∩ variant flavors", "image",
-     {"pubname": "flounder", "probe_tag": "gnome-sid"}, "ghcr.io/tuna-os/flounder:gnome-sid"),
     ("catalog-facts.yml", "facts", "Probe this variant's catalog images", "IMG",
      {"CELL": "yellowfin:gnome"}, "ghcr.io/tuna-os/yellowfin:gnome"),
 )

@@ -1456,6 +1456,7 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 		# greetd runs gtkgreet; the check stops the build when the greeter does
 		# not resolve to the variant wallpaper and mark.
 		"${_TD_CTX}/build_scripts/desktop/dms-greeter-set-branding.sh"
+		"${_TD_CTX}/build_scripts/checks/verify-dms-first-login.sh"
 		"${_TD_CTX}/build_scripts/checks/verify-dms-greeter.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
 		install -Dm0755 "${_TD_CTX}/build_scripts/checks/verify-dms-greeter.sh" \
 			/usr/libexec/tunaos/verify-dms-greeter

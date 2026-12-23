@@ -305,7 +305,10 @@ jobs:
               # rerun-infra-failures.yml greps these job logs for, and it only
               # exists in cosign_retry's output. The marker is its last line,
               # so a size limit that keeps the tail keeps the marker.
-              printf '%s\n' "$out" | tail -c "$LOG_TAIL_BYTES" >&2
+              # Not `tail -c`: on ubuntu-26.04 that is uutils 0.10.0, which
+              # prints more than asked for in about one run of six from a pipe.
+              tail_from=$(( ${#out} > LOG_TAIL_BYTES ? ${#out} - LOG_TAIL_BYTES : 0 ))
+              printf '%s\n' "${out:tail_from}" >&2
               if (( ok == 0 )); then
                 grep -q 'SIGSTORE_OUTAGE' <<<"$out" && outage="yes"
                 break

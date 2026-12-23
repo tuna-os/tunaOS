@@ -31,6 +31,7 @@ from lib import tunaos_config
 import argparse
 import datetime
 import difflib
+import functools
 import json
 import os
 import re
@@ -47,6 +48,7 @@ from lib.gh import gh_json as _gh_json  # noqa: E402
 from lib.gh import run as _gh_run  # noqa: E402
 from lib.publish_destination import registry_and_namespace  # noqa: E402
 import image_installer_results  # noqa: E402
+import receipt_freshness  # noqa: E402
 import matrix_evaluator  # noqa: E402
 from matrix_snapshot import (  # noqa: E402
     CONFIGURATION_FILES, configuration_digest, historical_notice, load_retained_inputs, snapshot_identity,
@@ -2251,6 +2253,14 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
             ]
         else:
             out += ["Every non-NVIDIA, non-HWE ISO cell has an overlay.", ""]
+        import yaml
+        out += [receipt_freshness.board_line(receipt_freshness.long_stale(
+            config["iso_delivery"]["cutover_targets"],
+            yaml.safe_load((CHECKOUT / "image-versions.yaml").read_text())["downloads"],
+            CHECKOUT / "iso-qualification/receipts",
+            functools.cache(receipt_freshness.pin_landed),
+            datetime.datetime.now(datetime.timezone.utc),
+        )), ""]
 
     # ── Provenance ──────────────────────────────────────────────────────────
     # Re-running a cell to the same verdict rewrites this table and nothing
@@ -2297,6 +2307,7 @@ VOLATILE_LINE = re.compile(
     r"|The table above still shows a result for "  # removed cells
     r"|Missing for "                      # depends on published overlay tags
     r"|Every non-NVIDIA, non-HWE ISO cell has an overlay"
+    r"|Strict receipts"                   # age of the receipts against the pin
     # Present only while the newest sweep has a cell that neither passed nor
     # failed. One sweep finishing mid-review makes this whole paragraph appear
     # or vanish, which broke the gate on tunaOS#2512 for a line no pull request

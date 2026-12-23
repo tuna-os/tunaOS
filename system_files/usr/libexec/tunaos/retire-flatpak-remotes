@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Delete Flatpak remotes that TunaOS shipped once and has since retired.
+#
+# Flatpak copies each file in /etc/flatpak/remotes.d into its own configuration
+# one time, and never removes a remote whose file is gone. An upgraded system
+# thus keeps a retired remote, and tunaos-branding-contract.service fails on
+# every boot (tunaOS#5972).
+#
+# Only an exact name and URL below is deleted, so a remote that the user added
+# stays. A remote that still has installed apps also stays: this script never
+# forces the deletion.
+
+set -euo pipefail
+
+expected="${TUNAOS_EXPECTED_REMOTES:-/usr/share/tunaos/flatpak-remotes.expected}"
+
+# <name><TAB><url>. tuna-os: retired 2026-12-05.
+retired=$'tuna-os\toci+https://tunaos.org/flatpak'
+
+[[ -r "$expected" ]] || exit 0
+
+while IFS=$'\t' read -r name url; do
+	url="${url%/}"
+	grep -qxF "${name}"$'\t'"${url}" <<<"$retired" || continue
+	# A fork can still ship it (tunaos.toml [flatpak_preinstall] remote_url).
+	cut -f1 "$expected" | grep -qxF "$name" && continue
+	apps="$(flatpak list --system --all --columns=origin,ref | awk -F'\t' -v o="$name" '$1 == o { print $2 }')"
+	if [[ -n "$apps" ]]; then
+		echo "Flatpak remote ${name} is retired, but these are installed from it:"
+		echo "$apps"
+		echo "Remove them, then restart: flatpak uninstall --system <name>"
+		continue
+	fi
+	flatpak remote-delete --system "$name"
+	echo "Deleted the retired Flatpak remote ${name} (${url})"
+done < <(flatpak remotes --system --show-disabled --columns=name,url)

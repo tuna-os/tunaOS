@@ -74,7 +74,7 @@ def test_checksum_mismatch_fails_closed(tmp_path):
 
 
 # Call sites of the retry-less sigstore/cosign-installer action, per file.
-# .github/workflows/ is off limits to hive-lite, so these 9 are still open
+# .github/workflows/ is off limits to hive-lite, so these 8 are still open
 # (#5812). A maintainer PR replaces each with
 # `run: .github/scripts/install-cosign.sh v3.1.6` and deletes its entry here.
 # The test is a ratchet, not an xfail: a new call site fails it, and so does a
@@ -84,10 +84,8 @@ KNOWN_RETRYLESS_CALL_SITES = {
     ".github/workflows/build-icefish.yml": 1,
     ".github/workflows/build-snapper.yml": 1,
     ".github/workflows/image-installer.yml": 1,
-    ".github/workflows/publish-iso-groups.yml": 1,
     ".github/workflows/reusable-build-artifacts.yml": 1,
     ".github/workflows/reusable-build-image.yml": 2,
-    ".github/workflows/ubuntu-core-desktop-publish.yml": 1,
 }
 
 

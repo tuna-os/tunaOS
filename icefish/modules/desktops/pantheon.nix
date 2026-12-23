@@ -43,9 +43,23 @@ let
   # the greeter with the brand's wallpaper there instead. On marlin,
   # pantheon-set-branding.sh links /usr/share/backgrounds/elementaryos-default
   # to the wallpaper for the same reason.
-  greeter = pkgs.pantheon.elementary-greeter.override {
-    nixos-artwork.wallpapers.simple-dark-gray.gnomeFilePath = wallpaper;
-  };
+  #
+  # Around the account's card, the greeter's compositor showed only its plain
+  # #2e3436 system background (tunaOS CI run 51032076295). Give that background
+  # the wallpaper; the colour stays for the time before the picture is loaded.
+  greeter =
+    (pkgs.pantheon.elementary-greeter.override {
+      nixos-artwork.wallpapers.simple-dark-gray.gnomeFilePath = wallpaper;
+    }).overrideAttrs
+      (old: {
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace compositor/Background/SystemBackground.vala \
+            --replace-fail \
+              'system_background.set_color ({ 0x2e, 0x34, 0x36, 0xff });' \
+              'system_background.set_color ({ 0x2e, 0x34, 0x36, 0xff });
+              system_background.set_file (File.new_for_path ("${wallpaper}"), GDesktop.BackgroundStyle.ZOOM);'
+        '';
+      });
   greeterXgreeters = pkgs.linkFarm "${brand.id}-pantheon-greeter-xgreeters" [
     {
       name = "io.elementary.greeter.desktop";

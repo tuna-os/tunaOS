@@ -8,10 +8,11 @@
 #             /usr/share/cosmic/. cosmic-bg's package ships that default naming
 #             the stock wallpaper; cosmic-set-branding.sh rewrites it after the
 #             install (docs/BRANDING.md).
-#   greeter   cosmic-greeter draws each account's own background config and
-#             the same system default when none exists. Where greetd runs
-#             gtkgreet instead (the fallback greeter, greetd-gtkgreet.sh), the
-#             background is /etc/greetd/gtkgreet.css.
+#   greeter   cosmic-greeter draws each account's cosmic-bg state, which
+#             cosmic-greeter-wallpaper writes before the greeter starts
+#             (tunaOS#5978). Where greetd runs gtkgreet instead (the fallback
+#             greeter, greetd-gtkgreet.sh), the background is
+#             /etc/greetd/gtkgreet.css.
 #
 # Configuration evidence only; it does not prove pixels.
 #
@@ -84,6 +85,19 @@ for variant_id in com.system76.CosmicBackground.Dark com.system76.CosmicBackgrou
 	fi
 done
 
+# The greeter draws an image compiled into its binary for a user with no
+# cosmic-bg state, so the unit that starts it must write that state first.
+check_greeter_state() { # <unit>
+	local helper=/usr/libexec/tunaos/cosmic-greeter-wallpaper
+	if [[ ! -x "${R}${helper}" ]] || ! grep -qxF "WALLPAPER=${WALLPAPER}" "${R}${helper}"; then
+		fail "${helper} is missing or does not name ${WALLPAPER}; before the first login cosmic-greeter draws its compiled-in image"
+	elif ! grep -qsxE "ExecStartPre=-?${helper}" "${R}/usr/lib/systemd/system/$1.d/"*.conf; then
+		fail "$1 does not run ${helper} before the greeter"
+	else
+		pass "$1 runs ${helper} before the greeter"
+	fi
+}
+
 echo "== cosmic greeter =="
 dm="$(basename "$(readlink "${R}/etc/systemd/system/display-manager.service" 2>/dev/null)" 2>/dev/null)"
 case "$dm" in
@@ -96,12 +110,8 @@ cosmic-greeter.service)
 		else
 			fail "cosmic-greeter's own background config names ${gsrc:-unparsable}, not the variant wallpaper"
 		fi
-	else
-		# Before the first login cosmic-greeter draws an image compiled into
-		# the binary (src/common.rs fallback_background), not any file this
-		# image can set: an open surface, reported, not judged.
-		echo "  note: cosmic-greeter has no background config of its own; before the first login it draws its compiled-in fallback (open, not judged)"
 	fi
+	check_greeter_state "$dm"
 	;;
 greetd.service)
 	cmd="$(sed -n '/^\[default_session\]/,/^\[/p' "${R}/etc/greetd/config.toml" 2>/dev/null |
@@ -117,7 +127,7 @@ greetd.service)
 	css="$(grep -oE 'gtkgreet[^;&|]*[[:space:]]-s[[:space:]]+[^[:space:]]+' <<<"$launch" | head -1 | awk '{print $NF}')"
 	css="${css:-/etc/greetd/gtkgreet.css}"
 	if [[ "$launch" == *cosmic-greeter* ]]; then
-		pass "greetd runs cosmic-greeter; it draws the system default"
+		check_greeter_state "$dm"
 	elif [[ "$launch" == *gtkgreet* ]]; then
 		if grep -qF "$WALLPAPER" "${R}${css}" 2>/dev/null; then
 			pass "gtkgreet ${css} background is ${WALLPAPER}"

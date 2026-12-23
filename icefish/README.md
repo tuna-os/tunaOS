@@ -39,6 +39,8 @@ the machine ID must persist.
 a GPU render node, because it skips software renderers. CI pushes niri only
 after a job on a runner with a render node sees niri draw. Four of the other
 desktops are below, from the VM test.
+The shell differs from the other niri images: they run DankMaterialShell, and
+this one runs waybar, fuzzel and mako.
 
 **Pantheon** has the experience of `marlin:pantheon`: the `pantheon-wayland`
 session, LightDM with io.elementary.greeter, and the image's wallpaper in the
@@ -50,6 +52,12 @@ for the other bases. No distribution packages it for Nix, so
 [`pkgs/tuna-desktop.nix`](pkgs/tuna-desktop.nix) builds it. That file names
 its source (the tunaos-packages recipe and its commit) and what it changes
 for NixOS. Tuna is the only session that GDM offers.
+
+**Wallpaper.** KDE, COSMIC, niri and Pantheon show the wallpaper of tunaOS's
+[`system_files`](../system_files/usr/share/backgrounds/tunaos) in the session
+and on the greeter. COSMIC and Pantheon compile their greeter's background into
+the program, so the image builds those two greeters again. The KDE and COSMIC
+screenshots below are from before that change.
 
 | GNOME | KDE Plasma |
 |---|---|
@@ -75,6 +83,11 @@ for NixOS. Tuna is the only session that GDM offers.
   first login. The apps of that list that come from FlatPark are left out,
   because Icefish registers only Flathub.
 - To change the system, change the flake and build your own image.
+- The version is the date and short hash of the tunaOS commit, for example
+  `20261222.6147b77`. `bootc status` shows it with the date of that commit,
+  and `/etc/os-release` has it as `IMAGE_VERSION`. The full hash is the
+  image label `org.opencontainers.image.revision`. The build takes these from
+  the source, not from the clock, so the same commit gives the same image.
 
 ## How it differs from the other TunaOS bases
 
