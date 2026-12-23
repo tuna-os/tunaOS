@@ -1,0 +1,60 @@
+Snapper: let snaps talk to the network-manager snap on classic too.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0001-classic-session-slots.patch.
+
+On classic, the network-manager interface assumes that NetworkManager is the
+host's own and runs unconfined, also when the plug is connected to the slot of
+the network-manager snap. The plug's AppArmor profile then allows D-Bus
+messages to an unconfined peer only, not to snap.network-manager.networkmanager,
+so a confined session has no network menu. With this patch the peer label
+follows the connected slot, as the wayland, x11 and desktop interfaces do.
+
+Downstream only. Drop this patch when the fork does the same.
+
+diff --git a/interfaces/builtin/network_manager.go b/interfaces/builtin/network_manager.go
+index df3c88e..e408666 100644
+--- a/interfaces/builtin/network_manager.go
++++ b/interfaces/builtin/network_manager.go
+@@ -543,9 +543,9 @@ func (iface *networkManagerInterface) StaticInfo() interfaces.StaticInfo {
+ func (iface *networkManagerInterface) AppArmorConnectedPlug(spec *apparmor.Specification, plug *interfaces.ConnectedPlug, slot *interfaces.ConnectedSlot) error {
+ 	old := "###SLOT_SECURITY_TAGS###"
+ 	var new string
+-	if release.OnClassic {
+-		// If we're running on classic NetworkManager will be part
+-		// of the OS snap and will run unconfined.
++	if implicitSystemConnectedSlot(slot) && release.OnClassic {
++		// If we're running on classic with the system slot, NetworkManager
++		// is part of the host and runs unconfined.
+ 		new = "unconfined"
+ 	} else {
+ 		new = slot.LabelExpression()
+diff --git a/interfaces/builtin/network_manager_test.go b/interfaces/builtin/network_manager_test.go
+index f0d70a6..79773c8 100644
+--- a/interfaces/builtin/network_manager_test.go
++++ b/interfaces/builtin/network_manager_test.go
+@@ -145,6 +145,23 @@ func (s *NetworkManagerInterfaceSuite) TestConnectedPlugSnippedUsesUnconfinedLab
+ 	c.Assert(apparmorSpec.SnippetForTag("snap.network-manager-client.nmcli"), testutil.Contains, "peer=(label=unconfined),")
+ }
+ 
++func (s *NetworkManagerInterfaceSuite) TestConnectedPlugSnippetUsesSnapLabelOnClassic(c *C) {
++	appSet := appSetWithApps(c, "network-manager", "app")
++	si := appSet.Info()
++	slot := interfaces.NewConnectedSlot(&snap.SlotInfo{
++		Snap:      si,
++		Name:      "network-manager",
++		Interface: "network-manager",
++		Apps:      map[string]*snap.AppInfo{"app": si.Apps["app"]},
++	}, appSet, nil, nil)
++
++	release.OnClassic = true
++	apparmorSpec := apparmor.NewSpecification(s.plug.AppSet())
++	err := apparmorSpec.AddConnectedPlug(s.iface, s.plug, slot)
++	c.Assert(err, IsNil)
++	c.Assert(apparmorSpec.SnippetForTag("snap.network-manager-client.nmcli"), testutil.Contains, `peer=(label="snap.network-manager.app"),`)
++}
++
+ func (s *NetworkManagerInterfaceSuite) TestConnectedPlugIntrospectionOnCore(c *C) {
+ 	release.OnClassic = false
+ 	apparmorSpec := apparmor.NewSpecification(s.plug.AppSet())

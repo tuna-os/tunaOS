@@ -17,7 +17,17 @@ This script closes the loop: it fetches the checksums.txt published for the
   - a version bump that left checksums behind (the Renovate case), and
   - a re-published release whose asset content changed under the same tag.
 
-Run with --fix to rewrite the pinned checksums in place.
+Run with --fix to rewrite the pinned checksums in place. The workflow
+renovate-checksum-pins.yml does that on Renovate's branch.
+
+--bumped-since REF limits --fix to pins whose version differs from REF. A
+checksum that changed while the version did not is a re-published release: a
+person must look at it, and a bot must not accept it.
+
+--origin also checks the strongest proof that the upstream offers (`Pin.origin`):
+a signature or attestation where one exists. A checksum file from the same
+release proves only that the download is the published one. --origin needs `gh`
+and prints which downloads have nothing better.
 
 Exits non-zero if any pin disagrees. Prints one line per pin either way,
 because "which ones are fine" is as useful as "which one broke".
@@ -26,10 +36,13 @@ because "which ones are fine" is as useful as "which one broke".
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -37,6 +50,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ARCHES = ("amd64", "arm64")
+UUPD_UNITS = ("uupd.service", "uupd.timer", "uupd-manual.service")
 
 
 @dataclass
@@ -66,6 +80,14 @@ class Pin:
     # regexes need no {arch}.
     arches: tuple = ARCHES
     versions: dict = field(default_factory=dict)
+    # Proof beyond the checksum file, checked by --origin:
+    #   "release-attestation": GitHub signed the asset digests of an immutable
+    #       release (`gh release verify`).
+    #   "provenance": the release workflow signed the asset
+    #       (`gh attestation verify`).
+    #   "signed-commit": the file is read from a commit with a valid signature.
+    #   "": none; the upstream publishes a checksum file and no signature.
+    origin: str = ""
 
 
 PINS = [
@@ -92,12 +114,70 @@ PINS = [
             "aarch64": "uupd_Linux_arm64.tar.gz",
         },
     ),
+    # The unit files are not in the release, so no checksum is published for
+    # them. They are read from the tagged commit, which must have a signature.
+    Pin(
+        name="uupd-units",
+        version_file="image-versions.yaml",
+        version_re=r'^\s+uupd:\s*"(v[^"]+)"',
+        checksum_file="image-versions.yaml",
+        checksum_re=r'uupd_units_sha256:(?:[^\n]*\n)+?\s+{arch}:\s*"([0-9a-f]{{64}})"',
+        checksums_url="https://api.github.com/repos/ublue-os/uupd/commits/{version}",
+        asset="{arch}",
+        arches=UUPD_UNITS,
+        checksum_format="signed-commit",
+        origin="signed-commit",
+    ),
+    # Icefish carries its own copy of the uupd and remora pins.
+    Pin(
+        name="icefish-uupd",
+        version_file="icefish/pkgs/uupd.nix",
+        version_re=r'^\s+version = "(v[^"]+)"',
+        checksum_file="icefish/pkgs/uupd.nix",
+        checksum_re=r'^\s+sha256 = "([0-9a-f]{{64}})"',
+        checksums_url="https://github.com/ublue-os/uupd/releases/download/{version}/uupd_{num}_checksums.txt",
+        asset="uupd_Linux_x86_64.tar.gz",
+        arches=("x86_64",),
+    ),
+    Pin(
+        name="icefish-uupd-units",
+        version_file="icefish/pkgs/uupd.nix",
+        version_re=r'^\s+version = "(v[^"]+)"',
+        checksum_file="icefish/pkgs/uupd.nix",
+        checksum_re=r'unit "{arch}" "([0-9a-f]{{64}})"',
+        checksums_url="https://api.github.com/repos/ublue-os/uupd/commits/{version}",
+        asset="{arch}",
+        arches=UUPD_UNITS,
+        checksum_format="signed-commit",
+        origin="signed-commit",
+    ),
+    Pin(
+        name="icefish-remora",
+        version_file="icefish/pkgs/remora.nix",
+        version_re=r'^\s+version = "(v[^"]+)"',
+        checksum_file="icefish/pkgs/remora.nix",
+        checksum_re=r'^\s+sha256 = "([0-9a-f]{{64}})"',
+        checksums_url="https://github.com/tuna-os/remora/releases/download/{version}/checksums.txt",
+        asset="remora-linux-amd64",
+        arches=("amd64",),
+    ),
+    Pin(
+        name="rustup",
+        version_file="toolchain/Containerfile.debian",
+        version_re=r"^ARG RUSTUP_VERSION=(\S+)",
+        checksum_file="toolchain/Containerfile.debian",
+        checksum_re=r"RUSTUP_ARCH={arch}; RUSTUP_SHA256=([0-9a-f]{{64}})",
+        checksums_url="https://static.rust-lang.org/rustup/archive/{version}/{arch}/rustup-init.sha256",
+        asset="./rustup-init",
+        arches=("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"),
+    ),
     Pin(
         name="chezmoi",
         version_file="image-versions.yaml",
         version_re=r'^\s+chezmoi:\s*"(v[^"]+)"',
         checksum_file="image-versions.yaml",
         checksum_re=r'^\s+{arch}:\s*"([0-9a-f]{{64}})"',
+        origin="release-attestation",
         checksums_url="https://github.com/twpayne/chezmoi/releases/download/{version}/chezmoi_{num}_checksums.txt",
         asset="chezmoi_{num}_linux_{arch}.deb",
     ),
@@ -115,6 +195,7 @@ PINS = [
             "aarch64": "org.bootcinstaller.Installer-aarch64.flatpak",
         },
         checksum_format="github-release-json",
+        origin="provenance",
     ),
     # The DMS QML payload, consumed by build_scripts/install-dms-qml-fallback.sh
     # on every EL10 niri image. Added after its pinned checksum turned out to
@@ -147,6 +228,16 @@ def read(path: str) -> str:
     return (REPO_ROOT / path).read_text()
 
 
+def version_at(pin: Pin, ref: str) -> str | None:
+    """The version that git revision `ref` pins; None when it has no such pin."""
+    shown = subprocess.run(
+        ["git", "show", f"{ref}:{pin.version_file}"],
+        cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+    )
+    m = re.search(pin.version_re, shown.stdout, re.MULTILINE)
+    return m.group(1) if shown.returncode == 0 and m else None
+
+
 def find_version(pin: Pin) -> str:
     m = re.search(pin.version_re, read(pin.version_file), re.MULTILINE)
     if not m:
@@ -163,9 +254,7 @@ def find_checksum(pin: Pin, arch: str) -> tuple[str, str]:
     return pattern, m.group(1)
 
 
-def fetch_published(pin: Pin, version: str) -> dict[str, str]:
-    """Map asset filename -> sha256, from the release's published checksums."""
-    url = pin.checksums_url.format(version=version, num=version.lstrip("v"))
+def fetch(pin: Pin, version: str, url: str) -> bytes:
     request = urllib.request.Request(url)
     # api.github.com allows 60 anonymous requests an hour per IP, and hosted
     # runners share IPs, so an unauthenticated call fails with 403 for reasons
@@ -176,7 +265,7 @@ def fetch_published(pin: Pin, version: str) -> dict[str, str]:
         request.add_header("Authorization", f"Bearer {token}")
     try:
         with urllib.request.urlopen(request, timeout=30) as resp:
-            body = resp.read().decode()
+            return resp.read()
     except urllib.error.HTTPError as exc:
         sys.exit(
             f"::error::{pin.name} {version}: cannot fetch {url} ({exc.code}). "
@@ -186,14 +275,27 @@ def fetch_published(pin: Pin, version: str) -> dict[str, str]:
     except urllib.error.URLError as exc:
         sys.exit(f"::error::{pin.name} {version}: cannot reach {url} ({exc.reason})")
 
-    if pin.checksum_format == "github-release-json":
+
+def fetch_published(pin: Pin, version: str, arch: str = "") -> dict[str, str]:
+    """Map asset filename -> sha256, from the release's published checksums."""
+    url = pin.checksums_url.format(version=version, num=version.lstrip("v"), arch=arch)
+    body = fetch(pin, version, url).decode()
+
+    if pin.checksum_format in ("github-release-json", "signed-commit"):
         try:
-            release = json.loads(body)
+            data = json.loads(body)
         except json.JSONDecodeError as exc:
             sys.exit(f"::error::{pin.name} {version}: invalid release metadata: {exc}")
+    if pin.checksum_format == "signed-commit":
+        if data["commit"]["verification"]["verified"] is not True:
+            sys.exit(f"::error::{pin.name} {version}: the tagged commit has no valid signature")
+        repo = pin.checksums_url.split("/repos/")[1].split("/commits/")[0]
+        raw = f"https://raw.githubusercontent.com/{repo}/{data['sha']}/{pin.asset.format(arch=arch)}"
+        return {pin.asset.format(arch=arch): hashlib.sha256(fetch(pin, version, raw)).hexdigest()}
+    if pin.checksum_format == "github-release-json":
         return {
             asset["name"]: asset["digest"].removeprefix("sha256:")
-            for asset in release.get("assets", [])
+            for asset in data.get("assets", [])
             if re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or "")
         }
 
@@ -205,6 +307,44 @@ def fetch_published(pin: Pin, version: str) -> dict[str, str]:
     return sums
 
 
+def gh(*args: str) -> str:
+    """Output of a `gh` verification command; raises when it refuses."""
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+
+def origin_error(pin: Pin, version: str, asset: str, digest: str) -> str | None:
+    """Why the upstream's signature does not cover `digest`; None when it does.
+
+    "signed-commit" needs nothing here: fetch_published refuses such a commit.
+    """
+    if pin.origin not in ("release-attestation", "provenance"):
+        return None
+    repo = re.search(r"github\.com/(?:repos/)?([^/]+/[^/]+)/", pin.checksums_url).group(1)
+    try:
+        if pin.origin == "release-attestation":
+            verified = json.loads(gh("release", "verify", version, "--repo", repo, "--format", "json"))
+            subjects = verified["verificationResult"]["statement"]["subject"]
+            signed = {s.get("name"): s["digest"].get("sha256") for s in subjects}
+            return None if signed.get(asset) == digest else f"the signed release has a different {asset}"
+        with tempfile.TemporaryDirectory() as tmp:
+            gh("release", "download", version, "--repo", repo, "--pattern", asset, "--dir", tmp)
+            file = Path(tmp) / asset
+            if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+                return f"the download of {asset} has a different checksum"
+            gh("attestation", "verify", str(file), "--repo", repo)
+    except (subprocess.CalledProcessError, OSError, KeyError, ValueError) as exc:
+        return f"{pin.origin} check failed: {(getattr(exc, 'stderr', None) or str(exc)).strip()}"
+    return None
+
+
+ORIGIN_TEXT = {
+    "release-attestation": "GitHub's signature on the immutable release",
+    "provenance": "signed build provenance of the release workflow",
+    "signed-commit": "read from the signed commit of the tag; no published checksum",
+    "": "the publisher's checksum file only; no signature exists",
+}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
@@ -213,6 +353,14 @@ def main() -> int:
         help="rewrite stale checksums in place instead of only reporting them",
     )
     ap.add_argument("--only", help="check a single pin by name")
+    ap.add_argument(
+        "--bumped-since", metavar="REF",
+        help="with --fix: rewrite only pins whose version differs from this git revision",
+    )
+    ap.add_argument(
+        "--origin", action="store_true",
+        help="also verify the upstream's signature or attestation, where one exists",
+    )
     args = ap.parse_args()
 
     failed = 0
@@ -222,12 +370,17 @@ def main() -> int:
         if args.only and pin.name != args.only:
             continue
         version = find_version(pin)
-        published = fetch_published(pin, version)
+        # One file lists every architecture, unless its URL names one.
+        per_arch = "{arch}" in pin.checksums_url or pin.checksum_format == "signed-commit"
+        published = {} if per_arch else fetch_published(pin, version)
 
         for arch in pin.arches:
+            if per_arch:
+                published = fetch_published(pin, version, arch)
             pattern, pinned = find_checksum(pin, arch)
             asset = pin.assets.get(arch, pin.asset.format(arch=arch, num=version.lstrip("v")))
             want = published.get(asset)
+            proof = ""
 
             if want is None:
                 print(f"FAIL {pin.name} {arch}: {version} publishes no asset named {asset}")
@@ -238,8 +391,16 @@ def main() -> int:
                 failed += 1
                 continue
 
+            if args.origin:
+                if error := origin_error(pin, version, asset, want):
+                    print(f"FAIL {pin.name} {arch}: {version} {asset}")
+                    print(f"::error::{pin.name} {arch} {version}: {error}")
+                    failed += 1
+                    continue
+                proof = f" ({ORIGIN_TEXT[pin.origin]})"
+
             if pinned == want:
-                print(f"ok   {pin.name} {arch}: {version} {pinned[:12]}…")
+                print(f"ok   {pin.name} {arch}: {version} {pinned[:12]}…{proof}")
                 continue
 
             print(f"FAIL {pin.name} {arch}: pinned {pinned[:12]}… but {version} publishes {want[:12]}…")
@@ -253,6 +414,15 @@ def main() -> int:
                 failed += 1
                 continue
 
+            if args.bumped_since and version_at(pin, args.bumped_since) in (version, None):
+                print(
+                    f"::error::{pin.name} {arch}: {version} has a new checksum, but the version "
+                    f"is not new. The release was published again, or the pin was changed by "
+                    f"hand. A person must check it."
+                )
+                failed += 1
+                continue
+
             path = REPO_ROOT / pin.checksum_file
             text = path.read_text()
             # Replace only the captured hash, leaving surrounding syntax alone,
@@ -260,15 +430,16 @@ def main() -> int:
             m = re.search(pattern, text, re.MULTILINE)
             start, end = m.span(1)
             path.write_text(text[:start] + want + text[end:])
-            print(f"fix  {pin.name} {arch}: -> {want[:12]}…")
+            print(f"fix  {pin.name} {arch}: {version} -> {want[:12]}…{proof}")
             fixed += 1
 
     if fixed:
         print(f"\nrewrote {fixed} checksum(s); re-run without --fix to confirm")
-        return 0
     if failed:
         print(f"\n{failed} checksum pin(s) disagree with their pinned release")
         return 1
+    if fixed:
+        return 0
     print("\nall checksum pins match their pinned release")
     return 0
 

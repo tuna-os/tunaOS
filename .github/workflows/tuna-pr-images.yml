@@ -84,6 +84,7 @@ on:
       # and CI checks. tests/test_tuna_pr_inert_scripts.py shows that no image
       # build reads them. A script that is not listed starts the builds.
       - '!scripts/adoption-snapshot.py'
+      - '!scripts/check-base-image-age.py'
       - '!scripts/check-ci-contract.py'
       - '!scripts/check-gate-liveness.py'
       - '!scripts/check-issue-intake.py'

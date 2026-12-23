@@ -21,7 +21,8 @@ def _rule(**match):
 
 
 def test_docker_digest_bumps_run_once_a_day() -> None:
-    rule = _rule(matchDatasources=["docker"], matchUpdateTypes=["digest"])
+    # matchPackageNames=None: the general rule, not a variant base image rule.
+    rule = _rule(matchDatasources=["docker"], matchUpdateTypes=["digest"], matchPackageNames=None)
     assert rule["schedule"] == ["before 6am"]
     assert "automerge" not in rule, "the automerge decision lives in the blanket rule"
 
