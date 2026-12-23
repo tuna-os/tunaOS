@@ -582,6 +582,8 @@ jobs:
           # visual change adds one tab, up to 8, so one stalled page can use
           # all 8 steps (#5533).
           STEPS: ${{ inputs.require_branded_hostname && 24 || 8 }}
+          # It also stops there, before a key can start an install.
+          TBOX_WALKTHROUGH_STOP_AT_HOSTNAME: ${{ inputs.require_branded_hostname }}
         run: |
           # Every flavor is strict. This used to exempt niri and xfce on the
           # premise that "Smithay compositors cannot render without virgl, so a
@@ -600,7 +602,7 @@ jobs:
           STRICT="--strict"
           if sudo test -S smoke-out/monitor.sock; then
             set +e
-            sudo --preserve-env=GITHUB_STEP_SUMMARY,VARIANT \
+            sudo --preserve-env=GITHUB_STEP_SUMMARY,VARIANT,TBOX_WALKTHROUGH_STOP_AT_HOSTNAME \
               python3 scripts/installer-walkthrough.py \
               smoke-out/monitor.sock smoke-out "${STEPS}" "${FLAVOR}" $STRICT \
               2>&1 | tee "smoke-out/walkthrough-${FLAVOR}.tap"
@@ -898,6 +900,7 @@ jobs:
           # run 67's capture reached neither the console nor the artifact.
           path: |
             smoke-out/*.png
+            smoke-out/filled/*.png
             smoke-out/*.json
             smoke-out/*.tap
             smoke-out/*.log
