@@ -21,7 +21,7 @@ jobs:
     name: Pantheon components on Ubuntu 26.04
     runs-on: ubuntu-24.04
     container:
-      image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+      image: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
     timeout-minutes: 60
     steps:
       - name: Install git for checkout
