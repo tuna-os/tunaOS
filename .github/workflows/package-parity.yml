@@ -28,6 +28,10 @@ permissions:
   contents: read
   packages: read
 
+concurrency:
+  group: package-parity-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   audit:
     runs-on: ubuntu-latest

@@ -31,6 +31,10 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  group: dead-gate-report-${{ inputs.workflow || 'luks-e2e.yml' }}
+  cancel-in-progress: true
+
 jobs:
   report:
     runs-on: ubuntu-latest

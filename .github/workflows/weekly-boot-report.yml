@@ -30,6 +30,10 @@ permissions:
   actions: read
   packages: read
 
+concurrency:
+  group: weekly-boot-report
+  cancel-in-progress: false
+
 jobs:
   report:
     runs-on: ubuntu-24.04

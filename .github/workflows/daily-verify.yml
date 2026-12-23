@@ -1,6 +1,10 @@
 name: Daily Image Verification
 permissions:
   contents: read
+
+concurrency:
+  group: daily-verify-${{ github.ref }}-${{ inputs.variant || 'rotation' }}-${{ inputs.flavor || 'rotation' }}
+  cancel-in-progress: true
 on:
   schedule:
     - cron: '0 4 * * *' # 4 AM UTC daily
