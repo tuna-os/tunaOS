@@ -213,6 +213,28 @@ Add `Soak-After: 7d` when a change can break a boot or an update:
 
 ---
 
+## Scheduled verification cadence
+
+[#5856](https://github.com/tuna-os/tunaOS/issues/5856) asked for fewer scheduled job-minutes. Three decisions came from it:
+
+| Workflow | Decision | Reason |
+|---|---|---|
+| `build-sailfin.yml`, `build-yellowfin.yml`, `build-skipjack.yml` | Stay daily | The issue asked for fewer runs only until these variants are green. When the decision was made, [MATRIX-STATUS.md](MATRIX-STATUS.md) showed nearly all of their desktop cells green. One failed flavor makes a run red while the other flavors still publish. |
+| `desktop-contract-sweep.yml` | Stays daily | Its criteria have `freshness_sla_days: 2` in `.github/green-criteria.yml`. Stable promotion also needs a sweep result from after the candidate entered `:testing`. |
+| `daily-verify.yml` | Manual only | It pulled three images each day that the sweep also covers. The sweep now runs the same checks on each image that it pulls. |
+
+The sweep records these checks in `bootc_status` and `bootc_reason` in `result.json` and `all.json`:
+
+- The label `containers.bootc` is `1`.
+- The label `ostree.bootable` is `1`.
+- `bootc install print-configuration` exits 0.
+
+`bootc_status` is `pass`, `fail` or `untested`. A `fail` makes the sweep run red, and `scheduled-failure-alert.yml` then opens an issue. It does not change `status` or `omissions_status`, so it does not hold a stable promotion. `guppy` is always `untested` ([#657](https://github.com/tuna-os/tunaOS/issues/657), [#658](https://github.com/tuna-os/tunaOS/issues/658)).
+
+**Not yet measured.** The issue asks for a before/after comparison over at least 7 days: job-minutes per day, jobs per run, peak concurrent slots, wall critical path and failure rate. Nobody has done it yet, so this page claims no saving. Expect far less than the 500-1,150 job-minutes per day in the issue, because the three builds and the sweep stay daily.
+
+---
+
 ## Flavor Resolution
 
 `scripts/resolve-flavor.sh` maps any flavor to its build parameters:
@@ -310,6 +332,17 @@ The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `har
 - `scripts/hardware-overlay-install-smoke.sh` runs `bootc install to-disk` to a loop device. The BLS entry must have each profile karg and a `devicetree` line whose file is the profile DTB. Then the script removes the `devicetree` line and boots the disk on a generic QEMU machine (`virt` on aarch64). It waits for a login prompt on the serial console. The board DTB does not describe that machine. This boot checks GRUB, the kernel, the initramfs, ostree and the kargs, not the board.
 
 The gate does not show that the board works. Hardware results go in [X13S-SUPPORT.md](X13S-SUPPORT.md).
+
+#### arm64 boot probe
+
+`arm64-boot-probe.yml` installs and boots the published `linux/arm64` marlin images. It runs by hand only (`workflow_dispatch`). The `flavor` input selects one flavor, and the default is `all`. The flavor list comes from `tunaos.toml`. Each job reads the `marlin:<flavor>` tag once and tests the `linux/arm64` digest that the tag names. `scripts/arm64-boot-probe.sh` runs `bootc install to-disk` and boots the disk on the QEMU `virt` machine. The job uploads `install.log`, `serial.log` and `verdict.json`.
+
+This is a probe, not a gate. It publishes nothing, and Promote does not wait for it.
+
+- **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
+- **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
+
+Status: the boot of marlin on arm64 is **unproven**. It stays unproven until this page names a run id. The installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
 
 ### PR canary cells (TUNA-2)
 

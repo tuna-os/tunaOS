@@ -14,6 +14,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `actions-security.yml` | PR-deterministic + post-merge | actions-security | each PR, merge queue, push, manual | — |
 | `add-help-wanted.yml` | post-merge | Add Help Wanted | issues | — |
 | `adoption-metrics.yml` | post-merge + scheduled | Adoption metrics snapshot | `0 9 1 * *`, manual | — |
+| `arm64-boot-probe.yml` | post-merge | arm64 boot probe | manual | — |
 | `asahi-hw-nightly-one.yml` | post-merge + scheduled | Asahi hardware smoke (one) | caller cadence | — |
 | `asahi-hw-nightly.yml` | post-merge + scheduled | Asahi hardware smoke (Tier 2 rental) | `0 6 * * *`, manual | — |
 | `attest-sbom.yml` | post-merge | Attest SBOMs | workflow completion, manual | — |
@@ -47,7 +48,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `content-filter.yaml` | post-merge | Check for Spammy Issue Comments | issue_comment | — |
 | `corral-boot-gate.yml` | PR-deterministic + post-merge | Corral Boot Gate | each PR, manual | — |
 | `coverage-upload.yml` | PR-deterministic + post-merge | Coverage upload | caller cadence | — |
-| `daily-verify.yml` | post-merge + scheduled | Daily Image Verification | `0 4 * * *`, manual | — |
+| `daily-verify.yml` | post-merge | Daily Image Verification | manual | — |
 | `dead-gate-report.yml` | post-merge + scheduled | Dead gate report | `17 6 * * 1`, manual | — |
 | `desktop-contract-sweep.yml` | post-merge + scheduled | `desktop`, `no_silent_omissions` | `0 8 * * *`, manual | `desktop`: 2d, `no_silent_omissions`: 2d |
 | `diagnostic-oci-rpm-consumer.yml` | post-merge | Diagnostic OCI RPM consumer | manual | — |
