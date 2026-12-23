@@ -3657,6 +3657,35 @@ def greeter_asks_user_name(probe):
     return "lightdm" in names and lightdm_hides_users(conf)
 
 
+def process_names(probe):
+    """The names of the running processes in GREETER_PROBE text."""
+    _, _, rest = probe.partition("--- processes")
+    return {line.strip() for line in rest.partition("--- lightdm.conf")[0].splitlines()}
+
+
+# How often, and how many times, stage 5 asks for regreet while the screen is blank.
+REGREET_POLL, REGREET_TRIES = 10, 12
+
+
+def regreet_is_up(args, shot, png, probe):
+    """True when regreet runs and has painted. Waits only for greetd with a blank screen.
+
+    brussels:xfce (run 51198760314, usb-5-greeter.png) was still blank when
+    the password was typed (tunaOS#6082).
+    """
+    names = process_names(probe)
+    for _ in range(REGREET_TRIES):
+        if "regreet" in names or "greetd" not in names or png is None or not blank(png):
+            break
+        time.sleep(REGREET_POLL)
+        _, probe = ssh_run(args.ssh_port, args.ssh_key, GREETER_PROBE, user="root")
+        names = process_names(probe)
+    if "regreet" not in names:
+        return False
+    settled_shot(shot, "5-greeter")
+    return True
+
+
 def log_in_at_greeter(args, shot, qmp, png, stale):
     """Log in as E2E_USER at the greeter of the installed system. Never raises DriverError."""
     # GDM lists the accounts and starts a user name prompt ("Not listed?")
@@ -3671,6 +3700,12 @@ def log_in_at_greeter(args, shot, qmp, png, stale):
             pick_listed_user(shot, qmp, png)
         elif greeter_asks_user_name(probe):
             qmp.send_keys(*E2E_USER, "ret")
+            time.sleep(5)
+            shot("5-greeter-user")
+        elif regreet_is_up(args, shot, png, probe):
+            # regreet opens with its Login button focused and one account
+            # chosen. It asks for the password only after Login.
+            qmp.send_keys("ret")
             time.sleep(5)
             shot("5-greeter-user")
         else:
