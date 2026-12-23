@@ -200,12 +200,13 @@ else
 	#
 	# on all six kernel packages uniformly (run 31663771496,
 	# bonito-rawhide gnome-nvidia) -- a property of the bundle, not
-	# corruption of a subset. A signature check cannot pass on packages that
-	# were never signed; it would block every *-nvidia flavor of the one
-	# variant that runs on a base image strict enough to enforce it.
-	# Nothing else checks these bytes yet: Containerfile.overlay still
-	# selects the akmods_nvidia_open stage by tag, not by digest. The
-	# digest pin is tracked in tunaOS#4697.
+	# corruption of a subset. What checks these bytes is the digest of the
+	# akmods_nvidia_open build stage: registry-map.yaml pins it per stream
+	# (akmods-nvidia-open-*) and scripts/resolve-image.sh refuses a stream
+	# without one (tunaOS#4697). That fixes which bytes are installed; it
+	# does not prove who built them. Failing on the absent signature here
+	# would block every *-nvidia flavor of the one variant that runs on a
+	# base image strict enough to enforce it.
 	# The kernel RPM's %posttrans runs rpm-ostree kernel-install, which invokes
 	# dracut before this script's explicit rebuild below. /boot is a tmpfs mount
 	# in Containerfile.overlay; keep dracut's temporary output on that same
