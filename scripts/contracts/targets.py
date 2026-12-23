@@ -30,6 +30,11 @@ from lib import tunaos_config
 
 ALMA = {"yellowfin", "albacore"}
 # The amd64 build of EL10 and ELN needs x86-64-v3. AlmaLinux has a separate v2 build.
+# Measured 2026-12-23 with `rpm -qp --qf '%{OPTFLAGS}'` on bash from each BaseOS:
+#   -march=x86-64-v3  AlmaLinux 10 and CentOS Stream 10 (5.2.26-6, 5.2.26-7.el10.x86_64),
+#                     Kitten 10 (5.2.26-7.el10.x86_64), ELN (5.3.20-2.eln161.x86_64)
+#   -march=x86-64-v2  AlmaLinux 10 (5.2.26-6.el10.x86_64_v2)
+#   -march=x86-64     Fedora 43 (5.3.0-2.fc43.x86_64)
 V3_VARIANTS = ALMA | {"skipjack", "wahoo"}
 CPU_BASELINES = {"linux/amd64": "x86-64", "linux/amd64/v2": "x86-64-v2", "linux/arm64": "armv8-a"}
 

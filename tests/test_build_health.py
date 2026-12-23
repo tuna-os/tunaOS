@@ -70,11 +70,20 @@ def config(platforms=("linux/amd64", "linux/arm64")):
             "variants": [{"id": "bonito", "flavors": [{"id": "gnome", "build_image": True}]}]}
 
 
+AMD64 = {"amd64": "sha256:" + "a" * 64}
+
+
+def result(verdict, tested=None, **extra):
+    """An axis record of matrix-provenance.json; `tested` None leaves out the digests."""
+    digests = {} if tested is None else {"tested_digest": tested}
+    return {"verdict": verdict, "date": "2026-12-23", "run": RUN + "8", **digests, **extra}
+
+
 def cell(verdict="pass", date="2026-12-23", desktop="pass", **desktop_extra):
     return {
         "builds": {"verdict": verdict, "date": date, "run": RUN + "7" if date else ""},
         "desktop": {"verdict": desktop, "date": date, "run": RUN + "8",
-                    "tested_digest": {"amd64": "sha256:" + "a" * 64}, **desktop_extra},
+                    "tested_digest": AMD64, **desktop_extra},
     }
 
 
@@ -84,11 +93,11 @@ def metadata(created="2026-12-23T01:00:00Z"):
             "run_started_at": "2026-12-23T02:00:00Z", "updated_at": "2026-12-23T03:00:00Z"}
 
 
-def build(health, record, *, runs=None, platforms=("linux/amd64", "linux/arm64")):
+def build(health, record, *, runs=None, platforms=("linux/amd64", "linux/arm64"), weekly=None):
     cells = {} if record is None else {"bonito:gnome": record}
     feed = health.build_feed(
         {"cells": cells}, COVERAGE, config(platforms),
-        {RUN + "7": metadata()} if runs is None else runs, NOW, "c" * 40)
+        {RUN + "7": metadata()} if runs is None else runs, NOW, "c" * 40, weekly or {})
     check_feed(feed)
     return feed, {row["target"]["platform"]: row for row in feed["targets"]
                   if (row["target"]["variant"], row["target"]["flavor"]) == ("bonito", "gnome")}
@@ -118,6 +127,60 @@ def test_a_result_for_another_digest_does_not_count(health):
     assert rows["linux/amd64"]["status"] != "failed"
 
 
+def test_a_boot_failure_covers_only_the_architecture_it_tested(health):
+    _, rows = build(health, cell() | {"boots": result("fail", AMD64)})
+    assert rows["linux/amd64"]["status"] == "failed"
+    assert any("boot test failed" in reason for reason in rows["linux/amd64"]["reasons"])
+    assert rows["linux/arm64"]["status"] == "unknown"
+
+
+def test_a_boot_failure_of_another_digest_does_not_count(health):
+    record = result("fail", AMD64, downgrade_reason="digest-mismatch")
+    _, rows = build(health, cell() | {"boots": record})
+    assert rows["linux/amd64"]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("axis", ["boots", "desktop"])
+@pytest.mark.parametrize("record", [
+    result("fail"),
+    result("fail", {}),
+    result("fail", {"riscv64": "sha256:" + "a" * 64}),
+    result("fail", downgrade_reason="digest-unknown"),
+])
+def test_a_failure_that_names_no_known_architecture_is_failed(health, axis, record):
+    """82 of the 162 `boots` records had no digest on 2026-12-23."""
+    _, rows = build(health, cell() | {axis: record})
+    for row in rows.values():
+        assert row["status"] == "failed"
+        assert any("does not name the architecture" in reason for reason in row["reasons"])
+
+
+@pytest.mark.parametrize("axis", ["boots", "desktop"])
+def test_a_pass_that_names_no_architecture_proves_none(health, axis):
+    _, rows = build(health, cell(desktop="untested") | {axis: result("pass")})
+    for row in rows.values():
+        assert row["status"] == "unknown"
+        assert row["contractStatus"] == "unknown"
+
+
+@pytest.mark.parametrize("axis", ["builds", "boots", "desktop"])
+def test_an_unknown_verdict_stops_the_refresh(health, axis):
+    with pytest.raises(ValueError, match="cancelled"):
+        build(health, cell() | {axis: result("cancelled", AMD64)})
+
+
+def test_a_result_for_plain_amd64_does_not_cover_the_v2_build(health):
+    """amd64 and amd64/v2 are two images of one tag, with two digests."""
+    platforms = {"platform": "linux/amd64"}, {"platform": "linux/amd64/v2"}
+    record = cell(desktop="fail")
+    plain, v2 = (health.evaluate(target, record, True, {}, NOW, False) for target in platforms)
+    assert (plain["contractStatus"], plain["status"]) == ("fail", "failed")
+    assert (v2["contractStatus"], v2["status"]) == ("unknown", "unknown")
+    record["desktop"]["tested_digest"] = {"amd64/v2": "sha256:" + "a" * 64}
+    plain, v2 = (health.evaluate(target, record, True, {}, NOW, False) for target in platforms)
+    assert (plain["contractStatus"], v2["contractStatus"]) == ("unknown", "fail")
+
+
 def test_a_failed_build_is_failed(health):
     _, rows = build(health, cell("fail"))
     assert rows["linux/arm64"]["status"] == "failed"
@@ -130,6 +193,26 @@ def test_an_old_pass_is_stale_even_after_a_rerun(health):
     assert rows["linux/amd64"]["status"] == "stale"
     _, rows = build(health, cell(date="2026-12-19"), runs={})
     assert rows["linux/amd64"]["status"] == "stale"
+
+
+@pytest.mark.parametrize(("date", "weekly", "status"), [
+    ("2026-12-17", True, "unknown"),   # 6 days: the next weekly build is not due yet
+    ("2026-12-14", True, "stale"),     # 9 days: a weekly build did not come
+    ("2026-12-17", False, "stale"),    # a nightly image has no such window
+    ("2026-12-23", True, "unknown"),
+])
+def test_a_weekly_image_is_stale_only_after_its_weekly_window(health, date, weekly, status):
+    names = {"bonito": {"gnome"}} if weekly else {"bonito": {"gnome-hwe"}}
+    runs = {RUN + "7": metadata(date + "T01:00:00Z")}
+    _, rows = build(health, cell(date=date), runs=runs, weekly=names)
+    row = rows["linux/amd64"]
+    assert row["status"] == status
+    assert any("once a week" in reason for reason in row["reasons"]) is weekly
+
+
+def test_a_failed_weekly_build_is_failed(health):
+    _, rows = build(health, cell("fail", "2026-12-17"), weekly={"bonito": {"gnome"}})
+    assert rows["linux/amd64"]["status"] == "failed"
 
 
 @pytest.mark.parametrize("record", [None, cell("untested", "", "untested")])
@@ -209,15 +292,24 @@ def test_a_flavor_that_builds_no_image_is_not_listed(targets):
     assert resolved(targets, "bonito", {"id": "gnome", "build_image": False}) == []
 
 
-def test_the_list_names_the_published_image_and_its_cpu(targets):
+def test_the_list_names_the_published_image(targets):
     rows = resolved(targets, "bonito-rawhide", {"id": "gnome"},
                     publish_name="bonito", tag_suffix="rawhide")
     assert {tuple(row["publication"].values()) for row in rows} == {
         ("ghcr.io/tuna-os/bonito", "gnome-rawhide")}
-    # EL10 amd64 needs x86-64-v3. The Alma v2 build is a separate platform.
-    rows = resolved(targets, "yellowfin", {"id": "gnome"})
+
+
+@pytest.mark.parametrize(("variant", "amd64"), [
+    # `-march` in the OPTFLAGS of the distribution's own x86_64 packages.
+    # targets.py gives the packages that were read and the command.
+    ("yellowfin", "x86-64-v3"), ("albacore", "x86-64-v3"),
+    ("skipjack", "x86-64-v3"), ("wahoo", "x86-64-v3"), ("bonito", "x86-64"),
+])
+def test_the_cpu_baseline_is_the_one_the_packages_are_compiled_for(targets, variant, amd64):
+    rows = resolved(targets, variant, {"id": "gnome", "platforms": [
+        "linux/amd64", "linux/amd64/v2", "linux/arm64"]})
     assert {row["target"]["platform"]: row["target"]["cpuBaseline"] for row in rows} == {
-        "linux/amd64": "x86-64-v3", "linux/amd64/v2": "x86-64-v2", "linux/arm64": "armv8-a"}
+        "linux/amd64": amd64, "linux/amd64/v2": "x86-64-v2", "linux/arm64": "armv8-a"}
 
 
 def test_a_schedule_change_inside_the_policy_keeps_the_digest(targets):

@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "kind": "build-health",
- "generatedAt": "2026-12-23T04:36:12Z",
- "sourceRevision": "f530485872f9b82176f833abd1639acc70139970",
+ "generatedAt": "2026-12-23T05:35:35Z",
+ "sourceRevision": "fa26fce07290c6e79ac194e64c1c098a3f3326df",
  "coverageDigest": "sha256:57e32ab025ae01116a3efcbd1ae0ef62c61a81de415605f14b92e9c60bb88e44",
  "collection": {
   "status": "degraded",
@@ -125,10 +125,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -150,10 +151,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -175,10 +177,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -200,10 +203,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -298,10 +302,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -371,10 +376,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -420,7 +426,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -470,10 +476,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -495,10 +502,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -544,10 +552,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -593,7 +602,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -644,10 +653,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -669,10 +679,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -694,10 +705,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -719,10 +731,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -768,7 +781,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -819,10 +832,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -844,10 +858,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -869,10 +884,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -894,10 +910,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1016,7 +1033,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -1066,10 +1083,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1091,10 +1109,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1140,10 +1159,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1215,10 +1235,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1240,10 +1261,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1265,10 +1287,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1290,10 +1313,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1315,10 +1339,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1414,10 +1439,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1439,10 +1465,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1464,10 +1491,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1489,10 +1517,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1514,10 +1543,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1539,10 +1569,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1564,10 +1595,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1589,10 +1621,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1614,10 +1647,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1639,10 +1673,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1688,10 +1723,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1713,10 +1749,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1738,10 +1775,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1816,7 +1854,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1841,7 +1880,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1866,7 +1906,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -1941,7 +1982,8 @@
    "status": "stale",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-15"
+    "The last build result is from 2026-12-15",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2016,7 +2058,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2041,7 +2084,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2066,7 +2110,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2091,7 +2136,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2216,7 +2262,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2291,7 +2338,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2415,7 +2463,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2437,10 +2486,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2486,10 +2536,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2535,10 +2586,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2560,10 +2612,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2609,10 +2662,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2634,10 +2688,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2683,10 +2738,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2732,10 +2788,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2856,10 +2913,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -2979,10 +3037,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3153,10 +3212,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-18"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3380,7 +3440,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3429,7 +3490,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3475,10 +3537,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3527,7 +3590,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3576,7 +3640,8 @@
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The image was promoted; no package receipt confirms its supply"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3622,10 +3687,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3671,10 +3737,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3720,10 +3787,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3769,10 +3837,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3918,10 +3987,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -3967,10 +4037,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4042,10 +4113,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4091,10 +4163,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4166,10 +4239,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4215,10 +4289,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4290,10 +4365,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4339,10 +4415,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4513,10 +4590,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4562,10 +4640,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-20"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -4986,10 +5065,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5011,10 +5091,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5036,10 +5117,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5110,10 +5192,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5159,10 +5242,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5208,7 +5292,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "stale",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -5258,10 +5342,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5283,10 +5368,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5332,10 +5418,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5407,10 +5494,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5432,10 +5520,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5457,10 +5546,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5703,7 +5793,8 @@
    "status": "stale",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-13"
+    "The last build result is from 2026-12-13",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5728,7 +5819,8 @@
    "status": "stale",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-13"
+    "The last build result is from 2026-12-13",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5798,10 +5890,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5823,10 +5916,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5848,10 +5942,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5873,10 +5968,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5947,10 +6043,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5972,10 +6069,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-16"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -5997,10 +6095,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6022,10 +6121,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6047,10 +6147,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6072,10 +6173,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6097,10 +6199,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6122,10 +6225,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6147,10 +6251,11 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6172,10 +6277,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6197,10 +6303,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-19"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6664,10 +6771,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6689,10 +6797,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6714,10 +6823,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6739,10 +6849,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6837,10 +6948,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6910,10 +7022,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -6959,7 +7072,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "stale",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -7009,10 +7122,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -7034,10 +7148,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -7083,10 +7198,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -7132,7 +7248,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "stale",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -7255,10 +7371,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -7304,7 +7421,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -7548,7 +7665,7 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "pass",
+   "contractStatus": "unknown",
    "status": "stale",
    "reasons": [
     "The metadata of the build run was not readable",
@@ -7598,10 +7715,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -7623,10 +7741,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   },
@@ -7672,10 +7791,11 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
     "The metadata of the build run was not readable",
-    "The last build result is from 2026-12-17"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": null
   }
