@@ -1,7 +1,7 @@
 name: Tuna PR images
 
 # Builds affected admitted Tuna images on input changes. The detector owns both
-# relevance and variant selection; shared or unknown inputs keep every cell.
+# relevance and variant selection; shared or unknown inputs omit guppy.
 # A workflow-level `paths` filter keeps the run from starting at all on a pull
 # request whose whole diff cannot select a cell: the run used to start on every
 # head just to report Skipped (a draft or an ISO/docs/pin-only change). This is
@@ -33,6 +33,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'Containerfile**'
+      - 'gentoo-overlay/**'
       - 'build_scripts/**'
       - 'experiences/**'
       - 'manifests/**'
