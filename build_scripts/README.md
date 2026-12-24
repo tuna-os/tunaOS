@@ -103,4 +103,7 @@ invoke a helper.
 `tests/test_build_library_contract.py` checks the exported flags and functions
 on RPM, Debian, Arch, openSUSE, and Gentoo fixtures, with and without a cache.
 It also checks that platform, package, and reporting modules load without
-source-time initialization. The remaining facade thinning is tracked in #2412.
+source-time initialization.
+
+`lib.sh` is a facade. Put a new function in a `lib/` module and source it from
+`lib.sh`. The same test file fails when `lib.sh` gains a function.
