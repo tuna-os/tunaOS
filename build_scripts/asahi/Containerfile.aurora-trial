@@ -11,6 +11,11 @@ ARG ASAHI_STACK
 # asahi stack, gpg and tar for the aurora stack.
 RUN dnf -y install 'dnf5-command(copr)' gnupg2 tar
 
+# The desktop base also has PipeWire and Mesa, and asahi-platform-metapackage
+# pulls its audio part only `if pipewire` and its Mesa part only
+# `if mesa-dri-drivers`. Not for aurora: it brings its own builds of both.
+RUN if [ "${ASAHI_STACK:-asahi}" = asahi ]; then dnf -y install pipewire mesa-dri-drivers; fi
+
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=tmpfs,dst=/boot \
     --mount=type=bind,source=.,target=/run/build_scripts \

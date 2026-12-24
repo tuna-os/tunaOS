@@ -36,8 +36,15 @@ for tool in curl gpg gpgv tar sha256sum; do
 done
 
 WORK="$(mktemp -d)"
-# The repository must not stay in the image, also when a step fails.
-trap 'rm -rf "${WORK:?}"; rm -f "$REPO_FILE"' EXIT
+PLUGIN_DIR=/etc/kernel/install.d
+MASKED=()
+
+# The repository and the masks must not stay in the image, also when a step fails.
+cleanup() {
+	rm -rf "${WORK:?}"
+	rm -f "$REPO_FILE" "${MASKED[@]}"
+}
+trap cleanup EXIT
 export GNUPGHOME="${WORK}/gnupg"
 install -d -m 0700 "$GNUPGHOME"
 
@@ -123,6 +130,19 @@ fi
 # update-aura takes the device tree as proof that it runs on a Mac, and then
 # mounts the ESP. Hide it, so a build on a Mac cannot write that Mac's boot.bin.
 export AURORA_DEVICE_TREE_COMPATIBLE="${WORK}/no-device-tree"
+
+# rpm-ostree's kernel-install plugin runs dracut from the kernel's %posttrans,
+# and dracut cannot rename its output into the tmpfs /boot (os error 18). dnf
+# then fails the transaction (run 51578384441). Mask both initramfs plugins for
+# this install; asahi.sh builds the initramfs in /usr/lib/modules afterwards.
+install -d "$PLUGIN_DIR"
+for plugin in 05-rpmostree.install 50-dracut.install; do
+	# An entry that the image already has wins, and stays.
+	if [ ! -e "${PLUGIN_DIR}/${plugin}" ] && [ ! -L "${PLUGIN_DIR}/${plugin}" ]; then
+		ln -s /dev/null "${PLUGIN_DIR}/${plugin}"
+		MASKED+=("${PLUGIN_DIR}/${plugin}")
+	fi
+done
 
 # Kernel, Mesa and boot chain only work together, so one transaction. tiny-dfr
 # (the Touch Bar) comes from Fedora, as aurora-platform requires it.
