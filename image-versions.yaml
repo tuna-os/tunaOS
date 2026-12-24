@@ -216,7 +216,29 @@ downloads:
   # their bwrap sandbox was refused and every live overlay that declares one
   # failed (tunaOS#5955). The commit is based on eb13570 on purpose, so no
   # other tacklebox change comes with it.
-  tacklebox: "401e9e4b40a9847d2b3f45459046ba9da9ba4285"
+  #
+  # d5324fb is the squash merge of tacklebox#608, on tacklebox main. It is the
+  # first pin with a8f1f0c (tacklebox#604): `tacklebox build` reads every
+  # offline payload layer back from the staged store, checks its digest, and
+  # fails before packing on a mismatch (log: "[offline-store] verifying layers
+  # of"). At 401e9e4 nothing hashed the payload of these ISOs (tunaOS#6107).
+  # The finished ISO is still not hashed. The other live-path changes between
+  # 401e9e4 and d5324fb that reach tunaOS media:
+  # - tacklebox#582 (labels) and #584 (boot): an ISO with one desktop, X13s
+  #   included, takes SELinux labels from the image's policy, and its live
+  #   entry drops `enforcing=0`. The live session then follows the image's
+  #   /etc/selinux/config; at 401e9e4 it was always permissive.
+  # - tacklebox#585: the same for group ISOs (combined.rootfs.sfs), only when
+  #   every desktop on the ISO has a policy.
+  #   All three need squashfs-tools 4.6 on the builder. An image without a
+  #   policy, or a build whose labelling fails (a CI warning), keeps
+  #   `enforcing=0`.
+  # - tacklebox#608: the live generator and live root also work in an initrd
+  #   without dracut-lib.sh.
+  # No tunaOS recipe here selects the paths of #580 (DDI), #587 (delta) or
+  # #589 (composefs VFS store), and #577 changes the pure and browser builders
+  # only.
+  tacklebox: "d5324fb8908b28a51788c0c8043a835f10ef0e45"
   # 4b307e7 is the merge of tacklebox PR #428: tacklebox reads each
   # environment image's /usr/lib/bootc/kargs.d itself (bootc v1.17.1 rules),
   # puts the recipe's `kargs` after them, and copies
