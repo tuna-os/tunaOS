@@ -319,6 +319,8 @@ usr/lib/kernel/install.d/15-update-aura.install usr/lib/systemd/system/aurora-st
 usr/lib64/dri/aurora_dri.so usr/lib64/libvulkan_aurora.so usr/share/vulkan/icd.d/aurora_icd.aarch64.json
 usr/libexec/speakerguardd-v2/speakerguardd usr/lib/systemd/system/speakerguardd-v2.service
 usr/bin/tiny-dfr usr/lib/systemd/system/tiny-dfr.service""".split()
+INITRAMFS_FIRMWARE = ("usr/share/aurora-vendor-firmware/functions.sh",
+                      "var/lib/dracut/hooks/pre-udev/10-load-aurora-firmware.sh")
 WANTS = "etc/systemd/system/multi-user.target.wants/aurora-stage2-commit.service"
 
 
@@ -354,7 +356,13 @@ case "$1" in
     pull) echo pulled >"{tmp}/pulled" ;;
     *) exit 99 ;;
 esac""")
-        stub(self.bin, "lsinitrd", "echo usr/share/aurora-vendor-firmware")
+        self.initramfs(*INITRAMFS_FIRMWARE)
+
+    def initramfs(self, *files: str) -> None:
+        """Stub lsinitrd: its header and the module paths carry the kernel version."""
+        listing = [f"Image: {self.mount}/{self.kernel}/initramfs.img: 30M", *(f"-rw-r--r--   1 root     root            0 Jan  1  1970 {name}"
+                    for name in (f"{self.kernel}/modules.dep", *files))]
+        stub(self.bin, "lsinitrd", "".join(f"echo '{line}'\n" for line in listing))
 
     def write(self, name: str, text: str = "") -> None:
         path = self.mount / name
@@ -389,6 +397,27 @@ def test_the_aurora_profile_fails_when_a_required_file_is_missing(tmp_path, miss
     result = image.verify("--no-pull", "--profile=aurora")
     assert result.returncode != 0
     assert failures(result)
+
+
+@pytest.mark.parametrize("present", [(), INITRAMFS_FIRMWARE[:1], INITRAMFS_FIRMWARE[1:]])
+def test_the_aurora_profile_needs_the_firmware_loader_in_the_initramfs(tmp_path, present):
+    image = Image(tmp_path)
+    image.initramfs(*present)
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert result.returncode != 0
+    assert len(failures(result)) == 1 and "initramfs" in failures(result)[0]
+
+
+@pytest.mark.parametrize("conf", [
+    '# add_dracutmodules+=" aurora-firmware "\n',
+    "# see aurora-firmware\n",
+    'add_dracutmodules+=" aurora-firmware-refresh "\n',
+])
+def test_the_aurora_profile_needs_dracut_to_add_the_firmware_module(tmp_path, conf):
+    image = Image(tmp_path)
+    image.write("usr/lib/dracut/dracut.conf.d/a.conf", conf)
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert len(failures(result)) == 1 and "dracut.conf.d" in failures(result)[0]
 
 
 def test_the_aurora_profile_needs_aurora_ko(tmp_path):
@@ -450,3 +479,18 @@ def test_the_trial_workflow_runs_both_stacks_and_can_publish_nothing():
     commands = "\n".join(step.get("run", "") for step in job["steps"])
     assert not re.search(r"\b(login|push|skopeo)\b", commands)
     assert "secrets." not in text
+
+
+def test_a_change_to_any_script_the_trial_runs_starts_the_workflow():
+    doc = yaml.safe_load(WORKFLOW.read_text())
+    paths = set(doc.get("on", doc.get(True))["pull_request"]["paths"])
+    # Follow `$(dirname "$0")/...` calls from the overlay that the image runs.
+    queue, seen = [ROOT / "build_scripts/overlay/asahi.sh"], set()
+    while queue:
+        script = queue.pop()
+        seen.add(script.relative_to(ROOT).as_posix())
+        for name in re.findall(r'\$\(dirname "\$0"\)/([\w./-]+\.sh)', script.read_text()):
+            queue.append((script.parent / name).resolve())
+    assert {"build_scripts/asahi/install-bootbin-sync.sh",
+            "build_scripts/asahi/install-aurora-stack.sh"} <= seen
+    assert seen <= paths, seen - paths
