@@ -335,7 +335,7 @@
       "automerge": false
     },
     {
-      "description": "Variant base images (tunaOS#6068). The org throttle preset puts every non-major update in one `all non-major dependencies` PR; that PR was red from 2026-12-11 to 2026-12-22 and held back all base images with it. The rules after this one give each variant its own PR. No automerge: Lint and Unit Tests are the only required checks, so a base that fails its image build or boot would merge itself. Behind other updates in the queue (prPriority), because the org limit of 3 open PRs counts these too. Workflow files and the installer medium pin some of the same images for other uses and keep the general rules.",
+      "description": "Variant base images (tunaOS#6068). The org throttle preset puts every non-major update in one `all non-major dependencies` PR; that PR was red from 2026-12-11 to 2026-12-22 and held back all base images with it. The rules after this one give each variant its own PR. No automerge here: Lint and Unit Tests are the only required checks, so a base that fails its image build would merge itself. renovate-gated-automerge.yml arms auto-merge after the variant's cell in Tuna PR images passed (tunaOS#6085), except for the variants that docs/DEPENDENCY-FRESHNESS.md lists. Behind other updates in the queue (prPriority), because the org limit of 3 open PRs counts these too. Workflow files and the installer medium pin some of the same images for other uses and keep the general rules.",
       "matchDatasources": [
         "docker"
       ],
