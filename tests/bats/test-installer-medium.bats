@@ -151,28 +151,81 @@ for row in c.installer_medium_policy().resolve(c.load(root / "tunaos.toml")):
         print(row["cell"])' "${REPO_ROOT}" "$1"
 }
 
+# Dry-run one cell and check its output. Every failure prints the cell: this
+# runs in a child of xargs, where neither bats' `run` nor its errexit applies.
+check_medium_cell() {
+	local script="$1" out="$2" cell="$3" frontend="$4" desktop="$5" payload="$6" output status=0
+	fail() { echo "cell ${cell}: $1: ${output}"; exit 1; }
+	output="$(bash -u "${script}" "${cell}" "${out}" --dry-run 2>&1)" || status=$?
+	[[ "${status}" -eq 0 ]] || fail "exit ${status}"
+	[[ "${output}" != *"unbound variable"* ]] || fail "unbound variable"
+	# An image with its own live payload gets no layer, so no frontend install.
+	if [[ "${payload}" == image ]]; then
+		[[ "${output}" != *"install-frontend:"* ]] || fail "layer on its own payload"
+	else
+		[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]] || fail "no frontend ${frontend}"
+	fi
+	[[ "${output}" != *"WARNING"* ]] || fail "warning"
+	[[ "${output}" == *"verify-layout: ${cell} expects"* ]] || fail "no verify-layout"
+	[[ "${output}" == *"build-to-disk.sh ${cell} "*"/medium-raw.img --dry-run"* ]] || fail "no build-to-disk"
+	[[ "${output}" == *"flatpak: bake "*" apps for ${desktop} into"* ]] || fail "flatpak set is not for ${desktop}"
+	[[ "${output}" == *"publish/chunk-publish.py ${cell} ${out} "*"--dry-run"* ]] || fail "no chunk-publish"
+	[[ "${output}" == *"medium: ${out} ready"* ]] || fail "not ready"
+	echo "checked ${cell}"
+}
+
+# Check the medium_cells rows on stdin with SCRIPT, four at a time (the runner
+# has four vCPUs). A failing cell does not stop the others. Each cell logs to
+# its own file, so the output of two cells never mixes.
+check_medium_cells() {
+	local script="$1" logs status=0
+	logs="$(mktemp -d "${BATS_TEST_TMPDIR}/cells.XXXXXX")"
+	export -f check_medium_cell
+	# shellcheck disable=SC2016 # the child bash expands these
+	xargs -P 4 -L 1 bash -c 'log="$1/${4//:/_}.log"; shift; (check_medium_cell "$@") >"${log}" 2>&1 || exit 1' \
+		check "${logs}" "${script}" "${BATS_TEST_TMPDIR}/out.iso" || status=1
+	cat "${logs}"/*.log
+	return "${status}"
+}
+
 @test "build-medium dry-run completes under bash -u for every supported cell" {
 	cells="$(medium_cells)"
 	# More than the seven promoted cells: the loop covers the whole matrix.
 	[ "$(wc -l <<<"${cells}")" -gt 7 ]
-	out="${BATS_TEST_TMPDIR}/out.iso"
-	while read -r cell frontend desktop payload; do
-		run bash -u "${MEDIUM}/build-medium.sh" "${cell}" "${out}" --dry-run
-		[ "${status}" -eq 0 ] || { echo "cell ${cell}: ${output}" >&2; false; }
-		[[ "${output}" != *"unbound variable"* ]] || { echo "cell ${cell}: ${output}" >&2; false; }
-		# An image with its own live payload gets no layer, so no frontend install.
-		if [[ "${payload}" == image ]]; then
-			[[ "${output}" != *"install-frontend:"* ]] || { echo "cell ${cell}: layer on its own payload" >&2; false; }
-		else
-			[[ "${output}" == *"install-frontend: ${frontend} -> /stage"* ]] || { echo "cell ${cell}: no frontend ${frontend}" >&2; false; }
-		fi
-		[[ "${output}" != *"WARNING"* ]] || { echo "cell ${cell}: ${output}" >&2; false; }
-		[[ "${output}" == *"verify-layout: ${cell} expects"* ]]
-		[[ "${output}" == *"build-to-disk.sh ${cell} "*"/medium-raw.img --dry-run"* ]]
-		[[ "${output}" == *"flatpak: bake "*" apps for ${desktop} into"* ]] || { echo "cell ${cell}: flatpak set is not for ${desktop}" >&2; false; }
-		[[ "${output}" == *"publish/chunk-publish.py ${cell} ${out} "*"--dry-run"* ]]
-		[[ "${output}" == *"medium: ${out} ready"* ]]
-	done <<<"${cells}"
+	run check_medium_cells "${MEDIUM}/build-medium.sh" <<<"${cells}"
+	[ "${status}" -eq 0 ] || { grep -v '^checked ' <<<"${output}" >&2; false; }
+	# Every cell ran to its last assertion.
+	diff <(cut -d' ' -f1 <<<"${cells}" | sort) <(sed -n 's/^checked //p' <<<"${output}" | sort) >&2
+}
+
+@test "the cell check runs cells in parallel and names each cell that fails" {
+	stub="${BATS_TEST_TMPDIR}/stub.sh"
+	export MEET="${BATS_TEST_TMPDIR}/meet"
+	mkdir "${MEET}"
+	# v:a and v:b each wait for the other to start, so a serial run fails v:a.
+	cat >"${stub}" <<-'EOF'
+		touch "${MEET}/$1"
+		case "$1" in
+		v:a) peer=v:b ;;
+		v:b) peer=v:a ;;
+		v:bad) echo "stage broke"; exit 3 ;;
+		*) peer="$1" ;;
+		esac
+		for _ in {1..100}; do [[ -e "${MEET}/${peer}" ]] && break; sleep 0.1; done
+		[[ -e "${MEET}/${peer}" ]] || { echo "${peer} never started"; exit 1; }
+		echo "install-frontend: gtk -> /stage"
+		echo "verify-layout: $1 expects"
+		echo "build-to-disk.sh $1 /w/medium-raw.img --dry-run"
+		echo "flatpak: bake 1 apps for gnome into /x"
+		[[ "$1" == v:short ]] || echo "publish/chunk-publish.py $1 $2 /l --dry-run"
+		echo "medium: $2 ready"
+	EOF
+	run check_medium_cells "${stub}" <<<"$(printf '%s gtk gnome layer\n' v:a v:bad v:short v:b)"
+	[ "${status}" -ne 0 ]
+	[[ "${output}" == *"checked v:a"* && "${output}" == *"checked v:b"* ]] || { echo "${output}" >&2; false; }
+	[[ "${output}" == *"cell v:bad: exit 3: stage broke"* ]]
+	[[ "${output}" == *"cell v:short: no chunk-publish"* ]]
+	[[ "${output}" != *"checked v:bad"* && "${output}" != *"checked v:short"* ]]
 }
 
 @test "build-medium refuses an unverified or headless cell with the reason" {
