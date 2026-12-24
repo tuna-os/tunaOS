@@ -233,6 +233,9 @@ downloads:
   #   All three need squashfs-tools 4.6 on the builder. An image without a
   #   policy, or a build whose labelling fails (a CI warning), keeps
   #   `enforcing=0`.
+  #   Not seen on tunaOS media yet: iso-e2e.yml run 51577475139 (albacore
+  #   gnome, kde, cosmic, niri, xfce; this pin) booted all five live sessions
+  #   Permissive with an unlabeled_t root. Why is unproven (tunaOS#6107).
   # - tacklebox#608: the live generator and live root also work in an initrd
   #   without dracut-lib.sh.
   # No tunaOS recipe here selects the paths of #580 (DDI), #587 (delta) or
