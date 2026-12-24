@@ -52,7 +52,7 @@ env:
   # merges only after this workflow's boot gate passes on it
   # (renovate-gated-automerge.yml).
   # renovate: datasource=git-refs depName=canonical/ubuntu-core-desktop ref=desktop/26
-  UCD_REF: 7a1e8b2b41fab1dcb957bf4e670dbae372421aa8
+  UCD_REF: f4ced3403eadbda06dafc03fd1e545b4572754f8
 
 jobs:
   # The matrix and the image name: the snapper record of tunaos.toml.
