@@ -74,6 +74,10 @@ them in, as Icefish does with Nix. The medium then builds no
 `Containerfile.live` layer and runs no probe. A layer changes the composefs
 digest that a sealed UKI names. Such an image also has no shell for the probe.
 
+For Snapper, a change under `installer-medium/` reaches the medium only after
+`build-snapper.yml` publishes a new image. Its path filters start that build on
+main. A `fisherman_ref` change in `tunaos.toml` needs a manual dispatch.
+
 The row must declare `filesystem`, `bootloader` and `backend` (tunaOS#5291).
 The checklist in
 [`installer-medium/docs/retire-path.md`](docs/retire-path.md#onboarding-checklist) says what a

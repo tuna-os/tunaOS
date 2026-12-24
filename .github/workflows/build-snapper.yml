@@ -17,18 +17,37 @@ name: Build Snapper
 # never pushes. On main (push or dispatch) the `publish` job then builds the
 # release image (no account; first boot runs the setup wizard), pushes it and
 # signs the digest keyless with cosign, then verifies the signature.
+#
+# The image carries the live payload (`live_payload = "image"` in
+# tunaos.toml), and image-installer.yml only pulls the published image. A
+# change to the installer-medium/ inputs below thus reaches the medium only
+# through a new Snapper image (#5661, run 51432517807). Keep both path lists
+# the same. tunaos.toml is not in them, because it changes for many unrelated
+# reasons: after a fisherman_ref change, dispatch this workflow by hand.
 on:
   pull_request:
     paths:
       - .github/workflows/build-snapper.yml
       - scripts/sibling-flavors.py
       - snapper/**
+      - installer-medium/daemon/**
+      - installer-medium/frontends/*
+      - installer-medium/frontends/gnome/**
+      - installer-medium/frontends/gnome-setup/**
+      - installer-medium/hooks/**
+      - installer-medium/live/**
   push:
     branches: [main]
     paths:
       - .github/workflows/build-snapper.yml
       - scripts/sibling-flavors.py
       - snapper/**
+      - installer-medium/daemon/**
+      - installer-medium/frontends/*
+      - installer-medium/frontends/gnome/**
+      - installer-medium/frontends/gnome-setup/**
+      - installer-medium/hooks/**
+      - installer-medium/live/**
   workflow_dispatch:
     inputs:
       desktop:

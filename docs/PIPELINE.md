@@ -231,7 +231,7 @@ The sweep records these checks in `bootc_status` and `bootc_reason` in `result.j
 
 `bootc_status` is `pass`, `fail` or `untested`. A `fail` makes the sweep run red, and `scheduled-failure-alert.yml` then opens an issue. It does not change `status` or `omissions_status`, so it does not hold a stable promotion. `guppy` is always `untested` ([#657](https://github.com/tuna-os/tunaOS/issues/657), [#658](https://github.com/tuna-os/tunaOS/issues/658)).
 
-**Not yet measured.** The issue asks for a before/after comparison over at least 7 days: job-minutes per day, jobs per run, peak concurrent slots, wall critical path and failure rate. Nobody has done it yet, so this page claims no saving. Expect far less than the 500-1,150 job-minutes per day in the issue, because the three builds and the sweep stay daily.
+**Not yet measured.** The issue asks for a before/after comparison over at least 7 days: job-minutes per day, jobs per run, peak concurrent slots, wall critical path and failure rate. Nobody has done it yet, so this page claims no saving. Expect far less than the 500-1,150 job-minutes per day in the issue, because the three builds and the sweep stay daily. To measure it, dispatch `measure-ci-cadence.yml` after 2026-12-30. By default it compares 2026-12-16 to 2026-12-22 with 2026-12-24 to 2026-12-30 and leaves out 2026-12-23, the day the change merged.
 
 ---
 
