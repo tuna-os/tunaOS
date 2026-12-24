@@ -115,14 +115,13 @@ gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
   -f boot=usb -f btrfs_migrate=true -f publish=false
 ```
 
-The migration and the restart from the migrated disk are proven on `bonito:gnome`
-from USB, with a typed passphrase and without Secure Boot. In run 51563357760 the
-records `live-boot`, `seed-sprout`, `seed-migrate` and `seed-reboot` passed, and
-the live file had the same sha256 after the restart. Its artifact was opened. The
-earlier runs 51443552152 and 51502784899 failed at `seed-reboot`.
-
-The TPM unlock with no prompt, and the switch and rollback on the migrated disk,
-are unproven: no run has had these checks. See
+On `bonito:gnome` from USB, without Secure Boot, these are `proven` (run
+51607852357, all five records passed, artifact opened): the migration, the
+restart from the migrated disk with a TPM unlock and no prompt, `bootc switch`
+and rollback, and the live file with the same sha256 after each restart. Run
+51563357760 proved the restart with a typed passphrase. `bootc upgrade` is
+`unproven`. Secure Boot is `not run`; add `-f secure_boot=true` to the command
+above to run it. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch
