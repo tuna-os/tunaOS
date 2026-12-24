@@ -30,10 +30,11 @@ The pictures and stage records are in the program evidence folder, outside this 
 
 Read this before you trust a row.
 
-- `main` still builds `fishermand` from `tuna-os/fisherman` at `4968eaae` (`fisherman_ref` in `tunaos.toml`). GitHub marks that repository `archived`. The newer daemon lives in `tuna-os/installer`.
+- At the status date, `main` still built `fishermand` from `tuna-os/fisherman` at `4968eaae` (`fisherman_ref` in `tunaos.toml` names the pin of today). GitHub marks that repository `archived`. The newer daemon lives in `tuna-os/installer`.
   The installer pull requests 495, 517 and 518 wait for the owner, and so does tunaOS#5135, the pin move. The owner must merge the installer pull requests as merge commits. A squash drops the pinned commit.
 - Every run after 2026-11-27 in the tables below ran on a temporary branch. The branch held `main`, plus the `fishermand` pin from `tuna-os/installer`, plus the open fixes that the row names.
-  A dispatch from plain `main` does not reproduce those results yet. Run 46053696855 is an example: `main` failed stage 3 for the sector-size bug that the pin fixes.
+  A row that names `main` is an exception, for example the two Secure Boot runs 51318804315 and 51487071813.
+  A dispatch from plain `main` did not reproduce the other results at the status date. Run 46053696855 is an example: `main` failed stage 3 for the sector-size bug that the pin fixes.
 - The test branches for KDE, COSMIC and niri also carried a `frontend_ref` change. CI built those frontends from commits that `tuna-os/installer` has not merged. The owner must first unblock its Actions. So no run proves a published frontend for those three.
 - Ten cells carry the status `promoted` in `tunaos.toml`. That means "in the nightly set". It does not mean "proven". The `e2e (bonito:gnome)` job of run 51093343123 (`main`) passed; that cell has no row below yet.
 - The nightly schedule of `image-installer.yml` is on since 2026-12-01. It tests the grid cells (`matrix.py --grid`) and never publishes. ADR 0018 asks for 14 green nightlies before it retires the old installer path. We have none yet.
@@ -44,12 +45,13 @@ Each row is one cell. `USB` and `CD` are the two boot lanes.
 
 | Cell | Result | Run ids | What it ran on | Not proven |
 |---|---|---|---|---|
-| `albacore:gnome` (EL10, xfs, GRUB) | 7/7 on USB and CD | 46083821418 (pin `02b22d1a`), 46182189725 (pin `3e5ed00c`, 52 pictures read) | Temporary branch with the installer pin | A run from plain `main`. |
+| `albacore:gnome` (EL10, xfs, GRUB) | 7/7 on USB and CD | 46083821418 (pin `02b22d1a`), 46182189725 (pin `3e5ed00c`, 52 pictures read), 51318804315 (Secure Boot on, 2026-12-23) | Temporary branch with the installer pin. Run 51318804315: plain `main` at `79288ce61`, pin `4d101ccc`, QEMU with OVMF. | Secure Boot on, and plain `main`: the records of run 51318804315 say 7/7 on both lanes and `SecureBoot` 1 in the live and the installed system. An agent opened its 56 pictures: `usb-7-switch-rollback.png` shows only the boot splash, not the login screen. Real hardware: not run. |
 | `albacore:kde` (EL10) | 7/7 on USB and CD | 46176146745 (rebuilt image), 46185991965 (pin `3e5ed00c`) | Test frontend `7c35490a`. The image needed the wallpaper fix of #5159, or the desktop was black. | A published KDE frontend. The progress bar does not move during the copy (#5167). The other EL10 KDE cells have no run. |
 | `bonito:kde` (Fedora) | 7 stages on USB and CD | 45836370728 | The older daemon pin `4968eaae`. Test frontend `82fe10ae`. | A run on the newer pins. |
 | `bonito:cosmic` | USB 7/7, CD 7/7 | 46200071843 (USB), 46204562342 (CD) | Pin `3e5ed00c`. Test frontend `53b5d0f3`. The screen reader step passed. | A published frontend. The second first-run wizard still shows after the install (#5012, unmerged). |
 | `bonito:xfce` | 7/7 on USB and CD | 46215623415 (rebuilt image, pin `a3b8697b`) | The published frontend. | The stage 7 pictures: nobody opened them. The no-TPM lane passed earlier (45904649718, older pin, unmerged frontend). |
 | `bonito:niri` | TPM: 7/7 on USB and CD. No TPM: 7/7 on USB. | 46185028574 (TPM), 46194175531 (no TPM) | Test frontend `5f57eae4`. Hosted runner with virgl over vgem, and OVMF variables in RAM. | A published frontend. The pinned one fails stage 4 (installer#512). The no-TPM lane has no CD run. |
+| `flounder:kde` (Debian 13, ext4, systemd-boot) | 7/7 on USB and CD, with Secure Boot on. `SecureBoot` is 1 in the live and the installed system on both lanes. | 51487071813 (2026-12-24) | Plain `main` at `8d1b4d88c`, pin `4d101ccc`, QEMU with OVMF. An agent opened its 46 pictures; no person has. Three failed units are known (#5976). | Real hardware: not run. Each other cell is unproven with Secure Boot on. AppArmor was in permissive mode. |
 | `gurnard:pantheon` (Ubuntu 24.04) | 7/7 on USB and CD | 46170085570 (image of build 46164859591) | Pin `4c1b07b0`, plus tunaOS#5144, which is still open | Plain `main`: without #5144, run 46192996083 leaves stage 5 unverified, and stages 6 and 7 fail. Gala crashed on the disk page in some earlier runs, and not in the last four lanes. |
 
 Cells that this table does not name have no complete run that we can cite.

@@ -61,7 +61,7 @@ reason behind each group that is not `promoted`.
 | `wahoo` (Fedora ELN) | See `cells.md`: the measured `os-release` decides the filesystem | An owner decision if ELN counts as an EL base. |
 | `bonito`, `bonito-rawhide` | Supported; six `bonito` cells promoted (`gnome`, `tuna`, `kde`, `cosmic`, `niri`, `xfce`) | End-to-end runs for the hardware flavors. `bonito:gnome` has no run. `bonito:tuna`, `bonito:cosmic`, `bonito:niri` and `bonito:xfce` have one each. |
 | `marlin`, `sailfin`, `guppy` | See `cells.md` | A green end-to-end run. `marlin:tuna` stops at stage 5 (the TPM2 token plugin was missing from the initramfs, #5175, fixed on `main`, image not rebuilt). `sailfin:tuna` stops at stage 1 (#5178). `guppy` has no run. |
-| `grouper`, `gurnard`, `stingray`, `flounder`, `flounder-sid` (apt) | See `cells.md` | A green end-to-end run. `grouper:tuna` and `gurnard:pantheon` have one. `hummingbird:tuna` stops at stage 5, and `flounder:tuna` has no run. `cells.md` names the flavors with no published image and the flavors that are not built. |
+| `grouper`, `gurnard`, `stingray`, `flounder`, `flounder-sid` (apt) | See `cells.md` | A green end-to-end run. `grouper:tuna`, `gurnard:pantheon` and `flounder:kde` have one. `hummingbird:tuna` stops at stage 5, and `flounder:tuna` has no run. `cells.md` names the flavors with no published image and the flavors that are not built. |
 | arm64-only flavors (`gnome-asahi`, `gnome-x13s`) | Evidence read from the arm64 image | An arm64 lane: the workflow boots x86_64 QEMU only, and `matrix.py --cell` refuses these cells. |
 
 ## BuildStream variants (other repositories)
@@ -105,11 +105,12 @@ key bundle on the medium is in tuna-os/tunaOS#4958. The harness can boot with
 Secure Boot on (`secure_boot` input,
 [SECURE-BOOT.md](SECURE-BOOT.md#the-e2e-run-with-secure-boot-on)), but it
 refuses a `tunaos-key` cell, because CI does not sign the medium for that mode
-yet. So a run today proves this cell with Secure Boot off only. Each cell is
-unproven with Secure Boot on. Run 51235381040 (`albacore:gnome`) stopped in
-`Prepare host`, before the medium was built. Run 51318804315 (`albacore:gnome`,
-2026-12-23) finished green, but nobody has read its `secure_boot` values or
-opened its pictures yet.
+yet. So a run today proves this cell with Secure Boot off only. Each
+`tunaos-key` cell, so each sibling, is unproven with Secure Boot on. Of the
+`distro-chain` cells, `flounder:kde` is proven with Secure Boot on (run
+51487071813, 2026-12-24). `albacore:gnome` is unproven: all stages of run
+51318804315 (2026-12-23) pass, but its USB picture after the rollback shows
+only the boot splash.
 
 ### Onboarding checklist
 
