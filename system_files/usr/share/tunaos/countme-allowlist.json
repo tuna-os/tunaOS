@@ -910,6 +910,51 @@
     "arch": "x86_64"
   },
   {
+    "variant": "wahoo",
+    "flavor": "base",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "base",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "cosmic",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "gnome",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "gnome",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "kde",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "kde",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "tuna",
+    "arch": "x86_64"
+  },
+  {
     "variant": "wolffish",
     "flavor": "base",
     "arch": "x86_64"

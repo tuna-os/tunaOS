@@ -344,6 +344,14 @@ This is a probe, not a gate. It publishes nothing, and Promote does not wait for
 
 Status: the boot of marlin on arm64 is **unproven**. It stays unproven until this page names a run id that passed. Run 51493718372 failed for all six flavors (gnome, kde, cosmic, niri, xfce, tuna). The logs of xfce and cosmic were read, and both have the same cause. The installer put the image on ext4 with fs-verity, and the Arch Linux ARM kernel has no fs-verity support. The initramfs could not open the composefs image (`Operation not supported (os error 95)`), and the boot stopped in emergency mode. The arm64 image now selects xfs, where bootc does not require fs-verity. The images must be rebuilt before the next probe run. See row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md). The installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
 
+#### Aurora trial
+
+`aurora-trial.yml` compares two Apple Silicon stacks on the same base ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Each leg builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=asahi` or `ASAHI_STACK=aurora`. The asahi leg first installs `pipewire` and `mesa-dri-drivers`, which a desktop base has, because `asahi-platform-metapackage` selects its audio and Mesa parts only when they are present. Then `scripts/verify-asahi-image.sh --profile <stack>` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+
+- **The asahi leg is the baseline.** When both legs fail, suspect Fedora 45. When only the aurora leg fails, suspect Aurora.
+- **A pass proves:** the packages install together, and the image has the files that the profile lists.
+- **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
+
 ### PR canary cells (TUNA-2)
 
 `tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required.

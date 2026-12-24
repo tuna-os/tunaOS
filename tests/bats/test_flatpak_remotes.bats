@@ -326,3 +326,18 @@ fork_oci_remote() {
 	[[ "$output" == *"has remote 'fedora'"* ]]
 	[[ "$output" == *TUNAOS_FLATPAK_REMOTES_FAIL* ]]
 }
+
+# Debian's gpg package does not depend on gpg-agent. gpg then imports the public
+# key and still exits 2, which stopped flounder-sid:tuna in the pin step.
+@test "the flatpark pin step works with a gpg that has no gpg-agent" {
+	pin="$(flatpark_dropin 1)"
+	real_gpg="$(command -v gpg)"
+	mkdir -p "${BATS_TEST_TMPDIR}/noagent"
+	printf '#!/bin/sh\nexec "%s" --agent-program /nonexistent/gpg-agent "$@"\n' "${real_gpg}" \
+		>"${BATS_TEST_TMPDIR}/noagent/gpg"
+	chmod +x "${BATS_TEST_TMPDIR}/noagent/gpg"
+	PATH="${BATS_TEST_TMPDIR}/noagent:${PATH}" run "${REPO_ROOT}/build_scripts/lib/flatpakrepo-pin.sh" \
+		"${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo" "${pin}"
+	echo "$output"
+	[ "$status" -eq 0 ]
+}
