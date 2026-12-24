@@ -20,7 +20,7 @@ your hardware (HWE kernels, NVIDIA, ARM), see the
 | ThinkPad X13s Gen 1 (Snapdragon 8cx Gen 3 / SC8280XP) | Preview, unverified on hardware. `bonito:gnome-x13s` is an overlay on `bonito:gnome`; CI rebuilds it after each `bonito:gnome` promotion and checks its payload inventory. No boot, install or upgrade on an X13s yet | [X13s support](X13S-SUPPORT.md), [User Guide](USER-GUIDE.md#thinkpad-x13s-preview-unverified-on-hardware) |
 | Snapdragon X Elite laptops | Not supported; X13s results do not apply to these systems | — |
 | Apple Silicon (M1, M2) | In progress via [Asahi Linux](https://asahilinux.org/) — see note below | [bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi) |
-| Apple Silicon (M3 and newer) | Not supported (no Asahi support for M3+ yet) | — |
+| Apple Silicon (M3 and newer) | Not supported. Asahi has no released GPU driver for these Macs; [ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md) covers the options | — |
 
 > **Apple Silicon status.** [ROADMAP.md](../ROADMAP.md) is the canonical source.
 > It lists Apple Silicon support as 🟡 **in progress**
