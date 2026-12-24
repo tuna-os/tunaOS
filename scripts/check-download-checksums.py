@@ -101,6 +101,17 @@ PINS = [
         asset="remora-linux-{arch}",
     ),
     Pin(
+        name="tuna-system",
+        version_file="build_scripts/install-tuna-system.sh",
+        version_re=r'^TUNA_SYSTEM_VERSION="(v[^"]+)"',
+        checksum_file="build_scripts/install-tuna-system.sh",
+        checksum_re=r'^{arch}\) TUNA_SYSTEM_SHA256="([0-9a-f]{{64}})"',
+        checksums_url="https://api.github.com/repos/tuna-os/tuna-system/releases/tags/{version}",
+        asset="tuna-system-helper-{num}-{arch}.tar.gz",
+        arches=("x86_64", "aarch64"),
+        checksum_format="github-release-json",
+    ),
+    Pin(
         name="uupd",
         version_file="image-versions.yaml",
         version_re=r'^\s+uupd:\s*"(v[^"]+)"',

@@ -43,6 +43,9 @@ mkdir -p /etc/flatpak/remotes.d
 # see install-remora.sh) can still install it from a single source of truth.
 "$(dirname "$0")/install-remora.sh"
 
+# The root helper of the TunaOS System app, shared the same way.
+"$(dirname "$0")/install-tuna-system.sh"
+
 # Nothing below needs the downloads. Leaving bluefin.pdf
 # in /var/tmp trips `bootc container lint` var-tmpfiles (tunaOS#4379).
 rm -rf "$DOWNLOADS_DIR"

@@ -255,11 +255,11 @@ approval to publish, and a rebuild of the desktop images (the nightly does it).
 |---|---|---|---|
 | 1 | Publish the Flatpak `org.tunaos.System` to FlatPark (a PR to `flatpark/flatpark` that repackages per-arch `/app` release tarballs, as Blueshell and the Office Suite are). TunaOS uses no `tuna-os` remote. | `tuna-os/tuna-system`, `flatpark/flatpark` | Owner: publishing |
 | 2 | Add `{ id = "org.tunaos.System", branch = "stable", remote = "flatpark" }` to `[flatpak_preinstall] common` and run `python3 scripts/config.py generate-flatpak-policy`. Every desktop image then preinstalls it. | `tunaos.toml`, `build_scripts/desktop/flatpak-preinstall.tsv` | Change 1 |
-| 3 | Install the helper. Add `build_scripts/install-tuna-system.sh`, in the style of `install-remora.sh`: a pinned release and a pinned SHA-256 per architecture, checked by `scripts/check-download-checksums.py`. Call it where `install-remora.sh` runs: `26-packages-post.sh` for the dnf bases, and `Containerfile.arch`, `.debian`, `.ubuntu`, `.gentoo` and `.opensuse`. The release tarball comes from `scripts/package-helper.sh` in `tuna-system`. It holds a static helper, the D-Bus service and policy files, the polkit policy and the unit. | `build_scripts/`, the Containerfiles | Owner: a tagged release of `tuna-system` |
+| 3 | Install the helper. Add `build_scripts/install-tuna-system.sh`, in the style of `install-remora.sh`: a pinned release and a pinned SHA-256 per architecture, checked by `scripts/check-download-checksums.py`. Call it where `install-remora.sh` runs: `26-packages-post.sh` for the dnf bases, and `Containerfile.arch`, `.debian`, `.ubuntu`, `.gentoo`, `.opensuse` and `.wolfi`. Icefish (Nix) needs its own package. The release tarball comes from `scripts/package-helper.sh` in `tuna-system`. It holds a static helper, the D-Bus service and policy files, the polkit policy and the unit. | `build_scripts/`, the Containerfiles | Owner: a tagged release of `tuna-system`. Then run `python3 scripts/check-download-checksums.py --fix --only tuna-system`. |
 | 4 | Show the build on the KDE About page: `ShowBuild=true` in `/etc/xdg/kcm-about-distrorc`. Pull request [#5202](https://github.com/tuna-os/tunaOS/pull/5202). | `build_scripts/desktop/kde-set-look-and-feel.sh` | Nothing |
 | 5 | Check for a polkit agent on XFCE. | `[desktops.xfce]` package lists | A look at a built XFCE image |
 
-Change 2 is the draft pull request [#5203](https://github.com/tuna-os/tunaOS/pull/5203), until change 1 exists. Change 3 has no pull request yet. Its checksums need a release.
+Change 2 is the draft pull request [#5203](https://github.com/tuna-os/tunaOS/pull/5203), until change 1 exists. Change 3 is a draft too. Its checksums need a release.
 
 ## Evidence and limits
 
@@ -269,9 +269,19 @@ Change 2 is the draft pull request [#5203](https://github.com/tuna-os/tunaOS/pul
 - The helper has unit tests over a fake polkit and a fake `bootc`. A denied call
   never reaches `bootc`. The arguments never change. One call runs at a time.
 - CI draws every page on a virtual display. It keeps the pictures as an artifact.
-- **We did not test on a booted TunaOS system.**
-  - The polkit policy, the D-Bus activation and the unit file have not run on one.
-  - The real `bootc upgrade` and `bootc rollback` calls have not run on one.
-  - That test comes first on the roadmap.
+- **One test by hand on a booted system, 2026-12-22.** The app (Flatpak) and the
+  helper ran together in a virtual machine from the published `yellowfin:gnome`
+  images of 2026-12-20 and 2026-12-21, with bootc 1.17.5 and SELinux enforcing.
+  - These worked: status, the check, an update to the newer image, the restart
+    into it, going back, *Undo*, and the restart into the older image.
+  - A person without administrator rights was asked for an administrator's
+    password. Without it, nothing changed.
+  - With the network cut in the download, `bootc` gave up after 3 minutes.
+    Nothing was staged, and a later update worked.
+  - The test found that an update with a new SELinux type always failed. The helper
+    unit now runs in a context that can write such a label
+    ([tuna-system#30](https://github.com/tuna-os/tuna-system/pull/30)).
+- **Not tested:** any other base or desktop, `aarch64`, and real hardware. No CI job
+  boots an image with the helper.
 
 [guide]: https://tunaos.org/docs/install-guide/updates-and-undo#look-at-your-system
