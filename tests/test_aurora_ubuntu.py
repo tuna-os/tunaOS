@@ -32,6 +32,12 @@ KVER = "7.3.0-11-aurora"
 
 # ── The installer ───────────────────────────────────────────────────────────
 
+def test_the_installer_is_executable():
+    # ubuntu-kernel.sh runs it by path: without the bit the build stops with
+    # "Permission denied" (run 51595392775).
+    assert os.access(INSTALLER, os.X_OK)
+
+
 def test_the_vendored_key_is_the_pinned_one():
     text = INSTALLER.read_text()
     pin = re.search(r"^KEY_FINGERPRINT=([0-9A-F]{40})$", text, re.M).group(1)
