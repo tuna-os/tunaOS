@@ -35,6 +35,13 @@ your hardware (HWE kernels, NVIDIA, ARM), see the
 > the Asahi installer path, and if you have M1/M2 hardware to test on, #781 is the
 > place to help.
 
+> `bonito:gnome-asahi` uses the [Aurora Silicon](https://github.com/aurora-silicon)
+> stack on Fedora 45 instead of Asahi's packages. The 36/36 result above is from
+> the Asahi image and does not cover it. It is unproven on hardware, and its
+> `boot.bin` does not follow `bootc upgrade`
+> ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Grouper still
+> uses Asahi's packages.
+
 ## Supported hardware (Intel Macs with the Apple T2 chip)
 
 | Hardware | Status | Image |

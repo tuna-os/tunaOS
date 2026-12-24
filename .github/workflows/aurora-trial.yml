@@ -131,7 +131,7 @@ jobs:
       - name: Verify the image with its profile
         run: |
           set -o pipefail
-          profile="$(./scripts/asahi-profile.sh ghcr.io/tuna-os/bonito:gnome-asahi)"
+          profile="$(./scripts/asahi-profile.sh localhost/bonito:gnome-asahi)"
           sudo ./scripts/verify-asahi-image.sh localhost/bonito:gnome-asahi --no-pull \
             --profile "$profile" 2>&1 | tee "${RUNNER_TEMP}/verify.log"
 
