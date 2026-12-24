@@ -63,6 +63,9 @@ EXEMPT = {
     ("installer-medium/Containerfile.live", "tunaos-tpm2"): BUILD_CONTEXT,
     ("snapper/Containerfile", "kernel"): BUILD_CONTEXT,
     ("snapper/Containerfile", "seed"): BUILD_CONTEXT,
+    # Never published. quay.io deletes old fedora-bootc digests within days, so
+    # a pin would break the trial (see bonito's base_image note in tunaos.toml).
+    ("build_scripts/asahi/Containerfile.aurora-trial", "quay.io/fedora/fedora-bootc:45"): "unpublished trial",
 }
 
 
