@@ -117,8 +117,9 @@ IMAGE_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 #   not-run      an assertion was skipped because a tool is missing on the host
 #   unsupported  the host cannot render this desktop (no virgl, see
 #                needs_virgl), so a blank or unreadable frame is not a verdict
-#   flaky        passed on a --retry after an earlier attempt showed forbidden
-#                text (conclude()), so the first failure is not erased
+#   flaky        passed, unsupported or not-run on a --retry after an earlier
+#                attempt showed forbidden text (conclude()), so the first
+#                failure is not erased
 
 
 class SpecError(ValueError):
@@ -728,17 +729,18 @@ def conclude(record, verdict, fails_before, attempts=()):
     a required checkpoint that failed, was blocked or is flaky is an enforced
     failure.
 
-    A pass after an earlier attempt in `attempts` read failure text on this
-    checkpoint is "flaky". Other earlier failures are a screen still settling
-    and leave the pass alone. A required pass after a lost attempt is
-    "blocked": what that attempt showed is unknown.
+    A verdict that would not itself fail the run (passed, unsupported,
+    not-run) does not erase what `attempts` holds: after an earlier attempt
+    read failure text on this checkpoint it is "flaky", and on a required
+    checkpoint after a lost attempt it is "blocked", since what that attempt
+    showed is unknown. Other earlier failures are a screen still settling.
 
     Every "failed" path already produced one through its own assertion; the
     one that does not is a blocked forbid-only checkpoint, whose CLEAN
     assertion holds vacuously on an empty transcript.
     """
     outcome, reason, detail = verdict
-    if outcome == "passed":
+    if outcome in ("passed", "unsupported", "not-run"):
         shown = [(number, row["forbidden"])
                  for number, entry in enumerate(attempts, 1)
                  for row in entry["checkpoints"]
@@ -747,8 +749,10 @@ def conclude(record, verdict, fails_before, attempts=()):
         if shown:
             number, text = shown[0]
             outcome, reason, detail = (
-                "flaky", "passed-after-forbidden-text",
-                f"passed now, but attempt {number} showed forbidden text {text}")
+                "flaky",
+                "passed-after-forbidden-text" if outcome == "passed"
+                else "forbidden-text-in-earlier-attempt",
+                f"{outcome} now, but attempt {number} showed forbidden text {text}")
         elif record["required"] and history_lost(attempts):
             outcome, reason, detail = (
                 "blocked", "earlier-attempts-unknown",

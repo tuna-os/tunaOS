@@ -43,7 +43,7 @@ Each checkpoint in the JSON summary also carries an `outcome`, a stable
 | `blocked` | the frame exists but could not be judged: OCR produced no text, or a region could not be judged; or an earlier attempt of a `--retry` is unknown | `ocr-empty`, `region-ocr-unavailable`, `region-ocr-empty`, `pillow-unavailable`, `artwork-renderer-unavailable`, `variant-unknown`, `frame-unreadable`, `earlier-attempts-unknown` |
 | `not-run` | an assertion was skipped because tesseract or ImageMagick is missing | `ocr-unavailable`, `render-unmeasured` |
 | `unsupported` | blank or unreadable frame of a `needs_virgl` desktop on a host without virgl | `no-virgl` |
-| `flaky` | passed on a `--retry`, after an earlier attempt showed forbidden text | `passed-after-forbidden-text` |
+| `flaky` | passed, `unsupported` or `not-run` on a `--retry`, after an earlier attempt showed forbidden text | `passed-after-forbidden-text`, `forbidden-text-in-earlier-attempt` |
 
 ### Regions and artwork identity
 
@@ -81,7 +81,8 @@ A required checkpoint never looks like a pass:
   transcript. It then gets a `required checkpoint judged` failure.
 - A required `not-run` with no other failure exits 77, not 0.
 - `unsupported` keeps the existing no-virgl policy: the script reports it but
-  does not enforce it.
+  does not enforce it. A `--retry` with an earlier failure text or an unknown
+  history is not `unsupported` (see below).
 
 The installer's own pages are **not** asserted here. That is
 `scripts/installer-walkthrough.py` against `tests/installer-screens.yaml`,
@@ -99,15 +100,16 @@ script reads the previous summary at its `--json` path. The new summary has an
 `detail`, `matched`, `forbidden`, `frames` and `kept_frames` of each checkpoint
 that did not pass.
 
-- A checkpoint that passes now, but had `failed`/`forbidden-text` before, is
-  `flaky`. Its `detail` names the attempt and the text.
+- A checkpoint that is now `passed`, `unsupported` or `not-run`, but had
+  `failed`/`forbidden-text` before, is `flaky`. Its `detail` names the current
+  verdict, the attempt and the text.
 - An earlier `keyword-missing`, `frame-blank`, `frame-missing` or `ocr-empty`
   followed by a pass is normal settling, for example the KDE splash. It stays
   `passed`, and `attempts` keeps the history.
 - A previous summary that is missing or not valid gives an attempt entry with
   the reason `previous-summary-missing` or `previous-summary-invalid`. A required
-  checkpoint cannot pass after that: it is `blocked`,
-  `earlier-attempts-unknown`, on this and every later retry.
+  checkpoint cannot be `passed`, `unsupported` or `not-run` after that: it is
+  `blocked`, `earlier-attempts-unknown`, on this and every later retry.
 - Without `--retry`, the script ignores any old file and `attempts` is empty.
 - Each run removes the old summary before it judges. A run that crashes leaves
   no summary, so the next retry does not read an incomplete history.
