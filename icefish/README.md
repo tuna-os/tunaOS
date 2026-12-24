@@ -157,6 +157,18 @@ skopeo copy oci:result:latest containers-storage:localhost/icefish:gnome
 
 ## Verify
 
+**An installed Icefish does not yet check the signature of its updates.** Its
+`policy.json` accepts any image, so `bootc upgrade` takes whatever the registry
+serves. `image-ref: ostree-image-signed:` in `/etc/ublue-os/image-info.json`
+names a transport. It is not proof of a check. The manual `cosign verify` below
+is the only check today
+([#5491](https://github.com/tuna-os/tunaOS/issues/5491)).
+
+The option `icefish.updatePolicy.publicKeyFile` makes the system require a
+key-based signature on its own image. It is off until the release key exists
+and the published images carry that signature. Do not set it before then: it
+stops updates.
+
 ```sh
 cosign verify ghcr.io/tuna-os/icefish:gnome \
   --certificate-identity-regexp 'https://github.com/tuna-os/tunaOS/.github/workflows/build-icefish.yml@refs/heads/main' \
