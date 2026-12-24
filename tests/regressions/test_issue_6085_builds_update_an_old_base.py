@@ -17,7 +17,7 @@ import os
 import re
 import subprocess
 import tomllib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -91,7 +91,16 @@ def run_ceiling_and_upgrade(tmp_path, image, moves="", status=0):
 IMAGE_NAME={image}
 dnf() {{
   echo "dnf $*" >>{tmp_path}/log
+  if [[ "$1" == versionlock && "$2" == add ]]; then
+    [[ " $* " != *" libselinux-"* ]] || touch {tmp_path}/locked
+  fi
   [[ " $* " == *" upgrade "* ]] || return 0
+  # The real base: newer libsemanage and policycoreutils need a newer libselinux
+  # than the lock allows, and best=True makes that an error.
+  if [[ -f {tmp_path}/locked && " $* " != *" --nobest "* ]]; then
+    echo "Problem: package libsemanage-3.11 requires libselinux >= 3.11"
+    return 1
+  fi
   [[ -z "{moves}" ]] || echo 9-9.el10 >"{state}/{moves}"
   return {status}
 }}
@@ -103,7 +112,8 @@ rpm() {{
 }}
 '''
     body = block.replace("/run/context/", f"{tmp_path}/")
-    result = subprocess.run(["bash", "-c", f"{stubs}# {body}\necho reached-the-end"], text=True, capture_output=True)
+    result = subprocess.run(["bash", "-c", f"{stubs}# {body}\necho reached-the-end"],
+                            check=False, text=True, capture_output=True)
     upgrades = [line.split() for line in (tmp_path / "log").read_text().splitlines() if " upgrade" in line]
     return result, upgrades
 
@@ -112,7 +122,7 @@ def test_skipjack_upgrades_all_but_the_kernel(tmp_path):
     result, upgrades = run_ceiling_and_upgrade(tmp_path, "skipjack")
     assert result.returncode == 0 and "reached-the-end" in result.stdout, result.stderr
     (upgrade,) = upgrades
-    assert sorted(upgrade) == sorted(["dnf", "-y", "upgrade", "--exclude=kernel*"])
+    assert sorted(upgrade) == sorted(["dnf", "-y", "upgrade", "--nobest", "--exclude=kernel*"])
 
 
 @pytest.mark.parametrize("moves,status", [("kernel-core", 0), ("libselinux", 0), ("", 1)])
@@ -130,6 +140,17 @@ def test_no_other_el10_variant_upgrades(tmp_path, image):
     assert not upgrades
 
 
+@pytest.mark.parametrize("rows,named", [
+    ([("skipjack", 40)], True),
+    ([("yellowfin", 40)], False),
+    ([("yellowfin", 40), ("skipjack", 2)], False),
+])
+def test_the_report_speaks_of_skipjack_only_when_it_is_old(rows, named):
+    text, _, _ = age.report([{"variant": variant, "image": "q.example/a", "days": days, "note": "n"}
+                             for variant, days in rows], 14)
+    assert ("Skipjack" in text) is named
+
+
 def classify(monkeypatch, variant, current, built="2026-11-13"):
     """The report on one variant that pins sha256:pin."""
     dates = {"sha256:pin": built, "t": "2026-12-18"}
@@ -141,7 +162,7 @@ def classify(monkeypatch, variant, current, built="2026-11-13"):
             return {"Docker-Content-Digest": current}, b""
 
     variants = {variant: {"base_image": "q.example/a/b:t@sha256:pin", "platforms": ["linux/amd64"]}}
-    rows = age.measure(variants, Registry(), datetime(2026, 12, 23, tzinfo=timezone.utc))
+    rows = age.measure(variants, Registry(), datetime(2026, 12, 23, tzinfo=UTC))
     text, old, unknown = age.report(rows, 14)
     assert not unknown
     assert re.search(rf"(?m)^\| {variant} \|.*\| {rows[0]['days']} \|", text)

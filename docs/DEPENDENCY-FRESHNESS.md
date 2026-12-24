@@ -131,6 +131,12 @@ helps then, so the builds of these variants update the packages of the base:
 
 - The Skipjack build fails if the upgrade changes the kernel or moves libselinux
   off its pin in `image-versions.yaml`.
+- Skipjack does not get every non-kernel update. The upgrade uses `--nobest`, so
+  `dnf` skips a package that needs a newer libselinux than the pin. On
+  2026-12-24 these were `libsemanage`, `python3-libsemanage`, `policycoreutils`,
+  `python3-policycoreutils` and `policycoreutils-python-utils`. The build log
+  lists the skipped packages. `--nobest` also skips a package whose dependencies
+  are broken for another reason.
 - CI reuses layers from a remote cache that has no time limit. The build argument
   `PACKAGE_REFRESH_WEEK` (UTC ISO year and week) is part of the cache key, so the
   upgrade runs again at least once a week. It applies to all variants of

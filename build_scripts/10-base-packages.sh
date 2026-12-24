@@ -204,9 +204,14 @@ fi
 # shipped its packages. Update them here. The kernel stays at the version of the
 # base image: the versionlock above can fail without an error, so exclude the
 # kernel here too, and check it. The libselinux ceiling must also hold.
+#
+# --nobest: newer libsemanage and policycoreutils need libselinux 3.11, which the
+# ceiling above blocks, and best=True in the base's dnf.conf made that fail the
+# build (PR #6155). Measured on the pinned base on 2026-12-24: dnf then skips
+# those packages and their Python bindings, five in all, and upgrades 113.
 if [[ "$IMAGE_NAME" == "skipjack" ]]; then
 	kernel_before="$(rpm -q kernel-core)"
-	dnf_retry -y upgrade --exclude='kernel*'
+	dnf_retry -y upgrade --nobest --exclude='kernel*'
 	kernel_after="$(rpm -q kernel-core)"
 	if [[ "$kernel_after" != "$kernel_before" ]]; then
 		echo "ERROR: the upgrade changed kernel-core from $kernel_before to $kernel_after" >&2

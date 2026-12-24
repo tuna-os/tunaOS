@@ -181,18 +181,20 @@ def report(rows: list[dict], max_days: int) -> tuple[str, list[dict], list[dict]
     recent = [row for row in rows if row not in unknown and row not in over]
     lines = []
     if old:
-        lines += [f"These base images are more than {max_days} days old. A variant ships the packages of "
-                  "its base image, unless its build updates them.", "", *table(old), "",
+        lines += [(f"These base images are more than {max_days} days old. A variant ships the packages of "
+                   "its base image, unless its build updates them."), "", *table(old), "",
                   "- **The tag has a newer image:** update the pin.",
-                  "- **The pin is the newest image:** upstream has no newer one. Check that the "
-                  "variant's build updates the packages, and ask upstream.",
-                  "- **Skipjack:** its build updates the packages, but not the kernel. The kernel comes "
-                  "from the base image, so the variant stays in this list until the pin moves to a newer "
-                  "image.", ""]
+                  ("- **The pin is the newest image:** upstream has no newer one. Check that the "
+                   "variant's build updates the packages, and ask upstream.")]
+        if any(row["variant"] == "skipjack" for row in old):
+            lines.append("- **Skipjack:** its build updates the packages, but not the kernel or the "
+                         "packages that need a newer libselinux. The kernel comes from the base image, so "
+                         "the variant stays in this list until the pin moves to a newer image.")
+        lines.append("")
     if updated:
-        lines += [f"These base images are also more than {max_days} days old, but each pin is the newest "
-                  "image of its tag and the build updates the packages, the kernel included. They do not "
-                  "count as old:", "", *table(updated), ""]
+        lines += [(f"These base images are also more than {max_days} days old, but each pin is the newest "
+                   "image of its tag and the build updates the packages, the kernel included. They do not "
+                   "count as old:"), "", *table(updated), ""]
     if unknown:
         lines += ["The age of these images is not known:", "", *table(unknown), ""]
     lines += [f"Images of {max_days} days or less:", "", *table(recent)] if recent else []
