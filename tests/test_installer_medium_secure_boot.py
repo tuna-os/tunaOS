@@ -379,10 +379,12 @@ def test_distro_chain_refuses_a_shim_microsoft_did_not_sign(pki, tmp_path):
 
 def test_distro_chain_refuses_enrolment_material_and_wrong_pin(pki, tmp_path):
     esp = pki.distro_esp(tmp_path / "esp")
-    (esp / "loader/keys/auto").mkdir(parents=True)
+    key = esp / "loader/keys/auto/db.auth"
+    key.parent.mkdir(parents=True)
+    key.write_bytes(b"key")
     (esp / "tunaos-secure-boot.cer").write_bytes(pki.tuna_der)
     problems = sb.check_distro_chain([esp], certs_dir=pki.certs, pin_sha256=("00" * 32,))
-    assert "loader/keys present: distro-chain enrols no key" in problems
+    assert "loader/keys/auto/db.auth: distro-chain enrols no key" in problems
     assert "tunaos-secure-boot.cer: distro-chain ships no certificate to enrol" in problems
     assert "shim vendor certificate is not the pinned distro certificate" in problems
     pin = hashlib.sha256(pki.der("distro")).hexdigest()
@@ -440,8 +442,13 @@ def distro_files(pki, base: Path, loader_signer: str | None = "distro", **shim) 
 
 
 def systemd_boot_esp(pki, esp: Path) -> Path:
-    """The ESP that `bootctl install` leaves: systemd-boot itself is BOOTX64.EFI."""
+    """The ESP that `bootctl install` leaves.
+
+    systemd-boot itself is BOOTX64.EFI, and loader/keys exists but is empty
+    (`esp_subdirs` in systemd src/bootctl/bootctl-install.c, v257.13 to v263).
+    """
     pki.distro_esp(esp)
+    (esp / "loader/keys").mkdir(parents=True)
     (esp / "EFI/BOOT/grubx64.efi").unlink()
     pki.pe(esp / "EFI/BOOT/BOOTX64.EFI", "distro")
     pki.pe(esp / "EFI/systemd/systemd-bootx64.efi", "distro")
@@ -480,6 +487,23 @@ def test_distro_stage_completes_the_chain_of_a_systemd_boot_esp(pki, tmp_path, f
         "EFI/BOOT/BOOTX64.EFI": (files / "shimx64.efi.signed").read_bytes(),
         "EFI/BOOT/grubx64.efi": (files / "systemd-bootx64.efi.signed").read_bytes(),
     }
+
+
+@pytest.mark.parametrize(
+    "key", ("loader/keys/auto/PK.auth", "loader/keys/other/db.esl", "loader/keys/stray")
+)
+def test_a_key_that_the_image_put_on_a_systemd_boot_esp_is_refused(pki, tmp_path, key):
+    esp = systemd_boot_esp(pki, tmp_path / "esp")
+    files = distro_files(pki, tmp_path / "files")
+    env = {"MEDIUM_SB_DISTRO_DIR": str(files), "MEDIUM_SB_PINS": distro_pin(pki)}
+    # Empty directories hold nothing to enrol, at any depth.
+    (esp / key).parent.mkdir(parents=True, exist_ok=True)
+    done = stage_medium(pki, esp, **env)
+    assert done.returncode == 0, done.stderr
+    (esp / key).write_bytes(b"key")
+    done = stage_medium(pki, esp, **env)
+    assert done.returncode == 1 and key in done.stderr
+    assert (esp / key).read_bytes() == b"key", "the build must not hide the key"
 
 
 @pytest.mark.parametrize(

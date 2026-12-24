@@ -351,8 +351,13 @@ def check_distro_chain(
     # systemd-boot there); every other shim measured uses grub<arch>.efi.
     if not any(list(esp.glob(f"EFI/*/{name}")) for name in (loader_name, "grub.efi")):
         problems.append(f"no {loader_name} next to shim: shim starts that name only")
-    if (esp / "loader/keys").exists():
-        problems.append("loader/keys present: distro-chain enrols no key")
+    # `bootctl install` always creates an empty loader/keys (esp_subdirs in
+    # systemd src/bootctl/bootctl-install.c, v257.13 to v263). Only content
+    # in it can enrol a key.
+    keys = esp / "loader/keys"
+    for path in [keys, *sorted(keys.rglob("*"))]:
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            problems.append(f"{path.relative_to(esp)}: distro-chain enrols no key")
     for cert in list(esp.glob("*.cer")) + list(esp.glob("EFI/*/*.cer")):
         problems.append(f"{cert.relative_to(esp)}: distro-chain ships no certificate to enrol")
     for root in roots:

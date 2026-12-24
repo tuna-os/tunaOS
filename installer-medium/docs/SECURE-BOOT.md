@@ -245,7 +245,7 @@ systemd` installs only systemd-boot. `secureboot.py stage-distro` copies them:
   vendor certificate in shim must be the pin of the base in `bases.toml`, and
   systemd-boot must verify against that certificate. A refused input leaves the
   ESP as it was.
-- It enrols nothing: no `loader/keys` and no `.cer` file.
+- It enrols nothing: it writes no file under `loader/keys` and no `.cer` file.
 - shim comes from the package that `shim_package` in `bases.toml` names.
   `live-distro-shim.sh` downloads it in the live layer, from the suite of the
   cell image, and does not install it. Every other build passes an empty
@@ -268,7 +268,10 @@ The check, for each cell:
   systemd-boot cell passes it; a GRUB cell does not yet.
 - A UKI that the distro did not sign stops the build. That includes a UKI
   with a tunaOS signature, because this mode has no tunaOS key.
-- A `loader/keys` directory or a `.cer` file on the ESP stops the build.
+- A file under `loader/keys` or a `.cer` file on the ESP stops the build. Empty
+  directories do not: `bootctl install` always creates an empty `loader/keys`
+  (`esp_subdirs` in `src/bootctl/bootctl-install.c`, v257.13, v262.2 and v263).
+  The build never deletes a key, because that would hide what the image ships.
 - `secureboot.py entry` writes a Type #1 entry, and only for a kernel that
   passes the check.
 
@@ -620,6 +623,7 @@ Rules for the validator:
 | Symptom | Cause | Fix |
 |---|---|---|
 | The check refuses a systemd-boot medium with "no .vendor_cert section; not a shim", or with "shim missing" when `EFI/BOOT` is empty. | `bootctl install` writes systemd-boot itself as `EFI/BOOT/BOOTX64.EFI`. | `secureboot.py stage-distro` puts shim there and systemd-boot next to it. |
+| The check refuses a systemd-boot medium with "loader/keys present: distro-chain enrols no key", and `loader/keys` is empty. | `bootctl install` always creates that directory. An older check refused the directory itself. | The check now refuses only content, and names each file: "loader/keys/auto/db.auth: distro-chain enrols no key". Remove that file from the image. |
 | `openssl x509 -fingerprint -sha256 -ext ...` prints a digest that no other tool gives. | OpenSSL 4.1 hashes a copy with only the named extensions. The digest `A0:AE:D3:13...` for the tunaOS certificate came from that. | Take the digest with no `-ext`, or run `sha256sum` on the DER file. The test pins `d26e1344...`. |
 | A real shim has "no `.vendor_cert` section". | A PE header holds 8 name bytes. Longer names are `/N` offsets into the COFF string table. | `pe_sections` reads the string table. A test builds such a file. |
 | `tuna-secure-boot plan` printed a state for an unknown mode. | bash does not pass `set -e` into `$(...)`. | `shopt -s inherit_errexit`; a bats test covers the unknown mode. |
