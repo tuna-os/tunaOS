@@ -404,12 +404,15 @@ def test_the_trial_workflow_builds_aurora_and_can_publish_nothing():
     for path in triggers["pull_request"]["paths"]:
         assert (ROOT / path).is_file(), path
     assert doc["permissions"] == {"contents": "read"}
-    (job,) = doc["jobs"].values()
-    assert "permissions" not in job and "continue-on-error" not in text
-    assert job["strategy"]["fail-fast"] is False
-    assert sorted(job["strategy"]["matrix"]["stack"]) == ["aurora"]
-    commands = "\n".join(step.get("run", "") for step in job["steps"])
-    assert not re.search(r"\b(login|push|skopeo)\b", commands)
+    jobs = doc["jobs"]
+    assert set(jobs) == {"trial", "recipe"}
+    assert jobs["trial"]["strategy"]["fail-fast"] is False
+    assert sorted(jobs["trial"]["strategy"]["matrix"]["stack"]) == ["aurora"]
+    assert "continue-on-error" not in text
+    for job in jobs.values():
+        assert "permissions" not in job
+        commands = "\n".join(step.get("run", "") for step in job["steps"])
+        assert not re.search(r"\b(login|push|skopeo)\b", commands)
     assert "secrets." not in text
 
 
