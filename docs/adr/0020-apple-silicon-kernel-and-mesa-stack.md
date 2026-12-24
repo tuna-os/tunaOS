@@ -136,6 +136,53 @@ The first step is the Fedora 45 overlay in `.github/workflows/aurora-trial.yml`.
 It publishes nothing. The second is the `bonito:gnome-asahi` recipe on a Fedora
 45 base.
 
+### The bonito recipe
+
+`tunaos.toml` gives the `gnome-asahi` flavor of `bonito` its own `base_image`
+(`fedora-bootc:45`) and `asahi_stack = "aurora"`. The published `bonito:gnome`
+is Fedora 44, so `just build` first builds `gnome` on the Fedora 45 base under a
+local tag, then runs the overlay on it. That parent is never published. x86 and
+every other `bonito` flavor stay on Fedora 44.
+
+This has costs. One job builds two images. `bonito:gnome-asahi` is one Fedora
+release ahead of `bonito:gnome`, so a problem of GNOME on Fedora 45 reaches this
+image first. An installed Mac moves from Fedora 44 to 45 with its next upgrade.
+Remove `base_image` when `bonito` moves to Fedora 45.
+
+The `recipe` job of `aurora-trial.yml` runs this build without publishing it.
+
+The merge of the recipe makes the next scheduled Bonito build publish the Aurora
+image. The list under "When to publish an Aurora image" is not met then, so a
+maintainer must accept that before the merge.
+
+### boot.bin after an upgrade
+
+Read from `update-aura-20261124-37`, the version in the pinned release.
+
+Nothing writes `boot.bin` after a `bootc upgrade` or a rollback. An image build
+has no ESP, so `update-aura` writes nothing there. A bootc deployment runs no
+package scriptlet. At boot, `aurora-stage2-commit.service` runs
+`update-aura --commit`, which only confirms a trial that is already staged.
+`aurora-kernel-install-repair.service` runs only after a stopped package
+transaction. So the Mac keeps the `aura`, U-Boot and device trees of the day it
+was installed.
+
+A boot service that runs `update-aura` is not enough. ostree gives each boot
+entry a deployment number as its `version`, and `update-aura` reads that field
+as a kernel version. A run of its `bootchain.py` on a scratch root, with one
+kernel, gave:
+
+```
+without an ostree boot entry: Stage 2 verified at .../boot.bin        rc 0
+with an ostree boot entry:    update-aura: kernel 1 has no DTB directory;
+                              preserve the Stage 2 files and trial evidence  rc 1
+```
+
+A fix must let `update-aura` see the kernels of both deployments, and keep its
+checks of the rollback kernel. Hiding the boot entries from it would remove
+those checks. The fix belongs in `update-aura` or in a tool of ours that knows
+ostree. It is not made, and it must be before a trial on hardware.
+
 ### Prerequisite: the boot sync service
 
 `asahi-bootbin-sync`, at the ref that `install-bootbin-sync.sh` pins, runs

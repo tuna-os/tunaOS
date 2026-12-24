@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -172,7 +173,7 @@ def release(tmp_path_factory):
     return work, fingerprint
 
 
-def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True):
+def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True, removes=""):
     work, fingerprint = release
     overlay = Overlay(tmp_path, "fedora", "45")
     path = overlay.scripts / "asahi/install-aurora-stack.sh"
@@ -195,10 +196,12 @@ case "$url" in
     *) exit 22 ;;
 esac""")
     kernel = overlay.root / "usr/lib/modules" / KVER
+    (overlay.root / "installed").write_text("gnome-shell\nkernel-core\nmesa-dri-drivers\n")
     stub(overlay.bin, "rpm", f"""
 case "$1 $2" in
     "-q kernel-core") [ ! -e "{overlay.root}/removed" ] ;;
     "-ql kernel-aurora-core") echo "/usr/lib/modules/{KVER}"; echo "/usr/lib/modules/{KVER}/vmlinuz" ;;
+    "-qa --qf") cat "{overlay.root}/installed" ;;
     *) exit 1 ;;
 esac""")
     stub(overlay.bin, "dnf", f"""
@@ -211,7 +214,8 @@ case "$*" in
         cat "{overlay.root}"/etc/yum.repos.d/*.repo >"{tmp_path}/used.repo"
         source <(sed -n 's/^baseurl=file:/repo=/p' "{tmp_path}/used.repo")
         [ -f "$repo/repodata/repomd.xml" ] || exit 1
-        mkdir -p "{kernel}"; touch -d 2000-01-01 "{kernel}" ;;
+        mkdir -p "{kernel}"; touch -d 2000-01-01 "{kernel}"
+        for gone in kernel-core mesa-dri-drivers {removes}; do sed -i "/^$gone\$/d" "{overlay.root}/installed"; done ;;
 esac""")
     return overlay, overlay.run("asahi/install-aurora-stack.sh"), tmp_path / "used.repo"
 
@@ -249,6 +253,13 @@ def test_an_unverified_or_reshaped_snapshot_is_rejected(tmp_path, release, chang
     errors = [line for line in result.stderr.splitlines() if line.startswith("ERROR:")]
     assert errors and message in errors[0]
     assert overlay.calls == []
+
+
+def test_the_installer_fails_when_the_swap_removes_a_desktop_package(tmp_path, release):
+    _, result, _ = installer(tmp_path, release, removes="gnome-shell")
+    assert result.returncode != 0
+    errors = [line for line in result.stderr.splitlines() if line.startswith("ERROR:")]
+    assert errors == ["ERROR: the Aurora transaction removed: gnome-shell"]
 
 
 def test_the_installer_masks_the_initramfs_plugins_only_for_the_install(tmp_path, release):
@@ -400,3 +411,54 @@ def test_the_trial_workflow_builds_aurora_and_can_publish_nothing():
     commands = "\n".join(step.get("run", "") for step in job["steps"])
     assert not re.search(r"\b(login|push|skopeo)\b", commands)
     assert "secrets." not in text
+
+
+# ── The bonito recipe ───────────────────────────────────────────────────────
+
+
+def test_only_bonito_gnome_asahi_moves_to_fedora_45():
+    config = tomllib.loads((ROOT / "tunaos.toml").read_text())
+    own = {(variant_id, flavor["id"]): (flavor["base_image"], flavor["asahi_stack"])
+           for variant_id, variant in config["variants"].items()
+           for flavor in variant["flavors"] if "asahi_stack" in flavor}
+    assert own == {("bonito", "gnome-asahi"): ("quay.io/fedora/fedora-bootc:45", "aurora")}
+    assert config["variants"]["bonito"]["base_image"] == "quay.io/fedora/fedora-bootc:44"
+
+
+@pytest.mark.parametrize(("ref", "profile"), [
+    ("ghcr.io/tuna-os/bonito:gnome-asahi", "aurora"),
+    ("ghcr.io/tuna-os/bonito@sha256:0123", "aurora"),
+    ("ghcr.io/tuna-os/fedora:gnome-asahi-candidate", "aurora"),
+    ("ghcr.io/tuna-os/grouper:gnome-asahi", "asahi"),
+])
+def test_the_published_image_is_verified_with_its_stack_profile(ref, profile):
+    result = subprocess.run([str(ROOT / "scripts/asahi-profile.sh"), ref],
+                            capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == profile
+
+
+def build_recipe(tmp_path: Path, flavor: str, chain: str = "") -> list[str]:
+    """Run the real `just build`, with its nested build and image step recorded."""
+    log = tmp_path / "just.log"
+    recorder = tmp_path / "just"
+    stub(tmp_path, "just", f'printf "%s|" "$@" "SKIP_RECHUNK=${{SKIP_RECHUNK:-}}" '
+                           f'"ASAHI_STACK=${{ASAHI_STACK:-}}" >>"{log}"; echo >>"{log}"')
+    stub(tmp_path, "podman", "exit 0")
+    env = {k: v for k, v in os.environ.items() if k not in ("ASAHI_STACK", "SKIP_RECHUNK")}
+    env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    result = subprocess.run(
+        [shutil.which("just"), "--set", "just", str(recorder), "build", "bonito", flavor,
+         "linux/arm64", "1", "latest", chain],
+        cwd=ROOT, env=env, capture_output=True, text=True, check=False, timeout=120)
+    assert result.returncode == 0, result.stderr
+    return log.read_text().splitlines()
+
+
+def test_just_builds_the_fedora_45_parent_and_chains_the_overlay_on_it(tmp_path):
+    parent, image = build_recipe(tmp_path, "gnome-asahi")
+    assert parent.startswith("build|bonito|gnome|linux/arm64|1|gnome-for-gnome-asahi|"
+                             "quay.io/fedora/fedora-bootc:45|")
+    assert "SKIP_RECHUNK=1|ASAHI_STACK=|" in parent
+    assert image.startswith("_build|bonito:gnome-asahi|bonito|Containerfile.overlay|"
+                            "localhost/bonito:gnome-for-gnome-asahi|")
+    assert "ASAHI_STACK=aurora|" in image

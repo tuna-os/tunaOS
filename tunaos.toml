@@ -1792,10 +1792,15 @@ build_qcow2 = false
 luks_e2e = false
 
 [[variants.bonito.flavors]]
-# Apple Silicon (M1/M2, Asahi Linux) — overlay/asahi.sh; aarch64 only.
-# No ISO: Apple Silicon cannot external-boot; installs go through the
-# asahi-installer path from macOS.
+# Apple Silicon with the Aurora Silicon stack — overlay/asahi.sh; aarch64 only.
+# No ISO: Apple Silicon installs through the asahi-installer path from macOS.
+# Aurora publishes packages for Fedora 45 only (ADR 0020), so this one image
+# builds its gnome parent on base_image instead of the variant's Fedora 44,
+# inside the same build. The parent is local and never published.
+# A bare tag like the variant's base_image: quay deletes old digests.
 id = "gnome-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
 stage = 3
 platforms = ["linux/arm64"]
 build_image = true

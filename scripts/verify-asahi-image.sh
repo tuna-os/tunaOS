@@ -51,7 +51,11 @@ fi
 CTR=$(podman create --platform linux/arm64 "$IMAGE" true) || exit 2
 trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 
-podman unshare bash -s "$CTR" "$PROFILE" <<'INNER'
+# Rootful podman (a `sudo just build` result) mounts without a user namespace,
+# and `podman unshare` refuses to run as root.
+in_userns=(podman unshare)
+[[ "$(id -u)" != 0 ]] || in_userns=()
+"${in_userns[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
 CTR="$1"
 # Also the name that the kernel version and the initramfs must carry.
 profile="$2"
