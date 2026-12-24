@@ -3790,6 +3790,8 @@ required = [
   "gnome-browser-connector",
   "gnome-keyring",
   "nautilus",
+  # gvfs runs lsof to name the apps that keep a volume busy (tuna-desktop#361).
+  "lsof",
   "ptyxis",
   "yelp",
   "xdg-desktop-portal-gnome",
@@ -5448,6 +5450,8 @@ required = [
   "xdg-user-dirs",
   "gvfs",
   "nautilus",
+  # gvfs runs lsof to name the apps that keep a volume busy (tuna-desktop#361).
+  "lsof",
   "ptyxis",
   "networkmanager",
   "libsecret",
@@ -7364,6 +7368,8 @@ required = [
   "xdg-user-dirs",
   "gvfs",
   "nautilus",
+  # gvfs runs lsof to name the apps that keep a volume busy (tuna-desktop#361).
+  "lsof",
   "ptyxis",
   "networkmanager",
   "libsecret",
