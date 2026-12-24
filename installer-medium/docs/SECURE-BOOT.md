@@ -395,16 +395,41 @@ A test pins it and fails one year before the expiry date.
 ## The e2e run with Secure Boot on
 
 `image-installer.yml` has the input `secure_boot`, off by default. A nightly,
-a push and a pull request never set it. **Each cell is unproven with Secure Boot
-on.**
+a push and a pull request never set it. **One cell is proven with Secure Boot
+on: `flounder:kde`. Each other cell is unproven.**
+
+| | `flounder:kde` | `albacore:gnome` |
+|---|---|---|
+| Run | 51487071813, 2026-12-24, `main` at `8d1b4d88c` | 51318804315, 2026-12-23, `main` at `79288ce61` |
+| Chain | systemd-boot, composefs | GRUB, ostree |
+| Stage records | 7/7 `pass` on USB and CD | 7/7 `pass` on USB and CD |
+| `SecureBoot`, live and installed | 1 and 1 on USB, 1 and 1 on CD | 1 and 1 on USB, 1 and 1 on CD |
+| Stage 7 | Two digests | Two digests |
+| Pictures opened by an agent | 46 of 46 | 56 of 56 |
+| Pictures agree | Yes | No: `usb-7-switch-rollback.png` |
+| Result | proven | unproven |
+
+- An agent read the records and opened the pictures, on contact sheets at
+  reduced size. No person has opened them.
+- `albacore:gnome`: `usb-7-switch-rollback.png` shows only the boot splash. The
+  record says that the baseline digest booted after the rollback, but no
+  picture shows its login screen on the USB lane. The CD lane shows it. A new
+  run with that picture on both lanes closes this gap.
+- `flounder:kde`: `known-failures` lists three failed units on each lane
+  (`bootc-image-factory-build`, `speech-dispatcherd` and
+  `systemd-networkd-wait-online`, #5976).
+- Black pictures that belong to no stage verdict: `usb-0-boot-01.png`,
+  `cdrom-0-boot-01.png` and `cdrom-unlock-probe.png` of `flounder:kde`. They
+  were taken while the machine started.
+- Boot chain in the serial logs: `albacore:gnome` starts `shimx64.efi` or
+  `shim.efi`, then GRUB 2.12. `flounder:kde` shows the systemd-boot menu. Its
+  log does not name shim, and no log prints the Secure Boot state. The
+  `SecureBoot` values come from the stage records only.
+- Both runs used QEMU with OVMF. Real hardware: not run.
 
 - Run 51235381040 (`albacore:gnome`) had this input on, but it stopped in
   `Prepare host`, before the medium was built. So it says nothing about the
   boot chain.
-- Run 51318804315 (`albacore:gnome`, `main`, 2026-12-23) finished green. Nobody
-  has read the `secure_boot` values in its `results.json` or opened its
-  pictures yet. So the cell stays unproven until someone does.
-- No run has built or booted a systemd-boot cell with this input.
 
 With the input on:
 
@@ -432,7 +457,8 @@ Not done yet:
 - shim on openSUSE media (sailfin), whose image does not ship it. Its shim
   starts `grub.efi`, so the stage also needs that name;
 - shim on Debian arm64 media;
-- a `secure_boot` run of a Debian cell;
+- a `secure_boot` run of a GRUB cell whose pictures all agree (see
+  `albacore:gnome` above);
 - `systemd-sysinstall` in `fishermand`;
 - the bootloader switch of each variant, one PR each with a booted upgrade
   and a rollback.
@@ -587,7 +613,9 @@ How the installer avoids a lockout:
   systemd-boot. `fishermand` must copy shim, MokManager and the certificate
   (tuna-os/fisherman#521). No unit refreshes them after an update. This also
   holds for a Debian `distro-chain` cell: the stage writes the ESP of the
-  medium only, so the installed disk has no shim.
+  medium only. But the installed `flounder:kde` of run 51487071813 booted from
+  its disk with `SecureBoot` 1. The artifact does not list the files of that
+  ESP, so what the firmware starts there is not verified.
 - **dbx updates and PCR 7.** A signed PCR policy or `systemd-pcrlock` solves
   that. This work does not add one.
 - **Key rotation and revocation** for the tunaOS key, and an SBAT entry for
@@ -595,9 +623,9 @@ How the installer avoids a lockout:
 - **Fedora Rawhide on systemd-boot**, until a shim with the 2025 CA ships.
 - **A boot test.** The e2e track (#4910) must prove each mode with Secure
   Boot on. The harness can now do that for `distro-chain`
-  ([above](#the-e2e-run-with-secure-boot-on)). Run 51318804315
-  (`albacore:gnome`) finished green, but its `secure_boot` values and pictures
-  have not been read, so it proves no cell yet. No systemd-boot cell has run.
+  ([above](#the-e2e-run-with-secure-boot-on)). `flounder:kde` (systemd-boot)
+  is proven. `albacore:gnome` (GRUB) is unproven: one picture shows only
+  the boot splash. No `tunaos-key` cell has run with Secure Boot on.
 
 ## Config fields for the resolver
 
