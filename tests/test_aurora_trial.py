@@ -153,8 +153,6 @@ def gpg(home: str, *args: str) -> str:
 @pytest.fixture(scope="module")
 def release(tmp_path_factory):
     """A release signed with a throwaway key, laid out like Aurora's."""
-    if not shutil.which("gpg"):
-        pytest.skip("gpg is not installed")
     work = tmp_path_factory.mktemp("release")
     # gpg-agent sockets have a path limit that pytest's directories exceed.
     home = tempfile.mkdtemp(prefix="g", dir="/tmp")
