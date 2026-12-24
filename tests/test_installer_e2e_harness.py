@@ -3662,7 +3662,7 @@ def test_only_a_lane_with_no_tpm_types_the_passphrase_at_once(monkeypatch, tmp_p
 OLD_DIGEST, NEW_DIGEST = "sha256:" + "a" * 64, "sha256:" + "b" * 64
 
 
-class SwitchGuest:
+class MigratedGuest:
     """The migrated system: `bootc switch` and `rollback` choose what the next boot starts."""
 
     def __init__(self, *, boots_into=None, switch_rc=0, spec=True, markers=()):
@@ -3716,7 +3716,7 @@ def _switch(monkeypatch, tmp_path, guest, *, asked=(), tpm=True, candidate=NEW_D
 
 @pytest.mark.parametrize("tpm", [True, False])
 def test_the_migrated_disk_switches_and_rolls_back(monkeypatch, tmp_path, tpm):
-    guest = SwitchGuest()
+    guest = MigratedGuest()
     record, shots, unlock = _switch(monkeypatch, tmp_path, guest, tpm=tpm)
     assert record["status"] == "pass", record
     assert [b["digest"] for b in record["booted"]] == [NEW_DIGEST, OLD_DIGEST]
@@ -3740,26 +3740,26 @@ def test_the_migrated_disk_switches_and_rolls_back(monkeypatch, tmp_path, tpm):
     ],
 )
 def test_a_failed_switch_or_rollback_is_named(monkeypatch, tmp_path, guest, message):
-    record, _, _ = _switch(monkeypatch, tmp_path, SwitchGuest(**guest))
+    record, _, _ = _switch(monkeypatch, tmp_path, MigratedGuest(**guest))
     assert record["status"] == "fail" and message in record["error"], record
 
 
 @pytest.mark.parametrize("asked, boots", [((True,), 1), ((False, True), 2)])
 def test_a_prompt_on_either_reboot_fails_the_switch_record(monkeypatch, tmp_path, asked, boots):
-    record, _, _ = _switch(monkeypatch, tmp_path, SwitchGuest(), asked=asked)
+    record, _, _ = _switch(monkeypatch, tmp_path, MigratedGuest(), asked=asked)
     assert (record["status"], record["tpm-unlock"]) == ("fail", "fail")
     assert "TPM" in record["error"] and len(record["booted"]) == boots
     assert "no TPM2 device" in record["tpm-diagnostics"]
 
 
 def test_a_prompt_and_a_boot_that_stops_are_both_named(monkeypatch, tmp_path):
-    guest = SwitchGuest()
+    guest = MigratedGuest()
 
     def gone(*args, **kwargs):
         # The guest never answers after the reboot.
         if guest.boot > 1:
             raise subprocess.TimeoutExpired("ssh", 30)
-        return SwitchGuest.ssh_run(guest, *args, **kwargs)
+        return MigratedGuest.ssh_run(guest, *args, **kwargs)
 
     guest.ssh_run, clock = gone, [0.0]
 
@@ -3773,7 +3773,7 @@ def test_a_prompt_and_a_boot_that_stops_are_both_named(monkeypatch, tmp_path):
 
 
 def test_no_candidate_leaves_the_switch_a_todo(monkeypatch, tmp_path):
-    guest = SwitchGuest()
+    guest = MigratedGuest()
     record, _, _ = _switch(monkeypatch, tmp_path, guest, candidate="")
     assert record["status"] == "todo" and "candidate" in record["note"] and guest.sent == []
 
@@ -4333,3 +4333,108 @@ def test_the_warnings_reach_the_record_and_the_summary_and_change_no_verdict(tmp
     text = summary.read_text()
     assert all(w in text for w in [*record["warnings"], *record["known-failures"]])
     assert capsys.readouterr().out.count("::warning ") == 2
+
+
+class SwitchGuest:
+    """An installed guest for stage 7: SSH answers at once, the seat fills later.
+
+    `seat(boot, up)` is what loginctl prints `up` seconds after boot number
+    `boot`: 0 is the installed system, 1 the candidate, 2 the baseline.
+    """
+
+    CANDIDATE, BASELINE = "sha256:" + "c" * 64, "sha256:" + "b" * 64
+    TESTER = "4 1000 tester seat0 2000 user tty2 no -"
+    GREETER = "c1 60578 gdm-greeter seat0 1200 greeter tty1 no -"
+    WIZARD = "c1 979 gnome-initial-setup seat0 1200 greeter tty1 no -"
+    IMAGE_USER = "2 1001 live seat0 1500 user tty1 no -"
+
+    def __init__(self, seat):
+        self.now, self.boot, self.booted_at, self.seat = 1000.0, 0, 0.0, seat
+        self.pictures = {}
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def up(self):
+        return self.now - self.booted_at
+
+    def ssh_run(self, _port, _key, command, user="liveuser", timeout=120):
+        if command == run_e2e.STAMP_LOOKUP:
+            return 0, "app_id=org.tunaos.Installer"
+        if command == "systemctl reboot":
+            self.boot, self.booted_at = self.boot + 1, self.now
+        elif command.startswith("cat /proc/sys/kernel/random/boot_id"):
+            return 0, f"boot-{self.boot}"
+        elif command.startswith("bootc status"):
+            digest = self.CANDIDATE if self.boot == 1 else self.BASELINE
+            image = {"image": {"image": "ghcr.io/example/image:tag"}, "imageDigest": digest}
+            return 0, json.dumps({"spec": {"image": {"image": "ghcr.io/example/image:tag"}},
+                                  "status": {"booted": {"image": image}}})
+        elif "loginctl list-sessions" in command:
+            return 0, self.TESTER if self.boot == 0 else self.seat(self.boot, self.up())
+        return 0, ""
+
+    def screendump(self, ppm):
+        self.pictures.setdefault(Path(ppm).stem.removeprefix("usb-"), self.up())
+
+
+def run_stage_7(monkeypatch, tmp_path, seat):
+    """Run every stage on a fake guest: (guest, exit code, the stage 7 record)."""
+    guest = SwitchGuest(seat)
+    clock = {**vars(time), "monotonic": lambda: guest.now, "sleep": guest.sleep}
+    monkeypatch.setattr(run_e2e, "time", types.SimpleNamespace(**clock))
+    monkeypatch.setattr(run_e2e, "Qmp", lambda _sock: guest)
+    monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
+    monkeypatch.setattr(run_e2e, "to_png", lambda _ppm, png: png)
+    # A boot splash is not blank, so no picture is.
+    monkeypatch.setattr(run_e2e, "blank", lambda _png: False)
+    monkeypatch.setattr(run_e2e, "DISPLAY_RECORDS", {})
+    monkeypatch.setattr(run_e2e, "type_disk_passphrase", lambda *_a: False)
+    monkeypatch.setattr(run_e2e, "middle_stages_atspi", lambda *_a: 0)
+    monkeypatch.setattr(run_e2e, "wait_installed_system", lambda *_a, **_k: (True, "installed"))
+    monkeypatch.setattr(run_e2e, "installer_account_login",
+                        lambda *_a: {"id": "first-boot-setup", "status": "pass"})
+    monkeypatch.setattr(run_e2e, "apply_el10_cmdline_check", lambda _args, result: result)
+    monkeypatch.setattr(run_e2e, "watched_bootc_switch",
+                        lambda *_a: {"rc": 0, "samples": [], "output": ""})
+    args = types.SimpleNamespace(
+        work=tmp_path, virgl=False, tpm=False, no_atspi=False, ssh_port=2222, ssh_key="id",
+        cell="example:none", filesystem="xfs", baseline="", candidate=guest.CANDIDATE)
+    code = run_e2e._run_stages(args, "usb", tmp_path, tmp_path, lambda: None, [], {})
+    stages_seen = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
+    assert stages_seen[-1]["id"] == "switch-rollback"
+    return guest, code, stages_seen[-1]
+
+
+def test_stage_7_takes_no_picture_before_the_greeter(monkeypatch, tmp_path):
+    """Run 51318804315 (albacore:gnome): SSH answered during the boot splash."""
+    late = {1: 100, 2: 200}
+    guest, code, record = run_stage_7(
+        monkeypatch, tmp_path, lambda boot, up: SwitchGuest.GREETER if up >= late[boot] else "")
+    assert code == 0 and record["status"] == "pass"
+    assert guest.pictures["7-switch"] >= 100 + run_e2e.GREETER_PAINT
+    assert guest.pictures["7-switch-rollback"] >= 200 + run_e2e.GREETER_PAINT
+    waits = record["greeter-wait"]
+    assert [w["picture"] for w in waits] == ["7-switch", "7-switch-rollback"]
+    assert all(w["ready"] and w["greeter"] for w in waits)
+
+
+@pytest.mark.parametrize("bad_boot,picture", [(1, "7-switch"), (2, "7-switch-rollback")])
+@pytest.mark.parametrize("row,user", [("", ""), (SwitchGuest.WIZARD, "gnome-initial-setup")])
+def test_stage_7_fails_without_a_login_greeter(monkeypatch, tmp_path, bad_boot, picture, row, user):
+    """No greeter in time, or a first-boot wizard on seat0, after either reboot."""
+    guest, code, record = run_stage_7(
+        monkeypatch, tmp_path, lambda boot, _up: row if boot == bad_boot else SwitchGuest.GREETER)
+    assert code == 1 and record["status"] == "fail"
+    assert picture not in guest.pictures and "7-failed" in guest.pictures
+    wait = record["greeter-wait"][-1]
+    assert wait["picture"] == picture and wait["ready"] is False
+    assert wait["wizard"] is bool(user) and wait["seat0-user"] == user
+    for fact in (f"{picture}:", str(wait["seconds"]), user):
+        assert fact in record["error"]
+
+
+def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_path):
+    _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.IMAGE_USER)
+    assert code == 0 and record["status"] == "pass"
+    assert [(w["ready"], w["greeter"]) for w in record["greeter-wait"]] == [(True, False)] * 2
