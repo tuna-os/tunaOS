@@ -119,6 +119,66 @@ A regression test fails if the rule is missing.
   observation. Use `scripts/observe-package-base.py`, then
   `scripts/refresh-package-observation.py`.
 
+### When upstream publishes no newer image
+
+A pin can be the newest image of its tag and still be weeks old. No pin update
+helps then, so the builds of these variants update the packages of the base:
+
+| Variant | Where | Kernel |
+|---|---|---|
+| `grouper`, `stingray` | `apt-get upgrade` in `Containerfile.ubuntu`, before the bootc toolchain copy | Installed from the archive, so it is current |
+| `skipjack` | `dnf upgrade` in `build_scripts/10-base-packages.sh` | Stays at the version of the base image |
+
+- The Skipjack upgrade excludes `kernel*`, `grub2*`, `shim*` and
+  `selinux-policy*`. These stay at the version of the base image, and their
+  fixes reach Skipjack only with a newer base image:
+  - GRUB and shim are installed from the payload in `/usr/lib/bootupd/updates`.
+    The compose made it, and the build does not make it again. After an upgrade
+    the rpm database would show a version that no install gets.
+  - The base keeps its SELinux module store in `/etc/selinux`. A newer
+    `selinux-policy` writes its modules to `/var/lib/selinux`, so the effective
+    policy would not change.
+- The Skipjack build fails if the upgrade changes one of those packages or moves
+  libselinux off its pin in `image-versions.yaml`.
+- Skipjack does not get every non-kernel update. The upgrade uses `--nobest`, so
+  `dnf` skips a package that needs a newer libselinux than the pin. On
+  2026-12-24 these were `libsemanage`, `python3-libsemanage`, `policycoreutils`,
+  `python3-policycoreutils` and `policycoreutils-python-utils`. The build log
+  lists the skipped packages. `--nobest` also skips a package whose dependencies
+  are broken for another reason.
+- CI reuses layers from a remote cache that has no time limit. The build argument
+  `PACKAGE_REFRESH_WEEK` (UTC ISO year and week) is part of the cache key, so the
+  upgrade runs again at least once a week. It applies to all variants of
+  `Containerfile.ubuntu` and `Containerfile.el10`.
+- `scripts/check-base-image-age.py` does not count `grouper` and `stingray` as
+  old while their pin is the newest image of the tag. It lists them in a separate
+  table. It counts `skipjack` as old, because the kernel and the bootloader do
+  not move.
+- When you add an upgrade to a build that also updates the kernel, add the
+  variant to `BUILD_UPDATES_BASE` in that script.
+
+### An upgrade undoes the compose edits of a bootc base
+
+A bootc base is composed by rpm-ostree, which edits and removes files that
+packages own. An upgrade in the build writes the packaged copies back. On the
+pinned `centos-bootc:stream10`, an upgrade of all packages but the kernel undid
+these, among others. `selinux-policy*` and `grub2*` are now excluded, so the
+first and last rows show what the same upgrade does to any package not held:
+
+| Path | The base's edit | Effect when lost |
+|---|---|---|
+| `file_contexts.subs_dist` | ends with `/home /var/home` | Home directories are `default_t` |
+| `/usr/lib/kernel/install.conf` | `layout=ostree` | `kernel-install` uses its stock layout |
+| `/usr/lib/tmpfiles.d/provision.conf` | provisions `/var/roothome/.ssh` | Root SSH keys go to the wrong path |
+| `grub2` scripts and units, `tmpfiles.d/home.conf`, the `systemd-firstboot.service` link | removed | They ship again |
+
+`build_scripts/lib/base-edits.sh` records `rpm -Va` before the upgrade and makes
+the lost edits again after it. It keeps no list of files. Changed content gets
+the base's copy back, so a newer package's change to that file is not applied.
+A change of mode or owner only restores the mode and owner, not the content.
+`*.pyc` files are left out. Use these functions for any other in-build upgrade
+of a bootc base.
+
 ## Downloads with a checksum
 
 Renovate can update a version but not the sha256 next to it. Each such download
