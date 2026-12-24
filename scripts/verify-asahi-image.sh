@@ -7,23 +7,54 @@
 # (kernel 7.0.13-400.asahi.fc43.aarch64+16k), 2026-07-23.
 # Path checks are multi-family (Fedora/EL, Debian/Ubuntu, Arch layouts).
 #
-# Usage: verify-asahi-image.sh <image-ref> [--no-pull]
+# Usage: verify-asahi-image.sh <image-ref> [--no-pull] [--profile asahi|aurora]
+#
+# The aurora profile is for the ADR 0020 trial image. Its names come from the
+# package metadata of Aurora's release testing-f45-20261224.2. A pass proves the
+# packaging, not a boot on a Mac.
 # Works rootless; only needs podman. Exit 0 = all required checks pass.
 
 set -u
 
-IMAGE="${1:?usage: verify-asahi-image.sh <image-ref> [--no-pull]}"
-NO_PULL="${2:-}"
+IMAGE="${1:?usage: verify-asahi-image.sh <image-ref> [--no-pull] [--profile asahi|aurora]}"
+shift
+NO_PULL=false
+PROFILE=asahi
+while (($#)); do
+	case "$1" in
+	--no-pull) NO_PULL=true ;;
+	--profile=*) PROFILE="${1#--profile=}" ;;
+	--profile)
+		PROFILE="${2:-}"
+		(($# < 2)) || shift
+		;;
+	"") ;;
+	*)
+		echo "ERROR: unknown option '$1'" >&2
+		exit 2
+		;;
+	esac
+	shift
+done
+case "$PROFILE" in
+asahi | aurora) ;;
+*)
+	echo "ERROR: unknown profile '$PROFILE' (asahi, aurora)" >&2
+	exit 2
+	;;
+esac
 
-if [[ "$NO_PULL" != "--no-pull" ]]; then
+if [[ "$NO_PULL" != true ]]; then
 	podman pull --platform linux/arm64 "$IMAGE" >/dev/null || exit 2
 fi
 
 CTR=$(podman create --platform linux/arm64 "$IMAGE" true) || exit 2
 trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 
-podman unshare bash -s "$CTR" <<'INNER'
+podman unshare bash -s "$CTR" "$PROFILE" <<'INNER'
 CTR="$1"
+# Also the name that the kernel version and the initramfs must carry.
+profile="$2"
 mnt=$(podman mount "$CTR") || exit 2
 trap 'podman umount "$CTR" >/dev/null 2>&1' EXIT
 
@@ -74,7 +105,7 @@ else bad "expected exactly 1 kernel in /usr/lib/modules, found ${#kvers[@]}: ${k
 # buried the single real defect (#776).
 kver="${kvers[0]:-}"
 for k in "${kvers[@]}"; do
-    if [[ "$k" == *asahi* ]]; then kver="$k"; break; fi
+    if [[ "$k" == *"$profile"* ]]; then kver="$k"; break; fi
 done
 M="$mnt/usr/lib/modules/$kver"
 # 16K pages are a hard requirement of Apple Silicon's DART IOMMU, not a
@@ -89,16 +120,18 @@ elif [[ -f "$M/config" ]] && grep -qx "CONFIG_ARM64_16K_PAGES=y" "$M/config"; th
 else
     bad "kernel is not confirmed 16K-page: $kver"
 fi
-[[ "$kver" == *asahi* ]]   && ok "asahi kernel build" || bad "kernel version lacks 'asahi': $kver"
+[[ "$kver" == *"$profile"* ]] && ok "$profile kernel build" || bad "kernel version lacks '$profile': $kver"
 [[ -f "$M/vmlinuz" ]]      && ok "vmlinuz present" || bad "vmlinuz missing"
 [[ -f "$M/initramfs.img" ]] && ok "initramfs.img present" || bad "initramfs.img missing (bootc images must ship a prebuilt initramfs)"
 
 echo "== kernel modules (Apple Silicon hardware) =="
 deps="$M/modules.dep"
-for mod in asahi.ko appledrm.ko nvme-apple.ko hci_bcm4377.ko brcmfmac.ko \
+for mod in "$profile.ko" appledrm.ko nvme-apple.ko hci_bcm4377.ko brcmfmac.ko \
            apple-dart.ko macsmc.ko apple-isp.ko spi-hid-apple.ko \
            apple-admac.ko apple-soc-cpufreq.ko dockchannel-hid.ko; do
     if grep -qE "/${mod}(\.xz|\.zst|\.gz)?:" "$deps" 2>/dev/null; then ok "$mod"
+    elif [[ "$profile" == aurora && "$mod" =~ ^(apple-dart|macsmc)\.ko$ ]] &&
+        grep -qE "/${mod}$" "$M/modules.builtin" 2>/dev/null; then ok "$mod (built in)"
     elif [[ "$is_el10" == "true" && "$mod" == "apple-isp.ko" ]]; then note "$mod not in modules.dep (known EL10 packaging gap; $el10_gap)"
     else bad "$mod not in modules.dep"; fi
 done
@@ -123,6 +156,52 @@ check_any() { # label, soft, candidate paths...
         bad "$label missing (tried: $*)"
     fi
 }
+if [[ "$profile" == aurora ]]; then
+check_file /usr/lib/aurora-boot/aura.bin
+check_file /usr/lib/aurora-boot/u-boot-nodtb.bin
+# update-aura obsoletes and provides update-m1n1, and ships this hook.
+check_file /usr/bin/update-aura
+check_file /usr/lib/kernel/install.d/15-update-aura.install
+
+echo "== boot.bin owner =="
+owner=aurora-stage2-commit.service
+owners=()
+for unit in "$owner" asahi-bootbin-sync.service; do
+    if [[ -e "$mnt/usr/lib/systemd/system/$unit" || -e "$mnt/etc/systemd/system/$unit" ]]; then owners+=("$unit"); fi
+done
+if [[ "${owners[*]}" == "$owner" ]]; then ok "one boot.bin owner: $owner"
+else bad "boot.bin needs exactly one owner, $owner; found: ${owners[*]:-none}"; fi
+# The link target is absolute, so test the link and not what it points at.
+enabled=false
+for dir in etc usr/lib; do
+    link="$mnt/$dir/systemd/system/multi-user.target.wants/$owner"
+    if [[ -e "$link" || -L "$link" ]]; then enabled=true; fi
+done
+[[ "$enabled" == true ]] && ok "$owner enabled" || bad "$owner is not enabled"
+
+echo "== mesa =="
+check_file /usr/lib64/dri/aurora_dri.so
+check_file /usr/lib64/libvulkan_aurora.so
+check_file /usr/share/vulkan/icd.d/aurora_icd.aarch64.json
+
+echo "== package source =="
+if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial' "$mnt/etc/yum.repos.d"; then bad "an Aurora repository is left in the image"
+else ok "no Aurora repository left in the image"; fi
+
+echo "== firmware handling =="
+# aurora-firmware-refresh provides asahi-fwupdate and python3-asahi_firmware
+# (the owner of asahi-fwextract), but the kernel, Mesa and boot chain do not
+# require it, so the trial does not install it.
+for tool in asahi-fwextract asahi-fwupdate; do
+    note "$tool not checked: its Aurora replacement, aurora-firmware-refresh, is not part of the trial"
+done
+[[ -d "$mnt/usr/lib/dracut/modules.d/99aurora-firmware" ]] && ok "dracut 99aurora-firmware" || bad "dracut module 99aurora-firmware missing"
+[[ -d "$mnt/usr/lib/dracut/modules.d/91kernel-modules-aurora" ]] && ok "dracut 91kernel-modules-aurora" || bad "dracut module 91kernel-modules-aurora missing"
+# The setting itself: a comment or a longer module name must not count.
+if grep -qsE '^[[:space:]]*add_dracutmodules\+=.*["'"'"' ]aurora-firmware["'"'"' ]' "$mnt"/usr/lib/dracut/dracut.conf.d/*; then
+    ok "dracut.conf.d enables aurora modules"
+else bad "no dracut.conf.d entry adding aurora-firmware"; fi
+else
 # Paths differ per packaging family (Fedora lib64, Debian/Ubuntu lib, Arch boot)
 check_any "m1n1 payload" false /usr/lib64/m1n1/m1n1.bin /usr/lib/m1n1/m1n1.bin /usr/lib/asahi-boot/m1n1.bin /boot/m1n1.bin
 # /usr/lib/asahi-boot/u-boot.bin was a guess at Arch's filename under that
@@ -167,17 +246,35 @@ check_any "asahi-fwupdate" false /usr/bin/asahi-fwupdate /usr/sbin/asahi-fwupdat
 if grep -qs "asahi-firmware" "$mnt"/usr/lib/dracut/dracut.conf.d/*; then
     ok "dracut.conf.d enables asahi modules"
 else bad "no dracut.conf.d entry adding asahi-firmware"; fi
-# best-effort: confirm the built initramfs actually contains the asahi module
+fi
+# best-effort: confirm the built initramfs actually contains the profile's modules
 if command -v lsinitrd >/dev/null 2>&1; then
-    if lsinitrd "$M/initramfs.img" 2>/dev/null | grep -q asahi; then ok "initramfs contains asahi bits"
-    else bad "initramfs.img does not contain asahi bits"; fi
+    if [[ "$profile" == aurora ]]; then
+        # "aurora" alone always matches: the header of lsinitrd and every module
+        # path carry the kernel version. Ask for files that only the dracut module
+        # 99aurora-firmware installs.
+        listing="$(lsinitrd "$M/initramfs.img" 2>/dev/null)"
+        missing=()
+        for file in usr/share/aurora-vendor-firmware/functions.sh load-aurora-firmware.sh; do
+            grep -qE "[ /-]${file//./\\.}$" <<<"$listing" || missing+=("$file")
+        done
+        if [[ ${#missing[@]} -eq 0 ]]; then ok "initramfs contains the aurora firmware loader"
+        else bad "initramfs.img does not contain: ${missing[*]}"; fi
+    elif lsinitrd "$M/initramfs.img" 2>/dev/null | grep -q "$profile"; then ok "initramfs contains $profile bits"
+    else bad "initramfs.img does not contain $profile bits"; fi
 else
     note "lsinitrd unavailable — initramfs content not verified"
 fi
 
 echo "== audio stack (speakers stay disabled if any piece is missing) =="
+if [[ "$profile" == aurora ]]; then
+# aurora-audio obsoletes speakersafetyd and requires speakerguardd-v2.
+check_file /usr/libexec/speakerguardd-v2/speakerguardd
+check_file /usr/lib/systemd/system/speakerguardd-v2.service
+else
 check_file /usr/bin/speakersafetyd
 check_file /usr/lib/systemd/system/speakersafetyd.service
+fi
 [[ -d "$mnt/usr/share/alsa/ucm2/conf.d/macaudio" ]] && ok "alsa-ucm macaudio profiles" || bad "alsa ucm2/conf.d/macaudio missing"
 aa=$(ls "$mnt/usr/share/asahi-audio" 2>/dev/null | wc -l)
 [[ "$aa" -ge 5 ]] && ok "asahi-audio machine profiles ($aa)" || bad "asahi-audio profiles missing"
@@ -185,9 +282,13 @@ aa=$(ls "$mnt/usr/share/asahi-audio" 2>/dev/null | wc -l)
 echo "== misc userspace =="
 check_file /usr/bin/tiny-dfr "$is_el10"
 check_file /usr/lib/systemd/system/tiny-dfr.service "$is_el10"
+if [[ "$profile" == aurora ]]; then
+note "asahi-diagnose not checked: no package in the Aurora release provides it"
+else
 # Hyperscale asahi-scripts installs this in sbin (filelists, 2026-11-03).
 # This package is available on EL10: absence is a regression, never a warning.
 check_any "asahi-diagnose" false /usr/bin/asahi-diagnose /usr/sbin/asahi-diagnose
+fi
 
 echo
 echo "RESULT: $pass passed, $fail failed, $warn warnings"
