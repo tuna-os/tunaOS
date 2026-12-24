@@ -305,8 +305,16 @@ image `tuna-os/yellowfin:niri`, built with `cmd/purebuild`, with this script at
 in one layer blob and requires fisherman to refuse that blob with a hash
 mismatch. The live boot gate passed after it. The job used `--root`:
 tacklebox [ci-pure-preflight.sh](https://github.com/tuna-os/tacklebox/blob/d916db7e0773cf03efd49533bdeeef489a2f41b2/scripts/ci-pure-preflight.sh) mounted the ISO, the EROFS root and an
-overlay. Still **unproven**: ISOs from the browser build, other editions, and
-`--iso` on a real ISO with an EROFS live root.
+overlay.
+`--iso` on a real receipt-carrying ISO with an EROFS live root has also passed:
+tacklebox `pure-iso`
+[run 51415195951](https://github.com/tuna-os/tacklebox/actions/runs/51415195951),
+image `tuna-os/yellowfin:niri`, built with `cmd/purebuild`, with this script at
+`1d42754cb972cb986276b8bf63643c5378088344`. The job checks the intact ISO with
+`--iso` and fails unless the output says `every embedded blob verified`. It also
+rejected a one-byte change in one layer blob with a hash mismatch, but that check
+used `--root`, not `--iso`. Still **unproven**: ISOs from the browser build and
+other editions.
 `--iso FILE` finds every rootfs image under `/LiveOS` with `xorriso` and runs the
 `--root` check on each root in it. A group ISO has one `combined.rootfs.sfs` with
 a root per desktop in its top-level directories. A squashfs root is unpacked in
