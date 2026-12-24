@@ -22,7 +22,7 @@ See [VERSIONING.md](docs/VERSIONING.md) for the full tagging scheme.
 | Flounder Sid | Debian Sid (unstable, rolling) | ⚠️ Beta |
 | Hummingbird | Fedora Hummingbird (hardened rolling Rawhide) | 🧪 Experimental |
 | Gurnard | Ubuntu 24.04 Noble | 🧪 Experimental |
-| Wahoo | Fedora ELN (EL11 preview, rolling) | 🧪 Experimental. On hold since 2026-12-23: no builds and no security updates ([#6064](https://github.com/tuna-os/tunaOS/issues/6064)) |
+| Wahoo | Fedora ELN (EL11 preview, rolling) | 🧪 Experimental |
 | Redfin | Red Hat Enterprise Linux 10 | 🔒 Local-build only |
 
 `Mature` means general availability. `Beta` means the image is available for
