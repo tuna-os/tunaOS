@@ -158,6 +158,12 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
 ARG BUILD_SCRIPTS_HASH
 ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
 
+# The upgrade of the base's packages below must run again each week, but its
+# text never changes and --cache-from has no time limit. The build engine sets
+# this to the UTC ISO year and week, which changes the cache key (#6085).
+ARG PACKAGE_REFRESH_WEEK
+ENV PACKAGE_REFRESH_WEEK=${PACKAGE_REFRESH_WEEK}
+
 # Keep translations. The Ubuntu container base drops every .mo file
 # (/etc/dpkg/dpkg.cfg.d/excludes: path-exclude=/usr/share/locale/*/LC_MESSAGES/*.mo).
 # A desktop then has no language: GNOME's language lists only take locales
@@ -183,6 +189,14 @@ RUN set -eux; \
         sed -i 's/ main$/ main restricted universe multiverse/' /etc/apt/sources.list; \
     fi; \
     apt-get update -y
+
+# Update the packages of the base. Upstream can leave the newest image of a tag
+# unchanged for weeks (ubuntu:rolling: 36 days, #6085). `upgrade` removes no
+# package. This must stay before the toolchain copy below: a later upgrade can
+# overwrite the copied bootc, bootupd and libostree.
+RUN set -eux; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get upgrade -y --with-new-pkgs
 
 # Install the bootc toolchain (bootc + bootupd, plus a source libostree on bases
 # whose packaged one cannot load bootc) from the builder stage

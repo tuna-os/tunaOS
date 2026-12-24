@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -3127,7 +3128,7 @@ def test_the_seed_probe_script_reads_a_guest(tmp_path):
     assert ".Run" not in run_e2e.SEED_PROBE
 
 
-def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, migrate=False):
+def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, migrate=False, tpm=True):
     """_run_stages up to the installer pages, which are a stub that fails."""
     order = []
 
@@ -3157,7 +3158,7 @@ def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, mig
     monkeypatch.setattr(run_e2e, "middle_stages_atspi", pages)
     monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
     monkeypatch.setattr(NoQmp, "screendump", lambda _self, _p: None)
-    args = _seed_args(work=str(tmp_path), virgl=False, tpm=True, no_atspi=False, stamp_timeout=-1,
+    args = _seed_args(work=str(tmp_path), virgl=False, tpm=tpm, no_atspi=False, stamp_timeout=-1,
                       **({"btrfs_seed": True} if seed else {}), **({"btrfs_migrate": True} if migrate else {}))
     code = run_e2e.run_stages(args, "usb", tmp_path, tmp_path, lambda: None)
     record = json.loads((tmp_path / "usb-stages.json").read_text())
@@ -3342,18 +3343,33 @@ def test_a_migrate_lane_runs_no_installer_page(monkeypatch, tmp_path, works):
     reboot = {"id": "seed-reboot", "status": "pass"}
     monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda _a, _s: dict(verdict))
     monkeypatch.setattr(run_e2e, "seed_reboot_record", lambda *_a: dict(reboot))
+    monkeypatch.setattr(
+        run_e2e, "seed_switch_rollback_record", lambda *_a: {"id": "seed-switch-rollback", "status": "pass"}
+    )
     code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
     assert order == ["probe"] and (code == 0) is works
     records = {"live-boot": "pass", "seed-sprout": "pass", "seed-migrate": verdict["status"]}
     # A migration that failed leaves nothing to start.
-    assert seen == ({**records, "seed-reboot": "pass"} if works else records)
+    assert seen == ({**records, "seed-reboot": "pass", "seed-switch-rollback": "pass"} if works else records)
 
 
 def test_a_failed_reboot_fails_the_migrate_lane(monkeypatch, tmp_path):
     monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda *_a: {"id": "seed-migrate", "status": "pass"})
     monkeypatch.setattr(run_e2e, "seed_reboot_record", lambda *_a: {"id": "seed-reboot", "status": "fail"})
     code, _, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
-    assert code != 0 and seen["seed-reboot"] == "fail"
+    # A disk that does not start gets no switch.
+    assert code != 0 and seen["seed-reboot"] == "fail" and "seed-switch-rollback" not in seen
+
+
+@pytest.mark.parametrize("status", ["pass", "fail", "todo"])
+def test_the_switch_record_decides_the_migrate_lane(monkeypatch, tmp_path, status):
+    for name, verdict in (("migrate", "pass"), ("reboot", "pass"), ("switch_rollback", status)):
+        record = {"id": f"seed-{name.replace('_', '-')}", "status": verdict}
+        monkeypatch.setattr(run_e2e, f"seed_{name}_record", lambda *_a, r=record: dict(r))
+    code, _, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
+    assert seen["seed-switch-rollback"] == status
+    # As in stage 7: a check that did not run is no success (finish() gives 3).
+    assert code == {"pass": 0, "fail": 1, "todo": 3}[status]
 
 
 # What the migrated system answers after the restart.
@@ -3382,7 +3398,20 @@ REBOOTED = {
 }
 
 
-def _reboot(monkeypatch, tmp_path, *answers, boots=True, restart=None):
+class Unlock:
+    """MigrateUnlock for the records: ASKED says for each boot if the disk asked on a TPM lane."""
+
+    def __init__(self, *asked, tpm=False, did=None):
+        self.left, self.tpm, self.did = list(asked), tpm, [] if did is None else did
+
+    def __call__(self):
+        self.did.append("unlock")
+
+    def boot_asked(self):
+        return self.left.pop(0) if self.left else False
+
+
+def _reboot(monkeypatch, tmp_path, *answers, boots=True, restart=None, tpm=False, asked=False):
     """seed_reboot_record with a guest that gives one of ANSWERS to each reboot probe.
 
     An answer is the output, (SSH status, output, stderr) or an exception. The
@@ -3390,6 +3419,8 @@ def _reboot(monkeypatch, tmp_path, *answers, boots=True, restart=None):
     did, left = [], list(answers)
 
     def ssh_run(_port, _key, command, user="liveuser", timeout=120):
+        if command == run_e2e.TPM_DIAGNOSTICS:
+            return 0, "systemd-cryptsetup: no TPM2 device"
         assert "poweroff" in command
         did.append("poweroff")
         raise subprocess.TimeoutExpired("ssh", timeout)  # The guest goes away.
@@ -3413,7 +3444,7 @@ def _reboot(monkeypatch, tmp_path, *answers, boots=True, restart=None):
     (tmp_path / "serial-usb-installed.log").write_text("dracut: Failed to mount /sysroot\n")
     record = run_e2e.seed_reboot_record(
         _seed_args(work=str(tmp_path)), "usb", {"id": "seed-migrate", **MIGRATED}, None, lambda _n: None,
-        restart or (lambda: did.append("restart")), lambda: did.append("unlock"),
+        restart or (lambda: did.append("restart")), Unlock(asked, tpm=tpm, did=did),
     )
     assert record["id"] == "seed-reboot"
     return record, did
@@ -3424,6 +3455,25 @@ def test_the_reboot_record_passes_on_the_migrated_system(monkeypatch, tmp_path):
     assert record["status"] == "pass", record
     assert did == ["poweroff", "restart", "unlock"] and record["boot-id"] == "b-2"
     assert record["attempts"] == 1 and "reboot-summary" not in record
+    assert "tpm-unlock" not in record  # Nothing was enrolled on this lane.
+
+
+def test_a_tpm_lane_records_the_unlock_with_no_prompt(monkeypatch, tmp_path):
+    record, _ = _reboot(monkeypatch, tmp_path, _sections(REBOOTED), tpm=True)
+    assert (record["status"], record["tpm-unlock"]) == ("pass", "pass"), record
+
+
+def test_a_prompt_on_a_tpm_lane_fails_the_reboot_and_keeps_the_evidence(monkeypatch, tmp_path):
+    record, _ = _reboot(monkeypatch, tmp_path, _sections(REBOOTED), tpm=True, asked=True)
+    assert (record["status"], record["tpm-unlock"]) == ("fail", "fail")
+    assert "TPM" in record["error"] and "passphrase" in record["error"]
+    # The passphrase was typed, so the system started and the facts are there.
+    assert record["sha"] == "aa11" and "no TPM2 device" in record["tpm-diagnostics"]
+
+
+def test_a_tpm_lane_that_does_not_boot_claims_no_unlock(monkeypatch, tmp_path):
+    record, _ = _reboot(monkeypatch, tmp_path, "", boots=False, tpm=True)
+    assert (record["status"], record["tpm-unlock"]) == ("fail", "not seen")
 
 
 # The answer of a guest whose connection ends after the root-fstype section.
@@ -3578,21 +3628,154 @@ def test_a_reboot_fault_is_a_failed_record_and_never_an_exception(monkeypatch, t
     assert record["status"] == "fail" and record["error"]
 
 
-def test_the_migrated_disk_gets_the_typed_passphrase_on_a_tpm_lane(monkeypatch, tmp_path):
-    # Nothing is enrolled in the TPM, so the normal --tpm path would only wait.
-    typed = []
+@pytest.mark.parametrize("tpm", [True, False])
+def test_only_a_lane_with_no_tpm_types_the_passphrase_at_once(monkeypatch, tmp_path, tpm):
+    typed, lines, asked, clock = [], [], [], [1000.0]
     monkeypatch.setattr(run_e2e, "type_disk_passphrase", lambda *_a: typed.append(1) or True)
-    monkeypatch.setattr(run_e2e, "TpmFallback", None)
+    monkeypatch.setattr(run_e2e, "disk_prompt_on_screen", lambda *_a: True)
     monkeypatch.setattr(run_e2e, "seed_migrate_record", lambda *_a: {"id": "seed-migrate", "status": "pass"})
+    monkeypatch.setattr(run_e2e.time, "monotonic", lambda: clock[0])
 
-    def reboot(_args, _boot, _record, _qmp, _shot, _restart, unlock):
-        unlock()
-        return {"id": "seed-reboot", "status": "pass"}
+    def reboot(_args, _boot, _record, qmp, _shot, _restart, unlock):
+        type(qmp).type_line = lambda _self, text: lines.append(text)
+        for _ in range(2):  # Two boots: the second starts anew.
+            unlock()
+            assert lines == [run_e2e.E2E_PASSWORD] * (len(asked) if tpm else 0)
+            clock[0] += run_e2e.TPM_GRACE
+            unlock()
+            asked.append(unlock.boot_asked())
+        return {"id": "seed-reboot", "status": "fail"}
 
     monkeypatch.setattr(run_e2e, "seed_reboot_record", reboot)
-    monkeypatch.setattr(run_e2e.time, "monotonic", lambda: 1000.0)
-    code, _, _ = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
-    assert code == 0 and typed == [1]
+    _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True, tpm=tpm)
+    if tpm:
+        # The prompt is noticed, and then answered with the test passphrase.
+        assert (typed, lines, asked) == ([], [run_e2e.E2E_PASSWORD] * 2, [True, True])
+    else:
+        # A typed passphrase is what this lane expects. The third look comes
+        # less than 45 s after the second, so it types nothing.
+        assert (len(typed), lines, asked) == (3, [], [False, False])
+
+
+# --- bootc switch and rollback on the migrated disk -------------------------
+
+OLD_DIGEST, NEW_DIGEST = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+
+
+class MigratedGuest:
+    """The migrated system: `bootc switch` and `rollback` choose what the next boot starts."""
+
+    def __init__(self, *, boots_into=None, switch_rc=0, spec=True, markers=()):
+        self.digest, self.next, self.boot = OLD_DIGEST, OLD_DIGEST, 1
+        self.boots_into, self.switch_rc, self.spec = boots_into, switch_rc, spec
+        self.markers, self.sent = list(markers), []
+
+    def ssh_run(self, _port, _key, command, user="liveuser", timeout=120):
+        assert user == "root"
+        self.sent.append(command)
+        if command == run_e2e.TPM_DIAGNOSTICS:
+            return 0, "systemd-cryptsetup: no TPM2 device"
+        if command == "systemctl reboot":
+            self.boot += 1
+            self.digest = self.boots_into or self.next
+            raise subprocess.TimeoutExpired("ssh", timeout)  # The guest goes away.
+        if "boot_id" in command:
+            return 0, f"b-{self.boot}\n"
+        if command.startswith("bootc rollback"):
+            self.next = OLD_DIGEST
+            return 0, ""
+        assert command == "bootc status --format=json", command
+        spec = {"image": {"image": "ghcr.io/tuna-os/bonito:gnome-testing"}} if self.spec else None
+        booted = {"image": {"image": {"image": "ghcr.io/x"}, "imageDigest": self.digest}}
+        return 0, json.dumps({"spec": spec, "status": {"booted": booted}})
+
+    def switch(self, _root, target):
+        assert target == f"ghcr.io/tuna-os/bonito@{NEW_DIGEST}"
+        self.next = NEW_DIGEST
+        return {"rc": self.switch_rc, "output": "no space left" if self.switch_rc else "", "samples": ["t=60s rc=0"]}
+
+    def probe(self, _args, marker):
+        assert marker == MIGRATED["marker"]
+        sha = self.markers.pop(0) if self.markers else MIGRATED["sha-before"]
+        return {"sha": sha or "", "marker-error": "" if sha else "No such file"}, {
+            "complete": sha is not None, "attempts": 1, "ssh-status": 0, "ssh-stderr": ""}
+
+
+def _switch(monkeypatch, tmp_path, guest, *, asked=(), tpm=True, candidate=NEW_DIGEST):
+    monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
+    monkeypatch.setattr(run_e2e, "watched_bootc_switch", guest.switch)
+    monkeypatch.setattr(run_e2e, "read_reboot_facts", guest.probe)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    unlock, shots = Unlock(*asked, tpm=tpm), []
+    record = run_e2e.seed_switch_rollback_record(
+        _seed_args(work=str(tmp_path), candidate=candidate), {"id": "seed-migrate", **MIGRATED}, shots.append, unlock,
+    )
+    assert record["id"] == "seed-switch-rollback"
+    return record, shots, unlock
+
+
+@pytest.mark.parametrize("tpm", [True, False])
+def test_the_migrated_disk_switches_and_rolls_back(monkeypatch, tmp_path, tpm):
+    guest = MigratedGuest()
+    record, shots, unlock = _switch(monkeypatch, tmp_path, guest, tpm=tpm)
+    assert record["status"] == "pass", record
+    assert [b["digest"] for b in record["booted"]] == [NEW_DIGEST, OLD_DIGEST]
+    assert record["marker-shas"] == [MIGRATED["sha-before"]] * 2
+    assert record["baseline"] == OLD_DIGEST and record["candidate"].endswith(NEW_DIGEST)
+    assert record.get("tpm-unlock") == ("pass" if tpm else None)
+    assert guest.boot == 3 and unlock.did and len(shots) == 2
+
+
+@pytest.mark.parametrize(
+    "guest, message",
+    [
+        ({"boots_into": OLD_DIGEST}, "expected " + NEW_DIGEST),
+        ({"boots_into": NEW_DIGEST}, "expected " + OLD_DIGEST),
+        ({"switch_rc": 1}, "no space left"),
+        ({"markers": [""]}, "No such file"),
+        ({"markers": [MIGRATED["sha-before"], "bb22"]}, "sha256"),
+        ({"markers": [None]}, "cut short"),
+        # `spec` can be null: a failed record, never an exception.
+        ({"spec": False}, "NoneType"),
+    ],
+)
+def test_a_failed_switch_or_rollback_is_named(monkeypatch, tmp_path, guest, message):
+    record, _, _ = _switch(monkeypatch, tmp_path, MigratedGuest(**guest))
+    assert record["status"] == "fail" and message in record["error"], record
+
+
+@pytest.mark.parametrize("asked, boots", [((True,), 1), ((False, True), 2)])
+def test_a_prompt_on_either_reboot_fails_the_switch_record(monkeypatch, tmp_path, asked, boots):
+    record, _, _ = _switch(monkeypatch, tmp_path, MigratedGuest(), asked=asked)
+    assert (record["status"], record["tpm-unlock"]) == ("fail", "fail")
+    assert "TPM" in record["error"] and len(record["booted"]) == boots
+    assert "no TPM2 device" in record["tpm-diagnostics"]
+
+
+def test_a_prompt_and_a_boot_that_stops_are_both_named(monkeypatch, tmp_path):
+    guest = MigratedGuest()
+
+    def gone(*args, **kwargs):
+        # The guest never answers after the reboot.
+        if guest.boot > 1:
+            raise subprocess.TimeoutExpired("ssh", 30)
+        return MigratedGuest.ssh_run(guest, *args, **kwargs)
+
+    guest.ssh_run, clock = gone, [0.0]
+
+    def tick():
+        clock[0] += 60
+        return clock[0]
+
+    monkeypatch.setattr(run_e2e.time, "monotonic", tick)
+    record, _, _ = _switch(monkeypatch, tmp_path, guest, asked=(True,))
+    assert record["status"] == "fail" and "did not come back" in record["error"] and "TPM" in record["error"]
+
+
+def test_no_candidate_leaves_the_switch_a_todo(monkeypatch, tmp_path):
+    guest = MigratedGuest()
+    record, _, _ = _switch(monkeypatch, tmp_path, guest, candidate="")
+    assert record["status"] == "todo" and "candidate" in record["note"] and guest.sent == []
 
 
 FAKE_BTRFS = f"""
@@ -3687,11 +3870,11 @@ def test_the_migrate_plan_lists_the_probe_and_no_later_stage(capsys):
     assert run_e2e.main(["--dry-run", "--btrfs-migrate", "--boot", "usb"]) == 0
     plan = capsys.readouterr().out
     assert "probe seed-sprout" in plan and "probe seed-migrate" in plan
-    assert "probe seed-reboot" in plan
+    assert "probe seed-reboot" in plan and "probe seed-switch-rollback" in plan
     assert re.findall(r"^  stage (\S+):", plan, re.MULTILINE) == ["live-boot"]
     run_e2e.main(["--dry-run", "--btrfs-seed", "--boot", "usb"])
     plan = capsys.readouterr().out
-    assert "seed-migrate" not in plan and "seed-reboot" not in plan
+    assert "seed-migrate" not in plan and "seed-reboot" not in plan and "seed-switch" not in plan
     assert re.findall(r"^  stage (\S+):", plan, re.MULTILINE) == stages.stage_ids()
 
 
@@ -3765,6 +3948,15 @@ echo "cryptsetup $*" >>"$T/calls"
 while [ $# -gt 0 ]; do [ "$1" != --key-file ] || cat "$2" >>"$T/key"; verb="${verb:-$1}"; last="$1"; shift; done
 [ "$verb" != open ] || : >"$T/dev/mapper/$last"
 [ "$verb" != luksUUID ] || echo 33333333-3333-4333-8333-333333333333
+[ "$verb" != luksDump ] || { printf 'Keyslots:\n  0: luks2\nTokens:\n'
+  [ ! -e "$T/enrolled" ] || printf '  0: systemd-tpm2\n\ttpm2-blob:  c0 ff ee\n'
+  printf 'Digests:\n  0: pbkdf2\n'; }
+""",
+    "systemd-cryptenroll": """
+echo "systemd-cryptenroll $*" >>"$T/calls"
+[ -z "${NO_TPM-}" ] || { echo "No TPM2 device found." >&2; exit 1; }
+for a; do case "$a" in --unlock-key-file=*) cat "${a#*=}" >"$T/enrol-key" ;; esac; done
+[ -n "${NO_TOKEN-}" ] || : >"$T/enrolled"
 """,
     "sync": "",
     # As absent: the host may have a real one, of any version.
@@ -3800,9 +3992,9 @@ def _migrate_guest(tmp_path):
         assert path in script
         script = script.replace(path, f"{tmp_path}{path}")
 
-    def run(**env):
+    def run(lane="no-tpm", **env):
         out = subprocess.run(
-            ["bash", "-c", script, "migrate-probe", "20"], capture_output=True, text=True, check=False, timeout=60,
+            ["bash", "-c", script, "migrate-probe", "20", lane], capture_output=True, text=True, check=False, timeout=60,
             env={"PATH": f"{fakes}:/usr/bin:/bin", "T": str(tmp_path), **env},
             input=env.pop("STDIN", "secret passphrase\n"),
         )
@@ -3900,6 +4092,49 @@ def test_the_migrate_script_calls_the_real_service(migrate_guest, migrate_servic
         assert record["live-mounts"]
     else:
         assert record["status"] == "fail" and "No space left" in record["error"]
+
+
+def test_a_tpm_lane_enrols_the_target_before_the_migration(migrate_guest, migrate_service):
+    tmp, run = migrate_guest
+    facts, calls, out = run("tpm")
+    assert "problem" not in facts and facts["run-exit"] == "0"
+    enrol = next(c for c in calls.splitlines() if c.startswith("systemd-cryptenroll"))
+    assert "--tpm2-device=auto" in enrol and "--tpm2-pcrs=7" in enrol and enrol.endswith("/dev/vda3")
+    # The key goes in by file, and the passphrase slot stays as the fallback.
+    assert (tmp / "enrol-key").read_text() == "secret passphrase" and "wipe" not in enrol
+    assert "secret" not in out.stdout + out.stderr + calls and not list((tmp / "run").glob("*key*"))
+    assert calls.index("luksFormat") < calls.index("cryptenroll") < calls.index("device add")
+    # The type of the token only: no slot, digest or blob of the header.
+    assert facts["luks-tokens"] == "systemd-tpm2" and "c0 ff ee" not in out.stdout
+
+
+def test_a_lane_with_no_tpm_enrols_nothing(migrate_guest, migrate_service):
+    _, run = migrate_guest
+    facts, calls, _ = run("no-tpm")
+    assert facts["run-exit"] == "0" and "cryptenroll" not in calls and "luks-tokens" not in facts
+
+
+@pytest.mark.parametrize("env, message", [({"NO_TPM": "1"}, "No TPM2 device"), ({"NO_TOKEN": "1"}, "token")])
+def test_a_failed_enrolment_stops_before_the_migration(migrate_guest, migrate_service, monkeypatch, env, message):
+    tmp, run = migrate_guest
+    facts, calls, out = run("tpm", **env)
+    assert message in facts["problem"] and "replies" not in facts
+    assert "device add" not in calls and "finish" not in calls and not list((tmp / "run").glob("*key*"))
+    _guest(monkeypatch, (0, out.stdout))
+    assert "no migration started" in run_e2e.seed_migrate_record(_seed_args(tpm=True), SPROUT)["error"]
+
+
+def test_an_unknown_lane_writes_nothing(migrate_guest):
+    _, run = migrate_guest
+    facts, calls, _ = run("")
+    assert "tpm" in facts["problem"] and calls == ""
+
+
+@pytest.mark.parametrize("tpm", [True, False])
+def test_the_harness_tells_the_guest_script_which_lane_it_is(monkeypatch, tpm):
+    sent = _guest(monkeypatch, (0, _sections(MIGRATED)))
+    run_e2e.seed_migrate_record(_seed_args(tpm=tpm), SPROUT)
+    assert shlex.split(sent[0])[-3:-1] == [str(run_e2e.MIGRATE_LIMIT), "tpm" if tpm else "no-tpm"]
 
 
 def test_the_migrate_script_gives_varlinkctl_no_short_timeout(migrate_guest):

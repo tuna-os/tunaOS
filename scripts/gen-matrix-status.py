@@ -1967,9 +1967,6 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         for k, v in contract_raw.items()
         if v[0] in ("pass", "fail")
     }
-    contract_other = sum(
-        1 for v in contract_raw.values() if v[0] not in ("pass", "fail")
-    )
 
     luks_key = lambda v, d: f"LUKS {v}:{d}"          # noqa: E731
     smoke_key = lambda v, d: f"{v}:{d}"              # noqa: E731
@@ -2015,8 +2012,9 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         }
     stage = build_stage_results() if inputs is None else inputs["stage"]
     # The composite reads the build's own Desktop contract verdicts where the
-    # sweeps read an older image; the per-axis sections below still show the
-    # sweeps alone, which is what they describe.
+    # sweeps read an older image. The per-axis sections below show the same
+    # verdicts: matrix_snapshot.py refuses a board whose headlines disagree
+    # with the cells in matrix-provenance.json (#6162).
     composite_contract = dict(contract)
     composite_omissions = dict(omissions)
     composite_parity = dict(parity)
@@ -2044,6 +2042,8 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
     out += composite_lines
     out += installer_lines
 
+    contract, omissions, parity = (
+        composite_contract, composite_omissions, composite_parity)
     out += omissions_section(desktop_matrix, omissions)
     out += parity_section(desktop_matrix, parity)
     # Scored after the composite, so it cannot move a composite verdict.
@@ -2147,6 +2147,11 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
     ]
     out += desktop_table(desktop_matrix, contract, contract_key)
     out += [""]
+    # Cells the sweep could not judge and no build's own verdict covers.
+    contract_other = sum(
+        1 for k, v in contract_raw.items()
+        if v[0] not in ("pass", "fail") and k not in contract
+    )
     if contract_other:
         out += [
             # This paragraph appears only while the newest sweep holds a
