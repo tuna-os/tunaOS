@@ -114,7 +114,7 @@ What we have not proven:
 
 The configured matrix now has 157 image cells. Fourteen of them are Tuna Desktop (formerly Roost) cells for amd64: `marlin:tuna`, `yellowfin:tuna`, `albacore:tuna`, `skipjack:tuna`, `bonito:tuna`, `bonito:tuna-rawhide`, `hummingbird:tuna`, `grouper:tuna`, `stingray:tuna`, `guppy:tuna`, `flounder:tuna`, `flounder:tuna-sid`, `sailfin:tuna` and `wolffish:tuna`. The `tuna_rollout` record in `tunaos.toml` gives each other variant its reason to stay unsupported. The `guppy:gnome` cell is back (2026-10-07, #2450). Tuna Desktop adds no ISO or LUKS cells.
 
-All five `wahoo` cells are on hold since 2026-12-23. Fedora ELN does not publish `gstreamer1-plugin-libav`, so the base image does not build ([#6064](https://github.com/tuna-os/tunaOS/issues/6064)). The published `wahoo` images get no updates during the hold. `tunaos.toml` records the retry condition.
+All five `wahoo` cells are on hold since 2026-12-23. Fedora ELN does not publish `gstreamer1-plugin-libav`, and a new image without it would lose the libavcodec decoders in GStreamer apps ([#6064](https://github.com/tuna-os/tunaOS/issues/6064)). A build without the package is `not run`. The published `wahoo` images get no updates during the hold. `tunaos.toml` records the retry condition.
 
 Six cells are `stingray` (`base`, `gnome`, `kde`, `cosmic`, `xfce`, `tuna`), the dispatch-only variant for Ubuntu interim releases. The former `marlin:roost` tags get no more updates; existing installs must follow the [explicit switch and recovery procedure](experiences/tuna/README.md#switch-an-existing-roost-install). The status snapshot below is from before those additions and does not prove image publication or a successful boot.
 

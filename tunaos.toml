@@ -1572,8 +1572,8 @@ platforms = ["linux/amd64", "linux/arm64"]
 # `bootc switch` onto, not installer media.
 #
 # HELD since 2026-12-23 (#6064): build_image = false on every flavor below.
-# 10-base-packages.sh installs libavcodec-free and gstreamer1-plugin-libav
-# strictly, and the ELN compose does not carry both, so no wahoo base builds
+# 10-base-packages.sh installed libavcodec-free and gstreamer1-plugin-libav
+# strictly, and the ELN compose did not carry both, so the wahoo base stopped
 # (run 51120540747, job 157917756683). Measured in the primary.xml of BaseOS,
 # AppStream, CRB and Extras on dl.fedoraproject.org/pub/eln/1, both arches:
 #   2026-12-22  libavcodec-free 9.0.2-5.eln159 needs libcodec2.so.1.2, and
@@ -1581,11 +1581,18 @@ platforms = ["linux/amd64", "linux/arm64"]
 #   2026-12-23  libavcodec-free 9.0.3-3.eln161 needs libcodec2.so.1.3, so
 #               that half is repaired. No package has the name
 #               gstreamer1-plugin-libav or provides it.
+# PR #6101 then removed gstreamer1-plugin-libav from the ELN install, and
+# verify-desktop-experience.sh waives the missing plugin on ELN only. So the
+# missing package no longer stops the install. A wahoo build without the
+# plugin is `not run`.
+# The waiver does not end the hold: a new build would replace the published
+# images, which have the plugin, with images whose GStreamer apps have no
+# libavcodec decoders.
 # Retry condition, on x86_64 AND aarch64: the libcodec2 soname that
 # libavcodec-free requires is provided, and gstreamer1-plugin-libav is
-# present. Then set the five flags back to true, and undo the rest of the
-# hold as row 245 of docs/ci-troubleshooting/failure-catalog.md says.
-# Do not end the hold by removing a codec from the install list.
+# present. Then restore the package name in 10-base-packages.sh, remove the
+# waiver, set the five flags back to true, and do the other steps in row 245
+# of docs/ci-troubleshooting/failure-catalog.md.
 [[variants.wahoo.flavors]]
 id = "base"
 stage = 1

@@ -68,7 +68,7 @@ Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-
 | `sailfin:tuna` | Stage 1 fails on both lanes | 46237406530 | The live session does not start the installer. Two fixes landed on `main` (#5181, #5184). The live session still shows no installer, and that cause is open (#5178). |
 | `hummingbird:tuna` | Stages 1 to 3 pass. Stage 5 fails. | 46235546660 | The installed initramfs had no TPM2 token plugin. The fix (#5187) is merged. Stages 4 and 5 are unproven until a rebuilt image is tested. Stage 4 did not read the recovery key on this cell (`recovery-key-source` null, cause not found). |
 | `yellowfin:tuna`, `flounder:tuna` | No run | None | None measured. |
-| `gurnard:tuna`, `stingray:tuna`, `wahoo:tuna`, `flounder:tuna-sid`, `bonito:tuna-rawhide` | No run | None | The published images are older than the fixes. `wahoo:tuna` does not build: all `wahoo` cells are on hold since 2026-12-23, because ELN does not publish `gstreamer1-plugin-libav` (#6064). |
+| `gurnard:tuna`, `stingray:tuna`, `wahoo:tuna`, `flounder:tuna-sid`, `bonito:tuna-rawhide` | No run | None | The published images are older than the fixes. `wahoo:tuna` gets no builds: all `wahoo` cells are on hold since 2026-12-23 (#6064). ELN does not publish `gstreamer1-plugin-libav`, and new images would lose the libavcodec decoders in GStreamer apps. The build without that package is `not run`. |
 | `guppy:tuna` | No image | None | The `:tuna` tag does not exist. |
 
 A rebuild publishes an image, so the owner approves it.

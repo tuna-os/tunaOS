@@ -59,7 +59,8 @@ CONTRACT="${REPO_ROOT}/build_scripts/checks/verify-desktop-experience.sh"
   [ "$status" -eq 0 ]
   [[ "$output" == *"ffmpeg-free"* ]]
   # Gone from the ELN repositories on 2026-12-23 (run log of wahoo:tuna: "No
-  # match for argument: gstreamer1-plugin-libav").
+  # match for argument: gstreamer1-plugin-libav"). Require it again when the
+  # wahoo hold ends: row 245 of docs/ci-troubleshooting/failure-catalog.md.
   [[ "$output" != *"gstreamer1-plugin-libav"* ]]
   [[ "$output" != *"gstreamer1-plugins-ugly"* ]]
   [[ "$output" != *"rpmfusion"* ]]

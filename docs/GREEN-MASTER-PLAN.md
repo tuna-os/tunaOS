@@ -369,7 +369,10 @@ The fully-diagnosed one: **#1755**.
 
 ### wahoo (Fedora ELN, experimental) — 4/4 build; gnome + kde Gate-green and promoted (08-27); on hold since 12-23
 **On hold since 2026-12-23 (#6064).** All flavors have `build_image = false`:
-ELN does not publish `gstreamer1-plugin-libav`, so the base does not build.
+ELN does not publish `gstreamer1-plugin-libav`. The install no longer asks for
+it and the contract waives it on ELN (#6101), but a new build would replace the
+published images with images that lack the plugin. A build without the plugin is
+`not run`. The hold ends when ELN publishes the package again on both arches.
 `tunaos.toml` records the measurement and the retry condition. The rest of this
 section is the state before the hold.
 
