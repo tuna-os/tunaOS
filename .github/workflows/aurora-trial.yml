@@ -1,8 +1,7 @@
 name: Aurora trial
 
-# ADR 0020: compares the Asahi and the Aurora Silicon stack on the same Fedora 45
-# base. Each leg builds one local image and runs the packaging verifier on it.
-# The asahi leg is the baseline: when it fails too, suspect Fedora 45 first.
+# ADR 0020: builds the Aurora Silicon stack on a Fedora 45 base and runs the
+# packaging verifier on it. Aurora replaces Asahi, so there is no Asahi leg.
 #
 # It publishes nothing, and no job waits for it. A pass proves the packaging, not
 # a boot on a Mac: docs/PIPELINE.md, "Aurora trial".
@@ -32,7 +31,6 @@ jobs:
       fail-fast: false
       matrix:
         stack:
-          - asahi
           - aurora
     env:
       STACK: ${{ matrix.stack }}

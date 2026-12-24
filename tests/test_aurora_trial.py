@@ -208,6 +208,7 @@ echo "dnf $*" >>"{overlay.log}"
 case "$*" in
     *remove*) touch "{overlay.root}/removed" ;;
     *install*)
+        ls -l "{overlay.root}/etc/kernel/install.d" >"{tmp_path}/masks"
         [ ! -e "{overlay.root}/boot/dtb" ] || {{ echo "/boot/dtb is not a symlink" >&2; exit 1; }}
         cat "{overlay.root}"/etc/yum.repos.d/*.repo >"{tmp_path}/used.repo"
         source <(sed -n 's/^baseurl=file:/repo=/p' "{tmp_path}/used.repo")
@@ -250,6 +251,15 @@ def test_an_unverified_or_reshaped_snapshot_is_rejected(tmp_path, release, chang
     errors = [line for line in result.stderr.splitlines() if line.startswith("ERROR:")]
     assert errors and message in errors[0]
     assert overlay.calls == []
+
+
+def test_the_installer_masks_the_initramfs_plugins_only_for_the_install(tmp_path, release):
+    overlay, result, _ = installer(tmp_path, release)
+    assert result.returncode == 0, result.stderr
+    during = (tmp_path / "masks").read_text()
+    for plugin in ("05-rpmostree.install", "50-dracut.install"):
+        assert f"{plugin} -> /dev/null" in during or f"{plugin} -> {overlay.root}" in during, plugin
+    assert list((overlay.root / "etc/kernel/install.d").iterdir()) == []
 
 
 # ── The verifier profile ────────────────────────────────────────────────────
@@ -377,7 +387,7 @@ def test_an_unknown_profile_or_option_is_rejected_before_podman_runs(tmp_path, a
 
 # ── The trial workflow ──────────────────────────────────────────────────────
 
-def test_the_trial_workflow_runs_both_stacks_and_can_publish_nothing():
+def test_the_trial_workflow_builds_aurora_and_can_publish_nothing():
     text = WORKFLOW.read_text()
     doc = yaml.safe_load(text)
     triggers = doc.get("on", doc.get(True))
@@ -388,7 +398,7 @@ def test_the_trial_workflow_runs_both_stacks_and_can_publish_nothing():
     (job,) = doc["jobs"].values()
     assert "permissions" not in job and "continue-on-error" not in text
     assert job["strategy"]["fail-fast"] is False
-    assert sorted(job["strategy"]["matrix"]["stack"]) == ["asahi", "aurora"]
+    assert sorted(job["strategy"]["matrix"]["stack"]) == ["aurora"]
     commands = "\n".join(step.get("run", "") for step in job["steps"])
     assert not re.search(r"\b(login|push|skopeo)\b", commands)
     assert "secrets." not in text
