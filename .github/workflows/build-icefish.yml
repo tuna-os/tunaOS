@@ -162,6 +162,9 @@ jobs:
           # A fork rebrands through tunaos.toml only: another project and
           # image name must reach os-release, the hostname and image-info.
           nix build -L .#checks.x86_64-linux.brand-follows-config
+          # The update signature policy, off in every published image, accepts
+          # and refuses as it should with a throwaway key (#5491).
+          nix build -L .#checks.x86_64-linux.update-signature-policy
       - name: Nix formatting
         run: nix fmt -- --ci
 
