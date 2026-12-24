@@ -218,6 +218,17 @@ The desktop scripts read that file.
 
 ### fastfetch
 
+Each image shows its emoji as coloured ASCII art, with its name on the waves
+below and the system beside it. The art has only printable ASCII characters,
+so the Linux console and every font can show it. It is at most 35 columns wide
+and 20 lines high. Thus all of the output shows in an 80x24 terminal.
+
+The art of an emoji is in `scripts/branding/ascii/<codepoints>.txt`. To draw
+the art of a new emoji, add its SVG to `scripts/branding/emoji/` and run
+`scripts/branding/draw-ascii-art.py <emoji>`. Then look at the result, and edit
+the file if necessary. If an emoji has no art, the image shows its name in
+block letters above the text.
+
 `90-image-info.sh` writes `/etc/xdg/fastfetch/config.jsonc`. Plain `fastfetch`
 finds it by itself, after `~/.config/fastfetch`. So a user's config wins.
 
@@ -270,7 +281,7 @@ output does not match it; `--write` regenerates them. They need the pinned
 |---|---|---|
 | `scripts/branding/make-logos.py` | `/usr/share/tunaos/logos/` | each variant's `emoji` |
 | `scripts/branding/make-lettermarks.py` | `/usr/share/tunaos/lettermarks/` | mark, name, `branding.accent` |
-| `scripts/branding/make-fastfetch-logos.py` | `/usr/share/tunaos/fastfetch/` | name |
+| `scripts/branding/make-fastfetch-logos.py` | `/usr/share/tunaos/fastfetch/` | the emoji's ASCII art, name, `branding.accent` |
 | `scripts/branding/make-plymouth-theme.py` | `/usr/share/plymouth/themes/<theme>/` | drawn; `branding.plymouth` picks it |
 
 The same lettermark script also writes the project wordmark,
