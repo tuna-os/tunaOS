@@ -352,7 +352,7 @@ Status: the boot of marlin on arm64 is **unproven**. It stays unproven until thi
 
 - A `tunaos.toml` change that touches only `[iso_delivery]`. This also selects no canary cell (`.github/scripts/tunaos-config-scope.py`).
 - An `image-versions.yaml` change that touches only `fisherman-golang`, `downloads.fisherman` or `downloads.bootc_installer*`. Only `luks-e2e.yml` and the live ISO fetch read these.
-- The installer, ISO-transport, qualification and fork-simulation scripts that the selector lists.
+- The installer, ISO-transport, qualification, fork-simulation and Gentoo overlay probe scripts that the selector lists.
 - The local actions and `.github/scripts` files that the build path does not call.
 
 Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` still selects the full matrix. `tests/test_pr_canary_cells.py` fails when a build entry point names a listed script. The detector jobs of `test.yml`, `lint.yml` and `tuna-pr-images.yml` run on `ubuntu-slim`. The `generate_matrix` job of `build-variant.yml` also runs there. These jobs do not wait in the standard runner queue.
