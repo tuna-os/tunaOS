@@ -3778,6 +3778,8 @@ required = [
   "gnome-initial-setup",
   "gnome-shell",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-settings-daemon",
   "gnome-session",
   "gnome-backgrounds",
@@ -5440,6 +5442,8 @@ required = [
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
@@ -7356,6 +7360,8 @@ required = [
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
