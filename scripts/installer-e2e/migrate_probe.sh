@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Guest side of `run_e2e.py --btrfs-migrate` (tunaOS#4908).
 #
-# Usage: migrate_probe.sh LIMIT_SECONDS <PASSPHRASE   (as root, in the live session)
+# Usage: migrate_probe.sh LIMIT_SECONDS tpm|no-tpm <PASSPHRASE   (as root, in the live session)
 #
 # Puts an ESP, a /boot and one LUKS volume on the empty target disk and asks
 # the Varlink service io.tunaos.Install.Migrate to move the live root there.
@@ -12,10 +12,12 @@
 # It wipes a disk, so the target is only ever the QEMU serial TARGET, and only
 # when that disk is empty and is not the medium. The passphrase is the first
 # line of stdin, so that the harness can type it after the restart. It is
-# never printed and never on a command line.
+# never printed and never on a command line. With `tpm` the LUKS volume is also
+# enrolled in the TPM, and the passphrase stays as the fallback.
 set -uo pipefail
 
 limit="$1"
+lane="${2:-}"
 finish=/usr/libexec/medium-migrate-finish
 esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 boot_type=bc13c2ff-59e6-4262-a352-b275fd6f7172
@@ -46,7 +48,13 @@ medium_mib() {
 	echo $(((bytes + 1048575) / 1048576))
 }
 
-for tool in btrfs cryptsetup findmnt lsblk sfdisk udevadm wipefs; do
+tools=(btrfs cryptsetup findmnt lsblk sfdisk udevadm wipefs)
+case "$lane" in
+tpm) tools+=(systemd-cryptenroll) ;;
+no-tpm) ;;
+*) fail "the second argument is '$lane', not tpm or no-tpm" ;;
+esac
+for tool in "${tools[@]}"; do
 	command -v "$tool" >/dev/null || fail "the live session has no $tool"
 done
 [ -x "$finish" ] || fail "the live session has no $finish"
@@ -108,6 +116,16 @@ printf '%s' "$passphrase" >"$key" || fail "cannot write the key file"
 unset passphrase
 out="$(cryptsetup luksFormat --batch-mode --type luks2 --key-file "$key" "$part" 2>&1)" ||
 	fail "cryptsetup luksFormat failed: $out"
+if [ "$lane" = tpm ]; then
+	out="$(systemd-cryptenroll --unlock-key-file="$key" --tpm2-device=auto --tpm2-pcrs=7 "$part" 2>&1)" ||
+		fail "systemd-cryptenroll failed: $out"
+	header="$(cryptsetup luksDump "$part" 2>&1)" || fail "cryptsetup luksDump failed"
+	# The types of the tokens only: the header also has the sealed blob.
+	tokens="$(sed -n '/^Tokens:/,/^Digests:/s/^ *[0-9][0-9]*: *\([a-z0-9-]*\)$/\1/p' <<<"$header")"
+	say luks-tokens
+	echo "$tokens"
+	grep -qx systemd-tpm2 <<<"$tokens" || fail "the LUKS header has no systemd-tpm2 token after the enrolment"
+fi
 out="$(cryptsetup open --type luks2 --key-file "$key" "$part" "${mapper##*/}" 2>&1)" ||
 	fail "cryptsetup open failed: $out"
 rm -f -- "$key"
