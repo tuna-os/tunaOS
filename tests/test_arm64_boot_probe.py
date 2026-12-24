@@ -6,7 +6,8 @@ linux/arm64 marlin desktops have never been installed by CI (#5425).
 image with `bootc install to-disk` and boots the disk on QEMU's `virt` machine.
 
 Falsification: add a trigger or a write permission to the workflow, hand-write
-its flavor list, accept an unknown flavor, or make the script accept an
+its flavor list, accept an unknown flavor or ring, read the stable ring by
+default, or make the script accept an
 unknown backend or a QEMU that exits without a login prompt, and a test below
 fails.
 """
@@ -80,10 +81,20 @@ def test_the_workflow_is_dispatch_only_and_read_only():
     doc = _workflow()
     triggers = doc.get("on", doc.get(True))
     assert set(triggers) == {"workflow_dispatch"}
-    assert set(triggers["workflow_dispatch"]["inputs"]) == {"flavor"}
+    assert set(triggers["workflow_dispatch"]["inputs"]) == {"flavor", "ring"}
     assert doc["permissions"] == {"contents": "read", "packages": "read"}
     for name, job in doc["jobs"].items():
         assert "permissions" not in job, name
+
+
+def test_the_default_ring_is_testing():
+    """New images land in :<flavor>-testing; the bare tag moves only after a soak."""
+    doc = _workflow()
+    ring = doc.get("on", doc.get(True))["workflow_dispatch"]["inputs"]["ring"]
+    assert ring["type"] == "choice"
+    assert ring["options"] == ["testing", "stable"]
+    assert ring["default"] == "testing"
+    assert _step("probe", "resolve")["env"]["RING"] == "${{ inputs.ring }}"
 
 
 def test_no_run_block_interpolates_an_expression():
@@ -120,25 +131,30 @@ def test_an_empty_matrix_fails(tmp_path):
     assert flavors is None
 
 
-def _run_resolve(tmp_path: Path, index: dict):
+BOTH_PLATFORMS = {"manifests": [
+    {"digest": AMD64_DIGEST, "platform": {"os": "linux", "architecture": "amd64"}},
+    {"digest": ARM64_DIGEST, "platform": {"os": "linux", "architecture": "arm64"}}]}
+
+
+def _run_resolve(tmp_path: Path, index: dict, ring: str = "testing"):
+    """Run the workflow's own resolve step; skopeo is a stub that logs its arguments."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "index.json").write_text(json.dumps(index))
     _stub(bin_dir / "sudo", 'exec "$@"\n')
-    _stub(bin_dir / "skopeo", f'cat "{tmp_path}/index.json"\n')
+    _stub(bin_dir / "skopeo", f'printf "%s\\n" "$*" >>"{tmp_path}/skopeo.log"\ncat "{tmp_path}/index.json"\n')
     output = tmp_path / "output"
     output.touch()
     proc = subprocess.run(
         ["bash", "-c", _step("probe", "resolve")["run"]], cwd=ROOT, text=True, capture_output=True,
         env=os.environ | {"PATH": f"{bin_dir}:{os.environ['PATH']}", "FLAVOR": "kde",
-                          "PUBLISH_DEST": "registry.example/ns", "GITHUB_OUTPUT": str(output)})
+                          "RING": ring, "PUBLISH_DEST": "registry.example/ns",
+                          "GITHUB_OUTPUT": str(output), "GITHUB_ENV": str(tmp_path / "env")})
     return proc, output.read_text()
 
 
 def test_the_probe_tests_the_arm64_digest_not_the_index(tmp_path):
-    proc, output = _run_resolve(tmp_path, {"manifests": [
-        {"digest": AMD64_DIGEST, "platform": {"os": "linux", "architecture": "amd64"}},
-        {"digest": ARM64_DIGEST, "platform": {"os": "linux", "architecture": "arm64"}}]})
+    proc, output = _run_resolve(tmp_path, BOTH_PLATFORMS)
     assert proc.returncode == 0, proc.stderr
     assert output.strip() == f"image=registry.example/ns/marlin@{ARM64_DIGEST}"
 
@@ -148,6 +164,40 @@ def test_an_index_without_arm64_fails(tmp_path):
         {"digest": AMD64_DIGEST, "platform": {"os": "linux", "architecture": "amd64"}}]})
     assert proc.returncode != 0
     assert output == ""
+    assert "marlin:kde-testing" in proc.stdout
+
+
+@pytest.mark.parametrize("ring,tag", [("testing", "kde-testing"), ("stable", "kde")])
+def test_the_ring_selects_the_tag(tmp_path, ring, tag):
+    proc, output = _run_resolve(tmp_path, BOTH_PLATFORMS, ring)
+    assert proc.returncode == 0, proc.stderr
+    assert output.strip() == f"image=registry.example/ns/marlin@{ARM64_DIGEST}"
+    calls = (tmp_path / "skopeo.log").read_text().splitlines()
+    assert calls == [f"inspect --raw docker://registry.example/ns/marlin:{tag}"]
+    assert (tmp_path / "env").read_text() == f"IMAGE_TAG={tag}\n"
+
+
+@pytest.mark.parametrize("ring", ["", "nope", "Testing", "testing stable"])
+def test_an_unknown_ring_fails_before_the_registry_read(tmp_path, ring):
+    proc, output = _run_resolve(tmp_path, BOTH_PLATFORMS, ring)
+    assert proc.returncode != 0
+    assert "::error::" in proc.stdout
+    assert output == ""
+    assert not (tmp_path / "skopeo.log").exists()
+
+
+@pytest.mark.parametrize("tag,expected", [
+    ({"IMAGE_TAG": "kde-testing"}, "marlin:kde-testing"), ({}, "not resolved")])
+def test_the_summary_names_the_resolved_tag(tmp_path, tag, expected):
+    step = next(s for s in _workflow()["jobs"]["probe"]["steps"]
+                if "GITHUB_STEP_SUMMARY" in s.get("run", ""))
+    summary = tmp_path / "summary"
+    proc = subprocess.run(
+        ["bash", "-c", step["run"]], text=True, capture_output=True,
+        env=os.environ | {"FLAVOR": "kde", "IMAGE": "", "RUNNER_TEMP": str(tmp_path),
+                          "GITHUB_STEP_SUMMARY": str(summary)} | tag)
+    assert proc.returncode == 0, proc.stderr
+    assert expected in summary.read_text().splitlines()[0]
 
 
 def test_the_evidence_is_uploaded_on_failure_without_the_disk():

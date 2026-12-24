@@ -52,7 +52,12 @@ def language_words(*rows, title="Select a language"):
     return found + line(642, "Back Next", x=780)
 
 
+def at(button):
+    return run_e2e.click_at(*button, run_e2e.SCREEN_W, run_e2e.SCREEN_H)[0]
+
+
 A11Y = line(120, "Accessibility") + line(200, "Screen reader") + line(642, "Next", x=880)
+WIFI = line(120, "Get connected") + line(200, "No networks have been found") + line(642, "Back Next", x=780)
 LANGUAGES = language_words("Deutsch (Deutschland)", "English (United States)", "Suomi (Suomi)", "Italiano (Italia)")
 ONLY_LANG = language_words("English (United States)")
 
@@ -65,14 +70,27 @@ def guest(names=FULL_LIST, process="1200 /usr/bin/cosmic-initial-setup", markers
     ])
 
 
-def measure(monkeypatch, pages, answer=None):
-    """Run cosmic_language_page. PAGES are (words, button); a press turns the page."""
-    seen = types.SimpleNamespace(at=0, presses=0, shots=[])
+def measure(monkeypatch, pages, answer=None, hover=False, looks=None):
+    """Run cosmic_language_page. PAGES are (words, button); a press turns the page.
+
+    With HOVER, a button below the pointer has another shade: it is not found.
+    LOOKS gives the words of each picture instead of those of the page."""
+    seen = types.SimpleNamespace(at=0, presses=0, shots=[], pointer=None, pressed_at=[])
 
     class FakeQmp:
-        def run(self, *_commands):
-            seen.presses += 1
-            seen.at = min(seen.at + 1, len(pages) - 1)
+        def run(self, *commands):
+            for command in commands:
+                events = command["arguments"]["events"]
+                if events[0]["type"] == "abs":
+                    seen.pointer = command
+                elif events[0]["data"]["down"]:
+                    seen.presses += 1
+                    seen.pressed_at.append(seen.pointer)
+                    seen.at = min(seen.at + 1, len(pages) - 1)
+
+    def accent_button(*_a):
+        button = pages[seen.at][1]
+        return None if hover and button and seen.pointer == at(button) else button
 
     def shot(name):
         seen.shots.append(name)
@@ -85,9 +103,9 @@ def measure(monkeypatch, pages, answer=None):
 
     monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
     monkeypatch.setattr(ocr_fallback, "ocr_available", lambda: True)
-    monkeypatch.setattr(ocr_fallback, "words", lambda _png: pages[seen.at][0])
+    monkeypatch.setattr(ocr_fallback, "words", lambda _png: pages[seen.at][0] if looks is None else next(looks, []))
     monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: b"")
-    monkeypatch.setattr(ocr_fallback, "accent_button", lambda *_a: pages[seen.at][1])
+    monkeypatch.setattr(ocr_fallback, "accent_button", accent_button)
     return run_e2e.cosmic_language_page(shot, FakeQmp(), root), seen
 
 
@@ -96,6 +114,54 @@ def test_a_walk_from_the_accessibility_page_reads_the_list_and_stops_there(monke
     assert (record["status"], record["rows"], record["next-enabled"]) == ("pass", 4, True)
     assert (record["utf8-locales"], record["lang"]) == (4, "en_US.UTF-8")
     assert seen.presses == 1 and seen.shots[-1] == "6-language-page"
+
+
+def test_the_pointer_leaves_the_button_so_that_the_next_page_shows_it(monkeypatch):
+    # Image-installer run 51401423203: the walk stopped on the Wi-Fi page.
+    record, seen = measure(monkeypatch, [(A11Y, NEXT), (WIFI, NEXT), (LANGUAGES, NEXT)], hover=True)
+    assert (record["status"], record["rows"], record["next-enabled"]) == ("pass", 4, True)
+    assert (record["presses"], record["remembered-presses"]) == (2, 0)
+    assert seen.presses == 2 and seen.pointer != at(NEXT)
+
+
+def test_a_button_that_stays_lost_is_pressed_where_it_was(monkeypatch, capsys):
+    record, seen = measure(monkeypatch, [(A11Y, NEXT), (WIFI, None), (LANGUAGES, NEXT)])
+    assert record["status"] == "pass"
+    assert (record["presses"], record["remembered-presses"]) == (2, 1)
+    assert seen.pressed_at == [at(NEXT), at(NEXT)]
+    # One look is not enough: the page may still be turning.
+    assert [n for n in seen.shots if n.startswith("6-setup-")] == [f"6-setup-{i:02d}" for i in range(4)]
+    looks = [text for text in capsys.readouterr().err.splitlines() if "get connected" in text]
+    assert len(looks) == 2 and all("None" in text for text in looks) and looks[0] != looks[1]
+
+
+def test_a_lost_button_never_gets_more_presses_than_the_limit(monkeypatch):
+    record, seen = measure(monkeypatch, [(A11Y, NEXT)] + [(WIFI, None)] * 9)
+    assert record["status"] == "unverified"
+    assert seen.presses <= run_e2e.LANGUAGE_PAGE_PRESSES
+
+
+@pytest.mark.parametrize("words", [
+    [], line(120, "~~ |"),
+    language_words("English", "Suomi", "Deutsch", title="5e1ect language"),
+])
+def test_a_remembered_button_is_not_pressed_on_a_blank_or_language_page(monkeypatch, words):
+    record, seen = measure(monkeypatch, [(A11Y, NEXT), (words, None), (LANGUAGES, NEXT)])
+    assert record["status"] == "unverified" and record["remembered-presses"] == 0
+    assert seen.presses == 1
+
+
+def test_a_page_seen_once_between_others_is_not_pressed(monkeypatch):
+    other = line(120, "Something else entirely here")
+    looks = iter([A11Y, WIFI, [], WIFI, other, WIFI, []])
+    record, seen = measure(monkeypatch, [(A11Y, NEXT), (WIFI, None)], looks=looks)
+    assert record["status"] == "unverified" and seen.presses == 1
+
+
+def test_a_disabled_next_after_a_remembered_press_is_not_enabled(monkeypatch):
+    record, seen = measure(monkeypatch, [(A11Y, NEXT), (WIFI, None), (ONLY_LANG, None)])
+    assert (record["status"], record["rows"], record["next-enabled"]) == ("fail", 1, False)
+    assert record["remembered-presses"] == 1 and seen.presses == 2
 
 
 @pytest.mark.parametrize("words,rows", [(ONLY_LANG, 1), (language_words(), 0)])
