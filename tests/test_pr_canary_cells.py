@@ -152,6 +152,9 @@ def all_variants():
     ("manifests/desktops/tuna-debian.yaml", ["flounder", "flounder-sid"]),
     ("Containerfile.ubuntu", ["grouper", "stingray"]),
     ("Containerfile.opensuse", ["sailfin"]),
+    ("Containerfile.gentoo", ["guppy"]),
+    ("gentoo-overlay/sys-apps/example/example.ebuild", ["guppy"]),
+    ("system_files_overrides/guppy/etc/example.conf", ["guppy"]),
     ("system_files_overrides/marlin/etc/example.conf", ["marlin"]),
     ("system_files_overrides/bonito/etc/example.conf", ["bonito", "bonito-rawhide"]),
     ("system_files_overrides/flounder/etc/example.conf", ["flounder", "flounder-sid"]),
@@ -175,14 +178,12 @@ def test_tuna_selection_unions_paths_and_keeps_stable_unique_order():
     ".github/workflows/tuna-pr-images.yml",
     ".github/workflows/build-variant.yml",
     ".github/workflows/reusable-build-image.yml",
-    ".github/scripts/tuna-pr-build-inputs.sh",
     "manifests/desktops/tuna.yaml", "manifests/desktops/tuna-new.yaml",
     "manifests/new-config.yaml", "config/new-config.toml",
     "system_files_overrides/unknown/etc/example.conf",
     "system_files_overrides/nvidia/example.conf",
     "manifests/desktop-contracts/unknown/tuna/linux-amd64.json",
     "system_files/etc/example.conf", "experiences/tuna/files/example.conf",
-    "tunaos.toml",
     # the build path's own actions and scripts, and the selector's helper
     ".github/actions/ghcr-login/action.yml", ".github/actions/prepare-config/action.yml",
     ".github/actions/setup-yq/action.yml", ".github/scripts/install-oras.sh",
@@ -194,8 +195,16 @@ def test_tuna_selection_unions_paths_and_keeps_stable_unique_order():
     "scripts/new-tool.py", "scripts/lib/new_module.py",
 ])
 def test_shared_or_unknown_inputs_restore_every_tuna_cell(path):
+    assert "guppy" not in all_variants()
     assert selected_variants("Containerfile.arch", path) == all_variants()
     assert selected_variants(path, "Containerfile.arch") == all_variants()
+
+
+def test_guppy_specific_and_shared_inputs_are_unioned_in_any_order():
+    for path in ("Containerfile.gentoo", "gentoo-overlay/example", "system_files_overrides/guppy/example"):
+        assert selected_variants(path, "build_scripts/lib.sh") == selected_variants("build_scripts/lib.sh", path)
+        assert set(selected_variants(path, "build_scripts/lib.sh")) == set(all_variants()) | {"guppy"}
+    assert set(selected_variants(".github/scripts/tuna-pr-build-inputs.sh")) == set(all_variants()) | {"guppy"}
 
 
 def test_unrelated_docs_select_no_tuna_images_and_boolean_interface_agrees():
@@ -253,6 +262,7 @@ def config_selector(tmp_path):
         '[project]\nname = "TunaOS"\n'
         '[variants.marlin]\nbase_image = "arch:old"\n'
         '[variants.flounder]\nbase_image = "debian:old"\n'
+        '[variants.guppy]\nbase_image = "gentoo:old"\n'
         '[variants.niri]\nbase_image = "nixos:old"\n'
     )
     config.write_text(initial)
@@ -269,7 +279,7 @@ def test_primary_config_variant_edits_select_only_changed_variants(config_select
     config.write_text(initial.replace("arch:old", "arch:new"))
     assert selected_variants("tunaos.toml", script=script, base=base) == ["marlin"]
     config.write_text(initial.replace(":old", ":new"))
-    assert selected_variants("tunaos.toml", script=script, base=base) == ["marlin", "flounder"]
+    assert selected_variants("tunaos.toml", script=script, base=base) == ["marlin", "guppy", "flounder"]
     # Config is still a canary input even when its Tuna subset is smaller.
     assert matches("tunaos.toml")
 
@@ -277,8 +287,7 @@ def test_primary_config_variant_edits_select_only_changed_variants(config_select
 def test_unadmitted_variant_edits_select_no_tuna_cell(config_selector):
     # niri is not in the admitted set, so no Tuna cell consumes its table.
     # hummingbird's base-image digest bumps restored the full matrix the same
-    # way before it had a Tuna cell. (guppy was the unadmitted fixture until
-    # it was admitted to tuna_rollout.)
+    # way before it had a Tuna cell.
     script, config, initial, base = config_selector
     config.write_text(initial.replace("nixos:old", "nixos:new"))
     assert selected_variants("tunaos.toml", script=script, base=base) == []
@@ -288,22 +297,39 @@ def test_unadmitted_variant_edits_select_no_tuna_cell(config_selector):
     assert matches("tunaos.toml")
 
 
-@pytest.mark.parametrize("change", [
-    lambda s: s.replace('name = "TunaOS"', 'name = "Fork"'),
-    lambda s: s + '\n[unknown]\nsetting = true\n',
-    lambda s: s + '\n[variants.newfish]\nbase_image = "new:latest"\n',
-    lambda s: s.replace('base_image = "arch:old"', 'base_image = "arch:old"\nunknown = true'),
-    lambda s: s + '\n[variants.redfin]\nbase_image = "rhel:latest"\n',
-    lambda s: s.replace('[variants.flounder]\nbase_image = "debian:old"\n', ""),
-    lambda s: s + "\ninvalid TOML [",
-    lambda s: s + "\n# comment-only diff is not proven variant-local\n",
-    lambda s: s.replace("[variants.marlin]", "[unknown.marlin]"),
+@pytest.mark.parametrize(("change", "includes_guppy"), [
+    (lambda s: s.replace('name = "TunaOS"', 'name = "Fork"'), False),
+    (lambda s: s + '\n[unknown]\nsetting = true\n', False),
+    (lambda s: s + '\n[variants.newfish]\nbase_image = "new:latest"\n', False),
+    (lambda s: s.replace('base_image = "arch:old"', 'base_image = "arch:old"\nunknown = true'), False),
+    (lambda s: s + '\n[variants.redfin]\nbase_image = "rhel:latest"\n', False),
+    (lambda s: s.replace('[variants.flounder]\nbase_image = "debian:old"\n', ""), False),
+    (lambda s: s + "\ninvalid TOML [", True),
+    (lambda s: s + "\n# comment-only diff is not proven variant-local\n", False),
+    (lambda s: s.replace("[variants.marlin]", "[unknown.marlin]"), False),
 ])
-def test_shared_unknown_or_unreadable_config_fails_open(config_selector, change):
+def test_shared_unknown_or_unreadable_config_fails_open(config_selector, change, includes_guppy):
     script, config, initial, base = config_selector
     config.write_text(change(initial))
-    assert selected_variants("tunaos.toml", script=script, base=base) == all_variants()
-    assert selected_variants("tunaos.toml", script=script, base="0" * 40) == all_variants()
+    expected = set(all_variants())
+    if includes_guppy:
+        expected.add("guppy")
+    assert set(selected_variants("tunaos.toml", script=script, base=base)) == expected
+    assert set(selected_variants("tunaos.toml", script=script, base="0" * 40)) == set(all_variants()) | {"guppy"}
+
+
+def test_guppy_config_changes_are_selected_even_with_shared_changes(config_selector):
+    script, config, initial, base = config_selector
+    config.write_text(initial.replace("gentoo:old", "gentoo:new"))
+    assert selected_variants("tunaos.toml", script=script, base=base) == ["guppy"]
+    config.write_text(config.read_text().replace('name = "TunaOS"', 'name = "Fork"'))
+    assert set(selected_variants("tunaos.toml", script=script, base=base)) == set(all_variants()) | {"guppy"}
+
+
+def test_unreadable_variant_config_includes_guppy(config_selector):
+    script, config, _, base = config_selector
+    config.write_text('variants = "invalid"\n')
+    assert set(selected_variants("tunaos.toml", script=script, base=base)) == set(all_variants()) | {"guppy"}
 
 
 def _digest(char):

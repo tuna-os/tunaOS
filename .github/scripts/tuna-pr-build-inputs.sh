@@ -17,7 +17,8 @@ full=false
 # existing admitted variants are proven local here, and an edit to [iso_delivery]
 # alone consumes no pull-request build at all. Everything else (including shared
 # desktop/package tables, unknown sections, parse/fetch errors, and a missing
-# base SHA) retains the full matrix. Canaries still see the raw path unless the
+# base SHA) retains the shared matrix. Guppy is included when its table changes
+# or the config cannot be read. Canaries still see the raw path unless the
 # same helper proves the edit ISO-only (canary-cell-inputs.sh).
 config_variants() {
 	python3 "$(dirname "${BASH_SOURCE[0]}")/tunaos-config-scope.py"
@@ -124,10 +125,15 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	Containerfile.wolfi)
 		affected=(wolffish)
 		;;
+	Containerfile.gentoo | gentoo-overlay/*)
+		affected=(guppy)
+		;;
 	tunaos.toml)
-		if scoped="$(config_variants)" && [[ -n "$scoped" && "$scoped" != all ]]; then
+		scoped="$(config_variants)" || scoped="all guppy"
+		[[ -n "$scoped" ]] || scoped="all guppy"
+		if [[ "$scoped" != all* ]]; then
 			# config_variants proved each name is an existing variant whose own
-			# table changed. One outside the admitted set (guppy, ...) builds
+			# table changed. One outside the admitted set builds
 			# no Tuna cell, so its edit selects nothing: 7 full-matrix runs
 			# (1,836 job-min) in one week came from hummingbird-only base-image
 			# digest bumps, before hummingbird had a Tuna cell.
@@ -138,6 +144,7 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 			done
 		else
 			full=true
+			[[ "$scoped" != *guppy* ]] || affected=(guppy)
 		fi
 		;;
 	image-versions.yaml)
@@ -220,7 +227,11 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	# .github/actions/ and .github/scripts/: only what the build path calls
 	# (ghcr-login, prepare-config, setup-yq, install-oras.sh) or what selects
 	# cells (the two detectors and the config-scope helper).
-	.github/actions/ghcr-login/* | .github/actions/prepare-config/* | .github/actions/setup-yq/* | .github/scripts/install-oras.sh | .github/scripts/tuna-pr-build-inputs.sh | .github/scripts/canary-cell-inputs.sh | .github/scripts/tunaos-config-scope.py)
+	.github/scripts/tuna-pr-build-inputs.sh)
+		full=true
+		affected=(guppy)
+		;;
+	.github/actions/ghcr-login/* | .github/actions/prepare-config/* | .github/actions/setup-yq/* | .github/scripts/install-oras.sh | .github/scripts/canary-cell-inputs.sh | .github/scripts/tunaos-config-scope.py)
 		full=true
 		;;
 	.github/actions/* | .github/scripts/*)
@@ -245,12 +256,12 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		[[ "$known" == true ]] || full=true
 	done
 	# Do not exit early: multiple variant-local paths select their union, and
-	# any shared/unknown input restores all cells regardless of path order.
+	# any shared/unknown input restores the shared cells regardless of path order.
 done
 
 variants=()
 for variant in "${all[@]}"; do
-	if [[ "$full" == true || -v "selected[$variant]" ]]; then
+	if [[ ("$full" == true && "$variant" != guppy) || -v "selected[$variant]" ]]; then
 		variants+=("$variant")
 	fi
 done
