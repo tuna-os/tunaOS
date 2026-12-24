@@ -58,11 +58,7 @@ def test_the_evidence_file_covers_every_matrix_candidate():
     # Every matrix flavor with a frontend has a record. A declared sibling
     # cell may have none: its layout is declared, and a later scan adds it.
     matrix = {c for c in candidates if c.partition(":")[0] in source["variants"]}
-    # A held cell (build_image = false) keeps its measurement for the day the
-    # hold ends (tunaOS#6064).
-    held = {f"{name}:{flavor['id']}" for name, variant in source["variants"].items()
-            for flavor in variant["flavors"] if not flavor["build_image"]}
-    assert matrix <= set(cells) <= candidates | held
+    assert matrix <= set(cells) <= candidates
 
 
 @pytest.mark.parametrize("record", RECORDS, ids=lambda r: r["cell"])
