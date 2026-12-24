@@ -4,8 +4,8 @@ Falsification: drop the step from image-installer.yml, stop printing a
 failed stage's error, its guest report or the serial tail, print a
 repeated message more than once or the SSH probe's messages, print a
 recovery key, cut a diagnosis before it is masked, print more than one
-diagnosis or login annotation for a lane, leave the login summary out of the
-verdict block, print a group with --verdicts-only, or move the Lane
+diagnosis, login or reboot annotation for a lane, leave the login or reboot
+summary out of the verdict block, print a group with --verdicts-only, or move the Lane
 verdicts step off the end of the job, and a test here fails.
 """
 import json
@@ -134,6 +134,29 @@ def test_the_login_summary_is_an_annotation_and_a_verdict_line(tmp_path):
             f"{lane}-stages first-boot-setup login: {text}",
             f"{lane}-stages desktop-status: fail: no session",
         ]
+
+
+def test_the_reboot_summary_is_an_annotation_and_a_verdict_line(tmp_path):
+    # The limit falls inside the key: a cut before the mask would show half of it.
+    summary = "probe: 5 attempts\nbtrfs: exit 1\n"
+    summary += "x" * (1470 - len(summary)) + f" {KEY} " + "y" * 5000
+    (tmp_path / "evidence").mkdir()
+    (tmp_path / "evidence" / "usb-stages.json").write_text(json.dumps({"code": 1, "stages": [
+        {"id": "seed-migrate", "status": "pass", "reboot-summary": "a stage that passed"},
+        {"id": "seed-reboot", "status": "fail", "error": "cut short", "reboot-summary": summary},
+        {"id": "seed-reboot", "status": "fail", "error": "cut short", "reboot-summary": "the second one"},
+    ]}))
+    full, verdicts = (
+        subprocess.run(["python3", "-I", str(SCRIPT), *mode, str(tmp_path)],
+                       capture_output=True, text=True, check=True).stdout
+        for mode in ([], ["--verdicts-only"]))
+    prefix = "::error title=usb-stages seed-reboot reboot::"
+    found = [line for line in full.splitlines() if line.startswith("::") and " reboot::" in line]
+    assert len(found) == 1 and found[0].startswith(prefix + "probe: 5 attempts btrfs: exit 1 xxx")
+    text = found[0].removeprefix(prefix)
+    assert len(text) == 1500
+    assert "cbdefghi" not in full + verdicts
+    assert [line for line in verdicts.splitlines() if " reboot: " in line] == [f"usb-stages seed-reboot reboot: {text}"]
 
 
 def test_verdicts_only_prints_no_groups_or_serial_tail(tmp_path):
