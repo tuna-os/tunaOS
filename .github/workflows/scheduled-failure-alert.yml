@@ -38,6 +38,7 @@ on:
       - "Build Skipjack"
       - "Build Stingray [experimental]"
       - "Build Wahoo [experimental]"
+      - "Build Wolffish [experimental]"
       - "Build Yellowfin"
       - "Catalog Facts"
       - "Check base image pins"
