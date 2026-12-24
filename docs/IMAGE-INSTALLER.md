@@ -114,8 +114,14 @@ gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
 Run 51343050057 on `bonito:gnome` was a green job of this lane before it had the
 restart. Nobody has reviewed its artifact, `image-installer-bonito-gnome`, so the
 migration in a VM is unproven. Run 51443552152 is the first with the restart:
-the first three records passed and `seed-reboot` failed. The cause is not yet
-measured, so the restart from the migrated disk is unproven. See
+the first three records passed and `seed-reboot` failed.
+
+Run 51502784899 gave the same result, and its artifact was opened. The migrated
+disk started without the medium, from the expected LUKS volume. The record failed
+for two reasons. An unrelated mount on `/usr` stopped the command that lists the
+devices. The live session wrote to a `/var` directory that the installed system
+does not mount, so the live file was absent. Both have a fix that no run has
+tested, so the restart from the migrated disk is unproven. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch
