@@ -3359,27 +3359,46 @@ REBOOTED = {
     "devices": f"Label: 'root'  uuid: 2\n\tTotal devices 1 FS bytes used 1\n\tdevid 3 size 9 used 9 path {LUKS_NAME}",
     "chain": f"{LUKS_NAME} crypt btrfs 2\n/dev/vda3 part crypto_LUKS 33333333-3333-4333-8333-333333333333\n/dev/vda disk",
     "sha": "aa11",
+    "btrfs-exit": "0",
+    "marker-exit": "0",
+    "marker-error": "",
+    "user": "uid=0(root) gid=0(root)",
+    "path": "/usr/bin",
+    "selinux": "Enforcing",
+    "mounts": f"/sysroot {LUKS_NAME} btrfs rw",
+    "files": "-rw-------. 1 root root 1048576 /var/tmp/medium-migrate-marker.abc",
+    "system-state": "running",
+    "journal": "",
+    "end": run_e2e.REBOOT_PROBE_END,
 }
 
 
-def _reboot(monkeypatch, tmp_path, answer, boots=True, restart=None):
-    """seed_reboot_record with a guest that gives ANSWER to the reboot probe."""
-    did = []
+def _reboot(monkeypatch, tmp_path, *answers, boots=True, restart=None):
+    """seed_reboot_record with a guest that gives one of ANSWERS to each reboot probe.
+
+    An answer is the output, (SSH status, output, stderr) or an exception. The
+    last one repeats."""
+    did, left = [], list(answers)
 
     def ssh_run(_port, _key, command, user="liveuser", timeout=120):
-        if "poweroff" in command:
-            did.append("poweroff")
-            raise subprocess.TimeoutExpired("ssh", timeout)  # The guest goes away.
-        assert user == "root" and MIGRATED["marker"] in command
+        assert "poweroff" in command
+        did.append("poweroff")
+        raise subprocess.TimeoutExpired("ssh", timeout)  # The guest goes away.
+
+    def ssh_result(_port, _key, command, user="liveuser", timeout=120):
+        assert user == "root" and MIGRATED["marker"] in command and timeout > 0
+        answer = left.pop(0) if len(left) > 1 else left[0]
         if isinstance(answer, Exception):
             raise answer
-        return 0, answer
+        return subprocess.CompletedProcess("ssh", *((0, answer, "") if isinstance(answer, str) else answer))
 
     def wait(_args, _shot, unlock):
         unlock()
         return boots, "cmdline of the guest"
 
     monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    monkeypatch.setattr(run_e2e, "ssh_result", ssh_result)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
     monkeypatch.setattr(run_e2e, "wait_installed_system", wait)
     monkeypatch.setattr(run_e2e, "capture_emergency_shell", lambda *_a: did.append("emergency"))
     (tmp_path / "serial-usb-installed.log").write_text("dracut: Failed to mount /sysroot\n")
@@ -3395,6 +3414,84 @@ def test_the_reboot_record_passes_on_the_migrated_system(monkeypatch, tmp_path):
     record, did = _reboot(monkeypatch, tmp_path, _sections(REBOOTED))
     assert record["status"] == "pass", record
     assert did == ["poweroff", "restart", "unlock"] and record["boot-id"] == "b-2"
+    assert record["attempts"] == 1 and "reboot-summary" not in record
+
+
+# The answer of a guest whose connection ends after the root-fstype section.
+CUT = (255, _sections({name: REBOOTED[name] for name in ("cmdline", "boot-id", "root-fstype")}), "Connection reset")
+
+
+@pytest.mark.parametrize(
+    "cut",
+    [
+        CUT,
+        (0, CUT[1], ""),
+        # subprocess gives bytes here, also with text=True.
+        subprocess.TimeoutExpired("ssh", 60, output=CUT[1].encode(), stderr=b"slow"),
+        (0, _sections(REBOOTED)[:-3], ""),  # Cut inside the end word.
+        (255, _sections(REBOOTED), "Connection reset"),
+    ],
+)
+def test_a_reboot_probe_that_was_cut_short_is_read_again(monkeypatch, tmp_path, cut):
+    record, _ = _reboot(monkeypatch, tmp_path, cut, _sections(REBOOTED))
+    assert record["status"] == "pass", record
+    assert record["attempts"] == 2 and record["ssh-status"] == 0
+
+
+def test_a_reboot_probe_that_is_always_cut_short_is_not_judged(monkeypatch, tmp_path):
+    # A later attempt that gets less does not replace the one that got furthest.
+    record, _ = _reboot(monkeypatch, tmp_path, CUT, (255, "", "Connection refused"))
+    assert record["status"] == "fail" and record["attempts"] == 5
+    for fact in ("cut short", "root-fstype", "255", "Connection reset"):
+        assert fact in record["error"][:200]
+    for claim in ("exactly one device", "sha256", "LUKS"):
+        assert claim not in record["error"]
+    assert record["ssh-stderr"] == "Connection reset" and "root-fstype" in record["reboot-summary"]
+
+
+def test_the_reboot_probe_stops_at_its_total_limit(monkeypatch, tmp_path):
+    clock = [1000.0]
+    monkeypatch.setattr(run_e2e.time, "monotonic", lambda: clock[0])
+    limits = []
+
+    def hangs(_port, _key, _command, user, timeout):
+        limits.append(timeout)
+        clock[0] += timeout
+        raise subprocess.TimeoutExpired("ssh", timeout)
+
+    monkeypatch.setattr(run_e2e, "ssh_result", hangs)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    _, probe = run_e2e.read_reboot_facts(_seed_args(), "/m")
+    assert not probe["complete"] and probe["ssh-status"] == "timeout"
+    assert probe["attempts"] == len(limits) > 1
+    assert clock[0] - 1000 <= run_e2e.REBOOT_PROBE_LIMIT
+
+
+def test_a_complete_answer_with_wrong_facts_is_judged_at_once(monkeypatch, tmp_path):
+    wrong = {
+        "devices": "ERROR: not a valid btrfs filesystem", "btrfs-exit": "1", "chain": "", "sha": "c" * 64,
+        "selinux": "Permissive",
+    }
+    record, _ = _reboot(monkeypatch, tmp_path, _sections({**REBOOTED, **wrong}), _sections(REBOOTED))
+    assert record["status"] == "fail" and record["attempts"] == 1
+    assert "exactly one device" in record["error"] and "cut short" not in record["error"]
+    summary = record["reboot-summary"]
+    for fact in ("SSH status 0", "exit 1", "not a valid btrfs", "aa11", "c" * 12, "Permissive", "/sysroot"):
+        assert fact in summary
+    assert "c" * 13 not in summary + record["error"]
+
+
+def test_the_sha256_check_compares_the_whole_hash():
+    facts = {**REBOOTED, "sha": "a" * 63 + "b"}
+    problems = run_e2e.seed_reboot_problems(facts, {**MIGRATED, "sha-before": "a" * 64})
+    assert len(problems) == 1 and "sha256" in problems[0]
+
+
+def test_ssh_run_still_returns_the_status_and_the_output(monkeypatch):
+    done = subprocess.CompletedProcess("ssh", 3, "out", "err")
+    monkeypatch.setattr(run_e2e.subprocess, "run", lambda *_a, **_k: done)
+    assert run_e2e.ssh_run(22, "key", "true") == (3, "out")
+    assert run_e2e.ssh_result(22, "key", "true").stderr == "err"
 
 
 @pytest.mark.parametrize(
@@ -3454,26 +3551,54 @@ def test_the_migrated_disk_gets_the_typed_passphrase_on_a_tpm_lane(monkeypatch, 
     assert code == 0 and typed == [1]
 
 
-def test_the_reboot_probe_script_reads_a_guest(tmp_path):
-    marker = tmp_path / "a marker"
-    marker.write_text("live\n")
+def _run_reboot_probe(tmp_path, marker, **tools):
+    """The facts of the probe script, run here with fake tools."""
     fakes = tmp_path / "bin"
     fakes.mkdir()
     for name, body in {
         "findmnt": "echo btrfs",
         "btrfs": "printf '\\tdevid 3 size 9 used 9 path /dev/mapper/luks-x\\n'",
         "lsblk": 'echo "$* crypt"',
+        "getenforce": "echo Enforcing",
+        "systemctl": "echo degraded; exit 1",
+        "journalctl": "echo '[ 1.0] h kernel: BTRFS info'; echo '[ 2.0] h audit: avc:  denied'; echo '[ 3.0] h x: other'",
+        **tools,
     }.items():
         (fakes / name).write_text(f"#!/bin/sh\n{body}\n")
         (fakes / name).chmod(0o755)
     out = subprocess.run(
         ["sh", "-c", run_e2e.reboot_probe(str(marker))], env={"PATH": f"{fakes}:/usr/bin:/bin"},
         capture_output=True, text=True, check=True,
-    ).stdout
-    facts = run_e2e.seed_facts(out)
+    )
+    assert not out.stderr
+    facts = run_e2e.seed_facts(out.stdout)
     assert set(facts) == set(REBOOTED)
+    # The record puts the facts beside its own keys.
+    assert not set(facts) & {"id", "status", "error"}
+    assert facts["end"] == run_e2e.REBOOT_PROBE_END
+    return facts
+
+
+def test_the_reboot_probe_script_reads_a_guest(tmp_path):
+    marker = tmp_path / "a marker"
+    marker.write_text("live\n")
+    facts = _run_reboot_probe(tmp_path, marker)
     assert facts["sha"] == hashlib.sha256(b"live\n").hexdigest()
+    assert (facts["marker-exit"], facts["marker-error"], facts["btrfs-exit"]) == ("0", "", "0")
     assert "/dev/mapper/luks-x crypt" in facts["chain"] and facts["root-fstype"] == "btrfs"
+    assert str(marker) in facts["files"] and "uid=" in facts["user"] and "/usr/bin" in facts["path"]
+    assert facts["selinux"] == "Enforcing" and facts["system-state"] == "degraded"
+    assert "BTRFS info" in facts["journal"] and "denied" in facts["journal"] and "other" not in facts["journal"]
+
+
+def test_the_reboot_probe_script_says_why_a_command_failed(tmp_path):
+    facts = _run_reboot_probe(
+        tmp_path, tmp_path / "absent", btrfs="echo 'ERROR: cannot open' >&2; exit 7",
+        journalctl="echo 'No journal files were found.' >&2; exit 1",
+    )
+    assert facts["btrfs-exit"] == "7" and "cannot open" in facts["devices"] and facts["chain"] == ""
+    assert facts["sha"] == "" and facts["marker-exit"] == "1" and "No such file" in facts["marker-error"]
+    assert "No such file" in facts["files"] and "No journal files" in facts["journal"]
 
 
 def test_a_missing_sprout_touches_no_disk(monkeypatch, tmp_path):

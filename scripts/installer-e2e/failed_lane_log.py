@@ -19,8 +19,8 @@ run 48670474189) can fill the tail after the session has gone. Recovery keys
 are masked.
 The start of the first blank-diagnosis of a lane is also an annotation: a
 reader with no access to the job log or the artifact sees only those. So is
-the start of its first login-summary, which the verdict block of
---verdicts-only shows too.
+the start of its first login-summary and of its first reboot-summary, which the
+verdict block of --verdicts-only shows too.
 It never fails: a missing file is reported and skipped.
 """
 
@@ -33,9 +33,11 @@ RECOVERY_KEY_RE = re.compile(r"\b(?:[a-z]{8}-){7}[a-z]{8}\b", re.IGNORECASE)
 
 
 # Every other key of a stage that did not pass is printed: guest,
-# steps, first-boot-diagnostics, login-diagnostics, login-summary, blank-diagnosis.
+# steps, first-boot-diagnostics, login-diagnostics, login-summary, reboot-summary, blank-diagnosis.
 SHOWN_KEYS = {"id", "status", "error", "title", "checks"}
 DIAGNOSIS_CHARS = 1500
+# The keys of a stage that hold a summary, and the word for each in a line.
+SUMMARIES = {"login-summary": "login", "reboot-summary": "reboot"}
 KERNEL_STAMP_RE = re.compile(r"^\[\s*\d+\.\d+\]\s*")
 SESSION_RE = re.compile(
     r"sddm|plasmalogin|gdm|lightdm|greetd|autologin|display-manager|"
@@ -74,6 +76,16 @@ def short_diagnosis(text):
     return bounded_line(section.group() if section else text)
 
 
+def new_summaries(stage, seen):
+    """[(word, bounded text)] of the summaries of a stage whose key is not in SEEN yet.
+
+    One of each kind for a lane: GitHub caps the annotations of a step.
+    """
+    found = [key for key in SUMMARIES if stage.get(key) and key not in seen]
+    seen.update(found)
+    return [(SUMMARIES[key], bounded_line(str(stage[key]))) for key in found]
+
+
 def read_lane(path):
     """The lane record, or a ValueError or OSError that says why not."""
     lane = json.loads(path.read_text())
@@ -92,15 +104,15 @@ def print_verdicts(stages):
         except (OSError, ValueError) as exc:
             print(one_line(f"{path.name}: unreadable ({exc})"))
             continue
-        summarised = False
+        summarised = set()
         for stage in lane.get("stages", []):
             line = one_line(f"{path.stem} {stage.get('id')}: {stage.get('status')}")
             error = "" if stage.get("status") == "pass" else short_error(stage)
             print(f"{line}: {error}" if error else line)
-            if stage.get("status") != "pass" and stage.get("login-summary") and not summarised:
-                summarised = True
+            if stage.get("status") != "pass":
                 name = one_line(f"{path.stem} {stage.get('id')}")
-                print(f"{name} login: {bounded_line(str(stage['login-summary']))}")
+                for word, summary in new_summaries(stage, summarised):
+                    print(f"{name} {word}: {summary}")
             language = stage.get("language-page")
             if isinstance(language, dict):
                 print(one_line(f"{path.stem} language-page: {language.get('status')}: {language.get('reason')}")[:300])
@@ -144,7 +156,7 @@ def main(argv):
             continue
         print(f"::group::{path.name}: code {lane.get('code')}")
         annotations = []
-        diagnosed = summarised = False
+        diagnosed, summarised = False, set()
         for stage in lane.get("stages", []):
             stage_id = stage.get("id")
             status = stage.get("status")
@@ -169,10 +181,8 @@ def main(argv):
                     diagnosed = True
                     diagnosis = short_diagnosis(str(stage["blank-diagnosis"]))
                     annotations.append(f"::error title={title} diagnosis::{diagnosis}")
-                if stage.get("login-summary") and not summarised:
-                    summarised = True
-                    summary = bounded_line(str(stage["login-summary"]))
-                    annotations.append(f"::error title={title} login::{summary}")
+                for word, summary in new_summaries(stage, summarised):
+                    annotations.append(f"::error title={title} {word}::{summary}")
         print("::endgroup::")
         for annotation in annotations:
             print(annotation)
