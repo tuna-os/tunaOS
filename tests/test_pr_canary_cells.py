@@ -153,6 +153,7 @@ def all_variants():
     ("Containerfile.ubuntu", ["grouper", "stingray"]),
     ("Containerfile.opensuse", ["sailfin"]),
     ("Containerfile.gentoo", ["guppy"]),
+    ("build_scripts/desktop/gentoo-binhost-version-lock.sh", ["guppy"]),
     ("gentoo-overlay/sys-apps/example/example.ebuild", ["guppy"]),
     ("system_files_overrides/guppy/etc/example.conf", ["guppy"]),
     ("system_files_overrides/marlin/etc/example.conf", ["marlin"]),

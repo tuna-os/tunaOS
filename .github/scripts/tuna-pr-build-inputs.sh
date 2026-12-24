@@ -125,7 +125,7 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	Containerfile.wolfi)
 		affected=(wolffish)
 		;;
-	Containerfile.gentoo | gentoo-overlay/*)
+	Containerfile.gentoo | gentoo-overlay/* | build_scripts/desktop/gentoo-*)
 		affected=(guppy)
 		;;
 	tunaos.toml)
