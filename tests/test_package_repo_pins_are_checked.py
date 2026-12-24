@@ -8,10 +8,15 @@ this landed, nothing asserted any of them between one nightly and the next.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 import pathlib
 
+import pytest
 import yaml
+
+from tests.injection.helpers import StubHttpServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "check-package-repo-pins.py"
@@ -173,3 +178,87 @@ def test_the_oci_probe_asks_the_registry_for_the_digest_with_a_token():
     url, token = crpp.oci_manifest_request("registry.opensuse.org/opensuse/tumbleweed@sha256:" + "e" * 64)
     assert url == "https://registry.opensuse.org/v2/opensuse/tumbleweed/manifests/sha256:" + "e" * 64
     assert token is None
+
+
+# ── repo.tunaos.org pins are GHCR artifacts ────────────────────────────────
+#
+# The host was removed on 2026-12-19 (docs/adr/0019-packages-from-ghcr.md) and
+# builds read its paths from GHCR through scripts/ghcr-repo-shim.py. The check
+# kept asking the host, so every nightly reported HTTP 0 for each of these pins
+# (#5892, run 51494436864). The registry below is a stub, so the pin and the
+# route file are real and only GHCR's answers are chosen here.
+
+
+@pytest.fixture
+def ghcr(monkeypatch):
+    """A stub registry behind the shim. Returns publish(repository, files)."""
+    server = StubHttpServer()
+    base = server.start()
+    server.add_route("/token", body=b'{"token": "anonymous"}')
+    monkeypatch.setattr(crpp.ghcr_repo_shim, "REGISTRY", base)
+    monkeypatch.setattr(crpp.ghcr_repo_shim, "ATTEMPTS", 1)
+    monkeypatch.setattr(crpp.ghcr_repo_shim.Handler, "artifacts", {})
+
+    def publish(repository: str, files: dict[str, bytes]) -> None:
+        layers = []
+        for title, body in files.items():
+            digest = "sha256:" + hashlib.sha256(body).hexdigest()
+            server.add_route(f"/v2/{repository}/blobs/{digest}", body=body)
+            layers.append({"digest": digest, "size": len(body),
+                           "annotations": {"org.opencontainers.image.title": title}})
+        server.add_route(f"/v2/{repository}/manifests/current",
+                         body=json.dumps({"layers": layers}).encode())
+
+    yield publish
+    server.stop()
+
+
+def _run_main(monkeypatch, tmp_path, baseurl: str) -> int:
+    (tmp_path / "m.yaml").write_text(yaml.dump({"repos": [{"baseurl": baseurl}]}))
+    monkeypatch.setattr(crpp, "MANIFEST_GLOB", str(tmp_path / "*.yaml"))
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))  # main() imports lib
+    return crpp.main()
+
+
+def test_a_tunaos_repo_pin_that_ghcr_has_passes(ghcr, monkeypatch, tmp_path, capsys):
+    ghcr("tuna-os/tunaos-repo/repo-10-x86_64", {"repodata/repomd.xml": b"<repomd/>"})
+    assert _run_main(monkeypatch, tmp_path, "https://repo.tunaos.org/repo/10/$basearch/") == 0
+    out = capsys.readouterr().out
+    assert "https://repo.tunaos.org/repo/10/x86_64/repodata/repomd.xml" in out
+    assert "0 skipped" in out
+
+
+def test_the_content_age_is_read_from_the_ghcr_bytes(ghcr, monkeypatch, tmp_path):
+    """A resolving pin with an old index must still go STALE, so the body has
+    to come from GHCR and not only the status."""
+    ghcr("tuna-os/tunaos-repo/hummingbird-20251124-x86_64",
+         {"repodata/repomd.xml": b"<repomd><revision>1500000000</revision></repomd>"})
+    url = "https://repo.tunaos.org/hummingbird/20251124-x86_64/"
+    assert crpp.probe(url + "repodata/repomd.xml")[1].startswith(b"<repomd><revision>")
+    assert _run_main(monkeypatch, tmp_path, url) == 1
+
+
+@pytest.mark.parametrize("path, published", [
+    ("repo/10/x86_64", True),       # the artifact is there, the file is not
+    ("repo/10/x86_64", False),      # the artifact is gone
+    ("no-such-repo/x86_64", False),  # no route names the path
+])
+def test_a_tunaos_repo_pin_that_ghcr_lacks_fails(
+        ghcr, monkeypatch, tmp_path, capsys, path, published):
+    if published:
+        ghcr("tuna-os/tunaos-repo/repo-10-x86_64", {"other.rpm": b"x"})
+    assert _run_main(monkeypatch, tmp_path, f"https://repo.tunaos.org/{path}/") == 1
+    out = capsys.readouterr().out
+    assert "FAIL  dnf   " in out
+    assert "FAIL  dnf   0 " not in out, "the retired host was asked, not GHCR"
+    assert f"https://repo.tunaos.org/{path}/repodata/repomd.xml" in out
+
+
+def test_pins_on_other_hosts_are_asked_directly(ghcr):
+    server = StubHttpServer()
+    base = server.start()
+    server.add_route("/x/repodata/repomd.xml", body=b"direct")
+    try:
+        assert crpp.probe(f"{base}/x/repodata/repomd.xml") == (200, b"direct")
+    finally:
+        server.stop()
