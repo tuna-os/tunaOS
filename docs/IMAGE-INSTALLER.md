@@ -96,32 +96,33 @@ The `btrfs_seed` input (default off) marks the btrfs root of the medium as a
 seed (#4908). The harness then adds a `seed-sprout` record after stage 1. It
 says whether the live root is a writable sprout that
 `io.tunaos.Install.Migrate` can move. The build refuses a cell that is not
-btrfs, and a run with this input never publishes. The sprout is unproven: see
-the run below.
+btrfs, and a run with this input never publishes. The sprout is proven on
+`bonito:gnome` only: see the run below.
 
 The `btrfs_migrate` input (default off) builds the same seed medium and calls
 `io.tunaos.Install.Migrate` in the VM. The lane then has only the records
-`live-boot`, `seed-sprout`, `seed-migrate` and `seed-reboot`: stages 2 to 7 do
-not run. It checks that a live file survives the move to an encrypted disk
-without a restart. Then it takes the medium out, starts that disk and checks the
-file again. It needs a GRUB btrfs cell. It never publishes:
+`live-boot`, `seed-sprout`, `seed-migrate`, `seed-reboot` and
+`seed-switch-rollback`: stages 2 to 7 do not run. It checks that a live file
+survives the move to an encrypted disk without a restart. Then it takes the
+medium out, starts that disk and checks the file again. On a TPM lane the probe
+enrols the disk in the TPM, and a passphrase prompt at any restart is a failure.
+The last record runs `bootc switch` to the candidate and `bootc rollback`, and
+checks the digest and the file after each restart. It does not test `bootc
+upgrade`. The lane needs a GRUB btrfs cell. It never publishes:
 
 ```bash
 gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
   -f boot=usb -f btrfs_migrate=true -f publish=false
 ```
 
-Run 51343050057 on `bonito:gnome` was a green job of this lane before it had the
-restart. Nobody has reviewed its artifact, `image-installer-bonito-gnome`, so the
-migration in a VM is unproven. Run 51443552152 is the first with the restart:
-the first three records passed and `seed-reboot` failed.
+The migration and the restart from the migrated disk are proven on `bonito:gnome`
+from USB, with a typed passphrase and without Secure Boot. In run 51563357760 the
+records `live-boot`, `seed-sprout`, `seed-migrate` and `seed-reboot` passed, and
+the live file had the same sha256 after the restart. Its artifact was opened. The
+earlier runs 51443552152 and 51502784899 failed at `seed-reboot`.
 
-Run 51502784899 gave the same result, and its artifact was opened. The migrated
-disk started without the medium, from the expected LUKS volume. The record failed
-for two reasons. An unrelated mount on `/usr` stopped the command that lists the
-devices. The live session wrote to a `/var` directory that the installed system
-does not mount, so the live file was absent. Both have a fix that no run has
-tested, so the restart from the migrated disk is unproven. See
+The TPM unlock with no prompt, and the switch and rollback on the migrated disk,
+are unproven: no run has had these checks. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
 ## Run it from a branch
