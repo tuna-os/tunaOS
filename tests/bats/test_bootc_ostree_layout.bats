@@ -274,9 +274,10 @@ run_layout() {
 }
 
 @test "Containerfile.arch turns composefs off on aarch64 only (tunaOS#2903)" {
-  # Arch Linux ARM's linux-aarch64 has `# CONFIG_EROFS_FS is not set`, and
-  # composefs mounts its metadata image as EROFS, so an installed marlin arm64
-  # system could not mount its root. The override must sit in the same RUN as
+  # Arch Linux ARM's linux-aarch64 has `# CONFIG_FS_VERITY is not set`, and
+  # `enabled = yes` makes the install scripts select an ext4 root with
+  # fs-verity, which that kernel cannot read (tunaOS#5425).
+  # The override must sit in the same RUN as
   # the ostree-layout.sh call (an env var does not survive into another RUN)
   # and must be conditional: amd64 marlin keeps composefs.
   local run
