@@ -200,6 +200,25 @@ if [[ "$IMAGE_NAME" == "yellowfin" || "$IMAGE_NAME" == "skipjack" ]]; then
 	done
 fi
 
+# tunaOS#6085: centos-bootc:stream10 had no new image for 40 days, and Skipjack
+# shipped its packages. Update them here. The kernel stays at the version of the
+# base image: the versionlock above can fail without an error, so exclude the
+# kernel here too, and check it. The libselinux ceiling must also hold.
+if [[ "$IMAGE_NAME" == "skipjack" ]]; then
+	kernel_before="$(rpm -q kernel-core)"
+	dnf_retry -y upgrade --exclude='kernel*'
+	kernel_after="$(rpm -q kernel-core)"
+	if [[ "$kernel_after" != "$kernel_before" ]]; then
+		echo "ERROR: the upgrade changed kernel-core from $kernel_before to $kernel_after" >&2
+		exit 1
+	fi
+	installed="$(rpm -q --queryformat '%{VERSION}-%{RELEASE}' libselinux)"
+	if [[ "$installed" != "$LIBSELINUX_PIN" ]]; then
+		echo "ERROR: the upgrade changed libselinux to $installed, expected $LIBSELINUX_PIN" >&2
+		exit 1
+	fi
+fi
+
 if [[ $IS_HUMMINGBIRD == true ]]; then
 	echo "Hummingbird base detected; using --skip-unavailable for base packages..."
 	# xfsprogs: `bootc install` execs mkfs.xfs from INSIDE the image being

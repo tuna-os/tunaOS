@@ -119,6 +119,28 @@ A regression test fails if the rule is missing.
   observation. Use `scripts/observe-package-base.py`, then
   `scripts/refresh-package-observation.py`.
 
+### When upstream publishes no newer image
+
+A pin can be the newest image of its tag and still be weeks old. No pin update
+helps then, so the builds of these variants update the packages of the base:
+
+| Variant | Where | Kernel |
+|---|---|---|
+| `grouper`, `stingray` | `apt-get upgrade` in `Containerfile.ubuntu`, before the bootc toolchain copy | Installed from the archive, so it is current |
+| `skipjack` | `dnf upgrade` in `build_scripts/10-base-packages.sh` | Stays at the version of the base image |
+
+- The Skipjack build fails if the upgrade changes the kernel or moves libselinux
+  off its pin in `image-versions.yaml`.
+- CI reuses layers from a remote cache that has no time limit. The build argument
+  `PACKAGE_REFRESH_WEEK` (UTC ISO year and week) is part of the cache key, so the
+  upgrade runs again at least once a week. It applies to all variants of
+  `Containerfile.ubuntu` and `Containerfile.el10`.
+- `scripts/check-base-image-age.py` does not count `grouper` and `stingray` as
+  old while their pin is the newest image of the tag. It lists them in a separate
+  table. It counts `skipjack` as old, because the kernel does not move.
+- When you add an upgrade to a build that also updates the kernel, add the
+  variant to `BUILD_UPDATES_BASE` in that script.
+
 ## Downloads with a checksum
 
 Renovate can update a version but not the sha256 next to it. Each such download

@@ -111,6 +111,13 @@ ENV BUILD_SCRIPTS_HASH=${BUILD_SCRIPTS_HASH}
 # Force layer cache invalidation when build scripts change
 RUN echo "${BUILD_SCRIPTS_HASH}" > /dev/null
 
+# Skipjack's package upgrade in 10-base-packages.sh must run again each week, but its
+# text never changes and --cache-from has no time limit. The build engine sets
+# this to the UTC ISO year and week, which changes the cache key (#6085).
+ARG PACKAGE_REFRESH_WEEK
+ENV PACKAGE_REFRESH_WEEK=${PACKAGE_REFRESH_WEEK}
+RUN echo "${PACKAGE_REFRESH_WEEK}" > /dev/null
+
 # Ensure /opt is a real directory so tmpfs mounts work in all subsequent stages
 RUN rm -rf /opt && mkdir /opt
 
