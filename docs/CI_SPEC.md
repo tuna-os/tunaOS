@@ -18,6 +18,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `asahi-hw-nightly-one.yml` | post-merge + scheduled | Asahi hardware smoke (one) | caller cadence | — |
 | `asahi-hw-nightly.yml` | post-merge + scheduled | Asahi hardware smoke (Tier 2 rental) | `0 6 * * *`, manual | — |
 | `attest-sbom.yml` | post-merge | Attest SBOMs | workflow completion, manual | — |
+| `aurora-grouper.yml` | PR-deterministic + post-merge | Aurora grouper | each PR, manual | — |
 | `aurora-trial.yml` | PR-deterministic + post-merge | Aurora trial | each PR, manual | — |
 | `bootc-lifecycle.yml` | post-merge + scheduled | `lifecycle` | `0 5 * * 4`, manual | `lifecycle`: 8d |
 | `build-albacore.yml` | post-merge + scheduled | Build Albacore | `20 2 * * *`, manual | — |

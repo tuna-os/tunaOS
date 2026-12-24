@@ -9,10 +9,11 @@
 #
 # Usage: verify-asahi-image.sh <image-ref> [--no-pull] [--profile asahi|aurora]
 #
-# The aurora profile is for the ADR 0020 trial image. Its names come from the
-# package metadata of Aurora's release testing-f45-20261224.2. A pass proves the
-# packaging, not a boot on a Mac.
-# Works rootless; only needs podman. Exit 0 = all required checks pass.
+# The aurora profile is for the Aurora Silicon images (ADR 0020). Its names come
+# from the package metadata of Aurora's releases testing-f45-20261224.2 (Fedora)
+# and testing-20261224.162 (Ubuntu). A pass proves the packaging, not a boot on
+# a Mac.
+# Works rootless or as root; only needs podman. Exit 0 = all required checks pass.
 
 set -u
 
@@ -51,7 +52,12 @@ fi
 CTR=$(podman create --platform linux/arm64 "$IMAGE" true) || exit 2
 trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 
-podman unshare bash -s "$CTR" "$PROFILE" <<'INNER'
+# Rootless podman can mount only inside its user namespace; root podman has no
+# `unshare`.
+runner=(podman unshare bash)
+if [[ "$(id -u)" -eq 0 ]]; then runner=(bash); fi
+
+"${runner[@]}" -s "$CTR" "$PROFILE" <<'INNER'
 CTR="$1"
 # Also the name that the kernel version and the initramfs must carry.
 profile="$2"
@@ -157,11 +163,16 @@ check_any() { # label, soft, candidate paths...
     fi
 }
 if [[ "$profile" == aurora ]]; then
+# Ubuntu and Debian packages use other paths than Fedora's for the kernel hook,
+# Mesa and the package sources.
+apt_family=false
+if grep -qsE '^(ID|ID_LIKE)=.*(ubuntu|debian)' "$mnt/etc/os-release"; then apt_family=true; fi
 check_file /usr/lib/aurora-boot/aura.bin
 check_file /usr/lib/aurora-boot/u-boot-nodtb.bin
 # update-aura obsoletes and provides update-m1n1, and ships this hook.
 check_file /usr/bin/update-aura
-check_file /usr/lib/kernel/install.d/15-update-aura.install
+if [[ "$apt_family" == true ]]; then check_file /etc/kernel/postinst.d/zz-aurora-update-aura
+else check_file /usr/lib/kernel/install.d/15-update-aura.install; fi
 
 echo "== boot.bin owner =="
 owner=aurora-stage2-commit.service
@@ -180,20 +191,30 @@ done
 [[ "$enabled" == true ]] && ok "$owner enabled" || bad "$owner is not enabled"
 
 echo "== mesa =="
+if [[ "$apt_family" == true ]]; then
+check_file /usr/lib/aarch64-linux-gnu/dri/aurora_dri.so
+check_file /usr/lib/aarch64-linux-gnu/libvulkan_aurora.so
+check_file /usr/share/vulkan/icd.d/aurora_icd.json
+else
 check_file /usr/lib64/dri/aurora_dri.so
 check_file /usr/lib64/libvulkan_aurora.so
 check_file /usr/share/vulkan/icd.d/aurora_icd.aarch64.json
+fi
 
 echo "== package source =="
-if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial' "$mnt/etc/yum.repos.d"; then bad "an Aurora repository is left in the image"
+sources=("$mnt/etc/yum.repos.d")
+if [[ "$apt_family" == true ]]; then
+    sources=("$mnt/etc/apt/sources.list" "$mnt/etc/apt/sources.list.d" "$mnt/etc/apt/preferences.d")
+fi
+if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial|Aurora Silicon|aurora-snapshot' "${sources[@]}"; then bad "an Aurora repository is left in the image"
 else ok "no Aurora repository left in the image"; fi
 
 echo "== firmware handling =="
-# aurora-firmware-refresh provides asahi-fwupdate and python3-asahi_firmware
-# (the owner of asahi-fwextract), but the kernel, Mesa and boot chain do not
-# require it, so the trial does not install it.
+# Fedora's aurora-firmware-refresh provides asahi-fwupdate and asahi-fwextract.
+# The kernel, Mesa and boot chain do not require it, so we do not install it.
+# Ubuntu's Aurora repository has neither tool.
 for tool in asahi-fwextract asahi-fwupdate; do
-    note "$tool not checked: its Aurora replacement, aurora-firmware-refresh, is not part of the trial"
+    note "$tool not checked: the Aurora image does not install it"
 done
 [[ -d "$mnt/usr/lib/dracut/modules.d/99aurora-firmware" ]] && ok "dracut 99aurora-firmware" || bad "dracut module 99aurora-firmware missing"
 [[ -d "$mnt/usr/lib/dracut/modules.d/91kernel-modules-aurora" ]] && ok "dracut 91kernel-modules-aurora" || bad "dracut module 91kernel-modules-aurora missing"

@@ -125,10 +125,12 @@ Until then it keeps its current stack, so that its nightly build does not stop.
 | Variant | Base | Aurora packages (2026-12-24) | Work |
 |---|---|---|---|
 | `bonito` | Fedora 44 | Fedora 45 (Fedora 44 is frozen) | Build the `gnome-asahi` image on Fedora 45, or move `bonito` to it |
-| `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Change `ubuntu-kernel.sh` |
+| `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Done in `ubuntu-kernel.sh`, built by `aurora-grouper.yml`. Not booted on a Mac |
 | `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. GNOME on aarch64 is also missing |
 
 Debian also has an Aurora repository, for the `flounder` branch of `asahi.sh`.
+It is built on Debian testing: its Mesa needs `libc6 >= 2.43`, and `flounder`
+(trixie) has 2.41. So that branch stays on Asahi.
 No Arch repository address or openSUSE repository was found. No flavor builds
 those three families today.
 
