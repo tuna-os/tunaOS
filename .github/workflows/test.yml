@@ -192,9 +192,21 @@ jobs:
           # install then fails with 404 (runs 48555709219 and 48582198256:
           # libsndfile1 1.2.2-4ubuntu0.26.04.1).
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg \
-            dconf-cli dconf-gsettings-backend libglib2.0-bin \
-            xorriso squashfs-tools
+          packages=(dracut-core cpio zstd sbsigntool tesseract-ocr ffmpeg
+            dconf-cli dconf-gsettings-backend libglib2.0-bin
+            xorriso squashfs-tools)
+          # The download normally takes seconds, but on some runners the default
+          # mirror sends a few KB/s: it took 10 to 35 minutes in runs 51501301887,
+          # 51510240005 and 51521199737 and held the merge queue. apt has no
+          # minimum speed, so stop it after two minutes and use the main archive;
+          # apt keeps the packages it already has.
+          if ! sudo timeout 120 apt-get install -y --no-install-recommends --download-only "${packages[@]}"; then
+            echo "::warning::The default Ubuntu mirror is too slow or failed; using archive.ubuntu.com."
+            sudo find /etc/apt -type f \( -name 'apt-mirrors.txt' -o -name '*.list' -o -name '*.sources' \) \
+              -exec sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' {} +
+            sudo apt-get update
+          fi
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
 
           # pytest for Python tests; xdist spreads them over the runner's cores
           pip3 install pytest pytest-cov pytest-xdist -r requirements-config.txt --break-system-packages 2>/dev/null || pip3 install pytest pytest-cov pytest-xdist -r requirements-config.txt --user
