@@ -414,7 +414,9 @@ on: `flounder:kde`. Each other cell is unproven.**
 - `albacore:gnome`: `usb-7-switch-rollback.png` shows only the boot splash. The
   record says that the baseline digest booted after the rollback, but no
   picture shows its login screen on the USB lane. The CD lane shows it. A new
-  run with that picture on both lanes closes this gap.
+  run with that picture on both lanes closes this gap. The harness now waits
+  for the greeter before each stage 7 picture, and fails the stage when none
+  comes. A new run has not been made, so the cell stays unproven.
 - `flounder:kde`: `known-failures` lists three failed units on each lane
   (`bootc-image-factory-build`, `speech-dispatcherd` and
   `systemd-networkd-wait-online`, #5976).
