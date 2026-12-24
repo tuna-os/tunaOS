@@ -209,9 +209,21 @@ fi
 # ceiling above blocks, and best=True in the base's dnf.conf made that fail the
 # build (PR #6155). Measured on the pinned base on 2026-12-24: dnf then skips
 # those packages and their Python bindings, five in all, and upgrades 113.
+#
+# The base is composed by rpm-ostree, and the upgrade writes the packaged copy
+# over its edits of package files. lib/base-edits.sh puts them back. The home
+# label check runs here too: the base flavor has no later one.
 if [[ "$IMAGE_NAME" == "skipjack" ]]; then
 	kernel_before="$(rpm -q kernel-core)"
+	# shellcheck source=build_scripts/lib/base-edits.sh
+	source /run/context/build_scripts/lib/base-edits.sh
+	base_edits="$(mktemp -d)"
+	base_edits_save "$base_edits"
 	dnf_retry -y upgrade --nobest --exclude='kernel*'
+	base_edits_restore "$base_edits"
+	rm -rf "$base_edits"
+	/run/context/build_scripts/selinux-home-labels.sh
+	/run/context/build_scripts/checks/verify-selinux-home-labels.sh
 	kernel_after="$(rpm -q kernel-core)"
 	if [[ "$kernel_after" != "$kernel_before" ]]; then
 		echo "ERROR: the upgrade changed kernel-core from $kernel_before to $kernel_after" >&2

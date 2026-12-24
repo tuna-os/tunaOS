@@ -147,6 +147,30 @@ helps then, so the builds of these variants update the packages of the base:
 - When you add an upgrade to a build that also updates the kernel, add the
   variant to `BUILD_UPDATES_BASE` in that script.
 
+### An upgrade undoes the compose edits of a bootc base
+
+A bootc base is composed by rpm-ostree, which edits and removes files that
+packages own. An upgrade in the build writes the packaged copies back. On the
+pinned `centos-bootc:stream10` the upgrade undid these, among others:
+
+| Path | The base's edit | Effect when lost |
+|---|---|---|
+| `file_contexts.subs_dist` | ends with `/home /var/home` | Home directories are `default_t` |
+| `/usr/lib/kernel/install.conf` | `layout=ostree` | `kernel-install` uses its stock layout |
+| `/usr/lib/tmpfiles.d/provision.conf` | provisions `/var/roothome/.ssh` | Root SSH keys go to the wrong path |
+| `grub2` scripts and units, `tmpfiles.d/home.conf`, the `systemd-firstboot.service` link | removed | They ship again |
+
+`build_scripts/lib/base-edits.sh` records `rpm -Va` before the upgrade and makes
+the lost edits again after it. It keeps no list of files. Changed content gets
+the base's copy back, so a newer package's change to that file is not applied.
+A change of mode or owner only restores the mode and owner, not the content.
+`*.pyc` files are left out. Use these functions for any other in-build upgrade
+of a bootc base.
+
+The upgrade moves the version of `selinux-policy`, but not the compiled policy
+modules. The base keeps its module store in `/etc/selinux` (`store-root` in
+`semanage.conf`), and the packages write their modules to `/var/lib/selinux`.
+
 ## Downloads with a checksum
 
 Renovate can update a version but not the sha256 next to it. Each such download

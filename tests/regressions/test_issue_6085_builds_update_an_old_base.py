@@ -78,6 +78,60 @@ def test_the_build_engine_passes_the_iso_week(tmp_path, day, week):
     assert result.stdout.splitlines() == ["--build-arg", f"PACKAGE_REFRESH_WEEK={week}"]
 
 
+# The pinned base's compose edits that the upgrade of 2026-12-24 undid:
+# path: (the base's content, the newer package's content). None means no file.
+SUBS = "etc/selinux/targeted/contexts/files/file_contexts.subs_dist"
+COMPOSE_EDITS = {
+    SUBS: ("/var/run /run\n/home /var/home\n", "/var/run /run\n/new /usr\n"),
+    "usr/lib/kernel/install.conf": ("layout=ostree\n", "#layout=bls\n"),
+    "usr/lib/tmpfiles.d/provision.conf": ("d /var/roothome/.ssh\n", "d /root/.ssh\n"),
+    "etc/grub.d/10_reset_boot_success": (None, "#!/bin/sh\n"),
+    "usr/lib/systemd/user/grub-boot-success.timer": (None, "[Timer]\n"),
+}
+# A link that the compose removed, and the upgrade makes again.
+WANTS = "usr/lib/systemd/system/multi-user.target.wants/grub-boot-indeterminate.service"
+# Edited by the compose, and changed again by a scriptlet of the upgrade.
+PASSWD = "etc/passwd"
+# A directory whose mode the compose changed.
+DIRECTORY = "usr/share/empty"
+# Only the mode differs here. The upgrade's new content must stay.
+TOOL = "usr/bin/newuidmap"
+# The compose regenerates these. An old one must not go over a new module.
+PYC = "usr/lib64/python3.12/__pycache__/ast.cpython-312.pyc"
+
+
+def compose_root(tmp_path):
+    """A root with the compose edits, and the package's content of each file."""
+    root, packaged, upgraded = (tmp_path / name for name in ("root", "packaged", "upgraded"))
+    contents = {**COMPOSE_EDITS, PASSWD: ("root:x\nbase:x\n", None)}  # rpm keeps it: noreplace
+    for name, (base, new) in contents.items():
+        for tree, text in ((root, base), (packaged, "old package\n"), (upgraded, new)):
+            if text is not None:
+                (tree / name).parent.mkdir(parents=True, exist_ok=True)
+                (tree / name).write_text(text)
+    link = upgraded / WANTS
+    link.parent.mkdir(parents=True)
+    link.symlink_to("../grub-boot-indeterminate.service")
+    (packaged / WANTS).parent.mkdir(parents=True)
+    (packaged / WANTS).symlink_to("../grub-boot-indeterminate.service")
+    for tree, mode in ((root, 0o755), (packaged, 0o555), (upgraded, 0o555)):
+        (tree / DIRECTORY).mkdir(parents=True)
+        (tree / DIRECTORY).chmod(mode)
+    for tree, text in ((root, "compose\n"), (packaged, "old package\n"), (upgraded, "new\n")):
+        (tree / PYC).parent.mkdir(parents=True)
+        (tree / PYC).write_text(text)
+    for tree, text, mode in ((root, "tool\n", 0o700), (packaged, "tool\n", 0o755),
+                             (upgraded, "new tool\n", 0o755)):
+        (tree / TOOL).parent.mkdir(parents=True, exist_ok=True)
+        (tree / TOOL).write_text(text)
+        (tree / TOOL).chmod(mode)
+    files = root / "etc/selinux/targeted/contexts/files"
+    (files / "file_contexts.homedirs").write_text(
+        "/var/home/[^/]+/.+ unconfined_u:object_r:user_home_t:s0\n")
+    (root / "etc/default").mkdir()
+    (root / "etc/default/useradd").write_text("HOME=/var/home\n")
+
+
 def run_ceiling_and_upgrade(tmp_path, image, moves="", status=0):
     """Run the real blocks. `moves` names the package that the upgrade changes."""
     script = (ROOT / "build_scripts/10-base-packages.sh").read_text(encoding="utf-8")
@@ -87,8 +141,30 @@ def run_ceiling_and_upgrade(tmp_path, image, moves="", status=0):
     (state / "kernel-core").write_text("6.12.0-1.el10")
     (state / "libselinux").write_text(PIN)
     (tmp_path / "image-versions.yaml").write_text(f'  el10_rolling_libselinux: "{PIN}"\n')
+    (tmp_path / "build_scripts").symlink_to(ROOT / "build_scripts")
+    compose_root(tmp_path)
     stubs = f'''set -euo pipefail
 IMAGE_NAME={image}
+export TUNAOS_SELINUX_ROOT={tmp_path}/root
+# `rpm -Va`: each file of a package that differs from the package.
+verify_all() {{
+  local path name
+  while read -r path; do
+    name="{tmp_path}/root/${{path#"{tmp_path}/packaged/"}}"
+    if [[ ! -e "$name" && ! -L "$name" ]]; then
+      echo "missing     $name"
+    elif [[ "$path" == */{TOOL} ]]; then
+      [[ "$(stat -c %a "$path")" == "$(stat -c %a "$name")" ]] || echo ".M.......    $name"
+    elif [[ -L "$path" ]]; then
+      [[ "$(readlink "$path")" == "$(readlink "$name")" ]] || echo "....L....    $name"
+    else
+      cmp -s "$path" "$name" || echo "S.5....T.  c $name"
+    fi
+  done < <(find {tmp_path}/packaged ! -type d)
+  path="{tmp_path}/packaged/{DIRECTORY}" name="{tmp_path}/root/{DIRECTORY}"
+  [[ "$(stat -c %a "$path")" == "$(stat -c %a "$name")" ]] || echo ".M.......    $name"
+  return 1
+}}
 dnf() {{
   echo "dnf $*" >>{tmp_path}/log
   if [[ "$1" == versionlock && "$2" == add ]]; then
@@ -102,10 +178,14 @@ dnf() {{
     return 1
   fi
   [[ -z "{moves}" ]] || echo 9-9.el10 >"{state}/{moves}"
+  cp -a {tmp_path}/upgraded/. {tmp_path}/root/
+  cp -a {tmp_path}/upgraded/. {tmp_path}/packaged/
+  echo "new:x" >>{tmp_path}/root/{PASSWD}
   return {status}
 }}
 dnf_retry() {{ dnf "$@"; }}
 rpm() {{
+  if [[ "$1" == -Va ]]; then verify_all; return; fi
   local package="${{@: -1}}"
   [[ -f "{state}/$package" ]] || return 1
   [[ " $* " == *" --quiet "* ]] || cat "{state}/$package"
@@ -123,6 +203,32 @@ def test_skipjack_upgrades_all_but_the_kernel(tmp_path):
     assert result.returncode == 0 and "reached-the-end" in result.stdout, result.stderr
     (upgrade,) = upgrades
     assert sorted(upgrade) == sorted(["dnf", "-y", "upgrade", "--nobest", "--exclude=kernel*"])
+
+
+def test_the_upgrade_keeps_the_compose_edits_of_the_base(tmp_path):
+    result, _ = run_ceiling_and_upgrade(tmp_path, "skipjack")
+    assert result.returncode == 0 and "reached-the-end" in result.stdout, result.stderr
+    root = tmp_path / "root"
+    for name, (base, _new) in COMPOSE_EDITS.items():
+        if base is None:
+            assert not (root / name).exists(), name
+        else:
+            assert (root / name).read_text() == base, name
+    assert not (root / WANTS).is_symlink()
+    assert (root / DIRECTORY).stat().st_mode & 0o777 == 0o755
+    assert (root / PYC).read_text() == "new\n"
+    assert (root / TOOL).read_text() == "new tool\n"
+    assert (root / TOOL).stat().st_mode & 0o777 == 0o700
+    # A change by a scriptlet stays: only a file that went back to the package's
+    # content gets the base's content again.
+    assert (root / PASSWD).read_text() == "root:x\nbase:x\nnew:x\n"
+
+
+def test_home_directories_keep_a_label_after_the_upgrade(tmp_path):
+    """The newer policy has no home alias at all: the base flavor has no later gate."""
+    result, _ = run_ceiling_and_upgrade(tmp_path, "skipjack")
+    assert "selinux-home: /home/tunaos-check/.ssh/authorized_keys" in result.stdout, result.stderr
+    assert "default_t" not in result.stdout
 
 
 @pytest.mark.parametrize("moves,status", [("kernel-core", 0), ("libselinux", 0), ("", 1)])
