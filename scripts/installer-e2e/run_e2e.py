@@ -1953,6 +1953,16 @@ def migrate_replies(text):
     return replies, "\n".join(other)
 
 
+def stats_devices(text):
+    """The device names in the output of `btrfs device stats PATH`.
+
+    That command opens only PATH. `btrfs filesystem show PATH` opens every btrfs
+    mount and stops at one that another file system covers: "not a btrfs
+    filesystem: /usr" hid a good root in run 51502784899. A missing device has
+    no path, and its name is devid:N."""
+    return re.findall(r"^\[(.*)\]\.write_io_errs\s", text, re.MULTILINE)
+
+
 def migrate_problems(facts, replies, output, sprout):
     """The checks of the migration that failed, in words; [] when it worked."""
     if "problem" in facts:
@@ -1966,7 +1976,7 @@ def migrate_problems(facts, replies, output, sprout):
     last = replies[-1] if replies else None
     if last != {"step": "done", "progress": 100}:
         problems.append(f"the last reply is not step done at 100: {last}")
-    devices = re.findall(r"^\s*devid\s.*?\spath\s+(\S+)", facts.get("devices-after", ""), re.MULTILINE)
+    devices = stats_devices(facts.get("devices-after", ""))
     if len(devices) != 1 or devices[0] not in facts.get("mapper", "").split():
         problems.append(
             f"the live root must have exactly one device, the target mapper; it has: {', '.join(devices) or 'none'}"
@@ -2035,15 +2045,15 @@ REBOOT_PROBE_END = "complete"
 REBOOT_PROBE_ATTEMPTS = 5
 REBOOT_PROBE_PAUSE = 10
 # Seconds. One attempt is longer than the sum of the limits inside the probe.
-REBOOT_PROBE_ATTEMPT_LIMIT = 150
+REBOOT_PROBE_ATTEMPT_LIMIT = 200
 REBOOT_PROBE_LIMIT = 480
 
 
 def reboot_probe(marker):
     """The command that reads the migrated system after its restart, as "@@ NAME" sections.
 
-    It only looks. The sections after "sha" are not judged: they say why a
-    judged one is wrong. No section may be named id, status or error, which
+    It only looks. "btrfs-show", "btrfs-exit" and the sections after "sha" are
+    not judged: they say why a judged one is wrong. No section may be named id, status or error, which
     are keys of the record."""
     return (
         f"m={shlex.quote(marker)}; "
@@ -2053,15 +2063,20 @@ def reboot_probe(marker):
         "echo '@@ cmdline'; cat /proc/cmdline; "
         "echo '@@ boot-id'; cat /proc/sys/kernel/random/boot_id; "
         "echo '@@ root-fstype'; t 5 findmnt -n -o FSTYPE /sysroot; "
+        "stats=$(t 20 btrfs device stats /sysroot); rc=$?; "
+        "echo '@@ devices'; echo \"$stats\"; "
+        "echo '@@ devices-exit'; echo $rc; "
         "show=$(t 20 btrfs filesystem show --raw /sysroot); rc=$?; "
-        "echo '@@ devices'; echo \"$show\"; "
+        "echo '@@ btrfs-show'; echo \"$show\"; "
         "echo '@@ btrfs-exit'; echo $rc; "
-        "echo '@@ chain'; for d in $(echo \"$show\" | awk '$1 == \"devid\" {print $NF}'); do "
+        "echo '@@ chain'; for d in $(echo \"$stats\" | sed -n 's/^\\[\\(.*\\)\\]\\.write_io_errs .*/\\1/p'); do "
         't 10 lsblk -nrspo NAME,TYPE,FSTYPE,UUID "$d"; done; '
         'out=$(t 20 sha256sum -- "$m"); rc=$?; sum=; [ $rc != 0 ] || { sum=${out%% *}; out=; }; '
         "echo '@@ sha'; echo \"$sum\"; "
         "echo '@@ marker-exit'; echo $rc; "
         "echo '@@ marker-error'; echo \"$out\"; "
+        # A copy in another directory: the live /var was not the installed one.
+        "echo '@@ marker-found'; t 20 find /sysroot/ostree/deploy -maxdepth 6 -name \"${m##*/}\" -print | head -n 5; "
         "echo '@@ user'; t 5 id; "
         "echo '@@ path'; echo \"$PATH\"; "
         "echo '@@ selinux'; if command -v getenforce >/dev/null; then t 5 getenforce; else echo 'no getenforce'; fi; "
@@ -2123,20 +2138,22 @@ def reboot_summary(facts, probe, migrated):
     def said(name, limit=200):
         return "; ".join(facts.get(name, "").split("\n"))[:limit] or "none"
 
-    show = facts.get("devices", "")
-    devices = re.findall(r"^\s*devid\s.*?\spath\s+(\S+)", show, re.MULTILINE)
-    btrfs_exit = facts.get("btrfs-exit") or "not read"
+    devices = stats_devices(facts.get("devices", ""))
+    devices_exit = facts.get("devices-exit") or "not read"
     return "\n".join((
         f"probe: {probe['attempts']} attempts, SSH status {probe['ssh-status']}, last section {last_section(facts)}",
-        f"btrfs: exit {btrfs_exit}" + ("" if btrfs_exit == "0" else f": {said('devices')}"),
-        f"devices: {', '.join(devices)[:200] or 'none'}",
+        f"devices: {', '.join(devices)[:200] or 'none'}; exit {devices_exit}"
+        + ("" if devices_exit == "0" else f": {said('devices')}"),
         f"chain: {said('chain', 300)}",
         (
             f"marker: exit {facts.get('marker-exit') or 'not read'}: {said('marker-error')}; "
             f"sha256 {short_hash(migrated.get('sha-before'))} live, {short_hash(facts.get('sha'))} now"
         ),
+        f"marker found at: {said('marker-found', 300)}",
+        f"live mounts: {'; '.join(migrated.get('live-mounts', '').split(chr(10)))[:300] or 'none'}",
         f"SELinux: {said('selinux')}",
-        f"mounts: {said('mounts', 400)}",
+        f"mounts now: {said('mounts', 400)}",
+        f"btrfs filesystem show: exit {facts.get('btrfs-exit') or 'not read'}",
     ))
 
 
@@ -2150,12 +2167,16 @@ def seed_reboot_problems(facts, migrated):
         problems.append("this is still the live system: tunaos.live is on the kernel command line")
     if facts.get("root-fstype") != "btrfs":
         problems.append(f"/sysroot is {facts.get('root-fstype') or 'not read'}, not btrfs")
-    show = facts.get("devices", "")
-    devices = re.findall(r"^\s*devid\s.*?\spath\s+(\S+)", show, re.MULTILINE)
-    if len(devices) != 1:
-        problems.append(f"the root must have exactly one device; it has: {', '.join(devices) or 'none'}")
-    # The seed left with the medium: were it still a device, btrfs would say missing.
-    if "missing" in show:
+    stats = facts.get("devices", "")
+    devices = stats_devices(stats)
+    if len(devices) != 1 or facts.get("devices-exit") != "0":
+        problem = f"the root must have exactly one device; it has: {', '.join(devices) or 'none'}"
+        if facts.get("devices-exit") != "0":
+            errors = "; ".join(line for line in stats.splitlines() if not line.startswith("["))
+            problem += f" (btrfs exit {facts.get('devices-exit') or 'not read'}: {errors[:200] or 'no message'})"
+        problems.append(problem)
+    # The seed left with the medium: were it still a device, it would have no path.
+    if any(device.startswith("devid:") for device in devices) or "missing" in stats:
         problems.append("btrfs says that a device of the root is missing")
     if any(device.startswith("/dev/zram") for device in devices):
         problems.append("a zram device is still in the root")

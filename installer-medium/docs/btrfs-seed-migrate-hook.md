@@ -67,7 +67,7 @@ TPM. The `seed-reboot` record passes only when all of these are true:
 
 - `tunaos.live` is not on the kernel command line.
 - `/sysroot` is btrfs on one device, the LUKS volume of the migration. No zram
-  device and no missing device is in it.
+  device and no missing device is in it. `btrfs device stats` names the devices.
 - The file written live has the same sha256.
 - The `boot_id` is not the one of the live session.
 
@@ -75,7 +75,9 @@ The probe ends with a fixed word. If SSH fails or that word is missing, the
 harness runs the probe again, at most 5 times in 8 minutes, and never judges a
 partial answer. A complete answer is judged at once. A failed record says how
 many attempts it took and has a short `reboot-summary`, which the job log and
-an annotation show.
+an annotation show. It names each copy of the marker file below
+`/sysroot/ostree/deploy`, the live mounts and the mounts now. The record also
+holds the output of `btrfs filesystem show`, which is not judged.
 
 A disk that does not start leaves the last serial lines and the output of the
 emergency shell in the evidence.
@@ -88,12 +90,52 @@ the restart. Nobody has opened and reviewed its artifact,
 Run [51443552152](https://github.com/tuna-os/tunaOS/actions/runs/51443552152)
 on `bonito:gnome` is the first with the restart. `live-boot`, `seed-sprout` and
 `seed-migrate` passed. `seed-reboot` failed on the devices, the LUKS chain and
-the sha256 of the marker file. The cause is not yet measured: that version of the
-probe kept neither the SSH status nor the error output. Nobody has opened and
-reviewed the evidence of this run. Status:
+the sha256 of the marker file. That version of the probe kept neither the SSH
+status nor the error output, and nobody has opened the evidence of this run.
 
-- The migration in a VM: `unproven`.
-- The restart from the migrated disk: `unproven`. Its one run failed.
+Run [51502784899](https://github.com/tuna-os/tunaOS/actions/runs/51502784899)
+on `bonito:gnome` gave the same result with a probe that says why. Its artifact,
+`image-installer-bonito-gnome`, was opened: the stage records, both serial logs
+and two pictures (the live session after the migration, and the desktop after the
+restart). Measured:
+
+- `live-boot`, `seed-sprout` and `seed-migrate` passed. The migration took 83 s.
+  The live root then had one device, the LUKS volume, and the marker file had the
+  same sha256.
+- The disk started without the medium. `/sysroot` and `/var` were mounted from
+  the LUKS volume of the migration, and the desktop came up.
+- `seed-reboot` failed for two separate reasons.
+
+The first reason was the probe. `btrfs filesystem show --raw /sysroot` exited 1
+with `not a btrfs filesystem: /usr`. The command opens each btrfs mount and stops
+at the first one that it cannot open as btrfs. The probe now uses
+`btrfs device stats /sysroot`, which opens only that path. Hypothesis, not
+measured: the medium-only sysext covered `/usr`. The artifact does not list the
+mount on `/usr`.
+
+The second reason was a real loss of live files:
+
+| Session | Source of `/var` |
+|---|---|
+| Live | `/dev/zram1[/ostree/deploy/default/deploy/<checksum>.0/var]` |
+| After the restart | `/dev/mapper/luks-...[/ostree/deploy/default/var]` |
+
+`medium-live-relabel-scope.service` bound `/sysroot/var` on itself in the initrd.
+`/var` was then a mount already, so ostree's `var.mount` did not bind the `var`
+directory of the stateroot. The live session wrote to the directory of the
+deployment. `btrfs device remove` copied it, but the installed system does not
+mount it. The unit now skips that bind when `/run/medium-seed-zram` exists.
+Every other medium keeps it. No run has tested this fix.
+
+With the fix, the live session sees `/var/lib/extensions` of the stateroot, so
+the sysext can cover `/usr` before the migration too. For that reason the
+migration probe and `medium-migrate-finish` also use `btrfs device stats`.
+
+Status:
+
+- The migration in a VM: `unproven`. It passed its checks in run 51502784899, but
+  the live files were in the wrong directory.
+- The restart from the migrated disk: `unproven`. Both of its runs failed.
 
 ## Boot files on the target
 
@@ -179,6 +221,9 @@ waits for no other install step. Each hook in
 - `medium-live-root.service` does not run when `/run/medium-seed-zram` exists.
   Its tmpfs overlay would keep the live writes in memory, and the migrate step
   would not copy them.
+- `medium-live-relabel-scope.service` does not bind `/sysroot/var` on itself when
+  `/run/medium-seed-zram` exists. The live `/var` must be the one that the
+  installed system mounts.
 - `hooks/medium-migrate-btrfs TARGET_DEV` runs `btrfs device add` on the
   unlocked target, then removes zram and the seed through `/var`. It refuses a
   session with no sprout. It also refuses a whole disk, a mounted device, and
@@ -209,9 +254,8 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- A review of the evidence of runs 51343050057 and 51443552152.
-- The cause of the failed `seed-reboot` record of run 51443552152, and a run in
-  which that record passes.
+- A run in which the `seed-reboot` record passes, with the live `/var` of the
+  stateroot.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
   sets the flag, so `Check` reports `supported: false` on every other medium.
 - A caller. `fishermand` and the frontends do not call `Run` or
