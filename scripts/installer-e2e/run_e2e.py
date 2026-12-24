@@ -1732,13 +1732,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         if switch["rc"] != 0:
             raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
         reboot_to(args.candidate)
-        if settled_shot(shot, "7-switch")[1]:
+        if greeter_shot(args, shot, "7-switch", record)[1]:
             raise DriverError("7-switch: the screen of the candidate is blank")
         rc, log = root("bootc rollback 2>&1", timeout=300)
         if rc != 0:
             raise DriverError(f"bootc rollback failed: {log[-1500:]}")
         reboot_to(digest)
-        if settled_shot(shot, "7-switch-rollback")[1]:
+        if greeter_shot(args, shot, "7-switch-rollback", record)[1]:
             raise DriverError("7-switch-rollback: the screen of the baseline is blank")
         if desktop:
             record["status"] = "pass"
@@ -4476,8 +4476,11 @@ def pick_greeter_user(shot, qmp, png):
     shot("5-greeter-user")
 
 
-# How long stage 5 waits for the greeter of a Snapper cell, and how often it asks.
+# How long stage 5 waits for the greeter of a Snapper cell.
 GREETER_TIMEOUT = 900
+# How long stage 7 waits for the greeter of any cell, after each of its reboots.
+SWITCH_GREETER_TIMEOUT = 300
+# How often both stages ask.
 GREETER_POLL = 10
 # From the greeter's session record to a painted greeter.
 GREETER_PAINT = 20
@@ -4563,6 +4566,23 @@ def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
         if not in_grace and (wizard or seconds >= timeout):
             return verdict(False, False)
         time.sleep(GREETER_POLL)
+
+
+def greeter_shot(args, shot, name, record):
+    """The settled_shot of a login screen after a reboot of stage 7: (png, blank).
+
+    SSH answers before the greeter exists, and a boot splash is not blank
+    (albacore:gnome run 51318804315, usb-7-switch-rollback.png). The answer of
+    wait_for_greeter goes to record["greeter-wait"]. A seat that is not ready
+    raises DriverError.
+    """
+    wait = wait_for_greeter(args, timeout=SWITCH_GREETER_TIMEOUT)
+    record.setdefault("greeter-wait", []).append({"picture": name, **wait})
+    if not wait["ready"]:
+        why = "a first-boot wizard holds seat0" if wait["wizard"] else "no greeter appeared"
+        raise DriverError(f"{name}: {why} after {wait['seconds']} s; seat0 user: {wait['seat0-user'] or 'nobody'}")
+    time.sleep(GREETER_PAINT)
+    return settled_shot(shot, name)
 
 
 def installer_account_login(args, shot, qmp, proof):
