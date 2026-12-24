@@ -162,6 +162,9 @@ workflows:
     '.github/workflows/matrix-status.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
+    '.github/workflows/measure-ci-cadence.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/mesa-3969-compare.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'

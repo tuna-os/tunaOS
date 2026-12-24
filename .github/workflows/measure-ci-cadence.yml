@@ -1,0 +1,63 @@
+---
+name: Measure CI cadence
+
+# Before/after comparison of scheduled runs for #5856. Read-only and manual:
+# dispatch it when the after window is over. scripts/measure-ci-cadence.py
+# refuses an earlier dispatch and any reading that is not complete.
+
+"on":
+  workflow_dispatch:
+    inputs:
+      before_start:
+        description: 'First day before the change (UTC)'
+        required: false
+        default: '2026-12-16'
+      before_end:
+        description: 'Last day before the change (UTC, inclusive)'
+        required: false
+        default: '2026-12-22'
+      after_start:
+        description: 'First day after the change (UTC)'
+        required: false
+        default: '2026-12-24'
+      after_end:
+        description: 'Last day after the change (UTC, inclusive)'
+        required: false
+        default: '2026-12-30'
+      workflows:
+        description: 'Workflow file names, comma-separated'
+        required: false
+        default: 'build-sailfin.yml,build-yellowfin.yml,build-skipjack.yml,desktop-contract-sweep.yml,daily-verify.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure both windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_START: ${{ inputs.before_start }}
+          BEFORE_END: ${{ inputs.before_end }}
+          AFTER_START: ${{ inputs.after_start }}
+          AFTER_END: ${{ inputs.after_end }}
+          WORKFLOWS: ${{ inputs.workflows }}
+        run: |
+          set -euo pipefail
+          python3 scripts/measure-ci-cadence.py \
+            --before-start "$BEFORE_START" --before-end "$BEFORE_END" \
+            --after-start "$AFTER_START" --after-end "$AFTER_END" \
+            --workflows "$WORKFLOWS" --output ci-cadence.json
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ci-cadence-${{ github.run_id }}
+          path: ci-cadence.json
+          if-no-files-found: error
+          retention-days: 90
