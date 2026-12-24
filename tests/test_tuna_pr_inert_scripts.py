@@ -181,6 +181,13 @@ def test_board_and_promotion_scripts_start_no_build(path):
     assert not _selects(path)
 
 
+def test_the_manual_overlay_probe_starts_no_build():
+    """Only guppy-pantheon-overlay-probe.yml, a manual workflow, runs it (#5436)."""
+    path = "scripts/probe-gentoo-overlay.sh"
+    assert (ROOT / path).is_file()
+    assert not _selects(path)
+
+
 def test_the_arm64_boot_probe_starts_no_build():
     """It tests published images, from a dispatch-only workflow (#5425)."""
     assert not _selects("scripts/arm64-boot-probe.sh")

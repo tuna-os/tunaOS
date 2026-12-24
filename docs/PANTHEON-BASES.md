@@ -140,6 +140,13 @@ because no other ebuild depends on them.
    `guppy:pantheon` flavor are not there yet. No Portage build of these ebuilds
    has been proven.
 
+   The workflow `.github/workflows/guppy-pantheon-overlay-probe.yml` measures
+   the overlay build. Start it by hand. In the Gentoo stage3 that guppy uses, it
+   resolves each ebuild alone and then the whole set, and it builds what
+   resolved. It publishes nothing. Status: `not run`. The list of USE flags that
+   the ebuilds need from `::gentoo` is in `scripts/probe-gentoo-overlay.sh`
+   (`PANTHEON_GENTOO_USE`). Use it for the `emerge` section.
+
 ## Reproduce
 
 ```sh

@@ -181,6 +181,23 @@ with_pin() {
 	[[ "$output" == *"not only the pinned ${pin}"* ]]
 }
 
+# Debian installs gpg without gpg-agent (only a Recommends there). gpg 2.4 then
+# imports the public keys and still exits 2, which stopped flounder-sid:tuna.
+@test "the pin step works where gpg has no gpg-agent" {
+	apply_unit_policy
+	pin="$(flatpark_dropin 1 2)"
+	with_pin "${pin}"
+	mkdir -p "${BATS_TEST_TMPDIR}/bin"
+	printf '#!/bin/sh\nexec %s --agent-program /nonexistent/gpg-agent "$@"\n' "$(command -v gpg)" \
+		>"${BATS_TEST_TMPDIR}/bin/gpg"
+	chmod +x "${BATS_TEST_TMPDIR}/bin/gpg"
+	PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" run "${REPO_ROOT}/build_scripts/lib/flatpakrepo-pin.sh" \
+		"${ROOT}/etc/flatpak/remotes.d/flatpark.flatpakrepo" "${pin}"
+	[ "$status" -eq 0 ]
+	PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" run "${CHECK}"
+	[ "$status" -eq 0 ]
+}
+
 # flatpak reads a drop-in with GKeyFile, so the key it uses is the last GPGKey
 # of [Flatpak Repo]. The line can be indented or have a space before "=", the
 # group can occur again, and a GPGKey of another group is no key.

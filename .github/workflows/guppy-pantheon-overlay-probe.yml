@@ -1,0 +1,80 @@
+name: Guppy Pantheon overlay probe
+
+# Can Portage resolve and build the Pantheon ebuilds in gentoo-overlay/ (#5436)?
+# No image, no publish. scripts/probe-gentoo-overlay.sh runs in the Gentoo stage3
+# that guppy builds from, resolves each ebuild alone and then the whole set, and
+# builds what resolved. The table lands in the job summary and in the job log.
+# Red means that a package did not resolve, did not build or was not run.
+#
+# `contents: read` only: no registry login, push or secret.
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Overlay packages as category/name, separated by spaces (empty: all Pantheon ebuilds)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Resolve and build the overlay
+    runs-on: ubuntu-24.04
+    # Below the 360-minute limit of a hosted runner, so the report still runs.
+    timeout-minutes: 350
+    env:
+      PROBE_PACKAGES: ${{ inputs.packages }}
+      PROBE_OUT: ${{ github.workspace }}/probe-out
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the package list
+        run: ./scripts/probe-gentoo-overlay.sh list
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Resolve and build in the Gentoo stage3
+        timeout-minutes: 325
+        env:
+          # The script stops emerge itself after this time and records the rest
+          # as not run. The step limit above is only the backstop.
+          PROBE_LIMIT_SECONDS: "18000"
+        run: |
+          set -euo pipefail
+          image="$(./scripts/get-base-image.sh guppy)"
+          mkdir -p "$PROBE_OUT"
+          docker run --rm --name guppy-overlay-probe \
+            --volume "$GITHUB_WORKSPACE:/src:ro" \
+            --volume "$PROBE_OUT:/out" \
+            --env PROBE_PACKAGES --env PROBE_LIMIT_SECONDS --env PROBE_OUT=/out \
+            "$image" bash /src/scripts/probe-gentoo-overlay.sh run
+
+      - name: Stop a container that outlived its step
+        if: always()
+        run: docker ps --all --quiet --filter name=guppy-overlay-probe | xargs --no-run-if-empty docker rm --force
+
+      - name: Report
+        if: always()
+        run: ./scripts/probe-gentoo-overlay.sh report
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: guppy-pantheon-overlay-probe-logs
+          path: |
+            probe-out/build.log
+            probe-out/logs/*.log
+          retention-days: 7
+          if-no-files-found: warn
