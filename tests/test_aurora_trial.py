@@ -16,8 +16,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-
-yaml = pytest.importorskip("yaml")
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/aurora-trial.yml"
@@ -153,8 +152,7 @@ def gpg(home: str, *args: str) -> str:
 @pytest.fixture(scope="module")
 def release(tmp_path_factory):
     """A release signed with a throwaway key, laid out like Aurora's."""
-    if not shutil.which("gpg"):
-        pytest.skip("gpg is not installed")
+    assert shutil.which("gpg"), "the installer tests need gpg"
     work = tmp_path_factory.mktemp("release")
     # gpg-agent sockets have a path limit that pytest's directories exceed.
     home = tempfile.mkdtemp(prefix="g", dir="/tmp")
