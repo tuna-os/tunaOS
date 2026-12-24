@@ -161,4 +161,5 @@ done
 VMLINUZ="$(rpm -ql kernel-aurora-core | grep -E '/vmlinuz$')"
 KVER="$(basename "$(dirname "$VMLINUZ")")"
 touch "/usr/lib/modules/${KVER}"
+"$(dirname "$0")/install-aurora-bootbin.sh"
 echo "Aurora stack installed: ${AURORA_RELEASE}, kernel ${KVER}"

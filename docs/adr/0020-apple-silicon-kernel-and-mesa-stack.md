@@ -151,9 +151,76 @@ rc=1
 
 `boot.bin` did not change. With `$ESP/m1n1/boot.bin` as the argument, the script
 exits 0 and updates the file. The Fedora and EL10 packages of the script were not
-run. Fix this in
-[bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi) and
-move the pin before a trial on hardware. It affects the Asahi stack today.
+run. It affects the Asahi stack today. Aurora images do not ship this service.
+
+The failure path also copies `boot.bin.bak` over `boot.bin` in place, on every
+boot. A power cut during that copy can leave a short file. A fix of the argument
+alone would turn on a writer that has no version checks and never ran on a Mac.
+Decide in
+[bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi)
+between a repair and removal.
+
+### boot.bin on bootc
+
+`update-aura` expects package hooks and one installed system. `bootc` runs no
+hook on the machine, and ostree keeps the other deployments outside `/usr`. It
+also writes a deployment number where `update-aura` reads a kernel release. So
+`update-aura` alone refuses every run on an ostree system.
+
+`install-aurora-bootbin.sh` points the package's own `update-aura` at a small
+front (`aurora_bootbin.py`). The front subclasses Aurora's updater, so Aurora's
+checks, trial boot and atomic write stay as they are. On ostree the front:
+
+- reads each deployment in `/sysroot/ostree/deploy`, staged and pinned too;
+- takes the kernel device trees from the booted deployment;
+- keeps `boot.bin` when the deployments differ in DT ABI generation;
+- keeps it when a deployment has a kernel that is not Aurora's, or lacks a
+  kernel or device trees;
+- never creates a `boot.bin`, and never replaces one that aura did not build;
+- writes nothing under `/boot`, which is read-only on ostree.
+
+**Trigger: each boot, after `aurora-stage2-commit`.** Only a deployment that
+booted writes the boot chain, with its own updater, aura and U-Boot. A write at
+shutdown would use a deployment that never ran, and a failure there is hard to
+see. The cost: after `bootc upgrade`, the first boot of the new kernel uses the
+old device trees. The new ones work from the next reboot, or from the second
+where Stage 1 makes a trial boot.
+
+**One `boot.bin` for two deployments.** Aurora's contract is the DT ABI
+generation (`dtb-abi`): trees of one generation serve all kernels of that
+generation. This is Aurora's statement, and tunaOS has not tested it. When an
+upgrade raises the generation, the front keeps the old file until the older
+deployment is gone (`sudo ostree admin undeploy 1`, then a reboot). The new
+kernel runs on the old trees until then, and Aurora does not promise that.
+
+**Rollback.** The booted, older deployment writes the file again. If it holds an
+older aura or U-Boot, Aurora's downgrade check keeps the newer file.
+
+**Existing Asahi installs are refused.** Their `boot.bin` has no aura version,
+so the front leaves it. They keep the Asahi m1n1, device trees and U-Boot, with
+an Aurora kernel, and nothing shows that this boots. Do not move an installed
+Asahi system to an Aurora image. Our installer
+(`bootc-installer-asahi`) installs Asahi m1n1, so it cannot prepare a Mac for
+these images yet.
+
+**Ubuntu.** The front covers the Ubuntu `update-aura` package too, and the
+tests run it. The `grouper` installer (`install-aurora-apt.sh`) must call
+`install-aurora-bootbin.sh` after `apt-get install`. Without that call the
+aurora verifier profile fails.
+
+**BuildStream images.** `ohio` composes Stage 2 with its own
+`aurora-update-boot`, which has none of these checks. To use this front it needs
+Aurora's `bootchain.py` and `update-aura`, `python3`, `dtc` and `fdtget`, the
+device trees in `/usr/lib/modules/<release>/dtb/`, and an ostree layout.
+
+Proven by `aurora-trial.yml` (job `updater`): the real updater of both packages,
+against a scratch root and ESP. Unproven, and only a Mac can prove it: that the
+written file boots, the trial boot in aura, the ESP mount, and the ostree layout
+of a real install.
+
+The request to Aurora to read ostree itself is drafted in
+[aurora-ostree-boot-bin.md](../upstream-drafts/aurora-ostree-boot-bin.md).
+It has not been sent.
 
 ### When to publish an Aurora image
 

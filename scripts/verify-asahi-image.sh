@@ -162,6 +162,13 @@ check_file /usr/lib/aurora-boot/u-boot-nodtb.bin
 # update-aura obsoletes and provides update-m1n1, and ships this hook.
 check_file /usr/bin/update-aura
 check_file /usr/lib/kernel/install.d/15-update-aura.install
+# Without these, update-aura refuses every run on ostree (ADR 0020).
+check_file /usr/libexec/tunaos/aurora-bootbin/aurora_bootbin.py
+check_file /usr/libexec/tunaos/aurora-bootbin/refresh
+check_file /usr/lib/systemd/system/aurora-stage2-commit.service.d/50-tunaos-bootbin.conf
+if grep -qs aurora-bootbin "$mnt/etc/sysconfig/update-aura" "$mnt/etc/default/update-aura"; then
+    ok "update-aura reads ostree deployments"
+else bad "update-aura is not pointed at /usr/libexec/tunaos/aurora-bootbin"; fi
 
 echo "== boot.bin owner =="
 owner=aurora-stage2-commit.service

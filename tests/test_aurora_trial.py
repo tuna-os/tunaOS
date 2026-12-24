@@ -49,6 +49,8 @@ class Overlay:
         self.copy("overlay/asahi.sh")
         self.copy("asahi/install-aurora-stack.sh")
         self.script("asahi/install-bootbin-sync.sh", f'echo bootbin-sync >>"{self.log}"')
+        # Its own tests are in test_aurora_bootbin.py.
+        self.script("asahi/install-aurora-bootbin.sh", f'echo aurora-bootbin >>"{self.log}"')
         stub(self.bin, "uname", "echo aarch64")
         stub(self.bin, "dracut", f'echo "dracut $*" >>"{self.log}"')
         # Nothing in these tests may reach the network or the host's rpmdb.
@@ -228,6 +230,8 @@ def test_the_installer_uses_one_signed_local_snapshot_and_leaves_no_repository(t
     assert not any("*" in name for name in allowed)
     installs = [call for call in overlay.calls if " install " in call]
     assert len(installs) == 1 and "--allowerasing" in installs[0]
+    # After the packages, so that update-aura is there to be pointed at ostree.
+    assert overlay.calls.index("aurora-bootbin") > overlay.calls.index(installs[0])
     requested = set(installs[0].split())
     assert {"kernel-aurora", "mesa-aurora-dri-drivers", "mesa-aurora-vulkan-drivers",
             "aura", "uboot-aurora", "update-aura"} <= requested
@@ -268,7 +272,10 @@ FILES = """usr/lib/aurora-boot/aura.bin usr/lib/aurora-boot/u-boot-nodtb.bin usr
 usr/lib/kernel/install.d/15-update-aura.install usr/lib/systemd/system/aurora-stage2-commit.service
 usr/lib64/dri/aurora_dri.so usr/lib64/libvulkan_aurora.so usr/share/vulkan/icd.d/aurora_icd.aarch64.json
 usr/libexec/speakerguardd-v2/speakerguardd usr/lib/systemd/system/speakerguardd-v2.service
-usr/bin/tiny-dfr usr/lib/systemd/system/tiny-dfr.service""".split()
+usr/bin/tiny-dfr usr/lib/systemd/system/tiny-dfr.service
+usr/libexec/tunaos/aurora-bootbin/aurora_bootbin.py usr/libexec/tunaos/aurora-bootbin/refresh
+usr/lib/systemd/system/aurora-stage2-commit.service.d/50-tunaos-bootbin.conf
+etc/sysconfig/update-aura""".split()
 WANTS = "etc/systemd/system/multi-user.target.wants/aurora-stage2-commit.service"
 
 
@@ -286,6 +293,7 @@ class Image:
             self.write(f"{self.kernel}/dtb/apple/{name}.dtb")
         for name in FILES:
             self.write(name)
+        self.write("etc/sysconfig/update-aura", "PATH=/usr/libexec/tunaos/aurora-bootbin:$PATH\n")
         self.write(WANTS)
         for name in ("99aurora-firmware", "91kernel-modules-aurora"):
             (self.mount / "usr/lib/dracut/modules.d" / name).mkdir(parents=True)
@@ -393,8 +401,9 @@ def test_the_trial_workflow_builds_aurora_and_can_publish_nothing():
     for path in triggers["pull_request"]["paths"]:
         assert (ROOT / path).is_file(), path
     assert doc["permissions"] == {"contents": "read"}
-    (job,) = doc["jobs"].values()
-    assert "permissions" not in job and "continue-on-error" not in text
+    assert set(doc["jobs"]) == {"trial", "updater"}
+    assert all("permissions" not in job for job in doc["jobs"].values()) and "continue-on-error" not in text
+    job = doc["jobs"]["trial"]
     assert job["strategy"]["fail-fast"] is False
     assert sorted(job["strategy"]["matrix"]["stack"]) == ["aurora"]
     commands = "\n".join(step.get("run", "") for step in job["steps"])
