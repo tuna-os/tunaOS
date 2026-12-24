@@ -174,6 +174,7 @@ def test_tuna_pr_images_filter_covers_every_canary_input(tracked, tuna_paths):
     "path",
     [
         "Containerfile.arch",
+        "gentoo-overlay/sys-apps/example/example.ebuild",
         "build_scripts/install-uupd.sh",
         "system_files_overrides/bonito/etc/foo",
         "scripts/config.py",

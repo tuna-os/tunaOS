@@ -99,5 +99,5 @@ jobs:
           elif [[ "$OLD" -gt 0 ]]; then
             gh issue create --title "$title" --label dependencies --body-file "$RUNNER_TEMP/age.md"
           elif [[ "$UNKNOWN" -eq 0 && -n "$existing" ]]; then
-            gh issue close "$existing" --comment "No base image is older than 14 days. Closing; the next old image opens a new issue."
+            gh issue close "$existing" --comment "No base image counts as older than 14 days. Closing; the next old image opens a new issue."
           fi

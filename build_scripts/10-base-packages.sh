@@ -200,6 +200,50 @@ if [[ "$IMAGE_NAME" == "yellowfin" || "$IMAGE_NAME" == "skipjack" ]]; then
 	done
 fi
 
+# tunaOS#6085: centos-bootc:stream10 had no new image for 40 days, and Skipjack
+# shipped its packages. Update them here. The libselinux ceiling must hold, and
+# so must the packages below. The compose made parts of the image from them, and
+# nothing here makes those again, so a newer version would only change the rpm
+# database (PR #6155):
+#   - kernel*: the versionlock above can fail without an error.
+#   - grub2*, shim*: installs and bootupd use the payload in
+#     /usr/lib/bootupd/updates, and the new files in /boot/efi do not stay.
+#   - selinux-policy*: the policy store is /etc/selinux, and the new modules go
+#     to /var/lib/selinux, which the base does not use.
+#
+# --nobest: newer libsemanage and policycoreutils need libselinux 3.11, which the
+# ceiling above blocks, and best=True in the base's dnf.conf made that fail the
+# build (PR #6155). Measured on the pinned base on 2026-12-24: dnf then skips
+# those packages and their Python bindings, five in all, and upgrades 113.
+#
+# The base is composed by rpm-ostree, and the upgrade writes the packaged copy
+# over its edits of package files. lib/base-edits.sh puts them back. The home
+# label check runs here too: the base flavor has no later one.
+if [[ "$IMAGE_NAME" == "skipjack" ]]; then
+	held=('kernel*' 'grub2*' 'shim*' 'selinux-policy*')
+	held_before="$(rpm -qa "${held[@]}" | sort)"
+	# shellcheck source=build_scripts/lib/base-edits.sh
+	source /run/context/build_scripts/lib/base-edits.sh
+	base_edits="$(mktemp -d)"
+	base_edits_save "$base_edits"
+	dnf_retry -y upgrade --nobest "${held[@]/#/--exclude=}"
+	base_edits_restore "$base_edits"
+	rm -rf "$base_edits"
+	/run/context/build_scripts/selinux-home-labels.sh
+	/run/context/build_scripts/checks/verify-selinux-home-labels.sh
+	held_after="$(rpm -qa "${held[@]}" | sort)"
+	if [[ "$held_after" != "$held_before" ]]; then
+		printf 'ERROR: the upgrade changed a held package\nbefore:\n%s\nafter:\n%s\n' \
+			"$held_before" "$held_after" >&2
+		exit 1
+	fi
+	installed="$(rpm -q --queryformat '%{VERSION}-%{RELEASE}' libselinux)"
+	if [[ "$installed" != "$LIBSELINUX_PIN" ]]; then
+		echo "ERROR: the upgrade changed libselinux to $installed, expected $LIBSELINUX_PIN" >&2
+		exit 1
+	fi
+fi
+
 if [[ $IS_HUMMINGBIRD == true ]]; then
 	echo "Hummingbird base detected; using --skip-unavailable for base packages..."
 	# xfsprogs: `bootc install` execs mkfs.xfs from INSIDE the image being
