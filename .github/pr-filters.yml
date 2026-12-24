@@ -40,6 +40,8 @@ filters:
     - 'config/**'
     - 'experiences/**'
     - 'build_scripts/**'
+    # The Pantheon ebuild and overlay probe tests read it (#5436).
+    - 'gentoo-overlay/**'
     # snapper/branding.py and the code tests/test_snapper_branding.py reads.
     - 'snapper/**'
     # One entry rather than six. .github/scripts/**, changelogs.py,
