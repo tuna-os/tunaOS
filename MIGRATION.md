@@ -225,6 +225,7 @@ After `bootc upgrade`:
 - **`boot.bin` on the EFI partition does not change.** The new kernel starts
   with the `m1n1`, U-Boot and device trees that the Mac already has. Whether it
   boots that way is unproven.
+- `asahi-fwupdate` and `asahi-diagnose` are no longer in the image.
 - `asahi-bootbin-sync.service` is no longer in the image. Nothing else writes
   `boot.bin` after an upgrade or a rollback.
 - If the Mac does not boot, pick the previous entry in the boot menu, then run

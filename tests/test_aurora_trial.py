@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/aurora-trial.yml"
 VERIFIER = ROOT / "scripts/verify-asahi-image.sh"
 KVER = "7.3.0-94.fc45.aurora.aarch64"
-SYSTEM_PATH = re.compile(r"(?<![\w$}./!-])/(?=(?:usr|etc|boot|tmp)[/\s\"'])")
+SYSTEM_PATH = re.compile(r"(?<![\w$}./!-])/(?=(?:usr|etc|boot|tmp|var)[/\s\"'])")
 
 
 def stub(bindir: Path, name: str, body: str) -> None:
@@ -215,6 +215,7 @@ case "$*" in
         source <(sed -n 's/^baseurl=file:/repo=/p' "{tmp_path}/used.repo")
         [ -f "$repo/repodata/repomd.xml" ] || exit 1
         mkdir -p "{kernel}"; touch -d 2000-01-01 "{kernel}"
+        mkdir -p "{overlay.root}/var/lib/update-aura"; touch "{overlay.root}/var/lib/update-aura/repair-pending"
         for gone in kernel-core mesa-dri-drivers {removes}; do sed -i "/^$gone\$/d" "{overlay.root}/installed"; done ;;
 esac""")
     return overlay, overlay.run("asahi/install-aurora-stack.sh"), tmp_path / "used.repo"
@@ -237,6 +238,8 @@ def test_the_installer_uses_one_signed_local_snapshot_and_leaves_no_repository(t
             "aura", "uboot-aurora", "update-aura"} <= requested
     assert list((overlay.root / "etc/yum.repos.d").iterdir()) == []
     assert list((overlay.root / "tmp").iterdir()) == []
+    # A fresh install must not run update-aura's repair on an ostree system.
+    assert not (overlay.root / "var/lib/update-aura/repair-pending").exists()
     # asahi.sh takes the newest module directory; rpm restores the build date.
     assert (overlay.root / "usr/lib/modules" / KVER).stat().st_mtime > 1_500_000_000
 

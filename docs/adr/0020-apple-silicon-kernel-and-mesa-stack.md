@@ -150,6 +150,16 @@ image first. An installed Mac moves from Fedora 44 to 45 with its next upgrade.
 Remove `base_image` when `bonito` moves to Fedora 45.
 
 The `recipe` job of `aurora-trial.yml` runs this build without publishing it.
+It passed on 2026-12-24 (run 51591631576): the verifier gave 40 passed, 0
+failed, 3 warnings, and the GNOME desktop contract passed.
+
+The Aurora image has no `asahi-fwupdate` and no `asahi-diagnose`, which the
+Asahi image has. `aurora-firmware-refresh` provides the first. It is not in the
+list of allowed packages.
+
+`update-aura`'s `%posttrans` leaves `/var/lib/update-aura/repair-pending` in an
+image build. The install script removes it, so a fresh install does not run
+`kernel-install add` on an ostree system.
 
 The merge of the recipe makes the next scheduled Bonito build publish the Aurora
 image. The list under "When to publish an Aurora image" is not met then, so a

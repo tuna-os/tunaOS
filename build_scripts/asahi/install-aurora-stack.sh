@@ -181,6 +181,12 @@ while read -r pkg; do
 done < <(comm -23 "${WORK}/before" "${WORK}/after")
 [ "${#LOST[@]}" -eq 0 ] || die "the Aurora transaction removed: ${LOST[*]}"
 
+# update-aura's %posttrans leaves this marker, because the build has no /boot to
+# finish into. A fresh install copies /var, and then
+# aurora-kernel-install-repair.service would run `kernel-install add` on an
+# ostree system, whose boot entries its check does not recognise.
+rm -f /var/lib/update-aura/repair-pending
+
 # asahi.sh selects the newest directory in /usr/lib/modules. rpm can restore the
 # build date of a directory, and the removed kernel can leave one behind that
 # holds its generated initramfs. Mark the Aurora kernel as the newest.
