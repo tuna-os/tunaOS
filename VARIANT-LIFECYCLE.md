@@ -130,7 +130,7 @@ must not be promoted or gain additional ISO coverage.
 
 | Addition (opened 2026-08-25) | Tracker | Owner | Incremental cells | Acceptance evidence | Status |
 |---|---|---|---:|---|---|
-| `wahoo` (Fedora ELN / EL11 preview) — `base`, `gnome`, `kde`, `cosmic` | #2048; fedora-eln/eln#214 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/cosmic, monthly) | Base availability measured before the first commit (`eln-bootc` OCI index, 4 arches). Run 33041330231: all four flavors built on amd64/arm64, `TUNAOS_WISHLIST_OK misses=0` throughout; **base/gnome/kde Gate-green and Promoted**; cosmic built + signed but Promote held behind a Gate that could not launch (AWS `VcpuLimitExceeded`, g4dn limit 0). Desktop contract **waived, not passed** — `missing=1` on each desktop, always the codec gap | **Held since 2026-12-23** (#6064): `build_image = false` on every flavor, because ELN does not publish `gstreamer1-plugin-libav`. `tunaos.toml` records the retry condition. Admitted as experimental. Still not Beta: §2 wants boot-gate green **and** a download entry; the boot gate is now green for gnome/kde but there is no download entry, and no flavor may be promoted as media-capable while the codec gap stands |
+| `wahoo` (Fedora ELN / EL11 preview) — `base`, `gnome`, `kde`, `cosmic` | #2048; fedora-eln/eln#214 | hanthor | 0 nightly; 0 ISO; **3 LUKS** (gnome/kde/cosmic, monthly) | Base availability measured before the first commit (`eln-bootc` OCI index, 4 arches). Run 33041330231: all four flavors built on amd64/arm64, `TUNAOS_WISHLIST_OK misses=0` throughout; **base/gnome/kde Gate-green and Promoted**; cosmic built + signed but Promote held behind a Gate that could not launch (AWS `VcpuLimitExceeded`, g4dn limit 0). Desktop contract **waived, not passed** — `missing=1` on each desktop, always the codec gap | Admitted as experimental. Builds are enabled again since 2026-12-24, after a hold of one day (#6064). Still not Beta: §2 wants boot-gate green **and** a download entry; the boot gate is now green for gnome/kde but there is no download entry, and no flavor may be promoted as media-capable while the codec gap stands |
 
 Wahoo is recorded here for the opposite reason to the four rows above: those
 were grandfathered in and needed a gate applied retroactively, whereas this
@@ -140,8 +140,7 @@ carries. It is dispatch-only precisely so it consumes none of the nightly
 capacity the interim freeze protects. Its one non-zero cell is the monthly
 LUKS sweep, which `luks-e2e.yml` derives from `build_image` with no
 experimental filter; that is counted instead of excluded, and pinned by the
-denominator in `tests/test_matrix_status.py`. The hold of #6064 takes the
-three LUKS cells out of the sweep until it ends.
+denominator in `tests/test_matrix_status.py`.
 
 The ELN codec gap is a portfolio constraint, not just a build detail: ELN
 publishes no functional H.264/H.265 decoder, so no wahoo flavor may be

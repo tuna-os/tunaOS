@@ -3,13 +3,18 @@
 # publishes it. The production Asahi build is Containerfile.overlay.
 #
 # The context is build_scripts/. The mounts match Containerfile.overlay.
-FROM quay.io/fedora/fedora-bootc:45
+FROM quay.io/fedora/fedora-bootc:45@sha256:7e2f11b6594020e7af7f4f3dd81009bb150704183aacd8fb37eba15a1f847c16
 
 ARG ASAHI_STACK
 
 # What the overlay needs and the desktop base would have: `dnf copr` for the
 # asahi stack, gpg and tar for the aurora stack.
 RUN dnf -y install 'dnf5-command(copr)' gnupg2 tar
+
+# The desktop base also has PipeWire and Mesa, and asahi-platform-metapackage
+# pulls its audio part only `if pipewire` and its Mesa part only
+# `if mesa-dri-drivers`. Not for aurora: it brings its own builds of both.
+RUN if [ "${ASAHI_STACK:-asahi}" = asahi ]; then dnf -y install pipewire mesa-dri-drivers; fi
 
 RUN --mount=type=tmpfs,dst=/tmp \
     --mount=type=tmpfs,dst=/boot \
