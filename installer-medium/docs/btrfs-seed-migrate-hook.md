@@ -71,16 +71,29 @@ TPM. The `seed-reboot` record passes only when all of these are true:
 - The file written live has the same sha256.
 - The `boot_id` is not the one of the live session.
 
+The probe ends with a fixed word. If SSH fails or that word is missing, the
+harness runs the probe again, at most 5 times in 8 minutes, and never judges a
+partial answer. A complete answer is judged at once. A failed record says how
+many attempts it took and has a short `reboot-summary`, which the job log and
+an annotation show.
+
 A disk that does not start leaves the last serial lines and the output of the
 emergency shell in the evidence.
 
 Run [51343050057](https://github.com/tuna-os/tunaOS/actions/runs/51343050057)
 on `bonito:gnome` was a green job of the lane before it had the finish step and
 the restart. Nobody has opened and reviewed its artifact,
-`image-installer-bonito-gnome`. Status:
+`image-installer-bonito-gnome`.
+
+Run [51443552152](https://github.com/tuna-os/tunaOS/actions/runs/51443552152)
+on `bonito:gnome` is the first with the restart. `live-boot`, `seed-sprout` and
+`seed-migrate` passed. `seed-reboot` failed on the devices, the LUKS chain and
+the sha256 of the marker file. The cause is not yet measured: that version of the
+probe kept neither the SSH status nor the error output. Nobody has opened and
+reviewed the evidence of this run. Status:
 
 - The migration in a VM: `unproven`.
-- The restart from the migrated disk: `unproven`. No run has tried it.
+- The restart from the migrated disk: `unproven`. Its one run failed.
 
 ## Boot files on the target
 
@@ -196,8 +209,9 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- A review of the evidence of run 51343050057, and a run of the lane with the
-  restart.
+- A review of the evidence of runs 51343050057 and 51443552152.
+- The cause of the failed `seed-reboot` record of run 51443552152, and a run in
+  which that record passes.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
   sets the flag, so `Check` reports `supported: false` on every other medium.
 - A caller. `fishermand` and the frontends do not call `Run` or

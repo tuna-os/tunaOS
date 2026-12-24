@@ -823,9 +823,9 @@ def ssh_base(ssh_port, key_path, user="liveuser"):
     ]
 
 
-def ssh_run(ssh_port, key_path, *remote, user="liveuser", timeout=120, stdin=None):
-    """Run one command in the guest; return (rc, stdout). STDIN is text for the command."""
-    proc = subprocess.run(
+def ssh_result(ssh_port, key_path, *remote, user="liveuser", timeout=120, stdin=None):
+    """Run one command in the guest; return the CompletedProcess. STDIN is text for the command."""
+    return subprocess.run(
         [*ssh_base(ssh_port, key_path, user), "--", *remote],
         input=stdin,
         capture_output=True,
@@ -833,6 +833,11 @@ def ssh_run(ssh_port, key_path, *remote, user="liveuser", timeout=120, stdin=Non
         timeout=timeout,
         check=False,
     )
+
+
+def ssh_run(ssh_port, key_path, *remote, user="liveuser", timeout=120, stdin=None):
+    """Run one command in the guest; return (rc, stdout). STDIN is text for the command."""
+    proc = ssh_result(ssh_port, key_path, *remote, user=user, timeout=timeout, stdin=stdin)
     return proc.returncode, proc.stdout
 
 
@@ -2024,18 +2029,114 @@ def seed_migrate_record(args, sprout):
     return record
 
 
+# The last word of the reboot probe: an answer without it was cut short.
+REBOOT_PROBE_END = "complete"
+REBOOT_PROBE_ATTEMPTS = 5
+REBOOT_PROBE_PAUSE = 10
+# Seconds. One attempt is longer than the sum of the limits inside the probe.
+REBOOT_PROBE_ATTEMPT_LIMIT = 150
+REBOOT_PROBE_LIMIT = 480
+
+
 def reboot_probe(marker):
-    """The command that reads the migrated system after its restart, as "@@ NAME" sections."""
+    """The command that reads the migrated system after its restart, as "@@ NAME" sections.
+
+    It only looks. The sections after "sha" are not judged: they say why a
+    judged one is wrong. No section may be named id, status or error, which
+    are keys of the record."""
     return (
+        f"m={shlex.quote(marker)}; "
+        't() { timeout -k 2 "$@" 2>&1; }; '
+        # An ls without -Z, or a path that is absent, takes the second form.
+        'l() { timeout -k 2 5 ls -ldZ -- "$1" 2>/dev/null || t 5 ls -ld -- "$1"; }; '
         "echo '@@ cmdline'; cat /proc/cmdline; "
         "echo '@@ boot-id'; cat /proc/sys/kernel/random/boot_id; "
-        "echo '@@ root-fstype'; findmnt -n -o FSTYPE /sysroot; "
-        "show=$(btrfs filesystem show --raw /sysroot 2>&1); "
+        "echo '@@ root-fstype'; t 5 findmnt -n -o FSTYPE /sysroot; "
+        "show=$(t 20 btrfs filesystem show --raw /sysroot); rc=$?; "
         "echo '@@ devices'; echo \"$show\"; "
+        "echo '@@ btrfs-exit'; echo $rc; "
         "echo '@@ chain'; for d in $(echo \"$show\" | awk '$1 == \"devid\" {print $NF}'); do "
-        "lsblk -nrspo NAME,TYPE,FSTYPE,UUID \"$d\" 2>&1; done; "
-        f"echo '@@ sha'; sha256sum <{shlex.quote(marker)} | cut -d' ' -f1"
+        't 10 lsblk -nrspo NAME,TYPE,FSTYPE,UUID "$d"; done; '
+        'out=$(t 20 sha256sum -- "$m"); rc=$?; sum=; [ $rc != 0 ] || { sum=${out%% *}; out=; }; '
+        "echo '@@ sha'; echo \"$sum\"; "
+        "echo '@@ marker-exit'; echo $rc; "
+        "echo '@@ marker-error'; echo \"$out\"; "
+        "echo '@@ user'; t 5 id; "
+        "echo '@@ path'; echo \"$PATH\"; "
+        "echo '@@ selinux'; if command -v getenforce >/dev/null; then t 5 getenforce; else echo 'no getenforce'; fi; "
+        "echo '@@ mounts'; for p in /sysroot /var /var/tmp; do "
+        't 5 findmnt -n -o TARGET,SOURCE,FSTYPE,OPTIONS -T "$p"; done; '
+        "echo '@@ files'; l \"$m\"; l /var/tmp; for f in /var/tmp/medium-migrate-marker.*; do "
+        '[ ! -e "$f" ] || [ "$f" = "$m" ] || l "$f"; done; '
+        "echo '@@ system-state'; t 5 systemctl is-system-running; "
+        # Journal lines start with "[" in this format; the errors of
+        # journalctl itself do not, and stay in.
+        "echo '@@ journal'; t 10 journalctl -b --no-pager -o short-monotonic "
+        "| grep -iE 'btrfs|avc:|^[^[ ]' | tail -n 20 | cut -c1-300; "
+        f"echo '@@ end'; echo {REBOOT_PROBE_END}"
     )
+
+
+def read_reboot_facts(args, marker):
+    """(facts, probe) of the reboot probe, which runs again while its answer is cut short.
+
+    A complete answer ends the loop, whatever its facts say. If there is none,
+    the result is the attempt that got furthest. PROBE has `complete`,
+    `attempts`, `ssh-status` (a number or "timeout") and `ssh-stderr`."""
+    deadline = time.monotonic() + REBOOT_PROBE_LIMIT
+    command, best, count = reboot_probe(marker), None, 0
+    while True:
+        count += 1
+        limit = min(REBOOT_PROBE_ATTEMPT_LIMIT, deadline - time.monotonic())
+        try:
+            proc = ssh_result(args.ssh_port, args.ssh_key, command, user="root", timeout=limit)
+            status, out, err = proc.returncode, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired as exc:
+            # subprocess gives bytes here, also with text=True.
+            status, out, err = "timeout", *(
+                text.decode(errors="replace") if isinstance(text, bytes) else text or ""
+                for text in (exc.stdout, exc.stderr)
+            )
+        facts = seed_facts(out)
+        complete = status not in (255, "timeout") and facts.get("end") == REBOOT_PROBE_END
+        if complete or best is None or len(facts) >= len(best[0]):
+            best = facts, {"complete": complete, "ssh-status": status, "ssh-stderr": err.strip()[-500:]}
+        if complete or count == REBOOT_PROBE_ATTEMPTS or time.monotonic() + REBOOT_PROBE_PAUSE >= deadline:
+            return best[0], {**best[1], "attempts": count}
+        time.sleep(REBOOT_PROBE_PAUSE)
+
+
+def last_section(facts):
+    return next(reversed(facts), "none")
+
+
+def short_hash(value):
+    return (value or "none")[:12]
+
+
+def reboot_summary(facts, probe, migrated):
+    """The short facts of a failed restart, most useful first: failed_lane_log.py shows only the start."""
+    if not probe:
+        return "probe: not run"
+
+    def said(name, limit=200):
+        return "; ".join(facts.get(name, "").split("\n"))[:limit] or "none"
+
+    show = facts.get("devices", "")
+    devices = re.findall(r"^\s*devid\s.*?\spath\s+(\S+)", show, re.MULTILINE)
+    btrfs_exit = facts.get("btrfs-exit") or "not read"
+    return "\n".join((
+        f"probe: {probe['attempts']} attempts, SSH status {probe['ssh-status']}, last section {last_section(facts)}",
+        f"btrfs: exit {btrfs_exit}" + ("" if btrfs_exit == "0" else f": {said('devices')}"),
+        f"devices: {', '.join(devices)[:200] or 'none'}",
+        f"chain: {said('chain', 300)}",
+        (
+            f"marker: exit {facts.get('marker-exit') or 'not read'}: {said('marker-error')}; "
+            f"sha256 {short_hash(migrated.get('sha-before'))} live, {short_hash(facts.get('sha'))} now"
+        ),
+        f"SELinux: {said('selinux')}",
+        f"mounts: {said('mounts', 400)}",
+    ))
 
 
 def seed_reboot_problems(facts, migrated):
@@ -2065,8 +2166,8 @@ def seed_reboot_problems(facts, migrated):
         problems.append(f"the boot_id does not show a restart: {facts.get('boot-id') or 'none'}")
     if not facts.get("sha") or facts["sha"] != migrated.get("sha-before"):
         problems.append(
-            f"the file written live has another sha256: {migrated.get('sha-before') or 'none'} live, "
-            f"{facts.get('sha') or 'none'} now"
+            f"the file written live has another sha256: {short_hash(migrated.get('sha-before'))} live, "
+            f"{short_hash(facts.get('sha'))} now"
         )
     return problems
 
@@ -2077,7 +2178,7 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
     MIGRATED is the passed seed-migrate record; UNLOCK types the disk
     passphrase when the screen asks for it. A timeout, an SSH failure or a VM
     that does not start is a failed record, never an exception."""
-    start, facts, error = time.monotonic(), {}, None
+    start, facts, probe, error = time.monotonic(), {}, {}, None
     try:
         try:
             ssh_run(args.ssh_port, args.ssh_key, "sudo systemctl poweroff", timeout=30)
@@ -2086,10 +2187,16 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
         restart_from_disk()
         installed, proof = wait_installed_system(args, shot, unlock=unlock)
         if installed:
-            command = reboot_probe(migrated.get("marker", ""))
-            _, out = ssh_run(args.ssh_port, args.ssh_key, command, user="root", timeout=120)
-            facts = seed_facts(out)
-            error = "; ".join(seed_reboot_problems(facts, migrated))
+            facts, probe = read_reboot_facts(args, migrated.get("marker", ""))
+            if probe.pop("complete"):
+                error = "; ".join(seed_reboot_problems(facts, migrated))
+            else:
+                # Facts that did not arrive prove nothing about the disk.
+                error = (
+                    f"the reboot probe was cut short, attempts: {probe['attempts']}; "
+                    f"last section: {last_section(facts)}; SSH status: {probe['ssh-status']}; "
+                    f"stderr: {probe['ssh-stderr'][-300:] or 'none'}"
+                )
         else:
             capture_emergency_shell(qmp, shot)
             error = failed_boot_error(
@@ -2102,10 +2209,12 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
         "id": "seed-reboot",
         "status": "fail" if error else "pass",
         **facts,
+        **probe,
         "elapsed-seconds": round(time.monotonic() - start, 1),
     }
     if error:
         record["error"] = error
+        record["reboot-summary"] = reboot_summary(facts, probe, migrated)
     return record
 
 

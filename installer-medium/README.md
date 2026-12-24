@@ -239,9 +239,11 @@ initrd to append to, and its CD boot has no fix yet.
 - `seed-medium.sh`: marks the btrfs root of a finished medium as a seed. It is
   an opt-in: `MEDIUM_BTRFS_SEED=1`, or the `btrfs_seed` input of
   `image-installer.yml`. Such a medium is never published. It is unproven:
-  nobody has reviewed the evidence of run 51343050057.
+  nobody has reviewed the evidence of runs 51343050057 and 51443552152.
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
+  The restart from that disk is unproven: `seed-reboot` failed in run
+  51443552152, and the cause is not yet measured.
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
 - `installer-medium/docs/btrfs-seed-migrate-hook.md`,
