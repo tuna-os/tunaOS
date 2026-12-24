@@ -31,7 +31,9 @@ fail() {
 	exit 1
 }
 sha() { sha256sum <"$marker" | cut -d' ' -f1; }
-devices() { btrfs filesystem show --raw "$mnt" 2>&1; }
+# Not `btrfs filesystem show`: it opens each btrfs mount, and fails when another
+# file system covers one of them (run 51502784899).
+devices() { btrfs device stats "$mnt" 2>&1; }
 # The partitions of DISK that have the GPT TYPE.
 parts() { lsblk -nrpo NAME,PARTTYPE "$1" | awk -v t="$2" 'tolower($2) == t { print $1 }'; }
 # The size of the one partition of the medium with that TYPE, in MiB, rounded up.
@@ -68,12 +70,16 @@ medium_disk="$(tail -n 1 <<<"$medium")"
 { esp_mib="$(medium_mib "$esp_type")" && boot_mib="$(medium_mib "$boot_type")"; } ||
 	fail "$medium_disk has no ESP and separate /boot: the probe needs a GRUB medium"
 [ "$(findmnt -n -o FSTYPE -T /var/tmp)" = btrfs ] || fail "/var/tmp is not on the btrfs live root"
-# `btrfs filesystem show` takes a mount point, not any path.
 mnt="$(findmnt -n -o TARGET -T /var/tmp)"
 say target
 echo "$disk"
 
 # --- what must survive
+# The directory behind /var, to compare with the one after the restart.
+say live-mounts
+for path in /var /var/tmp; do
+	timeout 5 findmnt -n -o TARGET,SOURCE,FSTYPE,OPTIONS -T "$path" 2>&1
+done
 marker="$(mktemp /var/tmp/medium-migrate-marker.XXXXXX)" || fail "no marker file"
 head -c 1048576 /dev/urandom >"$marker" || fail "cannot write the marker file"
 sync

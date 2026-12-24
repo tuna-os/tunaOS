@@ -21,8 +21,11 @@ FAKES = {
     "findmnt": 'case "$*" in *FSTYPE*) echo "${ROOTFS-btrfs}" ;; *) echo /var ;; esac',
     "btrfs": """
 echo "btrfs $*" >>"$T/calls"
-printf "Label: 'root'  uuid: %s\\n\\tTotal devices 1 FS bytes used 1\\n" "$NEW"
-for d in ${DEVICES-/dev/mapper/root}; do printf '\\tdevid 3 size 9 used 9 path %s\\n' "$d"; done
+# `filesystem show` reads every btrfs mount, and stops at a /usr that a system
+# extension covers (run 51502784899). Only a command for one path works.
+case "$*" in "device stats"*) ;; *) echo "ERROR: not a btrfs filesystem: /usr" >&2; exit 1 ;; esac
+for d in ${DEVICES-/dev/mapper/root}; do printf '[%s].write_io_errs    0\\n[%s].read_io_errs     0\\n' "$d" "$d"; done
+[ -z "${STATS_FAIL-}" ] || exit 1
 """,
     # The medium is /dev/sda (ESP 1, /boot 2, root 3) or the loop of a CD; the
     # target is /dev/vdb (ESP 1, /boot 2, LUKS 3).
@@ -52,7 +55,7 @@ esac
 for last; do :; done
 case "$*" in
 *"-s TYPE"*) echo "${CONTAINER-crypto_LUKS}" ;;
-*) case "$last" in /dev/vdb3) echo "$LUKS" ;; *) echo "$OLD" ;; esac ;;
+*) case "$last" in /dev/vdb3) echo "$LUKS" ;; /dev/mapper/root) echo "$NEW" ;; *) echo "$OLD" ;; esac ;;
 esac
 """,
     "dd": """
@@ -188,6 +191,9 @@ def test_a_cd_medium_is_read_through_its_loop_device(moved):
         ("/dev/vdb", {"seed": ""}, "medium-seed-dev"),
         ("/dev/vdb", {"ROOTFS": "overlay"}, "btrfs"),
         ("/dev/vdb", {"DEVICES": "/dev/mapper/root /dev/zram0"}, "one device"),
+        ("/dev/vdb", {"DEVICES": "/dev/mapper/root devid:1"}, "one device"),
+        ("/dev/vdb", {"DEVICES": ""}, "one device"),
+        ("/dev/vdb", {"STATS_FAIL": "1"}, "live btrfs"),
         ("/dev/vdb", {"DEVICES": "/dev/vdb3"}, "LUKS"),
         ("/dev/vdb", {"CONTAINER": "btrfs"}, "LUKS"),
         ("/dev/vdb", {"MEDIUM_BOOT": ""}, "/boot"),
