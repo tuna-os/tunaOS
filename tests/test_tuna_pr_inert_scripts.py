@@ -186,6 +186,13 @@ def test_the_arm64_boot_probe_starts_no_build():
     assert not _selects("scripts/arm64-boot-probe.sh")
 
 
+@pytest.mark.parametrize("path", [
+    "scripts/live-media-preflight.sh", "scripts/live-media-preflight.pin"])
+def test_the_live_media_preflight_starts_no_build(path):
+    """It checks an ISO that is already built (#6104)."""
+    assert not _selects(path)
+
+
 @pytest.mark.parametrize("path", ["scripts/brand-new.py", "scripts/lib/brand_new.sh"])
 def test_an_unknown_script_still_builds(path):
     assert _selects(path)
