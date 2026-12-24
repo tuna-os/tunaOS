@@ -8,7 +8,9 @@ build of 2026-11-13 for 39 days and Skipjack shipped its packages (tunaOS#6068).
 The variants come from tunaos.toml and the build dates from the registry. The
 report is Markdown on stdout. An old image is not an error, because no change
 in this repository can make upstream build a new one. An image
-that cannot be read is listed, never counted as recent. The exit status is 1
+that cannot be read is listed, never counted as recent. A variant whose build
+updates every package of its base counts as old only while its tag has a newer
+image. The exit status is 1
 only if no image at all can be read: then this check is broken.
 """
 from __future__ import annotations
@@ -35,6 +37,11 @@ ACCEPT = ",".join((
 ))
 CREATED = "org.opencontainers.image.created"
 ATTEMPTS = 3
+# The build upgrades the packages of the base, and the kernel comes from the
+# archive (Containerfile.ubuntu). Skipjack is not here: its build upgrades the
+# packages too, but its kernel and bootloader stay at the versions of the base
+# image.
+BUILD_UPDATES_BASE = ("grouper", "stingray")
 
 
 class Registry:
@@ -150,6 +157,7 @@ def measure(variants: dict, registry_client, now: datetime) -> list[dict]:
             current = headers.get("Docker-Content-Digest", "")
             if current == digest:
                 row["note"] = "the pin is the newest image of the tag"
+                row["newest"] = True
             elif current:
                 newest = created(registry_client, registry, repo, tag, architectures)
                 row["note"] = f"the tag has an image of {newest.date().isoformat()}"
@@ -168,15 +176,27 @@ def table(rows: list[dict]) -> list[str]:
 
 def report(rows: list[dict], max_days: int) -> tuple[str, list[dict], list[dict]]:
     unknown = [row for row in rows if "days" not in row]
-    old = sorted((row for row in rows if row.get("days", 0) > max_days), key=lambda row: -row["days"])
-    recent = [row for row in rows if row not in unknown and row not in old]
+    over = sorted((row for row in rows if row.get("days", 0) > max_days), key=lambda row: -row["days"])
+    updated = [row for row in over if row["variant"] in BUILD_UPDATES_BASE and row.get("newest")]
+    old = [row for row in over if row not in updated]
+    recent = [row for row in rows if row not in unknown and row not in over]
     lines = []
     if old:
-        lines += [f"These base images are more than {max_days} days old. A variant ships the packages of "
-                  "its base image, unless its build updates them.", "", *table(old), "",
+        lines += [(f"These base images are more than {max_days} days old. A variant ships the packages of "
+                   "its base image, unless its build updates them."), "", *table(old), "",
                   "- **The tag has a newer image:** update the pin.",
-                  "- **The pin is the newest image:** upstream has no newer one. Check that the "
-                  "variant's build updates the packages, and ask upstream.", ""]
+                  ("- **The pin is the newest image:** upstream has no newer one. Check that the "
+                   "variant's build updates the packages, and ask upstream.")]
+        if any(row["variant"] == "skipjack" for row in old):
+            lines.append("- **Skipjack:** its build updates the packages, but not the kernel, GRUB, shim, "
+                         "the SELinux policy or the packages that need a newer libselinux. The kernel comes "
+                         "from the base image, so the variant stays in this list until the pin moves to a "
+                         "newer image.")
+        lines.append("")
+    if updated:
+        lines += [(f"These base images are also more than {max_days} days old, but each pin is the newest "
+                   "image of its tag and the build updates the packages, the kernel included. They do not "
+                   "count as old:"), "", *table(updated), ""]
     if unknown:
         lines += ["The age of these images is not known:", "", *table(unknown), ""]
     lines += [f"Images of {max_days} days or less:", "", *table(recent)] if recent else []

@@ -1053,6 +1053,75 @@ def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, c
     return result
 
 
+def root_shell(args):
+    """root(command, timeout) in the guest over SSH: (rc, output), or (1, "no answer") on a timeout."""
+
+    def root(command, timeout=120):
+        try:
+            return ssh_run(args.ssh_port, args.ssh_key, command, user="root", timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return 1, "no answer"
+
+    return root
+
+
+def switch_and_roll_back(args, root, status_json, baseline, record, unlock, after_boot):
+    """`bootc switch` to args.candidate, restart, `bootc rollback`, restart (stage 7, seed-switch-rollback).
+
+    STATUS_JSON is the `bootc status` of the running system and BASELINE its
+    digest. The evidence goes into RECORD. unlock() runs while a boot is
+    awaited. after_boot(name, system) runs after each boot of the right digest,
+    and raises DriverError when that system is wrong. Any failure raises."""
+    image = json.loads(status_json)["spec"]["image"]["image"]
+    repo = image.split("@")[0]
+    if ":" in repo.rsplit("/", 1)[-1]:
+        repo = repo.rsplit(":", 1)[0]
+    target = f"{repo}@{args.candidate}"
+    record["candidate"] = target
+
+    def reboot_to(want):
+        _, before = root("cat /proc/sys/kernel/random/boot_id")
+        root("systemctl reboot", timeout=30)
+        deadline = time.monotonic() + 600
+        while time.monotonic() < deadline:
+            time.sleep(10)
+            unlock()
+            code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
+            if code == 0 and now.strip() and now != before:
+                break
+        else:
+            raise DriverError("the VM did not come back after the reboot")
+        now_status = root("bootc status --format=json")[1]
+        got = bootc_digest(now_status)
+        # The candidate is the digest of an image index; imageDigest is
+        # the manifest of this architecture. The booted reference names
+        # the index (run 45669552583).
+        booted = (json.loads(now_status).get("status") or {}).get("booted") or {}
+        ref = ((booted.get("image") or {}).get("image") or {}).get("image", "")
+        record.setdefault("booted", []).append({"digest": got, "image": ref})
+        if got != want and not ref.endswith("@" + want):
+            raise DriverError(f"booted {got} ({ref}), expected {want}")
+
+    switch = watched_bootc_switch(root, target)
+    record["switch-samples"] = switch["samples"]
+    record["switch-output"] = switch["output"][-3000:]
+    if "diagnostics" in switch:
+        # The first sections (processes, wait channels) name a hang;
+        # keep the head (run 47172222668 cut them off from the tail).
+        record["switch-diagnostics"] = switch["diagnostics"][:16000]
+    if switch["rc"] is None:
+        raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
+    if switch["rc"] != 0:
+        raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
+    reboot_to(args.candidate)
+    after_boot("switch", "candidate")
+    rc, log = root("bootc rollback 2>&1", timeout=300)
+    if rc != 0:
+        raise DriverError(f"bootc rollback failed: {log[-1500:]}")
+    reboot_to(baseline)
+    after_boot("switch-rollback", "baseline")
+
+
 def bootc_digest(status_json):
     """Booted image digest from `bootc status --format=json` output."""
     try:
@@ -1105,6 +1174,7 @@ def run_cell(args):
                 if migrate:
                     print("  probe seed-migrate: io.tunaos.Install.Migrate moves the live root to the target disk")
                     print("  probe seed-reboot: the target disk starts without the medium and keeps the live file")
+                    print("  probe seed-switch-rollback: bootc switch and bootc rollback keep the live file")
             print(f"  screenshots: {shots}/{boot}-*.png")
             if args.record_fps:
                 print(
@@ -1512,11 +1582,17 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             }
         stage_results.append(record)
         if record["status"] == "pass":
-            # Nothing is enrolled in the TPM: type the passphrase on every lane.
-            record = seed_reboot_record(args, boot, record, qmp, shot, restart_from_disk, type_passphrase)
+            migrated = record
+            # The guest script enrolled the disk in the TPM on a TPM lane only.
+            disk_unlock = MigrateUnlock(args, qmp, shot, shots / f"{boot}-unlock-probe.ppm", type_passphrase)
+            record = seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, disk_unlock)
             shot("seed-reboot")
             stage_results.append(record)
-        return finish(evidence, boot, stage_results, a11y=a11y, code=0 if record["status"] == "pass" else 1)
+            if record["status"] == "pass":
+                record = seed_switch_rollback_record(args, migrated, shot, disk_unlock)
+                stage_results.append(record)
+        # finish() makes a `todo` record a code of its own, as in stage 7.
+        return finish(evidence, boot, stage_results, a11y=a11y, code=1 if record["status"] == "fail" else 0)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
     # default; QEMU keys plus OCR where the toolkit has no AT-SPI.
     if args.no_atspi:
@@ -1601,12 +1677,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             result["login-diagnostics"] = login_diagnostics(args)
         stage_results.append(result)
     # Stage 6: desktop plus bootc status.
-    def root(command, timeout=120):
-        try:
-            return ssh_run(args.ssh_port, args.ssh_key, command, user="root", timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return 1, "no answer"
-
+    root = root_shell(args)
     rc, out = root("bootc status --format=json")
     if rc != 0:
         stage_results.append(
@@ -1689,57 +1760,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         return finish(evidence, boot, stage_results, a11y=a11y, code=0)
     record = {"id": "switch-rollback", "status": "fail", "baseline": digest}
     stage_results.append(record)
+
+    def picture(name, system):
+        if greeter_shot(args, shot, f"7-{name}", record)[1]:
+            raise DriverError(f"7-{name}: the screen of the {system} is blank")
+
     try:
-        image = json.loads(out)["spec"]["image"]["image"]
-        repo = image.split("@")[0]
-        if ":" in repo.rsplit("/", 1)[-1]:
-            repo = repo.rsplit(":", 1)[0]
-        target = f"{repo}@{args.candidate}"
-        record["candidate"] = target
-
-        def reboot_to(want):
-            _, before = root("cat /proc/sys/kernel/random/boot_id")
-            root("systemctl reboot", timeout=30)
-            deadline = time.monotonic() + 600
-            while time.monotonic() < deadline:
-                time.sleep(10)
-                unlock()
-                code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
-                if code == 0 and now.strip() and now != before:
-                    break
-            else:
-                raise DriverError("the VM did not come back after the reboot")
-            now_status = root("bootc status --format=json")[1]
-            got = bootc_digest(now_status)
-            # The candidate is the digest of an image index; imageDigest is
-            # the manifest of this architecture. The booted reference names
-            # the index (run 45669552583).
-            booted = (json.loads(now_status).get("status") or {}).get("booted") or {}
-            ref = ((booted.get("image") or {}).get("image") or {}).get("image", "")
-            record.setdefault("booted", []).append({"digest": got, "image": ref})
-            if got != want and not ref.endswith("@" + want):
-                raise DriverError(f"booted {got} ({ref}), expected {want}")
-
-        switch = watched_bootc_switch(root, target)
-        record["switch-samples"] = switch["samples"]
-        record["switch-output"] = switch["output"][-3000:]
-        if "diagnostics" in switch:
-            # The first sections (processes, wait channels) name a hang;
-            # keep the head (run 47172222668 cut them off from the tail).
-            record["switch-diagnostics"] = switch["diagnostics"][:16000]
-        if switch["rc"] is None:
-            raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
-        if switch["rc"] != 0:
-            raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
-        reboot_to(args.candidate)
-        if greeter_shot(args, shot, "7-switch", record)[1]:
-            raise DriverError("7-switch: the screen of the candidate is blank")
-        rc, log = root("bootc rollback 2>&1", timeout=300)
-        if rc != 0:
-            raise DriverError(f"bootc rollback failed: {log[-1500:]}")
-        reboot_to(digest)
-        if greeter_shot(args, shot, "7-switch-rollback", record)[1]:
-            raise DriverError("7-switch-rollback: the screen of the baseline is blank")
+        switch_and_roll_back(args, root, out, digest, record, unlock, picture)
         if desktop:
             record["status"] = "pass"
         else:
@@ -2007,7 +2034,8 @@ def seed_migrate_record(args, sprout):
     about any other user, and an SSH session is no active local session.
     A timeout or an SSH failure is a failed record, never an exception."""
     start, stopped = time.monotonic(), None
-    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} 2>&1"
+    lane = "tpm" if getattr(args, "tpm", False) else "no-tpm"
+    command = f"sudo -n bash -c {shlex.quote(MIGRATE_PROBE)} migrate-probe {MIGRATE_LIMIT} {lane} 2>&1"
     try:
         _, out = ssh_run(args.ssh_port, args.ssh_key, command, timeout=MIGRATE_SSH_LIMIT, stdin=f"{E2E_PASSWORD}\n")
     except subprocess.TimeoutExpired as exc:
@@ -2194,13 +2222,57 @@ def seed_reboot_problems(facts, migrated):
     return problems
 
 
+class MigrateUnlock:
+    """What types the passphrase at a boot of the migrated disk; call it while the boot is awaited.
+
+    Without a TPM every boot asks, and TYPE_PASSPHRASE answers. On a TPM lane no
+    boot may ask: TpmFallback notices a prompt and types the passphrase, so that
+    the system still starts and says why. The record fails all the same."""
+
+    def __init__(self, args, qmp, shot, ppm, type_passphrase):
+        self.tpm = bool(getattr(args, "tpm", False))
+        self.qmp, self.shot, self.ppm, self.type_passphrase = qmp, shot, ppm, type_passphrase
+        self.fallback = None
+
+    def __call__(self):
+        if not self.tpm:
+            self.type_passphrase()
+            return
+        now = time.monotonic()
+        if self.fallback is None:
+            self.fallback = TpmFallback([E2E_PASSWORD], now)
+        if self.fallback.step(self.qmp, self.ppm, now):
+            self.shot(f"unlock-tpm-lane-typed-{int(now) % 100000}")
+
+    def boot_asked(self):
+        """True when this boot of a TPM lane asked for the passphrase. The next boot starts anew."""
+        asked = self.fallback is not None and self.fallback.asked
+        self.fallback = None
+        return asked
+
+
+TPM_ASKED = "the system asked for the disk passphrase: the TPM did not unlock the disk"
+
+
+def tpm_facts(args, asked, booted):
+    """The TPM fields of a record of a TPM lane. BOOTED: each awaited boot came up."""
+    # No prompt and no system: the boot stopped somewhere else.
+    facts = {"tpm-unlock": "fail" if asked else ("pass" if booted else "not seen")}
+    if asked:
+        try:
+            facts["tpm-diagnostics"] = ssh_run(args.ssh_port, args.ssh_key, TPM_DIAGNOSTICS, user="root", timeout=60)[1]
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            facts["tpm-diagnostics"] = f"no answer: {exc}"
+    return facts
+
+
 def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unlock):
     """The `seed-reboot` record: does the migrated disk start without the medium?
 
-    MIGRATED is the passed seed-migrate record; UNLOCK types the disk
-    passphrase when the screen asks for it. A timeout, an SSH failure or a VM
-    that does not start is a failed record, never an exception."""
-    start, facts, probe, error = time.monotonic(), {}, {}, None
+    MIGRATED is the passed seed-migrate record; UNLOCK is a MigrateUnlock. A
+    timeout, an SSH failure or a VM that does not start is a failed record,
+    never an exception."""
+    start, facts, probe, error, installed = time.monotonic(), {}, {}, None, False
     try:
         try:
             ssh_run(args.ssh_port, args.ssh_key, "sudo systemctl poweroff", timeout=30)
@@ -2227,16 +2299,77 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
             )
     except (DriverError, subprocess.SubprocessError, OSError) as exc:
         error = f"the restart from the migrated disk stopped: {exc}"
+    tpm = {}
+    if unlock.tpm:
+        asked = unlock.boot_asked()
+        tpm = tpm_facts(args, asked, installed)
+        if asked:
+            error = f"{TPM_ASKED}; {error}" if error else TPM_ASKED
     record = {
         "id": "seed-reboot",
         "status": "fail" if error else "pass",
         **facts,
         **probe,
+        **tpm,
         "elapsed-seconds": round(time.monotonic() - start, 1),
     }
     if error:
         record["error"] = error
         record["reboot-summary"] = reboot_summary(facts, probe, migrated)
+    return record
+
+
+def seed_switch_rollback_record(args, migrated, shot, unlock):
+    """The `seed-switch-rollback` record: `bootc switch` and `bootc rollback` on the migrated disk.
+
+    It runs after a passed seed-reboot. Each restart must start the right
+    digest, keep the file that was written live and, on a TPM lane, show no
+    passphrase prompt. A failure is a failed record, never an exception. It
+    proves `bootc switch`, not `bootc upgrade`."""
+    record = {"id": "seed-switch-rollback", "status": "fail"}
+    if not getattr(args, "candidate", None):
+        return {**record, "status": "todo", "note": "no --candidate digest given"}
+    start, asked, root = time.monotonic(), False, root_shell(args)
+
+    def after_boot(name, system):
+        nonlocal asked
+        shot(f"seed-{name}")
+        asked = unlock.boot_asked()
+        if asked:
+            raise DriverError(f"{system}: {TPM_ASKED}")
+        facts, probe = read_reboot_facts(args, migrated.get("marker", ""))
+        if not probe["complete"]:
+            raise DriverError(
+                f"{system}: the marker file was not read, the probe was cut short; SSH status: {probe['ssh-status']}; "
+                f"stderr: {probe['ssh-stderr'][-300:] or 'none'}"
+            )
+        sha = facts.get("sha", "")
+        record.setdefault("marker-shas", []).append(sha)
+        if not sha or sha != migrated.get("sha-before"):
+            raise DriverError(
+                f"{system}: the file written live has another sha256: {short_hash(migrated.get('sha-before'))} live, "
+                f"{short_hash(sha)} now; {facts.get('marker-error') or 'no message'}"
+            )
+
+    try:
+        rc, status = root("bootc status --format=json")
+        if rc != 0:
+            raise DriverError(f"bootc status failed: {status[-500:]}")
+        record["baseline"] = bootc_digest(status)
+        switch_and_roll_back(args, root, status, record["baseline"], record, unlock, after_boot)
+        record["status"] = "pass"
+    # LookupError, TypeError and AttributeError: a `bootc status` of another shape.
+    except (
+        DriverError, LookupError, TypeError, AttributeError, ValueError, subprocess.SubprocessError, OSError,
+    ) as exc:
+        record["error"] = str(exc)
+        if not asked and unlock.boot_asked():
+            asked = True
+            record["error"] += f"; {TPM_ASKED}"
+        shot("seed-switch-failed")
+    if unlock.tpm:
+        record.update(tpm_facts(args, asked, len(record.get("booted", [])) == 2))
+    record["elapsed-seconds"] = round(time.monotonic() - start, 1)
     return record
 
 
@@ -5231,7 +5364,7 @@ def main(argv=None):
         action="store_true",
         default=False,
         help="after the live boot, move the live system to the target disk with "
-        "io.tunaos.Install.Migrate, start that disk without the medium and stop there: "
+        "io.tunaos.Install.Migrate, start that disk without the medium, switch to --candidate, roll back and stop there: "
         "no installer stage runs (GRUB cells only, implies --btrfs-seed)",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)

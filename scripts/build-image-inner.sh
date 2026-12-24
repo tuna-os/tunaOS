@@ -199,6 +199,8 @@ if [[ -f "${BUILD_CONTEXT}/desktop-context-receipt.json" ]]; then
 	build_scripts_hash="${build_scripts_hash}-$($YQ -r '.sha256' "${BUILD_CONTEXT}/desktop-context-receipt.json")"
 fi
 BUILD_ARGS+=("--build-arg" "BUILD_SCRIPTS_HASH=${build_scripts_hash}")
+# The layers that upgrade the base's packages expire each ISO week (#6085).
+BUILD_ARGS+=("--build-arg" "PACKAGE_REFRESH_WEEK=$(date -u +%G-%V)")
 
 # Git SHA
 if [[ -z "$(git status -s)" ]]; then
