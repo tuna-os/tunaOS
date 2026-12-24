@@ -1,0 +1,297 @@
+# Pipelines-as-Code pilot: the pull-request half of build-icefish.yml ("Build
+# Icefish": resolve, eval, the four package builds and one build job per
+# flavor), run on the tuna-os k3s cluster, namespace pac-tuna-os. PaC reports
+# it as "Pipelines as Code CI / tunaos-icefish". A measured pilot: the
+# workflow keeps running on pull requests too, this check is not required,
+# and the two run side by side until their cost decides where it belongs.
+#
+# Same work as the workflow on a pull request, in one pod:
+#   1. every flavor evaluates; brand-follows-config; `nix fmt -- --ci`;
+#   2. fishermand, gnome-setup, medium-payload-gnome and tuna-desktop build,
+#      and fishermand is static;
+#   3. every flavor's image (<flavor>-image) builds, then both VM tests run
+#      through their drivers, outside the Nix sandbox, as the workflow runs
+#      them: <flavor>-published-boot (the exact image CI pushes, plain QEMU)
+#      and <flavor>-install-boot (the instrumented install).
+# The pull request is built merged into main, as GitHub's refs/pull/N/merge
+# is. The CEL file filter below is the workflow's pull_request `paths` list
+# plus this file: a pull request outside it starts nothing.
+#
+# /nix is the tunaos-nix-store PVC on bihar, shared by every run: what an
+# earlier run built is not rebuilt. Runs hold a shared lock on it; garbage
+# collection takes the lock exclusively, and only when the store outgrows
+# NIX_CAP_GB. Privilege is for the Nix build sandbox; /dev/kvm is the
+# kubevirt device for the VM tests.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: tunaos-icefish
+  annotations:
+    pipelinesascode.tekton.dev/on-cel-expression: >-
+      event == "pull_request" && target_branch == "main" &&
+      files.all.exists(x, x.matches('^(icefish/|installer-medium/|system_files/usr/share/backgrounds/tunaos/|system_files/usr/share/plymouth/themes/)') ||
+      x.matches('^(flake[.]nix|flake[.]lock|tunaos[.]toml|scripts/icefish-flavors[.]py|scripts/sibling-flavors[.]py|scripts/lib/tunaos_config[.]py|build_scripts/checks/verify-desktop-experience[.]sh|build_scripts/checks/verify-branding(-[a-z]+)?[.]sh|build_scripts/checks/verify-base-contract[.]sh|build_scripts/lib/identity[.]env|system_files/usr/share/pixmaps/tunaos[.]svg|[.]github/workflows/build-icefish[.]yml|[.]tekton/icefish[.]yaml)$'))
+    pipelinesascode.tekton.dev/cancel-in-progress: "true"
+    pipelinesascode.tekton.dev/max-keep-runs: "5"
+spec:
+  params:
+    - {name: repo_url, value: "{{ repo_url }}"}
+    - {name: revision, value: "{{ revision }}"}
+    # Manual runs: a space-separated subset of flavors ("all": every one).
+    - {name: flavors, value: "all"}
+  taskRunTemplate:
+    serviceAccountName: pac-runner
+  timeouts:
+    pipeline: 5h
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        metadata:
+          # The pod mounts tunaos-nix-store, which lives on bihar.
+          annotations: {volume.kubernetes.io/selected-node: bihar}
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 4Gi}}
+  pipelineSpec:
+    params:
+      - {name: repo_url}
+      - {name: revision}
+      - {name: flavors}
+    workspaces:
+      - {name: source}
+    tasks:
+      - name: icefish
+        # Without a timeout of its own a TaskRun gets Tekton's default hour,
+        # whatever spec.timeouts says (manual runs tunaos-icefish-main5 and
+        # -main6 stopped at 1h0m in eval on a cold store).
+        timeout: 4h50m
+        workspaces:
+          - {name: source, workspace: source}
+        params:
+          - {name: repo_url, value: $(params.repo_url)}
+          - {name: revision, value: $(params.revision)}
+          - {name: flavors, value: $(params.flavors)}
+        taskSpec:
+          params:
+            - {name: repo_url}
+            - {name: revision}
+            - {name: flavors}
+          workspaces:
+            - {name: source}
+          volumes:
+            - name: nix
+              persistentVolumeClaim: {claimName: tunaos-nix-store}
+          steps:
+            - name: clone
+              image: mirror.gcr.io/library/python:3.14
+              workingDir: $(workspaces.source.path)
+              computeResources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+              env:
+                - {name: REPO, value: $(params.repo_url)}
+                - {name: REV, value: $(params.revision)}
+                - {name: FLAVORS, value: $(params.flavors)}
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                git config --global --add safe.directory '*'
+                git init -q src && cd src
+                git remote add origin "$REPO"
+                fetch() { git fetch -q "$@" origin "$REV" '+refs/heads/main:refs/remotes/origin/main'; }
+                fetch --depth 50
+                git checkout -q --detach "$REV"
+                for deepen in 200 1000; do
+                  git merge-base origin/main HEAD >/dev/null 2>&1 && break
+                  fetch --deepen "$deepen"
+                done
+                git merge-base origin/main HEAD >/dev/null 2>&1 || fetch --unshallow
+                # Build the pull request merged into main, as GitHub's
+                # pull_request checkout (refs/pull/N/merge) did; the check run
+                # still reports on the head commit.
+                git -c user.name=pac -c user.email=pac@localhost merge -q --no-ff --no-edit origin/main ||
+                  { echo "The pull request does not merge cleanly into main: merge or rebase it."; exit 1; }
+                git log -2 --oneline HEAD
+                # The flavors of the icefish record of tunaos.toml, as the
+                # workflow's resolve job read them.
+                all=$(python3 scripts/icefish-flavors.py | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))')
+                if [[ "$FLAVORS" == all ]]; then FLAVORS="$all"; fi
+                for f in $FLAVORS; do [[ " $all " == *" $f "* ]] || { echo "unknown flavor: $f" >&2; exit 1; }; done
+                echo "$FLAVORS" > ../flavors
+                echo "Icefish flavors: $FLAVORS"
+            - name: nix-init
+              # The same image as the icefish step: its /nix seeds the PVC.
+              image: docker.io/nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
+              computeResources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+              volumeMounts:
+                - {name: nix, mountPath: /pvc}
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                # The icefish step mounts the PVC as /nix, which hides this
+                # image's own /nix (its nix, bash and certificates). Copy them
+                # in once per image, and register them in the PVC's database.
+                marker=/pvc/nix/.seeded-$(readlink -f "$(command -v nix)" | cut -d/ -f4)
+                mkdir -p /pvc/nix
+                # This image has no flock: a directory is the lock, broken
+                # when a pod that died left it for half an hour.
+                lock=/pvc/nix.init.lock.d
+                until mkdir "$lock" 2>/dev/null; do
+                  [[ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ]] && rmdir "$lock" 2>/dev/null
+                  sleep 5
+                done
+                trap 'rmdir "$lock"' EXIT
+                if [[ -e "$marker" ]]; then echo "store already seeded ($marker)"; exit 0; fi
+                if [[ ! -d /pvc/nix/var/nix/db ]]; then
+                  echo "seeding an empty store"
+                  cp -a /nix/. /pvc/nix/
+                else
+                  echo "adding this image's paths to the store"
+                  paths=$(nix-store -qR /nix/var/nix/profiles/default /root/.nix-profile)
+                  for p in $paths; do [[ -e "/pvc$p" ]] || cp -a "$p" "/pvc/nix/store/"; done
+                  nix-store --dump-db $paths | nix-store --store 'local?root=/pvc' --load-db
+                  # The default profile is this image's.
+                  cp -a /nix/var/nix/profiles/. /pvc/nix/var/nix/profiles/
+                fi
+                # Keep what the image links outside /nix (/bin/sh, /usr/bin/env,
+                # its profile) alive through garbage collection.
+                for p in $(find /bin /usr/bin /sbin /root/.nix-profile -maxdepth 1 -type l -exec readlink -f {} + 2>/dev/null |
+                    grep '^/nix/store/' | cut -d/ -f1-4 | sort -u); do
+                  ln -sfn "$p" "/pvc/nix/var/nix/gcroots/image-${p#/nix/store/}"
+                done
+                touch "$marker"
+            - name: icefish
+              image: docker.io/nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
+              securityContext:
+                privileged: true
+              computeResources:
+                requests: {cpu: "2", memory: 8Gi}
+                limits: {cpu: "8", memory: 20Gi, devices.kubevirt.io/kvm: "1"}
+              volumeMounts:
+                - {name: nix, mountPath: /nix, subPath: nix}
+              workingDir: $(workspaces.source.path)/src
+              env:
+                - {name: RUN_ID, value: $(context.taskRun.name)}
+                # Garbage-collect the shared store when it is bigger than this.
+                - {name: NIX_CAP_GB, value: "350"}
+                # VM tests at once (4 GiB and 4 cores each).
+                - {name: VM_JOBS, value: "2"}
+              script: |
+                #!/usr/bin/env bash
+                set -euo pipefail
+                t0=$(date +%s)
+                stamp() { echo "==> [$(( $(date +%s) - t0 ))s] $*"; }
+                FLAVORS=$(cat ../flavors)
+                cat > /etc/nix/nix.conf <<'EOF'
+                experimental-features = nix-command flakes
+                build-users-group = nixbld
+                sandbox = true
+                system-features = nixos-test benchmark big-parallel kvm
+                max-jobs = auto
+                cores = 0
+                accept-flake-config = false
+                EOF
+                git config --global --add safe.directory '*'
+                # Nix's fetcher and evaluation caches, kept with the store.
+                export XDG_CACHE_HOME=/nix/.cache
+                WORK=/nix/.work/$RUN_ID
+                rm -rf "$WORK" && mkdir -p "$WORK"
+                trap 'rm -rf "$WORK"' EXIT
+                # This image has no flock: take util-linux from the flake's
+                # nixpkgs. Runs share the store; garbage collection takes the
+                # lock exclusively, so it waits for no run.
+                util_linux=$(nix build --print-out-paths --inputs-from . 'nixpkgs#util-linux^bin' -o "$WORK/util-linux")
+                flock() { "$util_linux/bin/flock" "$@"; }
+                exec 9>/nix/.gc.lock
+                flock -s 9
+                failed=()
+
+                stamp "eval"
+                for f in $FLAVORS; do
+                  echo "== $f"
+                  nix eval --raw ".#nixosConfigurations.$f.config.system.build.toplevel.drvPath"; echo
+                  nix eval --raw ".#$f-image.drvPath"; echo
+                  nix eval --raw ".#checks.x86_64-linux.$f-published-boot.drvPath"; echo
+                  nix eval --raw ".#checks.x86_64-linux.$f-install-boot.drvPath"; echo
+                done
+                # A fork rebrands through tunaos.toml only: another project and
+                # image name must reach os-release, the hostname and image-info.
+                nix build -L --no-link .#checks.x86_64-linux.brand-follows-config || failed+=(brand-follows-config)
+                stamp "nix fmt"
+                nix fmt -- --ci || failed+=(nix-fmt)
+
+                stamp "packages"
+                for p in fishermand gnome-setup medium-payload-gnome tuna-desktop; do
+                  if nix build -L ".#$p" -o "$WORK/pkg-$p"; then
+                    find -L "$WORK/pkg-$p" -maxdepth 3 -type f | head -20
+                  else
+                    failed+=("build ($p)")
+                  fi
+                done
+                if [[ -e "$WORK/pkg-fishermand" ]]; then
+                  bin="$WORK/pkg-fishermand/libexec/fishermand"
+                  nix shell --inputs-from . nixpkgs#file -c file -L "$bin" || true
+                  # A static binary has no ELF interpreter.
+                  if grep -q 'INTERP' <<<"$(nix shell --inputs-from . nixpkgs#binutils -c readelf -l "$bin" 2>/dev/null)"; then
+                    echo "fishermand is not static" >&2; failed+=("fishermand is static")
+                  fi
+                fi
+
+                stamp "images and test drivers"
+                for f in $FLAVORS; do
+                  nix build -L ".#$f-image" -o "$WORK/image-$f" || { failed+=("$f image"); continue; }
+                  for t in published-boot install-boot; do
+                    nix build -L ".#checks.x86_64-linux.$f-$t.driver" -o "$WORK/driver-$f-$t" || failed+=("$f $t (driver)")
+                  done
+                done
+
+                stamp "VM tests ($VM_JOBS at a time)"
+                # Outside the Nix sandbox, as the workflow runs them, with
+                # TMPDIR and XDG_RUNTIME_DIR on the PVC (the VM disks).
+                run_test() { # flavor test
+                  local out="$WORK/evidence/$1/$2" s=$(date +%s)
+                  mkdir -p "$out" "$WORK/tmp-$1-$2/xdg"
+                  chmod 0700 "$WORK/tmp-$1-$2/xdg"
+                  if TMPDIR="$WORK/tmp-$1-$2" XDG_RUNTIME_DIR="$WORK/tmp-$1-$2/xdg" \
+                      "$WORK/driver-$1-$2/bin/nixos-test-driver" -o "$out" > "$out/log.txt" 2>&1; then
+                    echo "PASS $1-$2 $(( $(date +%s) - s ))s"
+                  else
+                    echo "FAIL $1-$2 $(( $(date +%s) - s ))s"
+                  fi
+                  rm -rf "$WORK/tmp-$1-$2"
+                }
+                tests=()
+                for f in $FLAVORS; do
+                  for t in published-boot install-boot; do
+                    [[ -e "$WORK/driver-$f-$t" ]] && tests+=("$f $t")
+                  done
+                done
+                export -f run_test && export WORK
+                printf '%s\n' "${tests[@]}" | xargs -r -P "$VM_JOBS" -L1 bash -c 'run_test "$0" "$1"' | tee "$WORK/results"
+                while read -r verdict name _; do
+                  [[ "$verdict" == PASS ]] && continue
+                  failed+=("$name")
+                  f=${name%-*-boot}; t=${name#"$f"-}
+                  echo "---- $name: last 80 lines of its log ----"
+                  tail -n 80 "$WORK/evidence/$f/$t/log.txt" || true
+                done < "$WORK/results"
+
+                # Collect garbage when the store is over its cap and no other
+                # run holds it.
+                flock -u 9
+                used=$(du -sxBG /nix/store | cut -f1 | tr -d G)
+                stamp "store: ${used}G (cap ${NIX_CAP_GB}G)"
+                if (( used > NIX_CAP_GB )) && flock -n -x 9; then
+                  stamp "collecting garbage"
+                  rm -rf /nix/.work/*
+                  nix-collect-garbage >/dev/null || true
+                fi
+
+                stamp "done"
+                if (( ${#failed[@]} )); then
+                  printf 'FAILED: %s\n' "${failed[@]}" >&2
+                  exit 1
+                fi
+                echo "Icefish: every flavor built and booted."
