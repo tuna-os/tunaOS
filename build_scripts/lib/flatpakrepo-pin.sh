@@ -20,7 +20,9 @@ fi
 home="$(mktemp -d)"
 trap 'rm -rf "${home}"' EXIT
 export GNUPGHOME="${home}"
-printf '%s' "${key}" | base64 -d | gpg --batch --quiet --import 2>/dev/null
+# --no-autostart: a public-key import needs no gpg-agent. Debian's gpg package
+# does not depend on one, and gpg then exits 2 after a good import.
+printf '%s' "${key}" | base64 -d | gpg --no-autostart --batch --quiet --import 2>/dev/null
 if ! gpg --batch --list-keys --with-colons "${want}!" >/dev/null 2>&1 ||
 	! gpg --batch --list-keys --with-colons --fingerprint 2>/dev/null |
 	awk -F: '$1=="pub"{p=1;next} $1=="sub"{p=0;next} $1=="fpr"&&p{print toupper($10);p=0}' |
