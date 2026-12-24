@@ -12,6 +12,9 @@ Each directory is one case:
   intent), and either `image_target`, `image` and `simulation` (the apt
   simulation's `returncode`/`stdout`/`stderr`), or `variants`/`flavors`/
   `platforms` plus `offline_source` (the error every signed-metadata fetch raises).
+  An optional `inspect` field is the object that `podman image inspect` reports
+  for the image (`Os`, `Architecture`, `Labels`). Without it, the test uses
+  metadata that matches `image_target`.
   An optional `xfail` field records a rule #3475 requires that the validator
   does not enforce today. Remove it once the rule is enforced.
 - `plan.json`: the plan bytes given to `--plan`. These are exact bytes, and
@@ -24,12 +27,11 @@ result by hand from the rule, not by copying current output. If the current
 behaviour differs, add `xfail` with a `GAP:` reason. Changing the meaning of
 an existing case requires a new schema version and a new corpus directory.
 
-## Known gaps
+## Rules and gaps
 
 `load_plan` rejects non-object plans, unknown top-level fields, unknown
 target-record fields and target records missing `target`, `status` or
-`index_availability`. Two cases remain `xfail` pending a design decision on
-authenticating images against plan targets:
-
-- `image-variant-mismatch`: any `@sha256` image is accepted for any target.
-- `image-platform-mismatch`: the image platform is never checked against the target.
+`index_availability`. `verify_transaction` rejects an image whose OS,
+architecture or title label does not match the target, before any container
+runs. The labels are not authenticated, so `image_binding` still says that the
+operator supplied the image. No case is `xfail` today.

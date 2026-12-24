@@ -258,6 +258,18 @@ that conflicts with an apt addition before the plan starts.
 `apt-get --simulate --no-remove` for that native name in a local image with a
 `@sha256` pin. The container is temporary, and `--pull=never` prevents an image download.
 
+Before the simulation, it reads the metadata of the local image with
+`podman image inspect`. The OS and architecture must match the target platform.
+The `org.opencontainers.image.title` label must end in `<variant> (<flavor>)`.
+For the flavor `base`, the title ends in `(base-no-de)`. A mismatch or a missing
+value fails with `image does not match target`, and no container runs.
+Unreadable metadata gives the status `error`.
+
+This check catches a wrong image. It does not authenticate the image, because
+anyone can write a label. It does not compare a microarchitecture suffix such as
+`/v2`. A variant with a `publish_name` has the published name in its title, so
+its images fail this check. The collector does not cover such a variant today.
+
 It refreshes package lists with `apt-get update --error-on=any`.
 A repository failure aborts the check. No old or partial lists can pass.
 The solver uses the C locale for result classification. It does not commit a package.
