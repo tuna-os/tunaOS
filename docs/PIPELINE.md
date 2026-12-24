@@ -342,7 +342,7 @@ This is a probe, not a gate. It publishes nothing, and Promote does not wait for
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
 - **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
 
-Status: the boot of marlin on arm64 is **unproven**. It stays unproven until this page names a run id. The installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+Status: the boot of marlin on arm64 is **unproven**. It stays unproven until this page names a run id that passed. Run 51493718372 failed for all six flavors (gnome, kde, cosmic, niri, xfce, tuna). The logs of xfce and cosmic were read, and both have the same cause. The installer put the image on ext4 with fs-verity, and the Arch Linux ARM kernel has no fs-verity support. The initramfs could not open the composefs image (`Operation not supported (os error 95)`), and the boot stopped in emergency mode. The arm64 image now selects xfs, where bootc does not require fs-verity. The images must be rebuilt before the next probe run. See row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md). The installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
 
 ### PR canary cells (TUNA-2)
 

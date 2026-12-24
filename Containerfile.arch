@@ -234,14 +234,14 @@ RUN echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen && \
 # alias symlinks, tmpfiles.d and prepare-root.conf) lives in ostree-layout.sh;
 # only the pacman-specific cache removal is left here.
 #
-# aarch64 turns composefs off (tunaOS#2903). composefs mounts its metadata
-# image as EROFS, and Arch Linux ARM's linux-aarch64 is built with
-# `# CONFIG_EROFS_FS is not set` (archlinuxarm/PKGBUILDs core/linux-aarch64/
-# config at 7.3.1-1, checked 2026-11-06), so ostree-prepare-root could not
-# mount the root of an installed marlin arm64 system. Maintainer decision on
-# #2903: traditional ostree until ALARM enables CONFIG_EROFS_FS; then delete
-# this conditional. dracut-config.sh reads the `enabled = no` that
-# ostree-layout.sh writes and keeps erofs out of the initramfs.
+# aarch64 turns the composefs seal off (tunaOS#2903). The first reason was that
+# Arch Linux ARM's linux-aarch64 had no EROFS (config at 7.3.1-1). Its 7.4.0-3
+# config has CONFIG_EROFS_FS=m but still `# CONFIG_FS_VERITY is not set` (checked
+# 2026-12-24), so keep this until ALARM enables CONFIG_FS_VERITY: `enabled = yes`
+# makes the install scripts select ext4 with fs-verity, which that kernel cannot
+# read (tunaOS#5425, see the install configuration step below). The image has no
+# bootupd payload, so bootc still installs it with the composefs backend. bootc's
+# own dracut module puts erofs in the initramfs; dracut-config.sh does not.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     rm -rf /usr/lib/sysimage/log /usr/lib/sysimage/cache/pacman/pkg && \
     if [ "$(uname -m)" = "aarch64" ]; then export TUNAOS_COMPOSEFS=no; fi && \
@@ -401,8 +401,19 @@ RUN --mount=type=tmpfs,dst=/tmp \
   /run/context/build_scripts/90-image-info.sh
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
   /run/context/build_scripts/92-variant-customizations.sh
-RUN bootc install print-configuration | jq -e \
-    '.filesystem.root.type == "ext4" and .bootloader == "systemd"'
+# aarch64 installs on xfs. Arch Linux ARM's linux-aarch64 has `# CONFIG_FS_VERITY
+# is not set` (config at 7.4.0-3, checked 2026-12-24), and a kernel without it
+# refuses to open() a file that has the ext4 verity flag. bootc sets that flag on
+# ext4 and btrfs, so the initramfs could not open the composefs image: `Operation
+# not supported (os error 95)`, boot probe run 51493718372 (tunaOS#5425). On xfs
+# bootc does not require fs-verity. Delete the branch when ALARM enables it.
+RUN root_fs=ext4; \
+    if [ "$(uname -m)" = "aarch64" ]; then \
+        root_fs=xfs; \
+        sed -i 's/^type = "ext4"$/type = "xfs"/' /usr/lib/bootc/install/50-marlin.toml; \
+    fi; \
+    bootc install print-configuration | jq -e --arg root_fs "$root_fs" \
+    '.filesystem.root.type == $root_fs and .bootloader == "systemd"'
 RUN --mount=type=tmpfs,dst=/tmp \
   --mount=type=tmpfs,dst=/boot \
   --mount=type=bind,from=context,source=/,target=/run/context \
