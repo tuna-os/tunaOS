@@ -14,7 +14,6 @@ ext4, and test_arm64_defaults_to_a_root_without_fsverity fails.
 """
 
 import re
-import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -23,8 +22,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = "/usr/lib/bootc/install/50-marlin.toml"
-
-pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="the step runs jq")
 
 # bootc prints its merged [install] table as JSON.
 BOOTC = """#!/usr/bin/env python3
