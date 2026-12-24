@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Get Aurora's update-aura packages, unpacked, for tests/test_aurora_bootbin.py.
+# Get Aurora's update-aura packages, unpacked, for tests/aurora_updater/bootbin.py.
 #
 # Usage: fetch-aurora-updater.sh <empty directory>
 #

@@ -346,7 +346,7 @@ Status: the boot of marlin on arm64 is **unproven**. It stays unproven until thi
 
 #### Aurora trial
 
-`aurora-trial.yml` builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora` ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Then `scripts/verify-asahi-image.sh --profile aurora` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it. A second job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/test_aurora_bootbin.py` with them on a scratch root and ESP (ADR 0020, "boot.bin on bootc").
+`aurora-trial.yml` builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora` ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Then `scripts/verify-asahi-image.sh --profile aurora` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it. A second job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/aurora_updater/bootbin.py` with them on a scratch root and ESP (ADR 0020, "boot.bin on bootc").
 
 - **A pass proves:** the packages install together, the image has the files that the profile lists, and the updater writes or keeps `boot.bin` as the tests state.
 - **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.

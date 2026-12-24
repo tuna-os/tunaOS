@@ -2,8 +2,10 @@
 
 ADR 0020, "boot.bin on bootc". Aurora's package is not in this repository:
 scripts/fetch-aurora-updater.sh unpacks it and AURORA_UPDATER names the
-directory. .github/workflows/aurora-trial.yml does both. Without it these tests
-are skipped.
+directory, so this file is not named test_*.py: the default pytest run does not
+collect it. .github/workflows/aurora-trial.yml runs it by name:
+
+    AURORA_UPDATER=<directory> python3 -m pytest tests/aurora_updater/bootbin.py
 
 What no test here can show: that a Mac boots the file, the trial boot in aura,
 and the mount of the real ESP.
@@ -17,14 +19,10 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parents[2]
 FRONT = REPO / "build_scripts/asahi/aurora-bootbin/aurora_bootbin.py"
 INSTALL = REPO / "build_scripts/asahi/install-aurora-bootbin.sh"
-PACKAGES = os.environ.get("AURORA_UPDATER")
-
-pytestmark = pytest.mark.skipif(
-    not PACKAGES, reason="AURORA_UPDATER is not set; see scripts/fetch-aurora-updater.sh"
-)
+PACKAGES = os.environ["AURORA_UPDATER"]
 
 TARGET = "esp/m1n1/boot.bin"
 KERNEL_OLD = "7.3.0-93.fc45.aurora.aarch64"
@@ -291,8 +289,7 @@ def test_trial_is_staged_and_then_committed(mac, capsys, tmp_path, monkeypatch):
         stub.write_text(f"#!/bin/sh\n{body}\n")
         stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{stubs}:{os.environ['PATH']}")
-    if not Path(mac.env["ESP_DEVICE"]).exists():
-        pytest.skip("aura-try needs a block device node to name as the ESP")
+    assert Path(mac.env["ESP_DEVICE"]).exists(), "aura-try needs a block device node to name as the ESP"
     mac.write("proc/device-tree/chosen/aura,stage1-version", b"1.0.0b8\0")
     mac.write("sys/kernel/debug/devices_deferred", b"")
     previous = mac.read()

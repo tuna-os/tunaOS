@@ -40,5 +40,5 @@ subclass `Update` today, and that depends on your method names.
 
 Our subclass and its tests are in tunaOS:
 `build_scripts/asahi/aurora-bootbin/aurora_bootbin.py` and
-`tests/test_aurora_bootbin.py`. We can turn them into a pull request if you want
+`tests/aurora_updater/bootbin.py`. We can turn them into a pull request if you want
 that. None of this has run on a Mac yet.

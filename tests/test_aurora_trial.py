@@ -49,7 +49,7 @@ class Overlay:
         self.copy("overlay/asahi.sh")
         self.copy("asahi/install-aurora-stack.sh")
         self.script("asahi/install-bootbin-sync.sh", f'echo bootbin-sync >>"{self.log}"')
-        # Its own tests are in test_aurora_bootbin.py.
+        # Its own tests are in aurora_updater/bootbin.py.
         self.script("asahi/install-aurora-bootbin.sh", f'echo aurora-bootbin >>"{self.log}"')
         stub(self.bin, "uname", "echo aarch64")
         stub(self.bin, "dracut", f'echo "dracut $*" >>"{self.log}"')

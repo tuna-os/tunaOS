@@ -16,7 +16,7 @@ on:
       - build_scripts/asahi/aurora-bootbin/refresh
       - build_scripts/asahi/install-aurora-bootbin.sh
       - scripts/fetch-aurora-updater.sh
-      - tests/test_aurora_bootbin.py
+      - tests/aurora_updater/bootbin.py
       - build_scripts/asahi/install-aurora-stack.sh
       - build_scripts/overlay/asahi.sh
       - scripts/verify-asahi-image.sh
@@ -51,7 +51,7 @@ jobs:
         run: bash scripts/fetch-aurora-updater.sh "${RUNNER_TEMP}/aurora"
 
       - name: Run it
-        run: AURORA_UPDATER="${RUNNER_TEMP}/aurora" /usr/bin/python3 -m pytest tests/test_aurora_bootbin.py -q -rs
+        run: AURORA_UPDATER="${RUNNER_TEMP}/aurora" /usr/bin/python3 -m pytest tests/aurora_updater/bootbin.py -q -rs
 
   trial:
     name: "${{ matrix.stack }} on Fedora 45 (arm64)"
