@@ -242,6 +242,49 @@ def classify_apt(name, result):
             'detail': f'simulation succeeded without scheduling {name}'}
 
 
+TITLE_LABEL = 'org.opencontainers.image.title'
+# scripts/resolve-flavor.sh builds flavor `base` with DESKTOP_FLAVOR=base-no-de.
+TITLE_FLAVORS = {'base': 'base-no-de'}
+
+
+def image_metadata(completed):
+    """The single object `podman image inspect` printed; ValueError if there is none."""
+    if completed.returncode != 0:
+        tail = (completed.stderr or '').strip().splitlines()[-3:]
+        raise ValueError('podman image inspect failed: ' + ' | '.join(tail))
+    try:
+        documents = json.loads(completed.stdout)
+    except ValueError as exc:
+        raise ValueError('podman image inspect did not print JSON') from exc
+    if not isinstance(documents, list) or len(documents) != 1 or not isinstance(documents[0], dict):
+        raise ValueError('podman image inspect did not print a JSON list of one object')
+    return documents[0]
+
+
+def check_image_target(metadata, target):
+    """Reject an image whose own metadata names another target.
+
+    A consistency check, not authentication: anyone can write a label.
+    Containerfile.final titles an image `<project> <image name> (<desktop flavor>)`.
+    A fork picks its project name, so only the end of the title is compared.
+    """
+    variant, _, rest = target.partition(':')
+    flavor, _, platform = rest.partition(':')
+    identity = f'{variant} ({TITLE_FLAVORS.get(flavor, flavor)})'
+    expected = '/'.join(platform.split('/')[:2])
+    observed = f'{metadata.get("Os")}/{metadata.get("Architecture")}'
+    labels = metadata.get('Labels')
+    if labels is None:
+        config = metadata.get('Config')
+        labels = config.get('Labels') if isinstance(config, dict) else None
+    title = labels.get(TITLE_LABEL) if isinstance(labels, dict) else None
+    if (observed != expected or not isinstance(title, str)
+            or not title.endswith(f' {identity}')):
+        raise PortableAddError(
+            f'{target}: image does not match target: expected {expected} with a title ending in '
+            f'{identity!r}, observed {observed} with title {title!r}')
+
+
 def verify_transaction(report, plan_bytes, target, image, run):
     """Simulate the planned addition natively; never commits a transaction."""
     record = plan_target(report, target)
@@ -257,6 +300,14 @@ def verify_transaction(report, plan_bytes, target, image, run):
         result['transaction'] = {'status': 'unsupported', 'detail': (
             f'no reviewed non-installing transaction adapter for {record.get("family")}')}
         raise PortableAddError(f'{target}: transaction verification unsupported', result)
+    command = ['podman', 'image', 'inspect', image]
+    try:
+        metadata = image_metadata(run(command, text=True, capture_output=True))
+    except (OSError, ValueError) as exc:
+        detail = f'could not run {command[0]}: {exc}' if isinstance(exc, OSError) else str(exc)
+        result['transaction'] = {'status': 'error', 'command': command, 'detail': detail}
+        raise PortableAddError(f'{target}: transaction error', result) from exc
+    check_image_target(metadata, target)
     command = ['podman', 'run', '--rm', '--pull=never', '--entrypoint', 'sh', image,
                '-c', APT_SIMULATION, 'sh', name]
     try:

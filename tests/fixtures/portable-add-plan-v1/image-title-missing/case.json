@@ -1,0 +1,17 @@
+{
+  "description": "Pinned image without an org.opencontainers.image.title label; its identity is unknown, so it is rejected.",
+  "command": "verify-transaction",
+  "package": "htop",
+  "image_target": "flounder:kde:linux/amd64",
+  "image": "ghcr.io/tuna-os/flounder@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "simulation": {
+    "returncode": 0,
+    "stdout": "Inst libhwloc15 (2.12 Debian:13/stable [amd64])\nInst htop (3.4.1-5 Debian:13/stable [amd64])\n",
+    "stderr": ""
+  },
+  "inspect": {
+    "Os": "linux",
+    "Architecture": "amd64",
+    "Labels": {}
+  }
+}

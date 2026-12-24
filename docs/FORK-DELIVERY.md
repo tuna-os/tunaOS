@@ -61,6 +61,19 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
    A change of meaning needs a new schema version and a new corpus directory.
    A frontend links the fixture version that it tests. A pass on these fixtures
    is not install evidence.
+
+   Each installer frontend declares its shared contract version and its backend
+   operations in tuna-os/installer. See
+   [tuna-os/installer#684](https://github.com/tuna-os/installer/issues/684) and its PRs
+   [#686](https://github.com/tuna-os/installer/pull/686),
+   [#688](https://github.com/tuna-os/installer/pull/688),
+   [#689](https://github.com/tuna-os/installer/pull/689) and
+   [#690](https://github.com/tuna-os/installer/pull/690). The contracts version
+   was 2.6.1 at that time. The test there is `tests/unit/test_frontend_contracts.py`,
+   in the check `Unit Tests (no display)`. The audit in that issue read four of the
+   corpora above. It found that none of the four applies to those frontends today,
+   because no code there reads those formats. `qualification-report-v1` is newer and
+   was not part of the audit. A pass of that check is not install evidence.
 5. **Fast tests and useful failures.**
    [#3476](https://github.com/tuna-os/tunaOS/issues/3476) tracks how to reuse verified images and invalidate results.
    It also defines bounded reports for the first failure. Separate
