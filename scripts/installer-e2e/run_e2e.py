@@ -21,6 +21,7 @@ import argparse
 import base64
 import collections
 import contextlib
+import difflib
 import hashlib
 import json
 import os
@@ -39,7 +40,7 @@ import ocr_fallback
 import proposed_hostname
 from atspi_match import PRESS_ROLES, RECOVERY_KEY_RE, qualify
 from driver import Driver, DriverError
-from qmp_input import click_at
+from qmp_input import abs_move, click_at
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
 from tree_dump import (
     GUEST_DUMP_SOURCE,
@@ -2360,6 +2361,8 @@ MIN_LANGUAGE_ROWS = 3
 # The pages before it are accessibility and, with a Wi-Fi device, Wi-Fi.
 LANGUAGE_PAGE_PRESSES = 4
 LANGUAGE_PAGE_LOOKS = 12
+# The left edge at mid height: no panel, no dock and no setup window is there.
+POINTER_REST = (0, SCREEN_H // 2)
 # `locale -a` prints alias names in Latin-1, which ssh_run cannot decode: only
 # ASCII goes through.
 LANGUAGE_PROBE = (
@@ -2416,8 +2419,18 @@ def language_verdict(guest, page):
     return {"status": status, "reason": reason, **record}
 
 
+def same_page(text, other):
+    """True when two OCR reads are of one page; the clock and noise may differ."""
+    return difflib.SequenceMatcher(None, text, other, autojunk=False).ratio() >= 0.8
+
+
 def walk_to_language_page(shot, qmp):
-    """Press forward until the language page shows, and read it; never past it."""
+    """Press forward until the language page shows, and read it; never past it.
+
+    Run 51401423203 lost the button after one press, on the Wi-Fi page: accent_button
+    may not know the shade of a button below the pointer. So the pointer leaves the
+    button after a press. A button that stays lost is pressed where it was last, on a
+    readable page that showed twice in a row without one."""
     if not ocr_fallback.ocr_available():
         return {"title": False, "error": "no OCR on this host"}
 
@@ -2429,22 +2442,45 @@ def walk_to_language_page(shot, qmp):
         button = ocr_fallback.accent_button(ocr_fallback.raw_rgb(png), SCREEN_W, SCREEN_H)
         return ocr_fallback.page_text(found), button, ocr_fallback.language_page(found, button)
 
-    presses, text = 0, ""
+    presses = remembered = 0
+    last_button = lost_text = None
     for step in range(LANGUAGE_PAGE_LOOKS):
         text, button, page = look(f"6-setup-{step:02d}")
-        if page["title"]:
-            break
         # A page that names a language may be the one whose title OCR missed:
-        # look again, a press there would leave it.
-        if button is not None and "language" not in text:
-            if presses == LANGUAGE_PAGE_PRESSES:
-                break
+        # a press there would leave it.
+        may_press = not page["title"] and "language" not in text
+        target = button if may_press else None
+        if button is not None:
+            last_button, lost_text = button, None
+        elif not may_press or not ocr_fallback.readable(text):
+            lost_text = None
+        elif lost_text is not None and same_page(text, lost_text):
+            target = last_button
+        else:
+            lost_text = text
+        if presses == LANGUAGE_PAGE_PRESSES:
+            target = None
+        from_memory = target is not None and button is None
+        print(
+            f"language walk: look {step} button {button} remembered-press {from_memory} page {text[:80]!r}",
+            file=sys.stderr,
+        )
+        if page["title"] or (button is not None and may_press and target is None):
+            break
+        if target is not None:
             presses += 1
-            qmp.run(*click_at(*button, SCREEN_W, SCREEN_H))
+            remembered += from_memory
+            lost_text = None
+            qmp.run(*click_at(*target, SCREEN_W, SCREEN_H))
+            # A toolkit may handle the click and a move in one batch, with the
+            # last pointer position: the button must see the release first.
+            time.sleep(1)
+            qmp.run(abs_move(*POINTER_REST, SCREEN_W, SCREEN_H))
         time.sleep(5)
+    counts = {"presses": presses, "remembered-presses": remembered}
     if not page["title"]:
         error = f"the language page did not show after {presses} presses; last page: {text[:200] or 'no text'}"
-        return {"title": False, "presses": presses, "error": error}
+        return {"title": False, **counts, "error": error}
     # The list may still load, so a short one is read again.
     for _ in range(3):
         _, _, again = look("6-language-page")
@@ -2453,7 +2489,7 @@ def walk_to_language_page(shot, qmp):
         if (page["rows"] or 0) >= MIN_LANGUAGE_ROWS:
             break
         time.sleep(5)
-    return {**page, "presses": presses}
+    return {**page, **counts}
 
 
 def cosmic_language_page(shot, qmp, root):

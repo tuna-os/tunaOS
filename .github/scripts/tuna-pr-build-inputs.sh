@@ -170,8 +170,9 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		continue
 		;;
 	# The matrix board, promotion, gate reports, catalog, workflow generators,
-	# CI checks and the arm64 boot probe: they read images or runs that exist
-	# already. The Gentoo overlay probe runs only from its own manual workflow.
+	# CI checks, the arm64 boot probe and the live-media preflight: they read
+	# images, ISOs or runs that exist already. The Gentoo overlay probe runs
+	# only from its own manual workflow.
 	scripts/adoption-snapshot.py | \
 		scripts/arm64-boot-probe.sh | \
 		scripts/check-base-image-age.py | \
@@ -202,6 +203,8 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		scripts/import-frontend-parity.py | \
 		scripts/lib/gh.py | \
 		scripts/lint_tools.py | \
+		scripts/live-media-preflight.pin | \
+		scripts/live-media-preflight.sh | \
 		scripts/matrix_evaluator.py | \
 		scripts/matrix_snapshot.py | \
 		scripts/probe-gentoo-overlay.sh | \

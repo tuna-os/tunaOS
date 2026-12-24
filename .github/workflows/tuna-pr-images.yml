@@ -81,9 +81,9 @@ on:
       # The image-installer e2e harness runs against a built medium, never in an image build.
       - '!scripts/installer-e2e/**'
       # The matrix board, promotion, gate reports, catalog, workflow generators,
-      # CI checks, the arm64 boot probe and the manual Gentoo overlay probe.
-      # tests/test_tuna_pr_inert_scripts.py shows that no image build reads
-      # them. A script that is not listed starts the builds.
+      # CI checks, the arm64 boot probe, the live-media preflight and the manual
+      # Gentoo overlay probe. tests/test_tuna_pr_inert_scripts.py shows that no
+      # image build reads them. A script that is not listed starts the builds.
       - '!scripts/adoption-snapshot.py'
       - '!scripts/arm64-boot-probe.sh'
       - '!scripts/check-base-image-age.py'
@@ -114,6 +114,8 @@ on:
       - '!scripts/import-frontend-parity.py'
       - '!scripts/lib/gh.py'
       - '!scripts/lint_tools.py'
+      - '!scripts/live-media-preflight.pin'
+      - '!scripts/live-media-preflight.sh'
       - '!scripts/matrix_evaluator.py'
       - '!scripts/matrix_snapshot.py'
       - '!scripts/probe-gentoo-overlay.sh'
