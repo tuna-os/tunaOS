@@ -1,6 +1,7 @@
 # ADR 0020: Apple Silicon kernel and Mesa stack
 
-- Status: proposed. A maintainer must accept it before any build change.
+- Status: accepted, for the trial only (maintainer direction in
+  [#6090](https://github.com/tuna-os/tunaos/issues/6090)). Asahi stays the default.
 - Date: 2026-12-24
 - Issue: [#6090](https://github.com/tuna-os/tunaos/issues/6090)
 - Related: [ASAHI-EL10-OBS-PROJECT.md](../ASAHI-EL10-OBS-PROJECT.md),
@@ -117,14 +118,21 @@ has 141 Apple device trees at the path that our scripts read, and `aura` and
 Option 3. Asahi stays the default for each `gnome-asahi` flavor. Aurora is a
 candidate for M3 and later, not a replacement.
 
-The next step is one unpublished trial build of the `bonito:gnome-asahi` recipe
-**on a Fedora 45 base**, in its own PR. The recipe fits because it builds today
+The trial has two slices, and neither is published:
+
+1. **The overlay alone.** `.github/workflows/aurora-trial.yml` runs
+   `build_scripts/overlay/asahi.sh` directly on `quay.io/fedora/fedora-bootc:45`,
+   without a desktop, once with each stack. `ASAHI_STACK=aurora` selects Aurora.
+2. **The `bonito:gnome-asahi` recipe on a Fedora 45 base**, in its own PR, after
+   the first slice passes.
+
+The recipe fits because it builds today
 and Aurora serves Fedora packages. The Fedora 44 base does not fit: a trial there
 would pin a kernel, Mesa and boot chain that get no more fixes, and its results
 would not apply to the packages that Aurora ships now.
 
 `bonito` itself stays on Fedora 44. FEDORA-BASE-POLICY.md decides when it moves,
-and this trial does not start that move. The trial:
+and this trial does not start that move. The second slice:
 
 - Uses `quay.io/fedora/fedora-bootc:45`, which has an arm64 image, for
   `bonito:gnome` and the overlay on top of it. This base change is for the trial
@@ -133,6 +141,9 @@ and this trial does not start that move. The trial:
   built it on that base, and this separates Fedora 45 failures from Aurora
   failures. If this build needs more than small fixes, stop, and do the trial
   after `bonito` moves to Fedora 45. Do not go back to Aurora's Fedora 44 packages.
+
+Both slices use the same switch, package source and verifier. The first slice:
+
 - Adds an opt-in switch to the Fedora branch of `asahi.sh`. The default stays
   Asahi. It adds no flavor and pushes no tag.
 - Installs Aurora's kernel, Mesa and boot chain together. An allowlist
@@ -145,6 +156,23 @@ and this trial does not start that move. The trial:
 - Adds the source to PACKAGE-SOURCING.md.
 
 To go back, remove the switch and drop the trial base. No user has the image.
+
+### What the first slice found in the packages
+
+Read from the metadata and the packages of `testing-f45-20261224.2`:
+
+- **One fork is required.** `kernel-aurora-core` requires `aurora-audio`, which
+  requires `speakerguardd-v2`. That requires `pipewire-speaker-graph`, which only
+  Aurora's `pipewire-libs` provides. The dependencies need no other fork of a
+  Fedora package.
+- **`boot.bin` after an image upgrade is open.** `update-aura` is the only owner
+  in the trial image. In an image build it leaves Stage 2 to "the image builder".
+  Its boot service only confirms a trial that a package transaction staged. A
+  `bootc upgrade` runs no package transaction, so nothing shows that `boot.bin`
+  follows it. Settle this before a trial on hardware, also because
+  `aurora-kernel-install-repair.service` can run `kernel-install` at boot.
+- **`/boot/dtb` must not be a directory.** `update-aura` refuses it. The Asahi
+  path creates one, so the Aurora path removes it.
 
 ### Prerequisite: the boot sync service
 
@@ -185,7 +213,8 @@ Fedora 45 repository before a newer one replaces it.
 
 ## Consequences
 
-- No image, flavor or package source changes with this ADR.
+- No published image and no flavor changes with this ADR. Aurora is a package
+  source for the trial only.
 - An image for users waits for the move of `bonito` to Fedora 45, also when the
   trial passes.
 - The supported Macs stay as they are. Do not advertise M3 or later.

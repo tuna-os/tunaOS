@@ -4,7 +4,9 @@
 #
 #   fedora (bonito)    — @asahi COPRs, same package set as Fedora Asahi Remix /
 #                        the fedora-asahi-remix-atomic-desktops images. Most
-#                        mature path.
+#                        mature path. ASAHI_STACK=aurora swaps in the Aurora
+#                        Silicon stack, on Fedora 45 only: an unpublished trial
+#                        (ADR 0020), run by .github/workflows/aurora-trial.yml.
 #   EL10 family        — CentOS Hyperscale SIG packages-asahi (kernel-16k,
 #                        glue, metapackages) + EPEL10 (m1n1, audio stack) +
 #                        @asahi/u-boot COPR (apple_m1 uboot-images-armv8).
@@ -39,6 +41,23 @@ fi
 
 . /etc/os-release
 
+# Which Apple Silicon stack to install. Reject everything else here, before a
+# package command: a wrong value must not fall back to the default.
+ASAHI_STACK="${ASAHI_STACK:-asahi}"
+case "${ASAHI_STACK}" in
+asahi) ;;
+aurora)
+	if [ "${ID}" != fedora ] || [ "${VERSION_ID:-}" != 45 ]; then
+		echo "ERROR: ASAHI_STACK=aurora needs Fedora 45, this is ${ID} ${VERSION_ID:-unknown}" >&2
+		exit 1
+	fi
+	;;
+*)
+	echo "ERROR: unknown ASAHI_STACK '${ASAHI_STACK}' (asahi, aurora)" >&2
+	exit 1
+	;;
+esac
+
 install_best_effort() {
 	# $1 = install command prefix (e.g. "dnf -y install"), rest = packages.
 	local cmd="$1"
@@ -55,34 +74,39 @@ esac
 
 case "${ID}" in
 fedora)
-	printf "::group:: === Asahi (Fedora) ===\n"
-	# Same repo bootstrap the unofficial Asahi atomic images use: enable the
-	# branding COPR for the GPG keys, then asahi-repos lays down the full set.
-	dnf -y copr enable @asahi/fedora-remix-branding
-	dnf -y install asahi-repos
-	# Swap the stock 4K kernel for the 16K asahi build.
-	# kernel-core's %preun runs kernel-install remove hooks; the
-	# 10-devicetree.install plugin does `ln ... /boot/dtb` and hard-fails
-	# ("No such file or directory") when /boot/dtb's parent doesn't exist
-	# — true in this build (/boot is an empty tmpfs mount). Pre-create it.
-	mkdir -p /boot/dtb
-	dnf -y remove --noautoremove kernel kernel-core kernel-modules \
-		kernel-modules-core kernel-modules-extra || true
-	# --allowerasing: asahi-platform-metapackage Conflicts with kernel-core
-	# (and kernel-devel, kernel-debug-core, …) — verified directly against
-	# the real package's Conflicts list. Without --allowerasing, dnf will
-	# not erase a conflicting already-installed package to satisfy an
-	# install (that requires explicit permission); with it, if the removal
-	# above didn't fully take (silently, via the `|| true` — e.g. a stock
-	# kernel-core the removal step couldn't drop), this install step still
-	# forces the stock kernel out here instead of installing the asahi
-	# kernel *alongside* it. Belt-and-braces with the hard verification
-	# below, which is the actual guarantee (tunaOS#912).
-	dnf -y install --allowerasing kernel-16k kernel-16k-modules-extra \
-		asahi-platform-metapackage \
-		alsa-ucm-asahi tiny-dfr \
-		grub2-efi-aa64-modules uboot-images-armv8 \
-		asahi-fwupdate dracut-asahi update-m1n1 asahi-scripts
+	if [ "${ASAHI_STACK}" = aurora ]; then
+		printf "::group:: === Aurora Silicon (Fedora 45, trial) ===\n"
+		"$(dirname "$0")/../asahi/install-aurora-stack.sh"
+	else
+		printf "::group:: === Asahi (Fedora) ===\n"
+		# Same repo bootstrap the unofficial Asahi atomic images use: enable the
+		# branding COPR for the GPG keys, then asahi-repos lays down the full set.
+		dnf -y copr enable @asahi/fedora-remix-branding
+		dnf -y install asahi-repos
+		# Swap the stock 4K kernel for the 16K asahi build.
+		# kernel-core's %preun runs kernel-install remove hooks; the
+		# 10-devicetree.install plugin does `ln ... /boot/dtb` and hard-fails
+		# ("No such file or directory") when /boot/dtb's parent doesn't exist
+		# — true in this build (/boot is an empty tmpfs mount). Pre-create it.
+		mkdir -p /boot/dtb
+		dnf -y remove --noautoremove kernel kernel-core kernel-modules \
+			kernel-modules-core kernel-modules-extra || true
+		# --allowerasing: asahi-platform-metapackage Conflicts with kernel-core
+		# (and kernel-devel, kernel-debug-core, …) — verified directly against
+		# the real package's Conflicts list. Without --allowerasing, dnf will
+		# not erase a conflicting already-installed package to satisfy an
+		# install (that requires explicit permission); with it, if the removal
+		# above didn't fully take (silently, via the `|| true` — e.g. a stock
+		# kernel-core the removal step couldn't drop), this install step still
+		# forces the stock kernel out here instead of installing the asahi
+		# kernel *alongside* it. Belt-and-braces with the hard verification
+		# below, which is the actual guarantee (tunaOS#912).
+		dnf -y install --allowerasing kernel-16k kernel-16k-modules-extra \
+			asahi-platform-metapackage \
+			alsa-ucm-asahi tiny-dfr \
+			grub2-efi-aa64-modules uboot-images-armv8 \
+			asahi-fwupdate dracut-asahi update-m1n1 asahi-scripts
+	fi
 	;;
 centos)
 	printf "::group:: === Asahi (CentOS Hyperscale SIG + EPEL10 + @asahi/u-boot) ===\n"
@@ -304,7 +328,7 @@ esac
 		exit 1
 	fi
 	case "$KVER" in
-	*asahi* | *16k*) ;;
+	*asahi* | *16k* | *aurora*) ;;
 	*)
 		# Not fatal — see above, this naming convention doesn't hold for
 		# every family — but worth a loud, visible warning since it was a
@@ -396,13 +420,19 @@ esac
 		cp "${SRC}/dracut.conf.d/"*.conf /usr/lib/dracut/dracut.conf.d/ 2>/dev/null || true
 		rm -rf "/tmp/asahi-scripts-${ASAHI_SCRIPTS_REF}"
 	fi
-	if ! grep -rqs "asahi-firmware" /usr/lib/dracut/dracut.conf.d/ /etc/dracut.conf.d/ 2>/dev/null; then
+	# Aurora's aurora-vendor-firmware ships its own conf for its own modules, and
+	# it has no kernel-modules-asahi: this conf would break its initramfs.
+	if [ "${ASAHI_STACK}" = asahi ] && ! grep -rqs "asahi-firmware" /usr/lib/dracut/dracut.conf.d/ /etc/dracut.conf.d/ 2>/dev/null; then
 		printf 'add_dracutmodules+=" asahi-firmware kernel-modules-asahi "\n' \
 			>/usr/lib/dracut/dracut.conf.d/10-asahi.conf
 	fi
 	# boot.bin lifecycle on bootc (update-m1n1 scriptlets never re-run on
 	# deploys) — tunaOS#779.
-	"$(dirname "$0")/../asahi/install-bootbin-sync.sh"
+	# boot.bin must have one owner. On the aurora stack that is update-aura, with
+	# the units it ships (see install-aurora-stack.sh).
+	if [ "${ASAHI_STACK}" = asahi ]; then
+		"$(dirname "$0")/../asahi/install-bootbin-sync.sh"
+	fi
 
 	# (Re)build the initramfs with the asahi modules in scope — package
 	# postinst hooks do not reliably run dracut in container builds, and the

@@ -1,0 +1,394 @@
+"""ADR 0020 trial: the opt-in Aurora Silicon stack beside the default Asahi one.
+
+The build scripts write to absolute system paths, so each test runs a copy whose
+system paths point into a scratch root. Only the package manager, `uname` and
+the network are stubs; gpg, tar and the scripts themselves are real.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/aurora-trial.yml"
+VERIFIER = ROOT / "scripts/verify-asahi-image.sh"
+KVER = "7.3.0-94.fc45.aurora.aarch64"
+SYSTEM_PATH = re.compile(r"(?<![\w$}./!-])/(?=(?:usr|etc|boot|tmp)[/\s\"'])")
+
+
+def stub(bindir: Path, name: str, body: str) -> None:
+    path = bindir / name
+    path.write_text(f"#!/bin/bash\n{body}\n")
+    path.chmod(0o755)
+
+
+class Overlay:
+    """A copy of the overlay scripts that can only touch `self.root`."""
+
+    def __init__(self, tmp: Path, os_id: str, version: str):
+        self.root = tmp / "root"
+        self.scripts = tmp / "build_scripts"
+        self.bin = tmp / "bin"
+        self.log = tmp / "calls.log"
+        self.log.write_text("")
+        self.bin.mkdir()
+        for sub in ("overlay", "asahi"):
+            (self.scripts / sub).mkdir(parents=True)
+        for directory in ("etc/yum.repos.d", "usr/lib/modules", "usr/lib/dracut/dracut.conf.d", "boot", "tmp"):
+            (self.root / directory).mkdir(parents=True)
+        (self.root / "etc/os-release").write_text(f'ID={os_id}\nVERSION_ID="{version}"\n')
+        self.copy("overlay/asahi.sh")
+        self.copy("asahi/install-aurora-stack.sh")
+        self.script("asahi/install-bootbin-sync.sh", f'echo bootbin-sync >>"{self.log}"')
+        stub(self.bin, "uname", "echo aarch64")
+        stub(self.bin, "dracut", f'echo "dracut $*" >>"{self.log}"')
+        # Nothing in these tests may reach the network or the host's rpmdb.
+        for name in ("curl", "rpm", "dnf"):
+            stub(self.bin, name, f'echo "{name} $*" >>"{self.log}"')
+
+    def copy(self, name: str) -> None:
+        text = (ROOT / "build_scripts" / name).read_text()
+        text = SYSTEM_PATH.sub(f"{self.root}/", text)
+        self.script(name, text.split("\n", 1)[1])
+
+    def script(self, name: str, body: str) -> None:
+        path = self.scripts / name
+        path.write_text(f"#!/bin/bash\n{body}\n")
+        path.chmod(0o755)
+
+    def run(self, name: str = "overlay/asahi.sh", **env: str) -> subprocess.CompletedProcess[str]:
+        base = {k: v for k, v in os.environ.items() if k != "ASAHI_STACK"}
+        base["PATH"] = f"{self.bin}:{base['PATH']}"
+        base["TMPDIR"] = str(self.root / "tmp")
+        return subprocess.run(["bash", str(self.scripts / name)], env={**base, **env},
+                              capture_output=True, text=True, check=False, timeout=60)
+
+    @property
+    def calls(self) -> list[str]:
+        return self.log.read_text().splitlines()
+
+    def kernel_stub(self, kver: str, dracut_module: str, dracut_conf: str) -> str:
+        lib = self.root / "usr/lib"
+        return (f'mkdir -p "{lib}/modules/{kver}/dtb/apple" "{lib}/dracut/modules.d/{dracut_module}"\n'
+                f'touch "{lib}/modules/{kver}/vmlinuz"\n'
+                f"echo 'add_dracutmodules+=\" {dracut_conf} \"' >\"{lib}/dracut/dracut.conf.d/10-vendor.conf\"")
+
+
+# ── The switch ──────────────────────────────────────────────────────────────
+
+ASAHI_DNF = [
+    "dnf -y copr enable @asahi/fedora-remix-branding",
+    "dnf -y install asahi-repos",
+    "dnf -y remove --noautoremove kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra",
+    "dnf -y install --allowerasing kernel-16k kernel-16k-modules-extra asahi-platform-metapackage "
+    "alsa-ucm-asahi tiny-dfr grub2-efi-aa64-modules uboot-images-armv8 asahi-fwupdate dracut-asahi "
+    "update-m1n1 asahi-scripts",
+]
+
+
+@pytest.mark.parametrize("env", [{}, {"ASAHI_STACK": ""}, {"ASAHI_STACK": "asahi"}])
+@pytest.mark.parametrize("version", ["44", "45"])
+def test_the_default_stack_runs_the_same_asahi_commands(tmp_path, env, version):
+    overlay = Overlay(tmp_path, "fedora", version)
+    kernel = overlay.kernel_stub("7.3.9-400.asahi.fc44.aarch64+16k", "99asahi-firmware", "asahi-firmware")
+    stub(overlay.bin, "dnf", f'echo "dnf $*" >>"{overlay.log}"\n'
+                             f'case "$*" in *--allowerasing*) {kernel.replace(chr(10), "; ")} ;; esac')
+    overlay.script("asahi/install-aurora-stack.sh", f'echo aurora >>"{overlay.log}"')
+    result = overlay.run(**env)
+    assert result.returncode == 0, result.stderr
+    assert overlay.calls[:4] == ASAHI_DNF
+    assert overlay.calls[4] == "bootbin-sync"
+    assert "aurora" not in overlay.calls
+
+
+@pytest.mark.parametrize(("os_id", "version", "stack"), [
+    ("fedora", "45", "auroras"),
+    ("fedora", "45", "Aurora"),
+    ("fedora", "44", "aurora"),
+    ("fedora", "46", "aurora"),
+    ("centos", "10", "aurora"),
+    ("almalinux", "45", "aurora"),
+    ("debian", "45", "aurora"),
+    ("centos", "10", "unknown"),
+])
+def test_an_unsupported_stack_stops_before_any_package_command(tmp_path, os_id, version, stack):
+    overlay = Overlay(tmp_path, os_id, version)
+    result = overlay.run(ASAHI_STACK=stack)
+    assert result.returncode != 0
+    assert "ASAHI_STACK" in result.stderr
+    assert overlay.calls == []
+
+
+def test_the_aurora_stack_skips_only_the_asahi_owned_common_steps(tmp_path):
+    overlay = Overlay(tmp_path, "fedora", "45")
+    overlay.script("asahi/install-aurora-stack.sh",
+                   overlay.kernel_stub(KVER, "99asahi-firmware", "aurora-firmware kernel-modules-aurora"))
+    result = overlay.run(ASAHI_STACK="aurora")
+    assert result.returncode == 0, result.stderr
+    assert "bootbin-sync" not in overlay.calls
+    # The Asahi conf names kernel-modules-asahi, a dracut module Aurora lacks.
+    assert not (overlay.root / "usr/lib/dracut/dracut.conf.d/10-asahi.conf").exists()
+    dracut = [call for call in overlay.calls if call.startswith("dracut ")]
+    assert len(dracut) == 1 and f"--kver {KVER}" in dracut[0]
+    assert not any("copr" in call for call in overlay.calls)
+
+
+# ── The Aurora installer ────────────────────────────────────────────────────
+
+def gpg(home: str, *args: str) -> str:
+    return subprocess.run(["gpg", "--homedir", home, "--batch", "--pinentry-mode", "loopback",
+                           "--passphrase", "", *args], check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture(scope="module")
+def release(tmp_path_factory):
+    """A release signed with a throwaway key, laid out like Aurora's."""
+    if not shutil.which("gpg"):
+        pytest.skip("gpg is not installed")
+    work = tmp_path_factory.mktemp("release")
+    # gpg-agent sockets have a path limit that pytest's directories exceed.
+    home = tempfile.mkdtemp(prefix="g", dir="/tmp")
+    try:
+        gpg(home, "--quick-gen-key", "trial@example.invalid", "ed25519", "sign", "never")
+        fingerprint = re.search(r"^fpr:+([0-9A-F]{40}):", gpg(home, "--with-colons", "--list-keys"), re.M).group(1)
+        (work / "key").write_text(gpg(home, "--armor", "--export"))
+        for name, layout in (("good", "45/testing/aarch64/repodata"), ("moved", "45/other")):
+            tree = work / name
+            (tree / layout).mkdir(parents=True)
+            (tree / layout / "repomd.xml").write_text("<repomd/>")
+            subprocess.run(["tar", "-C", str(tree), "-czf", str(work / f"{name}.tar.gz"), "45"], check=True)
+            gpg(home, "--armor", "--detach-sign", "-o", str(work / f"{name}.asc"), str(work / f"{name}.tar.gz"))
+    finally:
+        subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], check=False)
+        shutil.rmtree(home, ignore_errors=True)
+    return work, fingerprint
+
+
+def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True):
+    work, fingerprint = release
+    overlay = Overlay(tmp_path, "fedora", "45")
+    path = overlay.scripts / "asahi/install-aurora-stack.sh"
+    text = path.read_text()
+    pins = {}
+    if pin_key:
+        pins["KEY_FINGERPRINT"] = fingerprint
+    if pin_sum:
+        pins["ARCHIVE_SHA256"] = hashlib.sha256((work / f"{archive}.tar.gz").read_bytes()).hexdigest()
+    for name, value in pins.items():
+        text, count = re.subn(rf"^{name}=\S+$", f"{name}={value}", text, flags=re.M)
+        assert count == 1, f"{name} is not a single pin"
+    path.write_text(text)
+    stub(overlay.bin, "curl", f"""
+while (($#)); do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
+case "$url" in
+    *.asc) cp "{work}/{signature}.asc" "$out" ;;
+    *.tar.gz) cp "{work}/{archive}.tar.gz" "$out" ;;
+    *RPM-GPG-KEY*) cp "{work}/key" "$out" ;;
+    *) exit 22 ;;
+esac""")
+    kernel = overlay.root / "usr/lib/modules" / KVER
+    stub(overlay.bin, "rpm", f"""
+case "$1 $2" in
+    "-q kernel-core") [ ! -e "{overlay.root}/removed" ] ;;
+    "-ql kernel-aurora-core") echo "/usr/lib/modules/{KVER}"; echo "/usr/lib/modules/{KVER}/vmlinuz" ;;
+    *) exit 1 ;;
+esac""")
+    stub(overlay.bin, "dnf", f"""
+echo "dnf $*" >>"{overlay.log}"
+case "$*" in
+    *remove*) touch "{overlay.root}/removed" ;;
+    *install*)
+        [ ! -e "{overlay.root}/boot/dtb" ] || {{ echo "/boot/dtb is not a symlink" >&2; exit 1; }}
+        cat "{overlay.root}"/etc/yum.repos.d/*.repo >"{tmp_path}/used.repo"
+        source <(sed -n 's/^baseurl=file:/repo=/p' "{tmp_path}/used.repo")
+        [ -f "$repo/repodata/repomd.xml" ] || exit 1
+        mkdir -p "{kernel}"; touch -d 2000-01-01 "{kernel}" ;;
+esac""")
+    return overlay, overlay.run("asahi/install-aurora-stack.sh"), tmp_path / "used.repo"
+
+
+def test_the_installer_uses_one_signed_local_snapshot_and_leaves_no_repository(tmp_path, release):
+    overlay, result, used = installer(tmp_path, release)
+    assert result.returncode == 0, result.stderr
+    repo = dict(line.split("=", 1) for line in used.read_text().splitlines() if "=" in line)
+    assert repo["baseurl"].startswith("file://")
+    assert repo["gpgcheck"] == "1" and repo["repo_gpgcheck"] == "1"
+    allowed = set(repo["includepkgs"].split(","))
+    for fork in ("mutter", "gnome-shell", "NetworkManager", "bluez", "aurora-repos", "aurora-release"):
+        assert fork not in allowed
+    assert not any("*" in name for name in allowed)
+    installs = [call for call in overlay.calls if " install " in call]
+    assert len(installs) == 1 and "--allowerasing" in installs[0]
+    requested = set(installs[0].split())
+    assert {"kernel-aurora", "mesa-aurora-dri-drivers", "mesa-aurora-vulkan-drivers",
+            "aura", "uboot-aurora", "update-aura"} <= requested
+    assert list((overlay.root / "etc/yum.repos.d").iterdir()) == []
+    assert list((overlay.root / "tmp").iterdir()) == []
+    # asahi.sh takes the newest module directory; rpm restores the build date.
+    assert (overlay.root / "usr/lib/modules" / KVER).stat().st_mtime > 1_500_000_000
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"pin_key": False}, "fingerprint"),
+    ({"pin_sum": False}, "sha256"),
+    ({"signature": "moved"}, "signature"),
+    ({"archive": "moved", "signature": "moved"}, "repomd.xml"),
+])
+def test_an_unverified_or_reshaped_snapshot_is_rejected(tmp_path, release, change, message):
+    overlay, result, _ = installer(tmp_path, release, **change)
+    assert result.returncode != 0
+    errors = [line for line in result.stderr.splitlines() if line.startswith("ERROR:")]
+    assert errors and message in errors[0]
+    assert overlay.calls == []
+
+
+# ── The verifier profile ────────────────────────────────────────────────────
+
+MODULES = """aurora appledrm nvme-apple hci_bcm4377 brcmfmac apple-isp spi-hid-apple
+apple-admac apple-soc-cpufreq dockchannel-hid""".split()
+FILES = """usr/lib/aurora-boot/aura.bin usr/lib/aurora-boot/u-boot-nodtb.bin usr/bin/update-aura
+usr/lib/kernel/install.d/15-update-aura.install usr/lib/systemd/system/aurora-stage2-commit.service
+usr/lib64/dri/aurora_dri.so usr/lib64/libvulkan_aurora.so usr/share/vulkan/icd.d/aurora_icd.aarch64.json
+usr/libexec/speakerguardd-v2/speakerguardd usr/lib/systemd/system/speakerguardd-v2.service
+usr/bin/tiny-dfr usr/lib/systemd/system/tiny-dfr.service""".split()
+WANTS = "etc/systemd/system/multi-user.target.wants/aurora-stage2-commit.service"
+
+
+class Image:
+    def __init__(self, tmp: Path):
+        self.mount = tmp / "image"
+        self.kernel = f"usr/lib/modules/{KVER}"
+        self.write("etc/os-release", 'ID=fedora\nVERSION_ID="45"\n')
+        self.write(f"{self.kernel}/vmlinuz")
+        self.write(f"{self.kernel}/initramfs.img")
+        self.write(f"{self.kernel}/config", "CONFIG_ARM64_16K_PAGES=y\n")
+        self.write(f"{self.kernel}/modules.dep", "".join(f"kernel/{m}.ko:\n" for m in MODULES))
+        self.write(f"{self.kernel}/modules.builtin", "kernel/a/apple-dart.ko\nkernel/a/macsmc.ko\n")
+        for name in ["t8103-j313", *(f"m{i}" for i in range(50))]:
+            self.write(f"{self.kernel}/dtb/apple/{name}.dtb")
+        for name in FILES:
+            self.write(name)
+        self.write(WANTS)
+        for name in ("99aurora-firmware", "91kernel-modules-aurora"):
+            (self.mount / "usr/lib/dracut/modules.d" / name).mkdir(parents=True)
+        (self.mount / "usr/share/alsa/ucm2/conf.d/macaudio").mkdir(parents=True)
+        self.write("usr/lib/dracut/dracut.conf.d/a.conf", 'add_dracutmodules+=" aurora-firmware "\n')
+        for i in range(5):
+            self.write(f"usr/share/asahi-audio/p{i}")
+        self.bin = tmp / "bin"
+        self.bin.mkdir()
+        stub(self.bin, "podman", f"""
+case "$1" in
+    create) echo fixture ;;
+    unshare) shift; exec "$@" ;;
+    mount) echo "{self.mount}" ;;
+    umount|rm) ;;
+    pull) echo pulled >"{tmp}/pulled" ;;
+    *) exit 99 ;;
+esac""")
+        stub(self.bin, "lsinitrd", "echo usr/share/aurora-vendor-firmware")
+
+    def write(self, name: str, text: str = "") -> None:
+        path = self.mount / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def verify(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["bash", str(VERIFIER), "fixture", *args], capture_output=True, text=True,
+                              env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}"},
+                              check=False, timeout=60)
+
+
+def failures(result: subprocess.CompletedProcess[str]) -> list[str]:
+    return [line for line in result.stdout.splitlines() if line.startswith("  FAIL")]
+
+
+def test_the_aurora_profile_accepts_the_packaged_layout_and_warns_on_unmapped_checks(tmp_path):
+    result = Image(tmp_path).verify("--no-pull", "--profile", "aurora")
+    assert result.returncode == 0, result.stdout + result.stderr
+    warnings = [line for line in result.stdout.splitlines() if line.startswith("  warn")]
+    for unmapped in ("asahi-fwextract", "asahi-fwupdate", "asahi-diagnose"):
+        assert any(unmapped in line for line in warnings), unmapped
+
+
+@pytest.mark.parametrize("missing", [
+    *FILES, WANTS, f"usr/lib/modules/{KVER}/config", f"usr/lib/modules/{KVER}/modules.builtin",
+    f"usr/lib/modules/{KVER}/dtb/apple/t8103-j313.dtb",
+])
+def test_the_aurora_profile_fails_when_a_required_file_is_missing(tmp_path, missing):
+    image = Image(tmp_path)
+    (image.mount / missing).unlink()
+    result = image.verify("--no-pull", "--profile=aurora")
+    assert result.returncode != 0
+    assert failures(result)
+
+
+def test_the_aurora_profile_needs_aurora_ko(tmp_path):
+    image = Image(tmp_path)
+    image.write(f"{image.kernel}/modules.dep", "".join(f"kernel/{m}.ko:\n" for m in ["asahi", *MODULES[1:]]))
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert len(failures(result)) == 1 and "aurora.ko" in failures(result)[0]
+
+
+def test_the_aurora_profile_rejects_a_second_boot_bin_owner(tmp_path):
+    image = Image(tmp_path)
+    image.write("usr/lib/systemd/system/asahi-bootbin-sync.service")
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert len(failures(result)) == 1 and "boot.bin" in failures(result)[0]
+
+
+def test_the_aurora_profile_rejects_a_repository_left_in_the_image(tmp_path):
+    image = Image(tmp_path)
+    image.write("etc/yum.repos.d/x.repo", "[x]\nbaseurl=https://aurorasilicon.org/fedora-aurora/45/\n")
+    assert len(failures(image.verify("--no-pull", "--profile", "aurora"))) == 1
+
+
+def test_the_default_profile_rejects_an_aurora_image(tmp_path):
+    image = Image(tmp_path)
+    default, explicit = image.verify("--no-pull"), image.verify("--profile", "asahi", "--no-pull")
+    assert default.returncode != 0
+    assert default.stdout == explicit.stdout
+    for name in ("asahi.ko", "apple-dart.ko", "macsmc.ko", "asahi-fwextract", "speakersafetyd"):
+        assert any(name in line for line in failures(default)), name
+
+
+def test_existing_callers_still_pull_unless_told_not_to(tmp_path):
+    Image(tmp_path).verify()
+    assert (tmp_path / "pulled").exists()
+
+
+@pytest.mark.parametrize("args", [("--profile", "fedora"), ("--profile=",), ("--profile",), ("--nopull",)])
+def test_an_unknown_profile_or_option_is_rejected_before_podman_runs(tmp_path, args):
+    result = Image(tmp_path).verify(*args)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert not (tmp_path / "pulled").exists()
+
+
+# ── The trial workflow ──────────────────────────────────────────────────────
+
+def test_the_trial_workflow_runs_both_stacks_and_can_publish_nothing():
+    text = WORKFLOW.read_text()
+    doc = yaml.safe_load(text)
+    triggers = doc.get("on", doc.get(True))
+    assert set(triggers) == {"workflow_dispatch", "pull_request"}
+    for path in triggers["pull_request"]["paths"]:
+        assert (ROOT / path).is_file(), path
+    assert doc["permissions"] == {"contents": "read"}
+    (job,) = doc["jobs"].values()
+    assert "permissions" not in job and "continue-on-error" not in text
+    assert job["strategy"]["fail-fast"] is False
+    assert sorted(job["strategy"]["matrix"]["stack"]) == ["asahi", "aurora"]
+    commands = "\n".join(step.get("run", "") for step in job["steps"])
+    assert not re.search(r"\b(login|push|skopeo)\b", commands)
+    assert "secrets." not in text

@@ -1,0 +1,17 @@
+# The ADR 0020 trial image: overlay/asahi.sh directly on Fedora 45, with no
+# desktop. Only .github/workflows/aurora-trial.yml builds it, and nothing
+# publishes it. The production Asahi build is Containerfile.overlay.
+#
+# The context is build_scripts/. The mounts match Containerfile.overlay.
+FROM quay.io/fedora/fedora-bootc:45
+
+ARG ASAHI_STACK
+
+# What the overlay needs and the desktop base would have: `dnf copr` for the
+# asahi stack, gpg and tar for the aurora stack.
+RUN dnf -y install 'dnf5-command(copr)' gnupg2 tar
+
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=tmpfs,dst=/boot \
+    --mount=type=bind,source=.,target=/run/build_scripts \
+    ASAHI_STACK="${ASAHI_STACK}" /run/build_scripts/overlay/asahi.sh
