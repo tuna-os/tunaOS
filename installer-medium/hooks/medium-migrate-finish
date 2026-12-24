@@ -81,9 +81,11 @@ read -r medium medium_type <<<"${seed_chain##*$'\n'}"
 [[ "${medium}" != "${disk}" ]] || refuse 3 "${target} is the disk of the medium"
 
 # --- the migrated root: one device, a LUKS volume on the target disk
-# `btrfs filesystem show` takes a mount point, not any path.
-show="$(btrfs filesystem show --raw "$(findmnt -n -o TARGET -T /var)")" || refuse 2 "cannot read the live btrfs"
-root_dev="$(awk '$1 == "devid" { print $NF }' <<<"${show}")"
+# Not `btrfs filesystem show`: it opens each btrfs mount and stops at one that
+# another file system covers, such as /usr below a system extension ("not a btrfs
+# filesystem: /usr", run 51502784899). A missing device has the name devid:N here.
+stats="$(btrfs device stats "$(findmnt -n -o TARGET -T /var)")" || refuse 2 "cannot read the live btrfs"
+root_dev="$(sed -n 's/^\[\(.*\)\]\.write_io_errs .*/\1/p' <<<"${stats}")"
 [[ -n "${root_dev}" && "${root_dev}" != *$'\n'* ]] ||
 	refuse 2 "the live root must have one device after the migration; it has: ${root_dev//$'\n'/, }"
 root_chain="$(chain "${root_dev}")" || refuse 2 "cannot read ${root_dev}"
@@ -96,7 +98,7 @@ root_chain="$(chain "${root_dev}")" || refuse 2 "cannot read ${root_dev}"
 	refuse 2 "the live root ${root_dev} is not on a LUKS volume"
 luks_uuid="$(blkid -p -s UUID -o value "${luks_part}")"
 # btrfs gives a sprout a new UUID. The boot files still name that of the seed.
-new_uuid="$(sed -n 's/.*uuid: *\([0-9a-fA-F-]*\).*/\1/p' <<<"${show}" | head -n 1)"
+new_uuid="$(blkid -p -s UUID -o value "${root_dev}")"
 old_uuid="$(blkid -p -s UUID -o value "${seed}")"
 [[ -n "${luks_uuid}" && -n "${new_uuid}" && -n "${old_uuid}" ]] ||
 	refuse 2 "a UUID is missing: seed '${old_uuid}', live root '${new_uuid}', LUKS '${luks_uuid}'"

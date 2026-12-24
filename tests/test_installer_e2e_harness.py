@@ -3226,17 +3226,24 @@ def test_a_boot_that_fails_the_ssh_wait_keeps_the_seed_facts_when_root_answers(t
 # --- the migration probe, --btrfs-migrate (tunaOS#4908) ---------------------
 
 MIGRATE_SCRIPT_FILE = E2E / "migrate_probe.sh"
+
+
+def _stats(*names):
+    """What `btrfs device stats` prints for the devices NAMES."""
+    counters = ("write_io_errs", "read_io_errs", "flush_io_errs", "corruption_errs", "generation_errs")
+    return "\n".join(f"[{name}].{counter:<16} 0" for name in names for counter in counters)
+
+
 MIGRATED = {
     "target": "/dev/vda",
-    "devices-before": "Label: none  uuid: 1\n\tTotal devices 1 FS bytes used 1\n"
-    "\tdevid    2 size 2147483648 used 9 path /dev/zram0",
+    "live-mounts": "/var /dev/zram0[/ostree/deploy/default/var] btrfs rw",
+    "devices-before": _stats("/dev/zram0"),
     "sha-before": "aa11",
     "boot-id-before": "b-1",
     "mapper": "/dev/mapper/medium-migrate0\n/dev/dm-0",
     "replies": '{"step":"add_target","progress":0}\n\x1e{"step":"copy","progress":40}\n{"step":"done","progress":100}',
     "run-exit": "0",
-    "devices-after": "Label: none  uuid: 1\n\tTotal devices 1 FS bytes used 1\n"
-    "\tdevid    3 size 68717379584 used 9 path /dev/mapper/medium-migrate0",
+    "devices-after": _stats("/dev/mapper/medium-migrate0"),
     "sha-after": "aa11",
     "boot-id-after": "b-1",
     "write-exit": "0",
@@ -3245,7 +3252,6 @@ MIGRATED = {
     "finish": "+ dd if=/dev/sda1 of=/dev/vda1",
     "finish-exit": "0",
 }
-LEFT = MIGRATED["devices-after"] + "\n\tdevid 1 size 9 used 9 path "
 
 
 def _sections(facts):
@@ -3290,8 +3296,8 @@ def test_the_migrate_record_passes_and_keeps_the_evidence(monkeypatch):
         ({"sha-after": "bb22"}, "marker"),
         ({"sha-before": "", "sha-after": ""}, "marker"),
         ({"boot-id-after": "b-2"}, "boot_id"),
-        ({"devices-after": LEFT + "/dev/sda3"}, "seed"),
-        ({"devices-after": LEFT + "/dev/zram0"}, "zram"),
+        ({"devices-after": _stats("/dev/mapper/medium-migrate0", "/dev/sda3")}, "seed"),
+        ({"devices-after": _stats("/dev/mapper/medium-migrate0", "/dev/zram0")}, "zram"),
         ({"devices-after": MIGRATED["devices-before"]}, "zram"),
         ({"devices-after": ""}, "exactly one device"),
         ({"run-exit": "1", "replies": 'ERROR: io.tunaos.Install.Migrate.Failed {"step": "copy"}'}, "Migrate.Failed"),
@@ -3356,12 +3362,15 @@ REBOOTED = {
     "cmdline": "root=UUID=2 rw rd.luks.uuid=33333333-3333-4333-8333-333333333333",
     "boot-id": "b-2",
     "root-fstype": "btrfs",
-    "devices": f"Label: 'root'  uuid: 2\n\tTotal devices 1 FS bytes used 1\n\tdevid 3 size 9 used 9 path {LUKS_NAME}",
+    "devices": _stats(LUKS_NAME),
+    "devices-exit": "0",
     "chain": f"{LUKS_NAME} crypt btrfs 2\n/dev/vda3 part crypto_LUKS 33333333-3333-4333-8333-333333333333\n/dev/vda disk",
     "sha": "aa11",
+    "btrfs-show": f"Label: 'root'  uuid: 2\n\tTotal devices 1 FS bytes used 1\n\tdevid 3 size 9 used 9 path {LUKS_NAME}",
     "btrfs-exit": "0",
     "marker-exit": "0",
     "marker-error": "",
+    "marker-found": "/sysroot/ostree/deploy/default/var/tmp/medium-migrate-marker.abc",
     "user": "uid=0(root) gid=0(root)",
     "path": "/usr/bin",
     "selinux": "Enforcing",
@@ -3469,14 +3478,14 @@ def test_the_reboot_probe_stops_at_its_total_limit(monkeypatch, tmp_path):
 
 def test_a_complete_answer_with_wrong_facts_is_judged_at_once(monkeypatch, tmp_path):
     wrong = {
-        "devices": "ERROR: not a valid btrfs filesystem", "btrfs-exit": "1", "chain": "", "sha": "c" * 64,
+        "devices": "ERROR: not a btrfs filesystem: /sysroot", "devices-exit": "1", "chain": "", "sha": "c" * 64,
         "selinux": "Permissive",
     }
     record, _ = _reboot(monkeypatch, tmp_path, _sections({**REBOOTED, **wrong}), _sections(REBOOTED))
     assert record["status"] == "fail" and record["attempts"] == 1
     assert "exactly one device" in record["error"] and "cut short" not in record["error"]
     summary = record["reboot-summary"]
-    for fact in ("SSH status 0", "exit 1", "not a valid btrfs", "aa11", "c" * 12, "Permissive", "/sysroot"):
+    for fact in ("SSH status 0", "exit 1", "not a btrfs", "aa11", "c" * 12, "Permissive", "/sysroot"):
         assert fact in summary
     assert "c" * 13 not in summary + record["error"]
 
@@ -3504,9 +3513,21 @@ def test_ssh_run_still_returns_the_status_and_the_output(monkeypatch):
         ({"boot-id": ""}, "boot_id"),
         ({"sha": "bb22"}, "sha256"),
         ({"sha": ""}, "sha256"),
-        ({"devices": REBOOTED["devices"] + "\n\tdevid 2 size 9 used 9 path /dev/zram0"}, "zram"),
-        ({"devices": REBOOTED["devices"] + "\n\tdevid 1 size 9 used 9 path /dev/sda3"}, "exactly one device"),
-        ({"devices": REBOOTED["devices"] + "\n\t*** Some devices missing"}, "missing"),
+        ({"devices": _stats(LUKS_NAME, "/dev/zram0")}, "zram"),
+        ({"devices": _stats("/dev/zram0")}, "zram"),
+        ({"devices": _stats(LUKS_NAME, "/dev/sda3")}, "exactly one device"),
+        ({"devices": ""}, "exactly one device"),
+        # btrfs-progs names a device by its id when it has no path: it is missing.
+        ({"devices": _stats(LUKS_NAME, "devid:1")}, "missing"),
+        ({"devices": _stats("devid:1")}, "missing"),
+        # The ioctl for a device that went away: the list above it can look good.
+        (
+            {"devices": _stats(LUKS_NAME) + "\nERROR: device stats ioctl failed on : No such device", "devices-exit": "1"},
+            "No such device",
+        ),
+        ({"devices-exit": ""}, "exactly one device"),
+        # A missing marker, also when a copy is in another directory.
+        ({"sha": "", "marker-exit": "1", "marker-error": "No such file", "marker-found": "/sysroot/x"}, "sha256"),
         ({"chain": "/dev/vda3 part btrfs 2\n/dev/vda disk"}, "LUKS"),
         ({"chain": REBOOTED["chain"].replace("LUKS 3", "LUKS 4")}, "LUKS"),
     ],
@@ -3514,6 +3535,29 @@ def test_ssh_run_still_returns_the_status_and_the_output(monkeypatch):
 def test_each_failed_reboot_check_is_named(monkeypatch, tmp_path, changes, message):
     record, _ = _reboot(monkeypatch, tmp_path, _sections({**REBOOTED, **changes}))
     assert record["status"] == "fail" and message in record["error"]
+
+
+# What the migrated disk of run 51502784899 answered: its root was on the right
+# LUKS volume, and an unrelated mount on /usr stopped `btrfs filesystem show`.
+SHOW_FAILED = "ERROR: not a btrfs filesystem: /usr\nERROR: not a valid btrfs filesystem: /sysroot"
+
+
+def test_a_failed_btrfs_show_is_not_judged(monkeypatch, tmp_path):
+    record, _ = _reboot(monkeypatch, tmp_path, _sections({**REBOOTED, "btrfs-show": SHOW_FAILED, "btrfs-exit": "1"}))
+    assert record["status"] == "pass", record
+    assert record["btrfs-show"] == SHOW_FAILED and record["btrfs-exit"] == "1"
+
+
+def test_the_reboot_summary_says_where_the_live_file_went(monkeypatch, tmp_path):
+    """Run 51502784899: the live /var was the directory of the deployment, the installed one is of the stateroot."""
+    inner = "/ostree/deploy/default/deploy/abc.0/var"
+    monkeypatch.setitem(MIGRATED, "live-mounts", f"/var /dev/zram1[{inner}] btrfs rw")
+    lost = {"sha": "", "marker-exit": "1", "marker-error": "No such file", "marker-found": f"/sysroot{inner}/tmp/m"}
+    record, _ = _reboot(monkeypatch, tmp_path, _sections({**REBOOTED, **lost}))
+    summary = record["reboot-summary"]
+    assert record["status"] == "fail" and "sha256" in record["error"]
+    for fact in (f"/dev/zram1[{inner}]", f"/sysroot{inner}/tmp/m"):
+        assert fact in summary and summary.index(fact) < summary.index("mounts now:")
 
 
 def test_a_disk_that_does_not_boot_leaves_the_serial_and_the_emergency_shell(monkeypatch, tmp_path):
@@ -3551,13 +3595,21 @@ def test_the_migrated_disk_gets_the_typed_passphrase_on_a_tpm_lane(monkeypatch, 
     assert code == 0 and typed == [1]
 
 
+FAKE_BTRFS = f"""
+case "$*" in
+"device stats /sysroot") printf '%s\\n' '{_stats("/dev/mapper/luks-x")}' ;;
+*) printf '%s\\n' '{SHOW_FAILED}' >&2; exit 1 ;;
+esac"""
+
+
 def _run_reboot_probe(tmp_path, marker, **tools):
     """The facts of the probe script, run here with fake tools."""
     fakes = tmp_path / "bin"
     fakes.mkdir()
     for name, body in {
         "findmnt": "echo btrfs",
-        "btrfs": "printf '\\tdevid 3 size 9 used 9 path /dev/mapper/luks-x\\n'",
+        "btrfs": FAKE_BTRFS,
+        "find": 'echo "$*"',
         "lsblk": 'echo "$* crypt"',
         "getenforce": "echo Enforcing",
         "systemctl": "echo degraded; exit 1",
@@ -3584,7 +3636,12 @@ def test_the_reboot_probe_script_reads_a_guest(tmp_path):
     marker.write_text("live\n")
     facts = _run_reboot_probe(tmp_path, marker)
     assert facts["sha"] == hashlib.sha256(b"live\n").hexdigest()
-    assert (facts["marker-exit"], facts["marker-error"], facts["btrfs-exit"]) == ("0", "", "0")
+    assert (facts["marker-exit"], facts["marker-error"], facts["btrfs-exit"]) == ("0", "", "1")
+    # The scan of all mounts fails as in run 51502784899; the devices do not come from it.
+    assert facts["btrfs-show"] == SHOW_FAILED and facts["devices-exit"] == "0"
+    assert run_e2e.stats_devices(facts["devices"]) == ["/dev/mapper/luks-x"]
+    assert "/sysroot/ostree/deploy" in facts["marker-found"] and marker.name in facts["marker-found"]
+    assert "-delete" not in facts["marker-found"] and "-exec" not in facts["marker-found"]
     assert "/dev/mapper/luks-x crypt" in facts["chain"] and facts["root-fstype"] == "btrfs"
     assert str(marker) in facts["files"] and "uid=" in facts["user"] and "/usr/bin" in facts["path"]
     assert facts["selinux"] == "Enforcing" and facts["system-state"] == "degraded"
@@ -3596,7 +3653,7 @@ def test_the_reboot_probe_script_says_why_a_command_failed(tmp_path):
         tmp_path, tmp_path / "absent", btrfs="echo 'ERROR: cannot open' >&2; exit 7",
         journalctl="echo 'No journal files were found.' >&2; exit 1",
     )
-    assert facts["btrfs-exit"] == "7" and "cannot open" in facts["devices"] and facts["chain"] == ""
+    assert facts["devices-exit"] == facts["btrfs-exit"] == "7" and "cannot open" in facts["devices"] and facts["chain"] == ""
     assert facts["sha"] == "" and facts["marker-exit"] == "1" and "No such file" in facts["marker-error"]
     assert "No such file" in facts["files"] and "No journal files" in facts["journal"]
 
@@ -3679,9 +3736,11 @@ MIGRATE_FAKES = {
     "findmnt": 'case "$*" in *FSTYPE*) echo "${ROOTFS-btrfs}" ;; *) echo /var ;; esac',
     "btrfs": """
 case "$*" in "device add"*) echo "$*" >>"$T/calls"; touch "$T/moved" ;; "device remove"*) echo "$*" >>"$T/calls" ;; esac
-case "$*" in "filesystem show"*)
-  if [ -e "$T/moved" ]; then printf '\\tdevid 3 size 9 used 9 path %s\\n' "$T/dev/mapper/medium-migrate0"
-  else printf '\\tdevid 2 size 9 used 9 path /dev/zram0\\n'; fi ;; esac
+case "$*" in
+"filesystem show"*) echo "ERROR: not a btrfs filesystem: /usr" >&2; exit 1 ;;
+"device stats"*)
+  if [ -e "$T/moved" ]; then d="$T/dev/mapper/medium-migrate0"; else d=/dev/zram0; fi
+  printf '[%s].write_io_errs 0\\n[%s].read_io_errs 0\\n' "$d" "$d" ;; esac
 """,
     "lsblk": """
 for last; do :; done
@@ -3838,6 +3897,7 @@ def test_the_migrate_script_calls_the_real_service(migrate_guest, migrate_servic
         assert record["status"] == "pass", record
         assert record["replies"][-1] == {"step": "done", "progress": 100}
         assert Path(record["marker"]).is_file() and record["luks-uuid"] and "ERROR: fake" in record["finish"]
+        assert record["live-mounts"]
     else:
         assert record["status"] == "fail" and "No space left" in record["error"]
 
