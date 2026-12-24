@@ -39,7 +39,7 @@ status; a planned outcome or a green draft PR is not a shipped result.
 | Flounder / Flounder Sid | Debian 13 Trixie / Sid | GNOME, KDE, COSMIC, Niri, XFCE | Beta |
 | Hummingbird | Fedora Hummingbird (container-native bootc) | Base, GNOME, COSMIC | Experimental (see #1341) |
 | Gurnard | Ubuntu 24.04 Noble | Base, Pantheon | Retired 2026-12-04: Pantheon moved to marlin (#4731); tags frozen |
-| Wahoo | Fedora ELN (EL11 preview, rolling) | Base, GNOME, KDE, COSMIC | **On hold since 2026-12-23** (#6064): ELN lacks `gstreamer1-plugin-libav`, and new images would lose the libavcodec decoders in GStreamer apps. A build without the package is `not run`. Before the hold: base/GNOME/KDE **Gate-green and published** 08-27; COSMIC builds but Promote is held behind a Gate blocked by an AWS GPU vCPU quota of 0. No working H.264/H.265 on this base (fedora-eln/eln#214, desktops #2048) |
+| Wahoo | Fedora ELN (EL11 preview, rolling) | Base, GNOME, KDE, COSMIC | **On hold since 2026-12-23** (#6064): ELN lacks `gstreamer1-plugin-libav`, so no base image builds. Before the hold: base/GNOME/KDE **Gate-green and published** 08-27; COSMIC builds but Promote is held behind a Gate blocked by an AWS GPU vCPU quota of 0. No working H.264/H.265 on this base (fedora-eln/eln#214, desktops #2048) |
 
 **Status terms** follow [VARIANT-LIFECYCLE.md](VARIANT-LIFECYCLE.md): `Mature`
 means GA, `Beta` means published for testing on tunaos.org/download. This

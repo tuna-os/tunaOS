@@ -1,6 +1,6 @@
 name: Renovate gated automerge
 
-# Two Renovate updates are proven only by a workflow that is not a required
+# Some Renovate updates are proven only by a workflow that is not a required
 # check, so Renovate's own automerge (platformAutomerge: GitHub auto-merge
 # gated by the required checks) would merge them without that proof:
 #
@@ -8,13 +8,19 @@ name: Renovate gated automerge
 #     runs its published-boot and install-boot VM tests;
 #   * the canonical/ubuntu-core-desktop pin (build-snapper.yml UCD_REF): Build
 #     Snapper boots the gate image of each desktop and fails unless the
-#     session starts.
+#     session starts;
+#   * a variant base image (tunaOS#6085): Tuna PR images builds the variant's
+#     Tuna cell on the new base. Only variants whose whole update that cell
+#     proves are listed below; tests/test_renovate_gated_automerge.py derives
+#     the list from tunaos.toml. A held variant builds nothing and its run is
+#     green, and grouper and flounder also move files that the cell does not
+#     build (snapper/, toolchain/), so a person merges those.
 #
-# renovate.json sets `automerge: false` for both. This workflow arms GitHub
+# renovate.json sets `automerge: false` for all of them. This workflow arms GitHub
 # auto-merge on such a PR only after the proving workflow succeeded on the
 # PR's current head; the merge queue then runs the required checks as for any
 # PR. A later push to the PR branch disarms it, and the next successful run
-# on the new head arms it again. The disarm job runs on `push` to the two
+# on the new head arms it again. The disarm job runs on `push` to these
 # Renovate branches, not on `pull_request`, so no job that a fork PR can
 # reach holds a write token.
 #
@@ -24,13 +30,22 @@ name: Renovate gated automerge
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] no checkout or artifacts, the job reads PR metadata only and acts on Renovate PRs from this repository whose diff it checks
-    workflows: ["Build Icefish", "Build Snapper"]
+    workflows: ["Build Icefish", "Build Snapper", "Tuna PR images"]
     types: [completed]
   push:
-    # The branches renovate.json gives the two gated updates.
+    # The branches renovate.json gives the gated updates.
     branches:
       - renovate/icefish-flake-lock
       - renovate/canonical-ubuntu-core-desktop-digest
+      - renovate/base-image-yellowfin
+      - renovate/base-image-albacore
+      - renovate/base-image-skipjack
+      - renovate/base-image-hummingbird
+      - renovate/base-image-guppy
+      - renovate/base-image-stingray
+      - renovate/base-image-wolffish
+      - renovate/base-image-marlin
+      - renovate/base-image-flounder-sid
 
 permissions: {}
 
@@ -42,7 +57,7 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      contains(fromJSON('["renovate/icefish-flake-lock","renovate/canonical-ubuntu-core-desktop-digest"]'), github.event.workflow_run.head_branch)
+      contains(fromJSON('["renovate/icefish-flake-lock","renovate/canonical-ubuntu-core-desktop-digest","renovate/base-image-yellowfin","renovate/base-image-albacore","renovate/base-image-skipjack","renovate/base-image-hummingbird","renovate/base-image-guppy","renovate/base-image-stingray","renovate/base-image-wolffish","renovate/base-image-marlin","renovate/base-image-flounder-sid"]'), github.event.workflow_run.head_branch)
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -95,6 +110,26 @@ jobs:
               if gh pr diff "$pr" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' \
                 | grep -qvE '^[-+][[:space:]]*[A-Za-z_-]+:[[:space:]]*[0-9a-f]{40}[[:space:]]*$'; then
                 echo "#$pr changes lines other than the commit pin; not arming."
+                exit 0
+              fi
+              ;;
+            "Tuna PR images")
+              if [[ "$BRANCH" != renovate/base-image-* ]]; then
+                echo "$WORKFLOW does not prove $BRANCH; not arming."
+                exit 0
+              fi
+              # tunaos.toml must change: it is what selects the variant's cell.
+              if ! grep -qx 'tunaos\.toml' <<<"$files" \
+                || grep -qvE '^(tunaos\.toml|Containerfile\.[a-z0-9]+)$' <<<"$files"; then
+                echo "#$pr changes other files than the base image pins; not arming:"; echo "$files"
+                exit 0
+              fi
+              # Every changed line must pin an image, and differ in the digest only.
+              changed=$(gh pr diff "$pr" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' || true)
+              side() { grep "^$1" <<<"$changed" | cut -c2- | sed -E 's/@sha256:[0-9a-f]{64}/@DIGEST/g' || true; }
+              if [[ -z "$changed" || "$(side -)" != "$(side +)" ]] \
+                || grep -qvE '@sha256:[0-9a-f]{64}' <<<"$changed"; then
+                echo "#$pr changes more than image digests; not arming."
                 exit 0
               fi
               ;;

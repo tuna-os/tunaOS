@@ -1,15 +1,10 @@
-"""tunaOS#6064: wahoo is on hold while ELN lacks a codec package.
+"""tunaOS#6064: a wahoo build cannot pass while ELN lacks its codec packages.
 
 `wahoo:tuna` failed in `10-base-packages.sh` (run 51120540747, job
-157917756683) on a pull request that touches no package. The script installed
-`libavcodec-free` and `gstreamer1-plugin-libav` strictly, and the ELN compose of
-2026-12-23 had no `gstreamer1-plugin-libav` on x86_64 or aarch64. Wahoo is held
-with `build_image = false` in tunaos.toml.
-
-PR #6101 removed that name from the ELN install, and
-verify-desktop-experience.sh waives the missing plugin on ELN only
-(TUNAOS_CODEC_GAP). The hold stays: tunaos.toml gives the reason and the retry
-condition.
+157917756683) on a pull request that touches no package. The script installs
+`libavcodec-free` and `gstreamer1-plugin-libav` strictly. The ELN compose of
+2026-12-23 has no `gstreamer1-plugin-libav` on x86_64 or aarch64, so each wahoo
+base build fails. Wahoo is held with `build_image = false` in tunaos.toml.
 
 These tests run the real "Generate Matrix" step of build-variant.yml. Build
 Wahoo (schedule) and Tuna PR images (pull_request) both call that workflow. The

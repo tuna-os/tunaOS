@@ -1540,18 +1540,10 @@ else
 	# 2. `ffmpeg -decoders` actually lists h264 — the plugin above routes
 	#    into libavcodec, so a free-codec libavcodec (the exact v2 failure)
 	#    is caught here even though the plugin file exists.
-	# ELN is the one exemption: no ELN repository carried
-	# gstreamer1-plugin-libav on 2026-12-23 (see the ELN absence list in
-	# build_scripts/10-base-packages.sh). Remove it when the package returns.
-	if [[ "${IS_ELN:-false}" == "true" ]] && ! tunaos_glob_exists '/usr/lib64/gstreamer-1.0/libgstlibav.so'; then
-		echo "TUNAOS_CODEC_GAP: ELN publishes no gstreamer1-plugin-libav; GStreamer apps in wahoo images have no libavcodec decoders (tunaOS: ELN preview lane)" >&2
-		waive
-	else
-		require_any_glob \
-			'/usr/lib64/gstreamer-1.0/libgstlibav.so' \
-			'/usr/lib/gstreamer-1.0/libgstlibav.so' \
-			'/usr/lib/*/gstreamer-1.0/libgstlibav.so'
-	fi
+	require_any_glob \
+		'/usr/lib64/gstreamer-1.0/libgstlibav.so' \
+		'/usr/lib/gstreamer-1.0/libgstlibav.so' \
+		'/usr/lib/*/gstreamer-1.0/libgstlibav.so'
 	require_command ffmpeg
 	if command -v ffmpeg >/dev/null 2>&1; then
 		# NEVER pipe ffmpeg straight into `grep -q` here. grep -q exits at the

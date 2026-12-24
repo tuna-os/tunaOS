@@ -74,14 +74,15 @@ A freshness bot is not a substitute for identity verification.
 For some updates, the only proof is a long workflow that is not a required check.
 The shared preset uses `platformAutomerge`, so GitHub merges a routine update
 when the required checks pass. That merge does not wait for other workflows.
-In tunaOS, two updates have this problem:
+In tunaOS, these updates have this problem:
 
 | Update | Renovate source | Proof |
 |---|---|---|
 | Icefish `flake.lock` | `nix` manager, `lockFileMaintenance`, weekly | Build Icefish: the image and both VM tests of each flavor |
 | `canonical/ubuntu-core-desktop` commit | regex manager, `git-refs` on `desktop/26`, daily | Build Snapper: the boot gate of each desktop |
+| Variant base image | regex manager on `tunaos.toml`, daily | Tuna PR images: the build of the variant's Tuna cell |
 
-`renovate.json` sets `automerge: false` for both updates.
+`renovate.json` sets `automerge: false` for these updates.
 `renovate-gated-automerge.yml` arms auto-merge when the proof workflow
 passes on the head of the PR. Then the merge queue runs the required checks.
 The workflow does not arm a PR when one of these conditions is true:
@@ -101,9 +102,17 @@ holds back one variant only. The rules are at the end of `packageRules` in
 A regression test fails if the rule is missing.
 
 - A pin that a Containerfile or `image-versions.yaml` repeats moves in the same PR.
-- These PRs do not automerge. The image builds and boots are not required
-  checks, and not every variant boots on a PR. Before you merge, make sure that
-  the build of the variant passed.
+- `renovate-gated-automerge.yml` arms auto-merge when Tuna PR images passed on
+  the head of the PR and the PR changes only image digests. That run builds the
+  variant's Tuna cell. It does not boot every variant; the nightly gate does.
+- A person merges the PRs of these variants, because that run does not prove them:
+  - A held variant (`build_image = false` on its `tuna` flavor). The run is green
+    but builds nothing.
+  - `grouper`. Its PR also changes `snapper/Containerfile`. Check Build Snapper.
+  - `flounder`. Its PR also changes the toolchain, and needs the refresh below.
+- When you hold a variant, end a hold or pin a new variant, update the two branch
+  lists in the workflow. `tests/test_renovate_gated_automerge.py` fails until
+  they are correct.
 - The org limit of three open Renovate PRs also applies to these PRs. Merge or
   close them, or they hold back other updates.
 - A `debian:trixie` update fails Unit Tests until you refresh the package
