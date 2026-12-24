@@ -105,6 +105,17 @@ def test_a_forks_emoji_without_art_gets_the_block_letters(monkeypatch):
     assert layout["color"] == {"1": "38;2;18;52;86", "2": "90"}
 
 
+@pytest.mark.parametrize("name, position", [
+    ("Hummingbird", "left"), ("Acmelinuxdesktop", "left"), ("Acmelinuxdesktopedition", "top")])
+def test_a_long_name_never_squeezes_the_text(monkeypatch, name, position):
+    make = fastfetch_logos(monkeypatch)
+    lines, layout = make.logo("🐟", name, "#123456")
+    width = max(len(make.visible(line)) for line in lines)
+    assert layout["position"] == position
+    assert width <= (35 if position == "left" else 76)
+    assert name.upper() in "".join(make.visible(line) for line in lines).replace(" ", "")
+
+
 def test_display_names_match_what_os_release_shows():
     # 90-image-info.sh: PRETTY_NAME="${IMAGE_NAME^}" with the publish name.
     names = config.display_names(config.load())

@@ -38,6 +38,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 ART = HERE / "ascii"
 OUT = REPO / "system_files/usr/share/tunaos/fastfetch"
+MAX_BESIDE = 35  # leave 41 columns for the text beside it in 80
 MAX_WIDTH = 76  # fit an 80-column terminal with fastfetch's padding
 SHADE = set("╗╔╝╚║═")
 
@@ -92,8 +93,10 @@ def art(emoji):
 
 
 def caption(name):
-    """The name, letterspaced, floating between waves."""
+    """The name, letterspaced if that fits, floating between waves."""
     spaced = " ".join(name.upper())
+    if len(spaced) + 14 > MAX_BESIDE:
+        spaced = name.upper()
     return [f"$1~^~^~  $2{spaced}  $1~^~^~", "$1" + "^~" * (len(spaced) // 2 + 3) + "^"]
 
 
@@ -113,6 +116,8 @@ def logo(emoji, name, accent, stack=None):
     lines += [" " * ((width - len(visible(l))) // 2) + l for l in under]
     codes = {"1": truecolor(accent), "2": "1;39"}
     codes.update((str(i), truecolor(c)) for i, c in enumerate(colours, 3))
+    if width > MAX_BESIDE:
+        return lines, {"position": "top", "color": codes, "padding": {"top": 1, "left": 1}}
     return lines, {"position": "left", "color": codes, "padding": {"top": 1, "left": 1, "right": 3}}
 
 
