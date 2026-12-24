@@ -379,10 +379,12 @@ def test_distro_chain_refuses_a_shim_microsoft_did_not_sign(pki, tmp_path):
 
 def test_distro_chain_refuses_enrolment_material_and_wrong_pin(pki, tmp_path):
     esp = pki.distro_esp(tmp_path / "esp")
-    (esp / "loader/keys/auto").mkdir(parents=True)
+    key = esp / "loader/keys/auto/db.auth"
+    key.parent.mkdir(parents=True)
+    key.write_bytes(b"key")
     (esp / "tunaos-secure-boot.cer").write_bytes(pki.tuna_der)
     problems = sb.check_distro_chain([esp], certs_dir=pki.certs, pin_sha256=("00" * 32,))
-    assert "loader/keys present: distro-chain enrols no key" in problems
+    assert "loader/keys/auto/db.auth: distro-chain enrols no key" in problems
     assert "tunaos-secure-boot.cer: distro-chain ships no certificate to enrol" in problems
     assert "shim vendor certificate is not the pinned distro certificate" in problems
     pin = hashlib.sha256(pki.der("distro")).hexdigest()
@@ -427,6 +429,289 @@ def test_entry_command_writes_type1_only_for_a_distro_signed_kernel(pki, tmp_pat
     assert not (esp / "loader/entries/own.conf").exists()
     with pytest.raises(sb.SecureBootError):
         sb.type1_entry("UKI", "/EFI/Linux/tunaos.efi", [], "ro")
+
+
+# --- distro-chain on a systemd-boot cell: shim is staged ----------------------------
+
+
+def distro_files(pki, base: Path, loader_signer: str | None = "distro", **shim) -> Path:
+    """What distro-files.sh takes out of the live image."""
+    pki.shim(base / "shimx64.efi.signed", **shim)
+    pki.pe(base / "systemd-bootx64.efi.signed", loader_signer)
+    return base
+
+
+def systemd_boot_esp(pki, esp: Path) -> Path:
+    """The ESP that `bootctl install` leaves.
+
+    systemd-boot itself is BOOTX64.EFI, and loader/keys exists but is empty
+    (`esp_subdirs` in systemd src/bootctl/bootctl-install.c, v257.13 to v263).
+    """
+    pki.distro_esp(esp)
+    (esp / "loader/keys").mkdir(parents=True)
+    (esp / "EFI/BOOT/grubx64.efi").unlink()
+    pki.pe(esp / "EFI/BOOT/BOOTX64.EFI", "distro")
+    pki.pe(esp / "EFI/systemd/systemd-bootx64.efi", "distro")
+    return esp
+
+
+def tree(root: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def distro_pin(pki) -> str:
+    return hashlib.sha256(pki.der("distro")).hexdigest()
+
+
+def stage_distro(pki, esp: Path, files: Path, *pins: str) -> int:
+    argv = ["--certs-dir", str(pki.certs), "stage-distro", "--esp", str(esp)]
+    argv += ["--distro-dir", str(files)]
+    return sb.main([*argv, *(arg for pin in pins for arg in ("--pin-sha256", pin))])
+
+
+@pytest.mark.parametrize("fallback", (True, False), ids=("bootctl-fallback", "no-fallback"))
+def test_distro_stage_completes_the_chain_of_a_systemd_boot_esp(pki, tmp_path, fallback):
+    esp = systemd_boot_esp(pki, tmp_path / "esp")
+    if not fallback:
+        (esp / "EFI/BOOT/BOOTX64.EFI").unlink()
+    pin = distro_pin(pki)
+    before = tree(esp)
+    problems = sb.check_distro_chain([esp], certs_dir=pki.certs, pin_sha256=(pin,))
+    assert len(problems) == 1 and "BOOTX64.EFI" in problems[0]
+    files = distro_files(pki, tmp_path / "files")
+    assert stage_distro(pki, esp, files, pin) == 0
+    assert sb.check_distro_chain([esp], certs_dir=pki.certs, pin_sha256=(pin,)) == []
+    # Exactly two files change, so nothing is there to enrol.
+    assert tree(esp) == {
+        **before,
+        "EFI/BOOT/BOOTX64.EFI": (files / "shimx64.efi.signed").read_bytes(),
+        "EFI/BOOT/grubx64.efi": (files / "systemd-bootx64.efi.signed").read_bytes(),
+    }
+
+
+@pytest.mark.parametrize(
+    "key", ("loader/keys/auto/PK.auth", "loader/keys/other/db.esl", "loader/keys/stray")
+)
+def test_a_key_that_the_image_put_on_a_systemd_boot_esp_is_refused(pki, tmp_path, key):
+    esp = systemd_boot_esp(pki, tmp_path / "esp")
+    files = distro_files(pki, tmp_path / "files")
+    env = {"MEDIUM_SB_DISTRO_DIR": str(files), "MEDIUM_SB_PINS": distro_pin(pki)}
+    # Empty directories hold nothing to enrol, at any depth.
+    (esp / key).parent.mkdir(parents=True, exist_ok=True)
+    done = stage_medium(pki, esp, **env)
+    assert done.returncode == 0, done.stderr
+    (esp / key).write_bytes(b"key")
+    done = stage_medium(pki, esp, **env)
+    assert done.returncode == 1 and key in done.stderr
+    assert (esp / key).read_bytes() == b"key", "the build must not hide the key"
+
+
+@pytest.mark.parametrize(
+    ("case", "named"),
+    (
+        ("foreign shim", "shimx64.efi.signed"),
+        ("wrong pin", "shimx64.efi.signed"),
+        ("no pin", "shimx64.efi.signed"),
+        ("not a shim", "shimx64.efi.signed"),
+        ("missing shim", "shimx64.efi.signed"),
+        ("unsigned loader", "systemd-bootx64.efi.signed"),
+        ("foreign loader", "systemd-bootx64.efi.signed"),
+        ("missing loader", "systemd-bootx64.efi.signed"),
+    ),
+)
+def test_distro_stage_refuses_bad_input_and_copies_nothing(pki, tmp_path, capsys, case, named):
+    esp = systemd_boot_esp(pki, tmp_path / "esp")
+    before = tree(esp)
+    files = distro_files(pki, tmp_path / "files")
+    pins = (distro_pin(pki),)
+    if case == "foreign shim":
+        pki.shim(files / named, signer="other")
+    elif case == "wrong pin":
+        pins = ("00" * 32,)
+    elif case == "no pin":
+        pins = ()
+    elif case == "not a shim":
+        pki.pe(files / named, "msuefi")
+    elif case.startswith("missing"):
+        (files / named).unlink()
+    else:
+        pki.pe(files / named, "other" if case == "foreign loader" else None)
+    assert stage_distro(pki, esp, files, *pins) == 1
+    assert named in capsys.readouterr().err
+    assert tree(esp) == before
+
+
+def stage_medium(pki, esp: Path, **env):
+    """stage-medium.sh in distro-chain mode, with the throwaway Microsoft certificates."""
+    copy = pki.tmp / "secure-boot"
+    if not copy.exists():
+        # secureboot.py reads its certificates next to itself, and the reviewed
+        # TOML parser at ../../scripts/lib.
+        lab = pki.tmp / "tree"
+        shutil.copytree(SB_DIR, lab / "installer-medium/secure-boot")
+        shutil.rmtree(lab / "installer-medium/secure-boot/certs")
+        shutil.copytree(pki.certs, lab / "installer-medium/secure-boot/certs")
+        shutil.copytree(ROOT / "scripts/lib", lab / "scripts/lib")
+        copy.symlink_to(lab / "installer-medium/secure-boot")
+    root = esp.parent / "root"
+    root.mkdir(exist_ok=True)
+    return run(
+        "bash", copy.resolve() / "stage-medium.sh", "distro-chain", root, esp,
+        env={"PATH": os.environ["PATH"], **env},
+    )  # fmt: skip
+
+
+def test_stage_medium_stages_then_checks_a_systemd_boot_cell(pki, tmp_path):
+    esp = systemd_boot_esp(pki, tmp_path / "esp")
+    files = distro_files(pki, tmp_path / "files")
+    assert stage_medium(pki, esp).returncode == 1, "no shim: the check alone must refuse it"
+    env = {"MEDIUM_SB_DISTRO_DIR": str(files), "MEDIUM_SB_PINS": distro_pin(pki)}
+    done = stage_medium(pki, esp, **env)
+    assert done.returncode == 0, done.stderr
+    assert sb.is_shim(esp / "EFI/BOOT/BOOTX64.EFI")
+    # The check still runs after the stage: a kernel nobody signed stops it.
+    pki.pe(esp / "EFI/Linux/vmlinuz", None)
+    done = stage_medium(pki, esp, **env)
+    assert done.returncode == 1 and "EFI/Linux/vmlinuz" in done.stderr
+
+
+def test_stage_medium_changes_nothing_on_a_grub_esp(pki, tmp_path):
+    esp = pki.distro_esp(tmp_path / "esp")
+    before = tree(esp)
+    done = stage_medium(pki, esp)
+    assert done.returncode == 0, done.stderr
+    assert tree(esp) == before
+
+
+# --- where the shim comes from ------------------------------------------------------
+
+MEDIUM = ROOT / "installer-medium"
+
+
+def _medium_env(tmp_path: Path, mode: str = "") -> dict[str, str]:
+    """A podman that records its arguments and mounts tmp_path/image."""
+    stub = tmp_path / "bin/podman"
+    stub.parent.mkdir(exist_ok=True)
+    stub.write_text(
+        f'#!/bin/bash\nprintf "%s\\n" "$@" >>"{tmp_path}/podman.args"\n'
+        f'[[ "$1 $2" != "image mount" ]] || echo "{tmp_path}/image"\n'
+    )
+    stub.chmod(0o755)
+    return {
+        **os.environ,
+        "PATH": f"{stub.parent}:{os.environ['PATH']}",
+        "MEDIUM_SECURE_BOOT": mode,
+    }
+
+
+def _shim_argument(tmp_path: Path, cell: str, mode: str) -> str:
+    done = run("bash", MEDIUM / "build-live-image.sh", cell, env=_medium_env(tmp_path, mode))
+    assert done.returncode == 0, done.stderr
+    args = (tmp_path / "podman.args").read_text().splitlines()
+    (value,) = [a.partition("=")[2] for a in args if a.startswith("DISTRO_SHIM_PACKAGE=")]
+    return value
+
+
+@pytest.mark.parametrize(
+    ("cell", "mode", "package"),
+    (
+        ("flounder:kde", "", ""),
+        ("albacore:gnome", "distro-chain", ""),
+        ("flounder:kde", "distro-chain", "shim-signed"),
+        ("flounder-sid:gnome", "distro-chain", "shim-signed"),
+    ),
+)
+def test_only_a_debian_secure_boot_build_asks_for_the_shim(tmp_path, cell, mode, package):
+    assert _shim_argument(tmp_path, cell, mode) == package
+
+
+def test_a_systemd_boot_base_with_no_shim_source_stops_before_the_build(tmp_path):
+    env = _medium_env(tmp_path, "distro-chain")
+    done = run("bash", MEDIUM / "build-live-image.sh", "sailfin:gnome", env=env)
+    assert done.returncode == 1
+    assert "not supported yet" in done.stderr and "sailfin:gnome" in done.stderr
+    assert not (tmp_path / "podman.args").exists()
+
+
+def _live_shim(
+    tmp_path: Path, package: str, arch: str = "amd64", ships: str = "shimx64.efi.signed"
+):
+    """live-distro-shim.sh in a fixture root, with stub apt-get, dpkg and dpkg-deb."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, body in {
+        "apt-get": f'echo "$*" >>"{tmp_path}/apt.args"\n[[ "$1" != download ]] || touch "$2_1_amd64.deb"',
+        "dpkg": f"echo {arch}",
+        "dpkg-deb": f'mkdir -p "$3/usr/lib/shim" && echo shim >"$3/usr/lib/shim/{ships}" && echo x >"$3/usr/lib/shim/other"',
+    }.items():
+        (stubs / name).write_text(f"#!/bin/bash\n{body}\n")
+        (stubs / name).chmod(0o755)
+    root = tmp_path / "root"
+    root.mkdir()
+    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "DISTRO_SHIM_ROOT": str(root)}
+    return run("bash", MEDIUM / "live-distro-shim.sh", package, env=env), root
+
+
+def test_live_layer_without_a_shim_package_is_untouched(tmp_path):
+    done, root = _live_shim(tmp_path, "")
+    assert done.returncode == 0, done.stderr
+    assert list(root.iterdir()) == [] and not (tmp_path / "apt.args").exists()
+
+
+def test_live_layer_keeps_only_the_signed_shim_and_installs_no_package(tmp_path):
+    done, root = _live_shim(tmp_path, "shim-signed")
+    assert done.returncode == 0, done.stderr
+    assert list(tree(root)) == ["usr/lib/tunaos/secure-boot/distro/shimx64.efi.signed"]
+    commands = [line.split()[0] for line in (tmp_path / "apt.args").read_text().splitlines()]
+    assert "download" in commands and "install" not in commands
+
+
+def test_live_layer_refuses_a_package_without_the_shim_and_another_architecture(tmp_path):
+    for index, kwargs in enumerate(({"ships": "renamed.efi"}, {"arch": "arm64"})):
+        base = tmp_path / str(index)
+        base.mkdir()
+        done, root = _live_shim(base, "shim-signed", **kwargs)
+        assert done.returncode != 0
+        assert tree(root) == {}
+
+
+def test_distro_files_come_out_of_the_live_image(tmp_path):
+    image = tmp_path / "image"
+    paths = (
+        "usr/lib/tunaos/secure-boot/distro/shimx64.efi.signed",
+        "usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed",
+    )
+    for path in paths:
+        (image / path).parent.mkdir(parents=True, exist_ok=True)
+        (image / path).write_text(path)
+    script, out, env = SB_DIR / "distro-files.sh", tmp_path / "out", _medium_env(tmp_path)
+    done = run("bash", script, "flounder:kde", out, env=env)
+    assert done.returncode == 0, done.stderr
+    assert tree(out) == {Path(path).name: path.encode() for path in paths}
+    args = (tmp_path / "podman.args").read_text().split()
+    assert "medium-live-flounder-kde" in args and "unmount" in args
+    for path in paths:
+        (image / path).rename(tmp_path / "away")
+        done = run("bash", script, "flounder:kde", tmp_path / "none", env=env)
+        assert done.returncode == 1 and path in done.stderr
+        (tmp_path / "away").rename(image / path)
+
+
+def test_build_medium_hands_the_distro_files_to_systemd_boot_cells_only(tmp_path):
+    def steps(cell):
+        done = run(
+            "bash", MEDIUM / "build-medium.sh", cell, tmp_path / "m.iso", "--dry-run",
+            env=_medium_env(tmp_path, "distro-chain"),
+        )  # fmt: skip
+        assert done.returncode == 0, done.stderr
+        assert "stage-medium.sh distro-chain" in done.stdout
+        return done.stdout
+
+    debian = steps("flounder:kde")
+    assert debian.index("distro-files.sh") < debian.index("stage-medium.sh")
+    assert "-> EFI/BOOT/BOOTX64.EFI" in debian and "-> EFI/BOOT/grubx64.efi" in debian
+    grub = steps("albacore:gnome")
+    assert "distro-files.sh" not in grub and "EFI/BOOT/BOOTX64.EFI" not in grub
 
 
 # --- tunaos-key -------------------------------------------------------------------

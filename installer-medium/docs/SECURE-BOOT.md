@@ -230,15 +230,48 @@ stops the build.
 
 ### `distro-chain`
 
-`secureboot.py check` verifies the medium and stages nothing.
+`secureboot.py check` verifies the medium. On a GRUB cell nothing is staged:
+the image installs the whole chain.
+
+A systemd-boot cell needs two files first, because `bootc install --bootloader
+systemd` installs only systemd-boot. `secureboot.py stage-distro` copies them:
+
+| ESP path | File |
+|---|---|
+| `EFI/BOOT/BOOTX64.EFI` | the distro's shim, signed by Microsoft |
+| `EFI/BOOT/grubx64.efi` | the distro-signed systemd-boot, under the name that shim starts |
+
+- The stage verifies before it copies. A Microsoft UEFI CA must sign shim, the
+  vendor certificate in shim must be the pin of the base in `bases.toml`, and
+  systemd-boot must verify against that certificate. A refused input leaves the
+  ESP as it was.
+- It enrols nothing: it writes no file under `loader/keys` and no `.cer` file.
+- shim comes from the package that `shim_package` in `bases.toml` names.
+  `live-distro-shim.sh` downloads it in the live layer, from the suite of the
+  cell image, and does not install it. Every other build passes an empty
+  package name.
+- `distro-files.sh` takes both files out of the live image. The mounted root
+  of a composefs medium is the sysroot, so its `/usr` is not the image's.
+- Debian 13 and Debian sid on amd64 have a `shim_package`. On 2026-12-23 the
+  shim of both suites (`shim-signed` 1.51~1+deb13u1+16.1-2~deb13u1 and
+  1.51+16.1-2) and the signed systemd-boot of both (257.13-1~deb13u1 and
+  263-1) passed the checks of this stage. Nothing was booted.
+- openSUSE (sailfin) has no `shim_package` yet. A Secure Boot build of such a
+  cell stops before the image build with "not supported yet".
+
+The check, for each cell:
 
 - The trust root is the shim on the ESP. A Microsoft UEFI CA must sign it.
 - The loader and each kernel must verify against a certificate inside that
   shim. The check runs `sbverify --cert`; it never compares names.
-- `--pin-sha256` also pins the distro certificate from `bases.toml`.
+- `--pin-sha256` also pins the distro certificate from `bases.toml`. A
+  systemd-boot cell passes it; a GRUB cell does not yet.
 - A UKI that the distro did not sign stops the build. That includes a UKI
   with a tunaOS signature, because this mode has no tunaOS key.
-- A `loader/keys` directory or a `.cer` file on the ESP stops the build.
+- A file under `loader/keys` or a `.cer` file on the ESP stops the build. Empty
+  directories do not: `bootctl install` always creates an empty `loader/keys`
+  (`esp_subdirs` in `src/bootctl/bootctl-install.c`, v257.13, v262.2 and v263).
+  The build never deletes a key, because that would hide what the image ships.
 - `secureboot.py entry` writes a Type #1 entry, and only for a kernel that
   passes the check.
 
@@ -363,14 +396,21 @@ A test pins it and fails one year before the expiry date.
 
 `image-installer.yml` has the input `secure_boot`, off by default. A nightly,
 a push and a pull request never set it. **Each cell is unproven with Secure Boot
-on.** Run 51235381040 (`albacore:gnome`) had this input on, but it stopped in
-`Prepare host`, before the medium was built. So it says nothing about the boot
-chain.
+on.**
+
+- Run 51235381040 (`albacore:gnome`) had this input on, but it stopped in
+  `Prepare host`, before the medium was built. So it says nothing about the
+  boot chain.
+- Run 51318804315 (`albacore:gnome`, `main`, 2026-12-23) finished green. Nobody
+  has read the `secure_boot` values in its `results.json` or opened its
+  pictures yet. So the cell stays unproven until someone does.
+- No run has built or booted a systemd-boot cell with this input.
 
 With the input on:
 
 - The medium build gets `MEDIUM_SECURE_BOOT` from the cell, so
-  `stage-medium.sh` checks the chain.
+  `stage-medium.sh` checks the chain. On a Debian cell it stages shim and the
+  signed systemd-boot first.
 - `run_e2e.py --secure-boot` boots `OVMF_CODE_4M.secboot.fd` with a copy of
   `OVMF_VARS_4M.ms.fd` (Microsoft keys enrolled) and SMM. The copy stays for
   the restart into the installed system.
@@ -389,7 +429,10 @@ a selected cell has another mode. So name one cell; `grid` always stops.
 Not done yet:
 
 - a CI step that signs a `tunaos-key` medium;
-- shim on Debian and openSUSE media whose image does not ship it;
+- shim on openSUSE media (sailfin), whose image does not ship it. Its shim
+  starts `grub.efi`, so the stage also needs that name;
+- shim on Debian arm64 media;
+- a `secure_boot` run of a Debian cell;
 - `systemd-sysinstall` in `fishermand`;
 - the bootloader switch of each variant, one PR each with a booted upgrade
   and a rollback.
@@ -542,7 +585,9 @@ How the installer avoids a lockout:
 - **No UKI for tromso and brussels.** See the first threat note.
 - **The installed ESP.** `bootctl install` and bootc copy only the signed
   systemd-boot. `fishermand` must copy shim, MokManager and the certificate
-  (tuna-os/fisherman#521). No unit refreshes them after an update.
+  (tuna-os/fisherman#521). No unit refreshes them after an update. This also
+  holds for a Debian `distro-chain` cell: the stage writes the ESP of the
+  medium only, so the installed disk has no shim.
 - **dbx updates and PCR 7.** A signed PCR policy or `systemd-pcrlock` solves
   that. This work does not add one.
 - **Key rotation and revocation** for the tunaOS key, and an SBAT entry for
@@ -550,8 +595,9 @@ How the installer avoids a lockout:
 - **Fedora Rawhide on systemd-boot**, until a shim with the 2025 CA ships.
 - **A boot test.** The e2e track (#4910) must prove each mode with Secure
   Boot on. The harness can now do that for `distro-chain`
-  ([above](#the-e2e-run-with-secure-boot-on)). No run has booted a medium
-  with Secure Boot on: run 51235381040 stopped before the medium was built.
+  ([above](#the-e2e-run-with-secure-boot-on)). Run 51318804315
+  (`albacore:gnome`) finished green, but its `secure_boot` values and pictures
+  have not been read, so it proves no cell yet. No systemd-boot cell has run.
 
 ## Config fields for the resolver
 
@@ -576,6 +622,8 @@ Rules for the validator:
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| The check refuses a systemd-boot medium with "no .vendor_cert section; not a shim", or with "shim missing" when `EFI/BOOT` is empty. | `bootctl install` writes systemd-boot itself as `EFI/BOOT/BOOTX64.EFI`. | `secureboot.py stage-distro` puts shim there and systemd-boot next to it. |
+| The check refuses a systemd-boot medium with "loader/keys present: distro-chain enrols no key", and `loader/keys` is empty. | `bootctl install` always creates that directory. An older check refused the directory itself. | The check now refuses only content, and names each file: "loader/keys/auto/db.auth: distro-chain enrols no key". Remove that file from the image. |
 | `openssl x509 -fingerprint -sha256 -ext ...` prints a digest that no other tool gives. | OpenSSL 4.1 hashes a copy with only the named extensions. The digest `A0:AE:D3:13...` for the tunaOS certificate came from that. | Take the digest with no `-ext`, or run `sha256sum` on the DER file. The test pins `d26e1344...`. |
 | A real shim has "no `.vendor_cert` section". | A PE header holds 8 name bytes. Longer names are `/N` offsets into the COFF string table. | `pe_sections` reads the string table. A test builds such a file. |
 | `tuna-secure-boot plan` printed a state for an unknown mode. | bash does not pass `set -e` into `$(...)`. | `shopt -s inherit_errexit`; a bats test covers the unknown mode. |
