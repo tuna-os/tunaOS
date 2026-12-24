@@ -1895,7 +1895,9 @@ run_checkpoint_asserts() {
 			waited=$((waited + 15))
 			screenshot "$label" || true
 			rc=0
-			out=$(python3 "$py" "$OUTPUT_DIR" "${args[@]}" 2>&1) || rc=$?
+			# --retry keeps what the earlier attempts saw, so a screen that
+			# showed failure text and then passed stays "flaky".
+			out=$(python3 "$py" "$OUTPUT_DIR" "${args[@]}" --retry 2>&1) || rc=$?
 		done
 		[[ "$waited" -gt 0 ]] &&
 			echo "==> screen checkpoints settled after ${waited}s"

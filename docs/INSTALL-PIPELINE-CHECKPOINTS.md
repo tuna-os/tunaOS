@@ -43,6 +43,7 @@ Each checkpoint in the JSON summary also carries an `outcome`, a stable
 | `blocked` | the frame exists but could not be judged: OCR produced no text, or a region could not be judged | `ocr-empty`, `region-ocr-unavailable`, `region-ocr-empty`, `pillow-unavailable`, `artwork-renderer-unavailable`, `variant-unknown`, `frame-unreadable` |
 | `not-run` | an assertion was skipped because tesseract or ImageMagick is missing | `ocr-unavailable`, `render-unmeasured` |
 | `unsupported` | blank or unreadable frame of a `needs_virgl` desktop on a host without virgl | `no-virgl` |
+| `flaky` | passed on a `--retry`, after an earlier attempt showed forbidden text | `passed-after-forbidden-text` |
 
 ### Regions and artwork identity
 
@@ -73,7 +74,9 @@ controls, is `tests/fixtures/install-checkpoints-v1/regions/`, which
 
 A required checkpoint never looks like a pass:
 
-- `failed` and `blocked` are always enforced failures.
+- `failed`, `blocked` and `flaky` are always enforced failures. The top-level
+  `outcome` is then not `passed`. An optional `flaky` checkpoint is reported
+  only.
 - A forbid-only checkpoint can hold its CLEAN assertion on an empty
   transcript. It then gets a `required checkpoint judged` failure.
 - A required `not-run` with no other failure exits 77, not 0.
@@ -86,6 +89,44 @@ which drives the frontend with `sendkey` and OCRs each page as it steps
 through. If the walkthrough ran in the same evidence directory, this summary
 includes its `walkthrough-<desktop>.json`. Thus one artifact reports the whole
 pipeline.
+
+## Retries and the first failure
+
+`iso-e2e.sh` captures again while a live session settles. It passes `--retry`
+on every run after the first. With `--retry`, the script reads the previous
+summary at its `--json` path. The new summary has an `attempts` list: for each
+earlier attempt, the `id`, `outcome` and `reason` of each checkpoint that did
+not pass.
+
+- A checkpoint that passes now, but had `failed`/`forbidden-text` before, is
+  `flaky`.
+- An earlier `keyword-missing`, `frame-blank`, `frame-missing` or `ocr-empty`
+  followed by a pass is normal settling, for example the KDE splash. It stays
+  `passed`, and `attempts` keeps the history.
+- A previous summary that is missing or not valid gives an attempt entry with
+  the reason `previous-summary-missing` or `previous-summary-invalid`.
+- Without `--retry`, the script ignores any old file and `attempts` is empty.
+
+## Evidence classes
+
+The summary has `evidence_class` and `image_digest` (null when absent). Set them
+with `--evidence-class` (or `TUNAOS_EVIDENCE_CLASS`) and `--image-digest`.
+
+| Class | Meaning |
+|---|---|
+| `unclassified` | the default; nothing was declared |
+| `fixture` | composed or synthetic frames |
+| `modified-canary` | a changed build, for example a dev ISO |
+| `published-image` | a published image; needs `--image-digest sha256:<64 hex>` |
+| `installed-media` | exact installed media; needs `--image-digest sha256:<64 hex>` |
+
+`unclassified`, `fixture` and `modified-canary` are never proof of a shipped
+system. The caller declares the class. It is not authenticated.
+
+An unknown class, a bad digest or a missing required digest stops the run with
+`Bail out!` and exit 78. With `--visual-journey`, the class is always
+`modified-canary`, and a different declared class is refused.
+`luks-e2e.yml` builds a dev ISO, so it declares `modified-canary`.
 
 ## Contract version
 

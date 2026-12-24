@@ -30,6 +30,11 @@ IM = (["magick"] if shutil.which("magick")
 HAVE_TESSERACT = shutil.which("tesseract") is not None
 
 
+@pytest.fixture(autouse=True)
+def no_inherited_evidence_class(monkeypatch):
+    monkeypatch.delenv("TUNAOS_EVIDENCE_CLASS", raising=False)
+
+
 def _find_font():
     """A concrete TTF path for -annotate.
 
