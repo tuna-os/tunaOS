@@ -106,8 +106,10 @@ Secure Boot on (`secure_boot` input,
 [SECURE-BOOT.md](SECURE-BOOT.md#the-e2e-run-with-secure-boot-on)), but it
 refuses a `tunaos-key` cell, because CI does not sign the medium for that mode
 yet. So a run today proves this cell with Secure Boot off only. Each cell is
-unproven with Secure Boot on: run 51235381040 (`albacore:gnome`) stopped in
-`Prepare host`, before the medium was built.
+unproven with Secure Boot on. Run 51235381040 (`albacore:gnome`) stopped in
+`Prepare host`, before the medium was built. Run 51318804315 (`albacore:gnome`,
+2026-12-23) finished green, but nobody has read its `secure_boot` values or
+opened its pictures yet.
 
 ### Onboarding checklist
 

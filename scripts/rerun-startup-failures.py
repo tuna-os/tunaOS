@@ -70,6 +70,7 @@ WORKFLOWS = [
     "build-skipjack.yml",
     "build-stingray.yml",
     "build-wahoo.yml",
+    "build-wolffish.yml",
     "build-yellowfin.yml",
 ]
 

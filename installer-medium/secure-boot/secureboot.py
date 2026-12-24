@@ -4,7 +4,9 @@
 Two modes, chosen per cell and always passed explicitly:
 
   distro-chain  shim -> distro-signed loader -> distro-signed kernel, Type #1
-                entries. No tunaOS key, no enrolment, no UKI we built.
+                entries. No tunaOS key, no enrolment, no UKI we built. On a
+                systemd-boot cell `stage-distro` puts the distro's own shim
+                and signed systemd-boot on the ESP first.
   tunaos-key    shim -> tunaOS-signed systemd-boot -> tunaOS-signed UKI or
                 kernel. MokManager plus the public certificate on the ESP, and
                 the systemd-boot key bundle under /loader/keys/auto/.
@@ -349,8 +351,13 @@ def check_distro_chain(
     # systemd-boot there); every other shim measured uses grub<arch>.efi.
     if not any(list(esp.glob(f"EFI/*/{name}")) for name in (loader_name, "grub.efi")):
         problems.append(f"no {loader_name} next to shim: shim starts that name only")
-    if (esp / "loader/keys").exists():
-        problems.append("loader/keys present: distro-chain enrols no key")
+    # `bootctl install` always creates an empty loader/keys (esp_subdirs in
+    # systemd src/bootctl/bootctl-install.c, v257.13 to v263). Only content
+    # in it can enrol a key.
+    keys = esp / "loader/keys"
+    for path in [keys, *sorted(keys.rglob("*"))]:
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            problems.append(f"{path.relative_to(esp)}: distro-chain enrols no key")
     for cert in list(esp.glob("*.cer")) + list(esp.glob("EFI/*/*.cer")):
         problems.append(f"{cert.relative_to(esp)}: distro-chain ships no certificate to enrol")
     for root in roots:
@@ -365,6 +372,57 @@ def check_distro_chain(
             kind = "UKI" if is_uki(path) else "binary"
             problems.append(f"{name}: {kind} is not signed by the distro (shim vendor certificate)")
     return problems
+
+
+def distro_plan(arch: str = "x64") -> list[tuple[str, str]]:
+    """(file name in the distro directory, ESP path) of a systemd-boot cell.
+
+    shim starts `grub<arch>.efi`, so systemd-boot takes that name.
+    """
+    boot_name, shim_name, _, loader_name = ARCH[arch]
+    return [
+        (f"{shim_name}.signed", f"EFI/BOOT/{boot_name}"),
+        (f"systemd-boot{arch}.efi.signed", f"EFI/BOOT/{loader_name}"),
+    ]
+
+
+def check_distro_inputs(
+    distro_dir: Path, arch: str, pin_sha256: tuple[str, ...], certs_dir: Path = CERTS
+) -> list[str]:
+    """Problems with the distro files a systemd-boot medium is about to stage."""
+    shim, loader = (distro_dir / name for name, _ in distro_plan(arch))
+    problems = [f"missing {path}" for path in (shim, loader) if not path.is_file()]
+    if problems:
+        return problems
+    try:
+        vendor = shim_vendor_certs(shim)
+    except SecureBootError as error:
+        return [str(error)]
+    if not signed_by(shim, microsoft_uefi_cas(certs_dir)):
+        problems.append(f"{shim}: no Microsoft UEFI CA signature")
+    if not {hashlib.sha256(der).hexdigest() for der in vendor} & set(pin_sha256):
+        problems.append(f"{shim}: vendor certificate is not the pinned distro certificate")
+    if not signed_by(loader, vendor):
+        problems.append(f"{loader}: not signed by the distro (shim vendor certificate)")
+    return problems
+
+
+def stage_distro_chain(
+    esp: Path,
+    distro_dir: Path,
+    pin_sha256: tuple[str, ...],
+    arch: str = "x64",
+    certs_dir: Path = CERTS,
+    log=print,
+) -> None:
+    """Verify, then copy the distro's shim and signed systemd-boot onto the ESP."""
+    problems = check_distro_inputs(distro_dir, arch, pin_sha256, certs_dir)
+    if problems:
+        raise SecureBootError("\n".join(problems))
+    for name, target in distro_plan(arch):
+        log(f"secure-boot: copy {distro_dir / name} -> {target}")
+        (esp / target).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(distro_dir / name, esp / target)
 
 
 # --- tunaos-key ----------------------------------------------------------------
@@ -495,6 +553,9 @@ def main(argv: list[str] | None = None) -> int:
     cmd = sub.add_parser("plan", help="print what a mode puts on the ESP; needs no input files")
     cmd.add_argument("mode", choices=MODES)
     cmd.add_argument("--arch", choices=sorted(ARCH), default="x64")
+    cmd.add_argument(
+        "--distro-dir", type=Path, help="distro-chain: a systemd-boot cell stages these files"
+    )
 
     cmd = sub.add_parser("build-esl", help="write PK.esl, KEK.esl, db.esl from public certificates")
     cmd.add_argument("--cert", type=Path)
@@ -503,6 +564,14 @@ def main(argv: list[str] | None = None) -> int:
     cmd = sub.add_parser("check", help="distro-chain: verify every boot binary against shim")
     cmd.add_argument("--esp", type=Path, required=True)
     cmd.add_argument("--boot", type=Path, action="append", default=[])
+    cmd.add_argument("--arch", choices=sorted(ARCH), default="x64")
+    cmd.add_argument("--pin-sha256", action="append", default=[])
+
+    cmd = sub.add_parser(
+        "stage-distro", help="distro-chain on systemd-boot: verify and stage the distro's shim"
+    )
+    cmd.add_argument("--esp", type=Path, required=True)
+    cmd.add_argument("--distro-dir", type=Path, required=True)
     cmd.add_argument("--arch", choices=sorted(ARCH), default="x64")
     cmd.add_argument("--pin-sha256", action="append", default=[])
 
@@ -537,7 +606,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "plan":
             if args.mode == "distro-chain":
-                print("secure-boot: distro-chain stages nothing; it verifies the distro files")
+                if args.distro_dir:
+                    for name, target in distro_plan(args.arch):
+                        print(f"secure-boot: copy {args.distro_dir / name} -> {target}")
+                else:
+                    print("secure-boot: distro-chain stages nothing; it verifies the distro files")
                 print("secure-boot: no certificate, no loader/keys, Type #1 entries only")
             else:
                 for role, target in tunaos_key_plan(args.arch):
@@ -557,6 +630,8 @@ def main(argv: list[str] | None = None) -> int:
             if problems:
                 raise SecureBootError("\n".join(problems))
             print("secure-boot: distro chain holds")
+        elif args.command == "stage-distro":
+            stage_distro_chain(args.esp, args.distro_dir, tuple(args.pin_sha256), args.arch, certs)
         elif args.command == "entry":
             root = args.root or args.esp
             shim = args.esp / "EFI/BOOT" / ARCH[args.arch][0]

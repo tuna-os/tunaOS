@@ -38,13 +38,29 @@ print(row["live_payload"] or "")
 repo = row["image"].rsplit("@", 1)[0].rsplit(":", 1)[0]
 sibling = any(s.get("image") == repo for s in primary.get("sibling_images", []))
 print("squash" if sibling and row["backend"] == "composefs" else "layers")
+print(row["bootloader"])
+# The base row of the variant names the package with the distro's signed shim.
+base = medium.load_signed_boot().get("secure_boot_bases", {}).get(sys.argv[2].partition(":")[0])
+print(medium.load_secure_boot_bases().get(base, {}).get("shim_package", ""))
 PY
 )
-[[ ${#cfg[@]} -eq 5 ]] || {
+[[ ${#cfg[@]} -eq 7 ]] || {
 	echo "live: cannot resolve cell ${CELL}" >&2
 	exit 1
 }
 DESKTOP="${cfg[0]}" FISHERMAN_REPO="${cfg[1]}" FISHERMAN_REF="${cfg[2]}" LIVE_PAYLOAD="${cfg[3]}"
+# A Secure Boot medium of a systemd-boot cell needs the distro's signed shim,
+# which bootc does not install and the image does not ship (tunaOS#4955). The
+# live layer downloads it. Empty for every other build: the layer is then the
+# product layer. Stop here, before the build, when the base has no shim source.
+DISTRO_SHIM_PACKAGE=""
+if [[ "${MEDIUM_SECURE_BOOT:-}" = "distro-chain" && "${cfg[5]}" = "systemd-boot" ]]; then
+	DISTRO_SHIM_PACKAGE="${cfg[6]}"
+	[[ -n "${DISTRO_SHIM_PACKAGE}" && "${LIVE_PAYLOAD}" != "image" ]] || {
+		echo "live: ${CELL}: a distro-chain medium with systemd-boot is not supported yet for this base: no shim_package in secure-boot/bases.toml" >&2
+		exit 1
+	}
+fi
 # live_payload = "image": the image carries the live payload already (its own
 # project built it in, e.g. Icefish with Nix), so the live image is the cell
 # image itself. A Containerfile.live layer would change the composefs digest
@@ -109,6 +125,7 @@ podman build --pull=missing "${SQUASH[@]}" -f "${HERE}/Containerfile.live" \
 	--build-arg "FISHERMAN_REPO=${FISHERMAN_REPO}" \
 	--build-arg "FISHERMAN_REF=${FISHERMAN_REF}" \
 	--build-arg "GNOME_SETUP_COMPAT=${GNOME_SETUP_COMPAT}" \
+	--build-arg "DISTRO_SHIM_PACKAGE=${DISTRO_SHIM_PACKAGE}" \
 	--build-context "bootc=${HERE}/../build_scripts/bootc" \
 	--build-context "tunaos-tpm2=${HERE}/../build_scripts/dracut/73tunaos-tpm2" \
 	-t "${TAG}" "${HERE}"
