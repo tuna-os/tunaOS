@@ -278,9 +278,17 @@ script reports "not run" and exits 0. That is not a pass. `tacklebox build`
 writes no receipt, but its ISOs embed an offline payload, normally in
 `LiveOS/store.squashfs.img` (X13s media has none). On these ISOs the preflight
 only checks that the rootfs and store images are present and not truncated. It
-does not hash the blobs of that payload: for the ISOs that `scripts/build-iso-tacklebox.sh` builds, which
-include every ISO of `reusable-build-artifacts.yml`, embedded-blob verification
-is **unproven**. The `cmd/purebuild` run below does not cover these ISOs.
+does not hash the blobs of that payload.
+For the ISOs that `scripts/build-iso-tacklebox.sh` builds, which include every
+ISO of `reusable-build-artifacts.yml`, the payload is checked at build time only.
+Before `tacklebox build` packs the staged store, it reads every payload layer
+back, checks its digest, and fails the build on a mismatch
+([tacklebox#604](https://github.com/tuna-os/tacklebox/pull/604), in the
+`tacklebox` pin of `image-versions.yaml`). The log line is
+`[offline-store] verifying layers of <ref>`. That check ends before
+`mksquashfs`: it does not cover the packed store, the finished ISO or later
+damage to the medium. Embedded-blob verification of the finished ISO is still
+**unproven**. The `cmd/purebuild` run below does not cover these ISOs.
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
 the ISO, and its `LiveOS/<id>.rootfs.sfs` is an EROFS image. For a root with a

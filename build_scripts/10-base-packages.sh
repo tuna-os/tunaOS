@@ -201,9 +201,15 @@ if [[ "$IMAGE_NAME" == "yellowfin" || "$IMAGE_NAME" == "skipjack" ]]; then
 fi
 
 # tunaOS#6085: centos-bootc:stream10 had no new image for 40 days, and Skipjack
-# shipped its packages. Update them here. The kernel stays at the version of the
-# base image: the versionlock above can fail without an error, so exclude the
-# kernel here too, and check it. The libselinux ceiling must also hold.
+# shipped its packages. Update them here. The libselinux ceiling must hold, and
+# so must the packages below. The compose made parts of the image from them, and
+# nothing here makes those again, so a newer version would only change the rpm
+# database (PR #6155):
+#   - kernel*: the versionlock above can fail without an error.
+#   - grub2*, shim*: installs and bootupd use the payload in
+#     /usr/lib/bootupd/updates, and the new files in /boot/efi do not stay.
+#   - selinux-policy*: the policy store is /etc/selinux, and the new modules go
+#     to /var/lib/selinux, which the base does not use.
 #
 # --nobest: newer libsemanage and policycoreutils need libselinux 3.11, which the
 # ceiling above blocks, and best=True in the base's dnf.conf made that fail the
@@ -214,19 +220,21 @@ fi
 # over its edits of package files. lib/base-edits.sh puts them back. The home
 # label check runs here too: the base flavor has no later one.
 if [[ "$IMAGE_NAME" == "skipjack" ]]; then
-	kernel_before="$(rpm -q kernel-core)"
+	held=('kernel*' 'grub2*' 'shim*' 'selinux-policy*')
+	held_before="$(rpm -qa "${held[@]}" | sort)"
 	# shellcheck source=build_scripts/lib/base-edits.sh
 	source /run/context/build_scripts/lib/base-edits.sh
 	base_edits="$(mktemp -d)"
 	base_edits_save "$base_edits"
-	dnf_retry -y upgrade --nobest --exclude='kernel*'
+	dnf_retry -y upgrade --nobest "${held[@]/#/--exclude=}"
 	base_edits_restore "$base_edits"
 	rm -rf "$base_edits"
 	/run/context/build_scripts/selinux-home-labels.sh
 	/run/context/build_scripts/checks/verify-selinux-home-labels.sh
-	kernel_after="$(rpm -q kernel-core)"
-	if [[ "$kernel_after" != "$kernel_before" ]]; then
-		echo "ERROR: the upgrade changed kernel-core from $kernel_before to $kernel_after" >&2
+	held_after="$(rpm -qa "${held[@]}" | sort)"
+	if [[ "$held_after" != "$held_before" ]]; then
+		printf 'ERROR: the upgrade changed a held package\nbefore:\n%s\nafter:\n%s\n' \
+			"$held_before" "$held_after" >&2
 		exit 1
 	fi
 	installed="$(rpm -q --queryformat '%{VERSION}-%{RELEASE}' libselinux)"

@@ -79,15 +79,22 @@ def test_the_build_engine_passes_the_iso_week(tmp_path, day, week):
 
 
 # The pinned base's compose edits that the upgrade of 2026-12-24 undid:
-# path: (the base's content, the newer package's content). None means no file.
+# path: (the package, the base's content, the newer package's content). None means no file.
 SUBS = "etc/selinux/targeted/contexts/files/file_contexts.subs_dist"
 COMPOSE_EDITS = {
-    SUBS: ("/var/run /run\n/home /var/home\n", "/var/run /run\n/new /usr\n"),
-    "usr/lib/kernel/install.conf": ("layout=ostree\n", "#layout=bls\n"),
-    "usr/lib/tmpfiles.d/provision.conf": ("d /var/roothome/.ssh\n", "d /root/.ssh\n"),
-    "etc/grub.d/10_reset_boot_success": (None, "#!/bin/sh\n"),
-    "usr/lib/systemd/user/grub-boot-success.timer": (None, "[Timer]\n"),
+    SUBS: ("setup", "/var/run /run\n/home /var/home\n", "/var/run /run\n/new /usr\n"),
+    "usr/lib/kernel/install.conf": ("systemd-udev", "layout=ostree\n", "#layout=bls\n"),
+    "usr/lib/tmpfiles.d/provision.conf": ("systemd", "d /var/roothome/.ssh\n", "d /root/.ssh\n"),
+    "usr/lib/tmpfiles.d/home.conf": ("systemd", None, "q /home\n"),
+    "usr/lib/systemd/user/removed.timer": ("systemd", None, "[Timer]\n"),
 }
+# The installed packages. The repositories have a newer build of each one.
+PACKAGES = ["kernel-core", "systemd", "grub2-common", "grub2-efi-x64", "grub2-tools",
+            "shim-x64", "selinux-policy", "selinux-policy-targeted", "container-selinux"]
+# What the image's bootloader payload and policy store were made from at compose
+# time. Nothing in the build makes them again.
+MADE_AT_COMPOSE = ["grub2-common", "grub2-efi-x64", "grub2-tools", "shim-x64",
+                   "selinux-policy", "selinux-policy-targeted"]
 # A link that the compose removed, and the upgrade makes again.
 WANTS = "usr/lib/systemd/system/multi-user.target.wants/grub-boot-indeterminate.service"
 # Edited by the compose, and changed again by a scriptlet of the upgrade.
@@ -103,8 +110,8 @@ PYC = "usr/lib64/python3.12/__pycache__/ast.cpython-312.pyc"
 def compose_root(tmp_path):
     """A root with the compose edits, and the package's content of each file."""
     root, packaged, upgraded = (tmp_path / name for name in ("root", "packaged", "upgraded"))
-    contents = {**COMPOSE_EDITS, PASSWD: ("root:x\nbase:x\n", None)}  # rpm keeps it: noreplace
-    for name, (base, new) in contents.items():
+    contents = {**COMPOSE_EDITS, PASSWD: ("setup", "root:x\nbase:x\n", None)}  # rpm keeps it: noreplace
+    for name, (_package, base, new) in contents.items():
         for tree, text in ((root, base), (packaged, "old package\n"), (upgraded, new)):
             if text is not None:
                 (tree / name).parent.mkdir(parents=True, exist_ok=True)
@@ -133,12 +140,14 @@ def compose_root(tmp_path):
 
 
 def run_ceiling_and_upgrade(tmp_path, image, moves="", status=0):
-    """Run the real blocks. `moves` names the package that the upgrade changes."""
+    """Run the real blocks. `moves` names a package that the upgrade changes
+    although it is excluded."""
     script = (ROOT / "build_scripts/10-base-packages.sh").read_text(encoding="utf-8")
     block = script.split("# tunaOS#2485:", 1)[1].split("if [[ $IS_HUMMINGBIRD == true ]]", 1)[0]
     state = tmp_path / "state"
     state.mkdir()
-    (state / "kernel-core").write_text("6.12.0-1.el10")
+    for package in PACKAGES:
+        (state / package).write_text("1-1.el10")
     (state / "libselinux").write_text(PIN)
     (tmp_path / "image-versions.yaml").write_text(f'  el10_rolling_libselinux: "{PIN}"\n')
     (tmp_path / "build_scripts").symlink_to(ROOT / "build_scripts")
@@ -177,6 +186,14 @@ dnf() {{
     echo "Problem: package libsemanage-3.11 requires libselinux >= 3.11"
     return 1
   fi
+  local package arg excluded
+  for package in {" ".join(PACKAGES)}; do
+    excluded=0
+    for arg in "$@"; do
+      [[ "$arg" == --exclude=* && "$package" == ${{arg#--exclude=}} ]] && excluded=1
+    done
+    (( excluded )) || echo 2-1.el10 >"{state}/$package"
+  done
   [[ -z "{moves}" ]] || echo 9-9.el10 >"{state}/{moves}"
   cp -a {tmp_path}/upgraded/. {tmp_path}/root/
   cp -a {tmp_path}/upgraded/. {tmp_path}/packaged/
@@ -184,8 +201,18 @@ dnf() {{
   return {status}
 }}
 dnf_retry() {{ dnf "$@"; }}
+chown() {{ echo "chown $*" >>{tmp_path}/log; }}
 rpm() {{
   if [[ "$1" == -Va ]]; then verify_all; return; fi
+  if [[ "$1" == -qa ]]; then
+    local file pattern
+    for file in {state}/*; do
+      for pattern in "${{@:2}}"; do
+        [[ "${{file##*/}}" != $pattern ]] || echo "${{file##*/}}-$(<"$file")"
+      done
+    done
+    return
+  fi
   local package="${{@: -1}}"
   [[ -f "{state}/$package" ]] || return 1
   [[ " $* " == *" --quiet "* ]] || cat "{state}/$package"
@@ -198,18 +225,21 @@ rpm() {{
     return result, upgrades
 
 
-def test_skipjack_upgrades_all_but_the_kernel(tmp_path):
+def test_skipjack_upgrades_all_but_what_the_image_was_made_from(tmp_path):
     result, upgrades = run_ceiling_and_upgrade(tmp_path, "skipjack")
     assert result.returncode == 0 and "reached-the-end" in result.stdout, result.stderr
     (upgrade,) = upgrades
-    assert sorted(upgrade) == sorted(["dnf", "-y", "upgrade", "--nobest", "--exclude=kernel*"])
+    assert sorted(upgrade) == sorted(["dnf", "-y", "upgrade", "--nobest", "--exclude=kernel*", "--exclude=grub2*",
+                                      "--exclude=shim*", "--exclude=selinux-policy*"])
+    versions = {name: (tmp_path / "state" / name).read_text().strip() for name in PACKAGES}
+    assert {name for name, version in versions.items() if version == "1-1.el10"} == {"kernel-core", *MADE_AT_COMPOSE}
 
 
 def test_the_upgrade_keeps_the_compose_edits_of_the_base(tmp_path):
     result, _ = run_ceiling_and_upgrade(tmp_path, "skipjack")
     assert result.returncode == 0 and "reached-the-end" in result.stdout, result.stderr
     root = tmp_path / "root"
-    for name, (base, _new) in COMPOSE_EDITS.items():
+    for name, (_package, base, _new) in COMPOSE_EDITS.items():
         if base is None:
             assert not (root / name).exists(), name
         else:
@@ -225,14 +255,42 @@ def test_the_upgrade_keeps_the_compose_edits_of_the_base(tmp_path):
 
 
 def test_home_directories_keep_a_label_after_the_upgrade(tmp_path):
-    """The newer policy has no home alias at all: the base flavor has no later gate."""
+    """The new package has no home alias at all: the base flavor has no later gate."""
     result, _ = run_ceiling_and_upgrade(tmp_path, "skipjack")
     assert "selinux-home: /home/tunaos-check/.ssh/authorized_keys" in result.stdout, result.stderr
     assert "default_t" not in result.stdout
 
 
-@pytest.mark.parametrize("moves,status", [("kernel-core", 0), ("libselinux", 0), ("", 1)])
-def test_a_moved_kernel_a_moved_libselinux_or_a_failed_upgrade_fails_the_build(tmp_path, moves, status):
+def test_an_owner_that_did_not_change_is_not_set_again(tmp_path):
+    """chown drops the file capabilities of a file, also when the owner stays."""
+    result, _ = run_ceiling_and_upgrade(tmp_path, "skipjack")
+    assert result.returncode == 0, result.stderr
+    assert "chown" not in (tmp_path / "log").read_text()
+
+
+def test_an_owner_that_changed_comes_back(tmp_path):
+    saved = tmp_path / "saved"
+    target = tmp_path / "tool"
+    target.write_text("tool\n")
+    (saved / "meta").joinpath(*target.parts[1:-1]).mkdir(parents=True)
+    Path(f"{saved}/meta{target}.stat").write_text("4242:4243 750\n")
+    (saved / "list").write_text(f"m {target}\n")
+    script = f"""set -euo pipefail
+source {ROOT}/build_scripts/lib/base-edits.sh
+rpm() {{ :; }}
+chown() {{ echo "chown $*"; }}
+base_edits_restore {saved}
+"""
+    output = subprocess.check_output(["bash", "-c", script], text=True)
+    assert f"chown 4242:4243 {target}" in output
+    assert target.stat().st_mode & 0o777 == 0o750
+
+
+@pytest.mark.parametrize("moves,status", [
+    ("kernel-core", 0), ("grub2-efi-x64", 0), ("shim-x64", 0), ("selinux-policy", 0),
+    ("libselinux", 0), ("", 1),
+])
+def test_a_moved_held_package_or_a_failed_upgrade_fails_the_build(tmp_path, moves, status):
     result, upgrades = run_ceiling_and_upgrade(tmp_path, "skipjack", moves, status)
     assert upgrades
     assert result.returncode != 0 and "reached-the-end" not in result.stdout

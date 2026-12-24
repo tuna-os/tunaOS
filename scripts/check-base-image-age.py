@@ -39,7 +39,8 @@ CREATED = "org.opencontainers.image.created"
 ATTEMPTS = 3
 # The build upgrades the packages of the base, and the kernel comes from the
 # archive (Containerfile.ubuntu). Skipjack is not here: its build upgrades the
-# packages too, but its kernel stays at the version of the base image.
+# packages too, but its kernel and bootloader stay at the versions of the base
+# image.
 BUILD_UPDATES_BASE = ("grouper", "stingray")
 
 
@@ -187,9 +188,10 @@ def report(rows: list[dict], max_days: int) -> tuple[str, list[dict], list[dict]
                   ("- **The pin is the newest image:** upstream has no newer one. Check that the "
                    "variant's build updates the packages, and ask upstream.")]
         if any(row["variant"] == "skipjack" for row in old):
-            lines.append("- **Skipjack:** its build updates the packages, but not the kernel or the "
-                         "packages that need a newer libselinux. The kernel comes from the base image, so "
-                         "the variant stays in this list until the pin moves to a newer image.")
+            lines.append("- **Skipjack:** its build updates the packages, but not the kernel, GRUB, shim, "
+                         "the SELinux policy or the packages that need a newer libselinux. The kernel comes "
+                         "from the base image, so the variant stays in this list until the pin moves to a "
+                         "newer image.")
         lines.append("")
     if updated:
         lines += [(f"These base images are also more than {max_days} days old, but each pin is the newest "

@@ -4,11 +4,11 @@
 #
 # A bootc base is composed by rpm-ostree, which edits and removes files that
 # packages own. Those files are not %config(noreplace), so an upgrade in the
-# build writes the package's copy back. On centos-bootc:stream10 the upgrade of
-# 2026-12-24 did this to file_contexts.subs_dist (home directories became
-# default_t and the build failed), /usr/lib/kernel/install.conf
-# (layout=ostree), tmpfiles.d/provision.conf (/var/roothome/.ssh) and several
-# grub2 files that the compose had removed.
+# build writes the package's copy back. On centos-bootc:stream10 an upgrade of
+# all but the kernel on 2026-12-24 did this to file_contexts.subs_dist (home
+# directories became default_t and the build failed),
+# /usr/lib/kernel/install.conf (layout=ostree), tmpfiles.d/provision.conf
+# (/var/roothome/.ssh) and several grub2 files that the compose had removed.
 #
 # `rpm -Va` is the list of those edits, so no list of files is kept here. After
 # the upgrade, an edit that is gone (the path equals its package again) is made
@@ -81,7 +81,8 @@ base_edits_restore() {
 			cp -a --remove-destination -T "$dir/files$path" "$path"
 		elif [[ "$kind" == m && -f "$dir/meta$path.stat" ]]; then
 			read -r owner mode <"$dir/meta$path.stat"
-			chown "$owner" "$path"
+			# chown drops file capabilities, also when the owner stays.
+			[[ "$(stat -c '%u:%g' "$path")" == "$owner" ]] || chown "$owner" "$path"
 			chmod "$mode" "$path"
 		else
 			continue
