@@ -40,6 +40,7 @@ on:
       - renovate/base-image-yellowfin
       - renovate/base-image-albacore
       - renovate/base-image-skipjack
+      - renovate/base-image-wahoo
       - renovate/base-image-hummingbird
       - renovate/base-image-guppy
       - renovate/base-image-stingray
@@ -57,7 +58,7 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      contains(fromJSON('["renovate/icefish-flake-lock","renovate/canonical-ubuntu-core-desktop-digest","renovate/base-image-yellowfin","renovate/base-image-albacore","renovate/base-image-skipjack","renovate/base-image-hummingbird","renovate/base-image-guppy","renovate/base-image-stingray","renovate/base-image-wolffish","renovate/base-image-marlin","renovate/base-image-flounder-sid"]'), github.event.workflow_run.head_branch)
+      contains(fromJSON('["renovate/icefish-flake-lock","renovate/canonical-ubuntu-core-desktop-digest","renovate/base-image-yellowfin","renovate/base-image-albacore","renovate/base-image-skipjack","renovate/base-image-wahoo","renovate/base-image-hummingbird","renovate/base-image-guppy","renovate/base-image-stingray","renovate/base-image-wolffish","renovate/base-image-marlin","renovate/base-image-flounder-sid"]'), github.event.workflow_run.head_branch)
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
