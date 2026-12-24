@@ -242,13 +242,13 @@ initrd to append to, and its CD boot has no fix yet.
   It runs `hooks/medium-migrate-btrfs`. No medium uses it by default.
 - `seed-medium.sh`: marks the btrfs root of a finished medium as a seed. It is
   an opt-in: `MEDIUM_BTRFS_SEED=1`, or the `btrfs_seed` input of
-  `image-installer.yml`. Such a medium is never published. It is unproven:
-  no run has passed all its records.
+  `image-installer.yml`. Such a medium is never published. It is proven on
+  `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
-  The restart from that disk is unproven: `seed-reboot` failed in runs
-  51443552152 and 51502784899. The second one gave the causes, and no run has
-  tested the fixes (`installer-medium/docs/btrfs-seed-migrate-hook.md`).
+  The restart from that disk with a typed passphrase is proven on `bonito:gnome`
+  without Secure Boot (run 51563357760). The TPM unlock and `bootc switch` with
+  rollback are unproven (`installer-medium/docs/btrfs-seed-migrate-hook.md`).
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
 - `installer-medium/docs/btrfs-seed-migrate-hook.md`,

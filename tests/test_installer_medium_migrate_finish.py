@@ -58,6 +58,13 @@ case "$*" in
 *) case "$last" in /dev/vdb3) echo "$LUKS" ;; /dev/mapper/root) echo "$NEW" ;; *) echo "$OLD" ;; esac ;;
 esac
 """,
+    "cryptsetup": """
+echo "cryptsetup $*" >>"$T/calls"
+[ -z "${DUMP_FAIL-}" ] || exit 1
+[ "$*" = "luksDump /dev/vdb3" ] && printf 'Tokens:\n'
+for t in ${TOKENS-}; do printf '  0: %s\n\tKeyslot:    1\n' "$t"; done
+printf 'Digests:\n  0: pbkdf2\n'
+""",
     "dd": """
 echo "dd $*" >>"$T/calls"
 for a; do case "$a" in if=*) from="${a#if=}" ;; of=*) to="${a#of=}" ;; esac; done
@@ -158,6 +165,19 @@ def test_the_target_gets_boot_files_that_name_the_new_root(moved):
     assert not [c for c in calls if c.startswith("btrfstune")]
 
 
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]], ids=["real", "dry"])
+@pytest.mark.parametrize("tokens, tpm", [("", False), ("systemd-recovery", False), ("systemd-tpm2", True)])
+def test_the_tpm_option_needs_a_tpm_token_in_the_luks_header(moved, dry, tokens, tpm):
+    _, run = moved
+    done, calls = run(*dry, "/dev/vdb", TOKENS=tokens)
+    assert done.returncode == 0, done.stderr
+    line = next(text for text in done.stdout.splitlines() if text.startswith("+ python3"))
+    assert ("--tpm2" in line.split()) is tpm
+    # The option reaches post_finish.py. Nothing is enrolled here.
+    assert dry or ("tpm2-device=auto" in done.stdout) is tpm
+    assert [c for c in calls if c.startswith("cryptsetup")] == ["cryptsetup luksDump /dev/vdb3"]
+
+
 def test_the_mounts_are_private_and_gone_at_the_end(moved):
     tmp, run = moved
     done, calls = run("/dev/vdb")
@@ -196,6 +216,7 @@ def test_a_cd_medium_is_read_through_its_loop_device(moved):
         ("/dev/vdb", {"STATS_FAIL": "1"}, "live btrfs"),
         ("/dev/vdb", {"DEVICES": "/dev/vdb3"}, "LUKS"),
         ("/dev/vdb", {"CONTAINER": "btrfs"}, "LUKS"),
+        ("/dev/vdb", {"DUMP_FAIL": "1"}, "LUKS header"),
         ("/dev/vdb", {"MEDIUM_BOOT": ""}, "/boot"),
         ("/dev/vdb", {"TARGET_BOOT": ""}, "/boot"),
         ("/dev/vdb", {"TARGET_SIZE": "1999"}, "smaller"),
