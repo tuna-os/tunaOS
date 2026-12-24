@@ -13,6 +13,14 @@ on:
         required: false
         default: "all"
         type: string
+      ring:
+        description: "Release ring to read: testing (<flavor>-testing) or stable (<flavor>)"
+        required: false
+        default: testing
+        type: choice
+        options:
+          - testing
+          - stable
 
 permissions:
   contents: read
@@ -103,20 +111,32 @@ jobs:
         run: echo "${GITHUB_TOKEN}" | sudo podman login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
 
       # Read the tag once. The tag can move during the run, and the digest of
-      # the index does not say which platform was tested.
+      # the index does not say which platform was tested. A new image lands in
+      # the testing ring; the bare tag moves only after the stable soak.
       - name: Resolve the linux/arm64 digest
         id: resolve
         env:
           FLAVOR: ${{ matrix.flavor }}
+          RING: ${{ inputs.ring }}
           PUBLISH_DEST: ${{ needs.matrix.outputs.destination }}
         run: |
           set -euo pipefail
+          case "$RING" in
+            testing) tag="${FLAVOR}-testing" ;;
+            stable) tag="$FLAVOR" ;;
+            *)
+              echo "::error::Unknown ring '${RING}': use testing or stable"
+              exit 1
+              ;;
+          esac
+          # The summary names the tag, also when the lookup below fails.
+          echo "IMAGE_TAG=${tag}" >> "$GITHUB_ENV"
           repo="${PUBLISH_DEST:?}/marlin"
-          digest="$(sudo skopeo inspect --raw "docker://${repo}:${FLAVOR}" | jq -r '
+          digest="$(sudo skopeo inspect --raw "docker://${repo}:${tag}" | jq -r '
             [.manifests[]? | select(.platform.os == "linux" and .platform.architecture == "arm64")
              | .digest][0] // ""')"
           if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::${repo}:${FLAVOR} has no linux/arm64 manifest"
+            echo "::error::${repo}:${tag} has no linux/arm64 manifest"
             exit 1
           fi
           echo "image=${repo}@${digest}" >> "$GITHUB_OUTPUT"
@@ -133,7 +153,7 @@ jobs:
           IMAGE: ${{ steps.resolve.outputs.image }}
         run: |
           {
-            echo "### marlin:${FLAVOR} (linux/arm64)"
+            echo "### marlin:${IMAGE_TAG:-${FLAVOR} [tag not resolved]} (linux/arm64)"
             echo "Image: \`${IMAGE:-not resolved}\`"
             echo '```json'
             cat "${RUNNER_TEMP}/arm64-boot-probe/verdict.json" 2>/dev/null || echo '"no verdict"'
