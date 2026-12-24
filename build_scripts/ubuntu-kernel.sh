@@ -19,7 +19,7 @@ set -xeuo pipefail
 
 # Overridable so the selection below can be exercised in a tree the test owns.
 # APT_LISTS_DIR matters as much as the other two: the cleanup at the end of the
-# generic path is `rm -rf "${APT_LISTS_DIR}"/*`, and rm exits non-zero on
+# generic path is `rm -rf "${APT_LISTS_DIR:?}"/*`, and rm exits non-zero on
 # permission denied. Under `set -e` that made every success-path test fail on
 # the GitHub runner, where tests run unprivileged, while passing anywhere the
 # suite happened to run as root — and there it deleted the host's apt lists.
@@ -146,7 +146,7 @@ if [ "${ENABLE_ASAHI:-0}" != "1" ]; then
 	# kernel's actual config beside vmlinuz so exact-image qualification can
 	# check capabilities without inferring them from the kernel version.
 	install -m 0644 "${BOOT_DIR}/config-${KVER}" "${MODULES_DIR}/${KVER}/config"
-	apt-get clean -y && rm -rf "${APT_LISTS_DIR}"/*
+	apt-get clean -y && rm -rf "${APT_LISTS_DIR:?}"/*
 	exit 0
 fi
 
