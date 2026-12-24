@@ -628,16 +628,24 @@ def declared_class(flag, environ, visual_journey, image_digest):
 def earlier_attempts(path):
     """What did not pass in the runs before this --retry, from the summary the
     previous one left at `path`. An unusable summary is recorded, not raised:
-    the retry still has a screen to judge."""
+    the retry still has a screen to judge. That entry has a "reason" and stays
+    in the history of every later retry (history_lost())."""
     fields = ("id", "outcome", "reason")
+    lists = ("forbidden", "matched", "frames", "kept_frames")
 
     def rows(checkpoints, only_unpassed=False):
         if not isinstance(checkpoints, list) or not all(
                 isinstance(row, dict)
                 and all(isinstance(row.get(k), str) for k in fields)
+                and isinstance(row.get("detail", ""), str)
+                and all(isinstance(row.get(k, []), list)
+                        and all(isinstance(v, str) for v in row.get(k, []))
+                        for k in lists)
                 for row in checkpoints):
             raise ValueError("malformed checkpoint list")
-        return [{k: row[k] for k in fields} for row in checkpoints
+        return [{**{k: row[k] for k in fields}, "detail": row.get("detail", ""),
+                 **{k: row.get(k, []) for k in lists}}
+                for row in checkpoints
                 if not only_unpassed or row["outcome"] != "passed"]
 
     try:
@@ -659,24 +667,92 @@ def earlier_attempts(path):
         return [{"reason": "previous-summary-invalid", "checkpoints": []}]
 
 
-def conclude(record, verdict, fails_before, showed_forbidden=frozenset()):
+def history_lost(attempts):
+    """Whether an earlier attempt left nothing to read, so forbidden text it
+    may have shown is unknown."""
+    return any("reason" in entry for entry in attempts)
+
+
+def keep_failing_frames(outdir, results, attempts):
+    """Copy the frames (and OCR text) of what failed to attempt-<N>-<name>.
+
+    The next capture reuses the label and overwrites them. One copy per
+    distinct failure: a screen that settles for minutes is not kept each time.
+    """
+    def failure(row):
+        return row["id"], row["reason"], tuple(row.get("forbidden", []))
+
+    seen = {failure(row) for entry in attempts for row in entry["checkpoints"]
+            if row.get("kept_frames")}
+    for record in results:
+        if record["outcome"] not in ("failed", "blocked"):
+            continue
+        record["kept_frames"] = []
+        if failure(record) in seen:
+            continue
+        for name in record["frames"]:
+            kept = f"attempt-{len(attempts) + 1}-{name}"
+            stem = os.path.splitext(name)[0]
+            try:
+                shutil.copyfile(os.path.join(outdir, name),
+                                os.path.join(outdir, kept))
+                record["kept_frames"].append(kept)
+                text = os.path.join(outdir, stem + ".ocr.txt")
+                if os.path.exists(text):
+                    shutil.copyfile(text, os.path.join(
+                        outdir, os.path.splitext(kept)[0] + ".ocr.txt"))
+            except OSError as e:
+                note(f"could not keep {name}: {e}")
+
+
+def first_failure(results, attempts):
+    """The first failure of the required checkpoints that did not pass, or None.
+
+    Forbidden text shown by any attempt comes first, so a later, milder reason
+    does not replace it; then the earliest attempt; then this run.
+    """
+    unproven = [row for row in results
+                if row["required"] and row["outcome"] != "passed"]
+    ids = {row["id"] for row in unproven}
+    earlier = [{"attempt": number, **row}
+               for number, entry in enumerate(attempts, 1)
+               for row in entry["checkpoints"] if row["id"] in ids]
+    current = [{"attempt": len(attempts) + 1, **row} for row in unproven]
+    rows = earlier + current
+    return next((row for row in rows if row.get("forbidden")),
+                next(iter(rows), None))
+
+
+def conclude(record, verdict, fails_before, attempts=()):
     """Stamp a checkpoint's outcome on its record and hold the invariant that
     a required checkpoint that failed, was blocked or is flaky is an enforced
     failure.
 
-    A pass by a checkpoint in `showed_forbidden` (an earlier attempt read
-    failure text on it) is "flaky". Other earlier failures are a screen still
-    settling and leave the pass alone.
+    A pass after an earlier attempt in `attempts` read failure text on this
+    checkpoint is "flaky". Other earlier failures are a screen still settling
+    and leave the pass alone. A required pass after a lost attempt is
+    "blocked": what that attempt showed is unknown.
 
     Every "failed" path already produced one through its own assertion; the
     one that does not is a blocked forbid-only checkpoint, whose CLEAN
     assertion holds vacuously on an empty transcript.
     """
     outcome, reason, detail = verdict
-    if outcome == "passed" and record["id"] in showed_forbidden:
-        outcome, reason, detail = (
-            "flaky", "passed-after-forbidden-text",
-            "passed now, but an earlier attempt showed forbidden text")
+    if outcome == "passed":
+        shown = [(number, row["forbidden"])
+                 for number, entry in enumerate(attempts, 1)
+                 for row in entry["checkpoints"]
+                 if row["id"] == record["id"] and
+                 (row["reason"] == "forbidden-text" or row.get("forbidden"))]
+        if shown:
+            number, text = shown[0]
+            outcome, reason, detail = (
+                "flaky", "passed-after-forbidden-text",
+                f"passed now, but attempt {number} showed forbidden text {text}")
+        elif record["required"] and history_lost(attempts):
+            outcome, reason, detail = (
+                "blocked", "earlier-attempts-unknown",
+                "an earlier attempt left no usable summary")
     record.update(outcome=outcome, reason=reason, detail=detail)
     note(f"[{record['id']}] outcome: {outcome} ({reason})")
     if (record["required"] and outcome in ("failed", "blocked", "flaky")
@@ -1805,9 +1881,14 @@ def main():
     json_path = args.json_path or os.path.join(
         args.outdir, f"install-checkpoints-{family}.json")
     attempts = earlier_attempts(json_path) if args.retry else []
-    showed_forbidden = frozenset(
-        row["id"] for entry in attempts for row in entry["checkpoints"]
-        if (row["outcome"], row["reason"]) == ("failed", "forbidden-text"))
+    # From here the old summary misses this run. Left in place by a crash or a
+    # failed write, the next --retry would take it for the whole history.
+    try:
+        os.remove(json_path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        note(f"could not remove the old {json_path}: {e}")
 
     results = []
     sheet_frames, sheet_labels = [], []
@@ -1968,11 +2049,12 @@ def main():
         verdict = classify(best_dev, pixels_blind, texts, keywords, forbid,
                            says_ok, bad)
         conclude(record, with_regions(verdict, record.get("regions", []),
-                                      pixels_blind), fails_before,
-                 showed_forbidden)
+                                      pixels_blind), fails_before, attempts)
         results.append(record)
         sheet_frames.append(frames[0])
         sheet_labels.append(cid)
+
+    keep_failing_frames(args.outdir, results, attempts)
 
     # ── The installer's own pages ────────────────────────────────────────────
     # This script deliberately asserts nothing about them: they are
@@ -2018,7 +2100,7 @@ def main():
                           "not-run" if unproven or args.visual_journey else "passed")
     summary["first_failure"] = (
         (journey_receipt or {}).get("first_failure") or
-        next((row for row in results if row["required"] and row["outcome"] != "passed"), None) or
+        first_failure(results, attempts) or
         next((row for row in _tap if not row["ok"] and row["enforced"]), None))
     try:
         with open(json_path, "w") as f:

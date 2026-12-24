@@ -117,8 +117,8 @@ def run_script(tmp_path: Path, spec: Path, args: list[str], tools: list[str],
         ocr_stub.write_text(json.dumps({f"{n}.png": f for n, f in current.items()}))
         # A cache no older than its frame is reused; runs here are too close
         # together for mtimes to tell them apart.
-        for cache in evidence.glob("*.ocr.txt"):
-            cache.unlink()
+        for name in current:
+            (evidence / f"{name}.ocr.txt").unlink(missing_ok=True)
         for name, frame in current.items():
             draw(evidence / f"{name}.png", frame["pixels"])
         r = subprocess.run(
@@ -162,7 +162,18 @@ def test_run_case(tmp_path, case):
     assert summary["spec_schema_version"] == 1
     for field in ("evidence_class", "image_digest", "attempts", "outcome"):
         if field in expect:
-            assert summary[field] == expect[field], log
+            got_field = summary[field]
+            if field == "attempts":
+                # "detail" is prose for a reader; the facts are compared.
+                for entry in got_field:
+                    for row in entry["checkpoints"]:
+                        assert isinstance(row.pop("detail"), str), log
+                        if row["reason"] != "keyword-missing":
+                            row.pop("matched")
+            assert got_field == expect[field], log
+    if "first_failure" in expect:
+        want = expect["first_failure"]
+        assert {k: summary["first_failure"].get(k) for k in want} == want, log
 
     lines = log.splitlines()
     for line in expect.get("tap", []):
@@ -178,6 +189,48 @@ def test_run_case(tmp_path, case):
             assert rc != 0, log
     # TAP plan still closes the stream.
     assert f"1..{len(summary['assertions'])}" in lines
+
+
+def test_the_failing_frame_survives_the_recapture(tmp_path):
+    """The retry photographs over 10-ready; the first failure keeps its copy."""
+    case = next(c for c in CASES["runs"]
+                if c["name"] == "flaky-survives-a-second-retry")
+    setup = _run_case(case)
+    _, log, summary_path, evidence = run_script(
+        tmp_path, setup["spec"], setup["args"], setup["tools"], setup["frames"],
+        earlier=tuple(case["earlier"]), retry=True)
+    row = json.loads(summary_path.read_text())["attempts"][0]["checkpoints"][0]
+    [kept] = row["kept_frames"]
+    draw(tmp_path / "expected.png", "content")
+    assert (evidence / kept).read_bytes() == (tmp_path / "expected.png").read_bytes()
+    transcript = (evidence / kept).with_suffix(".ocr.txt").read_text()
+    assert "Kernel panic" in transcript, log
+    assert "kernel panic" in row["detail"]
+
+
+def test_a_crashed_retry_does_not_leave_the_older_summary(tmp_path):
+    """A summary that misses an attempt must not stand in for the history."""
+    case = next(c for c in CASES["runs"] if c["name"] == "all-checkpoints-pass")
+    setup = _run_case(case)
+    _, _, summary_path, evidence = run_script(
+        tmp_path, setup["spec"], setup["args"], setup["tools"], setup["frames"])
+    assert summary_path.exists()
+    (evidence / "walkthrough-kde.json").write_text("[]")  # crashes the script
+    env = {**os.environ, "PATH": str(tmp_path / "bin")}
+    command = [sys.executable, str(SCRIPT), str(evidence), "--spec",
+               str(setup["spec"]), "--json", str(summary_path), *setup["args"],
+               "--retry"]
+    crashed = subprocess.run(command, capture_output=True, env=env, check=False)
+    assert crashed.returncode != 0
+    assert not summary_path.exists()
+    (evidence / "walkthrough-kde.json").unlink()
+    for _ in range(2):  # the unknown history stays unknown
+        retried = subprocess.run(command, capture_output=True, text=True,
+                                 env=env, check=False)
+        assert retried.returncode == 2, retried.stdout
+        summary = json.loads(summary_path.read_text())
+        assert summary["outcome"] == "failed"
+        assert summary["checkpoints"][0]["reason"] == "earlier-attempts-unknown"
 
 
 @pytest.mark.parametrize("case", CASES["refusals"], ids=[c["name"] for c in CASES["refusals"]])
@@ -211,7 +264,7 @@ set -euo pipefail
 sleep() {{ :; }}
 screenshot() {{ :; }}
 dump_live_debug_sections() {{ :; }}
-python3() {{ echo "$*" >>{calls}; [[ $(wc -l <{calls}) -ge 3 ]]; }}
+python3() {{ echo "$*" >>{calls}; echo "verdict of attempt $(wc -l <{calls})"; [[ $(wc -l <{calls}) -ge 3 ]]; }}
 MODE={mode} OUTPUT_DIR={tmp_path} SERIAL_LOG={tmp_path}/serial
 {function}
 run_checkpoint_asserts
@@ -224,6 +277,9 @@ run_checkpoint_asserts
     lines = calls.read_text().splitlines()
     assert len(lines) == 3
     assert ["--retry" in line.split() for line in lines] == [False, True, True]
+    logged = (tmp_path / "serial").read_text().splitlines()
+    assert [line for line in logged if line.startswith("verdict")] == [
+        f"verdict of attempt {n}" for n in (1, 2, 3)]
 
 
 @pytest.mark.parametrize("case", CASES["contracts"], ids=[c["name"] for c in CASES["contracts"]])

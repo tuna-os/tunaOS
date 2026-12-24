@@ -42,6 +42,24 @@ These limits are open:
   pre-secret prompt is [#4090](https://github.com/tuna-os/tunaOS/issues/4090).
   Reporting is [#3381](https://github.com/tuna-os/tunaOS/issues/3381).
 
+## Open acceptance items
+
+[#3475](https://github.com/tuna-os/tunaOS/issues/3475) stays open for these:
+
+- **Receipt binding.** The issue asks a receipt to bind target, source, config,
+  assets, ISO and media identity, harness, run and attempt, boot and session,
+  and cleanup. Only the visual journey writes such a receipt. A normal
+  checkpoint run adds a declared class, a declared digest and retry history.
+- **Canonical fixtures.** Image destination, package catalogs and the installed
+  package receipt have no versioned valid and invalid corpus.
+- **Adapters.** Only `InstalledJourney` implements the interface below.
+- **Artifact allowlist and redaction.** The visual journey stops captures while
+  a secret is typed, and the qualification report is a closed public allowlist.
+  CI uploads files by path pattern. No allowlist or redaction pass covers
+  screenshots, their kept copies, OCR text, logs or the checkpoint summary.
+- **Frontends.** Each frontend repository has to link a fixture version and
+  advertise its capabilities.
+
 ## Checkpoint adapter interface
 
 `InstalledJourney` in `scripts/install-checkpoints.py` is the one adapter here

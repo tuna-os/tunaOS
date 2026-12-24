@@ -1891,6 +1891,8 @@ run_checkpoint_asserts() {
 		local waited=0 label="10-ready"
 		[[ "$MODE" == "ssh" ]] && label="20-ssh"
 		while [[ "$rc" -ne 0 && "$waited" -lt "$settle" ]]; do
+			# The next run replaces this verdict; log it first.
+			echo "$out" | tee -a "${SERIAL_LOG}"
 			sleep 15
 			waited=$((waited + 15))
 			screenshot "$label" || true

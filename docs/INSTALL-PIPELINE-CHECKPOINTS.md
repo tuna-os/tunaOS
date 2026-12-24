@@ -40,7 +40,7 @@ Each checkpoint in the JSON summary also carries an `outcome`, a stable
 |---|---|---|
 | `passed` | every assertion that applies ran and held | `checks-held` |
 | `failed` | an assertion ran and did not hold | `frame-missing`, `frame-stale`, `frame-blank`, `keyword-missing`, `forbidden-text`, `region-keyword-missing`, `artwork-mismatch`, `artwork-asset-missing`, `artwork-asset-unreadable` |
-| `blocked` | the frame exists but could not be judged: OCR produced no text, or a region could not be judged | `ocr-empty`, `region-ocr-unavailable`, `region-ocr-empty`, `pillow-unavailable`, `artwork-renderer-unavailable`, `variant-unknown`, `frame-unreadable` |
+| `blocked` | the frame exists but could not be judged: OCR produced no text, or a region could not be judged; or an earlier attempt of a `--retry` is unknown | `ocr-empty`, `region-ocr-unavailable`, `region-ocr-empty`, `pillow-unavailable`, `artwork-renderer-unavailable`, `variant-unknown`, `frame-unreadable`, `earlier-attempts-unknown` |
 | `not-run` | an assertion was skipped because tesseract or ImageMagick is missing | `ocr-unavailable`, `render-unmeasured` |
 | `unsupported` | blank or unreadable frame of a `needs_virgl` desktop on a host without virgl | `no-virgl` |
 | `flaky` | passed on a `--retry`, after an earlier attempt showed forbidden text | `passed-after-forbidden-text` |
@@ -92,20 +92,34 @@ pipeline.
 
 ## Retries and the first failure
 
-`iso-e2e.sh` captures again while a live session settles. It passes `--retry`
-on every run after the first. With `--retry`, the script reads the previous
-summary at its `--json` path. The new summary has an `attempts` list: for each
-earlier attempt, the `id`, `outcome` and `reason` of each checkpoint that did
-not pass.
+`iso-e2e.sh` captures again while a live session settles. It logs the verdict of
+each run and passes `--retry` on every run after the first. With `--retry`, the
+script reads the previous summary at its `--json` path. The new summary has an
+`attempts` list: for each earlier attempt, the `id`, `outcome`, `reason`,
+`detail`, `matched`, `forbidden`, `frames` and `kept_frames` of each checkpoint
+that did not pass.
 
 - A checkpoint that passes now, but had `failed`/`forbidden-text` before, is
-  `flaky`.
+  `flaky`. Its `detail` names the attempt and the text.
 - An earlier `keyword-missing`, `frame-blank`, `frame-missing` or `ocr-empty`
   followed by a pass is normal settling, for example the KDE splash. It stays
   `passed`, and `attempts` keeps the history.
 - A previous summary that is missing or not valid gives an attempt entry with
-  the reason `previous-summary-missing` or `previous-summary-invalid`.
+  the reason `previous-summary-missing` or `previous-summary-invalid`. A required
+  checkpoint cannot pass after that: it is `blocked`,
+  `earlier-attempts-unknown`, on this and every later retry.
 - Without `--retry`, the script ignores any old file and `attempts` is empty.
+- Each run removes the old summary before it judges. A run that crashes leaves
+  no summary, so the next retry does not read an incomplete history.
+
+The next capture overwrites a frame. So a `failed` or `blocked` checkpoint
+copies its frames and OCR text to `attempt-<N>-<name>`, and lists them in
+`kept_frames`. It makes one copy for each distinct checkpoint, reason and
+forbidden text.
+
+`first_failure` considers the required checkpoints that did not pass. It is the
+earliest row with forbidden text, else the earliest row. `attempt` in it counts
+from 1. The visual journey's own first failure takes precedence.
 
 ## Evidence classes
 
