@@ -47,6 +47,7 @@ on:
   pull_request:
     paths:
       - 'scripts/iso-e2e.sh'
+      - 'scripts/check-offline-store-verify.sh'
       - 'live-iso/common/src/tunaos-live-ready.service'
       - '.github/workflows/iso-e2e.yml'
   # Weekly catch-all: ensures the harness keeps working even when no PR has
@@ -260,12 +261,17 @@ jobs:
           # tacklebox will look for it.
           sudo just build "$VARIANT" "$FLAVOR" linux/amd64 1 "$FLAVOR"
           . scripts/lib/sudo-env.sh
-          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
+          # The ISO build log is evidence: the gate below reads it (tunaOS#6107),
+          # and it is staged and uploaded with the serial log.
+          mkdir -p iso-e2e-out
+          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR" 2>&1 |
+            tee iso-e2e-out/iso-build.log
           ISO="$(find . -maxdepth 3 -name '*.iso' -newermt '-2 hours' -print -quit)"
           if [[ -z "$ISO" ]]; then
             echo "::error::build produced no ISO for ${VARIANT}:${FLAVOR}"
             exit 1
           fi
+          ./scripts/check-offline-store-verify.sh "$ISO" iso-e2e-out/iso-build.log
           {
             echo "ISO_PATH=$(realpath "$ISO")"
             echo "VARIANT=${VARIANT}"
@@ -366,6 +372,7 @@ jobs:
           # as PNG). Same evidence, a fraction of the bytes.
           path: |
             iso-e2e-stage/serial.log
+            iso-e2e-stage/iso-build.log
             iso-e2e-stage/staging-manifest.txt
             iso-e2e-stage/*.png
             evidence/${{ matrix.variant }}/${{ matrix.flavor }}/amd64/
