@@ -40,16 +40,19 @@ Usage:
   install-checkpoints.py <evidence-dir> [--flavor kde] [--variant marlin]
                          [--spec FILE] [--phase live|installed]
                          [--json FILE] [--sheet FILE] [--strict]
+                         [--evidence-class CLASS] [--image-digest DIGEST]
+                         [--retry]
 
 Exit: number of enforced failures (0 = the pipeline looked right on screen).
       77 if OCR is unavailable and --strict was given, or if there was no
          enforced failure but a required checkpoint could not be judged
          (outcome "not-run": tesseract or ImageMagick missing) — a missing
          dependency is never reported as a pass.
-      78 if the contract is not a valid schema_version 1 document.
+      78 if the contract is not a valid schema_version 1 document, or the
+         declared evidence class or image digest is refused.
 
 Every checkpoint in the JSON summary carries an `outcome` (passed, failed,
-blocked, not-run or unsupported — see classify())
+blocked, not-run, unsupported or flaky — see classify() and conclude())
 and a stable `reason` token, so a consumer reads the verdict per checkpoint
 instead of inferring it from which TAP lines happened to be printed.
 """
@@ -98,6 +101,15 @@ HASH_BITS = 64
 EXIT_MISSING_DEPENDENCY = 77
 EXIT_BAD_CONTRACT = 78
 
+# What a run's frames were taken from. Declared by the caller and copied into
+# the summary; nothing here authenticates it. The first three are never proof
+# of a shipped system.
+EVIDENCE_CLASSES = ("unclassified", "fixture", "modified-canary",
+                    "published-image", "installed-media")
+SHIPPED_CLASSES = ("published-image", "installed-media")
+EVIDENCE_CLASS_ENV = "TUNAOS_EVIDENCE_CLASS"
+IMAGE_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
 # Per-checkpoint outcomes in the JSON summary, as classify() returns them:
 #   passed       every assertion that applies ran and held
 #   failed       an assertion ran and did not hold
@@ -105,6 +117,9 @@ EXIT_BAD_CONTRACT = 78
 #   not-run      an assertion was skipped because a tool is missing on the host
 #   unsupported  the host cannot render this desktop (no virgl, see
 #                needs_virgl), so a blank or unreadable frame is not a verdict
+#   flaky        passed, unsupported or not-run on a --retry after an earlier
+#                attempt showed forbidden text (conclude()), so the first
+#                failure is not erased
 
 
 class SpecError(ValueError):
@@ -585,18 +600,166 @@ def classify(best_dev, pixels_blind, texts, keywords, forbid, says_ok, forbidden
     return "passed", "checks-held", ""
 
 
-def conclude(record, verdict, fails_before):
+def declared_class(flag, environ, visual_journey, image_digest):
+    """The evidence class of this run, or ValueError.
+
+    An unknown value is refused wherever it came from, never replaced with the
+    default.
+    """
+    from_env = environ.get(EVIDENCE_CLASS_ENV)
+    for where, value in (("--evidence-class", flag), (EVIDENCE_CLASS_ENV, from_env)):
+        if value is not None and value not in EVIDENCE_CLASSES:
+            raise ValueError(f"{where}: unknown evidence class {value!r} "
+                             f"(allowed: {', '.join(EVIDENCE_CLASSES)})")
+    declared = flag if flag is not None else from_env
+    if visual_journey:
+        if declared not in (None, "modified-canary"):
+            raise ValueError("--visual-journey evidence is modified-canary, "
+                             f"not {declared}")
+        declared = "modified-canary"
+    declared = declared or "unclassified"
+    if image_digest is not None and not IMAGE_DIGEST.fullmatch(image_digest):
+        raise ValueError("--image-digest: must be sha256:<64 hex>, "
+                         f"got {image_digest!r}")
+    if declared in SHIPPED_CLASSES and image_digest is None:
+        raise ValueError(f"evidence class {declared} needs --image-digest")
+    return declared
+
+
+def earlier_attempts(path):
+    """What did not pass in the runs before this --retry, from the summary the
+    previous one left at `path`. An unusable summary is recorded, not raised:
+    the retry still has a screen to judge. That entry has a "reason" and stays
+    in the history of every later retry (history_lost())."""
+    fields = ("id", "outcome", "reason")
+    lists = ("forbidden", "matched", "frames", "kept_frames")
+
+    def rows(checkpoints, only_unpassed=False):
+        if not isinstance(checkpoints, list) or not all(
+                isinstance(row, dict)
+                and all(isinstance(row.get(k), str) for k in fields)
+                and isinstance(row.get("detail", ""), str)
+                and all(isinstance(row.get(k, []), list)
+                        and all(isinstance(v, str) for v in row.get(k, []))
+                        for k in lists)
+                for row in checkpoints):
+            raise ValueError("malformed checkpoint list")
+        return [{**{k: row[k] for k in fields}, "detail": row.get("detail", ""),
+                 **{k: row.get(k, []) for k in lists}}
+                for row in checkpoints
+                if not only_unpassed or row["outcome"] != "passed"]
+
+    try:
+        with open(path) as f:
+            previous = json.load(f)
+        if not isinstance(previous, dict):
+            raise ValueError("summary must be a mapping")
+        history = previous.get("attempts", [])
+        if not isinstance(history, list) or not all(
+                isinstance(entry, dict) for entry in history):
+            raise ValueError("malformed attempts list")
+        for entry in history:
+            rows(entry.get("checkpoints"))
+        return history + [{"checkpoints": rows(previous.get("checkpoints"),
+                                               only_unpassed=True)}]
+    except FileNotFoundError:
+        return [{"reason": "previous-summary-missing", "checkpoints": []}]
+    except (OSError, ValueError):
+        return [{"reason": "previous-summary-invalid", "checkpoints": []}]
+
+
+def history_lost(attempts):
+    """Whether an earlier attempt left nothing to read, so forbidden text it
+    may have shown is unknown."""
+    return any("reason" in entry for entry in attempts)
+
+
+def keep_failing_frames(outdir, results, attempts):
+    """Copy the frames (and OCR text) of what failed to attempt-<N>-<name>.
+
+    The next capture reuses the label and overwrites them. One copy per
+    distinct failure: a screen that settles for minutes is not kept each time.
+    """
+    def failure(row):
+        return row["id"], row["reason"], tuple(row.get("forbidden", []))
+
+    seen = {failure(row) for entry in attempts for row in entry["checkpoints"]
+            if row.get("kept_frames")}
+    for record in results:
+        if record["outcome"] not in ("failed", "blocked"):
+            continue
+        record["kept_frames"] = []
+        if failure(record) in seen:
+            continue
+        for name in record["frames"]:
+            kept = f"attempt-{len(attempts) + 1}-{name}"
+            stem = os.path.splitext(name)[0]
+            try:
+                shutil.copyfile(os.path.join(outdir, name),
+                                os.path.join(outdir, kept))
+                record["kept_frames"].append(kept)
+                text = os.path.join(outdir, stem + ".ocr.txt")
+                if os.path.exists(text):
+                    shutil.copyfile(text, os.path.join(
+                        outdir, os.path.splitext(kept)[0] + ".ocr.txt"))
+            except OSError as e:
+                note(f"could not keep {name}: {e}")
+
+
+def first_failure(results, attempts):
+    """The first failure of the required checkpoints that did not pass, or None.
+
+    Forbidden text shown by any attempt comes first, so a later, milder reason
+    does not replace it; then the earliest attempt; then this run.
+    """
+    unproven = [row for row in results
+                if row["required"] and row["outcome"] != "passed"]
+    ids = {row["id"] for row in unproven}
+    earlier = [{"attempt": number, **row}
+               for number, entry in enumerate(attempts, 1)
+               for row in entry["checkpoints"] if row["id"] in ids]
+    current = [{"attempt": len(attempts) + 1, **row} for row in unproven]
+    rows = earlier + current
+    return next((row for row in rows if row.get("forbidden")),
+                next(iter(rows), None))
+
+
+def conclude(record, verdict, fails_before, attempts=()):
     """Stamp a checkpoint's outcome on its record and hold the invariant that
-    a required checkpoint that failed or was blocked is an enforced failure.
+    a required checkpoint that failed, was blocked or is flaky is an enforced
+    failure.
+
+    A verdict that would not itself fail the run (passed, unsupported,
+    not-run) does not erase what `attempts` holds: after an earlier attempt
+    read failure text on this checkpoint it is "flaky", and on a required
+    checkpoint after a lost attempt it is "blocked", since what that attempt
+    showed is unknown. Other earlier failures are a screen still settling.
 
     Every "failed" path already produced one through its own assertion; the
     one that does not is a blocked forbid-only checkpoint, whose CLEAN
     assertion holds vacuously on an empty transcript.
     """
     outcome, reason, detail = verdict
+    if outcome in ("passed", "unsupported", "not-run"):
+        shown = [(number, row["forbidden"])
+                 for number, entry in enumerate(attempts, 1)
+                 for row in entry["checkpoints"]
+                 if row["id"] == record["id"] and
+                 (row["reason"] == "forbidden-text" or row.get("forbidden"))]
+        if shown:
+            number, text = shown[0]
+            outcome, reason, detail = (
+                "flaky",
+                "passed-after-forbidden-text" if outcome == "passed"
+                else "forbidden-text-in-earlier-attempt",
+                f"{outcome} now, but attempt {number} showed forbidden text {text}")
+        elif record["required"] and history_lost(attempts):
+            outcome, reason, detail = (
+                "blocked", "earlier-attempts-unknown",
+                "an earlier attempt left no usable summary")
     record.update(outcome=outcome, reason=reason, detail=detail)
     note(f"[{record['id']}] outcome: {outcome} ({reason})")
-    if (record["required"] and outcome in ("failed", "blocked")
+    if (record["required"] and outcome in ("failed", "blocked", "flaky")
             and _fails == fails_before):
         tap(False, f"[{record['id']}] required checkpoint judged",
             f"{outcome}: {reason} — {detail}", enforced=True)
@@ -1539,6 +1702,16 @@ def main():
                          "pages are a third phase, asserted by "
                          "installer-walkthrough.py rather than by this script.")
     ap.add_argument("--json", dest="json_path", default=None)
+    ap.add_argument("--evidence-class", metavar="CLASS",
+                    help="what the frames were taken from: "
+                         f"{', '.join(EVIDENCE_CLASSES)} (default: "
+                         f"${EVIDENCE_CLASS_ENV}, else unclassified)")
+    ap.add_argument("--image-digest", metavar="sha256:HEX",
+                    help="image under test; required by "
+                         f"{' and '.join(SHIPPED_CLASSES)}")
+    ap.add_argument("--retry", action="store_true",
+                    help="this run repeats the previous one: carry what did "
+                         "not pass there, from the summary at the --json path")
     ap.add_argument("--sheet", dest="sheet_path", default=None)
     ap.add_argument("--no-gpu", action="store_true",
                     help="the run had no virgl; do not enforce pixel "
@@ -1566,6 +1739,12 @@ def main():
         except (OSError, ValueError, KeyError, RuntimeError) as exc:
             print(f"visual journey blocked: {exc}", file=sys.stderr)
             return 9
+    try:
+        evidence_class = declared_class(args.evidence_class, os.environ,
+                                        args.visual_journey, args.image_digest)
+    except ValueError as e:
+        print(f"Bail out! {e}", flush=True)
+        return EXIT_BAD_CONTRACT
     try:
         spec = load_spec(args.spec)
     except ImportError:
@@ -1702,6 +1881,18 @@ def main():
             return EXIT_MISSING_DEPENDENCY
         note("tesseract not installed — keyword and forbidden-text assertions "
              "are SKIPPED; only presence and render checks ran")
+
+    json_path = args.json_path or os.path.join(
+        args.outdir, f"install-checkpoints-{family}.json")
+    attempts = earlier_attempts(json_path) if args.retry else []
+    # From here the old summary misses this run. Left in place by a crash or a
+    # failed write, the next --retry would take it for the whole history.
+    try:
+        os.remove(json_path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        note(f"could not remove the old {json_path}: {e}")
 
     results = []
     sheet_frames, sheet_labels = [], []
@@ -1862,10 +2053,12 @@ def main():
         verdict = classify(best_dev, pixels_blind, texts, keywords, forbid,
                            says_ok, bad)
         conclude(record, with_regions(verdict, record.get("regions", []),
-                                      pixels_blind), fails_before)
+                                      pixels_blind), fails_before, attempts)
         results.append(record)
         sheet_frames.append(frames[0])
         sheet_labels.append(cid)
+
+    keep_failing_frames(args.outdir, results, attempts)
 
     # ── The installer's own pages ────────────────────────────────────────────
     # This script deliberately asserts nothing about them: they are
@@ -1895,6 +2088,8 @@ def main():
         "variant": args.variant,
         "flavor": args.flavor,
         "desktop": family,
+        "evidence_class": evidence_class,
+        "image_digest": args.image_digest,
         "ocr": HAVE_OCR,
         "pixels_enforced": not pixels_blind,
         "checkpoints": results,
@@ -1902,16 +2097,15 @@ def main():
         "installer_walkthrough": walkthrough,
         "assertions": _tap,
         "failures": _fails,
+        "attempts": attempts,
     }
     unproven = any(row["required"] and row["outcome"] != "passed" for row in results)
     summary["outcome"] = ("failed" if _fails else
                           "not-run" if unproven or args.visual_journey else "passed")
     summary["first_failure"] = (
         (journey_receipt or {}).get("first_failure") or
-        next((row for row in results if row["required"] and row["outcome"] != "passed"), None) or
+        first_failure(results, attempts) or
         next((row for row in _tap if not row["ok"] and row["enforced"]), None))
-    json_path = args.json_path or os.path.join(
-        args.outdir, f"install-checkpoints-{family}.json")
     try:
         with open(json_path, "w") as f:
             json.dump(summary, f, indent=2)

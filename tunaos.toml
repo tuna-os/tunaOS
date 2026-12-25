@@ -441,7 +441,7 @@ availability = "Alpha · GHCR OCI reference"
 
 [[sibling_images]]
 id = "ohio"
-emoji = "🌰"
+emoji = "🌽"
 description = "Ohio: Tuna Desktop on GNOME OS (BuildStream, from Dakota)"
 image = "ghcr.io/tuna-os/ohio"
 repo = "tuna-os/ohio"

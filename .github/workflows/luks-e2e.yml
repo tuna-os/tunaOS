@@ -658,6 +658,8 @@ jobs:
           TUNAOS_E2E_VISUAL_JOURNEY: ${{ inputs.visual_journey && '1' || '0' }}
           TUNAOS_VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
           TUNAOS_VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
+          # This workflow builds a dev ISO: never proof of a shipped system.
+          TUNAOS_EVIDENCE_CLASS: modified-canary
         run: |
           if [[ "$TUNAOS_E2E_VISUAL_JOURNEY" == "1" ]]; then
             mkdir -m 700 luks-out
@@ -731,6 +733,7 @@ jobs:
             TUNAOS_VISUAL_INDEX_DIGEST="$TUNAOS_VISUAL_INDEX_DIGEST" \
             TUNAOS_VISUAL_PLATFORM_DIGEST="$TUNAOS_VISUAL_PLATFORM_DIGEST" \
             TUNAOS_VISUAL_IMAGE_REPOSITORY="${TUNAOS_VISUAL_IMAGE_REPOSITORY:-}" \
+            TUNAOS_EVIDENCE_CLASS="$TUNAOS_EVIDENCE_CLASS" \
             ./scripts/iso-e2e.sh "${ISO_PATH}" --luks \
             --output "$E2E_OUTPUT" \
             --memory 10240 \
