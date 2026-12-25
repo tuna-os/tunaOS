@@ -59,7 +59,9 @@ let
       "grep -q '/${wallpaperName}' /home/tuna/.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers"
     ];
     niri = [
-      "pgrep -u tuna -f 'swaybg.*/${wallpaperName}'"
+      # DMS keeps the wallpaper that it draws in the user's own state.
+      "grep -q '/run/current-system/sw/share/backgrounds/.*/${brand.id}.jpg' /home/tuna/.local/state/dms/session.json"
+      "pgrep -u tuna -f 'dms run'"
       "grep -q '${wallpaper}' /etc/greetd/regreet.toml"
     ];
   };

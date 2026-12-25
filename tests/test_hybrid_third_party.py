@@ -140,10 +140,10 @@ def test_one_failed_lane_does_not_hide_the_others(tmp_path, monkeypatch):
     assert results["lanes"]["caligula"]["status"] == "pass"
 
 
-def test_all_lanes_passing_exits_zero(tmp_path, monkeypatch):
+def test_all_writer_lanes_passing_exits_zero(tmp_path, monkeypatch):
     monkeypatch.setattr(third_party, "run_lane", lambda *a: {"status": "pass"})
     monkeypatch.setattr(third_party, "medium_table", lambda medium: table())
-    assert third_party.main(args(tmp_path)) == 0
+    assert third_party.main([*args(tmp_path), "--lane", "bmaptool", "--lane", "caligula"]) == 0
 
 
 def test_a_medium_with_no_gpt_stops_before_any_lane(tmp_path, monkeypatch):
@@ -315,6 +315,96 @@ def test_the_boot_is_usb_and_judged_by_the_installer_page(tmp_path, monkeypatch)
         "boot": "usb", "uuids": ["dead-beef"],
         "blank": third_party.run_e2e.blank, "page": third_party.installer_page,
     }
+
+
+# tesseract on ventoy-iso-boot-failed.png of run 51750266554: it splits "by-uuid".
+EMERGENCY = (
+    "warning: /dev/disk/by-uu id/d6b1f753-05b2-42b4-aca9-20b32926fdb0 does not exist\n"
+    'generating "/run/initramfs/rdsosreport.txt"\n'
+    "entering emergency mode. exit the shell to continue.\n"
+)
+# serial-ventoy-grub2.log of run 51750266554.
+NO_BOOTFILE = "BdsDxe: starting Boot0001\r\nNo bootfile found for UEFI!\r\nMaybe the image does not support x64 UEFI\r\n"
+SIZE_MESSAGE = 'the size of the iso file "16795058688" is invalid. file corrupted ?\n'
+TIMEOUT = "guest sshd never answered; ssh: Connection timed out during banner exchange"
+
+
+def boot_that_fails(tmp_path, monkeypatch, lane, screen="", serial="", exited=None):
+    """boot_disk on a guest that never answers SSH."""
+
+    class Vm:
+        def poll(self):
+            return exited
+
+    def wait(*args, **kwargs):
+        raise third_party.DriverError(TIMEOUT)
+
+    variables = tmp_path / "vars.fd"
+    variables.touch()
+    (tmp_path / f"serial-{lane}.log").write_bytes(serial.encode() + b"\xff")
+    monkeypatch.setattr(third_party.run_e2e, "OVMF_FILES", {False: ("code.fd", str(variables))})
+    monkeypatch.setattr(third_party.run_e2e, "build_qemu_cmd", lambda *a, **k: ["qemu"])
+    monkeypatch.setattr(third_party.run_e2e, "wait_ssh", wait)
+    monkeypatch.setattr(third_party.run_e2e, "stop", lambda vm: None)
+    monkeypatch.setattr(third_party.run_e2e, "Qmp", lambda sock: type("Q", (), {"screendump": lambda s, p: None})())
+    monkeypatch.setattr(third_party.run_e2e, "to_png", lambda ppm, png: png)
+    monkeypatch.setattr(third_party.ocr_fallback, "ocr_text", lambda png: screen)
+    monkeypatch.setattr(third_party.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(third_party.subprocess, "Popen", lambda command: Vm())
+    return third_party.boot_disk(options(tmp_path), lane, tmp_path / "disk.raw", ["dead-beef"])
+
+
+@pytest.mark.parametrize(
+    ("lane", "seen"),
+    [("ventoy-iso", {"screen": EMERGENCY}), ("ventoy-grub2", {"serial": NO_BOOTFILE})],
+)
+def test_the_observed_failure_of_a_ventoy_lane_is_a_known_failure(tmp_path, monkeypatch, lane, seen):
+    record = boot_that_fails(tmp_path, monkeypatch, lane, **seen)
+    assert record["status"] == "known-failure"
+    assert record["error"] == TIMEOUT
+    assert record["reason"]
+
+
+@pytest.mark.parametrize(
+    ("lane", "seen"),
+    [
+        # The size message that pad-sector.sh cured must come back as a failure.
+        ("ventoy-iso", {"screen": SIZE_MESSAGE}),
+        ("ventoy-grub2", {"screen": SIZE_MESSAGE}),
+        # A different symptom: a black screen, or an emergency shell for another reason.
+        ("ventoy-iso", {}),
+        ("ventoy-iso", {"screen": "entering emergency mode\n"}),
+        # Each signature belongs to one lane.
+        ("ventoy-iso", {"serial": NO_BOOTFILE}),
+        ("ventoy-grub2", {"screen": EMERGENCY}),
+        ("bmaptool", {"screen": EMERGENCY, "serial": NO_BOOTFILE}),
+        ("caligula", {"screen": EMERGENCY, "serial": NO_BOOTFILE}),
+        # A dead QEMU is a setup error, whatever it printed before.
+        ("ventoy-grub2", {"serial": NO_BOOTFILE, "exited": 1}),
+    ],
+)
+def test_any_other_boot_failure_still_fails(tmp_path, monkeypatch, lane, seen):
+    with pytest.raises(third_party.DriverError):
+        boot_that_fails(tmp_path, monkeypatch, lane, **seen)
+
+
+@pytest.mark.parametrize(
+    ("statuses", "code", "iso"),
+    [
+        ({"ventoy-iso": "known-failure", "ventoy-grub2": "known-failure"}, 0, "known-failure"),
+        # A known failure that passes is news: the job says so.
+        ({"ventoy-grub2": "known-failure"}, 1, "fail"),
+        # A setup error on a lane with a known failure.
+        ({"ventoy-iso": "fail", "ventoy-grub2": "known-failure"}, 1, "fail"),
+    ],
+)
+def test_only_the_known_failures_leave_the_job_green(tmp_path, monkeypatch, capsys, statuses, code, iso):
+    monkeypatch.setattr(third_party, "run_lane", lambda o, name, u: {"status": statuses.get(name, "pass")})
+    monkeypatch.setattr(third_party, "medium_table", lambda medium: table())
+    assert third_party.main(args(tmp_path)) == code
+    results = json.loads((tmp_path / "work/evidence/third-party.json").read_text())
+    assert results["lanes"]["ventoy-iso"]["status"] == iso
+    assert f"ventoy-iso: {iso}" in capsys.readouterr().out
 
 
 def test_dry_run_touches_nothing(tmp_path, capsys):

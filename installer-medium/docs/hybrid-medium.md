@@ -59,19 +59,32 @@ Fedora Media Writer or balenaEtcher: the job does not run them.
 
 | Tool | Mode | Check | Result |
 |---|---|---|---|
-| Ventoy | ISO mode | boots live, installer page shows | unproven: Ventoy refused the ISO, run 51691625326 |
-| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: Ventoy refused the ISO, run 51691625326 |
-| `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51691625326 |
-| `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51691625326 |
+| Ventoy | ISO mode | boots live, installer page shows | unproven: the live entry boots, then an emergency shell, run 51750266554 |
+| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: `No bootfile found for UEFI!`, run 51750266554 |
+| `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51750266554 |
+| `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51750266554 |
 | Fedora Media Writer, balenaEtcher | raw write | `sfdisk --json /dev/sdX` still lists a GPT | not run |
 
-Run 51691625326:
+Run 51750266554 booted the padded medium:
 
-- Ventoy, both modes: "The size of the iso file "16795058688" is invalid. File
-  corrupted ?". The live system did not start. The size is 512 bytes more than
-  a multiple of 2048. `repart/pad-sector.sh` now pads the medium. No run has
-  booted the padded medium through Ventoy.
-- `bmaptool` and `caligula`: all three `PARTUUID`s resolved. The `caligula`
-  picture shows the installer page. The `bmaptool` picture shows the desktop
-  with no installer window, so that lane does not prove the installer page.
-  The lane check now requires it.
+- Ventoy, both modes: the message "The size of the iso file ... is invalid" of
+  run 51691625326 is gone. `repart/pad-sector.sh` pads the medium.
+- Ventoy, ISO mode: GRUB starts the live entry and the kernel runs. The
+  initramfs then reports that `/dev/disk/by-uuid/<root>` does not exist and
+  enters emergency mode. The likely cause, not measured in the guest: Ventoy's
+  virtual disc exists in the firmware only, and Linux has no `/dev/sr0` for
+  `90medium-sr0` to attach.
+- Ventoy, GRUB2 mode: `No bootfile found for UEFI!`. Ventoy 1.1.19 reads
+  `grub.cfg` from fixed ISO 9660 paths such as `/boot/grub/grub.cfg` and
+  `/EFI/BOOT/grub.cfg`. The medium has `EFI/<vendor>/grub.cfg` only. A file at
+  one of those paths alone would not make the lane pass, because Linux still
+  has to find the partitions inside the ISO.
+- `bmaptool` and `caligula`: the installer page shows and all three
+  `PARTUUID`s resolve.
+
+Both Ventoy failures are known failures in `third_party.py`. The job tolerates
+only that signature on that lane, reports it as `known-failure`, and fails when
+the lane passes or fails in another way.
+
+No run has booted the padded medium as a CD-ROM. This job boots USB only; the
+CD-ROM lane is in `image-installer.yml`.

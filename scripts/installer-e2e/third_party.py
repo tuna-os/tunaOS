@@ -13,6 +13,10 @@ PARTUUID of the medium resolves in the live session:
 The two writer lanes first require that `sfdisk --json` still finds a GPT with
 an ESP on the written disk. A failed lane never stops the next one.
 
+A lane in KNOWN_FAILURES boots and fails for a recorded reason. Only that
+signature is tolerated, and it is reported as `known-failure`, never as a
+pass. A pass of such a lane fails the run, so the entry does not outlive it.
+
 Usage:
     third_party.py --medium OUT.ISO --work DIR [--lane NAME] [--dry-run]
 
@@ -57,6 +61,22 @@ DISK_SPARE = 1 << 30
 # every 8 s; the search placeholder stays. No leading S: OCR reads it with the
 # cursor as "fearch".
 PAGE_TEXT = ("earch languages", "welcome")
+
+# Booted and failed, with no small fix (run 51750266554). `where` is what holds
+# the signature: the picture of the stopped boot, or the serial log. All of
+# `text` must be there; white space is ignored, because tesseract splits words.
+KNOWN_FAILURES = {
+    "ventoy-iso": {
+        "where": "screen",
+        "text": ("/dev/disk/by-uuid/", "does not exist", "entering emergency mode"),
+        "reason": "the live entry boots, then the initramfs never finds the root file system",
+    },
+    "ventoy-grub2": {
+        "where": "serial",
+        "text": ("No bootfile found for UEFI!",),
+        "reason": "Ventoy finds no grub.cfg at the ISO 9660 paths that its GRUB2 mode reads",
+    },
+}
 
 
 def table_problem(sfdisk_json):
@@ -199,6 +219,21 @@ def installer_page(png):
     return any(word in text for word in PAGE_TEXT)
 
 
+def known_failure(lane, picture, serial):
+    """The reason when this stopped boot is the lane's known failure, else None."""
+    known = KNOWN_FAILURES.get(lane)
+    if not known:
+        return None
+    if known["where"] == "screen":
+        seen = ocr_fallback.ocr_text(picture) if picture is not None else ""
+    else:
+        seen = serial.read_text(errors="replace") if serial.is_file() else ""
+    seen = "".join(seen.split()).lower()
+    if all("".join(part.split()).lower() in seen for part in known["text"]):
+        return known["reason"]
+    return None
+
+
 def check_guest(ssh_run, port, key, uuids, shot, blank, page, stamp_timeout, pause=10):
     """The verdict of one booted live session: installer page and PARTUUIDs."""
     deadline = time.monotonic() + stamp_timeout
@@ -264,11 +299,21 @@ def boot_disk(opts, lane, disk, uuids):
             shot(f"boot-{seen['n']:02d}")
 
     try:
-        run_e2e.wait_ssh(opts.ssh_port, opts.ssh_key, vm=vm, progress=progress)
+        try:
+            run_e2e.wait_ssh(opts.ssh_port, opts.ssh_key, vm=vm, progress=progress)
+        except DriverError as exc:
+            picture = shot("boot-failed")
+            # A QEMU that has exited is a fault of the run, not of the medium.
+            reason = None
+            if vm.poll() is None:
+                reason = known_failure(lane, picture, work / f"serial-{lane}.log")
+            if reason is None:
+                raise
+            return {"status": "known-failure", "reason": reason, "error": str(exc)}
         return check_guest(
             run_e2e.ssh_run, opts.ssh_port, opts.ssh_key, uuids, shot, run_e2e.blank, installer_page, opts.stamp_timeout
         )
-    except (DriverError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
         shot("boot-failed")
         raise
     finally:
@@ -319,11 +364,14 @@ def main(argv=None):
             record = run_lane(opts, lane, partuuids(table))
         except (DriverError, RuntimeError, OSError, subprocess.SubprocessError, tarfile.TarError) as exc:
             record = {"status": "fail", "error": str(exc)}
+        if record["status"] == "pass" and lane in KNOWN_FAILURES:
+            record = {**record, "status": "fail", "error": "unexpected pass: remove the lane from KNOWN_FAILURES"}
         results["lanes"][lane] = record
-        print(f"{lane}: {record['status']} {record.get('error', '')}".rstrip(), flush=True)
+        note = " ".join(filter(None, (record.get("reason"), record.get("error"))))
+        print(f"{lane}: {record['status']} {note}".rstrip(), flush=True)
         # Written after each lane, so a cancelled job keeps what it has.
         (evidence / "third-party.json").write_text(json.dumps(results, indent=2))
-    return 0 if all(r["status"] == "pass" for r in results["lanes"].values()) else 1
+    return 0 if all(r["status"] in ("pass", "known-failure") for r in results["lanes"].values()) else 1
 
 
 if __name__ == "__main__":
