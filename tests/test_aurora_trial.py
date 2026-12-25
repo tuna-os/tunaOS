@@ -154,6 +154,7 @@ def gpg(home: str, *args: str) -> str:
 @pytest.fixture(scope="module")
 def release(tmp_path_factory):
     """A release signed with a throwaway key, laid out like Aurora's."""
+    assert shutil.which("gpg"), "the installer tests need gpg"
     work = tmp_path_factory.mktemp("release")
     # gpg-agent sockets have a path limit that pytest's directories exceed.
     home = tempfile.mkdtemp(prefix="g", dir="/tmp")
@@ -535,7 +536,7 @@ def test_the_verifier_runs_as_root_without_podman_unshare(tmp_path):
 
 # ── The trial workflow ──────────────────────────────────────────────────────
 
-def test_the_trial_workflow_runs_both_stacks_and_can_publish_nothing():
+def test_the_trial_workflow_builds_aurora_and_can_publish_nothing():
     text = WORKFLOW.read_text()
     doc = yaml.safe_load(text)
     triggers = doc.get("on", doc.get(True))
@@ -548,7 +549,7 @@ def test_the_trial_workflow_runs_both_stacks_and_can_publish_nothing():
     for job in doc["jobs"].values():
         assert "permissions" not in job
         assert job["strategy"]["fail-fast"] is False
-        assert sorted(job["strategy"]["matrix"]["stack"]) == ["asahi", "aurora"]
+        assert sorted(job["strategy"]["matrix"]["stack"]) == ["aurora"]
     commands = "\n".join(step.get("run", "") for job in doc["jobs"].values() for step in job["steps"])
     assert not re.search(r"\b(login|push|skopeo)\b", commands)
     assert "secrets." not in text
