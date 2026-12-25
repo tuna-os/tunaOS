@@ -203,19 +203,23 @@ else
 	if [[ -d /usr/share/quickshell/dms-greeter || -f /usr/share/quickshell/dms/shell.qml ]]; then
 		pass "no wallpaper daemon, but dms/quickshell can draw the background"
 	elif [[ -x /usr/bin/dms ]] && compgen -G "/usr/lib*/libdux-qt-runtime.so.0" >/dev/null; then
-		# sailfin compiles both (build_scripts/opensuse/build-dms.sh), so no package
-		# manager resolves what they link. dms loads the runtime with dlopen, and a
-		# missing library is then a grey session and no build error.
-		_libs="$(ldd /usr/lib*/libdux-qt-runtime.so.0 2>&1 | grep 'not found' || true)"
-		if [[ -n "$_libs" ]]; then
-			fail "libdux-qt-runtime does not load: ${_libs}"
-		else
-			pass "no wallpaper daemon, but dms has its UI built in and can draw the background"
-		fi
+		pass "no wallpaper daemon, but dms has its UI built in and can draw the background"
 	else
 		fail "no wallpaper daemon (swaybg/swww/wpaperd) and no dms — background will be blank"
 	fi
 fi
+# sailfin compiles the runtime (build_scripts/opensuse/build-dms.sh), so no
+# package manager resolves what it links. dms loads it with dlopen, and a missing
+# library is then a grey session and no build error.
+for _lib in /usr/lib*/libdux-qt-runtime.so.0; do
+	[[ -e "$_lib" ]] || continue
+	_absent="$(ldd "$_lib" 2>&1 | grep 'not found' || true)"
+	if [[ -n "$_absent" ]]; then
+		fail "${_lib} does not load: ${_absent}"
+	else
+		pass "every library of ${_lib} is on the image"
+	fi
+done
 
 if compgen -G "/usr/share/backgrounds/tunaos*" >/dev/null ||
 	compgen -G "/usr/share/backgrounds/*/tunaos*" >/dev/null; then

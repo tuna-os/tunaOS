@@ -13,6 +13,7 @@
 }:
 let
   brand = config.icefish.brand;
+  assets = brand.assets.niri;
   dms = config.programs.dux-shell.package;
   # DMS saves this path in the user's state, which outlives the image. Name the
   # system profile, not a store path: the next image has another store path.
@@ -22,15 +23,15 @@ let
   niriConfig = pkgs.runCommand "tunaos-niri-config" { } ''
     root=$PWD/root
     mkdir -p "$root"/usr/{bin,share,lib/systemd/user}
-    cp -r ${../../../system_files/usr/share/niri} "$root"/usr/share/niri
+    cp -r ${assets}/system_files/usr/share/niri "$root"/usr/share/niri
     for program in dms foot xdg-terminal-exec; do
       printf '#!/bin/sh\n' >"$root/usr/bin/$program"
       chmod +x "$root/usr/bin/$program"
     done
     touch "$root"/usr/lib/systemd/user/dms.service
     mkdir hooks
-    cp ${../../../build_scripts/desktop/niri-system-config.sh} hooks/niri-system-config.sh
-    cp ${../../../build_scripts/desktop/dms-release-line.sh} hooks/dms-release-line.sh
+    cp ${assets}/build_scripts/desktop/niri-system-config.sh hooks/niri-system-config.sh
+    cp ${assets}/build_scripts/desktop/dms-release-line.sh hooks/dms-release-line.sh
     chmod +x hooks/*.sh
     patchShebangs hooks
     export HOME=$PWD
@@ -73,7 +74,7 @@ in
     environment.TUNAOS_WALLPAPER = wallpaper;
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${lib.getExe pkgs.bash} ${../../../system_files/usr/libexec/tunaos/dms-wallpaper}";
+      ExecStart = "${lib.getExe pkgs.bash} ${assets}/system_files/usr/libexec/tunaos/dms-wallpaper";
     };
   };
 
