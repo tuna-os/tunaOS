@@ -4,7 +4,7 @@
 # Pantheon window manager for guppy:pantheon (tuna-os/tunaos#5436, sub-issue of
 # #4731). Compiles the upstream elementary release tarball; its hashes are
 # pinned in the Manifest. Dependencies follow gala's meson.build (granite 6 for
-# daemon-gtk3, mutter 46-50 via libmutter-14..18).
+# daemon-gtk3, granite 7 for daemon, mutter 46-50 via libmutter-14..18).
 
 EAPI=8
 inherit gnome2-utils meson vala
@@ -22,13 +22,16 @@ DEPEND="
 	>=dev-libs/glib-2.78:2
 	dev-libs/libgee:0.8[introspection]
 	<dev-libs/granite-7:0
+	>=dev-libs/granite-7.7.0:7
+	dev-libs/json-glib
+	dev-libs/wayland
 	dev-db/sqlite:3
 	app-accessibility/at-spi2-core:2
 	app-i18n/ibus[vala]
 	gnome-base/gnome-desktop:4
 	>=x11-wm/mutter-46:=
 	gui-libs/gtk:4[introspection]
-	gui-libs/libhandy:1
+	gui-libs/libhandy:1[vala]
 	media-libs/mesa
 	x11-libs/gdk-pixbuf:2
 	x11-libs/gtk+:3
