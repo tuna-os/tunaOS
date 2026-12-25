@@ -49,8 +49,8 @@ login_at = None
 # whether a desktop session followed. On yellowfin:gnome that is the whole
 # difference between "encrypted install boots" and "lands on a usable
 # desktop": tunaos-desktop-contract.service is WantedBy=graphical.target and
-# Requires=display-manager.service, so its marker is the first evidence that
-# the DM actually started on the INSTALLED system rather than the live ISO.
+# runs After=display-manager.service, so its OK marker is the first evidence
+# that the DM actually started on the INSTALLED system rather than the live ISO.
 #
 # Bounded, and it costs nothing on a healthy image -- the contract fired at
 # 12.8s of uptime in the live environment. An image whose DM never starts
