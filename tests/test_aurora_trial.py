@@ -671,6 +671,30 @@ def test_the_published_image_is_verified_with_its_stack_profile(ref, profile):
     assert result.stdout.strip() == profile
 
 
+@pytest.mark.parametrize(("image", "profile"), [
+    ("ghcr.io/tuna-os/bonito:gnome-asahi-candidate", "aurora"),
+    ("ghcr.io/tuna-os/bonito@sha256:0123", "aurora"),
+    ("ghcr.io/tuna-os/fedora@sha256:0123", "aurora"),
+    ("ghcr.io/tuna-os/grouper@sha256:0123", "aurora"),
+])
+def test_the_verify_workflow_passes_the_stack_profile_for_tags_and_digests(tmp_path, image, profile):
+    """The publish gate passes a digest ref, which has no flavor tag to read."""
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for name in ("asahi-profile.sh", "lib"):
+        (scripts / name).symlink_to(ROOT / "scripts" / name)
+    seen = tmp_path / "args"
+    stub(scripts, "verify-asahi-image.sh", f'echo "$@" >"{seen}"')
+    doc = yaml.safe_load((ROOT / ".github/workflows/verify-asahi-one.yml").read_text())
+    step = next(s for s in doc["jobs"]["verify"]["steps"] if s.get("id") == "verify")
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=tmp_path,
+                            env={**os.environ, "IMAGE": image,
+                                 "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")},
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert f"{image} " in seen.read_text() and f"--profile {profile}" in seen.read_text()
+
+
 def build_recipe(tmp_path: Path, flavor: str, chain: str = "") -> list[str]:
     """Run the real `just build`, with its nested build and image step recorded."""
     log = tmp_path / "just.log"

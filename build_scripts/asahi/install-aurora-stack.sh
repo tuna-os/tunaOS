@@ -99,15 +99,6 @@ ALLOWED=(
 	# speakerguardd-v2 requires `pipewire-speaker-graph >= 3`, which only
 	# Aurora's pipewire-libs provides. The other three must match its version.
 	pipewire pipewire-libs pipewire-utils pipewire-module-filter-chain-lv2
-	# A desktop image already has some of these, and each needs the same
-	# version as pipewire-libs. dnf takes only the ones it must change.
-	pipewire-alsa pipewire-config-raop pipewire-config-rates pipewire-config-upmix
-	pipewire-gstreamer pipewire-jack-audio-connection-kit
-	pipewire-jack-audio-connection-kit-libs pipewire-module-ffado
-	pipewire-module-filter-chain-onnx pipewire-module-filter-chain-sofa
-	pipewire-module-roc pipewire-module-x11 pipewire-plugin-jack
-	pipewire-plugin-libcamera pipewire-plugin-vulkan pipewire-pulseaudio
-	pipewire-v4l2
 	# The dracut modules that load the firmware from the Mac's ESP. No package
 	# requires it, but without it asahi.sh would vendor the Asahi modules.
 	aurora-vendor-firmware
