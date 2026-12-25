@@ -5154,6 +5154,12 @@ required = [
   "cage",
   "ptyxis",
   "nautilus",
+  # Nautilus reads LocalSearch's settings at start, and Wolfi's nautilus
+  # doesn't depend on it: without them Nautilus aborts with "Settings schema
+  # 'org.freedesktop.Tracker3.Miner.Files' is not installed" (Bootables VM
+  # screenshots run 51708303070). The GNOME profile above names both.
+  "localsearch",
+  "tinysparql",
   "gvfs",
   "gnome-keyring",
   "xdg-desktop-portal",
@@ -7335,11 +7341,13 @@ promoted = true
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.
 # The adapter replaces the shared profile, so it repeats the shared
-# after_install list, tuna-geoclue-agent-policy first.
+# after_install list, tuna-geoclue-agent-policy first, with one difference:
+# tuna-greeter replaces tuna-gdm-theme (tunaOS#6176). The hook needs a
+# tuna-desktop that ships the Tuna login screen, and only this list pins one.
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
-after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-gdm-theme", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
 
 [desktops.tuna-arch.packages.pacman]
 required = [
@@ -7400,7 +7408,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "8d5dbf32ca87682294f4a4af3ca49d3c25b9d474e1d75bff46b2e64e5b591cb1"
+target_observation_sha256 = "ec7d708d0a1630337b88e327632c1c696891ea962d2bab93677b51b6c2d72370"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
