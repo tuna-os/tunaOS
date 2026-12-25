@@ -22,6 +22,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/aurora-trial.yml"
 VERIFIER = ROOT / "scripts/verify-asahi-image.sh"
+CONTAINERFILE = ROOT / "build_scripts/asahi/Containerfile.aurora-trial"
+PLUGINS = ("05-rpmostree.install", "50-dracut.install")
 KVER = "7.3.0-94.fc45.aurora.aarch64"
 SYSTEM_PATH = re.compile(r"(?<![\w$}./!-])/(?=(?:usr|etc|boot|tmp|var)[/\s\"'])")
 
@@ -173,7 +175,8 @@ def release(tmp_path_factory):
     return work, fingerprint
 
 
-def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True, removes=""):
+def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True, removes="",
+              install_status=0, plugins=()):
     work, fingerprint = release
     overlay = Overlay(tmp_path, "fedora", "45")
     path = overlay.scripts / "asahi/install-aurora-stack.sh"
@@ -187,6 +190,10 @@ def installer(tmp_path, release, *, archive="good", signature="good", pin_key=Tr
         text, count = re.subn(rf"^{name}=\S+$", f"{name}={value}", text, flags=re.M)
         assert count == 1, f"{name} is not a single pin"
     path.write_text(text)
+    plugin_dir = overlay.root / "etc/kernel/install.d"
+    for name in plugins:
+        plugin_dir.mkdir(parents=True, exist_ok=True)
+        (plugin_dir / name).write_text("the image's own\n")
     stub(overlay.bin, "curl", f"""
 while (($#)); do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
 case "$url" in
@@ -209,7 +216,10 @@ echo "dnf $*" >>"{overlay.log}"
 case "$*" in
     *remove*) touch "{overlay.root}/removed" ;;
     *install*)
-        ls -l "{overlay.root}/etc/kernel/install.d" >"{tmp_path}/masks"
+        for plugin in "{overlay.root}"/etc/kernel/install.d/*; do
+            echo "${{plugin##*/}} $(readlink "$plugin")"
+        done >"{tmp_path}/plugins"
+        [ {install_status} = 0 ] || exit {install_status}
         [ ! -e "{overlay.root}/boot/dtb" ] || {{ echo "/boot/dtb is not a symlink" >&2; exit 1; }}
         cat "{overlay.root}"/etc/yum.repos.d/*.repo >"{tmp_path}/used.repo"
         source <(sed -n 's/^baseurl=file:/repo=/p' "{tmp_path}/used.repo")
@@ -265,13 +275,54 @@ def test_the_installer_fails_when_the_swap_removes_a_desktop_package(tmp_path, r
     assert errors == ["ERROR: the Aurora transaction removed: gnome-shell"]
 
 
-def test_the_installer_masks_the_initramfs_plugins_only_for_the_install(tmp_path, release):
-    overlay, result, _ = installer(tmp_path, release)
-    assert result.returncode == 0, result.stderr
-    during = (tmp_path / "masks").read_text()
-    for plugin in ("05-rpmostree.install", "50-dracut.install"):
-        assert f"{plugin} -> /dev/null" in during or f"{plugin} -> {overlay.root}" in during, plugin
+@pytest.mark.parametrize("install_status", [0, 1])
+def test_the_initramfs_plugins_are_masked_for_the_install_only(tmp_path, release, install_status):
+    """rpm-ostree's plugin runs dracut in %posttrans, which fails on a tmpfs /boot."""
+    overlay, result, _ = installer(tmp_path, release, install_status=install_status)
+    assert (result.returncode == 0) is (install_status == 0), result.stderr
+    during = (tmp_path / "plugins").read_text().splitlines()
+    assert during == [f"{plugin} /dev/null" for plugin in PLUGINS]
     assert list((overlay.root / "etc/kernel/install.d").iterdir()) == []
+
+
+def test_a_kernel_install_entry_of_the_image_stays(tmp_path, release):
+    overlay, result, _ = installer(tmp_path, release, plugins=PLUGINS[:1])
+    assert result.returncode == 0, result.stderr
+    left = list((overlay.root / "etc/kernel/install.d").iterdir())
+    assert [path.name for path in left] == [PLUGINS[0]]
+    assert left[0].read_text() == "the image's own\n"
+
+
+# ── The trial image ─────────────────────────────────────────────────────────
+
+def packages_before_the_overlay(tmp_path, stack: str | None) -> set[str]:
+    """Run the Containerfile's plain RUN steps with a stub dnf."""
+    log = tmp_path / "dnf.log"
+    stub(tmp_path, "dnf", f'printf "%s\\n" "$@" >>"{log}"')
+    env = {k: v for k, v in os.environ.items() if k != "ASAHI_STACK"}
+    env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    if stack is not None:
+        env["ASAHI_STACK"] = stack
+    lines = CONTAINERFILE.read_text().replace("\\\n", " ").splitlines()
+    for line in lines:
+        if line.startswith("RUN "):
+            if "overlay/asahi.sh" in line:
+                break
+            subprocess.run(["sh", "-c", line.removeprefix("RUN ")], env=env, check=True, timeout=60)
+    else:
+        pytest.fail("the trial image does not run the overlay")
+    return set(log.read_text().split())
+
+
+@pytest.mark.parametrize("stack", [None, "", "asahi"])
+def test_the_asahi_trial_image_has_what_the_metapackage_conditions_on(tmp_path, stack):
+    """asahi-platform-metapackage pulls audio `if pipewire`, Mesa `if mesa-dri-drivers`."""
+    assert {"pipewire", "mesa-dri-drivers"} <= packages_before_the_overlay(tmp_path, stack)
+
+
+def test_the_aurora_trial_image_preinstalls_no_package_that_aurora_replaces(tmp_path):
+    packages = packages_before_the_overlay(tmp_path, "aurora")
+    assert not [name for name in packages if name.startswith(("pipewire", "mesa"))]
 
 
 # ── The verifier profile ────────────────────────────────────────────────────
@@ -283,6 +334,8 @@ usr/lib/kernel/install.d/15-update-aura.install usr/lib/systemd/system/aurora-st
 usr/lib64/dri/aurora_dri.so usr/lib64/libvulkan_aurora.so usr/share/vulkan/icd.d/aurora_icd.aarch64.json
 usr/libexec/speakerguardd-v2/speakerguardd usr/lib/systemd/system/speakerguardd-v2.service
 usr/bin/tiny-dfr usr/lib/systemd/system/tiny-dfr.service""".split()
+INITRAMFS_FIRMWARE = ("usr/share/aurora-vendor-firmware/functions.sh",
+                      "var/lib/dracut/hooks/pre-udev/10-load-aurora-firmware.sh")
 WANTS = "etc/systemd/system/multi-user.target.wants/aurora-stage2-commit.service"
 
 
@@ -318,7 +371,13 @@ case "$1" in
     pull) echo pulled >"{tmp}/pulled" ;;
     *) exit 99 ;;
 esac""")
-        stub(self.bin, "lsinitrd", "echo usr/share/aurora-vendor-firmware")
+        self.initramfs(*INITRAMFS_FIRMWARE)
+
+    def initramfs(self, *files: str) -> None:
+        """Stub lsinitrd: its header and the module paths carry the kernel version."""
+        listing = [f"Image: {self.mount}/{self.kernel}/initramfs.img: 30M", *(f"-rw-r--r--   1 root     root            0 Jan  1  1970 {name}"
+                    for name in (f"{self.kernel}/modules.dep", *files))]
+        stub(self.bin, "lsinitrd", "".join(f"echo '{line}'\n" for line in listing))
 
     def write(self, name: str, text: str = "") -> None:
         path = self.mount / name
@@ -353,6 +412,27 @@ def test_the_aurora_profile_fails_when_a_required_file_is_missing(tmp_path, miss
     result = image.verify("--no-pull", "--profile=aurora")
     assert result.returncode != 0
     assert failures(result)
+
+
+@pytest.mark.parametrize("present", [(), INITRAMFS_FIRMWARE[:1], INITRAMFS_FIRMWARE[1:]])
+def test_the_aurora_profile_needs_the_firmware_loader_in_the_initramfs(tmp_path, present):
+    image = Image(tmp_path)
+    image.initramfs(*present)
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert result.returncode != 0
+    assert len(failures(result)) == 1 and "initramfs" in failures(result)[0]
+
+
+@pytest.mark.parametrize("conf", [
+    '# add_dracutmodules+=" aurora-firmware "\n',
+    "# see aurora-firmware\n",
+    'add_dracutmodules+=" aurora-firmware-refresh "\n',
+])
+def test_the_aurora_profile_needs_dracut_to_add_the_firmware_module(tmp_path, conf):
+    image = Image(tmp_path)
+    image.write("usr/lib/dracut/dracut.conf.d/a.conf", conf)
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert len(failures(result)) == 1 and "dracut.conf.d" in failures(result)[0]
 
 
 def test_the_aurora_profile_needs_aurora_ko(tmp_path):
@@ -417,6 +497,21 @@ def test_the_trial_workflow_builds_aurora_and_can_publish_nothing():
         commands = "\n".join(step.get("run", "") for step in job["steps"])
         assert not re.search(r"\b(login|push|skopeo)\b", commands)
     assert "secrets." not in text
+
+
+def test_a_change_to_any_script_the_trial_runs_starts_the_workflow():
+    doc = yaml.safe_load(WORKFLOW.read_text())
+    paths = set(doc.get("on", doc.get(True))["pull_request"]["paths"])
+    # Follow `$(dirname "$0")/...` calls from the overlay that the image runs.
+    queue, seen = [ROOT / "build_scripts/overlay/asahi.sh"], set()
+    while queue:
+        script = queue.pop()
+        seen.add(script.relative_to(ROOT).as_posix())
+        for name in re.findall(r'\$\(dirname "\$0"\)/([\w./-]+\.sh)', script.read_text()):
+            queue.append((script.parent / name).resolve())
+    assert {"build_scripts/asahi/install-bootbin-sync.sh",
+            "build_scripts/asahi/install-aurora-stack.sh"} <= seen
+    assert seen <= paths, seen - paths
 
 
 # ── The bonito recipe ───────────────────────────────────────────────────────

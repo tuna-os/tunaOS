@@ -1,20 +1,19 @@
-"""tunaOS#6064: a wahoo build cannot pass while ELN lacks its codec packages.
+"""tunaOS#6064: a variant whose flavors are all held selects no build cell.
 
 `wahoo:tuna` failed in `10-base-packages.sh` (run 51120540747, job
-157917756683) on a pull request that touches no package. The script installs
-`libavcodec-free` and `gstreamer1-plugin-libav` strictly. The ELN compose of
-2026-12-23 has no `gstreamer1-plugin-libav` on x86_64 or aarch64, so each wahoo
-base build fails. Wahoo is held with `build_image = false` in tunaos.toml.
+157917756683) on a pull request that touches no package, because the ELN
+compose of 2026-12-23 had no `gstreamer1-plugin-libav`. Wahoo was held with
+`build_image = false` in tunaos.toml until ELN published the package again
+(2026-12-24, tunaOS#6118).
 
-These tests run the real "Generate Matrix" step of build-variant.yml. Build
-Wahoo (schedule) and Tuna PR images (pull_request) both call that workflow. The
-step must select no wahoo cell, and it must exit 0 with nothing selected.
+These tests run the real "Generate Matrix" step of build-variant.yml. The
+scheduled variant builds and Tuna PR images (pull_request) both call that
+workflow. For a variant whose flavors are all held, the step must select no
+cell and exit 0. The tests hold stingray in a copy of the config, so they do
+not depend on a variant that is on hold now.
 
-When the hold ends, delete `test_the_wahoo_hold_selects_no_cell` with it. The
-other tests are about any variant whose flavors are all held, and they stay.
-
-Falsification: behavioural. With `build_image = true` on the wahoo flavors, the
-step selects five cells for the schedule and one for a pull request.
+Falsification: behavioural. Without the `build_image` filter in the step, the
+held variant still selects its cells.
 """
 
 import copy
@@ -62,11 +61,6 @@ def generate(tmp_path: Path, config: dict, variant: str, event: str, flavor: str
 
 def cells(outputs: dict) -> list[str]:
     return [row["flavor"] for name in MATRICES for row in json.loads(outputs[name])["include"]]
-
-
-@pytest.mark.parametrize(("event", "flavor"), CALLERS)
-def test_the_wahoo_hold_selects_no_cell(tmp_path, event, flavor):
-    assert cells(generate(tmp_path, CONFIG, "wahoo", event, flavor)) == []
 
 
 @pytest.mark.parametrize(("event", "flavor"), CALLERS)
