@@ -6,6 +6,10 @@ service in /etc with one that uses pam_sss.so with require_cert_auth, so it
 denies when sssd is not set up. The password and fingerprint services stay
 GDM's.
 
+Reading a card also needs opensc, ccid, pcsclite and pcscd.socket. An upgraded
+bootc system gets no new /var content and may allocate another sssd gid, so the
+image declares /var/lib/sss in tmpfiles.d and pins the sssd id.
+
 Falsification: behavioural for the hook, which runs on scratch trees. Remove
 the hook or sssd from tuna-arch in tunaos.toml and the profile test fails.
 """
@@ -29,7 +33,17 @@ MODULES = (
 )
 
 
-def image(root, *, without=()):
+SYSUSERS = ROOT / "build_scripts/desktop/tuna-sssd.sysusers"
+SSSD_ID = 780
+# The directories of Arch's sssd 2.13.3-1 package under /var/lib/sss.
+STATE_DIRS = {
+    "": "0775", "db": "0770", "deskprofile": "0771", "gpo_cache": "0770", "keytabs": "0770",
+    "mc": "0775", "pipes": "0775", "pipes/private": "0770", "pubconf": "0775",
+    "pubconf/krb5.include.d": "0775", "secrets": "0770",
+}
+
+
+def image(root, *, without=(), sssd_gid=SSSD_ID):
     security = root / "usr/lib/security"
     security.mkdir(parents=True)
     for module in MODULES:
@@ -39,11 +53,17 @@ def image(root, *, without=()):
     vendor.mkdir(parents=True)
     for service in ("gdm-password", "gdm-fingerprint", "gdm-smartcard", "system-local-login"):
         (vendor / service).write_text(f"# vendor {service}\n")
+    (root / "etc").mkdir()
+    (root / "etc/group").write_text(f"root:x:0:\nsssd:x:{sssd_gid}:\n")
     return root
 
 
 def hook(root):
-    env = dict(os.environ, TUNAOS_GDM_SMARTCARD_ROOT=str(root))
+    stubs = root / "stubs"
+    stubs.mkdir(exist_ok=True)
+    (stubs / "systemctl").write_text(f'#!/bin/sh\necho "$@" >>"{root}/systemctl.log"\n')
+    (stubs / "systemctl").chmod(0o755)
+    env = dict(os.environ, TUNAOS_GDM_SMARTCARD_ROOT=str(root), PATH=f"{stubs}:{os.environ['PATH']}")
     return subprocess.run(["bash", "-euo", "pipefail", str(HOOK)], env=env, capture_output=True, text=True)
 
 
@@ -52,9 +72,10 @@ def rules(root):
     return [line.split() for line in text.splitlines() if line and not line.startswith("#")]
 
 
-def test_the_marlin_tuna_profile_installs_sssd_and_the_hook():
+def test_the_marlin_tuna_profile_installs_the_card_stack_and_the_hook():
     profile = tunaos_config.load()["desktops"]["tuna-arch"]
-    assert "sssd" in profile["packages"]["pacman"]["required"]
+    # sssd, its PKCS#11 module, the PC/SC daemon and the USB reader driver.
+    assert {"sssd", "opensc", "pcsclite", "ccid"} <= set(profile["packages"]["pacman"]["required"])
     assert "tuna-gdm-smartcard" in profile["after_install"]
 
 
@@ -84,6 +105,41 @@ def test_only_the_smartcard_service_changes(tmp_path):
     assert hook(root).returncode == 0
     assert {path.name: path.read_text() for path in (root / "usr/lib/pam.d").iterdir()} == before
     assert [path.name for path in (root / "etc/pam.d").iterdir()] == ["gdm-smartcard"]
+
+
+def test_the_pcsc_daemon_is_socket_activated(tmp_path):
+    root = image(tmp_path)
+    result = hook(root)
+    assert result.returncode == 0, result.stderr
+    assert (root / "systemctl.log").read_text().splitlines() == ["enable pcscd.socket"]
+
+
+def test_an_upgraded_system_gets_the_sssd_state_directories(tmp_path):
+    # bootc fills /var from the image at first install only.
+    root = image(tmp_path)
+    assert hook(root).returncode == 0
+    text = (root / "usr/lib/tmpfiles.d/tunaos-sssd.conf").read_text()
+    lines = [line.split() for line in text.splitlines() if line and not line.startswith("#")]
+    expected = [["d", f"/var/lib/sss/{name}".rstrip("/"), mode, "sssd", "sssd", "-"] for name, mode in STATE_DIRS.items()]
+    assert lines == expected
+
+
+def test_the_sssd_id_is_pinned_before_the_package_is_installed():
+    # sssd_pam is 0750 root:sssd in /usr: an upgraded system that allocates
+    # another gid for sssd cannot run it.
+    rule = [line for line in SYSUSERS.read_text().splitlines() if line and not line.startswith("#")]
+    assert len(rule) == 1 and rule[0].split()[:3] == ["u!", "sssd", str(SSSD_ID)]
+    stage = (ROOT / "Containerfile.arch").read_text().split("FROM base-no-de AS tuna\n")[1].split("\nFROM ")[0]
+    pin = stage.index("tuna-sssd.sysusers /usr/lib/sysusers.d/00-tunaos-sssd.conf")
+    create = stage.index("systemd-sysusers 00-tunaos-sssd.conf")
+    assert pin < create < stage.index("install-desktop.sh tuna")
+
+
+def test_another_sssd_gid_stops_the_build(tmp_path):
+    root = image(tmp_path, sssd_gid=968)
+    result = hook(root)
+    assert result.returncode != 0
+    assert "968" in result.stderr
 
 
 @pytest.mark.parametrize("module", MODULES)
