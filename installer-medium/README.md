@@ -302,11 +302,27 @@ The build log (`iso-build.log`) has one of the four lines:
 >>> [offline-store] verifying layers of ghcr.io/tuna-os/albacore:gnome in embedded store
 ```
 
-`squashfs carries SELinux labels`, `selinux-pseudo failed` and
-`mksquashfs -pf rejected` did **not** appear, and `iso-build-selinux.log` has
-`no match` for other `SELinux` or `enforcing=0` lines. The live session
-(`serial.log`) was permissive, and the two paths that it probed were not
-labeled:
+The other three did **not** appear. Only one of those absences is evidence.
+tunaOS runs `tacklebox build` without `--verbose`, and at this pin tacklebox
+then discards the stdout of the squash script
+([`runner.DefaultRun`](https://github.com/tuna-os/tacklebox/blob/d5324fb8908b28a51788c0c8043a835f10ef0e45/internal/runner/runner.go)):
+
+| Line | Printed by | Its absence means |
+|---|---|---|
+| `squashfs carries SELinux labels` | the tacklebox process | the live root was **not** labelled |
+| `selinux-pseudo failed` | the squash script | nothing: the line cannot reach the log |
+| `mksquashfs -pf rejected` | the squash script | nothing: the line cannot reach the log |
+
+The script's `selinux pseudo file: N lines` and `SELinux labels embedded` lines
+are discarded too. So the `no match` in `iso-build-selinux.log` for other
+`SELinux` or `enforcing=0` lines is not evidence either.
+
+The live root is **not labelled**. For an unlabelled root the pinned source
+[keeps `enforcing=0`](https://github.com/tuna-os/tacklebox/blob/d5324fb8908b28a51788c0c8043a835f10ef0e45/cmd/tacklebox/build_install.go#L306)
+on the live boot entry, which makes the session permissive. That is read from
+the source, not measured: `serial.log` does not carry the live kernel command
+line. The session (`serial.log`) was permissive, and the two paths that it
+probed had no label:
 
 ```
 TUNAOS_SELINUX_PROBE enforce=Permissive lib=3.11-2.el10 policy=43.1-1.el10
@@ -316,13 +332,14 @@ TUNAOS_SELINUX_PROBE expected=system_u:object_r:default_context_t:s0
 ```
 
 The probed paths are `/etc/selinux/targeted/contexts/dbus_contexts` and its
-directory. The other paths of the live root were not measured. **Why** is
-**unproven**. The build log reports neither success nor failure of the
-labelling, so it does not show whether tacklebox tried it or why it did not.
-`serial.log` does not carry the live kernel command line, so it does not show
-whether `enforcing=0` or the image's `/etc/selinux/config` made the session
-permissive. Missing: a build line that gives the labelling decision and its
-reason, and `/proc/cmdline` and `/etc/selinux/config` from the live session.
+directory. The other paths of the live root were not probed.
+
+**Why the root was not labelled is unproven.** At this pin the builder's
+`mksquashfs` can be older than 4.6, the labelling walk can fail, it can write an
+empty pseudo file (no policy found), or `mksquashfs -pf` can reject the file.
+The log does not tell these apart. To find out, run the build with
+`tacklebox build --verbose`, or change tacklebox to stream the squash script's
+output. A rerun without one of these gives the same silent log.
 
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
