@@ -25,7 +25,7 @@ DEPEND="
 	dev-libs/libgee:0.8[introspection]
 	>=dev-libs/granite-7.0.0:7
 	>=gui-libs/gtk-4.0:4
-	>=gui-libs/libadwaita-1.4:1
+	>=gui-libs/libadwaita-1.4:1[vala]
 "
 RDEPEND="${DEPEND}"
 BDEPEND="

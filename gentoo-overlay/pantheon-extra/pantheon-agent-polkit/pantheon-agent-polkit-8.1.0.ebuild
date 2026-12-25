@@ -15,10 +15,10 @@ SLOT="0"
 KEYWORDS="~amd64"
 
 DEPEND="
-	app-crypt/gcr:4
-	dev-libs/granite:7
+	app-crypt/gcr:4[vala]
+	>=dev-libs/granite-7.7.0:7
 	gui-libs/gtk:4
-	gui-libs/libadwaita:1
+	gui-libs/libadwaita:1[vala]
 	pantheon-base/pantheon-wayland
 	sys-apps/systemd
 	sys-auth/polkit
