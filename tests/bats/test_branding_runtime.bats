@@ -491,6 +491,18 @@ greeter_state() { # what cosmic-set-branding.sh installs for the greeter
 	[ "$status" -eq 0 ]
 }
 
+@test "xfce: the legacy xfce-teal.jpg name in xfdesktop is not a compiled default (tunaOS#6174)" {
+	# Falsification: exclude only the .png legacy names and the absent jpg fails.
+	wallpapers
+	dm greetd.service
+	mkdir -p "$ROOT/etc/greetd" "$ROOT/usr/bin" "$ROOT/usr/share/backgrounds/xfce"
+	printf '[default_session]\ncommand = "gtkgreet"\n' >"$ROOT/etc/greetd/config.toml"
+	echo 'url("file:///usr/share/backgrounds/tunaos/tunaos-default.jpg")' >"$ROOT/etc/greetd/gtkgreet.css"
+	printf 'ELF\0/usr/share/backgrounds/xfce/xfce-teal.jpg\0/usr/share/images/desktop-base/default\0' >"$ROOT/usr/bin/xfdesktop"
+	run "${CHECKS}/verify-branding-xfce.sh" yellowfin --runtime
+	[ "$status" -eq 0 ]
+}
+
 @test "cosmic: a theme-specific default naming stock art fails, and so does a greeter with no state" {
 	# Falsification: ignore CosmicBackground.Dark and the stock dark default
 	# passes; drop check_greeter_state and the missing drop-in passes.

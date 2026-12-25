@@ -163,6 +163,19 @@ _xfce_upstream_fedora() {
   [ "$status" -ne 0 ]
 }
 
+# Debian sid's xfdesktop4 4.21.2-1 also migrates a saved xfce-teal.jpg to svg
+# (common/xfdesktop-common.c fixup_image_filename). The build of
+# flounder-sid:xfce stopped with "found 2" (run 51638902193, tunaOS#6174). The
+# strings below are those of that binary.
+@test "xfce: xfdesktop 4.21.2's legacy xfce-teal.jpg is not a DEFAULT_BACKDROP candidate" {
+  mkdir -p "${ROOT}/usr/bin"
+  printf '\0/usr/share/backgrounds/xfce/xfce-stripes.png\0/usr/share/backgrounds/xfce/xfce-teal.jpg\0/usr/share/backgrounds/xfce/xfce-teal.png\0/usr/share/backgrounds/xfce/xfce-verticals.png\0/usr/share/images/desktop-base/default\0/usr/share/locale\0/usr/share/pixmaps/xfdesktop/xfdesktop-fallback-icon.png\0/usr/share/xfce4/applications/xfdesktop.desktop\0' \
+    >"${ROOT}/usr/bin/xfdesktop"
+  run "$CHECK" --xfce-default-backdrop --root "$ROOT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "/usr/share/images/desktop-base/default" ]
+}
+
 @test "xfce: where GDM is the display manager (bonito:xfce), it gets the variant lettermark" {
   _xfce_upstream_fedora
   mkdir -p "${ROOT}/usr/lib/systemd/system"
