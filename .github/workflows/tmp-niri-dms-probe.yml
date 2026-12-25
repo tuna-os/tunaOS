@@ -1,7 +1,7 @@
 name: tmp niri dms probe
 on:
   push:
-    branches: [tmp/niri-dms-boots]
+    branches: [tmp/niri-dms-wolffish]
 permissions:
   contents: read
   packages: read
@@ -10,7 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [marlin, sailfin, bonito, yellowfin, wolffish]
+        variant: [wolffish]
+        source: [published, built, built-fullscreen]
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -34,6 +35,7 @@ jobs:
           for p in /usr/local/bin/podman /usr/local/sbin/podman; do if [ -e "$p" ] && ! dpkg -S "$p" >/dev/null 2>&1; then sudo rm -f "$p"; fi; done
       - name: build
         run: |
+          if [ "${{ matrix.source }}" = published ]; then sudo podman pull -q ghcr.io/tuna-os/$V:niri; exit 0; fi
           sudo env "PATH=$PATH" SKIP_RECHUNK=1 just build "$V" niri linux/amd64 1 niri >/tmp/build.log 2>&1 || { grep -nE "FAIL|ERROR|error:" /tmp/build.log | tail -40; tail -80 /tmp/build.log; exit 1; }
           grep -E "TUNAOS_|  ok: |FAIL|niri-system-config" /tmp/build.log | tail -40
           sudo podman images; df -h /
@@ -57,13 +59,14 @@ jobs:
           bash --noprofile --norc -eo pipefail /tmp/step1.sh >/tmp/s1.log 2>&1 || { tail -30 /tmp/s1.log; exit 1; }
           bash --noprofile --norc -eo pipefail /tmp/step2.sh >/tmp/s2.log 2>&1 || { tail -40 /tmp/s2.log; exit 1; }; tail -5 /tmp/s2.log
           export PATH=/usr/bin:$PATH
+          if [ "${{ matrix.source }}" = built-fullscreen ]; then sed -i "s/2560x1440x24/1920x1080x24/; s/-display sdl,gl=on/-display sdl,gl=on,full-screen=on/" /tmp/step3.sh; fi
           timeout 2700 bash --noprofile --norc -eo pipefail /tmp/step3.sh >/tmp/s3.log 2>&1 </dev/null || echo step3 ended with $?; pkill Xvfb || true; tail -250 /tmp/s3.log
           cat boot-result/result.json
           /usr/bin/python3 bootables-print.py
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: shot-${{ matrix.variant }}
+          name: shot-${{ matrix.variant }}-${{ matrix.source }}
           path: |
             shots
             boot-result
