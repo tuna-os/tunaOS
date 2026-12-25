@@ -195,6 +195,21 @@ for dm in gdm sddm display-manager; do
 done
 [ -f /usr/share/snapper/connections.txt ] && wc -l /usr/share/snapper/connections.txt
 
+# ── GDM greeter ──────────────────────────────────────────────────────────────
+# The greeter session is the runtime snap's: gnome-content-launch execs
+# /snap/bin/gnome-desktop-runtime.ubuntu-desktop-session, a link to
+# /usr/bin/snap, and the base's `gdm` AppArmor profile denied that exec (run
+# 51692097563: 'operation="exec" profile="gdm" name="/usr/bin/snap"', then
+# "Session never registered" until GDM gave up). `Ux`: snap leaves the gdm
+# profile with a scrubbed environment, and snapd confines the snap itself.
+for profile in /etc/apparmor.d/gdm /usr/share/factory/writable/system-data/etc/apparmor.d/gdm; do
+	[ -f "$profile" ] || continue
+	[ "$(tail -n1 "$profile")" = "}" ]
+	sed -i '$d' "$profile"
+	printf '  # snapper: greeter session (snapper/bootcify.sh)\n  /usr/bin/snap Ux,\n}\n' >>"$profile"
+	tail -4 "$profile"
+done
+
 # ── In-house session ─────────────────────────────────────────────────────────
 # A desktop with an in-house session snap (snapper/snaps/) names it in
 # /usr/share/snapper/session: "<snap command> <session type>" for the base's
