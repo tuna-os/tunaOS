@@ -113,10 +113,15 @@ def test_with_dms_the_keys_are_dms_keys(tmp_path):
     (("alacritty",), "alacritty", None),
 ])
 def test_super_t_starts_a_terminal_that_the_image_has(tmp_path, programs, command, default):
+    # openSUSE's package ships a list without a terminal in it. The image kept that
+    # list, and Super+T could open any terminal (sailfin run 51813183122).
+    packaged = tmp_path / "root/usr/share/xdg-terminal-exec/xdg-terminals.list"
+    packaged.parent.mkdir(parents=True)
+    packaged.write_text("-footclient.desktop\n")
     root = _sysroot(tmp_path, dms=True, programs=programs)
     keys = _keys((root / "etc/niri/config.kdl").read_text())
     assert f'spawn "{command}"' in keys["Mod+T"]
-    listed = root / "usr/share/xdg-terminal-exec/xdg-terminals.list"
+    listed = root / "usr/share/xdg-terminal-exec/niri-xdg-terminals.list"
     assert (listed.read_text() if listed.exists() else None) == default
 
 
