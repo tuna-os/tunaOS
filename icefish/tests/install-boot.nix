@@ -68,6 +68,11 @@ let
       "pgrep -u tuna -f 'dms run'"
       "grep -q '${wallpaper}' /etc/greetd/regreet.toml"
     ];
+    xfce = [
+      # The running xfdesktop draws its compiled default: the brand's.
+      "grep -aqF '${wallpaper}' \"/proc/$(pgrep -u tuna -f xfdesktop | head -n1)/exe\""
+      "grep -qF 'background = ${wallpaper}' /etc/lightdm/lightdm-gtk-greeter.conf"
+    ];
   };
 in
 {
