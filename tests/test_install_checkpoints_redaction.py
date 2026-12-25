@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,10 +20,16 @@ KEY_BLOCK = (
     "-----END OPENSSH PRIVATE KEY-----"
 )
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("magick") is None and shutil.which("convert") is None,
-    reason="ImageMagick not installed",
-)
+# Measures every frame as not blank, and "converts" by copying. The pixels do
+# not matter here, and with the real tool these tests would be skipped wherever
+# it is missing, as in CI.
+FAKE_MAGICK = """#!/bin/sh
+for last; do :; done
+case "$last" in
+    info:) echo 0.3 ;;
+    *) cp "$1" "$last" ;;
+esac
+"""
 
 
 def run(tmp_path, screen, secrets, *extra):
@@ -32,13 +37,15 @@ def run(tmp_path, screen, secrets, *extra):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (tmp_path / "screen.txt").write_text(screen)
-    fake = bin_dir / "tesseract"
-    fake.write_text(f'#!/bin/sh\ncat "{tmp_path}/screen.txt"\n')
-    fake.chmod(0o755)
+    for name, body in (
+        ("tesseract", f'#!/bin/sh\ncat "{tmp_path}/screen.txt"\n'),
+        ("magick", FAKE_MAGICK),
+    ):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
     frame = tmp_path / "frame.png"
     if not frame.exists():
-        im = "magick" if shutil.which("magick") else "convert"
-        subprocess.run([im, "-size", "64x64", "gradient:", str(frame)], check=True)
+        frame.write_bytes(b"not a real picture")
     contract = tmp_path / "contract.yaml"
     contract.write_text(
         "schema_version: 1\n"

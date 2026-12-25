@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import fnmatch
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -107,7 +106,6 @@ def test_unsafe_patterns_are_refused(pattern):
     assert refusal(pattern)
 
 
-@pytest.mark.skipif(shutil.which("jq") is None, reason="jq not installed")
 def test_the_evidence_bundle_does_not_copy_forbidden_files(tmp_path):
     run = tmp_path / "luks-out"
     for path in FORBIDDEN_FILES + ("luks-out/serial.log", "luks-out/10-ready.png"):
