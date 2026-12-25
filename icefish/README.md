@@ -182,7 +182,7 @@ A fork gets no signature rule until it adds `keys/<image owner>.pub` and the
 before you add the public key.
 
 The check `base-update-signature`
-([`tests/update-signature.nix`](tests/update-signature.nix)) installs an image
+([`icefish/tests/update-signature.nix`](tests/update-signature.nix)) installs an image
 without the policy and upgrades to one that has it. It expects a signed update
 to be accepted and an unsigned one to be refused. It uses a key made for the
 test.
