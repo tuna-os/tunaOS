@@ -376,11 +376,25 @@ The earlier run 51493718372 failed for all six flavors, because the root filesys
 - The installer, ISO-transport, qualification, fork-simulation and Gentoo overlay probe scripts that the selector lists.
 - The local actions and `.github/scripts` files that the build path does not call.
 
-Shared inputs select all admitted Tuna cells except guppy. Guppy runs on changes to `Containerfile.gentoo`, `gentoo-overlay/`, `build_scripts/desktop/gentoo-*`, its own overrides or variant configuration, and the selector itself. An unreadable configuration also selects it. Shared changes are not tested on guppy before merge; the scheduled main-branch Guppy build carries that coverage. Job 159512727890 spent 5,139 seconds building guppy even with the registry layer cache.
+Shared inputs select all admitted Tuna cells except guppy (fewer on a later push, see below). Guppy runs on changes to `Containerfile.gentoo`, `gentoo-overlay/`, `build_scripts/desktop/gentoo-*`, its own overrides or variant configuration, and the selector itself. An unreadable configuration also selects it. Shared changes are not tested on guppy before merge; the scheduled main-branch Guppy build carries that coverage. Job 159512727890 spent 5,139 seconds building guppy even with the registry layer cache.
 
 Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` still selects the shared matrix. `tests/test_pr_canary_cells.py` fails when a build entry point names a listed script. The detector jobs of `test.yml`, `lint.yml` and `tuna-pr-images.yml` run on `ubuntu-slim`. The `generate_matrix` job of `build-variant.yml` also runs there. These jobs do not wait in the standard runner queue.
 
 `just test-canary-cells` runs the same contract on the published images after a merge.
+
+#### Cell tiers on a later push (#5857)
+
+On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: yellowfin (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). Cells that the pull request selects with variant-local paths are added. Selections from only variant-local paths do not change. The canary cells and the boot set do not change.
+
+Opening, reopening and marking a pull request ready build the full selection. To get it again later, use one of these:
+
+- Add the `full-matrix` label. It applies from the next push; adding it starts no run.
+- Convert the pull request to draft and mark it ready again.
+- Close and reopen the pull request.
+
+A later push does not build the other cells, and it cancels a full run that is still in progress. The nightly builds cover those cells.
+
+The saving is not yet measured. After at least 7 full days, dispatch `measure-ci-cadence.yml` with `workflows=tuna-pr-images.yml`, `event=pull_request`, and before and after windows of 7 or more days on either side of the merge date. Other selector changes made from 2026-12-22 to 2026-12-24 affect the baseline.
 
 ### Self-hosted runner experiment
 

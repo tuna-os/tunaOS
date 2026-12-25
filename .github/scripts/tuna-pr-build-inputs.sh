@@ -2,6 +2,8 @@
 # Read changed paths, one per line. Default: boolean exit status (0 relevant,
 # 1 unrelated). --variants: emit the selected JSON array and always exit 0.
 # Keep the admitted set equal to tuna_rollout in tunaos.toml (admission test).
+# TUNA_PR_REDUCED=1 (off by default) narrows the shared set to one variant per
+# recipe family; variants selected by their own paths are always kept (#5857).
 set -euo pipefail
 
 mode="${1:-}"
@@ -10,6 +12,8 @@ if [[ -n "$mode" && "$mode" != --variants ]]; then
 	exit 2
 fi
 all=(marlin yellowfin albacore skipjack bonito wahoo bonito-rawhide hummingbird grouper stingray guppy flounder flounder-sid sailfin wolffish)
+# One per recipe (resolve-flavor.sh), with the three booted cells among them.
+representatives=(marlin yellowfin grouper flounder sailfin wolffish)
 declare -A selected=()
 full=false
 
@@ -259,9 +263,23 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 	# any shared/unknown input restores the shared cells regardless of path order.
 done
 
+shared=()
+if [[ "$full" == true ]]; then
+	if [[ "${TUNA_PR_REDUCED:-}" == 1 ]]; then
+		shared=("${representatives[@]}")
+	else
+		for variant in "${all[@]}"; do
+			[[ "$variant" == guppy ]] || shared+=("$variant")
+		done
+	fi
+fi
+for variant in "${shared[@]}"; do
+	selected["$variant"]=1
+done
+
 variants=()
 for variant in "${all[@]}"; do
-	if [[ ("$full" == true && "$variant" != guppy) || -v "selected[$variant]" ]]; then
+	if [[ -v "selected[$variant]" ]]; then
 		variants+=("$variant")
 	fi
 done

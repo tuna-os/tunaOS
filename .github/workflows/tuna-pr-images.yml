@@ -28,6 +28,10 @@ name: Tuna PR images
 # Draft pull requests build nothing: hive agents push many fix commits to a
 # draft before it is ready, and each push would start up to 15 image cells.
 # ready_for_review starts the run the draft skipped.
+# A later push (synchronize) narrows the shared tuna set to one cell per recipe
+# family (#5857). Opened, reopened, ready_for_review and a pull request with the
+# `full-matrix` label build the full set. No `labeled` trigger: any label event
+# would cancel and restart the builds.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -161,11 +165,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           TUNA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TUNA_PR_REDUCED: >-
+            ${{ github.event.action == 'synchronize' &&
+            !contains(github.event.pull_request.labels.*.name, 'full-matrix') && '1' || '0' }}
         run: |
           set -euo pipefail
           files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[] | .filename, (.previous_filename // empty)')"
           variants="$(printf '%s\n' "$files" | bash .github/scripts/tuna-pr-build-inputs.sh --variants)"
           echo "variants=$variants" >> "$GITHUB_OUTPUT"
+          if [[ "$TUNA_PR_REDUCED" == 1 ]]; then
+            choice='reduced (a shared input builds one cell per recipe family; add the full-matrix label and push for all)'
+          else
+            choice='full'
+          fi
+          printf 'Tuna cell selection: %s\n\nSelected variants: `%s`\n' "$choice" "$variants" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$variants" != '[]' ]]; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
