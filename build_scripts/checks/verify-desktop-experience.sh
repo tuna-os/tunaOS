@@ -319,6 +319,21 @@ require_rpak_integration() {
 	require_glob "$root/etc/profile.d/tunaos-rpak.sh"
 	require_glob "$root/usr/share/fish/vendor_conf.d/tunaos-rpak.fish"
 }
+# The --runtime half. Icefish (NixOS) runs this script too and does not
+# package rpak, so it is reported as unsupported there instead of failed.
+check_rpak_runtime() {
+	local root="${TUNAOS_RPAK_ROOT:-}"
+	if grep -qE '^ID="?nixos"?$' "$root/etc/os-release" 2>/dev/null; then
+		echo "rpak unsupported on this base (NixOS): not checked"
+		return 0
+	fi
+	if ! command -v rpak >/dev/null 2>&1; then
+		report_fail rpak_not_found
+	fi
+	if ! compgen -G "$root/usr/share/tunaos/experience-contracts/rpak" >/dev/null 2>&1; then
+		report_fail rpak_contract_missing
+	fi
+}
 # Every desktop image ships a screen reader (tunaOS#5015). The desktop's own
 # shortcut and the installer's first page turn on the at-spi status, and the
 # session starts orca; with no orca that switch starts nothing. Gentoo's lists
@@ -1415,12 +1430,7 @@ if [[ "$mode" == --runtime ]]; then
 	if ! compgen -G '/usr/share/tunaos/experience-contracts/remora' >/dev/null 2>&1; then
 		report_fail remora_contract_missing
 	fi
-	if ! command -v rpak >/dev/null 2>&1; then
-		report_fail rpak_not_found
-	fi
-	if ! compgen -G '/usr/share/tunaos/experience-contracts/rpak' >/dev/null 2>&1; then
-		report_fail rpak_contract_missing
-	fi
+	check_rpak_runtime
 	if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
 		report_fail flatpak_replaced_by_rpak
 	fi

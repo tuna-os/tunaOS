@@ -107,6 +107,10 @@ contract (the brand, `image-info.json`, remora, uupd, Flatpak) is in
 [`modules/icefish-base.nix`](modules/icefish-base.nix), and the pins for remora
 and uupd match tunaOS's.
 
+Icefish does not have `rpak` yet, and registers only Flathub, not FlatPark
+([tunaOS#4115](https://github.com/tuna-os/tunaOS/issues/4115)). The runtime
+desktop contract reports `rpak unsupported` on it and does not fail for that.
+
 ## Install
 
 From a Linux machine with rootful podman, onto a disk you want to **erase**.

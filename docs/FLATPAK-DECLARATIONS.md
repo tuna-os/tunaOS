@@ -24,7 +24,8 @@ on `tuna-os` needs a `remote_url` that is not empty.
 TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps. On installed
 systems, interactive `flatpak install` and `update` run through `rpak`;
 `flatpak-preinstall.service`, GUI stores and offline medium builds call
-`/usr/bin/flatpak` directly.
+`/usr/bin/flatpak` directly. Icefish (NixOS) has no `rpak` and no `flatpark`
+remote.
 
 Unknown fields and duplicate IDs are invalid. Each desktop must exist in the primary configuration. An empty policy
 stays empty. There is no stock fallback.
