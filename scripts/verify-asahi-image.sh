@@ -9,8 +9,8 @@
 #
 # Usage: verify-asahi-image.sh <image-ref> [--no-pull] [--profile asahi|aurora]
 #
-# The aurora profile is for the ADR 0020 trial images. Its names come from the
-# packages of Aurora's releases: testing-f45-20261224.2 (Fedora),
+# The aurora profile is for the Aurora Silicon images (ADR 0020). Its names come
+# from the packages of Aurora's releases: testing-f45-20261224.2 (Fedora),
 # testing-20261225.2 (Arch Linux ARM) and testing-20261225.410 (Debian). A pass
 # proves the packaging, not a boot on a Mac.
 # Works rootless or as root; only needs podman. Exit 0 = all required checks pass.

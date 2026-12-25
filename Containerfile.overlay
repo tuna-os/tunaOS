@@ -61,7 +61,8 @@ ARG TUNAOS_IMAGE_FLAVOR
 ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
 ARG OVERLAY_TYPE
 ARG HARDWARE_PROFILE
-# Read by overlay/asahi.sh. aurora is the ADR 0020 trial.
+# Which Apple Silicon stack overlay/asahi.sh installs: asahi, or aurora
+# (ADR 0020).
 ARG ASAHI_STACK="asahi"
 ENV IMAGE_REGISTRY=${IMAGE_REGISTRY}
 ENV BASE_IMAGE=${BASE_IMAGE}

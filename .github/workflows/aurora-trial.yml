@@ -1,8 +1,9 @@
 name: Aurora trial
 
-# ADR 0020: builds the Aurora Silicon stack on a Fedora 45 base, without a desktop
-# (trial) and in the bonito:gnome-asahi recipe (recipe), and runs the packaging
-# verifier on each image. Aurora replaces Asahi, so there is no Asahi leg.
+# ADR 0020: builds the Aurora Silicon stack on a Fedora 45 base and runs the
+# packaging verifier on it. Aurora replaces Asahi, so there is no Asahi leg.
+# `trial` is the overlay on a bare base, which is quick. `recipe` is the real
+# bonito:gnome-asahi build, which the nightly build also runs.
 #
 # It publishes nothing, and no job waits for it. A pass proves the packaging, not
 # a boot on a Mac: docs/PIPELINE.md, "Aurora trial".
@@ -13,6 +14,9 @@ on:
       - .github/workflows/aurora-trial.yml
       - Containerfile.el10
       - Containerfile.overlay
+      # The recipe job takes its base and stack from these.
+      - Justfile
+      - tunaos.toml
       - scripts/build-image-inner.sh
       - build_scripts/asahi/Containerfile.aurora-trial
       - build_scripts/asahi/aurora-bootbin/aurora_bootbin.py
@@ -27,6 +31,7 @@ on:
       - build_scripts/asahi/install-bootbin-sync.sh
       - build_scripts/overlay/asahi.sh
       - scripts/verify-asahi-image.sh
+      - scripts/asahi-profile.sh
       - scripts/aurora/check-pinned-release.sh
       - scripts/aurora/check-repository-closure.sh
       - scripts/aurora/test-repository-closure.sh
@@ -140,23 +145,15 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The second slice: bonito:gnome through `just build`, then its asahi overlay.
-  # The Fedora 45 base is for this job only; bonito itself does not move.
   recipe:
-    name: "bonito:gnome-asahi, ${{ matrix.stack }} on Fedora 45 (arm64)"
+    name: "bonito:gnome-asahi recipe (arm64)"
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      matrix:
-        stack:
-          - aurora
-    env:
-      STACK: ${{ matrix.stack }}
+    timeout-minutes: 150
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
+          submodules: recursive
           persist-credentials: false
 
       - name: Free up disk space
@@ -177,23 +174,12 @@ jobs:
       - name: Install lsinitrd
         run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends dracut-core
 
-      # Rootful and IS_CI=1, as reusable-build-image.yml builds it. SKIP_RECHUNK
-      # as on its pull requests. The base is the digest of the first slice.
-      - name: Build bonito:gnome on Fedora 45
+      # The same command as reusable-build-image.yml, without a registry login,
+      # a layer cache or chunkah. Nothing leaves the runner.
+      - name: Build bonito:gnome-asahi
         run: |
           set -o pipefail
-          BASE="$(awk '$1 == "FROM" { print $2; exit }' build_scripts/asahi/Containerfile.aurora-trial)"
-          sudo SKIP_RECHUNK=1 "$(command -v just)" build bonito gnome linux/arm64 1 gnome "$BASE" 2>&1 |
-            tee "${RUNNER_TEMP}/build.log"
-
-      - name: Add the Apple Silicon overlay
-        env:
-          ASAHI_STACK: ${{ matrix.stack }}
-          SKIP_RECHUNK: "1"
-        run: |
-          set -o pipefail
-          sudo --preserve-env=ASAHI_STACK,SKIP_RECHUNK "$(command -v just)" \
-            build bonito gnome-asahi linux/arm64 1 gnome-asahi localhost/bonito:gnome 2>&1 |
+          sudo SKIP_RECHUNK=1 "$(command -v just)" build bonito gnome-asahi linux/arm64 1 2>&1 |
             tee "${RUNNER_TEMP}/build.log"
 
       # --allowerasing can remove a desktop package to solve a conflict, and the
@@ -204,8 +190,16 @@ jobs:
       - name: Verify the image with its profile
         run: |
           set -o pipefail
-          sudo ./scripts/verify-asahi-image.sh localhost/bonito:gnome-asahi --no-pull --profile "$STACK" 2>&1 |
-            tee "${RUNNER_TEMP}/verify.log"
+          profile="$(./scripts/asahi-profile.sh localhost/bonito:gnome-asahi)"
+          sudo ./scripts/verify-asahi-image.sh localhost/bonito:gnome-asahi --no-pull \
+            --profile "$profile" 2>&1 | tee "${RUNNER_TEMP}/verify.log"
+
+      # The desktop must survive the kernel, Mesa and PipeWire swap.
+      - name: Desktop contract
+        run: |
+          sudo podman run --rm \
+            -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
+            --entrypoint /bin/bash localhost/bonito:gnome-asahi /vde.sh gnome
 
       - name: Write the summary
         if: always()
@@ -214,7 +208,7 @@ jobs:
           versions="$(sudo podman run --rm localhost/bonito:gnome-asahi rpm -qa 2>/dev/null |
             grep -E '^(kernel|mesa|m1n1|aura-|uboot|update-(m1n1|aura)|pipewire|gnome-shell|mutter)' | sort || true)"
           {
-            echo "### bonito:gnome-asahi, ${STACK} on Fedora 45"
+            echo "### bonito:gnome-asahi recipe"
             echo
             echo "**${result:-no result: the build, the GNOME check or the verifier stopped first}**"
             echo

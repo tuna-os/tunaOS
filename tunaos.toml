@@ -1780,10 +1780,15 @@ build_qcow2 = false
 luks_e2e = false
 
 [[variants.bonito.flavors]]
-# Apple Silicon (M1/M2, Asahi Linux) — overlay/asahi.sh; aarch64 only.
-# No ISO: Apple Silicon cannot external-boot; installs go through the
-# asahi-installer path from macOS.
+# Apple Silicon with the Aurora Silicon stack — overlay/asahi.sh; aarch64 only.
+# No ISO: Apple Silicon installs through the asahi-installer path from macOS.
+# Aurora publishes packages for Fedora 45 only (ADR 0020), so this one image
+# builds its gnome parent on base_image instead of the variant's Fedora 44,
+# inside the same build. The parent is local and never published.
+# A bare tag like the variant's base_image: quay deletes old digests.
 id = "gnome-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
 stage = 3
 platforms = ["linux/arm64"]
 build_image = true
@@ -7662,7 +7667,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "216e51d0b5d59907461d4fc7bd543ca49593c30a879c4179dcb464e3586f2e03"
+target_observation_sha256 = "479132d4c35e3b27dc9719e8147d7d97793231817125c48eb12fa27b2c48e6ca"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

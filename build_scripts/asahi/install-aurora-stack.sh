@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Install the Aurora Silicon kernel, Mesa and boot chain on Fedora 45.
 #
-# Trial only (ADR 0020, #6090): overlay/asahi.sh calls this for
-# ASAHI_STACK=aurora, and no published image does. The Asahi stack stays the
-# default.
+# overlay/asahi.sh calls this for ASAHI_STACK=aurora, which tunaos.toml sets
+# for bonito:gnome-asahi (ADR 0020, #6090). The Asahi stack stays the default
+# for every other image.
 #
 # Aurora serves only a moving `testing` feed, so this pins one release. Its
 # metadata archive is signed, and the primary metadata in it points each RPM at
@@ -14,8 +14,9 @@
 # not install asahi-bootbin-sync on this stack. Read from the 20261124-37
 # package: in an image build update-aura prints "Stage 2 is left to the image
 # builder" and writes no boot.bin, and the commit unit only confirms a trial
-# that a package transaction staged. Nothing shows yet that boot.bin follows a
-# `bootc upgrade`. Settle that before a trial on hardware.
+# that a package transaction staged. So boot.bin does NOT follow a `bootc upgrade`,
+# and update-aura refuses an ostree deployment (ADR 0020, "boot.bin after an
+# upgrade"). Settle that before a trial on hardware.
 set -xeuo pipefail
 
 AURORA_RELEASE=testing-f45-20261224.2
@@ -104,12 +105,17 @@ ALLOWED=(
 )
 
 # Aurora's pipewire-plugin-libcamera requires libcamera.so.0.7, the version of
-# Fedora 45. ELN has 0.8, so the plugin cannot move with pipewire-libs, and the
-# transaction below would remove it without a word. Remove it here and say so.
-if grep -qx 'ID=eln' /etc/os-release && rpm -q pipewire-plugin-libcamera >/dev/null; then
-	echo "WARNING: removing pipewire-plugin-libcamera. Aurora's build does not install on ELN, so PipeWire has no libcamera camera support." >&2
-	dnf -y remove --noautoremove pipewire-plugin-libcamera
-fi
+# Fedora 45. ELN and rawhide (Fedora 46) have 0.8, so the plugin cannot move with
+# pipewire-libs, and the transaction below would remove it without a word. Remove
+# it here and say so.
+case "$(. /etc/os-release && echo "${ID}:${VERSION_ID:-}")" in
+eln:* | fedora:46)
+	if rpm -q pipewire-plugin-libcamera >/dev/null; then
+		echo "WARNING: removing pipewire-plugin-libcamera. Aurora's build does not install on this base, so PipeWire has no libcamera camera support." >&2
+		dnf -y remove --noautoremove pipewire-plugin-libcamera
+	fi
+	;;
+esac
 
 # A desktop base has more PipeWire subpackages. Each requires pipewire-libs at
 # its exact version-release, so an installed one must move with it. Only names
@@ -130,6 +136,11 @@ cat >"$REPO_FILE" <<-EOF
 	priority=1
 	includepkgs=${INCLUDEPKGS}
 EOF
+
+# --allowerasing can also remove a desktop package that does not suit the new
+# ones. Record what is installed, and fail below if something went away.
+installed() { rpm -qa --qf '%{NAME}\n' | sort -u; }
+installed >"${WORK}/before"
 
 # ── Swap the kernel ─────────────────────────────────────────────────────────
 # The Aurora kernel does not conflict with Fedora's, so --allowerasing alone
@@ -172,6 +183,23 @@ dnf -y install --allowerasing \
 for pkg in "${STOCK[@]}"; do
 	if rpm -q "$pkg" >/dev/null; then die "${pkg} is still installed next to the Aurora kernel"; fi
 done
+
+installed >"${WORK}/after"
+LOST=()
+while read -r pkg; do
+	case "$pkg" in
+	# The swap itself: the stock kernel, and the Mesa that Aurora's replaces.
+	kernel | kernel-* | mesa-*) ;;
+	*) LOST+=("$pkg") ;;
+	esac
+done < <(comm -23 "${WORK}/before" "${WORK}/after")
+[ "${#LOST[@]}" -eq 0 ] || die "the Aurora transaction removed: ${LOST[*]}"
+
+# update-aura's %posttrans leaves this marker, because the build has no /boot to
+# finish into. A fresh install copies /var, and then
+# aurora-kernel-install-repair.service would run `kernel-install add` on an
+# ostree system, whose boot entries its check does not recognise.
+rm -f /var/lib/update-aura/repair-pending
 
 # asahi.sh selects the newest directory in /usr/lib/modules. rpm can restore the
 # build date of a directory, and the removed kernel can leave one behind that
