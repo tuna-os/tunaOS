@@ -1,0 +1,7 @@
+# A fixed sssd uid and gid (tunaOS#6149). The sssd package makes sssd_pam,
+# krb5_child, ldap_child and proxy_child 0750 root:sssd in /usr. A bootc system
+# that upgrades creates the user from sysusers.d, and another gid there would
+# leave sssd unable to run them. Containerfile.arch installs this file as
+# /usr/lib/sysusers.d/00-tunaos-sssd.conf, which wins over the package's
+# sssd.conf, and runs it before the package creates the user.
+u!     sssd   780   "User for sssd"   /run/sssd/   /sbin/nologin
