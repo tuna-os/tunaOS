@@ -20,6 +20,28 @@ let
   remora = pkgs.callPackage ../pkgs/remora.nix { };
   uupd = pkgs.callPackage ../pkgs/uupd.nix { };
 
+  # The .flatpakrepo files of the remotes the image registers.
+  flathubRepo = pkgs.fetchurl {
+    url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+    sha256 = "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a";
+  };
+  # The build fails unless the FlatPark descriptor embeds the pinned key, and
+  # drops any other key from it, as on the other bases. Read it only when
+  # cfg.flatparkRemote is set.
+  flatparkRepo =
+    let
+      descriptor = pkgs.fetchurl {
+        url = cfg.flatparkRemote.url;
+        sha256 = "dd4120b471e1cb8d6136fa9ce6134b9fed64c02c2276400489afe832e22b24ba";
+      };
+    in
+    pkgs.runCommand "flatpark.flatpakrepo" { nativeBuildInputs = [ pkgs.gnupg ]; } ''
+      cp ${descriptor} repo
+      chmod u+w repo
+      bash ${cfg.flatpakrepoPin} repo ${cfg.flatparkRemote.gpg_fingerprint}
+      cp repo $out
+    '';
+
   imageInfo = builtins.toJSON {
     image-name = brand.id;
     image-flavor = cfg.flavor;
@@ -431,29 +453,21 @@ in
     };
     # Flathub as a static remote, the way tunaOS ships its own remote
     # (/etc/flatpak/remotes.d). No first-boot download, so it works offline.
-    environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source = pkgs.fetchurl {
-      url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
-      sha256 = "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a";
+    environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source = flathubRepo;
+
+    # FlatPark, where the project's own apps are (tunaOS#4115).
+    environment.etc."flatpak/remotes.d/flatpark.flatpakrepo" = lib.mkIf (cfg.flatparkRemote != null) {
+      source = flatparkRepo;
     };
 
-    # FlatPark, where the project's own apps are (tunaOS#4115). The build
-    # fails unless the descriptor embeds the pinned key, and drops any other
-    # key from it, as on the other bases.
-    environment.etc."flatpak/remotes.d/flatpark.flatpakrepo" = lib.mkIf (cfg.flatparkRemote != null) {
-      source =
-        let
-          descriptor = pkgs.fetchurl {
-            url = cfg.flatparkRemote.url;
-            sha256 = "dd4120b471e1cb8d6136fa9ce6134b9fed64c02c2276400489afe832e22b24ba";
-          };
-        in
-        pkgs.runCommand "flatpark.flatpakrepo" { nativeBuildInputs = [ pkgs.gnupg ]; } ''
-          cp ${descriptor} repo
-          chmod u+w repo
-          bash ${cfg.flatpakrepoPin} repo ${cfg.flatparkRemote.gpg_fingerprint}
-          cp repo $out
+    # The remotes above, for the shared branding check (flatpak.remotes), at
+    # the path the other bases use: /usr/share/<projectId> links here.
+    environment.etc."${brand.projectId}/flatpak-remotes.expected".source =
+      pkgs.runCommand "flatpak-remotes.expected" { }
+        ''
+          bash ${./flatpak-remotes-expected.sh} flathub=${flathubRepo} \
+            ${lib.optionalString (cfg.flatparkRemote != null) "flatpark=${flatparkRepo}"} >$out
         '';
-    };
 
     # The default apps, a browser and an app store among them (#5980). The
     # declarations have the form that build_scripts/desktop/flatpak-preinstall.sh

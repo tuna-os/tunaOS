@@ -384,3 +384,39 @@ def test_the_flatpark_remote_is_registered_with_its_pinned_key():
 def test_the_vm_test_checks_the_flatpark_remote():
     text = (ROOT / "icefish/tests/install-boot.nix").read_text()
     assert "grep -qx flatpark" in text
+
+
+@pytest.mark.parametrize("remotes", [["flathub"], ["flathub", "flatpark"]], ids=["base", "desktop"])
+def test_the_branding_check_accepts_the_remotes_icefish_registers(tmp_path, remotes):
+    """The image declares its remotes; without the list the check wants Flathub only."""
+    urls = {"flathub": "https://dl.flathub.org/repo/", "flatpark": "https://dl.flatpark.org/"}
+    args = []
+    for name in remotes:
+        repo = tmp_path / f"{name}.flatpakrepo"
+        repo.write_text(f"[Flatpak Repo]\nTitle={name}\nUrl={urls[name]}\n")
+        args.append(f"{name}={repo}")
+    share = tmp_path / "usr/share/tunaos"
+    share.mkdir(parents=True)
+    script = ROOT / "icefish/modules/flatpak-remotes-expected.sh"
+    (share / "flatpak-remotes.expected").write_text(
+        subprocess.run(["bash", script, *args], check=True, capture_output=True, text=True).stdout)
+    flatpak = tmp_path / "flatpak"
+    listing = "".join(f"{name}\\t{urls[name]}\\n" for name in remotes)
+    flatpak.write_text(f"#!/bin/sh\nprintf '{listing}'\n")
+    flatpak.chmod(0o755)
+    check = ROOT / "build_scripts/checks/verify-branding-runtime.sh"
+    program = ("BRANDING_ADVISORY_IDS=(); BRANDING_CHECK_IDS=(); "
+               "declare -A BRANDING_CHECK_STATUS BRANDING_CHECK_DETAIL; "
+               f"source {check}; check_flatpak_remotes")
+    out = subprocess.run(
+        ["bash", "-c", program],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "TUNAOS_BRANDING_ROOT": str(tmp_path)},
+        check=True, capture_output=True, text=True)
+    assert "ok: [flatpak.remotes]" in out.stdout, out.stdout + out.stderr
+
+
+def test_the_image_installs_the_expected_remotes_and_the_vm_test_checks_them():
+    module = (ROOT / "icefish/modules/icefish-base.nix").read_text()
+    assert '"${brand.projectId}/flatpak-remotes.expected"' in module
+    assert "./flatpak-remotes-expected.sh" in module
+    assert "ok: [flatpak.remotes]" in (ROOT / "icefish/tests/install-boot.nix").read_text()

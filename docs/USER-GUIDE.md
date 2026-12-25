@@ -344,8 +344,8 @@ packages. Report results in
   `uninstall`, is stock Flatpak. `rpak uninstall` differs: on a terminal it
   also asks whether to delete the app's data. GUI stores and automatic updates
   call `flatpak` directly. `rpak` updates with your OS image.
-  Icefish (the NixOS image) is the exception: it has no `rpak` and registers
-  only Flathub. Use `flatpak` there.
+  Icefish (the NixOS image) is the exception: it has no `rpak`. Use `flatpak`
+  there. Its desktop images have both Flathub and FlatPark.
 - **CLI tools** come from **Homebrew**, baked into the image the same way
   Bluefin does it (`ghcr.io/ublue-os/brew`): `brew install ripgrep`.
 - **Everything else** works great in containers. `distrobox` / `toolbox`

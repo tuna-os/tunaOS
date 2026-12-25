@@ -80,9 +80,9 @@ in
     name = "io.elementary.greeter";
   };
 
-  # AppCenter adds its own `appcenter` flatpak remote; tunaOS configures
-  # flathub only (marlin leaves pantheon-appcenter out for the same reason,
-  # Build Gurnard 46146029995).
+  # AppCenter adds its own `appcenter` flatpak remote; tunaOS configures only
+  # Flathub and FlatPark (marlin leaves pantheon-appcenter out for the same
+  # reason, Build Gurnard 46146029995).
   environment.pantheon.excludePackages = [ pkgs.pantheon.appcenter ];
 
   # Super+T opens the terminal, as on elementary OS and on marlin

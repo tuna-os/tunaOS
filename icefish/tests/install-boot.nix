@@ -325,9 +325,11 @@ in
                "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
     ''}
 
-    with subtest("Shared base and branding contracts (measured, not asserted)"):
-      report("verify-branding --runtime",
-             "bash /etc/${brand.projectId}/verify-branding --runtime")
+    with subtest("Shared base and branding contracts (measured; only the remotes asserted)"):
+      _, branding = report("verify-branding --runtime",
+                           "bash /etc/${brand.projectId}/verify-branding --runtime")
+      # The one row asserted: the image declares the remotes it registers.
+      t.assertIn("ok: [flatpak.remotes]", branding)
       report("verify-base-contract --runtime",
              "bash /etc/${brand.projectId}/verify-base-contract --runtime")
 
