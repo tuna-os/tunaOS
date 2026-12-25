@@ -3,6 +3,10 @@
 `kcm-ublue.sh` fetched the oversteer udev rules without a curl retry, so the
 `canary bonito:kde` cell on PR #6204 failed with `curl: (22) ... 503` on each
 of its three build attempts.
+
+Falsification: behavioural. The test runs the script's download block against a
+server that answers 503 to each first request; with `kcm-ublue.sh` reverted to
+curl calls without `--retry`, both tests go red.
 """
 
 from __future__ import annotations
