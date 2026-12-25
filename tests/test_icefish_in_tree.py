@@ -175,6 +175,79 @@ def test_only_main_pushes_and_signs():
             assert "matrix.flavor != 'niri'" in condition
 
 
+# ── the key signature (#5491) ──────────────────────────────────────────────
+
+
+SIGN_KEY = ROOT / "icefish/ci/sign-key.sh"
+REF = "ghcr.io/example/icefish@sha256:" + "0" * 64
+
+
+def sign_key(tmp_path, key, status=0, as_function=False):
+    """Run sign-key.sh with a stub cosign; return the process and its arguments."""
+    log = tmp_path / "cosign.args"
+    stub = f'printf "%s\\n" "$@" >"{log}"; exit {status}'
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "COSIGN_PASSWORD": "pass-word-value"}
+    if key is not None:
+        env["COSIGN_PRIVATE_KEY"] = key
+    command = ["bash", str(SIGN_KEY), REF]
+    if as_function:
+        # niri-gpu.sh has no cosign binary, only a shell function around nix run.
+        command = ["bash", "-c", f'cosign() (\n{stub}\n); export -f cosign; bash "$0" "$1"',
+                   str(SIGN_KEY), REF]
+    else:
+        (tmp_path / "cosign").write_text(f"#!/bin/sh\n{stub}\n")
+        (tmp_path / "cosign").chmod(0o755)
+    proc = subprocess.run(command, env=env, capture_output=True, text=True)
+    return proc, log.read_text().split() if log.exists() else None
+
+
+@pytest.mark.parametrize("key", [None, ""])
+def test_without_a_key_the_key_signature_is_skipped(tmp_path, key):
+    proc, args = sign_key(tmp_path, key)
+    assert proc.returncode == 0, proc.stderr
+    assert "::notice::" in proc.stdout
+    assert args is None
+
+
+@pytest.mark.parametrize("as_function", [False, True])
+def test_with_a_key_cosign_attaches_a_sig_signature(tmp_path, as_function):
+    proc, args = sign_key(tmp_path, "private-key-value", as_function=as_function)
+    assert proc.returncode == 0, proc.stderr
+    assert args == ["sign", "--yes", "--key", "env://COSIGN_PRIVATE_KEY",
+                    "--new-bundle-format=false", "--use-signing-config=false", REF]
+    for secret in ("private-key-value", "pass-word-value"):
+        assert secret not in proc.stdout + proc.stderr
+
+
+def test_a_failed_key_signature_fails_the_job(tmp_path):
+    proc, args = sign_key(tmp_path, "private-key-value", status=1)
+    assert args is not None
+    assert proc.returncode != 0
+
+
+def test_the_hosted_publish_path_adds_the_key_signature():
+    steps = workflow()["jobs"]["build"]["steps"]
+    sign = next(s for s in steps if s.get("name") == "Sign")
+    run = sign["run"]
+    assert run.index('cosign sign --yes "${IMAGE}@${DIGEST}"') < run.index(
+        'icefish/ci/sign-key.sh "${IMAGE}@${DIGEST}"')
+    for name in ("COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD"):
+        assert sign["env"][name] == "${{ secrets.%s }}" % name
+        assert [s.get("name") for s in steps if name in (s.get("env") or {})] == ["Sign"]
+
+
+def test_the_gpu_publish_path_adds_the_key_signature():
+    step = next(s for s in workflow()["jobs"]["niri-gpu"]["steps"] if "PUSH" in (s.get("env") or {}))
+    push = step["env"]["PUSH"].removeprefix("${{ ").removesuffix(" && '1' || '0' }}")
+    for name in ("COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD"):
+        assert step["env"][name] == "${{ %s && secrets.%s || '' }}" % (push, name)
+        # By name only: a value on the command line shows in the process list.
+        assert re.search(rf"-e {name}(?![=\w])", step["run"])
+    script = (ROOT / "icefish/ci/niri-gpu.sh").read_text()
+    assert script.index("export -f cosign") < script.index("icefish/ci/sign-key.sh")
+    assert script.index('cosign sign --yes "${IMAGE}@') < script.index("icefish/ci/sign-key.sh")
+
+
 def test_the_gpu_job_never_runs_pull_request_code_and_survives_other_flavors():
     job = workflow()["jobs"]["niri-gpu"]
     assert job["runs-on"] == "tuna-iso-gpu"
