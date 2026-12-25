@@ -388,7 +388,7 @@ On a later push to a ready pull request (`synchronize`), a shared input selects 
 
 - A variant-local path.
 - Its own table or `tuna_rollout` record in `tunaos.toml`, also when the edit changes the table structure or comes with a shared edit.
-- A background, fastfetch file, lettermark or logo named for it under `system_files/`.
+- A background, fastfetch file, lettermark or logo named for it under `system_files/`. A suffix such as `-dark` or `-kde` still names the variant. This does not add `guppy`, which the full selection also leaves out for these files.
 
 Selections from only variant-local paths do not change. If the selector cannot read the base commit or the config, it does not reduce. The canary cells and the boot set do not change.
 

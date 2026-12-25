@@ -176,13 +176,21 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		*) read -r -a affected <<<"$scoped" ;;
 		esac
 		;;
-	# Branding named for one variant (<variant>[-dark].<ext>) ships in every
-	# image, but only that variant shows it.
+	# Branding named for one variant (<variant>[-<suffix>].<ext>: -dark, -anime
+	# or a desktop) ships in every image, but only that variant shows it. The
+	# longest name wins (bonito-rawhide over bonito). Guppy is not pinned: the
+	# full set leaves it out, so a reduced one must not add it.
 	system_files/usr/share/backgrounds/tunaos/* | system_files/usr/share/tunaos/fastfetch/* | system_files/usr/share/tunaos/lettermarks/* | system_files/usr/share/tunaos/logos/*)
 		full=true
 		name="${path##*/}"
 		name="${name%%.*}"
-		pinned+=("${name%-dark}")
+		owner=''
+		for admitted in "${all[@]}"; do
+			if [[ "$name" == "$admitted" || "$name" == "$admitted"-* ]] && ((${#admitted} > ${#owner})); then
+				owner="$admitted"
+			fi
+		done
+		[[ -z "$owner" || "$owner" == guppy ]] || pinned+=("$owner")
 		;;
 	system_files_overrides/bonito/*)
 		affected=(bonito bonito-rawhide)

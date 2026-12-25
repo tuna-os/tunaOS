@@ -199,3 +199,39 @@ def test_a_file_named_for_a_variant_builds_that_variant(path, variant):
     assert (ROOT / path).is_file()
     assert select(path) == in_order(*REPRESENTATIVES, variant)
     assert select(path, reduced=None) == select(SHARED, reduced=None)
+
+
+BRANDING_DIRS = [
+    "system_files/usr/share/backgrounds/tunaos",
+    "system_files/usr/share/tunaos/fastfetch",
+    "system_files/usr/share/tunaos/lettermarks",
+    "system_files/usr/share/tunaos/logos",
+]
+
+
+def test_a_later_push_never_builds_a_cell_the_full_set_leaves_out():
+    """Includes guppy's own branding: no shared input builds guppy."""
+    paths = [f"{d}/{p.name}" for d in BRANDING_DIRS for p in (ROOT / d).iterdir()]
+    assert any("/guppy" in path for path in paths)
+    for path in paths:
+        assert set(select(path)) <= set(select(path, reduced=None)), path
+
+
+@pytest.mark.parametrize("directory", BRANDING_DIRS)
+@pytest.mark.parametrize("name", [".gitkeep", ".DS_Store", "tunaos-default.jpg", "README"])
+def test_a_branding_file_named_for_no_variant_selects_the_representatives(directory, name):
+    assert select(f"{directory}/{name}") == in_order(*REPRESENTATIVES)
+
+
+@pytest.mark.parametrize(
+    ("name", "variant"),
+    [
+        # select-wallpaper.sh and verify-branding-kde.sh read these names.
+        ("bonito-kde.jpg", "bonito"),
+        ("albacore-anime.jpg", "albacore"),
+        ("bonito-rawhide-gnome.jpg", "bonito-rawhide"),
+        ("flounder-sid-xfce.jpg", "flounder-sid"),
+    ],
+)
+def test_a_desktop_wallpaper_builds_its_variant(name, variant):
+    assert select(f"{BRANDING_DIRS[0]}/{name}") == in_order(*REPRESENTATIVES, variant)
