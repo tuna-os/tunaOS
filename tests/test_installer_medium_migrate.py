@@ -37,6 +37,7 @@ esac
     "findmnt": """
 case "$*" in
 *FSTYPE*) echo "${ROOTFS-btrfs}" ;;
+*"-o SOURCE -T /run/medium-live/"*) [ -z "${NO_HOLDER-}" ] || exit 1; echo /dev/vdc1 ;;
 # After the sprout, btrfs names the newest device of the file system.
 *SOURCE*) if [ -e "$T/run/medium-seed-zram" ]; then echo /dev/zram7; else echo "/dev/vda3[/x]"; fi ;;
 esac
@@ -50,6 +51,11 @@ case "$last" in
 /dev/vdb) printf '/dev/vdb disk \\n' ;;
 /dev/vdb2) printf '/dev/vdb2 part /mnt\\n/dev/vdb disk \\n' ;;
 /dev/mapper/root) printf '/dev/mapper/root crypt \\n/dev/vdb2 part \\n/dev/vdb disk \\n' ;;
+# A Ventoy boot: the seed is on a loop device over an ISO that /dev/vdc holds.
+/dev/loop0p3) printf '/dev/loop0p3 part /sysroot\\n/dev/loop0 loop \\n' ;;
+/dev/vdc1) printf '/dev/vdc1 part /run/medium-live/exfat/vdc1\\n/dev/vdc disk \\n' ;;
+/dev/vdc3) printf '/dev/vdc3 part \\n/dev/vdc disk \\n' ;;
+/dev/dm-0) printf '/dev/dm-0 dm \\n/dev/vdc disk \\n' ;;
 *) exit 32 ;;
 esac
 """,
@@ -133,6 +139,38 @@ def test_a_target_that_is_not_a_free_volume_is_refused(live, target):
     tmp, env = live
     r = migrate(env, "--check", target)
     assert r.returncode == 3, r.stderr
+    assert calls(tmp) == []
+
+
+def ventoy(tmp, env, backing):
+    """The seed is on /dev/loop0, a loop device over `backing`."""
+    (tmp / "run/medium-seed-dev").write_text("/dev/loop0p3\n")
+    (tmp / "sys/loop0/loop").mkdir(parents=True)
+    (tmp / "sys/loop0/loop/backing_file").write_text(backing + "\n")
+    env["MIGRATE_SYS_BLOCK"] = str(tmp / "sys")
+
+
+@pytest.mark.parametrize(
+    "backing", ["/run/medium-live/exfat/vdc1/tunaos.iso", "/dev/dm-0"], ids=["iso-file", "ventoy-mapping"]
+)
+def test_the_disk_that_holds_the_iso_is_never_wiped(live, backing):
+    """`device add -f` runs before medium-migrate-finish can refuse anything."""
+    tmp, env = live
+    ventoy(tmp, env, backing)
+    for args in (["--check", "/dev/vdc3"], ["/dev/vdc3"]):
+        r = migrate(env, *args)
+        assert r.returncode == 3 and "on the medium" in r.stderr, r.stderr
+    assert calls(tmp) == []
+    # A volume on another disk is still accepted.
+    r = migrate(env, "--check", "/dev/mapper/root")
+    assert r.returncode == 0, r.stderr
+
+
+def test_an_iso_whose_disk_cannot_be_found_stops_the_migration(live):
+    tmp, env = live
+    ventoy(tmp, env, "/run/medium-live/exfat/vdc1/tunaos.iso")
+    r = migrate({**env, "NO_HOLDER": "1"}, "/dev/mapper/root")
+    assert r.returncode == 2 and "holds the medium" in r.stderr, r.stderr
     assert calls(tmp) == []
 
 

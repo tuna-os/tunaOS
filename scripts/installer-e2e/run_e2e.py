@@ -1563,6 +1563,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # What the live session knows about language and keyboard (tunaOS#5064):
     # recorded before and after the pages, never a verdict.
     live_record["locale-at-start"] = locale_state(args, "liveuser")
+    live_record["flatpak"] = flatpak_state(args)
     if RUN_META["cell"].endswith(":niri"):
         live_record["windows"] = niri_windows(args)
     stage_results.append(live_record)
@@ -2857,6 +2858,27 @@ def locale_state(args, user):
     except (subprocess.TimeoutExpired, OSError) as exc:
         return f"no answer: {exc}"
     return out
+
+
+# What the live medium ships for Flatpak (tunaOS#4115). Read-only commands:
+# the record is evidence, never a verdict.
+FLATPAK_STATE = (
+    "echo '--- command -v rpak'; command -v rpak 2>&1 || echo 'rpak: not found'; "
+    "echo '--- rpak contract'; cat /usr/share/tunaos/experience-contracts/rpak 2>&1; "
+    "echo '--- flatpak version'; /usr/bin/flatpak --version 2>&1; "
+    "echo '--- system remotes'; "
+    "/usr/bin/flatpak remotes --system --columns=name,url,priority,options 2>&1; true"
+)
+
+
+def flatpak_state(args):
+    """The live session's rpak and Flatpak facts as text; never raises."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, FLATPAK_STATE, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return f"no answer: {exc}"
+    # The script ends with `true`: another status is from ssh itself.
+    return out if rc == 0 else f"no answer: ssh exit {rc}\n{out}"
 
 
 # The stamp of a sandboxed frontend is not in $XDG_RUNTIME_DIR of the host:
