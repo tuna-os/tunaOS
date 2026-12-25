@@ -84,6 +84,8 @@ SOURCE_REPO = {
     "terminal": "terminal",
     "files": "files",
 }
+# Extra distfiles beside the release tarball, by package.
+EXTRA_DISTFILES = {"x11-misc/wingpanel": ["wingpanel-vapi-8bc5eeb8.tar.gz"]}
 
 
 @pytest.mark.parametrize(("pkgdir", "name", "version"), CASES)
@@ -100,7 +102,7 @@ def test_ebuild_has_a_manifest_pinning_all_required_hashes(
     assert [ln for ln in lines if pattern.fullmatch(ln)], lines
     assert len([ln for ln in lines if ln.startswith("DIST ")]) == len(
         EBUILDS[pkgdir]
-    )
+    ) + len(EXTRA_DISTFILES.get(pkgdir, []))
 
 
 @pytest.mark.parametrize(("pkgdir", "name", "version"), CASES)
@@ -198,6 +200,7 @@ def test_switchboard_updates_the_icon_and_desktop_caches() -> None:
         ("pantheon-base/greeter", "hex-colors.patch"),
         ("pantheon-base/greeter", "mutter-50.patch"),
         ("pantheon-base/greeter", "wayland-session.patch"),
+        ("x11-misc/wingpanel", "mutter-50.patch"),
     ],
 )
 def test_patch_is_applied_and_pinned_in_the_manifest(pkgdir: str, patch_name: str) -> None:
@@ -297,6 +300,45 @@ def test_dependencies_use_atoms_that_gentoo_can_resolve(
     # exclude it or Portage picks the library without granite.pc.
     slot0 = [a for a in atoms if re.search(r"dev-libs/granite\b.*:0$", a)]
     assert set(slot0) <= {"<dev-libs/granite-7:0"}
+
+
+def test_wingpanel_builds_against_the_mutter_that_gentoo_ships() -> None:
+    # Release 8.0.4 stops at libmutter-16 (mutter 48). guppy has mutter 50, so
+    # configure failed with "No supported mutter library found!" (probe run
+    # 51712880820) and 12 packages that need wingpanel were dropped.
+    pkg = OVERLAY / "x11-misc/wingpanel"
+    patch = (pkg / "files/mutter-50.patch").read_text()
+    for library in ("libmutter-17", "libmutter-18", "mutter-clutter-18"):
+        assert re.search(rf"(?m)^\+.*dependency\('{library}'", patch), library
+    ebuild = (pkg / "wingpanel-8.0.4.ebuild").read_text()
+    # The release has no vapi for these, so it comes from a pinned upstream
+    # commit that replaces the release's vapi/ directory.
+    commit = re.search(r'(?m)^VAPI_COMMIT="(8bc5eeb8[0-9a-f]{32})"$', ebuild)
+    assert commit
+    assert "archive/${VAPI_COMMIT}.tar.gz -> ${PN}-vapi-8bc5eeb8.tar.gz" in ebuild
+    assert re.search(
+        r'cp -a "\$\{WORKDIR\}/wingpanel-\$\{VAPI_COMMIT\}/vapi" "\$\{S\}/vapi"', ebuild
+    )
+    assert re.search(r"(?m)^DIST wingpanel-vapi-8bc5eeb8\.tar\.gz \d+ BLAKE2B [0-9a-f]{128} "
+                     r"SHA256 [0-9a-f]{64} SHA512 [0-9a-f]{128}$",
+                     (pkg / "Manifest").read_text())
+    depend = _depend("x11-misc/wingpanel", "wingpanel", "DEPEND").split()
+    assert "<x11-wm/mutter-51" in depend
+
+
+@pytest.mark.parametrize(
+    ("name", "atom"),
+    [
+        ("wingpanel-indicator-datetime", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-indicator-notifications", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-indicator-session", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-quick-settings", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-quick-settings", "dev-libs/libportal[vala]"),
+    ],
+)
+def test_vapi_from_a_default_on_use_flag_is_required(name: str, atom: str) -> None:
+    # Neither Vala nor the project ships these vapi files.
+    assert atom in _depend(f"x11-misc/{name}", name, "DEPEND").split()
 
 
 PROBE = OVERLAY.parent / "scripts/probe-gentoo-overlay.sh"
