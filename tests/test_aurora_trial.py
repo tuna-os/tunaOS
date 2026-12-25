@@ -607,6 +607,8 @@ def test_the_trial_workflow_builds_aurora_and_can_publish_nothing():
     for path in triggers["pull_request"]["paths"]:
         assert (ROOT / path).is_file(), path
     assert doc["permissions"] == {"contents": "read"}
+    # The recipe job's base and stack come from these two files.
+    assert {"Justfile", "tunaos.toml"} <= set(triggers["pull_request"]["paths"])
     assert set(doc["jobs"]) == {"trial", "recipe", "updater"}
     assert "continue-on-error" not in text
     assert all("permissions" not in job for job in doc["jobs"].values())

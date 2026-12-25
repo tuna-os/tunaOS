@@ -15,6 +15,9 @@ on:
       - .github/workflows/aurora-trial.yml
       - Containerfile.el10
       - Containerfile.overlay
+      # The recipe job takes its base and stack from these.
+      - Justfile
+      - tunaos.toml
       - scripts/build-image-inner.sh
       - build_scripts/asahi/Containerfile.aurora-trial
       - build_scripts/asahi/aurora-bootbin/aurora_bootbin.py
