@@ -246,9 +246,10 @@ initrd to append to, and its CD boot has no fix yet.
   `bonito:gnome` only (run 51563357760).
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
-  The restart from that disk with a typed passphrase is proven on `bonito:gnome`
-  without Secure Boot (run 51563357760). The TPM unlock and `bootc switch` with
-  rollback are unproven (`installer-medium/docs/btrfs-seed-migrate-hook.md`).
+  On `bonito:gnome` without Secure Boot, the restart from that disk with a TPM
+  unlock and `bootc switch` with rollback are proven (run 51607852357).
+  `bootc upgrade` is unproven and Secure Boot is not run
+  (`installer-medium/docs/btrfs-seed-migrate-hook.md`).
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
 - `installer-medium/docs/btrfs-seed-migrate-hook.md`,
