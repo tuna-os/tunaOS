@@ -172,6 +172,7 @@
       "matchDepNames": [
         "tuna-os/remora",
         "flatpark/rpak",
+        "can1357/oh-my-pi",
         "twpayne/chezmoi",
         "AvengeMedia/DankMaterialShell",
         "tuna-os/bootc-installer",
@@ -594,6 +595,7 @@
       "matchDepNames": [
         "tuna-os/remora",
         "flatpark/rpak",
+        "can1357/oh-my-pi",
         "twpayne/chezmoi",
         "AvengeMedia/DankMaterialShell",
         "tuna-os/bootc-installer",

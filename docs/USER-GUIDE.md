@@ -321,9 +321,10 @@ packages. Report results in
 - **Apps from the image.** Each desktop image declares a curated app list. The list
   has Bazaar (an app store), Firefox, and Letters, Tables, and Decks from the
   GTK Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri, and
-  Tuna Desktop add Compass, a launcher for Wayland. Flathub (`flathub`) supplies
+  Tuna Desktop add Compass, a launcher for Wayland. Tuna Desktop adds Agents, an AI
+  assistant that stays off until you choose an agent. Flathub (`flathub`) supplies
   Bazaar, Firefox, Extension Manager, and shared runtimes. FlatPark (`flatpark`)
-  supplies the office suite and Compass. Every desktop image registers both
+  supplies the office suite, Compass, and Agents. Every desktop image registers both
   `flathub` and `flatpark` system-wide (FlatPark pinned to the reviewed
   signing key). The first boot with a network downloads the declared
   apps and their runtimes, about 850 MB. Remove an app with `flatpak uninstall`. The system does not install it again.
