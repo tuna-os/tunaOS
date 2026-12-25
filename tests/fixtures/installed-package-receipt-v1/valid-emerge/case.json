@@ -1,0 +1,6 @@
+{
+  "description": "One required package on guppy (emerge).",
+  "variant": "guppy",
+  "manager": "emerge",
+  "package": "app-misc/jq"
+}
