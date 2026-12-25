@@ -318,6 +318,32 @@ require_glob() { tunaos_glob_exists "$1" || {
 	fi
 	exit 1
 }; }
+# The shell snippets are owed only by an image that carries rpak (tunaOS#4115).
+# desktop-contract-sweep.yml, bootc-lifecycle.yml and `just` mount this script
+# into images published before rpak, which have neither. Gentoo installs rpak
+# after its in-build pass; the run on the finished image covers it.
+# TUNAOS_RPAK_ROOT points the regression test at a fake image root.
+require_rpak_integration() {
+	local root="${TUNAOS_RPAK_ROOT:-}"
+	[[ -e "$root/usr/bin/rpak" || -e "$root/usr/share/tunaos/experience-contracts/rpak" ]] || return 0
+	require_glob "$root/etc/profile.d/tunaos-rpak.sh"
+	require_glob "$root/usr/share/fish/vendor_conf.d/tunaos-rpak.fish"
+}
+# The --runtime half. Icefish (NixOS) runs this script too and does not
+# package rpak, so it is reported as unsupported there instead of failed.
+check_rpak_runtime() {
+	local root="${TUNAOS_RPAK_ROOT:-}"
+	if grep -qE '^ID="?nixos"?$' "$root/etc/os-release" 2>/dev/null; then
+		echo "rpak unsupported on this base (NixOS): not checked"
+		return 0
+	fi
+	if ! command -v rpak >/dev/null 2>&1; then
+		report_fail rpak_not_found
+	fi
+	if ! compgen -G "$root/usr/share/tunaos/experience-contracts/rpak" >/dev/null 2>&1; then
+		report_fail rpak_contract_missing
+	fi
+}
 # Every desktop image ships a screen reader (tunaOS#5015). The desktop's own
 # shortcut and the installer's first page turn on the at-spi status, and the
 # session starts orca; with no orca that switch starts nothing. Gentoo's lists
@@ -1418,6 +1444,10 @@ if [[ "$mode" == --runtime ]]; then
 	if ! compgen -G '/usr/share/tunaos/experience-contracts/remora' >/dev/null 2>&1; then
 		report_fail remora_contract_missing
 	fi
+	check_rpak_runtime
+	if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
+		report_fail flatpak_replaced_by_rpak
+	fi
 	# NB: never check `is-active graphical.target` here. This service is
 	# WantedBy=graphical.target, and targets gain implicit After= on their
 	# wants — the target cannot become active until this script exits, so
@@ -1679,6 +1709,13 @@ else
 	# adapter is installed by the recipe and checked against a frozen fixture.
 	if command -v flatpak >/dev/null 2>&1; then
 		require_glob '/etc/flatpak/remotes.d/flathub.flatpakrepo'
+		require_rpak_integration
+		if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
+			echo "/usr/bin/flatpak must remain the real Flatpak engine, not rpak" >&2
+			if [[ "${IS_HUMMINGBIRD:-false}" != "true" ]]; then
+				exit 1
+			fi
+		fi
 		_fp_policy=/usr/share/flatpak/tunaos-preinstall-policy.tsv
 		require_glob "$_fp_policy"
 		_fp_apps=()
