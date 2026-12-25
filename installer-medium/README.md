@@ -290,6 +290,40 @@ back, checks its digest, and fails the build on a mismatch
 `mksquashfs`: it does not cover the packed store, the finished ISO or later
 damage to the medium. Embedded-blob verification of the finished ISO is still
 **unproven**. The `cmd/purebuild` run below does not cover these ISOs.
+
+Record of 2026-12-25, for tunaOS#6107: `iso-e2e.yml`
+[run 51741469765](https://github.com/tuna-os/tunaos/actions/runs/51741469765),
+cell `albacore:gnome`, commit `1a30840701aafe898e8c53a70e736c634fd8e2f1`,
+tacklebox `d5324fb8908b28a51788c0c8043a835f10ef0e45`. It stands in for run
+51577475139, whose logs were not read. It is not a reading of that older build.
+The build log (`iso-build.log`) has one of the four lines:
+
+```
+>>> [offline-store] verifying layers of ghcr.io/tuna-os/albacore:gnome in embedded store
+```
+
+`squashfs carries SELinux labels`, `selinux-pseudo failed` and
+`mksquashfs -pf rejected` did **not** appear, and `iso-build-selinux.log` has
+`no match` for other `SELinux` or `enforcing=0` lines. The live session
+(`serial.log`) was permissive, and the two paths that it probed were not
+labeled:
+
+```
+TUNAOS_SELINUX_PROBE enforce=Permissive lib=3.11-2.el10 policy=43.1-1.el10
+TUNAOS_SELINUX_PROBE label=system_u:object_r:unlabeled_t:s0
+TUNAOS_SELINUX_PROBE dir=system_u:object_r:unlabeled_t:s0
+TUNAOS_SELINUX_PROBE expected=system_u:object_r:default_context_t:s0
+```
+
+The probed paths are `/etc/selinux/targeted/contexts/dbus_contexts` and its
+directory. The other paths of the live root were not measured. **Why** is
+**unproven**. The build log reports neither success nor failure of the
+labelling, so it does not show whether tacklebox tried it or why it did not.
+`serial.log` does not carry the live kernel command line, so it does not show
+whether `enforcing=0` or the image's `/etc/selinux/config` made the session
+permissive. Missing: a build line that gives the labelling decision and its
+reason, and `/proc/cmdline` and `/etc/selinux/config` from the live session.
+
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
 the ISO, and its `LiveOS/<id>.rootfs.sfs` is an EROFS image. For a root with a
