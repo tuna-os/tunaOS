@@ -325,7 +325,7 @@ fi
 echo "    recipe: ${RECIPE_FILE}"
 echo "    output: ${ISO_OUT}"
 
-tunaos_run_tacklebox "$RECIPE_FILE" "$OUT_DIR" "$ISO_OUT" "${TACKLEBOX_ARGS[@]}"
+tunaos_run_tacklebox_reported "$RECIPE_FILE" "$OUT_DIR" "$ISO_OUT" "${TACKLEBOX_ARGS[@]}"
 
 if [[ "$SQUASHFS_XZ" == 1 ]]; then
 	tunaos_remove_mksquashfs_xz_shim
