@@ -5410,6 +5410,10 @@ required = [
   "qt6-imageformats",
   "qt6-multimedia-imports",
   "qt6-wayland",
+  # The settings store of GTK apps. Without it each app keeps its settings in
+  # memory only and never sees the dark mode that DMS writes: a dark bar over
+  # light apps (boot of 2026-12-25, run 51736685820).
+  "gsettings-backend-dconf",
   "wl-clipboard",
   "alacritty",
   "nautilus",

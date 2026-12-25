@@ -176,3 +176,13 @@ def test_the_check_accepts_only_paths_niri_reads():
     assert "/usr/share/niri/config.kdl" not in block
     assert "/etc/niri/config.kdl" in block and "binds" in block
     assert "dms.service" in block
+
+
+def test_sailfin_keeps_app_settings_where_dms_writes_them():
+    # Tumbleweed splits dconf's GSettings module off. Without it a GTK app never
+    # sees the dark mode that DMS writes (run 51736685820: light apps, dark bar).
+    import tomllib
+
+    config = tomllib.loads((Path(__file__).parents[1] / "tunaos.toml").read_text())
+    zypper = config["desktops"]["niri"]["packages"]["zypper"]["required"]
+    assert "gsettings-backend-dconf" in zypper
