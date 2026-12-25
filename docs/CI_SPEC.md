@@ -86,6 +86,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `pr-nudges.yml` | PR-deterministic | PR Reminders | each PR | — |
 | `pr.yml` | PR-deterministic | PR | each PR | — |
 | `promote-stable.yml` | post-merge + scheduled | Promote Stable | `0 6 * * *`, manual | — |
+| `publish-proof.yml` | PR-deterministic + post-merge | Publish credential proof | each PR, manual | — |
 | `qualify-config-only-images.yml` | post-merge | Qualify config-only images | manual | — |
 | `qualify-image-packages.yml` | post-merge | Qualify image packages | manual | — |
 | `r2-dependency-report.yml` | post-merge + scheduled | R2 dependency report | `41 6 * * 1`, manual | — |
