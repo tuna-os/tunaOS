@@ -29,10 +29,11 @@ regenerates `boot.bin` whenever its content stamp is stale. It does so
 *because* `bootc` deploys never run package scriptlets. Without it,
 `update-m1n1` would never re-run after `bootc switch`/`bootc upgrade`.
 
-The Aurora image (`bonito:gnome-asahi`) does not ship this service, and nothing
-in it rewrites `boot.bin` after a switch
-([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). The rule to mask
-the service still applies to the other images.
+The Aurora image (`bonito:gnome-asahi`) does not ship this service, but it has
+its own writer. `aurora-stage2-commit.service` runs `update-aura` at each boot,
+and tunaOS makes it follow a `bootc` switch
+([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md), "boot.bin on
+bootc"). The rule applies to both units.
 
 That is the correct behaviour on a machine with a keyboard next to it. The
 keyboard lets a person hold the recovery key combo if a bad payload leaves
@@ -48,11 +49,9 @@ test image** can trigger an automatic `boot.bin` rewrite. Iteration on such
 test images is the entire point of this tier. That rewrite turns a bad OS
 image into a bricked machine, with no path back.
 
-Aurora images write the same file from `aurora-stage2-commit.service`, which
-runs `update-aura` at each boot (ADR 0020, "boot.bin on bootc").
-
-So: on both tiers, someone must mask both units before any iteration begins,
-and they stay masked. `scripts/asahi-remote-switch.sh` does
+So: on both tiers, someone must mask `asahi-bootbin-sync.service` and
+`aurora-stage2-commit.service` before any iteration begins, and both stay
+masked. `scripts/asahi-remote-switch.sh` does
 this itself on every run (idempotent, safe to repeat), instead of a one-time
 setup step that nobody re-checks. The script also hard-refuses to run any
 command that matches `update-m1n1`, `asahi-fwupdate`, `m1n1-installer`, or a
@@ -131,10 +130,10 @@ One-time physical setup, then indefinite remote iteration:
    (`jamess-macbook-air`, per the issue).
 3. Confirm SSH from a machine already on the tailnet:
    `ssh james@jamess-macbook-air.<tailnet>.ts.net true`.
-4. Run `systemctl mask asahi-bootbin-sync.service` if you ever switch this
-   host to a TunaOS bootc image (see the rule above). A stock install of
-   Fedora Asahi Remix has no such unit. The first `bootc switch` to a TunaOS
-   image installs it. So this step means "remember to do it as part of every
+4. Run `systemctl mask asahi-bootbin-sync.service aurora-stage2-commit.service`
+   if you ever switch this host to a TunaOS bootc image (see the rule above). A
+   stock install of Fedora Asahi Remix has neither unit. The first `bootc switch`
+   to a TunaOS image installs one of them. So this step means "remember to do it as part of every
    first switch". The remote-switch script instead does it unconditionally on
    every run, and does not trust a human to remember once.
 
@@ -150,7 +149,7 @@ ASAHI_HW_USER=james \
   scripts/asahi-remote-switch.sh ghcr.io/tuna-os/bonito:gnome-asahi
 ```
 
-masks `asahi-bootbin-sync.service`, records which deployment the host booted,
+masks both units, records which deployment the host booted,
 runs `bootc switch` to the given image, reboots, and waits for the host to
 come back. It then reports one of three outcomes.
 
