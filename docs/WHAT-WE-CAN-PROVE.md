@@ -3,7 +3,7 @@
 TunaOS tries to make the distribution under a desktop matter as little as possible. That is a claim, and a claim needs evidence.
 This page lists what has a run id behind it. It also lists what does not.
 
-Status date: 2026-11-29. AI agents ran and read most of these tests. A person decides what we publish.
+Status date: 2026-11-29, except where a note gives a later run date. AI agents ran and read most of these tests. A person decides what we publish.
 
 ## How to read this page
 
@@ -72,6 +72,14 @@ Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-
 | `yellowfin:tuna`, `flounder:tuna` | No run | None | None measured. |
 | `gurnard:tuna`, `stingray:tuna`, `wahoo:tuna`, `flounder:tuna-sid`, `bonito:tuna-rawhide` | No run | None | The published images are older than the fixes. `wahoo` builds are enabled again since 2026-12-24 (#6064), but `wahoo:tuna` stays unproven: no image build after the hold is recorded here. |
 | `guppy:tuna` | No image | None | The `:tuna` tag does not exist. |
+
+`marlin:tuna` boot gate, run 51732845083 (2026-12-25, Build Marlin on `main`). This is not the seven-stage test, and it does not replace the row above.
+
+- **Proven:** the image was built for amd64 and arm64 and promoted. The boot and GDM login gate passed on amd64.
+- **Not run:** that gate on arm64, so the arm64 login screen was not seen.
+- **Unproven:** that GDM draws the Tuna greeter. `gdm-greeter.png` shows a dark login screen with the clock `Fri 06:24`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Marlin logo and an accessibility button. The Tuna greeter is built to look like GNOME Shell's, and no log line in the artifact names the greeter process. One sign points to the Tuna greeter: the screen has no volume icon, but the logged-in session in `gdm-logged-in.png` has one. The [greeter design of beta.4](https://github.com/tuna-os/tuna-desktop/blob/v1.0.0-beta.4/docs/greeter.md) lists a volume indicator for GNOME's login screen and none for Tuna's. That is an inference, not an observation of the process.
+
+An agent opened the pictures. No person has. They are in the run artifact `boot-gate-marlin-tuna`, which GitHub keeps for 7 days.
 
 A rebuild publishes an image, so the owner approves it.
 
