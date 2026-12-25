@@ -118,7 +118,7 @@ the session to use it, and that something differs per desktop.
 | desktop | mechanism | state |
 |---|---|---|
 | GNOME | dconf profiles and compiled `local`/`gdm` databases; canonical wordmark and wallpaper byte checks | configuration contract; rendered qualification separate |
-| Tuna | the same GDM wordmark setter; packaged GNOME Shell CSS plus a variant-accent resource overlay scoped to `org.gnome.Shell@gdm.service` | configuration contract; rendered qualification separate |
+| Tuna | the same GDM wordmark setter; packaged GNOME Shell CSS plus a variant-accent resource overlay scoped to `org.gnome.Shell@gdm.service`. `marlin:tuna` shows the Tuna login screen instead, without that overlay (tunaOS#6176) | configuration contract; rendered qualification separate |
 | KDE | `LookAndFeelPackage=org.tunaos.desktop` in `kdeglobals` | done |
 | niri | the DMS shell sets the wallpaper at the first login | done |
 | DMS greeter | `dms-greeter-set-branding.sh` gives the greeter cache a `session.json` that names the wallpaper; the fallback mark is the variant logo | configuration contract (`verify-dms-greeter.sh`) |
@@ -218,6 +218,17 @@ The desktop scripts read that file.
 
 ### fastfetch
 
+Each image shows its emoji as coloured ASCII art, with its name on the waves
+below and the system beside it. The art has only printable ASCII characters,
+so the Linux console and every font can show it. It is at most 35 columns wide
+and 20 lines high. Thus all of the output shows in an 80x24 terminal.
+
+The art of an emoji is in `scripts/branding/ascii/<codepoints>.txt`. To draw
+the art of a new emoji, add its SVG to `scripts/branding/emoji/` and run
+`scripts/branding/draw-ascii-art.py <emoji>`. Then look at the result, and edit
+the file if necessary. If an emoji has no art, the image shows its name in
+block letters above the text.
+
 `90-image-info.sh` writes `/etc/xdg/fastfetch/config.jsonc`. Plain `fastfetch`
 finds it by itself, after `~/.config/fastfetch`. So a user's config wins.
 
@@ -270,7 +281,7 @@ output does not match it; `--write` regenerates them. They need the pinned
 |---|---|---|
 | `scripts/branding/make-logos.py` | `/usr/share/tunaos/logos/` | each variant's `emoji` |
 | `scripts/branding/make-lettermarks.py` | `/usr/share/tunaos/lettermarks/` | mark, name, `branding.accent` |
-| `scripts/branding/make-fastfetch-logos.py` | `/usr/share/tunaos/fastfetch/` | name |
+| `scripts/branding/make-fastfetch-logos.py` | `/usr/share/tunaos/fastfetch/` | the emoji's ASCII art, name, `branding.accent` |
 | `scripts/branding/make-plymouth-theme.py` | `/usr/share/plymouth/themes/<theme>/` | drawn; `branding.plymouth` picks it |
 
 The same lettermark script also writes the project wordmark,

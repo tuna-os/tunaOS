@@ -61,8 +61,9 @@ ARG TUNAOS_IMAGE_FLAVOR
 ENV TUNAOS_IMAGE_FLAVOR=${TUNAOS_IMAGE_FLAVOR}
 ARG OVERLAY_TYPE
 ARG HARDWARE_PROFILE
-# Which Apple Silicon stack overlay/asahi.sh installs; empty means asahi.
-ARG ASAHI_STACK
+# Which Apple Silicon stack overlay/asahi.sh installs: asahi, or aurora on
+# Fedora 45 (ADR 0020).
+ARG ASAHI_STACK="asahi"
 ENV IMAGE_REGISTRY=${IMAGE_REGISTRY}
 ENV BASE_IMAGE=${BASE_IMAGE}
 ENV IMAGE_NAME=${IMAGE_NAME}

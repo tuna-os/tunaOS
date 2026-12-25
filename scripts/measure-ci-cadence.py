@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Compare what scheduled workflows cost before and after a cadence change.
+"""Compare what workflow runs cost before and after a CI change.
 
-.github/workflows/measure-ci-cadence.yml runs this by hand for #5856. It only
+.github/workflows/measure-ci-cadence.yml runs this by hand for #5856 (scheduled
+runs, the default) and #5857 (`--event pull_request`). It only
 reads the Actions API, through `gh api`. The defaults are the 7 days before and
 the 7 days after 2026-12-23, the day #6108 merged; that day is in neither
 window.
@@ -32,8 +33,9 @@ MAX_PAGES = 100
 MIN_DAYS = 7
 FAILED = ("failure", "timed_out", "startup_failure")
 WORKFLOWS = "build-sailfin.yml,build-yellowfin.yml,build-skipjack.yml,desktop-contract-sweep.yml,daily-verify.yml"
+EVENTS = ("schedule", "pull_request")
 NOTES = """\
-- Only runs with the event `schedule`, created in the window (UTC, both days inclusive), and all their attempts.
+- Only runs with the event `{event}`, created in the window (UTC, both days inclusive), and all their attempts.
 - Job-minutes: run time of the jobs that ran, divided by the days in the window. Skipped jobs and jobs that never started count as zero.
 - Jobs/run: skipped jobs are excluded.
 - Peak slots: the most jobs that ran at the same time. It covers only the workflows in this table, not the whole organization.
@@ -76,13 +78,13 @@ def parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
 
-def scheduled_runs(repo: str, workflow: str, start: date, end: date) -> list[dict]:
+def event_runs(repo: str, workflow: str, event: str, start: date, end: date) -> list[dict]:
     created = quote(f"{start}T00:00:00Z..{end}T23:59:59Z", safe="")
-    path = f"repos/{repo}/actions/workflows/{workflow}/runs?event=schedule&created={created}"
+    path = f"repos/{repo}/actions/workflows/{workflow}/runs?event={event}&created={created}"
     runs = [
         run
         for run in paged(path, "workflow_runs")
-        if run["event"] == "schedule" and start <= parse_time(run["created_at"]).date() <= end
+        if run["event"] == event and start <= parse_time(run["created_at"]).date() <= end
     ]
     for run in runs:
         if run["status"] != "completed":
@@ -142,7 +144,7 @@ def measure(runs: list[tuple[dict, list[dict]]], days: int) -> dict:
     count = len(runs)
     return {
         "runs": count,
-        "completed_runs": count,  # scheduled_runs refuses any other run
+        "completed_runs": count,  # event_runs refuses any other run
         "failed_runs": failed,
         "cancelled_runs": sum(run["conclusion"] == "cancelled" for run, _ in runs),
         "failure_rate": failed / count if count else None,
@@ -160,8 +162,10 @@ def markdown(result: dict) -> str:
         return "n/a" if value is None else f"{value:.1f}"
 
     windows = result["windows"]
+    event = result["event"]
+    title = "Scheduled CI cadence" if event == "schedule" else f"CI cadence of `{event}` runs"
     lines = [
-        "## Scheduled CI cadence, before and after",
+        f"## {title}, before and after",
         "",
         *(f"- {name.capitalize()}: {w['start']} to {w['end']} ({w['days']} days)" for name, w in windows.items()),
         "",
@@ -190,7 +194,7 @@ def markdown(result: dict) -> str:
                 s["cancelled_runs"],
             ]
             lines.append(f"| {' | '.join(map(str, cells))} |")
-    return "\n".join([*lines, "", NOTES])
+    return "\n".join([*lines, "", NOTES.format(event=event)])
 
 
 def parse_args(argv: list[str] | None, now: datetime) -> argparse.Namespace:
@@ -203,6 +207,7 @@ def parse_args(argv: list[str] | None, now: datetime) -> argparse.Namespace:
     ):
         parser.add_argument(f"--{name}", type=date.fromisoformat, default=default, help="UTC date, inclusive")
     parser.add_argument("--workflows", default=WORKFLOWS, help="comma-separated workflow file names")
+    parser.add_argument("--event", choices=EVENTS, default=EVENTS[0], help="count only runs of this event")
     parser.add_argument("--output", required=True, help="path of the JSON result")
     args = parser.parse_args(argv)
 
@@ -234,14 +239,14 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
         print("GITHUB_REPOSITORY is not set (expected owner/name)", file=sys.stderr)
         return 1
 
-    result = {"repository": repo, "windows": {}, "workflows": {name: {} for name in args.workflows}, "total": {}}
+    result = {"repository": repo, "event": args.event, "windows": {}, "workflows": {name: {} for name in args.workflows}, "total": {}}
     try:
         for side, (start, end) in args.windows.items():
             days = (end - start).days + 1
             result["windows"][side] = {"start": str(start), "end": str(end), "days": days}
             everything = []
             for workflow in args.workflows:
-                runs = [(run, run_jobs(repo, run["id"])) for run in scheduled_runs(repo, workflow, start, end)]
+                runs = [(run, run_jobs(repo, run["id"])) for run in event_runs(repo, workflow, args.event, start, end)]
                 result["workflows"][workflow][side] = measure(runs, days)
                 everything += runs
             result["total"][side] = measure(everything, days)

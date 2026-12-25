@@ -40,7 +40,7 @@ fi
 staged=0
 shopt -s nullglob
 for path in "$src"/serial.log "$src"/installed-serial.log \
-	"$src"/luks-evidence.log "$src"/live-serial.log \
+	"$src"/luks-evidence.log "$src"/live-serial.log "$src"/iso-build.log \
 	"$src"/result.json "$src"/current-phase.txt "$src"/*.ppm "$src"/*.png; do
 	name=$(basename -- "$path")
 	if [[ -L "$path" ]]; then

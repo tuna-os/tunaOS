@@ -48,6 +48,12 @@ let
     install -Dm0644 ${brand.assets.logo} $out/share/icons/hicolor/scalable/apps/${brand.projectId}.svg
   '';
   wallpaperUri = "file://${cfg.wallpaper}";
+
+  # The update signature policy (#5491), when a public key is set. The scope is
+  # the brand's own image, not its whole namespace: other images there have
+  # only keyless signatures, and podman would refuse them.
+  updateKey = cfg.updatePolicy.publicKeyFile;
+  updateKeyPath = "pki/containers/${brand.id}.pub";
 in
 {
   options.icefish.flavor = lib.mkOption {
@@ -82,6 +88,19 @@ in
       image, project name, id, URLs and usage-report endpoint, the image
       reference, accent colours, the plymouth theme, and the asset paths
       (plymouthTheme, wallpaper, logo, plasma, identityEnv).
+    '';
+  };
+
+  options.icefish.updatePolicy.publicKeyFile = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = ''
+      Public cosign key that the brand's image must be signed with: policy.json
+      then refuses an update, or a pull, of that image without such a
+      signature. Do not set it before the published images carry a matching
+      key-based signature (a keyless one does not count): that stops updates on
+      every machine. Null leaves policy.json as NixOS ships it, which asks for
+      no signature.
     '';
   };
 
@@ -444,6 +463,26 @@ in
     };
 
     virtualisation.podman.enable = true;
+
+    # ── Update signatures (off unless a key is set) ──────────────────────────
+    virtualisation.containers.policy = lib.mkIf (updateKey != null) {
+      default = [ { type = "insecureAcceptAnything"; } ];
+      transports = {
+        docker.${brand.image} = [
+          {
+            type = "sigstoreSigned";
+            keyPath = "/etc/${updateKeyPath}";
+            signedIdentity.type = "matchRepository";
+          }
+        ];
+        docker-daemon."" = [ { type = "insecureAcceptAnything"; } ];
+      };
+    };
+    environment.etc.${updateKeyPath} = lib.mkIf (updateKey != null) { source = updateKey; };
+    # Without this the container stack does not look for the signature.
+    environment.etc."containers/registries.d/${brand.id}.yaml" = lib.mkIf (updateKey != null) {
+      text = builtins.toJSON { docker.${brand.image}.use-sigstore-attachments = true; };
+    };
     # Homebrew's bottles expect an FHS dynamic loader.
     programs.nix-ld.enable = true;
 

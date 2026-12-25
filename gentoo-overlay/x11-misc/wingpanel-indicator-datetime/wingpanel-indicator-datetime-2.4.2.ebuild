@@ -16,9 +16,9 @@ KEYWORDS="~amd64"
 
 DEPEND="
 	>=dev-libs/glib-2.32:2
-	dev-libs/libical
+	dev-libs/libical[vala]
 	<dev-libs/granite-7:0
-	gnome-extra/evolution-data-server
+	gnome-extra/evolution-data-server[vala]
 	gui-libs/libhandy:1
 	x11-libs/gtk+:3
 	x11-misc/wingpanel

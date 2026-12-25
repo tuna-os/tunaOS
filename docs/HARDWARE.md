@@ -34,13 +34,46 @@ your hardware (HWE kernels, NVIDIA, ARM), see the
 > fidelity achievable without Apple hardware". You install by hand on
 > the Asahi installer path, and if you have M1/M2 hardware to test on, #781 is the
 > place to help.
+>
+> Images with the Aurora Silicon stack
+> ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)) are not
+> published. Their `boot.bin` update after `bootc upgrade` is tested on scratch
+> disk layouts, and once in an x86_64 VM. It is **unproven** on a Mac.
+
+### First boot on an Apple Silicon Mac: checklist
+
+No tunaOS image has a recorded boot on a Mac. If you try one, check these and
+report each as works, fails or not tried. Keep macOS installed, and back it up
+first.
+
+- Record the Mac's model and board name, the image reference and digest
+  (`bootc status`), and the kernel (`uname -r`).
+- The Mac reaches the desktop with no typed boot options, and does so again
+  after a restart. You can still start macOS.
+- `systemctl --failed` lists nothing.
+- The internal display runs at its own resolution, and brightness changes.
+- Keyboard and trackpad work.
+- Wi-Fi joins a network. Bluetooth pairs a device.
+- Speakers, headphone jack and microphone work. Start at low volume, and stop
+  if the speakers distort.
+- The camera shows a picture.
+- Closing the lid suspends, and opening it resumes with Wi-Fi and sound.
+- The battery level is shown and it charges.
+- A USB device works on each port. An external display shows a picture.
+- After `bootc upgrade` and a restart the Mac still boots. `bootc rollback`
+  also boots.
+
+For what Aurora has tested on your model, see the
+[Aurora hardware validation board](https://github.com/aurora-silicon/hardware-validation).
+Its results are for Aurora's own images, not for tunaOS.
 
 > Bonito's `-asahi` images (`gnome`, `cosmic`, `kde`, `niri`, `xfce`) use the
 > [Aurora Silicon](https://github.com/aurora-silicon) stack on Fedora 45 instead
 > of Asahi's packages. The 36/36 result above is from an Asahi image and does not
-> cover them. All five are unproven on hardware, and their `boot.bin` does not
-> follow `bootc upgrade`
-> ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Grouper still
+> cover them. All five are unproven on hardware. Their boot service writes
+> `boot.bin` after a `bootc upgrade`
+> ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)), which is also
+> unproven on a Mac. Grouper still
 > uses Asahi's packages.
 
 ## Supported hardware (Intel Macs with the Apple T2 chip)

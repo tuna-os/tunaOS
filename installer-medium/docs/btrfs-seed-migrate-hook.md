@@ -173,14 +173,42 @@ Limits of this run: Secure Boot was off, and nothing was enrolled in the TPM. Th
 last picture shows the boot splash and the system state was `starting`, so the
 run does not show the desktop after the restart.
 
-Status, for `bonito:gnome` from USB, without Secure Boot:
+Run [51607852357](https://github.com/tuna-os/tunaOS/actions/runs/51607852357)
+on `bonito:gnome` (USB, 2026-12-24) is a `btrfs_migrate` run on a TPM lane in
+which all five records passed. Its artifact, `image-installer-bonito-gnome`, was
+opened: the stage records, `e2e.log`, both serial logs and all six pictures. The
+artifact does not record the main commit of the run. Measured:
 
-- The migration in a VM: `proven` (run 51563357760).
+- Inputs: `results.json` has `secure_boot: false`. The records are those of
+  `btrfs_migrate`. `seed-migrate` has the LUKS token `systemd-tpm2`, and the
+  restart records have `tpm-unlock`, which only a TPM lane writes. The baseline
+  was `sha256:b525b81dc2f6...` and the candidate
+  `ghcr.io/tuna-os/bonito@sha256:21689cc1e5e4...`.
+- `seed-migrate`: the migration probe took 82 s with the same `boot_id`. The
+  live root then had one device, the LUKS volume.
+- `seed-reboot`: the disk started without the medium, with `tpm-unlock` `pass`
+  and the same sha256 of the marker file. The record took 34 s. The harness
+  types no passphrase on a TPM lane before 120 s, so the disk opened with no
+  passphrase typed. A picture shows the GNOME desktop after the restart. The
+  system state was still `starting`.
+- `seed-switch-rollback`: the first restart booted the candidate (manifest
+  `sha256:e96793a1458c...`) and the second one the baseline. The marker file had
+  the same sha256 after each, and `tpm-unlock` was `pass`.
+- The serial log of the installed system has no initrd console, so it cannot
+  show a prompt or its absence. The TPM result comes from the records.
+
+Status, for `bonito:gnome` from USB:
+
+- The migration in a VM, without Secure Boot: `proven` (runs 51563357760 and
+  51607852357).
 - The restart from the migrated disk with a typed passphrase, with the live file
   intact: `proven` (run 51563357760).
-- The TPM unlock with no prompt: `unproven`. No run has had the enrolment.
-- `bootc switch` and rollback on the migrated disk: `unproven`. No run has had
-  the `seed-switch-rollback` record.
+- The TPM unlock with no prompt, without Secure Boot: `proven` (run
+  51607852357).
+- `bootc switch` and rollback on the migrated disk, without Secure Boot:
+  `proven` (run 51607852357).
+- `bootc upgrade` on the migrated disk: `unproven`. The lane has no check for it.
+- All of these with Secure Boot on: `not run`.
 
 ## Boot files on the target
 
@@ -222,8 +250,9 @@ Limits:
 
 - `post_finish.py` writes no `crypttab` on an ostree root. Its report has the
   line, but `/etc` is not at the top level of the file system (`rewritten` of run
-  51563357760 lists no `crypttab`). The TPM unlock thus depends on the LUKS token
-  that `systemd-cryptsetup` finds in the initrd. This is `unproven`.
+  51563357760 lists no `crypttab`, nor does that of run 51607852357). The TPM unlock thus depends on the LUKS token
+  that `systemd-cryptsetup` finds in the initrd. This is `proven` without Secure
+  Boot (run 51607852357).
 - The copy keeps the UUIDs of `/boot` and the ESP, because the `grub.cfg` of the
   ESP can find `/boot` by UUID. Remove the medium before the restart. With both
   disks attached, two file systems have the same UUID.
@@ -305,16 +334,20 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- A run in which `seed-reboot` passes with `tpm-unlock` `pass`: the disk opens
-  with no prompt.
-- A run in which `seed-switch-rollback` passes. `bootc upgrade` has no check yet.
+- A check of `bootc upgrade`. No dispatch can prove it until the lane has one.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
   sets the flag, so `Check` reports `supported: false` on every other medium.
 - A caller. `fishermand` and the frontends do not call `Run` or
   `medium-migrate-finish` yet. Only the probe does.
 - Removal of the live account and its settings from the migrated root.
 - TPM enrolment outside the probe.
-- Secure Boot.
+- A run with Secure Boot on. Dispatch it with:
+
+  ```bash
+  gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
+    -f boot=usb -f btrfs_migrate=true -f secure_boot=true -f publish=false
+  ```
+
 - fs-verity and the strict loader entry for composefs, and systemd-boot cells.
 - New UUIDs for `/boot` and the ESP.
 

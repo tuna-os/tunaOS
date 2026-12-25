@@ -1,0 +1,90 @@
+# Shared contract inventory
+
+This page lists the contracts that a fork and its frontends share with
+TunaOS ([#3475](https://github.com/tuna-os/tunaOS/issues/3475)). It names the
+owner of each boundary and what that boundary does not cover yet. The
+[fork delivery procedure](FORK-DELIVERY.md) lists the fixture families and the
+frontend declarations.
+
+A pass on any fixture here is not build, boot or install evidence.
+
+Fixture paths are below `tests/fixtures/`.
+
+| Boundary | Schema or validator (owner) | Version | Consumers | Fixtures | Compatibility policy | Known gaps |
+|---|---|---|---|---|---|---|
+| Fork branding | `scripts/lib/tunaos_config.py`; source is `tunaos.toml` | `schema_version` 1 for the whole file | `scripts/config.py`, `scripts/branding/make-logos.py`, `scripts/branding/make-lettermarks.py`, `scripts/generate-countme-allowlist.py`, `scripts/install-checkpoints.py`. Images read the generated `build_scripts/lib/identity.env` and `build_scripts/lib/variant-identity.tsv`, for example in `build_scripts/90-image-info.sh` | `fork-config-v1/` | Unknown keys and other versions are rejected. A change of meaning needs a new version and corpus directory | The corpus covers `[project]`, `[defaults.branding]`, `codename` and `branding`, not the whole file. It does not show that an image displays the brand ([#4105](https://github.com/tuna-os/tunaOS/issues/4105)) |
+| Package plan and transaction receipts | `scripts/lib/portable_add.py`; the installed receipt comes from `build_scripts/lib/image-packages.sh` | Plan `schema_version` 1 | `scripts/config-packages.py`; `scripts/qualify-image-packages.py` reads the installed `image-packages.tsv` receipt | `portable-add-plan-v1/` | Unknown fields and other versions are rejected. A change of meaning needs a new version and corpus directory | The image labels that bind a plan to a target are not authenticated. The installed receipt has no corpus here |
+| Package catalogs | `scripts/lib/package_catalogs.py`; signed APT metadata in `scripts/lib/signed_apt.py`; index receipts in `scripts/lib/package_authoring.py` | Catalog 2, target observation 2, base observation 1, index receipt 1 | `scripts/lib/tunaos_config.py`, `scripts/lib/portable_add.py`, `scripts/search-base-packages.py`, `scripts/observe-package-base.py`, `scripts/refresh-package-observation.py` | `package-catalog/`, `primary-packages/`; tests `tests/test_package_catalogs.py` and `tests/test_signed_apt.py` | Other versions are rejected. A reviewed refresh writes a version 1 target observation again as version 2 | No versioned valid and invalid corpus. Signed metadata acquisition is for APT only |
+| Image identity and destination | `[build.publish]` in `tunaos.toml` (`scripts/lib/tunaos_config.py`); resolver `scripts/publish-destination.sh`; shared types in `schemas/identity.schema.json` | `tunaos.toml` 1. `identity.schema.json` has no version of its own | `scripts/published-image-ref.sh`, `scripts/build-image-inner.sh`, `scripts/lib/publish_destination.py`, `build_scripts/90-image-info.sh`; `schemas/build-health.schema.json` uses the shared types | No versioned corpus; tests `tests/test_publish_destination.py` and `tests/test_derived_publish_refs.py`. Digest and platform mismatch cases are in `portable-add-plan-v1/` | `[build.publish]` is optional. The order of precedence is in `scripts/lib/publish-destination.sh` | No canonical valid and invalid fixtures for a destination |
+| Installer evidence reuse | `scripts/qualification-evidence.py verify-reuse`; `schemas/qualification-reuse-v1.schema.json` | `schemaVersion` 1 | No production caller in this repository; the conformance test only | `qualification-evidence-v1/` | Unknown fields and other versions are rejected. A change of meaning needs a new version and corpus directory | A consistent receipt does not authenticate its producer |
+| Qualification report | `scripts/qualification-evidence.py report`; `schemas/qualification-report-v1.schema.json` | `schemaVersion` 1 | No production caller in this repository; the conformance test only | `qualification-report-v1/` | As above. The schema is a closed public allowlist | No published image has a report from this journey. Reporting is owned by [#3381](https://github.com/tuna-os/tunaOS/issues/3381) |
+| Screen checkpoints | `scripts/install-checkpoints.py`; contract `tests/install-pipeline-screens.yaml` | `schema_version` 1 | `scripts/iso-e2e.sh`, which `.github/workflows/luks-e2e.yml` runs | `install-checkpoints-v1/` | Unknown keys and other versions are rejected. Optional keys can be added without a new version, because an older reader refuses them. The summary only gains fields | See below |
+| ISO media provenance | `scripts/iso_media_provenance.py`; `schemas/iso-media-provenance-v2.schema.json`; [ADR 0014](adr/0014-iso-media-provenance-contract.md) | Version 2 | `scripts/iso_media_receipt_handoff.py`, `scripts/iso_artifact_transport.py`, `scripts/iso_authoritative_transport.py`, `scripts/iso_canonical_collection.py`; no production qualification policy reads them | `iso-media-provenance-v2/`, `iso-artifact-transport-v1/` | Legacy evidence is diagnostic only ([RFC 014](rfc/rfc014-iso-media-provenance.md)) | Content identity does not authenticate a producer. No matching-media install proof |
+
+## Screen checkpoint gaps
+
+The [checkpoint page](INSTALL-PIPELINE-CHECKPOINTS.md) describes the contract.
+These limits are open:
+
+- Only the visual journey writes a full receipt. A normal checkpoint run binds
+  no ISO, boot or session identity.
+- `evidence_class` and `image_digest` are what the caller declares. Nothing
+  authenticates them. `scripts/iso-e2e.sh` passes no `--image-digest`, so it
+  cannot declare `published-image` or `installed-media`.
+- The fixtures use synthetic transcripts and composed frames. No published
+  image is qualified by them.
+- Real region and OCR calibration is owned by
+  [#4102](https://github.com/tuna-os/tunaOS/issues/4102). About, greeter,
+  splash and first-session wallpaper are
+  [#4103](https://github.com/tuna-os/tunaOS/issues/4103). Rawhide Plymouth is
+  [#4104](https://github.com/tuna-os/tunaOS/issues/4104). Branding wiring is
+  [#4105](https://github.com/tuna-os/tunaOS/issues/4105). The encrypted
+  pre-secret prompt is [#4090](https://github.com/tuna-os/tunaOS/issues/4090).
+  Reporting is [#3381](https://github.com/tuna-os/tunaOS/issues/3381).
+
+## Open acceptance items
+
+[#3475](https://github.com/tuna-os/tunaOS/issues/3475) stays open for these:
+
+- **Receipt binding.** The issue asks a receipt to bind target, source, config,
+  assets, ISO and media identity, harness, run and attempt, boot and session,
+  and cleanup. Only the visual journey writes such a receipt. A normal
+  checkpoint run adds a declared class, a declared digest and retry history.
+- **Canonical fixtures.** Image destination, package catalogs and the installed
+  package receipt have no versioned valid and invalid corpus.
+- **Adapters.** Only `InstalledJourney` implements the interface below.
+- **Artifact allowlist and redaction.** Partly covered. The `luks-e2e.yml`
+  upload paths have an allowlist, and the checkpoint script redacts the harness
+  passwords and private key blocks from the text it writes
+  ([details](INSTALL-PIPELINE-CHECKPOINTS.md#redaction-and-the-upload-allowlist)).
+  Not covered: pixels (screenshots, kept copies, crops, contact sheets,
+  timelapses), serial and harness logs, OCR misreadings of a secret, files
+  written by other scripts, and the uploads of other workflows.
+- **Frontends.** Each frontend repository has to link a fixture version and
+  advertise its capabilities.
+
+## Checkpoint adapter interface
+
+`InstalledJourney` in `scripts/install-checkpoints.py` is the one adapter here
+with this interface:
+
+| Method | Does |
+|---|---|
+| `capture` | takes bounded fresh frames until the expected screen is painted |
+| `observe_state` | reads state from the guest |
+| `perform_action` | changes state in the guest |
+| `await_predicate` | waits for a condition, inside the journey deadline |
+| `collect_evidence` | writes the receipt and merges it into the summary |
+
+QMP, X11, accessibility, Broadway, macOS and PTY mechanisms stay local to
+their adapters. No shared library is extracted. Two real adapters must first
+pass the same versioned fixtures.
+
+## Catalog: #3431 and RFC 013
+
+The only distro catalog is `tunaos.toml`, `schema_version` 1. Its validator is
+`scripts/lib/tunaos_config.py`. This repository does not add a second catalog
+from [#3431](https://github.com/tuna-os/tunaOS/pull/3431).
+[RFC 013](rfc/rfc013-single-fork-config.md) asks for one catalog schema, which
+agrees with this. The package catalogs above are index metadata, not a distro
+catalog.
