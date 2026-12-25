@@ -178,7 +178,7 @@ CI adds that key-based signature, next to the keyless one, only when the
 ([`ci/sign-key.sh`](ci/sign-key.sh)). Installed machines still check nothing.
 Enforcement waits for the key and a published `.sig` signature.
 
-An upgrade test exists ([`tests/update-signature.nix`](tests/update-signature.nix),
+An upgrade test exists ([`icefish/tests/update-signature.nix`](tests/update-signature.nix),
 check `base-update-signature`). With a key made for the test, it installs an
 image without the policy, upgrades to a signed image that has it, and expects
 an unsigned image to be refused. Treat it as unproven until it has passed in CI.
