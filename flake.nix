@@ -655,8 +655,9 @@
 
                 touch $out
               '';
-          # The same policy on an installed machine: `bootc upgrade` to a
-          # signed image, then to an unsigned one (tests/update-signature.nix).
+          # The same policy on an installed machine: under it, `bootc upgrade`
+          # accepts a signed image and refuses an unsigned one
+          # (tests/update-signature.nix).
           base-update-signature = pkgs.testers.runNixOSTest (
             import "${ice}/tests/update-signature.nix" {
               nixos-bootc = bootcInput;

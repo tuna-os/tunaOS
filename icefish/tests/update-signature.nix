@@ -1,15 +1,21 @@
 # The update signature policy on an installed machine (#5491): install an image
-# without the policy, `bootc upgrade` to an image that requires a key and is
-# signed with it, then offer an unsigned image, which must be refused. The key
-# is made for this test and signs nothing else. Modelled on install-boot.nix.
+# without the policy, `bootc upgrade` to an image that requires a key, then,
+# under that policy, upgrade to a signed image, which must be accepted, and
+# offer an unsigned one, which must be refused. The key is made for this test
+# and signs nothing else. Modelled on install-boot.nix.
 #
 #   A  the default policy; installed with `bootc install to-disk`.
-#   B  icefish.updatePolicy.publicKeyFile set to the test key, and signed.
-#   C  as B with one more file, so another digest; unsigned.
+#   B  icefish.updatePolicy.publicKeyFile set to the test key, and signed. A's
+#      policy pulls it, so its signature is not checked.
+#   D  as B with one more file, so another digest; signed. B's policy checks it.
+#   C  as B with another file; unsigned.
 #
-# All three carry the test instrumentation, so the machine stays controllable
-# after it reboots into an update. B and C are not in A's closure: the machine
-# gets them only from the registry on the `registry` node.
+# The accepted D shows that the machine finds signatures. Without it, the
+# refusal of C would also pass on a machine that refuses every update.
+#
+# All four carry the test instrumentation, so the machine stays controllable
+# after it reboots into an update. B, C and D are not in A's closure: the
+# machine gets them only from the registry on the `registry` node.
 {
   nixos-bootc,
   # flake.nix brandOf, with `image` pointed at the registry node.
@@ -30,7 +36,12 @@ let
         cd $out
         cosign generate-key-pair --output-key-prefix signer
       '';
-  inherit (nodes.machine.system.build) bootcImage updateImageB updateImageC;
+  inherit (nodes.machine.system.build)
+    bootcImage
+    updateImageB
+    updateImageC
+    updateImageD
+    ;
 in
 {
   name = "${brand.id}-${flavor}-update-signature";
@@ -103,6 +114,10 @@ in
         signed
         { environment.etc."tunaos-test/image-c".text = "unsigned\n"; }
       ];
+      system.build.updateImageD = imageWith [
+        signed
+        { environment.etc."tunaos-test/image-d".text = "signed\n"; }
+      ];
 
       virtualisation = {
         directBoot.enable = false;
@@ -125,8 +140,26 @@ in
       )
       return registry.succeed("cat /tmp/digest").strip()
 
+    def sign(digest):
+      # The attached .sig signature, which containers/image reads.
+      registry.succeed(
+        "COSIGN_PASSWORD= cosign sign --yes --key ${testKeys}/signer.key"
+        " --new-bundle-format=false --use-signing-config=false --tlog-upload=false"
+        " --allow-http-registry ${brand.image}@" + digest + " >&2")
+
     def status():
       return json.loads(machine.succeed("bootc status --format json"))["status"]
+
+    def upgrade_and_boot(digest):
+      machine.succeed("bootc upgrade >&2", timeout=1800)
+      t.assertEqual(status()["staged"]["image"]["imageDigest"], digest)
+      # A cold boot, as in install-boot.nix.
+      machine.shutdown()
+      machine.start()
+      machine.wait_for_unit("multi-user.target", timeout=900)
+      t.assertEqual(status()["booted"]["image"]["imageDigest"], digest)
+      machine.succeed("grep -q sigstoreSigned /etc/containers/policy.json")
+      machine.wait_until_succeeds("curl --fail --silent http://${registry}/v2/", timeout=120)
 
     registry.start()
     registry.wait_for_unit("docker-registry.service")
@@ -151,28 +184,25 @@ in
 
     with subtest("The installed image asks for no signature"):
       t.assertEqual(status()["booted"]["image"]["image"]["image"], "${ref}")
-      machine.fail("grep -q sigstoreSigned /etc/containers/policy.json")
+      # A missing policy.json must not pass for one without the rule.
+      machine.succeed(
+        "test -s /etc/containers/policy.json"
+        " && ! grep -q sigstoreSigned /etc/containers/policy.json")
 
-    with subtest("An update to a signed image that carries the policy"):
+    with subtest("An update to an image that carries the policy"):
       digest_b = push("${updateImageB}")
-      # The attached .sig signature, which containers/image reads.
-      registry.succeed(
-        "COSIGN_PASSWORD= cosign sign --yes --key ${testKeys}/signer.key"
-        " --new-bundle-format=false --use-signing-config=false --tlog-upload=false"
-        " --allow-http-registry ${brand.image}@" + digest_b + " >&2")
-      machine.succeed("bootc upgrade >&2", timeout=1800)
-      t.assertEqual(status()["staged"]["image"]["imageDigest"], digest_b)
-      # A cold boot, as in install-boot.nix.
-      machine.shutdown()
-      machine.start()
-      machine.wait_for_unit("multi-user.target", timeout=900)
-      t.assertEqual(status()["booted"]["image"]["imageDigest"], digest_b)
-      machine.succeed("grep -q sigstoreSigned /etc/containers/policy.json")
+      sign(digest_b)
+      upgrade_and_boot(digest_b)
 
-    with subtest("An update to an unsigned image is refused"):
+    with subtest("Under the policy, a signed update is accepted"):
+      digest_d = push("${updateImageD}")
+      t.assertNotEqual(digest_d, digest_b)
+      sign(digest_d)
+      upgrade_and_boot(digest_d)
+
+    with subtest("Under the policy, an unsigned update is refused"):
       digest_c = push("${updateImageC}")
-      t.assertNotEqual(digest_c, digest_b)
-      machine.wait_until_succeeds("curl --fail --silent http://${registry}/v2/", timeout=120)
+      t.assertNotIn(digest_c, [digest_b, digest_d])
       rc, out = machine.execute("bootc upgrade 2>&1", timeout=1800)
       print(out)
       t.assertNotEqual(rc, 0, "bootc upgrade accepted an unsigned image")
@@ -180,6 +210,6 @@ in
       t.assertIn("A signature was required, but no signature exists", out)
       after = status()
       t.assertIsNone(after.get("staged"), "the unsigned image is staged")
-      t.assertEqual(after["booted"]["image"]["imageDigest"], digest_b)
+      t.assertEqual(after["booted"]["image"]["imageDigest"], digest_d)
   '';
 }

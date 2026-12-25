@@ -20,8 +20,9 @@ name: Build Icefish
 # Step 3 alone is not enough: its image is not the pushed image, and the
 # instrumentation (qemu-vm.nix) adds virtio drivers the pushed image lacked.
 # niri is pushed by the niri-gpu job, after its session draws on a real GPU.
-# The update-signature job upgrades an installed base image to a signed image
-# and checks that it refuses an unsigned one.
+# The update-signature job upgrades an installed base image to the signature
+# policy and checks that it then accepts a signed update and refuses an
+# unsigned one.
 
 on:
   push:
@@ -376,9 +377,10 @@ jobs:
           cosign sign --yes "${IMAGE}@${DIGEST}"
           bash icefish/ci/sign-key.sh "${IMAGE}@${DIGEST}"
 
-  # An installed machine takes a signed update and refuses an unsigned one
-  # (#5491, tests/update-signature.nix), with a key made for the test. Its own
-  # job: it runs whichever flavors a pull request changes.
+  # An installed machine under the signature policy takes a signed update and
+  # refuses an unsigned one (#5491, tests/update-signature.nix), with a key
+  # made for the test. Its own job: it runs whichever flavors a pull request
+  # changes.
   update-signature:
     name: update signature (VM)
     needs: resolve
@@ -415,7 +417,7 @@ jobs:
 
       # Outside the Nix sandbox and on RUNNER_TEMP, as the build job runs its
       # tests.
-      - name: Upgrade to a signed image, refuse an unsigned one (VM)
+      - name: Accept a signed update, refuse an unsigned one (VM)
         run: |
           nix build -L .#checks.x86_64-linux.base-update-signature.driver -o update-driver
           mkdir -p evidence/update-signature

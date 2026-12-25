@@ -180,8 +180,9 @@ Enforcement waits for the key and a published `.sig` signature.
 
 An upgrade test exists ([`icefish/tests/update-signature.nix`](tests/update-signature.nix),
 check `base-update-signature`). With a key made for the test, it installs an
-image without the policy, upgrades to a signed image that has it, and expects
-an unsigned image to be refused. Treat it as unproven until it has passed in CI.
+image without the policy and upgrades to one that has it. Under that policy it
+expects a signed update to be accepted and an unsigned one to be refused. Treat
+it as unproven until it has passed in CI.
 
 ```sh
 cosign verify ghcr.io/tuna-os/icefish:gnome \
