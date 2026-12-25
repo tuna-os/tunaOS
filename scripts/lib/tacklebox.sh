@@ -219,7 +219,9 @@ tunaos_run_tacklebox_reported() {
 	) >>"$log" 2>&1
 	rc=$?
 	# Reap the sentinel first: tail --pid counts a zombie as alive.
-	kill "$sentinel"
+	# SIGKILL: a fast runner gets here before the child has exec'd tail, and a
+	# SIGTERM then runs the caller's EXIT trap in it and does not stop it.
+	kill -KILL "$sentinel"
 	wait "$sentinel" 2>/dev/null
 	wait "$stream"
 	((errexit)) && set -e
