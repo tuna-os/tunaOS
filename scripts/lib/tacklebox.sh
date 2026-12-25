@@ -187,3 +187,47 @@ tunaos_run_tacklebox() {
 		return "$rc"
 	fi
 }
+
+# tunaos_run_tacklebox, plus a short failure report (tunaOS#6175). The
+# offline-payload verify error is one long line with skopeo's reason at its
+# END, and the job log excerpt cut it off (run 51732171348). Same arguments
+# and exit status; a successful build prints nothing extra.
+tunaos_run_tacklebox_reported() {
+	local out_dir="${2:?out_dir required}"
+	local log rc errexit=0
+	log="$(mktemp "${TMPDIR:-/tmp}/tbox-log-XXXXXX")" || log=/dev/null
+	[[ $- == *e* ]] && errexit=1
+	# Not `runner || rc=$?`: that switches errexit off inside the runner.
+	set +e
+	(
+		((errexit)) && set -e
+		tunaos_run_tacklebox "$@"
+	) 2>&1 | tee "$log"
+	rc=${PIPESTATUS[0]}
+	((errexit)) && set -e
+	if ((rc != 0)); then
+		# A broken report must not replace the build's exit status.
+		_tunaos_report_tacklebox_failure "$log" "$out_dir" || true
+	fi
+	[[ "$log" == /dev/null ]] || rm -f "$log"
+	return "$rc"
+}
+
+# Print the end of the last `Error:` block (or the last lines when there is
+# none) as at most 8 annotations of at most 300 characters, then disk space.
+_tunaos_report_tacklebox_failure() {
+	local log="$1" out_dir="$2" start line
+	start="$(grep -an '^Error:' "$log" | tail -n 1 | cut -d: -f1)"
+	{
+		if [[ -n "$start" ]]; then
+			tail -n "+${start}" "$log"
+		else
+			tail -n 5 "$log"
+		fi
+	} | tr '\r' '\n' | grep -av '^[[:space:]]*$' | LC_ALL=C fold -b -w 300 | tail -n 8 |
+		while IFS= read -r line || [[ -n "$line" ]]; do
+			# The runner decodes %XX in a workflow command.
+			printf '::error::%s\n' "${line//%/%25}"
+		done
+	df -h "$out_dir" /tmp || true
+}
