@@ -83,14 +83,14 @@ screenshots below are from before that change.
   as on the other tunaOS bases: `/etc` is per deployment and bootc carries
   your changes to the next image. `/home`, `/root`, `/opt`, `/srv` and `/mnt`
   live in `/var`.
-- Apps come from Flatpak (the image adds Flathub), containers (podman,
+- Apps come from Flatpak (the image adds Flathub and, on the desktop
+  flavors, FlatPark), containers (podman,
   distrobox) and Homebrew (`programs.nix-ld` provides the FHS loader).
-- The first boot with a network installs the default apps from Flathub:
-  Firefox, the Bazaar app store and, on GNOME, Extension Manager. The list is
+- The first boot with a network installs the default apps of a desktop flavor,
+  Firefox and the Bazaar app store among them. The list is
   `[flatpak_preinstall]` in [`tunaos.toml`](../tunaos.toml), which the other
   images read too. It takes a few minutes, so the apps can appear after your
-  first login. The apps of that list that come from FlatPark are left out,
-  because Icefish registers only Flathub.
+  first login.
 - To change the system, change the flake and build your own image.
 - The version is the date and short hash of the tunaOS commit, for example
   `20261222.6147b77`. `bootc status` shows it with the date of that commit,
@@ -107,8 +107,7 @@ contract (the brand, `image-info.json`, remora, uupd, Flatpak) is in
 [`modules/icefish-base.nix`](modules/icefish-base.nix), and the pins for remora
 and uupd match tunaOS's.
 
-Icefish does not have `rpak` yet, and registers only Flathub, not FlatPark
-([tunaOS#4115](https://github.com/tuna-os/tunaOS/issues/4115)). The runtime
+Icefish does not have `rpak` yet. The runtime
 desktop contract reports `rpak unsupported` on it and does not fail for that.
 
 ## Install
