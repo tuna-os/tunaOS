@@ -17,8 +17,8 @@ KEYWORDS="~amd64"
 DEPEND="
 	>=dev-libs/glib-2.74:2
 	<dev-libs/granite-7:0
-	net-misc/networkmanager[vala]
-	net-libs/libnma[vala]
+	net-misc/networkmanager
+	net-libs/libnma
 	x11-libs/gtk+:3
 	x11-misc/wingpanel
 "

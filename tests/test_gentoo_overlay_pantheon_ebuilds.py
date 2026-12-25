@@ -307,9 +307,6 @@ VALA_USE_DEPENDENCIES = [
     ("x11-misc/wingpanel-indicator-datetime", "dev-libs/libical"),
     ("x11-misc/wingpanel-indicator-datetime", "gnome-extra/evolution-data-server"),
     ("x11-misc/wingpanel-quick-settings", "sys-apps/accountsservice"),
-    ("x11-misc/wingpanel-indicator-network", "net-misc/networkmanager"),
-    ("x11-misc/wingpanel-indicator-network", "net-libs/libnma"),
-    ("x11-misc/wingpanel-indicator-session", "sys-apps/accountsservice"),
 ]
 
 

@@ -157,8 +157,8 @@ because no other ebuild depends on them.
    | failed | `x11-misc/wingpanel` (no supported mutter); `x11-wm/gala` (no `ibus-1.0` vapi) |
    | not run (need `wingpanel`) | `pantheon-base/{applications-menu,greeter,session-settings}`; `x11-misc/wingpanel-quick-settings`; `x11-misc/wingpanel-indicator-{ayatana,bluetooth,datetime,network,notifications,power,session,sound}` |
 
-   The `[vala]` fixes are unproven until the probe runs again. `wingpanel` is
-   not fixed: 8.0.4 stops at mutter 48, and guppy has mutter 50.
+   `gala` with `ibus[vala]` is unproven until the probe runs again. `wingpanel`
+   is not fixed: 8.0.4 stops at mutter 48, and guppy has mutter 50.
 
 ## Reproduce
 
