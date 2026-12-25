@@ -147,3 +147,24 @@ _annotations() {
 	grep -q '^tunaos_run_tacklebox_reported "\$RECIPE_FILE"' \
 		"${REPO_ROOT}/scripts/build-iso-tacklebox.sh"
 }
+
+# A SIGTERM that reaches the sentinel's forked child before it execs tail runs
+# the caller's EXIT trap there, and tail then survives it, so the helper waits
+# for ever. A runner that returns at once under CPU load hits that window.
+@test "failure report: a fast runner never runs the caller's trap twice or hangs" {
+	cat >"$BATS_TEST_TMPDIR/fast.sh" <<'SCRIPT'
+source "$1"
+tunaos_run_tacklebox() { :; }
+set -euo pipefail
+trap "echo caller-exit-trap" EXIT
+tunaos_run_tacklebox_reported recipe "$2" iso
+SCRIPT
+	export LIB="${REPO_ROOT}/scripts/lib/tacklebox.sh" TMPDIR="$BATS_TEST_TMPDIR"
+	run bash -c '
+		seq 1 1000 | xargs -P 48 -I{} bash -c '\''
+			out="$(timeout 10 bash "$TMPDIR/fast.sh" "$LIB" "$TMPDIR" 2>&1)" &&
+				[[ "$out" == caller-exit-trap ]] || echo "bad run {}"
+		'\'''
+	[ "$status" -eq 0 ]
+	[ "$output" = "" ]
+}
