@@ -277,3 +277,55 @@ def test_desktop_contract_and_live_customize_cover_rpak_and_flatpark():
     live = CUSTOMIZE_LIVE.read_text(encoding="utf-8")
     assert "/etc/flatpak/remotes.d/flatpark.flatpakrepo" in live
     assert "flatpak remote-add --system --if-not-exists flatpark" in live
+
+
+def _run_rpak_contract(root: Path) -> subprocess.CompletedProcess[str]:
+    """Run the build-mode rpak check of the desktop contract against an image root."""
+    text = VDE.read_text(encoding="utf-8")
+    helpers = text[text.index("# contract-helpers: begin") : text.index("# contract-helpers: end")]
+    return subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\n{helpers}\nrequire_rpak_integration"],
+        env={"PATH": "/usr/bin:/bin", "TUNAOS_RPAK_ROOT": str(root)},
+        text=True,
+        capture_output=True,
+    )
+
+
+RPAK_BIN = "usr/bin/rpak"
+RPAK_MARKER = "usr/share/tunaos/experience-contracts/rpak"
+RPAK_SNIPPETS = (
+    "etc/profile.d/tunaos-rpak.sh",
+    "usr/share/fish/vendor_conf.d/tunaos-rpak.fish",
+)
+
+
+def _image_root(root: Path, *paths: str) -> Path:
+    root.mkdir(exist_ok=True)
+    for path in paths:
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).touch()
+    return root
+
+
+def test_contract_accepts_an_image_published_before_rpak(tmp_path):
+    """The sweep and lifecycle jobs mount this script into older images."""
+    res = _run_rpak_contract(_image_root(tmp_path / "root"))
+    assert res.returncode == 0, res.stderr
+
+
+@pytest.mark.parametrize("carried", [RPAK_BIN, RPAK_MARKER])
+@pytest.mark.parametrize("missing", RPAK_SNIPPETS)
+def test_contract_requires_both_snippets_when_the_image_carries_rpak(tmp_path, carried, missing):
+    present = [snippet for snippet in RPAK_SNIPPETS if snippet != missing]
+    res = _run_rpak_contract(_image_root(tmp_path / "root", carried, *present))
+    assert res.returncode != 0
+    assert f"missing required path: {tmp_path / 'root' / missing}" in res.stderr
+
+
+def test_contract_accepts_an_image_with_rpak_and_its_snippets(tmp_path):
+    res = _run_rpak_contract(_image_root(tmp_path / "root", RPAK_BIN, RPAK_MARKER, *RPAK_SNIPPETS))
+    assert res.returncode == 0, res.stderr
+
+
+def test_contract_main_flow_runs_the_rpak_check():
+    assert re.search(r"^\t\trequire_rpak_integration$", VDE.read_text(encoding="utf-8"), re.M)

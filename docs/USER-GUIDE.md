@@ -331,8 +331,11 @@ packages. Report results in
   GNOME Software, or KDE Discover) or the command line, for example
   `rpak install flathub org.mozilla.firefox`.
   [`rpak`](https://github.com/flatpark/rpak) wraps `flatpak`: it downloads
-  extra-data installers in parallel and, after `install` and `update`, deletes
-  the cached copies. Afterwards `flatpak --no-pull` cannot redeploy such an app
+  extra-data installers in parallel. After `install` and `update`, it deletes
+  the cached copies from your user installation, or from any installation it can
+  write to. For a system installation that you cannot write to, it deletes
+  nothing there and prints the `sudo rpak clean` command that frees the space.
+  Once a cached copy is gone, `flatpak --no-pull` cannot redeploy that app
   offline. In interactive `bash` and `fish` shells that read the system profile,
   `flatpak install`, `flatpak update` and `flatpak upgrade` run through `rpak`.
   Some bases read `/etc/profile.d` in login shells only; type `rpak` there.

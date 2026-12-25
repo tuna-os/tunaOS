@@ -308,6 +308,17 @@ require_glob() { tunaos_glob_exists "$1" || {
 	fi
 	exit 1
 }; }
+# The shell snippets are owed only by an image that carries rpak (tunaOS#4115).
+# desktop-contract-sweep.yml, bootc-lifecycle.yml and `just` mount this script
+# into images published before rpak, which have neither. Gentoo installs rpak
+# after its in-build pass; the run on the finished image covers it.
+# TUNAOS_RPAK_ROOT points the regression test at a fake image root.
+require_rpak_integration() {
+	local root="${TUNAOS_RPAK_ROOT:-}"
+	[[ -e "$root/usr/bin/rpak" || -e "$root/usr/share/tunaos/experience-contracts/rpak" ]] || return 0
+	require_glob "$root/etc/profile.d/tunaos-rpak.sh"
+	require_glob "$root/usr/share/fish/vendor_conf.d/tunaos-rpak.fish"
+}
 # Every desktop image ships a screen reader (tunaOS#5015). The desktop's own
 # shortcut and the installer's first page turn on the at-spi status, and the
 # session starts orca; with no orca that switch starts nothing. Gentoo's lists
@@ -1674,8 +1685,7 @@ else
 	# adapter is installed by the recipe and checked against a frozen fixture.
 	if command -v flatpak >/dev/null 2>&1; then
 		require_glob '/etc/flatpak/remotes.d/flathub.flatpakrepo'
-		require_glob '/etc/profile.d/tunaos-rpak.sh'
-		require_glob '/usr/share/fish/vendor_conf.d/tunaos-rpak.fish'
+		require_rpak_integration
 		if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
 			echo "/usr/bin/flatpak must remain the real Flatpak engine, not rpak" >&2
 			if [[ "${IS_HUMMINGBIRD:-false}" != "true" ]]; then
