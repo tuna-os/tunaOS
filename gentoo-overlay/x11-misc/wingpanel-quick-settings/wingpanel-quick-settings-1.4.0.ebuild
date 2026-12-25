@@ -19,7 +19,7 @@ DEPEND="
 	dev-libs/libportal
 	dev-libs/wayland
 	gui-libs/libhandy:1
-	sys-apps/accountsservice
+	sys-apps/accountsservice[vala]
 	x11-libs/gtk+:3[wayland]
 	x11-misc/wingpanel
 "
