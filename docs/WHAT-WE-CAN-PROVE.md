@@ -66,7 +66,7 @@ Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-
 | `albacore:tuna` | 7/7 on USB and CD | 46202635042 | The language page showed boxes for Chinese and Japanese text. The CJK font fix (#5171) needs a rebuilt image. |
 | `skipjack:tuna` | 7/7 on USB and CD | 46213691137 | Same CJK note. |
 | `grouper:tuna` | 7/7 on USB and CD | 46233709017 | The run used a fix branch. The live-locale fix (#5185) is on `main`. |
-| `marlin:tuna` | Stages 1 to 3 pass. Stage 5 fails on both lanes. | 46211392105 | The installed initramfs had no TPM2 token plugin, so it asked for the passphrase (#5175). The fix (#5180) is on `main`. No rebuilt image and no new run exist. |
+| `marlin:tuna` | Stages 1 to 3 pass. Stage 5 fails on both lanes. | 46211392105 | The installed initramfs had no TPM2 token plugin, so it asked for the passphrase (#5175). The fix (#5180) is on `main`, and run 51732845083 built and promoted a `marlin:tuna` image with it (see the boot gate note below). No seven-stage run on that image is recorded here, so stage 5 is unproven for it. |
 | `sailfin:tuna` | Stage 1 fails on both lanes | 46237406530 | The live session does not start the installer. Two fixes landed on `main` (#5181, #5184). The live session still shows no installer, and that cause is open (#5178). |
 | `hummingbird:tuna` | Stages 1 to 3 pass. Stage 5 fails. | 46235546660 | The installed initramfs had no TPM2 token plugin. The fix (#5187) is merged. Stages 4 and 5 are unproven until a rebuilt image is tested. Stage 4 did not read the recovery key on this cell (`recovery-key-source` null, cause not found). |
 | `yellowfin:tuna`, `flounder:tuna` | No run | None | None measured. |

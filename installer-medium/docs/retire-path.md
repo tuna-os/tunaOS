@@ -60,7 +60,7 @@ reason behind each group that is not `promoted`.
 | `hummingbird` | The probe keeps xfs: `ID_LIKE` has `rhel` | Its own btrfs check (#4906). The image ships no desktop packages of its own. |
 | `wahoo` (Fedora ELN) | See `cells.md`: the measured `os-release` decides the filesystem | An owner decision if ELN counts as an EL base. |
 | `bonito`, `bonito-rawhide` | Supported; six `bonito` cells promoted (`gnome`, `tuna`, `kde`, `cosmic`, `niri`, `xfce`) | End-to-end runs for the hardware flavors. `bonito:gnome` has no run. `bonito:tuna`, `bonito:cosmic`, `bonito:niri` and `bonito:xfce` have one each. |
-| `marlin`, `sailfin`, `guppy` | See `cells.md` | A green end-to-end run. `marlin:tuna` stops at stage 5 (the TPM2 token plugin was missing from the initramfs, #5175, fixed on `main`, image not rebuilt). `sailfin:tuna` stops at stage 1 (#5178). `guppy` has no run. |
+| `marlin`, `sailfin`, `guppy` | See `cells.md` | A green end-to-end run. The last end-to-end run of `marlin:tuna` (46211392105) stopped at stage 5: the TPM2 token plugin was missing from the initramfs (#5175). Run 51732845083 rebuilt and promoted the image with the fix, but no end-to-end run on it is recorded. `sailfin:tuna` stops at stage 1 (#5178). `guppy` has no run. |
 | `grouper`, `gurnard`, `stingray`, `flounder`, `flounder-sid` (apt) | See `cells.md` | A green end-to-end run. `grouper:tuna`, `gurnard:pantheon` and `flounder:kde` have one. `hummingbird:tuna` stops at stage 5, and `flounder:tuna` has no run. `cells.md` names the flavors with no published image and the flavors that are not built. |
 | arm64-only flavors (`gnome-asahi`, `gnome-x13s`) | Evidence read from the arm64 image | An arm64 lane: the workflow boots x86_64 QEMU only, and `matrix.py --cell` refuses these cells. |
 
