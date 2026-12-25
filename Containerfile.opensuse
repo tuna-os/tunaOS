@@ -182,6 +182,7 @@ RUN set -eu; \
 # Then the image-wide additions from tunaos.toml (build_scripts/30-image-packages.sh).
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
     /run/context/build_scripts/install-remora.sh && \
+    /run/context/build_scripts/install-rpak.sh && \
     /run/context/build_scripts/30-image-packages.sh
 RUN echo "uninitialized" > /etc/machine-id
 RUN mkdir -p /usr/lib/systemd/system/sshd.service.d && \

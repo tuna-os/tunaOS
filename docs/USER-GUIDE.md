@@ -318,17 +318,28 @@ packages. Report results in
 
 ## 7. Apps: Flatpak, Homebrew, containers
 
-- **Apps from the image.** Each desktop image has a list of apps. The list has
-  Bazaar (an app store), Firefox, and Letters, Tables and Decks from the GTK
-  Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri and Tuna
-  Desktop add Compass, a launcher for Wayland. Flathub supplies Bazaar and
-  Firefox. The TunaOS Flatpak remote (`tuna-os`) supplies the suite and Compass.
-  The image registers that remote for the whole system. The first start with a
-  network downloads the apps and their two runtimes, about 850 MB. Remove an app
-  with `flatpak uninstall`. The system does not install it again.
-- **Graphical apps** come from **Flathub**, enabled out of the box — via
-  your desktop's software center (GNOME Software / KDE Discover) or
-  `flatpak install flathub org.mozilla.firefox`.
+- **Apps from the image.** Each desktop image declares a curated app list. The list
+  has Bazaar (an app store), Firefox, and Letters, Tables, and Decks from the
+  GTK Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri, and
+  Tuna Desktop add Compass, a launcher for Wayland. Flathub (`flathub`) supplies
+  Bazaar, Firefox, Extension Manager, and shared runtimes. FlatPark (`flatpark`)
+  supplies the office suite and Compass. Every desktop image registers both
+  `flathub` and `flatpark` system-wide (FlatPark pinned to the reviewed
+  signing key). The first boot with a network downloads the declared
+  apps and their runtimes, about 850 MB. Remove an app with `flatpak uninstall`. The system does not install it again.
+- **Graphical apps and `rpak`.** Use your desktop's software center (Bazaar,
+  GNOME Software, or KDE Discover) or the command line, for example
+  `rpak install flathub org.mozilla.firefox`.
+  [`rpak`](https://github.com/flatpark/rpak) wraps `flatpak`: it downloads
+  extra-data installers in parallel and, after `install` and `update`, deletes
+  the cached copies. Afterwards `flatpak --no-pull` cannot redeploy such an app
+  offline. In interactive `bash` and `fish` shells that read the system profile,
+  `flatpak install`, `flatpak update` and `flatpak upgrade` run through `rpak`.
+  Some bases read `/etc/profile.d` in login shells only; type `rpak` there.
+  Use `command flatpak` to skip it. Every other `flatpak` command, including
+  `uninstall`, is stock Flatpak. `rpak uninstall` differs: on a terminal it
+  also asks whether to delete the app's data. GUI stores and automatic updates
+  call `flatpak` directly. `rpak` updates with your OS image.
 - **CLI tools** come from **Homebrew**, baked into the image the same way
   Bluefin does it (`ghcr.io/ublue-os/brew`): `brew install ripgrep`.
 - **Everything else** works great in containers. `distrobox` / `toolbox`

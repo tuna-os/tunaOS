@@ -46,7 +46,7 @@ What we try to make the same on every base:
 - **Encryption by default**: The installer sets up TPM2 unlock and a recovery key. Without a TPM, it asks for a passphrase. Where the base has SELinux, the installed system enforces it.
 - **A consistent first boot and updates**: The same first-boot setup, `bootc switch` and `bootc rollback`.
 - **Homebrew**: Baked into the image — all your CLI apps and fonts are a `brew` command away
-- **Flathub by Default**: Full Flathub access out of the box — get any Flatpak available on the net
+- **Flathub and FlatPark by Default**: Both Flathub and FlatPark configured out of the box, with `rpak` as the preferred Flatpak CLI
 - **HWE and NVIDIA Options**: Hardware Enablement kernels and NVIDIA drivers + CUDA as image tags
 
 What is not the same, and not finished: the kernel, the package set and the release cadence follow the base. Only a few cells have run the whole installer end to end. [What we can prove](docs/WHAT-WE-CAN-PROVE.md) names them.
