@@ -207,6 +207,30 @@ PY
 		install -D -m 0755 "${sr0}/medium-sr0.sh" "${MNT}/tmp/medium-cpio/usr/libexec/medium-sr0.sh"
 		install -D -m 0644 "${sr0}/medium-sr0@.service" "${MNT}/tmp/medium-cpio/usr/lib/systemd/system/medium-sr0@.service"
 		install -D -m 0644 "${sr0}/61-medium-sr0.rules" "${MNT}/tmp/medium-cpio/usr/lib/udev/rules.d/61-medium-sr0.rules"
+		# The same for the ISO on a Ventoy disk (medium-exfat, tunaOS#5908).
+		install -D -m 0755 "${sr0}/medium-exfat.sh" "${MNT}/tmp/medium-cpio/usr/libexec/medium-exfat.sh"
+		install -D -m 0644 "${sr0}/medium-exfat@.service" "${MNT}/tmp/medium-cpio/usr/lib/systemd/system/medium-exfat@.service"
+		install -D -m 0644 "${sr0}/61-medium-exfat.rules" "${MNT}/tmp/medium-cpio/usr/lib/udev/rules.d/61-medium-exfat.rules"
+		# The image's initrd can lack the exFAT module. Add it, with the module
+		# index that names it, from the live image: the mounted root is a
+		# composefs sysroot, which has no /usr (as secure-boot/distro-files.sh).
+		image="${MEDIUM_LIVE_TAG:-medium-live-${CELL%%:*}-${CELL##*:}}"
+		image_root="$(podman image mount "${image}")"
+		[[ -n "${image_root}" && -d "${image_root}" ]] || {
+			echo "live-entry: cannot mount ${image}" >&2
+			exit 1
+		}
+		exfat=0
+		for mods in "${image_root}"/usr/lib/modules/*; do
+			[[ -d "${mods}/kernel/fs/exfat" ]] || continue
+			dest="${MNT}/tmp/medium-cpio/usr/lib/modules/${mods##*/}"
+			mkdir -p "${dest}/kernel/fs"
+			cp -a "${mods}/kernel/fs/exfat" "${dest}/kernel/fs/"
+			cp -a "${mods}"/modules.* "${dest}/"
+			exfat=1
+		done
+		podman image unmount "${image}" >/dev/null
+		((exfat)) || say "no exFAT module in ${image}: a Ventoy boot needs it in the kernel or the image's initrd"
 		# Compressed, so the kernel finds it wherever it starts. systemd-boot
 		# joins the initrds of an entry with no padding, and the kernel reads
 		# a plain cpio only at a 4-byte boundary after a compressed archive.

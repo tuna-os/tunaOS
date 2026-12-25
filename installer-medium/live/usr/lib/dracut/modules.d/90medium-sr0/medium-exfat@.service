@@ -1,0 +1,11 @@
+[Unit]
+Description=Live medium: look for the medium's ISO on %i
+DefaultDependencies=no
+ConditionKernelCommandLine=tunaos.live
+ConditionPathExists=/etc/initrd-release
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# %i, not %I: %I unescapes the name, which turns dm-0 into dm/0.
+ExecStart=/usr/libexec/medium-exfat.sh %i
