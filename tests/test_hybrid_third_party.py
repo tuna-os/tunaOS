@@ -356,7 +356,7 @@ def boot_that_fails(tmp_path, monkeypatch, lane, screen="", serial="", exited=No
 
 @pytest.mark.parametrize(
     ("lane", "seen"),
-    [("ventoy-iso", {"screen": EMERGENCY}), ("ventoy-grub2", {"serial": NO_BOOTFILE})],
+    [("ventoy-grub2", {"serial": NO_BOOTFILE})],
 )
 def test_the_observed_failure_of_a_ventoy_lane_is_a_known_failure(tmp_path, monkeypatch, lane, seen):
     record = boot_that_fails(tmp_path, monkeypatch, lane, **seen)
@@ -372,6 +372,8 @@ def test_the_observed_failure_of_a_ventoy_lane_is_a_known_failure(tmp_path, monk
         ("ventoy-iso", {"screen": SIZE_MESSAGE}),
         ("ventoy-grub2", {"screen": SIZE_MESSAGE}),
         # A different symptom: a black screen, or an emergency shell for another reason.
+        # medium-exfat.sh finds the ISO now: the old emergency shell is a failure.
+        ("ventoy-iso", {"screen": EMERGENCY}),
         ("ventoy-iso", {}),
         ("ventoy-iso", {"screen": "entering emergency mode\n"}),
         # Each signature belongs to one lane.
@@ -391,10 +393,10 @@ def test_any_other_boot_failure_still_fails(tmp_path, monkeypatch, lane, seen):
 @pytest.mark.parametrize(
     ("statuses", "code", "iso"),
     [
-        ({"ventoy-iso": "known-failure", "ventoy-grub2": "known-failure"}, 0, "known-failure"),
+        ({"ventoy-grub2": "known-failure"}, 0, "pass"),
         # A known failure that passes is news: the job says so.
-        ({"ventoy-grub2": "known-failure"}, 1, "fail"),
-        # A setup error on a lane with a known failure.
+        ({}, 1, "pass"),
+        # ISO mode has no tolerated failure.
         ({"ventoy-iso": "fail", "ventoy-grub2": "known-failure"}, 1, "fail"),
     ],
 )
@@ -432,3 +434,12 @@ def test_the_nightly_job_builds_the_medium_and_runs_the_lanes():
     assert "installer-medium/repart/build-hybrid.sh" in paths
     assert "installer-medium/repart/pad-sector.sh" in paths
     assert "installer-medium/repart/verify-hybrid.sh" in paths
+
+
+def test_a_change_to_the_live_initrd_runs_the_lanes_before_the_merge():
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load((ROOT / ".github/workflows/hybrid-third-party.yml").read_text())
+    paths = doc[True]["pull_request"]["paths"]
+    assert "installer-medium/live/usr/lib/dracut/modules.d/90medium-sr0/**" in paths
+    assert "installer-medium/add-live-entry.sh" in paths
+    assert "installer-medium/Containerfile.live" in paths

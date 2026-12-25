@@ -233,7 +233,13 @@ A Type #1 live entry of such a cell (Brussels, Tromsø) carries the same
 service, rule and script in `live.initrd`, which `add-live-entry.sh` appends
 to the image's initrd. The script needs only `losetup` and `udevadm`: the
 initrd of a GNOME OS image has no `dd`. A UKI cell with no dracut has no
-initrd to append to, and its CD boot has no fix yet.
+initrd to append to, and its CD boot and Ventoy ISO mode boot have no fix yet.
+
+A Ventoy disk in ISO mode gives Linux no disc at all. `medium-exfat.sh` in the
+same module then finds the ISO on the exFAT partition and attaches it (see
+`installer-medium/docs/hybrid-medium.md`). `live.initrd` carries it too, with the exFAT module
+of the live image, where the kernel has exFAT as a module. Icefish has no
+Ventoy ISO mode support: its initrd does not have `medium-exfat`.
 
 ## Hooks for #4908 and #4909
 
