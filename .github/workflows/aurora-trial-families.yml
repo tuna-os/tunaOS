@@ -2,7 +2,8 @@ name: Aurora trial (families)
 
 # ADR 0020: builds gnome and then gnome-asahi with ASAHI_STACK=aurora on the
 # variants outside aurora-trial.yml whose base Aurora's packages install on, and
-# runs the packaging verifier on each image.
+# runs the packaging verifier on each image. flounder-sid has no arm64 gnome, so
+# its job overlays the bare sid base.
 #
 # It publishes nothing, and no job waits for it. A pass proves the packaging, not
 # a boot on a Mac: docs/PIPELINE.md, "Aurora trial".
@@ -12,6 +13,7 @@ on:
     paths:
       - .github/workflows/aurora-trial-families.yml
       - Containerfile.overlay
+      - build_scripts/asahi/Containerfile.aurora-trial-sid
       - build_scripts/asahi/aurora-bootbin/**
       - build_scripts/asahi/install-aurora-arch.sh
       - build_scripts/asahi/install-aurora-bootbin.sh
@@ -37,7 +39,6 @@ jobs:
       matrix:
         variant:
           - marlin
-          - flounder-sid
           - bonito-rawhide
           - wahoo
     env:
@@ -116,6 +117,53 @@ jobs:
             echo '```'
             grep -E '^  (FAIL|warn)' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true
             grep -E 'Aurora stack installed' "${RUNNER_TEMP}/build.log" 2>/dev/null || true
+            echo '```'
+            if [[ -z "$result" ]]; then
+              echo '```'
+              tail -n 40 "${RUNNER_TEMP}/build.log" 2>/dev/null || true
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sid-base:
+    name: "debian sid base, aurora (arm64)"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      IMAGE: localhost/aurora-trial-sid
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install lsinitrd
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends dracut-core
+
+      - name: Build the local image
+        run: |
+          set -o pipefail
+          podman build --tag "$IMAGE" --file build_scripts/asahi/Containerfile.aurora-trial-sid build_scripts 2>&1 |
+            tee "${RUNNER_TEMP}/build.log"
+
+      - name: Verify the image with its profile
+        run: |
+          set -o pipefail
+          ./scripts/verify-asahi-image.sh "$IMAGE" --no-pull --profile aurora 2>&1 |
+            tee "${RUNNER_TEMP}/verify.log"
+
+      # Also after a failure: a red leg must say how far it came.
+      - name: Write the summary
+        if: always()
+        run: |
+          result="$(grep -oE 'RESULT: .*' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true)"
+          {
+            echo "### debian sid base, aurora"
+            echo
+            echo "**${result:-no result: the build or the verifier stopped first}**"
+            echo
+            echo '```'
+            grep -E '^  (FAIL|warn)' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true
             echo '```'
             if [[ -z "$result" ]]; then
               echo '```'

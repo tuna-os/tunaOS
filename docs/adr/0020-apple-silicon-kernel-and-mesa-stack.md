@@ -161,7 +161,7 @@ ARM][alarm-aurora], [Debian testing][debian-aurora], NixOS, Ubuntu and Omarchy.
 | Variant | Aurora source | State | Blocker, and the work |
 |---|---|---|---|
 | `marlin` (Arch) | `alarm-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds its initramfs with mkinitcpio. `install-aurora-arch.sh` adds the dracut modules from Aurora's Fedora and Debian repositories. |
-| `flounder-sid` | `debian-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds on Debian testing. sid has libonnxruntime 1.32, and Aurora's PipeWire needs 1.23, so two libraries come from a testing snapshot. |
+| `flounder-sid` | `debian-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds on Debian testing. sid has libonnxruntime 1.32, and Aurora's PipeWire needs 1.23, so two libraries come from a testing snapshot. `flounder-sid` declares amd64 only, so it has no arm64 desktop to overlay: CI tests the bare sid base. Work: an arm64 `flounder-sid` desktop. |
 | `bonito-rawhide` | the Fedora 45 packages | `ASAHI_STACK=aurora` | Aurora builds nothing for rawhide. The Fedora 45 packages install today; a rawhide soname change can stop that. |
 | `wahoo` (ELN) | the Fedora 45 packages | `ASAHI_STACK=aurora` | As rawhide. ELN has no `tiny-dfr`, so the Touch Bar shows nothing. There is no Asahi path on ELN. |
 | `flounder` (trixie) | none that installs | blocked | `mesa-vulkan-drivers` needs `libc6 >= 2.43` (trixie has 2.41), `libllvm21`, `libdisplay-info3` and a newer libdrm. Work: rebuild Mesa and those libraries for trixie, or leave trixie on Asahi. |
@@ -170,8 +170,9 @@ ARM][alarm-aurora], [Debian testing][debian-aurora], NixOS, Ubuntu and Omarchy.
 | `guppy` (Gentoo) | none | blocked | No ebuilds. It has no Asahi path either: it needs an arm64 image and a binhost first, then ebuilds for the list above. |
 | `wolffish` (Wolfi) | none | blocked | Wolfi ships no kernel; ours comes from `tunaos-packages/wolfi`, built for x86_64 by default, and the variant is amd64 only. Work: aarch64 recipes for the base, then for the list above. |
 
-The `marlin`, `flounder-sid`, `bonito-rawhide` and `wahoo` images are built and
-verified by `.github/workflows/aurora-trial-families.yml`. Nothing is published,
+`.github/workflows/aurora-trial-families.yml` builds and verifies the `marlin`,
+`bonito-rawhide` and `wahoo` desktop images, and an image of the bare Debian sid
+base. Nothing is published,
 and no boot on a Mac is proven. Each image gets the [boot.bin
 updater](#bootbin-on-bootc). On Arch it uses `alarm-aurora`'s adapter, and takes
 a kernel as Aurora's when its `pkgbase` is `linux-aurora`, because the release

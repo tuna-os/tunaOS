@@ -1,0 +1,17 @@
+# The ADR 0020 trial image for Debian sid: overlay/asahi.sh on the bare base of
+# flounder-sid, with no desktop. flounder-sid declares amd64 only, so there is no
+# arm64 gnome image to overlay. Only .github/workflows/aurora-trial-families.yml
+# builds it, and nothing publishes it.
+#
+# The context is build_scripts/. The mounts match Containerfile.overlay.
+FROM docker.io/library/debian:sid@sha256:b0f6e1fc2c96ae35458c7cb139100f2453c68977d8962bf7d25b0ab06dea6225
+
+# What the desktop base would have: a Debian kernel to replace, dracut, and the
+# PipeWire and Mesa packages that Aurora's builds replace.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl dracut linux-image-arm64 pipewire-audio pipewire-pulse wireplumber \
+    libgl1-mesa-dri mesa-vulkan-drivers
+RUN --mount=type=tmpfs,dst=/tmp \
+    --mount=type=tmpfs,dst=/boot \
+    --mount=type=bind,source=.,target=/run/build_scripts \
+    ASAHI_STACK=aurora /run/build_scripts/overlay/asahi.sh
