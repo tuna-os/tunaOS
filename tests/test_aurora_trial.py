@@ -181,7 +181,7 @@ def test_the_arch_repositories_of_the_trial_can_install_but_not_upgrade(tmp_path
     seen = tmp_path / "pacman.conf.seen"
     stub(overlay.bin, "gpg", f'printf "pub:\\nfpr:::::::::{fingerprint}:\\n"')
     stub(overlay.bin, "curl", 'while (($#)); do [ "$1" = -o ] && : >"$2"; shift; done')
-    stub(overlay.bin, "sha256sum", "exit 0")
+    stub(overlay.bin, "sha256sum", "cat >/dev/null")  # unread input is a SIGPIPE under pipefail
     stub(overlay.bin, "pacman-key", "exit 0")
     stub(overlay.bin, "pacman-conf", f'echo "{overlay.root}/var/lib/pacman"')
     # Stop at the first sync, with the configuration that pacman would read.
