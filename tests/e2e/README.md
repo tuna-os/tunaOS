@@ -18,6 +18,30 @@ substantial E2E coverage, just not under this path:
   below against the `:gnome-candidate` digest. A cell whose candidate already
   is `:testing` is skipped, not passed.
 
+## Btrfs root sweep (#4906)
+
+Both ISO E2E and LUKS E2E take an `allow_btrfs` boolean input. It defaults to
+`false`. Scheduled and PR runs therefore keep measuring the current ext4 or
+xfs path. Pass `true` for one cell at a time:
+
+```bash
+gh workflow run iso-e2e.yml --repo tuna-os/tunaos \
+  -f variant=bonito -f flavors=gnome -f allow_btrfs=true
+gh workflow run luks-e2e.yml --repo tuna-os/tunaos \
+  -f variant=bonito -f flavor=gnome -f allow_btrfs=true
+```
+
+The input sets `TUNAOS_INSTALLER_ALLOW_BTRFS=1` on the ISO build.
+`scripts/build-iso-tacklebox.sh` re-exports it into the live-customize
+container, where `installer-recipe-backend.sh` writes the btrfs root into the
+recipe that fisherman installs from. A value lost at any step leaves the old
+recipe and makes the run green without testing btrfs.
+
+The #4906 gate is per cell. Run both workflows for a cell and read the
+evidence before flipping that cell's default. A composefs cell whose kernel
+predates the fs-verity fix (254e15591ee4, first in v7.4-rc2) stays on ext4.
+EL10 stays on xfs.
+
 ## Installed update and rollback pilot
 
 [`scripts/installed-lifecycle-pilot.py`](../../scripts/installed-lifecycle-pilot.py)
