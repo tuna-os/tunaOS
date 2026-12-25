@@ -10,7 +10,8 @@ set -u
 marker="${XDG_STATE_HOME:-$HOME/.local/state}/tunaos/dms-wallpaper-set"
 [[ -e "$marker" ]] && exit 0
 command -v dms >/dev/null 2>&1 || exit 0
-wallpaper=/usr/share/backgrounds/tunaos/tunaos-default.jpg
+# icefish has no /usr/share: its unit names the file.
+wallpaper="${TUNAOS_WALLPAPER:-/usr/share/backgrounds/tunaos/tunaos-default.jpg}"
 [[ -f "$wallpaper" ]] || exit 0
 
 # The shell takes a few seconds to start answering IPC after login.
