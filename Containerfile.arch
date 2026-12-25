@@ -467,6 +467,8 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
     printf '\n[tunaos]\nSigLevel = Required DatabaseOptional\nServer = https://repo.tunaos.org/pacman/arch/$arch\n' \
       | bash -c '. /run/context/build_scripts/lib/tunaos-repo.sh && tunaos_repo_filter' >> /etc/pacman.conf && \
     pacman -Sy --noconfirm && \
+    install -Dm0644 /run/context/build_scripts/desktop/tuna-sssd.sysusers /usr/lib/sysusers.d/00-tunaos-sssd.conf && \
+    systemd-sysusers 00-tunaos-sssd.conf && \
     /run/context/build_scripts/desktop/install-desktop.sh tuna
 RUN bootc container lint
 
