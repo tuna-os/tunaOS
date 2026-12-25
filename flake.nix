@@ -184,20 +184,26 @@
         };
       brand = brandOf config;
 
+      # The FlatPark remote of a flavor, from tunaos.toml
+      # [flatpak_remotes.flatpark]. Null without the table, and for `base`,
+      # which gets no apps from it.
+      flatparkOf = flavor: if flavor == "base" then null else config.flatpak_remotes.flatpark or null;
+
       # The default Flatpak apps of a flavor, from the list that every image
       # reads (tunaos.toml [flatpak_preinstall], docs/FLATPAK-DECLARATIONS.md):
-      # `common`, then the additions of the flavor's desktop. Icefish registers
-      # Flathub only, so apps from another remote are left out. `base` has no
+      # `common`, then the additions of the flavor's desktop. Apps from a
+      # remote that Icefish does not register are left out. `base` has no
       # desktop and gets none, as on the other bases.
       flatpaksOf =
         flavor:
         let
           policy = config.flatpak_preinstall;
           apps = policy.common ++ policy.desktop_additions.${flavor} or [ ];
+          remotes = [ "flathub" ] ++ lib.optional (flatparkOf flavor != null) "flatpark";
         in
         lib.optionals (flavor != "base") (
           map (app: { inherit (app) id branch; }) (
-            builtins.filter (app: app.remote or "flathub" == "flathub") apps
+            builtins.filter (app: builtins.elem (app.remote or "flathub") remotes) apps
           )
         );
 
@@ -403,6 +409,8 @@
               icefish.version = build.version;
               icefish.brand = brand;
               icefish.flatpaks = flatpaksOf flavor;
+              icefish.flatparkRemote = flatparkOf flavor;
+              icefish.flatpakrepoPin = ./build_scripts/lib/flatpakrepo-pin.sh;
               # The installer medium's payload, for desktops whose frontend
               # is packaged so far (icefish#3).
               icefish.medium.payload = self.packages.${system}."medium-payload-${flavor}" or null;
@@ -467,6 +475,8 @@
                 flavor = name;
                 flavorModules = f.modules;
                 flatpaks = flatpaksOf name;
+                flatparkRemote = flatparkOf name;
+                flatpakrepoPin = ./build_scripts/lib/flatpakrepo-pin.sh;
                 inherit (f) session;
                 inherit (build) version;
                 inherit brand brandingContract;
@@ -688,6 +698,8 @@
               flavor = "niri";
               flavorModules = flavors.niri.modules;
               flatpaks = flatpaksOf "niri";
+              flatparkRemote = flatparkOf "niri";
+              flatpakrepoPin = ./build_scripts/lib/flatpakrepo-pin.sh;
               inherit (flavors.niri) session;
               inherit (build) version;
               inherit brand brandingContract;
