@@ -121,8 +121,28 @@ that did not run is not a pass. Dispatch `rpak-smoke.yml` to run it. The image
 must come from a commit that contains `8dcb27067`; an older image has no `rpak`
 and fails.
 
-Runtime transaction evidence is unproven until a run exists. Live and offline
-ISO evidence is also unproven, and this test does not cover it.
+`rpak-smoke.yml` run 51834603973 on `main` succeeded. Every judged step passed.
+It used rpak v0.5.2 and Flatpak 1.18.6 on
+`ghcr.io/tuna-os/yellowfin:gnome-testing`, digest
+`sha256:c17e7b6500c1edd479ffb8ef54171bfa7de586a22679d46429cda7738b0415ed`.
+These are proven on that image:
+
+- The `flathub` and `flatpark` system remotes are present.
+- Re-registration keeps a user's changes to a remote.
+- Install, update, list and uninstall work in system and user scope.
+- App data stays after uninstall.
+- A missing ref and a blocked extra-data fetch each fail with a non-zero exit.
+
+**Limitation:** do not rely on a `--no-pull` redeploy after cleanup. The run
+observed this step and did not judge it. The cached installer of the extra-data
+ref was gone, `flatpak install --reinstall --no-pull` exited 1, and the ref was
+left not installed.
+
+The evidence covers that one image and architecture only. Live ISO, offline ISO
+install, GUI stores and automatic updates are unproven. arm64 is not run. This
+test does not cover them. The installer e2e run records the live session's
+`rpak` and Flatpak facts in its `live-boot` record. That record is report-only,
+and no run with it is cited here yet.
 
 ## Generated files and checks
 
