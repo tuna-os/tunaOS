@@ -89,6 +89,20 @@ jobs:
             tee "${RUNNER_TEMP}/verify.log"
 
       # The desktop must survive the kernel, Mesa and PipeWire swap.
+      # The verifier reads the initramfs with the runner's lsinitrd, which is
+      # older than the image's dracut. On a failure, show what both see.
+      - name: Show the initramfs
+        if: failure()
+        run: |
+          sudo podman run --rm --entrypoint /bin/bash "$IMAGE" -c '
+            img=$(ls /usr/lib/modules/*/initramfs.img)
+            dpkg-query -W dracut-core 3cpio 2>/dev/null
+            command -v 3cpio >/dev/null && 3cpio -e "$img"
+            lsinitrd "$img" | grep -E "^(Version|Arguments)|aurora|hooks/pre-udev"' | grep -v 'kernel/' || true
+          mnt="$(sudo podman image mount "$IMAGE")"
+          echo "== the runner's lsinitrd"
+          sudo lsinitrd "$mnt"/usr/lib/modules/*/initramfs.img 2>&1 | grep -E "^(Version|Arguments)|aurora|hooks/pre-udev|rror|failed" | grep -v 'kernel/' || true
+
       - name: Desktop contract
         run: |
           sudo podman run --rm \

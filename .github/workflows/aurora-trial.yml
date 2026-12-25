@@ -192,7 +192,8 @@ jobs:
       # --allowerasing can remove a desktop package to solve a conflict, and the
       # verifier does not look at the desktop.
       - name: Check that GNOME is still installed
-        run: sudo podman run --rm localhost/bonito:gnome-asahi rpm -q gnome-shell mutter gdm
+        if: matrix.desktop == 'gnome'
+        run: sudo podman run --rm "$IMAGE" rpm -q gnome-shell mutter gdm
 
       - name: Verify the image with its profile
         run: |

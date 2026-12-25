@@ -656,6 +656,9 @@ def test_every_arm64_bonito_desktop_has_an_apple_flavor_on_fedora_45():
 
 def test_the_trial_workflow_builds_every_bonito_apple_desktop():
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    # A step that names one leg's image fails every other leg, which has not built it.
+    assert not [step["name"] for step in jobs["recipe"]["steps"]
+                if re.search(r"localhost/bonito:\w+-asahi", step.get("run", ""))]
     assert jobs["recipe"]["strategy"]["matrix"]["desktop"] == list(BONITO_APPLE_DESKTOPS)
     assert jobs["recipe"]["strategy"]["fail-fast"] is False
 
