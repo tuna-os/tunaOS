@@ -1,0 +1,6 @@
+{
+  "description": "An uppercase repository owner is lowercased",
+  "env": {
+    "GITHUB_REPOSITORY_OWNER": "Acme-Fork"
+  }
+}

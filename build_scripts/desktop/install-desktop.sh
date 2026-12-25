@@ -1196,8 +1196,7 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 	# openSUSE's own display-manager.service launcher, which our cross-distro
 	# gdm alias replaces). So `systemctl enable gdm` creates the alias but leaves
 	# graphical.target.wants empty — nothing pulls the DM at boot, and the image
-	# comes up to a bare console (sailfin desktop Gate: "no graphical session",
-	# contract service never runs because it Requires=display-manager.service).
+	# comes up to a bare console (sailfin desktop Gate: "no graphical session").
 	# Force the wants link so graphical.target starts the DM, matching the
 	# WantedBy the rpm/deb DMs carry. Idempotent where enable already made it.
 	if [[ -f "/usr/lib/systemd/system/${_TD_DM}.service" ]]; then
@@ -1474,14 +1473,18 @@ Description=Verify TunaOS ${_TD_DESKTOP} desktop experience
 # check judges the settled state — a genuinely broken dconf still fails.
 After=display-manager.service dconf-update.service
 Wants=dconf-update.service
-Requires=display-manager.service
+# Wants=, not Requires=: a failed display manager must not skip the check
+# that reports it (dm_inactive).
+Wants=display-manager.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/tunaos/verify-desktop-experience ${_TD_DESKTOP} --runtime
 StandardOutput=journal+console
 StandardError=journal+console
-TimeoutStartSec=90
+# 90 s stopped marlin:tuna before any marker on an emulated arm64 boot
+# (run 51691671265); gnome needed 50 s there.
+TimeoutStartSec=300
 
 [Install]
 WantedBy=graphical.target
