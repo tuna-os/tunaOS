@@ -87,7 +87,7 @@ in
       The brand, from tunaos.toml (flake.nix `brandOf`): name and id of the
       image, project name, id, URLs and usage-report endpoint, the image
       reference, accent colours, the plymouth theme, and the asset paths
-      (plymouthTheme, wallpaper, logo, plasma, identityEnv).
+      (plymouthTheme, wallpaper, logo, plasma, niri, identityEnv).
     '';
   };
 

@@ -156,12 +156,16 @@ for plugin in 05-rpmostree.install 50-dracut.install; do
 	fi
 done
 
-# Kernel, Mesa and boot chain only work together, so one transaction. tiny-dfr
-# (the Touch Bar) comes from Fedora, as aurora-platform requires it.
+# tiny-dfr (the Touch Bar) comes from Fedora, as aurora-platform requires it.
+# ELN does not build it.
+TOUCH_BAR=(tiny-dfr)
+if grep -qx 'ID=eln' /etc/os-release; then TOUCH_BAR=(); fi
+
+# Kernel, Mesa and boot chain only work together, so one transaction.
 dnf -y install --allowerasing \
 	kernel-aurora aura uboot-aurora update-aura aurora-vendor-firmware \
 	mesa-aurora-filesystem mesa-aurora-dri-drivers mesa-aurora-vulkan-drivers \
-	tiny-dfr
+	"${TOUCH_BAR[@]}"
 
 for pkg in "${STOCK[@]}"; do
 	if rpm -q "$pkg" >/dev/null; then die "${pkg} is still installed next to the Aurora kernel"; fi
