@@ -29,7 +29,8 @@ name: Tuna PR images
 # draft before it is ready, and each push would start up to 15 image cells.
 # ready_for_review starts the run the draft skipped.
 # A later push (synchronize) narrows the shared tuna set to one cell per recipe
-# family (#5857). Opened, reopened, ready_for_review and a pull request with the
+# family and keeps the variants whose own files or tables changed (#5857).
+# Opened, reopened, ready_for_review and a pull request with the
 # `full-matrix` label build the full set. No `labeled` trigger: any label event
 # would cancel and restart the builds.
 on:

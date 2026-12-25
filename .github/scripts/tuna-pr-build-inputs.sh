@@ -3,7 +3,8 @@
 # 1 unrelated). --variants: emit the selected JSON array and always exit 0.
 # Keep the admitted set equal to tuna_rollout in tunaos.toml (admission test).
 # TUNA_PR_REDUCED=1 (off by default) narrows the shared set to one variant per
-# recipe family; variants selected by their own paths are always kept (#5857).
+# recipe family (#5857). It keeps each variant selected by its own path, table
+# or named file, and does not narrow when the base cannot be read.
 set -euo pipefail
 
 mode="${1:-}"
@@ -16,6 +17,9 @@ all=(marlin yellowfin albacore skipjack bonito wahoo bonito-rawhide hummingbird 
 representatives=(marlin yellowfin grouper flounder sailfin wolffish)
 declare -A selected=()
 full=false
+# Variants the reduced set must still build, and whether it may apply at all.
+pinned=()
+narrow=true
 
 # tunaos.toml is the source of the generated manifests. Only isolated edits to
 # existing admitted variants are proven local here, and an edit to [iso_delivery]
@@ -89,7 +93,7 @@ def digests(text):
 try:
     base = os.environ["TUNA_PR_BASE_SHA"]
     if len(base) != 40 or any(c not in "0123456789abcdef" for c in base):
-        raise ValueError("not a commit SHA")
+        raise KeyError("not a commit SHA")
     root = Path(sys.argv[1]).resolve().parents[2]
     old = subprocess.check_output(
         ["git", "show", f"{base}:image-versions.yaml"], cwd=root, text=True,
@@ -104,7 +108,9 @@ try:
     if not changed or not changed <= EL10_ONLY | NON_IMAGE:
         raise ValueError("a digest outside the el10-only stages changed")
     print(sys.argv[2] if changed & EL10_ONLY else "none")
-except (KeyError, ValueError, OSError, subprocess.SubprocessError):
+except (KeyError, OSError, subprocess.SubprocessError):
+    print("unreadable")
+except ValueError:
     print("all")
 PY
 }
@@ -133,8 +139,8 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		affected=(guppy)
 		;;
 	tunaos.toml)
-		scoped="$(config_variants)" || scoped="all guppy"
-		[[ -n "$scoped" ]] || scoped="all guppy"
+		scoped="$(config_variants)" || scoped="all guppy unreadable"
+		[[ -n "$scoped" ]] || scoped="all guppy unreadable"
 		if [[ "$scoped" != all* ]]; then
 			# config_variants proved each name is an existing variant whose own
 			# table changed. One outside the admitted set builds
@@ -149,14 +155,34 @@ while IFS= read -r path || [[ -n "$path" ]]; do
 		else
 			full=true
 			[[ "$scoped" != *guppy* ]] || affected=(guppy)
+			for changed in ${scoped#all}; do
+				if [[ "$changed" == unreadable ]]; then
+					narrow=false
+				else
+					pinned+=("$changed")
+				fi
+			done
 		fi
 		;;
 	image-versions.yaml)
-		if scoped="$(image_versions_variants)" && [[ -n "$scoped" && "$scoped" != all ]]; then
-			[[ "$scoped" == none ]] || read -r -a affected <<<"$scoped"
-		else
+		scoped="$(image_versions_variants)" || scoped=unreadable
+		case "$scoped" in
+		none) ;;
+		all) full=true ;;
+		unreadable | '')
 			full=true
-		fi
+			narrow=false
+			;;
+		*) read -r -a affected <<<"$scoped" ;;
+		esac
+		;;
+	# Branding named for one variant (<variant>[-dark].<ext>) ships in every
+	# image, but only that variant shows it.
+	system_files/usr/share/backgrounds/tunaos/* | system_files/usr/share/tunaos/fastfetch/* | system_files/usr/share/tunaos/lettermarks/* | system_files/usr/share/tunaos/logos/*)
+		full=true
+		name="${path##*/}"
+		name="${name%%.*}"
+		pinned+=("${name%-dark}")
 		;;
 	system_files_overrides/bonito/*)
 		affected=(bonito bonito-rawhide)
@@ -265,8 +291,8 @@ done
 
 shared=()
 if [[ "$full" == true ]]; then
-	if [[ "${TUNA_PR_REDUCED:-}" == 1 ]]; then
-		shared=("${representatives[@]}")
+	if [[ "${TUNA_PR_REDUCED:-}" == 1 && "$narrow" == true ]]; then
+		shared=("${representatives[@]}" "${pinned[@]}")
 	else
 		for variant in "${all[@]}"; do
 			[[ "$variant" == guppy ]] || shared+=("$variant")

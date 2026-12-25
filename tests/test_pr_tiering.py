@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,12 +24,16 @@ REPRESENTATIVES = ["marlin", "yellowfin", "grouper", "flounder", "sailfin", "wol
 SHARED = "build_scripts/lib.sh"
 
 
-def select(*paths: str, reduced: str | None = "1") -> list[str]:
+def select(
+    *paths: str, reduced: str | None = "1", root: Path = ROOT, base: str | None = None
+) -> list[str]:
     env = {k: v for k, v in os.environ.items() if k not in ("TUNA_PR_REDUCED", "TUNA_PR_BASE_SHA")}
     if reduced is not None:
         env["TUNA_PR_REDUCED"] = reduced
+    if base is not None:
+        env["TUNA_PR_BASE_SHA"] = base
     out = subprocess.run(
-        ["bash", str(ROOT / ".github/scripts/tuna-pr-build-inputs.sh"), "--variants"],
+        ["bash", str(root / ".github/scripts/tuna-pr-build-inputs.sh"), "--variants"],
         input="".join(f"{p}\n" for p in paths), env=env, capture_output=True, text=True, check=True,
     ).stdout
     return json.loads(out)
@@ -96,3 +101,101 @@ def test_only_a_later_push_without_the_label_is_reduced():
 def test_the_run_summary_names_the_choice_and_the_cells():
     run = detector_step()["run"]
     assert "GITHUB_STEP_SUMMARY" in run
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.check_output(
+        ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *args],
+        cwd=cwd, text=True, stderr=subprocess.DEVNULL,
+    ).strip()
+
+
+BASE_CONFIG = (
+    '[project]\nname = "TunaOS"\n'
+    '[tuna_rollout.albacore]\nstatus = "admitted"\n'
+    + "".join(
+        f'[variants.{v}]\nweekly_flavors = ["gnome"]\n'
+        for v in ("yellowfin", "albacore", "bonito", "guppy")
+    )
+)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A throwaway checkout holding the selector, its helper and a base commit."""
+    for rel in (
+        ".github/scripts/tuna-pr-build-inputs.sh",
+        ".github/scripts/tunaos-config-scope.py",
+        "scripts/lib/tunaos_config.py",
+    ):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, tmp_path / rel)
+    shutil.copytree(ROOT / "scripts/lib/_vendor", tmp_path / "scripts/lib/_vendor")
+    (tmp_path / "tunaos.toml").write_text(BASE_CONFIG)
+    (tmp_path / "image-versions.yaml").write_text("images: []\n")
+    _git(tmp_path, "init")
+    _git(tmp_path, "add", "tunaos.toml", "image-versions.yaml")
+    _git(tmp_path, "commit", "-qm", "base")
+    return tmp_path, _git(tmp_path, "rev-parse", "HEAD")
+
+
+def add_flavor(variant: str) -> tuple[str, str]:
+    table = f"[variants.{variant}]\nweekly_flavors = "
+    return table + '["gnome"]', table + '["gnome", "kde"]'
+
+
+@pytest.mark.parametrize(
+    ("edits", "added"),
+    [
+        # A list item added: the helper cannot prove the edit local.
+        ([add_flavor("bonito")], ["bonito"]),
+        ([add_flavor("albacore"), add_flavor("bonito")], ["albacore", "bonito"]),
+        # A variant edit next to a shared edit.
+        ([add_flavor("bonito"), ('"TunaOS"', '"Fork"')], ["bonito"]),
+        ([('"gnome"]\n[variants.bonito]', '"kde"]\n[variants.bonito]'), ('"TunaOS"', '"Fork"')], ["albacore"]),
+        # The variant's rollout record, and a variant table that is new.
+        ([('status = "admitted"', 'status = "unsupported"')], ["albacore"]),
+        ([("[variants.guppy]", '[variants.skipjack]\nweekly_flavors = []\n[variants.guppy]')], ["skipjack"]),
+        ([add_flavor("guppy")], ["guppy"]),
+    ],
+)
+def test_a_changed_variant_table_is_built_on_a_later_push(repo, edits, added):
+    root, base = repo
+    text = BASE_CONFIG
+    for old, new in edits:
+        assert old in text
+        text = text.replace(old, new)
+    (root / "tunaos.toml").write_text(text)
+    assert select("tunaos.toml", root=root, base=base) == in_order(*REPRESENTATIVES, *added)
+
+
+@pytest.mark.parametrize("path", ["tunaos.toml", "image-versions.yaml"])
+@pytest.mark.parametrize("base", [None, "0" * 40])
+def test_an_unreadable_base_is_never_reduced(repo, path, base):
+    root, _ = repo
+    full = select(path, root=root, base=base, reduced=None)
+    assert set(full) >= {v for v in admitted_variants() if v != "guppy"}
+    # Neither path order, nor a second shared input, may narrow it again.
+    assert select(path, SHARED, root=root, base=base) == full
+    assert select(SHARED, path, root=root, base=base) == full
+
+
+def test_an_unparsable_config_is_never_reduced(repo):
+    root, base = repo
+    (root / "tunaos.toml").write_text(BASE_CONFIG + "invalid TOML [")
+    assert select("tunaos.toml", root=root, base=base) == admitted_variants()
+
+
+@pytest.mark.parametrize(
+    ("path", "variant"),
+    [
+        ("system_files/usr/share/backgrounds/tunaos/bonito.jpg", "bonito"),
+        ("system_files/usr/share/tunaos/fastfetch/albacore.logo.json", "albacore"),
+        ("system_files/usr/share/tunaos/lettermarks/bonito-rawhide-dark.svg", "bonito-rawhide"),
+        ("system_files/usr/share/tunaos/logos/hummingbird.svg", "hummingbird"),
+    ],
+)
+def test_a_file_named_for_a_variant_builds_that_variant(path, variant):
+    assert (ROOT / path).is_file()
+    assert select(path) == in_order(*REPRESENTATIVES, variant)
+    assert select(path, reduced=None) == select(SHARED, reduced=None)

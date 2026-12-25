@@ -384,7 +384,13 @@ Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` sti
 
 #### Cell tiers on a later push (#5857)
 
-On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: yellowfin (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). Cells that the pull request selects with variant-local paths are added. Selections from only variant-local paths do not change. The canary cells and the boot set do not change.
+On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: yellowfin (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). The reduced set also keeps each variant that the pull request selects in one of these ways:
+
+- A variant-local path.
+- Its own table or `tuna_rollout` record in `tunaos.toml`, also when the edit changes the table structure or comes with a shared edit.
+- A background, fastfetch file, lettermark or logo named for it under `system_files/`.
+
+Selections from only variant-local paths do not change. If the selector cannot read the base commit or the config, it does not reduce. The canary cells and the boot set do not change.
 
 Opening, reopening and marking a pull request ready build the full selection. To get it again later, use one of these:
 
@@ -392,7 +398,7 @@ Opening, reopening and marking a pull request ready build the full selection. To
 - Convert the pull request to draft and mark it ready again.
 - Close and reopen the pull request.
 
-A later push does not build the other cells, and it cancels a full run that is still in progress. The nightly builds cover those cells.
+A later push does not build the other cells, and it cancels a full run that is still in progress. The nightly builds cover those cells. This includes a shared-file edit that only one of them reads, such as a `[desktops.*.packages.<target>]` section for `eln` or `rawhide`. Add the `full-matrix` label to such a pull request.
 
 The saving is not yet measured. After at least 7 full days, dispatch `measure-ci-cadence.yml` with `workflows=tuna-pr-images.yml`, `event=pull_request`, and before and after windows of 7 or more days on either side of the merge date. Other selector changes made from 2026-12-22 to 2026-12-24 affect the baseline.
 

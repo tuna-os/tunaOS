@@ -58,13 +58,16 @@ The selector unions the consumers of known local inputs:
 | Ubuntu or openSUSE recipe | `grouper` or `sailfin`, respectively |
 | Variant override or desktop-contract directory | Its admitted variant; `bonito` and `flounder` overrides include their rolling siblings |
 | Isolated existing variant edits in `tunaos.toml` | The changed admitted variants, compared with the PR base SHA |
+| Digest bumps of only EL10 stages in `image-versions.yaml` | The admitted EL10 variants |
 
 `resolve-flavor.sh`, `install-desktop.sh`, and the variant override installer
 show those consumers. Shared recipes (including EL10, final and overlay),
 build logic, shared manifests, pins, shared config, and unknown relevant
-paths keep **all eleven admitted `:tuna` cells**. Missing base history or
-unreadable config also keeps the full matrix. Shared changes never select
-only representative cells.
+paths select every admitted `:tuna` cell except `guppy`. A later push to a
+ready pull request narrows that set to one cell per recipe family, unless the
+pull request has the `full-matrix` label. See
+[Cell tiers on a later push](PIPELINE.md#cell-tiers-on-a-later-push-5857).
+Missing base history or unreadable config keeps the full matrix on every push.
 
 The five family canaries stay independent of this subset: `albacore:gnome`,
 `bonito:kde`, `marlin:cosmic`, `flounder:xfce` and `hummingbird:cosmic`.
