@@ -42,7 +42,7 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
    and gaps of each boundary. Reuse current contracts.
    Put frontend changes in their own repositories and test the same fixture
    version there. Keep differences in backend capabilities explicit.
-   Fixture families so far, each at schema version 1:
+   Fixture families so far, each with its version in the directory name:
    - `tests/fixtures/portable-add-plan-v1/`: package plans. Validator:
      `scripts/lib/portable_add.py`. Test:
      `tests/test_portable_add_conformance.py`.
@@ -69,6 +69,10 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
      `tests/test_installed_package_receipt_conformance.py`. It covers the
      single-required-package receipt that the qualifier reads, not every
      receipt the producer can write.
+   - `tests/fixtures/package-catalog-v2/`: package catalog tables. Validator:
+     `scripts/lib/package_catalogs.py`. Test:
+     `tests/test_package_catalog_conformance.py`. It does not cover signed
+     metadata, observation binding or freshness against the clock.
 
    A change of meaning needs a new schema version and a new corpus directory.
    A frontend links the fixture version that it tests. A pass on these fixtures
