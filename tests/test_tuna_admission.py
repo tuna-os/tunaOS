@@ -68,7 +68,7 @@ def test_guppy_tuna_promotion_hold_reaches_reusable_workflow():
 def test_all_tuna_bases_use_gdm_and_remove_greetd_components():
     arch = yaml.safe_load((ROOT / "manifests/desktops/tuna-arch.yaml").read_text())
     assert arch["display_manager"] == "gdm"
-    assert "tuna-gdm-theme.sh" in arch["post_install"]
+    assert "tuna-greeter.sh" in arch["post_install"]
     assert "gdm" in arch["packages"]["pacman"]
     # tuna-desktop's packaging/marlin/Containerfile admits the tuna-shell
     # GeoClue agent right after installing the package (v1.0.0-beta.3). Every

@@ -11,8 +11,8 @@
   "observed_at": "2026-12-25T02:49:05Z",
   "configuration_files": {
     "Containerfile.debian": {
-      "sha256": "cdf8961f264f8f78bb539959897accbc29bd9dba5c7b5fc8801ffd03bb80c734",
-      "size": 20290
+      "sha256": "a12a96b07a5f91fa82a3447ad60d06fc6fa7d844b1038e2aca7afc873df5f1d4",
+      "size": 20342
     },
     "scripts/resolve-image.sh": {
       "sha256": "444b077fc94e085d1d9e14bc6cc38cfcda5c2bb8da9b66194e88d2d5ac4350d7",
