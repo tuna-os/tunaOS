@@ -193,8 +193,8 @@ extra_uri=""
 extra_size=""
 if [[ "${have[flathub]}" == 1 ]]; then
 	metadata="$("${flatpak_bin}" remote-info --system --show-metadata flathub "${extra_ref}" || true)"
-	extra_uri="$(sed -n '/^\[Extra Data\]/,$ s/^uri[0-9]*=//p' <<<"${metadata}" | head -1)"
-	extra_size="$(sed -n '/^\[Extra Data\]/,$ s/^size[0-9]*=//p' <<<"${metadata}" | head -1)"
+	extra_uri="$(sed -n '/^\[Extra Data\]/,$ s/^uri[0-9]*[[:space:]]*=[[:space:]]*//p' <<<"${metadata}" | head -1)"
+	extra_size="$(sed -n '/^\[Extra Data\]/,$ s/^size[0-9]*[[:space:]]*=[[:space:]]*//p' <<<"${metadata}" | head -1)"
 fi
 
 remove_extra() {
@@ -258,8 +258,8 @@ fi
 # The FlatPark app is one tunaos.toml preinstalls.
 flatpark_app="$(awk '
 	/^\[/ { section = ($0 == "[flatpak_preinstall]") }
-	section && /remote = "flatpark"/ && match($0, /id = "[^"]+"/) {
-		print substr($0, RSTART + 6, RLENGTH - 7); exit
+	section && /remote[[:space:]]*=[[:space:]]*"flatpark"/ && match($0, /id[[:space:]]*=[[:space:]]*"[^"]+"/) {
+		split(substr($0, RSTART, RLENGTH), quoted, "\""); print quoted[2]; exit
 	}' "${toml}")"
 
 transactions() { # scope remote app

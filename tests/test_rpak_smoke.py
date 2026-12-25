@@ -7,7 +7,6 @@ not run is never a pass. They read the `RESULT<TAB>id<TAB>status` lines.
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -56,7 +55,10 @@ elif words[0] == "remote-modify":
 elif words[0] == "remote-info":
     print("[Runtime]\\nname=x")
     if state["extra_data"]:
-        print("[Extra Data]\\nNoRuntime=true\\nuri=http://{EXTRA_HOST}/blob\\nsize=1000")
+        sep = state["extra_sep"]
+        print("[Extra Data]\\nNoRuntime=true")
+        print("uri" + sep + "http://{EXTRA_HOST}/blob")
+        print("size" + sep + "1000")
 elif words[0] == "install":
     remote, ref = words[1], words[2]
     if "DoesNotExist" in ref:
@@ -85,7 +87,15 @@ elif words[0] == "clean":
 
 
 class Sandbox:
-    def __init__(self, tmp_path: Path, *, rpak=True, extra_data=True, remotes=("flathub", "flatpark")):
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        rpak=True,
+        extra_data=True,
+        extra_sep=" = ",
+        remotes=("flathub", "flatpark"),
+    ):
         import json
 
         self.bin = tmp_path / "bin"
@@ -104,9 +114,13 @@ class Sandbox:
             json.dumps(
                 {
                     "extra_data": extra_data,
+                    "extra_sep": extra_sep,
                     "installed": {},
                     "remotes": {
-                        "system": {n: {"url": f"https://{n}/", "prio": 1, "options": "system"} for n in remotes}
+                        "system": {
+                            n: {"url": f"https://{n}/", "prio": 1, "options": "system"}
+                            for n in remotes
+                        }
                     },
                 }
             )
@@ -136,7 +150,12 @@ class Sandbox:
 
     def run(self, **env):
         return subprocess.run(
-            ["bash", str(SMOKE)], env={**self.env, **env}, text=True, capture_output=True, timeout=60
+            ["bash", str(SMOKE)],
+            check=False,
+            env={**self.env, **env},
+            text=True,
+            capture_output=True,
+            timeout=60,
         )
 
 
@@ -145,12 +164,20 @@ def results(res: subprocess.CompletedProcess[str]) -> dict[str, str]:
     return {row[1]: row[2] for row in rows}
 
 
-def test_all_steps_report_against_a_working_stub(tmp_path):
-    box = Sandbox(tmp_path)
+def detail(res: subprocess.CompletedProcess[str], step: str) -> str:
+    rows = [line.split("\t") for line in res.stdout.splitlines() if line.startswith("RESULT\t")]
+    return next(row[3] for row in rows if row[1] == step)
+
+
+# Flathub serves `uri = x` for openh264; FlatPark refs carry `uri=x`.
+@pytest.mark.parametrize("extra_sep", [" = ", "="], ids=["spaced", "unspaced"])
+def test_all_steps_report_against_a_working_stub(tmp_path, extra_sep):
+    box = Sandbox(tmp_path, extra_sep=extra_sep)
     res = box.run()
     got = results(res)
     assert res.returncode == 0, res.stdout + res.stderr
     assert got.pop("f.extra-data-redeploy") == "observed"
+    assert "extra-data-bytes=1000" in detail(res, "f.extra-data-redeploy").split()
     assert set(got.values()) == {"pass"}, got
     for scope in ("system", "user"):
         for remote in ("flathub", "flatpark"):
@@ -160,11 +187,17 @@ def test_all_steps_report_against_a_working_stub(tmp_path):
     assert box.hosts.read_text() == "127.0.0.1 localhost\n"
 
 
-def test_flatpark_app_comes_from_tunaos_toml(tmp_path):
+@pytest.mark.parametrize(
+    "entry",
+    [
+        '{ id = "org.example.FromToml", branch = "stable", remote = "flatpark" }',
+        '{id="org.example.FromToml",branch="stable",remote="flatpark"}',
+    ],
+    ids=["spaced", "unspaced"],
+)
+def test_flatpark_app_comes_from_tunaos_toml(tmp_path, entry):
     toml = tmp_path / "tunaos.toml"
-    toml.write_text(
-        '[flatpak_preinstall]\ncommon = [\n  { id = "org.example.FromToml", branch = "stable", remote = "flatpark" },\n]\n'
-    )
+    toml.write_text(f"[flatpak_preinstall]\ncommon = [\n  {entry},\n]\n")
     box = Sandbox(tmp_path)
     box.run(TUNAOS_TOML=str(toml))
     assert "flatpark org.example.FromToml" in box.log.read_text()
@@ -175,7 +208,9 @@ def test_image_without_rpak_fails_and_runs_no_transaction(tmp_path):
     res = box.run()
     assert res.returncode == 1
     assert results(res)["a.binaries"] == "fail"
-    assert "pass" not in {v for k, v in results(res).items() if k.startswith(("b.", "c.", "d.", "e.", "g."))}
+    assert "pass" not in {
+        v for k, v in results(res).items() if k.startswith(("b.", "c.", "d.", "e.", "g."))
+    }
     assert "install" not in box.log.read_text()
 
 
