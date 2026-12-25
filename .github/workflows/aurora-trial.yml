@@ -18,6 +18,7 @@ on:
       - scripts/fetch-aurora-updater.sh
       - tests/aurora_updater/bootbin.py
       - build_scripts/asahi/install-aurora-stack.sh
+      - build_scripts/asahi/install-bootbin-sync.sh
       - build_scripts/overlay/asahi.sh
       - scripts/verify-asahi-image.sh
 
