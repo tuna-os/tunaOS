@@ -21,7 +21,7 @@ DESKTOPS = ROOT / "icefish/modules/desktops"
      "background=${config.icefish.wallpaper}"),
     ("cosmic", 'source: Path("${wallpaper}")',
      "cp ${config.icefish.wallpaper} res/background.jpg"),
-    ("niri", "--image ${config.icefish.wallpaper}", "path = config.icefish.wallpaper;"),
+    ("niri", "environment.TUNAOS_WALLPAPER = wallpaper;", "path = config.icefish.wallpaper;"),
     ("pantheon", "picture-uri='file://${wallpaper}'",
      'system_background.set_file (File.new_for_path ("${wallpaper}")'),
 ])
@@ -32,11 +32,13 @@ def test_session_and_greeter_get_the_wallpaper(desktop, session, greeter):
 
 
 def test_paths_saved_in_the_home_directory_survive_an_update():
-    """Plasma and cosmic-bg save the path; a store path is gone in the next image."""
+    """Plasma, cosmic-bg and DMS save the path; a store path is gone in the next image."""
     kde = (DESKTOPS / "kde.nix").read_text()
     assert "--replace-fail /usr/share/wallpapers/ /run/current-system/sw/share/wallpapers/" in kde
     cosmic = (DESKTOPS / "cosmic.nix").read_text()
     assert 'wallpaper = "/run/current-system/sw/share/backgrounds/' in cosmic
+    niri = (DESKTOPS / "niri.nix").read_text()
+    assert 'wallpaper = "/run/current-system/sw/share/backgrounds/' in niri
 
 
 @pytest.mark.parametrize("desktop", ["kde", "cosmic", "niri"])

@@ -14,7 +14,7 @@
 # only, and copies OUT over the root of the desktop stage before the desktop
 # install. Nothing else of the stage reaches the image. The packages that the
 # result needs at run time are in tunaos.toml [desktops.niri.packages.zypper];
-# verify-dms-libraries.sh fails the build when one is missing.
+# verify-branding-niri.sh fails the build when one is missing.
 #
 # USAGE
 #   build-dms.sh OUT
@@ -63,7 +63,7 @@ retry zypper --non-interactive install -y --no-recommends \
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-export HOME="$work" GOPATH="$work/go" CARGO_HOME="$work/cargo" GOFLAGS=-modcacherw
+export HOME="$work" GOPATH="$work/go" CARGO_HOME="$work/cargo"
 
 # A git commit id is the checksum of its tree, so fetching by id is the pin.
 fetch() {
@@ -82,7 +82,7 @@ fetch https://github.com/InioX/matugen "$MATUGEN_COMMIT" "$work/matugen"
 libdir="$(rpm --eval '%{_lib}')"
 cmake -S "$work/dms/dux-qt-runtime" -B "$work/runtime" -GNinja \
 	-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-	-DCMAKE_INSTALL_LIBDIR="$libdir" -DCRASH_HANDLER=OFF \
+	-DCMAKE_INSTALL_LIBDIR="$libdir" -DCMAKE_SKIP_INSTALL_RPATH=ON -DCRASH_HANDLER=OFF \
 	-DDISTRIBUTOR=TunaOS -DGIT_REVISION="$DMS_COMMIT"
 cmake --build "$work/runtime"
 DESTDIR="$out" cmake --install "$work/runtime" --strip
