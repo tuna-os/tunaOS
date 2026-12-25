@@ -6,57 +6,29 @@ permissions:
   contents: read
   packages: read
 jobs:
-  installed:
+  susefactory:
     strategy:
       fail-fast: false
       matrix:
-        img:
-          - ghcr.io/zirconium-dev/zirconium:latest
-          - ghcr.io/tuna-os/bonito:niri
-          - ghcr.io/tuna-os/bonito-rawhide:niri
-          - ghcr.io/tuna-os/yellowfin:niri
-          - ghcr.io/tuna-os/albacore:niri
-          - ghcr.io/tuna-os/skipjack:niri
-          - ghcr.io/tuna-os/marlin:niri
-          - ghcr.io/tuna-os/sailfin:niri
-          - ghcr.io/tuna-os/wolffish:niri
-    runs-on: ubuntu-24.04
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - env:
-          IMG: ${{ matrix.img }}
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc &
-          sudo podman pull -q "$IMG"
-          sudo podman inspect "$IMG" --format 'CREATED {{.Created}}'
-          sudo podman run --rm -i --entrypoint bash "$IMG" -s <<'S'
-          if command -v rpm >/dev/null && rpm -q glibc >/dev/null 2>&1; then rpm -qa --qf 'INST %{NAME} %{VERSION}\n' | sort
-          elif command -v pacman >/dev/null; then pacman -Q | sed 's/^/INST /'
-          elif command -v apk >/dev/null; then apk info -v 2>/dev/null | sed 's/^/INST /'; fi
-          ls /usr/bin | tr '\n' ' ' | fold -w 4000 | sed 's/^/BIN /'
-          cat /etc/greetd/config.toml | sed 's/^/GREETD /'
-          ls -la /etc/systemd/user/graphical-session.target.wants /usr/lib/systemd/user/graphical-session.target.wants 2>/dev/null | sed 's/^/WANTS /'
-          grep -nE '^(spawn|    (Mod\+[TDE] |Super\+Alt\+L))' /etc/niri/config.kdl | sed 's/^/KDL /'
-          HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms version 2>&1 | sed 's/^/DMSVER /'
-          S
-  suse:
-    runs-on: ubuntu-24.04
-    steps:
+      - uses: actions/checkout@v7.0.1
       - run: |
-          docker run --rm -i registry.opensuse.org/opensuse/tumbleweed:latest bash -s <<'S'
-          for r in dux-repo dms; do zypper -n addrepo -f https://download.opensuse.org/repositories/home:duxlabs-dev:$r/openSUSE_Tumbleweed/home:duxlabs-dev:$r.repo >/dev/null; cat /etc/zypp/repos.d/*$r.repo; done
-          zypper -n --gpg-auto-import-keys refresh >/dev/null 2>&1; zypper -n in -y findutils gawk >/dev/null 2>&1; rpm -qa 'gpg-pubkey*' --qf '%{version}-%{release} %{summary}\n'
-          for r in dux-repo dms; do curl -s https://download.opensuse.org/repositories/home:/duxlabs-dev:/$r/openSUSE_Tumbleweed/repodata/repomd.xml.key | gpg --show-keys --with-colons 2>/dev/null | grep -E '^(fpr|uid|pub)'; done
-          for p in dms dux-greeter dux-gop dux-search libdux-qt-runtime0 matugen cava chezmoi ddcutil distrobox fastfetch foot fzf gcr git-core glycin-thumbnailer gnome-disk-utility google-noto-sans-fonts google-noto-coloremoji-fonts noto-sans-fonts noto-coloremoji-fonts gst-thumbnailers gstreamer-thumbnailers gum hyfetch input-remapper just kanshi kf6-kimageformats kimageformats kf6-kirigami kf6-qqc2-desktop-style khal kmscon librime-lua rime-lua lshw nano nautilus python-nautilus python3-nautilus python313-nautilus python314-nautilus nautilus-python NetworkManager-connection-editor NetworkManager-tui OpenRGB openssh-askpass-gnome openssh-askpass pam_u2f qt6-imageformats qt6-multimedia qt6-multimedia-imports steam-devices udev-steam tesseract-ocr udiskie webp-pixbuf-loader gdk-pixbuf-loader-webp gdk-pixbuf-loader-libwebp wev wl-mirror wtype xdg-terminal-exec xwayland xwayland-satellite yubikey-manager plasma6-breeze breeze6-style kf6-breeze-icons bolt btop satty valent iio-niri tailscale maple-fonts openh264 fprintd ptyxis cliphist cups-pk-helper iio-sensor-proxy i2c-tools accountsservice xdg-native-messaging-proxy pcsc-lite; do
-            v=$(zypper -n info $p 2>/dev/null | awk -F': ' '/^Repository/{r=$2}/^Version/{print r"/"$2}')
-            echo "PKG $p ${v:-MISSING}"
-          done
-          echo TRY; zypper -n in --dry-run --no-recommends niri dms dux-greeter dux-gop dux-search matugen cava qt6-multimedia-imports satty foot 2>&1 | tail -30
-          cd /tmp; zypper -n --pkg-cache-dir /tmp/c download dms dux-greeter >/dev/null; for f in $(find /tmp/c -name 'd*.rpm'); do echo "== $f"; rpm -qlp $f | grep -vE 'svg$|frag|vert|qsb' | head -40; rpm -qp --scripts $f; done
+          python3 scripts/ghcr-repo-shim.py --port 8923 >/tmp/shim.log 2>&1 &
+          sleep 3
+          docker run --rm -i --network host registry.opensuse.org/opensuse/tumbleweed:latest bash -s <<'S'
+          rpm --import http://127.0.0.1:8923/public.gpg
+          printf '[tuna]\nname=tuna\nbaseurl=http://127.0.0.1:8923/rpm/opensuse-tumbleweed/$basearch/\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=0\npkg_gpgcheck=1\n' >/etc/zypp/repos.d/tuna.repo
+          zypper -n --gpg-auto-import-keys refresh 2>&1 | tail -5
+          zypper -n in -y gawk findutils >/dev/null 2>&1
+          rpm -q libQt6Core6; zypper -n info libQt6Core6 | grep Version
+          echo "TRY quickshell dms"; zypper -n in -y --no-recommends quickshell dms dms-cli dgop danksearch 2>&1 | tail -40
+          rpm -q --requires quickshell | grep -iE "qt|cpptrace" | head -40
+          rpm -ql dms dms-cli dgop danksearch dms-greeter | grep -vE "svg$|frag|vert|qsb|/(Modules|Widgets|Common|Services|Modals)/" | head -60
+          quickshell --version 2>&1 | head; HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms version 2>&1 | head
+          for p in polkit-gnome cliphist playerctl nano tesseract-ocr-traineddata-eng tesseract-ocr-traineddata-english python313-nautilus OpenRGB-udev-rules openrgb-udev-rules pam_u2f pamu2fcfg pam-u2f bolt matugen fprintd-pam cups-pk-helper NetworkManager-tui glibc-locale gdk-pixbuf-loader-webp libwebp-pixbuf-loader; do
+            v=$(zypper -n info $p 2>/dev/null | awk -F': ' '/^Repository/{r=$2}/^Version/{print r"/"$2}'); echo "PKG $p ${v:-MISSING}"; done
           S
-  wolfirepo:
-    runs-on: ubuntu-24.04
-    steps:
-      - run: |
-          docker run --rm -i cgr.dev/chainguard/wolfi-base:latest sh -s <<'S'
-          apk update -q; for q in brightness cava foot yubi u2f noto gvfs qt6-qtmult distro matugen satty; do echo "== $q"; apk search $q | head -12; done
-          S
+          tail -5 /tmp/shim.log
