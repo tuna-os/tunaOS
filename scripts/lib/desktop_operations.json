@@ -11,6 +11,7 @@
     "tuna-flatpak-remote": "tuna-flatpak-remote.sh",
     "tuna-gdm-theme": "tuna-gdm-theme.sh",
     "tuna-greeter": "tuna-greeter.sh",
+    "tuna-gdm-smartcard": "tuna-gdm-smartcard.sh",
     "tuna-gdm-default-session": "tuna-gdm-default-session.sh",
     "tuna-hide-other-sessions": "tuna-hide-other-sessions.sh",
     "tuna-omp": "tuna-omp.sh",

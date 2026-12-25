@@ -373,6 +373,8 @@ A third job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/
 - **A pass proves:** the packages install together, the image has the files that the profile lists, and the updater writes or keeps `boot.bin` as the tests state.
 - **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
 
+`aurora-trial-families.yml` does the same for the other bases that Aurora's packages install on: `marlin`, `bonito-rawhide` and `wahoo`, each on its own base image from `tunaos.toml`. For each one it builds `gnome`, adds `gnome-asahi` with `ASAHI_STACK=aurora`, checks GNOME and runs the verifier. `flounder-sid` declares no arm64 image, so its job runs the overlay on the bare sid base, without a desktop, and runs the verifier. It publishes nothing. [ADR 0020, Other bases](adr/0020-apple-silicon-kernel-and-mesa-stack.md#other-bases) records the state of each variant.
+
 ##### Tests taken from Aurora
 
 Before the build, the trial job runs two steps with scripts in `scripts/aurora/`. They are adapted from [aurora-silicon/fedora-aurora](https://github.com/aurora-silicon/fedora-aurora) at `e4a5f7c62e55b8cc1438f5468ab955b28c880d9f`, MIT licence (`scripts/aurora/LICENSE.fedora-aurora`).

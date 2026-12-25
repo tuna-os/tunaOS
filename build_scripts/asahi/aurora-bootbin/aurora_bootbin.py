@@ -47,6 +47,12 @@ def load(name):
     return module
 
 
+def is_aurora(deployment, release):
+    """Arch's release says "ARCH"; its pkgbase file names the linux-aurora package."""
+    pkgbase = deployment / f'usr/lib/modules/{release}/pkgbase'
+    return 'aurora' in release or (pkgbase.is_file() and pkgbase.read_text().strip() == 'linux-aurora')
+
+
 def composefs_karg(root):
     cmdline = root / 'proc/cmdline'
     return cmdline.is_file() and re.search(r'(?:^|\s)composefs(\.digest)?=', cmdline.read_text()) is not None
@@ -169,7 +175,7 @@ class Images:
 
 
 def bootc_class(bc, base, composefs):
-    """`base` (Aurora's Update, or its Debian subclass), reading bootc deployments."""
+    """`base` (Aurora's Update, or its Debian or Arch subclass), reading bootc deployments."""
     drop_hint = COMPOSEFS_HINT if composefs else OSTREE_HINT
 
     class BootcUpdate(base):
@@ -234,7 +240,7 @@ def bootc_class(bc, base, composefs):
                                      f'so it cannot be checked; {drop_hint}')
                 for release in releases:
                     self.validate_version(release)
-                    if 'aurora' not in release:
+                    if not is_aurora(deployment, release):
                         raise bc.Refused(f'deployment {name[:16]} has the kernel {release}, which is not '
                                          f"an Aurora kernel, so Aurora's device trees cannot be shown to suit it; "
                                          f'{drop_hint}')
@@ -322,17 +328,21 @@ def bootc_class(bc, base, composefs):
 def main(argv=None, root=Path('/'), env=None):
     argv = sys.argv[1:] if argv is None else argv
     root = Path(root)
-    debian = load('bootchain_debian') if (AURORA_DIR / 'bootchain_debian.py').is_file() else None
-    bc = debian.bootchain if debian else load('bootchain')
-    base = debian.DebianUpdate if debian else bc.Update
+    # Debian, Ubuntu and Arch each have an adapter with its own command line.
+    adapter = name = None
+    for module, subclass in (('bootchain_debian', 'DebianUpdate'), ('bootchain_arch', 'ArchUpdate')):
+        if (AURORA_DIR / f'{module}.py').is_file():
+            adapter, name = load(module), subclass
+    bc = adapter.bootchain if adapter else load('bootchain')
+    base = getattr(adapter, name) if adapter else bc.Update
     ostree = (root / 'run/ostree-booted').exists()
     composefs = not ostree and composefs_karg(root)
     chosen = bootc_class(bc, base, composefs) if ostree or composefs else base
-    if debian:
-        debian.DebianUpdate = functools.partial(chosen, root=root, env=env)
+    if adapter:
+        setattr(adapter, name, functools.partial(chosen, root=root, env=env))
         saved, sys.argv = sys.argv, [sys.argv[0], *argv]
         try:
-            return debian.main()
+            return adapter.main()
         finally:
             sys.argv = saved
     bc.Update = chosen

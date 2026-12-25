@@ -48,8 +48,8 @@ the machine ID must persist.
 a GPU render node, because it skips software renderers. CI pushes niri only
 after a job on a runner with a render node sees niri draw. Four of the other
 desktops are below, from the VM test.
-The shell differs from the other niri images: they run DankMaterialShell, and
-this one runs waybar, fuzzel and mako.
+The shell is Dux Modular Shell (DMS, formerly DankMaterialShell), as on the
+other niri images.
 
 **Pantheon** has the experience of `marlin:pantheon`: the `pantheon-wayland`
 session, LightDM with io.elementary.greeter, and the image's wallpaper in the
@@ -83,14 +83,14 @@ screenshots below are from before that change.
   as on the other tunaOS bases: `/etc` is per deployment and bootc carries
   your changes to the next image. `/home`, `/root`, `/opt`, `/srv` and `/mnt`
   live in `/var`.
-- Apps come from Flatpak (the image adds Flathub), containers (podman,
+- Apps come from Flatpak (the image adds Flathub and, on the desktop
+  flavors, FlatPark), containers (podman,
   distrobox) and Homebrew (`programs.nix-ld` provides the FHS loader).
-- The first boot with a network installs the default apps from Flathub:
-  Firefox, the Bazaar app store and, on GNOME, Extension Manager. The list is
+- The first boot with a network installs the default apps of a desktop flavor,
+  Firefox and the Bazaar app store among them. The list is
   `[flatpak_preinstall]` in [`tunaos.toml`](../tunaos.toml), which the other
   images read too. It takes a few minutes, so the apps can appear after your
-  first login. The apps of that list that come from FlatPark are left out,
-  because Icefish registers only Flathub.
+  first login.
 - To change the system, change the flake and build your own image.
 - The version is the date and short hash of the tunaOS commit, for example
   `20261222.6147b77`. `bootc status` shows it with the date of that commit,
@@ -107,8 +107,7 @@ contract (the brand, `image-info.json`, remora, uupd, Flatpak) is in
 [`modules/icefish-base.nix`](modules/icefish-base.nix), and the pins for remora
 and uupd match tunaOS's.
 
-Icefish does not have `rpak` yet, and registers only Flathub, not FlatPark
-([tunaOS#4115](https://github.com/tuna-os/tunaOS/issues/4115)). The runtime
+Icefish does not have `rpak` yet. The runtime
 desktop contract reports `rpak unsupported` on it and does not fail for that.
 
 ## Install
@@ -176,8 +175,13 @@ stops updates.
 CI adds that key-based signature, next to the keyless one, only when the
 `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets are present
 ([`ci/sign-key.sh`](ci/sign-key.sh)). Installed machines still check nothing.
-Enforcement waits for the key, a published `.sig` signature and an upgrade
-test.
+Enforcement waits for the key and a published `.sig` signature.
+
+An upgrade test exists ([`icefish/tests/update-signature.nix`](tests/update-signature.nix),
+check `base-update-signature`). With a key made for the test, it installs an
+image without the policy and upgrades to one that has it. Under that policy it
+expects a signed update to be accepted and an unsigned one to be refused. Treat
+it as unproven until it has passed in CI.
 
 ```sh
 cosign verify ghcr.io/tuna-os/icefish:gnome \
@@ -195,7 +199,7 @@ Images signed before the move have the identity
 | [`../flake.nix`](../flake.nix) | The flake. It reads the flavors and the installer pins from [`tunaos.toml`](../tunaos.toml). |
 | `modules/` | The NixOS modules: the TunaOS contract and one module for each desktop. |
 | `pkgs/` | remora, uupd, tuna-desktop, fishermand, gnome-setup and the installer medium payload. |
-| `tests/` | The two VM tests of each flavor. |
+| `tests/` | The two VM tests of each flavor, the boot loop and the update signature test. |
 | `patches/` | The patch to nixos-bootc. |
 | `ci/` | The niri GPU job of the workflow. |
 
