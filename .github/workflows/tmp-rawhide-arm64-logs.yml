@@ -1,0 +1,31 @@
+name: Tmp rawhide arm64 serial logs
+# Scratch branch only, never merge. Prints CI serial logs into the job log.
+on:
+  push:
+    branches: [tmp/rawhide-arm64-panic-logs]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - name: Download
+        run: |
+          mkdir l; cd l
+          gh api "repos/$R/actions/runs/51821471137/artifacts?per_page=100" --paginate --jq '.artifacts[]|select(.name|test("^e2e-.*arm64$"))|[.id,.name]|@tsv' | sort -u > ids
+          while IFS=$'\t' read -r id n; do mkdir "$id"; gh api "repos/$R/actions/artifacts/$id/zip" > "$id/a.zip"; (cd "$id" && unzip -qo a.zip && rm a.zip); echo "$n" > "$id/NAME"; done < ids
+          find . -type f | xargs ls -la
+      - name: Summary
+        run: |
+          cd l
+          for d in */; do f=$(find "$d" -name 'serial.log' | head -1); echo "=== $d $(cat "$d/NAME") $f"; [ -n "$f" ] || continue
+            grep -aoE 'Linux version [^ ]+' "$f" | sort | uniq -c
+            grep -aE 'panic|Oops|Unable to handle|BUG:|WARNING:|Call trace|Internal error|Comm:|READY|rcu.*stall|soft lockup|SError' "$f" | cut -c1-240 | head -60; done
+      - name: Failing serial log
+        run: |
+          cd l; f=$(find 17873586667 -name serial.log | head -1); tr -d '\r' < "$f" | sed 's/^::/ ::/' | cat -v
