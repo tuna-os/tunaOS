@@ -606,37 +606,35 @@ METADATA
 		"\\r (\\l)" \
 		"" >/etc/issue
 
-	# fastfetch, in the spirit of Bluefin's and Bazzite's: the variant's name
-	# as a big two-tone lettermark (scripts/branding/make-fastfetch-logos.py)
-	# in its accent, then the system grouped underneath. This is one of the two
-	# places TunaOS is named at all (the other is the About page); everywhere
-	# else the variant is the brand. Only keys Bluefin's own config uses, so
-	# an older fastfetch on a stable base does not reject it. No alias points
-	# here: fastfetch finds /etc/xdg itself, after the user's own config.
+	# fastfetch, in the spirit of Bluefin's and Bazzite's: the variant's emoji
+	# as ASCII art over its name (scripts/branding/make-fastfetch-logos.py),
+	# with the system grouped beside it. The art is at most 35 columns and the
+	# text about 22 lines, so all of it shows in an 80x24 terminal. A longer
+	# line is cut (disableLinewrap): fastfetch wraps by default since 2.65, and a
+	# wrapped line runs through the art. This is one of the two places TunaOS
+	# is named at all (the other is the About page); everywhere else the
+	# variant is the brand. No alias points here: fastfetch finds /etc/xdg
+	# itself, after the user's own config.
 	BUILD_DATE="$(date -u '+%b %d %Y')"
 	FF_ACCENT="38;2;${ACCENT_R};${ACCENT_G};${ACCENT_B}"
-	FF_LOGO="/usr/share/tunaos/fastfetch/${VARIANT_KEY}.txt"
-	[[ -f "${FF_LOGO}" ]] || FF_LOGO="/usr/share/tunaos/fastfetch/albacore.txt"
+	FF_LOGO="/usr/share/tunaos/fastfetch/${VARIANT_KEY}.logo.json"
+	[[ -f "${FF_LOGO}" ]] || FF_LOGO="/usr/share/tunaos/fastfetch/albacore.logo.json"
+	FF_LOGO_CONFIG="$(cat "${FF_LOGO}")"
 	install -d /etc/xdg/fastfetch
 	cat >/etc/xdg/fastfetch/config.jsonc <<EOF
 // Written by build_scripts/90-image-info.sh for ${VARIANT_KEY} (${HOMAGE}).
 {
   "\$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-  "logo": {
-    "type": "file",
-    "source": "${FF_LOGO}",
-    "position": "top",
-    "color": { "1": "${FF_ACCENT}", "2": "90" },
-    "padding": { "top": 1, "left": 2 }
-  },
+  "logo": ${FF_LOGO_CONFIG},
   "display": {
     "separator": "  ",
+    "disableLinewrap": true,
     "color": { "keys": "${FF_ACCENT}", "title": "${FF_ACCENT}" }
   },
   "modules": [
     "title",
-    "separator",
-    { "type": "os", "key": "system  ", "format": "{pretty-name}  ·  part of ${TUNAOS_PROJECT_NAME}, built on ${BASE_LABEL}" },
+    { "type": "os", "key": "system  ", "format": "{pretty-name}  ·  part of ${TUNAOS_PROJECT_NAME}" },
+    { "type": "custom", "key": "built on", "format": "${BASE_LABEL}" },
     { "type": "command", "key": "image   ", "text": "/usr/libexec/tunaos/fetch-image", "shell": "/bin/sh" },
     { "type": "custom", "key": "forged  ", "format": "${BUILD_DATE}" },
     { "type": "kernel", "key": "kernel  ", "format": "{release}" },
@@ -655,7 +653,7 @@ METADATA
     { "type": "disk", "key": "disk    ", "hideFS": "overlay" },
     { "type": "battery", "key": "battery " },
     "break",
-    { "type": "colors", "paddingLeft": 2 }
+    { "type": "colors", "symbol": "circle" }
   ]
 }
 EOF

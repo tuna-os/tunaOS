@@ -224,6 +224,12 @@ def test_the_brand_check_changes_the_project_and_the_image():
     assert "brand-follows-config" in str(workflow()["jobs"]["eval"]["steps"])
 
 
+def test_the_update_signature_check_runs_in_eval():
+    """#5491: the signature policy is proven on every eval, with no key of ours."""
+    assert "update-signature-policy =" in FLAKE.read_text()
+    assert ".#checks.x86_64-linux.update-signature-policy" in steps_text("eval")
+
+
 def test_the_record_carries_a_branding_row():
     branding = record()["branding"]
     assert set(branding) == {"accent", "gnome_accent", "base", "homage", "plymouth"}

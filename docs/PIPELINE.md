@@ -342,7 +342,20 @@ This is a probe, not a gate. It publishes nothing, and Promote does not wait for
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
 - **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
 
-Status: the boot of marlin on arm64 is **unproven**. It stays unproven until this page names a run id that passed. Run 51493718372 failed for all six flavors (gnome, kde, cosmic, niri, xfce, tuna). The logs of xfce and cosmic were read, and both have the same cause. The installer put the image on ext4 with fs-verity, and the Arch Linux ARM kernel has no fs-verity support. The initramfs could not open the composefs image (`Operation not supported (os error 95)`), and the boot stopped in emergency mode. The arm64 image now selects xfs, where bootc does not require fs-verity. The images must be rebuilt before the next probe run. See row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md). The installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+Status, from run 51595425357 (all six flavors, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, niri, xfce and tuna. It is **unproven** for cosmic, where the kernel stopped with an Oops after switch root (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The result holds only for these digests.
+
+| Flavor | Boot to login prompt | `contract_marker` | Image digest |
+|---|---|---|---|
+| gnome | proven | `ok` | `sha256:143e40bd29df154ecd183147c749206e3b639a357e18e62815d880c75e460f6f` |
+| kde | proven | `ok` | `sha256:c429e3a6ee17c7f578ce78eef66cd3466bd1e4229393d123aaa6ffa234368958` |
+| niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
+| xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
+| tuna | proven | `absent` | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
+| cosmic | **unproven** | `absent` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
+
+The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: the installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+
+The earlier run 51493718372 failed for all six flavors, because the root filesystem used fs-verity and the Arch Linux ARM kernel does not support it. The arm64 image now selects xfs (row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md)).
 
 #### Aurora trial
 
