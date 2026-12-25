@@ -655,6 +655,18 @@
 
                 touch $out
               '';
+          # The same policy on an installed machine: under it, `bootc upgrade`
+          # accepts a signed image and refuses an unsigned one
+          # (tests/update-signature.nix).
+          base-update-signature = pkgs.testers.runNixOSTest (
+            import "${ice}/tests/update-signature.nix" {
+              nixos-bootc = bootcInput;
+              brand = brand // {
+                image = "registry:5000/${brand.id}";
+              };
+              inherit (build) version;
+            }
+          );
         }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.
