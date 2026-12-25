@@ -181,8 +181,6 @@ def test_the_check_accepts_only_paths_niri_reads():
 def test_sailfin_keeps_app_settings_where_dms_writes_them():
     # Tumbleweed splits dconf's GSettings module off. Without it a GTK app never
     # sees the dark mode that DMS writes (run 51736685820: light apps, dark bar).
-    import tomllib
-
-    config = tomllib.loads((Path(__file__).parents[1] / "tunaos.toml").read_text())
+    config = tomllib.loads((ROOT / "tunaos.toml").read_text())
     zypper = config["desktops"]["niri"]["packages"]["zypper"]["required"]
     assert "gsettings-backend-dconf" in zypper
