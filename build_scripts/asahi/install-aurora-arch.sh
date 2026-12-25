@@ -73,8 +73,11 @@ pacman-key --lsign-key "$ASAHI_FINGERPRINT"
 # first repository that has it.
 # shellcheck disable=SC2016 # $arch is pacman's variable.
 {
-	printf '[aurora]\nSigLevel = Required DatabaseRequired\nServer = %s\n\n' "$BASE_URL"
-	printf '[asahi-alarm]\nSigLevel = Required DatabaseOptional\n'
+	# Usage leaves out Upgrade: `pacman -u` then takes nothing from these two
+	# unless it is named below. Aurora's feed has gnome-shell-aurora, mutter-aurora
+	# and more, which `replaces=` would put in place of the desktop's packages.
+	printf '[aurora]\nSigLevel = Required DatabaseRequired\nUsage = Sync Search Install\nServer = %s\n\n' "$BASE_URL"
+	printf '[asahi-alarm]\nSigLevel = Required DatabaseOptional\nUsage = Sync Search Install\n'
 	printf 'Server = https://github.com/asahi-alarm/asahi-alarm/releases/download/$arch\n\n'
 } >"${WORK}/repos"
 awk -v repos="${WORK}/repos" \

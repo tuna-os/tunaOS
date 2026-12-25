@@ -7,6 +7,7 @@ the network are stubs; gpg, tar and the scripts themselves are real.
 
 from __future__ import annotations
 
+import configparser
 import hashlib
 import os
 import re
@@ -24,7 +25,7 @@ VERIFIER = ROOT / "scripts/verify-asahi-image.sh"
 CONTAINERFILE = ROOT / "build_scripts/asahi/Containerfile.aurora-trial"
 PLUGINS = ("05-rpmostree.install", "50-dracut.install")
 KVER = "7.3.0-94.fc45.aurora.aarch64"
-SYSTEM_PATH = re.compile(r"(?<![\w$}./!-])/(?=(?:usr|etc|boot|tmp)[/\s\"'])")
+SYSTEM_PATH = re.compile(r"(?<![\w$}./!-])/(?=(?:usr|etc|boot|tmp|var)[/\s\"'])")
 
 
 def stub(bindir: Path, name: str, body: str) -> None:
@@ -152,6 +153,69 @@ def test_each_supported_base_runs_its_own_aurora_installer(tmp_path, os_id, vers
     # second boot.bin owner and no vendored Asahi dracut module.
     assert not [call for call in overlay.calls
                 if call.startswith(("pacman -S", "pacman -R", "dnf -y", "curl ")) or call == "bootbin-sync"]
+
+
+# A bare sid has no VERSION_ID; a TunaOS parent has "1" (90-image-info.sh).
+@pytest.mark.parametrize("version", ["", "1"])
+def test_debian_sid_is_supported_with_and_without_a_version_id(tmp_path, version):
+    overlay = Overlay(tmp_path, "debian", version)
+    (overlay.root / "etc/debian_version").write_text("forky/sid\n")
+    (overlay.root / "var/lib/apt/lists").mkdir(parents=True)
+    overlay.script("asahi/install-aurora-debian.sh",
+                   f'echo aurora-debian >>"{overlay.log}"\n'
+                   + overlay.kernel_stub("7.3.0-12-aurora", "99aurora-firmware", "aurora-firmware"))
+    stub(overlay.bin, "apt-get", "exit 0")
+    result = overlay.run(ASAHI_STACK="aurora")
+    assert result.returncode == 0, result.stderr
+    assert "aurora-debian" in overlay.calls
+
+
+def test_the_arch_repositories_of_the_trial_can_install_but_not_upgrade(tmp_path):
+    """A `pacman -Syu` must not take Aurora's gnome-shell through `replaces=`."""
+    overlay = Overlay(tmp_path, "archarm", "1")
+    overlay.copy("asahi/install-aurora-arch.sh")
+    fingerprint = re.search(r"^KEY_FINGERPRINT=(\w+)$",
+                            (ROOT / "build_scripts/asahi/install-aurora-arch.sh").read_text(), re.M)[1]
+    base = "[options]\n[core]\nInclude = x\n"
+    (overlay.root / "etc/pacman.conf").write_text(base)
+    seen = tmp_path / "pacman.conf.seen"
+    stub(overlay.bin, "gpg", f'printf "pub:\\nfpr:::::::::{fingerprint}:\\n"')
+    stub(overlay.bin, "curl", 'while (($#)); do [ "$1" = -o ] && : >"$2"; shift; done')
+    stub(overlay.bin, "sha256sum", "exit 0")
+    stub(overlay.bin, "pacman-key", "exit 0")
+    stub(overlay.bin, "pacman-conf", f'echo "{overlay.root}/var/lib/pacman"')
+    # Stop at the first sync, with the configuration that pacman would read.
+    stub(overlay.bin, "pacman", f'cp "{overlay.root}/etc/pacman.conf" "{seen}"; exit 1')
+    assert overlay.run("asahi/install-aurora-arch.sh").returncode != 0
+    conf = configparser.ConfigParser(allow_no_value=True)
+    conf.read_string(seen.read_text())
+    added = [name for name in conf.sections() if name not in ("options", "core")]
+    assert "aurora" in added
+    for name in added:
+        usage = set(conf[name]["usage"].split())
+        assert "Install" in usage and not usage & {"Upgrade", "All"}, name
+    assert (overlay.root / "etc/pacman.conf").read_text() == base
+
+
+@pytest.mark.parametrize(("missing", "passes"), [("", True), ("mutter-common", False)])
+def test_the_gnome_check_fails_when_a_debian_package_is_missing(tmp_path, missing, passes):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/aurora-trial-families.yml").read_text())
+    run = next(s["run"] for s in workflow["jobs"]["recipe"]["steps"]
+               if s["name"] == "Check that GNOME is still installed")
+    script = run.split("sh -ec '", 1)[1].rsplit("'", 1)[0]
+    # Like dpkg-query: it prints the packages that it has, and fails for the rest.
+    stub(tmp_path, "dpkg-query", f"""
+status=0
+for p in "${{@:4}}"; do
+    if [ "$p" = "{missing}" ]; then status=1; else echo "install ok installed $p 1"; fi
+done
+exit $status""")
+    for tool in ("sh", "awk"):
+        (tmp_path / tool).symlink_to(shutil.which(tool))
+    # Only these on PATH, so the script takes its dpkg branch.
+    result = subprocess.run([str(tmp_path / "sh"), "-ec", script], env={"PATH": str(tmp_path)},
+                            capture_output=True, text=True, check=False)
+    assert (result.returncode == 0) is passes, result.stdout + result.stderr
 
 
 def test_the_aurora_stack_skips_only_the_asahi_owned_common_steps(tmp_path):

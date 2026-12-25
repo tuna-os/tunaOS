@@ -309,10 +309,13 @@ aa=$(ls "$mnt/usr/share/asahi-audio" 2>/dev/null | wc -l)
 
 echo "== misc userspace =="
 # ELN does not build tiny-dfr.
-no_dfr="$is_el10"
-if grep -qsx 'ID=eln' "$mnt/etc/os-release" "$mnt/usr/lib/os-release"; then no_dfr=true; fi
-check_file /usr/bin/tiny-dfr "$no_dfr"
-check_file /usr/lib/systemd/system/tiny-dfr.service "$no_dfr"
+if grep -qsx 'ID=eln' "$mnt/etc/os-release" "$mnt/usr/lib/os-release"; then
+check_file /usr/bin/tiny-dfr true
+check_file /usr/lib/systemd/system/tiny-dfr.service true
+else
+check_file /usr/bin/tiny-dfr "$is_el10"
+check_file /usr/lib/systemd/system/tiny-dfr.service "$is_el10"
+fi
 if [[ "$profile" == aurora ]]; then
 note "asahi-diagnose not checked: no package in the Aurora release provides it"
 else

@@ -54,8 +54,9 @@ aurora)
 	case "${ID}:${VERSION_ID:-}" in
 	# 46 is rawhide today: the Fedora 45 packages install on it.
 	fedora:45 | fedora:46 | eln:* | arch:* | archarm:*) ;;
-	# sid has no VERSION_ID, and calls itself "forky/sid".
-	debian:) grep -qs sid /etc/debian_version || {
+	# sid calls itself "forky/sid". Its VERSION_ID is absent on the bare base and
+	# "1" on a TunaOS parent (90-image-info.sh), so do not match on it.
+	debian:*) grep -qs sid /etc/debian_version || {
 		echo "ERROR: ASAHI_STACK=aurora needs Debian sid, this is Debian testing or older" >&2
 		exit 1
 	} ;;

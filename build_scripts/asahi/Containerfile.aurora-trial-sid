@@ -3,8 +3,13 @@
 # arm64 gnome image to overlay. Only .github/workflows/aurora-trial-families.yml
 # builds it, and nothing publishes it.
 #
+# BASE_IMAGE is flounder-sid's base_image in tunaos.toml. A second pin here
+# would keep Renovate from merging that variant's base updates on its own
+# (tests/test_renovate_gated_automerge.py).
+#
 # The context is build_scripts/. The mounts match Containerfile.overlay.
-FROM docker.io/library/debian:sid@sha256:b0f6e1fc2c96ae35458c7cb139100f2453c68977d8962bf7d25b0ab06dea6225
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
 
 # What the desktop base would have: a Debian kernel to replace, dracut, and the
 # PipeWire and Mesa packages that Aurora's builds replace.

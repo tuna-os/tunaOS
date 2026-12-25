@@ -94,8 +94,10 @@ jobs:
           sudo podman run --rm "localhost/${VARIANT}:gnome-asahi" sh -ec '
             if command -v rpm >/dev/null; then rpm -q gnome-shell mutter gdm
             elif command -v pacman >/dev/null; then pacman -Q gnome-shell mutter gdm
-            else dpkg-query -W -f "\${Status} \${Package} \${Version}\n" gnome-shell mutter-common gdm3 |
-              awk "\$3 != \"installed\" { bad = 1 } { print } END { exit bad }"
+            else
+              # Not in a pipe: sh would lose the status for a missing package.
+              found="$(dpkg-query -W -f "\${Status} \${Package} \${Version}\n" gnome-shell mutter-common gdm3)"
+              echo "$found" | awk "\$3 != \"installed\" { bad = 1 } { print } END { exit bad }"
             fi'
 
       - name: Verify the image with its profile
@@ -143,7 +145,9 @@ jobs:
       - name: Build the local image
         run: |
           set -o pipefail
-          podman build --tag "$IMAGE" --file build_scripts/asahi/Containerfile.aurora-trial-sid build_scripts 2>&1 |
+          base="$(PYTHONPATH=scripts python3 -c 'from lib.tunaos_config import parse; print(parse(open("tunaos.toml").read())["variants"]["flounder-sid"]["base_image"])')"
+          podman build --build-arg "BASE_IMAGE=${base}" --tag "$IMAGE" \
+            --file build_scripts/asahi/Containerfile.aurora-trial-sid build_scripts 2>&1 |
             tee "${RUNNER_TEMP}/build.log"
 
       - name: Verify the image with its profile
