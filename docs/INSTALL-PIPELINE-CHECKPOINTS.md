@@ -178,6 +178,32 @@ include it. The positive and negative corpus is
 `tests/fixtures/install-checkpoints-v1/`.
 `tests/test_install_checkpoints_corpus.py` runs it.
 
+## Redaction and the upload allowlist
+
+`install-checkpoints.py` writes `[redacted]` in place of:
+
+- the values of `TUNAOS_E2E_INSTALL_PASSWORD` and `TUNAOS_E2E_LUKS_PASS`, if
+  they have 6 characters or more. `iso-e2e.sh` sets both. Case is ignored.
+- private key blocks. A block with no `END` line is redacted to the end of its
+  text.
+
+This covers the `.ocr.txt` transcripts, their `attempt-<N>` copies, the JSON
+summary, the visual journey receipt and the TAP output. The assertions read the
+unredacted text. A redacted transcript is not reused as a cache: a retry reads
+the frame again. The default test password is also the default test user name,
+so that name shows as `[redacted]`.
+
+It does not change screenshots, crops, contact sheets or timelapses. It does not
+touch serial logs or other harness logs. A secret that OCR reads wrongly, or
+with other spacing, stays in the text.
+
+`tests/luks-evidence-upload-allowlist.yaml` lists the paths that the `Upload
+LUKS evidence` step of `luks-e2e.yml` can upload.
+`tests/test_luks_evidence_upload.py` fails when the step names another path, or
+one that can pick up a disk image, an ISO, firmware or TPM state, a key or a
+whole output directory. The one directory is the bundle from
+`scripts/evidence-bundle.sh`. The test covers only that workflow step.
+
 ## Running it
 
 `iso-e2e.sh` calls it automatically at the end of its `ready`, `ssh`,

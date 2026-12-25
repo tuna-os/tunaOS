@@ -319,6 +319,40 @@ def validate_spec(doc):
     return doc
 
 
+# ── Redaction of the text this script writes ─────────────────────────────────
+# Transcripts, their kept copies, the summaries and the TAP output are uploaded
+# by CI. The harness hands over the secrets it types in these variables, never
+# as arguments. Assertions read the unredacted text; only what is written or
+# printed goes through redact(). Pixels are not touched.
+SECRET_ENV = ("TUNAOS_E2E_INSTALL_PASSWORD", "TUNAOS_E2E_LUKS_PASS")
+# A shorter value would blank ordinary screen text.
+MIN_SECRET_LENGTH = 6
+REDACTED = "[redacted]"
+# Without an END line (a cut-off screen or message), redact to the end.
+PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?"
+    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.IGNORECASE | re.DOTALL)
+
+
+def redact(value):
+    """`value` without harness secrets and private key blocks. Takes a string,
+    or a list or dict whose string values are redacted in a copy. Case is
+    ignored because the matched OCR text is lowercased."""
+    if isinstance(value, dict):
+        return {key: redact(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    value = PRIVATE_KEY.sub(REDACTED, value)
+    secrets = [os.environ.get(name, "") for name in SECRET_ENV]
+    for secret in sorted(secrets, key=len, reverse=True):
+        if len(secret) >= MIN_SECRET_LENGTH:
+            value = re.sub(re.escape(secret), REDACTED, value,
+                           flags=re.IGNORECASE)
+    return value
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SPEC = os.path.join(HERE, "..", "tests", "install-pipeline-screens.yaml")
 
@@ -329,12 +363,13 @@ _fails = 0
 def tap(ok, desc, diagnostic="", enforced=True):
     """Record a TAP assertion. Non-enforced ones report but never fail."""
     global _fails
+    desc, diagnostic = redact(desc), redact(str(diagnostic))
     print(f"{'ok' if ok else 'not ok'} - {desc}", flush=True)
     # Only explain failures: printing the diagnostic unconditionally produces
     # self-contradicting output ("ok - ..." followed by "# not found"), the
     # same trap installer-walkthrough.py documents.
     if diagnostic and not ok:
-        for line in str(diagnostic).splitlines():
+        for line in diagnostic.splitlines():
             print(f"  # {line}", flush=True)
     _tap.append({"ok": bool(ok), "desc": desc, "enforced": bool(enforced)})
     if not ok and enforced:
@@ -342,7 +377,7 @@ def tap(ok, desc, diagnostic="", enforced=True):
 
 
 def note(msg):
-    print(f"  # {msg}", flush=True)
+    print(f"  # {redact(msg)}", flush=True)
 
 
 # ── ImageMagick / tesseract resolution ───────────────────────────────────────
@@ -427,7 +462,11 @@ def ocr(path):
     cache = os.path.splitext(path)[0] + ".ocr.txt"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(path):
         with open(cache, errors="replace") as f:
-            return f.read()
+            cached = f.read()
+        # A redacted transcript is not what was on screen: read the frame
+        # again, so a retry gives the same verdict as the first attempt.
+        if REDACTED not in cached:
+            return cached
     text = []
     for psm in ("6", "11"):
         r = subprocess.run(["tesseract", path, "stdout", "--psm", psm],
@@ -452,7 +491,7 @@ def ocr(path):
     joined = "\n".join(text)
     try:
         with open(cache, "w") as f:
-            f.write(joined)
+            f.write(redact(joined))
     except OSError as exc:
         # The cache is an optimisation and an evidence artifact, not a result.
         # `joined` is returned either way, so a failure here must not turn a
@@ -681,7 +720,8 @@ def keep_failing_frames(outdir, results, attempts):
     distinct failure: a screen that settles for minutes is not kept each time.
     """
     def failure(row):
-        return row["id"], row["reason"], tuple(row.get("forbidden", []))
+        # The earlier summary's text is redacted, so compare like with like.
+        return row["id"], row["reason"], tuple(redact(row.get("forbidden", [])))
 
     seen = {failure(row) for entry in attempts for row in entry["checkpoints"]
             if row.get("kept_frames")}
@@ -700,8 +740,11 @@ def keep_failing_frames(outdir, results, attempts):
                 record["kept_frames"].append(kept)
                 text = os.path.join(outdir, stem + ".ocr.txt")
                 if os.path.exists(text):
-                    shutil.copyfile(text, os.path.join(
-                        outdir, os.path.splitext(kept)[0] + ".ocr.txt"))
+                    copy = os.path.join(
+                        outdir, os.path.splitext(kept)[0] + ".ocr.txt")
+                    with open(text, errors="replace") as source, \
+                            open(copy, "w") as target:
+                        target.write(redact(source.read()))
             except OSError as e:
                 note(f"could not keep {name}: {e}")
 
@@ -944,7 +987,7 @@ def _judge_region_text(cid, region, crops, result, enforced):
     mode = region.get("match", "any")
     ok = len(hits) == len(keywords) if mode == "all" else bool(hits)
     quoted = ", ".join(f'"{k}"' for k in keywords)
-    seen = "; ".join(f"{os.path.basename(p)}: {t[:160]}" for p, t in texts.items())
+    seen = "; ".join(f"{os.path.basename(p)}: {redact(t)[:160]}" for p, t in texts.items())
     tap(ok, f"[{cid}] region {rid} says {'one' if mode == 'any' else 'all'} "
             f"of: {quoted}",
         f"matched {hits or 'nothing'} — OCR read: {seen}", enforced=enforced)
@@ -1172,7 +1215,7 @@ class InstalledJourney:
 
     def collect_evidence(self):
         with open(self.path, "w") as stream:
-            json.dump(self.receipt, stream, indent=2)
+            json.dump(redact(self.receipt), stream, indent=2)
             stream.write("\n")
         summary_path = os.path.join(self.root, f"install-checkpoints-{desktop_family(self.args.flavor)}.json")
         if os.path.isfile(summary_path):
@@ -1194,7 +1237,7 @@ class InstalledJourney:
                                   "not-run" if unproven or not cleaned else "passed")
             summary["first_failure"] = summary.get("first_failure") or self.receipt["first_failure"]
             with open(summary_path, "w") as stream:
-                json.dump(summary, stream, indent=2)
+                json.dump(redact(summary), stream, indent=2)
                 stream.write("\n")
 
     def alive(self):
@@ -1217,7 +1260,7 @@ class InstalledJourney:
         if result.returncode:
             raise RuntimeError(
                 f"guest observation/action unavailable (exit {result.returncode}): "
-                f"{result.stderr.strip()[:240]}")
+                f"{redact(result.stderr.strip())[:240]}")
         return result.stdout.strip()
 
     def await_predicate(self, predicate):
@@ -1737,7 +1780,7 @@ def main():
             ok = operation()
             return 0 if ok else 9
         except (OSError, ValueError, KeyError, RuntimeError) as exc:
-            print(f"visual journey blocked: {exc}", file=sys.stderr)
+            print(f"visual journey blocked: {redact(str(exc))}", file=sys.stderr)
             return 9
     try:
         evidence_class = declared_class(args.evidence_class, os.environ,
@@ -2017,7 +2060,7 @@ def main():
                 says_ok = (len(hits) == len(keywords) if mode == "all"
                            else bool(hits))
                 seen = "; ".join(
-                    f"{os.path.basename(p)}: {t[:160] or '<no text>'}"
+                    f"{os.path.basename(p)}: {redact(t)[:160] or '<no text>'}"
                     for p, t in texts.items())
                 quoted = ", ".join(f'"{k}"' for k in keywords)
                 desc = (f"[{cid}] screen says one of: {quoted}" if mode == "any"
@@ -2108,7 +2151,7 @@ def main():
         next((row for row in _tap if not row["ok"] and row["enforced"]), None))
     try:
         with open(json_path, "w") as f:
-            json.dump(summary, f, indent=2)
+            json.dump(redact(summary), f, indent=2)
             f.write("\n")
         note(f"summary: {json_path}")
     except OSError as e:
