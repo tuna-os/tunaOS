@@ -53,10 +53,13 @@ These limits are open:
 - **Canonical fixtures.** Image destination, package catalogs and the installed
   package receipt have no versioned valid and invalid corpus.
 - **Adapters.** Only `InstalledJourney` implements the interface below.
-- **Artifact allowlist and redaction.** The visual journey stops captures while
-  a secret is typed, and the qualification report is a closed public allowlist.
-  CI uploads files by path pattern. No allowlist or redaction pass covers
-  screenshots, their kept copies, OCR text, logs or the checkpoint summary.
+- **Artifact allowlist and redaction.** Partly covered. The `luks-e2e.yml`
+  upload paths have an allowlist, and the checkpoint script redacts the harness
+  passwords and private key blocks from the text it writes
+  ([details](INSTALL-PIPELINE-CHECKPOINTS.md#redaction-and-the-upload-allowlist)).
+  Not covered: pixels (screenshots, kept copies, crops, contact sheets,
+  timelapses), serial and harness logs, OCR misreadings of a secret, files
+  written by other scripts, and the uploads of other workflows.
 - **Frontends.** Each frontend repository has to link a fixture version and
   advertise its capabilities.
 
