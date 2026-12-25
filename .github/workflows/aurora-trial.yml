@@ -12,13 +12,28 @@ on:
   pull_request:
     paths:
       - .github/workflows/aurora-trial.yml
+      - Containerfile.el10
+      - Containerfile.overlay
+      # The recipe job takes its base and stack from these.
+      - Justfile
+      - tunaos.toml
+      - scripts/build-image-inner.sh
       - build_scripts/asahi/Containerfile.aurora-trial
+      - build_scripts/asahi/aurora-bootbin/aurora_bootbin.py
+      - build_scripts/asahi/aurora-bootbin/python3
+      - build_scripts/asahi/aurora-bootbin/refresh
+      - build_scripts/asahi/install-aurora-bootbin.sh
+      - scripts/fetch-aurora-updater.sh
+      - tests/aurora_updater/bootbin.py
       - build_scripts/asahi/install-aurora-stack.sh
       - build_scripts/asahi/install-bootbin-sync.sh
       - build_scripts/asahi/use-systemd-boot.sh
       - build_scripts/overlay/asahi.sh
       - scripts/verify-asahi-image.sh
       - scripts/asahi-profile.sh
+      - scripts/aurora/check-pinned-release.sh
+      - scripts/aurora/check-repository-closure.sh
+      - scripts/aurora/test-repository-closure.sh
 
 permissions:
   contents: read
@@ -28,6 +43,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ADR 0020, "boot.bin on bootc": Aurora's real updater, unpacked from the
+  # pinned packages, runs against a scratch root and ESP.
+  updater:
+    name: "boot.bin updater on a scratch ESP"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the test tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            device-tree-compiler libarchive-tools python3-pytest python3-yaml
+
+      - name: Unpack Aurora's updater
+        run: bash scripts/fetch-aurora-updater.sh "${RUNNER_TEMP}/aurora"
+
+      - name: Run it
+        run: AURORA_UPDATER="${RUNNER_TEMP}/aurora" /usr/bin/python3 -m pytest tests/aurora_updater/bootbin.py -q -rs
+
   trial:
     name: "${{ matrix.stack }} on Fedora 45 (arm64)"
     runs-on: ubuntu-24.04-arm
@@ -45,6 +84,18 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+
+      # Adapted from Aurora's own checks (scripts/aurora/). The red cases come
+      # first, so a check that cannot fail does not pass the real release.
+      - name: The closure check refuses a Requires that the set cannot satisfy
+        run: |
+          podman run --rm -v "$PWD:/src:ro" registry.fedoraproject.org/fedora:45 \
+            bash /src/scripts/aurora/test-repository-closure.sh
+
+      - name: The dependencies of the pinned Aurora allowlist are complete
+        run: |
+          podman run --rm -v "$PWD:/src:ro" registry.fedoraproject.org/fedora:45 \
+            bash /src/scripts/aurora/check-pinned-release.sh
 
       - name: Free up disk space
         run: |
@@ -107,20 +158,20 @@ jobs:
       - name: Free up disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift || true
           df -h /
 
       - name: Upgrade runner podman stack
         run: sudo python3 scripts/setup-runner-podman.py
-
-      - name: Install lsinitrd
-        run: sudo apt-get install -y --no-install-recommends dracut-core
 
       - name: Install yq
         uses: $/.github/actions/setup-yq
 
       - name: Install just
         uses: $/.github/actions/setup-just
+
+      - name: Install lsinitrd
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends dracut-core
 
       # The same command as reusable-build-image.yml, without a registry login,
       # a layer cache or chunkah. Nothing leaves the runner.
@@ -129,6 +180,11 @@ jobs:
           set -o pipefail
           sudo SKIP_RECHUNK=1 "$(command -v just)" build bonito gnome-asahi linux/arm64 1 2>&1 |
             tee "${RUNNER_TEMP}/build.log"
+
+      # --allowerasing can remove a desktop package to solve a conflict, and the
+      # verifier does not look at the desktop.
+      - name: Check that GNOME is still installed
+        run: sudo podman run --rm localhost/bonito:gnome-asahi rpm -q gnome-shell mutter gdm
 
       - name: Verify the image with its profile
         run: |
@@ -147,15 +203,21 @@ jobs:
       - name: Write the summary
         if: always()
         run: |
+          result="$(grep -oE 'RESULT: .*' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true)"
+          versions="$(sudo podman run --rm localhost/bonito:gnome-asahi rpm -qa 2>/dev/null |
+            grep -E '^(kernel|mesa|m1n1|aura-|uboot|update-(m1n1|aura)|pipewire|gnome-shell|mutter)' | sort || true)"
           {
             echo "### bonito:gnome-asahi recipe"
             echo
-            echo "**$(grep -oE 'RESULT: .*' "${RUNNER_TEMP}/verify.log" 2>/dev/null || echo 'no verifier result')**"
+            echo "**${result:-no result: the build, the GNOME check or the verifier stopped first}**"
             echo
             echo '```'
-            sudo podman run --rm localhost/bonito:gnome-asahi sh -c \
-              '. /usr/lib/os-release; echo "Fedora $VERSION_ID"; rpm -qa | grep -E "^(kernel|mesa|gnome-shell|pipewire|aura|uboot|update-aura)" | sort' || true
+            echo "${versions:-no image to read the versions from}"
             grep -E '^  (FAIL|warn)' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true
-            grep -E '^ERROR' "${RUNNER_TEMP}/build.log" 2>/dev/null | tail -n 20 || true
             echo '```'
+            if [[ -z "$result" ]]; then
+              echo '```'
+              tail -n 40 "${RUNNER_TEMP}/build.log" 2>/dev/null || true
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

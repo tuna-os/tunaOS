@@ -441,7 +441,7 @@ availability = "Alpha · GHCR OCI reference"
 
 [[sibling_images]]
 id = "ohio"
-emoji = "🌰"
+emoji = "🌽"
 description = "Ohio: Tuna Desktop on GNOME OS (BuildStream, from Dakota)"
 image = "ghcr.io/tuna-os/ohio"
 repo = "tuna-os/ohio"
@@ -3771,6 +3771,8 @@ required = [
   "gnome-initial-setup",
   "gnome-shell",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-settings-daemon",
   "gnome-session",
   "gnome-backgrounds",
@@ -5157,6 +5159,12 @@ required = [
   "cage",
   "ptyxis",
   "nautilus",
+  # Nautilus reads LocalSearch's settings at start, and Wolfi's nautilus
+  # doesn't depend on it: without them Nautilus aborts with "Settings schema
+  # 'org.freedesktop.Tracker3.Miner.Files' is not installed" (Bootables VM
+  # screenshots run 51708303070). The GNOME profile above names both.
+  "localsearch",
+  "tinysparql",
   "gvfs",
   "gnome-keyring",
   "xdg-desktop-portal",
@@ -5419,6 +5427,7 @@ after_install = [
   "tuna-gdm-theme",
   "tuna-gdm-default-session",
   "tuna-hide-other-sessions",
+  "tuna-omp",
   "gentoo-pipewire-user-services",
   "flatpak-preinstall",
 ]
@@ -5435,6 +5444,8 @@ required = [
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
@@ -7156,7 +7167,11 @@ gnome = [
 kde = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
 cosmic = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
 niri = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
-tuna = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+# Agents runs the host's omp, which only the Tuna images ship (tuna-omp hook).
+tuna = [
+  { id = "org.tunaos.compass", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.Agents", branch = "stable", remote = "flatpark" },
+]
 
 # Third-party Flatpak remotes registered beside flathub (tunaOS#4115).
 # build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
@@ -7336,11 +7351,13 @@ promoted = true
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.
 # The adapter replaces the shared profile, so it repeats the shared
-# after_install list, tuna-geoclue-agent-policy first.
+# after_install list, tuna-geoclue-agent-policy first, with one difference:
+# tuna-greeter replaces tuna-gdm-theme (tunaOS#6176). The hook needs a
+# tuna-desktop that ships the Tuna login screen, and only this list pins one.
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
-after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-gdm-theme", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-default-session", "tuna-hide-other-sessions", "tuna-omp", "flatpak-preinstall"]
 
 [desktops.tuna-arch.packages.pacman]
 required = [
@@ -7353,6 +7370,8 @@ required = [
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
@@ -7399,7 +7418,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "43b01acde399730de9f5aae1a904963c6a6a65590fef441917ba226a51526435"
+target_observation_sha256 = "479132d4c35e3b27dc9719e8147d7d97793231817125c48eb12fa27b2c48e6ca"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

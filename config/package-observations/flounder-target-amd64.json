@@ -8,11 +8,11 @@
   ],
   "platform": "linux/amd64",
   "base_image": "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
-  "observed_at": "2026-12-24T19:40:30Z",
+  "observed_at": "2026-12-25T07:59:51Z",
   "configuration_files": {
     "Containerfile.debian": {
-      "sha256": "cdf8961f264f8f78bb539959897accbc29bd9dba5c7b5fc8801ffd03bb80c734",
-      "size": 20290
+      "sha256": "a12a96b07a5f91fa82a3447ad60d06fc6fa7d844b1038e2aca7afc873df5f1d4",
+      "size": 20342
     },
     "scripts/resolve-image.sh": {
       "sha256": "444b077fc94e085d1d9e14bc6cc38cfcda5c2bb8da9b66194e88d2d5ac4350d7",
@@ -50,8 +50,8 @@
   "configuration_extracts": {
     "scripts/build-image-inner.sh": {
       "extract": "primary-build-section",
-      "sha256": "3cab836c62289b4766c5d57c428b45dc126194c83d3ba5b74924640d53a04cbc",
-      "size": 18619
+      "sha256": "ef001c37036cb37190da05eea104fbafba38a327465edc19c18c55dac494c0b6",
+      "size": 18946
     },
     "image-versions.yaml": {
       "extract": "common-image-pin",

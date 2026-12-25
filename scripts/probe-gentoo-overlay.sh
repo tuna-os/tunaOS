@@ -44,6 +44,13 @@ PANTHEON_GENTOO_USE=(
 	"dev-libs/libxmlb introspection"
 	# files: net-libs/libcloudproviders[vala]
 	"net-libs/libcloudproviders vala"
+	# gala: app-i18n/ibus[vala]
+	"app-i18n/ibus vala"
+	# datetime indicator: libecal, libedataserver and libical-glib bindings
+	"gnome-extra/evolution-data-server vala"
+	"dev-libs/libical vala"
+	# quick settings: sys-apps/accountsservice[vala]
+	"sys-apps/accountsservice vala"
 )
 
 die() {

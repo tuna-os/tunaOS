@@ -165,33 +165,14 @@ The merge of the recipe makes the next scheduled Bonito build publish the Aurora
 image. The list under "When to publish an Aurora image" is not met then, so a
 maintainer must accept that before the merge.
 
-### boot.bin after an upgrade
+One more group of forks is required on a desktop base. Read from the metadata on
+2026-12-25: Fedora 45 updates have `pipewire` `1.6.12-1.fc45`, Aurora has
+`1.6.12-1.fc45.aurora2`, and each subpackage requires `pipewire-libs` at its
+exact version-release. Aurora's `pipewire-libs` is required (above), so each
+PipeWire subpackage that the desktop installed must come from Aurora too.
+`install-aurora-stack.sh` adds the installed `pipewire*` names to `includepkgs`.
+It adds no package that the image did not have, apart from the four in its list.
 
-Read from `update-aura-20261124-37`, the version in the pinned release.
-
-Nothing writes `boot.bin` after a `bootc upgrade` or a rollback. An image build
-has no ESP, so `update-aura` writes nothing there. A bootc deployment runs no
-package scriptlet. At boot, `aurora-stage2-commit.service` runs
-`update-aura --commit`, which only confirms a trial that is already staged.
-`aurora-kernel-install-repair.service` runs only after a stopped package
-transaction. So the Mac keeps the `aura`, U-Boot and device trees of the day it
-was installed.
-
-A boot service that runs `update-aura` is not enough. ostree gives each boot
-entry a deployment number as its `version`, and `update-aura` reads that field
-as a kernel version. A run of its `bootchain.py` on a scratch root, with one
-kernel, gave:
-
-```
-without an ostree boot entry: Stage 2 verified at .../boot.bin        rc 0
-with an ostree boot entry:    update-aura: kernel 1 has no DTB directory;
-                              preserve the Stage 2 files and trial evidence  rc 1
-```
-
-A fix must let `update-aura` see the kernels of both deployments, and keep its
-checks of the rollback kernel. Hiding the boot entries from it would remove
-those checks. The fix belongs in `update-aura` or in a tool of ours that knows
-ostree. It is not made, and it must be before a trial on hardware.
 
 ### Prerequisite: the boot sync service
 
@@ -208,9 +189,114 @@ rc=1
 
 `boot.bin` did not change. With `$ESP/m1n1/boot.bin` as the argument, the script
 exits 0 and updates the file. The Fedora and EL10 packages of the script were not
-run. Fix this in
-[bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi) and
-move the pin before a trial on hardware. It affects the Asahi stack today.
+run. It affects the Asahi stack today. Aurora images do not ship this service.
+
+The failure path also copies `boot.bin.bak` over `boot.bin` in place, on every
+boot. A power cut during that copy can leave a short file. A fix of the argument
+alone would turn on a writer that has no version checks and never ran on a Mac.
+Decide in
+[bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi)
+between a repair and removal.
+
+### boot.bin on bootc
+
+`update-aura` expects package hooks and one installed system. `bootc` runs no
+hook on the machine and keeps the other deployments outside `/usr`. ostree also
+writes a deployment number where `update-aura` reads a kernel release, so
+`update-aura` alone refuses every run there.
+
+`install-aurora-bootbin.sh` points the package's own `update-aura` at a small
+front (`aurora_bootbin.py`). The front subclasses Aurora's updater, so Aurora's
+checks, trial boot and atomic write stay as they are. On a bootc system the
+front:
+
+- reads every deployment, staged and rollback too;
+- takes the kernel device trees from the booted deployment;
+- keeps `boot.bin` when the deployments differ in DT ABI generation;
+- keeps it when a deployment has a kernel that is not Aurora's, or lacks a
+  kernel or device trees;
+- never creates a `boot.bin`, and never replaces one that aura did not build;
+- writes nothing under `/boot`.
+
+**Where the deployments are** (bootc v1.17.7 source):
+
+| | ostree backend | composefs backend |
+|---|---|---|
+| Detected by | `/run/ostree-booted` | `composefs=` or `composefs.digest=` on the command line |
+| Deployments | `/sysroot/ostree/deploy/*/deploy/*` | `/sysroot/state/deploy/<sha512>`, each with `<sha512>.origin` |
+| Booted | the `ostree=` argument | the mount source of `/`, which the command line must also name |
+| Files of a deployment | the directory | the EROFS image `/sysroot/composefs/images/<sha512>` over `/sysroot/composefs/objects` |
+
+On composefs the front mounts each image read-only for the run, the way the
+initramfs does, and unmounts it at the end. It asks overlayfs for
+`verity=require` unless the command line has `?`. It refuses when a state
+directory is incomplete or has no image, when the staged deployment has no
+directory, when `/` is not a composefs mount, and after a soft reboot.
+
+**Trigger: each boot, after `aurora-stage2-commit`.** Only a deployment that
+booted writes the boot chain, with its own updater, aura and U-Boot. A write at
+shutdown would use a deployment that never ran, and a failure there is hard to
+see. The cost: after `bootc upgrade`, the first boot of the new kernel uses the
+old device trees. The new ones work from the next reboot, or from the second
+where Stage 1 makes a trial boot.
+
+**One `boot.bin` for two deployments.** Aurora's contract is the DT ABI
+generation (`dtb-abi`): trees of one generation serve all kernels of that
+generation. This is Aurora's statement, and tunaOS has not tested it. When an
+upgrade raises the generation, the front keeps the old file until the older
+deployment is gone (on ostree, `sudo ostree admin undeploy 1`, then a reboot; on
+composefs, after the next upgrade replaces it). The new
+kernel runs on the old trees until then, and Aurora does not promise that.
+
+A trial commit checks this again: a deployment can be staged after the trial was
+armed. The front then refuses the commit and keeps the previous file.
+
+**What "booted" means.** The unit runs after `multi-user.target`. bootc counts
+no boot tries on either backend, so that is the only signal of a good boot.
+
+**Rollback.** The booted, older deployment writes the file again. If it holds an
+older aura or U-Boot, Aurora's downgrade check keeps the newer file.
+
+**Existing Asahi installs are refused.** Their `boot.bin` has no aura version,
+so the front leaves it. They keep the Asahi m1n1, device trees and U-Boot, with
+an Aurora kernel, and nothing shows that this boots. Do not move an installed
+Asahi system to an Aurora image. Our installer
+(`bootc-installer-asahi`) installs Asahi m1n1, so it cannot prepare a Mac for
+these images yet.
+
+**Ubuntu.** The front covers the Ubuntu `update-aura` package too, and the
+tests run it. The `grouper` installer (`install-aurora-apt.sh`) must call
+`install-aurora-bootbin.sh` after `apt-get install`. Without that call the
+aurora verifier profile fails.
+
+**BuildStream images.** `ohio`, `brussels` and `tromso` install with
+`bootc install to-disk --composefs-backend --bootloader systemd`. They do not
+carry this front yet. `ohio` composes Stage 2 with its own
+`aurora-update-boot`, which has none of these checks. To use this front an image
+needs Aurora's `update-aura` files, `python3`, `findmnt`, `lsblk`, the device
+trees in `/usr/lib/modules/<release>/dtb/`, and `aurora` in the kernel release.
+
+Proven by `aurora-trial.yml` (job `updater`): the real updater of both packages,
+against a scratch root and ESP, with both layouts. The mounts are faked there.
+
+Proven once by hand on 2026-12-25, not in CI: a `bootc install to-disk
+--composefs-backend --bootloader systemd` of a `fedora-bootc:43` test image
+(bootc 1.17.1, ext4 with fs-verity) in an x86_64 VM, with a test device tree, a
+test aura, the Fedora `update-aura` files and `dtc` from the host. The front
+wrote `boot.bin` with a staged second deployment present, followed the booted
+deployment after `bootc switch` and a reboot, kept the file when a state
+directory was incomplete, and left no mount. After the switch Aurora's U-Boot
+check kept the newer file, as the test U-Boot has no version banner;
+`--allow-downgrade` wrote the old trees.
+
+Unproven, and only a Mac can prove it: that the written file boots, the trial
+boot in aura, the ESP mount, and the aarch64 boot chain. bootc's systemd-boot
+install mounts the ESP at `/boot`, and Aurora's script mounts it a second time.
+The ostree layout of a real install is also unproven.
+
+The request to Aurora to read ostree itself is drafted in
+[aurora-ostree-boot-bin.md](../upstream-drafts/aurora-ostree-boot-bin.md).
+It has not been sent.
 
 ### Bootloader
 

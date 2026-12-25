@@ -1,0 +1,12 @@
+# The encrypted-boot prompt as a required screen (#3475, consumed by #4090).
+# Synthetic: the keywords are the luks_prompt_text of contract.yaml, and no
+# transcript here was read off a real frame.
+schema_version: 1
+
+checkpoints:
+  - id: encrypted-prompt
+    phase: installed
+    frames: ["luks-prompt"]
+    required: true
+    match: any
+    keywords: ["please enter passphrase", "enter passphrase for"]

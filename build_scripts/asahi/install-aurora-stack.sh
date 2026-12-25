@@ -83,9 +83,9 @@ if [ ! -f "${REPO}/repodata/repomd.xml" ]; then
 fi
 
 # ── Allowlist ───────────────────────────────────────────────────────────────
-# The transaction below, solved against the Fedora 45 aarch64 repositories,
-# takes exactly these packages from Aurora. Names only, no globs: a new fork
-# must be added here by hand.
+# The transaction below, solved against the Fedora 45 aarch64 repositories
+# without a desktop, takes exactly these packages from Aurora. Names only, no
+# globs: a new fork must be added here by hand.
 ALLOWED=(
 	kernel-aurora kernel-aurora-core kernel-aurora-modules-extra aurora-userpages
 	aura uboot-aurora update-aura
@@ -99,19 +99,16 @@ ALLOWED=(
 	# speakerguardd-v2 requires `pipewire-speaker-graph >= 3`, which only
 	# Aurora's pipewire-libs provides. The other three must match its version.
 	pipewire pipewire-libs pipewire-utils pipewire-module-filter-chain-lv2
-	# A desktop image already has some of these, and each needs the same
-	# version as pipewire-libs. dnf takes only the ones it must change.
-	pipewire-alsa pipewire-config-raop pipewire-config-rates pipewire-config-upmix
-	pipewire-gstreamer pipewire-jack-audio-connection-kit
-	pipewire-jack-audio-connection-kit-libs pipewire-module-ffado
-	pipewire-module-filter-chain-onnx pipewire-module-filter-chain-sofa
-	pipewire-module-roc pipewire-module-x11 pipewire-plugin-jack
-	pipewire-plugin-libcamera pipewire-plugin-vulkan pipewire-pulseaudio
-	pipewire-v4l2
 	# The dracut modules that load the firmware from the Mac's ESP. No package
 	# requires it, but without it asahi.sh would vendor the Asahi modules.
 	aurora-vendor-firmware
 )
+
+# A desktop base has more PipeWire subpackages. Each requires pipewire-libs at
+# its exact version-release, so an installed one must move with it. Only names
+# that are already installed: this adds no package to the image.
+INSTALLED="$(rpm -qa --qf '%{NAME}\n' 'pipewire*')"
+for pkg in $INSTALLED; do ALLOWED+=("$pkg"); done
 
 INCLUDEPKGS="$(printf '%s,' "${ALLOWED[@]}")"
 INCLUDEPKGS="${INCLUDEPKGS%,}"
@@ -193,4 +190,5 @@ rm -f /var/lib/update-aura/repair-pending
 VMLINUZ="$(rpm -ql kernel-aurora-core | grep -E '/vmlinuz$')"
 KVER="$(basename "$(dirname "$VMLINUZ")")"
 touch "/usr/lib/modules/${KVER}"
+"$(dirname "$0")/install-aurora-bootbin.sh"
 echo "Aurora stack installed: ${AURORA_RELEASE}, kernel ${KVER}"

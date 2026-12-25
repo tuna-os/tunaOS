@@ -135,7 +135,9 @@ BUILD_ARGS+=("--build-arg" "BOOTUPD_VERSION=${BOOTUPD_VERSION}")
 if [[ -n "${OVERLAY_TYPE:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "OVERLAY_TYPE=${OVERLAY_TYPE}")
 fi
-if [[ -n "${ASAHI_STACK:-}" ]]; then
+# tunaos.toml sets asahi_stack on a flavor that moved to Aurora (ADR 0020).
+# Without it Containerfile.overlay keeps its asahi default.
+if [[ "${OVERLAY_TYPE:-}" == "asahi" && -n "${ASAHI_STACK:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "ASAHI_STACK=${ASAHI_STACK}")
 fi
 if [[ -n "${HARDWARE_PROFILE:-}" ]]; then
@@ -273,6 +275,8 @@ PULL_FLAG="--pull=newer"
 if [[ "${IS_CI}" == "1" ]] && command -v buildah &>/dev/null; then
 	BUILDER="buildah"
 	PULL_FLAG="--pull-always"
+	# A local parent has no registry: --pull-always would ask "localhost" for it.
+	if [[ "${BASE_IMAGE}" == localhost/* ]]; then PULL_FLAG="--pull=missing"; fi
 fi
 # A localhost/ base exists only in this host's storage (a parent that
 # `just build` just made), so it cannot be pulled again.
