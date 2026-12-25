@@ -1,7 +1,8 @@
 name: Aurora trial
 
 # ADR 0020: compares the Asahi and the Aurora Silicon stack on the same Fedora 45
-# base. Each leg builds one local image and runs the packaging verifier on it.
+# base, without a desktop (trial) and in the bonito:gnome-asahi recipe (recipe).
+# Each leg builds a local image and runs the packaging verifier on it.
 # The asahi leg is the baseline: when it fails too, suspect Fedora 45 first.
 #
 # It publishes nothing, and no job waits for it. A pass proves the packaging, not
@@ -11,6 +12,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/aurora-trial.yml
+      - Containerfile.el10
+      - Containerfile.overlay
+      - scripts/build-image-inner.sh
       - build_scripts/asahi/Containerfile.aurora-trial
       - build_scripts/asahi/install-aurora-stack.sh
       - build_scripts/asahi/install-bootbin-sync.sh
@@ -79,6 +83,96 @@ jobs:
             echo "### ${STACK} on Fedora 45"
             echo
             echo "**${result:-no result: the build or the verifier stopped first}**"
+            echo
+            echo '```'
+            echo "${versions:-no image to read the versions from}"
+            grep -E '^  (FAIL|warn)' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true
+            echo '```'
+            if [[ -z "$result" ]]; then
+              echo '```'
+              tail -n 40 "${RUNNER_TEMP}/build.log" 2>/dev/null || true
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The second slice: bonito:gnome through `just build`, then its asahi overlay.
+  # The Fedora 45 base is for this job only; bonito itself does not move.
+  recipe:
+    name: "bonito:gnome-asahi, ${{ matrix.stack }} on Fedora 45 (arm64)"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        stack:
+          - asahi
+          - aurora
+    env:
+      STACK: ${{ matrix.stack }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h /
+
+      - name: Upgrade runner podman stack
+        run: sudo python3 scripts/setup-runner-podman.py
+
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Install just
+        uses: $/.github/actions/setup-just
+
+      - name: Install lsinitrd
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends dracut-core
+
+      # Rootful and IS_CI=1, as reusable-build-image.yml builds it. SKIP_RECHUNK
+      # as on its pull requests. The base is the digest of the first slice.
+      - name: Build bonito:gnome on Fedora 45
+        run: |
+          set -o pipefail
+          BASE="$(awk '$1 == "FROM" { print $2; exit }' build_scripts/asahi/Containerfile.aurora-trial)"
+          sudo SKIP_RECHUNK=1 "$(command -v just)" build bonito gnome linux/arm64 1 gnome "$BASE" 2>&1 |
+            tee "${RUNNER_TEMP}/build.log"
+
+      - name: Add the Apple Silicon overlay
+        env:
+          ASAHI_STACK: ${{ matrix.stack }}
+          SKIP_RECHUNK: "1"
+        run: |
+          set -o pipefail
+          sudo --preserve-env=ASAHI_STACK,SKIP_RECHUNK "$(command -v just)" \
+            build bonito gnome-asahi linux/arm64 1 gnome-asahi localhost/bonito:gnome 2>&1 |
+            tee "${RUNNER_TEMP}/build.log"
+
+      # --allowerasing can remove a desktop package to solve a conflict, and the
+      # verifier does not look at the desktop.
+      - name: Check that GNOME is still installed
+        run: sudo podman run --rm localhost/bonito:gnome-asahi rpm -q gnome-shell mutter gdm
+
+      - name: Verify the image with its profile
+        run: |
+          set -o pipefail
+          sudo ./scripts/verify-asahi-image.sh localhost/bonito:gnome-asahi --no-pull --profile "$STACK" 2>&1 |
+            tee "${RUNNER_TEMP}/verify.log"
+
+      - name: Write the summary
+        if: always()
+        run: |
+          result="$(grep -oE 'RESULT: .*' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true)"
+          versions="$(sudo podman run --rm localhost/bonito:gnome-asahi rpm -qa 2>/dev/null |
+            grep -E '^(kernel|mesa|m1n1|aura-|uboot|update-(m1n1|aura)|pipewire|gnome-shell|mutter)' | sort || true)"
+          {
+            echo "### bonito:gnome-asahi, ${STACK} on Fedora 45"
+            echo
+            echo "**${result:-no result: the build, the GNOME check or the verifier stopped first}**"
             echo
             echo '```'
             echo "${versions:-no image to read the versions from}"

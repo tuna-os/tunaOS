@@ -359,7 +359,13 @@ The earlier run 51493718372 failed for all six flavors, because the root filesys
 
 #### Aurora trial
 
-`aurora-trial.yml` compares two Apple Silicon stacks on the same base ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Each leg builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=asahi` or `ASAHI_STACK=aurora`. The asahi leg first installs `pipewire` and `mesa-dri-drivers`, which a desktop base has, because `asahi-platform-metapackage` selects its audio and Mesa parts only when they are present. Then `scripts/verify-asahi-image.sh --profile <stack>` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+`aurora-trial.yml` compares two Apple Silicon stacks on the same base ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). It has two jobs, each with an asahi and an aurora leg.
+
+The `trial` job checks the overlay alone. Each leg builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=asahi` or `ASAHI_STACK=aurora`. The asahi leg first installs `pipewire` and `mesa-dri-drivers`, which a desktop base has, because `asahi-platform-metapackage` selects its audio and Mesa parts only when they are present. Then `scripts/verify-asahi-image.sh --profile <stack>` checks the image.
+
+The `recipe` job builds `bonito:gnome` with `just build` on the same digest of `fedora-bootc:45`, rootful and without rechunk. Then `just build` adds the `gnome-asahi` overlay through `Containerfile.overlay`, which takes `ASAHI_STACK` (default `asahi`). The job checks that `gnome-shell`, `mutter` and `gdm` are still installed, then runs the verifier. The base change is in this job only: `bonito` stays on Fedora 44.
+
+Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
 
 - **The asahi leg is the baseline.** When both legs fail, suspect Fedora 45. When only the aurora leg fails, suspect Aurora.
 - **A pass proves:** the packages install together, and the image has the files that the profile lists.
