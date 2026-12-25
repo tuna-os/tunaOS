@@ -15,6 +15,12 @@ on:
       - Containerfile.overlay
       - scripts/build-image-inner.sh
       - build_scripts/asahi/Containerfile.aurora-trial
+      - build_scripts/asahi/aurora-bootbin/aurora_bootbin.py
+      - build_scripts/asahi/aurora-bootbin/python3
+      - build_scripts/asahi/aurora-bootbin/refresh
+      - build_scripts/asahi/install-aurora-bootbin.sh
+      - scripts/fetch-aurora-updater.sh
+      - tests/aurora_updater/bootbin.py
       - build_scripts/asahi/install-aurora-stack.sh
       - build_scripts/asahi/install-bootbin-sync.sh
       - build_scripts/overlay/asahi.sh
@@ -31,6 +37,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ADR 0020, "boot.bin on bootc": Aurora's real updater, unpacked from the
+  # pinned packages, runs against a scratch root and ESP.
+  updater:
+    name: "boot.bin updater on a scratch ESP"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the test tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            device-tree-compiler libarchive-tools python3-pytest python3-yaml
+
+      - name: Unpack Aurora's updater
+        run: bash scripts/fetch-aurora-updater.sh "${RUNNER_TEMP}/aurora"
+
+      - name: Run it
+        run: AURORA_UPDATER="${RUNNER_TEMP}/aurora" /usr/bin/python3 -m pytest tests/aurora_updater/bootbin.py -q -rs
+
   trial:
     name: "${{ matrix.stack }} on Fedora 45 (arm64)"
     runs-on: ubuntu-24.04-arm

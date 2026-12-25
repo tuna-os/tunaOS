@@ -34,6 +34,11 @@ your hardware (HWE kernels, NVIDIA, ARM), see the
 > fidelity achievable without Apple hardware". You install by hand on
 > the Asahi installer path, and if you have M1/M2 hardware to test on, #781 is the
 > place to help.
+>
+> Images with the Aurora Silicon stack
+> ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)) are not
+> published. Their `boot.bin` update after `bootc upgrade` is tested on scratch
+> disk layouts, and once in an x86_64 VM. It is **unproven** on a Mac.
 
 ### First boot on an Apple Silicon Mac: checklist
 
