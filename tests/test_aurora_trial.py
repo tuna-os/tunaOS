@@ -264,9 +264,9 @@ def release(tmp_path_factory):
 
 
 def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True, removes="",
-              install_status=0, plugins=(), installed=(), os_id="fedora"):
+              install_status=0, plugins=(), installed=(), os_id="fedora", version=None):
     work, fingerprint = release
-    overlay = Overlay(tmp_path, os_id, "45" if os_id == "fedora" else "11")
+    overlay = Overlay(tmp_path, os_id, version or ("45" if os_id == "fedora" else "11"))
     path = overlay.scripts / "asahi/install-aurora-stack.sh"
     text = path.read_text()
     pins = {}
@@ -345,10 +345,11 @@ def test_the_installer_uses_one_signed_local_snapshot_and_leaves_no_repository(t
     assert (overlay.root / "usr/lib/modules" / KVER).stat().st_mtime > 1_500_000_000
 
 
-@pytest.mark.parametrize(("os_id", "removed"), [("eln", True), ("fedora", False)])
-def test_eln_removes_the_libcamera_plugin_that_aurora_cannot_replace(tmp_path, release, os_id, removed):
-    """Aurora's plugin links Fedora 45's libcamera, which ELN does not have."""
-    overlay, result, _ = installer(tmp_path, release, os_id=os_id)
+@pytest.mark.parametrize(("os_id", "version", "removed"),
+                         [("eln", "11", True), ("fedora", "46", True), ("fedora", "45", False)])
+def test_libcamera_plugin_that_aurora_cannot_replace_is_removed_openly(tmp_path, release, os_id, version, removed):
+    """Aurora's plugin links Fedora 45's libcamera, which ELN and rawhide do not have."""
+    overlay, result, _ = installer(tmp_path, release, os_id=os_id, version=version)
     assert result.returncode == 0, result.stderr
     removal = "dnf -y remove --noautoremove pipewire-plugin-libcamera"
     assert (removal in overlay.calls) is removed
