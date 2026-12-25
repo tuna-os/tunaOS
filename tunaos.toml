@@ -4873,20 +4873,22 @@ required = [
   "sys-boot/plymouth",
 ]
 
-# niri Desktop Manifest — Arch Linux / CachyOS
+# niri + Dux Modular Shell (DMS) Desktop Manifest — Arch Linux / CachyOS
 #
-# niri.yaml builds the Fedora set out of three COPRs (yalter/niri-git,
-# avengemedia/danklinux, avengemedia/dms-git). Arch ships niri itself in
-# [extra], so no third-party repo is needed here — but the DankMaterialShell
-# pieces (quickshell, dms, dms-greeter) have no Arch equivalent in the official
-# repos, so this is a plain niri session rather than a DMS one.
+# DMS (DankMaterialShell until 2.2) is the shell on every TunaOS niri image. Arch
+# ships it in [extra] as dux-shell, with its UI inside /usr/bin/dms, so no
+# third-party repository is needed. It draws the bar, launcher, notifications,
+# lock screen, wallpaper and polkit prompt, so waybar, fuzzel, swaync, swaylock,
+# swayidle, swaybg and polkit-gnome are not installed.
 #
-# Two name differences from the Fedora list: SwayNotificationCenter is `swaync`
-# and adw-gtk3-theme is `adw-gtk-theme`.
-#
-# Every package below was verified present in core/extra for x86_64.
+# The tools below the shell follow Zirconium's package list
+# (_upstream-snapshots/zirconium, mkosi.conf.d/fedora) under their Arch names.
+# Not in core/extra on 2026-12-25, for x86_64 or aarch64: dux-greeter (AUR only),
+# dux-search, input-remapper, valent, iio-niri, cardwire, maple fonts,
+# python-nautilus, steam-devices, librime-lua and xdg-native-messaging-proxy.
+# openrgb has no package with only the udev rules.
 
-# GREETER: there is no DMS greeter here, but there IS an official graphical one.
+# GREETER: Arch has no dux-greeter, but there IS an official graphical one.
 #
 # This file used to claim "Arch has no official equivalent" and left greetd on
 # its packaged config. That config runs `agreety --cmd /bin/sh`, and agreety is
@@ -4902,10 +4904,6 @@ required = [
 # prompt the old comment assumed. Arch does carry the same fallback stack
 # openSUSE uses, greetd-gtkgreet (/usr/bin/gtkgreet) and cage, both in
 # [extra], so wire that up instead, via the shared greetd-gtkgreet.sh below.
-#
-# Still absent, and still a real gap: the DankMaterialShell session (quickshell,
-# dms, dms-greeter) has no official Arch packaging, so this is a plain niri
-# session with a gtkgreet login rather than a DMS one.
 [desktops.niri-arch]
 display_manager = "greetd"
 versionlock = []
@@ -4927,18 +4925,20 @@ required = [
   "greetd-gtkgreet",
   "cage",
   "xwayland-satellite",
-  "waybar",
-  "fuzzel",
-  "swaync",
-  "swaylock",
-  "swayidle",
-  "swaybg",
+  "dux-shell",
+  # Optional for dux-shell: wallpaper colors, the process list, the audio bars.
+  "matugen",
+  "dux-gop",
+  "cava",
+  "qt6-multimedia",
+  "qt6-imageformats",
+  "cups-pk-helper",
+  "accountsservice",
   "cliphist",
   "xdg-desktop-portal-gnome",
   "xdg-desktop-portal-gtk",
   "xdg-user-dirs",
   "xdg-user-dirs-gtk",
-  "polkit-gnome",
   "gnome-keyring",
   "wl-clipboard",
   "networkmanager",
@@ -4957,6 +4957,50 @@ required = [
   "papirus-icon-theme",
   "vulkan-icd-loader",
   "vulkan-swrast",
+  # Zirconium's tools (see the header).
+  "bolt",
+  "breeze",
+  "btop",
+  "chezmoi",
+  "ddcutil",
+  "distrobox",
+  "fastfetch",
+  "foot",
+  "fprintd",
+  "fzf",
+  "gcr",
+  "git",
+  "glycin",
+  "gnome-disk-utility",
+  "gst-thumbnailers",
+  "gum",
+  "hyfetch",
+  "i2c-tools",
+  "just",
+  "kanshi",
+  "khal",
+  "kimageformats",
+  "kirigami",
+  "kmscon",
+  "lshw",
+  "nano",
+  "nm-connection-editor",
+  "noto-fonts",
+  "noto-fonts-emoji",
+  "openh264",
+  "pam-u2f",
+  "qqc2-desktop-style",
+  "satty",
+  "tailscale",
+  "tesseract",
+  "tesseract-data-eng",
+  "udiskie",
+  "webp-pixbuf-loader",
+  "wev",
+  "wl-mirror",
+  "wtype",
+  "xdg-terminal-exec",
+  "yubikey-manager",
 ]
 
 [desktops.niri-arch.packages.cachyos]
@@ -5000,12 +5044,6 @@ after_install = [
 required = [
   "greetd",
   "greetd-selinux",
-  "swaylock",
-  "SwayNotificationCenter",
-  "waybar",
-  "fuzzel",
-  "swayidle",
-  "swaybg",
   "wl-clipboard",
   "xdg-desktop-portal-gnome",
   "xdg-desktop-portal-gtk",
@@ -5023,11 +5061,73 @@ required = [
   "adw-gtk3-theme",
   "papirus-icon-theme",
   "mesa-vulkan-drivers",
+  "foot",
+  "xdg-terminal-exec",
 ]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
   "polkit-gnome",
+  # Zirconium's package list (_upstream-snapshots/zirconium), where Fedora has
+  # it. Optional: Rawhide lacks some on some days (kmscon-pango on 2026-12-25).
+  # Not in Fedora: cardwire, iio-niri, maple-fonts, satty, valent and
+  # xdg-terminal-exec-nautilus, which Zirconium takes from Terra.
+  "bolt",
+  "btop",
+  "cava",
+  "chezmoi",
+  "cups-pk-helper",
+  "ddcutil",
+  "default-fonts",
+  "default-fonts-core-emoji",
+  "distribution-gpg-keys",
+  "distrobox",
+  "fastfetch",
+  "fprintd-pam",
+  "fzf",
+  "gcr",
+  "git-core",
+  "glycin-thumbnailer",
+  "gnome-disk-utility",
+  "gnupg2-scdaemon",
+  "google-noto-color-emoji-fonts",
+  "google-noto-emoji-fonts",
+  "gst-thumbnailers",
+  "gum",
+  "hyfetch",
+  "input-remapper",
+  "just",
+  "kanshi",
+  "kf6-kimageformats",
+  "kf6-kirigami",
+  "kf6-qqc2-desktop-style",
+  "khal",
+  "kmscon-freetype",
+  "kmscon-gl",
+  "kmscon-pango",
+  "librime-lua",
+  "lshw",
+  "nano-default-editor",
+  "nautilus-python",
+  "nm-connection-editor",
+  "openh264",
+  "openrgb-udev-rules",
+  "openssh-askpass",
+  "pam-u2f",
+  "pamu2fcfg",
+  "plasma-breeze",
+  "qt6-qtimageformats",
+  "qt6-qtmultimedia",
+  "steam-devices",
+  "tailscale",
+  "tesseract",
+  "udiskie",
+  "wev",
+  "wl-mirror",
+  "wtype",
+  "xdg-native-messaging-proxy",
+  "xwayland-satellite",
+  "yubikey-manager",
 ]
 
 [[desktops.niri.packages.fedora.copr]]
@@ -5050,10 +5150,57 @@ packages = [
   "dms-cli",
 ]
 
+# Helpers that DMS uses when they are there: wallpaper colors, file search and the
+# process list. In a transaction of their own, so that one missing name cannot
+# drop the shell.
+[[desktops.niri.packages.fedora.copr]]
+repo = "avengemedia/danklinux"
+packages = [
+  "matugen",
+  "danksearch",
+  "dgop",
+]
+
 [desktops.niri.packages.el10]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
+  # Zirconium's package list (_upstream-snapshots/zirconium), where EL10 and EPEL
+  # have it. Not there: glycin-thumbnailer, gnupg2-scdaemon, gst-thumbnailers,
+  # hyfetch, input-remapper, khal, kmscon, nano-default-editor,
+  # openrgb-udev-rules, udiskie, xdg-native-messaging-proxy and what Fedora lacks
+  # too. The KF6 packages are in EPEL and are left out: see the next comment.
+  "bolt",
+  "btop",
+  "chezmoi",
+  "cups-pk-helper",
+  "ddcutil",
+  "default-fonts",
+  "default-fonts-core-emoji",
+  "distribution-gpg-keys",
+  "distrobox",
+  "fastfetch",
+  "fprintd-pam",
+  "fzf",
+  "gcr",
+  "git-core",
+  "gnome-disk-utility",
+  "google-noto-color-emoji-fonts",
+  "google-noto-emoji-fonts",
+  "gum",
+  "just",
+  "librime-lua",
+  "lshw",
+  "nautilus-python",
+  "nm-connection-editor",
+  "openssh-askpass",
+  "pam-u2f",
+  "pamu2fcfg",
+  "steam-devices",
+  "tesseract",
+  "webp-pixbuf-loader",
+  "xdg-terminal-exec",
+  "yubikey-manager",
 ]
 # No polkit agent package: EPEL 10 ships only polkit-kde, whose KF6 needs Qt 6.11,
 # and quickshell-git below needs the Qt 6.10 private ABI. With both, quickshell-git
@@ -5082,14 +5229,15 @@ packages = [
 [[desktops.niri.packages.el10.copr]]
 repo = "yselkowitz/wlroots-epel"
 packages = [
-  "swaylock",
-  "SwayNotificationCenter",
-  "waybar",
-  "fuzzel",
-  "swayidle",
   "wl-clipboard",
   "brightnessctl",
   "playerctl",
+  # The terminal: these images had none, so Super+T opened nothing.
+  "foot",
+  "kanshi",
+  "wev",
+  "wl-mirror",
+  "wtype",
 ]
 
 [[desktops.niri.packages.el10.copr]]
@@ -5116,14 +5264,25 @@ packages = [
 ]
 options = "--enablerepo=copr:copr.fedorainfracloud.org:yselkowitz:cosmic-epel"
 
+# Helpers that DMS uses when they are there: wallpaper colors, file search and the
+# process list. In a transaction of their own, so that one missing name cannot
+# drop the shell.
+[[desktops.niri.packages.el10.copr]]
+repo = "avengemedia/danklinux"
+packages = [
+  "matugen",
+  "danksearch",
+  "dgop",
+  "cava",
+  "xwayland-satellite",
+]
+
 [desktops.niri.packages.apk]
 # wolffish (Wolfi, tunaOS#5345, #5353). Wolfi's own index plus the niri recipes
 # in tuna-os/tunaos-packages wolfi/recipes. DankMaterialShell (dms on
 # quickshell) is the shell: bar, launcher, notifications, lock screen and
 # wallpaper, as on Fedora and EL10. greetd runs gtkgreet under cage, as on
-# openSUSE: dms-greeter is not packaged for Wolfi. Ptyxis is the terminal. Not
-# packaged for Wolfi: alacritty, fuzzel, swaylock, playerctl and brightnessctl,
-# which only key bindings of the default config name.
+# openSUSE: dms-greeter is not packaged for Wolfi. Ptyxis is the terminal.
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
@@ -5198,9 +5357,30 @@ required = [
   # tuna-flatpak-remote reads the remote list with python3 and curl.
   "python3",
   "curl",
+  # Zirconium's package list (_upstream-snapshots/zirconium), where Wolfi has it.
+  # The rest needs recipes in tuna-os/tunaos-packages wolfi/recipes first, foot,
+  # matugen, cava, brightnessctl and xdg-terminal-exec among them.
+  "btop",
+  "chezmoi",
+  "fastfetch",
+  "fzf",
+  "git",
+  "i2c-tools",
+  "just",
+  "lshw",
+  "nano",
+  "tailscale",
+  "tesseract",
 ]
 
 [desktops.niri.packages.zypper]
+# sailfin (Tumbleweed). DMS is the shell, as on every other niri image, and has
+# no Tumbleweed package: Containerfile.opensuse compiles dms, dgop and matugen
+# (build_scripts/opensuse/build-dms.sh), and DMS_LIBS are what they need at run
+# time. The tools at the end follow Zirconium's package list under their openSUSE
+# names. Not in Tumbleweed on 2026-12-25: dux-greeter, dux-search, khal,
+# input-remapper, satty, valent, iio-niri, cardwire, maple fonts,
+# webp-pixbuf-loader, glycin-thumbnailer and xdg-native-messaging-proxy.
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
@@ -5208,13 +5388,32 @@ required = [
   "greetd",
   "gtkgreet",
   "cage",
-  "swaybg",
   "xwayland-satellite",
-  "waybar",
-  "fuzzel",
-  "SwayNotificationCenter",
-  "swayidle",
-  "swaylock",
+  "accountsservice",
+  "cava",
+  "cups-pk-helper",
+  # DMS_LIBS: the libraries that libdux-qt-runtime links, and Qt modules that the
+  # shell loads.
+  "libgbm1",
+  "libglvnd",
+  "libpipewire-0_3-0",
+  "libpolkit-agent-1-0",
+  "libQt6DBus6",
+  "libQt6Network6",
+  "libQt6OpenGL6",
+  "libQt6Quick6",
+  "libQt6Svg6",
+  "libQt6WaylandClient6",
+  "libQt6Widgets6",
+  "libwayland-cursor0",
+  "qt6-declarative-imports",
+  "qt6-imageformats",
+  "qt6-multimedia-imports",
+  "qt6-wayland",
+  # The settings store of GTK apps. Without it each app keeps its settings in
+  # memory only and never sees the dark mode that DMS writes: a dark bar over
+  # light apps (boot of 2026-12-25, run 51736685820).
+  "gsettings-backend-dconf",
   "wl-clipboard",
   "alacritty",
   "nautilus",
@@ -5223,7 +5422,6 @@ required = [
   "gvfs-fuse",
   "gnome-keyring",
   "gnome-keyring-pam",
-  "polkit-gnome",
   "xdg-desktop-portal",
   "xdg-desktop-portal-gnome",
   "xdg-desktop-portal-gtk",
@@ -5241,6 +5439,50 @@ required = [
   "Mesa-dri",
   "Mesa-libEGL1",
   "libvulkan_lvp",
+  # Zirconium's tools (see the header).
+  "bolt",
+  "breeze6-style",
+  "btop",
+  "chezmoi",
+  "cliphist",
+  "ddcutil",
+  "distrobox",
+  "fastfetch",
+  "foot",
+  "fprintd",
+  "fzf",
+  "git-core",
+  "gnome-disk-utility",
+  "google-noto-coloremoji-fonts",
+  "google-noto-sans-fonts",
+  "gst-thumbnailers",
+  "gum",
+  "hyfetch",
+  "just",
+  "kanshi",
+  "kf6-kimageformats",
+  "kf6-kirigami",
+  "kf6-qqc2-desktop-style",
+  "kmscon",
+  "librime-lua",
+  "lshw",
+  "nano",
+  "NetworkManager-connection-editor",
+  "NetworkManager-tui",
+  "OpenRGB-udev-rules",
+  "openssh-askpass-gnome",
+  "pam_u2f",
+  "python313-nautilus",
+  "steam-devices",
+  "tailscale",
+  "tesseract-ocr",
+  "tesseract-ocr-traineddata-eng",
+  "udiskie",
+  "wev",
+  "wl-mirror",
+  "wtype",
+  "xdg-terminal-exec",
+  "yubikey-manager",
 ]
 
 # Pantheon Desktop Manifest (elementary OS)
