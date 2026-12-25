@@ -36,6 +36,10 @@ for tool in curl gpg gpgv tar sha256sum; do
 done
 
 WORK="$(mktemp -d)"
+# rpm-ostree's kernel-install plugin runs dracut from the kernel's %posttrans,
+# and dracut cannot rename its output into the tmpfs /boot (os error 18). dnf
+# then fails the transaction (run 51578384441). Mask both initramfs plugins for
+# this install; asahi.sh builds the initramfs in /usr/lib/modules afterwards.
 PLUGIN_DIR=/etc/kernel/install.d
 MASKED=()
 
@@ -137,10 +141,6 @@ fi
 # mounts the ESP. Hide it, so a build on a Mac cannot write that Mac's boot.bin.
 export AURORA_DEVICE_TREE_COMPATIBLE="${WORK}/no-device-tree"
 
-# rpm-ostree's kernel-install plugin runs dracut from the kernel's %posttrans,
-# and dracut cannot rename its output into the tmpfs /boot (os error 18). dnf
-# then fails the transaction (run 51578384441). Mask both initramfs plugins for
-# this install; asahi.sh builds the initramfs in /usr/lib/modules afterwards.
 install -d "$PLUGIN_DIR"
 for plugin in 05-rpmostree.install 50-dracut.install; do
 	# An entry that the image already has wins, and stays.
@@ -167,4 +167,5 @@ done
 VMLINUZ="$(rpm -ql kernel-aurora-core | grep -E '/vmlinuz$')"
 KVER="$(basename "$(dirname "$VMLINUZ")")"
 touch "/usr/lib/modules/${KVER}"
+"$(dirname "$0")/install-aurora-bootbin.sh"
 echo "Aurora stack installed: ${AURORA_RELEASE}, kernel ${KVER}"

@@ -212,6 +212,25 @@ flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flat
 
 ## Image changes that affect existing installs
 
+### Aurora Silicon images write `boot.bin` at boot (Apple Silicon)
+
+No published image uses Aurora Silicon yet. This applies when one does.
+
+**Do not move an installed Asahi system to an Aurora image.** The updater
+leaves an Asahi `boot.bin` as it is, so an Aurora kernel would start with the
+Asahi boot chain. Nothing shows that this works. If you did it, run
+`sudo bootc rollback`.
+
+On a Mac that the Aurora installer prepared, after `bootc upgrade`:
+
+- The first boot runs the new kernel with the old device trees. The boot then
+  writes the new `boot.bin`, and the next reboot uses it. The previous file is
+  `m1n1/boot.bin.old` or `boot.bin.prev` on the EFI partition.
+- If the update raises the device tree generation, `boot.bin` stays. The journal
+  of `aurora-stage2-commit.service` says so. Remove the old deployment with
+  `sudo ostree admin undeploy 1`, then reboot.
+- `bootc rollback` keeps a newer aura and U-Boot.
+
 ### GNOME images no longer bundle shell extensions (all GNOME variants)
 
 The GNOME images used to carry these extensions in `/usr/share`: AppIndicator,

@@ -359,17 +359,41 @@ The earlier run 51493718372 failed for all six flavors, because the root filesys
 
 #### Aurora trial
 
-`aurora-trial.yml` compares two Apple Silicon stacks on the same base ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). It has two jobs, each with an asahi and an aurora leg.
+`aurora-trial.yml` builds the Aurora Silicon stack on Fedora 45 ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). It has three jobs.
 
-The `trial` job checks the overlay alone. Each leg builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=asahi` or `ASAHI_STACK=aurora`. The asahi leg first installs `pipewire` and `mesa-dri-drivers`, which a desktop base has, because `asahi-platform-metapackage` selects its audio and Mesa parts only when they are present. Then `scripts/verify-asahi-image.sh --profile <stack>` checks the image.
+The `trial` job checks the overlay alone. It builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora`. Then `scripts/verify-asahi-image.sh --profile aurora` checks the image.
 
 The `recipe` job builds `bonito:gnome` with `just build` on the same digest of `fedora-bootc:45`, rootful and without rechunk. Then `just build` adds the `gnome-asahi` overlay through `Containerfile.overlay`, which takes `ASAHI_STACK` (default `asahi`). The job checks that `gnome-shell`, `mutter` and `gdm` are still installed, then runs the verifier. The base change is in this job only: `bonito` stays on Fedora 44.
 
 Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
 
-- **The asahi leg is the baseline.** When both legs fail, suspect Fedora 45. When only the aurora leg fails, suspect Aurora.
-- **A pass proves:** the packages install together, and the image has the files that the profile lists.
+A third job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/aurora_updater/bootbin.py` with them on a scratch root and ESP (ADR 0020, "boot.bin on bootc").
+
+
+- **A pass proves:** the packages install together, the image has the files that the profile lists, and the updater writes or keeps `boot.bin` as the tests state.
 - **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
+
+##### Tests taken from Aurora
+
+Before the build, the trial job runs two steps with scripts in `scripts/aurora/`. They are adapted from [aurora-silicon/fedora-aurora](https://github.com/aurora-silicon/fedora-aurora) at `e4a5f7c62e55b8cc1438f5468ab955b28c880d9f`, MIT licence (`scripts/aurora/LICENSE.fedora-aurora`).
+
+- `test-repository-closure.sh` uses probe packages. It shows that the check refuses a kernel whose `Requires` cannot be met, also when the allowlist leaves the dependency out.
+- `check-pinned-release.sh` reads the release, its sha256 and the allowlist from `build_scripts/asahi/install-aurora-stack.sh`. It then runs `dnf5 repoclosure` for aarch64 on that allowlist and the Fedora 45 repositories. It covers all allowlisted packages, also those that the trial image does not install. Run it after you change a pin.
+
+The closure check reads package metadata only. It does not prove that the packages install, start or boot.
+
+The other jobs of Aurora's `checks.yml` test things that the image does not have: Aurora's package recipes and publish steps, the `aurora-repos` package and its key, FEX, and graphics upgrades between Aurora releases. `images/check-basics.py`, which checks Aurora's finished desktop images, is not adopted.
+
+##### Aurora's installer conformance test: not run
+
+[aurora-silicon/aurora-installer](https://github.com/aurora-silicon/aurora-installer) has a conformance test (`macOS/test/conformance`, read at `d1dae1113a1cff0e50b8d2045fec1dd5d1f21e3c`). tunaOS does **not** run it, and has no result from it. It cannot apply to our images yet:
+
+- It replays recorded Macs through the inspection and planning code of Aurora's own macOS installer (`InstallerDryRun`, built with Swift on a macOS runner).
+- Each result needs a signed installer catalog and a payload for one distribution and desktop, with the Aurora boot chain on its ESP. tunaOS publishes no such catalog or payload.
+- Its list of distributions does not include tunaOS. Its catalog simulator starts from Aurora's live catalogs, so it cannot stand in for a payload of ours.
+- Our installer, [bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi), still installs Asahi on its `main` branch (`506c8e1`, read on 2026-12-24).
+
+Revisit it when tunaOS builds an installer payload that Aurora's installer can read.
 
 ### PR canary cells (TUNA-2)
 

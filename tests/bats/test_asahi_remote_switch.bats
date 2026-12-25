@@ -172,6 +172,14 @@ true)
   fi
   exit 0
   ;;
+"systemctl mask aurora-stage2-commit.service")
+  [[ "$scenario" != "mask_fails" ]] || exit 1
+  exit 0
+  ;;
+"bootc switch"*)
+  echo switched >"${STUB_STATE_DIR}/switched"
+  exit 0
+  ;;
 *)
   # systemctl mask/reboot, bootc switch --retain ... — all no-ops that
   # succeed; the script never inspects their stdout.
@@ -193,6 +201,12 @@ run_switch() {
     ASAHI_HW_USER="root" \
     ASAHI_HW_REBOOT_TIMEOUT="${2:-60}" \
     run bash "$SCRIPT" "$IMAGE_NEW"
+}
+
+@test "a mask that fails stops the script before the switch" {
+  run_switch mask_fails
+  [ "$status" -ne 0 ]
+  [ ! -e "${STATE_DIR}/switched" ]
 }
 
 @test "unreachable host: exits 5 and touches nothing" {
