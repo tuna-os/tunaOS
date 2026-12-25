@@ -23,6 +23,11 @@
       "edition": "standard"
     },
     {
+      "id": "cosmic-asahi",
+      "desktop": "cosmic",
+      "edition": "asahi"
+    },
+    {
       "id": "cosmic-cachyos",
       "desktop": "cosmic",
       "edition": "cachyos"
@@ -88,6 +93,11 @@
       "edition": "standard"
     },
     {
+      "id": "kde-asahi",
+      "desktop": "kde",
+      "edition": "asahi"
+    },
+    {
       "id": "kde-cachyos",
       "desktop": "kde",
       "edition": "cachyos"
@@ -106,6 +116,11 @@
       "id": "niri",
       "desktop": "niri",
       "edition": "standard"
+    },
+    {
+      "id": "niri-asahi",
+      "desktop": "niri",
+      "edition": "asahi"
     },
     {
       "id": "niri-cachyos",
@@ -136,6 +151,11 @@
       "id": "xfce",
       "desktop": "xfce",
       "edition": "standard"
+    },
+    {
+      "id": "xfce-asahi",
+      "desktop": "xfce",
+      "edition": "asahi"
     },
     {
       "id": "xfce-cachyos",

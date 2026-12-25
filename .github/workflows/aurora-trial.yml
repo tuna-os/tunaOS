@@ -3,7 +3,8 @@ name: Aurora trial
 # ADR 0020: builds the Aurora Silicon stack on a Fedora 45 base and runs the
 # packaging verifier on it. Aurora replaces Asahi, so there is no Asahi leg.
 # `trial` is the overlay on a bare base, which is quick. `recipe` is the real
-# bonito:gnome-asahi build, which the nightly build also runs.
+# bonito:<desktop>-asahi build, one leg per desktop, which the nightly build
+# also runs.
 #
 # It publishes nothing, and no job waits for it. A pass proves the packaging, not
 # a boot on a Mac: docs/PIPELINE.md, "Aurora trial".
@@ -94,9 +95,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   recipe:
-    name: "bonito:gnome-asahi recipe (arm64)"
+    name: "bonito:${{ matrix.desktop }}-asahi recipe (arm64)"
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [gnome, cosmic, kde, niri, xfce]
+    env:
+      DESKTOP: ${{ matrix.desktop }}
+      IMAGE: localhost/bonito:${{ matrix.desktop }}-asahi
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -124,17 +132,17 @@ jobs:
 
       # The same command as reusable-build-image.yml, without a registry login,
       # a layer cache or chunkah. Nothing leaves the runner.
-      - name: Build bonito:gnome-asahi
+      - name: Build bonito:${{ matrix.desktop }}-asahi
         run: |
           set -o pipefail
-          sudo SKIP_RECHUNK=1 "$(command -v just)" build bonito gnome-asahi linux/arm64 1 2>&1 |
+          sudo SKIP_RECHUNK=1 "$(command -v just)" build bonito "${DESKTOP}-asahi" linux/arm64 1 2>&1 |
             tee "${RUNNER_TEMP}/build.log"
 
       - name: Verify the image with its profile
         run: |
           set -o pipefail
-          profile="$(./scripts/asahi-profile.sh localhost/bonito:gnome-asahi)"
-          sudo ./scripts/verify-asahi-image.sh localhost/bonito:gnome-asahi --no-pull \
+          profile="$(./scripts/asahi-profile.sh "$IMAGE")"
+          sudo ./scripts/verify-asahi-image.sh "$IMAGE" --no-pull \
             --profile "$profile" 2>&1 | tee "${RUNNER_TEMP}/verify.log"
 
       # The desktop must survive the kernel, Mesa and PipeWire swap.
@@ -142,19 +150,19 @@ jobs:
         run: |
           sudo podman run --rm \
             -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
-            --entrypoint /bin/bash localhost/bonito:gnome-asahi /vde.sh gnome
+            --entrypoint /bin/bash "$IMAGE" /vde.sh "$DESKTOP"
 
       - name: Write the summary
         if: always()
         run: |
           {
-            echo "### bonito:gnome-asahi recipe"
+            echo "### bonito:${DESKTOP}-asahi recipe"
             echo
             echo "**$(grep -oE 'RESULT: .*' "${RUNNER_TEMP}/verify.log" 2>/dev/null || echo 'no verifier result')**"
             echo
             echo '```'
-            sudo podman run --rm localhost/bonito:gnome-asahi sh -c \
-              '. /usr/lib/os-release; echo "Fedora $VERSION_ID"; rpm -qa | grep -E "^(kernel|mesa|gnome-shell|pipewire|aura|uboot|update-aura)" | sort' || true
+            sudo podman run --rm "$IMAGE" sh -c \
+              '. /usr/lib/os-release; echo "Fedora $VERSION_ID"; rpm -qa | grep -E "^(kernel|mesa|gnome-shell|cosmic-comp|plasma-workspace|niri|xfce4-session|pipewire|aura|uboot|update-aura)" | sort' || true
             grep -E '^  (FAIL|warn)' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true
             grep -E '^ERROR' "${RUNNER_TEMP}/build.log" 2>/dev/null | tail -n 20 || true
             echo '```'

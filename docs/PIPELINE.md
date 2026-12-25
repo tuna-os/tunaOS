@@ -348,12 +348,12 @@ Status: the boot of marlin on arm64 is **unproven**. It stays unproven until thi
 
 `aurora-trial.yml` builds nothing that it publishes. Its `trial` job builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora` ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Then `scripts/verify-asahi-image.sh --profile aurora` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
 
-Its `recipe` job builds the real `bonito:gnome-asahi` with `just build`: `gnome` on Fedora 45, then the overlay. It runs the same verifier and the GNOME desktop contract on the result.
+Its `recipe` job builds the real `bonito:<desktop>-asahi` images with `just build`, one leg each for `gnome`, `cosmic`, `kde`, `niri` and `xfce`: the desktop on Fedora 45, then the overlay. Each leg runs the same verifier and that desktop's contract on the result.
 
-The image that the nightly build publishes as `bonito:gnome-asahi` uses the same recipe. `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
+The images that the weekly build publishes as `bonito:<desktop>-asahi` use the same recipe. `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
 
 - **A pass proves:** the packages install together, and the image has the files that the profile lists.
-- **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
+- **A pass does not prove:** a boot on a Mac, a desktop session or GPU acceleration. All three are **unproven**.
 
 ### PR canary cells (TUNA-2)
 

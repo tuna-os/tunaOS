@@ -9,7 +9,7 @@ each row. The digest is the image the probe inputs came from
 
 - Promoted (nightly): 9
 - Supported, not promoted (dispatch by cell name): 127
-- Unverified (no medium until a change removes the reason): 14
+- Unverified (no medium until a change removes the reason): 18
 - No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -79,6 +79,10 @@ each row. The digest is the image the probe inputs came from
 | `bonito:gnome-hwe` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `7ad9e361a998` read 2026-11-25 |
 | `bonito:gnome-x13s` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | arm64 | supported | `351c1c55532a` read 2026-11-25 |
 | `bonito:gnome-asahi` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | arm64 | supported | `5d921e0eb8fe` read 2026-11-25 |
+| `bonito:cosmic-asahi` | cosmic | org.tunaos.InstallerCosmic | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
+| `bonito:kde-asahi` | kde | org.tunaos.InstallerKde | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
+| `bonito:niri-asahi` | niri | org.tunaos.InstallerNiri | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
+| `bonito:xfce-asahi` | xfce | org.tunaos.InstallerXfce | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
 | `bonito:gnome-t2` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `fce35b8ac1a0` read 2026-11-25 |
 | `bonito:gnome-nvidia` | gnome | gnome-setup | btrfs | grub | ostree | distro-chain | amd64 | supported | `5c2f02c264c5` read 2026-11-25 |
 | `bonito:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | btrfs | grub | ostree | distro-chain | amd64 | supported | `5350298341a8` read 2026-11-25 |

@@ -178,7 +178,7 @@ def test_pruning_variants_names_the_flavor_metadata_to_remove():
         config.validate(prune_to(stock(), ("yellowfin", "grouper")))
     message = str(error.value)
     assert "flavor_metadata must cover exact primary flavor IDs" in message
-    assert "remove ['cosmic-cachyos'" in message and "'pantheon'" in message
+    assert "'cosmic-cachyos'" in message and "'pantheon'" in message
     assert "missing []" in message
 
 

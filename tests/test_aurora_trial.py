@@ -21,6 +21,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/aurora-trial.yml"
+BONITO_APPLE_DESKTOPS = ("gnome", "cosmic", "kde", "niri", "xfce")
 VERIFIER = ROOT / "scripts/verify-asahi-image.sh"
 CONTAINERFILE = ROOT / "build_scripts/asahi/Containerfile.aurora-trial"
 PLUGINS = ("05-rpmostree.install", "50-dracut.install")
@@ -559,18 +560,32 @@ def test_a_change_to_any_script_the_trial_runs_starts_the_workflow():
 # ── The bonito recipe ───────────────────────────────────────────────────────
 
 
-def test_only_bonito_gnome_asahi_moves_to_fedora_45():
+def test_every_arm64_bonito_desktop_has_an_apple_flavor_on_fedora_45():
     config = tomllib.loads((ROOT / "tunaos.toml").read_text())
     own = {(variant_id, flavor["id"]): (flavor["base_image"], flavor["asahi_stack"])
            for variant_id, variant in config["variants"].items()
            for flavor in variant["flavors"] if "asahi_stack" in flavor}
-    assert own == {("bonito", "gnome-asahi"): ("quay.io/fedora/fedora-bootc:45", "aurora")}
+    assert own == {("bonito", f"{desktop}-asahi"): ("quay.io/fedora/fedora-bootc:45", "aurora")
+                   for desktop in BONITO_APPLE_DESKTOPS}
     assert config["variants"]["bonito"]["base_image"] == "quay.io/fedora/fedora-bootc:44"
+    # A desktop that ships for arm64 and gets no Apple flavor is a gap.
+    flavors = {flavor["id"]: flavor for flavor in config["variants"]["bonito"]["flavors"]}
+    arm64 = {desktop for desktop in ("gnome", "cosmic", "kde", "niri", "xfce", "pantheon")
+             if desktop in flavors
+             and "linux/arm64" in flavors[desktop].get("platforms", ["linux/arm64"])}
+    assert arm64 == set(BONITO_APPLE_DESKTOPS)
+
+
+def test_the_trial_workflow_builds_every_bonito_apple_desktop():
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    assert jobs["recipe"]["strategy"]["matrix"]["desktop"] == list(BONITO_APPLE_DESKTOPS)
+    assert jobs["recipe"]["strategy"]["fail-fast"] is False
 
 
 @pytest.mark.parametrize(("ref", "profile"), [
     ("ghcr.io/tuna-os/bonito:gnome-asahi", "aurora"),
     ("ghcr.io/tuna-os/bonito@sha256:0123", "aurora"),
+    ("ghcr.io/tuna-os/bonito:kde-asahi", "aurora"),
     ("ghcr.io/tuna-os/fedora:gnome-asahi-candidate", "aurora"),
     ("ghcr.io/tuna-os/grouper:gnome-asahi", "asahi"),
 ])
@@ -597,11 +612,12 @@ def build_recipe(tmp_path: Path, flavor: str, chain: str = "") -> list[str]:
     return log.read_text().splitlines()
 
 
-def test_just_builds_the_fedora_45_parent_and_chains_the_overlay_on_it(tmp_path):
-    parent, image = build_recipe(tmp_path, "gnome-asahi")
-    assert parent.startswith("build|bonito|gnome|linux/arm64|1|gnome-for-gnome-asahi|"
+@pytest.mark.parametrize("desktop", BONITO_APPLE_DESKTOPS)
+def test_just_builds_the_fedora_45_parent_and_chains_the_overlay_on_it(tmp_path, desktop):
+    parent, image = build_recipe(tmp_path, f"{desktop}-asahi")
+    assert parent.startswith(f"build|bonito|{desktop}|linux/arm64|1|{desktop}-for-{desktop}-asahi|"
                              "quay.io/fedora/fedora-bootc:45|")
     assert "SKIP_RECHUNK=1|ASAHI_STACK=|" in parent
-    assert image.startswith("_build|bonito:gnome-asahi|bonito|Containerfile.overlay|"
-                            "localhost/bonito:gnome-for-gnome-asahi|")
+    assert image.startswith(f"_build|bonito:{desktop}-asahi|bonito|Containerfile.overlay|"
+                            f"localhost/bonito:{desktop}-for-{desktop}-asahi|")
     assert "ASAHI_STACK=aurora|" in image

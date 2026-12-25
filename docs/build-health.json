@@ -3,7 +3,7 @@
  "kind": "build-health",
  "generatedAt": "2026-12-24T18:27:04Z",
  "sourceRevision": "77b90659107f35aec6249b5878cdaf9d17d8591e",
- "coverageDigest": "sha256:57e32ab025ae01116a3efcbd1ae0ef62c61a81de415605f14b92e9c60bb88e44",
+ "coverageDigest": "sha256:2cde5f9a502efc1be2ca8631a08bcf72c940381323c013782bfc3fb354e20006",
  "collection": {
   "status": "degraded",
   "sources": [
@@ -2988,6 +2988,30 @@
   },
   {
    "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
     "cpuBaseline": "x86-64",
     "flavor": "cosmic-nvidia",
     "hardwareScope": "generic",
@@ -3444,6 +3468,30 @@
   },
   {
    "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
     "cpuBaseline": "x86-64",
     "flavor": "kde-nvidia",
     "hardwareScope": "generic",
@@ -3565,6 +3613,30 @@
     "The image was promoted; no package receipt confirms its supply"
    ],
    "measuredAt": "2026-12-24T10:27:03Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
@@ -3754,6 +3826,30 @@
     "The image was promoted; no package receipt confirms its supply"
    ],
    "measuredAt": "2026-12-24T10:27:03Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
