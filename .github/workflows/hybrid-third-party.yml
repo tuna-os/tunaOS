@@ -16,6 +16,8 @@ on:
     paths:
       - .github/workflows/hybrid-third-party.yml
       - scripts/installer-e2e/third_party.py
+      - installer-medium/repart/build-hybrid.sh
+      - installer-medium/repart/pad-sector.sh
 
 permissions: {}
 
@@ -54,8 +56,9 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo apt-get update
           # bmap-tools: a writer lane. parted: Ventoy2Disk.sh and partprobe.
+          # tesseract-ocr: the verdict reads the installer page off the screen.
           sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf openssh-client skopeo \
-            zstd ffmpeg btrfs-progs flatpak xorriso bmap-tools parted
+            zstd ffmpeg btrfs-progs flatpak xorriso bmap-tools parted tesseract-ocr
           # The data partition of a Ventoy disk is exFAT.
           sudo modprobe exfat || { sudo apt-get install -y "linux-modules-extra-$(uname -r)"; sudo modprobe exfat; }
           sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"

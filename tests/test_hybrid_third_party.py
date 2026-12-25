@@ -152,8 +152,8 @@ def test_a_medium_with_no_gpt_stops_before_any_lane(tmp_path, monkeypatch):
 class Guest:
     """The guest answers of one boot: SSH, the stamp, the screen, the PARTUUIDs."""
 
-    def __init__(self, stamp=0, missing="", blank=False):
-        self.stamp, self.missing, self.blank = stamp, missing, blank
+    def __init__(self, stamp=0, missing="", blank=False, window=True):
+        self.stamp, self.missing, self.blank, self.window = stamp, missing, blank, window
 
     def ssh_run(self, port, key, command, **kwargs):
         if "tuna-installer-ready" in command:
@@ -168,15 +168,26 @@ class Guest:
         (Guest(stamp=1), "fail", "installer page"),
         (Guest(blank=True), "fail", "screen"),
         (Guest(missing="dead-beef\n"), "fail", "dead-beef"),
+        # A desktop with no installer window (bmaptool, run 51691625326).
+        (Guest(window=False), "fail", "no installer window"),
     ],
 )
 def test_the_verdict_of_a_boot(guest, status, word):
     record = third_party.check_guest(
         guest.ssh_run, 2222, "key", ["dead-beef"], lambda: "shot.png",
-        lambda png: guest.blank, stamp_timeout=0, pause=0,
+        lambda png: guest.blank, lambda png: guest.window, stamp_timeout=0, pause=0,
     )
     assert record["status"] == status
     assert word in record.get("error", "")
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [("welcome\nsearch languages\n", True), ("fri dec 25 1:00 am\n", False), ("", False)],
+)
+def test_the_installer_page_is_read_off_the_screen(monkeypatch, text, shown):
+    monkeypatch.setattr(third_party.ocr_fallback, "ocr_text", lambda png: text)
+    assert third_party.installer_page("shot.png") is shown
 
 
 def test_dry_run_touches_nothing(tmp_path, capsys):
@@ -197,3 +208,9 @@ def test_the_nightly_job_builds_the_medium_and_runs_the_lanes():
     assert "installer-medium/build-medium.sh" in runs
     assert "scripts/installer-e2e/third_party.py" in runs
     assert "publish" not in runs
+    # The verdict reads the installer page off the screen.
+    assert "tesseract-ocr" in runs
+    # A change to the medium's layout runs the lanes before the merge.
+    paths = doc[True]["pull_request"]["paths"]
+    assert "installer-medium/repart/build-hybrid.sh" in paths
+    assert "installer-medium/repart/pad-sector.sh" in paths

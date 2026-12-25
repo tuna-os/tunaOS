@@ -35,15 +35,14 @@ A green job means both lanes and all seven stages. `run_cell` in
 returns 0 only when both lanes return 0. `finish()` sets exit code 3 when any
 stage is not `pass`.
 
-## Third-party tools: not yet verified
-
-This page has no result for these, and makes no claim about them.
+## Third-party tools
 
 The workflow `hybrid-third-party.yml` tests them each night on `yellowfin:gnome`.
 It builds the medium, makes a virtual disk for each lane, and boots that disk in
 QEMU as a USB disk with Secure Boot off
-(`scripts/installer-e2e/third_party.py`). A lane passes when the installer page
-shows and each `PARTUUID` of the medium resolves in the live session.
+(`scripts/installer-e2e/third_party.py`). A lane passes when OCR reads the
+installer page off the screen and each `PARTUUID` of the medium resolves in the
+live session.
 
 | Lane | Disk |
 |---|---|
@@ -58,8 +57,19 @@ Fedora Media Writer or balenaEtcher: the job does not run them.
 
 | Tool | Mode | Check | Result |
 |---|---|---|---|
-| Ventoy | ISO mode | boots live, installer page shows | not run |
-| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | not run |
-| `bmaptool` | raw write | GPT and ESP listed, the disk boots | not run |
-| `caligula` | raw write | GPT and ESP listed, the disk boots | not run |
+| Ventoy | ISO mode | boots live, installer page shows | unproven: Ventoy refused the ISO, run 51691625326 |
+| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: Ventoy refused the ISO, run 51691625326 |
+| `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51691625326 |
+| `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51691625326 |
 | Fedora Media Writer, balenaEtcher | raw write | `sfdisk --json /dev/sdX` still lists a GPT | not run |
+
+Run 51691625326:
+
+- Ventoy, both modes: "The size of the iso file "16795058688" is invalid. File
+  corrupted ?". The live system did not start. The size is 512 bytes more than
+  a multiple of 2048. `repart/pad-sector.sh` now pads the medium. No run has
+  booted the padded medium through Ventoy.
+- `bmaptool` and `caligula`: all three `PARTUUID`s resolved. The `caligula`
+  picture shows the installer page. The `bmaptool` picture shows the desktop
+  with no installer window, so that lane does not prove the installer page.
+  The lane check now requires it.

@@ -35,6 +35,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+import ocr_fallback
 import run_e2e
 from driver import DriverError
 
@@ -188,7 +189,12 @@ def make_written_disk(opts, lane, device):
         raise DriverError(f"after the write: {problem}")
 
 
-def check_guest(ssh_run, port, key, uuids, shot, blank, stamp_timeout, pause=10):
+def installer_page(png):
+    """True when OCR reads the installer's first page off the screenshot."""
+    return "welcome" in ocr_fallback.ocr_text(png)
+
+
+def check_guest(ssh_run, port, key, uuids, shot, blank, page, stamp_timeout, pause=10):
     """The verdict of one booted live session: installer page and PARTUUIDs."""
     deadline = time.monotonic() + stamp_timeout
     while True:
@@ -199,14 +205,17 @@ def check_guest(ssh_run, port, key, uuids, shot, blank, stamp_timeout, pause=10)
     picture = shot()
     if rc != 0:
         return {"status": "fail", "error": "no installer page: no readiness stamp"}
-    # A frontend can write its stamp before its window shows.
-    for _ in range(6):
-        if picture is not None and not blank(picture):
+    # A frontend can write its stamp before its window shows. A desktop alone
+    # is not enough: the bmaptool picture of run 51691625326 had no window.
+    for _ in range(12):
+        desktop = picture is not None and not blank(picture)
+        if desktop and page(picture):
             break
         time.sleep(pause)
         picture = shot()
     else:
-        return {"status": "fail", "error": "readiness stamp, but the screen shows no desktop"}
+        missing = "no installer window" if desktop else "the screen shows no desktop"
+        return {"status": "fail", "error": f"readiness stamp, but {missing}"}
     rc, out = ssh_run(port, key, partuuid_probe(uuids), timeout=60)
     if rc != 0 or out.strip():
         return {"status": "fail", "error": f"PARTUUID does not resolve: {out.split() or f'ssh exit {rc}'}"}
@@ -252,7 +261,7 @@ def boot_disk(opts, lane, disk, uuids):
     try:
         run_e2e.wait_ssh(opts.ssh_port, opts.ssh_key, vm=vm, progress=progress)
         return check_guest(
-            run_e2e.ssh_run, opts.ssh_port, opts.ssh_key, uuids, shot, run_e2e.blank, opts.stamp_timeout
+            run_e2e.ssh_run, opts.ssh_port, opts.ssh_key, uuids, shot, run_e2e.blank, installer_page, opts.stamp_timeout
         )
     except (DriverError, subprocess.TimeoutExpired):
         shot("boot-failed")
