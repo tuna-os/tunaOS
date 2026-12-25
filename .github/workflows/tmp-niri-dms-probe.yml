@@ -4,81 +4,59 @@ on:
     branches: [tmp/niri-dms-probe]
 permissions:
   contents: read
+  packages: read
 jobs:
-  arch:
+  installed:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: ubuntu-24.04, image: "docker.io/archlinux/archlinux:latest"}
-          - {runner: ubuntu-24.04-arm, image: "ghcr.io/tuna-os/archlinuxarm:latest"}
-    runs-on: ${{ matrix.runner }}
+        img:
+          - ghcr.io/zirconium-dev/zirconium:latest
+          - ghcr.io/tuna-os/bonito:niri
+          - ghcr.io/tuna-os/bonito-rawhide:niri
+          - ghcr.io/tuna-os/yellowfin:niri
+          - ghcr.io/tuna-os/albacore:niri
+          - ghcr.io/tuna-os/skipjack:niri
+          - ghcr.io/tuna-os/marlin:niri
+          - ghcr.io/tuna-os/sailfin:niri
+          - ghcr.io/tuna-os/wolffish:niri
+    runs-on: ubuntu-24.04
     steps:
-      - run: |
-          docker run --rm -i ${{ matrix.image }} bash -s <<'S'
-          pacman -Sy --noconfirm >/dev/null 2>&1; pacman -Fy >/dev/null 2>&1
-          for p in dux-shell dms-shell dux-gop dgop dux-qt-runtime quickshell matugen dux-greeter greetd-dms-greeter dux-search dsearch cava chezmoi ddcutil distrobox fastfetch foot fzf gcr gcr-4 git glycin gnome-disk-utility noto-fonts noto-fonts-emoji noto-fonts-cjk gst-thumbnailers gum hyfetch input-remapper just kanshi kimageformats kirigami qqc2-desktop-style khal kmscon lshw nano nautilus python-nautilus nm-connection-editor network-manager-applet networkmanager openrgb x11-ssh-askpass seahorse pam-u2f qt6-imageformats qt6-multimedia steam-devices game-devices-udev tesseract udiskie webp-pixbuf-loader wev wl-clipboard wl-mirror wtype xdg-desktop-portal-gnome xdg-terminal-exec xdg-user-dirs xorg-xwayland xwayland-satellite yubikey-manager breeze bolt btop satty valent iio-niri cardwire maple-mono ttf-maple-mono tailscale kitty alacritty ghostty librime-lua fcitx5-rime openh264 fprintd ptyxis i2c-tools cups-pk-helper iio-sensor-proxy; do
-            v=$(pacman -Si $p 2>/dev/null | awk -F': ' '/^Repository/{r=$2}/^Version/{print r"/"$2}')
-            echo "PKG $p ${v:-MISSING}"
-          done
-          for p in dux-shell dms-shell quickshell dux-qt-runtime dux-greeter dux-gop matugen; do echo "=== $p"; pacman -Si $p; pacman -Fl $p | grep -vE 'qml$|js$|svg$|/$|json$|frag|vert|qsb' | head -40; done
-          pacman -Ss 'dux|dank|matugen|satty|valent' 
+      - env:
+          IMG: ${{ matrix.img }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc &
+          sudo podman pull -q "$IMG"
+          sudo podman inspect "$IMG" --format 'CREATED {{.Created}}'
+          sudo podman run --rm -i --entrypoint bash "$IMG" -s <<'S'
+          if command -v rpm >/dev/null && rpm -q glibc >/dev/null 2>&1; then rpm -qa --qf 'INST %{NAME} %{VERSION}\n' | sort
+          elif command -v pacman >/dev/null; then pacman -Q | sed 's/^/INST /'
+          elif command -v apk >/dev/null; then apk info -v 2>/dev/null | sed 's/^/INST /'; fi
+          ls /usr/bin | tr '\n' ' ' | fold -w 4000 | sed 's/^/BIN /'
+          cat /etc/greetd/config.toml | sed 's/^/GREETD /'
+          ls -la /etc/systemd/user/graphical-session.target.wants /usr/lib/systemd/user/graphical-session.target.wants 2>/dev/null | sed 's/^/WANTS /'
+          grep -nE '^(spawn|    (Mod\+[TDE] |Super\+Alt\+L))' /etc/niri/config.kdl | sed 's/^/KDL /'
+          HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms version 2>&1 | sed 's/^/DMSVER /'
           S
   suse:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     steps:
       - run: |
           docker run --rm -i registry.opensuse.org/opensuse/tumbleweed:latest bash -s <<'S'
-          for r in dux-repo dms; do zypper -n addrepo -f https://download.opensuse.org/repositories/home:duxlabs-dev:$r/openSUSE_Tumbleweed/home:duxlabs-dev:$r.repo; done
-          zypper -n --gpg-auto-import-keys refresh | tail -5
-          for r in home_duxlabs-dev_dux-repo home_duxlabs-dev_dms; do echo "== repo $r"; zypper -n se -s -r $r; done
-          zypper lr -u
-          for p in dms dux-greeter dms-greeter dux-gop dux-search dux-qt-runtime libdux-qt-runtime0 quickshell matugen cava chezmoi ddcutil distrobox fastfetch foot fzf gcr gcr-prompter git-core glycin-thumbnailer gnome-disk-utility google-noto-sans-fonts google-noto-coloremoji-fonts gstreamer-thumbnailers gst-thumbnailers gum hyfetch input-remapper just kanshi kf6-kimageformats kf6-kirigami kf6-qqc2-desktop-style khal kmscon librime-lua lshw nano nautilus python3-nautilus python313-nautilus nautilus-python NetworkManager-connection-editor NetworkManager-tui OpenRGB openssh-askpass-gnome pam_u2f qt6-imageformats qt6-multimedia qt6-multimedia-imports steam-devices tesseract-ocr udiskie webp-pixbuf-loader wev wl-mirror wtype xdg-terminal-exec xwayland xwayland-satellite yubikey-manager plasma6-breeze kf6-breeze-icons breeze6-style bolt btop satty valent iio-niri tailscale maple-fonts openh264 fprintd ptyxis cliphist cups-pk-helper iio-sensor-proxy i2c-tools accountsservice; do
+          for r in dux-repo dms; do zypper -n addrepo -f https://download.opensuse.org/repositories/home:duxlabs-dev:$r/openSUSE_Tumbleweed/home:duxlabs-dev:$r.repo >/dev/null; cat /etc/zypp/repos.d/*$r.repo; done
+          zypper -n --gpg-auto-import-keys refresh >/dev/null 2>&1; zypper -n in -y findutils gawk >/dev/null 2>&1; rpm -qa 'gpg-pubkey*' --qf '%{version}-%{release} %{summary}\n'
+          for r in dux-repo dms; do curl -s https://download.opensuse.org/repositories/home:/duxlabs-dev:/$r/openSUSE_Tumbleweed/repodata/repomd.xml.key | gpg --show-keys --with-colons 2>/dev/null | grep -E '^(fpr|uid|pub)'; done
+          for p in dms dux-greeter dux-gop dux-search libdux-qt-runtime0 matugen cava chezmoi ddcutil distrobox fastfetch foot fzf gcr git-core glycin-thumbnailer gnome-disk-utility google-noto-sans-fonts google-noto-coloremoji-fonts noto-sans-fonts noto-coloremoji-fonts gst-thumbnailers gstreamer-thumbnailers gum hyfetch input-remapper just kanshi kf6-kimageformats kimageformats kf6-kirigami kf6-qqc2-desktop-style khal kmscon librime-lua rime-lua lshw nano nautilus python-nautilus python3-nautilus python313-nautilus python314-nautilus nautilus-python NetworkManager-connection-editor NetworkManager-tui OpenRGB openssh-askpass-gnome openssh-askpass pam_u2f qt6-imageformats qt6-multimedia qt6-multimedia-imports steam-devices udev-steam tesseract-ocr udiskie webp-pixbuf-loader gdk-pixbuf-loader-webp gdk-pixbuf-loader-libwebp wev wl-mirror wtype xdg-terminal-exec xwayland xwayland-satellite yubikey-manager plasma6-breeze breeze6-style kf6-breeze-icons bolt btop satty valent iio-niri tailscale maple-fonts openh264 fprintd ptyxis cliphist cups-pk-helper iio-sensor-proxy i2c-tools accountsservice xdg-native-messaging-proxy pcsc-lite; do
             v=$(zypper -n info $p 2>/dev/null | awk -F': ' '/^Repository/{r=$2}/^Version/{print r"/"$2}')
             echo "PKG $p ${v:-MISSING}"
           done
-          for p in dms dux-greeter; do zypper -n info --requires --recommends --supplements $p; done
-          zypper -n download dms dux-greeter >/dev/null; for f in $(find /var/cache/zypp -name 'd*.rpm'); do echo "== $f"; rpm -qlp $f | grep -vE 'qml$|js$|svg$|json$|frag|vert|qsb' | head -40; rpm -qp --scripts $f; done
+          echo TRY; zypper -n in --dry-run --no-recommends niri dms dux-greeter dux-gop dux-search matugen cava qt6-multimedia-imports satty foot 2>&1 | tail -30
+          cd /tmp; zypper -n --pkg-cache-dir /tmp/c download dms dux-greeter >/dev/null; for f in $(find /tmp/c -name 'd*.rpm'); do echo "== $f"; rpm -qlp $f | grep -vE 'svg$|frag|vert|qsb' | head -40; rpm -qp --scripts $f; done
           S
-  rpm:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {img: "registry.fedoraproject.org/fedora:44", el: 0, runner: ubuntu-24.04}
-          - {img: "registry.fedoraproject.org/fedora:rawhide", el: 0, runner: ubuntu-24.04}
-          - {img: "quay.io/almalinuxorg/almalinux:10", el: 1, runner: ubuntu-24.04}
-          - {img: "quay.io/almalinuxorg/almalinux:10-kitten", el: 1, runner: ubuntu-24.04}
-          - {img: "quay.io/centos/centos:stream10", el: 1, runner: ubuntu-24.04}
-          - {img: "quay.io/centos/centos:stream10", el: 1, runner: ubuntu-24.04-arm}
-          - {img: "registry.fedoraproject.org/fedora:44", el: 0, runner: ubuntu-24.04-arm}
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - run: |
-          docker run --rm -i -e EL=${{ matrix.el }} ${{ matrix.img }} bash -s <<'S'
-          dnf -y -q install 'dnf-command(copr)' >/dev/null 2>&1; dnf -y -q install dnf-plugins-core >/dev/null 2>&1
-          if [ $EL = 1 ]; then dnf -y -q install epel-release >/dev/null 2>&1; dnf config-manager --set-enabled crb; fi
-          for c in duxlabs/dux-repo duxlabs/dms yalter/niri avengemedia/danklinux avengemedia/dms-git avengemedia/dms zirconium/packages yalter/niri-git; do dnf -y copr enable $c 2>&1 | grep -iE 'error|not' ; done
-          if [ $EL = 1 ]; then dnf -y copr enable yselkowitz/wlroots-epel >/dev/null 2>&1; dnf -y copr enable yselkowitz/cosmic-epel >/dev/null 2>&1; fi
-          dnf -y -q install --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' terra-release >/dev/null 2>&1; dnf repolist
-          for p in dms dms-cli dux-greeter dux-gop dux-search dux-qt-runtime dms-greeter dgop dsearch danksearch quickshell quickshell-git matugen niri cardwire cardwire-gui iio-niri maple-fonts satty valent xdg-terminal-exec-nautilus openh264 bolt btop cava chezmoi ddcutil default-fonts default-fonts-core-emoji distribution-gpg-keys distrobox fastfetch flatpak foot fzf gcr git-core glibc-all-langpacks glycin-thumbnailer gnome-disk-utility gnome-keyring gnome-keyring-pam gnupg2-scdaemon google-noto-color-emoji-fonts google-noto-emoji-fonts greetd greetd-selinux gst-thumbnailers gum hyfetch input-remapper just kanshi kf6-kimageformats kf6-kirigami kf6-qqc2-desktop-style khal kmscon-freetype kmscon-gl kmscon-pango librime-lua lshw nano-default-editor nautilus nautilus-python ncurses nm-connection-editor nmtui NetworkManager-tui openrgb-udev-rules openssh-askpass orca pam-u2f pamu2fcfg plasma-breeze qt6-qtimageformats qt6-qtmultimedia steam-devices tesseract udiskie webp-pixbuf-loader wev wl-clipboard wl-mirror wtype xdg-desktop-portal-gnome xdg-desktop-portal-gtk xdg-native-messaging-proxy xdg-terminal-exec xdg-user-dirs xorg-x11-server-Xwayland xwayland-satellite ykman tailscale cliphist ptyxis; do
-            v=$(dnf -q repoquery --latest-limit=1 --qf '%{repoid}=%{version} ' $p 2>/dev/null | tr '\n' ' ')
-            echo "PKG $p ${v:-MISSING}"
-          done
-          for p in dms dux-greeter dux-qt-runtime; do echo "== $p"; dnf -q repoquery --requires --latest-limit=1 --disablerepo='*avengemedia*' $p; dnf -q repoquery -l --latest-limit=1 --disablerepo='*avengemedia*' $p | grep -vE 'qml$|js$|svg$|json$|frag|vert|qsb' | head -30; done
-          echo TRY; dnf -y install --assumeno --setopt=install_weak_deps=False --disablerepo='*avengemedia*' --disablerepo='*niri-git*' niri dms dms-cli dux-greeter dux-gop dux-search dux-qt-runtime matugen 2>&1 | tail -60
-          S
-  wolfi:
+  wolfirepo:
     runs-on: ubuntu-24.04
     steps:
       - run: |
           docker run --rm -i cgr.dev/chainguard/wolfi-base:latest sh -s <<'S'
-          apk update -q
-          for p in quickshell dms matugen cava chezmoi ddcutil distrobox fastfetch foot fzf gcr git gnome-disk-utility gum hyfetch input-remapper just kanshi khal kmscon lshw nano pam-u2f tesseract udiskie wev wl-mirror wtype xdg-terminal-exec yubikey-manager ykman bolt btop satty brightnessctl playerctl i2c-tools go-1.27 rust scdoc fuzzel alacritty tailscale; do
-            echo "PKG $p $(apk search -x $p | tr '\n' ' ')"
-          done
+          apk update -q; for q in brightness cava foot yubi u2f noto gvfs qt6-qtmult distro matugen satty; do echo "== $q"; apk search $q | head -12; done
           S
