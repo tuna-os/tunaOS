@@ -84,6 +84,8 @@ SOURCE_REPO = {
     "terminal": "terminal",
     "files": "files",
 }
+# Extra distfiles beside the release tarball, by package.
+EXTRA_DISTFILES = {"x11-misc/wingpanel": ["wingpanel-vapi-8bc5eeb8.tar.gz"]}
 
 
 @pytest.mark.parametrize(("pkgdir", "name", "version"), CASES)
@@ -100,7 +102,7 @@ def test_ebuild_has_a_manifest_pinning_all_required_hashes(
     assert [ln for ln in lines if pattern.fullmatch(ln)], lines
     assert len([ln for ln in lines if ln.startswith("DIST ")]) == len(
         EBUILDS[pkgdir]
-    )
+    ) + len(EXTRA_DISTFILES.get(pkgdir, []))
 
 
 @pytest.mark.parametrize(("pkgdir", "name", "version"), CASES)
@@ -112,7 +114,7 @@ def test_ebuild_builds_from_the_upstream_elementary_tarball(
     match = re.search(
         r'^SRC_URI="https://github\.com/elementary/([^/]+)/archive/(?:refs/tags/)?([^\s"]+) -> ([^"]+)"$',
         text,
-        re.M,
+        re.MULTILINE,
     )
     assert match
     repo, archive, distfile = match.groups()
@@ -128,7 +130,7 @@ def test_ebuild_builds_from_the_upstream_elementary_tarball(
 def test_switchboard_build_needs_sassc() -> None:
     # data/styles/meson.build calls find_program('sassc') unconditionally.
     text = (OVERLAY / "x11-misc/switchboard/switchboard-8.0.3.ebuild").read_text()
-    bdepend = re.search(r'BDEPEND="(.*?)"', text, re.S)
+    bdepend = re.search(r'BDEPEND="(.*?)"', text, re.DOTALL)
     assert bdepend and "dev-lang/sassc" in bdepend.group(1)
 
 
@@ -198,6 +200,7 @@ def test_switchboard_updates_the_icon_and_desktop_caches() -> None:
         ("pantheon-base/greeter", "hex-colors.patch"),
         ("pantheon-base/greeter", "mutter-50.patch"),
         ("pantheon-base/greeter", "wayland-session.patch"),
+        ("x11-misc/wingpanel", "mutter-50.patch"),
     ],
 )
 def test_patch_is_applied_and_pinned_in_the_manifest(pkgdir: str, patch_name: str) -> None:
@@ -221,6 +224,29 @@ def test_settings_daemon_does_not_build_against_packagekit() -> None:
     # UbuntuDrivers.vala is the other PackageKit user; upstream enables it.
     ebuild = (pkg / "settings-daemon-8.5.0.ebuild").read_text()
     assert "-Dubuntu_drivers=false" in ebuild
+
+
+def test_quick_settings_keeps_no_packagekit_calls() -> None:
+    # Without packagekit-glib2 valac has no Pk namespace, so dropping the meson
+    # dependency alone leaves EndSessionDialog.vala unable to compile.
+    pkg = OVERLAY / "x11-misc/wingpanel-quick-settings"
+    patch = (pkg / "files/drop-packagekit-dependency.patch").read_text()
+    assert "+++ b/src/Widgets/EndSessionDialog.vala" in patch
+    lines = patch.split("+++ b/src/Widgets/EndSessionDialog.vala")[1].split("\ndiff ")[0]
+    removed = [line[1:] for line in lines.splitlines() if line.startswith("-")]
+    added = [line[1:] for line in lines.splitlines() if line.startswith("+")]
+    # Every use in release 1.4.0.
+    for symbol in (
+        "Pk.OfflineAction",
+        "Pk.offline_get_prepared_ids",
+        "Pk.offline_trigger",
+        "Pk.offline_get_action",
+        "Pk.offline_cancel",
+    ):
+        assert any(symbol in line for line in removed), symbol
+    assert not [line for line in added if "Pk." in line or "offline" in line]
+    # Shutdown must still work without the update check.
+    assert any("shutdown ();" in line for line in added)
 
 
 def test_session_settings_needs_no_removed_autostart_files() -> None:
@@ -297,6 +323,92 @@ def test_dependencies_use_atoms_that_gentoo_can_resolve(
     # exclude it or Portage picks the library without granite.pc.
     slot0 = [a for a in atoms if re.search(r"dev-libs/granite\b.*:0$", a)]
     assert set(slot0) <= {"<dev-libs/granite-7:0"}
+
+
+def test_wingpanel_builds_against_the_mutter_that_gentoo_ships() -> None:
+    # Release 8.0.4 stops at libmutter-16 (mutter 48). guppy has mutter 50, so
+    # configure failed with "No supported mutter library found!" (probe run
+    # 51712880820) and 12 packages that need wingpanel were dropped.
+    pkg = OVERLAY / "x11-misc/wingpanel"
+    patch = (pkg / "files/mutter-50.patch").read_text()
+    for library in ("libmutter-17", "libmutter-18", "mutter-clutter-18"):
+        assert re.search(rf"(?m)^\+.*dependency\('{library}'", patch), library
+    ebuild = (pkg / "wingpanel-8.0.4.ebuild").read_text()
+    # The release has no vapi for these, so it comes from a pinned upstream
+    # commit that replaces the release's vapi/ directory.
+    commit = re.search(r'(?m)^VAPI_COMMIT="(8bc5eeb8[0-9a-f]{32})"$', ebuild)
+    assert commit
+    assert "archive/${VAPI_COMMIT}.tar.gz -> ${PN}-vapi-8bc5eeb8.tar.gz" in ebuild
+    assert re.search(
+        r'cp -a "\$\{WORKDIR\}/wingpanel-\$\{VAPI_COMMIT\}/vapi" "\$\{S\}/vapi"', ebuild
+    )
+    assert re.search(
+        r"(?m)^DIST wingpanel-vapi-8bc5eeb8\.tar\.gz \d+ BLAKE2B [0-9a-f]{128} "
+        r"SHA256 [0-9a-f]{64} SHA512 [0-9a-f]{128}$",
+        (pkg / "Manifest").read_text(),
+    )
+    depend = _depend("x11-misc/wingpanel", "wingpanel", "DEPEND").split()
+    assert "<x11-wm/mutter-51" in depend
+
+
+@pytest.mark.parametrize(
+    ("name", "atom"),
+    [
+        ("wingpanel-indicator-datetime", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-indicator-notifications", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-indicator-session", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-quick-settings", "gui-libs/libhandy:1[vala]"),
+        ("wingpanel-quick-settings", "dev-libs/libportal[vala]"),
+        ("switchboard", ">=gui-libs/libadwaita-1.4:1[vala]"),
+        ("pantheon-agent-polkit", "gui-libs/libadwaita:1[vala]"),
+        ("pantheon-agent-polkit", "app-crypt/gcr:4[vala]"),
+        ("gala", "gui-libs/libhandy:1[vala]"),
+    ],
+)
+def test_vapi_from_a_default_on_use_flag_is_required(name: str, atom: str) -> None:
+    # Neither Vala nor the project ships these vapi files.
+    pkgdir = next(d for d, n, _ in CASES if n == name)
+    assert atom in _depend(pkgdir, name, "DEPEND").split()
+
+
+# What each release's meson files require and the probe could not see: it
+# builds the set in one transaction, where another package can supply these,
+# and it never configured the packages that were dropped with wingpanel.
+@pytest.mark.parametrize(
+    ("name", "variable", "atom"),
+    [
+        # wingpanel-interface/meson.build: dependency('gala', '>= 8.3.0')
+        ("wingpanel", "DEPEND", ">=x11-wm/gala-8.3.0"),
+        # protocol/meson.build: dependency('wayland-scanner')
+        ("wingpanel", "BDEPEND", "dev-util/wayland-scanner"),
+        # daemon/meson.build; Granite.Box in daemon/ is new in 7.7.0
+        ("gala", "DEPEND", ">=dev-libs/granite-7.7.0:7"),
+        ("gala", "DEPEND", "dev-libs/json-glib"),
+        # protocol/meson.build: dependency('wayland-server')
+        ("gala", "DEPEND", "dev-libs/wayland"),
+        ("pantheon-agent-polkit", "DEPEND", ">=dev-libs/granite-7.7.0:7"),
+        ("wingpanel-indicator-network", "DEPEND", "sys-auth/polkit"),
+        # find_program('g-ir-compiler')
+        ("granite", "BDEPEND", "dev-libs/gobject-introspection"),
+        ("pantheon-wayland", "BDEPEND", "dev-libs/gobject-introspection"),
+        # po/meson.build: i18n.gettext()
+        ("granite", "BDEPEND", "sys-devel/gettext"),
+    ],
+)
+def test_ebuild_declares_what_meson_requires(name: str, variable: str, atom: str) -> None:
+    for pkgdir, _, version in (case for case in CASES if case[1] == name):
+        text = (OVERLAY / pkgdir / f"{name}-{version}.ebuild").read_text()
+        match = re.search(rf'(?m)^{variable}="(.*?)"', text, re.DOTALL)
+        assert match and atom in match.group(1).split(), f"{name}-{version}: {atom}"
+
+
+def test_session_indicator_uses_the_accountsservice_vapi_it_ships() -> None:
+    # Release 2.3.1 has vapi/accountsservice.vapi and passes --vapidir for it.
+    depend = _depend(
+        "x11-misc/wingpanel-indicator-session", "wingpanel-indicator-session", "DEPEND"
+    ).split()
+    assert "sys-apps/accountsservice" in depend
+    assert "sys-apps/accountsservice[vala]" not in depend
 
 
 PROBE = OVERLAY.parent / "scripts/probe-gentoo-overlay.sh"

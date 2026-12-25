@@ -66,20 +66,21 @@ Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-
 | `albacore:tuna` | 7/7 on USB and CD | 46202635042 | The language page showed boxes for Chinese and Japanese text. The CJK font fix (#5171) needs a rebuilt image. |
 | `skipjack:tuna` | 7/7 on USB and CD | 46213691137 | Same CJK note. |
 | `grouper:tuna` | 7/7 on USB and CD | 46233709017 | The run used a fix branch. The live-locale fix (#5185) is on `main`. |
-| `marlin:tuna` | Stages 1 to 3 pass. Stage 5 fails on both lanes. | 46211392105 | The installed initramfs had no TPM2 token plugin, so it asked for the passphrase (#5175). The fix (#5180) is on `main`, and run 51732845083 built and promoted a `marlin:tuna` image with it (see the boot gate note below). No seven-stage run on that image is recorded here, so stage 5 is unproven for it. |
+| `marlin:tuna` | Stages 1 to 3 pass. Stage 5 fails on both lanes. | 46211392105 | The installed initramfs had no TPM2 token plugin, so it asked for the passphrase (#5175). The fix (#5180) is on `main`, and run 51732845083 built and promoted a `marlin:tuna` image with it. The later run 51820131911 proves the Tuna greeter under GDM on amd64 (see the boot gate note below). No seven-stage run on that image is recorded here, so stage 5 is unproven for it. |
 | `sailfin:tuna` | Stage 1 fails on both lanes | 46237406530 | The live session does not start the installer. Two fixes landed on `main` (#5181, #5184). The live session still shows no installer, and that cause is open (#5178). |
 | `hummingbird:tuna` | Stages 1 to 3 pass. Stage 5 fails. | 46235546660 | The installed initramfs had no TPM2 token plugin. The fix (#5187) is merged. Stages 4 and 5 are unproven until a rebuilt image is tested. Stage 4 did not read the recovery key on this cell (`recovery-key-source` null, cause not found). |
 | `yellowfin:tuna`, `flounder:tuna` | No run | None | None measured. |
 | `gurnard:tuna`, `stingray:tuna`, `wahoo:tuna`, `flounder:tuna-sid`, `bonito:tuna-rawhide` | No run | None | The published images are older than the fixes. `wahoo` builds are enabled again since 2026-12-24 (#6064), but `wahoo:tuna` stays unproven: no image build after the hold is recorded here. |
 | `guppy:tuna` | No image | None | The `:tuna` tag does not exist. |
 
-`marlin:tuna` boot gate, run 51732845083 (2026-12-25, Build Marlin on `main`). This is not the seven-stage test, and it does not replace the row above.
+`marlin:tuna` boot gate, run 51820131911 (2026-12-25, Build Marlin on `main`, commit `4aa4f2b5a`). This is not the seven-stage test, and it does not replace the row above.
 
-- **Proven:** the image was built for amd64 and arm64 and promoted. The boot and GDM login gate passed on amd64.
-- **Not run:** that gate on arm64, so the arm64 login screen was not seen.
-- **Unproven:** that GDM draws the Tuna greeter. `gdm-greeter.png` shows a dark login screen with the clock `Fri 06:24`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Marlin logo and an accessibility button. The Tuna greeter is built to look like GNOME Shell's, and no log line in the artifact names the greeter process. One sign points to the Tuna greeter: the screen has no volume icon, but the logged-in session in `gdm-logged-in.png` has one. The [greeter design of beta.4](https://github.com/tuna-os/tuna-desktop/blob/v1.0.0-beta.4/docs/greeter.md) lists a volume indicator for GNOME's login screen and none for Tuna's. That is an inference, not an observation of the process. A later Marlin run records the greeter process in `gdm-greeter-processes.txt`.
+- **Proven:** the Gate and Promote jobs passed for the amd64 image. The gate booted `ghcr.io/tuna-os/marlin@sha256:e6547100553f0b3e5dfca05b630baafbca4c49dccd6b7684a5f2befe750d386b` with a CI test layer on top.
+- **Proven:** GDM draws the Tuna greeter on that amd64 image. `gdm-greeter-processes.txt` says `TUNAOS_GDM_GREETER=tuna`. It lists session 25 (`Class=greeter User=gdm-greeter State=active`, `gnome-session --session gnome-login`) and two processes of that user: `/usr/bin/tuna-compositor --greeter` and `/usr/bin/tuna-greeter`.
+- **Proven:** login, lock and unlock passed. The artifact has `gdm-logged-in.png` and `gdm-unlocked.png`, and `scripts/gdm-login-gate.sh` takes the second only after the session reports it is unlocked. It has no login, lock or unlock failure picture. `gdm-locked.png` shows only "Display output is not active.", so it is not evidence of the lock by itself.
+- **Not run:** this gate on arm64.
 
-An agent opened the pictures. No person has. They are in the run artifact `boot-gate-marlin-tuna`, which GitHub keeps for 7 days.
+`gdm-greeter.png` shows the clock `Fri 17:48`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Marlin logo and an accessibility button. `gdm-attempt-1.png` shows the password field for that user. `gdm-logged-in.png` and `gdm-unlocked.png` show the desktop with the Marlin wallpaper. An agent opened these pictures. No person has. They are in the run artifact `boot-gate-marlin-tuna`, which GitHub keeps for 7 days.
 
 A rebuild publishes an image, so the owner approves it.
 
@@ -112,6 +113,7 @@ The standard for Brussels, Tromsø, Athens, Icefish and Snapper is in [`installe
 - COSMIC, niri and Brussels need a render node. The runs above used the hosted GPU path. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md) describes it.
 - The test of the screen reader passed only on COSMIC (run 46200071843) and, in an older run, on XFCE (45826184478). GNOME passes in part. KDE has no record. For niri, the cause sits upstream.
 - Images that were built before a fix stay broken until the next build. The EL10 KDE cells and the stale Tuna images are the known cases.
+- `rpak` and FlatPark: runtime transactions (install, update, removal, `--no-pull` redeploy) are unproven, and so is live and offline ISO behaviour (#4115). `rpak-smoke.yml` covers the runtime part; it has not run.
 - The release step of the standard has no evidence yet. It needs a signed installer image from `main`, a verified signature and a nightly run for each cell.
 
 ## Check it yourself
