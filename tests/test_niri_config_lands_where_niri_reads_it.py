@@ -26,14 +26,16 @@ SHELL_LINES = ('spawn-at-startup "waybar"', 'spawn-at-startup "swaync"',
                'spawn-at-startup "nm-applet"', 'spawn-at-startup "swaybg"')
 
 
-def _sysroot(tmp_path, dms):
+def _sysroot(tmp_path, dms, programs=("foot", "xdg-terminal-exec")):
     root = tmp_path / "root"
     (root / "usr/share/niri").mkdir(parents=True)
-    (root / "usr/share/niri/config.kdl").write_text(CONFIG.read_text())
+    for source in CONFIG.parent.glob("*.kdl"):
+        (root / "usr/share/niri" / source.name).write_text(source.read_text())
     if dms:
         (root / "usr/bin").mkdir(parents=True)
-        (root / "usr/bin/dms").write_text("#!/bin/sh\n")
-        (root / "usr/bin/dms").chmod(0o755)
+        for program in ("dms", *programs):
+            (root / "usr/bin" / program).write_text("#!/bin/sh\n")
+            (root / "usr/bin" / program).chmod(0o755)
         (root / "usr/lib/systemd/user").mkdir(parents=True)
         (root / "usr/lib/systemd/user/dms.service").write_text("[Unit]\n")
     subprocess.run(["bash", "-euc", f'source "{HOOK}"'], check=True,
@@ -77,6 +79,65 @@ def test_with_dms_the_shell_is_dms(tmp_path):
     assert link.is_symlink() and str(link.readlink()) == "/usr/lib/systemd/user/dms.service"
 
 
+def _keys(text):
+    """Key -> line, for each bind line of a niri config."""
+    keys = re.findall(r"^    ([A-Za-z0-9+_]+)\b[^\n]*\{[^\n]*\}$", text, re.M)
+    assert len(keys) == len(set(keys)), "niri refuses a key bound twice in one block"
+    return {key: line for key, line in
+            re.findall(r"^    ([A-Za-z0-9+_]+)\b([^\n]*\{[^\n]*\})$", text, re.M)}
+
+
+def test_with_dms_the_keys_are_dms_keys(tmp_path):
+    """Seven published niri images had no alacritty and two had no fuzzel, so
+    Super+T and Super+D did nothing (run 51729036262). Falsification: leave
+    niri's default lines between the shell-keys marks."""
+    plain = _keys(CONFIG.read_text())
+    text = (_sysroot(tmp_path, dms=True) / "etc/niri/config.kdl").read_text()
+    keys = _keys(text)
+    text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
+    assert set(plain) <= set(keys)
+    started = set(re.findall(r'spawn(?:-at-startup)? "([^"]+)"', text))
+    assert started == {"dms", "xdg-terminal-exec", "wl-paste"}
+    assert "shell-keys" not in text and "@TERMINAL@" not in text
+    for program in ("wpctl", "playerctl", "brightnessctl"):
+        assert f'"{program} ' not in text, program
+
+
+@pytest.mark.parametrize("programs, command, default", [
+    (("alacritty", "foot", "xdg-terminal-exec"), "xdg-terminal-exec", "foot.desktop\n"),
+    (("ptyxis", "xdg-terminal-exec"), "xdg-terminal-exec", "org.gnome.Ptyxis.desktop\n"),
+    (("ptyxis",), "ptyxis", None),
+    (("alacritty",), "alacritty", None),
+])
+def test_super_t_starts_a_terminal_that_the_image_has(tmp_path, programs, command, default):
+    root = _sysroot(tmp_path, dms=True, programs=programs)
+    keys = _keys((root / "etc/niri/config.kdl").read_text())
+    assert f'spawn "{command}"' in keys["Mod+T"]
+    listed = root / "usr/share/xdg-terminal-exec/xdg-terminals.list"
+    assert (listed.read_text() if listed.exists() else None) == default
+
+
+def test_every_niri_image_has_dms_and_a_terminal():
+    """James's request of 2026-12-25: DMS on every niri image. Falsification:
+    drop dux-shell from niri-arch, or the dms-build stage from sailfin."""
+    desktops = tomllib.loads((ROOT / "tunaos.toml").read_text())["desktops"]
+    sections = {f"{name}.{family}": body for name in desktops if name.split("-")[0] == "niri"
+                for family, body in desktops[name]["packages"].items() if family != "cachyos"}
+    assert len(sections) >= 5
+    for name, body in sections.items():
+        packages = set(body.get("required", [])) | {
+            package for copr in body.get("copr", []) for package in copr["packages"]}
+        assert packages & {"foot", "ptyxis", "alacritty"} or name == "niri.fedora", name
+        for old in ("waybar", "swaybg"):
+            assert old not in packages or packages & {"dms"}, f"{name}: {old}"
+        if name == "niri.zypper":
+            stage = (ROOT / "Containerfile.opensuse").read_text()
+            assert "opensuse/build-dms.sh /dms" in stage
+            assert "COPY --from=dms-build /dms/ /" in stage
+        else:
+            assert packages & {"dms", "dux-shell"}, name
+
+
 def test_a_new_user_gets_no_dms_welcome_window(tmp_path):
     """bonito:niri run 46185028574 (usb-5-login.png): DMS's welcome window
     covered the installed desktop at the first login. Falsification: drop the
@@ -115,3 +176,11 @@ def test_the_check_accepts_only_paths_niri_reads():
     assert "/usr/share/niri/config.kdl" not in block
     assert "/etc/niri/config.kdl" in block and "binds" in block
     assert "dms.service" in block
+
+
+def test_sailfin_keeps_app_settings_where_dms_writes_them():
+    # Tumbleweed splits dconf's GSettings module off. Without it a GTK app never
+    # sees the dark mode that DMS writes (run 51736685820: light apps, dark bar).
+    config = tomllib.loads((ROOT / "tunaos.toml").read_text())
+    zypper = config["desktops"]["niri"]["packages"]["zypper"]["required"]
+    assert "gsettings-backend-dconf" in zypper

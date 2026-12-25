@@ -145,7 +145,10 @@ build variant='albacore' flavor='gnome' target_platform='' is_ci="0" tag='latest
     # Aurora, ADR 0020) cannot chain on the variant's published parent. Build
     # the parent on that base first, under a local tag that is never pushed.
     OWN_BASE=$({{ yq }} -r ".variants[] | select(.id == \"{{ variant }}\") | .flavors[] | select(.id == \"${FLAVOR}\") | .base_image // \"\"" "$BUILD_CONFIG")
-    ASAHI_STACK=$({{ yq }} -r ".variants[] | select(.id == \"{{ variant }}\") | .flavors[] | select(.id == \"${FLAVOR}\") | .asahi_stack // \"\"" "$BUILD_CONFIG")
+    OWN_STACK=$({{ yq }} -r ".variants[] | select(.id == \"{{ variant }}\") | .flavors[] | select(.id == \"${FLAVOR}\") | .asahi_stack // \"\"" "$BUILD_CONFIG")
+    # The manifest wins. A caller's ASAHI_STACK stays for a flavor without one:
+    # aurora-trial-families.yml passes it that way.
+    ASAHI_STACK="${OWN_STACK:-${ASAHI_STACK:-}}"
     if [[ -n "${OWN_BASE}" && -z "{{ chain_base_image }}" ]]; then
         LOCAL_PARENT="${PARENT_FLAVOR}-for-${FLAVOR}"
         SKIP_RECHUNK=1 SKIP_SUBMODULES=1 {{ just }} build "{{ variant }}" "${PARENT_FLAVOR}" "${PLATFORM}" "{{ is_ci }}" "${LOCAL_PARENT}" "${OWN_BASE}" "{{ enable_sshd }}"

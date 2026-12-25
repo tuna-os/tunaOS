@@ -10,9 +10,10 @@
 # Usage: verify-asahi-image.sh <image-ref> [--no-pull] [--profile asahi|aurora]
 #
 # The aurora profile is for the Aurora Silicon images (ADR 0020). Its names come
-# from the package metadata of Aurora's releases testing-f45-20261224.2 (Fedora)
-# and testing-20261224.162 (Ubuntu). A pass proves the packaging, not a boot on
-# a Mac.
+# from the packages of Aurora's releases: testing-f45-20261224.2 (Fedora),
+# testing-20261225.2 (Arch Linux ARM), testing-20261225.410 (Debian) and
+# testing-20261224.162 (Ubuntu). A pass proves the packaging, not a boot on a
+# Mac.
 # Works rootless or as root; only needs podman. Exit 0 = all required checks pass.
 
 set -u
@@ -77,7 +78,7 @@ check_file() {
     if [[ -e "$mnt$1" ]]; then
         ok "$1"
     elif [[ "$soft" == "true" ]]; then
-        note "$1 missing (known EL10 packaging gap; $el10_gap)"
+        note "$1 missing (not built for EL10 or ELN; $el10_gap)"
     else
         bad "$1 missing"
     fi
@@ -127,7 +128,11 @@ elif [[ -f "$M/config" ]] && grep -qx "CONFIG_ARM64_16K_PAGES=y" "$M/config"; th
 else
     bad "kernel is not confirmed 16K-page: $kver"
 fi
-[[ "$kver" == *"$profile"* ]] && ok "$profile kernel build" || bad "kernel version lacks '$profile': $kver"
+# Aurora's Arch kernel is linux-aurora, but its version says "ARCH".
+arch_aurora=("$mnt"/usr/lib/sysimage/lib/pacman/local/linux-aurora-[0-9]* "$mnt"/var/lib/pacman/local/linux-aurora-[0-9]*)
+if [[ "$kver" == *"$profile"* ]]; then ok "$profile kernel build"
+elif [[ "$profile" == aurora && ( -d "${arch_aurora[0]}" || -d "${arch_aurora[1]}" ) ]]; then ok "$profile kernel build (linux-aurora package)"
+else bad "kernel version lacks '$profile': $kver"; fi
 [[ -f "$M/vmlinuz" ]]      && ok "vmlinuz present" || bad "vmlinuz missing"
 [[ -f "$M/initramfs.img" ]] && ok "initramfs.img present" || bad "initramfs.img missing (bootc images must ship a prebuilt initramfs)"
 
@@ -164,16 +169,24 @@ check_any() { # label, soft, candidate paths...
     fi
 }
 if [[ "$profile" == aurora ]]; then
-# Ubuntu and Debian packages use other paths than Fedora's for the kernel hook,
-# Mesa and the package sources.
-apt_family=false
-if grep -qsE '^(ID|ID_LIKE)=.*(ubuntu|debian)' "$mnt/etc/os-release"; then apt_family=true; fi
 check_file /usr/lib/aurora-boot/aura.bin
 check_file /usr/lib/aurora-boot/u-boot-nodtb.bin
-# update-aura obsoletes and provides update-m1n1, and ships this hook.
+# update-aura obsoletes and provides update-m1n1.
 check_file /usr/bin/update-aura
-if [[ "$apt_family" == true ]]; then check_file /etc/kernel/postinst.d/zz-aurora-update-aura
-else check_file /usr/lib/kernel/install.d/15-update-aura.install; fi
+# Each family runs it from its own place: a kernel-install plugin, a pacman
+# hook, a kernel postinst hook (Ubuntu), or (Debian) the dpkg triggers of the
+# package itself.
+family=fedora
+if grep -qsE '^ID=(arch|archarm)$' "$mnt/etc/os-release" "$mnt/usr/lib/os-release"; then family=arch
+elif grep -qsE '^(ID|ID_LIKE)=.*ubuntu' "$mnt/etc/os-release"; then family=ubuntu
+elif grep -qsE '^ID=debian$' "$mnt/etc/os-release" "$mnt/usr/lib/os-release"; then family=debian
+fi
+case "$family" in
+arch) check_file /usr/share/libalpm/hooks/95-update-aura-install.hook ;;
+ubuntu) check_file /etc/kernel/postinst.d/zz-aurora-update-aura ;;
+debian) check_any "update-aura dpkg triggers" false /var/lib/dpkg/info/update-aura.triggers /usr/lib/sysimage/dpkg/info/update-aura.triggers /usr/share/factory/var/lib/dpkg/info/update-aura.triggers ;;
+*) check_file /usr/lib/kernel/install.d/15-update-aura.install ;;
+esac
 # Without these, update-aura refuses every run on ostree (ADR 0020).
 check_file /usr/libexec/tunaos/aurora-bootbin/aurora_bootbin.py
 check_file /usr/libexec/tunaos/aurora-bootbin/refresh
@@ -199,22 +212,13 @@ done
 [[ "$enabled" == true ]] && ok "$owner enabled" || bad "$owner is not enabled"
 
 echo "== mesa =="
-if [[ "$apt_family" == true ]]; then
-check_file /usr/lib/aarch64-linux-gnu/dri/aurora_dri.so
-check_file /usr/lib/aarch64-linux-gnu/libvulkan_aurora.so
-check_file /usr/share/vulkan/icd.d/aurora_icd.json
-else
-check_file /usr/lib64/dri/aurora_dri.so
-check_file /usr/lib64/libvulkan_aurora.so
-check_file /usr/share/vulkan/icd.d/aurora_icd.aarch64.json
-fi
+check_any "aurora GL driver" false /usr/lib64/dri/aurora_dri.so /usr/lib/aarch64-linux-gnu/dri/aurora_dri.so /usr/lib/dri/aurora_dri.so
+check_any "aurora Vulkan driver" false /usr/lib64/libvulkan_aurora.so /usr/lib/aarch64-linux-gnu/libvulkan_aurora.so /usr/lib/libvulkan_aurora.so
+# Debian names the manifest without the architecture.
+check_any "aurora Vulkan manifest" false /usr/share/vulkan/icd.d/aurora_icd.aarch64.json /usr/share/vulkan/icd.d/aurora_icd.json
 
 echo "== package source =="
-sources=("$mnt/etc/yum.repos.d")
-if [[ "$apt_family" == true ]]; then
-    sources=("$mnt/etc/apt/sources.list" "$mnt/etc/apt/sources.list.d" "$mnt/etc/apt/preferences.d")
-fi
-if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial|Aurora Silicon|aurora-snapshot|[[:space:]]aurora main' "${sources[@]}"; then bad "an Aurora repository is left in the image"
+if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial|Aurora Silicon|aurora-snapshot|[[:space:]]aurora main' "$mnt/etc/yum.repos.d" "$mnt/etc/apt" "$mnt/etc/pacman.conf" "$mnt/etc/pacman.d/mirrorlist"*; then bad "an Aurora repository is left in the image"
 else ok "no Aurora repository left in the image"; fi
 
 echo "== firmware handling =="
@@ -306,7 +310,7 @@ else bad "initramfs.img does not contain $profile bits"; fi
 echo "== audio stack (speakers stay disabled if any piece is missing) =="
 if [[ "$profile" == aurora ]]; then
 # aurora-audio obsoletes speakersafetyd and requires speakerguardd-v2.
-check_file /usr/libexec/speakerguardd-v2/speakerguardd
+check_any "speakerguardd" false /usr/libexec/speakerguardd-v2/speakerguardd /usr/lib/speakerguardd-v2/speakerguardd
 check_file /usr/lib/systemd/system/speakerguardd-v2.service
 else
 check_file /usr/bin/speakersafetyd
@@ -317,8 +321,14 @@ aa=$(ls "$mnt/usr/share/asahi-audio" 2>/dev/null | wc -l)
 [[ "$aa" -ge 5 ]] && ok "asahi-audio machine profiles ($aa)" || bad "asahi-audio profiles missing"
 
 echo "== misc userspace =="
+# ELN does not build tiny-dfr.
+if grep -qsx 'ID=eln' "$mnt/etc/os-release" "$mnt/usr/lib/os-release"; then
+check_file /usr/bin/tiny-dfr true
+check_file /usr/lib/systemd/system/tiny-dfr.service true
+else
 check_file /usr/bin/tiny-dfr "$is_el10"
 check_file /usr/lib/systemd/system/tiny-dfr.service "$is_el10"
+fi
 if [[ "$profile" == aurora ]]; then
 note "asahi-diagnose not checked: no package in the Aurora release provides it"
 else

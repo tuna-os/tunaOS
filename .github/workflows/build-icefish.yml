@@ -20,6 +20,9 @@ name: Build Icefish
 # Step 3 alone is not enough: its image is not the pushed image, and the
 # instrumentation (qemu-vm.nix) adds virtio drivers the pushed image lacked.
 # niri is pushed by the niri-gpu job, after its session draws on a real GPU.
+# The update-signature job upgrades an installed base image to the signature
+# policy and checks that it then accepts a signed update and refuses an
+# unsigned one.
 
 on:
   push:
@@ -38,6 +41,7 @@ on:
       # Files flake.nix reads from the rest of the tree: the shared contract
       # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/lib/flatpakrepo-pin.sh"
       - "build_scripts/checks/verify-branding.sh"
       - "build_scripts/checks/verify-branding-runtime.sh"
       - "build_scripts/checks/verify-branding-gnome.sh"
@@ -48,6 +52,10 @@ on:
       - "build_scripts/checks/verify-branding-pantheon.sh"
       - "build_scripts/checks/verify-base-contract.sh"
       - "build_scripts/lib/identity.env"
+      - "build_scripts/desktop/niri-system-config.sh"
+      - "build_scripts/desktop/dms-release-line.sh"
+      - "system_files/usr/share/niri/**"
+      - "system_files/usr/libexec/tunaos/dms-wallpaper"
       - "system_files/usr/share/backgrounds/tunaos/**"
       - "system_files/usr/share/pixmaps/tunaos.svg"
       - "system_files/usr/share/plymouth/themes/**"
@@ -70,6 +78,7 @@ on:
       # Files flake.nix reads from the rest of the tree: the shared contract
       # checkers, the identity adapter and the brand assets.
       - "build_scripts/checks/verify-desktop-experience.sh"
+      - "build_scripts/lib/flatpakrepo-pin.sh"
       - "build_scripts/checks/verify-branding.sh"
       - "build_scripts/checks/verify-branding-runtime.sh"
       - "build_scripts/checks/verify-branding-gnome.sh"
@@ -80,6 +89,10 @@ on:
       - "build_scripts/checks/verify-branding-pantheon.sh"
       - "build_scripts/checks/verify-base-contract.sh"
       - "build_scripts/lib/identity.env"
+      - "build_scripts/desktop/niri-system-config.sh"
+      - "build_scripts/desktop/dms-release-line.sh"
+      - "system_files/usr/share/niri/**"
+      - "system_files/usr/libexec/tunaos/dms-wallpaper"
       - "system_files/usr/share/backgrounds/tunaos/**"
       - "system_files/usr/share/pixmaps/tunaos.svg"
       - "system_files/usr/share/plymouth/themes/**"
@@ -165,6 +178,7 @@ jobs:
           # The update signature policy, off in every published image, accepts
           # and refuses as it should with a throwaway key (#5491).
           nix build -L .#checks.x86_64-linux.update-signature-policy
+          nix eval --raw ".#checks.x86_64-linux.base-update-signature.drvPath"; echo
       - name: Nix formatting
         run: nix fmt -- --ci
 
@@ -372,6 +386,64 @@ jobs:
           echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$REGISTRY_USER" --password-stdin
           cosign sign --yes "${IMAGE}@${DIGEST}"
           bash icefish/ci/sign-key.sh "${IMAGE}@${DIGEST}"
+
+  # An installed machine under the signature policy takes a signed update and
+  # refuses an unsigned one (#5491, tests/update-signature.nix), with a key
+  # made for the test. Its own job: it runs whichever flavors a pull request
+  # changes.
+  update-signature:
+    name: update signature (VM)
+    needs: resolve
+    if: ${{ !inputs.gpu_only && !inputs.boot_loop }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/.ghcup
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - name: Enable KVM
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::warning::No /dev/kvm on this runner: the VM test falls back to TCG (--no-kvm) and runs much slower."
+            exit 0
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: cachix/install-nix-action@v32.1.0
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+            max-jobs = auto
+
+      # Outside the Nix sandbox and on RUNNER_TEMP, as the build job runs its
+      # tests.
+      - name: Accept a signed update, refuse an unsigned one (VM)
+        run: |
+          nix build -L .#checks.x86_64-linux.base-update-signature.driver -o update-driver
+          mkdir -p evidence/update-signature
+          export TMPDIR="$RUNNER_TEMP" XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          install -d -m 0700 "$XDG_RUNTIME_DIR"
+          set -o pipefail
+          ./update-driver/bin/nixos-test-driver -o evidence/update-signature 2>&1 | tee evidence/update-signature/log.txt
+
+      - name: Upload the test log
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: icefish-evidence-update-signature
+          path: evidence/**/log.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The switch-root stall of #5488 hits about one boot in twenty, so one boot
   # per flavor job cannot show whether a change fixes it. This job installs

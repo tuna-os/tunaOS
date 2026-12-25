@@ -104,6 +104,14 @@ ALLOWED=(
 	aurora-vendor-firmware
 )
 
+# Aurora's pipewire-plugin-libcamera requires libcamera.so.0.7, the version of
+# Fedora 45. ELN has 0.8, so the plugin cannot move with pipewire-libs, and the
+# transaction below would remove it without a word. Remove it here and say so.
+if grep -qx 'ID=eln' /etc/os-release && rpm -q pipewire-plugin-libcamera >/dev/null; then
+	echo "WARNING: removing pipewire-plugin-libcamera. Aurora's build does not install on ELN, so PipeWire has no libcamera camera support." >&2
+	dnf -y remove --noautoremove pipewire-plugin-libcamera
+fi
+
 # A desktop base has more PipeWire subpackages. Each requires pipewire-libs at
 # its exact version-release, so an installed one must move with it. Only names
 # that are already installed: this adds no package to the image.
@@ -156,12 +164,16 @@ for plugin in 05-rpmostree.install 50-dracut.install; do
 	fi
 done
 
-# Kernel, Mesa and boot chain only work together, so one transaction. tiny-dfr
-# (the Touch Bar) comes from Fedora, as aurora-platform requires it.
+# tiny-dfr (the Touch Bar) comes from Fedora, as aurora-platform requires it.
+# ELN does not build it.
+TOUCH_BAR=(tiny-dfr)
+if grep -qx 'ID=eln' /etc/os-release; then TOUCH_BAR=(); fi
+
+# Kernel, Mesa and boot chain only work together, so one transaction.
 dnf -y install --allowerasing \
 	kernel-aurora aura uboot-aurora update-aura aurora-vendor-firmware \
 	mesa-aurora-filesystem mesa-aurora-dri-drivers mesa-aurora-vulkan-drivers \
-	tiny-dfr
+	"${TOUCH_BAR[@]}"
 
 for pkg in "${STOCK[@]}"; do
 	if rpm -q "$pkg" >/dev/null; then die "${pkg} is still installed next to the Aurora kernel"; fi

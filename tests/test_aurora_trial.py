@@ -7,6 +7,7 @@ the network are stubs; gpg, tar and the scripts themselves are real.
 
 from __future__ import annotations
 
+import configparser
 import hashlib
 import os
 import re
@@ -161,7 +162,8 @@ def test_systemd_boot_replaces_the_grub_payload_and_turns_composefs_on(tmp_path)
     ("fedora", "45", "auroras"),
     ("fedora", "45", "Aurora"),
     ("fedora", "44", "aurora"),
-    ("fedora", "46", "aurora"),
+    ("fedora", "43", "aurora"),
+    ("ubuntu", "24.04", "aurora"),
     ("centos", "10", "aurora"),
     ("almalinux", "45", "aurora"),
     ("debian", "45", "aurora"),
@@ -173,6 +175,90 @@ def test_an_unsupported_stack_stops_before_any_package_command(tmp_path, os_id, 
     assert result.returncode != 0
     assert "ASAHI_STACK" in result.stderr
     assert overlay.calls == []
+
+
+@pytest.mark.parametrize(("os_id", "version", "installer_script"), [
+    ("fedora", "46", "install-aurora-stack.sh"),
+    ("eln", "11", "install-aurora-stack.sh"),
+    ("archarm", "", "install-aurora-arch.sh"),
+])
+def test_each_supported_base_runs_its_own_aurora_installer(tmp_path, os_id, version, installer_script):
+    overlay = Overlay(tmp_path, os_id, version)
+    # As on Arch, the packages leave no 99asahi-firmware stub.
+    overlay.script(f"asahi/{installer_script}",
+                   f'echo {installer_script} >>"{overlay.log}"\n'
+                   + overlay.kernel_stub("7.3.0-1-100-ARCH", "99aurora-firmware", "aurora-firmware"))
+    stub(overlay.bin, "pacman", f'echo "pacman $*" >>"{overlay.log}"')
+    result = overlay.run(ASAHI_STACK="aurora")
+    assert result.returncode == 0, result.stderr
+    assert installer_script in overlay.calls
+    # Nothing of the Asahi stack: no package command of the overlay itself, no
+    # second boot.bin owner and no vendored Asahi dracut module.
+    assert not [call for call in overlay.calls
+                if call.startswith(("pacman -S", "pacman -R", "dnf -y", "curl ")) or call == "bootbin-sync"]
+
+
+# A bare sid has no VERSION_ID; a TunaOS parent has "1" (90-image-info.sh).
+@pytest.mark.parametrize("version", ["", "1"])
+def test_debian_sid_is_supported_with_and_without_a_version_id(tmp_path, version):
+    overlay = Overlay(tmp_path, "debian", version)
+    (overlay.root / "etc/debian_version").write_text("forky/sid\n")
+    (overlay.root / "var/lib/apt/lists").mkdir(parents=True)
+    overlay.script("asahi/install-aurora-debian.sh",
+                   f'echo aurora-debian >>"{overlay.log}"\n'
+                   + overlay.kernel_stub("7.3.0-12-aurora", "99aurora-firmware", "aurora-firmware"))
+    stub(overlay.bin, "apt-get", "exit 0")
+    result = overlay.run(ASAHI_STACK="aurora")
+    assert result.returncode == 0, result.stderr
+    assert "aurora-debian" in overlay.calls
+
+
+def test_the_arch_repositories_of_the_trial_can_install_but_not_upgrade(tmp_path):
+    """A `pacman -Syu` must not take Aurora's gnome-shell through `replaces=`."""
+    overlay = Overlay(tmp_path, "archarm", "1")
+    overlay.copy("asahi/install-aurora-arch.sh")
+    fingerprint = re.search(r"^KEY_FINGERPRINT=(\w+)$",
+                            (ROOT / "build_scripts/asahi/install-aurora-arch.sh").read_text(), re.M)[1]
+    base = "[options]\n[core]\nInclude = x\n"
+    (overlay.root / "etc/pacman.conf").write_text(base)
+    seen = tmp_path / "pacman.conf.seen"
+    stub(overlay.bin, "gpg", f'printf "pub:\\nfpr:::::::::{fingerprint}:\\n"')
+    stub(overlay.bin, "curl", 'while (($#)); do [ "$1" = -o ] && : >"$2"; shift; done')
+    stub(overlay.bin, "sha256sum", "cat >/dev/null")  # unread input is a SIGPIPE under pipefail
+    stub(overlay.bin, "pacman-key", "exit 0")
+    stub(overlay.bin, "pacman-conf", f'echo "{overlay.root}/var/lib/pacman"')
+    # Stop at the first sync, with the configuration that pacman would read.
+    stub(overlay.bin, "pacman", f'cp "{overlay.root}/etc/pacman.conf" "{seen}"; exit 1')
+    assert overlay.run("asahi/install-aurora-arch.sh").returncode != 0
+    conf = configparser.ConfigParser(allow_no_value=True)
+    conf.read_string(seen.read_text())
+    added = [name for name in conf.sections() if name not in ("options", "core")]
+    assert "aurora" in added
+    for name in added:
+        usage = set(conf[name]["usage"].split())
+        assert "Install" in usage and not usage & {"Upgrade", "All"}, name
+    assert (overlay.root / "etc/pacman.conf").read_text() == base
+
+
+@pytest.mark.parametrize(("missing", "passes"), [("", True), ("mutter-common", False)])
+def test_the_gnome_check_fails_when_a_debian_package_is_missing(tmp_path, missing, passes):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/aurora-trial-families.yml").read_text())
+    run = next(s["run"] for s in workflow["jobs"]["recipe"]["steps"]
+               if s["name"] == "Check that GNOME is still installed")
+    script = run.split("sh -ec '", 1)[1].rsplit("'", 1)[0]
+    # Like dpkg-query: it prints the packages that it has, and fails for the rest.
+    stub(tmp_path, "dpkg-query", f"""
+status=0
+for p in "${{@:4}}"; do
+    if [ "$p" = "{missing}" ]; then status=1; else echo "install ok installed $p 1"; fi
+done
+exit $status""")
+    for tool in ("sh", "awk"):
+        (tmp_path / tool).symlink_to(shutil.which(tool))
+    # Only these on PATH, so the script takes its dpkg branch.
+    result = subprocess.run([str(tmp_path / "sh"), "-ec", script], env={"PATH": str(tmp_path)},
+                            capture_output=True, text=True, check=False)
+    assert (result.returncode == 0) is passes, result.stdout + result.stderr
 
 
 def test_the_aurora_stack_skips_only_the_asahi_owned_common_steps(tmp_path):
@@ -220,9 +306,9 @@ def release(tmp_path_factory):
 
 
 def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True, removes="",
-              install_status=0, plugins=(), installed=()):
+              install_status=0, plugins=(), installed=(), os_id="fedora"):
     work, fingerprint = release
-    overlay = Overlay(tmp_path, "fedora", "45")
+    overlay = Overlay(tmp_path, os_id, "45" if os_id == "fedora" else "11")
     path = overlay.scripts / "asahi/install-aurora-stack.sh"
     text = path.read_text()
     pins = {}
@@ -251,6 +337,7 @@ esac""")
     stub(overlay.bin, "rpm", f"""
 case "$1 $2" in
     "-q kernel-core") [ ! -e "{overlay.root}/removed" ] ;;
+    "-q pipewire-plugin-libcamera") ;;
     "-ql kernel-aurora-core") echo "/usr/lib/modules/{KVER}"; echo "/usr/lib/modules/{KVER}/vmlinuz" ;;
     "-qa --qf") if [ "$#" = 4 ]; then printf '%s\\n' {" ".join(installed)}; else cat "{overlay.root}/installed"; fi ;;
     *) exit 1 ;;
@@ -298,6 +385,19 @@ def test_the_installer_uses_one_signed_local_snapshot_and_leaves_no_repository(t
     assert not (overlay.root / "var/lib/update-aura/repair-pending").exists()
     # asahi.sh takes the newest module directory; rpm restores the build date.
     assert (overlay.root / "usr/lib/modules" / KVER).stat().st_mtime > 1_500_000_000
+
+
+@pytest.mark.parametrize(("os_id", "removed"), [("eln", True), ("fedora", False)])
+def test_eln_removes_the_libcamera_plugin_that_aurora_cannot_replace(tmp_path, release, os_id, removed):
+    """Aurora's plugin links Fedora 45's libcamera, which ELN does not have."""
+    overlay, result, _ = installer(tmp_path, release, os_id=os_id)
+    assert result.returncode == 0, result.stderr
+    removal = "dnf -y remove --noautoremove pipewire-plugin-libcamera"
+    assert (removal in overlay.calls) is removed
+    if removed:
+        install = next(call for call in overlay.calls if " install " in call)
+        assert overlay.calls.index(removal) < overlay.calls.index(install)
+        assert "libcamera camera support" in result.stderr
 
 
 def test_installed_pipewire_subpackages_may_follow_pipewire_libs(tmp_path, release):
@@ -714,7 +814,7 @@ def test_the_verify_workflow_passes_the_stack_profile_for_tags_and_digests(tmp_p
     assert f"{image} " in seen.read_text() and f"--profile {profile}" in seen.read_text()
 
 
-def build_recipe(tmp_path: Path, flavor: str, chain: str = "") -> list[str]:
+def build_recipe(tmp_path: Path, flavor: str, chain: str = "", stack: str = "") -> list[str]:
     """Run the real `just build`, with its nested build and image step recorded."""
     log = tmp_path / "just.log"
     recorder = tmp_path / "just"
@@ -723,12 +823,24 @@ def build_recipe(tmp_path: Path, flavor: str, chain: str = "") -> list[str]:
     stub(tmp_path, "podman", "exit 0")
     env = {k: v for k, v in os.environ.items() if k not in ("ASAHI_STACK", "SKIP_RECHUNK")}
     env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    if stack:
+        env["ASAHI_STACK"] = stack
     result = subprocess.run(
         [shutil.which("just"), "--set", "just", str(recorder), "build", "bonito", flavor,
          "linux/arm64", "1", "latest", chain],
         cwd=ROOT, env=env, capture_output=True, text=True, check=False, timeout=120)
     assert result.returncode == 0, result.stderr
     return log.read_text().splitlines()
+
+
+def test_just_keeps_a_callers_stack_for_a_flavor_without_one(tmp_path):
+    """aurora-trial-families.yml builds marlin and wahoo with ASAHI_STACK=aurora."""
+    (image,) = build_recipe(tmp_path, "gnome-asahi", chain="localhost/bonito:gnome", stack="aurora")
+    assert "ASAHI_STACK=aurora|" in image
+    log = tmp_path / "just.log"
+    log.unlink()
+    (image,) = build_recipe(tmp_path, "gnome", chain="localhost/bonito:base", stack="aurora")
+    assert "ASAHI_STACK=aurora|" in image
 
 
 @pytest.mark.parametrize("desktop", BONITO_APPLE_DESKTOPS)

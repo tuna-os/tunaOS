@@ -17,6 +17,10 @@
   baseContract,
   # flake.nix `flatpaksOf`: the default apps this flavor must declare.
   flatpaks,
+  # flake.nix `flatparkOf` and the shared key pin: the FlatPark remote this
+  # flavor must register, or null.
+  flatparkRemote,
+  flatpakrepoPin,
   # Give the machine a 3D GPU (virgl through the host's render node). niri
   # draws nothing without one; run this only on a runner with /dev/dri.
   gl ? false,
@@ -59,7 +63,9 @@ let
       "grep -q '/${wallpaperName}' /home/tuna/.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers"
     ];
     niri = [
-      "pgrep -u tuna -f 'swaybg.*/${wallpaperName}'"
+      # DMS keeps the wallpaper that it draws in the user's own state.
+      "grep -q '/run/current-system/sw/share/backgrounds/.*/${brand.id}.jpg' /home/tuna/.local/state/dms/session.json"
+      "pgrep -u tuna -f 'dms run'"
       "grep -q '${wallpaper}' /etc/greetd/regreet.toml"
     ];
   };
@@ -104,6 +110,8 @@ in
           brandingContract
           baseContract
           flatpaks
+          flatparkRemote
+          flatpakrepoPin
           ;
       }
       // lib.optionalAttrs (payload != null) {
@@ -226,6 +234,12 @@ in
       machine.succeed("systemctl is-enabled uupd.timer")
       machine.succeed("command -v flatpak podman distrobox")
       machine.succeed("flatpak remotes --system --columns=name | grep -qx flathub")
+      ${
+        if flatparkRemote != null then
+          ''machine.succeed("flatpak remotes --system --columns=name | grep -qx flatpark")''
+        else
+          ''machine.fail("flatpak remotes --system --columns=name | grep -qx flatpark")''
+      }
 
     with subtest("Default apps are declared, and a unit installs them"):
       # tunaOS#5980: no browser. The expected list is tunaos.toml's.
@@ -311,9 +325,11 @@ in
                "bash /etc/${brand.projectId}/verify-desktop-experience ${flavor} --runtime")
     ''}
 
-    with subtest("Shared base and branding contracts (measured, not asserted)"):
-      report("verify-branding --runtime",
-             "bash /etc/${brand.projectId}/verify-branding --runtime")
+    with subtest("Shared base and branding contracts (measured; only the remotes asserted)"):
+      _, branding = report("verify-branding --runtime",
+                           "bash /etc/${brand.projectId}/verify-branding --runtime")
+      # The one row asserted: the image declares the remotes it registers.
+      t.assertIn("ok: [flatpak.remotes]", branding)
       report("verify-base-contract --runtime",
              "bash /etc/${brand.projectId}/verify-base-contract --runtime")
 
@@ -324,6 +340,9 @@ in
         # done, the apps must be there. Without a connection, do not wait.
         rc, _ = machine.execute(
           "curl -fsS --max-time 30 -o /dev/null https://dl.flathub.org/repo/flathub.flatpakrepo"
+          ${lib.optionalString (
+            flatparkRemote != null
+          ) ''" && curl -fsS --max-time 30 -o /dev/null ${flatparkRemote.url}"''}
           " && timeout 900 sh -c 'until systemctl is-active --quiet flatpak-preinstall.service; do sleep 5; done'",
           timeout=930)
         report("flatpak-preinstall journal", "journalctl -b -u flatpak-preinstall.service --no-pager | tail -30")

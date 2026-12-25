@@ -29,6 +29,8 @@ PACKAGES = os.environ["AURORA_UPDATER"]
 TARGET = "esp/m1n1/boot.bin"
 KERNEL_OLD = "7.3.0-93.fc45.aurora.aarch64"
 KERNEL_NEW = "7.3.0-94.fc45.aurora.aarch64"
+# Arch's release does not say "aurora"; its pkgbase file does.
+ARCH_KERNELS = {KERNEL_OLD: "7.3.0-1-99-ARCH", KERNEL_NEW: "7.3.0-1-100-ARCH"}
 # An ostree deployment is a directory <checksum>.<serial>. A composefs one is
 # named after the sha512 fs-verity digest of its EROFS image.
 NAMES = {
@@ -84,6 +86,7 @@ class Mac:
     def __init__(self, root, family, backend="ostree"):
         self.root = root.resolve()
         self.backend = backend
+        self.family = family
         self.names = NAMES[backend]
         self.libexec = Path(PACKAGES).resolve() / family / "usr/libexec/aurora"
         self.stubs = self.root.parent / "mount-stubs"
@@ -126,12 +129,27 @@ class Mac:
             return self.root / "sysroot/ostree/deploy/default/deploy" / name
         return self.root.parent / "image-trees" / name
 
+    def release(self, kernel):
+        return ARCH_KERNELS.get(kernel, kernel) if self.family == "arch" else kernel
+
+    def modules(self, role, kernel):
+        return self.deployment(role) / f"usr/lib/modules/{self.release(kernel)}"
+
+    def dtbs(self, role, kernel):
+        return self.modules(role, kernel) / ("dtbs" if self.family == "arch" else "dtb")
+
+    def device_tree(self, role, kernel):
+        flat = self.dtbs(role, kernel)
+        return (flat if self.family == "arch" else flat / "apple") / "t8103-j313.dtb"
+
     def deploy(self, role, kernel, marker):
         name = self.names[role]
-        modules = self.deployment(role) / f"usr/lib/modules/{kernel}"
-        (modules / "dtb/apple").mkdir(parents=True)
+        modules = self.modules(role, kernel)
+        self.device_tree(role, kernel).parent.mkdir(parents=True)
         (modules / "vmlinuz").write_bytes(b"kernel " + kernel.encode())
-        (modules / "dtb/apple/t8103-j313.dtb").write_bytes(dtb(marker))
+        self.device_tree(role, kernel).write_bytes(dtb(marker))
+        if self.family == "arch":
+            (modules / "pkgbase").write_text("linux-aurora\n")
         if self.backend == "composefs":
             self.write(f"sysroot/state/deploy/{name}/{name}.origin", b"[origin]\n")
             obj = self.write(f"sysroot/composefs/objects/{name[:2]}/{name[2:]}", name.encode())
@@ -206,7 +224,7 @@ class ExitHooks:
         self.run()
 
 
-@pytest.fixture(params=["fedora", "debian"])
+@pytest.fixture(params=["fedora", "debian", "arch"])
 def family(request):
     return request.param
 
@@ -278,13 +296,13 @@ def test_rollback_to_an_older_aura_keeps_the_newer_boot_bin(mac, capsys):
 @pytest.mark.parametrize("newer", ["booted", "rollback"])
 def test_different_dt_abi_generations_keep_stage2(mac, capsys, newer):
     kernel = KERNEL_NEW if newer == "booted" else KERNEL_OLD
-    (mac.deployment(newer) / f"usr/lib/modules/{kernel}/dtb-abi").write_text("2\n")
+    (mac.modules(newer, kernel) / "dtb-abi").write_text("2\n")
     assert "generation 2" in assert_refused(mac, capsys)
 
 
 def test_a_staged_deployment_is_checked_too(mac, capsys):
     mac.deploy("staged", "7.4.0-1.fc45.aurora.aarch64", "trees-staged")
-    modules = mac.deployment("staged") / "usr/lib/modules/7.4.0-1.fc45.aurora.aarch64"
+    modules = mac.modules("staged", "7.4.0-1.fc45.aurora.aarch64")
     (modules / "dtb-abi").write_text("2\n")
     assert_refused(mac, capsys)
 
@@ -312,20 +330,21 @@ def test_no_boot_bin_is_never_created(mac, capsys):
 
 
 def break_asahi_rollback(mac):
-    modules = mac.deployment("rollback") / "usr/lib/modules"
-    (modules / KERNEL_OLD).rename(modules / "6.19.0-asahi+16k")
+    modules = mac.modules("rollback", KERNEL_OLD)
+    (modules / "pkgbase").unlink(missing_ok=True)
+    modules.rename(modules.with_name("6.19.0-asahi+16k"))
 
 
 def break_no_kernel(mac):
-    (mac.deployment("rollback") / f"usr/lib/modules/{KERNEL_OLD}/vmlinuz").unlink()
+    (mac.modules("rollback", KERNEL_OLD) / "vmlinuz").unlink()
 
 
 def break_no_dtbs(mac):
-    shutil.rmtree(mac.deployment("rollback") / f"usr/lib/modules/{KERNEL_OLD}/dtb")
+    shutil.rmtree(mac.dtbs("rollback", KERNEL_OLD))
 
 
 def break_corrupt_dtb(mac):
-    (mac.deployment("booted") / f"usr/lib/modules/{KERNEL_NEW}/dtb/apple/t8103-j313.dtb").write_bytes(b"junk")
+    mac.device_tree("booted", KERNEL_NEW).write_bytes(b"junk")
 
 
 def break_booted_unknown(mac):
@@ -520,7 +539,7 @@ def test_an_esp_mounted_at_boot_is_the_real_one(mac, capsys, tmp_path, monkeypat
 
 def test_the_packaged_command_uses_the_front(tmp_path, capsys, family, backend):
     """install-aurora-bootbin.sh on the real package, then the real update-aura."""
-    config = {"fedora": "etc/sysconfig/update-aura", "debian": "etc/default/update-aura"}[family]
+    config = "etc/sysconfig/update-aura" if family == "fedora" else "etc/default/update-aura"
     mac = Mac(tmp_path / "root", family, backend)
     image = tmp_path / "image"
     shutil.copytree(Path(PACKAGES) / family, image, symlinks=True)

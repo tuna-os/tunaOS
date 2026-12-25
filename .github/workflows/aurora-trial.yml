@@ -26,6 +26,8 @@ on:
       - build_scripts/asahi/install-aurora-bootbin.sh
       - scripts/fetch-aurora-updater.sh
       - tests/aurora_updater/bootbin.py
+      - build_scripts/asahi/install-aurora-arch.sh
+      - build_scripts/asahi/install-aurora-debian.sh
       - build_scripts/asahi/install-aurora-stack.sh
       - build_scripts/asahi/install-bootbin-sync.sh
       - build_scripts/asahi/use-systemd-boot.sh

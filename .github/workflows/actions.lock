@@ -22,6 +22,8 @@ workflows:
         - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/aurora-grouper.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/aurora-trial-families.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/aurora-trial.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/bootc-lifecycle.yml':
