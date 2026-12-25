@@ -118,7 +118,7 @@ the session to use it, and that something differs per desktop.
 | desktop | mechanism | state |
 |---|---|---|
 | GNOME | dconf profiles and compiled `local`/`gdm` databases; canonical wordmark and wallpaper byte checks | configuration contract; rendered qualification separate |
-| Tuna | the same GDM wordmark setter; packaged GNOME Shell CSS plus a variant-accent resource overlay scoped to `org.gnome.Shell@gdm.service` | configuration contract; rendered qualification separate |
+| Tuna | the same GDM wordmark setter; packaged GNOME Shell CSS plus a variant-accent resource overlay scoped to `org.gnome.Shell@gdm.service`. `marlin:tuna` shows the Tuna login screen instead, without that overlay (tunaOS#6176) | configuration contract; rendered qualification separate |
 | KDE | `LookAndFeelPackage=org.tunaos.desktop` in `kdeglobals` | done |
 | niri | the DMS shell sets the wallpaper at the first login | done |
 | DMS greeter | `dms-greeter-set-branding.sh` gives the greeter cache a `session.json` that names the wallpaper; the fallback mark is the variant logo | configuration contract (`verify-dms-greeter.sh`) |

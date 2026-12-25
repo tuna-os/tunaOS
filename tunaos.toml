@@ -7335,11 +7335,13 @@ promoted = true
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.
 # The adapter replaces the shared profile, so it repeats the shared
-# after_install list, tuna-geoclue-agent-policy first.
+# after_install list, tuna-geoclue-agent-policy first, with one difference:
+# tuna-greeter replaces tuna-gdm-theme (tunaOS#6176). The hook needs a
+# tuna-desktop that ships the Tuna login screen, and only this list pins one.
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
-after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-gdm-theme", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
 
 [desktops.tuna-arch.packages.pacman]
 required = [

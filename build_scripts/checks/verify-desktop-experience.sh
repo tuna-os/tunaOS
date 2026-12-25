@@ -125,11 +125,21 @@ tuna_installed_package_names() {
 # in 1.0.0-beta.2 release 2 (tuna-os/tunaos-packages#950) and must not return.
 # Since beta.4 the name is GDM's own login screen (tuna-os/tuna-desktop#1164),
 # which the package installs inactive (tuna-os/tunaos-packages#1187). Its user
-# unit tells them apart. An image that starts it would change the login screen,
-# so that is an error too.
+# unit tells them apart. marlin (pacman) starts it through the tuna-greeter hook
+# on GDM 49 or newer (tunaOS#6176). On every other base, and on GDM 48 or older,
+# an image that starts it is an error.
 tuna_greeter_contract() {
 	local backend="$1" root="${2:-}" binary active
 	local unit="$root/usr/lib/systemd/user/tuna-greeter.service"
+	local drop_in="gnome-session@gnome-login.target.d/gnome-login.session.conf"
+	local override="" expected="$root/etc/systemd/user/$drop_in"
+	if [[ "$backend" == pacman ]] && grep -qsx 'Requires=org.gnome.Shell@gdm.service' "$root/usr/lib/systemd/user/$drop_in"; then
+		override="$expected"
+		cmp -s "$root/usr/share/tuna-desktop/greeter/gnome-login.session.conf" "$override" && [[ -e "$unit" ]] || {
+			echo "GDM does not start the Tuna login screen: $override" >&2
+			return 1
+		}
+	fi
 	if [[ ! -e "$unit" ]]; then
 		if [[ -e "$root/usr/bin/tuna-greeter" || -L "$root/usr/bin/tuna-greeter" ]]; then
 			echo "/usr/bin/tuna-greeter is still installed" >&2
@@ -153,7 +163,7 @@ tuna_greeter_contract() {
 	done
 	# Any other unit or drop-in that names it, and any enablement link.
 	active="$(find "$root/etc/systemd/user" "$root/usr/lib/systemd/user" "$root/usr/local/lib/systemd/user" \
-		! -path "$unit" \( -name tuna-greeter.service -o ! -type d -exec grep -q '^[^#;]*tuna-greeter\.service' {} \; \) \
+		! -path "$unit" ! -path "$override" \( -name tuna-greeter.service -o ! -type d -exec grep -q '^[^#;]*tuna-greeter\.service' {} \; \) \
 		-print 2>/dev/null || true)"
 	if [[ -n "$active" ]]; then
 		echo "the tuna-greeter login screen is active, but GDM must use its own: ${active//$'\n'/ }" >&2
@@ -1186,28 +1196,32 @@ tuna)
 		fi
 	done
 
-	# Preserve each Tuna variant's distro-derived accent without replacing the
-	# GNOME Shell resource shipped by its package.
-	require_glob /usr/share/tunaos/identity.env
-	tuna_gdm_accent="$(awk -F"'" '$1 == "TUNAOS_ACCENT=" { print $2; exit }' /usr/share/tunaos/identity.env)"
-	[[ "$tuna_gdm_accent" =~ ^#[[:xdigit:]]{6}$ ]] || {
-		echo "Tuna variant accent is invalid in /usr/share/tunaos/identity.env" >&2
-		exit 1
-	}
-	for tuna_gdm_stylesheet in gnome-shell-dark.css gnome-shell-light.css gnome-shell-high-contrast.css; do
-		tuna_gdm_theme_file="/usr/share/tunaos/gdm-theme/$tuna_gdm_stylesheet"
-		require_glob "$tuna_gdm_theme_file"
-		grep -Fqx "  background-color: ${tuna_gdm_accent};" "$tuna_gdm_theme_file" || {
-			echo "Tuna GDM theme overlay lacks the variant accent: $tuna_gdm_theme_file" >&2
+	# GNOME Shell's greeter carries the variant accent. The Tuna login screen
+	# (tuna_greeter_contract above) does not load GNOME Shell's stylesheets.
+	if [[ ! -e /etc/systemd/user/gnome-session@gnome-login.target.d/gnome-login.session.conf ]]; then
+		# Preserve each Tuna variant's distro-derived accent without replacing the
+		# GNOME Shell resource shipped by its package.
+		require_glob /usr/share/tunaos/identity.env
+		tuna_gdm_accent="$(awk -F"'" '$1 == "TUNAOS_ACCENT=" { print $2; exit }' /usr/share/tunaos/identity.env)"
+		[[ "$tuna_gdm_accent" =~ ^#[[:xdigit:]]{6}$ ]] || {
+			echo "Tuna variant accent is invalid in /usr/share/tunaos/identity.env" >&2
 			exit 1
 		}
-	done
-	tuna_gdm_theme_drop_in=/etc/systemd/user/org.gnome.Shell@gdm.service.d/tunaos-gdm-theme.conf
-	require_glob "$tuna_gdm_theme_drop_in"
-	grep -Fqx 'Environment=G_RESOURCE_OVERLAYS=/org/gnome/shell/theme=/usr/share/tunaos/gdm-theme' "$tuna_gdm_theme_drop_in" || {
-		echo "the GDM greeter is not configured to load the Tuna theme overlay" >&2
-		exit 1
-	}
+		for tuna_gdm_stylesheet in gnome-shell-dark.css gnome-shell-light.css gnome-shell-high-contrast.css; do
+			tuna_gdm_theme_file="/usr/share/tunaos/gdm-theme/$tuna_gdm_stylesheet"
+			require_glob "$tuna_gdm_theme_file"
+			grep -Fqx "  background-color: ${tuna_gdm_accent};" "$tuna_gdm_theme_file" || {
+				echo "Tuna GDM theme overlay lacks the variant accent: $tuna_gdm_theme_file" >&2
+				exit 1
+			}
+		done
+		tuna_gdm_theme_drop_in=/etc/systemd/user/org.gnome.Shell@gdm.service.d/tunaos-gdm-theme.conf
+		require_glob "$tuna_gdm_theme_drop_in"
+		grep -Fqx 'Environment=G_RESOURCE_OVERLAYS=/org/gnome/shell/theme=/usr/share/tunaos/gdm-theme' "$tuna_gdm_theme_drop_in" || {
+			echo "the GDM greeter is not configured to load the Tuna theme overlay" >&2
+			exit 1
+		}
+	fi
 	dm_pattern="^${tuna_gdm_unit}\\.service$"
 	;;
 niri)
