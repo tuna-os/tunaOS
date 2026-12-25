@@ -174,7 +174,7 @@ def release(tmp_path_factory):
 
 
 def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True,
-              install_status=0, plugins=()):
+              install_status=0, plugins=(), installed=()):
     work, fingerprint = release
     overlay = Overlay(tmp_path, "fedora", "45")
     path = overlay.scripts / "asahi/install-aurora-stack.sh"
@@ -204,6 +204,7 @@ esac""")
     stub(overlay.bin, "rpm", f"""
 case "$1 $2" in
     "-q kernel-core") [ ! -e "{overlay.root}/removed" ] ;;
+    "-qa --qf") printf '%s\\n' {" ".join(installed)} ;;
     "-ql kernel-aurora-core") echo "/usr/lib/modules/{KVER}"; echo "/usr/lib/modules/{KVER}/vmlinuz" ;;
     *) exit 1 ;;
 esac""")
@@ -244,6 +245,17 @@ def test_the_installer_uses_one_signed_local_snapshot_and_leaves_no_repository(t
     assert list((overlay.root / "tmp").iterdir()) == []
     # asahi.sh takes the newest module directory; rpm restores the build date.
     assert (overlay.root / "usr/lib/modules" / KVER).stat().st_mtime > 1_500_000_000
+
+
+def test_installed_pipewire_subpackages_may_follow_pipewire_libs(tmp_path, release):
+    """A desktop's subpackages require pipewire-libs at their exact version-release."""
+    installed = ("pipewire-pulseaudio", "pipewire-gstreamer")
+    _, result, used = installer(tmp_path, release, installed=installed)
+    assert result.returncode == 0, result.stderr
+    repo = dict(line.split("=", 1) for line in used.read_text().splitlines() if "=" in line)
+    allowed = set(repo["includepkgs"].split(","))
+    assert set(installed) <= allowed
+    assert "pipewire-alsa" not in allowed and "" not in allowed
 
 
 @pytest.mark.parametrize(("change", "message"), [
@@ -462,6 +474,65 @@ def test_an_unknown_profile_or_option_is_rejected_before_podman_runs(tmp_path, a
     assert not (tmp_path / "pulled").exists()
 
 
+# ── The recipe build ────────────────────────────────────────────────────────
+
+INNER = ROOT / "scripts/build-image-inner.sh"
+
+
+def inner_block(start: str) -> str:
+    match = re.search(rf"^{re.escape(start)}.*?^fi\n", INNER.read_text(), re.M | re.S)
+    assert match, f"build-image-inner.sh has no block starting with {start!r}"
+    return match.group(0)
+
+
+def run_block(block: str, result: str, **env: str) -> str:
+    return subprocess.run(["bash", "-euo", "pipefail", "-c", f"{block}{result}"], check=True,
+                          env={"PATH": os.environ["PATH"], **env}, capture_output=True, text=True).stdout
+
+
+def test_the_overlay_containerfile_defaults_to_the_asahi_stack():
+    text = (ROOT / "Containerfile.overlay").read_text()
+    stage = text.split("FROM ${BASE_IMAGE} AS overlay-base", 1)[1].split("\nFROM ", 1)[0]
+    # An ARG of the stage is in the environment of its RUN steps.
+    assert stage.index('ARG ASAHI_STACK="asahi"') < stage.index("/build_scripts/overlay/asahi.sh")
+
+
+@pytest.mark.parametrize(("env", "passed"), [
+    ({}, []),
+    ({"OVERLAY_TYPE": "asahi"}, []),
+    ({"OVERLAY_TYPE": "asahi", "ASAHI_STACK": "aurora"}, ["--build-arg", "ASAHI_STACK=aurora"]),
+    ({"OVERLAY_TYPE": "hwe", "ASAHI_STACK": "aurora"}, []),
+    ({"ASAHI_STACK": "aurora"}, []),
+])
+def test_the_build_engine_passes_the_stack_to_the_asahi_overlay_only(env, passed):
+    block = inner_block('if [[ "${OVERLAY_TYPE:-}" == "asahi"')
+    out = run_block(f"BUILD_ARGS=()\n{block}", 'printf "%s\\n" "${BUILD_ARGS[@]}"', **env)
+    assert out.split() == passed
+
+
+@pytest.mark.parametrize(("is_ci", "base", "flag"), [
+    ("1", "localhost/bonito:gnome", "--pull=missing"),
+    ("1", "quay.io/fedora/fedora-bootc:45", "--pull-always"),
+    ("0", "localhost/bonito:gnome", "--pull=newer"),
+])
+def test_buildah_does_not_pull_a_local_parent(tmp_path, is_ci, base, flag):
+    stub(tmp_path, "buildah", "exit 0")
+    block = inner_block('BUILDER="podman"')
+    out = run_block(block, 'echo "$PULL_FLAG"', IS_CI=is_ci, BASE_IMAGE=base,
+                    PATH=f"{tmp_path}:{os.environ['PATH']}")
+    assert out.strip() == flag
+
+
+def test_the_verifier_runs_as_root_without_podman_unshare(tmp_path):
+    """The CI recipe build is rootful, and `podman unshare` refuses root."""
+    image = Image(tmp_path)
+    stub(image.bin, "id", "echo 0")
+    podman = image.bin / "podman"
+    podman.write_text(podman.read_text().replace('unshare) shift; exec "$@" ;;', "unshare) exit 125 ;;"))
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 # ── The trial workflow ──────────────────────────────────────────────────────
 
 def test_the_trial_workflow_runs_both_stacks_and_can_publish_nothing():
@@ -472,11 +543,13 @@ def test_the_trial_workflow_runs_both_stacks_and_can_publish_nothing():
     for path in triggers["pull_request"]["paths"]:
         assert (ROOT / path).is_file(), path
     assert doc["permissions"] == {"contents": "read"}
-    (job,) = doc["jobs"].values()
-    assert "permissions" not in job and "continue-on-error" not in text
-    assert job["strategy"]["fail-fast"] is False
-    assert sorted(job["strategy"]["matrix"]["stack"]) == ["asahi", "aurora"]
-    commands = "\n".join(step.get("run", "") for step in job["steps"])
+    assert set(doc["jobs"]) == {"trial", "recipe"}
+    assert "continue-on-error" not in text
+    for job in doc["jobs"].values():
+        assert "permissions" not in job
+        assert job["strategy"]["fail-fast"] is False
+        assert sorted(job["strategy"]["matrix"]["stack"]) == ["asahi", "aurora"]
+    commands = "\n".join(step.get("run", "") for job in doc["jobs"].values() for step in job["steps"])
     assert not re.search(r"\b(login|push|skopeo)\b", commands)
     assert "secrets." not in text
 
@@ -494,3 +567,17 @@ def test_a_change_to_any_script_the_trial_runs_starts_the_workflow():
     assert {"build_scripts/asahi/install-bootbin-sync.sh",
             "build_scripts/asahi/install-aurora-stack.sh"} <= seen
     assert seen <= paths, seen - paths
+
+
+def test_the_recipe_job_builds_bonito_gnome_asahi_on_the_pinned_fedora_45_base():
+    doc = yaml.safe_load(WORKFLOW.read_text())
+    commands = "\n".join(step.get("run", "") for step in doc["jobs"]["recipe"]["steps"]).replace("\\\n", " ")
+    commands = re.sub(r" +", " ", commands)
+    assert "build_scripts/asahi/Containerfile.aurora-trial" in commands
+    assert re.search(r'build bonito gnome linux/arm64 1 gnome "\$\{?BASE', commands)
+    assert "build bonito gnome-asahi linux/arm64 1 gnome-asahi localhost/bonito:gnome" in commands
+    assert re.search(r"--preserve-env=\S*ASAHI_STACK", commands)
+    assert 'verify-asahi-image.sh localhost/bonito:gnome-asahi --no-pull --profile "$STACK"' in commands
+    paths = set(doc.get("on", doc.get(True))["pull_request"]["paths"])
+    assert {"Containerfile.el10", "Containerfile.overlay", "scripts/build-image-inner.sh"} <= paths
+
