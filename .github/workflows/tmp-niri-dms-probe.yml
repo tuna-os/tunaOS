@@ -6,29 +6,25 @@ permissions:
   contents: read
   packages: read
 jobs:
-  susefactory:
+  susebuild:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
       - run: |
-          python3 scripts/ghcr-repo-shim.py --port 8923 >/tmp/shim.log 2>&1 &
-          sleep 3
-          docker run --rm -i --network host registry.opensuse.org/opensuse/tumbleweed:latest bash -s <<'S'
-          rpm --import http://127.0.0.1:8923/public.gpg
-          printf '[tuna]\nname=tuna\nbaseurl=http://127.0.0.1:8923/rpm/opensuse-tumbleweed/$basearch/\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=0\npkg_gpgcheck=1\n' >/etc/zypp/repos.d/tuna.repo
-          zypper -n --gpg-auto-import-keys refresh 2>&1 | tail -5
-          zypper -n in -y gawk findutils >/dev/null 2>&1
-          rpm -q libQt6Core6; zypper -n info libQt6Core6 | grep Version
-          echo "TRY quickshell dms"; zypper -n in -y --no-recommends quickshell dms dms-cli dgop danksearch 2>&1 | tail -40
-          rpm -q --requires quickshell | grep -iE "qt|cpptrace" | head -40
-          rpm -ql dms dms-cli dgop danksearch dms-greeter | grep -vE "svg$|frag|vert|qsb|/(Modules|Widgets|Common|Services|Modals)/" | head -60
-          quickshell --version 2>&1 | head; HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms version 2>&1 | head
-          for p in polkit-gnome cliphist playerctl nano tesseract-ocr-traineddata-eng tesseract-ocr-traineddata-english python313-nautilus OpenRGB-udev-rules openrgb-udev-rules pam_u2f pamu2fcfg pam-u2f bolt matugen fprintd-pam cups-pk-helper NetworkManager-tui glibc-locale gdk-pixbuf-loader-webp libwebp-pixbuf-loader; do
-            v=$(zypper -n info $p 2>/dev/null | awk -F': ' '/^Repository/{r=$2}/^Version/{print r"/"$2}'); echo "PKG $p ${v:-MISSING}"; done
+          mkdir out
+          time docker run --rm -e DESKTOP_FLAVOR=niri -v "$PWD:/w" registry.opensuse.org/opensuse/tumbleweed:latest bash /w/build_scripts/opensuse/build-dms.sh /w/out
+          sudo du -sh out; find out -type f | grep -v /qml/ ; ls -la out/usr/bin
+          docker run --rm -i -v "$PWD:/w" registry.opensuse.org/opensuse/tumbleweed:latest bash -s <<'S'
+          zypper -n refresh >/dev/null 2>&1; cp -a /w/out/. /; ldconfig
+          pk=$(ldd /usr/lib64/libdux-qt-runtime.so.0 /usr/bin/matugen | awk '/not found/{print $1}' | sort -u); echo "NEED $pk"
+          for l in $pk; do zypper -n --quiet search --provides --match-exact "$l()(64bit)" 2>/dev/null | awk -F'|' 'NR>3{print "PROV '$l'",$2}'; done | sort -u
+          zypper -n in -y --no-recommends $(for l in $pk; do echo "$l()(64bit)"; done) qt6-wayland qt6-declarative-imports qt6-svg-imports qt6-multimedia-imports qt6-imageformats 2>&1 | tail -30
+          ldd -r /usr/lib64/libdux-qt-runtime.so.0 | grep -E "not found|undefined" | head
+          HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms version; HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms qs --version; dgop version; matugen --version
+          rpm -qa | grep -iE "qt6|Qt6" | sort
           S
-          tail -5 /tmp/shim.log
