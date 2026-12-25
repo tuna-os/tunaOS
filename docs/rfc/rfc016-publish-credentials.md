@@ -218,7 +218,9 @@ signature.
 | Resolver, login helper and workflow-wiring tests with command stubs (`tests/test_publish_credentials.py`) | In #3853. The PR gives the counts |
 | Existing destination tests (`tests/test_publish_destination.py`) | In #3853 |
 | Workflow wiring | In #3853, with the tests that pin it |
-| Login, push, pull and sign in an isolated test registry | **Blocked.** Decision 8 defers it |
+| Login helper, push, pull by digest and key-pair sign against a registry inside one CI job (`scripts/publish-proof-local.sh`, `publish-proof.yml`) | Unproven until a run of that workflow shows it |
+| Login, push, pull and sign against a hosted non-owner registry with the `publish` environment secrets | **Not run.** See decision 8 |
+| Anonymous pull from a published destination, and a full build pipeline run with `registry-secret` | Not run |
 | That GitHub resolves an environment secret in a reusable workflow job when the caller passes it by name. That GitHub treats an empty `environment` as none | Taken from the GitHub documentation and a community report. Not run in this repository |
 
 The stub tests cover these cases:
@@ -244,3 +246,17 @@ The maintainer adopted the recommended option of every decision on
 | 6 | Other `ghcr.io` namespaces | Accept that docker and cosign hold the token for all of `ghcr.io` in those jobs. Non-owner `ghcr.io` destinations stay allowed |
 | 7 | Trusted events | `push`, `schedule` and `workflow_dispatch`. `attest-sbom.yml` passes the event of the build run that triggered it |
 | 8 | Runtime proof | An isolated test namespace and test credentials need a later, separate approval. The proof stays blocked until then |
+
+**Note on decision 8 (2026-12-25).** The plan recorded on 2026-11-03 named
+`ghcr.io/tuna-os/publish-proof`
+([comment](https://github.com/tuna-os/tunaOS/issues/3801#issuecomment-6614978093)).
+That destination is on the owner path: the resolver returns `github-token` and
+never reads `TUNAOS_PUBLISH_*`. Do not mint a token for it, and do not set
+`TUNAOS_PUBLISH_SCOPE` to it: with the destination `ghcr.io/tuna-os`, publish
+runs then fail with `scope-mismatch`.
+
+The first slice of the proof uses a throwaway registry on `localhost` in one CI
+job, with a random account and a key pair made for that run. It covers the
+login helper with push, pull and sign only. It does not prove that GitHub
+resolves environment secrets in reusable workflows, the protected environment,
+anonymous pull, or the full build pipeline. Those stay not run.

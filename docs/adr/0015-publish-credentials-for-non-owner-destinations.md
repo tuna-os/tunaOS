@@ -38,3 +38,7 @@ owner's packages, so such a destination fails at its first push.
 - A fork with two destinations needs a later extension.
 - Source tests use command stubs. No registry login, push, pull or signature
   has run. An isolated test namespace needs a later, separate approval.
+- Note (2026-12-25): `ghcr.io/tuna-os/publish-proof` is on the owner path, so it
+  cannot prove this decision. Do not mint a token or set a scope for it.
+  `publish-proof.yml` covers the login helper against a registry inside the CI
+  job; see the note under RFC 016 decision 8 for what stays not run.
