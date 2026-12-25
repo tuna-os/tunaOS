@@ -32,8 +32,8 @@
 #
 # WHICH greeter that is, though, is per-base and must not be hardcoded:
 #
-#   fedora / el10        dms-greeter          (avengemedia/dms-git COPR)
-#   opensuse / arch      gtkgreet under cage  (greetd-gtkgreet.sh)
+#   fedora / el10            dms-greeter          (avengemedia/danklinux COPR)
+#   opensuse / arch / wolfi  gtkgreet under cage  (greetd-gtkgreet.sh)
 #
 # so the greeter assertion below is on whatever greetd is configured to exec,
 # not on one variant's shell. See the comment at that check for why the stock
@@ -147,6 +147,25 @@ elif ! grep -qE '^binds[[:space:]]*\{' "$_niri_cfg"; then
 else
 	pass "default niri config ships at $_niri_cfg with binds"
 fi
+# A key or a startup line whose program is not on the image does nothing, and niri
+# says nothing: Super+T named alacritty on seven images without it (published
+# images, run 51729036262). spawn-sh lines are shell code and are not read here.
+if [[ -n "$_niri_cfg" ]]; then
+	_absent="$(grep -vE '^[[:space:]]*//' "$_niri_cfg" |
+		grep -oE 'spawn(-at-startup)? "[^"]+"' | cut -d'"' -f2 | sort -u |
+		while read -r _cmd; do command -v "$_cmd" >/dev/null 2>&1 || printf '%s ' "$_cmd"; done)"
+	if [[ -n "$_absent" ]]; then
+		fail "$_niri_cfg starts programs that are not on the image: ${_absent% }"
+	else
+		pass "every program that $_niri_cfg starts is on the image"
+	fi
+	# With an error in it niri ignores the whole file: no keys, no DMS lines.
+	if _out="$(niri validate -c "$_niri_cfg" 2>&1)"; then
+		pass "niri accepts $_niri_cfg"
+	else
+		fail "niri rejects $_niri_cfg: ${_out}"
+	fi
+fi
 # With DMS installed, DMS is the shell and must start with the session.
 if [[ -x /usr/bin/dms && -f /usr/lib/systemd/user/dms.service ]]; then
 	if [[ -L /etc/systemd/user/graphical-session.target.wants/dms.service ]] ||
@@ -176,14 +195,23 @@ done
 if [[ -n "$found_bg" ]]; then
 	pass "wallpaper daemon available: ${found_bg}"
 else
-	# dms/quickshell can draw its own background, so this is a warning-level
-	# finding only when dms is also absent. The session background comes from
-	# the DMS shell (/usr/share/quickshell/dms, which niri-system-config.sh
-	# starts as dms.service in place of swaybg); dms-greeter draws only the
-	# login screen. wolffish:niri ships the shell and no dms-greeter, which
-	# Wolfi does not package (tunaOS#5353).
+	# DMS draws the session background: niri-system-config.sh starts dms.service in
+	# place of swaybg. DMS 2.1 has its UI in /usr/share/quickshell/dms or in a
+	# directory that DMS_SHELL_DIR names (wolffish); from 2.2 the packages have it
+	# inside /usr/bin/dms, which then loads libdux-qt-runtime. dms-greeter draws only
+	# the login screen, but its packages come with the shell.
 	if [[ -d /usr/share/quickshell/dms-greeter || -f /usr/share/quickshell/dms/shell.qml ]]; then
 		pass "no wallpaper daemon, but dms/quickshell can draw the background"
+	elif [[ -x /usr/bin/dms ]] && compgen -G "/usr/lib*/libdux-qt-runtime.so.0" >/dev/null; then
+		# sailfin compiles both (build_scripts/opensuse/build-dms.sh), so no package
+		# manager resolves what they link. dms loads the runtime with dlopen, and a
+		# missing library is then a grey session and no build error.
+		_libs="$(ldd /usr/lib*/libdux-qt-runtime.so.0 2>&1 | grep 'not found' || true)"
+		if [[ -n "$_libs" ]]; then
+			fail "libdux-qt-runtime does not load: ${_libs}"
+		else
+			pass "no wallpaper daemon, but dms has its UI built in and can draw the background"
+		fi
 	else
 		fail "no wallpaper daemon (swaybg/swww/wpaperd) and no dms — background will be blank"
 	fi
