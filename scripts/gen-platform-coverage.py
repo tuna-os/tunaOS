@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Generate ROADMAP.md's desktop-by-platform support matrix.
 
-The source of truth is `tunaos.toml`. A standard architecture is
-supported for a desktop only when that desktop flavor has `build_image: true`
-and declares the architecture. Apple Silicon is separate from generic arm64:
-it requires an enabled `<desktop>-asahi` flavor and remains experimental until
+The source of truth is `tunaos.toml`. Standard architectures come from
+enabled variant flavors and explicit per-desktop sibling platforms.
+Apple Silicon is separate from generic arm64: it requires an enabled
+`<desktop>-asahi` variant flavor and remains experimental until
 real-hardware and installer gates graduate it.
 
 Usage:
@@ -20,6 +20,7 @@ from lib import tunaos_config
 
 import argparse
 import difflib
+from collections.abc import Iterable
 
 import yaml
 
@@ -66,7 +67,7 @@ def flavor_platforms(config: dict, variant: dict, flavor: dict) -> set[str]:
     return set(platforms)
 
 
-def has_arch(platforms: set[str], arch: str) -> bool:
+def has_arch(platforms: Iterable[str], arch: str) -> bool:
     """True if any platform is linux/<arch>, including variant suffixes."""
     base = f"linux/{arch}"
     return any(p == base or p.startswith(base + "/") for p in platforms)
@@ -100,6 +101,15 @@ def coverage(config: dict) -> list[dict]:
             ):
                 row["asahi"].add(desktop)
         rows.append(row)
+    for sibling in config.get("sibling_images", []):
+        platforms = sibling.get("platforms")
+        if platforms is not None:
+            rows.append({
+                "variant": sibling["id"],
+                "amd64": {d for d in DESKTOPS if has_arch(platforms.get(d, ()), "amd64")},
+                "arm64": {d for d in DESKTOPS if has_arch(platforms.get(d, ()), "arm64")},
+                "asahi": set(),
+            })
     return rows
 
 
@@ -129,8 +139,9 @@ def build(config: dict) -> str:
         ),
         "",
         (
-            "- **S — Supported:** an active cell for a standard OCI image (`build_image: true`). Runtime "
-            + "evidence and current failures remain visible in [MATRIX-STATUS.md](docs/MATRIX-STATUS.md)."
+            "- **S — Supported:** an active cell for a standard OCI image: an enabled variant flavor "
+            + "or a sibling desktop with a platform entry. See [MATRIX-STATUS.md](docs/MATRIX-STATUS.md) "
+            + "for test results."
         ),
         (
             "- **E — Experimental:** an active Apple Silicon/Asahi cell. The boot chain has static "

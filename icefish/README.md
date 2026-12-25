@@ -39,6 +39,8 @@ The `gnome` job of [Build Icefish run 51032076295](https://github.com/tuna-os/tu
 Two items are not run: a full install through the frontend under the profiles,
 and the `mac` field of a stage 6 `image-installer.yml` run.
 
+See the [platform coverage matrix](https://github.com/tuna-os/tunaOS/blob/main/ROADMAP.md#platform-coverage-matrix).
+
 Images are x86_64 only. Before CI pushes and signs a tag, it installs that
 exact image on a blank disk in a VM and boots it. Then it gets to the desktop
 session and boots the disk again from cold. `/home`, `/etc`, the users and
