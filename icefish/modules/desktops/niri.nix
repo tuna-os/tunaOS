@@ -107,7 +107,10 @@ in
   xdg.terminal-exec = {
     enable = true;
     # The order of niri-system-config.sh. Ghostty needs OpenGL 4.3; foot does not.
-    settings.default = [ "com.mitchellh.ghostty.desktop" "foot.desktop" ];
+    settings.default = [
+      "com.mitchellh.ghostty.desktop"
+      "foot.desktop"
+    ];
   };
 
   environment.systemPackages = with pkgs; [

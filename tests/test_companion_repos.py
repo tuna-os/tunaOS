@@ -42,7 +42,8 @@ print(repos[m[1]]["repos"][int(m[2])].get(m[3], ""))
 """
 
 
-def run(tmp_path, family, repos, arch="x86_64", fedora="44", v2=False, zypper="true"):
+def run(tmp_path, family, repos, arch="x86_64", fedora="44", v2=False, zypper="true",
+        installed="satty valent"):
     (tmp_path / "m.json").write_text(json.dumps({"packages": {family: {"repos": repos}}}))
     yq = tmp_path / "yq"
     yq.write_text(FAKE_YQ)
@@ -53,11 +54,12 @@ def run(tmp_path, family, repos, arch="x86_64", fedora="44", v2=False, zypper="t
         "/etc/zypp/repos.d", str(tmp_path / "zypp"))
     script = f"""set -euo pipefail
 source "{ROOT}/build_scripts/lib/tunaos-repo.sh"
+source "{ROOT}/build_scripts/lib/packages.sh"
 YQ="{yq}" _TD_MANIFEST="{tmp_path}/m.json"
 uname() {{ echo {arch}; }}
 is_x86_64_v2() {{ {"true" if v2 else "false"}; }}
 detect_fedora_ver() {{ echo {fedora}; }}
-rpm() {{ echo "rpm $*"; }}
+rpm() {{ [[ "$1" != -q ]] || [[ " {installed} " == *" ${{*: -1}} "* ]]; }}
 show() {{ cat "{tmp_path}"/yum/*.repo "{tmp_path}"/zypp/*.repo 2>/dev/null || true; }}
 install_available() {{ echo "install $*"; show; }}
 zypper() {{ echo "zypper $*"; show; {zypper}; }}
@@ -78,7 +80,8 @@ def test_only_the_listed_packages_come_from_the_index(tmp_path):
     out = run(tmp_path, "fedora", [{"name": "tier", "baseurl": "https://repo.tunaos.org/a/"}, REPO])
     assert "install satty valent" in out
     assert "includepkgs=satty valent" in out
-    assert "gpgcheck=1" in out and "gpgcheck=0" not in out
+    # Signed packages. The index itself has no signature file.
+    assert "\ngpgcheck=1\nrepo_gpgcheck=0\n" in out
     assert "baseurl=http://tunaos-repo.internal:8735/xfce/44-x86_64/" in out
     assert "tier" not in out, "a repo without packages belongs to the desktop transaction"
 
@@ -97,6 +100,13 @@ def test_an_image_that_the_index_does_not_serve_goes_without(tmp_path, keys, ima
     out = run(tmp_path, "fedora", [REPO | keys], **image)
     assert ("install satty valent" in out) == installs
     assert ("Skipping tools" in out) != installs
+
+
+def test_dnf_records_a_package_that_it_left_out(tmp_path):
+    """install_available ends with `dnf install --skip-broken`, which exits 0
+    without the packages whose dependencies are missing."""
+    out = run(tmp_path, "fedora", [REPO], installed="satty")
+    assert "missing install-desktop.sh:tools valent" in out
 
 
 def test_zypper_records_a_package_that_does_not_install(tmp_path):
