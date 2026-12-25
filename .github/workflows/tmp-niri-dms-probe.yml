@@ -1,0 +1,47 @@
+name: tmp niri dms probe
+on:
+  push:
+    branches: [tmp/niri-dms-optional]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [bonito, yellowfin]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      V: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: tuna-os/bootables
+          path: bootables
+      - uses: ./.github/actions/setup-tunaos
+      - name: setup working podman
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo install -d /etc/apt/keyrings
+          curl -fsSL https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/Release.key | gpg --dearmor | sudo tee /etc/apt/keyrings/kubic.gpg >/dev/null
+          echo 'deb [signed-by=/etc/apt/keyrings/kubic.gpg] https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/ /' | sudo tee /etc/apt/sources.list.d/kubic.list
+          sudo apt-get update -qq; sudo apt-get remove -y podman conmon crun || true; sudo apt-get install -y podman
+          for p in /usr/local/bin/podman /usr/local/sbin/podman; do if [ -e "$p" ] && ! dpkg -S "$p" >/dev/null 2>&1; then sudo rm -f "$p"; fi; done
+      - name: build
+        run: |
+          sudo env "PATH=$PATH" SKIP_RECHUNK=1 just build "$V" niri linux/amd64 1 niri >/tmp/build.log 2>&1 || { grep -nE "FAIL|ERROR|error:" /tmp/build.log | tail -40; tail -80 /tmp/build.log; exit 1; }
+          grep -E "TUNAOS_|  ok: |FAIL|niri-system-config" /tmp/build.log | tail -40
+          sudo podman images; df -h /
+      - name: which are there
+        run: |
+          case "$V" in
+          bonito) L="bolt btop cava chezmoi cups-pk-helper danksearch ddcutil default-fonts default-fonts-core-emoji dgop distribution-gpg-keys distrobox fastfetch foot fprintd-pam fzf gcr git-core glycin-thumbnailer gnome-disk-utility gnupg2-scdaemon google-noto-color-emoji-fonts google-noto-emoji-fonts gst-thumbnailers gum hyfetch input-remapper just kanshi kf6-kimageformats kf6-kirigami kf6-qqc2-desktop-style khal kmscon-freetype kmscon-gl kmscon-pango librime-lua lshw matugen nano-default-editor nautilus-python nm-connection-editor openh264 openrgb-udev-rules openssh-askpass pam-u2f pamu2fcfg plasma-breeze qt6-qtimageformats qt6-qtmultimedia steam-devices tailscale tesseract udiskie wev wl-mirror wtype xdg-native-messaging-proxy xdg-terminal-exec xwayland-satellite yubikey-manager";;
+          yellowfin) L="bolt btop cava chezmoi cups-pk-helper danksearch ddcutil default-fonts default-fonts-core-emoji dgop distribution-gpg-keys distrobox fastfetch foot fprintd-pam fzf gcr git-core gnome-disk-utility google-noto-color-emoji-fonts google-noto-emoji-fonts gum just kanshi librime-lua lshw matugen nautilus-python nm-connection-editor openssh-askpass pam-u2f pamu2fcfg steam-devices tesseract webp-pixbuf-loader wev wl-mirror wtype xdg-terminal-exec xwayland-satellite yubikey-manager";;
+          esac
+          REF=$(sudo podman images --format '{{.Repository}}:{{.Tag}}' | grep -E "$V.*:niri" | head -1)
+          sudo podman run --rm --entrypoint bash "$REF" -c 'n=0; for p in "$@"; do if rpm -q "$p" >/dev/null 2>&1 || rpm -q --whatprovides "$p" >/dev/null 2>&1; then n=$((n+1)); else echo "ABSENT $p"; fi; done; echo "PRESENT $n of $#"' _ $L
