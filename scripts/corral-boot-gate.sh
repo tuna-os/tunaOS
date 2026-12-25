@@ -104,7 +104,23 @@ fi
 mkdir -p "$OUT"
 # The VM is kept after a pass so the base contract can still report below;
 # it goes when this script does, whatever the outcome.
-trap '"$CORRAL" delete "$NAME" -f >/dev/null 2>&1 || true' EXIT
+# A check shows only "exit code N", so every failure but 7 (annotated below)
+# names its cause from the console first: at most 20 lines, CRs stripped, the
+# GDM test password redacted (tunaOS#6116).
+# shellcheck disable=SC2329 # run by the EXIT trap
+on_exit() {
+	local status=$? lines line
+	if [[ "$status" -ne 0 && "$status" -ne 7 ]]; then
+		lines="$(tr -d '\r' <"${SERIAL:-/dev/null}" 2>/dev/null | grep -aE -m 20 "$FAIL" || true)"
+		[[ -n "$lines" ]] || lines="no failure marker found on the serial console (exit code ${status}, timeout ${TIMEOUT}s)"
+		while IFS= read -r line; do
+			[[ -z "${GDM_TEST_PASSWORD:-}" ]] || line="${line//"$GDM_TEST_PASSWORD"/***}"
+			echo "::error title=corral exit ${status}::${line}"
+		done <<<"$lines"
+	fi
+	"$CORRAL" delete "$NAME" -f >/dev/null 2>&1 || true
+}
+trap on_exit EXIT
 
 # Kernel arguments as in just/qcow2-build.just. Corral puts
 # console=ttyS0,115200n8 first; naming ttyS0 again after tty0 keeps it the

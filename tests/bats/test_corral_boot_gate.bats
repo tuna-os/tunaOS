@@ -164,6 +164,55 @@ teardown() {
 	[[ "$output" != *"title=corral exit 7"* ]]
 }
 
+@test "a failed boot annotates the FAIL markers on the console (tunaOS#6116)" {
+	export GUEST_CONSOLE='Reached target Basic System\r\nTUNAOS_DESKTOP_CONTRACT_FAIL reason=no_dm\r\nKernel panic - not syncing\r\n'
+	VMTEST_RC=6 run bash "$GATE_SCRIPT" img "$OUT" 600
+	[ "$status" -eq 6 ]
+	grep -qxF '::error title=corral exit 6::TUNAOS_DESKTOP_CONTRACT_FAIL reason=no_dm' <<<"$output"
+	grep -qxF '::error title=corral exit 6::Kernel panic - not syncing' <<<"$output"
+	[ "$(grep -c '^::error' <<<"$output")" -eq 2 ]
+}
+
+@test "a failed boot with no marker says so, with the exit code and timeout" {
+	export GUEST_CONSOLE='Reached target Basic System\n'
+	VMTEST_RC=6 run bash "$GATE_SCRIPT" img "$OUT" 600
+	[ "$status" -eq 6 ]
+	grep -qxF '::error title=corral exit 6::no failure marker found on the serial console (exit code 6, timeout 600s)' <<<"$output"
+	[ "$(grep -c '^::error' <<<"$output")" -eq 1 ]
+}
+
+@test "failure annotations stop at 20 lines" {
+	GUEST_CONSOLE="$(printf 'Kernel panic %s\\n' {1..30})"
+	export GUEST_CONSOLE
+	VMTEST_RC=1 run bash "$GATE_SCRIPT" img "$OUT"
+	[ "$status" -eq 1 ]
+	[ "$(grep -c '^::error' <<<"$output")" -eq 20 ]
+}
+
+@test "a failure the gate itself decides is annotated too" {
+	export GUEST_CONSOLE='TUNAOS_DESKTOP_CONTRACT_OK\nTUNAOS_BASE_CONTRACT_FAIL reason=no_bus\n'
+	run bash "$GATE_SCRIPT" img "$OUT"
+	[ "$status" -eq 1 ]
+	grep -qxF '::error title=corral exit 1::TUNAOS_BASE_CONTRACT_FAIL reason=no_bus' <<<"$output"
+}
+
+@test "a passing boot prints no annotation" {
+	export GUEST_CONSOLE='TUNAOS_BASE_CONTRACT_OK\nTUNAOS_DESKTOP_CONTRACT_OK\n'
+	run bash "$GATE_SCRIPT" img "$OUT"
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"::error"* ]]
+}
+
+@test "failure annotations never carry the GDM test password" {
+	# od is stubbed so the console can name the generated password.
+	printf '#!/usr/bin/env bash\necho " 5ec4e7"\n' >"${STUB_BIN}/od"
+	chmod +x "${STUB_BIN}/od"
+	export GUEST_CONSOLE='Kernel panic near 5ec4e7\n'
+	TUNAOS_GDM_LOGIN_CHECK=1 VMTEST_RC=6 run bash "$GATE_SCRIPT" img "$OUT"
+	[ "$status" -eq 6 ]
+	grep -qxF '::error title=corral exit 6::Kernel panic near ***' <<<"$output"
+}
+
 @test "a corral without --fail-marker is refused before any build" {
 	cat >"${STUB_BIN}/corral" <<'CORRAL'
 #!/usr/bin/env bash
