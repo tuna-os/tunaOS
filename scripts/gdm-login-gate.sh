@@ -94,6 +94,43 @@ journalctl -b --no-pager | grep -Ei 'gdm|gnome-shell|gnome-session|mutter|LockHi
 GDM_DIAGNOSTICS
 }
 
+# Report which greeter GDM is drawing. Prints the evidence, then one
+# TUNAOS_GDM_GREETER=<tuna|gnome-shell|unknown> line. Only processes owned by a
+# greeter-class session's user count, so a shell in another session cannot.
+guest_greeter_evidence() {
+	guest bash -s -- greeter-evidence <<'GREETER_EVIDENCE'
+set -u
+greeter=unknown
+users=()
+echo "==> loginctl sessions (session Class User State)"
+while read -r id _; do
+	properties="$(loginctl show-session "$id" -p Class -p Name -p State)" || continue
+	class="$(sed -n 's/^Class=//p' <<<"$properties")"
+	name="$(sed -n 's/^Name=//p' <<<"$properties")"
+	state="$(sed -n 's/^State=//p' <<<"$properties")"
+	echo "$id Class=$class User=$name State=$state"
+	[[ "$class" == greeter ]] || continue
+	users+=("$name")
+	echo "==> session-status $id"
+	loginctl session-status "$id" --no-pager 2>&1 || true
+done < <(loginctl list-sessions --no-legend)
+echo "==> greeter-related processes (user pid args)"
+# user:32 keeps ps from truncating names such as gdm-greeter.
+processes="$(ps -eo user:32,pid,args | grep -E 'tuna-compositor|tuna-greeter|gnome-shell' | grep -v 'grep -E')"
+echo "$processes"
+for user in "${users[@]}"; do
+	found="$(awk -v user="$user" '
+		$1 != user { next }
+		$3 ~ /(^|\/)tuna-compositor$/ { for (i = 4; i <= NF; i++) if ($i == "--greeter") tuna = 1 }
+		$3 ~ /(^|\/)gnome-shell$/ { gnome = 1 }
+		END { if (tuna) print "tuna"; else if (gnome) print "gnome-shell" }
+	' <<<"$processes")"
+	[[ -z "$found" || "$greeter" == tuna ]] || greeter="$found"
+done
+echo "TUNAOS_GDM_GREETER=$greeter"
+GREETER_EVIDENCE
+}
+
 echo "==> waiting for Corral SSH to inspect the GDM greeter"
 for _ in $(seq 1 60); do
 	if guest true >/dev/null 2>&1; then
@@ -138,6 +175,17 @@ if loginctl list-sessions --no-legend | awk -v user="$user" '$3 == user { found=
 fi
 CHECK_GREETER
 wait_for_paint "${OUT}/gdm-greeter.png" 30
+
+# Report-only: GDM 48 and older, and other variants, keep GNOME Shell's greeter,
+# so neither an unknown answer nor a failed collection fails the gate.
+greeter_evidence="${OUT}/gdm-greeter-processes.txt"
+guest_greeter_evidence >"$greeter_evidence" 2>&1 || echo "greeter evidence collection failed" >>"$greeter_evidence"
+greeter_line="$(grep -x 'TUNAOS_GDM_GREETER=[a-z-]*' "$greeter_evidence" | tail -n 1 || true)"
+if [[ -z "$greeter_line" ]]; then
+	greeter_line=TUNAOS_GDM_GREETER=unknown
+	echo "$greeter_line" >>"$greeter_evidence"
+fi
+echo "$greeter_line"
 
 # Corral creates exactly one regular, non-sudo user in a disposable image
 # layer. Slower greeters may still be assigning keyboard focus when the first
