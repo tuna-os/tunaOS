@@ -17,8 +17,8 @@
 # Exit status: 2 this session cannot migrate, 3 the target is refused, 1 a
 # btrfs step failed. "step: NAME" lines on stdout are the interface that
 # medium-migrate-varlink reads.
-# Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE and MIGRATE_RUN
-# replace /proc/cmdline and /run in tests.
+# Env: MIGRATE_DRY_RUN=1 prints the commands. MIGRATE_CMDLINE, MIGRATE_RUN and
+# MIGRATE_SYS_BLOCK replace /proc/cmdline, /run and /sys/class/block in tests.
 set -euo pipefail
 
 check=0
@@ -56,6 +56,22 @@ check_session() {
 	[ "$(findmnt -n -o FSTYPE -T "$mnt")" = btrfs ] || refuse 2 "$mnt is not on the btrfs live root"
 }
 
+# A Ventoy boot: the seed is on a loop device over an ISO file, or over a mapped
+# device, and another disk holds that (medium-exfat.sh, tunaOS#5908). lsblk
+# does not go below a loop device, so add that disk to the medium here.
+add_holding_disk() {
+	local name file backing holder
+	for name in $medium; do
+		file="${MIGRATE_SYS_BLOCK:-/sys/class/block}/${name##*/}/loop/backing_file"
+		[ -r "$file" ] || continue
+		backing="$(<"$file")"
+		[[ "$backing" = /dev/* ]] || backing="$(findmnt -n -o SOURCE -T "$backing")" ||
+			refuse 2 "cannot find the disk under $name, which holds the medium"
+		holder="$(lsblk -nrspo NAME "$backing")" || refuse 2 "cannot read $backing, which holds the medium"
+		medium+=$'\n'"$(cut -d' ' -f1 <<<"$holder")"
+	done
+}
+
 # `device add -f` wipes the target: take only a free partition or an unlocked
 # volume, and nothing that shares a disk with the medium.
 check_target() {
@@ -81,6 +97,7 @@ if [ "$dry" != 1 ]; then
 	check_session
 	if [ -n "$target" ]; then
 		medium="$(lsblk -nrspo NAME "$seed" | cut -d' ' -f1)" || refuse 2 "cannot read the seed device $seed"
+		add_holding_disk
 		check_target
 	fi
 fi
