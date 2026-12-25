@@ -45,6 +45,7 @@ EXCLUDED = {
     "image-installer.yml": "label-gated multi-hour QEMU run under KVM; same-repository head only, never publishes",
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",
     "iso-e2e.yml": "builds or boots a live ISO under privileged KVM",
+    "publish-proof.yml": "read-only proof against a registry inside the job; needs Docker, no secret or write path",
     "pr.yml": "entry workflow: one read-only changes job, then calls lint.yml, test.yml and gnome-setup-series.yml (classified here on their own)",
     "gnome-setup-series.yml": "read-only Rust build of the gnome-setup patch series in a container; no secret or write path",
     "lint.yml": "read-only lint lane; no secret or write path",
