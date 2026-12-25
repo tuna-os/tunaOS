@@ -12,7 +12,7 @@
 # The aurora profile is for the ADR 0020 trial image. Its names come from the
 # package metadata of Aurora's release testing-f45-20261224.2. A pass proves the
 # packaging, not a boot on a Mac.
-# Works rootless; only needs podman. Exit 0 = all required checks pass.
+# Works rootless or as root; only needs podman. Exit 0 = all required checks pass.
 
 set -u
 
@@ -51,7 +51,12 @@ fi
 CTR=$(podman create --platform linux/arm64 "$IMAGE" true) || exit 2
 trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 
-podman unshare bash -s "$CTR" "$PROFILE" <<'INNER'
+# Rootless podman can mount only inside its user namespace. Root needs none,
+# and `podman unshare` refuses to run as root.
+UNSHARE=(podman unshare)
+[[ "$(id -u)" != 0 ]] || UNSHARE=()
+
+"${UNSHARE[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
 CTR="$1"
 # Also the name that the kernel version and the initramfs must carry.
 profile="$2"
