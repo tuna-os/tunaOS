@@ -10,17 +10,19 @@
 # arm64-boot-probe.yml runs it weekly, by hand, and on a pull request that
 # changes the workflow or this script.
 #
-# The desktop contract marker is reported, never judged. cosmic and niri need
-# a DRM render node that this machine does not have, and the contract unit has
-# a 90 s limit that TCG can exceed.
+# The desktop contract marker is always reported. It is judged only with
+# REQUIRE_CONTRACT=1: then `fail` or `absent` fails the run, and `ok` or
+# `waived` passes. The contract unit has a 300 s limit in images that
+# install-desktop.sh builds now; this machine has no DRM render node.
 #
 # <work dir> receives install.log, serial.log and verdict.json. The verdict is
 # written on every exit after the argument and host checks (exit 2).
 #
 # Environment: PODMAN names the binary; BOOT_TIMEOUT (seconds, default 2400)
-# bounds the wait for the prompt; MARKER_TIMEOUT (default 300) bounds the wait
-# for the marker after it; POLL_INTERVAL (default 10) is the time between two
-# reads of the console; FIRMWARE_CODE / FIRMWARE_VARS override the AAVMF images.
+# bounds the wait for the prompt; MARKER_TIMEOUT (default 420) bounds the wait
+# for the marker after it; REQUIRE_CONTRACT (default 0) is described above;
+# POLL_INTERVAL (default 10) is the time between two reads of the console;
+# FIRMWARE_CODE / FIRMWARE_VARS override the AAVMF images.
 set -euo pipefail
 
 image="${1:-}"
@@ -35,7 +37,8 @@ if [[ "$(uname -m)" != aarch64 ]]; then
 fi
 PODMAN="${PODMAN:-podman}"
 BOOT_TIMEOUT="${BOOT_TIMEOUT:-2400}"
-MARKER_TIMEOUT="${MARKER_TIMEOUT:-300}"
+MARKER_TIMEOUT="${MARKER_TIMEOUT:-420}"
+REQUIRE_CONTRACT="${REQUIRE_CONTRACT:-0}"
 POLL_INTERVAL="${POLL_INTERVAL:-10}"
 code="${FIRMWARE_CODE:-/usr/share/AAVMF/AAVMF_CODE.fd}"
 vars="${FIRMWARE_VARS:-/usr/share/AAVMF/AAVMF_VARS.fd}"
@@ -166,4 +169,14 @@ for word in FAIL WAIVED OK; do
 		break
 	fi
 done
-echo "== desktop contract marker (information only): ${marker}"
+if [[ "$REQUIRE_CONTRACT" != 1 ]]; then
+	echo "== desktop contract marker (information only): ${marker}"
+	exit 0
+fi
+echo "== desktop contract marker (required): ${marker}"
+if [[ "$marker" != ok && "$marker" != waived ]]; then
+	stage=contract
+	echo "FAIL contract: the desktop contract marker is '${marker}', not 'ok' or 'waived'" >&2
+	tail -n 60 "$serial"
+	exit 1
+fi
