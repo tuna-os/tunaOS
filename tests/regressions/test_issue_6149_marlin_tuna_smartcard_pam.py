@@ -84,9 +84,27 @@ def test_the_card_is_the_only_way_through(tmp_path):
     result = hook(root)
     assert result.returncode == 0, result.stderr
     auth = [rule for rule in rules(root) if rule[0].lstrip("-") == "auth"]
-    assert ["auth", "required", "pam_sss.so", "require_cert_auth"] in auth
+    # requisite: a refused card ends the stack, so nothing later can let it in
+    # or ask for a username.
+    assert auth[0][:4] == ["auth", "requisite", "pam_sss.so", "require_cert_auth"]
     assert not any("pam_pkcs11.so" in rule or "include" in rule for rule in auth)
     assert ["account", "include", "system-local-login"] in rules(root)
+
+
+def test_a_card_login_needs_no_username(tmp_path):
+    # GDM starts this service with no username on card insertion. pam_sss
+    # takes the name from the certificate only with allow_missing_name, and a
+    # module that calls pam_get_user() before it would prompt for one.
+    root = image(tmp_path)
+    assert hook(root).returncode == 0
+    auth = [rule for rule in rules(root) if rule[0].lstrip("-") == "auth"]
+    index, sss = next((i, rule) for i, rule in enumerate(auth) if "pam_sss.so" in rule)
+    assert "allow_missing_name" in sss
+    assert {rule[-1] for rule in auth[:index]} <= {"pam_env.so", "pam_faildelay.so"}
+    # The checks that moved behind the card still run.
+    after = [rule[1:] for rule in auth[index + 1 :]]
+    assert ["requisite", "pam_nologin.so"] in after
+    assert ["requisite", "pam_faillock.so", "preauth"] in after
 
 
 def test_the_pam_gdm_jump_stays_inside_the_auth_stack(tmp_path):

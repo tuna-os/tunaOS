@@ -14,6 +14,13 @@
 # stopped or not set up for smart cards, pam_sss returns PAM_AUTHINFO_UNAVAIL
 # and the service is refused. The password and fingerprint services are GDM's.
 #
+# GDM starts this service with no username when a card is inserted, so
+# allow_missing_name has pam_sss take the name from the certificate. pam_sss is
+# first because pam_nologin.so and pam_faillock.so ask for a name that is not
+# set yet; GDM's Arch file has them first. It is requisite so that a refused
+# card does not reach them and prompt. For the policy review: an account that
+# faillock has locked gets the PIN prompt before it is refused.
+#
 # The hook also makes the card readable and keeps sssd usable after an upgrade:
 # it enables pcscd.socket, which Arch leaves off, and declares /var/lib/sss,
 # which bootc fills from the image at first install only.
@@ -25,9 +32,9 @@ _tuna_gdm_smartcard_install() {
 		cat <<'PAM'
 #%PAM-1.0
 # TunaOS (tunaOS#6149): smart-card login through sssd.
+auth       requisite                   pam_sss.so           require_cert_auth allow_missing_name
 auth       requisite                   pam_nologin.so
 auth       requisite                   pam_faillock.so      preauth
-auth       required                    pam_sss.so           require_cert_auth
 auth       required                    pam_shells.so
 auth       optional                    pam_permit.so
 auth       required                    pam_env.so
