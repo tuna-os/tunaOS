@@ -1,0 +1,74 @@
+name: tmp niri dms probe
+on:
+  push:
+    branches: [tmp/niri-dms-boots]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [marlin, sailfin, bonito, yellowfin, wolffish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      V: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: tuna-os/bootables
+          path: bootables
+      - uses: ./.github/actions/setup-tunaos
+      - name: setup working podman
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo install -d /etc/apt/keyrings
+          curl -fsSL https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/Release.key | gpg --dearmor | sudo tee /etc/apt/keyrings/kubic.gpg >/dev/null
+          echo 'deb [signed-by=/etc/apt/keyrings/kubic.gpg] https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/unstable/xUbuntu_24.04/ /' | sudo tee /etc/apt/sources.list.d/kubic.list
+          sudo apt-get update -qq; sudo apt-get remove -y podman conmon crun || true; sudo apt-get install -y podman
+          for p in /usr/local/bin/podman /usr/local/sbin/podman; do if [ -e "$p" ] && ! dpkg -S "$p" >/dev/null 2>&1; then sudo rm -f "$p"; fi; done
+      - name: build
+        run: |
+          sudo env "PATH=$PATH" SKIP_RECHUNK=1 just build "$V" niri linux/amd64 1 niri >/tmp/build.log 2>&1 || { grep -nE "FAIL|ERROR|error:" /tmp/build.log | tail -40; tail -80 /tmp/build.log; exit 1; }
+          grep -E "TUNAOS_|  ok: |FAIL|niri-system-config" /tmp/build.log | tail -40
+          sudo podman images; df -h /
+      - name: inspect
+        run: |
+          REF=$(sudo podman images --format '{{.Repository}}:{{.Tag}}' | grep -E "$V.*:niri" | head -1); echo "REF=$REF" >>"$GITHUB_ENV"
+          sudo podman run --rm --entrypoint bash "$REF" -c 'niri validate -c /etc/niri/config.kdl; HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms version; cat /etc/niri/config.kdl | grep -E "Mod\+(T|Space) "; if command -v rpm >/dev/null; then rpm -qa --qf "INST %{NAME}\n"; elif command -v pacman >/dev/null; then pacman -Qq | sed "s/^/INST /"; fi | sort' | tee /tmp/inst.txt | grep -v INST
+      - name: boot
+        run: |
+          cat > /tmp/steps.py <<'P'
+          import yaml,sys
+          a=yaml.safe_load(open('bootables/.github/actions/boot-image/action.yml'))
+          want={'Make room and install QEMU':'1','Install it to a disk image':'2','Boot it, sign in and take screenshots':'3'}
+          for s in a['runs']['steps']:
+              if s.get('name') in want: open(f"/tmp/step{want[s['name']]}.sh",'w').write(s['run'])
+          P
+          python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml
+          /usr/bin/python3 /tmp/steps.py
+          export ID=$V-niri OWNER=tuna-os DESKTOP=niri DISPLAY_MODE=sdl-gl DEBUG_REPORT=true PREVIEW= SHOW="--show /mnt/vm/show.sock --desktop niri" VMSHOT=$PWD/bootables/scripts/vmshot.py
+          case "$V" in marlin|sailfin|wolffish) export BACKEND=composefs;; *) export BACKEND=ostree;; esac
+          bash --noprofile --norc -eo pipefail /tmp/step1.sh >/tmp/s1.log 2>&1 || { tail -30 /tmp/s1.log; exit 1; }
+          bash --noprofile --norc -eo pipefail /tmp/step2.sh >/tmp/s2.log 2>&1 || { tail -40 /tmp/s2.log; exit 1; }; tail -5 /tmp/s2.log
+          export PATH=/usr/bin:$PATH
+          timeout 2700 bash --noprofile --norc -eo pipefail /tmp/step3.sh >/tmp/s3.log 2>&1 </dev/null || echo step3 ended with $?; pkill Xvfb || true; tail -250 /tmp/s3.log
+          cat boot-result/result.json
+          /usr/bin/python3 bootables-print.py
+      - if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: shot-${{ matrix.variant }}
+          path: |
+            shots
+            boot-result
+            /mnt/vm/frames
+            /mnt/vm/serial.log
+            /tmp/build.log
+            /tmp/inst.txt
+            /tmp/s3.log
