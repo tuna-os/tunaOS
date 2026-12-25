@@ -1,0 +1,6 @@
+{
+  "description": "The receipt names another package manager.",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}

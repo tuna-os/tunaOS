@@ -63,6 +63,12 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
      Validator: `scripts/lib/tunaos_config.py`; resolver:
      `scripts/lib/publish-destination.sh`. Test:
      `tests/test_publish_destination_conformance.py`.
+   - `tests/fixtures/installed-package-receipt-v1/`: installed package
+     receipts. Validator: `scripts/qualify-image-packages.py`
+     (`verify_modified_receipt`). Test:
+     `tests/test_installed_package_receipt_conformance.py`. It covers the
+     single-required-package receipt that the qualifier reads, not every
+     receipt the producer can write.
 
    A change of meaning needs a new schema version and a new corpus directory.
    A frontend links the fixture version that it tests. A pass on these fixtures

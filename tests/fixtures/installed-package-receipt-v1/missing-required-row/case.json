@@ -1,0 +1,6 @@
+{
+  "description": "The receipt is the header only.",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}
