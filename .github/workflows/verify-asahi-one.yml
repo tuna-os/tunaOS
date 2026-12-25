@@ -43,12 +43,8 @@ jobs:
           IMAGE: ${{ inputs.image }}
         run: |
           set -o pipefail
-          # A variant that moved to Aurora Silicon (ADR 0020) has its own
-          # profile. Each profile rejects the other stack.
-          profile=asahi
-          case "$IMAGE" in
-            */grouper:*) profile=aurora ;;
-          esac
+          profile="$(./scripts/asahi-profile.sh "$IMAGE")"
+          echo "profile: ${profile}"
           ./scripts/verify-asahi-image.sh "$IMAGE" --profile "$profile" 2>&1 | tee /tmp/verify.log
 
       - name: Summarize

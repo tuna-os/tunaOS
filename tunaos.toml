@@ -1571,32 +1571,20 @@ platforms = ["linux/amd64", "linux/arm64"]
 # No ISO and no qcow2 on any flavor — a preview lane publishes images to
 # `bootc switch` onto, not installer media.
 #
-# HELD since 2026-12-23 (#6064): build_image = false on every flavor below.
-# 10-base-packages.sh installs libavcodec-free and gstreamer1-plugin-libav
-# strictly, and the ELN compose does not carry both, so no wahoo base builds
-# (run 51120540747, job 157917756683). Measured in the primary.xml of BaseOS,
-# AppStream, CRB and Extras on dl.fedoraproject.org/pub/eln/1, both arches:
-#   2026-12-22  libavcodec-free 9.0.2-5.eln159 needs libcodec2.so.1.2, and
-#               codec2 1.3.0-1.eln161 provides only libcodec2.so.1.3.
-#   2026-12-23  libavcodec-free 9.0.3-3.eln161 needs libcodec2.so.1.3, so
-#               that half is repaired. No package has the name
-#               gstreamer1-plugin-libav or provides it.
-# Retry condition, on x86_64 AND aarch64: the libcodec2 soname that
-# libavcodec-free requires is provided, and gstreamer1-plugin-libav is
-# present. Then set the five flags back to true, and undo the rest of the
-# hold as row 245 of docs/ci-troubleshooting/failure-catalog.md says.
-# Do not end the hold by removing a codec from the install list.
+# The hold of #6064 ran from 2026-12-23 to 2026-12-24. The ELN compose of
+# 2026-12-23 had no gstreamer1-plugin-libav, which 10-base-packages.sh
+# installs strictly. The compose of 2026-12-24 has it in Extras on both arches.
 [[variants.wahoo.flavors]]
 id = "base"
 stage = 1
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
 [[variants.wahoo.flavors]]
 id = "gnome"
 stage = 2
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1607,7 +1595,7 @@ build_qcow2 = false
 # keeps arm64: ELN has fprintd-1.94.5-6.eln158 in eln-appstream (#2049).
 id = "cosmic"
 stage = 2
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1617,7 +1605,7 @@ build_qcow2 = false
 # extras carried as `optional:` (#2050).
 id = "kde"
 stage = 2
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1628,7 +1616,7 @@ build_qcow2 = false
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 luks_e2e = false
@@ -1643,8 +1631,8 @@ weekly_day = 2
 # rebuilt after every Promote of their parent, not on a schedule
 # (scripts/dispatch-hardware-overlays.sh).
 weekly_flavors = [
-  "base-hwe", "base-nvidia", "gnome-hwe", "gnome-asahi",
-  "gnome-nvidia", "cosmic-nvidia", "kde-nvidia", "niri-nvidia", "xfce-nvidia",
+  "base-hwe", "base-nvidia", "gnome-hwe", "gnome-asahi", "cosmic-asahi", "kde-asahi",
+  "niri-asahi", "xfce-asahi", "gnome-nvidia", "cosmic-nvidia", "kde-nvidia", "niri-nvidia", "xfce-nvidia",
 ]
 codename = "Sarda sarda"
 branding = { accent = "#51A2DA", gnome_accent = "blue", base = "Fedora", homage = "Fedora's light blue", plymouth = "fishing-pole" }
@@ -1792,10 +1780,56 @@ build_qcow2 = false
 luks_e2e = false
 
 [[variants.bonito.flavors]]
-# Apple Silicon (M1/M2, Asahi Linux) — overlay/asahi.sh; aarch64 only.
-# No ISO: Apple Silicon cannot external-boot; installs go through the
-# asahi-installer path from macOS.
+# Apple Silicon with the Aurora Silicon stack — overlay/asahi.sh; aarch64 only.
+# No ISO: Apple Silicon installs through the asahi-installer path from macOS.
+# Aurora publishes packages for Fedora 45 only (ADR 0020), so each -asahi
+# image builds its desktop parent on base_image, not the variant's Fedora 44,
+# inside the same build. The parent is local and never published.
+# One block below per desktop that has an arm64 image.
+# A bare tag like the variant's base_image: quay deletes old digests.
 id = "gnome-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+
+[[variants.bonito.flavors]]
+id = "cosmic-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+
+[[variants.bonito.flavors]]
+id = "kde-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+
+[[variants.bonito.flavors]]
+id = "niri-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+
+[[variants.bonito.flavors]]
+id = "xfce-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
 stage = 3
 platforms = ["linux/arm64"]
 build_image = true
@@ -2452,7 +2486,7 @@ asahi_verify = true
 asahi_hardware = true
 schedule = "20 10 * * *"
 weekly_day = 5
-weekly_flavors = ["gnome-asahi"]
+weekly_flavors = ["gnome-asahi", "kde-asahi", "xfce-asahi"]
 codename = "Epinephelus marginatus"
 branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu", homage = "Ubuntu orange", plymouth = "coral" }
 description = "Based on Ubuntu 26.04 Resolute Raccoon"
@@ -2508,6 +2542,20 @@ build_iso = true
 # overlay and the stage number was read as "has no parent" rather than
 # "runs first".
 id = "gnome-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
+[[variants.grouper.flavors]]
+id = "kde-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
+[[variants.grouper.flavors]]
+id = "xfce-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 build_image = true
@@ -2639,6 +2687,30 @@ build_image = true
 id = "xfce"
 stage = 2
 build_image = true
+
+# Apple Silicon, aarch64 only. Aurora Silicon builds its packages for Ubuntu
+# 26.04, not for the interim release. They install on it today (ADR 0020).
+[[variants.stingray.flavors]]
+id = "gnome-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
+[[variants.stingray.flavors]]
+id = "kde-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
+[[variants.stingray.flavors]]
+id = "xfce-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
 
 # ── Arch Linux ─────────────────────────────────────────────────────────────
 # Marlin: rolling-release Arch Linux on bootc. Uses Containerfile.arch
@@ -6718,6 +6790,10 @@ edition = "nvidia"
 desktop = "cosmic"
 edition = "standard"
 
+[flavor_metadata.cosmic-asahi]
+desktop = "cosmic"
+edition = "asahi"
+
 [flavor_metadata.cosmic-cachyos]
 desktop = "cosmic"
 edition = "cachyos"
@@ -6770,6 +6846,10 @@ edition = "zfs"
 desktop = "kde"
 edition = "standard"
 
+[flavor_metadata.kde-asahi]
+desktop = "kde"
+edition = "asahi"
+
 [flavor_metadata.kde-cachyos]
 desktop = "kde"
 edition = "cachyos"
@@ -6785,6 +6865,10 @@ edition = "nvidia"
 [flavor_metadata.niri]
 desktop = "niri"
 edition = "standard"
+
+[flavor_metadata.niri-asahi]
+desktop = "niri"
+edition = "asahi"
 
 [flavor_metadata.niri-cachyos]
 desktop = "niri"
@@ -6809,6 +6893,10 @@ edition = "standard"
 [flavor_metadata.xfce]
 desktop = "xfce"
 edition = "standard"
+
+[flavor_metadata.xfce-asahi]
+desktop = "xfce"
+edition = "asahi"
 
 [flavor_metadata.xfce-cachyos]
 desktop = "xfce"
@@ -7406,7 +7494,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "8d5dbf32ca87682294f4a4af3ca49d3c25b9d474e1d75bff46b2e64e5b591cb1"
+target_observation_sha256 = "43b01acde399730de9f5aae1a904963c6a6a65590fef441917ba226a51526435"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

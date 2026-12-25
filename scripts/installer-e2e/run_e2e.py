@@ -1869,12 +1869,13 @@ LOGIN_SUMMARY_FACTS = (
     ("gdm config", "timeout 20 grep -E '^[[:space:]]*(AutomaticLogin|InitialSetup)' /etc/gdm3/custom.conf 2>&1"),
 )
 # Printed last: the longest part. The root logins of this harness write pam_
-# lines of sshd and systemd-user that would fill the tail.
+# lines of sshd and systemd-user that would fill the tail, and so do the audit
+# copies of each PAM step (run 51566245507).
 LOGIN_SUMMARY_JOURNAL = (
     "journal, newest first",
     (
         "timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | grep -E 'gdm|pam_' "
-        "| grep -vE 'sshd|systemd-user.*user root' | tail -n 8 | tac | cut -c1-200"
+        "| grep -vE 'sshd|systemd-user.*user root| audit(\\[[0-9]+\\])?: ' | tail -n 8 | tac | cut -c1-200"
     ),
 )
 LOGIN_SUMMARY = "".join(
@@ -3351,10 +3352,13 @@ def settled_shot(shot, name, tries=6, pause=20):
 
 
 # What a Snapper system says about its first boot: is snapd still seeding, did
-# the units of the desktop start, does the account have its home, what did GDM
-# and the confined session log. Short facts come first: failed_lane_log.py
-# shows only the start of this section in an annotation. Each command has its
-# own limit, because snapd answers slowly while it seeds. Other images print
+# the units of the desktop start, does the account have its home, what did GDM,
+# the greeter and the confined session log. Short facts come first:
+# failed_lane_log.py shows only the start of this section in an annotation, so
+# seat0 and GDM stand ahead of snapd's lists. In run 51566245507 each greeter
+# session ended within a second and `-u gdm` did not hold why: the greeter
+# section is the whole journal of the first one. Each command has its own
+# limit, because snapd answers slowly while it seeds. Other images print
 # nothing.
 SNAPPER_UNITS = "gdm display-manager snapd snapd.seeded snapper-connect snapper-defaults"
 SNAPPER_DIAG = (
@@ -3363,13 +3367,23 @@ SNAPPER_DIAG = (
     "echo '== failed'; timeout 20 systemctl --failed --no-legend --no-pager 2>&1; "
     f"echo '== account'; timeout 20 getent passwd {E2E_USER} 2>&1; "
     f"timeout 20 ls -ld /home /home/{E2E_USER} /var/home/{E2E_USER} 2>&1; "
+    "echo '== seat0'; timeout 20 loginctl list-sessions --no-legend 2>&1 | grep -w seat0; "
+    "echo '== gdm'; timeout 20 journalctl -b --no-pager -o short-monotonic -u gdm -u gdm3 2>&1 | "
+    "grep -v 'Child process' | tail -n 6 | cut -c1-160; "
+    "echo '== greeter'; timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | "
+    "grep -vE 'apparmor=\"(STATUS|ALLOWED)\"|snap\\.pipewire| (SYSCALL|PROCTITLE|AUDIT1[01][0-9]{2}) |type=1[13][0-9]{2} ' | "
+    "awk '/session opened for user gdm-greeter/{f=1} f{print} f && /session closed for user gdm-greeter/{c=1} "
+    "c && ++n>5{exit}' | tail -n 40 | cut -c1-220; "
     "echo '== jobs'; timeout 20 systemctl list-jobs --no-pager 2>&1 | head -n 40; "
+    # Does the profile series overlap the greeter, and does a later boot repeat it?
+    "echo '== profile series'; timeout 20 systemctl show -p Id -p ActiveEnterTimestamp snapper-connect gdm 2>&1; "
+    "p=$(timeout 20 snap changes 2>&1 | grep 'Regenerate security profiles'); "
+    "echo \"count: $(printf '%s' \"$p\" | grep -c .)\"; printf '%s\\n' \"$p\" | sed -n '1p;$p'; "
     "echo '== snap changes'; timeout 20 snap changes 2>&1 | tail -n 15; "
     "echo '== snap list'; timeout 20 snap list 2>&1; "
-    "echo '== gdm'; timeout 20 journalctl -b --no-pager -o short-monotonic -u gdm -u gdm3 -n 40 2>&1 | cut -c1-240; "
     "echo '== session'; timeout 20 journalctl -b --no-pager -o short-monotonic 2>&1 | "
     "grep -E 'ubuntu-desktop-session|gnome-content-launch|snap-confine|apparmor=\"DENIED\"|"
-    "Session never registered' | tail -n 60 | cut -c1-240; fi; "
+    "Session never registered' | grep -v 'apparmor=\"STATUS\"' | tail -n 60 | cut -c1-240; fi; "
 )
 # The Snapper commands may take 20 s each, on top of the 120 s for the rest.
 DESKTOP_DIAG_TIMEOUT = 120 + 20 * SNAPPER_DIAG.count("timeout 20 ")
@@ -4756,6 +4770,10 @@ def installer_account_login(args, shot, qmp, proof):
     # that session, so the greeter lists the account the install made.
     _, listing = ssh_run(args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend", user="root")
     stale = other_seat_sessions(listing)
+    if slow_first_boot:
+        # A greeter that ends within a second satisfies wait_for_greeter; the
+        # password then goes to a blank screen (run 51566245507, usb).
+        result["seat0-before-login"] = ", ".join(seat0_users(listing)) or "nobody"
     if stale:
         ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
         time.sleep(20)

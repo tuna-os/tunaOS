@@ -126,6 +126,7 @@ Until then it keeps its current stack, so that its nightly build does not stop.
 |---|---|---|---|
 | `bonito` | Fedora 44 | Fedora 45 (Fedora 44 is frozen) | Build the `gnome-asahi` image on Fedora 45, or move `bonito` to it |
 | `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Done in `ubuntu-kernel.sh`, built by `aurora-grouper.yml`. Not booted on a Mac |
+| `stingray` | Ubuntu 26.10 | none for 26.10; the 26.04 packages install | Same path as `grouper`, see below. Not booted on a Mac |
 | `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. GNOME on aarch64 is also missing |
 
 Debian also has an Aurora repository, for the `flounder` branch of `asahi.sh`.
@@ -137,6 +138,85 @@ those three families today.
 The first step is the Fedora 45 overlay in `.github/workflows/aurora-trial.yml`.
 It publishes nothing. The second is the `bonito:gnome-asahi` recipe on a Fedora
 45 base.
+
+### The bonito recipe
+
+`tunaos.toml` gives each `-asahi` flavor of `bonito` its own `base_image`
+(`fedora-bootc:45`) and `asahi_stack = "aurora"`. The published `bonito`
+desktops are Fedora 44, so `just build` first builds the desktop on the Fedora 45
+base under a local tag, then runs the overlay on it. That parent is never
+published. x86 and every other `bonito` flavor stay on Fedora 44.
+
+### Every desktop with an arm64 image
+
+On 2026-12-25 the owner asked for Aurora on every desktop. `bonito` publishes
+`gnome`, `cosmic`, `kde`, `niri` and `xfce` for arm64, so each has a
+`<desktop>-asahi` flavor. The recipe is the same: only the parent differs.
+The `recipe` job of `aurora-trial.yml` has one leg per desktop. Each leg runs the
+verifier and that desktop's contract.
+
+`grouper` publishes `gnome`, `kde` and `xfce` for arm64, and `stingray` the same
+three. Each has a `<desktop>-asahi` flavor, built in full by
+`Containerfile.ubuntu`, and `aurora-grouper.yml` has one leg for each.
+`cosmic` and `niri` have no arm64 image on either base.
+
+Aurora builds nothing for Ubuntu 26.10, which `stingray` is today. On 2026-12-25
+an apt simulation on the 26.10 arm64 archive resolved the whole transaction of
+`install-aurora-apt.sh` with release `testing-20261224.162`: each pinned Aurora
+version was higher than Ubuntu's, or the only one. That rests on Ubuntu keeping
+libraries that the 26.04 build names, such as `libonnxruntime1.23`. `stingray` is
+a rolling base, so an Ubuntu upload can break its `-asahi` builds, and the fix is
+then Aurora's to make.
+
+This has costs. One job builds two images, and there are five such jobs.
+`bonito:<desktop>-asahi` is one Fedora release ahead of `bonito:<desktop>`, so a
+problem of a desktop on Fedora 45 reaches these images first. An installed
+`gnome-asahi` Mac moves from Fedora 44 to 45 with its next upgrade.
+Remove `base_image` when `bonito` moves to Fedora 45.
+
+The `recipe` job of `aurora-trial.yml` runs these builds without publishing them.
+The GNOME leg passed on 2026-12-24 (run 51591631576): the verifier gave 40 passed, 0
+failed, 3 warnings, and the GNOME desktop contract passed.
+
+The Aurora image has no `asahi-fwupdate` and no `asahi-diagnose`, which the
+Asahi image has. `aurora-firmware-refresh` provides the first. It is not in the
+list of allowed packages.
+
+`update-aura`'s `%posttrans` leaves `/var/lib/update-aura/repair-pending` in an
+image build. The install script removes it, so a fresh install does not run
+`kernel-install add` on an ostree system.
+
+The merge of the recipe makes the next scheduled Bonito build publish the Aurora
+image. The list under "When to publish an Aurora image" is not met then, so a
+maintainer must accept that before the merge.
+
+### boot.bin after an upgrade
+
+Read from `update-aura-20261124-37`, the version in the pinned release.
+
+Nothing writes `boot.bin` after a `bootc upgrade` or a rollback. An image build
+has no ESP, so `update-aura` writes nothing there. A bootc deployment runs no
+package scriptlet. At boot, `aurora-stage2-commit.service` runs
+`update-aura --commit`, which only confirms a trial that is already staged.
+`aurora-kernel-install-repair.service` runs only after a stopped package
+transaction. So the Mac keeps the `aura`, U-Boot and device trees of the day it
+was installed.
+
+A boot service that runs `update-aura` is not enough. ostree gives each boot
+entry a deployment number as its `version`, and `update-aura` reads that field
+as a kernel version. A run of its `bootchain.py` on a scratch root, with one
+kernel, gave:
+
+```
+without an ostree boot entry: Stage 2 verified at .../boot.bin        rc 0
+with an ostree boot entry:    update-aura: kernel 1 has no DTB directory;
+                              preserve the Stage 2 files and trial evidence  rc 1
+```
+
+A fix must let `update-aura` see the kernels of both deployments, and keep its
+checks of the rollback kernel. Hiding the boot entries from it would remove
+those checks. The fix belongs in `update-aura` or in a tool of ours that knows
+ostree. It is not made, and it must be before a trial on hardware.
 
 ### Prerequisite: the boot sync service
 
@@ -156,6 +236,22 @@ exits 0 and updates the file. The Fedora and EL10 packages of the script were no
 run. Fix this in
 [bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi) and
 move the pin before a trial on hardware. It affects the Asahi stack today.
+
+### Bootloader
+
+The owner prefers systemd-boot. The Aura installer asks bootc for it, and bootc
+installs it only with the composefs backend.
+
+Measured on 2026-12-25 in the layers of the published images:
+`grouper:gnome-asahi` has systemd-boot and composefs on. `bonito:gnome-asahi`
+has a bootupd GRUB and shim payload, composefs off, and no systemd-boot.
+
+The Fedora path of `overlay/asahi.sh` now runs `asahi/use-systemd-boot.sh`: it
+adds `systemd-boot-unsigned`, removes the GRUB and shim payload, and turns
+composefs on. The EL10 path does not change, and EL10 still has GRUB.
+
+Not run: an installation and a boot of the new `bonito` image. A system that is
+installed with GRUB keeps its GRUB, and bootupd has no more payload to update it.
 
 ### When to publish an Aurora image
 

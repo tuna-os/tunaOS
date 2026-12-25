@@ -161,6 +161,11 @@
   },
   {
     "variant": "bonito",
+    "flavor": "cosmic-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "bonito",
     "flavor": "cosmic-nvidia",
     "arch": "x86_64"
   },
@@ -216,6 +221,11 @@
   },
   {
     "variant": "bonito",
+    "flavor": "kde-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "bonito",
     "flavor": "kde-nvidia",
     "arch": "x86_64"
   },
@@ -228,6 +238,11 @@
     "variant": "bonito",
     "flavor": "niri",
     "arch": "x86_64"
+  },
+  {
+    "variant": "bonito",
+    "flavor": "niri-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "bonito",
@@ -248,6 +263,11 @@
     "variant": "bonito",
     "flavor": "xfce",
     "arch": "x86_64"
+  },
+  {
+    "variant": "bonito",
+    "flavor": "xfce-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "bonito",
@@ -496,6 +516,11 @@
   },
   {
     "variant": "grouper",
+    "flavor": "kde-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "grouper",
     "flavor": "tuna",
     "arch": "x86_64"
   },
@@ -508,6 +533,11 @@
     "variant": "grouper",
     "flavor": "xfce",
     "arch": "x86_64"
+  },
+  {
+    "variant": "grouper",
+    "flavor": "xfce-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "guppy",
@@ -886,6 +916,11 @@
   },
   {
     "variant": "stingray",
+    "flavor": "gnome-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "stingray",
     "flavor": "kde",
     "arch": "aarch64"
   },
@@ -893,6 +928,11 @@
     "variant": "stingray",
     "flavor": "kde",
     "arch": "x86_64"
+  },
+  {
+    "variant": "stingray",
+    "flavor": "kde-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "stingray",
@@ -907,6 +947,56 @@
   {
     "variant": "stingray",
     "flavor": "xfce",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "stingray",
+    "flavor": "xfce-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "base",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "base",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "cosmic",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "gnome",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "gnome",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "kde",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "kde",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "wahoo",
+    "flavor": "tuna",
     "arch": "x86_64"
   },
   {

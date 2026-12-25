@@ -346,17 +346,21 @@ Status: the boot of marlin on arm64 is **unproven**. It stays unproven until thi
 
 #### Aurora trial
 
-`aurora-trial.yml` builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora` ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Then `scripts/verify-asahi-image.sh --profile aurora` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+`aurora-trial.yml` builds nothing that it publishes. Its `trial` job builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora` ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Then `scripts/verify-asahi-image.sh --profile aurora` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+
+Its `recipe` job builds the real `bonito:<desktop>-asahi` images with `just build`, one leg each for `gnome`, `cosmic`, `kde`, `niri` and `xfce`: the desktop on Fedora 45, then the overlay. Each leg runs the same verifier and that desktop's contract on the result.
+
+The images that the weekly build publishes as `bonito:<desktop>-asahi` use the same recipe. `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
 
 - **A pass proves:** the packages install together, and the image has the files that the profile lists.
-- **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
+- **A pass does not prove:** a boot on a Mac, a desktop session or GPU acceleration. All three are **unproven**.
 
 #### Aurora on grouper
 
-`grouper:gnome-asahi` takes its Apple Silicon stack from Aurora Silicon: `build_scripts/asahi/install-aurora-apt.sh` installs from one pinned, signed release of [ubuntu-aurora](https://github.com/aurora-silicon/ubuntu-aurora). `aurora-grouper.yml` builds the arm64 image and runs `scripts/verify-asahi-image.sh --profile aurora` on it. It runs by hand, and on a pull request that changes a file of this path. It publishes nothing.
+The `-asahi` images of `grouper` and `stingray` take their Apple Silicon stack from Aurora Silicon: `build_scripts/asahi/install-aurora-apt.sh` installs from one pinned, signed release of [ubuntu-aurora](https://github.com/aurora-silicon/ubuntu-aurora), which Aurora builds for Ubuntu 26.04. `aurora-grouper.yml` builds each arm64 image (`gnome`, `kde` and `xfce` on both), runs `scripts/verify-asahi-image.sh --profile aurora` and the desktop contract on it. It runs by hand, and on a pull request that changes a file of this path. It publishes nothing.
 
 - **A pass proves:** the image builds, and it has the files that the profile lists.
-- **A pass does not prove:** a boot on a Mac, a GNOME session, GPU acceleration or a new `boot.bin` after an upgrade. All four are **unproven**.
+- **A pass does not prove:** a boot on a Mac, a desktop session, GPU acceleration or a new `boot.bin` after an upgrade. All four are **unproven**.
 
 ### PR canary cells (TUNA-2)
 

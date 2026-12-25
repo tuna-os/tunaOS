@@ -52,12 +52,11 @@ fi
 CTR=$(podman create --platform linux/arm64 "$IMAGE" true) || exit 2
 trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 
-# Rootless podman can mount only inside its user namespace; root podman has no
-# `unshare`.
-runner=(podman unshare bash)
-if [[ "$(id -u)" -eq 0 ]]; then runner=(bash); fi
-
-"${runner[@]}" -s "$CTR" "$PROFILE" <<'INNER'
+# Rootful podman (a `sudo just build` result) mounts without a user namespace,
+# and `podman unshare` refuses to run as root.
+in_userns=(podman unshare)
+[[ "$(id -u)" != 0 ]] || in_userns=()
+"${in_userns[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
 CTR="$1"
 # Also the name that the kernel version and the initramfs must carry.
 profile="$2"
@@ -218,7 +217,8 @@ for tool in asahi-fwextract asahi-fwupdate; do
 done
 [[ -d "$mnt/usr/lib/dracut/modules.d/99aurora-firmware" ]] && ok "dracut 99aurora-firmware" || bad "dracut module 99aurora-firmware missing"
 [[ -d "$mnt/usr/lib/dracut/modules.d/91kernel-modules-aurora" ]] && ok "dracut 91kernel-modules-aurora" || bad "dracut module 91kernel-modules-aurora missing"
-if grep -qs "aurora-firmware" "$mnt"/usr/lib/dracut/dracut.conf.d/*; then
+# The setting itself: a comment or a longer module name must not count.
+if grep -qsE '^[[:space:]]*add_dracutmodules\+=.*["'"'"' ]aurora-firmware["'"'"' ]' "$mnt"/usr/lib/dracut/dracut.conf.d/*; then
     ok "dracut.conf.d enables aurora modules"
 else bad "no dracut.conf.d entry adding aurora-firmware"; fi
 else
@@ -269,7 +269,18 @@ else bad "no dracut.conf.d entry adding asahi-firmware"; fi
 fi
 # best-effort: confirm the built initramfs actually contains the profile's modules
 if command -v lsinitrd >/dev/null 2>&1; then
-    if lsinitrd "$M/initramfs.img" 2>/dev/null | grep -q "$profile"; then ok "initramfs contains $profile bits"
+    if [[ "$profile" == aurora ]]; then
+        # "aurora" alone always matches: the header of lsinitrd and every module
+        # path carry the kernel version. Ask for files that only the dracut module
+        # 99aurora-firmware installs.
+        listing="$(lsinitrd "$M/initramfs.img" 2>/dev/null)"
+        missing=()
+        for file in usr/share/aurora-vendor-firmware/functions.sh load-aurora-firmware.sh; do
+            grep -qE "[ /-]${file//./\\.}$" <<<"$listing" || missing+=("$file")
+        done
+        if [[ ${#missing[@]} -eq 0 ]]; then ok "initramfs contains the aurora firmware loader"
+        else bad "initramfs.img does not contain: ${missing[*]}"; fi
+    elif lsinitrd "$M/initramfs.img" 2>/dev/null | grep -q "$profile"; then ok "initramfs contains $profile bits"
     else bad "initramfs.img does not contain $profile bits"; fi
 else
     note "lsinitrd unavailable — initramfs content not verified"

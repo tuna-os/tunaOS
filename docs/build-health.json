@@ -3,7 +3,7 @@
  "kind": "build-health",
  "generatedAt": "2026-12-24T18:27:04Z",
  "sourceRevision": "77b90659107f35aec6249b5878cdaf9d17d8591e",
- "coverageDigest": "sha256:9d6dcbde4be29235d9f580bca14eebb544e56dc741f1fe347795fc3766fb6abc",
+ "coverageDigest": "sha256:aa999c26ec7c1557c4dd902ee5a3fa21ed1f2e6436f524ba3fb3ec3263f65465",
  "collection": {
   "status": "degraded",
   "sources": [
@@ -2988,6 +2988,30 @@
   },
   {
    "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
     "cpuBaseline": "x86-64",
     "flavor": "cosmic-nvidia",
     "hardwareScope": "generic",
@@ -3444,6 +3468,30 @@
   },
   {
    "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
     "cpuBaseline": "x86-64",
     "flavor": "kde-nvidia",
     "hardwareScope": "generic",
@@ -3565,6 +3613,30 @@
     "The image was promoted; no package receipt confirms its supply"
    ],
    "measuredAt": "2026-12-24T10:27:03Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "niri-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
@@ -3754,6 +3826,30 @@
     "The image was promoted; no package receipt confirms its supply"
    ],
    "measuredAt": "2026-12-24T10:27:03Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "bonito"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
@@ -5052,6 +5148,30 @@
   },
   {
    "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
     "cpuBaseline": "x86-64",
     "flavor": "tuna",
     "hardwareScope": "generic",
@@ -5196,6 +5316,30 @@
     "The image was promoted; no package receipt confirms its supply"
    ],
    "measuredAt": "2026-12-23T17:26:04Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
@@ -8876,6 +9020,30 @@
   },
   {
    "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
     "cpuBaseline": "x86-64",
     "flavor": "kde",
     "hardwareScope": "generic",
@@ -8957,6 +9125,30 @@
     "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": "2026-12-16T20:02:46Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
@@ -9090,6 +9282,432 @@
     "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": "2026-12-16T20:02:48Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "base",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "cosmic",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "pass",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-wahoo.yml",
+     "runId": 50453966776,
+     "runAttempt": 1,
+     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
+     "startedAt": "2026-12-19T06:22:51Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-19T19:29:04Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50453966776"
+     }
+    ]
+   },
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "unknown",
+   "reasons": [
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
+   ],
+   "measuredAt": "2026-12-19T06:22:51Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "tuna",
+    "hardwareScope": "generic",
+    "platform": "linux/arm64",
+    "variant": "wahoo"
+   },
+   "required": true,
+   "scheduled": false,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "The build matrix does not schedule this platform"
+   ],
+   "measuredAt": null
   },
   {
    "target": {

@@ -99,8 +99,7 @@ def test_no_disabled_flavor_is_the_parent_of_an_enabled_one():
 
 def test_the_filtered_matrix_is_the_cell_count_we_publish():
     """The active matrix includes twelve authorized amd64 Tuna Desktop cells,
-    including Guppy's native Gentoo stage3 image. The five wahoo cells are on
-    hold (tunaOS#6064); add them back to this number when the hold ends.
+    including Guppy's native Gentoo stage3 image.
 
     Not a coincidence worth leaving implicit: if this number drifts from
     docs/MATRIX-STATUS.md and the README, one of the two is wrong about what
@@ -113,7 +112,7 @@ def test_the_filtered_matrix_is_the_cell_count_we_publish():
     assert built < total, (
         "no flavor is turned off at all; either the config changed shape or "
         "build_image stopped being used, and the filter is now a no-op")
-    assert built == 157, (
-        f"the matrix builds {built} flavors; the published cell count is 157. "
+    assert built == 171, (
+        f"the matrix builds {built} flavors; the published cell count is 171. "
         "If the matrix legitimately changed size, update docs/MATRIX-STATUS.md, "
         "the README and this number together.")

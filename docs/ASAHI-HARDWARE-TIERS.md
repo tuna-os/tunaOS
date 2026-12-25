@@ -29,6 +29,11 @@ regenerates `boot.bin` whenever its content stamp is stale. It does so
 *because* `bootc` deploys never run package scriptlets. Without it,
 `update-m1n1` would never re-run after `bootc switch`/`bootc upgrade`.
 
+The Aurora image (`bonito:gnome-asahi`) does not ship this service, and nothing
+in it rewrites `boot.bin` after a switch
+([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). The rule to mask
+the service still applies to the other images.
+
 That is the correct behaviour on a machine with a keyboard next to it. The
 keyboard lets a person hold the recovery key combo if a bad payload leaves
 the machine unbootable.

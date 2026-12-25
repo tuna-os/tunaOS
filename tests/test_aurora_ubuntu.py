@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 import sys
 import tempfile
 from pathlib import Path
@@ -183,6 +184,30 @@ def test_the_aurora_profile_rejects_an_apt_source_left_in_the_image(tmp_path, le
 
 # ── The workflows ───────────────────────────────────────────────────────────
 
+def test_every_arm64_ubuntu_desktop_has_an_apple_flavor_that_pr_ci_builds():
+    config = tomllib.loads((ROOT / "tunaos.toml").read_text())
+    matrix = yaml.safe_load(WORKFLOW.read_text())["jobs"]["build"]["strategy"]["matrix"]
+    for variant in ("grouper", "stingray"):
+        flavors = {flavor["id"]: flavor for flavor in config["variants"][variant]["flavors"]}
+        arm64 = {desktop for desktop in ("gnome", "cosmic", "kde", "niri", "xfce", "pantheon")
+                 if desktop in flavors
+                 and "linux/arm64" in flavors[desktop].get("platforms", ["linux/arm64"])}
+        apple = {flavor_id.removesuffix("-asahi") for flavor_id, flavor in flavors.items()
+                 if flavor_id.endswith("-asahi") and flavor["build_image"]}
+        assert apple == arm64, variant
+        assert variant in matrix["variant"]
+        assert set(matrix["desktop"]) == arm64
+
+
+@pytest.mark.parametrize("variant", ["grouper", "stingray"])
+def test_an_ubuntu_apple_flavor_is_a_full_build_with_aurora(variant):
+    result = subprocess.run([str(ROOT / "scripts/resolve-flavor.sh"), variant, "kde-asahi"],
+                            capture_output=True, text=True, check=True)
+    assert 'CONTAINERFILE="Containerfile.ubuntu"' in result.stdout
+    assert 'ENABLE_ASAHI="1"' in result.stdout
+    assert 'DESKTOP_FLAVOR="kde"' in result.stdout
+
+
 def test_the_grouper_workflow_builds_the_image_and_can_publish_nothing():
     text = WORKFLOW.read_text()
     doc = yaml.safe_load(text)
@@ -194,7 +219,7 @@ def test_the_grouper_workflow_builds_the_image_and_can_publish_nothing():
     (job,) = doc["jobs"].values()
     assert "permissions" not in job and "continue-on-error" not in text
     commands = "\n".join(step.get("run", "") for step in job["steps"])
-    assert "build grouper gnome-asahi linux/arm64" in commands
+    assert 'build "$VARIANT" "${DESKTOP}-asahi" linux/arm64' in commands
     assert "--profile aurora" in commands
     assert not re.search(r"\b(login|push|skopeo)\b", commands)
     assert "secrets." not in text
@@ -202,7 +227,10 @@ def test_the_grouper_workflow_builds_the_image_and_can_publish_nothing():
 
 @pytest.mark.parametrize(("image", "profile"), [
     ("ghcr.io/tuna-os/grouper:gnome-asahi", "aurora"),
-    ("ghcr.io/tuna-os/bonito:gnome-asahi", "asahi"),
+    ("ghcr.io/tuna-os/bonito:gnome-asahi", "aurora"),
+    ("ghcr.io/tuna-os/ubuntu:kde-asahi", "aurora"),
+    ("ghcr.io/tuna-os/stingray:xfce-asahi-candidate", "aurora"),
+    ("ghcr.io/tuna-os/yellowfin:gnome-asahi", "asahi"),
 ])
 def test_the_nightly_sweep_grades_each_variant_with_its_stack(tmp_path, image, profile):
     doc = yaml.safe_load((ROOT / ".github/workflows/verify-asahi-one.yml").read_text())
@@ -210,7 +238,9 @@ def test_the_nightly_sweep_grades_each_variant_with_its_stack(tmp_path, image, p
     command = next(step["run"] for step in job["steps"] if step.get("id") == "verify")
     (tmp_path / "scripts").mkdir()
     stub(tmp_path / "scripts", "verify-asahi-image.sh", 'echo "$@"')
+    for name in ("asahi-profile.sh", "lib"):
+        (tmp_path / "scripts" / name).symlink_to(ROOT / "scripts" / name)
     result = subprocess.run(["bash", "-c", command.replace("/tmp/verify.log", str(tmp_path / "log"))],
                             cwd=tmp_path, env={**os.environ, "IMAGE": image},
                             capture_output=True, text=True, check=True, timeout=60)
-    assert result.stdout.split() == [image, "--profile", profile]
+    assert result.stdout.split()[-3:] == [image, "--profile", profile]

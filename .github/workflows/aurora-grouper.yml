@@ -1,7 +1,9 @@
 name: Aurora grouper
 
-# ADR 0020: builds grouper:gnome-asahi, which takes Aurora Silicon on Ubuntu
-# 26.04, and runs the aurora profile of the packaging verifier on it.
+# ADR 0020: builds every -asahi image of the Ubuntu bases, which take Aurora
+# Silicon's Ubuntu 26.04 packages, and runs the aurora profile of the packaging
+# verifier and the desktop contract on each. grouper is Ubuntu 26.04; stingray
+# is the interim release, for which Aurora builds nothing.
 #
 # It publishes nothing: no login, no push, a read-only token. A pass proves the
 # packaging, not a boot on a Mac: docs/PIPELINE.md, "Aurora on grouper".
@@ -13,6 +15,7 @@ on:
       - build_scripts/asahi/aurora-apt-archive.asc
       - build_scripts/asahi/install-aurora-apt.sh
       - build_scripts/ubuntu-kernel.sh
+      - scripts/resolve-flavor.sh
       - scripts/verify-asahi-image.sh
 
 permissions:
@@ -24,11 +27,18 @@ concurrency:
 
 jobs:
   build:
-    name: "grouper:gnome-asahi (arm64)"
+    name: "${{ matrix.variant }}:${{ matrix.desktop }}-asahi (arm64)"
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [grouper, stingray]
+        desktop: [gnome, kde, xfce]
     env:
-      IMAGE: localhost/grouper:gnome-asahi
+      VARIANT: ${{ matrix.variant }}
+      DESKTOP: ${{ matrix.desktop }}
+      IMAGE: localhost/${{ matrix.variant }}:${{ matrix.desktop }}-asahi
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -65,7 +75,7 @@ jobs:
         run: |
           set -o pipefail
           sudo --preserve-env=SKIP_RECHUNK,SOURCE_REVISION \
-            "$(which just)" build grouper gnome-asahi linux/arm64 1 2>&1 |
+            "$(which just)" build "$VARIANT" "${DESKTOP}-asahi" linux/arm64 1 2>&1 |
             tee "${RUNNER_TEMP}/build.log"
 
       - name: Verify the image with the aurora profile
@@ -73,6 +83,14 @@ jobs:
           set -o pipefail
           sudo ./scripts/verify-asahi-image.sh "$IMAGE" --no-pull --profile aurora 2>&1 |
             tee "${RUNNER_TEMP}/verify.log"
+
+      # The desktop must survive the kernel, Mesa and PipeWire swap.
+      - name: Desktop contract
+        run: |
+          sudo podman run --rm \
+            -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
+            -e IS_UBUNTU=true \
+            --entrypoint /bin/bash "$IMAGE" /vde.sh "$DESKTOP"
 
       # Also after a failure: a red run must say how far it came.
       - name: Write the summary
@@ -82,7 +100,7 @@ jobs:
           versions="$(sudo podman run --rm "$IMAGE" dpkg-query -W 2>/dev/null |
             grep -E '^(linux-image|mesa-libgallium|aura|uboot|update-aura|pipewire)[^[:space:]]*[[:space:]]' || true)"
           {
-            echo "### Aurora on grouper:gnome-asahi"
+            echo "### Aurora on ${VARIANT}:${DESKTOP}-asahi"
             echo
             echo "**${result:-no result: the build or the verifier stopped first}**"
             echo

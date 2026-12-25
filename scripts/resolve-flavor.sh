@@ -102,14 +102,14 @@ if [[ -n "${HARDWARE_PROFILE}" ]]; then
 	CONTAINERFILE="Containerfile.overlay"
 	OVERLAY_TYPE="hardware"
 	DESKTOP_FLAVOR="desktop"
-elif [[ "${VARIANT}" == "grouper" && "${FLAVOR}" == *"-asahi" ]]; then
-	# grouper's kernel decision happens in the base stage of Containerfile.ubuntu,
+elif [[ ("${VARIANT}" == "grouper" || "${VARIANT}" == "stingray") && "${FLAVOR}" == *"-asahi" ]]; then
+	# The Ubuntu bases' kernel decision happens in the base stage of Containerfile.ubuntu,
 	# so the asahi flavor is a full (stage-1 style) build with ENABLE_ASAHI=1,
 	# not an overlay on the stock-kernel base. aarch64 only.
 	CONTAINERFILE="Containerfile.ubuntu"
 	ENABLE_ASAHI="1"
 	DESKTOP_FLAVOR="${FLAVOR%-asahi}"
-elif [[ "${VARIANT}" != "grouper" && "${FLAVOR}" == *"-asahi" ]]; then
+elif [[ "${FLAVOR}" == *"-asahi" ]]; then
 	# Apple Silicon overlay on a DE image (build_scripts/overlay/asahi.sh);
 	# aarch64 only — the overlay hard-fails on other arches.
 	CONTAINERFILE="Containerfile.overlay"

@@ -35,6 +35,15 @@ your hardware (HWE kernels, NVIDIA, ARM), see the
 > the Asahi installer path, and if you have M1/M2 hardware to test on, #781 is the
 > place to help.
 
+> Bonito's `-asahi` images (`gnome`, `cosmic`, `kde`, `niri`, `xfce`) use the
+> [Aurora Silicon](https://github.com/aurora-silicon) stack on Fedora 45 instead
+> of Asahi's packages. The 36/36 result above is from an Asahi image and does not
+> cover them. All five are unproven on hardware, and their `boot.bin` does not
+> follow `bootc upgrade`
+> ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). The `-asahi`
+> images of Grouper and Stingray (`gnome`, `kde`, `xfce`) use Aurora's Ubuntu
+> 26.04 packages. None of them is proven on hardware either.
+
 ## Supported hardware (Intel Macs with the Apple T2 chip)
 
 | Hardware | Status | Image |

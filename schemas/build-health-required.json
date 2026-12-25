@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:9d6dcbde4be29235d9f580bca14eebb544e56dc741f1fe347795fc3766fb6abc",
+  "coverageDigest": "sha256:aa999c26ec7c1557c4dd902ee5a3fa21ed1f2e6436f524ba3fb3ec3263f65465",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -1070,6 +1070,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/bonito",
+        "tag": "cosmic-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "cosmic-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "bonito"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/bonito",
         "tag": "cosmic-nvidia"
       },
       "required": true,
@@ -1224,6 +1238,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/bonito",
+        "tag": "kde-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "kde-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "bonito"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/bonito",
         "tag": "kde-nvidia"
       },
       "required": true,
@@ -1259,6 +1287,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "niri",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "bonito"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/bonito",
+        "tag": "niri-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "niri-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "bonito"
       }
@@ -1329,6 +1371,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "xfce",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "bonito"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/bonito",
+        "tag": "xfce-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "xfce-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "bonito"
       }
@@ -1826,6 +1882,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/grouper",
+        "tag": "kde-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "kde-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "grouper"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/grouper",
         "tag": "tuna"
       },
       "required": true,
@@ -1875,6 +1945,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "xfce",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "grouper"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/grouper",
+        "tag": "xfce-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "xfce-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "grouper"
       }
@@ -3282,6 +3366,20 @@
     {
       "publication": {
         "repository": "ghcr.io/tuna-os/stingray",
+        "tag": "gnome-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "gnome-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "stingray"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/stingray",
         "tag": "kde"
       },
       "required": true,
@@ -3303,6 +3401,20 @@
         "cpuBaseline": "armv8-a",
         "flavor": "kde",
         "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "stingray"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/stingray",
+        "tag": "kde-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "kde-asahi",
+        "hardwareScope": "apple-silicon",
         "platform": "linux/arm64",
         "variant": "stingray"
       }
@@ -3361,6 +3473,160 @@
         "hardwareScope": "generic",
         "platform": "linux/arm64",
         "variant": "stingray"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/stingray",
+        "tag": "xfce-asahi"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "xfce-asahi",
+        "hardwareScope": "apple-silicon",
+        "platform": "linux/arm64",
+        "variant": "stingray"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "base"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "base",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "base"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "base",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "cosmic"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "cosmic",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "cosmic"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "cosmic",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "gnome"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "gnome",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "gnome"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "gnome",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "kde"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "kde",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "kde"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "kde",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "tuna"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "tuna",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "wahoo"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/wahoo",
+        "tag": "tuna"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "armv8-a",
+        "flavor": "tuna",
+        "hardwareScope": "generic",
+        "platform": "linux/arm64",
+        "variant": "wahoo"
       }
     },
     {
