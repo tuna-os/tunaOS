@@ -303,6 +303,23 @@ def test_the_update_signature_check_runs_in_eval():
     assert ".#checks.x86_64-linux.update-signature-policy" in steps_text("eval")
 
 
+def test_the_workflow_runs_the_update_signature_upgrade_test():
+    """#5491: an installed machine accepts a signed update and refuses an unsigned one."""
+    assert "base-update-signature =" in FLAKE.read_text()
+    assert (ROOT / "icefish/tests/update-signature.nix").is_file()
+    check = ".#checks.x86_64-linux.base-update-signature"
+    assert f"{check}.drvPath" in steps_text("eval")
+    job = workflow()["jobs"]["update-signature"]
+    text = steps_text("update-signature")
+    assert f"{check}.driver" in text and "bin/nixos-test-driver" in text
+    # Pull requests and main pushes alike, whichever flavors changed.
+    assert "github.event_name" not in job["if"] and "changed" not in job["needs"]
+    # Throwaway keys only: no secret and no write permission.
+    assert "secrets." not in json.dumps(job)
+    assert "write" not in json.dumps(job.get("permissions", {}))
+    assert any("upload-artifact" in str(s.get("uses", "")) for s in job["steps"])
+
+
 def test_the_record_carries_a_branding_row():
     branding = record()["branding"]
     assert set(branding) == {"accent", "gnome_accent", "base", "homage", "plymouth"}

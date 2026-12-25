@@ -176,8 +176,13 @@ stops updates.
 CI adds that key-based signature, next to the keyless one, only when the
 `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets are present
 ([`ci/sign-key.sh`](ci/sign-key.sh)). Installed machines still check nothing.
-Enforcement waits for the key, a published `.sig` signature and an upgrade
-test.
+Enforcement waits for the key and a published `.sig` signature.
+
+An upgrade test exists ([`icefish/tests/update-signature.nix`](tests/update-signature.nix),
+check `base-update-signature`). With a key made for the test, it installs an
+image without the policy and upgrades to one that has it. Under that policy it
+expects a signed update to be accepted and an unsigned one to be refused. Treat
+it as unproven until it has passed in CI.
 
 ```sh
 cosign verify ghcr.io/tuna-os/icefish:gnome \
@@ -195,7 +200,7 @@ Images signed before the move have the identity
 | [`../flake.nix`](../flake.nix) | The flake. It reads the flavors and the installer pins from [`tunaos.toml`](../tunaos.toml). |
 | `modules/` | The NixOS modules: the TunaOS contract and one module for each desktop. |
 | `pkgs/` | remora, uupd, tuna-desktop, fishermand, gnome-setup and the installer medium payload. |
-| `tests/` | The two VM tests of each flavor. |
+| `tests/` | The two VM tests of each flavor, the boot loop and the update signature test. |
 | `patches/` | The patch to nixos-bootc. |
 | `ci/` | The niri GPU job of the workflow. |
 
