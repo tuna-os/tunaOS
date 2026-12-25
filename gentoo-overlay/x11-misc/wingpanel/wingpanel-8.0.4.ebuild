@@ -4,7 +4,8 @@
 # Pantheon top panel for guppy:pantheon (tuna-os/tunaos#5436, sub-issue of
 # #4731). Compiles the upstream elementary release tarball; its hashes are
 # pinned in the Manifest. Dependencies follow wingpanel's meson.build (granite
-# 6, GTK 3, mutter 45-50 for wingpanel-interface).
+# 6, GTK 3, mutter). wingpanel-interface in 8.0.4 stops at mutter 48
+# (libmutter-16), so configure fails against mutter 50.
 
 EAPI=8
 inherit gnome2-utils meson vala
