@@ -32,6 +32,8 @@ CORPUS = ROOT / "tests" / "fixtures" / "install-checkpoints-v1" / "regions"
 CASES = json.loads((CORPUS / "cases.json").read_text())
 FRAME_SIZE = (640, 400)
 LOGO_BOX = (0.6, 0.1, 0.25, 0.4)  # contract.yaml's logo region
+SPLASH_BOX = (0.35, 0.25, 0.3, 0.48)  # contract-splash.yaml's region
+THEMES = ROOT / "system_files" / "usr" / "share" / "plymouth" / "themes"
 
 STUB_MAGICK = """\
 import sys
@@ -56,11 +58,20 @@ sys.stdout.write(text)
 """
 
 
+@pytest.fixture(autouse=True)
+def no_inherited_evidence_class(monkeypatch):
+    monkeypatch.delenv("TUNAOS_EVIDENCE_CLASS", raising=False)
+
+
 def _load_module():
     spec = importlib.util.spec_from_file_location("install_checkpoints_regions", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def splash_frame(theme: str) -> Path:
+    return sorted((THEMES / theme).glob("*.png"))[0]
 
 
 def compose(path: Path, frame: dict) -> None:
@@ -77,6 +88,13 @@ def compose(path: Path, frame: dict) -> None:
         if frame.get("blur"):
             mark = mark.filter(ImageFilter.GaussianBlur(2))
         img.paste(mark, box[:2])
+    if frame.get("splash"):
+        img = Image.new("RGB", FRAME_SIZE, (0, 0, 0))
+        x, y, w, h = SPLASH_BOX
+        size = (round(w * FRAME_SIZE[0]), round(h * FRAME_SIZE[1]))
+        with Image.open(splash_frame(frame["splash"])) as source:
+            art = source.convert("RGBA").resize(size)
+        img.paste(art, (round(x * FRAME_SIZE[0]), round(y * FRAME_SIZE[1])), art)
     img.save(path)
 
 
@@ -161,6 +179,28 @@ def test_region_case(tmp_path, case):
             assert records[cid]["outcome"] != "passed", log
         if records[cid]["required"] and records[cid]["outcome"] != "passed":
             assert rc != 0, log
+
+
+def test_splash_control_is_tied_to_the_production_theme():
+    """The positive control is the theme tunaos.toml selects, not one the
+    candidate chose, and the negative control is clearly another picture."""
+    module = _load_module()
+    assets = module.journey_assets("yellowfin")
+    spec = module.load_spec(str(CORPUS / "contract-splash.yaml"))
+    (checkpoint,) = spec["checkpoints"]
+    artwork = checkpoint["regions"][0]["artwork"]
+    assert artwork["asset"] == assets["splash"]
+    assert Path(artwork["asset"]).parent.name == assets["theme"]
+
+    wrong = {r["name"]: r for r in CASES["runs"]}["wrong-splash-theme"]
+    other = wrong["frames"]["splash"]["splash"]
+    assert other != assets["theme"]
+    hashes = []
+    for theme in (assets["theme"], other):
+        image, verdict = module.render_asset(str(splash_frame(theme)), "#000000")
+        assert verdict is None
+        hashes.append(module.dhash(image))
+    assert bin(hashes[0] ^ hashes[1]).count("1") >= 2 * artwork["max_distance"]
 
 
 def test_region_crops_are_left_as_evidence(tmp_path):
