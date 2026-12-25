@@ -484,6 +484,20 @@ def test_the_aurora_profile_needs_the_firmware_loader_in_the_initramfs(tmp_path,
     assert len(failures(result)) == 1 and "initramfs" in failures(result)[0]
 
 
+@pytest.mark.parametrize("present", [True, False])
+def test_the_aurora_profile_reads_the_initramfs_with_the_images_own_lsinitrd(tmp_path, present):
+    """The runner's older lsinitrd cannot list what a newer dracut wrote."""
+    image = Image(tmp_path)
+    image.initramfs()  # the runner's lsinitrd sees neither firmware file
+    listing = "".join(f"echo '-rw-r--r-- 1 root root 0 Jan 1 1970 {name}'\n"
+                      for name in (INITRAMFS_FIRMWARE if present else ("usr/bin/true",)))
+    stub(image.bin, "image-lsinitrd", listing)
+    podman = image.bin / "podman"
+    podman.write_text(podman.read_text().replace("    pull)", '    run) image-lsinitrd ;;\n    pull)'))
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert (result.returncode == 0) is present, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize("conf", [
     '# add_dracutmodules+=" aurora-firmware "\n',
     "# see aurora-firmware\n",

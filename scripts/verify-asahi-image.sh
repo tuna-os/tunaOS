@@ -57,10 +57,11 @@ trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 UNSHARE=(podman unshare)
 [[ "$(id -u)" != 0 ]] || UNSHARE=()
 
-"${UNSHARE[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
+"${UNSHARE[@]}" bash -s "$CTR" "$PROFILE" "$IMAGE" <<'INNER'
 CTR="$1"
 # Also the name that the kernel version and the initramfs must carry.
 profile="$2"
+image="$3"
 mnt=$(podman mount "$CTR") || exit 2
 trap 'podman umount "$CTR" >/dev/null 2>&1' EXIT
 
@@ -276,23 +277,31 @@ if grep -qs "asahi-firmware" "$mnt"/usr/lib/dracut/dracut.conf.d/*; then
 else bad "no dracut.conf.d entry adding asahi-firmware"; fi
 fi
 # best-effort: confirm the built initramfs actually contains the profile's modules
-if command -v lsinitrd >/dev/null 2>&1; then
-    if [[ "$profile" == aurora ]]; then
-        # "aurora" alone always matches: the header of lsinitrd and every module
-        # path carry the kernel version. Ask for files that only the dracut module
-        # 99aurora-firmware installs.
-        listing="$(lsinitrd "$M/initramfs.img" 2>/dev/null)"
-        missing=()
-        for file in usr/share/aurora-vendor-firmware/functions.sh load-aurora-firmware.sh; do
-            grep -qE "[ /-]${file//./\\.}$" <<<"$listing" || missing+=("$file")
-        done
-        if [[ ${#missing[@]} -eq 0 ]]; then ok "initramfs contains the aurora firmware loader"
-        else bad "initramfs.img does not contain: ${missing[*]}"; fi
-    elif lsinitrd "$M/initramfs.img" 2>/dev/null | grep -q "$profile"; then ok "initramfs contains $profile bits"
-    else bad "initramfs.img does not contain $profile bits"; fi
-else
-    note "lsinitrd unavailable — initramfs content not verified"
+listing=""
+if [[ "$profile" == aurora ]]; then
+    # Read with the image's own lsinitrd, which matches the dracut that wrote
+    # the file. dracut 112 with 3cpio writes two archives (stingray), and the
+    # lsinitrd of dracut 060 on the CI runner lists neither file below.
+    listing="$(podman run --rm --network=none --platform linux/arm64 --entrypoint lsinitrd \
+        "$image" "${M#"$mnt"}/initramfs.img" 2>/dev/null)" || listing=""
 fi
+if [[ -z "$listing" ]] && command -v lsinitrd >/dev/null 2>&1; then
+    listing="$(lsinitrd "$M/initramfs.img" 2>/dev/null)"
+fi
+if [[ -z "$listing" ]] && ! command -v lsinitrd >/dev/null 2>&1; then
+    note "lsinitrd unavailable — initramfs content not verified"
+elif [[ "$profile" == aurora ]]; then
+    # "aurora" alone always matches: the header of lsinitrd and every module
+    # path carry the kernel version. Ask for files that only the dracut module
+    # 99aurora-firmware installs.
+    missing=()
+    for file in usr/share/aurora-vendor-firmware/functions.sh load-aurora-firmware.sh; do
+        grep -qE "[ /-]${file//./\\.}$" <<<"$listing" || missing+=("$file")
+    done
+    if [[ ${#missing[@]} -eq 0 ]]; then ok "initramfs contains the aurora firmware loader"
+    else bad "initramfs.img does not contain: ${missing[*]}"; fi
+elif grep -q "$profile" <<<"$listing"; then ok "initramfs contains $profile bits"
+else bad "initramfs.img does not contain $profile bits"; fi
 
 echo "== audio stack (speakers stay disabled if any piece is missing) =="
 if [[ "$profile" == aurora ]]; then
