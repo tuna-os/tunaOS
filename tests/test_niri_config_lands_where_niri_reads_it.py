@@ -104,8 +104,11 @@ def test_with_dms_the_keys_are_dms_keys(tmp_path):
 
 
 @pytest.mark.parametrize("programs, command, default", [
-    (("alacritty", "foot", "xdg-terminal-exec"), "xdg-terminal-exec", "foot.desktop\n"),
+    (("foot", "ghostty", "xdg-terminal-exec"), "xdg-terminal-exec",
+     "com.mitchellh.ghostty.desktop\nfoot.desktop\n"),
+    (("alacritty", "foot", "xdg-terminal-exec"), "xdg-terminal-exec", "foot.desktop\nAlacritty.desktop\n"),
     (("ptyxis", "xdg-terminal-exec"), "xdg-terminal-exec", "org.gnome.Ptyxis.desktop\n"),
+    (("ghostty", "foot"), "ghostty", None),
     (("ptyxis",), "ptyxis", None),
     (("alacritty",), "alacritty", None),
 ])
@@ -136,6 +139,21 @@ def test_every_niri_image_has_dms_and_a_terminal():
             assert "COPY --from=dms-build /dms/ /" in stage
         else:
             assert packages & {"dms", "dux-shell"}, name
+
+
+def test_ghostty_is_the_default_terminal_where_the_base_has_a_current_one():
+    """James's request of 2026-12-25. foot stays next to it: Ghostty needs
+    OpenGL 4.3. Falsification: drop ghostty from one of the lists, or put foot
+    first in niri-system-config.sh."""
+    desktops = tomllib.loads((ROOT / "tunaos.toml").read_text())["desktops"]
+    for name, family in (("niri-arch", "pacman"), ("niri", "zypper")):
+        assert {"ghostty", "foot", "xdg-terminal-exec"} <= set(desktops[name]["packages"][family]["required"])
+    icefish = (ROOT / "icefish/modules/desktops/niri.nix").read_text()
+    assert 'settings.default = [ "com.mitchellh.ghostty.desktop" "foot.desktop" ];' in icefish
+    assert re.search(r"^    ghostty$", icefish, re.M)
+    # Arch Linux ARM has no ghostty package: marlin's arm64 image keeps foot.
+    installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
+    assert re.search(r"_TD_NO_ALARM=\([^)]*\bghostty\b", installer)
 
 
 def test_a_new_user_gets_no_dms_welcome_window(tmp_path):

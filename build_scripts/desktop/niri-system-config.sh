@@ -27,29 +27,28 @@ if [[ -f "${_nsc_src}" ]]; then
 		# alacritty, fuzzel, swaylock, wpctl, playerctl and brightnessctl. The
 		# EL10 images, marlin and wolffish had DMS or niri without alacritty, so
 		# Super+T opened nothing (published images, run 51729036262).
+		# Ghostty first: the default terminal of TunaOS Niri, where the base has a
+		# current one. The next terminals in the list stay a fallback.
 		_nsc_term=""
-		for _nsc_t in foot ptyxis alacritty; do
-			[[ -x "${_nsc_root}/usr/bin/${_nsc_t}" ]] || continue
-			_nsc_term="${_nsc_t}"
-			break
+		_nsc_entries=""
+		for _nsc_t in ghostty:com.mitchellh.ghostty foot:foot ptyxis:org.gnome.Ptyxis alacritty:Alacritty; do
+			[[ -x "${_nsc_root}/usr/bin/${_nsc_t%%:*}" ]] || continue
+			_nsc_term="${_nsc_term:-${_nsc_t%%:*}}"
+			_nsc_entries+="${_nsc_t#*:}.desktop"$'\n'
 		done
 		if [[ -x "${_nsc_root}/usr/bin/xdg-terminal-exec" ]]; then
-			# It runs the user's own choice, else the terminal in this list.
+			# It runs the user's own choice, else the first terminal in this list
+			# that is installed.
 			_nsc_list="${_nsc_root}/usr/share/xdg-terminal-exec/xdg-terminals.list"
 			if [[ -n "${_nsc_term}" && ! -e "${_nsc_list}" ]]; then
-				case "${_nsc_term}" in
-				foot) _nsc_t=foot.desktop ;;
-				ptyxis) _nsc_t=org.gnome.Ptyxis.desktop ;;
-				alacritty) _nsc_t=Alacritty.desktop ;;
-				esac
-				install -D -m 0644 /dev/stdin "${_nsc_list}" <<<"${_nsc_t}"
+				printf '%s' "${_nsc_entries}" | install -D -m 0644 /dev/stdin "${_nsc_list}"
 			fi
 			_nsc_term=xdg-terminal-exec
 		fi
 		if [[ -z "${_nsc_term}" ]]; then
 			# verify-branding-niri.sh fails the build on a key whose command is absent.
 			_nsc_term=xdg-terminal-exec
-			echo "::warning title=no terminal::no xdg-terminal-exec, foot, ptyxis or alacritty for Super+T" >&2
+			echo "::warning title=no terminal::no xdg-terminal-exec, ghostty, foot, ptyxis or alacritty for Super+T" >&2
 		fi
 		awk -v binds="${_nsc_src%/*}/dms-binds.kdl" -v term="${_nsc_term}" '
 			/^[[:space:]]*\/\/ shell-keys begin/ {
@@ -107,4 +106,4 @@ EOF
 else
 	echo "::warning title=niri config missing::${_nsc_src} does not exist; niri users get niri's built-in default" >&2
 fi
-unset _nsc_root _nsc_src _nsc_dst _nsc_dms _nsc_term _nsc_t _nsc_list
+unset _nsc_root _nsc_src _nsc_dst _nsc_dms _nsc_term _nsc_t _nsc_list _nsc_entries

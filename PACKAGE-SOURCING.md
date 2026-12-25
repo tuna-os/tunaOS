@@ -140,12 +140,13 @@ The "Cell" names are `tunaos-packages` planner ids (`scripts/plan-package-factor
 |---|---|---|
 | `hummingbird/20251124-$basearch/` | `desktops.cosmic.packages.hummingbird`, `desktops.gnome.packages.hummingbird`, `desktops.tuna.packages.hummingbird`, `10-base-packages.sh` | Install only part of the repository. Record the packages one `hummingbird` build takes from it. Publish that set as an OCI repository and pin its digest. Cell `hummingbird-x86_64` writes this prefix. The datestamp is a seed label, and the factory keeps publishing into the repository (`docs/HUMMINGBIRD.md`). The report shows its size against the layer ceiling |
 | `repo/10-stream-x86_64/` | `desktops.cosmic.packages.el10` | Add the Tideforge RPM cells to the OCI publisher, as tunaos-packages `docs/R2-GHCR-MIGRATION.md` lists as a follow-on. Then mount and pin the result as `gnome50-el10-packages` is |
-| `repo/10/x86_64/` | `desktops.tuna.packages.el10` | Same step as the row above. Pin one digest for both only when the `Content` column of the report is equal for the two prefixes. That column hashes the sorted package checksums, so equal counts and bytes are not enough |
+| `repo/10/x86_64/` | `desktops.niri.packages.el10`, `desktops.tuna.packages.el10` | Same step as the row above. Pin one digest for both only when the `Content` column of the report is equal for the two prefixes. That column hashes the sorted package checksums, so equal counts and bytes are not enough |
 | `xfce/10-stream-x86_64/` | `desktops.tuna.packages.el10`, `desktops.xfce.packages.el10` | Publish the family tag of cell `xfce-el10-x86_64`. Mount it in `Containerfile.el10` next to `gnome50-el10-packages`. Pin the digest in `image-versions.yaml` |
-| `xfce/44-x86_64/` | `desktops.tuna.packages.fedora` | Publish the family tag of cell `xfce-fedora-x86_64`. The Tideforge cell `tuna-desktop-fedora` writes this prefix too. Add a mount for the Fedora build in its Containerfile |
+| `xfce/44-x86_64/` | `desktops.niri.packages.fedora`, `desktops.tuna.packages.fedora` | Publish the family tag of cell `xfce-fedora-x86_64`. The Tideforge cell `tuna-desktop-fedora` writes this prefix too. Add a mount for the Fedora build in its Containerfile |
+| `rpm/el10/aarch64/` | `desktops.niri.packages.el10` | Add the Tideforge OCI lane. The images take four packages from it |
 | `rpm/eln/x86_64/` | `desktops.tuna.packages.eln` | Add the Tideforge OCI lane. The report shows the size of the set |
 | `rpm/rawhide/x86_64/` | `desktops.tuna.packages.rawhide` | Add the Tideforge OCI lane |
-| `rpm/opensuse-tumbleweed/$basearch/` | `desktops.tuna.packages.zypper` | Add the Tideforge OCI lane. Then prove that `zypper` accepts a bind-mounted `file:` repository with `pkg_gpgcheck=1` |
+| `rpm/opensuse-tumbleweed/$basearch/` | `desktops.niri.packages.zypper`, `desktops.tuna.packages.zypper` | Add the Tideforge OCI lane. Then prove that `zypper` accepts a bind-mounted `file:` repository with `pkg_gpgcheck=1` |
 | `tideforge/ubuntu/` | `desktops.cosmic.packages.apt`, `desktops.tuna.packages.apt` | APT is not an OCI client. Test an OCI-hosted flat repository as a `file:` apt source and run the build against it |
 | `tideforge/ubuntu-rolling/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
 | `tideforge/debian-sid/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
@@ -169,7 +170,7 @@ A digest-pinned OCI tier is not the same as an R2-free build:
 Three limits apply to every row:
 
 1. **Image updates and standalone package users.** Image updates use `uupd` and `bootc` ([`docs/USER-GUIDE.md`](docs/USER-GUIDE.md), "Updates"), not these repositories. A cutover to OCI does not block them.
-   `install-desktop.sh` writes each manifest repository to `/etc/yum.repos.d` and removes only the `file://` ones ([`tests/test_a_build_only_repo_does_not_ship.py`](tests/test_a_build_only_repo_does_not_ship.py)).
+   `install-desktop.sh` writes each manifest repository to `/etc/yum.repos.d` and removes the `file://` ones and those with a `packages` list ([`tests/test_a_build_only_repo_does_not_ship.py`](tests/test_a_build_only_repo_does_not_ship.py), [`tests/test_companion_repos.py`](tests/test_companion_repos.py)).
    A repository that stays `https` stays reachable for a person who runs `dnf` on a booted system.
    `10-base-packages.sh` also leaves the hummingbird repository in the image.
    A repository that moves to a bind mount loses that definition.

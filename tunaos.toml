@@ -4883,10 +4883,12 @@ required = [
 #
 # The tools below the shell follow Zirconium's package list
 # (_upstream-snapshots/zirconium, mkosi.conf.d/fedora) under their Arch names.
+# cardwire, iio-niri, maple-mono-nf-fonts and valent are not in core/extra: they
+# are Tideforge packages, from the signed [tunaos] repository that the niri stage
+# of Containerfile.arch adds for this transaction.
 # Not in core/extra on 2026-12-25, for x86_64 or aarch64: dux-greeter (AUR only),
-# dux-search, input-remapper, valent, iio-niri, cardwire, maple fonts,
-# python-nautilus, steam-devices, librime-lua and xdg-native-messaging-proxy.
-# openrgb has no package with only the udev rules.
+# dux-search, input-remapper, python-nautilus, steam-devices, librime-lua and
+# xdg-native-messaging-proxy. openrgb has no package with only the udev rules.
 
 # GREETER: Arch has no dux-greeter, but there IS an official graphical one.
 #
@@ -4961,14 +4963,18 @@ required = [
   "bolt",
   "breeze",
   "btop",
+  "cardwire",
   "chezmoi",
   "ddcutil",
   "distrobox",
   "fastfetch",
+  # Ghostty is the default terminal (niri-system-config.sh). It needs OpenGL 4.3,
+  # so foot stays for older graphics chips.
   "foot",
   "fprintd",
   "fzf",
   "gcr",
+  "ghostty",
   "git",
   "glycin",
   "gnome-disk-utility",
@@ -4976,6 +4982,7 @@ required = [
   "gum",
   "hyfetch",
   "i2c-tools",
+  "iio-niri",
   "just",
   "kanshi",
   "khal",
@@ -4983,6 +4990,7 @@ required = [
   "kirigami",
   "kmscon",
   "lshw",
+  "maple-mono-nf-fonts",
   "nano",
   "nm-connection-editor",
   "noto-fonts",
@@ -4995,6 +5003,7 @@ required = [
   "tesseract",
   "tesseract-data-eng",
   "udiskie",
+  "valent",
   "webp-pixbuf-loader",
   "wev",
   "wl-mirror",
@@ -5070,8 +5079,9 @@ optional = [
   "polkit-gnome",
   # Zirconium's package list (_upstream-snapshots/zirconium), where Fedora has
   # it. Optional: Rawhide lacks some on some days (kmscon-pango on 2026-12-25).
-  # Not in Fedora: cardwire, iio-niri, maple-fonts, satty, valent and
-  # xdg-terminal-exec-nautilus, which Zirconium takes from Terra.
+  # Zirconium takes cardwire, iio-niri, maple-fonts, satty, valent and
+  # xdg-terminal-exec-nautilus from Terra. The first five are Tideforge packages
+  # here: see the repos at the end of this section.
   "bolt",
   "btop",
   "cava",
@@ -5161,6 +5171,22 @@ packages = [
   "dgop",
 ]
 
+# Zirconium's tools that Fedora lacks, built by Tideforge (tunaos-packages
+# #1567). Only these packages come from the index, and the repo does not ship.
+# Fedora 44 has an index for x86_64 only.
+[[desktops.niri.packages.fedora.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/xfce/44-x86_64/"
+release = "44"
+arch = "x86_64"
+packages = [
+  "cardwire",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 [desktops.niri.packages.el10]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -5168,8 +5194,9 @@ optional = [
   # Zirconium's package list (_upstream-snapshots/zirconium), where EL10 and EPEL
   # have it. Not there: glycin-thumbnailer, gnupg2-scdaemon, gst-thumbnailers,
   # hyfetch, input-remapper, khal, kmscon, nano-default-editor,
-  # openrgb-udev-rules, udiskie, xdg-native-messaging-proxy and what Fedora lacks
-  # too. The KF6 packages are in EPEL and are left out: see the next comment.
+  # openrgb-udev-rules, udiskie and xdg-native-messaging-proxy. What Fedora lacks
+  # too comes from Tideforge, but for cardwire, which needs Rust 1.95 (EL10 has
+  # 1.92). The KF6 packages are in EPEL and are left out: see the next comment.
   "bolt",
   "btop",
   "chezmoi",
@@ -5277,6 +5304,30 @@ packages = [
   "xwayland-satellite",
 ]
 
+# Zirconium's tools that EL10 lacks, built by Tideforge (tunaos-packages #1567).
+# Only these packages come from the index, and the repo does not ship.
+[[desktops.niri.packages.el10.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/repo/10/x86_64/"
+arch = "x86_64"
+packages = [
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
+[[desktops.niri.packages.el10.repos]]
+name = "tunaos-niri-tools-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
+packages = [
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 [desktops.niri.packages.apk]
 # wolffish (Wolfi, tunaOS#5345, #5353). Wolfi's own index plus the niri recipes
 # in tuna-os/tunaos-packages wolfi/recipes. DankMaterialShell (dms on
@@ -5379,8 +5430,9 @@ required = [
 # (build_scripts/opensuse/build-dms.sh), and DMS_LIBS are what they need at run
 # time. The tools at the end follow Zirconium's package list under their openSUSE
 # names. Not in Tumbleweed on 2026-12-25: dux-greeter, dux-search, khal,
-# input-remapper, satty, valent, iio-niri, cardwire, maple fonts,
-# webp-pixbuf-loader, glycin-thumbnailer and xdg-native-messaging-proxy.
+# input-remapper, webp-pixbuf-loader, glycin-thumbnailer and
+# xdg-native-messaging-proxy. cardwire, iio-niri, the Maple fonts, satty and
+# valent are not there either: Tideforge builds them, see the repos at the end.
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
@@ -5448,9 +5500,12 @@ required = [
   "ddcutil",
   "distrobox",
   "fastfetch",
+  # Ghostty is the default terminal (niri-system-config.sh). It needs OpenGL 4.3,
+  # so foot stays for older graphics chips.
   "foot",
   "fprintd",
   "fzf",
+  "ghostty",
   "git-core",
   "gnome-disk-utility",
   "google-noto-coloremoji-fonts",
@@ -5483,6 +5538,18 @@ required = [
   "wtype",
   "xdg-terminal-exec",
   "yubikey-manager",
+]
+
+# Only these packages come from the index, and the repo does not ship.
+[[desktops.niri.packages.zypper.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
+packages = [
+  "cardwire",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
 ]
 
 # Pantheon Desktop Manifest (elementary OS)
@@ -7662,7 +7729,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "216e51d0b5d59907461d4fc7bd543ca49593c30a879c4179dcb464e3586f2e03"
+target_observation_sha256 = "37a685b85c02e057552824d2f0485db379b79acdb1cdcc69b17adf99678eb3ac"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
