@@ -173,6 +173,12 @@ key-based signature on its own image. It is off until the release key exists
 and the published images carry that signature. Do not set it before then: it
 stops updates.
 
+CI adds that key-based signature, next to the keyless one, only when the
+`COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets are present
+([`ci/sign-key.sh`](ci/sign-key.sh)). Installed machines still check nothing.
+Enforcement waits for the key, a published `.sig` signature and an upgrade
+test.
+
 ```sh
 cosign verify ghcr.io/tuna-os/icefish:gnome \
   --certificate-identity-regexp 'https://github.com/tuna-os/tunaOS/.github/workflows/build-icefish.yml@refs/heads/main' \
