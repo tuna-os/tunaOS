@@ -768,7 +768,7 @@ def test_the_verify_workflow_passes_the_stack_profile_for_tags_and_digests(tmp_p
     assert f"{image} " in seen.read_text() and f"--profile {profile}" in seen.read_text()
 
 
-def build_recipe(tmp_path: Path, flavor: str, chain: str = "") -> list[str]:
+def build_recipe(tmp_path: Path, flavor: str, chain: str = "", stack: str = "") -> list[str]:
     """Run the real `just build`, with its nested build and image step recorded."""
     log = tmp_path / "just.log"
     recorder = tmp_path / "just"
@@ -777,12 +777,24 @@ def build_recipe(tmp_path: Path, flavor: str, chain: str = "") -> list[str]:
     stub(tmp_path, "podman", "exit 0")
     env = {k: v for k, v in os.environ.items() if k not in ("ASAHI_STACK", "SKIP_RECHUNK")}
     env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    if stack:
+        env["ASAHI_STACK"] = stack
     result = subprocess.run(
         [shutil.which("just"), "--set", "just", str(recorder), "build", "bonito", flavor,
          "linux/arm64", "1", "latest", chain],
         cwd=ROOT, env=env, capture_output=True, text=True, check=False, timeout=120)
     assert result.returncode == 0, result.stderr
     return log.read_text().splitlines()
+
+
+def test_just_keeps_a_callers_stack_for_a_flavor_without_one(tmp_path):
+    """aurora-trial-families.yml builds marlin and wahoo with ASAHI_STACK=aurora."""
+    (image,) = build_recipe(tmp_path, "gnome-asahi", chain="localhost/bonito:gnome", stack="aurora")
+    assert "ASAHI_STACK=aurora|" in image
+    log = tmp_path / "just.log"
+    log.unlink()
+    (image,) = build_recipe(tmp_path, "gnome", chain="localhost/bonito:base", stack="aurora")
+    assert "ASAHI_STACK=aurora|" in image
 
 
 def test_just_builds_the_fedora_45_parent_and_chains_the_overlay_on_it(tmp_path):
