@@ -5154,6 +5154,12 @@ required = [
   "cage",
   "ptyxis",
   "nautilus",
+  # Nautilus reads LocalSearch's settings at start, and Wolfi's nautilus
+  # doesn't depend on it: without them Nautilus aborts with "Settings schema
+  # 'org.freedesktop.Tracker3.Miner.Files' is not installed" (Bootables VM
+  # screenshots run 51708303070). The GNOME profile above names both.
+  "localsearch",
+  "tinysparql",
   "gvfs",
   "gnome-keyring",
   "xdg-desktop-portal",
