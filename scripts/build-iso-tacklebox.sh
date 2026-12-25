@@ -231,6 +231,10 @@ chmod 0755 "${CUSTOMIZE_DIR}/customize-live-real.sh"
 	else
 		printf 'export TUNA_LIVE_PAYLOAD_REF=%q\n' "$PAYLOAD_REF"
 	fi
+	# The installer recipe is probed inside this container (#4906).
+	if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
+		echo 'export TUNAOS_INSTALLER_ALLOW_BTRFS=1'
+	fi
 	echo 'exec bash "$(dirname "${BASH_SOURCE[0]}")/customize-live-real.sh" "$@"'
 } >"${CUSTOMIZE_DIR}/customize-live.sh"
 chmod 0755 "${CUSTOMIZE_DIR}/customize-live.sh"
