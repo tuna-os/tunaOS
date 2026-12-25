@@ -359,7 +359,7 @@ The earlier run 51493718372 failed for all six flavors, because the root filesys
 
 #### Aurora trial
 
-`aurora-trial.yml` builds the Aurora Silicon stack on Fedora 45 ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). It has two jobs.
+`aurora-trial.yml` builds the Aurora Silicon stack on Fedora 45 ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). It has three jobs.
 
 The `trial` job checks the overlay alone. It builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora`. Then `scripts/verify-asahi-image.sh --profile aurora` checks the image.
 
@@ -367,8 +367,10 @@ The `recipe` job builds `bonito:gnome` with `just build` on the same digest of `
 
 Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
 
+A third job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/aurora_updater/bootbin.py` with them on a scratch root and ESP (ADR 0020, "boot.bin on bootc").
 
-- **A pass proves:** the packages install together, and the image has the files that the profile lists.
+
+- **A pass proves:** the packages install together, the image has the files that the profile lists, and the updater writes or keeps `boot.bin` as the tests state.
 - **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
 
 ##### Tests taken from Aurora
