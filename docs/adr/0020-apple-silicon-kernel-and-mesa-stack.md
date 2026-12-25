@@ -163,21 +163,37 @@ between a repair and removal.
 ### boot.bin on bootc
 
 `update-aura` expects package hooks and one installed system. `bootc` runs no
-hook on the machine, and ostree keeps the other deployments outside `/usr`. It
-also writes a deployment number where `update-aura` reads a kernel release. So
-`update-aura` alone refuses every run on an ostree system.
+hook on the machine and keeps the other deployments outside `/usr`. ostree also
+writes a deployment number where `update-aura` reads a kernel release, so
+`update-aura` alone refuses every run there.
 
 `install-aurora-bootbin.sh` points the package's own `update-aura` at a small
 front (`aurora_bootbin.py`). The front subclasses Aurora's updater, so Aurora's
-checks, trial boot and atomic write stay as they are. On ostree the front:
+checks, trial boot and atomic write stay as they are. On a bootc system the
+front:
 
-- reads each deployment in `/sysroot/ostree/deploy`, staged and pinned too;
+- reads every deployment, staged and rollback too;
 - takes the kernel device trees from the booted deployment;
 - keeps `boot.bin` when the deployments differ in DT ABI generation;
 - keeps it when a deployment has a kernel that is not Aurora's, or lacks a
   kernel or device trees;
 - never creates a `boot.bin`, and never replaces one that aura did not build;
-- writes nothing under `/boot`, which is read-only on ostree.
+- writes nothing under `/boot`.
+
+**Where the deployments are** (bootc v1.17.7 source):
+
+| | ostree backend | composefs backend |
+|---|---|---|
+| Detected by | `/run/ostree-booted` | `composefs=` or `composefs.digest=` on the command line |
+| Deployments | `/sysroot/ostree/deploy/*/deploy/*` | `/sysroot/state/deploy/<sha512>`, each with `<sha512>.origin` |
+| Booted | the `ostree=` argument | the mount source of `/`, which the command line must also name |
+| Files of a deployment | the directory | the EROFS image `/sysroot/composefs/images/<sha512>` over `/sysroot/composefs/objects` |
+
+On composefs the front mounts each image read-only for the run, the way the
+initramfs does, and unmounts it at the end. It asks overlayfs for
+`verity=require` unless the command line has `?`. It refuses when a state
+directory is incomplete or has no image, when the staged deployment has no
+directory, when `/` is not a composefs mount, and after a soft reboot.
 
 **Trigger: each boot, after `aurora-stage2-commit`.** Only a deployment that
 booted writes the boot chain, with its own updater, aura and U-Boot. A write at
@@ -190,8 +206,12 @@ where Stage 1 makes a trial boot.
 generation (`dtb-abi`): trees of one generation serve all kernels of that
 generation. This is Aurora's statement, and tunaOS has not tested it. When an
 upgrade raises the generation, the front keeps the old file until the older
-deployment is gone (`sudo ostree admin undeploy 1`, then a reboot). The new
+deployment is gone (on ostree, `sudo ostree admin undeploy 1`, then a reboot; on
+composefs, after the next upgrade replaces it). The new
 kernel runs on the old trees until then, and Aurora does not promise that.
+
+**What "booted" means.** The unit runs after `multi-user.target`. bootc counts
+no boot tries on either backend, so that is the only signal of a good boot.
 
 **Rollback.** The booted, older deployment writes the file again. If it holds an
 older aura or U-Boot, Aurora's downgrade check keeps the newer file.
@@ -208,15 +228,18 @@ tests run it. The `grouper` installer (`install-aurora-apt.sh`) must call
 `install-aurora-bootbin.sh` after `apt-get install`. Without that call the
 aurora verifier profile fails.
 
-**BuildStream images.** `ohio` composes Stage 2 with its own
-`aurora-update-boot`, which has none of these checks. To use this front it needs
-Aurora's `bootchain.py` and `update-aura`, `python3`, `dtc` and `fdtget`, the
-device trees in `/usr/lib/modules/<release>/dtb/`, and an ostree layout.
+**BuildStream images.** `ohio`, `brussels` and `tromso` install with
+`bootc install to-disk --composefs-backend --bootloader systemd`. They do not
+carry this front yet. `ohio` composes Stage 2 with its own
+`aurora-update-boot`, which has none of these checks. To use this front an image
+needs Aurora's `update-aura` files, `python3`, `findmnt`, `lsblk`, the device
+trees in `/usr/lib/modules/<release>/dtb/`, and `aurora` in the kernel release.
 
 Proven by `aurora-trial.yml` (job `updater`): the real updater of both packages,
-against a scratch root and ESP. Unproven, and only a Mac can prove it: that the
-written file boots, the trial boot in aura, the ESP mount, and the ostree layout
-of a real install.
+against a scratch root and ESP, with both layouts. The mounts are faked there.
+Unproven, and only a Mac can prove it: that the written file boots, the trial
+boot in aura, and the ESP mount. The ostree layout of a real install is also
+unproven.
 
 The request to Aurora to read ostree itself is drafted in
 [aurora-ostree-boot-bin.md](../upstream-drafts/aurora-ostree-boot-bin.md).

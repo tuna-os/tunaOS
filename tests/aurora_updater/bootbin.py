@@ -10,7 +10,9 @@ collect it. .github/workflows/aurora-trial.yml runs it by name:
 What no test here can show: that a Mac boots the file, the trial boot in aura,
 and the mount of the real ESP.
 """
+import atexit
 import importlib.util
+import json
 import os
 import shutil
 import stat
@@ -27,7 +29,29 @@ PACKAGES = os.environ["AURORA_UPDATER"]
 TARGET = "esp/m1n1/boot.bin"
 KERNEL_OLD = "7.3.0-93.fc45.aurora.aarch64"
 KERNEL_NEW = "7.3.0-94.fc45.aurora.aarch64"
-ROLLBACK, BOOTED = "a" * 64 + ".0", "b" * 64 + ".0"
+# An ostree deployment is a directory <checksum>.<serial>. A composefs one is
+# named after the sha512 fs-verity digest of its EROFS image.
+NAMES = {
+    "ostree": {"rollback": "a" * 64 + ".0", "booted": "b" * 64 + ".0", "staged": "c" * 64 + ".0"},
+    "composefs": {"rollback": "a" * 128, "booted": "b" * 128, "staged": "c" * 128},
+}
+
+# mount and umount for the composefs runs. The overlay puts the tree of the
+# image that the erofs mount named on the target; umount empties the target.
+MOUNT = """#!/bin/sh
+for a; do target=$a; done
+echo "$@" >>"$FAKE_LOG"
+case "$2" in
+erofs) cp "$5" "$target/.image" ;;
+overlay) lower=${5##*lowerdir=}; lower=${lower%%::*}
+    cp -a "$FAKE_TREES/$(cat "$lower/.image")/." "$target/" ;;
+*) exit 1 ;;
+esac
+"""
+UMOUNT = """#!/bin/sh
+for a; do target=$a; done
+case "$target" in */aurora-images.*/*) find "$target" -mindepth 1 -delete ;; *) exit 1 ;; esac
+"""
 
 
 def block_device():
@@ -55,22 +79,32 @@ def aura(version):
 
 
 class Mac:
-    """A scratch root: two ostree deployments, the booted /usr and an ESP."""
+    """A scratch root: two bootc deployments, the booted /usr and an ESP."""
 
-    def __init__(self, root, family):
+    def __init__(self, root, family, backend="ostree"):
         self.root = root.resolve()
+        self.backend = backend
+        self.names = NAMES[backend]
         self.libexec = Path(PACKAGES).resolve() / family / "usr/libexec/aurora"
-        self.write("run/ostree-booted", b"")
+        self.stubs = self.root.parent / "mount-stubs"
+        (self.root / "run").mkdir(parents=True)
+        if backend == "ostree":
+            self.write("run/ostree-booted", b"")
+        else:
+            self.stubs.mkdir()
+            for name, body in (("mount", MOUNT), ("umount", UMOUNT)):
+                (self.stubs / name).write_text(body)
+                (self.stubs / name).chmod(0o755)
+            self.write("sysroot/composefs/objects/.keep", b"")
         self.write("proc/device-tree/compatible", b"apple,j313\0apple,t8103\0apple,arm-platform\0")
-        self.deploy(ROLLBACK, KERNEL_OLD, "trees-old")
-        self.deploy(BOOTED, KERNEL_NEW, "trees-new")
-        self.boot(BOOTED)
+        self.deploy("rollback", KERNEL_OLD, "trees-old")
+        self.deploy("booted", KERNEL_NEW, "trees-new")
+        self.boot("booted")
         self.boot_chain("1.0.0b22")
         self.write(TARGET, aura("1.0.0b21") + b"previous Stage 2")
-        # What ostree writes. Aurora reads `version` as a kernel release.
-        for index, name in enumerate((ROLLBACK, BOOTED), start=1):
-            self.write(f"boot/loader/entries/ostree-{index}.conf",
-                       f"version {index}\nlinux /boot/ostree/default-{name[:8]}/vmlinuz\n".encode())
+        # What bootc writes. Aurora reads `version` as a kernel release.
+        for index in (1, 2):
+            self.write(f"boot/loader/entries/bootc-{index}.conf", f"version {index}\nlinux /boot/k{index}\n".encode())
         self.env = {
             "TARGET": "/" + TARGET, "ESP_ROOT": "/esp", "ESP_DEVICE": block_device(),
             "ESP_FSTYPE": "vfat", "AURORA_KERNEL_ACTION": "refresh",
@@ -85,40 +119,66 @@ class Mac:
     def read(self, relative=TARGET):
         return (self.root / relative).read_bytes()
 
-    def deployment(self, name):
-        return self.root / "sysroot/ostree/deploy/default/deploy" / name
+    def deployment(self, role):
+        """The directory that holds the files of a deployment."""
+        name = self.names[role]
+        if self.backend == "ostree":
+            return self.root / "sysroot/ostree/deploy/default/deploy" / name
+        return self.root.parent / "image-trees" / name
 
-    def deploy(self, name, kernel, marker):
-        modules = f"sysroot/ostree/deploy/default/deploy/{name}/usr/lib/modules/{kernel}"
-        self.write(f"{modules}/vmlinuz", b"kernel " + kernel.encode())
-        self.write(f"{modules}/dtb/apple/t8103-j313.dtb", dtb(marker))
+    def deploy(self, role, kernel, marker):
+        name = self.names[role]
+        modules = self.deployment(role) / f"usr/lib/modules/{kernel}"
+        (modules / "dtb/apple").mkdir(parents=True)
+        (modules / "vmlinuz").write_bytes(b"kernel " + kernel.encode())
+        (modules / "dtb/apple/t8103-j313.dtb").write_bytes(dtb(marker))
+        if self.backend == "composefs":
+            self.write(f"sysroot/state/deploy/{name}/{name}.origin", b"[origin]\n")
+            obj = self.write(f"sysroot/composefs/objects/{name[:2]}/{name[2:]}", name.encode())
+            image = self.root / "sysroot/composefs/images" / name
+            image.parent.mkdir(parents=True, exist_ok=True)
+            image.symlink_to(os.path.relpath(obj, image.parent))
 
-    def boot(self, name):
-        boot_checksum = name[:4]
-        link = self.root / "sysroot/ostree/boot.1/default" / boot_checksum / "0"
+    def boot(self, role, insecure="?"):
+        name = self.names[role]
+        if self.backend == "composefs":
+            self.write("proc/cmdline", f"composefs.digest={insecure}v1-sha512-12:{name} rw\n".encode())
+            self.write("proc/self/mountinfo",
+                       f"30 1 0:28 / / ro,relatime shared:1 - overlay composefs:{name} ro\n".encode())
+            return
+        link = self.root / "sysroot/ostree/boot.1/default" / name[:4] / "0"
         link.parent.mkdir(parents=True, exist_ok=True)
         if not link.is_symlink():
             link.symlink_to(f"../../../deploy/default/deploy/{name}")
-        self.write("proc/cmdline", f"root=UUID=x rw ostree=/ostree/boot.1/default/{boot_checksum}/0\n".encode())
+        self.write("proc/cmdline", f"root=UUID=x rw ostree=/ostree/boot.1/default/{name[:4]}/0\n".encode())
+
+    def mounts(self):
+        log = self.stubs / "log"
+        return log.read_text().splitlines() if log.is_file() else []
 
     def boot_chain(self, version):
         """The aura and U-Boot of the booted /usr."""
         self.write("usr/lib/aurora-boot/aura.bin", aura(version))
         self.write("usr/lib/aurora-boot/u-boot-nodtb.bin", b"u-boot " + version.encode())
 
+    def environment(self):
+        values = {"AURORA_BOOTCHAIN_DIR": str(self.libexec)}
+        if self.backend == "composefs":
+            values |= {"PATH": f"{self.stubs}:{os.environ['PATH']}", "FAKE_LOG": str(self.stubs / "log"),
+                       "FAKE_TREES": str(self.root.parent / "image-trees")}
+        return values
+
     def run(self, capsys, *argv):
         spec = importlib.util.spec_from_file_location("aurora_bootbin", FRONT)
         module = importlib.util.module_from_spec(spec)
-        previous = os.environ.get("AURORA_BOOTCHAIN_DIR")
-        os.environ["AURORA_BOOTCHAIN_DIR"] = str(self.libexec)
-        try:
+        with pytest.MonkeyPatch.context() as patch, ExitHooks(patch) as hooks:
+            for name, value in self.environment().items():
+                patch.setenv(name, value)
             spec.loader.exec_module(module)
             code = module.main(list(argv), root=self.root, env=dict(self.env))
-        finally:
-            if previous is None:
-                os.environ.pop("AURORA_BOOTCHAIN_DIR")
-            else:
-                os.environ["AURORA_BOOTCHAIN_DIR"] = previous
+            hooks.run()
+        # Nothing stays mounted, and no mount directory stays behind.
+        assert list((self.root / "run").glob("aurora-images.*")) == []
         captured = capsys.readouterr()
         return code, captured.out + captured.err
 
@@ -127,9 +187,38 @@ class Mac:
                       if p.name not in ("boot.bin", "boot.bin.old"))
 
 
+class ExitHooks:
+    """Run what the front registers with atexit at the end of each run, not of pytest."""
+
+    def __init__(self, patch):
+        self.hooks = []
+        patch.setattr(atexit, "register", lambda hook, *a, **k: self.hooks.append((hook, a, k)))
+
+    def run(self):
+        while self.hooks:
+            hook, args, kwargs = self.hooks.pop()
+            hook(*args, **kwargs)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.run()
+
+
 @pytest.fixture(params=["fedora", "debian"])
-def mac(request, tmp_path):
-    return Mac(tmp_path / "root", request.param)
+def family(request):
+    return request.param
+
+
+@pytest.fixture(params=["ostree", "composefs"])
+def backend(request):
+    return request.param
+
+
+@pytest.fixture
+def mac(family, backend, tmp_path):
+    return Mac(tmp_path / "root", family, backend)
 
 
 def assert_refused(mac, capsys, *argv):
@@ -142,9 +231,10 @@ def assert_refused(mac, capsys, *argv):
     return output
 
 
-def test_aurora_alone_refuses_an_ostree_system(mac, capsys):
-    """The gap this closes. If this fails, Aurora reads ostree and our front can go."""
-    (mac.root / "run/ostree-booted").unlink()
+def test_aurora_alone_does_not_read_a_bootc_system(mac, capsys, monkeypatch):
+    """The gap this closes. If this fails, Aurora reads bootc and our front can go."""
+    (mac.root / "run/ostree-booted").unlink(missing_ok=True)
+    (mac.root / "proc/cmdline").write_text("root=UUID=x rw\n")
     assert_refused(mac, capsys)
 
 
@@ -166,7 +256,7 @@ def test_boot_bin_follows_the_booted_deployment(mac, capsys):
 
 def test_rollback_takes_the_trees_of_the_rolled_back_deployment(mac, capsys):
     assert mac.run(capsys)[0] == 0
-    mac.boot(ROLLBACK)
+    mac.boot("rollback")
     code, output = mac.run(capsys)
     assert code == 0, output
     assert dtb("trees-old") in mac.read()
@@ -177,7 +267,7 @@ def test_rollback_to_an_older_aura_keeps_the_newer_boot_bin(mac, capsys):
     written = mac.read()
     # After the reboot the newer Stage 2 runs, under the older deployment.
     mac.write("proc/device-tree/chosen/aurora,aura-stage2-version", b"1.0.0b22\0")
-    mac.boot(ROLLBACK)
+    mac.boot("rollback")
     mac.boot_chain("1.0.0b20")
     code, output = mac.run(capsys)
     assert code == 0, output
@@ -185,23 +275,25 @@ def test_rollback_to_an_older_aura_keeps_the_newer_boot_bin(mac, capsys):
     assert "older than the running Stage 2" in output
 
 
-@pytest.mark.parametrize("newer", [BOOTED, ROLLBACK])
+@pytest.mark.parametrize("newer", ["booted", "rollback"])
 def test_different_dt_abi_generations_keep_stage2(mac, capsys, newer):
-    kernel = KERNEL_NEW if newer == BOOTED else KERNEL_OLD
+    kernel = KERNEL_NEW if newer == "booted" else KERNEL_OLD
     (mac.deployment(newer) / f"usr/lib/modules/{kernel}/dtb-abi").write_text("2\n")
     assert "generation 2" in assert_refused(mac, capsys)
 
 
 def test_a_staged_deployment_is_checked_too(mac, capsys):
-    mac.deploy("c" * 64 + ".0", "7.4.0-1.fc45.aurora.aarch64", "trees-staged")
-    modules = mac.deployment("c" * 64 + ".0") / "usr/lib/modules/7.4.0-1.fc45.aurora.aarch64"
+    mac.deploy("staged", "7.4.0-1.fc45.aurora.aarch64", "trees-staged")
+    modules = mac.deployment("staged") / "usr/lib/modules/7.4.0-1.fc45.aurora.aarch64"
     (modules / "dtb-abi").write_text("2\n")
     assert_refused(mac, capsys)
 
 
 def test_two_deployments_with_one_kernel_release_are_both_checked(mac, capsys):
-    shutil.rmtree(mac.deployment(ROLLBACK))
-    mac.deploy(ROLLBACK, KERNEL_NEW, "trees-other")
+    shutil.rmtree(mac.deployment("rollback"))
+    if mac.backend == "composefs":
+        (mac.root / "sysroot/composefs/images" / mac.names["rollback"]).unlink()
+    mac.deploy("rollback", KERNEL_NEW, "trees-other")
     assert mac.run(capsys)[0] == 0
     assert dtb("trees-new") in mac.read() and dtb("trees-other") not in mac.read()
 
@@ -220,24 +312,27 @@ def test_no_boot_bin_is_never_created(mac, capsys):
 
 
 def break_asahi_rollback(mac):
-    shutil.rmtree(mac.deployment(ROLLBACK))
-    mac.deploy(ROLLBACK, "6.19.0-asahi+16k", "trees-asahi")
+    modules = mac.deployment("rollback") / "usr/lib/modules"
+    (modules / KERNEL_OLD).rename(modules / "6.19.0-asahi+16k")
 
 
 def break_no_kernel(mac):
-    (mac.deployment(ROLLBACK) / f"usr/lib/modules/{KERNEL_OLD}/vmlinuz").unlink()
+    (mac.deployment("rollback") / f"usr/lib/modules/{KERNEL_OLD}/vmlinuz").unlink()
 
 
 def break_no_dtbs(mac):
-    shutil.rmtree(mac.deployment(ROLLBACK) / f"usr/lib/modules/{KERNEL_OLD}/dtb")
+    shutil.rmtree(mac.deployment("rollback") / f"usr/lib/modules/{KERNEL_OLD}/dtb")
 
 
 def break_corrupt_dtb(mac):
-    (mac.deployment(BOOTED) / f"usr/lib/modules/{KERNEL_NEW}/dtb/apple/t8103-j313.dtb").write_bytes(b"junk")
+    (mac.deployment("booted") / f"usr/lib/modules/{KERNEL_NEW}/dtb/apple/t8103-j313.dtb").write_bytes(b"junk")
 
 
 def break_booted_unknown(mac):
-    mac.write("proc/cmdline", b"root=UUID=x ostree=/ostree/boot.1/default/gone/0\n")
+    if mac.backend == "composefs":
+        mac.write("proc/cmdline", f"composefs={'d' * 128}\n".encode())
+    else:
+        mac.write("proc/cmdline", b"root=UUID=x ostree=/ostree/boot.1/default/gone/0\n")
 
 
 def break_empty_uboot(mac):
@@ -258,10 +353,89 @@ def test_what_cannot_be_verified_changes_nothing(mac, capsys, breakage):
     assert_refused(mac, capsys)
 
 
-def test_composefs_without_ostree_is_refused(mac, capsys):
-    (mac.root / "run/ostree-booted").unlink()
-    mac.write("proc/cmdline", b"composefs=abc rw\n")
-    assert_refused(mac, capsys)
+@pytest.fixture
+def composefs(family, tmp_path):
+    return Mac(tmp_path / "root", family, "composefs")
+
+
+@pytest.mark.parametrize("karg", ["composefs={}", "composefs=?{}", "composefs.digest=v1-sha512-12:{}",
+                                  "composefs.digest=?v2-sha512-12:{}"])
+def test_every_composefs_karg_names_the_booted_deployment(composefs, capsys, karg):
+    composefs.write("proc/cmdline", (karg.format(composefs.names["booted"]) + " rw\n").encode())
+    code, output = composefs.run(capsys)
+    assert code == 0, output
+    assert dtb("trees-new") in composefs.read()
+
+
+def test_fsverity_is_required_unless_the_command_line_waives_it(composefs, capsys):
+    composefs.boot("booted", insecure="")
+    assert composefs.run(capsys)[0] == 0
+    strict = [line for line in composefs.mounts() if line.startswith("-t overlay")]
+    assert len(strict) == 2 and all("verity=require" in line and "ro," in line for line in strict)
+
+
+def test_a_transient_root_is_still_identified(composefs, capsys):
+    name = composefs.names["booted"]
+    composefs.write("proc/self/mountinfo",
+                    f"30 1 0:28 / / rw shared:1 - overlay transient:composefs={name} rw\n".encode())
+    code, output = composefs.run(capsys)
+    assert code == 0, output
+
+
+def break_soft_reboot(mac):
+    # The kernel still has the command line of the deployment it booted.
+    boot = mac.names["rollback"]
+    mac.write("proc/cmdline", f"composefs={boot}\n".encode())
+
+
+def break_other_root(mac):
+    mac.write("proc/self/mountinfo", b"30 1 8:3 / / rw shared:1 - ext4 /dev/nvme0n1p3 rw\n")
+
+
+def break_missing_origin(mac):
+    name = mac.names["rollback"]
+    (mac.root / f"sysroot/state/deploy/{name}/{name}.origin").unlink()
+
+
+def break_missing_image(mac):
+    (mac.root / "sysroot/composefs/images" / mac.names["rollback"]).unlink()
+
+
+def break_unknown_state_entry(mac):
+    mac.write("sysroot/state/deploy/half-written/x", b"")
+
+
+def break_no_state(mac):
+    shutil.rmtree(mac.root / "sysroot/state")
+
+
+def break_unknown_staged(mac):
+    mac.write("run/composefs/staged-deployment", json.dumps({"depl_id": mac.names["staged"]}).encode())
+
+
+def break_unreadable_staged(mac):
+    mac.write("run/composefs/staged-deployment", b"{")
+
+
+def break_mount(mac):
+    (mac.stubs / "mount").write_text("#!/bin/sh\necho 'wrong fs type' >&2\nexit 32\n")
+
+
+def break_second_mount(mac):
+    """The first image mounts, the next does not: the first must be unmounted."""
+    stub = mac.stubs / "mount"
+    stub.write_text(MOUNT.replace('case "$2" in', f'[ ! -s "$FAKE_LOG.full" ] || exit 32\ncase "$2" in')
+                    .replace('cp -a "$FAKE_TREES', 'echo x >"$FAKE_LOG.full"; cp -a "$FAKE_TREES'))
+
+
+@pytest.mark.parametrize("breakage", [
+    break_soft_reboot, break_other_root, break_missing_origin, break_missing_image,
+    break_unknown_state_entry, break_no_state, break_unknown_staged, break_unreadable_staged,
+    break_mount, break_second_mount,
+])
+def test_a_composefs_system_it_cannot_read_changes_nothing(composefs, capsys, breakage):
+    breakage(composefs)
+    assert_refused(composefs, capsys)
 
 
 def test_a_failed_write_leaves_the_working_file(mac, capsys, monkeypatch):
@@ -312,19 +486,20 @@ def test_trial_is_staged_and_then_committed(mac, capsys, tmp_path, monkeypatch):
     assert "/sysroot" in (tmp_path / "findmnt.log").read_text()
 
 
-@pytest.mark.parametrize("family, config", [
-    ("fedora", "etc/sysconfig/update-aura"),
-    ("debian", "etc/default/update-aura"),
-])
-def test_the_packaged_command_uses_the_front(tmp_path, capsys, family, config):
+def test_the_packaged_command_uses_the_front(tmp_path, capsys, family, backend):
     """install-aurora-bootbin.sh on the real package, then the real update-aura."""
-    mac = Mac(tmp_path / "root", family)
+    config = {"fedora": "etc/sysconfig/update-aura", "debian": "etc/default/update-aura"}[family]
+    mac = Mac(tmp_path / "root", family, backend)
     image = tmp_path / "image"
     shutil.copytree(Path(PACKAGES) / family, image, symlinks=True)
     command = image / "usr/bin/update-aura"
     for _ in range(2):
         subprocess.run(["bash", str(INSTALL)], env={**os.environ, "DESTDIR": str(image)}, check=True)
     assert (image / config).read_text().count("aurora-bootbin") == 1
+    if family == "fedora":
+        repair = image / "usr/lib/systemd/system/aurora-kernel-install-repair.service.d/50-tunaos-bootbin.conf"
+        for condition in ("!/run/ostree-booted", "!composefs", "!composefs.digest"):
+            assert condition in repair.read_text()
     drop_in = image / "usr/lib/systemd/system/aurora-stage2-commit.service.d/50-tunaos-bootbin.conf"
     assert "ExecStartPost=/usr/libexec/tunaos/aurora-bootbin/refresh" in drop_in.read_text()
 
@@ -350,8 +525,8 @@ def test_the_packaged_command_uses_the_front(tmp_path, capsys, family, config):
     )
     (stubs / "findmnt").chmod(0o755)
     env = {
-        "PATH": f"{stubs}:{os.environ['PATH']}", "TARGET": "/" + TARGET,
-        "AURORA_BOOTCHAIN_DIR": str(mac.libexec),
+        **mac.environment(), "TARGET": "/" + TARGET,
+        "PATH": f"{stubs}:{mac.environment().get('PATH', os.environ['PATH'])}",
         "M1N1": "/usr/lib/aurora-boot/aura.bin", "AURA": "/usr/lib/aurora-boot/aura.bin",
         "U_BOOT": "/usr/lib/aurora-boot/u-boot-nodtb.bin", "CONFIG": "/etc/aura.conf",
     }

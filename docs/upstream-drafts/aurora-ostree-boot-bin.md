@@ -34,7 +34,10 @@ Causes:
    rollback, and `aurora-kernel-install-repair` would run `kernel-install` for
    kernels that ostree already lists under its own entries.
 
-What would help: read ostree deployments in `bootchain.py` itself, or offer a
+bootc's composefs backend has the same gap in another form: a deployment's files
+are an EROFS image in `/sysroot/composefs`, which must be mounted to be read.
+
+What would help: read bootc deployments (both backends) in `bootchain.py` itself, or offer a
 documented extension point for where kernels and device trees come from. We
 subclass `Update` today, and that depends on your method names.
 

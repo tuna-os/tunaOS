@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make Aurora's update-aura work on a bootc (ostree) image, and run it at boot.
+# Make Aurora's update-aura work on a bootc image, and run it at boot.
 #
 # Run this after the update-aura package is installed. It works on the Fedora
 # and the Ubuntu package (ADR 0020, "boot.bin on bootc"). DESTDIR is for tests.
@@ -23,7 +23,7 @@ install -D -m 0755 "${SOURCE}/aurora_bootbin.py" "${DEST}${LIB}/aurora_bootbin.p
 install -D -m 0755 "${SOURCE}/refresh" "${DEST}${LIB}/refresh"
 
 # Each package has its own way in. Fail the build if a new package changes it,
-# because update-aura would then refuse every run on ostree.
+# because update-aura would then refuse every run on bootc.
 # shellcheck disable=SC2016 # the dollar signs are text of update-aura
 if grep -qF 'python3 "$AURORA_BOOTCHAIN"' "$FRONT"; then
 	# Debian and Ubuntu: the package reads the updater's path from its config.
@@ -40,7 +40,7 @@ else
 fi
 install -d "$(dirname "$CONFIG")"
 grep -qxF "$LINE" "$CONFIG" 2>/dev/null ||
-	printf '\n# TunaOS: read ostree deployments (ADR 0020).\n%s\n' "$LINE" >>"$CONFIG"
+	printf '\n# TunaOS: read bootc deployments (ADR 0020).\n%s\n' "$LINE" >>"$CONFIG"
 
 # aurora-stage2-commit stays the one boot.bin owner: it commits a trial, then
 # composes Stage 2 from the deployment that booted.
@@ -51,11 +51,13 @@ cat >"${DEST}${UNITS}/aurora-stage2-commit.service.d/50-tunaos-bootbin.conf" <<-
 UNIT
 
 # The package's repair unit runs kernel-install for kernels without a BLS entry
-# named after them. No ostree entry is, so keep it off ostree.
+# named after them. No bootc entry is, so keep it off both bootc backends.
 if [ -f "${DEST}${UNITS}/aurora-kernel-install-repair.service" ]; then
 	install -d "${DEST}${UNITS}/aurora-kernel-install-repair.service.d"
 	cat >"${DEST}${UNITS}/aurora-kernel-install-repair.service.d/50-tunaos-bootbin.conf" <<-UNIT
 		[Unit]
 		ConditionPathExists=!/run/ostree-booted
+		ConditionKernelCommandLine=!composefs
+		ConditionKernelCommandLine=!composefs.digest
 	UNIT
 fi
