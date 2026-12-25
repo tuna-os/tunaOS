@@ -122,7 +122,7 @@ def test_the_installer_uses_one_signed_local_snapshot_and_leaves_nothing(tmp_pat
     assert calls.count("install-aurora-bootbin") == 1
     assert calls.index("install-aurora-bootbin") > calls.index(installs[0])
     assert {"linux-image-aurora", "aura", "uboot-aurora", "update-aura", "mesa-libgallium",
-            "mesa-vulkan-drivers", "libgl1-mesa-dri"} <= set(installs[0].split())
+            "mesa-vulkan-drivers", "libgl1-mesa-dri", "cpio"} <= set(installs[0].split())
     # A build on a Mac must not find that Mac's device tree.
     assert not Path((tmp_path / "device-tree").read_text().strip()).exists()
     assert list((root / "etc/apt/sources.list.d").iterdir()) == []
@@ -176,12 +176,15 @@ def test_the_ubuntu_layout_requires_each_of_its_files(tmp_path, missing):
     assert len(failures(result)) == 1 and missing in failures(result)[0]
 
 
-@pytest.mark.parametrize("leftover", [
-    "etc/apt/sources.list.d/aurora-snapshot.list", "etc/apt/preferences.d/aurora-snapshot.pref",
+@pytest.mark.parametrize(("leftover", "content"), [
+    # The source line that install-aurora-apt.sh writes names no Aurora host.
+    ("etc/apt/sources.list.d/aurora-snapshot.list",
+     "deb [arch=arm64 signed-by=/tmp/x/key.gpg check-valid-until=no] file:///tmp/x/repo aurora main\n"),
+    ("etc/apt/preferences.d/aurora-snapshot.pref", "Pin: release o=Aurora Silicon\n"),
 ])
-def test_the_aurora_profile_rejects_an_apt_source_left_in_the_image(tmp_path, leftover):
+def test_the_aurora_profile_rejects_an_apt_source_left_in_the_image(tmp_path, leftover, content):
     image = ubuntu_image(tmp_path)
-    image.write(leftover, "Pin: release o=Aurora Silicon\n")
+    image.write(leftover, content)
     assert len(failures(image.verify("--no-pull", "--profile", "aurora"))) == 1
 
 
@@ -206,6 +209,7 @@ def test_the_grouper_workflow_builds_the_image_and_can_publish_nothing():
 
 @pytest.mark.parametrize(("image", "profile"), [
     ("ghcr.io/tuna-os/grouper:gnome-asahi", "aurora"),
+    ("ghcr.io/tuna-os/grouper@sha256:" + "0" * 64, "aurora"),
     ("ghcr.io/tuna-os/bonito:gnome-asahi", "asahi"),
 ])
 def test_the_nightly_sweep_grades_each_variant_with_its_stack(tmp_path, image, profile):

@@ -213,7 +213,7 @@ sources=("$mnt/etc/yum.repos.d")
 if [[ "$apt_family" == true ]]; then
     sources=("$mnt/etc/apt/sources.list" "$mnt/etc/apt/sources.list.d" "$mnt/etc/apt/preferences.d")
 fi
-if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial|Aurora Silicon|aurora-snapshot' "${sources[@]}"; then bad "an Aurora repository is left in the image"
+if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial|Aurora Silicon|aurora-snapshot|[[:space:]]aurora main' "${sources[@]}"; then bad "an Aurora repository is left in the image"
 else ok "no Aurora repository left in the image"; fi
 
 echo "== firmware handling =="

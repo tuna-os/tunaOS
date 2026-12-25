@@ -47,7 +47,7 @@ jobs:
           # profile. Each profile rejects the other stack.
           profile=asahi
           case "$IMAGE" in
-            */grouper:*) profile=aurora ;;
+            */grouper:* | */grouper@*) profile=aurora ;;
           esac
           ./scripts/verify-asahi-image.sh "$IMAGE" --profile "$profile" 2>&1 | tee /tmp/verify.log
 

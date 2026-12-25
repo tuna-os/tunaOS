@@ -110,12 +110,13 @@ apt-get update -y
 export AURORA_DEVICE_TREE_COMPATIBLE="${WORK}/no-device-tree"
 
 # Kernel, Mesa and boot chain only work together, so one transaction. tiny-dfr
-# (the Touch Bar) and linux-firmware come from Ubuntu.
+# (the Touch Bar) and linux-firmware come from Ubuntu. So does cpio, which
+# Aurora's initramfs module needs to unpack the firmware from the ESP.
 DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confold" install -y \
 	--no-install-recommends \
 	linux-image-aurora aura uboot-aurora update-aura \
 	libgl1-mesa-dri libegl-mesa0 libglx-mesa0 libgbm1 mesa-libgallium mesa-vulkan-drivers \
-	gstreamer1.0-pipewire tiny-dfr linux-firmware
+	gstreamer1.0-pipewire tiny-dfr linux-firmware cpio
 
 "$(dirname "$0")/install-aurora-bootbin.sh"
 
