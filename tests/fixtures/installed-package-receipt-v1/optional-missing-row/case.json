@@ -1,0 +1,6 @@
+{
+  "description": "The package is recorded as optional-missing, not required.",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}
