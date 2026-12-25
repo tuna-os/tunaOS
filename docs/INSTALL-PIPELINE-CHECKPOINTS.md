@@ -40,9 +40,10 @@ Each checkpoint in the JSON summary also carries an `outcome`, a stable
 |---|---|---|
 | `passed` | every assertion that applies ran and held | `checks-held` |
 | `failed` | an assertion ran and did not hold | `frame-missing`, `frame-stale`, `frame-blank`, `keyword-missing`, `forbidden-text`, `region-keyword-missing`, `artwork-mismatch`, `artwork-asset-missing`, `artwork-asset-unreadable` |
-| `blocked` | the frame exists but could not be judged: OCR produced no text, or a region could not be judged | `ocr-empty`, `region-ocr-unavailable`, `region-ocr-empty`, `pillow-unavailable`, `artwork-renderer-unavailable`, `variant-unknown`, `frame-unreadable` |
+| `blocked` | the frame exists but could not be judged: OCR produced no text, or a region could not be judged; or an earlier attempt of a `--retry` is unknown | `ocr-empty`, `region-ocr-unavailable`, `region-ocr-empty`, `pillow-unavailable`, `artwork-renderer-unavailable`, `variant-unknown`, `frame-unreadable`, `earlier-attempts-unknown` |
 | `not-run` | an assertion was skipped because tesseract or ImageMagick is missing | `ocr-unavailable`, `render-unmeasured` |
 | `unsupported` | blank or unreadable frame of a `needs_virgl` desktop on a host without virgl | `no-virgl` |
+| `flaky` | passed, `unsupported` or `not-run` on a `--retry`, after an earlier attempt showed forbidden text | `passed-after-forbidden-text`, `forbidden-text-in-earlier-attempt` |
 
 ### Regions and artwork identity
 
@@ -73,12 +74,15 @@ controls, is `tests/fixtures/install-checkpoints-v1/regions/`, which
 
 A required checkpoint never looks like a pass:
 
-- `failed` and `blocked` are always enforced failures.
+- `failed`, `blocked` and `flaky` are always enforced failures. The top-level
+  `outcome` is then not `passed`. An optional `flaky` checkpoint is reported
+  only.
 - A forbid-only checkpoint can hold its CLEAN assertion on an empty
   transcript. It then gets a `required checkpoint judged` failure.
 - A required `not-run` with no other failure exits 77, not 0.
 - `unsupported` keeps the existing no-virgl policy: the script reports it but
-  does not enforce it.
+  does not enforce it. A `--retry` with an earlier failure text or an unknown
+  history is not `unsupported` (see below).
 
 The installer's own pages are **not** asserted here. That is
 `scripts/installer-walkthrough.py` against `tests/installer-screens.yaml`,
@@ -86,6 +90,59 @@ which drives the frontend with `sendkey` and OCRs each page as it steps
 through. If the walkthrough ran in the same evidence directory, this summary
 includes its `walkthrough-<desktop>.json`. Thus one artifact reports the whole
 pipeline.
+
+## Retries and the first failure
+
+`iso-e2e.sh` captures again while a live session settles. It logs the verdict of
+each run and passes `--retry` on every run after the first. With `--retry`, the
+script reads the previous summary at its `--json` path. The new summary has an
+`attempts` list: for each earlier attempt, the `id`, `outcome`, `reason`,
+`detail`, `matched`, `forbidden`, `frames` and `kept_frames` of each checkpoint
+that did not pass.
+
+- A checkpoint that is now `passed`, `unsupported` or `not-run`, but had
+  `failed`/`forbidden-text` before, is `flaky`. Its `detail` names the current
+  verdict, the attempt and the text.
+- An earlier `keyword-missing`, `frame-blank`, `frame-missing` or `ocr-empty`
+  followed by a pass is normal settling, for example the KDE splash. It stays
+  `passed`, and `attempts` keeps the history.
+- A previous summary that is missing or not valid gives an attempt entry with
+  the reason `previous-summary-missing` or `previous-summary-invalid`. A required
+  checkpoint cannot be `passed`, `unsupported` or `not-run` after that: it is
+  `blocked`, `earlier-attempts-unknown`, on this and every later retry.
+- Without `--retry`, the script ignores any old file and `attempts` is empty.
+- Each run removes the old summary before it judges. A run that crashes leaves
+  no summary, so the next retry does not read an incomplete history.
+
+The next capture overwrites a frame. So a `failed` or `blocked` checkpoint
+copies its frames and OCR text to `attempt-<N>-<name>`, and lists them in
+`kept_frames`. It makes one copy for each distinct checkpoint, reason and
+forbidden text.
+
+`first_failure` considers the required checkpoints that did not pass. It is the
+earliest row with forbidden text, else the earliest row. `attempt` in it counts
+from 1. The visual journey's own first failure takes precedence.
+
+## Evidence classes
+
+The summary has `evidence_class` and `image_digest` (null when absent). Set them
+with `--evidence-class` (or `TUNAOS_EVIDENCE_CLASS`) and `--image-digest`.
+
+| Class | Meaning |
+|---|---|
+| `unclassified` | the default; nothing was declared |
+| `fixture` | composed or synthetic frames |
+| `modified-canary` | a changed build, for example a dev ISO |
+| `published-image` | a published image; needs `--image-digest sha256:<64 hex>` |
+| `installed-media` | exact installed media; needs `--image-digest sha256:<64 hex>` |
+
+`unclassified`, `fixture` and `modified-canary` are never proof of a shipped
+system. The caller declares the class. It is not authenticated.
+
+An unknown class, a bad digest or a missing required digest stops the run with
+`Bail out!` and exit 78. With `--visual-journey`, the class is always
+`modified-canary`, and a different declared class is refused.
+`luks-e2e.yml` builds a dev ISO, so it declares `modified-canary`.
 
 ## Contract version
 
@@ -120,6 +177,32 @@ MEASURED/DERIVED provenance stays in YAML comments. The checked shape does not
 include it. The positive and negative corpus is
 `tests/fixtures/install-checkpoints-v1/`.
 `tests/test_install_checkpoints_corpus.py` runs it.
+
+## Redaction and the upload allowlist
+
+`install-checkpoints.py` writes `[redacted]` in place of:
+
+- the values of `TUNAOS_E2E_INSTALL_PASSWORD` and `TUNAOS_E2E_LUKS_PASS`, if
+  they have 6 characters or more. `iso-e2e.sh` sets both. Case is ignored.
+- private key blocks. A block with no `END` line is redacted to the end of its
+  text.
+
+This covers the `.ocr.txt` transcripts, their `attempt-<N>` copies, the JSON
+summary, the visual journey receipt and the TAP output. The assertions read the
+unredacted text. A redacted transcript is not reused as a cache: a retry reads
+the frame again. The default test password is also the default test user name,
+so that name shows as `[redacted]`.
+
+It does not change screenshots, crops, contact sheets or timelapses. It does not
+touch serial logs or other harness logs. A secret that OCR reads wrongly, or
+with other spacing, stays in the text.
+
+`tests/luks-evidence-upload-allowlist.yaml` lists the paths that the `Upload
+LUKS evidence` step of `luks-e2e.yml` can upload.
+`tests/test_luks_evidence_upload.py` fails when the step names another path, or
+one that can pick up a disk image, an ISO, firmware or TPM state, a key or a
+whole output directory. The one directory is the bundle from
+`scripts/evidence-bundle.sh`. The test covers only that workflow step.
 
 ## Running it
 

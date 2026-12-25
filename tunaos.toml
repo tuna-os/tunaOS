@@ -441,7 +441,7 @@ availability = "Alpha · GHCR OCI reference"
 
 [[sibling_images]]
 id = "ohio"
-emoji = "🌰"
+emoji = "🌽"
 description = "Ohio: Tuna Desktop on GNOME OS (BuildStream, from Dakota)"
 image = "ghcr.io/tuna-os/ohio"
 repo = "tuna-os/ohio"
@@ -1571,32 +1571,20 @@ platforms = ["linux/amd64", "linux/arm64"]
 # No ISO and no qcow2 on any flavor — a preview lane publishes images to
 # `bootc switch` onto, not installer media.
 #
-# HELD since 2026-12-23 (#6064): build_image = false on every flavor below.
-# 10-base-packages.sh installs libavcodec-free and gstreamer1-plugin-libav
-# strictly, and the ELN compose does not carry both, so no wahoo base builds
-# (run 51120540747, job 157917756683). Measured in the primary.xml of BaseOS,
-# AppStream, CRB and Extras on dl.fedoraproject.org/pub/eln/1, both arches:
-#   2026-12-22  libavcodec-free 9.0.2-5.eln159 needs libcodec2.so.1.2, and
-#               codec2 1.3.0-1.eln161 provides only libcodec2.so.1.3.
-#   2026-12-23  libavcodec-free 9.0.3-3.eln161 needs libcodec2.so.1.3, so
-#               that half is repaired. No package has the name
-#               gstreamer1-plugin-libav or provides it.
-# Retry condition, on x86_64 AND aarch64: the libcodec2 soname that
-# libavcodec-free requires is provided, and gstreamer1-plugin-libav is
-# present. Then set the five flags back to true, and undo the rest of the
-# hold as row 245 of docs/ci-troubleshooting/failure-catalog.md says.
-# Do not end the hold by removing a codec from the install list.
+# The hold of #6064 ran from 2026-12-23 to 2026-12-24. The ELN compose of
+# 2026-12-23 had no gstreamer1-plugin-libav, which 10-base-packages.sh
+# installs strictly. The compose of 2026-12-24 has it in Extras on both arches.
 [[variants.wahoo.flavors]]
 id = "base"
 stage = 1
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
 [[variants.wahoo.flavors]]
 id = "gnome"
 stage = 2
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1607,7 +1595,7 @@ build_qcow2 = false
 # keeps arm64: ELN has fprintd-1.94.5-6.eln158 in eln-appstream (#2049).
 id = "cosmic"
 stage = 2
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1617,7 +1605,7 @@ build_qcow2 = false
 # extras carried as `optional:` (#2050).
 id = "kde"
 stage = 2
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 
@@ -1628,7 +1616,7 @@ build_qcow2 = false
 id = "tuna"
 stage = 2
 platforms = ["linux/amd64"]
-build_image = false
+build_image = true
 build_iso = false
 build_qcow2 = false
 luks_e2e = false
@@ -3778,6 +3766,8 @@ required = [
   "gnome-initial-setup",
   "gnome-shell",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-settings-daemon",
   "gnome-session",
   "gnome-backgrounds",
@@ -5164,6 +5154,12 @@ required = [
   "cage",
   "ptyxis",
   "nautilus",
+  # Nautilus reads LocalSearch's settings at start, and Wolfi's nautilus
+  # doesn't depend on it: without them Nautilus aborts with "Settings schema
+  # 'org.freedesktop.Tracker3.Miner.Files' is not installed" (Bootables VM
+  # screenshots run 51708303070). The GNOME profile above names both.
+  "localsearch",
+  "tinysparql",
   "gvfs",
   "gnome-keyring",
   "xdg-desktop-portal",
@@ -5426,6 +5422,7 @@ after_install = [
   "tuna-gdm-theme",
   "tuna-gdm-default-session",
   "tuna-hide-other-sessions",
+  "tuna-omp",
   "gentoo-pipewire-user-services",
   "flatpak-preinstall",
 ]
@@ -5442,6 +5439,8 @@ required = [
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
@@ -7163,7 +7162,11 @@ gnome = [
 kde = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
 cosmic = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
 niri = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
-tuna = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+# Agents runs the host's omp, which only the Tuna images ship (tuna-omp hook).
+tuna = [
+  { id = "org.tunaos.compass", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.Agents", branch = "stable", remote = "flatpark" },
+]
 
 # Third-party Flatpak remotes registered beside flathub (tunaOS#4115).
 # build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
@@ -7343,11 +7346,13 @@ promoted = true
 # adapter takes precedence over tuna.yaml on pacman bases. Pristine firstboot
 # uses the distribution's GNOME Initial Setup through GDM's no-account flow.
 # The adapter replaces the shared profile, so it repeats the shared
-# after_install list, tuna-geoclue-agent-policy first.
+# after_install list, tuna-geoclue-agent-policy first, with one difference:
+# tuna-greeter replaces tuna-gdm-theme (tunaOS#6176). The hook needs a
+# tuna-desktop that ships the Tuna login screen, and only this list pins one.
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
-after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-gdm-theme", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-default-session", "tuna-hide-other-sessions", "tuna-omp", "flatpak-preinstall"]
 
 [desktops.tuna-arch.packages.pacman]
 required = [
@@ -7360,6 +7365,8 @@ required = [
   "gnome-shell",
   "gnome-settings-daemon",
   "gnome-control-center",
+  # Settings > Apps lists no app without it (tunaOS#6122).
+  "malcontent",
   "gnome-remote-desktop",
   "gnome-keyring",
   "evolution-data-server",
@@ -7406,7 +7413,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "8d5dbf32ca87682294f4a4af3ca49d3c25b9d474e1d75bff46b2e64e5b591cb1"
+target_observation_sha256 = "216e51d0b5d59907461d4fc7bd543ca49593c30a879c4179dcb464e3586f2e03"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

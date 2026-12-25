@@ -2,11 +2,12 @@
 
 Every boot gate and installer lane is x86-only, so the published
 linux/arm64 marlin desktops have never been installed by CI (#5425).
-`arm64-boot-probe.yml` runs by hand; `scripts/arm64-boot-probe.sh` installs one
+`arm64-boot-probe.yml` runs weekly, by hand, and on a pull request that changes
+the workflow or its script; `scripts/arm64-boot-probe.sh` installs one
 image with `bootc install to-disk` and boots the disk on QEMU's `virt` machine.
 
-Falsification: add a trigger or a write permission to the workflow, hand-write
-its flavor list, accept an unknown flavor or ring, read the stable ring by
+Falsification: change the triggers, add a write permission to the workflow,
+drop an input default, hand-write its flavor list, accept an unknown flavor or ring, read the stable ring by
 default, or make the script accept an
 unknown backend or a QEMU that exits without a login prompt, and a test below
 fails.
@@ -77,11 +78,33 @@ def _run_matrix(tmp_path: Path, flavor: str, marlin: dict | None = None):
     return proc, json.loads(outputs["flavors"]) if "flavors" in outputs else None
 
 
-def test_the_workflow_is_dispatch_only_and_read_only():
+def _triggers() -> dict:
     doc = _workflow()
-    triggers = doc.get("on", doc.get(True))
-    assert set(triggers) == {"workflow_dispatch"}
+    return doc.get("on", doc.get(True))
+
+
+def _env_without_inputs(job: str, step_id: str, name: str) -> str:
+    """The value of a step's env entry on an event that has no inputs."""
+    expression = _step(job, step_id)["env"][name]
+    match = re.fullmatch(r"\$\{\{ inputs\.(\w+) \|\| '([^']*)' \}\}", expression)
+    return match.group(2) if match else ""
+
+
+def test_the_probe_runs_by_hand_weekly_and_on_its_own_changes():
+    triggers = _triggers()
+    assert set(triggers) == {"workflow_dispatch", "schedule", "pull_request"}
     assert set(triggers["workflow_dispatch"]["inputs"]) == {"flavor", "ring"}
+    assert set(triggers["pull_request"]) == {"paths"}
+    assert set(triggers["pull_request"]["paths"]) == {
+        str(WORKFLOW.relative_to(ROOT)), str(SCRIPT.relative_to(ROOT))}
+    [schedule] = triggers["schedule"]
+    minute, hour, day, month, weekday = schedule["cron"].split()
+    assert minute.isdigit() and int(minute) % 5 != 0, "off-peak minute"
+    assert hour.isdigit() and weekday.isdigit() and (day, month) == ("*", "*"), "weekly"
+
+
+def test_the_workflow_is_read_only():
+    doc = _workflow()
     assert doc["permissions"] == {"contents": "read", "packages": "read"}
     for name, job in doc["jobs"].items():
         assert "permissions" not in job, name
@@ -89,12 +112,22 @@ def test_the_workflow_is_dispatch_only_and_read_only():
 
 def test_the_default_ring_is_testing():
     """New images land in :<flavor>-testing; the bare tag moves only after a soak."""
-    doc = _workflow()
-    ring = doc.get("on", doc.get(True))["workflow_dispatch"]["inputs"]["ring"]
+    ring = _triggers()["workflow_dispatch"]["inputs"]["ring"]
     assert ring["type"] == "choice"
     assert ring["options"] == ["testing", "stable"]
     assert ring["default"] == "testing"
-    assert _step("probe", "resolve")["env"]["RING"] == "${{ inputs.ring }}"
+
+
+def test_without_inputs_every_arm64_flavor_is_selected(tmp_path):
+    proc, flavors = _run_matrix(tmp_path, _env_without_inputs("matrix", "gen", "FLAVOR"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert sorted(flavors) == sorted(_marlin_arm64_flavors())
+
+
+def test_without_inputs_the_testing_ring_is_read(tmp_path):
+    proc, _ = _run_resolve(tmp_path, BOTH_PLATFORMS, _env_without_inputs("probe", "resolve", "RING"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (tmp_path / "env").read_text() == "IMAGE_TAG=kde-testing\n"
 
 
 def test_no_run_block_interpolates_an_expression():

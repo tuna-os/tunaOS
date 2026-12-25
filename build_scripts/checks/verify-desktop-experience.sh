@@ -125,11 +125,21 @@ tuna_installed_package_names() {
 # in 1.0.0-beta.2 release 2 (tuna-os/tunaos-packages#950) and must not return.
 # Since beta.4 the name is GDM's own login screen (tuna-os/tuna-desktop#1164),
 # which the package installs inactive (tuna-os/tunaos-packages#1187). Its user
-# unit tells them apart. An image that starts it would change the login screen,
-# so that is an error too.
+# unit tells them apart. marlin (pacman) starts it through the tuna-greeter hook
+# on GDM 49 or newer (tunaOS#6176). On every other base, and on GDM 48 or older,
+# an image that starts it is an error.
 tuna_greeter_contract() {
 	local backend="$1" root="${2:-}" binary active
 	local unit="$root/usr/lib/systemd/user/tuna-greeter.service"
+	local drop_in="gnome-session@gnome-login.target.d/gnome-login.session.conf"
+	local override="" expected="$root/etc/systemd/user/$drop_in"
+	if [[ "$backend" == pacman ]] && grep -qsx 'Requires=org.gnome.Shell@gdm.service' "$root/usr/lib/systemd/user/$drop_in"; then
+		override="$expected"
+		cmp -s "$root/usr/share/tuna-desktop/greeter/gnome-login.session.conf" "$override" && [[ -e "$unit" ]] || {
+			echo "GDM does not start the Tuna login screen: $override" >&2
+			return 1
+		}
+	fi
 	if [[ ! -e "$unit" ]]; then
 		if [[ -e "$root/usr/bin/tuna-greeter" || -L "$root/usr/bin/tuna-greeter" ]]; then
 			echo "/usr/bin/tuna-greeter is still installed" >&2
@@ -153,7 +163,7 @@ tuna_greeter_contract() {
 	done
 	# Any other unit or drop-in that names it, and any enablement link.
 	active="$(find "$root/etc/systemd/user" "$root/usr/lib/systemd/user" "$root/usr/local/lib/systemd/user" \
-		! -path "$unit" \( -name tuna-greeter.service -o ! -type d -exec grep -q '^[^#;]*tuna-greeter\.service' {} \; \) \
+		! -path "$unit" ! -path "$override" \( -name tuna-greeter.service -o ! -type d -exec grep -q '^[^#;]*tuna-greeter\.service' {} \; \) \
 		-print 2>/dev/null || true)"
 	if [[ -n "$active" ]]; then
 		echo "the tuna-greeter login screen is active, but GDM must use its own: ${active//$'\n'/ }" >&2
@@ -308,6 +318,32 @@ require_glob() { tunaos_glob_exists "$1" || {
 	fi
 	exit 1
 }; }
+# The shell snippets are owed only by an image that carries rpak (tunaOS#4115).
+# desktop-contract-sweep.yml, bootc-lifecycle.yml and `just` mount this script
+# into images published before rpak, which have neither. Gentoo installs rpak
+# after its in-build pass; the run on the finished image covers it.
+# TUNAOS_RPAK_ROOT points the regression test at a fake image root.
+require_rpak_integration() {
+	local root="${TUNAOS_RPAK_ROOT:-}"
+	[[ -e "$root/usr/bin/rpak" || -e "$root/usr/share/tunaos/experience-contracts/rpak" ]] || return 0
+	require_glob "$root/etc/profile.d/tunaos-rpak.sh"
+	require_glob "$root/usr/share/fish/vendor_conf.d/tunaos-rpak.fish"
+}
+# The --runtime half. Icefish (NixOS) runs this script too and does not
+# package rpak, so it is reported as unsupported there instead of failed.
+check_rpak_runtime() {
+	local root="${TUNAOS_RPAK_ROOT:-}"
+	if grep -qE '^ID="?nixos"?$' "$root/etc/os-release" 2>/dev/null; then
+		echo "rpak unsupported on this base (NixOS): not checked"
+		return 0
+	fi
+	if ! command -v rpak >/dev/null 2>&1; then
+		report_fail rpak_not_found
+	fi
+	if ! compgen -G "$root/usr/share/tunaos/experience-contracts/rpak" >/dev/null 2>&1; then
+		report_fail rpak_contract_missing
+	fi
+}
 # Every desktop image ships a screen reader (tunaOS#5015). The desktop's own
 # shortcut and the installer's first page turn on the at-spi status, and the
 # session starts orca; with no orca that switch starts nothing. Gentoo's lists
@@ -1186,28 +1222,32 @@ tuna)
 		fi
 	done
 
-	# Preserve each Tuna variant's distro-derived accent without replacing the
-	# GNOME Shell resource shipped by its package.
-	require_glob /usr/share/tunaos/identity.env
-	tuna_gdm_accent="$(awk -F"'" '$1 == "TUNAOS_ACCENT=" { print $2; exit }' /usr/share/tunaos/identity.env)"
-	[[ "$tuna_gdm_accent" =~ ^#[[:xdigit:]]{6}$ ]] || {
-		echo "Tuna variant accent is invalid in /usr/share/tunaos/identity.env" >&2
-		exit 1
-	}
-	for tuna_gdm_stylesheet in gnome-shell-dark.css gnome-shell-light.css gnome-shell-high-contrast.css; do
-		tuna_gdm_theme_file="/usr/share/tunaos/gdm-theme/$tuna_gdm_stylesheet"
-		require_glob "$tuna_gdm_theme_file"
-		grep -Fqx "  background-color: ${tuna_gdm_accent};" "$tuna_gdm_theme_file" || {
-			echo "Tuna GDM theme overlay lacks the variant accent: $tuna_gdm_theme_file" >&2
+	# GNOME Shell's greeter carries the variant accent. The Tuna login screen
+	# (tuna_greeter_contract above) does not load GNOME Shell's stylesheets.
+	if [[ ! -e /etc/systemd/user/gnome-session@gnome-login.target.d/gnome-login.session.conf ]]; then
+		# Preserve each Tuna variant's distro-derived accent without replacing the
+		# GNOME Shell resource shipped by its package.
+		require_glob /usr/share/tunaos/identity.env
+		tuna_gdm_accent="$(awk -F"'" '$1 == "TUNAOS_ACCENT=" { print $2; exit }' /usr/share/tunaos/identity.env)"
+		[[ "$tuna_gdm_accent" =~ ^#[[:xdigit:]]{6}$ ]] || {
+			echo "Tuna variant accent is invalid in /usr/share/tunaos/identity.env" >&2
 			exit 1
 		}
-	done
-	tuna_gdm_theme_drop_in=/etc/systemd/user/org.gnome.Shell@gdm.service.d/tunaos-gdm-theme.conf
-	require_glob "$tuna_gdm_theme_drop_in"
-	grep -Fqx 'Environment=G_RESOURCE_OVERLAYS=/org/gnome/shell/theme=/usr/share/tunaos/gdm-theme' "$tuna_gdm_theme_drop_in" || {
-		echo "the GDM greeter is not configured to load the Tuna theme overlay" >&2
-		exit 1
-	}
+		for tuna_gdm_stylesheet in gnome-shell-dark.css gnome-shell-light.css gnome-shell-high-contrast.css; do
+			tuna_gdm_theme_file="/usr/share/tunaos/gdm-theme/$tuna_gdm_stylesheet"
+			require_glob "$tuna_gdm_theme_file"
+			grep -Fqx "  background-color: ${tuna_gdm_accent};" "$tuna_gdm_theme_file" || {
+				echo "Tuna GDM theme overlay lacks the variant accent: $tuna_gdm_theme_file" >&2
+				exit 1
+			}
+		done
+		tuna_gdm_theme_drop_in=/etc/systemd/user/org.gnome.Shell@gdm.service.d/tunaos-gdm-theme.conf
+		require_glob "$tuna_gdm_theme_drop_in"
+		grep -Fqx 'Environment=G_RESOURCE_OVERLAYS=/org/gnome/shell/theme=/usr/share/tunaos/gdm-theme' "$tuna_gdm_theme_drop_in" || {
+			echo "the GDM greeter is not configured to load the Tuna theme overlay" >&2
+			exit 1
+		}
+	fi
 	dm_pattern="^${tuna_gdm_unit}\\.service$"
 	;;
 niri)
@@ -1403,6 +1443,10 @@ if [[ "$mode" == --runtime ]]; then
 	fi
 	if ! compgen -G '/usr/share/tunaos/experience-contracts/remora' >/dev/null 2>&1; then
 		report_fail remora_contract_missing
+	fi
+	check_rpak_runtime
+	if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
+		report_fail flatpak_replaced_by_rpak
 	fi
 	# NB: never check `is-active graphical.target` here. This service is
 	# WantedBy=graphical.target, and targets gain implicit After= on their
@@ -1665,6 +1709,13 @@ else
 	# adapter is installed by the recipe and checked against a frozen fixture.
 	if command -v flatpak >/dev/null 2>&1; then
 		require_glob '/etc/flatpak/remotes.d/flathub.flatpakrepo'
+		require_rpak_integration
+		if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
+			echo "/usr/bin/flatpak must remain the real Flatpak engine, not rpak" >&2
+			if [[ "${IS_HUMMINGBIRD:-false}" != "true" ]]; then
+				exit 1
+			fi
+		fi
 		_fp_policy=/usr/share/flatpak/tunaos-preinstall-policy.tsv
 		require_glob "$_fp_policy"
 		_fp_apps=()

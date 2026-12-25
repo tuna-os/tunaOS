@@ -82,9 +82,9 @@ if [ ! -f "${REPO}/repodata/repomd.xml" ]; then
 fi
 
 # ── Allowlist ───────────────────────────────────────────────────────────────
-# The transaction below, solved against the Fedora 45 aarch64 repositories,
-# takes exactly these packages from Aurora. Names only, no globs: a new fork
-# must be added here by hand.
+# The transaction below, solved against the Fedora 45 aarch64 repositories
+# without a desktop, takes exactly these packages from Aurora. Names only, no
+# globs: a new fork must be added here by hand.
 ALLOWED=(
 	kernel-aurora kernel-aurora-core kernel-aurora-modules-extra aurora-userpages
 	aura uboot-aurora update-aura
@@ -102,6 +102,12 @@ ALLOWED=(
 	# requires it, but without it asahi.sh would vendor the Asahi modules.
 	aurora-vendor-firmware
 )
+
+# A desktop base has more PipeWire subpackages. Each requires pipewire-libs at
+# its exact version-release, so an installed one must move with it. Only names
+# that are already installed: this adds no package to the image.
+INSTALLED="$(rpm -qa --qf '%{NAME}\n' 'pipewire*')"
+for pkg in $INSTALLED; do ALLOWED+=("$pkg"); done
 
 INCLUDEPKGS="$(printf '%s,' "${ALLOWED[@]}")"
 INCLUDEPKGS="${INCLUDEPKGS%,}"
@@ -161,4 +167,5 @@ done
 VMLINUZ="$(rpm -ql kernel-aurora-core | grep -E '/vmlinuz$')"
 KVER="$(basename "$(dirname "$VMLINUZ")")"
 touch "/usr/lib/modules/${KVER}"
+"$(dirname "$0")/install-aurora-bootbin.sh"
 echo "Aurora stack installed: ${AURORA_RELEASE}, kernel ${KVER}"

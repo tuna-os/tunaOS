@@ -107,6 +107,10 @@ contract (the brand, `image-info.json`, remora, uupd, Flatpak) is in
 [`modules/icefish-base.nix`](modules/icefish-base.nix), and the pins for remora
 and uupd match tunaOS's.
 
+Icefish does not have `rpak` yet, and registers only Flathub, not FlatPark
+([tunaOS#4115](https://github.com/tuna-os/tunaOS/issues/4115)). The runtime
+desktop contract reports `rpak unsupported` on it and does not fail for that.
+
 ## Install
 
 From a Linux machine with rootful podman, onto a disk you want to **erase**.
@@ -156,6 +160,24 @@ skopeo copy oci:result:latest containers-storage:localhost/icefish:gnome
 ```
 
 ## Verify
+
+**An installed Icefish does not yet check the signature of its updates.** Its
+`policy.json` accepts any image, so `bootc upgrade` takes whatever the registry
+serves. `image-ref: ostree-image-signed:` in `/etc/ublue-os/image-info.json`
+names a transport. It is not proof of a check. The manual `cosign verify` below
+is the only check today
+([#5491](https://github.com/tuna-os/tunaOS/issues/5491)).
+
+The option `icefish.updatePolicy.publicKeyFile` makes the system require a
+key-based signature on its own image. It is off until the release key exists
+and the published images carry that signature. Do not set it before then: it
+stops updates.
+
+CI adds that key-based signature, next to the keyless one, only when the
+`COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets are present
+([`ci/sign-key.sh`](ci/sign-key.sh)). Installed machines still check nothing.
+Enforcement waits for the key, a published `.sig` signature and an upgrade
+test.
 
 ```sh
 cosign verify ghcr.io/tuna-os/icefish:gnome \

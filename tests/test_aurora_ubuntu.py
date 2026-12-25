@@ -91,6 +91,7 @@ def install(tmp_path, release, *, archive="good", pin_key=True, pin_sum=True):
         assert count == 1, f"{name} is not a single pin"
     (scripts / INSTALLER.name).write_text(text)
     shutil.copy(work / "key.asc", scripts / "aurora-apt-archive.asc")
+    stub(scripts, "install-aurora-bootbin.sh", f'echo "install-aurora-bootbin" >>"{log}"')
     stub(bindir, "curl", f'while (($#)); do [ "$1" = -o ] && cp "{work}/{archive}.tar" "$2"; shift; done')
     stub(bindir, "apt-get", f"""
 echo "apt-get $*" >>"{log}"
@@ -117,6 +118,9 @@ def test_the_installer_uses_one_signed_local_snapshot_and_leaves_nothing(tmp_pat
     assert not names & {"mutter", "network-manager", "bluez", "gnome-control-center", "aurora-boot", "*"}
     installs = [call for call in calls if " install " in call]
     assert len(installs) == 1
+    # The boot.bin front goes in once, after the package that it wraps.
+    assert calls.count("install-aurora-bootbin") == 1
+    assert calls.index("install-aurora-bootbin") > calls.index(installs[0])
     assert {"linux-image-aurora", "aura", "uboot-aurora", "update-aura", "mesa-libgallium",
             "mesa-vulkan-drivers", "libgl1-mesa-dri"} <= set(installs[0].split())
     # A build on a Mac must not find that Mac's device tree.

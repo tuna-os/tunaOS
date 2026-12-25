@@ -14,7 +14,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `actions-security.yml` | PR-deterministic + post-merge | actions-security | each PR, merge queue, push, manual | — |
 | `add-help-wanted.yml` | post-merge | Add Help Wanted | issues | — |
 | `adoption-metrics.yml` | post-merge + scheduled | Adoption metrics snapshot | `0 9 1 * *`, manual | — |
-| `arm64-boot-probe.yml` | post-merge | arm64 boot probe | manual | — |
+| `arm64-boot-probe.yml` | PR-deterministic + post-merge + scheduled | arm64 boot probe | each PR, `23 4 * * 3`, manual | — |
 | `asahi-hw-nightly-one.yml` | post-merge + scheduled | Asahi hardware smoke (one) | caller cadence | — |
 | `asahi-hw-nightly.yml` | post-merge + scheduled | Asahi hardware smoke (Tier 2 rental) | `0 6 * * *`, manual | — |
 | `attest-sbom.yml` | post-merge | Attest SBOMs | workflow completion, manual | — |

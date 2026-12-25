@@ -13,8 +13,8 @@
 #
 # boot.bin has one owner: update-aura, with aurora-stage2-commit.service and its
 # guard timer. In an image build update-aura has no device tree and writes no
-# boot.bin. Nothing shows yet that boot.bin follows a `bootc upgrade`. Settle
-# that before a trial on hardware.
+# boot.bin. install-aurora-bootbin.sh makes it follow a bootc upgrade or
+# rollback; no Mac has shown that yet.
 set -xeuo pipefail
 
 AURORA_RELEASE=testing-20261224.162
@@ -116,5 +116,7 @@ DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confold" inst
 	linux-image-aurora aura uboot-aurora update-aura \
 	libgl1-mesa-dri libegl-mesa0 libglx-mesa0 libgbm1 mesa-libgallium mesa-vulkan-drivers \
 	gstreamer1.0-pipewire tiny-dfr linux-firmware
+
+"$(dirname "$0")/install-aurora-bootbin.sh"
 
 echo "Aurora stack installed: ${AURORA_RELEASE}"
