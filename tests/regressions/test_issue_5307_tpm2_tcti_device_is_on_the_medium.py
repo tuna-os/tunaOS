@@ -101,7 +101,7 @@ def test_the_live_layer_installs_the_tcti_before_it_builds_the_initramfs():
 
 def test_the_opensuse_image_installs_the_tcti_and_checks_the_initramfs():
     code = _code(OPENSUSE)
-    assert re.search(r"zypper install -y\s*\\?\n(?:.*\\\n)*?.*\blibtss2-tcti-device0\b", code)
+    assert re.search(r"zypper install -y(?: --\S+)*\s*\\?\n(?:.*\\\n)*?.*\blibtss2-tcti-device0\b", code)
     assert re.search(r"for path in [^;]*\blibtss2-tcti-device\.so\b[^;]*; do", code)
 
 
