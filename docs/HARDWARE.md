@@ -37,8 +37,8 @@ your hardware (HWE kernels, NVIDIA, ARM), see the
 >
 > Images with the Aurora Silicon stack
 > ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)) are not
-> published. Their `boot.bin` update after `bootc upgrade` is tested on a scratch
-> disk layout only, and is **unproven** on a Mac.
+> published. Their `boot.bin` update after `bootc upgrade` is tested on scratch
+> disk layouts, and once in an x86_64 VM. It is **unproven** on a Mac.
 
 ## Supported hardware (Intel Macs with the Apple T2 chip)
 

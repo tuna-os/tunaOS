@@ -237,9 +237,21 @@ trees in `/usr/lib/modules/<release>/dtb/`, and `aurora` in the kernel release.
 
 Proven by `aurora-trial.yml` (job `updater`): the real updater of both packages,
 against a scratch root and ESP, with both layouts. The mounts are faked there.
+
+Proven once by hand on 2026-12-25, not in CI: a `bootc install to-disk
+--composefs-backend --bootloader systemd` of a `fedora-bootc:43` test image
+(bootc 1.17.1, ext4 with fs-verity) in an x86_64 VM, with a test device tree, a
+test aura, the Fedora `update-aura` files and `dtc` from the host. The front
+wrote `boot.bin` with a staged second deployment present, followed the booted
+deployment after `bootc switch` and a reboot, kept the file when a state
+directory was incomplete, and left no mount. After the switch Aurora's U-Boot
+check kept the newer file, as the test U-Boot has no version banner;
+`--allow-downgrade` wrote the old trees.
+
 Unproven, and only a Mac can prove it: that the written file boots, the trial
-boot in aura, and the ESP mount. The ostree layout of a real install is also
-unproven.
+boot in aura, the ESP mount, and the aarch64 boot chain. bootc's systemd-boot
+install mounts the ESP at `/boot`, and Aurora's script mounts it a second time.
+The ostree layout of a real install is also unproven.
 
 The request to Aurora to read ostree itself is drafted in
 [aurora-ostree-boot-bin.md](../upstream-drafts/aurora-ostree-boot-bin.md).
