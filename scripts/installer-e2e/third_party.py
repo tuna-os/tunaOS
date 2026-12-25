@@ -53,6 +53,10 @@ CALIGULA_URL = f"https://github.com/ifd3f/caligula/releases/download/v{CALIGULA_
 # Room on the virtual disk beyond the ISO, as a real stick has: Ventoy's own
 # 32 MB partition and the exFAT tables, or free space after a raw write.
 DISK_SPARE = 1 << 30
+# Text of gnome-setup's language page. Its "Welcome" title changes language
+# every 8 s; the search placeholder stays. No leading S: OCR reads it with the
+# cursor as "fearch".
+PAGE_TEXT = ("earch languages", "welcome")
 
 
 def table_problem(sfdisk_json):
@@ -191,7 +195,8 @@ def make_written_disk(opts, lane, device):
 
 def installer_page(png):
     """True when OCR reads the installer's first page off the screenshot."""
-    return "welcome" in ocr_fallback.ocr_text(png)
+    text = ocr_fallback.ocr_text(png)
+    return any(word in text for word in PAGE_TEXT)
 
 
 def check_guest(ssh_run, port, key, uuids, shot, blank, page, stamp_timeout, pause=10):

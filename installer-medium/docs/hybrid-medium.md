@@ -43,7 +43,8 @@ It builds the medium, makes a virtual disk for each lane, and boots that disk in
 QEMU as a USB disk with Secure Boot off
 (`scripts/installer-e2e/third_party.py`). A lane passes when OCR reads the
 installer page off the screen and each `PARTUUID` of the medium resolves in the
-live session.
+live session. OCR looks for the `Search languages` box of the first page,
+because the "Welcome" title above it changes language every 8 seconds.
 
 | Lane | Disk |
 |---|---|

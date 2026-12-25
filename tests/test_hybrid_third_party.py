@@ -186,7 +186,17 @@ def test_the_verdict_of_a_boot(guest, status, word):
 
 @pytest.mark.parametrize(
     ("text", "shown"),
-    [("welcome\nsearch languages\n", True), ("fri dec 25 1:00 am\n", False), ("", False)],
+    [
+        ("welcome\nsearch languages\n", True),
+        # The title is a carousel over 8 languages, 8 s each; the placeholder
+        # stays. The cursor in the focused box turns its S into an f (tesseract
+        # 5.5.5 on the caligula picture of run 51691625326).
+        ("willkommen\nq fearch languages\n", True),
+        ("bienvenue\nq search languages\n", True),
+        ("welcome\n", True),
+        ("fri dec 25 1:00 am\n", False),
+        ("", False),
+    ],
 )
 def test_the_installer_page_is_read_off_the_screen(monkeypatch, text, shown):
     monkeypatch.setattr(third_party.ocr_fallback, "ocr_text", lambda png: text)
