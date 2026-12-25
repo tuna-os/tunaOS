@@ -5187,6 +5187,18 @@ packages = [
   "valent",
 ]
 
+[[desktops.niri.packages.fedora.repos]]
+name = "tunaos-niri-tools-rawhide"
+baseurl = "https://repo.tunaos.org/rpm/rawhide/$basearch/"
+release = "rawhide"
+packages = [
+  "cardwire",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 [desktops.niri.packages.el10]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py

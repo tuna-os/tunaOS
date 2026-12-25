@@ -146,6 +146,7 @@ The "Cell" names are `tunaos-packages` planner ids (`scripts/plan-package-factor
 | `rpm/el10/aarch64/` | `desktops.niri.packages.el10` | Add the Tideforge OCI lane. The images take four packages from it |
 | `rpm/eln/x86_64/` | `desktops.tuna.packages.eln` | Add the Tideforge OCI lane. The report shows the size of the set |
 | `rpm/rawhide/x86_64/` | `desktops.tuna.packages.rawhide` | Add the Tideforge OCI lane |
+| `rpm/rawhide/$basearch/` | `desktops.niri.packages.fedora` | Same step as the row above |
 | `rpm/opensuse-tumbleweed/$basearch/` | `desktops.niri.packages.zypper`, `desktops.tuna.packages.zypper` | Add the Tideforge OCI lane. Then prove that `zypper` accepts a bind-mounted `file:` repository with `pkg_gpgcheck=1` |
 | `tideforge/ubuntu/` | `desktops.cosmic.packages.apt`, `desktops.tuna.packages.apt` | APT is not an OCI client. Test an OCI-hosted flat repository as a `file:` apt source and run the build against it |
 | `tideforge/ubuntu-rolling/` | `desktops.tuna.packages.apt` | Same step as `tideforge/ubuntu/` |
