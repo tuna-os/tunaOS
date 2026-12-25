@@ -143,7 +143,7 @@ RUN set -eu; \
       "https://download.opensuse.org/repositories/Virtualization:/containers/openSUSE_Tumbleweed/" \
       virtualization-containers && \
     retry_zypper --non-interactive --gpg-auto-import-keys refresh && \
-    retry_zypper install -y \
+    retry_zypper install -y --allow-downgrade \
     bootc \
     btrfs-progs ca-certificates ca-certificates-mozilla cpio cryptsetup curl dejavu-fonts device-mapper dosfstools dracut e2fsprogs flatpak fontconfig glib2 \
     kernel-default kernel-firmware-all openssh ostree plymouth plymouth-dracut plymouth-plugin-label-ft plymouth-plugin-script skopeo sudo \
