@@ -5154,6 +5154,12 @@ required = [
   "cage",
   "ptyxis",
   "nautilus",
+  # Nautilus reads LocalSearch's settings at start, and Wolfi's nautilus
+  # doesn't depend on it: without them Nautilus aborts with "Settings schema
+  # 'org.freedesktop.Tracker3.Miner.Files' is not installed" (Bootables VM
+  # screenshots run 51708303070). The GNOME profile above names both.
+  "localsearch",
+  "tinysparql",
   "gvfs",
   "gnome-keyring",
   "xdg-desktop-portal",
@@ -7402,7 +7408,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "ec7d708d0a1630337b88e327632c1c696891ea962d2bab93677b51b6c2d72370"
+target_observation_sha256 = "216e51d0b5d59907461d4fc7bd543ca49593c30a879c4179dcb464e3586f2e03"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"
