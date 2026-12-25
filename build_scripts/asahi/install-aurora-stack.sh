@@ -104,6 +104,14 @@ ALLOWED=(
 	aurora-vendor-firmware
 )
 
+# Aurora's pipewire-plugin-libcamera requires libcamera.so.0.7, the version of
+# Fedora 45. ELN has 0.8, so the plugin cannot move with pipewire-libs, and the
+# transaction below would remove it without a word. Remove it here and say so.
+if grep -qx 'ID=eln' /etc/os-release && rpm -q pipewire-plugin-libcamera >/dev/null; then
+	echo "WARNING: removing pipewire-plugin-libcamera. Aurora's build does not install on ELN, so PipeWire has no libcamera camera support." >&2
+	dnf -y remove --noautoremove pipewire-plugin-libcamera
+fi
+
 # A desktop base has more PipeWire subpackages. Each requires pipewire-libs at
 # its exact version-release, so an installed one must move with it. Only names
 # that are already installed: this adds no package to the image.

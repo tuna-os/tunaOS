@@ -264,9 +264,9 @@ def release(tmp_path_factory):
 
 
 def installer(tmp_path, release, *, archive="good", signature="good", pin_key=True, pin_sum=True, removes="",
-              install_status=0, plugins=(), installed=()):
+              install_status=0, plugins=(), installed=(), os_id="fedora"):
     work, fingerprint = release
-    overlay = Overlay(tmp_path, "fedora", "45")
+    overlay = Overlay(tmp_path, os_id, "45" if os_id == "fedora" else "11")
     path = overlay.scripts / "asahi/install-aurora-stack.sh"
     text = path.read_text()
     pins = {}
@@ -295,6 +295,7 @@ esac""")
     stub(overlay.bin, "rpm", f"""
 case "$1 $2" in
     "-q kernel-core") [ ! -e "{overlay.root}/removed" ] ;;
+    "-q pipewire-plugin-libcamera") ;;
     "-ql kernel-aurora-core") echo "/usr/lib/modules/{KVER}"; echo "/usr/lib/modules/{KVER}/vmlinuz" ;;
     "-qa --qf") if [ "$#" = 4 ]; then printf '%s\\n' {" ".join(installed)}; else cat "{overlay.root}/installed"; fi ;;
     *) exit 1 ;;
@@ -342,6 +343,19 @@ def test_the_installer_uses_one_signed_local_snapshot_and_leaves_no_repository(t
     assert not (overlay.root / "var/lib/update-aura/repair-pending").exists()
     # asahi.sh takes the newest module directory; rpm restores the build date.
     assert (overlay.root / "usr/lib/modules" / KVER).stat().st_mtime > 1_500_000_000
+
+
+@pytest.mark.parametrize(("os_id", "removed"), [("eln", True), ("fedora", False)])
+def test_eln_removes_the_libcamera_plugin_that_aurora_cannot_replace(tmp_path, release, os_id, removed):
+    """Aurora's plugin links Fedora 45's libcamera, which ELN does not have."""
+    overlay, result, _ = installer(tmp_path, release, os_id=os_id)
+    assert result.returncode == 0, result.stderr
+    removal = "dnf -y remove --noautoremove pipewire-plugin-libcamera"
+    assert (removal in overlay.calls) is removed
+    if removed:
+        install = next(call for call in overlay.calls if " install " in call)
+        assert overlay.calls.index(removal) < overlay.calls.index(install)
+        assert "libcamera camera support" in result.stderr
 
 
 def test_installed_pipewire_subpackages_may_follow_pipewire_libs(tmp_path, release):
