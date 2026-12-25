@@ -30,10 +30,12 @@ DEPEND="
 	<x11-wm/mutter-51
 	>=x11-libs/gtk+-3.10:3[wayland,X]
 	x11-libs/libX11
+	>=x11-wm/gala-8.3.0
 "
 RDEPEND="${DEPEND}"
 BDEPEND="
 	$(vala_depend)
+	dev-util/wayland-scanner
 	sys-devel/gettext
 	virtual/pkgconfig
 "

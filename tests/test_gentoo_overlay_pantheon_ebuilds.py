@@ -319,9 +319,11 @@ def test_wingpanel_builds_against_the_mutter_that_gentoo_ships() -> None:
     assert re.search(
         r'cp -a "\$\{WORKDIR\}/wingpanel-\$\{VAPI_COMMIT\}/vapi" "\$\{S\}/vapi"', ebuild
     )
-    assert re.search(r"(?m)^DIST wingpanel-vapi-8bc5eeb8\.tar\.gz \d+ BLAKE2B [0-9a-f]{128} "
-                     r"SHA256 [0-9a-f]{64} SHA512 [0-9a-f]{128}$",
-                     (pkg / "Manifest").read_text())
+    assert re.search(
+        r"(?m)^DIST wingpanel-vapi-8bc5eeb8\.tar\.gz \d+ BLAKE2B [0-9a-f]{128} "
+        r"SHA256 [0-9a-f]{64} SHA512 [0-9a-f]{128}$",
+        (pkg / "Manifest").read_text(),
+    )
     depend = _depend("x11-misc/wingpanel", "wingpanel", "DEPEND").split()
     assert "<x11-wm/mutter-51" in depend
 
@@ -334,11 +336,49 @@ def test_wingpanel_builds_against_the_mutter_that_gentoo_ships() -> None:
         ("wingpanel-indicator-session", "gui-libs/libhandy:1[vala]"),
         ("wingpanel-quick-settings", "gui-libs/libhandy:1[vala]"),
         ("wingpanel-quick-settings", "dev-libs/libportal[vala]"),
+        ("switchboard", ">=gui-libs/libadwaita-1.4:1[vala]"),
+        ("pantheon-agent-polkit", "gui-libs/libadwaita:1[vala]"),
+        ("pantheon-agent-polkit", "app-crypt/gcr:4[vala]"),
+        ("gala", "gui-libs/libhandy:1[vala]"),
     ],
 )
 def test_vapi_from_a_default_on_use_flag_is_required(name: str, atom: str) -> None:
     # Neither Vala nor the project ships these vapi files.
-    assert atom in _depend(f"x11-misc/{name}", name, "DEPEND").split()
+    pkgdir = next(d for d, n, _ in CASES if n == name)
+    assert atom in _depend(pkgdir, name, "DEPEND").split()
+
+
+# What each release's meson files require and the probe could not see: it
+# builds the set in one transaction, where another package can supply these,
+# and it never configured the packages that were dropped with wingpanel.
+@pytest.mark.parametrize(
+    ("name", "variable", "atom"),
+    [
+        # wingpanel-interface/meson.build: dependency('gala', '>= 8.3.0')
+        ("wingpanel", "DEPEND", ">=x11-wm/gala-8.3.0"),
+        # protocol/meson.build: dependency('wayland-scanner')
+        ("wingpanel", "BDEPEND", "dev-util/wayland-scanner"),
+        # daemon/meson.build; Granite.Box in daemon/ is new in 7.7.0
+        ("gala", "DEPEND", ">=dev-libs/granite-7.7.0:7"),
+        ("gala", "DEPEND", "dev-libs/json-glib"),
+        # protocol/meson.build: dependency('wayland-server')
+        ("gala", "DEPEND", "dev-libs/wayland"),
+        ("pantheon-agent-polkit", "DEPEND", ">=dev-libs/granite-7.7.0:7"),
+        ("wingpanel-indicator-network", "DEPEND", "sys-auth/polkit"),
+        # ::gentoo leaves accountsservice[vala] off; the release has no vapi.
+        ("wingpanel-indicator-session", "DEPEND", "sys-apps/accountsservice[vala]"),
+        # find_program('g-ir-compiler')
+        ("granite", "BDEPEND", "dev-libs/gobject-introspection"),
+        ("pantheon-wayland", "BDEPEND", "dev-libs/gobject-introspection"),
+        # po/meson.build: i18n.gettext()
+        ("granite", "BDEPEND", "sys-devel/gettext"),
+    ],
+)
+def test_ebuild_declares_what_meson_requires(name: str, variable: str, atom: str) -> None:
+    for pkgdir, _, version in (case for case in CASES if case[1] == name):
+        text = (OVERLAY / pkgdir / f"{name}-{version}.ebuild").read_text()
+        match = re.search(rf'(?m)^{variable}="(.*?)"', text, re.DOTALL)
+        assert match and atom in match.group(1).split(), f"{name}-{version}: {atom}"
 
 
 PROBE = OVERLAY.parent / "scripts/probe-gentoo-overlay.sh"
@@ -349,6 +389,7 @@ VALA_USE_DEPENDENCIES = [
     ("x11-misc/wingpanel-indicator-datetime", "dev-libs/libical"),
     ("x11-misc/wingpanel-indicator-datetime", "gnome-extra/evolution-data-server"),
     ("x11-misc/wingpanel-quick-settings", "sys-apps/accountsservice"),
+    ("x11-misc/wingpanel-indicator-session", "sys-apps/accountsservice"),
 ]
 
 
