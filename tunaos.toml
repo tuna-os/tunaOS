@@ -5187,6 +5187,18 @@ packages = [
   "valent",
 ]
 
+[[desktops.niri.packages.fedora.repos]]
+name = "tunaos-niri-tools-rawhide"
+baseurl = "https://repo.tunaos.org/rpm/rawhide/$basearch/"
+release = "rawhide"
+packages = [
+  "cardwire",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 [desktops.niri.packages.el10]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -7729,7 +7741,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "343c1b560ae222cca6c61fdc330f5e9012056bf4f5f4bc02e001092154d3bb74"
+target_observation_sha256 = "df1baf8ee3d55d12d4c62f12b24b30fb9a0f0872bda55cc623a713754dbfa617"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

@@ -1934,6 +1934,7 @@ jobs:
             verify-out/runner-capability.txt
             verify-out/branding-report.json
             verify-out/branding-verdict.txt
+            verify-out/gdm-greeter-processes.txt
             verify-out/*.png
             verify-out/timelapse.webm
             verify-out/corral/result.json

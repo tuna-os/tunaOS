@@ -1,0 +1,42 @@
+schema_version = 1
+iso_groups = []
+sibling_images = []
+
+[project]
+name = "Acme OS"
+id = "acmeos"
+cpe_vendor = "acme"
+website = "https://acme.example"
+docs_url = "https://acme.example/docs"
+
+[defaults.branding]
+homepage = "https://acme.example/home"
+documentation = "https://acme.example/docs"
+support = "https://acme.example/support"
+bug_report = "https://acme.example/bugs"
+plymouth = "acme"
+
+[build]
+global_platforms = ["linux/amd64"]
+
+[build.publish]
+registry = "quay.io"
+namespace = "acme"
+
+[variants.roadrunner]
+emoji = "R"
+description = "Acme desktop"
+base_image = "registry.example/base:1"
+platforms = ["linux/amd64"]
+codename = "Geococcyx"
+flavors = [{ id = "gnome", stage = 1, build_image = true }]
+
+[variants.roadrunner.branding]
+accent = "#3C6EB4"
+gnome_accent = "blue"
+base = "Fedora"
+homage = "Fedora's deep blue"
+
+[tuna_rollout.roadrunner]
+status = "admitted"
+package_target = "acme-el10"
