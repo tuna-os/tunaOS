@@ -379,7 +379,7 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
-          # Unset until the release key exists (#5491); sign-key.sh then skips.
+          # The release key (#5491); sign-key.sh fails without it.
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
@@ -543,7 +543,7 @@ jobs:
           PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.gpu_only && '1' || '0' }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
-          # Only with PUSH; unset until the release key exists (#5491).
+          # Only with PUSH (#5491).
           COSIGN_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.gpu_only && secrets.COSIGN_PRIVATE_KEY || '' }}
           COSIGN_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.gpu_only && secrets.COSIGN_PASSWORD || '' }}
         run: |

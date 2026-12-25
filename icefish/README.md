@@ -160,28 +160,35 @@ skopeo copy oci:result:latest containers-storage:localhost/icefish:gnome
 
 ## Verify
 
-**An installed Icefish does not yet check the signature of its updates.** Its
-`policy.json` accepts any image, so `bootc upgrade` takes whatever the registry
-serves. `image-ref: ostree-image-signed:` in `/etc/ublue-os/image-info.json`
-names a transport. It is not proof of a check. The manual `cosign verify` below
-is the only check today
+An installed Icefish checks the signature of its updates. Its `policy.json`
+requires the key in [`keys/tuna-os.pub`](keys/tuna-os.pub) for
+`ghcr.io/tuna-os/icefish`, so `bootc upgrade` and `podman pull` refuse an image
+without it. Other images and registries are accepted as before
 ([#5491](https://github.com/tuna-os/tunaOS/issues/5491)).
 
-The option `icefish.updatePolicy.publicKeyFile` makes the system require a
-key-based signature on its own image. It is off until the release key exists
-and the published images carry that signature. Do not set it before then: it
-stops updates.
+- A machine installed from an older image starts to check after its next
+  update. That one update is not checked.
+- Images published before the release key (2026-12-25) have no key signature.
+  A machine that checks refuses to `bootc switch` to them.
+- The `podman pull` and `bootc install` of a first install do not check the
+  signature. Check it yourself with the command below.
 
-CI adds that key-based signature, next to the keyless one, only when the
-`COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets are present
-([`ci/sign-key.sh`](ci/sign-key.sh)). Installed machines still check nothing.
-Enforcement waits for the key and a published `.sig` signature.
+CI adds the key signature next to the keyless one
+([`ci/sign-key.sh`](ci/sign-key.sh)) and verifies it against the public key.
+Without a matching private key the publish fails.
 
-An upgrade test exists ([`icefish/tests/update-signature.nix`](tests/update-signature.nix),
-check `base-update-signature`). With a key made for the test, it installs an
-image without the policy and upgrades to one that has it. Under that policy it
-expects a signed update to be accepted and an unsigned one to be refused. Treat
-it as unproven until it has passed in CI.
+A fork gets no signature rule until it adds `keys/<image owner>.pub` and the
+`COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets. Publish signed images
+before you add the public key.
+
+The check `base-update-signature`
+([`tests/update-signature.nix`](tests/update-signature.nix)) installs an image
+without the policy and upgrades to one that has it. It expects a signed update
+to be accepted and an unsigned one to be refused. It uses a key made for the
+test.
+
+To check an image by hand, use the keyless signature. It names the workflow
+that built the image:
 
 ```sh
 cosign verify ghcr.io/tuna-os/icefish:gnome \

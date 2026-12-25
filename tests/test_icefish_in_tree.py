@@ -182,18 +182,23 @@ SIGN_KEY = ROOT / "icefish/ci/sign-key.sh"
 REF = "ghcr.io/example/icefish@sha256:" + "0" * 64
 
 
-def sign_key(tmp_path, key, status=0, as_function=False):
+def owner() -> str:
+    """The owner of the published image, which names its key file."""
+    return record()["image"].split("/")[1]
+
+
+def sign_key(tmp_path, key, status=0, as_function=False, ref=REF):
     """Run sign-key.sh with a stub cosign; return the process and its arguments."""
     log = tmp_path / "cosign.args"
     stub = f'printf "%s\\n" "$@" >"{log}"; exit {status}'
     env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "COSIGN_PASSWORD": "pass-word-value"}
     if key is not None:
         env["COSIGN_PRIVATE_KEY"] = key
-    command = ["bash", str(SIGN_KEY), REF]
+    command = ["bash", str(SIGN_KEY), ref]
     if as_function:
         # niri-gpu.sh has no cosign binary, only a shell function around nix run.
         command = ["bash", "-c", f'cosign() (\n{stub}\n); export -f cosign; bash "$0" "$1"',
-                   str(SIGN_KEY), REF]
+                   str(SIGN_KEY), ref]
     else:
         (tmp_path / "cosign").write_text(f"#!/bin/sh\n{stub}\n")
         (tmp_path / "cosign").chmod(0o755)
@@ -223,6 +228,52 @@ def test_a_failed_key_signature_fails_the_job(tmp_path):
     proc, args = sign_key(tmp_path, "private-key-value", status=1)
     assert args is not None
     assert proc.returncode != 0
+
+
+# Machines require the signature once the owner's public key is committed, so
+# a publish that cannot make a matching one must not pass.
+
+
+def own_ref() -> str:
+    return record()["image"] + "@sha256:" + "0" * 64
+
+
+def test_the_owner_of_the_image_has_a_committed_public_key():
+    pub = (ROOT / f"icefish/keys/{owner()}.pub").read_text().split()
+    assert pub[:3] == ["-----BEGIN", "PUBLIC", "KEY-----"]
+    assert "PRIVATE" not in pub
+
+
+@pytest.mark.parametrize("key", [None, ""])
+def test_without_a_key_an_image_that_machines_check_fails(tmp_path, key):
+    proc, args = sign_key(tmp_path, key, ref=own_ref())
+    assert proc.returncode != 0
+    assert "::error::" in proc.stdout
+    assert args is None
+
+
+def test_the_signature_is_checked_against_the_committed_public_key(tmp_path):
+    log = tmp_path / "cosign.calls"
+    (tmp_path / "cosign").write_text(f'#!/bin/sh\necho "$*" >>"{log}"\n[ "$1" != verify ]\n')
+    (tmp_path / "cosign").chmod(0o755)
+    proc = subprocess.run(
+        ["bash", str(SIGN_KEY), own_ref()],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "COSIGN_PRIVATE_KEY": "another-key"},
+        capture_output=True, text=True, check=False)
+    sign, verify = log.read_text().splitlines()
+    assert sign.startswith("sign ")
+    assert verify == (f"verify --key {SIGN_KEY.parent}/../keys/{owner()}.pub"
+                      f" --new-bundle-format=false {own_ref()}")
+    # A private key that does not match the public one fails the publish.
+    assert proc.returncode != 0
+
+
+def test_the_image_root_carries_what_its_policy_names():
+    """`podman run IMAGE bootc install` reads policy.json from the image root."""
+    patch = (ROOT / "icefish/patches/nixos-bootc-image-policy.patch").read_text()
+    added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
+    for prefix in ("pki/containers/", "containers/registries.d/"):
+        assert prefix in added
 
 
 def test_the_hosted_publish_path_adds_the_key_signature():

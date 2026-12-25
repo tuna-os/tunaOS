@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
 # Add the key-based signature to a pushed Icefish image (#5491), next to the
-# keyless one. An installed machine can check a key from policy.json; see
-# icefish.updatePolicy.publicKeyFile.
+# keyless one. An installed machine checks it from policy.json; see
+# icefish.updatePolicy.publicKeyFile. Where keys/<image owner>.pub exists,
+# machines require that signature, so a missing or non-matching private key
+# fails the publish.
 #
 # Usage: sign-key.sh IMAGE@DIGEST
-# Env: COSIGN_PRIVATE_KEY and COSIGN_PASSWORD. Without the key, nothing is
-# signed. cosign is taken from PATH or from an exported shell function, and
-# must be logged in to the registry already.
+# Env: COSIGN_PRIVATE_KEY and COSIGN_PASSWORD. Without the key and without a
+# public key file (a fork), nothing is signed. cosign is taken from PATH or
+# from an exported shell function, and must be logged in to the registry
+# already.
 set -euo pipefail
 
 ref=${1:?usage: sign-key.sh IMAGE@DIGEST}
+owner=$(cut -d/ -f2 <<<"$ref")
+pub="$(dirname "$0")/../keys/${owner}.pub"
 
 if [ -z "${COSIGN_PRIVATE_KEY:-}" ]; then
+	if [ -f "$pub" ]; then
+		echo "::error::No COSIGN_PRIVATE_KEY: ${ref} has no key signature, and installed machines refuse it."
+		exit 1
+	fi
 	echo "::notice::No COSIGN_PRIVATE_KEY: skipped the key signature of ${ref}."
 	exit 0
 fi
@@ -20,3 +29,7 @@ fi
 # (flake.nix check update-signature-policy).
 cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
 	--new-bundle-format=false --use-signing-config=false "$ref"
+
+if [ -f "$pub" ]; then
+	cosign verify --key "$pub" --new-bundle-format=false "$ref" >/dev/null
+fi
