@@ -55,6 +55,7 @@ EXEMPT = {
     ("Containerfile.gentoo", "${BASE_IMAGE}"): VARIANT_BASE,
     ("Containerfile.opensuse", "${BASE_IMAGE}"): VARIANT_BASE,
     ("Containerfile.wolfi", "${BASE_IMAGE}"): VARIANT_BASE,
+    ("build_scripts/asahi/Containerfile.aurora-trial-sid", "${BASE_IMAGE}"): VARIANT_BASE,
     ("Containerfile.overlay", "${BASE_IMAGE}"): "the parent image this project built",
     ("Containerfile.custom", "${BASE_IMAGE}"): "the image the person running build-custom names",
     ("Containerfile.final", "${RECHUNKED_BASE}"): "the image the same build just rechunked",
