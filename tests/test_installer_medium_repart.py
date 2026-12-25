@@ -5,7 +5,6 @@ last partition, or a carried-over BIOS boot partition fails here, before CI
 spends a repart run.
 """
 import importlib.util
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -52,7 +51,6 @@ def test_empty_table_fails():
         gen.definitions({"partitiontable": {"sectorsize": 512, "partitions": []}})
 
 
-@pytest.mark.skipif(not shutil.which("sfdisk"), reason="needs sfdisk")
 def test_the_medium_is_a_whole_number_of_cd_sectors_with_the_gpt_at_its_end(tmp_path):
     """Ventoy refuses an ISO whose size is no multiple of 2048 (run 51691625326)."""
     image = tmp_path / "medium.iso"
