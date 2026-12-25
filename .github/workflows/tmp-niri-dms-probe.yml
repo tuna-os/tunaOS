@@ -1,0 +1,25 @@
+name: tmp niri dms probe
+on:
+  push:
+    branches: [tmp/niri-dms-dark]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  dark:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [sailfin, marlin, wolffish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          sudo podman run --rm --entrypoint bash ghcr.io/tuna-os/${{ matrix.variant }}:niri -c '
+            command -v dconf gsettings; ls -l /usr/lib*/gio/modules/ | grep -i dconf
+            rpm -q dconf glib2-tools gsettings-backend-dconf gsettings-desktop-schemas 2>/dev/null
+            if command -v zypper >/dev/null; then
+              zypper -n --gpg-auto-import-keys refresh >/dev/null 2>&1
+              zypper -n search -s dconf glib2-tools gsettings-backend-dconf | tail -8
+              zypper -n install --dry-run --no-recommends dconf glib2-tools 2>&1 | tail -12
+            fi'
