@@ -124,7 +124,7 @@ The standard for Brussels, Tromsø, Athens, Icefish and Snapper is in [`installe
 - COSMIC, niri and Brussels need a render node. The runs above used the hosted GPU path. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md) describes it.
 - The test of the screen reader passed only on COSMIC (run 46200071843) and, in an older run, on XFCE (45826184478). GNOME passes in part. KDE has no record. For niri, the cause sits upstream.
 - Images that were built before a fix stay broken until the next build. The EL10 KDE cells and the stale Tuna images are the known cases.
-- `rpak` and FlatPark: runtime transactions (install, update, removal, `--no-pull` redeploy) are unproven, and so is live and offline ISO behaviour (#4115). `rpak-smoke.yml` covers the runtime part; it has not run.
+- `rpak` and FlatPark: the runtime part is proven on one image only (#4115). `rpak-smoke.yml` run 51834603973 on `main` passed on `ghcr.io/tuna-os/yellowfin:gnome-testing`; [FLATPAK-DECLARATIONS.md](FLATPAK-DECLARATIONS.md#runtime-smoke-test) lists what it tested. Limitation: after cleanup, a `--no-pull` redeploy of an extra-data ref failed and left the ref not installed. Live ISO, offline ISO install, GUI stores and automatic updates are unproven. arm64 is not run.
 - The release step of the standard has no evidence yet. It needs a signed installer image from `main`, a verified signature and a nightly run for each cell.
 
 ## Check it yourself

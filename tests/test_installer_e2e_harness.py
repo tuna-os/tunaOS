@@ -3128,7 +3128,8 @@ def test_the_seed_probe_script_reads_a_guest(tmp_path):
     assert ".Run" not in run_e2e.SEED_PROBE
 
 
-def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, migrate=False, tpm=True):
+def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, migrate=False, tpm=True,
+                     flatpak=lambda: (0, "")):
     """_run_stages up to the installer pages, which are a stub that fails."""
     order = []
 
@@ -3143,6 +3144,8 @@ def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, mig
         if command == run_e2e.SEED_PROBE:
             order.append("probe")
             return 0, probe or _probe_output()
+        if command == run_e2e.FLATPAK_STATE:
+            return flatpak()
         return (stamp_rc, "app_id=org.gnome.Setup\n") if command == run_e2e.STAMP_LOOKUP else (0, "")
 
     def pages(_args, _shot, _qmp, stage_results, *_a):
@@ -3182,6 +3185,30 @@ def test_a_failed_live_boot_still_gets_the_seed_facts(monkeypatch, tmp_path):
     code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, stamp_rc=1)
     assert code == 1 and order == ["probe"]
     assert seen == {"live-boot": "fail", "seed-sprout": "pass"}
+
+
+def _live_boot_record(tmp_path):
+    return json.loads((tmp_path / "usb-stages.json").read_text())["stages"][0]
+
+
+def test_the_live_boot_record_carries_the_flatpak_probe(monkeypatch, tmp_path):
+    _run_live_stages(monkeypatch, tmp_path, seed=False, flatpak=lambda: (0, "/usr/bin/rpak\n"))
+    record = _live_boot_record(tmp_path)
+    assert (record["id"], record["status"], record["flatpak"]) == ("live-boot", "pass", "/usr/bin/rpak\n")
+
+
+@pytest.mark.parametrize("failure", [
+    subprocess.TimeoutExpired("ssh", 60), OSError("no ssh"), (255, ""),
+])
+def test_a_failed_flatpak_probe_leaves_the_stage_passing(monkeypatch, tmp_path, failure):
+    def flatpak():
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    _, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=False, flatpak=flatpak)
+    assert order == ["pages"] and seen["live-boot"] == "pass"
+    assert _live_boot_record(tmp_path)["flatpak"].startswith("no answer")
 
 
 def test_a_failed_seed_record_fails_a_lane_whose_stages_pass(tmp_path):
@@ -4502,3 +4529,26 @@ def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_pat
     _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.IMAGE_USER)
     assert code == 0 and record["status"] == "pass"
     assert [(w["ready"], w["greeter"]) for w in record["greeter-wait"]] == [(True, False)] * 2
+
+
+# ohio:tuna, run 50838111534: GDM took the seat after the login (#6047).
+GREETER_OVER_DESKTOP = (
+    " 45  1000 tester      seat0 3496 user          tty2 no -\n"
+    "c44 60579 gdm-greeter seat0 4964 greeter       tty1 no -\n"
+)
+# albacore:tuna: the first-boot setup's greeter session stays listed behind the desktop.
+DESKTOP_OVER_GREETER = (
+    "c1 979 gnome-initial-setup seat0 1200 greeter tty1 no -\n"
+    "4 1000 tester seat0 2000 user tty2 no -\n"
+)
+
+
+@pytest.mark.parametrize("listing,passes", [(GREETER_OVER_DESKTOP, False), (DESKTOP_OVER_GREETER, True)])
+def test_stage_6_fails_when_a_greeter_started_after_the_user_session(monkeypatch, tmp_path, listing, passes):
+    monkeypatch.setattr(SwitchGuest, "TESTER", listing)
+    _, _, switch = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER)
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
+    desktop = next(s for s in stages if s["id"] == "desktop-status")
+    assert desktop["status"] == ("pass" if passes else "fail")
+    assert switch["status"] == ("pass" if passes else "fail")
+    assert ("login screen is on the display" in desktop.get("error", "")) is not passes
