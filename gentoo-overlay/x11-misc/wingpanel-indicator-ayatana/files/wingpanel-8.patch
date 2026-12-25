@@ -1,0 +1,147 @@
+Port release 2.0.3 to Wingpanel 8 and libayatana-indicator.
+
+Upstream archived the project. It asks for wingpanel-2.0 and Canonical's
+libindicator, and ::gentoo has neither. This adds a meson build and a vapi
+for libayatana-indicator, drops the display_name and description properties
+that Wingpanel.Indicator no longer has, and replaces the removed
+Wingpanel.Widgets.Button with Gtk.ModelButton.
+
+diff -ruN a/meson.build b/meson.build
+--- a/meson.build	1970-01-01 00:00:00.000000000 +0000
++++ b/meson.build	2026-12-25 22:51:14.934626492 +0000
+@@ -0,0 +1,36 @@
++# Replaces the CMake 2.6 build, which asks for wingpanel-2.0 and libindicator.
++project('ayatana_compatibility', 'vala', 'c', version: '2.0.3')
++
++wingpanel_dep = dependency('wingpanel')
++indicator_dep = dependency('ayatana-indicator3-0.4')
++
++# Meson passes --pkg for each dependency, and nothing ships this vapi.
++add_project_arguments('--vapidir', meson.current_source_dir() / 'vapi', language: 'vala')
++
++config = configuration_data()
++config.set_quoted('AYANATAINDICATORDIR', indicator_dep.get_variable(pkgconfig: 'indicatordir'))
++config.set_quoted('GETTEXT_PACKAGE', 'ayatana_compatibility-indicator')
++configure_file(output: 'config.h', configuration: config)
++
++shared_module(
++    'ayatana_compatibility',
++    'src/AyatanaIndicator.vala',
++    'src/Indicator.vala',
++    'src/IndicatorButton.vala',
++    'src/IndicatorFactory.vala',
++    'src/IndicatorIface.vala',
++    'src/IndicatorLoader.vala',
++    'src/IndicatorObject.vala',
++    'src/SubMenuButton.vala',
++    'vapi/config.vapi',
++    dependencies: [
++        wingpanel_dep,
++        indicator_dep,
++        dependency('gtk+-3.0'),
++        dependency('gee-0.8'),
++    ],
++    include_directories: include_directories('.'),
++    c_args: ['-include', 'config.h'],
++    install: true,
++    install_dir: wingpanel_dep.get_variable(pkgconfig: 'indicatorsdir'),
++)
+diff -ruN a/src/AyatanaIndicator.vala b/src/AyatanaIndicator.vala
+--- a/src/AyatanaIndicator.vala	2017-05-26 21:27:56.000000000 +0000
++++ b/src/AyatanaIndicator.vala	2026-12-25 22:51:14.934674032 +0000
+@@ -39,9 +39,7 @@
+             name_hint = current_time.hash ().to_string ();
+         }
+ 
+-        Object (code_name: "%s%s".printf ("ayatana-", name_hint),
+-                display_name: "%s%s".printf ("ayatana-", name_hint),
+-                description: _("Ayatana compatibility indicator"));
++        Object (code_name: "%s%s".printf ("ayatana-", name_hint));
+         this.entry = entry;
+         this.indicator = indicator;
+         this.parent_object = obj;
+@@ -262,7 +260,7 @@
+ 
+             connect_signals (item, button);
+             (item as Gtk.CheckMenuItem).toggled.connect (() => {
+-                button.set_active ((item as Gtk.CheckMenuItem).get_active ());
++                button.active = (item as Gtk.CheckMenuItem).get_active ();
+             });
+ 
+             return button;
+@@ -282,13 +280,15 @@
+             }
+ 
+             if (image != null && image.pixbuf != null) {
+-                button = new Wingpanel.Widgets.Button (label);
+-                (button as Wingpanel.Widgets.Button).set_pixbuf (image.pixbuf);
++                button = new Gtk.ModelButton ();
++                ((Gtk.ModelButton) button).icon = image.pixbuf;
+             } else {
+-                button = new Wingpanel.Widgets.Button (label);
++                button = new Gtk.ModelButton ();
+             }
+-            (item as Gtk.CheckMenuItem).notify["label"].connect (() => {
+-                (button as Wingpanel.Widgets.Button).set_caption ((item as Gtk.MenuItem).get_label ().replace ("_", ""));
++            ((Gtk.ModelButton) button).text = label;
++            var model_button = (Gtk.ModelButton) button;
++            item.notify["label"].connect (() => {
++                model_button.text = ((Gtk.MenuItem) item).get_label ().replace ("_", "");
+             });
+ 
+             button.set_state (state);
+@@ -301,7 +301,7 @@
+                 scroll_sub.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
+                 var sub_stack = new Gtk.Grid ();
+                 scroll_sub.add (sub_stack);
+-                var back_button = new Wingpanel.Widgets.Button (_("Back"));
++                var back_button = new Gtk.Button.with_label (_("Back"));
+                 back_button.clicked.connect (() => {
+                     main_stack.set_visible_child (main_grid);
+                 });
+diff -ruN a/src/Indicator.vala b/src/Indicator.vala
+--- a/src/Indicator.vala	2017-05-26 21:27:56.000000000 +0000
++++ b/src/Indicator.vala	2026-12-25 22:51:14.934591566 +0000
+@@ -20,9 +20,7 @@
+     private IndicatorFactory indicator_loader;
+ 
+     public MetaIndicator () {
+-        Object (code_name: "ayatana_compatibility",
+-                display_name: _("Ayatana Compatibility"),
+-                description:_("Ayatana Compatibility Meta Indicator"));
++        Object (code_name: "ayatana_compatibility");
+ 
+         load_blacklist ();
+         indicator_loader = new IndicatorFactory ();
+diff -ruN a/vapi/ayatana-indicator3-0.4.vapi b/vapi/ayatana-indicator3-0.4.vapi
+--- a/vapi/ayatana-indicator3-0.4.vapi	1970-01-01 00:00:00.000000000 +0000
++++ b/vapi/ayatana-indicator3-0.4.vapi	2026-12-25 22:51:14.934643564 +0000
+@@ -0,0 +1,28 @@
++[CCode (cprefix = "Indicator", lower_case_cprefix = "indicator_", cheader_filename = "libayatana-indicator/indicator-object.h")]
++namespace IndicatorAyatana {
++    public class Object : GLib.Object {
++        [CCode (has_construct_function = false)]
++        public Object.from_file (string file);
++        public GLib.List<unowned IndicatorAyatana.ObjectEntry> get_entries ();
++        public signal void entry_added (IndicatorAyatana.ObjectEntry entry);
++        public signal void entry_removed (IndicatorAyatana.ObjectEntry entry);
++        public signal void entry_scrolled (IndicatorAyatana.ObjectEntry entry, int delta, IndicatorAyatana.ScrollDirection direction);
++        public signal void secondary_activate (IndicatorAyatana.ObjectEntry entry, uint timestamp);
++    }
++
++    [Compact]
++    public class ObjectEntry {
++        public unowned Gtk.Image image;
++        public unowned Gtk.Label label;
++        public unowned Gtk.Menu menu;
++        public unowned string name_hint;
++    }
++
++    [CCode (cprefix = "INDICATOR_OBJECT_SCROLL_", cname = "IndicatorScrollDirection", has_type_id = false)]
++    public enum ScrollDirection {
++        UP,
++        DOWN,
++        LEFT,
++        RIGHT
++    }
++}

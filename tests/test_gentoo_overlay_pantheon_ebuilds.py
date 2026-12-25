@@ -201,6 +201,7 @@ def test_switchboard_updates_the_icon_and_desktop_caches() -> None:
         ("pantheon-base/greeter", "mutter-50.patch"),
         ("pantheon-base/greeter", "wayland-session.patch"),
         ("x11-misc/wingpanel", "mutter-50.patch"),
+        ("x11-misc/wingpanel-indicator-ayatana", "wingpanel-8.patch"),
     ],
 )
 def test_patch_is_applied_and_pinned_in_the_manifest(pkgdir: str, patch_name: str) -> None:
@@ -400,6 +401,25 @@ def test_ebuild_declares_what_meson_requires(name: str, variable: str, atom: str
         text = (OVERLAY / pkgdir / f"{name}-{version}.ebuild").read_text()
         match = re.search(rf'(?m)^{variable}="(.*?)"', text, re.DOTALL)
         assert match and atom in match.group(1).split(), f"{name}-{version}: {atom}"
+
+
+def test_ayatana_indicator_is_ported_to_wingpanel_8() -> None:
+    # Release 2.0.3 ran cmake_src_configure without cmake_src_prepare (probe run
+    # 51834605161), and also asks for wingpanel-2.0 and Canonical's
+    # libindicator, which neither the overlay nor ::gentoo provides.
+    pkg = OVERLAY / "x11-misc/wingpanel-indicator-ayatana"
+    ebuild = (pkg / "wingpanel-indicator-ayatana-2.0.3.ebuild").read_text()
+    assert re.search(r"(?m)^inherit [^\n]*\bmeson\b", ebuild)
+    assert "cmake" not in ebuild
+    patch = (pkg / "files/wingpanel-8.patch").read_text()
+    added = [line[1:] for line in patch.splitlines() if line.startswith("+")]
+    code = "\n".join(added)
+    for dependency in ("wingpanel", "ayatana-indicator3-0.4"):
+        assert f"dependency('{dependency}')" in code
+    # Wingpanel 8 removed these.
+    assert "Wingpanel.Widgets.Button" not in code
+    assert "display_name:" not in code
+    assert "libindicator/" not in code
 
 
 def test_session_indicator_uses_the_accountsservice_vapi_it_ships() -> None:
