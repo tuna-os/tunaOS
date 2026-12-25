@@ -67,26 +67,6 @@ LOGIN = re.compile(r"not listed\?|select user")
 SECRET = re.compile(r"recovery key", re.IGNORECASE)
 
 
-def login_screen(guest: str) -> bool:
-    """True when a greeter took the seat after the user's session started.
-
-    `guest` holds `loginctl list-sessions` rows: SESSION UID USER SEAT LEADER
-    CLASS ... The first-boot setup is a greeter-class session as well. It
-    starts before the user logs in and can stay listed behind the desktop
-    (albacore:tuna, run 50838111534), so the order of the leaders decides.
-    """
-    user, greeter = 0, 0
-    for line in guest.splitlines():
-        fields = line.split()
-        if len(fields) < 6 or not fields[3].startswith("seat") or not fields[4].isdigit():
-            continue
-        if fields[2] == run_e2e.E2E_USER:
-            user = max(user, int(fields[4]))
-        elif fields[5].startswith("greeter"):
-            greeter = max(greeter, int(fields[4]))
-    return greeter > user
-
-
 def refusal(picture: Path, guest: str, text: str) -> str:
     """Why this picture must not be published, or ""."""
     try:
@@ -99,7 +79,7 @@ def refusal(picture: Path, guest: str, text: str) -> str:
         return "the picture names a recovery key"
     if run_e2e.blank(picture):
         return "the picture is blank"
-    if login_screen(guest) or LOGIN.search(text):
+    if run_e2e.login_screen(guest) or LOGIN.search(text):
         return "the picture shows a login screen"
     return ""
 
