@@ -12,11 +12,9 @@
 # driver, and the KDE look-and-feel before it. A per-section assertion is the
 # only thing that catches the (N+1)th.
 #
-# openSUSE is the base with nothing to fall back on: neither dms-greeter nor
-# cosmic-greeter is packaged for Tumbleweed, which is why its greeter is
-# gtkgreet under cage. el10 legitimately ships no wallpaper daemon and passes
-# through the dms branch, so this test accepts either — asserting swaybg
-# everywhere would be wrong, not merely strict.
+# Every niri image has DMS now, and most ship no wallpaper daemon, so this test
+# accepts either. openSUSE has no DMS package: Containerfile.opensuse compiles
+# it, so its section names no shell package and is checked by its build stage.
 
 REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 
@@ -61,14 +59,18 @@ for path in sorted(glob.glob(os.path.join(root, 'manifests/desktops/niri*.yaml')
             continue
         if 'dms-greeter' in text:
             continue
-        # The DMS shell itself (package "dms"): it draws the session
-        # background, and verify-branding-niri.sh accepts its shell.qml.
-        if '"dms"' in text:
+        # The DMS shell itself (package "dms", "dux-shell" on Arch): it draws
+        # the session background, and verify-branding-niri.sh accepts it.
+        if '"dms"' in text or '"dux-shell"' in text:
+            continue
+        # sailfin compiles DMS in its own stage.
+        if section == 'zypper' and 'COPY --from=dms-build /dms/ /' in open(
+                os.path.join(root, 'Containerfile.opensuse')).read():
             continue
         bad.append(f"{os.path.basename(path)}:{section}")
 
 for b in bad:
-    print(f"FAIL: {b} lists no wallpaper daemon and no dms-greeter.")
+    print(f"FAIL: {b} lists no wallpaper daemon and no DMS.")
     print("      niri draws no background, so the desktop is a solid colour")
     print("      and verify-branding-niri.sh fails the build.")
 sys.exit(1 if bad else 0)

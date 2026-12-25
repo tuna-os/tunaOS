@@ -166,6 +166,18 @@
                 ];
               }
               + "/system_files";
+            # The niri config with the keys of DMS, the hook that makes
+            # /etc/niri/config.kdl of them, and the first-login wallpaper
+            # script, at their paths in this tree.
+            niri = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                ./system_files/usr/share/niri
+                ./system_files/usr/libexec/tunaos/dms-wallpaper
+                ./build_scripts/desktop/niri-system-config.sh
+                ./build_scripts/desktop/dms-release-line.sh
+              ];
+            };
             # Generated from tunaos.toml (`just check` holds it to the file).
             identityEnv = file ./build_scripts/lib/identity.env;
           };

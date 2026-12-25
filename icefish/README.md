@@ -48,8 +48,8 @@ the machine ID must persist.
 a GPU render node, because it skips software renderers. CI pushes niri only
 after a job on a runner with a render node sees niri draw. Four of the other
 desktops are below, from the VM test.
-The shell differs from the other niri images: they run DankMaterialShell, and
-this one runs waybar, fuzzel and mako.
+The shell is Dux Modular Shell (DMS, formerly DankMaterialShell), as on the
+other niri images.
 
 **Pantheon** has the experience of `marlin:pantheon`: the `pantheon-wayland`
 session, LightDM with io.elementary.greeter, and the image's wallpaper in the
