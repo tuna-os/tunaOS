@@ -118,7 +118,7 @@ else
 	BUILD_DIR=$(mktemp -d)
 	trap 'rm -rf "$BUILD_DIR"' EXIT
 
-	curl -fsSL "https://github.com/ledif/kcm_ublue/archive/${KCM_UBLUE_REF}.tar.gz" |
+	curl --retry 5 -fsSL "https://github.com/ledif/kcm_ublue/archive/${KCM_UBLUE_REF}.tar.gz" |
 		tar --strip-components=1 -xzf - -C "$BUILD_DIR"
 
 	cd "$BUILD_DIR"
@@ -166,7 +166,7 @@ if dnf_retry -y install \
 	qt6-qtbase-devel qt6-qtdeclarative-devel; then
 	rm -rf "${KRUNNER_BAZAAR_SRC}"
 	mkdir -p "${KRUNNER_BAZAAR_SRC}"
-	if curl -fsSL "https://github.com/bazaar-org/krunner-bazaar/archive/${KRUNNER_BAZAAR_REF}.tar.gz" |
+	if curl --retry 5 -fsSL "https://github.com/bazaar-org/krunner-bazaar/archive/${KRUNNER_BAZAAR_REF}.tar.gz" |
 		tar --strip-components=1 -xzf - -C "${KRUNNER_BAZAAR_SRC}" &&
 		cmake -B "${KRUNNER_BAZAAR_SRC}/_build" -S "${KRUNNER_BAZAAR_SRC}" \
 			-DCMAKE_INSTALL_PREFIX=/usr \
@@ -213,7 +213,7 @@ OVERSTEER_RULES=(
 )
 
 for rule in "${OVERSTEER_RULES[@]}"; do
-	curl -fsSLo "${OVERSTEER_UDEV_DIR}/${rule}" \
+	curl --retry 5 -fsSLo "${OVERSTEER_UDEV_DIR}/${rule}" \
 		"https://raw.githubusercontent.com/berarma/oversteer/${OVERSTEER_REF}/data/udev/${rule}"
 	echo "  ${rule}"
 done

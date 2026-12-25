@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -156,6 +157,17 @@ def test_packages_boundary():
     assert 'tunaos_detect_platform' not in packages
     assert '/usr/share/ublue-os/image-info.json' not in packages
     assert 'source ' not in packages
+
+
+def test_facade_defines_no_new_domain_logic():
+    """New functions belong in a lib/ module, whatever their name (#2412)."""
+    defined = re.findall(
+        r'^\s*(?:function\s+([\w.:-]+)|([\w.:-]+)\s*\(\s*\))', LIB.read_text(), re.M,
+    )
+    assert sorted(a or b for a, b in defined) == [
+        '_yq_array', 'copy_systemfiles_for', 'detected_os', 'is_x86_64_v2',
+        'print_debug_info', 'run_buildscripts_for',
+    ], 'add new functions to a build_scripts/lib/ module, not to the lib.sh facade'
 
 
 def test_reporting_boundary():

@@ -164,6 +164,7 @@ class Build:
             source = source.replace("/run/context", str(tmp_path / "context"))
             self._exe(self.context / script, source)
         self._exe(self.context / "install-remora.sh", "#!/bin/sh\nexit 0\n")
+        self._exe(self.context / "install-rpak.sh", "#!/bin/sh\nexit 0\n")
         # lib/fetch-flathub-repo.sh downloads and checks Flathub's descriptor;
         # tests/bats/test_fetch_flathub_repo.bats covers it.
         self._exe(self.context / "lib" / "fetch-flathub-repo.sh", "#!/bin/sh\nexit 0\n")

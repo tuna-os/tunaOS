@@ -1,7 +1,8 @@
 """Artwork that follows tunaos.toml is regenerated from it, not kept by hand.
 
 Marks come from each variant's `emoji`, lettermarks from the mark, display
-name and `branding.accent`, fastfetch letters from the display name. CI runs
+name and `branding.accent`, fastfetch logos from the emoji's ASCII art, the
+display name and the accent. CI runs
 scripts/branding/check-artwork.py with the pinned requirements-branding.txt;
 these tests cover the parts that need no rendering libraries.
 """
@@ -10,11 +11,14 @@ from __future__ import annotations
 import copy
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -49,6 +53,67 @@ def test_an_emoji_without_its_noto_drawing_names_the_file_to_add():
     with pytest.raises(SystemExit) as error:
         logos.logo("marlin", "🦄")
     assert "scripts/branding/emoji/1f984.svg" in str(error.value)
+
+
+ART = ROOT / "scripts/branding/ascii"
+FASTFETCH = ROOT / "system_files/usr/share/tunaos/fastfetch"
+
+
+def fastfetch_logos(monkeypatch):
+    """The generator, on a host without the pinned pyfiglet: only an emoji without art needs it."""
+    figlet = types.ModuleType("pyfiglet")
+    figlet.figlet_format = lambda word, font, width: f"█{word}╗\n"
+    monkeypatch.setitem(sys.modules, "pyfiglet", figlet)
+    return load("artwork_fastfetch_under_test", "scripts/branding/make-fastfetch-logos.py")
+
+
+def test_every_image_has_art_that_fits_beside_the_text():
+    """80 columns: 1 padding, the logo, 3 padding, and 41 for "ghcr.io/tuna-os/yellowfin:gnome" and its key."""
+    stock = config.load()
+    # Icefish and Snapper do not ship this fastfetch config.
+    siblings = [s for s in stock["sibling_images"] if s.get("repo")]
+    for record in [*stock["variants"].values(), *siblings]:
+        stem = "_".join(f"{p:x}" for p in logos.codepoints(record["emoji"]))
+        header, colours, *lines = (ART / f"{stem}.txt").read_text(encoding="ascii").splitlines()
+        assert "Noto Emoji" in header
+        colours = colours.removeprefix("# colours: ").split()
+        used = {int(n) for line in lines for n in re.findall(r"\$(.)", line)}
+        assert used <= set(range(1, len(colours) + 1)) and len(colours) <= 7, stem
+        assert all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in colours), stem
+        assert max(len(re.sub(r"\$\d", "", line)) for line in lines) <= 34 and len(lines) <= 17, stem
+
+
+def test_the_committed_logos_are_the_variants_emoji_name_and_accent(monkeypatch):
+    make = fastfetch_logos(monkeypatch)
+    stock = config.load()
+    names = config.display_names(stock)
+    for variant, record in stock["variants"].items():
+        lines, layout = make.logo(record["emoji"], names[variant], record["branding"]["accent"])
+        assert "\n".join(lines) + "\n" == (FASTFETCH / f"{variant}.txt").read_text(encoding="utf-8")
+        committed = json.loads((FASTFETCH / f"{variant}.logo.json").read_text(encoding="utf-8"))
+        assert committed == make.settings(f"/usr/share/tunaos/fastfetch/{variant}.txt", layout)
+        assert layout["position"] == "left" and max(len(make.visible(line)) for line in lines) <= 35
+        # Every mark in the art has a colour; fastfetch leaves an unknown $N in its default.
+        assert set(re.findall(r"\$(\d)", "".join(lines))) <= set(layout["color"])
+
+
+def test_a_forks_emoji_without_art_gets_the_block_letters(monkeypatch):
+    make = fastfetch_logos(monkeypatch)
+    lines, layout = make.logo("🦄", "Acme", "#123456")
+    assert lines == ["$1█Acme$2╗"]
+    assert layout["position"] == "top"
+    assert layout["color"] == {"1": "38;2;18;52;86", "2": "90"}
+
+
+@pytest.mark.parametrize("name, position", [
+    ("Hummingbird", "left"), ("Acmelinuxdesktop", "left"), ("Acmelinuxdesktopedition", "top")])
+def test_a_long_name_never_squeezes_the_text(monkeypatch, name, position):
+    make = fastfetch_logos(monkeypatch)
+    lines, layout = make.logo("🐟", name, "#123456")
+    width = max(len(make.visible(line)) for line in lines)
+    assert layout["position"] == position
+    assert width <= (35 if position == "left" else 76)
+    assert name.upper() in "".join(make.visible(line) for line in lines).replace(" ", "")
 
 
 def test_display_names_match_what_os_release_shows():
