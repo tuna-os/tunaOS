@@ -44,7 +44,7 @@ class Overlay:
         self.log = tmp / "calls.log"
         self.log.write_text("")
         self.bin.mkdir()
-        for sub in ("overlay", "asahi", "bootc"):
+        for sub in ("overlay", "asahi"):
             (self.scripts / sub).mkdir(parents=True)
         for directory in ("etc/yum.repos.d", "usr/lib/modules", "usr/lib/dracut/dracut.conf.d", "boot", "tmp"):
             (self.root / directory).mkdir(parents=True)
@@ -53,7 +53,6 @@ class Overlay:
         self.copy("asahi/install-aurora-stack.sh")
         self.script("asahi/install-bootbin-sync.sh", f'echo bootbin-sync >>"{self.log}"')
         self.script("asahi/use-systemd-boot.sh", f'echo use-systemd-boot >>"{self.log}"')
-        self.script("bootc/dracut-config.sh", f'echo "dracut-config $1" >>"{self.log}"')
         stub(self.bin, "lsinitrd", "echo usr/lib/systemd/system/bootc-root-setup.service")
         stub(self.bin, "uname", "echo aarch64")
         stub(self.bin, "dracut", f'echo "dracut $*" >>"{self.log}"')
@@ -125,7 +124,7 @@ def test_fedora_moves_to_systemd_boot_before_the_initramfs_is_built(tmp_path, ha
         stub(overlay.bin, "lsinitrd", "echo usr/lib/systemd/system/other.service")
     result = overlay.run()
     steps = [call.split()[0] for call in overlay.calls if call.startswith(("use-systemd", "dracut"))]
-    assert steps == ["use-systemd-boot", "dracut-config", "dracut"]
+    assert steps == ["use-systemd-boot", "dracut"]
     assert (result.returncode == 0) is has_unit, result.stderr
     if not has_unit:
         assert "bootc-root-setup.service" in result.stderr
@@ -140,13 +139,19 @@ def test_systemd_boot_replaces_the_grub_payload_and_turns_composefs_on(tmp_path)
                  "systemd/boot/efi/systemd-bootaa64.efi"):
         (usr / name).parent.mkdir(parents=True, exist_ok=True)
         (usr / name).write_text("[composefs]\nenabled = no\n")
-    result = overlay.run("asahi/use-systemd-boot.sh")
+    (usr / "modules/1.0/kernel").mkdir(parents=True)
+    (usr / "modules/1.0/kernel/overlay.ko.xz").write_text("")
+    # The script takes the kernel release, which run() does not pass.
+    overlay.script("call.sh", f'"{overlay.scripts}/asahi/use-systemd-boot.sh" 1.0')
+    result = overlay.run("call.sh")
     assert result.returncode == 0, result.stderr
     assert overlay.calls == ["dnf -y install systemd-boot-unsigned"]
     assert not (usr / "bootupd/updates").exists()
     assert not (usr / "efi/grub2").exists()
     assert not (usr / "efi/shim").exists()
     assert "enabled = yes" in (usr / "ostree/prepare-root.conf").read_text()
+    conf = (usr / "dracut/dracut.conf.d/30-apple-composefs.conf").read_text()
+    assert conf == 'add_dracutmodules+=" bootc "\nadd_drivers+=" overlay "\n'
 
 
 @pytest.mark.parametrize(("os_id", "version", "stack"), [
@@ -546,7 +551,6 @@ def test_a_change_to_any_script_the_trial_runs_starts_the_workflow():
         for name in re.findall(r'\$\(dirname "\$0"\)/([\w./-]+\.sh)', script.read_text()):
             queue.append((script.parent / name).resolve())
     assert {"build_scripts/asahi/use-systemd-boot.sh",
-            "build_scripts/bootc/dracut-config.sh",
             "build_scripts/asahi/install-bootbin-sync.sh",
             "build_scripts/asahi/install-aurora-stack.sh"} <= seen
     assert seen <= paths, seen - paths

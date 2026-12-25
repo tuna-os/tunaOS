@@ -16,7 +16,6 @@ on:
       - build_scripts/asahi/install-aurora-stack.sh
       - build_scripts/asahi/install-bootbin-sync.sh
       - build_scripts/asahi/use-systemd-boot.sh
-      - build_scripts/bootc/dracut-config.sh
       - build_scripts/overlay/asahi.sh
       - scripts/verify-asahi-image.sh
       - scripts/asahi-profile.sh

@@ -435,10 +435,9 @@ esac
 	fi
 
 	# Fedora images install with systemd-boot and composefs. This must come
-	# before dracut: dracut-config.sh reads prepare-root.conf to choose modules.
+	# before dracut, which reads the configuration that the script writes.
 	if [ "${ID}" = fedora ]; then
-		"$(dirname "$0")/../asahi/use-systemd-boot.sh"
-		"$(dirname "$0")/../bootc/dracut-config.sh" "${KVER}"
+		"$(dirname "$0")/../asahi/use-systemd-boot.sh" "${KVER}"
 	fi
 
 	# (Re)build the initramfs with the asahi modules in scope — package
