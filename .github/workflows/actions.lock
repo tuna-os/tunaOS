@@ -244,6 +244,9 @@ workflows:
         - 'projectbluefin/actions@v1'
         - 'sigstore/cosign-installer@v4.1.4'
         - 'ublue-os/container-storage-action@main'
+    '.github/workflows/rpak-smoke.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/scheduled-failure-alert.yml': []
     '.github/workflows/scorecard.yml':
         - 'actions/checkout@v7.0.1'
