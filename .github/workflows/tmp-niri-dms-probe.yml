@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ["bonito"]
+        variant: ["bonito-rawhide"]
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
