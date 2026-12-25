@@ -138,19 +138,28 @@ It publishes nothing. The second is the `bonito:gnome-asahi` recipe on a Fedora
 
 ### The bonito recipe
 
-`tunaos.toml` gives the `gnome-asahi` flavor of `bonito` its own `base_image`
-(`fedora-bootc:45`) and `asahi_stack = "aurora"`. The published `bonito:gnome`
-is Fedora 44, so `just build` first builds `gnome` on the Fedora 45 base under a
-local tag, then runs the overlay on it. That parent is never published. x86 and
-every other `bonito` flavor stay on Fedora 44.
+`tunaos.toml` gives each `-asahi` flavor of `bonito` its own `base_image`
+(`fedora-bootc:45`) and `asahi_stack = "aurora"`. The published `bonito`
+desktops are Fedora 44, so `just build` first builds the desktop on the Fedora 45
+base under a local tag, then runs the overlay on it. That parent is never
+published. x86 and every other `bonito` flavor stay on Fedora 44.
 
-This has costs. One job builds two images. `bonito:gnome-asahi` is one Fedora
-release ahead of `bonito:gnome`, so a problem of GNOME on Fedora 45 reaches this
-image first. An installed Mac moves from Fedora 44 to 45 with its next upgrade.
+### Every desktop with an arm64 image
+
+On 2026-12-25 the owner asked for Aurora on every desktop. `bonito` publishes
+`gnome`, `cosmic`, `kde`, `niri` and `xfce` for arm64, so each has a
+`<desktop>-asahi` flavor. The recipe is the same: only the parent differs.
+The `recipe` job of `aurora-trial.yml` has one leg per desktop. Each leg runs the
+verifier and that desktop's contract.
+
+This has costs. One job builds two images, and there are five such jobs.
+`bonito:<desktop>-asahi` is one Fedora release ahead of `bonito:<desktop>`, so a
+problem of a desktop on Fedora 45 reaches these images first. An installed
+`gnome-asahi` Mac moves from Fedora 44 to 45 with its next upgrade.
 Remove `base_image` when `bonito` moves to Fedora 45.
 
-The `recipe` job of `aurora-trial.yml` runs this build without publishing it.
-It passed on 2026-12-24 (run 51591631576): the verifier gave 40 passed, 0
+The `recipe` job of `aurora-trial.yml` runs these builds without publishing them.
+The GNOME leg passed on 2026-12-24 (run 51591631576): the verifier gave 40 passed, 0
 failed, 3 warnings, and the GNOME desktop contract passed.
 
 The Aurora image has no `asahi-fwupdate` and no `asahi-diagnose`, which the

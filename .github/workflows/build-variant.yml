@@ -31,7 +31,7 @@ permissions:
 # build starts at least 2h after check-base-image-pins (22:20).
 # Nightly (every day):
 #   01:35 wolffish(7)       (amd64 only, about 3 job-hours a night, no ISO)
-#   02:20 albacore(21fl)    02:50 marlin(19)       03:20 bonito(18)
+#   02:20 albacore(21fl)    02:50 marlin(19)       03:20 bonito(22)
 #   03:50 flounder(8)       09:20 yellowfin(21)    09:50 sailfin(7)
 #   10:20 grouper(8)        10:50 bonito-rawhide(15)  11:20 skipjack(19)
 # Weekly cron (weekday before the time, UTC):

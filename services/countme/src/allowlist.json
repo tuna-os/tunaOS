@@ -161,6 +161,11 @@
   },
   {
     "variant": "bonito",
+    "flavor": "cosmic-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "bonito",
     "flavor": "cosmic-nvidia",
     "arch": "x86_64"
   },
@@ -216,6 +221,11 @@
   },
   {
     "variant": "bonito",
+    "flavor": "kde-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "bonito",
     "flavor": "kde-nvidia",
     "arch": "x86_64"
   },
@@ -228,6 +238,11 @@
     "variant": "bonito",
     "flavor": "niri",
     "arch": "x86_64"
+  },
+  {
+    "variant": "bonito",
+    "flavor": "niri-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "bonito",
@@ -248,6 +263,11 @@
     "variant": "bonito",
     "flavor": "xfce",
     "arch": "x86_64"
+  },
+  {
+    "variant": "bonito",
+    "flavor": "xfce-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "bonito",

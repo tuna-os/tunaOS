@@ -363,7 +363,9 @@ The earlier run 51493718372 failed for all six flavors, because the root filesys
 
 The `trial` job checks the overlay alone. It builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora`. Then `scripts/verify-asahi-image.sh --profile aurora` checks the image.
 
-The `recipe` job builds the real `bonito:gnome-asahi` with `just build`: `gnome` on Fedora 45, then the overlay. It checks that `gnome-shell`, `mutter` and `gdm` are still installed, then runs the verifier and the GNOME desktop contract. The image that the nightly build publishes as `bonito:gnome-asahi` uses the same recipe, and `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
+Its `recipe` job builds the real `bonito:<desktop>-asahi` images with `just build`, one leg each for `gnome`, `cosmic`, `kde`, `niri` and `xfce`: the desktop on Fedora 45, then the overlay. Each leg runs the same verifier and that desktop's contract on the result.
+
+The images that the weekly build publishes as `bonito:<desktop>-asahi` use the same recipe. `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
 
 Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
 

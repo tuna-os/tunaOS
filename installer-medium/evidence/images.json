@@ -724,6 +724,12 @@
    }
   },
   {
+   "cell": "bonito:cosmic-asahi",
+   "image": "ghcr.io/tuna-os/bonito:cosmic-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
+  },
+  {
    "cell": "bonito:cosmic-nvidia",
    "image": "ghcr.io/tuna-os/bonito:cosmic-nvidia",
    "read": "2026-11-25",
@@ -932,6 +938,12 @@
    }
   },
   {
+   "cell": "bonito:kde-asahi",
+   "image": "ghcr.io/tuna-os/bonito:kde-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
+  },
+  {
    "cell": "bonito:kde-nvidia",
    "image": "ghcr.io/tuna-os/bonito:kde-nvidia",
    "read": "2026-11-25",
@@ -982,6 +994,12 @@
     "composeFsBackend": "false",
     "filesystem": "btrfs"
    }
+  },
+  {
+   "cell": "bonito:niri-asahi",
+   "image": "ghcr.io/tuna-os/bonito:niri-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
   },
   {
    "cell": "bonito:niri-nvidia",
@@ -1060,6 +1078,12 @@
     "composeFsBackend": "false",
     "filesystem": "btrfs"
    }
+  },
+  {
+   "cell": "bonito:xfce-asahi",
+   "image": "ghcr.io/tuna-os/bonito:xfce-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
   },
   {
    "cell": "bonito:xfce-nvidia",

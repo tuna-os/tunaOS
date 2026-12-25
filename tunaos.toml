@@ -1631,8 +1631,8 @@ weekly_day = 2
 # rebuilt after every Promote of their parent, not on a schedule
 # (scripts/dispatch-hardware-overlays.sh).
 weekly_flavors = [
-  "base-hwe", "base-nvidia", "gnome-hwe", "gnome-asahi",
-  "gnome-nvidia", "cosmic-nvidia", "kde-nvidia", "niri-nvidia", "xfce-nvidia",
+  "base-hwe", "base-nvidia", "gnome-hwe", "gnome-asahi", "cosmic-asahi", "kde-asahi",
+  "niri-asahi", "xfce-asahi", "gnome-nvidia", "cosmic-nvidia", "kde-nvidia", "niri-nvidia", "xfce-nvidia",
 ]
 codename = "Sarda sarda"
 branding = { accent = "#51A2DA", gnome_accent = "blue", base = "Fedora", homage = "Fedora's light blue", plymouth = "fishing-pole" }
@@ -1782,11 +1782,52 @@ luks_e2e = false
 [[variants.bonito.flavors]]
 # Apple Silicon with the Aurora Silicon stack — overlay/asahi.sh; aarch64 only.
 # No ISO: Apple Silicon installs through the asahi-installer path from macOS.
-# Aurora publishes packages for Fedora 45 only (ADR 0020), so this one image
-# builds its gnome parent on base_image instead of the variant's Fedora 44,
+# Aurora publishes packages for Fedora 45 only (ADR 0020), so each -asahi
+# image builds its desktop parent on base_image, not the variant's Fedora 44,
 # inside the same build. The parent is local and never published.
+# One block below per desktop that has an arm64 image.
 # A bare tag like the variant's base_image: quay deletes old digests.
 id = "gnome-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+
+[[variants.bonito.flavors]]
+id = "cosmic-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+
+[[variants.bonito.flavors]]
+id = "kde-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+
+[[variants.bonito.flavors]]
+id = "niri-asahi"
+base_image = "quay.io/fedora/fedora-bootc:45"
+asahi_stack = "aurora"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+build_qcow2 = false
+
+[[variants.bonito.flavors]]
+id = "xfce-asahi"
 base_image = "quay.io/fedora/fedora-bootc:45"
 asahi_stack = "aurora"
 stage = 3
@@ -6964,6 +7005,10 @@ edition = "nvidia"
 desktop = "cosmic"
 edition = "standard"
 
+[flavor_metadata.cosmic-asahi]
+desktop = "cosmic"
+edition = "asahi"
+
 [flavor_metadata.cosmic-cachyos]
 desktop = "cosmic"
 edition = "cachyos"
@@ -7016,6 +7061,10 @@ edition = "zfs"
 desktop = "kde"
 edition = "standard"
 
+[flavor_metadata.kde-asahi]
+desktop = "kde"
+edition = "asahi"
+
 [flavor_metadata.kde-cachyos]
 desktop = "kde"
 edition = "cachyos"
@@ -7031,6 +7080,10 @@ edition = "nvidia"
 [flavor_metadata.niri]
 desktop = "niri"
 edition = "standard"
+
+[flavor_metadata.niri-asahi]
+desktop = "niri"
+edition = "asahi"
 
 [flavor_metadata.niri-cachyos]
 desktop = "niri"
@@ -7055,6 +7108,10 @@ edition = "standard"
 [flavor_metadata.xfce]
 desktop = "xfce"
 edition = "standard"
+
+[flavor_metadata.xfce-asahi]
+desktop = "xfce"
+edition = "asahi"
 
 [flavor_metadata.xfce-cachyos]
 desktop = "xfce"
