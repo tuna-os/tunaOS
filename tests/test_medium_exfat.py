@@ -21,6 +21,8 @@ echo "losetup $*" >>"$T/calls"
 for src; do :; done
 n=$(cat "$T/n" 2>/dev/null || echo 0); echo $((n + 1)) >"$T/n"
 cp "$src" "$T/dev/loop${n}p1"
+# udev links the root when a partition that holds it appears.
+touch "$T/dev/disk/by-uuid/$(cat "$src")"
 echo "$T/dev/loop$n"
 """,
     "udevadm": """
@@ -31,7 +33,8 @@ echo "ID_PART_ENTRY_UUID=$(cat "$f")"
 """,
     "mount": 'echo "mount $*" >>"$T/calls"; for a; do dev="${last-}"; last="$a"; done; cp -r "$T/host/." "$last"',
     "umount": 'echo "umount $*" >>"$T/calls"; rm -rf "${1:?}"/*',
-    "sleep": "exit 0",
+    # A real, short pause: two instances must overlap.
+    "sleep": 'exec /bin/sleep 0.01',
 }
 
 
@@ -45,15 +48,23 @@ def disk(tmp_path):
     (tmp_path / "dev/disk/by-uuid").mkdir(parents=True)
     (tmp_path / "host").mkdir()
 
-    def run(cmdline=f"ro tunaos.live root=UUID={ROOT_UUID}", arg="sda1"):
+    def start(cmdline, arg):
         (tmp_path / "cmdline").write_text(cmdline + "\n")
-        done = subprocess.run(
-            ["sh", str(MODULE / "medium-exfat.sh"), arg], capture_output=True, text=True, check=False, timeout=60,
+        return subprocess.Popen(
+            ["sh", str(MODULE / "medium-exfat.sh"), arg], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env={
                 "PATH": f"{fakes}:{os.environ['PATH']}", "T": str(tmp_path), "MEDIUM_DEV": str(tmp_path / "dev"),
                 "MEDIUM_CMDLINE": str(tmp_path / "cmdline"), "MEDIUM_RUN": str(tmp_path / "run"),
             },
         )
+
+    def run(cmdline=f"ro tunaos.live root=UUID={ROOT_UUID}", arg="sda1", also=()):
+        procs = [start(cmdline, name) for name in (arg, *also)]
+        results = []
+        for proc in procs:
+            out, err = proc.communicate(timeout=60)
+            results.append(subprocess.CompletedProcess(proc.args, proc.returncode, out, err))
+        done = max(results, key=lambda r: r.returncode)
         log = tmp_path / "calls"
         return done, log.read_text().splitlines() if log.exists() else []
 
@@ -127,6 +138,32 @@ def test_a_mapped_ventoy_device_is_used_before_the_file_system(disk):
     assert not [c for c in calls if c.startswith("mount")]
 
 
+@pytest.mark.parametrize("how", ["ventoy-mapping", "two-copies"])
+def test_two_instances_attach_the_medium_once(disk, how):
+    """udev starts one instance for each exFAT partition and one for the mapping."""
+    tmp, run = disk
+    if how == "ventoy-mapping":
+        (tmp / "dev/mapper").mkdir()
+        (tmp / "dev/mapper/ventoy").write_text(ROOT_UUID)
+        other = "dm-0"
+    else:
+        (tmp / "host/tunaos.iso").write_text(ROOT_UUID)
+        other = "sdb1"
+    done, calls = run(also=[other])
+    assert done.returncode == 0, done.stderr
+    assert len(attached(calls)) == 1, calls
+    assert not (tmp / "run/lock").exists()
+
+
+def test_the_lock_is_released_when_no_medium_is_found(disk):
+    tmp, run = disk
+    (tmp / "host/other.iso").write_text("another-uuid")
+    done, calls = run(also=["sdb1"])
+    assert done.returncode == 0, done.stderr
+    assert attached(calls) == []
+    assert not (tmp / "run/lock").exists()
+
+
 def test_the_initrd_starts_the_search_for_exfat_and_ventoy_devices():
     rules = (MODULE / "61-medium-sr0.rules").read_text()
     wants = 'ENV{SYSTEMD_WANTS}+="medium-exfat@%k.service"'
@@ -135,5 +172,5 @@ def test_the_initrd_starts_the_search_for_exfat_and_ventoy_devices():
     assert any('ATTR{dm/name}=="ventoy"' in line for line in matched)
     setup = (MODULE / "module-setup.sh").read_text()
     assert "exfat" in setup.split("installkernel()", 1)[1]
-    for tool in ("mount", "umount", "mkdir", "sleep"):
+    for tool in ("mount", "umount", "mkdir", "rmdir", "sleep"):
         assert tool in setup.split("inst_multiple", 1)[1].split("\n", 1)[0].split(), tool

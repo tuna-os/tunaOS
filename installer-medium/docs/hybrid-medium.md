@@ -77,8 +77,9 @@ Run 51750266554 booted the padded medium:
   Since then `medium-exfat.sh` in `90medium-sr0` looks for the ISO while the
   root is missing. It uses `/dev/mapper/ventoy` if that exists. Otherwise it
   mounts each exFAT partition read-only and loop-attaches the `*.iso` (up to two
-  folders deep) whose partition holds the root of the kernel command line. No
-  run has booted this.
+  folders deep) whose partition holds the root of the kernel command line. A
+  lock lets one search run at a time, so the medium is attached once. No run
+  has booted this.
 - Ventoy, GRUB2 mode: `No bootfile found for UEFI!`. Ventoy 1.1.19 reads
   `grub.cfg` from fixed ISO 9660 paths such as `/boot/grub/grub.cfg` and
   `/EFI/BOOT/grub.cfg`. The medium has `EFI/<vendor>/grub.cfg` only. A file at
@@ -93,8 +94,8 @@ fails when the lane passes or fails in another way. ISO mode has no tolerated
 failure.
 
 The Ventoy disk that holds the ISO stays mounted read-only in the live session.
-`medium-migrate-finish` refuses it as a target. Whether the installer's disk
-list leaves it out is unproven.
+`medium-migrate-btrfs` and `medium-migrate-finish` refuse it as a target.
+Whether the installer's disk list leaves it out is unproven.
 
 No run has booted the padded medium as a CD-ROM. This job boots USB only; the
 CD-ROM lane is in `image-installer.yml`.

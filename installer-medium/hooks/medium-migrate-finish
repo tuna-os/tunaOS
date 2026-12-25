@@ -18,7 +18,8 @@
 # Exit status: 2 this session is not a finished migration of a GRUB medium,
 # 3 TARGET_DISK is refused, 1 a step failed.
 # Env: MIGRATE_CMDLINE and MIGRATE_RUN replace /proc/cmdline and /run in
-# tests, MEDIUM_POST_FINISH the path of post_finish.py.
+# tests, MIGRATE_SYS_BLOCK /sys/class/block, MEDIUM_POST_FINISH the path of
+# post_finish.py.
 set -euo pipefail
 
 ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b

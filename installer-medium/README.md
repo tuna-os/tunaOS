@@ -238,7 +238,7 @@ initrd to append to, and its CD boot has no fix yet.
 A Ventoy disk in ISO mode gives Linux no disc at all. `medium-exfat.sh` in the
 same module then finds the ISO on the exFAT partition and attaches it (see
 `installer-medium/docs/hybrid-medium.md`). `live.initrd` carries it too, with the exFAT module
-where the root has it as a plain file.
+of the live image, where the kernel has exFAT as a module.
 
 ## Hooks for #4908 and #4909
 

@@ -476,18 +476,30 @@ EOF
   rm -rf "${T}"
 }
 
+# A fake podman for the cpio path: DIR/image is the mounted live image.
+fake_podman() {
+  mkdir -p "$1/bin" "$1/image"
+  printf '#!/bin/sh\necho "$*" >>"%s/podman.calls"\n[ "$2" != mount ] || echo "%s/image"\n' "$1" "$1" >"$1/bin/podman"
+  chmod +x "$1/bin/podman"
+  PATH="$1/bin:${PATH}"
+}
+
 @test "add-live-entry writes the systemd-boot live entry and loader.conf on a real tree" {
   T="$(mktemp -d)"
   mkdir -p "${T}/root/tmp" "${T}/esp/loader/entries" "${T}/cwd"
-  mods="${T}/root/state/deploy/abc/usr/lib/modules/6.1"
+  # A composefs root has no /usr: the modules are those of the image.
+  mkdir -p "${T}/root/state/deploy/abc/etc"
+  mods="${T}/image/usr/lib/modules/6.1"
   mkdir -p "${mods}/kernel/fs/exfat"
   touch "${mods}/kernel/fs/exfat/exfat.ko.zst" "${mods}/modules.dep"
   printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
   printf 'title OS\noptions root=UUID=x rw\nlinux /EFI/Linux/x/vmlinuz\ninitrd /EFI/Linux/x/initrd\n' \
     >"${T}/esp/loader/entries/os.conf"
+  fake_podman "${T}"
   cd "${T}/cwd"
   run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
   [ "$status" -eq 0 ]
+  [ "$(cat "${T}/podman.calls")" = "$(printf 'image mount medium-live-tromso-kde\nimage unmount medium-live-tromso-kde')" ]
   grep -q '^default medium-live.conf$' "${T}/esp/loader/loader.conf"
   grep -q '^timeout 5$' "${T}/esp/loader/loader.conf"
   grep -q 'ro tunaos.live$' "${T}/esp/loader/entries/medium-live.conf"
@@ -526,11 +538,14 @@ EOF
   printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
   printf 'title OS\noptions composefs=abc rw\nlinux /EFI/Linux/x/vmlinuz\ninitrd /EFI/Linux/x/initrd\n' \
     >"${T}/esp/loader/entries/os.conf"
+  fake_podman "${T}"
   cd "${T}/cwd"
   MEDIUM_ROOT_UUID=1234-abcd run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"
   [ "$status" -eq 0 ]
   grep -q '^options composefs=abc ro tunaos.live root=UUID=1234-abcd' "${T}/esp/loader/entries/medium-live.conf"
   ! grep -q 'root=' "${T}/esp/loader/entries/os.conf"
+  # An image with no exFAT module file says so in the build log.
+  [[ "${output}" == *"no exFAT module"* ]]
   # No UUID to name (not a mount, no override): stop, do not ship a CD that cannot boot.
   rm "${T}/esp/loader/entries/medium-live.conf"
   run "${MEDIUM}/add-live-entry.sh" tromso:kde "${T}/root" "${T}/esp"

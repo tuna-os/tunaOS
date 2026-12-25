@@ -64,6 +64,19 @@ $key=$id
 	return 1
 }
 
+# udev starts an instance for each exFAT partition and for the mapped device.
+# One searches at a time, and none after the root appeared: a medium that is
+# attached twice has every UUID twice. mkdir is the lock; not every initrd has
+# flock.
+mkdir -p "$run" || exit 1
+until mkdir "$run/lock" 2>/dev/null; do
+	[ ! -e "$root" ] || exit 0
+	sleep 1
+done
+trap 'rmdir "$run/lock"' EXIT
+trap 'exit 1' HUP INT TERM
+[ ! -e "$root" ] || exit 0
+
 if [ -e "$dev/mapper/ventoy" ] && attach "$dev/mapper/ventoy"; then
 	exit 0
 fi
