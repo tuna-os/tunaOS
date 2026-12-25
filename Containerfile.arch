@@ -465,11 +465,12 @@ RUN --mount=type=bind,from=context,source=/,target=/run/context \
     pacman-key --lsign-key 4E5CC9F8B3B521793D95266E629BE6EA45188366 && \
     printf '\n[tunaos]\nSigLevel = Required DatabaseOptional\nServer = https://repo.tunaos.org/pacman/arch/$arch\n' \
       | bash -c '. /run/context/build_scripts/lib/tunaos-repo.sh && tunaos_repo_filter' \
-      | tee -a /etc/pacman.conf | sed '1i [options]\nArchitecture = auto' > /tmp/tunaos-pacman.conf && \
+      | tee -a /etc/pacman.conf | sed "1i [options]\nArchitecture = auto\nLogFile = /dev/null\nDBPath = $(pacman-conf DBPath)" \
+      > /tmp/tunaos-pacman.conf && \
     pacman -Sy --noconfirm --config /tmp/tunaos-pacman.conf && \
     /run/context/build_scripts/desktop/install-desktop.sh niri && \
     sed -i '/^\[tunaos\]$/,/^Server = /d' /etc/pacman.conf && \
-    rm -f /var/lib/pacman/sync/tunaos.* /tmp/tunaos-pacman.conf
+    rm -f "$(pacman-conf DBPath)"/sync/tunaos.* /tmp/tunaos-pacman.conf
 RUN ln -sf /var/opt /opt 2>/dev/null || true
 
 # Experimental Tuna Desktop session (formerly Roost): in-house signed packages

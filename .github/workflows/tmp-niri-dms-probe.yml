@@ -35,12 +35,13 @@ jobs:
       - name: build
         run: |
           sudo env "PATH=$PATH" SKIP_RECHUNK=1 just build "$V" niri linux/amd64 1 niri >/tmp/build.log 2>&1 || { grep -nE "FAIL|ERROR|error:" /tmp/build.log | tail -40; tail -80 /tmp/build.log; exit 1; }
-          grep -E "TUNAOS_|  ok: |FAIL|niri-system-config|niri-tools|Missing package" /tmp/build.log | tail -40
+          grep -A30 "niri-tools" /tmp/build.log | grep -vE "^[+]+ " | cut -c1-220 | head -80; grep -hE "Missing package|not installed" /tmp/build.log | tail -20
+          grep -E "TUNAOS_|  ok: |FAIL|niri-system-config" /tmp/build.log | tail -40
           sudo podman images; df -h /
       - name: inspect
         run: |
           REF=$(sudo podman images --format '{{.Repository}}:{{.Tag}}' | grep -E "$V.*:niri" | head -1); echo "REF=$REF" >>"$GITHUB_ENV"
-          sudo podman run --rm --entrypoint bash "$REF" -c 'niri validate -c /etc/niri/config.kdl; HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms version; cat /usr/share/xdg-terminal-exec/xdg-terminals.list; ls /etc/yum.repos.d /etc/zypp/repos.d; grep -n tunaos /etc/pacman.conf; cat /etc/niri/config.kdl | grep -E "Mod\+(T|Space) "; if command -v rpm >/dev/null; then rpm -qa --qf "INST %{NAME}\n"; elif command -v pacman >/dev/null; then pacman -Qq | sed "s/^/INST /"; fi | sort' | tee /tmp/inst.txt | grep -v INST
+          sudo podman run --rm --entrypoint bash "$REF" -c 'niri validate -c /etc/niri/config.kdl; HOME=/tmp setpriv --reuid=65534 --regid=65534 --clear-groups dms version; cat /usr/share/xdg-terminal-exec/niri-xdg-terminals.list; ls /etc/yum.repos.d /etc/zypp/repos.d; grep -n tunaos /etc/pacman.conf; cat /etc/niri/config.kdl | grep -E "Mod\+(T|Space) "; if command -v rpm >/dev/null; then rpm -qa --qf "INST %{NAME}\n"; elif command -v pacman >/dev/null; then pacman -Qq | sed "s/^/INST /"; fi | sort' | tee /tmp/inst.txt | grep -v INST
       - name: boot
         run: |
           cat > /tmp/steps.py <<'P'

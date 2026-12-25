@@ -113,10 +113,15 @@ def test_with_dms_the_keys_are_dms_keys(tmp_path):
     (("alacritty",), "alacritty", None),
 ])
 def test_super_t_starts_a_terminal_that_the_image_has(tmp_path, programs, command, default):
+    # openSUSE's package ships a list without a terminal in it. The image kept that
+    # list, and Super+T could open any terminal (sailfin run 51813183122).
+    packaged = tmp_path / "root/usr/share/xdg-terminal-exec/xdg-terminals.list"
+    packaged.parent.mkdir(parents=True)
+    packaged.write_text("-footclient.desktop\n")
     root = _sysroot(tmp_path, dms=True, programs=programs)
     keys = _keys((root / "etc/niri/config.kdl").read_text())
     assert f'spawn "{command}"' in keys["Mod+T"]
-    listed = root / "usr/share/xdg-terminal-exec/xdg-terminals.list"
+    listed = root / "usr/share/xdg-terminal-exec/niri-xdg-terminals.list"
     assert (listed.read_text() if listed.exists() else None) == default
 
 
@@ -149,7 +154,7 @@ def test_ghostty_is_the_default_terminal_where_the_base_has_a_current_one():
     for name, family in (("niri-arch", "pacman"), ("niri", "zypper")):
         assert {"ghostty", "foot", "xdg-terminal-exec"} <= set(desktops[name]["packages"][family]["required"])
     icefish = (ROOT / "icefish/modules/desktops/niri.nix").read_text()
-    assert 'settings.default = [ "com.mitchellh.ghostty.desktop" "foot.desktop" ];' in icefish
+    assert re.search(r'settings\.default = \[\s+"com\.mitchellh\.ghostty\.desktop"\s+"foot\.desktop"\s+\];', icefish)
     assert re.search(r"^    ghostty$", icefish, re.M)
     # Arch Linux ARM has no ghostty package: marlin's arm64 image keeps foot.
     installer = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()

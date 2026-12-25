@@ -210,6 +210,8 @@ _td_install_companions() {
 			echo "baseurl=$(tunaos_repo_url "${url}")"
 			echo "enabled=1"
 			echo "gpgcheck=1"
+			# No repomd.xml.asc is published. Each package is signed.
+			echo "repo_gpgcheck=0"
 			echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 			echo "priority=200"
 			if [[ "${family}" == zypper ]]; then
@@ -229,6 +231,9 @@ _td_install_companions() {
 			fi
 		else
 			install_available "${pkgs[@]}"
+			# It does not report a package that dnf left out for its
+			# dependencies.
+			record_unsatisfied_requests "install-desktop.sh:${name}" "${pkgs[@]}"
 		fi
 		rm -f "${dir}/${name}.repo"
 	done

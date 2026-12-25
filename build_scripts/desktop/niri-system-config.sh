@@ -38,10 +38,12 @@ if [[ -f "${_nsc_src}" ]]; then
 		done
 		if [[ -x "${_nsc_root}/usr/bin/xdg-terminal-exec" ]]; then
 			# It runs the user's own choice, else the first terminal in this list
-			# that is installed.
-			_nsc_list="${_nsc_root}/usr/share/xdg-terminal-exec/xdg-terminals.list"
-			if [[ -n "${_nsc_term}" && ! -e "${_nsc_list}" ]]; then
-				printf '%s' "${_nsc_entries}" | install -D -m 0644 /dev/stdin "${_nsc_list}"
+			# that is installed. The niri list, and not xdg-terminals.list: the
+			# openSUSE package ships one that names no terminal, and this one
+			# comes before it.
+			if [[ -n "${_nsc_term}" ]]; then
+				printf '%s' "${_nsc_entries}" |
+					install -D -m 0644 /dev/stdin "${_nsc_root}/usr/share/xdg-terminal-exec/niri-xdg-terminals.list"
 			fi
 			_nsc_term=xdg-terminal-exec
 		fi
@@ -106,4 +108,4 @@ EOF
 else
 	echo "::warning title=niri config missing::${_nsc_src} does not exist; niri users get niri's built-in default" >&2
 fi
-unset _nsc_root _nsc_src _nsc_dst _nsc_dms _nsc_term _nsc_t _nsc_list _nsc_entries
+unset _nsc_root _nsc_src _nsc_dst _nsc_dms _nsc_term _nsc_t _nsc_entries
