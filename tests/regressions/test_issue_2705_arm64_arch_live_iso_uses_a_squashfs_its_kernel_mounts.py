@@ -208,7 +208,7 @@ def test_a_zstd_iso_fails_the_check(tmp_path):
 
 def test_the_build_installs_the_wrapper_before_tacklebox_and_checks_after():
     install = BUILD.index("tunaos_install_mksquashfs_xz_shim")
-    run = BUILD.index('tunaos_run_tacklebox "$RECIPE_FILE"')
+    run = BUILD.index('tunaos_run_tacklebox_reported "$RECIPE_FILE"')
     check = BUILD.index('tunaos_assert_iso_squashfs_mountable "$ISO_OUT"')
     assert install < run < check
     # Only for a kernel that needs it: the install sits under the detection.
