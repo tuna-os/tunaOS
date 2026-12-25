@@ -18,7 +18,9 @@ WORKFLOW = ROOT / ".github/workflows/publish-proof.yml"
 
 # One stub for every tool. A login writes "ok" to the auth store the tool would
 # use; a registry operation without that "ok" is refused, unless OPEN_REGISTRY
-# simulates a registry that forgot to require authentication.
+# simulates a registry that forgot to require authentication. The registry
+# speaks plain HTTP: podman and skopeo fail unless told so by a route the real
+# tool reads. Only podman reads CONTAINERS_REGISTRIES_CONF.
 STUB = r"""#!/usr/bin/env bash
 tool="$(basename "$0")"
 printf '%s %s\n' "$tool" "$*" >>"$STUB_LOG"
@@ -33,6 +35,23 @@ for arg in "$@"; do
 	--authfile=* | --src-authfile=* | --dest-authfile=*) store="${arg#*=}" ;;
 	esac
 done
+plain_http() {
+	local conf="$HOME/.config/containers/registries.conf" arg
+	[[ "$tool" == podman || "$tool" == skopeo ]] || return 0
+	for arg in "${args[@]}"; do
+		[[ "$arg" == --tls-verify=false ]] && return 0
+		[[ "$tool $arg" == "skopeo --src-tls-verify=false" ]] && return 0
+	done
+	[[ "$tool" == podman ]] && conf="${CONTAINERS_REGISTRIES_CONF:-$conf}"
+	grep -A1 -Fx 'location = "localhost:5000"' "$conf" 2>/dev/null |
+		grep -qx 'insecure = true' && return 0
+	echo "http: server gave HTTP response to HTTPS client" >&2
+	exit 1
+}
+args=("$@")
+case "$1" in
+login | push | pull | copy) plain_http ;;
+esac
 authed() {
 	[[ -n "${OPEN_REGISTRY:-}" ]] || grep -q ok "$store" 2>/dev/null || {
 		echo "unauthorized: authentication required" >&2
@@ -64,9 +83,12 @@ def run(tmp_path, **extra):
         path.chmod(0o755)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("TUNAOS_", "GITHUB_"))}
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("TUNAOS_", "GITHUB_", "CONTAINERS_"))}
     env.update(PATH=f"{bindir}:{env['PATH']}", STUB_LOG=str(tmp_path / "log"),
-               TMPDIR=str(scratch), GITHUB_ACTIONS="true", **extra)
+               TMPDIR=str(scratch), HOME=str(home), GITHUB_ACTIONS="true", **extra)
     result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
     log = (tmp_path / "log").read_text() if (tmp_path / "log").exists() else ""
     return result, log, scratch

@@ -55,9 +55,14 @@ curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors "http://${reg
 	die "the registry did not start"
 
 # The registry speaks plain HTTP. Only this run's podman and skopeo are told so;
-# docker and cosign already treat localhost that way.
-printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "$registry" >"${work}/registries.conf"
-export CONTAINERS_REGISTRIES_CONF="${work}/registries.conf"
+# docker and cosign already treat localhost that way. podman reads
+# CONTAINERS_REGISTRIES_CONF. skopeo does not: it reads the file under $HOME, so
+# every skopeo command below runs with HOME="$skopeo_home".
+skopeo_home="${work}/home"
+registries_conf="${skopeo_home}/.config/containers/registries.conf"
+mkdir -p "${registries_conf%/*}"
+printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "$registry" >"$registries_conf"
+export CONTAINERS_REGISTRIES_CONF="$registries_conf"
 
 # One auth store per tool, so no tool can pass on another tool's login.
 for tool in podman skopeo anonymous; do
@@ -102,7 +107,7 @@ refused "a missing password at the resolver" partial-credentials resolve "$desti
 refused "a missing password at login" "must both be set" login podman ""
 
 REGISTRY_AUTH_FILE="${work}/podman.json" login podman "$password"
-REGISTRY_AUTH_FILE="${work}/skopeo.json" login skopeo "$password"
+HOME="$skopeo_home" REGISTRY_AUTH_FILE="${work}/skopeo.json" login skopeo "$password"
 DOCKER_CONFIG="${work}/docker" login docker "$password"
 DOCKER_CONFIG="${work}/cosign" login cosign "$password"
 
@@ -120,12 +125,12 @@ digest="$(<"${work}/digest")"
 reference="${image}@${digest}"
 
 refused "an unauthenticated pull" "$unauthorized" \
-	skopeo copy --src-authfile="${work}/anonymous.json" "docker://${reference}" "dir:${work}/anonymous-copy"
+	env "HOME=${skopeo_home}" skopeo copy --src-authfile="${work}/anonymous.json" "docker://${reference}" "dir:${work}/anonymous-copy"
 
 podman rmi -f "${image}:proof" >/dev/null
 podman pull --authfile="${work}/podman.json" "$reference" >/dev/null
 podman rmi -f "$reference" >/dev/null
-skopeo copy --src-authfile="${work}/skopeo.json" "docker://${reference}" "dir:${work}/skopeo-copy" >/dev/null
+HOME="$skopeo_home" skopeo copy --src-authfile="${work}/skopeo.json" "docker://${reference}" "dir:${work}/skopeo-copy" >/dev/null
 DOCKER_CONFIG="${work}/docker" docker pull "$reference" >/dev/null
 DOCKER_CONFIG="${work}/docker" docker rmi "$reference" >/dev/null
 
