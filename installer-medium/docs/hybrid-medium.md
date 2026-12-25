@@ -37,11 +37,29 @@ stage is not `pass`.
 
 ## Third-party tools: not yet verified
 
-This page has no result for these, and makes no claim about them. Run each
-with the published medium of a promoted cell and write the outcome here.
+This page has no result for these, and makes no claim about them.
+
+The workflow `hybrid-third-party.yml` tests them each night on `yellowfin:gnome`.
+It builds the medium, makes a virtual disk for each lane, and boots that disk in
+QEMU as a USB disk with Secure Boot off
+(`scripts/installer-e2e/third_party.py`). A lane passes when the installer page
+shows and each `PARTUUID` of the medium resolves in the live session.
+
+| Lane | Disk |
+|---|---|
+| `ventoy-iso` | Ventoy 1.1.19 with the ISO on it, ISO mode |
+| `ventoy-grub2` | the same, GRUB2 mode (the file name ends in `_vtgrub2`) |
+| `bmaptool` | written by `bmaptool copy` |
+| `caligula` | written by `caligula burn` 0.5.0 |
+
+The writer lanes also require a GPT with an ESP in `sfdisk --json` after the
+write. Change a result below only with the run id of that run. No lane proves
+Fedora Media Writer or balenaEtcher: the job does not run them.
 
 | Tool | Mode | Check | Result |
 |---|---|---|---|
 | Ventoy | ISO mode | boots live, installer page shows | not run |
 | Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | not run |
+| `bmaptool` | raw write | GPT and ESP listed, the disk boots | not run |
+| `caligula` | raw write | GPT and ESP listed, the disk boots | not run |
 | Fedora Media Writer, balenaEtcher | raw write | `sfdisk --json /dev/sdX` still lists a GPT | not run |

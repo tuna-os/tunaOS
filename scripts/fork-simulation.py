@@ -39,6 +39,7 @@ EXCLUDED = {
     "check-download-checksums.yml": "read-only download verification; no secret or write path",
     "coverage-upload.yml": "uploads one coverage report to Codecov and runs no repository code; a fork gets no OIDC token, and the static fork-safety test covers that",
     "corral-boot-gate.yml": "boots two multi-gigabyte published images under KVM",
+    "hybrid-third-party.yml": "multi-hour medium build and QEMU boots; same-repository head only, read-only token, never publishes",
     "image-installer.yml": "label-gated multi-hour QEMU run under KVM; same-repository head only, never publishes",
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",
     "iso-e2e.yml": "builds or boots a live ISO under privileged KVM",

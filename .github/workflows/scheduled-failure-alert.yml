@@ -51,6 +51,7 @@ on:
       - "Generate Release"
       - "GHCR Partial-Pull Compatibility Canary"
       - "Graduation Check"
+      - "Hybrid medium third-party tools"
       - "Image installer"
       - "Installer fisherman pins"
       - "Installer Walkthrough Screenshots"

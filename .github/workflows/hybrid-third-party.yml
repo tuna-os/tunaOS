@@ -1,0 +1,102 @@
+# Third-party tools and the hybrid medium (tunaOS#5908): build one cell's
+# medium, then boot it from a Ventoy disk (ISO mode and GRUB2 mode) and from
+# disks written by CLI ISO writers, under QEMU
+# (scripts/installer-e2e/third_party.py). Record each result with its run id in
+# installer-medium/docs/hybrid-medium.md.
+#
+# NOT a gate: nothing here is required, and it pushes no image.
+name: Hybrid medium third-party tools
+
+on:
+  schedule:
+    - cron: "23 11 * * *"
+  workflow_dispatch:
+  # A change to the lanes runs them before the merge.
+  pull_request:
+    paths:
+      - .github/workflows/hybrid-third-party.yml
+      - scripts/installer-e2e/third_party.py
+
+permissions: {}
+
+concurrency:
+  group: hybrid-third-party-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  third-party:
+    name: Ventoy and CLI writers (yellowfin:gnome)
+    # Same repository only: a fork must not drive a root build on the runner.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    # Covers the step budgets: 10 + 5 + 25 + 60 + 120.
+    timeout-minutes: 230
+    permissions:
+      contents: read
+    env:
+      CELL: yellowfin:gnome
+      WORK: /mnt/image-installer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+        timeout-minutes: 5
+
+      - name: Prepare host
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          # bmap-tools: a writer lane. parted: Ventoy2Disk.sh and partprobe.
+          sudo apt-get install -y podman qemu-system-x86 qemu-utils ovmf openssh-client skopeo \
+            zstd ffmpeg btrfs-progs flatpak xorriso bmap-tools parted
+          # The data partition of a Ventoy disk is exFAT.
+          sudo modprobe exfat || { sudo apt-get install -y "linux-modules-extra-$(uname -r)"; sudo modprobe exfat; }
+          sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
+          sudo mount --bind /mnt/containers /var/lib/containers
+          sudo chown "$USER" "$WORK"
+          test -c /dev/kvm && sudo chmod a+rw /dev/kvm
+          # The medium build runs `flatpak install`, which needs a user namespace (#5210).
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          df -h / /mnt
+
+      - name: Build the medium
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
+          sudo installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
+
+      - name: Boot through Ventoy and the CLI writers
+        timeout-minutes: 120
+        run: |
+          set -euo pipefail
+          # The lanes need the ISO only; the build's images fill the disk.
+          sudo podman system prune --all --force
+          df -h /mnt
+          # Hardware acceleration when the runner exposes KVM, TCG otherwise.
+          kvm=()
+          [[ -w /dev/kvm ]] || kvm=(--no-kvm)
+          python3 scripts/installer-e2e/third_party.py --medium "$WORK/medium.iso" \
+            --work "$WORK/third-party" --ssh-key "$WORK/id_ed25519" "${kvm[@]}" 2>&1 | tee "$WORK/third-party.log"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hybrid-third-party
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ env.WORK }}/third-party/screenshots/
+            ${{ env.WORK }}/third-party/evidence/
+            ${{ env.WORK }}/third-party/serial-*.log
+            ${{ env.WORK }}/third-party.log

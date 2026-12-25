@@ -121,6 +121,9 @@ workflows:
     '.github/workflows/guppy-pantheon-overlay-probe.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/hybrid-third-party.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/image-installer.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
