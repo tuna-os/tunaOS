@@ -118,7 +118,8 @@ def test_the_default_stack_runs_the_same_asahi_commands(tmp_path, env, version):
     ("fedora", "45", "auroras"),
     ("fedora", "45", "Aurora"),
     ("fedora", "44", "aurora"),
-    ("fedora", "46", "aurora"),
+    ("fedora", "43", "aurora"),
+    ("ubuntu", "24.04", "aurora"),
     ("centos", "10", "aurora"),
     ("almalinux", "45", "aurora"),
     ("debian", "45", "aurora"),
@@ -130,6 +131,27 @@ def test_an_unsupported_stack_stops_before_any_package_command(tmp_path, os_id, 
     assert result.returncode != 0
     assert "ASAHI_STACK" in result.stderr
     assert overlay.calls == []
+
+
+@pytest.mark.parametrize(("os_id", "version", "installer_script"), [
+    ("fedora", "46", "install-aurora-stack.sh"),
+    ("eln", "11", "install-aurora-stack.sh"),
+    ("archarm", "", "install-aurora-arch.sh"),
+])
+def test_each_supported_base_runs_its_own_aurora_installer(tmp_path, os_id, version, installer_script):
+    overlay = Overlay(tmp_path, os_id, version)
+    # As on Arch, the packages leave no 99asahi-firmware stub.
+    overlay.script(f"asahi/{installer_script}",
+                   f'echo {installer_script} >>"{overlay.log}"\n'
+                   + overlay.kernel_stub("7.3.0-1-100-ARCH", "99aurora-firmware", "aurora-firmware"))
+    stub(overlay.bin, "pacman", f'echo "pacman $*" >>"{overlay.log}"')
+    result = overlay.run(ASAHI_STACK="aurora")
+    assert result.returncode == 0, result.stderr
+    assert installer_script in overlay.calls
+    # Nothing of the Asahi stack: no package command of the overlay itself, no
+    # second boot.bin owner and no vendored Asahi dracut module.
+    assert not [call for call in overlay.calls
+                if call.startswith(("pacman -S", "pacman -R", "dnf -y", "curl ")) or call == "bootbin-sync"]
 
 
 def test_the_aurora_stack_skips_only_the_asahi_owned_common_steps(tmp_path):

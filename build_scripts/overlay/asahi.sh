@@ -4,9 +4,12 @@
 #
 #   fedora (bonito)    — @asahi COPRs, same package set as Fedora Asahi Remix /
 #                        the fedora-asahi-remix-atomic-desktops images. Most
-#                        mature path. ASAHI_STACK=aurora swaps in the Aurora
-#                        Silicon stack, on Fedora 45 only: an unpublished trial
-#                        (ADR 0020), run by .github/workflows/aurora-trial.yml.
+#                        mature path.
+#
+# ASAHI_STACK=aurora swaps in the Aurora Silicon stack, on Fedora 45, Arch Linux
+# ARM and Debian sid (and Fedora rawhide, 46, from the Fedora 45 packages): an
+# unpublished trial (ADR 0020), run by
+# .github/workflows/aurora-trial.yml.
 #   EL10 family        — CentOS Hyperscale SIG packages-asahi (kernel-16k,
 #                        glue, metapackages) + EPEL10 (m1n1, audio stack) +
 #                        @asahi/u-boot COPR (apple_m1 uboot-images-armv8).
@@ -47,10 +50,20 @@ ASAHI_STACK="${ASAHI_STACK:-asahi}"
 case "${ASAHI_STACK}" in
 asahi) ;;
 aurora)
-	if [ "${ID}" != fedora ] || [ "${VERSION_ID:-}" != 45 ]; then
-		echo "ERROR: ASAHI_STACK=aurora needs Fedora 45, this is ${ID} ${VERSION_ID:-unknown}" >&2
+	# The bases that Aurora publishes packages for and that have a tunaOS path.
+	case "${ID}:${VERSION_ID:-}" in
+	# 46 is rawhide today: the Fedora 45 packages install on it.
+	fedora:45 | fedora:46 | eln:* | arch:* | archarm:*) ;;
+	# sid has no VERSION_ID, and calls itself "forky/sid".
+	debian:) grep -qs sid /etc/debian_version || {
+		echo "ERROR: ASAHI_STACK=aurora needs Debian sid, this is Debian testing or older" >&2
 		exit 1
-	fi
+	} ;;
+	*)
+		echo "ERROR: ASAHI_STACK=aurora needs Fedora 45 or 46, ELN, Arch Linux ARM or Debian sid, this is ${ID} ${VERSION_ID:-unknown}" >&2
+		exit 1
+		;;
+	esac
 	;;
 *)
 	echo "ERROR: unknown ASAHI_STACK '${ASAHI_STACK}' (asahi, aurora)" >&2
@@ -66,6 +79,12 @@ install_best_effort() {
 		$cmd "$pkg" || echo "WARNING: asahi package unavailable on ${ID}: $pkg"
 	done
 }
+
+# ELN is Fedora rawhide built for the next EL, and Aurora's Fedora packages
+# install on it. The Asahi COPRs have no ELN build, so only aurora goes there.
+if [ "${ID}" = eln ] && [ "${ASAHI_STACK}" = aurora ]; then
+	ID=fedora
+fi
 
 # EL rebuilds (AlmaLinux, RHEL) ride the CentOS Hyperscale SIG branch.
 case "${ID}" in
@@ -179,77 +198,90 @@ centos)
 		linux-firmware-vendor asahi-battery tiny-dfr
 	;;
 arch | archarm)
-	printf "::group:: === Asahi (Asahi-ALARM) — EXPERIMENTAL ===\n"
-	# Runs on the tuna-os ALARM base (ghcr.io/tuna-os/archlinuxarm);
-	# marlin's amd64 base (docker.io/archlinux) never reaches this branch
-	# (aarch64 guard above).
-	cat >/etc/pacman.d/mirrorlist.asahi-alarm <<-'EOF'
-		Server = https://github.com/asahi-alarm/asahi-alarm/releases/download/$arch
-	EOF
-	if ! grep -q '^\[asahi-alarm\]' /etc/pacman.conf; then
-		sed -i -e '/\[core\]/i [asahi-alarm]\nInclude = /etc/pacman.d/mirrorlist.asahi-alarm\n' /etc/pacman.conf
+	if [ "${ASAHI_STACK}" = aurora ]; then
+		printf "::group:: === Aurora Silicon (Arch Linux ARM, trial) ===\n"
+		"$(dirname "$0")/../asahi/install-aurora-arch.sh"
+	else
+		printf "::group:: === Asahi (Asahi-ALARM) — EXPERIMENTAL ===\n"
+		# Runs on the tuna-os ALARM base (ghcr.io/tuna-os/archlinuxarm);
+		# marlin's amd64 base (docker.io/archlinux) never reaches this branch
+		# (aarch64 guard above).
+		cat >/etc/pacman.d/mirrorlist.asahi-alarm <<-'EOF'
+			Server = https://github.com/asahi-alarm/asahi-alarm/releases/download/$arch
+		EOF
+		if ! grep -q '^\[asahi-alarm\]' /etc/pacman.conf; then
+			sed -i -e '/\[core\]/i [asahi-alarm]\nInclude = /etc/pacman.d/mirrorlist.asahi-alarm\n' /etc/pacman.conf
+		fi
+		pacman-key --init
+		pacman-key --populate || true
+		# Bootstrap the asahi-alarm keyring, then rely on normal sig checking.
+		sed -i -e '/^\[asahi-alarm\]/a SigLevel = Optional TrustAll' /etc/pacman.conf
+		pacman -Sy --noconfirm asahi-alarm-keyring ||
+			echo "WARNING: asahi-alarm-keyring unavailable — repo stays at SigLevel Optional"
+		pacman-key --populate asahi-alarm || true
+		sed -i -e '/^SigLevel = Optional TrustAll$/d' /etc/pacman.conf
+		# marlin's aarch64 base (Containerfile.arch's KERNEL_PKG=linux-aarch64)
+		# already has a kernel installed; linux-asahi conflicts with it (both
+		# provide "linux") and --noconfirm defaults conflict-removal prompts to
+		# "No", so pacman -Syu would hang/fail instead of swapping the kernel.
+		# Remove it with -Rdd (no dep cascade — asahi-scripts/etc. below pull in
+		# their own deps fresh) before installing linux-asahi.
+		pacman -Rdd --noconfirm linux-aarch64 linux-aarch64-headers 2>/dev/null || true
+		pacman -Syu --noconfirm --needed linux-asahi asahi-scripts
+		install_best_effort "pacman -S --noconfirm --needed" \
+			m1n1 uboot-asahi asahi-audio alsa-ucm-conf-asahi \
+			speakersafetyd tiny-dfr asahi-fwextract
+		# No mkinitcpio here: marlin images are dracut-based like every other
+		# TunaOS variant; the common section below rebuilds the initramfs.
+		pacman -Scc --noconfirm || true
 	fi
-	pacman-key --init
-	pacman-key --populate || true
-	# Bootstrap the asahi-alarm keyring, then rely on normal sig checking.
-	sed -i -e '/^\[asahi-alarm\]/a SigLevel = Optional TrustAll' /etc/pacman.conf
-	pacman -Sy --noconfirm asahi-alarm-keyring ||
-		echo "WARNING: asahi-alarm-keyring unavailable — repo stays at SigLevel Optional"
-	pacman-key --populate asahi-alarm || true
-	sed -i -e '/^SigLevel = Optional TrustAll$/d' /etc/pacman.conf
-	# marlin's aarch64 base (Containerfile.arch's KERNEL_PKG=linux-aarch64)
-	# already has a kernel installed; linux-asahi conflicts with it (both
-	# provide "linux") and --noconfirm defaults conflict-removal prompts to
-	# "No", so pacman -Syu would hang/fail instead of swapping the kernel.
-	# Remove it with -Rdd (no dep cascade — asahi-scripts/etc. below pull in
-	# their own deps fresh) before installing linux-asahi.
-	pacman -Rdd --noconfirm linux-aarch64 linux-aarch64-headers 2>/dev/null || true
-	pacman -Syu --noconfirm --needed linux-asahi asahi-scripts
-	install_best_effort "pacman -S --noconfirm --needed" \
-		m1n1 uboot-asahi asahi-audio alsa-ucm-conf-asahi \
-		speakersafetyd tiny-dfr asahi-fwextract
-	# No mkinitcpio here: marlin images are dracut-based like every other
-	# TunaOS variant; the common section below rebuilds the initramfs.
-	pacman -Scc --noconfirm || true
 	;;
 debian)
-	printf "::group:: === Asahi (Debian Bananas) — EXPERIMENTAL ===\n"
-	# Userspace (m1n1, u-boot-asahi, asahi-scripts, audio) is official in the
-	# Debian archive from trixie on; kernel + (pre-forky) mesa come from the
-	# Bananas team's side archive, which ships ready-made keyring + sources.
-	apt-get update -y
-	apt-get install -y --no-install-recommends curl ca-certificates
-	BANANAS=https://bananas-archive.debian.net/bananas-archive
-	# The team's own .sources file hardcodes Signed-By: /etc/apt/keyrings/...
-	# (verified by fetching it) — not /usr/share/keyrings/ like most other
-	# third-party repos in this codebase. Match it exactly.
-	install -d /etc/apt/keyrings
-	curl -fsSL "${BANANAS}/bananas-archive-keyring.gpg" \
-		-o /etc/apt/keyrings/bananas-archive-keyring.gpg
-	SUITE=trixie
-	grep -q sid /etc/debian_version 2>/dev/null && SUITE=unstable
-	curl -fsSL "${BANANAS}/bananas-${SUITE}.sources" -o /etc/apt/sources.list.d/bananas.sources
-	curl -fsSL "${BANANAS}/bananas-${SUITE}.pref" -o /etc/apt/preferences.d/bananas.pref || true
-	apt-get update -y
-	KERNEL_PKG=$(apt-cache search --names-only 'linux-image.*asahi' | awk '{print $1}' | sort -V | tail -1)
-	if [ -z "$KERNEL_PKG" ]; then
-		echo "ERROR: no linux-image-*asahi package found in the Bananas archive" >&2
-		exit 1
+	if [ "${ASAHI_STACK}" = aurora ]; then
+		printf "::group:: === Aurora Silicon (Debian sid, trial) ===\n"
+		apt-get update -y
+		apt-get install -y --no-install-recommends curl ca-certificates
+		"$(dirname "$0")/../asahi/install-aurora-debian.sh"
+		apt-get clean -y && rm -rf /var/lib/apt/lists/*
+	else
+		printf "::group:: === Asahi (Debian Bananas) — EXPERIMENTAL ===\n"
+		# Userspace (m1n1, u-boot-asahi, asahi-scripts, audio) is official in the
+		# Debian archive from trixie on; kernel + (pre-forky) mesa come from the
+		# Bananas team's side archive, which ships ready-made keyring + sources.
+		apt-get update -y
+		apt-get install -y --no-install-recommends curl ca-certificates
+		BANANAS=https://bananas-archive.debian.net/bananas-archive
+		# The team's own .sources file hardcodes Signed-By: /etc/apt/keyrings/...
+		# (verified by fetching it) — not /usr/share/keyrings/ like most other
+		# third-party repos in this codebase. Match it exactly.
+		install -d /etc/apt/keyrings
+		curl -fsSL "${BANANAS}/bananas-archive-keyring.gpg" \
+			-o /etc/apt/keyrings/bananas-archive-keyring.gpg
+		SUITE=trixie
+		grep -q sid /etc/debian_version 2>/dev/null && SUITE=unstable
+		curl -fsSL "${BANANAS}/bananas-${SUITE}.sources" -o /etc/apt/sources.list.d/bananas.sources
+		curl -fsSL "${BANANAS}/bananas-${SUITE}.pref" -o /etc/apt/preferences.d/bananas.pref || true
+		apt-get update -y
+		KERNEL_PKG=$(apt-cache search --names-only 'linux-image.*asahi' | awk '{print $1}' | sort -V | tail -1)
+		if [ -z "$KERNEL_PKG" ]; then
+			echo "ERROR: no linux-image-*asahi package found in the Bananas archive" >&2
+			exit 1
+		fi
+		# The base image's linux-image-generic (Containerfile.debian) already
+		# pulled in a concrete non-asahi kernel (e.g. 6.12.96+deb13-arm64).
+		# Debian doesn't swap kernels the way dnf does — both would coexist
+		# under /usr/lib/modules, and the common verification below (which
+		# picks the highest-sorting version) can pick the non-asahi one since
+		# its point-release number sorts higher regardless of asahi-ness.
+		# Purge it first so only the asahi kernel remains.
+		apt-get purge -y --allow-remove-essential 'linux-image-*' 'linux-headers-*' 2>/dev/null || true
+		apt-get -o Dpkg::Options::="--force-confold" install -y --no-install-recommends \
+			"${KERNEL_PKG}"
+		install_best_effort "apt-get install -y --no-install-recommends" \
+			m1n1 u-boot-asahi asahi-scripts asahi-fwextract asahi-audio \
+			alsa-ucm-conf-asahi speakersafetyd tiny-dfr asahi-nvram
+		apt-get clean -y && rm -rf /var/lib/apt/lists/*
 	fi
-	# The base image's linux-image-generic (Containerfile.debian) already
-	# pulled in a concrete non-asahi kernel (e.g. 6.12.96+deb13-arm64).
-	# Debian doesn't swap kernels the way dnf does — both would coexist
-	# under /usr/lib/modules, and the common verification below (which
-	# picks the highest-sorting version) can pick the non-asahi one since
-	# its point-release number sorts higher regardless of asahi-ness.
-	# Purge it first so only the asahi kernel remains.
-	apt-get purge -y --allow-remove-essential 'linux-image-*' 'linux-headers-*' 2>/dev/null || true
-	apt-get -o Dpkg::Options::="--force-confold" install -y --no-install-recommends \
-		"${KERNEL_PKG}"
-	install_best_effort "apt-get install -y --no-install-recommends" \
-		m1n1 u-boot-asahi asahi-scripts asahi-fwextract asahi-audio \
-		alsa-ucm-conf-asahi speakersafetyd tiny-dfr asahi-nvram
-	apt-get clean -y && rm -rf /var/lib/apt/lists/*
 	;;
 opensuse* | *suse*)
 	printf "::group:: === Asahi (openSUSE OBS home:mrkcee) — EXPERIMENTAL ===\n"
@@ -400,6 +432,11 @@ esac
 			fi
 		done
 	fi
+	# Aurora's Arch kernel ships the Apple device trees flat in dtbs/.
+	if [ ! -d "/usr/lib/modules/${KVER}/dtb/apple" ] && [ -f "/usr/lib/modules/${KVER}/dtbs/t8103-j313.dtb" ]; then
+		mkdir -p "/usr/lib/modules/${KVER}/dtb/apple"
+		cp "/usr/lib/modules/${KVER}/dtbs/"*.dtb "/usr/lib/modules/${KVER}/dtb/apple/"
+	fi
 	# OBS's u-boot-asahi package installs the payload as /boot/u-boot-nodtb.bin,
 	# while update-m1n1/asahi-bootbin-sync use the shared /usr/lib/asahi-boot
 	# location. Normalize that packaging choice before installing the sync unit.
@@ -411,7 +448,9 @@ esac
 	# the upstream dracut modules if absent (all TunaOS images build their
 	# initramfs with dracut).
 	ASAHI_SCRIPTS_REF=b6f72e6c03550a6dab391cd7bc1bcb854fc5bacb
-	if [ ! -d /usr/lib/dracut/modules.d/99asahi-firmware ]; then
+	# The aurora stack has its own modules (99aurora-firmware), from its packages
+	# or from install-aurora-arch.sh.
+	if [ "${ASAHI_STACK}" = asahi ] && [ ! -d /usr/lib/dracut/modules.d/99asahi-firmware ]; then
 		echo "vendoring asahi dracut modules from AsahiLinux/asahi-scripts@${ASAHI_SCRIPTS_REF}"
 		curl -fsSL "https://github.com/AsahiLinux/asahi-scripts/archive/${ASAHI_SCRIPTS_REF}.tar.gz" | tar -xz -C /tmp
 		SRC="/tmp/asahi-scripts-${ASAHI_SCRIPTS_REF}/dracut"

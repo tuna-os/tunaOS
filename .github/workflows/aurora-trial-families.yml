@@ -1,0 +1,125 @@
+name: Aurora trial (families)
+
+# ADR 0020: builds gnome and then gnome-asahi with ASAHI_STACK=aurora on the
+# variants outside aurora-trial.yml whose base Aurora's packages install on, and
+# runs the packaging verifier on each image.
+#
+# It publishes nothing, and no job waits for it. A pass proves the packaging, not
+# a boot on a Mac: docs/PIPELINE.md, "Aurora trial".
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/aurora-trial-families.yml
+      - Containerfile.overlay
+      - build_scripts/asahi/aurora-bootbin/**
+      - build_scripts/asahi/install-aurora-arch.sh
+      - build_scripts/asahi/install-aurora-bootbin.sh
+      - build_scripts/asahi/install-aurora-debian.sh
+      - build_scripts/asahi/install-aurora-stack.sh
+      - build_scripts/overlay/asahi.sh
+      - scripts/verify-asahi-image.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  recipe:
+    name: "${{ matrix.variant }}:gnome-asahi, aurora (arm64)"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - marlin
+          - flounder-sid
+          - bonito-rawhide
+          - wahoo
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h /
+
+      - name: Upgrade runner podman stack
+        run: sudo python3 scripts/setup-runner-podman.py
+
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Install just
+        uses: $/.github/actions/setup-just
+
+      # dracut-core has lsinitrd. Without it, the verifier only warns about the
+      # content of the initramfs.
+      - name: Install lsinitrd
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends dracut-core
+
+      # Rootful and IS_CI=1, as reusable-build-image.yml builds it, on the base
+      # that the variant has in tunaos.toml.
+      - name: Build gnome
+        run: |
+          set -o pipefail
+          sudo SKIP_RECHUNK=1 "$(command -v just)" build "$VARIANT" gnome linux/arm64 1 gnome 2>&1 |
+            tee "${RUNNER_TEMP}/build.log"
+
+      - name: Add the Apple Silicon overlay
+        env:
+          ASAHI_STACK: aurora
+          SKIP_RECHUNK: "1"
+        run: |
+          set -o pipefail
+          sudo --preserve-env=ASAHI_STACK,SKIP_RECHUNK "$(command -v just)" \
+            build "$VARIANT" gnome-asahi linux/arm64 1 gnome-asahi "localhost/${VARIANT}:gnome" 2>&1 |
+            tee "${RUNNER_TEMP}/build.log"
+
+      # The kernel and Mesa swap can remove a desktop package to solve a
+      # conflict, and the verifier does not look at the desktop.
+      - name: Check that GNOME is still installed
+        run: |
+          sudo podman run --rm "localhost/${VARIANT}:gnome-asahi" sh -ec '
+            if command -v rpm >/dev/null; then rpm -q gnome-shell mutter gdm
+            elif command -v pacman >/dev/null; then pacman -Q gnome-shell mutter gdm
+            else dpkg-query -W -f "\${Status} \${Package} \${Version}\n" gnome-shell mutter-common gdm3 |
+              awk "\$3 != \"installed\" { bad = 1 } { print } END { exit bad }"
+            fi'
+
+      - name: Verify the image with its profile
+        run: |
+          set -o pipefail
+          sudo ./scripts/verify-asahi-image.sh "localhost/${VARIANT}:gnome-asahi" --no-pull --profile aurora 2>&1 |
+            tee "${RUNNER_TEMP}/verify.log"
+
+      # Also after a failure: a red leg must say how far it came.
+      - name: Write the summary
+        if: always()
+        run: |
+          result="$(grep -oE 'RESULT: .*' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true)"
+          {
+            echo "### ${VARIANT}:gnome-asahi, aurora"
+            echo
+            echo "**${result:-no result: the build, the GNOME check or the verifier stopped first}**"
+            echo
+            echo '```'
+            grep -E '^  (FAIL|warn)' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true
+            grep -E 'Aurora stack installed' "${RUNNER_TEMP}/build.log" 2>/dev/null || true
+            echo '```'
+            if [[ -z "$result" ]]; then
+              echo '```'
+              tail -n 40 "${RUNNER_TEMP}/build.log" 2>/dev/null || true
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
