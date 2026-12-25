@@ -450,8 +450,8 @@ def test_a_failed_write_leaves_the_working_file(mac, capsys, monkeypatch):
     assert_refused(mac, capsys)
 
 
-def test_trial_is_staged_and_then_committed(mac, capsys, tmp_path, monkeypatch):
-    """A Stage 1 from aura 1.0.0b4 on tries a new Stage 2 once before it replaces the old one."""
+def arm_trial(mac, capsys, tmp_path, monkeypatch, esp="esp"):
+    """Arm a trial as an ordinary boot does, then boot it. Returns the candidate."""
     stubs = tmp_path / "bin"
     stubs.mkdir()
     for name, body in {
@@ -466,24 +466,56 @@ def test_trial_is_staged_and_then_committed(mac, capsys, tmp_path, monkeypatch):
     assert Path(mac.env["ESP_DEVICE"]).exists(), "aura-try needs a block device node to name as the ESP"
     mac.write("proc/device-tree/chosen/aura,stage1-version", b"1.0.0b8\0")
     mac.write("sys/kernel/debug/devices_deferred", b"")
-    previous = mac.read()
+    target = f"{esp}/m1n1/boot.bin"
+    previous = mac.read(target)
 
     code, output = mac.run(capsys)
     assert code == 0, output
-    assert mac.read() == previous
-    assert mac.read("esp/aura-try") == b"armed\nm1n1/boot.bin.next\n"
-    candidate = mac.read(TARGET + ".next")
+    assert mac.read(target) == previous
+    assert mac.read(f"{esp}/aura-try") == b"armed\nm1n1/boot.bin.next\n"
+    candidate = mac.read(target + ".next")
     assert dtb("trees-new") in candidate
 
     # aura spends the marker and starts the candidate.
-    mac.write("esp/aura-try", b"spent\nm1n1/boot.bin.next\n")
+    mac.write(f"{esp}/aura-try", b"spent\nm1n1/boot.bin.next\n")
     mac.write("proc/device-tree/chosen/aurora,trial", b"m1n1/boot.bin.next\0")
+    return candidate
+
+
+def test_trial_is_staged_and_then_committed(mac, capsys, tmp_path, monkeypatch):
+    """A Stage 1 from aura 1.0.0b4 on tries a new Stage 2 once before it replaces the old one."""
+    previous = mac.read()
+    candidate = arm_trial(mac, capsys, tmp_path, monkeypatch)
     code, output = mac.run(capsys, "--commit")
     assert code == 0, output
     assert mac.read() == candidate
     assert mac.read(TARGET + ".prev") == previous
     assert not (mac.root / "esp/aura-try").exists()
     assert "/sysroot" in (tmp_path / "findmnt.log").read_text()
+
+
+def test_a_trial_is_not_committed_over_a_newer_generation(mac, capsys, tmp_path, monkeypatch):
+    previous = mac.read()
+    candidate = arm_trial(mac, capsys, tmp_path, monkeypatch)
+    # Staged after the trial was armed, before its commit.
+    mac.deploy("staged", "7.4.0-1.fc45.aurora.aarch64", "trees-staged")
+    (mac.deployment("staged") / "usr/lib/modules/7.4.0-1.fc45.aurora.aarch64/dtb-abi").write_text("2\n")
+    code, output = mac.run(capsys, "--commit")
+    assert code != 0, output
+    assert "generation 2" in output
+    assert mac.read() == previous
+    assert mac.read(TARGET + ".next") == candidate
+    assert not (mac.root / (TARGET + ".prev")).exists()
+
+
+def test_an_esp_mounted_at_boot_is_the_real_one(mac, capsys, tmp_path, monkeypatch):
+    previous = mac.read()
+    mac.write("boot/m1n1/boot.bin", previous)
+    mac.env |= {"ESP_ROOT": "/boot", "TARGET": "/boot/m1n1/boot.bin"}
+    candidate = arm_trial(mac, capsys, tmp_path, monkeypatch, esp="boot")
+    assert dtb("trees-new") in candidate
+    # The DTB copies still go to scratch, never to the ESP.
+    assert sorted(p.name for p in (mac.root / "boot").iterdir()) == ["aura-try", "loader", "m1n1"]
 
 
 def test_the_packaged_command_uses_the_front(tmp_path, capsys, family, backend):

@@ -225,6 +225,9 @@ deployment is gone (on ostree, `sudo ostree admin undeploy 1`, then a reboot; on
 composefs, after the next upgrade replaces it). The new
 kernel runs on the old trees until then, and Aurora does not promise that.
 
+A trial commit checks this again: a deployment can be staged after the trial was
+armed. The front then refuses the commit and keeps the previous file.
+
 **What "booted" means.** The unit runs after `multi-user.target`. bootc counts
 no boot tries on either backend, so that is the only signal of a good boot.
 

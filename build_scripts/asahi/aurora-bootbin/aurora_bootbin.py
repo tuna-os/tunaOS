@@ -175,6 +175,35 @@ def bootc_class(bc, base, composefs):
     class BootcUpdate(base):
         _deployments = None
         _scratch = None
+        _committing = False
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            # path() sends the text "/boot" to a scratch directory, for the DTB
+            # copies. An ESP mounted there must still be the real one, so give
+            # it a spelling that path() does not match.
+            if self.env.get('ESP_ROOT') == '/boot':
+                self.env['ESP_ROOT'] = '/boot/.'
+
+        def commit(self):
+            self._committing = True
+            try:
+                return super().commit()
+            finally:
+                self._committing = False
+
+        def verify_stage2(self, payload, offset):
+            super().verify_stage2(payload, offset)
+            if not self._committing:
+                return
+            # A deployment can be staged after the trial was armed, and plan()
+            # does not run here. Aurora's commit refuses only older kernels.
+            generation = json.loads(self.trial_paths()[2].read_text())['generation']
+            other = {key: found for key in self.deployments() if (found := self.generation(key)) != generation}
+            if other:
+                listed = ', '.join(f'{key} (generation {value})' for key, value in other.items())
+                raise bc.Refused(f'the trial Stage 2 is for DT ABI generation {generation}, but these deployments '
+                                 f'need another: {listed}. The previous Stage 2 is kept; {drop_hint}')
 
         def directories(self):
             """[(name, directory)] of every deployment, the booted one first."""
