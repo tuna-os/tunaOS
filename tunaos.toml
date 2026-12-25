@@ -2486,7 +2486,7 @@ asahi_verify = true
 asahi_hardware = true
 schedule = "20 10 * * *"
 weekly_day = 5
-weekly_flavors = ["gnome-asahi"]
+weekly_flavors = ["gnome-asahi", "kde-asahi", "xfce-asahi"]
 codename = "Epinephelus marginatus"
 branding = { accent = "#E95420", gnome_accent = "orange", base = "Ubuntu", homage = "Ubuntu orange", plymouth = "coral" }
 description = "Based on Ubuntu 26.04 Resolute Raccoon"
@@ -2542,6 +2542,20 @@ build_iso = true
 # overlay and the stage number was read as "has no parent" rather than
 # "runs first".
 id = "gnome-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
+[[variants.grouper.flavors]]
+id = "kde-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
+[[variants.grouper.flavors]]
+id = "xfce-asahi"
 stage = 3
 platforms = ["linux/arm64"]
 build_image = true
@@ -2673,6 +2687,30 @@ build_image = true
 id = "xfce"
 stage = 2
 build_image = true
+
+# Apple Silicon, aarch64 only. Aurora Silicon builds its packages for Ubuntu
+# 26.04, not for the interim release. They install on it today (ADR 0020).
+[[variants.stingray.flavors]]
+id = "gnome-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
+[[variants.stingray.flavors]]
+id = "kde-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
+[[variants.stingray.flavors]]
+id = "xfce-asahi"
+stage = 3
+platforms = ["linux/arm64"]
+build_image = true
+build_iso = false
+
 
 # ── Arch Linux ─────────────────────────────────────────────────────────────
 # Marlin: rolling-release Arch Linux on bootc. Uses Containerfile.arch
@@ -7724,7 +7762,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "479132d4c35e3b27dc9719e8147d7d97793231817125c48eb12fa27b2c48e6ca"
+target_observation_sha256 = "9cf5aab86eed95f6ed8696ec4c051ac7f99338f650897e31c862f8d2f6eb0089"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

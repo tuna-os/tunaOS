@@ -67,14 +67,14 @@ For what Aurora has tested on your model, see the
 [Aurora hardware validation board](https://github.com/aurora-silicon/hardware-validation).
 Its results are for Aurora's own images, not for tunaOS.
 
-> Bonito's `-asahi` images (`gnome`, `cosmic`, `kde`, `niri`, `xfce`) use the
-> [Aurora Silicon](https://github.com/aurora-silicon) stack on Fedora 45 instead
-> of Asahi's packages. The 36/36 result above is from an Asahi image and does not
-> cover them. All five are unproven on hardware. Their boot service writes
-> `boot.bin` after a `bootc upgrade`
+> The `-asahi` images of Bonito (`gnome`, `cosmic`, `kde`, `niri`, `xfce`, on
+> Fedora 45), Grouper and Stingray (`gnome`, `kde`, `xfce`, with Aurora's Ubuntu
+> 26.04 packages) use the [Aurora Silicon](https://github.com/aurora-silicon)
+> stack instead of Asahi's packages. The 36/36 result above is from an Asahi
+> image and does not cover them. None of them is proven on hardware. Their boot
+> service writes `boot.bin` after a `bootc upgrade`
 > ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)), which is also
-> unproven on a Mac. Grouper still
-> uses Asahi's packages.
+> unproven on a Mac.
 
 ## Supported hardware (Intel Macs with the Apple T2 chip)
 

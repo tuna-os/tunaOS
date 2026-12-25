@@ -3,7 +3,7 @@
  "kind": "build-health",
  "generatedAt": "2026-12-25T13:15:11Z",
  "sourceRevision": "310b707edd7a805c693a516d7ceaf8ffbd636184",
- "coverageDigest": "sha256:2cde5f9a502efc1be2ca8631a08bcf72c940381323c013782bfc3fb354e20006",
+ "coverageDigest": "sha256:aa999c26ec7c1557c4dd902ee5a3fa21ed1f2e6436f524ba3fb3ec3263f65465",
  "collection": {
   "status": "degraded",
   "sources": [
@@ -5096,6 +5096,30 @@
   },
   {
    "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
     "cpuBaseline": "x86-64",
     "flavor": "tuna",
     "hardwareScope": "generic",
@@ -5240,6 +5264,30 @@
     "The image was promoted; no package receipt confirms its supply"
    ],
    "measuredAt": "2026-12-24T17:20:35Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "grouper"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
@@ -8920,6 +8968,30 @@
   },
   {
    "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "gnome-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
+  },
+  {
+   "target": {
     "cpuBaseline": "x86-64",
     "flavor": "kde",
     "hardwareScope": "generic",
@@ -9001,6 +9073,30 @@
     "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": "2026-12-16T20:02:46Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "kde-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
@@ -9134,6 +9230,30 @@
     "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": "2026-12-16T20:02:48Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "armv8-a",
+    "flavor": "xfce-asahi",
+    "hardwareScope": "apple-silicon",
+    "platform": "linux/arm64",
+    "variant": "stingray"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {

@@ -363,9 +363,7 @@ The earlier run 51493718372 failed for all six flavors, because the root filesys
 
 The `trial` job checks the overlay alone. It builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora`. Then `scripts/verify-asahi-image.sh --profile aurora` checks the image.
 
-Its `recipe` job builds the real `bonito:<desktop>-asahi` images with `just build`, one leg each for `gnome`, `cosmic`, `kde`, `niri` and `xfce`: the desktop on Fedora 45, then the overlay. Each leg runs the same verifier and that desktop's contract on the result.
-
-The images that the weekly build publishes as `bonito:<desktop>-asahi` use the same recipe. `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
+The `recipe` job builds the real `bonito:<desktop>-asahi` images with `just build`, one leg each for `gnome`, `cosmic`, `kde`, `niri` and `xfce`: the desktop on Fedora 45, then the overlay. Each leg runs the same verifier and that desktop's contract on the result. The images that the weekly build publishes use the same recipe, and `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
 
 Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
 
@@ -373,7 +371,7 @@ A third job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/
 
 
 - **A pass proves:** the packages install together, the image has the files that the profile lists, and the updater writes or keeps `boot.bin` as the tests state.
-- **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
+- **A pass does not prove:** a boot on a Mac, a desktop session or GPU acceleration. All three are **unproven**.
 
 `aurora-trial-families.yml` does the same for the other bases that Aurora's packages install on: `marlin`, `bonito-rawhide` and `wahoo`, each on its own base image from `tunaos.toml`. For each one it builds `gnome`, adds `gnome-asahi` with `ASAHI_STACK=aurora`, checks GNOME and runs the verifier. `flounder-sid` declares no arm64 image, so its job runs the overlay on the bare sid base, without a desktop, and runs the verifier. It publishes nothing. [ADR 0020, Other bases](adr/0020-apple-silicon-kernel-and-mesa-stack.md#other-bases) records the state of each variant.
 
@@ -398,6 +396,13 @@ The other jobs of Aurora's `checks.yml` test things that the image does not have
 - Our installer, [bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi), still installs Asahi on its `main` branch (`506c8e1`, read on 2026-12-24).
 
 Revisit it when tunaOS builds an installer payload that Aurora's installer can read.
+
+#### Aurora on grouper
+
+The `-asahi` images of `grouper` and `stingray` take their Apple Silicon stack from Aurora Silicon: `build_scripts/asahi/install-aurora-apt.sh` installs from one pinned, signed release of [ubuntu-aurora](https://github.com/aurora-silicon/ubuntu-aurora), which Aurora builds for Ubuntu 26.04. `aurora-grouper.yml` builds each arm64 image (`gnome`, `kde` and `xfce` on both), runs `scripts/verify-asahi-image.sh --profile aurora` and the desktop contract on it. It runs by hand, and on a pull request that changes a file of this path. It publishes nothing.
+
+- **A pass proves:** the image builds, and it has the files that the profile lists.
+- **A pass does not prove:** a boot on a Mac, a desktop session, GPU acceleration or a new `boot.bin` after an upgrade. All four are **unproven**.
 
 ### PR canary cells (TUNA-2)
 

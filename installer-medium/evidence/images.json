@@ -1526,6 +1526,12 @@
    }
   },
   {
+   "cell": "grouper:kde-asahi",
+   "image": "ghcr.io/tuna-os/grouper:kde-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
+  },
+  {
    "cell": "grouper:tuna",
    "image": "ghcr.io/tuna-os/grouper:tuna",
    "read": "2026-11-25",
@@ -1570,6 +1576,12 @@
     "composeFsBackend": "true",
     "filesystem": "ext4"
    }
+  },
+  {
+   "cell": "grouper:xfce-asahi",
+   "image": "ghcr.io/tuna-os/grouper:xfce-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
   },
   {
    "cell": "guppy:gnome",
@@ -2620,10 +2632,22 @@
    "unverified": "image not published: ghcr.io/tuna-os/stingray:gnome answered HTTP 404"
   },
   {
+   "cell": "stingray:gnome-asahi",
+   "image": "ghcr.io/tuna-os/stingray:gnome-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
+  },
+  {
    "cell": "stingray:kde",
    "image": "ghcr.io/tuna-os/stingray:kde",
    "read": "2026-11-25",
    "unverified": "image not published: ghcr.io/tuna-os/stingray:kde answered HTTP 404"
+  },
+  {
+   "cell": "stingray:kde-asahi",
+   "image": "ghcr.io/tuna-os/stingray:kde-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
   },
   {
    "cell": "stingray:tuna",
@@ -2653,6 +2677,12 @@
    "image": "ghcr.io/tuna-os/stingray:xfce",
    "read": "2026-11-25",
    "unverified": "image not published: ghcr.io/tuna-os/stingray:xfce answered HTTP 404"
+  },
+  {
+   "cell": "stingray:xfce-asahi",
+   "image": "ghcr.io/tuna-os/stingray:xfce-asahi",
+   "read": "2026-12-25",
+   "unverified": "image not published: a new flavor, no build has pushed this tag"
   },
   {
    "cell": "tromso:kde",

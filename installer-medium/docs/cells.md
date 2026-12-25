@@ -9,7 +9,7 @@ each row. The digest is the image the probe inputs came from
 
 - Promoted (nightly): 9
 - Supported, not promoted (dispatch by cell name): 127
-- Unverified (no medium until a change removes the reason): 18
+- Unverified (no medium until a change removes the reason): 23
 - No medium (headless flavors): 25
 
 | Cell | Frontend | Installer | Filesystem | Bootloader | Backend | Secure Boot | Arch | Status | Evidence or reason |
@@ -117,6 +117,8 @@ each row. The digest is the image the probe inputs came from
 | `grouper:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `b07a3ee7fbbc` read 2026-11-25 |
 | `grouper:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `eb3bb79102e2` read 2026-11-25 |
 | `grouper:gnome-asahi` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | arm64 | supported | `63946bbdbcac` read 2026-11-25 |
+| `grouper:kde-asahi` | kde | org.tunaos.InstallerKde | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
+| `grouper:xfce-asahi` | xfce | org.tunaos.InstallerXfce | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
 | `grouper:gnome-zfs` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `453683f6cfc5` read 2026-11-25 |
 | `grouper:kde` | kde | org.tunaos.InstallerKde | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `adde887525d4` read 2026-11-25 |
 | `grouper:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `75db8630bbe1` read 2026-11-25 |
@@ -126,6 +128,9 @@ each row. The digest is the image the probe inputs came from
 | `stingray:gnome` | gnome | gnome-setup | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:gnome answered HTTP 404 |
 | `stingray:kde` | kde | org.tunaos.InstallerKde | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:kde answered HTTP 404 |
 | `stingray:xfce` | xfce | org.tunaos.InstallerXfce | - | - | - | - | amd64, arm64 | unverified | image not published: ghcr.io/tuna-os/stingray:xfce answered HTTP 404 |
+| `stingray:gnome-asahi` | gnome | gnome-setup | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
+| `stingray:kde-asahi` | kde | org.tunaos.InstallerKde | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
+| `stingray:xfce-asahi` | xfce | org.tunaos.InstallerXfce | - | - | - | - | arm64 | unverified | image not published: a new flavor, no build has pushed this tag |
 | `wolffish:gnome` | gnome | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `f83eaf9693c6` read 2026-12-16 |
 | `wolffish:cosmic` | cosmic | org.tunaos.InstallerCosmic | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `558aeca44622` read 2026-12-16 |
 | `wolffish:tuna` | tuna | gnome-setup | ext4 | systemd-boot | composefs | tunaos-key (enroll if-safe) | amd64 | supported | `78def03c8553` read 2026-12-16 |

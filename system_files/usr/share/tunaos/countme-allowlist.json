@@ -516,6 +516,11 @@
   },
   {
     "variant": "grouper",
+    "flavor": "kde-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "grouper",
     "flavor": "tuna",
     "arch": "x86_64"
   },
@@ -528,6 +533,11 @@
     "variant": "grouper",
     "flavor": "xfce",
     "arch": "x86_64"
+  },
+  {
+    "variant": "grouper",
+    "flavor": "xfce-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "guppy",
@@ -906,6 +916,11 @@
   },
   {
     "variant": "stingray",
+    "flavor": "gnome-asahi",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "stingray",
     "flavor": "kde",
     "arch": "aarch64"
   },
@@ -913,6 +928,11 @@
     "variant": "stingray",
     "flavor": "kde",
     "arch": "x86_64"
+  },
+  {
+    "variant": "stingray",
+    "flavor": "kde-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "stingray",
@@ -928,6 +948,11 @@
     "variant": "stingray",
     "flavor": "xfce",
     "arch": "x86_64"
+  },
+  {
+    "variant": "stingray",
+    "flavor": "xfce-asahi",
+    "arch": "aarch64"
   },
   {
     "variant": "wahoo",

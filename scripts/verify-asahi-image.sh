@@ -11,8 +11,9 @@
 #
 # The aurora profile is for the Aurora Silicon images (ADR 0020). Its names come
 # from the packages of Aurora's releases: testing-f45-20261224.2 (Fedora),
-# testing-20261225.2 (Arch Linux ARM) and testing-20261225.410 (Debian). A pass
-# proves the packaging, not a boot on a Mac.
+# testing-20261225.2 (Arch Linux ARM), testing-20261225.410 (Debian) and
+# testing-20261224.162 (Ubuntu). A pass proves the packaging, not a boot on a
+# Mac.
 # Works rootless or as root; only needs podman. Exit 0 = all required checks pass.
 
 set -u
@@ -57,10 +58,11 @@ trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 UNSHARE=(podman unshare)
 [[ "$(id -u)" != 0 ]] || UNSHARE=()
 
-"${UNSHARE[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
+"${UNSHARE[@]}" bash -s "$CTR" "$PROFILE" "$IMAGE" <<'INNER'
 CTR="$1"
 # Also the name that the kernel version and the initramfs must carry.
 profile="$2"
+image="$3"
 mnt=$(podman mount "$CTR") || exit 2
 trap 'podman umount "$CTR" >/dev/null 2>&1' EXIT
 
@@ -172,13 +174,16 @@ check_file /usr/lib/aurora-boot/u-boot-nodtb.bin
 # update-aura obsoletes and provides update-m1n1.
 check_file /usr/bin/update-aura
 # Each family runs it from its own place: a kernel-install plugin, a pacman
-# hook, or (Debian) the dpkg triggers of the package itself.
+# hook, a kernel postinst hook (Ubuntu), or (Debian) the dpkg triggers of the
+# package itself.
 family=fedora
 if grep -qsE '^ID=(arch|archarm)$' "$mnt/etc/os-release" "$mnt/usr/lib/os-release"; then family=arch
+elif grep -qsE '^(ID|ID_LIKE)=.*ubuntu' "$mnt/etc/os-release"; then family=ubuntu
 elif grep -qsE '^ID=debian$' "$mnt/etc/os-release" "$mnt/usr/lib/os-release"; then family=debian
 fi
 case "$family" in
 arch) check_file /usr/share/libalpm/hooks/95-update-aura-install.hook ;;
+ubuntu) check_file /etc/kernel/postinst.d/zz-aurora-update-aura ;;
 debian) check_any "update-aura dpkg triggers" false /var/lib/dpkg/info/update-aura.triggers /usr/lib/sysimage/dpkg/info/update-aura.triggers /usr/share/factory/var/lib/dpkg/info/update-aura.triggers ;;
 *) check_file /usr/lib/kernel/install.d/15-update-aura.install ;;
 esac
@@ -213,15 +218,15 @@ check_any "aurora Vulkan driver" false /usr/lib64/libvulkan_aurora.so /usr/lib/a
 check_any "aurora Vulkan manifest" false /usr/share/vulkan/icd.d/aurora_icd.aarch64.json /usr/share/vulkan/icd.d/aurora_icd.json
 
 echo "== package source =="
-if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial' "$mnt/etc/yum.repos.d" "$mnt/etc/apt" "$mnt/etc/pacman.conf" "$mnt/etc/pacman.d/mirrorlist"*; then bad "an Aurora repository is left in the image"
+if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial|Aurora Silicon|aurora-snapshot|[[:space:]]aurora main' "$mnt/etc/yum.repos.d" "$mnt/etc/apt" "$mnt/etc/pacman.conf" "$mnt/etc/pacman.d/mirrorlist"*; then bad "an Aurora repository is left in the image"
 else ok "no Aurora repository left in the image"; fi
 
 echo "== firmware handling =="
-# aurora-firmware-refresh provides asahi-fwupdate and python3-asahi_firmware
-# (the owner of asahi-fwextract), but the kernel, Mesa and boot chain do not
-# require it, so the trial does not install it.
+# Fedora's aurora-firmware-refresh provides asahi-fwupdate and asahi-fwextract.
+# The kernel, Mesa and boot chain do not require it, so we do not install it.
+# Ubuntu's Aurora repository has neither tool.
 for tool in asahi-fwextract asahi-fwupdate; do
-    note "$tool not checked: its Aurora replacement, aurora-firmware-refresh, is not part of the trial"
+    note "$tool not checked: the Aurora image does not install it"
 done
 [[ -d "$mnt/usr/lib/dracut/modules.d/99aurora-firmware" ]] && ok "dracut 99aurora-firmware" || bad "dracut module 99aurora-firmware missing"
 [[ -d "$mnt/usr/lib/dracut/modules.d/91kernel-modules-aurora" ]] && ok "dracut 91kernel-modules-aurora" || bad "dracut module 91kernel-modules-aurora missing"
@@ -276,23 +281,31 @@ if grep -qs "asahi-firmware" "$mnt"/usr/lib/dracut/dracut.conf.d/*; then
 else bad "no dracut.conf.d entry adding asahi-firmware"; fi
 fi
 # best-effort: confirm the built initramfs actually contains the profile's modules
-if command -v lsinitrd >/dev/null 2>&1; then
-    if [[ "$profile" == aurora ]]; then
-        # "aurora" alone always matches: the header of lsinitrd and every module
-        # path carry the kernel version. Ask for files that only the dracut module
-        # 99aurora-firmware installs.
-        listing="$(lsinitrd "$M/initramfs.img" 2>/dev/null)"
-        missing=()
-        for file in usr/share/aurora-vendor-firmware/functions.sh load-aurora-firmware.sh; do
-            grep -qE "[ /-]${file//./\\.}$" <<<"$listing" || missing+=("$file")
-        done
-        if [[ ${#missing[@]} -eq 0 ]]; then ok "initramfs contains the aurora firmware loader"
-        else bad "initramfs.img does not contain: ${missing[*]}"; fi
-    elif lsinitrd "$M/initramfs.img" 2>/dev/null | grep -q "$profile"; then ok "initramfs contains $profile bits"
-    else bad "initramfs.img does not contain $profile bits"; fi
-else
-    note "lsinitrd unavailable — initramfs content not verified"
+listing=""
+if [[ "$profile" == aurora ]]; then
+    # Read with the image's own lsinitrd, which matches the dracut that wrote
+    # the file. dracut 112 with 3cpio writes two archives (stingray), and the
+    # lsinitrd of dracut 060 on the CI runner lists neither file below.
+    listing="$(podman run --rm --network=none --platform linux/arm64 --entrypoint lsinitrd \
+        "$image" "${M#"$mnt"}/initramfs.img" 2>/dev/null)" || listing=""
 fi
+if [[ -z "$listing" ]] && command -v lsinitrd >/dev/null 2>&1; then
+    listing="$(lsinitrd "$M/initramfs.img" 2>/dev/null)"
+fi
+if [[ -z "$listing" ]] && ! command -v lsinitrd >/dev/null 2>&1; then
+    note "lsinitrd unavailable — initramfs content not verified"
+elif [[ "$profile" == aurora ]]; then
+    # "aurora" alone always matches: the header of lsinitrd and every module
+    # path carry the kernel version. Ask for files that only the dracut module
+    # 99aurora-firmware installs.
+    missing=()
+    for file in usr/share/aurora-vendor-firmware/functions.sh load-aurora-firmware.sh; do
+        grep -qE "[ /-]${file//./\\.}$" <<<"$listing" || missing+=("$file")
+    done
+    if [[ ${#missing[@]} -eq 0 ]]; then ok "initramfs contains the aurora firmware loader"
+    else bad "initramfs.img does not contain: ${missing[*]}"; fi
+elif grep -q "$profile" <<<"$listing"; then ok "initramfs contains $profile bits"
+else bad "initramfs.img does not contain $profile bits"; fi
 
 echo "== audio stack (speakers stay disabled if any piece is missing) =="
 if [[ "$profile" == aurora ]]; then

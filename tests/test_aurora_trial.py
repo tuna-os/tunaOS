@@ -585,6 +585,20 @@ def test_the_aurora_profile_needs_the_firmware_loader_in_the_initramfs(tmp_path,
     assert len(failures(result)) == 1 and "initramfs" in failures(result)[0]
 
 
+@pytest.mark.parametrize("present", [True, False])
+def test_the_aurora_profile_reads_the_initramfs_with_the_images_own_lsinitrd(tmp_path, present):
+    """The runner's older lsinitrd cannot list what a newer dracut wrote."""
+    image = Image(tmp_path)
+    image.initramfs()  # the runner's lsinitrd sees neither firmware file
+    listing = "".join(f"echo '-rw-r--r-- 1 root root 0 Jan 1 1970 {name}'\n"
+                      for name in (INITRAMFS_FIRMWARE if present else ("usr/bin/true",)))
+    stub(image.bin, "image-lsinitrd", listing)
+    podman = image.bin / "podman"
+    podman.write_text(podman.read_text().replace("    pull)", '    run) image-lsinitrd ;;\n    pull)'))
+    result = image.verify("--no-pull", "--profile", "aurora")
+    assert (result.returncode == 0) is present, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize("conf", [
     '# add_dracutmodules+=" aurora-firmware "\n',
     "# see aurora-firmware\n",
@@ -757,6 +771,9 @@ def test_every_arm64_bonito_desktop_has_an_apple_flavor_on_fedora_45():
 
 def test_the_trial_workflow_builds_every_bonito_apple_desktop():
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    # A step that names one leg's image fails every other leg, which has not built it.
+    assert not [step["name"] for step in jobs["recipe"]["steps"]
+                if re.search(r"localhost/bonito:\w+-asahi", step.get("run", ""))]
     assert jobs["recipe"]["strategy"]["matrix"]["desktop"] == list(BONITO_APPLE_DESKTOPS)
     assert jobs["recipe"]["strategy"]["fail-fast"] is False
 
@@ -766,7 +783,7 @@ def test_the_trial_workflow_builds_every_bonito_apple_desktop():
     ("ghcr.io/tuna-os/bonito@sha256:0123", "aurora"),
     ("ghcr.io/tuna-os/bonito:kde-asahi", "aurora"),
     ("ghcr.io/tuna-os/fedora:gnome-asahi-candidate", "aurora"),
-    ("ghcr.io/tuna-os/grouper:gnome-asahi", "asahi"),
+    ("ghcr.io/tuna-os/grouper:gnome-asahi", "aurora"),
 ])
 def test_the_published_image_is_verified_with_its_stack_profile(ref, profile):
     result = subprocess.run([str(ROOT / "scripts/asahi-profile.sh"), ref],
@@ -778,7 +795,7 @@ def test_the_published_image_is_verified_with_its_stack_profile(ref, profile):
     ("ghcr.io/tuna-os/bonito:gnome-asahi-candidate", "aurora"),
     ("ghcr.io/tuna-os/bonito@sha256:0123", "aurora"),
     ("ghcr.io/tuna-os/fedora@sha256:0123", "aurora"),
-    ("ghcr.io/tuna-os/grouper@sha256:0123", "asahi"),
+    ("ghcr.io/tuna-os/grouper@sha256:0123", "aurora"),
 ])
 def test_the_verify_workflow_passes_the_stack_profile_for_tags_and_digests(tmp_path, image, profile):
     """The publish gate passes a digest ref, which has no flavor tag to read."""

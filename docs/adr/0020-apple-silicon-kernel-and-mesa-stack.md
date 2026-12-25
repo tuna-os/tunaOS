@@ -125,7 +125,8 @@ Until then it keeps its current stack, so that its nightly build does not stop.
 | Variant | Base | Aurora packages (2026-12-24) | Work |
 |---|---|---|---|
 | `bonito` | Fedora 44 | Fedora 45 (Fedora 44 is frozen) | Build the `gnome-asahi` image on Fedora 45, or move `bonito` to it |
-| `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Change `ubuntu-kernel.sh` |
+| `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Done in `ubuntu-kernel.sh`, built by `aurora-grouper.yml`. Not booted on a Mac |
+| `stingray` | Ubuntu 26.10 | none for 26.10; the 26.04 packages install | Same path as `grouper`, see below. Not booted on a Mac |
 | `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. GNOME on aarch64 is also missing |
 
 Aurora also publishes for Arch Linux ARM and Debian. It has nothing for
@@ -151,6 +152,19 @@ On 2026-12-25 the owner asked for Aurora on every desktop. `bonito` publishes
 `<desktop>-asahi` flavor. The recipe is the same: only the parent differs.
 The `recipe` job of `aurora-trial.yml` has one leg per desktop. Each leg runs the
 verifier and that desktop's contract.
+
+`grouper` publishes `gnome`, `kde` and `xfce` for arm64, and `stingray` the same
+three. Each has a `<desktop>-asahi` flavor, built in full by
+`Containerfile.ubuntu`, and `aurora-grouper.yml` has one leg for each.
+`cosmic` and `niri` have no arm64 image on either base.
+
+Aurora builds nothing for Ubuntu 26.10, which `stingray` is today. On 2026-12-25
+an apt simulation on the 26.10 arm64 archive resolved the whole transaction of
+`install-aurora-apt.sh` with release `testing-20261224.162`: each pinned Aurora
+version was higher than Ubuntu's, or the only one. That rests on Ubuntu keeping
+libraries that the 26.04 build names, such as `libonnxruntime1.23`. `stingray` is
+a rolling base, so an Ubuntu upload can break its `-asahi` builds, and the fix is
+then Aurora's to make.
 
 This has costs. One job builds two images, and there are five such jobs.
 `bonito:<desktop>-asahi` is one Fedora release ahead of `bonito:<desktop>`, so a
@@ -303,9 +317,8 @@ Asahi system to an Aurora image. Our installer
 these images yet.
 
 **Ubuntu.** The front covers the Ubuntu `update-aura` package too, and the
-tests run it. The `grouper` installer (`install-aurora-apt.sh`) must call
-`install-aurora-bootbin.sh` after `apt-get install`. Without that call the
-aurora verifier profile fails.
+tests run it. The `grouper` installer (`install-aurora-apt.sh`) calls
+`install-aurora-bootbin.sh` after `apt-get install`.
 
 **BuildStream images.** `ohio`, `brussels` and `tromso` install with
 `bootc install to-disk --composefs-backend --bootloader systemd`. They do not
