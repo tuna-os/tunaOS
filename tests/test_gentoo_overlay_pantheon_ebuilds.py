@@ -114,7 +114,7 @@ def test_ebuild_builds_from_the_upstream_elementary_tarball(
     match = re.search(
         r'^SRC_URI="https://github\.com/elementary/([^/]+)/archive/(?:refs/tags/)?([^\s"]+) -> ([^"]+)"$',
         text,
-        re.M,
+        re.MULTILINE,
     )
     assert match
     repo, archive, distfile = match.groups()
@@ -130,7 +130,7 @@ def test_ebuild_builds_from_the_upstream_elementary_tarball(
 def test_switchboard_build_needs_sassc() -> None:
     # data/styles/meson.build calls find_program('sassc') unconditionally.
     text = (OVERLAY / "x11-misc/switchboard/switchboard-8.0.3.ebuild").read_text()
-    bdepend = re.search(r'BDEPEND="(.*?)"', text, re.S)
+    bdepend = re.search(r'BDEPEND="(.*?)"', text, re.DOTALL)
     assert bdepend and "dev-lang/sassc" in bdepend.group(1)
 
 
@@ -224,6 +224,29 @@ def test_settings_daemon_does_not_build_against_packagekit() -> None:
     # UbuntuDrivers.vala is the other PackageKit user; upstream enables it.
     ebuild = (pkg / "settings-daemon-8.5.0.ebuild").read_text()
     assert "-Dubuntu_drivers=false" in ebuild
+
+
+def test_quick_settings_keeps_no_packagekit_calls() -> None:
+    # Without packagekit-glib2 valac has no Pk namespace, so dropping the meson
+    # dependency alone leaves EndSessionDialog.vala unable to compile.
+    pkg = OVERLAY / "x11-misc/wingpanel-quick-settings"
+    patch = (pkg / "files/drop-packagekit-dependency.patch").read_text()
+    assert "+++ b/src/Widgets/EndSessionDialog.vala" in patch
+    lines = patch.split("+++ b/src/Widgets/EndSessionDialog.vala")[1].split("\ndiff ")[0]
+    removed = [line[1:] for line in lines.splitlines() if line.startswith("-")]
+    added = [line[1:] for line in lines.splitlines() if line.startswith("+")]
+    # Every use in release 1.4.0.
+    for symbol in (
+        "Pk.OfflineAction",
+        "Pk.offline_get_prepared_ids",
+        "Pk.offline_trigger",
+        "Pk.offline_get_action",
+        "Pk.offline_cancel",
+    ):
+        assert any(symbol in line for line in removed), symbol
+    assert not [line for line in added if "Pk." in line or "offline" in line]
+    # Shutdown must still work without the update check.
+    assert any("shutdown ();" in line for line in added)
 
 
 def test_session_settings_needs_no_removed_autostart_files() -> None:
@@ -365,8 +388,6 @@ def test_vapi_from_a_default_on_use_flag_is_required(name: str, atom: str) -> No
         ("gala", "DEPEND", "dev-libs/wayland"),
         ("pantheon-agent-polkit", "DEPEND", ">=dev-libs/granite-7.7.0:7"),
         ("wingpanel-indicator-network", "DEPEND", "sys-auth/polkit"),
-        # ::gentoo leaves accountsservice[vala] off; the release has no vapi.
-        ("wingpanel-indicator-session", "DEPEND", "sys-apps/accountsservice[vala]"),
         # find_program('g-ir-compiler')
         ("granite", "BDEPEND", "dev-libs/gobject-introspection"),
         ("pantheon-wayland", "BDEPEND", "dev-libs/gobject-introspection"),
@@ -381,6 +402,15 @@ def test_ebuild_declares_what_meson_requires(name: str, variable: str, atom: str
         assert match and atom in match.group(1).split(), f"{name}-{version}: {atom}"
 
 
+def test_session_indicator_uses_the_accountsservice_vapi_it_ships() -> None:
+    # Release 2.3.1 has vapi/accountsservice.vapi and passes --vapidir for it.
+    depend = _depend(
+        "x11-misc/wingpanel-indicator-session", "wingpanel-indicator-session", "DEPEND"
+    ).split()
+    assert "sys-apps/accountsservice" in depend
+    assert "sys-apps/accountsservice[vala]" not in depend
+
+
 PROBE = OVERLAY.parent / "scripts/probe-gentoo-overlay.sh"
 # (overlay package, ::gentoo dependency) whose vapi exists only with USE=vala,
 # a flag that is off by default. Neither Vala nor the project ships that vapi.
@@ -389,7 +419,6 @@ VALA_USE_DEPENDENCIES = [
     ("x11-misc/wingpanel-indicator-datetime", "dev-libs/libical"),
     ("x11-misc/wingpanel-indicator-datetime", "gnome-extra/evolution-data-server"),
     ("x11-misc/wingpanel-quick-settings", "sys-apps/accountsservice"),
-    ("x11-misc/wingpanel-indicator-session", "sys-apps/accountsservice"),
 ]
 
 

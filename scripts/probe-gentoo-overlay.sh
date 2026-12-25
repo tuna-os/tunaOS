@@ -49,7 +49,7 @@ PANTHEON_GENTOO_USE=(
 	# datetime indicator: libecal, libedataserver and libical-glib bindings
 	"gnome-extra/evolution-data-server vala"
 	"dev-libs/libical vala"
-	# quick settings and session indicator: sys-apps/accountsservice[vala]
+	# quick settings: sys-apps/accountsservice[vala]
 	"sys-apps/accountsservice vala"
 )
 

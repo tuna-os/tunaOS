@@ -101,6 +101,9 @@ session (`installer-medium/live-pantheon-session.sh`).
   and takes `vapi/` from a snapshot of `8bc5eeb8`. A newer release tarball is
   not used: the GTK 4 port came before that commit, and the indicators here are
   GTK 3. It does not build with mutter 51.
+- `wingpanel-quick-settings` 1.4.0 builds without PackageKit, for the same
+  reason. The patch removes the "Install pending system updates" check box from
+  the shutdown dialog.
 - `wingpanel-indicator-ayatana` 2.0.3 does not build, and is not fixed. It is
   written for the Wingpanel 2.0 API and Canonical's `libindicator`, which
   `::gentoo` lacks, and upstream archived the project. It needs a port. No other
