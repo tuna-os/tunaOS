@@ -116,3 +116,69 @@ def test_the_build_step_tees_the_iso_log_and_gates_on_it():
 def test_the_build_log_is_uploaded():
     upload = next(s for s in steps() if s.get("name") == "Upload artifacts")
     assert "iso-e2e-stage/iso-build.log" in upload["with"]["path"].split()
+
+
+# tunaOS#6166: the matched lines are kept on their own, so that reading them
+# needs only the artifact, and "no such line" differs from "capture not run".
+CAPTURE = "Keep the SELinux build lines"
+
+
+def run_capture(tmp_path: Path, log: str | None) -> tuple[str, str]:
+    step = next(s for s in steps() if s.get("name") == CAPTURE)
+    if log is not None:
+        (tmp_path / "iso-e2e-out").mkdir()
+        (tmp_path / "iso-e2e-out" / "iso-build.log").write_text(log)
+    summary = tmp_path / "summary.md"
+    subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+        check=True,
+    )
+    kept = (tmp_path / "iso-e2e-stage" / "iso-build-selinux.log").read_text()
+    return kept, summary.read_text()
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        VERIFY,
+        "squashfs carries SELinux labels",
+        "selinux-pseudo failed",
+        "mksquashfs -pf rejected",
+        "SELinux policy not found",
+        "linux /vmlinuz enforcing=0",
+    ],
+)
+def test_selinux_build_lines_are_kept_and_summarised(tmp_path, line):
+    kept, summary = run_capture(tmp_path, f"unrelated\n{line}\n")
+    assert line in kept
+    assert line in summary
+    assert "unrelated" not in kept
+
+
+def test_a_noisy_log_is_bounded_and_keeps_the_named_lines(tmp_path):
+    noise = "SELinux noise\n" * 5000
+    kept, _ = run_capture(tmp_path, f"{noise}selinux-pseudo failed\n")
+    assert "selinux-pseudo failed" in kept
+    assert len(kept.splitlines()) < 500
+
+
+@pytest.mark.parametrize("log", [None, "unrelated\n"])
+def test_an_absent_line_is_stated(tmp_path, log):
+    kept, _ = run_capture(tmp_path, log)
+    assert ("build log not found" if log is None else "no match") in kept
+
+
+def test_the_kept_lines_are_uploaded_after_staging():
+    names = [s.get("name") for s in steps()]
+    assert (
+        names.index("Stage readiness evidence")
+        < names.index(CAPTURE)
+        < names.index("Upload artifacts")
+    )
+    step = steps()[names.index(CAPTURE)]
+    assert step["if"] == "always()"
+    assert step["continue-on-error"] is True
+    upload = steps()[names.index("Upload artifacts")]
+    assert "iso-e2e-stage/iso-build-selinux.log" in upload["with"]["path"].split()

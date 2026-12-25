@@ -488,8 +488,12 @@ def test_recorder_stop_waits_for_owned_parent_and_capture_child(tmp_path, monkey
     try:
         assert journey.pause_observers()["recorder"] == "stopped"
         process.wait(timeout=3)
-        child_stat = Path(f"/proc/{child}/stat")
-        assert not child_stat.exists() or child_stat.read_text().split()[2] == "Z"
+        # The child can be reaped between a check and a read, so read once.
+        try:
+            state = Path(f"/proc/{child}/stat").read_text().split()[2]
+        except (FileNotFoundError, ProcessLookupError):
+            state = "gone"
+        assert state in ("gone", "Z")
         assert not (recorder / ".recorder.pid").exists()
         assert "not-resumed" in journey.receipt["observers"]
     finally:

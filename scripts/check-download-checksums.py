@@ -109,6 +109,27 @@ PINS = [
         checksums_url="https://github.com/flatpark/rpak/releases/download/{version}/SHA256SUMS",
         asset="rpak-linux-{arch}",
     ),
+    # Oh My Pi, on the Tuna images only.
+    Pin(
+        name="omp",
+        version_file="build_scripts/desktop/tuna-omp.sh",
+        version_re=r'^_TUNA_OMP_VERSION="(v[^"]+)"',
+        checksum_file="build_scripts/desktop/tuna-omp.sh",
+        checksum_re=r'^\s+{arch}\) OMP_SHA256="([0-9a-f]{{64}})"',
+        checksums_url="https://github.com/can1357/oh-my-pi/releases/download/{version}/SHA256SUMS.txt",
+        asset="omp-linux-{arch}",
+        arches=("x64", "arm64"),
+    ),
+    Pin(
+        name="omp-license",
+        version_file="build_scripts/desktop/tuna-omp.sh",
+        version_re=r'^_TUNA_OMP_VERSION="(v[^"]+)"',
+        checksum_file="build_scripts/desktop/tuna-omp.sh",
+        checksum_re=r'^\s+OMP_LICENSE_SHA256="([0-9a-f]{{64}})"',
+        checksums_url="https://github.com/can1357/oh-my-pi/releases/download/{version}/SHA256SUMS.txt",
+        asset="LICENSE",
+        arches=("noarch",),
+    ),
     Pin(
         name="uupd",
         version_file="image-versions.yaml",
