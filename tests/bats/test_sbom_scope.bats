@@ -93,9 +93,12 @@ ATTEST_WORKFLOW="${REPO_ROOT}/.github/workflows/attest-sbom.yml"
 }
 
 @test "active workflows no longer pass a signing key secret" {
+  # build-icefish.yml is the one exception: installed Icefish machines can
+  # only check a key from policy.json, so it adds a key signature next to the
+  # keyless one (#5491, tests/test_icefish_in_tree.py).
   run grep -R -E 'COSIGN_PRIVATE_KEY|SIGNING_SECRET' \
     "${REPO_ROOT}/.github/workflows" \
-    --exclude-dir=archive
+    --exclude-dir=archive --exclude=build-icefish.yml
   [ "$status" -ne 0 ]
 }
 
