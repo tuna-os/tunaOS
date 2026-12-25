@@ -7341,12 +7341,14 @@ promoted = true
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
-after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-smartcard", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
 
 [desktops.tuna-arch.packages.pacman]
 required = [
   "tunaos/tuna-desktop=1.0.0beta.4-1",
   "gdm",
+  # pam_sss.so for gdm-smartcard, written by tuna-gdm-smartcard (tunaOS#6149).
+  "sssd",
   "gnome-initial-setup",
   "xorg-xwayland",
   "ibus",
