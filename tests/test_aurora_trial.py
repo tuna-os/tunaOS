@@ -44,7 +44,7 @@ class Overlay:
         self.log = tmp / "calls.log"
         self.log.write_text("")
         self.bin.mkdir()
-        for sub in ("overlay", "asahi"):
+        for sub in ("overlay", "asahi", "bootc"):
             (self.scripts / sub).mkdir(parents=True)
         for directory in ("etc/yum.repos.d", "usr/lib/modules", "usr/lib/dracut/dracut.conf.d", "boot", "tmp"):
             (self.root / directory).mkdir(parents=True)
@@ -52,6 +52,9 @@ class Overlay:
         self.copy("overlay/asahi.sh")
         self.copy("asahi/install-aurora-stack.sh")
         self.script("asahi/install-bootbin-sync.sh", f'echo bootbin-sync >>"{self.log}"')
+        self.script("asahi/use-systemd-boot.sh", f'echo use-systemd-boot >>"{self.log}"')
+        self.script("bootc/dracut-config.sh", f'echo "dracut-config $1" >>"{self.log}"')
+        stub(self.bin, "lsinitrd", "echo usr/lib/systemd/system/bootc-root-setup.service")
         stub(self.bin, "uname", "echo aarch64")
         stub(self.bin, "dracut", f'echo "dracut $*" >>"{self.log}"')
         # Nothing in these tests may reach the network or the host's rpmdb.
@@ -93,7 +96,7 @@ ASAHI_DNF = [
     "dnf -y install asahi-repos",
     "dnf -y remove --noautoremove kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra",
     "dnf -y install --allowerasing kernel-16k kernel-16k-modules-extra asahi-platform-metapackage "
-    "alsa-ucm-asahi tiny-dfr grub2-efi-aa64-modules uboot-images-armv8 asahi-fwupdate dracut-asahi "
+    "alsa-ucm-asahi tiny-dfr uboot-images-armv8 asahi-fwupdate dracut-asahi "
     "update-m1n1 asahi-scripts",
 ]
 
@@ -111,6 +114,39 @@ def test_the_default_stack_runs_the_same_asahi_commands(tmp_path, env, version):
     assert overlay.calls[:4] == ASAHI_DNF
     assert overlay.calls[4] == "bootbin-sync"
     assert "aurora" not in overlay.calls
+
+
+@pytest.mark.parametrize("has_unit", [True, False])
+def test_fedora_moves_to_systemd_boot_before_the_initramfs_is_built(tmp_path, has_unit):
+    overlay = Overlay(tmp_path, "fedora", "44")
+    kernel = overlay.kernel_stub("7.3.9-400.asahi.fc44.aarch64+16k", "99asahi-firmware", "asahi-firmware")
+    stub(overlay.bin, "dnf", f'case "$*" in *--allowerasing*) {kernel.replace(chr(10), "; ")} ;; esac')
+    if not has_unit:
+        stub(overlay.bin, "lsinitrd", "echo usr/lib/systemd/system/other.service")
+    result = overlay.run()
+    steps = [call.split()[0] for call in overlay.calls if call.startswith(("use-systemd", "dracut"))]
+    assert steps == ["use-systemd-boot", "dracut-config", "dracut"]
+    assert (result.returncode == 0) is has_unit, result.stderr
+    if not has_unit:
+        assert "bootc-root-setup.service" in result.stderr
+
+
+def test_systemd_boot_replaces_the_grub_payload_and_turns_composefs_on(tmp_path):
+    overlay = Overlay(tmp_path, "fedora", "45")
+    overlay.copy("asahi/use-systemd-boot.sh")
+    usr = overlay.root / "usr/lib"
+    for name in ("bootupd/updates/EFI.json", "efi/grub2/1/EFI/fedora/grubaa64.efi",
+                 "efi/shim/1/EFI/fedora/shimaa64.efi", "ostree/prepare-root.conf",
+                 "systemd/boot/efi/systemd-bootaa64.efi"):
+        (usr / name).parent.mkdir(parents=True, exist_ok=True)
+        (usr / name).write_text("[composefs]\nenabled = no\n")
+    result = overlay.run("asahi/use-systemd-boot.sh")
+    assert result.returncode == 0, result.stderr
+    assert overlay.calls == ["dnf -y install systemd-boot-unsigned"]
+    assert not (usr / "bootupd/updates").exists()
+    assert not (usr / "efi/grub2").exists()
+    assert not (usr / "efi/shim").exists()
+    assert "enabled = yes" in (usr / "ostree/prepare-root.conf").read_text()
 
 
 @pytest.mark.parametrize(("os_id", "version", "stack"), [
@@ -509,7 +545,9 @@ def test_a_change_to_any_script_the_trial_runs_starts_the_workflow():
         seen.add(script.relative_to(ROOT).as_posix())
         for name in re.findall(r'\$\(dirname "\$0"\)/([\w./-]+\.sh)', script.read_text()):
             queue.append((script.parent / name).resolve())
-    assert {"build_scripts/asahi/install-bootbin-sync.sh",
+    assert {"build_scripts/asahi/use-systemd-boot.sh",
+            "build_scripts/bootc/dracut-config.sh",
+            "build_scripts/asahi/install-bootbin-sync.sh",
             "build_scripts/asahi/install-aurora-stack.sh"} <= seen
     assert seen <= paths, seen - paths
 

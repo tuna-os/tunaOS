@@ -104,7 +104,7 @@ fedora)
 		dnf -y install --allowerasing kernel-16k kernel-16k-modules-extra \
 			asahi-platform-metapackage \
 			alsa-ucm-asahi tiny-dfr \
-			grub2-efi-aa64-modules uboot-images-armv8 \
+			uboot-images-armv8 \
 			asahi-fwupdate dracut-asahi update-m1n1 asahi-scripts
 	fi
 	;;
@@ -434,6 +434,13 @@ esac
 		"$(dirname "$0")/../asahi/install-bootbin-sync.sh"
 	fi
 
+	# Fedora images install with systemd-boot and composefs. This must come
+	# before dracut: dracut-config.sh reads prepare-root.conf to choose modules.
+	if [ "${ID}" = fedora ]; then
+		"$(dirname "$0")/../asahi/use-systemd-boot.sh"
+		"$(dirname "$0")/../bootc/dracut-config.sh" "${KVER}"
+	fi
+
 	# (Re)build the initramfs with the asahi modules in scope — package
 	# postinst hooks do not reliably run dracut in container builds, and the
 	# ESP vendor-firmware flow silently dies without these modules.
@@ -461,6 +468,13 @@ esac
 		DRACUT_ARGS+=(--omit "${DRACUT_OMIT% }")
 	fi
 	dracut "${DRACUT_ARGS[@]}" "/usr/lib/modules/${KVER}/initramfs.img"
+	# A composefs root does not mount without bootc's unit in the initramfs,
+	# and that shows only at the first boot.
+	if [ "${ID}" = fedora ] &&
+		! lsinitrd "/usr/lib/modules/${KVER}/initramfs.img" | grep bootc-root-setup.service >/dev/null; then
+		echo "ERROR: the initramfs has no bootc-root-setup.service" >&2
+		exit 1
+	fi
 	command -v dnf >/dev/null 2>&1 && dnf clean all || true
 }
 
