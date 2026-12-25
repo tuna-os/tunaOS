@@ -342,7 +342,7 @@ This is a probe, not a gate. It publishes nothing, and Promote does not wait for
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
 - **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
 
-Status, from run 51595425357 (all six flavors, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, niri, xfce and tuna. It is **unproven** for cosmic, where the kernel stopped with an Oops after switch root (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The result holds only for these digests.
+Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The cosmic digest is the same in both runs.
 
 | Flavor | Boot to login prompt | `contract_marker` | Image digest |
 |---|---|---|---|
@@ -351,7 +351,7 @@ Status, from run 51595425357 (all six flavors, TCG emulation): on arm64, the boo
 | niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
 | xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
 | tuna | proven | `absent` | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
-| cosmic | **unproven** | `absent` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
+| cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
 
 The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: the installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
 
