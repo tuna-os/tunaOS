@@ -1,6 +1,6 @@
 # RFC 016: Credentials for non-owner publish destinations
 
-- **Status:** Accepted on 2026-10-25. The maintainer adopted the recommended option of every decision (see [Decisions](#decisions)). The implementation is [#3853](https://github.com/tuna-os/tunaOS/pull/3853); the runtime proof stays blocked.
+- **Status:** Accepted on 2026-10-25. The maintainer adopted the recommended option of every decision (see [Decisions](#decisions)). The implementation is [#3853](https://github.com/tuna-os/tunaOS/pull/3853). The isolated test-registry proof passed on 2026-12-25; a hosted non-owner registry is not run (see [Evidence](#evidence)).
 - **Issue:** [#3801](https://github.com/tuna-os/tunaOS/issues/3801) (F1b of epic [#3668](https://github.com/tuna-os/tunaOS/issues/3668))
 - **Branch:** `rfc016-publish-credentials` (this document only; the resolver, helper, workflow wiring and tests are in #3853)
 - **Owner:** tuna-os maintainers
@@ -210,18 +210,19 @@ fork asked fails, and the error names the fix.
 
 ## Evidence
 
-Source checks, stub-only. Nothing here is a registry login, push, pull or
-signature.
+The source checks use command stubs only. They are not a registry login, push,
+pull or signature. The one runtime proof is the throwaway-registry row.
 
 | Check | State |
 |---|---|
 | Resolver, login helper and workflow-wiring tests with command stubs (`tests/test_publish_credentials.py`) | In #3853. The PR gives the counts |
 | Existing destination tests (`tests/test_publish_destination.py`) | In #3853 |
 | Workflow wiring | In #3853, with the tests that pin it |
-| Login helper, push, pull by digest and key-pair sign against a registry inside one CI job (`scripts/publish-proof-local.sh`, `publish-proof.yml`) | Unproven until a run of that workflow shows it |
+| Login helper, push, pull by digest and key-pair sign against a registry inside one CI job (`scripts/publish-proof-local.sh`, `publish-proof.yml`) | **Proven.** `publish-proof.yml` [run 51828230986](https://github.com/tuna-os/tunaOS/actions/runs/51828230986) on `main`, 2026-12-25. Source `ccfdfe4ae25d2cbb14f41f7723f6fb37cab356f9`, scope `localhost:5000/publish-proof`, image `localhost:5000/publish-proof/tiny`, digest `sha256:ec0745973413c309faadc2fdae4ef123f78565f5def4e6f813be28dac0df6cd8`, the pinned registry image and cosign v3.1.6 |
 | Login, push, pull and sign against a hosted non-owner registry with the `publish` environment secrets | **Not run.** See decision 8 |
 | Anonymous pull from a published destination, and a full build pipeline run with `registry-secret` | Not run |
 | That GitHub resolves an environment secret in a reusable workflow job when the caller passes it by name. That GitHub treats an empty `environment` as none | Taken from the GitHub documentation and a community report. Not run in this repository |
+| Live verification that the main-only `publish` environment boundary holds during a publish | Not run |
 
 The stub tests cover these cases:
 
@@ -260,3 +261,10 @@ job, with a random account and a key pair made for that run. It covers the
 login helper with push, pull and sign only. It does not prove that GitHub
 resolves environment secrets in reusable workflows, the protected environment,
 anonymous pull, or the full build pipeline. Those stay not run.
+
+**Ruling of 2026-12-25, made on the maintainer's behalf.** The
+throwaway-registry [run 51828230986](https://github.com/tuna-os/tunaOS/actions/runs/51828230986) is the isolated test-registry proof that
+[#3801](https://github.com/tuna-os/tunaOS/issues/3801) asked for. No hosted
+namespace or token is needed to close the issue. The items marked not run in
+[Evidence](#evidence) are to be proven the first time a real non-owner
+destination is configured, before that destination is relied on.
