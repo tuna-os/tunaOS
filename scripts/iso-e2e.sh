@@ -446,6 +446,16 @@ screenshot() {
 	fi
 	_raw_screenshot "$@"
 }
+# The btrfs default per cell (#4906), resolved as build-iso-tacklebox.sh does.
+# A caller that names the cell is believed; else the whole ISO name is matched,
+# because the short parse below reads a gnome-hwe ISO as gnome.
+if [[ -n "${VARIANT:-}" && -n "${FLAVOR:-}" ]]; then
+	TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${SCRIPT_DIR}/lib/btrfs_default.py" "$VARIANT" "$FLAVOR")"
+else
+	TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${SCRIPT_DIR}/lib/btrfs_default.py" --iso "$ISO_PATH")"
+fi
+export TUNAOS_INSTALLER_ALLOW_BTRFS
+
 # Extract VARIANT and FLAVOR from ISO filename for screenshot comparison and
 # for the fisherman recipe's image ref (used only as a fallback — callers
 # should set VARIANT/FLAVOR explicitly, e.g. luks-e2e.yml's env: block).

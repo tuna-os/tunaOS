@@ -57,6 +57,7 @@ def test_unknown_keys_are_rejected_at_every_schema_level(path):
     ((), "schema_version", True), ((), "schema_version", 2),
     ((), "build", []), ((), "variants", []), ((), "variants", {}),
     ((), "iso_groups", {}), ((), "sibling_images", {}),
+    (("installer",), "btrfs_cells", ["bonito"]),
     (("build",), "global_platforms", "linux/arm64"),
     (("build",), "global_platforms", []),
     (("build",), "global_platforms", ["linux/mips64"]),
