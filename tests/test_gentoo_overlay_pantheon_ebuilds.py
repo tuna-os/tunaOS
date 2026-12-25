@@ -422,6 +422,36 @@ def test_ayatana_indicator_is_ported_to_wingpanel_8() -> None:
     assert "libindicator/" not in code
 
 
+def _ayatana_patched_lines() -> str:
+    patch = OVERLAY / "x11-misc/wingpanel-indicator-ayatana/files/wingpanel-8.patch"
+    lines = patch.read_text().splitlines()
+    return "\n".join(line[1:] for line in lines if line.startswith("+"))
+
+
+def test_ayatana_menu_items_keep_their_icons() -> None:
+    # GTK 3's ModelButton hides its icon when text is also set (measured under
+    # Xvfb, GTK 3.24.52), so the icon and caption must be the button's own child.
+    code = _ayatana_patched_lines()
+    assert not re.search(r"\.(icon|text)\s*=", code)
+    assert "new Gtk.Image.from_pixbuf (image.pixbuf)" in code
+    assert "model_button.get_child ().destroy ();" in code
+    # An item inserted while the popover is open only gets show() on the button.
+    assert "box.show_all ();" in code
+    assert "caption.label = " in code
+
+
+def test_ayatana_submenu_items_follow_label_and_state_changes() -> None:
+    code = _ayatana_patched_lines()
+    assert "sub_button.set_caption (" in code
+
+
+def test_ayatana_back_button_is_styled_as_a_menu_item() -> None:
+    # Wingpanel.Widgets.Button was flat; a plain Gtk.Button draws a frame.
+    code = _ayatana_patched_lines()
+    assert "back_style.add_class (Gtk.STYLE_CLASS_MENUITEM);" in code
+    assert "back_style.remove_class (Gtk.STYLE_CLASS_BUTTON);" in code
+
+
 def test_session_indicator_uses_the_accountsservice_vapi_it_ships() -> None:
     # Release 2.3.1 has vapi/accountsservice.vapi and passes --vapidir for it.
     depend = _depend(
