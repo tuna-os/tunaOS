@@ -2,10 +2,18 @@ name: arm64 boot probe
 
 # Installs and boots the published linux/arm64 marlin images (#5425). The boot
 # Gate and the installer lanes are x86-only, so nothing else does. This is a
-# probe, not a gate: it runs by hand, publishes nothing, and no job waits for
-# it. What a pass proves, and what it does not: docs/PIPELINE.md, "arm64 boot
+# probe, not a gate: it runs weekly, by hand, and on a pull request that changes
+# this file or the probe script. It publishes nothing, and no job waits for it.
+# It reads the published images, so a pull request run does not test the diff.
+# What a pass proves, and what it does not: docs/PIPELINE.md, "arm64 boot
 # probe".
 on:
+  schedule:
+    - cron: "23 4 * * 3"
+  pull_request:
+    paths:
+      - .github/workflows/arm64-boot-probe.yml
+      - scripts/arm64-boot-probe.sh
   workflow_dispatch:
     inputs:
       flavor:
@@ -54,7 +62,7 @@ jobs:
       - name: Select the marlin arm64 flavors
         id: gen
         env:
-          FLAVOR: ${{ inputs.flavor }}
+          FLAVOR: ${{ inputs.flavor || 'all' }}
         run: |
           set -euo pipefail
           flavors="$(yq -o=json '.' .github/build-config.yml | jq -c --arg flavor "$FLAVOR" '
@@ -117,7 +125,7 @@ jobs:
         id: resolve
         env:
           FLAVOR: ${{ matrix.flavor }}
-          RING: ${{ inputs.ring }}
+          RING: ${{ inputs.ring || 'testing' }}
           PUBLISH_DEST: ${{ needs.matrix.outputs.destination }}
         run: |
           set -euo pipefail

@@ -1,0 +1,18 @@
+# Boot splash identity (#3475, consumed by #4104): the splash artwork of
+# yellowfin's Plymouth theme. The expected frame is a file this repo ships.
+# tests/test_install_checkpoints_regions.py holds the asset to the theme that
+# tunaos.toml selects for the variant. The box is where the test composes the
+# splash, not a measurement of a real boot.
+schema_version: 1
+
+checkpoints:
+  - id: splash
+    phase: installed
+    frames: ["splash"]
+    required: true
+    regions:
+      - id: artwork
+        box: [0.35, 0.25, 0.3, 0.48]
+        artwork:
+          asset: system_files/usr/share/plymouth/themes/tropical-fish/tropical-fish-0001.png
+          max_distance: 10

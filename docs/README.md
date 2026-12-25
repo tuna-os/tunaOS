@@ -89,6 +89,7 @@ user-facing site:
 | [rhel-setup.md](rhel-setup.md) | RHEL 10 (Redfin) local-build instructions |
 | [ROLL_YOUR_OWN.md](ROLL_YOUR_OWN.md) | Guide to building custom TunaOS variants for your own use |
 | [BRANDING.md](BRANDING.md) | What "branded" means across variants, desktop ownership, and asset inheritance |
+| [FORK-CONTRACTS.md](FORK-CONTRACTS.md) | Owners, versions, consumers and gaps of the shared fork contracts (#3475) |
 | [FORK-DELIVERY.md](FORK-DELIVERY.md) | Step-by-step procedure for building and installing a fork-owned branded desktop (#3474) |
 | [SECURE-BOOT.md](SECURE-BOOT.md) | Secure Boot support by variant |
 | [LUKS-TPM.md](LUKS-TPM.md) | Disk encryption & TPM2 auto-unlock |

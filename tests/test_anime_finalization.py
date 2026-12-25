@@ -62,6 +62,7 @@ class Image:
             target_path = self.context / path
             target_path.write_text(source)
             target_path.chmod(0o755)
+        shutil.copytree(ROOT / "system_files/usr/share/tunaos/fastfetch", self.root / "usr/share/tunaos/fastfetch")
         shutil.copyfile(WALLS / f"{variant}.jpg", self.walls / f"{variant}.jpg")
         self.reset_copy()
 
@@ -108,6 +109,21 @@ def test_real_art_survives_final_identity_writer(tmp_path, variant, flavor):
     image.info()
     assert image.output() == (WALLS / f"{variant}.jpg").read_bytes()
     assert (image.walls / f"{variant}.jpg").read_bytes() == (WALLS / f"{variant}.jpg").read_bytes()
+
+
+@pytest.mark.parametrize("variant", IDS)
+def test_fastfetch_shows_the_variants_own_art(tmp_path, variant):
+    """The config is JSON after its comment line, and its logo is the committed one."""
+    image = Image(tmp_path, variant)
+    image.info()
+    comment, body = (image.root / "etc/xdg/fastfetch/config.jsonc").read_text(encoding="utf-8").split("\n", 1)
+    assert comment.startswith("//")
+    written = json.loads(body)
+    logos = ROOT / "system_files/usr/share/tunaos/fastfetch"
+    assert written["logo"] == json.loads((logos / f"{variant}.logo.json").read_text(encoding="utf-8"))
+    assert (logos / Path(written["logo"]["source"]).name).is_file()
+    # A wrapped line runs through the art beside it.
+    assert written["display"]["disableLinewrap"] is True
 
 
 def test_identity_writer_fails_when_the_variant_has_no_wallpaper(tmp_path):

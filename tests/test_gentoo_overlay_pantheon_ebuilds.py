@@ -297,3 +297,33 @@ def test_dependencies_use_atoms_that_gentoo_can_resolve(
     # exclude it or Portage picks the library without granite.pc.
     slot0 = [a for a in atoms if re.search(r"dev-libs/granite\b.*:0$", a)]
     assert set(slot0) <= {"<dev-libs/granite-7:0"}
+
+
+PROBE = OVERLAY.parent / "scripts/probe-gentoo-overlay.sh"
+# (overlay package, ::gentoo dependency) whose vapi exists only with USE=vala,
+# a flag that is off by default. Neither Vala nor the project ships that vapi.
+VALA_USE_DEPENDENCIES = [
+    ("x11-wm/gala", "app-i18n/ibus"),
+    ("x11-misc/wingpanel-indicator-datetime", "dev-libs/libical"),
+    ("x11-misc/wingpanel-indicator-datetime", "gnome-extra/evolution-data-server"),
+    ("x11-misc/wingpanel-quick-settings", "sys-apps/accountsservice"),
+]
+
+
+@pytest.mark.parametrize(("pkgdir", "dependency"), VALA_USE_DEPENDENCIES)
+def test_vala_bindings_are_required_and_the_probe_enables_them(
+    pkgdir: str, dependency: str
+) -> None:
+    # Without ibus[vala] gala stops with "Package `ibus-1.0' not found" (probe
+    # run 51635578770).
+    depend = _depend(pkgdir, pkgdir.split("/")[1], "DEPEND").split()
+    assert f"{dependency}[vala]" in depend
+    block = re.search(r"(?ms)^PANTHEON_GENTOO_USE=\($(.*?)^\)$", PROBE.read_text())
+    assert block
+    flags = {
+        atom: rest
+        for atom, *rest in (
+            line.split() for line in re.findall(r'(?m)^\s*"([^"]+)"$', block.group(1))
+        )
+    }
+    assert "vala" in flags.get(dependency, [])

@@ -545,6 +545,116 @@
               "brand-follows-config: ${lib.concatStringsSep ", " failed} did not follow tunaos.toml:\n${osRelease}";
             pkgs.runCommand "brand-follows-config" { }
               "echo ${lib.escapeShellArg (lib.concatStringsSep " " (lib.attrNames checks))} > $out";
+          # The update signature policy (#5491), against a registry on
+          # loopback and a throwaway key: what the option renders accepts an
+          # image that the key signed, and refuses an unsigned one and one
+          # that another key signed. Left at its default, the option renders
+          # no signature rule.
+          update-signature-policy =
+            let
+              image = "localhost:5000/${brand.id}";
+              testKeys = pkgs.runCommand "update-signature-test-keys" { nativeBuildInputs = [ pkgs.cosign ]; } ''
+                export HOME=$TMPDIR COSIGN_PASSWORD=
+                mkdir $out
+                cd $out
+                cosign generate-key-pair --output-key-prefix signer
+                cosign generate-key-pair --output-key-prefix stranger
+              '';
+              sys =
+                ((mkSystemWith (brand // { inherit image; }) "base").extendModules {
+                  modules = [ { icefish.updatePolicy.publicKeyFile = "${testKeys}/signer.pub"; } ];
+                }).config;
+              byDefault = self.nixosConfigurations.base.config;
+              keyFile = "pki/containers/${brand.id}.pub";
+              registriesFile = "containers/registries.d/${brand.id}.yaml";
+            in
+            assert lib.assertMsg (
+              !lib.hasInfix "sigstoreSigned" (builtins.toJSON byDefault.virtualisation.containers.policy)
+              && !(byDefault.environment.etc ? ${keyFile})
+              && !(byDefault.environment.etc ? ${registriesFile})
+            ) "update-signature-policy: the policy is on without icefish.updatePolicy.publicKeyFile";
+            pkgs.runCommand "update-signature-policy"
+              {
+                nativeBuildInputs = with pkgs; [
+                  cosign
+                  curl
+                  distribution
+                  jq
+                  skopeo
+                  umoci
+                ];
+              }
+              ''
+                export HOME=$TMPDIR COSIGN_PASSWORD= OTEL_TRACES_EXPORTER=none
+                cd $TMPDIR
+                fail() { echo "update-signature-policy: $*" >&2; exit 1; }
+
+                if grep -q sigstoreSigned ${byDefault.environment.etc."containers/policy.json".source}; then
+                  fail "the default policy.json has a signature rule"
+                fi
+
+                # The policy and registries.d of the system, as rendered. The
+                # sandbox has no /etc, so keyPath alone moves to the store.
+                rendered=${sys.environment.etc."containers/policy.json".source}
+                cmp ${sys.environment.etc.${keyFile}.source} ${testKeys}/signer.pub
+                jq -e --arg scope ${image} --arg key /etc/${keyFile} \
+                  '.transports.docker[$scope][0].keyPath == $key' $rendered >/dev/null \
+                  || fail "policy.json does not name /etc/${keyFile} for ${image}"
+                jq --arg key ${testKeys}/signer.pub \
+                  '.transports.docker |= map_values(map(.keyPath = $key))' $rendered > policy.json
+                install -D ${sys.environment.etc.${registriesFile}.source} registries.d/${brand.id}.yaml
+
+                printf '%s\n' 'version: 0.1' 'storage:' '  filesystem:' "    rootdirectory: $TMPDIR/registry" \
+                  'http:' '  addr: localhost:5000' > registry.yml
+                registry serve registry.yml > registry.log 2>&1 &
+                curl --silent --fail --retry 30 --retry-delay 1 --retry-connrefused \
+                  http://localhost:5000/v2/ >/dev/null || { cat registry.log; fail "no registry"; }
+
+                # One image per case, told apart by a label: a signature
+                # belongs to a digest.
+                umoci init --layout images
+                push() {
+                  umoci new --image images:"$1"
+                  umoci config --image images:"$1" --config.label case="$1"
+                  skopeo --insecure-policy --tmpdir $TMPDIR copy --dest-tls-verify=false \
+                    --digestfile "$1.digest" oci:images:"$1" docker://"$2:$1"
+                }
+                # The attached .sig signature, which containers/image reads,
+                # without a transparency log or a signing service.
+                sign() {
+                  cosign sign --yes --key ${testKeys}/"$1".key \
+                    --new-bundle-format=false --use-signing-config=false --tlog-upload=false \
+                    --allow-http-registry "${image}@$(cat "$2.digest")"
+                }
+                pull() {
+                  skopeo --policy policy.json --registries.d "$PWD/registries.d" --tmpdir $TMPDIR \
+                    copy --src-tls-verify=false docker://"$1" dir:"$(mktemp -d)" > pull.log 2>&1
+                }
+                accepts() {
+                  pull "$1" || { cat pull.log; fail "refused $1"; }
+                }
+                # $2: what the refusal must say, so that a network or registry
+                # error does not pass for one.
+                refuses() {
+                  if pull "$1"; then fail "accepted $1"; fi
+                  cat pull.log
+                  grep -q "Source image rejected: .*$2" pull.log || fail "$1 failed for another reason"
+                }
+
+                push signed ${image}
+                push unsigned ${image}
+                push stranger ${image}
+                push other localhost:5000/other
+                sign signer signed
+                sign stranger stranger
+
+                accepts ${image}:signed
+                refuses ${image}:unsigned "no signature exists"
+                refuses ${image}:stranger "cryptographic signature verification failed"
+                accepts localhost:5000/other:other
+
+                touch $out
+              '';
         }
         // lib.optionalAttrs (flavors ? niri) {
           # niri needs a render node to draw: CI runs this on tuna-iso-gpu.

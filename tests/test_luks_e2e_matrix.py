@@ -170,3 +170,15 @@ def test_visual_journey_rejects_extra_tpm_boot_before_runner_fanout(tmp_path, tp
     )
     assert proc.returncode != 0, proc.stdout + proc.stderr
     assert not output.exists(), "a refused visual journey must not publish a matrix"
+
+
+def test_the_dev_iso_run_declares_its_evidence_a_modified_canary() -> None:
+    """The workflow builds a dev ISO, so its checkpoint summary must say so
+    (#3475), and the declaration must survive sudo."""
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    (step,) = [
+        step for job in workflow["jobs"].values() for step in job.get("steps", [])
+        if "./scripts/iso-e2e.sh" in step.get("run", "") and "--luks" in step["run"]
+    ]
+    assert step["env"]["TUNAOS_EVIDENCE_CLASS"] == "modified-canary"
+    assert 'TUNAOS_EVIDENCE_CLASS="$TUNAOS_EVIDENCE_CLASS"' in step["run"]

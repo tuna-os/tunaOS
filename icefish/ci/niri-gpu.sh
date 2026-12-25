@@ -7,8 +7,9 @@
 # host's render node, and niri-install-boot-gl asserts niri did not refuse
 # the renderer. Only then, on main, is ${IMAGE}:niri pushed.
 #
-# Env: PUSH=1 to push and sign; IMAGE, REGISTRY_TOKEN, GITHUB_ACTOR, and the
-# ACTIONS_ID_TOKEN_REQUEST_* pair for keyless cosign.
+# Env: PUSH=1 to push and sign; IMAGE, REGISTRY_TOKEN, GITHUB_ACTOR, the
+# ACTIONS_ID_TOKEN_REQUEST_* pair for keyless cosign, and COSIGN_PRIVATE_KEY
+# and COSIGN_PASSWORD for the key signature (sign-key.sh).
 set -euo pipefail
 
 mkdir -p /etc/nix
@@ -128,4 +129,7 @@ if [ "${PUSH:-0}" = 1 ]; then
 	skopeo copy oci:image:latest "docker://${IMAGE}:niri-$(date -u +%Y%m%d)"
 	echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 	cosign sign --yes "${IMAGE}@$(cat digest)"
+	# sign-key.sh runs in its own bash and needs the locked cosign above.
+	export -f cosign
+	bash icefish/ci/sign-key.sh "${IMAGE}@$(cat digest)"
 fi

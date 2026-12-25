@@ -395,34 +395,42 @@ A test pins it and fails one year before the expiry date.
 ## The e2e run with Secure Boot on
 
 `image-installer.yml` has the input `secure_boot`, off by default. A nightly,
-a push and a pull request never set it. **One cell is proven with Secure Boot
-on: `flounder:kde`. Each other cell is unproven.**
+a push and a pull request never set it. **Two cells are proven with Secure Boot
+on: `flounder:kde` (systemd-boot) and `albacore:gnome` (GRUB). Each other cell
+is unproven.**
 
 | | `flounder:kde` | `albacore:gnome` |
 |---|---|---|
-| Run | 51487071813, 2026-12-24, `main` at `8d1b4d88c` | 51318804315, 2026-12-23, `main` at `79288ce61` |
+| Run | 51487071813, 2026-12-24, `main` at `8d1b4d88c` | 51590463938, 2026-12-24, `main` (the records name no commit) |
+| Installer pin | `4d101ccc` | `4d101ccc` |
 | Chain | systemd-boot, composefs | GRUB, ostree |
 | Stage records | 7/7 `pass` on USB and CD | 7/7 `pass` on USB and CD |
 | `SecureBoot`, live and installed | 1 and 1 on USB, 1 and 1 on CD | 1 and 1 on USB, 1 and 1 on CD |
 | Stage 7 | Two digests | Two digests |
 | Pictures opened by an agent | 46 of 46 | 56 of 56 |
-| Pictures agree | Yes | No: `usb-7-switch-rollback.png` |
-| Result | proven | unproven |
+| Pictures agree | Yes | Yes |
+| Result | proven | proven |
 
 - An agent read the records and opened the pictures, on contact sheets at
   reduced size. No person has opened them.
-- `albacore:gnome`: `usb-7-switch-rollback.png` shows only the boot splash. The
-  record says that the baseline digest booted after the rollback, but no
-  picture shows its login screen on the USB lane. The CD lane shows it. A new
-  run with that picture on both lanes closes this gap. The harness now waits
-  for the greeter before each stage 7 picture, and fails the stage when none
-  comes. A new run has not been made, so the cell stays unproven.
+- `albacore:gnome`: `usb-7-switch-rollback.png` and
+  `cdrom-7-switch-rollback.png` show the login screen. `greeter-wait` records a
+  greeter on seat0 before each stage 7 picture. `known-failures` is empty on
+  both lanes.
+- `albacore:gnome`: `usb-5-first-boot-setup.png` and
+  `cdrom-5-first-boot-setup.png` show the wallpaper with no setup window. The
+  later stage 5 pictures on both lanes show the setup pages.
+- Run 51318804315 (`albacore:gnome`, 2026-12-23, `main` at `79288ce61`) is
+  history. Its records passed, but `usb-7-switch-rollback.png` showed only the
+  boot splash. The harness now waits for the greeter before that picture.
 - `flounder:kde`: `known-failures` lists three failed units on each lane
   (`bootc-image-factory-build`, `speech-dispatcherd` and
   `systemd-networkd-wait-online`, #5976).
 - Black pictures that belong to no stage verdict: `usb-0-boot-01.png`,
-  `cdrom-0-boot-01.png` and `cdrom-unlock-probe.png` of `flounder:kde`. They
-  were taken while the machine started.
+  `cdrom-0-boot-01.png` and `cdrom-unlock-probe.png` of `flounder:kde`, and
+  those three and `usb-unlock-probe.png` of `albacore:gnome`. They were taken
+  while the machine started. The two `0-boot` pictures of `albacore:gnome` show
+  the firmware logo on black.
 - Boot chain in the serial logs: `albacore:gnome` starts `shimx64.efi` or
   `shim.efi`, then GRUB 2.12. `flounder:kde` shows the systemd-boot menu. Its
   log does not name shim, and no log prints the Secure Boot state. The
@@ -459,8 +467,6 @@ Not done yet:
 - shim on openSUSE media (sailfin), whose image does not ship it. Its shim
   starts `grub.efi`, so the stage also needs that name;
 - shim on Debian arm64 media;
-- a `secure_boot` run of a GRUB cell whose pictures all agree (see
-  `albacore:gnome` above);
 - `systemd-sysinstall` in `fishermand`;
 - the bootloader switch of each variant, one PR each with a booted upgrade
   and a rollback.
@@ -626,8 +632,8 @@ How the installer avoids a lockout:
 - **A boot test.** The e2e track (#4910) must prove each mode with Secure
   Boot on. The harness can now do that for `distro-chain`
   ([above](#the-e2e-run-with-secure-boot-on)). `flounder:kde` (systemd-boot)
-  is proven. `albacore:gnome` (GRUB) is unproven: one picture shows only
-  the boot splash. No `tunaos-key` cell has run with Secure Boot on.
+  and `albacore:gnome` (GRUB) are proven, in QEMU. Real hardware is not run.
+  No `tunaos-key` cell has run with Secure Boot on.
 
 ## Config fields for the resolver
 

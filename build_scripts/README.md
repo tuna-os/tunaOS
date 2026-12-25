@@ -30,6 +30,8 @@ build_scripts/
 ├── 99-cleanup.sh              # final cleanup (always last)
 │
 │   # ── called directly by Containerfiles, not part of the numeric run ──
+├── install-remora.sh           # install the pinned remora binary
+├── install-rpak.sh             # install the pinned rpak Flatpak CLI wrapper
 ├── install-uupd.sh             # install the pinned uupd binary and units
 ├── free-uid-1000.sh           # remove the stock account at UID 1000 so a
 │                              #   live ISO can place its own user there.
@@ -53,6 +55,7 @@ build_scripts/
 │   ├── tuna-flatpak-remote.sh
 │   ├── flatpak-preinstall.sh
 │   ├── apt-monospace-font.sh  #   Debian/Ubuntu GNOME: no Adwaita Mono package
+│   ├── tuna-greeter.sh        #   marlin: GDM starts the Tuna login screen
 │   └── tuna-gdm-theme.sh      #   layers the variant accent over GDM styles
 │                              #   manifests reference helpers by bare name
 ├── overlay/                   # Containerfile.overlay, keyed by OVERLAY_TYPE
@@ -103,4 +106,7 @@ invoke a helper.
 `tests/test_build_library_contract.py` checks the exported flags and functions
 on RPM, Debian, Arch, openSUSE, and Gentoo fixtures, with and without a cache.
 It also checks that platform, package, and reporting modules load without
-source-time initialization. The remaining facade thinning is tracked in #2412.
+source-time initialization.
+
+`lib.sh` is a facade. Put a new function in a `lib/` module and source it from
+`lib.sh`. The same test file fails when `lib.sh` gains a function.

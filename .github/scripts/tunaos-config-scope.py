@@ -6,8 +6,10 @@ Prints one line, reading the working tree against $TUNA_PR_BASE_SHA:
                 No pull-request build consumes it: the artifact jobs that read
                 the ISO policy skip on pull_request (build-variant.yml).
   <v1> <v2>...  only those variants' own tables changed.
-  all           anything else.
-  all guppy     shared/unknown changes plus a guppy edit, or a parse/fetch error.
+  all <v>...    anything else; names each variant whose own table or
+                tuna_rollout record differs, so a reduced matrix keeps it.
+  all guppy unreadable
+                a parse/fetch error: what changed is unknown.
 """
 import os
 from pathlib import Path
@@ -31,7 +33,6 @@ def same_shape(left, right):
     return type(left) is type(right)
 
 
-guppy_changed = True
 try:
     base = os.environ["TUNA_PR_BASE_SHA"]
     if len(base) != 40 or any(c not in "0123456789abcdef" for c in base):
@@ -44,7 +45,19 @@ try:
     before, after = old.get("variants"), new.get("variants")
     if not isinstance(before, dict) or not isinstance(after, dict):
         raise ValueError("unknown variant config")
-    guppy_changed = before.get("guppy") != after.get("guppy")
+except (KeyError, ValueError, OSError, subprocess.SubprocessError):
+    print("all guppy unreadable")
+    sys.exit(0)
+
+
+def differing(left, right):
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return set()
+    return {name for name in left.keys() | right.keys() if left.get(name) != right.get(name)}
+
+
+touched = differing(before, after) | differing(old.get("tuna_rollout"), new.get("tuna_rollout"))
+try:
     iso_changed = old.pop("iso_delivery", None) != new.pop("iso_delivery", None)
     # Unknown/new/deleted variants and rollout changes must not narrow coverage.
     before, after = old.pop("variants"), new.pop("variants")
@@ -59,5 +72,5 @@ try:
         print("iso-only")
     else:
         raise ValueError("no proven variant-only change")
-except (KeyError, ValueError, OSError, subprocess.SubprocessError):
-    print("all guppy" if guppy_changed else "all")
+except ValueError:
+    print(" ".join(["all", *sorted(touched)]))

@@ -135,6 +135,11 @@ BUILD_ARGS+=("--build-arg" "BOOTUPD_VERSION=${BOOTUPD_VERSION}")
 if [[ -n "${OVERLAY_TYPE:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "OVERLAY_TYPE=${OVERLAY_TYPE}")
 fi
+# ADR 0020 trial switch. No published build sets it, so Containerfile.overlay
+# keeps its asahi default.
+if [[ "${OVERLAY_TYPE:-}" == "asahi" && -n "${ASAHI_STACK:-}" ]]; then
+	BUILD_ARGS+=("--build-arg" "ASAHI_STACK=${ASAHI_STACK}")
+fi
 if [[ -n "${HARDWARE_PROFILE:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "HARDWARE_PROFILE=${HARDWARE_PROFILE}")
 fi
@@ -270,6 +275,8 @@ PULL_FLAG="--pull=newer"
 if [[ "${IS_CI}" == "1" ]] && command -v buildah &>/dev/null; then
 	BUILDER="buildah"
 	PULL_FLAG="--pull-always"
+	# A local parent has no registry: --pull-always would ask "localhost" for it.
+	if [[ "${BASE_IMAGE}" == localhost/* ]]; then PULL_FLAG="--pull=missing"; fi
 fi
 
 # Hummingbird's COSMIC and Tuna stages also mount utah-packages; the other

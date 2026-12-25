@@ -162,6 +162,9 @@ jobs:
           # A fork rebrands through tunaos.toml only: another project and
           # image name must reach os-release, the hostname and image-info.
           nix build -L .#checks.x86_64-linux.brand-follows-config
+          # The update signature policy, off in every published image, accepts
+          # and refuses as it should with a throwaway key (#5491).
+          nix build -L .#checks.x86_64-linux.update-signature-policy
       - name: Nix formatting
         run: nix fmt -- --ci
 
@@ -362,9 +365,13 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
+          # Unset until the release key exists (#5491); sign-key.sh then skips.
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$REGISTRY_USER" --password-stdin
           cosign sign --yes "${IMAGE}@${DIGEST}"
+          bash icefish/ci/sign-key.sh "${IMAGE}@${DIGEST}"
 
   # The switch-root stall of #5488 hits about one boot in twenty, so one boot
   # per flavor job cannot show whether a change fixes it. This job installs
@@ -464,6 +471,9 @@ jobs:
           PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.gpu_only && '1' || '0' }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
+          # Only with PUSH; unset until the release key exists (#5491).
+          COSIGN_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.gpu_only && secrets.COSIGN_PRIVATE_KEY || '' }}
+          COSIGN_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.gpu_only && secrets.COSIGN_PASSWORD || '' }}
         run: |
           # The test driver starts virtiofsd for the VM's Nix store and shared
           # directories, and virtiofsd sets capabilities the default bounding
@@ -479,6 +489,7 @@ jobs:
             --security-opt label=disable --security-opt seccomp=unconfined \
             -v "$PWD:/src" -w /src \
             -e PUSH -e IMAGE -e REGISTRY_TOKEN -e GITHUB_ACTOR \
+            -e COSIGN_PRIVATE_KEY -e COSIGN_PASSWORD \
             -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             docker.io/nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90 bash /src/icefish/ci/niri-gpu.sh
 

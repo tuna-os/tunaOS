@@ -7,6 +7,8 @@
 # Pass: a login prompt on the serial console. That covers the bootloader, the
 # kernel, the initramfs and the root mount. It says nothing about a rendered
 # desktop or the installer. It is a probe, not a gate: nothing waits for it.
+# arm64-boot-probe.yml runs it weekly, by hand, and on a pull request that
+# changes the workflow or this script.
 #
 # The desktop contract marker is reported, never judged. cosmic and niri need
 # a DRM render node that this machine does not have, and the contract unit has
