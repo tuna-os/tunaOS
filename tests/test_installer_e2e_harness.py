@@ -4219,6 +4219,70 @@ def test_a_locale_that_the_install_lost_is_a_warning(stage_records, warns):
         assert "C.UTF-8" in warnings[0]
 
 
+# `localectl status` as wolffish:niri answered it in run 51600864414 (tunaOS#5983),
+# with the section headers of LOCALE_STATE around it.
+def _localectl(lang="en_US.UTF-8", keymap="(unset)", layout="(unset)"):
+    return (
+        "--- localectl\n"
+        f"System Locale: LANG={lang}\n"
+        f"    VC Keymap: {keymap}\n"
+        f"   X11 Layout: {layout}\n"
+        "--- app environment\n"
+        "--- session manager\n"
+        f"LANG={lang}\n"
+    )
+
+
+def _keyboard_lane(live, installed, **live_boot):
+    return [
+        {"id": "live-boot", "status": "pass", "locale-at-end": live, **live_boot},
+        {"id": "desktop-status", "status": "pass", "installed-system": f"root=UUID=1\n{installed}"},
+    ]
+
+
+def test_every_lane_with_both_records_states_the_locale_and_keyboard_of_both_systems():
+    judged = evidence_checks.judge("wolffish:niri", _keyboard_lane(_localectl(), _localectl()), known=[])
+    assert judged["warnings"] == []
+    (notice,) = judged["notices"]
+    values = "LANG=en_US.UTF-8, VC Keymap=(unset), X11 Layout=(unset)"
+    assert f"live {values}" in notice
+    assert f"installed {values}" in notice
+
+
+@pytest.mark.parametrize("installed", ["(unset)", "n/a", "none", "us"])
+def test_a_keymap_that_the_install_lost_is_a_warning(installed):
+    lane = _keyboard_lane(_localectl(keymap="de", layout="de"), _localectl(keymap=installed, layout=installed))
+    (warning,) = evidence_checks.judge("wolffish:kde", lane, known=[])["warnings"]
+    assert "VC Keymap=de" in warning
+    assert f"VC Keymap={installed}" in warning
+    assert "X11 Layout=de" in warning
+
+
+@pytest.mark.parametrize("live", ["(unset)", "n/a", "none"])
+def test_a_live_session_with_no_keymap_has_none_to_lose(live):
+    lane = _keyboard_lane(_localectl(keymap=live, layout=live), _localectl(keymap="us", layout="us"))
+    assert evidence_checks.judge("wolffish:kde", lane, known=[])["warnings"] == []
+
+
+def test_a_keyboard_that_the_test_chose_is_no_loss():
+    lane = _keyboard_lane(_localectl(layout="de"), _localectl(layout="fr"), **{"keyboard-chosen": "fr"})
+    assert evidence_checks.judge("wolffish:kde", lane, known=[])["warnings"] == []
+
+
+@pytest.mark.parametrize(
+    "lane",
+    [
+        _keyboard_lane(_localectl(layout="de"), "no answer: timeout"),
+        _keyboard_lane("", _localectl()),
+        _keyboard_lane(_localectl(layout="de"), _localectl())[:1],
+    ],
+)
+def test_a_missing_localectl_record_is_no_evidence(lane):
+    judged = evidence_checks.judge("wolffish:kde", lane, known=[])
+    assert judged["warnings"] == []
+    assert judged["notices"] == []
+
+
 def test_a_window_open_with_the_niri_installer_is_a_warning():
     installer = {"title": "Wolffish Installer", "app_id": "org.quickshell", "is_focused": False}
     whats_new = {"title": "What's New", "app_id": "org.quickshell", "is_focused": True}
