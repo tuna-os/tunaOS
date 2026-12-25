@@ -248,6 +248,18 @@ After `bootc upgrade`:
   On an existing install, run
   `flatpak install flathub com.mattjakeman.ExtensionManager`.
 
+### Every Niri image runs Dux Modular Shell (marlin, sailfin, icefish)
+
+`marlin:niri`, `sailfin:niri` and `icefish:niri` used waybar, fuzzel and a separate notification daemon. They now run Dux Modular Shell (DMS, formerly DankMaterialShell), as the other Niri images do. DMS draws the bar, the launcher, the notifications, the lock screen and the wallpaper. The images no longer include waybar, fuzzel, swaync, swaylock, swayidle and swaybg.
+
+The new `/etc/niri/config.kdl` applies after the update, unless you changed that file. `~/.config/niri/config.kdl` always comes first, and an update does not change it. If your copy starts waybar or swaybg, or has keys for fuzzel or swaylock, take the DMS lines from the new default:
+
+```bash
+diff -u ~/.config/niri/config.kdl /etc/niri/config.kdl
+```
+
+To keep your own bar, turn DMS off with `systemctl --user mask dms.service` and install the bar yourself.
+
 ### tunaOS removes `alarm` on Arch ARM (marlin, arm64)
 
 The stock rootfs of Arch Linux ARM ships an `alarm` account at UID 1000, and
