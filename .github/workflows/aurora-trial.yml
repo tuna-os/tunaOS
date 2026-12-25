@@ -19,6 +19,9 @@ on:
       - build_scripts/asahi/install-bootbin-sync.sh
       - build_scripts/overlay/asahi.sh
       - scripts/verify-asahi-image.sh
+      - scripts/aurora/check-pinned-release.sh
+      - scripts/aurora/check-repository-closure.sh
+      - scripts/aurora/test-repository-closure.sh
 
 permissions:
   contents: read
@@ -45,6 +48,18 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+
+      # Adapted from Aurora's own checks (scripts/aurora/). The red cases come
+      # first, so a check that cannot fail does not pass the real release.
+      - name: The closure check refuses a Requires that the set cannot satisfy
+        run: |
+          podman run --rm -v "$PWD:/src:ro" registry.fedoraproject.org/fedora:45 \
+            bash /src/scripts/aurora/test-repository-closure.sh
+
+      - name: The dependencies of the pinned Aurora allowlist are complete
+        run: |
+          podman run --rm -v "$PWD:/src:ro" registry.fedoraproject.org/fedora:45 \
+            bash /src/scripts/aurora/check-pinned-release.sh
 
       - name: Free up disk space
         run: |
