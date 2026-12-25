@@ -75,6 +75,74 @@ _annotations() {
 	[ "$output" = "$(printf 'Error: recovered\nbuilt\nreached-after\ncaller-exit-trap')" ]
 }
 
+# A surviving grandchild of tacklebox (mksquashfs, podman) inherits its output.
+# The deadline signals only the direct child, so the wait must not depend on
+# that grandchild closing it.
+@test "failure report: returns promptly when a child of the runner outlives it" {
+	local start=$SECONDS
+	_run_reported '
+		sleep 30 3>&- &
+		echo "Error: wedged"
+		return 124'
+	[ "$status" -eq 124 ]
+	[ $((SECONDS - start)) -lt 15 ]
+	[ "$(_annotations)" = "::error::Error: wedged" ]
+}
+
+@test "failure report: a successful build does not wait for a leftover child" {
+	local start=$SECONDS
+	_run_reported 'sleep 30 3>&- & echo built'
+	[ "$status" -eq 0 ]
+	[ $((SECONDS - start)) -lt 15 ]
+	[ "$output" = "$(printf 'built\nreached-after\ncaller-exit-trap')" ]
+}
+
+@test "failure report: output is streamed while the runner is still running" {
+	# The runner finishes only once its own first line reaches the caller.
+	run timeout 20 bash -c '
+		source "$1"
+		seen="$2/seen"
+		tunaos_run_tacklebox() {
+			echo first
+			until [[ -e "$seen" ]]; do sleep 0.1; done
+		}
+		tunaos_run_tacklebox_reported recipe "$2" iso |
+			while IFS= read -r line; do echo "$line"; : >"$seen"; done
+	' _ "${REPO_ROOT}/scripts/lib/tacklebox.sh" "$BATS_TEST_TMPDIR"
+	[ "$status" -eq 0 ]
+	[ "$output" = "first" ]
+}
+
+@test "failure report: an annotation starts on its own line after a cut-off last line" {
+	_run_reported 'printf "Error: cut off mid-line"; return 1'
+	[ "$status" -eq 1 ]
+	[ "$(_annotations)" = "::error::Error: cut off mid-line" ]
+}
+
+@test "failure report: without a log file the runner still runs with its status" {
+	mktemp() { return 1; }
+	export -f mktemp
+	_run_reported 'echo "Error: no log"; return 9'
+	[ "$status" -eq 9 ]
+	[[ "$output" == *"Error: no log"* ]]
+	[[ "$output" == *"caller-exit-trap"* ]]
+}
+
+@test "failure report: a killed script leaves no follower behind" {
+	TMPDIR="$BATS_TEST_TMPDIR" bash -c '
+		source "$1"
+		tunaos_run_tacklebox() { sleep 10; }
+		tunaos_run_tacklebox_reported recipe "$2" iso
+	' _ "${REPO_ROOT}/scripts/lib/tacklebox.sh" "$BATS_TEST_TMPDIR" >/dev/null 2>&1 3>&- &
+	local script=$!
+	sleep 1
+	pgrep -f "tail .*${BATS_TEST_TMPDIR}/tbox-log-"
+	kill -KILL "$script"
+	sleep 2
+	run pgrep -f "tail .*${BATS_TEST_TMPDIR}/tbox-log-"
+	[ "$status" -eq 1 ]
+}
+
 @test "failure report: the single-ISO build script uses it" {
 	grep -q '^tunaos_run_tacklebox_reported "\$RECIPE_FILE"' \
 		"${REPO_ROOT}/scripts/build-iso-tacklebox.sh"

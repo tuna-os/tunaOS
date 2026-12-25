@@ -194,22 +194,42 @@ tunaos_run_tacklebox() {
 # and exit status; a successful build prints nothing extra.
 tunaos_run_tacklebox_reported() {
 	local out_dir="${2:?out_dir required}"
-	local log rc errexit=0
-	log="$(mktemp "${TMPDIR:-/tmp}/tbox-log-XXXXXX")" || log=/dev/null
+	local log rc errexit=0 self="$BASHPID" sentinel stream
+	# Without a log there is nothing to report from.
+	if ! log="$(mktemp "${TMPDIR:-/tmp}/tbox-log-XXXXXX")"; then
+		tunaos_run_tacklebox "$@"
+		return
+	fi
+	# Not `runner | tee`: tee waits for every holder of the pipe, and a child
+	# that outlives tacklebox or its deadline (mksquashfs, podman) then hangs
+	# the job. The runner writes to the log and tail follows it until the
+	# sentinel is gone, which is when the runner returns or this shell dies.
+	# ($self: $BASHPID on a background command line is the child's own.)
+	tail -f /dev/null -s 0.2 --pid="$self" &
+	sentinel=$!
+	tail -n +1 -f -s 0.2 --pid="$sentinel" "$log" &
+	stream=$!
 	[[ $- == *e* ]] && errexit=1
-	# Not `runner || rc=$?`: that switches errexit off inside the runner.
+	# Not `runner || rc=$?`: that switches errexit off inside the runner. The
+	# runner stays in the foreground: a background job ignores SIGINT.
 	set +e
 	(
 		((errexit)) && set -e
 		tunaos_run_tacklebox "$@"
-	) 2>&1 | tee "$log"
-	rc=${PIPESTATUS[0]}
+	) >>"$log" 2>&1
+	rc=$?
+	# Reap the sentinel first: tail --pid counts a zombie as alive.
+	kill "$sentinel"
+	wait "$sentinel" 2>/dev/null
+	wait "$stream"
 	((errexit)) && set -e
 	if ((rc != 0)); then
+		# A workflow command is only read at the start of a line.
+		[[ -z "$(tail -c 1 "$log")" ]] || echo
 		# A broken report must not replace the build's exit status.
 		_tunaos_report_tacklebox_failure "$log" "$out_dir" || true
 	fi
-	[[ "$log" == /dev/null ]] || rm -f "$log"
+	rm -f "$log"
 	return "$rc"
 }
 
