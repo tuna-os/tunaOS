@@ -5,6 +5,8 @@ name: arm64 boot probe
 # probe, not a gate: it runs weekly, by hand, and on a pull request that changes
 # this file or the probe script. It publishes nothing, and no job waits for it.
 # It reads the published images, so a pull request run does not test the diff.
+# Scheduled and manual runs also fail when the desktop contract marker is `fail`
+# or `absent`; a pull request run only reports it.
 # What a pass proves, and what it does not: docs/PIPELINE.md, "arm64 boot
 # probe".
 on:
@@ -152,7 +154,8 @@ jobs:
       - name: Install to a disk and boot it
         env:
           IMAGE: ${{ steps.resolve.outputs.image }}
-        run: sudo bash scripts/arm64-boot-probe.sh "$IMAGE" "${RUNNER_TEMP}/arm64-boot-probe"
+          REQUIRE_CONTRACT: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+        run: sudo REQUIRE_CONTRACT="$REQUIRE_CONTRACT" bash scripts/arm64-boot-probe.sh "$IMAGE" "${RUNNER_TEMP}/arm64-boot-probe"
 
       - name: Write the summary
         if: always()
