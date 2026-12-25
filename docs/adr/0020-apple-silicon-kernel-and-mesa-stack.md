@@ -128,9 +128,9 @@ Until then it keeps its current stack, so that its nightly build does not stop.
 | `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Change `ubuntu-kernel.sh` |
 | `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. GNOME on aarch64 is also missing |
 
-Debian also has an Aurora repository, for the `flounder` branch of `asahi.sh`.
-No Arch repository address or openSUSE repository was found. No flavor builds
-those three families today.
+Aurora also publishes for Arch Linux ARM and Debian. It has nothing for
+openSUSE, Gentoo or Wolfi. No published flavor builds these families; [Other
+bases](#other-bases) records what each needs.
 
 The first step is the Fedora 45 overlay in `.github/workflows/aurora-trial.yml`.
 It publishes nothing. The second is the `bonito:gnome-asahi` recipe on a Fedora
@@ -182,6 +182,35 @@ PipeWire subpackage that the desktop installed must come from Aurora too.
 `install-aurora-stack.sh` adds the installed `pipewire*` names to `includepkgs`.
 It adds no package that the image did not have, apart from the four in its list.
 
+### Other bases
+
+Measured on 2026-12-25, from Aurora's package indexes and repositories, and by
+installing the packages on each base image in an emulated arm64 container.
+Aurora's distributions are [Fedora][fedora-aurora], [Arch Linux
+ARM][alarm-aurora], [Debian testing][debian-aurora], NixOS, Ubuntu and Omarchy.
+
+| Variant | Aurora source | State | Blocker, and the work |
+|---|---|---|---|
+| `marlin` (Arch) | `alarm-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds its initramfs with mkinitcpio. `install-aurora-arch.sh` adds the dracut modules from Aurora's Fedora and Debian repositories. |
+| `flounder-sid` | `debian-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds on Debian testing. sid has libonnxruntime 1.32, and Aurora's PipeWire needs 1.23, so two libraries come from a testing snapshot. `flounder-sid` declares amd64 only, so it has no arm64 desktop to overlay: CI tests the bare sid base. Work: an arm64 `flounder-sid` desktop. |
+| `bonito-rawhide` | the Fedora 45 packages | `ASAHI_STACK=aurora` | Aurora builds nothing for rawhide. The Fedora 45 packages install today; a rawhide soname change can stop that. |
+| `wahoo` (ELN) | the Fedora 45 packages | `ASAHI_STACK=aurora` | As rawhide. ELN has no `tiny-dfr`, so the Touch Bar shows nothing. There is no Asahi path on ELN. |
+| `flounder` (trixie) | none that installs | blocked | `mesa-vulkan-drivers` needs `libc6 >= 2.43` (trixie has 2.41), `libllvm21`, `libdisplay-info3` and a newer libdrm. Work: rebuild Mesa and those libraries for trixie, or leave trixie on Asahi. |
+| `hummingbird` | the Fedora 45 packages do not solve | blocked | Its repositories have no `grubby` or `dtc` (`update-aura`, `kernel-aurora-core`), and no libdrm, Wayland, libglvnd or Vulkan loader for Mesa. The variant is also amd64 only. Work: an arm64 image, then those packages from Hummingbird or rebuilt. |
+| `sailfin` (openSUSE Tumbleweed) | none | blocked | No openSUSE repository or recipe in the Aurora organization. The Fedora RPMs were not tried: they name Fedora packages such as `grubby`. Work: port the kernel, `aura`, `uboot-aurora`, `update-aura` and its tools, the firmware loader, Mesa, and the audio stack to openSUSE, for example on OBS. The EL10 import of the fedora-aurora specs in tunaos-packages is the model. It keeps the `home:mrkcee` Asahi path until then. |
+| `guppy` (Gentoo) | none | blocked | No ebuilds. It has no Asahi path either: it needs an arm64 image and a binhost first, then ebuilds for the list above. |
+| `wolffish` (Wolfi) | none | blocked | Wolfi ships no kernel; ours comes from `tunaos-packages/wolfi`, built for x86_64 by default, and the variant is amd64 only. Work: aarch64 recipes for the base, then for the list above. |
+
+`.github/workflows/aurora-trial-families.yml` builds and verifies the `marlin`,
+`bonito-rawhide` and `wahoo` desktop images, and an image of the bare Debian sid
+base. Nothing is published,
+and no boot on a Mac is proven. Each image gets the [boot.bin
+updater](#bootbin-on-bootc). On Arch it uses `alarm-aurora`'s adapter, and takes
+a kernel as Aurora's when its `pkgbase` is `linux-aurora`, because the release
+says `ARCH`.
+
+The Arch and Debian pins name releases of `alarm-aurora` and `debian-aurora`.
+If Aurora deletes a pinned release, the build fails.
 
 ### Prerequisite: the boot sync service
 
@@ -353,6 +382,8 @@ Fedora 45 repository before a newer one replaces it.
 [copr-mesa]: https://download.copr.fedorainfracloud.org/results/@asahi/mesa/fedora-44-aarch64/
 [hyperscale]: https://mirror.stream.centos.org/SIGs/10-stream/hyperscale/aarch64/packages-asahi/
 [mrkcee]: https://download.opensuse.org/repositories/home:/mrkcee/openSUSE_Factory_ARM/
+[alarm-aurora]: https://github.com/aurora-silicon/alarm-aurora/tree/00206777b34c0f01a89a4387a1f2ff361f2238cd
+[debian-aurora]: https://github.com/aurora-silicon/debian-aurora/tree/562e89ba90ebc12a91170ef137f6e2805895ff99
 [aurora-f44]: https://aurorasilicon.org/fedora-aurora/44/testing/aarch64/repodata/repomd.xml
 [aurora-f45]: https://aurorasilicon.org/fedora-aurora/45/testing/aarch64/repodata/repomd.xml
 [aurora-freeze]: https://github.com/aurora-silicon/fedora-aurora/blob/391da3c6b50b782e6723b56c4a472ec1c9d6a976/docs/fedora45-testing.md

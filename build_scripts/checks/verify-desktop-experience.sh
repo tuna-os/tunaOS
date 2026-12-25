@@ -1257,12 +1257,8 @@ niri)
 	require_unit greetd
 	# niri is only a compositor: it has no portal, no secret store and no
 	# shell of its own. sailfin:niri shipped `niri` and `greetd` and nothing
-	# else. The shell itself cannot be asserted — Fedora and EL10 use DMS
-	# (quickshell) while openSUSE uses the wlroots stack (waybar/fuzzel),
-	# because quickshell and dms are not built for the opensuse-tumbleweed
-	# target yet: it IS declared in manifests/package-factory.yaml, but has no
-	# cells in the package build gate (tunaos-packages#139). Revisit when it
-	# does. The portal and the keyring ARE common:
+	# else. The shell is DMS on every base: its package, or on openSUSE the
+	# build in Containerfile.opensuse. The portal and the keyring:
 	# both are explicit in every niri section that builds (fedora, el10,
 	# zypper, pacman). Accept the gtk backend alongside gnome — a variant may
 	# reasonably ship only the former.
@@ -1270,6 +1266,7 @@ niri)
 		'/usr/libexec/xdg-desktop-portal-gnome' '/usr/lib/xdg-desktop-portal-gnome' \
 		'/usr/libexec/xdg-desktop-portal-gtk' '/usr/lib/xdg-desktop-portal-gtk'
 	require_any_glob '/usr/bin/gnome-keyring-daemon'
+	require_command dms
 	dm_pattern='^greetd\.service$'
 	;;
 cosmic)

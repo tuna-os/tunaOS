@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Make Aurora's update-aura work on a bootc image, and run it at boot.
 #
-# Run this after the update-aura package is installed. It works on the Fedora
-# and the Ubuntu package (ADR 0020, "boot.bin on bootc"). DESTDIR is for tests.
+# Run this after the update-aura package is installed. It works on the Fedora,
+# Debian, Ubuntu and Arch packages (ADR 0020, "boot.bin on bootc"). DESTDIR is for
+# tests.
 set -euo pipefail
 
 DEST="${DESTDIR:-}"
@@ -26,7 +27,7 @@ install -D -m 0755 "${SOURCE}/refresh" "${DEST}${LIB}/refresh"
 # because update-aura would then refuse every run on bootc.
 # shellcheck disable=SC2016 # the dollar signs are text of update-aura
 if grep -qF 'python3 "$AURORA_BOOTCHAIN"' "$FRONT"; then
-	# Debian and Ubuntu: the package reads the updater's path from its config.
+	# Debian, Ubuntu and Arch: the package reads the updater's path from its config.
 	grep -qF '/etc/default/update-aura' "$FRONT" || die "update-aura no longer reads /etc/default/update-aura"
 	CONFIG="${DEST}/etc/default/update-aura"
 	LINE="AURORA_BOOTCHAIN=${LIB}/aurora_bootbin.py"
