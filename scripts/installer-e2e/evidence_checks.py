@@ -29,6 +29,9 @@ FAILED_UNIT_RE = re.compile(
     re.MULTILINE,
 )
 LOCALE_RE = re.compile(r"^\s*System Locale:.*?\bLANG=(\S+)", re.MULTILINE)
+KEYBOARD_FIELDS = ("VC Keymap", "X11 Layout")
+# What localectl prints, and fishermand can write, for a keymap that is not set.
+NO_VALUE = ("(unset)", "n/a", "none")
 
 
 def load_known(path=KNOWN_FAILED_UNITS):
@@ -77,6 +80,37 @@ def lost_locale(live, installed, chosen=None):
     if not want or not got or want == got:
         return None
     return f"the live session has LANG={want}, the installed system has LANG={got}"
+
+
+def locale_values(text):
+    """LANG, VC Keymap and X11 Layout of `localectl status` in TEXT, or None.
+
+    None means TEXT has no answer of localectl. A field with no line is "none".
+    """
+    lang = system_locale(text)
+    values = {"LANG": lang or "none"}
+    answered = lang is not None
+    for name in KEYBOARD_FIELDS:
+        match = re.search(rf"^\s*{name}:[ \t]*(\S.*?)[ \t]*$", text or "", re.MULTILINE)
+        values[name] = match.group(1) if match else "none"
+        answered = answered or match is not None
+    return values if answered else None
+
+
+def lost_keyboard(live, installed, chosen=None):
+    """A warning when the installed system lost the keymap of the live session.
+
+    LIVE and INSTALLED are locale_values() results. A live session with no
+    keymap has none to carry over. CHOSEN is a keyboard the test picked.
+    """
+    if chosen:
+        return None
+    lost = [n for n in KEYBOARD_FIELDS if live[n] not in NO_VALUE and installed[n] != live[n]]
+    if not lost:
+        return None
+    return "; ".join(
+        f"the live session has {n}={live[n]}, the installed system has {n}={installed[n]}" for n in lost
+    )
 
 
 def covering_windows(windows, app):
@@ -142,10 +176,22 @@ def judge(cell, stages, known=None):
     # The record at the end has no answer when a page took the session's
     # shell down (the niri cells of run 50838111534).
     at_end = live.get("locale-at-end")
-    seen = at_end if system_locale(at_end) else live.get("locale-at-start")
+    seen = at_end if locale_values(at_end) else live.get("locale-at-start")
     lost = lost_locale(seen, installed.get("installed-system"), live.get("locale-chosen"))
     if lost:
         warnings.append(f"desktop-status: {lost}")
+    before, after = locale_values(seen), locale_values(installed.get("installed-system"))
+    if before and after:
+        notices.append(
+            "desktop-status: "
+            + "; ".join(
+                f"{system} " + ", ".join(f"{name}={value}" for name, value in values.items())
+                for system, values in (("live", before), ("installed", after))
+            )
+        )
+        lost = lost_keyboard(before, after, live.get("keyboard-chosen"))
+        if lost:
+            warnings.append(f"desktop-status: {lost}")
 
     # The COSMIC cells only (tunaOS#4517). A `fail` fails the stage itself.
     language = installed.get("language-page") or {}

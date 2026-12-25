@@ -321,9 +321,10 @@ packages. Report results in
 - **Apps from the image.** Each desktop image declares a curated app list. The list
   has Bazaar (an app store), Firefox, and Letters, Tables, and Decks from the
   GTK Office Suite. GNOME adds Extension Manager. GNOME, KDE, COSMIC, niri, and
-  Tuna Desktop add Compass, a launcher for Wayland. Flathub (`flathub`) supplies
+  Tuna Desktop add Compass, a launcher for Wayland. Tuna Desktop adds Agents, an AI
+  assistant that stays off until you choose an agent. Flathub (`flathub`) supplies
   Bazaar, Firefox, Extension Manager, and shared runtimes. FlatPark (`flatpark`)
-  supplies the office suite and Compass. Every desktop image registers both
+  supplies the office suite, Compass, and Agents. Every desktop image registers both
   `flathub` and `flatpark` system-wide (FlatPark pinned to the reviewed
   signing key). The first boot with a network downloads the declared
   apps and their runtimes, about 850 MB. Remove an app with `flatpak uninstall`. The system does not install it again.
@@ -343,8 +344,8 @@ packages. Report results in
   `uninstall`, is stock Flatpak. `rpak uninstall` differs: on a terminal it
   also asks whether to delete the app's data. GUI stores and automatic updates
   call `flatpak` directly. `rpak` updates with your OS image.
-  Icefish (the NixOS image) is the exception: it has no `rpak` and registers
-  only Flathub. Use `flatpak` there.
+  Icefish (the NixOS image) is the exception: it has no `rpak`. Use `flatpak`
+  there. Its desktop images have both Flathub and FlatPark.
 - **CLI tools** come from **Homebrew**, baked into the image the same way
   Bluefin does it (`ghcr.io/ublue-os/brew`): `brew install ripgrep`.
 - **Everything else** works great in containers. `distrobox` / `toolbox`

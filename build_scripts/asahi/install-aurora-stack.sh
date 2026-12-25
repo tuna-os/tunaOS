@@ -36,6 +36,10 @@ for tool in curl gpg gpgv tar sha256sum; do
 done
 
 WORK="$(mktemp -d)"
+# rpm-ostree's kernel-install plugin runs dracut from the kernel's %posttrans,
+# and dracut cannot rename its output into the tmpfs /boot (os error 18). dnf
+# then fails the transaction (run 51578384441). Mask both initramfs plugins for
+# this install; asahi.sh builds the initramfs in /usr/lib/modules afterwards.
 PLUGIN_DIR=/etc/kernel/install.d
 MASKED=()
 
@@ -78,9 +82,9 @@ if [ ! -f "${REPO}/repodata/repomd.xml" ]; then
 fi
 
 # ── Allowlist ───────────────────────────────────────────────────────────────
-# The transaction below, solved against the Fedora 45 aarch64 repositories,
-# takes exactly these packages from Aurora. Names only, no globs: a new fork
-# must be added here by hand.
+# The transaction below, solved against the Fedora 45 aarch64 repositories
+# without a desktop, takes exactly these packages from Aurora. Names only, no
+# globs: a new fork must be added here by hand.
 ALLOWED=(
 	kernel-aurora kernel-aurora-core kernel-aurora-modules-extra aurora-userpages
 	aura uboot-aurora update-aura
@@ -98,6 +102,20 @@ ALLOWED=(
 	# requires it, but without it asahi.sh would vendor the Asahi modules.
 	aurora-vendor-firmware
 )
+
+# Aurora's pipewire-plugin-libcamera requires libcamera.so.0.7, the version of
+# Fedora 45. ELN has 0.8, so the plugin cannot move with pipewire-libs, and the
+# transaction below would remove it without a word. Remove it here and say so.
+if grep -qx 'ID=eln' /etc/os-release && rpm -q pipewire-plugin-libcamera >/dev/null; then
+	echo "WARNING: removing pipewire-plugin-libcamera. Aurora's build does not install on ELN, so PipeWire has no libcamera camera support." >&2
+	dnf -y remove --noautoremove pipewire-plugin-libcamera
+fi
+
+# A desktop base has more PipeWire subpackages. Each requires pipewire-libs at
+# its exact version-release, so an installed one must move with it. Only names
+# that are already installed: this adds no package to the image.
+INSTALLED="$(rpm -qa --qf '%{NAME}\n' 'pipewire*')"
+for pkg in $INSTALLED; do ALLOWED+=("$pkg"); done
 
 INCLUDEPKGS="$(printf '%s,' "${ALLOWED[@]}")"
 INCLUDEPKGS="${INCLUDEPKGS%,}"
@@ -131,10 +149,6 @@ fi
 # mounts the ESP. Hide it, so a build on a Mac cannot write that Mac's boot.bin.
 export AURORA_DEVICE_TREE_COMPATIBLE="${WORK}/no-device-tree"
 
-# rpm-ostree's kernel-install plugin runs dracut from the kernel's %posttrans,
-# and dracut cannot rename its output into the tmpfs /boot (os error 18). dnf
-# then fails the transaction (run 51578384441). Mask both initramfs plugins for
-# this install; asahi.sh builds the initramfs in /usr/lib/modules afterwards.
 install -d "$PLUGIN_DIR"
 for plugin in 05-rpmostree.install 50-dracut.install; do
 	# An entry that the image already has wins, and stays.
@@ -144,12 +158,16 @@ for plugin in 05-rpmostree.install 50-dracut.install; do
 	fi
 done
 
-# Kernel, Mesa and boot chain only work together, so one transaction. tiny-dfr
-# (the Touch Bar) comes from Fedora, as aurora-platform requires it.
+# tiny-dfr (the Touch Bar) comes from Fedora, as aurora-platform requires it.
+# ELN does not build it.
+TOUCH_BAR=(tiny-dfr)
+if grep -qx 'ID=eln' /etc/os-release; then TOUCH_BAR=(); fi
+
+# Kernel, Mesa and boot chain only work together, so one transaction.
 dnf -y install --allowerasing \
 	kernel-aurora aura uboot-aurora update-aura aurora-vendor-firmware \
 	mesa-aurora-filesystem mesa-aurora-dri-drivers mesa-aurora-vulkan-drivers \
-	tiny-dfr
+	"${TOUCH_BAR[@]}"
 
 for pkg in "${STOCK[@]}"; do
 	if rpm -q "$pkg" >/dev/null; then die "${pkg} is still installed next to the Aurora kernel"; fi
@@ -161,4 +179,5 @@ done
 VMLINUZ="$(rpm -ql kernel-aurora-core | grep -E '/vmlinuz$')"
 KVER="$(basename "$(dirname "$VMLINUZ")")"
 touch "/usr/lib/modules/${KVER}"
+"$(dirname "$0")/install-aurora-bootbin.sh"
 echo "Aurora stack installed: ${AURORA_RELEASE}, kernel ${KVER}"

@@ -1,7 +1,6 @@
 # ADR 0020: Apple Silicon kernel and Mesa stack
 
-- Status: accepted, for the trial only (maintainer direction in
-  [#6090](https://github.com/tuna-os/tunaos/issues/6090)). Asahi stays the default.
+- Status: accepted. The owner decided on 2026-12-24 that Aurora replaces Asahi.
 - Date: 2026-12-24
 - Issue: [#6090](https://github.com/tuna-os/tunaos/issues/6090)
 - Related: [ASAHI-EL10-OBS-PROJECT.md](../ASAHI-EL10-OBS-PROJECT.md),
@@ -115,64 +114,72 @@ has 141 Apple device trees at the path that our scripts read, and `aura` and
 
 ## Decision
 
-Option 3. Asahi stays the default for each `gnome-asahi` flavor. Aurora is a
-candidate for M3 and later, not a replacement.
+On 2026-12-24 the owner decided: Aurora replaces Asahi, and Aurora must work on
+every tunaOS image that supports Apple Silicon. This replaces the earlier choice
+of option 3 (keep Asahi as the default). The facts above still apply. They are
+now the work to do, not reasons to wait.
 
-The trial has two slices, and neither is published:
+A variant moves to Aurora when its Aurora image builds and passes the verifier.
+Until then it keeps its current stack, so that its nightly build does not stop.
 
-1. **The overlay alone.** `.github/workflows/aurora-trial.yml` runs
-   `build_scripts/overlay/asahi.sh` directly on `quay.io/fedora/fedora-bootc:45`,
-   without a desktop, once with each stack. `ASAHI_STACK=aurora` selects Aurora.
-2. **The `bonito:gnome-asahi` recipe on a Fedora 45 base**, in its own PR, after
-   the first slice passes.
+| Variant | Base | Aurora packages (2026-12-24) | Work |
+|---|---|---|---|
+| `bonito` | Fedora 44 | Fedora 45 (Fedora 44 is frozen) | Build the `gnome-asahi` image on Fedora 45, or move `bonito` to it |
+| `grouper` | Ubuntu 26.04 | Ubuntu 26.04 | Change `ubuntu-kernel.sh` |
+| `yellowfin`, `albacore`, `skipjack` | EL10 | none | Rebuild the Aurora packages for EL10. GNOME on aarch64 is also missing |
 
-The recipe fits because it builds today
-and Aurora serves Fedora packages. The Fedora 44 base does not fit: a trial there
-would pin a kernel, Mesa and boot chain that get no more fixes, and its results
-would not apply to the packages that Aurora ships now.
+Aurora also publishes for Arch Linux ARM and Debian. It has nothing for
+openSUSE, Gentoo or Wolfi. No published flavor builds these families; [Other
+bases](#other-bases) records what each needs.
 
-`bonito` itself stays on Fedora 44. FEDORA-BASE-POLICY.md decides when it moves,
-and this trial does not start that move. The second slice:
+The first step is the Fedora 45 overlay in `.github/workflows/aurora-trial.yml`.
+It publishes nothing. The second is the `bonito:gnome-asahi` recipe on a Fedora
+45 base.
 
-- Uses `quay.io/fedora/fedora-bootc:45`, which has an arm64 image, for
-  `bonito:gnome` and the overlay on top of it. This base change is for the trial
-  build only and does not merge.
-- Builds the recipe with the Asahi packages for Fedora 45 first. tunaOS has not
-  built it on that base, and this separates Fedora 45 failures from Aurora
-  failures. If this build needs more than small fixes, stop, and do the trial
-  after `bonito` moves to Fedora 45. Do not go back to Aurora's Fedora 44 packages.
+### The second slice
 
-Both slices use the same switch, package source and verifier. The first slice:
+The `recipe` job of `aurora-trial.yml` builds `bonito:gnome-asahi` on the Fedora
+45 base, once with each stack. Its first run is the pull request that adds it.
+The result is **not run** until that run finishes. A boot on a Mac, a GNOME
+session and GPU acceleration are **unproven**.
 
-- Adds an opt-in switch to the Fedora branch of `asahi.sh`. The default stays
-  Asahi. It adds no flavor and pushes no tag.
-- Installs Aurora's kernel, Mesa and boot chain together. An allowlist
-  (`includepkgs`) keeps out the forks that the dependencies do not need.
-- Pins one Fedora 45 snapshot (`testing-f45-*`), and checks the RPM key against
-  the fingerprint `D6C974933C41AACE00AE3C4591B639B8C6A77AC1`.
-- Gives `boot.bin` one owner.
-- Teaches `verify-asahi-image.sh` Aurora's names as a separate profile. The Asahi
-  checks stay as strict as they are.
-- Adds the source to PACKAGE-SOURCING.md.
+One more group of forks is required on a desktop base. Read from the metadata on
+2026-12-25: Fedora 45 updates have `pipewire` `1.6.12-1.fc45`, Aurora has
+`1.6.12-1.fc45.aurora2`, and each subpackage requires `pipewire-libs` at its
+exact version-release. Aurora's `pipewire-libs` is required (above), so each
+PipeWire subpackage that the desktop installed must come from Aurora too.
+`install-aurora-stack.sh` adds the installed `pipewire*` names to `includepkgs`.
+It adds no package that the image did not have, apart from the four in its list.
 
-To go back, remove the switch and drop the trial base. No user has the image.
+### Other bases
 
-### What the first slice found in the packages
+Measured on 2026-12-25, from Aurora's package indexes and repositories, and by
+installing the packages on each base image in an emulated arm64 container.
+Aurora's distributions are [Fedora][fedora-aurora], [Arch Linux
+ARM][alarm-aurora], [Debian testing][debian-aurora], NixOS, Ubuntu and Omarchy.
 
-Read from the metadata and the packages of `testing-f45-20261224.2`:
+| Variant | Aurora source | State | Blocker, and the work |
+|---|---|---|---|
+| `marlin` (Arch) | `alarm-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds its initramfs with mkinitcpio. `install-aurora-arch.sh` adds the dracut modules from Aurora's Fedora and Debian repositories. |
+| `flounder-sid` | `debian-aurora` packages | `ASAHI_STACK=aurora` | Aurora builds on Debian testing. sid has libonnxruntime 1.32, and Aurora's PipeWire needs 1.23, so two libraries come from a testing snapshot. `flounder-sid` declares amd64 only, so it has no arm64 desktop to overlay: CI tests the bare sid base. Work: an arm64 `flounder-sid` desktop. |
+| `bonito-rawhide` | the Fedora 45 packages | `ASAHI_STACK=aurora` | Aurora builds nothing for rawhide. The Fedora 45 packages install today; a rawhide soname change can stop that. |
+| `wahoo` (ELN) | the Fedora 45 packages | `ASAHI_STACK=aurora` | As rawhide. ELN has no `tiny-dfr`, so the Touch Bar shows nothing. Aurora's PipeWire libcamera plugin needs `libcamera.so.0.7` and ELN has 0.8, so the image has no libcamera camera support. There is no Asahi path on ELN. |
+| `flounder` (trixie) | none that installs | blocked | `mesa-vulkan-drivers` needs `libc6 >= 2.43` (trixie has 2.41), `libllvm21`, `libdisplay-info3` and a newer libdrm. Work: rebuild Mesa and those libraries for trixie, or leave trixie on Asahi. |
+| `hummingbird` | the Fedora 45 packages do not solve | blocked | Its repositories have no `grubby` or `dtc` (`update-aura`, `kernel-aurora-core`), and no libdrm, Wayland, libglvnd or Vulkan loader for Mesa. The variant is also amd64 only. Work: an arm64 image, then those packages from Hummingbird or rebuilt. |
+| `sailfin` (openSUSE Tumbleweed) | none | blocked | No openSUSE repository or recipe in the Aurora organization. The Fedora RPMs were not tried: they name Fedora packages such as `grubby`. Work: port the kernel, `aura`, `uboot-aurora`, `update-aura` and its tools, the firmware loader, Mesa, and the audio stack to openSUSE, for example on OBS. The EL10 import of the fedora-aurora specs in tunaos-packages is the model. It keeps the `home:mrkcee` Asahi path until then. |
+| `guppy` (Gentoo) | none | blocked | No ebuilds. It has no Asahi path either: it needs an arm64 image and a binhost first, then ebuilds for the list above. |
+| `wolffish` (Wolfi) | none | blocked | Wolfi ships no kernel; ours comes from `tunaos-packages/wolfi`, built for x86_64 by default, and the variant is amd64 only. Work: aarch64 recipes for the base, then for the list above. |
 
-- **One fork is required.** `kernel-aurora-core` requires `aurora-audio`, which
-  requires `speakerguardd-v2`. That requires `pipewire-speaker-graph`, which only
-  Aurora's `pipewire-libs` provides. The dependencies need no other fork of a
-  Fedora package.
-- **`boot.bin` after an image upgrade is open.** `update-aura` is the only owner
-  in the trial image. In an image build it leaves Stage 2 to "the image builder".
-  Its boot service only confirms a trial that a package transaction staged. A
-  `bootc upgrade` runs no package transaction, so nothing shows that `boot.bin`
-  follows it. Settle this before a trial on hardware, also because
-  `aurora-kernel-install-repair.service` can run `kernel-install` at boot.
-- **`/boot/dtb` must not be a directory.** `update-aura` refuses it. The Asahi
-  path creates one, so the Aurora path removes it.
+`.github/workflows/aurora-trial-families.yml` builds and verifies the `marlin`,
+`bonito-rawhide` and `wahoo` desktop images, and an image of the bare Debian sid
+base. Nothing is published,
+and no boot on a Mac is proven. Each image gets the [boot.bin
+updater](#bootbin-on-bootc). On Arch it uses `alarm-aurora`'s adapter, and takes
+a kernel as Aurora's when its `pkgbase` is `linux-aurora`, because the release
+says `ARCH`.
+
+The Arch and Debian pins name releases of `alarm-aurora` and `debian-aurora`.
+If Aurora deletes a pinned release, the build fails.
 
 ### Prerequisite: the boot sync service
 
@@ -189,11 +196,116 @@ rc=1
 
 `boot.bin` did not change. With `$ESP/m1n1/boot.bin` as the argument, the script
 exits 0 and updates the file. The Fedora and EL10 packages of the script were not
-run. Fix this in
-[bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi) and
-move the pin before a trial on hardware. It affects the Asahi stack today.
+run. It affects the Asahi stack today. Aurora images do not ship this service.
 
-### When to offer Aurora to users
+The failure path also copies `boot.bin.bak` over `boot.bin` in place, on every
+boot. A power cut during that copy can leave a short file. A fix of the argument
+alone would turn on a writer that has no version checks and never ran on a Mac.
+Decide in
+[bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi)
+between a repair and removal.
+
+### boot.bin on bootc
+
+`update-aura` expects package hooks and one installed system. `bootc` runs no
+hook on the machine and keeps the other deployments outside `/usr`. ostree also
+writes a deployment number where `update-aura` reads a kernel release, so
+`update-aura` alone refuses every run there.
+
+`install-aurora-bootbin.sh` points the package's own `update-aura` at a small
+front (`aurora_bootbin.py`). The front subclasses Aurora's updater, so Aurora's
+checks, trial boot and atomic write stay as they are. On a bootc system the
+front:
+
+- reads every deployment, staged and rollback too;
+- takes the kernel device trees from the booted deployment;
+- keeps `boot.bin` when the deployments differ in DT ABI generation;
+- keeps it when a deployment has a kernel that is not Aurora's, or lacks a
+  kernel or device trees;
+- never creates a `boot.bin`, and never replaces one that aura did not build;
+- writes nothing under `/boot`.
+
+**Where the deployments are** (bootc v1.17.7 source):
+
+| | ostree backend | composefs backend |
+|---|---|---|
+| Detected by | `/run/ostree-booted` | `composefs=` or `composefs.digest=` on the command line |
+| Deployments | `/sysroot/ostree/deploy/*/deploy/*` | `/sysroot/state/deploy/<sha512>`, each with `<sha512>.origin` |
+| Booted | the `ostree=` argument | the mount source of `/`, which the command line must also name |
+| Files of a deployment | the directory | the EROFS image `/sysroot/composefs/images/<sha512>` over `/sysroot/composefs/objects` |
+
+On composefs the front mounts each image read-only for the run, the way the
+initramfs does, and unmounts it at the end. It asks overlayfs for
+`verity=require` unless the command line has `?`. It refuses when a state
+directory is incomplete or has no image, when the staged deployment has no
+directory, when `/` is not a composefs mount, and after a soft reboot.
+
+**Trigger: each boot, after `aurora-stage2-commit`.** Only a deployment that
+booted writes the boot chain, with its own updater, aura and U-Boot. A write at
+shutdown would use a deployment that never ran, and a failure there is hard to
+see. The cost: after `bootc upgrade`, the first boot of the new kernel uses the
+old device trees. The new ones work from the next reboot, or from the second
+where Stage 1 makes a trial boot.
+
+**One `boot.bin` for two deployments.** Aurora's contract is the DT ABI
+generation (`dtb-abi`): trees of one generation serve all kernels of that
+generation. This is Aurora's statement, and tunaOS has not tested it. When an
+upgrade raises the generation, the front keeps the old file until the older
+deployment is gone (on ostree, `sudo ostree admin undeploy 1`, then a reboot; on
+composefs, after the next upgrade replaces it). The new
+kernel runs on the old trees until then, and Aurora does not promise that.
+
+A trial commit checks this again: a deployment can be staged after the trial was
+armed. The front then refuses the commit and keeps the previous file.
+
+**What "booted" means.** The unit runs after `multi-user.target`. bootc counts
+no boot tries on either backend, so that is the only signal of a good boot.
+
+**Rollback.** The booted, older deployment writes the file again. If it holds an
+older aura or U-Boot, Aurora's downgrade check keeps the newer file.
+
+**Existing Asahi installs are refused.** Their `boot.bin` has no aura version,
+so the front leaves it. They keep the Asahi m1n1, device trees and U-Boot, with
+an Aurora kernel, and nothing shows that this boots. Do not move an installed
+Asahi system to an Aurora image. Our installer
+(`bootc-installer-asahi`) installs Asahi m1n1, so it cannot prepare a Mac for
+these images yet.
+
+**Ubuntu.** The front covers the Ubuntu `update-aura` package too, and the
+tests run it. The `grouper` installer (`install-aurora-apt.sh`) must call
+`install-aurora-bootbin.sh` after `apt-get install`. Without that call the
+aurora verifier profile fails.
+
+**BuildStream images.** `ohio`, `brussels` and `tromso` install with
+`bootc install to-disk --composefs-backend --bootloader systemd`. They do not
+carry this front yet. `ohio` composes Stage 2 with its own
+`aurora-update-boot`, which has none of these checks. To use this front an image
+needs Aurora's `update-aura` files, `python3`, `findmnt`, `lsblk`, the device
+trees in `/usr/lib/modules/<release>/dtb/`, and `aurora` in the kernel release.
+
+Proven by `aurora-trial.yml` (job `updater`): the real updater of both packages,
+against a scratch root and ESP, with both layouts. The mounts are faked there.
+
+Proven once by hand on 2026-12-25, not in CI: a `bootc install to-disk
+--composefs-backend --bootloader systemd` of a `fedora-bootc:43` test image
+(bootc 1.17.1, ext4 with fs-verity) in an x86_64 VM, with a test device tree, a
+test aura, the Fedora `update-aura` files and `dtc` from the host. The front
+wrote `boot.bin` with a staged second deployment present, followed the booted
+deployment after `bootc switch` and a reboot, kept the file when a state
+directory was incomplete, and left no mount. After the switch Aurora's U-Boot
+check kept the newer file, as the test U-Boot has no version banner;
+`--allow-downgrade` wrote the old trees.
+
+Unproven, and only a Mac can prove it: that the written file boots, the trial
+boot in aura, the ESP mount, and the aarch64 boot chain. bootc's systemd-boot
+install mounts the ESP at `/boot`, and Aurora's script mounts it a second time.
+The ostree layout of a real install is also unproven.
+
+The request to Aurora to read ostree itself is drafted in
+[aurora-ostree-boot-bin.md](../upstream-drafts/aurora-ostree-boot-bin.md).
+It has not been sent.
+
+### When to publish an Aurora image
 
 All of these must be true:
 
@@ -213,18 +325,18 @@ Fedora 45 repository before a newer one replaces it.
 
 ## Consequences
 
-- No published image and no flavor changes with this ADR. Aurora is a package
-  source for the trial only.
-- An image for users waits for the move of `bonito` to Fedora 45, also when the
-  trial passes.
-- The supported Macs stay as they are. Do not advertise M3 or later.
-- EL10 stays on Hyperscale. Its kernel is 16 months old, and Aurora does not
-  solve that. The gaps stay in #4259.
+- No published image or package source changes with this text.
+- The default stack changes variant by variant, when the Aurora image builds.
+- M1 and M2 move from a stack with a release history to a `testing` feed.
+- EL10 needs Aurora rebuilds that tunaOS maintains.
+- Do not advertise M3 or later until an image boots on such a Mac.
 
 [copr-kernel]: https://download.copr.fedorainfracloud.org/results/@asahi/kernel/fedora-44-aarch64/
 [copr-mesa]: https://download.copr.fedorainfracloud.org/results/@asahi/mesa/fedora-44-aarch64/
 [hyperscale]: https://mirror.stream.centos.org/SIGs/10-stream/hyperscale/aarch64/packages-asahi/
 [mrkcee]: https://download.opensuse.org/repositories/home:/mrkcee/openSUSE_Factory_ARM/
+[alarm-aurora]: https://github.com/aurora-silicon/alarm-aurora/tree/00206777b34c0f01a89a4387a1f2ff361f2238cd
+[debian-aurora]: https://github.com/aurora-silicon/debian-aurora/tree/562e89ba90ebc12a91170ef137f6e2805895ff99
 [aurora-f44]: https://aurorasilicon.org/fedora-aurora/44/testing/aarch64/repodata/repomd.xml
 [aurora-f45]: https://aurorasilicon.org/fedora-aurora/45/testing/aarch64/repodata/repomd.xml
 [aurora-freeze]: https://github.com/aurora-silicon/fedora-aurora/blob/391da3c6b50b782e6723b56c4a472ec1c9d6a976/docs/fedora45-testing.md

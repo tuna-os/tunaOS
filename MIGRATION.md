@@ -212,6 +212,25 @@ flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flat
 
 ## Image changes that affect existing installs
 
+### Aurora Silicon images write `boot.bin` at boot (Apple Silicon)
+
+No published image uses Aurora Silicon yet. This applies when one does.
+
+**Do not move an installed Asahi system to an Aurora image.** The updater
+leaves an Asahi `boot.bin` as it is, so an Aurora kernel would start with the
+Asahi boot chain. Nothing shows that this works. If you did it, run
+`sudo bootc rollback`.
+
+On a Mac that the Aurora installer prepared, after `bootc upgrade`:
+
+- The first boot runs the new kernel with the old device trees. The boot then
+  writes the new `boot.bin`, and the next reboot uses it. The previous file is
+  `m1n1/boot.bin.old` or `boot.bin.prev` on the EFI partition.
+- If the update raises the device tree generation, `boot.bin` stays. The journal
+  of `aurora-stage2-commit.service` says so. Remove the old deployment with
+  `sudo ostree admin undeploy 1`, then reboot.
+- `bootc rollback` keeps a newer aura and U-Boot.
+
 ### GNOME images no longer bundle shell extensions (all GNOME variants)
 
 The GNOME images used to carry these extensions in `/usr/share`: AppIndicator,
@@ -228,6 +247,18 @@ After `bootc upgrade`:
   (`com.mattjakeman.ExtensionManager`). New installs get it as a Flatpak.
   On an existing install, run
   `flatpak install flathub com.mattjakeman.ExtensionManager`.
+
+### Every Niri image runs Dux Modular Shell (marlin, sailfin, icefish)
+
+`marlin:niri`, `sailfin:niri` and `icefish:niri` used waybar, fuzzel and a separate notification daemon. They now run Dux Modular Shell (DMS, formerly DankMaterialShell), as the other Niri images do. DMS draws the bar, the launcher, the notifications, the lock screen and the wallpaper. The images no longer include waybar, fuzzel, swaync, swaylock, swayidle and swaybg.
+
+The new `/etc/niri/config.kdl` applies after the update, unless you changed that file. `~/.config/niri/config.kdl` always comes first, and an update does not change it. If your copy starts waybar or swaybg, or has keys for fuzzel or swaylock, take the DMS lines from the new default:
+
+```bash
+diff -u ~/.config/niri/config.kdl /etc/niri/config.kdl
+```
+
+To keep your own bar, turn DMS off with `systemctl --user mask dms.service` and install the bar yourself.
 
 ### tunaOS removes `alarm` on Arch ARM (marlin, arm64)
 

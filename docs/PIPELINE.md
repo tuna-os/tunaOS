@@ -342,7 +342,7 @@ This is a probe, not a gate. It publishes nothing, and Promote does not wait for
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
 - **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
 
-Status, from run 51595425357 (all six flavors, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, niri, xfce and tuna. It is **unproven** for cosmic, where the kernel stopped with an Oops after switch root (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The result holds only for these digests.
+Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The cosmic digest is the same in both runs.
 
 | Flavor | Boot to login prompt | `contract_marker` | Image digest |
 |---|---|---|---|
@@ -351,7 +351,7 @@ Status, from run 51595425357 (all six flavors, TCG emulation): on arm64, the boo
 | niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
 | xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
 | tuna | proven | `absent` | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
-| cosmic | **unproven** | `absent` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
+| cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
 
 The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: the installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
 
@@ -359,11 +359,43 @@ The earlier run 51493718372 failed for all six flavors, because the root filesys
 
 #### Aurora trial
 
-`aurora-trial.yml` compares two Apple Silicon stacks on the same base ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Each leg builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=asahi` or `ASAHI_STACK=aurora`. The asahi leg first installs `pipewire` and `mesa-dri-drivers`, which a desktop base has, because `asahi-platform-metapackage` selects its audio and Mesa parts only when they are present. Then `scripts/verify-asahi-image.sh --profile <stack>` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+`aurora-trial.yml` builds the Aurora Silicon stack on Fedora 45 ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). It has three jobs.
 
-- **The asahi leg is the baseline.** When both legs fail, suspect Fedora 45. When only the aurora leg fails, suspect Aurora.
-- **A pass proves:** the packages install together, and the image has the files that the profile lists.
+The `trial` job checks the overlay alone. It builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora`. Then `scripts/verify-asahi-image.sh --profile aurora` checks the image.
+
+The `recipe` job builds `bonito:gnome` with `just build` on the same digest of `fedora-bootc:45`, rootful and without rechunk. Then `just build` adds the `gnome-asahi` overlay through `Containerfile.overlay`, which takes `ASAHI_STACK` (default `asahi`). The job checks that `gnome-shell`, `mutter` and `gdm` are still installed, then runs the verifier. The base change is in this job only: `bonito` stays on Fedora 44.
+
+Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+
+A third job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/aurora_updater/bootbin.py` with them on a scratch root and ESP (ADR 0020, "boot.bin on bootc").
+
+
+- **A pass proves:** the packages install together, the image has the files that the profile lists, and the updater writes or keeps `boot.bin` as the tests state.
 - **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
+
+`aurora-trial-families.yml` does the same for the other bases that Aurora's packages install on: `marlin`, `bonito-rawhide` and `wahoo`, each on its own base image from `tunaos.toml`. For each one it builds `gnome`, adds `gnome-asahi` with `ASAHI_STACK=aurora`, checks GNOME and runs the verifier. `flounder-sid` declares no arm64 image, so its job runs the overlay on the bare sid base, without a desktop, and runs the verifier. It publishes nothing. [ADR 0020, Other bases](adr/0020-apple-silicon-kernel-and-mesa-stack.md#other-bases) records the state of each variant.
+
+##### Tests taken from Aurora
+
+Before the build, the trial job runs two steps with scripts in `scripts/aurora/`. They are adapted from [aurora-silicon/fedora-aurora](https://github.com/aurora-silicon/fedora-aurora) at `e4a5f7c62e55b8cc1438f5468ab955b28c880d9f`, MIT licence (`scripts/aurora/LICENSE.fedora-aurora`).
+
+- `test-repository-closure.sh` uses probe packages. It shows that the check refuses a kernel whose `Requires` cannot be met, also when the allowlist leaves the dependency out.
+- `check-pinned-release.sh` reads the release, its sha256 and the allowlist from `build_scripts/asahi/install-aurora-stack.sh`. It then runs `dnf5 repoclosure` for aarch64 on that allowlist and the Fedora 45 repositories. It covers all allowlisted packages, also those that the trial image does not install. Run it after you change a pin.
+
+The closure check reads package metadata only. It does not prove that the packages install, start or boot.
+
+The other jobs of Aurora's `checks.yml` test things that the image does not have: Aurora's package recipes and publish steps, the `aurora-repos` package and its key, FEX, and graphics upgrades between Aurora releases. `images/check-basics.py`, which checks Aurora's finished desktop images, is not adopted.
+
+##### Aurora's installer conformance test: not run
+
+[aurora-silicon/aurora-installer](https://github.com/aurora-silicon/aurora-installer) has a conformance test (`macOS/test/conformance`, read at `d1dae1113a1cff0e50b8d2045fec1dd5d1f21e3c`). tunaOS does **not** run it, and has no result from it. It cannot apply to our images yet:
+
+- It replays recorded Macs through the inspection and planning code of Aurora's own macOS installer (`InstallerDryRun`, built with Swift on a macOS runner).
+- Each result needs a signed installer catalog and a payload for one distribution and desktop, with the Aurora boot chain on its ESP. tunaOS publishes no such catalog or payload.
+- Its list of distributions does not include tunaOS. Its catalog simulator starts from Aurora's live catalogs, so it cannot stand in for a payload of ours.
+- Our installer, [bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi), still installs Asahi on its `main` branch (`506c8e1`, read on 2026-12-24).
+
+Revisit it when tunaOS builds an installer payload that Aurora's installer can read.
 
 ### PR canary cells (TUNA-2)
 
