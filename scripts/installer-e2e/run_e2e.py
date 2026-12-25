@@ -1701,7 +1701,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
     # The desktop of a user is up when a session of class `user` is on a seat.
     # A greeter alone is the first-boot setup or a login that nobody drove.
-    desktop = user_session(system)
+    # The user's session stays listed when a greeter takes the display (#6047).
+    covered = login_screen(system)
+    desktop = user_session(system) and not covered
     flavor = args.cell.split(":")[-1]
     shell_missing = []
     if desktop and flavor in SHELL_PROCESSES:
@@ -1730,6 +1732,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     if dark:
         result["error"] = "6-desktop-status: the screen is blank"
         result["blank-diagnosis"] = desktop_diagnosis(args)
+    elif covered:
+        result["error"] = "the login screen is on the display: a greeter session started after the session of the user"
+        result["login-diagnostics"] = login_diagnostics(args)
     elif not desktop:
         result["error"] = "no session of the user on a seat: the screen is a greeter or the login failed"
     elif shell_missing:
@@ -2826,6 +2831,25 @@ def user_session(sessions):
         if len(fields) >= 4 and fields[2] == E2E_USER and fields[3].startswith("seat"):
             return True
     return False
+
+
+def login_screen(sessions):
+    """True when a greeter took the seat after the user's session started.
+
+    Reads `loginctl list-sessions` rows: SESSION UID USER SEAT LEADER CLASS ...
+    The first-boot setup is a greeter-class session as well. It starts before
+    the user logs in and can stay listed behind the desktop (albacore:tuna,
+    run 50838111534), so the order of the leader PIDs decides (#6047)."""
+    user, greeter = 0, 0
+    for line in sessions.splitlines():
+        fields = line.split()
+        if len(fields) < 6 or not fields[3].startswith("seat") or not fields[4].isdigit():
+            continue
+        if fields[2] == E2E_USER:
+            user = max(user, int(fields[4]))
+        elif fields[5].startswith("greeter"):
+            greeter = max(greeter, int(fields[4]))
+    return user > 0 and greeter > user
 
 
 # Language and keyboard as the guest holds them: the files the install copies

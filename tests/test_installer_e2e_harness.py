@@ -4502,3 +4502,26 @@ def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_pat
     _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.IMAGE_USER)
     assert code == 0 and record["status"] == "pass"
     assert [(w["ready"], w["greeter"]) for w in record["greeter-wait"]] == [(True, False)] * 2
+
+
+# ohio:tuna, run 50838111534: GDM took the seat after the login (#6047).
+GREETER_OVER_DESKTOP = (
+    " 45  1000 tester      seat0 3496 user          tty2 no -\n"
+    "c44 60579 gdm-greeter seat0 4964 greeter       tty1 no -\n"
+)
+# albacore:tuna: the first-boot setup's greeter session stays listed behind the desktop.
+DESKTOP_OVER_GREETER = (
+    "c1 979 gnome-initial-setup seat0 1200 greeter tty1 no -\n"
+    "4 1000 tester seat0 2000 user tty2 no -\n"
+)
+
+
+@pytest.mark.parametrize("listing,passes", [(GREETER_OVER_DESKTOP, False), (DESKTOP_OVER_GREETER, True)])
+def test_stage_6_fails_when_a_greeter_started_after_the_user_session(monkeypatch, tmp_path, listing, passes):
+    monkeypatch.setattr(SwitchGuest, "TESTER", listing)
+    _, _, switch = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER)
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
+    desktop = next(s for s in stages if s["id"] == "desktop-status")
+    assert desktop["status"] == ("pass" if passes else "fail")
+    assert switch["status"] == ("pass" if passes else "fail")
+    assert ("login screen is on the display" in desktop.get("error", "")) is not passes
