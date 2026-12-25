@@ -187,3 +187,67 @@ tunaos_run_tacklebox() {
 		return "$rc"
 	fi
 }
+
+# tunaos_run_tacklebox, plus a short failure report (tunaOS#6175). The
+# offline-payload verify error is one long line with skopeo's reason at its
+# END, and the job log excerpt cut it off (run 51732171348). Same arguments
+# and exit status; a successful build prints nothing extra.
+tunaos_run_tacklebox_reported() {
+	local out_dir="${2:?out_dir required}"
+	local log rc errexit=0 self="$BASHPID" sentinel stream
+	# Without a log there is nothing to report from.
+	if ! log="$(mktemp "${TMPDIR:-/tmp}/tbox-log-XXXXXX")"; then
+		tunaos_run_tacklebox "$@"
+		return
+	fi
+	# Not `runner | tee`: tee waits for every holder of the pipe, and a child
+	# that outlives tacklebox or its deadline (mksquashfs, podman) then hangs
+	# the job. The runner writes to the log and tail follows it until the
+	# sentinel is gone, which is when the runner returns or this shell dies.
+	# ($self: $BASHPID on a background command line is the child's own.)
+	tail -f /dev/null -s 0.2 --pid="$self" &
+	sentinel=$!
+	tail -n +1 -f -s 0.2 --pid="$sentinel" "$log" &
+	stream=$!
+	[[ $- == *e* ]] && errexit=1
+	# Not `runner || rc=$?`: that switches errexit off inside the runner. The
+	# runner stays in the foreground: a background job ignores SIGINT.
+	set +e
+	(
+		((errexit)) && set -e
+		tunaos_run_tacklebox "$@"
+	) >>"$log" 2>&1
+	rc=$?
+	# Reap the sentinel first: tail --pid counts a zombie as alive.
+	kill "$sentinel"
+	wait "$sentinel" 2>/dev/null
+	wait "$stream"
+	((errexit)) && set -e
+	if ((rc != 0)); then
+		# A workflow command is only read at the start of a line.
+		[[ -z "$(tail -c 1 "$log")" ]] || echo
+		# A broken report must not replace the build's exit status.
+		_tunaos_report_tacklebox_failure "$log" "$out_dir" || true
+	fi
+	rm -f "$log"
+	return "$rc"
+}
+
+# Print the end of the last `Error:` block (or the last lines when there is
+# none) as at most 8 annotations of at most 300 characters, then disk space.
+_tunaos_report_tacklebox_failure() {
+	local log="$1" out_dir="$2" start line
+	start="$(grep -an '^Error:' "$log" | tail -n 1 | cut -d: -f1)"
+	{
+		if [[ -n "$start" ]]; then
+			tail -n "+${start}" "$log"
+		else
+			tail -n 5 "$log"
+		fi
+	} | tr '\r' '\n' | grep -av '^[[:space:]]*$' | LC_ALL=C fold -b -w 300 | tail -n 8 |
+		while IFS= read -r line || [[ -n "$line" ]]; do
+			# The runner decodes %XX in a workflow command.
+			printf '::error::%s\n' "${line//%/%25}"
+		done
+	df -h "$out_dir" /tmp || true
+}
