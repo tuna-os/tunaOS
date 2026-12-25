@@ -36,9 +36,21 @@ owner's packages, so such a destination fails at its first push.
   new step runs.
 - A fork needs three settings and a robot token for one namespace.
 - A fork with two destinations needs a later extension.
-- Source tests use command stubs. No registry login, push, pull or signature
-  has run. An isolated test namespace needs a later, separate approval.
+- Source tests use command stubs. `publish-proof.yml` [run 51828230986](https://github.com/tuna-os/tunaOS/actions/runs/51828230986)
+  on `main` (2026-12-25, source `ccfdfe4ae25d2cbb14f41f7723f6fb37cab356f9`)
+  proved login, push, pull by digest, key-pair sign and verify against a
+  throwaway registry inside the CI job: scope `localhost:5000/publish-proof`,
+  image `localhost:5000/publish-proof/tiny`, digest
+  `sha256:ec0745973413c309faadc2fdae4ef123f78565f5def4e6f813be28dac0df6cd8`,
+  the pinned registry image and cosign v3.1.6.
+- Ruling of 2026-12-25, made on the maintainer's behalf: that run is the
+  isolated test-registry proof #3801 asked for. No hosted namespace or token is
+  needed to close the issue.
+- Not run: a hosted non-owner registry with the `publish` environment secrets;
+  anonymous pull; a full build pipeline run with `registry-secret`; GitHub
+  resolving environment secrets in a reusable workflow; GitHub treating an
+  empty `environment` as none; live verification of the main-only environment
+  boundary during a publish. Prove these the first time a real non-owner
+  destination is configured, before that destination is relied on.
 - Note (2026-12-25): `ghcr.io/tuna-os/publish-proof` is on the owner path, so it
   cannot prove this decision. Do not mint a token or set a scope for it.
-  `publish-proof.yml` covers the login helper against a registry inside the CI
-  job; see the note under RFC 016 decision 8 for what stays not run.
