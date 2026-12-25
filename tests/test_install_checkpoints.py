@@ -35,6 +35,11 @@ def reset_tap_state():
     CHECKPOINTS._fails = 0
 
 
+@pytest.fixture(autouse=True)
+def no_inherited_evidence_class(monkeypatch):
+    monkeypatch.delenv("TUNAOS_EVIDENCE_CLASS", raising=False)
+
+
 @pytest.mark.parametrize(
     ("flavor", "expected"),
     [

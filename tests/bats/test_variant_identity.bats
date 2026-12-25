@@ -154,8 +154,10 @@ rows() { grep -v '^#' "$TSV" | grep -v '^$'; }
       xmllint --noout "${REPO_ROOT}/system_files/usr/share/tunaos/lettermarks/${f}" ||
         { echo "FAIL: lettermark ${f}" >&2; return 1; }
     done
-    [ -s "${REPO_ROOT}/system_files/usr/share/tunaos/fastfetch/${id}.txt" ] ||
-      { echo "FAIL: no fastfetch logo for ${id}" >&2; return 1; }
+    for f in "${id}.txt" "${id}.logo.json"; do
+      [ -s "${REPO_ROOT}/system_files/usr/share/tunaos/fastfetch/${f}" ] ||
+        { echo "FAIL: no fastfetch logo ${f}" >&2; return 1; }
+    done
   done < <(rows)
 }
 

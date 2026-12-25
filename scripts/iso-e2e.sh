@@ -1891,11 +1891,15 @@ run_checkpoint_asserts() {
 		local waited=0 label="10-ready"
 		[[ "$MODE" == "ssh" ]] && label="20-ssh"
 		while [[ "$rc" -ne 0 && "$waited" -lt "$settle" ]]; do
+			# The next run replaces this verdict; log it first.
+			echo "$out" | tee -a "${SERIAL_LOG}"
 			sleep 15
 			waited=$((waited + 15))
 			screenshot "$label" || true
 			rc=0
-			out=$(python3 "$py" "$OUTPUT_DIR" "${args[@]}" 2>&1) || rc=$?
+			# --retry keeps what the earlier attempts saw, so a screen that
+			# showed failure text and then passed stays "flaky".
+			out=$(python3 "$py" "$OUTPUT_DIR" "${args[@]}" --retry 2>&1) || rc=$?
 		done
 		[[ "$waited" -gt 0 ]] &&
 			echo "==> screen checkpoints settled after ${waited}s"
