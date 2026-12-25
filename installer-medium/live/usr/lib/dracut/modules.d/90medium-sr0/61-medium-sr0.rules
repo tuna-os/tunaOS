@@ -1,7 +1,3 @@
 # Start the loop attach when the drive shows up. A dracut pre-mount hook is too
 # late: it runs after the wait for the root device, which is on the disc.
 ACTION!="remove", SUBSYSTEM=="block", KERNEL=="sr[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="medium-sr0@%k.service"
-# A Ventoy disk: the medium is an ISO file on exFAT, or a device that Ventoy's
-# own initrd hook maps. medium-exfat.sh acts only while the root is missing.
-ACTION!="remove", SUBSYSTEM=="block", KERNEL!="loop*", ENV{ID_FS_TYPE}=="exfat", TAG+="systemd", ENV{SYSTEMD_WANTS}+="medium-exfat@%k.service"
-ACTION!="remove", SUBSYSTEM=="block", KERNEL=="dm-*", ATTR{dm/name}=="ventoy", TAG+="systemd", ENV{SYSTEMD_WANTS}+="medium-exfat@%k.service"

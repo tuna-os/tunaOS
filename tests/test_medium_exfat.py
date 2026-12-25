@@ -5,6 +5,7 @@ on PATH: an "ISO" is a file that holds the UUID of its root partition.
 """
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -138,6 +139,35 @@ def test_a_mapped_ventoy_device_is_used_before_the_file_system(disk):
     assert not [c for c in calls if c.startswith("mount")]
 
 
+def as_systemd(word, instance):
+    """Expand the instance specifiers: %I unescapes, which turns "-" into "/"."""
+    return word.replace("%i", instance).replace("%I", instance.replace("-", "/"))
+
+
+def test_a_mapped_device_without_the_root_is_never_mounted(disk):
+    tmp, run = disk
+    (tmp / "dev/mapper").mkdir()
+    (tmp / "dev/mapper/ventoy").write_text("another-uuid")
+    unit = (MODULE / "medium-exfat@.service").read_text()
+    exec_start = next(line for line in unit.splitlines() if line.startswith("ExecStart="))
+    done, calls = run(arg=as_systemd(exec_start.split()[1], "dm-0"))
+    assert done.returncode == 0, done.stderr
+    assert attached(calls) == []
+    assert not [c for c in calls if c.startswith("mount")]
+    description = next(line for line in unit.splitlines() if line.startswith("Description="))
+    assert "dm-0" in as_systemd(description, "dm-0")
+
+
+def test_icefish_is_asked_only_for_units_it_defines():
+    """medium-live.nix puts a rules file of this module into the NixOS initrd."""
+    nix = (MODULE.parents[6] / "icefish/modules/medium-live.nix").read_text()
+    read = re.findall(r'\$\{sr0Dir\}/([\w-]+\.rules)', nix)
+    assert read
+    for name in read:
+        for unit in re.findall(r'SYSTEMD_WANTS\}\+="([\w-]+@)', (MODULE / name).read_text()):
+            assert f'services."{unit}"' in nix, f"{name} wants {unit}"
+
+
 @pytest.mark.parametrize("how", ["ventoy-mapping", "two-copies"])
 def test_two_instances_attach_the_medium_once(disk, how):
     """udev starts one instance for each exFAT partition and one for the mapping."""
@@ -165,12 +195,13 @@ def test_the_lock_is_released_when_no_medium_is_found(disk):
 
 
 def test_the_initrd_starts_the_search_for_exfat_and_ventoy_devices():
-    rules = (MODULE / "61-medium-sr0.rules").read_text()
+    rules = (MODULE / "61-medium-exfat.rules").read_text()
     wants = 'ENV{SYSTEMD_WANTS}+="medium-exfat@%k.service"'
     matched = [line for line in rules.splitlines() if wants in line]
     assert any('ENV{ID_FS_TYPE}=="exfat"' in line for line in matched)
     assert any('ATTR{dm/name}=="ventoy"' in line for line in matched)
     setup = (MODULE / "module-setup.sh").read_text()
+    assert 'inst_rules "$moddir/61-medium-exfat.rules"' in setup
     assert "exfat" in setup.split("installkernel()", 1)[1]
     for tool in ("mount", "umount", "mkdir", "rmdir", "sleep"):
         assert tool in setup.split("inst_multiple", 1)[1].split("\n", 1)[0].split(), tool

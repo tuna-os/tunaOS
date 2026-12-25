@@ -80,6 +80,9 @@ Run 51750266554 booted the padded medium:
   folders deep) whose partition holds the root of the kernel command line. A
   lock lets one search run at a time, so the medium is attached once. No run
   has booted this.
+  Icefish has no Ventoy ISO mode support: its initrd does not have
+  `medium-exfat`. Neither has a UKI cell with no dracut, which has no live
+  initrd to carry it.
 - Ventoy, GRUB2 mode: `No bootfile found for UEFI!`. Ventoy 1.1.19 reads
   `grub.cfg` from fixed ISO 9660 paths such as `/boot/grub/grub.cfg` and
   `/EFI/BOOT/grub.cfg`. The medium has `EFI/<vendor>/grub.cfg` only. A file at

@@ -515,7 +515,7 @@ fake_podman() {
   # Owned by root, as the kernel creates them in the initramfs.
   gzip -dc "${T}/esp/EFI/Linux/medium-live/live.initrd" | cpio -tv --quiet >"${T}/live.list"
   for f in usr/libexec/medium-sr0.sh usr/lib/systemd/system/medium-sr0@.service usr/lib/udev/rules.d/61-medium-sr0.rules \
-    usr/libexec/medium-exfat.sh usr/lib/systemd/system/medium-exfat@.service; do
+    usr/libexec/medium-exfat.sh usr/lib/systemd/system/medium-exfat@.service usr/lib/udev/rules.d/61-medium-exfat.rules; do
     grep -Eq " root +root .* ${f}\$" "${T}/live.list"
   done
   grep -Eq '^-rwxr-xr-x .* usr/libexec/medium-sr0.sh$' "${T}/live.list"
