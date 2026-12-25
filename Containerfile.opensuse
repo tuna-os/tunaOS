@@ -126,6 +126,11 @@ ENV BASE_IMAGE=${BASE_IMAGE} \
 # "Failed to run useradd: Child process exited with code 6" (useradd's
 # 'group does not exist'; iso-builder run 42920148544, both legs). The
 # getent check below fails the image build instead of the first boot.
+#
+# --allow-downgrade: tumbleweed:latest can be one release ahead of the
+# published OSS repo (2026-12-25: crypto-policies 10.1 in the image, 9.1 in
+# the repo, and crypto-policies-scripts requires the exact version). Without
+# it `install -y` cancels at the solver prompt and every sailfin build stops.
 RUN set -eu; \
     retry_zypper() { \
       attempt=1; \
@@ -143,7 +148,7 @@ RUN set -eu; \
       "https://download.opensuse.org/repositories/Virtualization:/containers/openSUSE_Tumbleweed/" \
       virtualization-containers && \
     retry_zypper --non-interactive --gpg-auto-import-keys refresh && \
-    retry_zypper install -y \
+    retry_zypper install -y --allow-downgrade \
     bootc \
     btrfs-progs ca-certificates ca-certificates-mozilla cpio cryptsetup curl dejavu-fonts device-mapper dosfstools dracut e2fsprogs flatpak fontconfig glib2 \
     kernel-default kernel-firmware-all openssh ostree plymouth plymouth-dracut plymouth-plugin-label-ft plymouth-plugin-script skopeo sudo \
