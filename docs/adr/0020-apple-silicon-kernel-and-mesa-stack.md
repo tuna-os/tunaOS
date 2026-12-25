@@ -174,6 +174,21 @@ Read from the metadata and the packages of `testing-f45-20261224.2`:
 - **`/boot/dtb` must not be a directory.** `update-aura` refuses it. The Asahi
   path creates one, so the Aurora path removes it.
 
+### The second slice
+
+The `recipe` job of `aurora-trial.yml` builds `bonito:gnome-asahi` on the Fedora
+45 base, once with each stack. Its first run is the pull request that adds it.
+The result is **not run** until that run finishes. A boot on a Mac, a GNOME
+session and GPU acceleration are **unproven**.
+
+One more group of forks is required on a desktop base. Read from the metadata on
+2026-12-25: Fedora 45 updates have `pipewire` `1.6.12-1.fc45`, Aurora has
+`1.6.12-1.fc45.aurora2`, and each subpackage requires `pipewire-libs` at its
+exact version-release. Aurora's `pipewire-libs` is required (above), so each
+PipeWire subpackage that the desktop installed must come from Aurora too.
+`install-aurora-stack.sh` adds the installed `pipewire*` names to `includepkgs`.
+It adds no package that the image did not have, apart from the four in its list.
+
 ### Prerequisite: the boot sync service
 
 `asahi-bootbin-sync`, at the ref that `install-bootbin-sync.sh` pins, runs
