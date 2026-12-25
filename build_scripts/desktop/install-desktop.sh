@@ -165,6 +165,80 @@ fi
 
 echo "Installing ${_TD_DESKTOP} desktop (OS section: ${_TD_OS})..."
 
+# ── Companion packages (dnf and zypper) ──────────────────────────────────────
+# A `repos` record with a `packages` list is a Tideforge index that also holds
+# much more than the desktop asked for (repo/10 has 1,500 packages, with builds
+# of Qt and GTK among them). Only the packages it lists come from it, after the
+# desktop itself, and the repo file does not ship: repo.tunaos.org is gone and
+# the index is read from GHCR during the build only (docs/adr/0019).
+#
+# `arch` and `release` say which images the index serves. An image it does not
+# serve goes without the packages. One that cannot be installed is recorded as a
+# missing package, and does not fail the desktop: these are add-on tools, and an
+# index on a rolling base can be behind it for a day.
+_td_companion_serves() {
+	local arch="$1" release="$2" here
+	here="$(uname -m)"
+	# The x86_64 packages are for x86-64-v3 on EL10.
+	is_x86_64_v2 && here=x86_64_v2
+	[[ -z "${arch}" || "${arch}" == "${here}" ]] || return 1
+	[[ -z "${release}" || "${release}" == "$(detect_fedora_ver)" ]]
+}
+
+_td_install_companions() {
+	local family="$1" count i name url arch release dir pkg
+	local -a pkgs
+	count=$($YQ -r ".packages.${family}.repos // [] | length" "${_TD_MANIFEST}" 2>/dev/null || echo 0)
+	for ((i = 0; i < count; i++)); do
+		readarray -t pkgs < <($YQ -r ".packages.${family}.repos[$i].packages // [] | .[]" "${_TD_MANIFEST}")
+		((${#pkgs[@]} > 0)) || continue
+		name=$($YQ -r ".packages.${family}.repos[$i].name" "${_TD_MANIFEST}")
+		url=$($YQ -r ".packages.${family}.repos[$i].baseurl" "${_TD_MANIFEST}")
+		arch=$($YQ -r ".packages.${family}.repos[$i].arch // \"\"" "${_TD_MANIFEST}")
+		release=$($YQ -r ".packages.${family}.repos[$i].release // \"\"" "${_TD_MANIFEST}")
+		if ! _td_companion_serves "${arch}" "${release}"; then
+			echo "Skipping ${name}: it serves ${release:-every release} ${arch:-every architecture}, not this image"
+			continue
+		fi
+		dir=/etc/yum.repos.d
+		[[ "${family}" == zypper ]] && dir=/etc/zypp/repos.d
+		# Signed packages, as for every other repo.tunaos.org index above.
+		# priority: below every other repo, so that nothing else comes from it.
+		{
+			echo "[${name}]"
+			echo "name=${name}"
+			echo "baseurl=$(tunaos_repo_url "${url}")"
+			echo "enabled=1"
+			echo "gpgcheck=1"
+			# No repomd.xml.asc is published. Each package is signed.
+			echo "repo_gpgcheck=0"
+			echo "gpgkey=$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
+			echo "priority=200"
+			if [[ "${family}" == zypper ]]; then
+				echo "pkg_gpgcheck=1"
+			else
+				echo "includepkgs=${pkgs[*]}"
+			fi
+		} >"${dir}/${name}.repo"
+		echo "Installing from ${name} (${url}): ${pkgs[*]}"
+		if [[ "${family}" == zypper ]]; then
+			rpm --import "$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
+			if ! zypper --non-interactive install -y "${pkgs[@]}"; then
+				for pkg in "${pkgs[@]}"; do
+					zypper --non-interactive install -y "${pkg}" ||
+						record_package_wishlist "install-desktop.sh:${name}" "${pkg}"
+				done
+			fi
+		else
+			install_available "${pkgs[@]}"
+			# It does not report a package that dnf left out for its
+			# dependencies.
+			record_unsatisfied_requests "install-desktop.sh:${name}" "${pkgs[@]}"
+		fi
+		rm -f "${dir}/${name}.repo"
+	done
+}
+
 # ── APT path ─────────────────────────────────────────────────────────────────
 
 # ── Zypper path ────────────────────────────────────────────────────────────────
@@ -244,6 +318,7 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 		rpm --import "$(tunaos_repo_url https://repo.tunaos.org/public.gpg)"
 	fi
 	for ((i = 0; i < _TD_ZYPPER_REPO_COUNT; i++)); do
+		[[ "$($YQ -r ".packages.zypper.repos[$i].packages | length" "${_TD_MANIFEST}" 2>/dev/null || echo 0)" == 0 ]] || continue
 		_TD_RN=$($YQ -r ".packages.zypper.repos[$i].name" "${_TD_MANIFEST}")
 		_TD_RB=$($YQ -r ".packages.zypper.repos[$i].baseurl" "${_TD_MANIFEST}")
 		_TD_RP=$($YQ -r ".packages.zypper.repos[$i].priority // \"\"" "${_TD_MANIFEST}")
@@ -267,6 +342,7 @@ if [[ "${_TD_OS}" == "zypper" ]]; then
 	done
 	zypper --non-interactive --gpg-auto-import-keys refresh || true
 	_td_zypper_install_retry "${_TD_ZYPPER_PKGS[@]}"
+	_td_install_companions zypper
 
 	# Re-assert the Packman multimedia stack AFTER the desktop transaction
 	# (tunaOS#1832). The base stage installs Packman's full-codec ffmpeg with
@@ -758,13 +834,13 @@ if [[ "${_TD_OS}" == "pacman" ]]; then
 		echo "       section, or a manifests/desktops/${_TD_DESKTOP}-arch.yaml." >&2
 		exit 1
 	fi
-	# Arch Linux ARM mirrors extra but not every package in it. These two are
+	# Arch Linux ARM mirrors extra but not every package in it. These three are
 	# in Arch extra and absent from the aarch64 extra/alarm/core databases
-	# (checked 2026-12-04, tunaOS#5425); everything else in the manifests is
+	# (checked 2026-12-04, tunaOS#5425, and ghostty on 2026-12-25); everything else in the manifests is
 	# present. Name each one here so a package that goes missing for any other
 	# reason still fails the build instead of being skipped.
 	if [[ "$(uname -m)" == "aarch64" ]]; then
-		_TD_NO_ALARM=(libratbag nvtop)
+		_TD_NO_ALARM=(ghostty libratbag nvtop)
 		_TD_KEPT=()
 		for _td_p in "${_TD_PKGS[@]}"; do
 			_td_skip=false
@@ -888,6 +964,9 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 		_TD_RP=$($YQ -r ".packages.${_TD_OS}.repos[$i].priority // \"\"" "${_TD_MANIFEST}")
 		_TD_RU=$($YQ -r ".packages.${_TD_OS}.repos[$i].unsigned // false" "${_TD_MANIFEST}")
 		[[ -z "${_TD_RN}" || "${_TD_RN}" == "null" ]] && continue
+		# A repo with a package list of its own is not part of this
+		# transaction. _td_install_companions reads it below.
+		[[ "$($YQ -r ".packages.${_TD_OS}.repos[$i].packages | length" "${_TD_MANIFEST}" 2>/dev/null || echo 0)" == 0 ]] || continue
 		# `unsigned: true` is allowed for exactly one shape of repo: a
 		# file:// path the Containerfile bind-mounted out of an OCI image
 		# that is pinned BY DIGEST in image-versions.yaml (utah-packages,
@@ -1046,6 +1125,8 @@ if [[ "${_TD_OS}" == "el10" || "${_TD_OS}" == "fedora" || "${_TD_OS}" == "rawhid
 			rm -f "${_TD_COPR_LOG}"
 		fi
 	done
+
+	_td_install_companions "${_TD_OS}"
 
 	# Optional packages (best-effort)
 	readarray -t _TD_OPTIONAL < <($YQ -r ".packages.${_TD_OS}.optional[]" "${_TD_MANIFEST}" 2>/dev/null || true)
