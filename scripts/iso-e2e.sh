@@ -2395,6 +2395,27 @@ run_install_generic() {
 	return 4
 }
 
+# The btrfs opt-in (tunaOS#4906). The probe runs at ISO build time, so install
+# the filesystem the live ISO's own recipe carries, not this harness's guess.
+# The probe runs again on the guest: a different answer means the opt-in never
+# reached the ISO build, and the run would not test btrfs.
+live_recipe_filesystem() {
+	local probe="${SCRIPT_DIR}/../live-iso/common/src/installer-recipe-backend.sh"
+	local carried probed
+	carried="$("${ssh_cmd[@]}" "sudo cat /etc/bootc-installer/recipe.json" | jq -er .filesystem)" || {
+		echo "ERROR: the live ISO's recipe.json names no filesystem" >&2
+		return 1
+	}
+	"${scp_cmd[@]}" "$probe" "${GUEST_SCP_DEST}:${GUEST_HOME}/installer-recipe-backend.sh" >&2 || return 1
+	probed="$("${ssh_cmd[@]}" "sudo env TUNAOS_INSTALLER_ALLOW_BTRFS=1 bash ${GUEST_HOME}/installer-recipe-backend.sh" | sed -n 's/^filesystem=//p')" || return 1
+	if [[ "$carried" != "$probed" ]]; then
+		echo "ERROR: the live ISO's recipe says ${carried}, the btrfs opt-in probe says ${probed:-nothing}." >&2
+		echo "       Build the ISO with TUNAOS_INSTALLER_ALLOW_BTRFS=1." >&2
+		return 1
+	fi
+	echo "$carried"
+}
+
 # Run bootc install-to-disk via SSH, then reboot and verify the installed system.
 # This replaces the Anaconda kickstart approach (TunaOS uses bootc, not anaconda).
 run_install() {
@@ -2926,6 +2947,11 @@ run_install() {
 		VISUAL_SECRET_RECIPE="$(mktemp "${TMPDIR:-/tmp}/tunaos-visual-recipe.XXXXXX")"
 		RECIPE_LOCAL="$VISUAL_SECRET_RECIPE"
 	fi
+	if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
+		root_filesystem="$(live_recipe_filesystem)" || return 3
+		record_luks_evidence "TUNAOS_LUKS_E2E_ROOT_FILESYSTEM ${root_filesystem}"
+	fi
+
 	cat >"$RECIPE_LOCAL" <<EOF
 {
   "disk": "/dev/vda",
