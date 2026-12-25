@@ -5422,6 +5422,7 @@ after_install = [
   "tuna-gdm-theme",
   "tuna-gdm-default-session",
   "tuna-hide-other-sessions",
+  "tuna-omp",
   "gentoo-pipewire-user-services",
   "flatpak-preinstall",
 ]
@@ -7161,7 +7162,11 @@ gnome = [
 kde = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
 cosmic = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
 niri = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
-tuna = [{ id = "org.tunaos.compass", branch = "stable", remote = "flatpark" }]
+# Agents runs the host's omp, which only the Tuna images ship (tuna-omp hook).
+tuna = [
+  { id = "org.tunaos.compass", branch = "stable", remote = "flatpark" },
+  { id = "org.tunaos.Agents", branch = "stable", remote = "flatpark" },
+]
 
 # Third-party Flatpak remotes registered beside flathub (tunaOS#4115).
 # build_scripts/desktop/tuna-flatpak-remote.sh downloads each descriptor and
@@ -7347,7 +7352,7 @@ promoted = true
 [desktops.tuna-arch]
 display_manager = "gdm"
 versionlock = []
-after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-smartcard", "tuna-gdm-default-session", "tuna-hide-other-sessions", "flatpak-preinstall"]
+after_install = ["tuna-geoclue-agent-policy", "tuna-flatpak-remote", "tuna-greeter", "tuna-gdm-smartcard", "tuna-gdm-default-session", "tuna-hide-other-sessions", "tuna-omp", "flatpak-preinstall"]
 
 [desktops.tuna-arch.packages.pacman]
 required = [
