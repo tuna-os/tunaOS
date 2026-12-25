@@ -207,6 +207,19 @@ PY
 		install -D -m 0755 "${sr0}/medium-sr0.sh" "${MNT}/tmp/medium-cpio/usr/libexec/medium-sr0.sh"
 		install -D -m 0644 "${sr0}/medium-sr0@.service" "${MNT}/tmp/medium-cpio/usr/lib/systemd/system/medium-sr0@.service"
 		install -D -m 0644 "${sr0}/61-medium-sr0.rules" "${MNT}/tmp/medium-cpio/usr/lib/udev/rules.d/61-medium-sr0.rules"
+		# The same for the ISO on a Ventoy disk (medium-exfat, tunaOS#5908).
+		install -D -m 0755 "${sr0}/medium-exfat.sh" "${MNT}/tmp/medium-cpio/usr/libexec/medium-exfat.sh"
+		install -D -m 0644 "${sr0}/medium-exfat@.service" "${MNT}/tmp/medium-cpio/usr/lib/systemd/system/medium-exfat@.service"
+		# The image's initrd can lack the exFAT module. Add it from the root,
+		# with the module index that names it. A root whose /usr is not a plain
+		# directory (composefs) gives none.
+		for mods in "${MNT}"/ostree/deploy/*/deploy/*/usr/lib/modules/* "${MNT}"/state/deploy/*/usr/lib/modules/*; do
+			[[ -d "${mods}/kernel/fs/exfat" ]] || continue
+			dest="${MNT}/tmp/medium-cpio/usr/lib/modules/${mods##*/}"
+			mkdir -p "${dest}/kernel/fs"
+			cp -a "${mods}/kernel/fs/exfat" "${dest}/kernel/fs/"
+			cp -a "${mods}"/modules.* "${dest}/"
+		done
 		# Compressed, so the kernel finds it wherever it starts. systemd-boot
 		# joins the initrds of an entry with no padding, and the kernel reads
 		# a plain cpio only at a 4-byte boundary after a compressed archive.

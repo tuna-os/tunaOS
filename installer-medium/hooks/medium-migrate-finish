@@ -79,6 +79,17 @@ seed_chain="$(chain "${seed}")" || refuse 2 "cannot read the seed device ${seed}
 read -r medium medium_type <<<"${seed_chain##*$'\n'}"
 [[ "${medium_type}" = disk || "${medium_type}" = loop ]] || refuse 2 "the medium ${medium} is a ${medium_type}, not a disk"
 [[ "${medium}" != "${disk}" ]] || refuse 3 "${target} is the disk of the medium"
+# A Ventoy boot: the loop device reads an ISO file, or a mapped device, on
+# another disk (medium-exfat.sh). That disk is not a target either.
+backing_file="${MIGRATE_SYS_BLOCK:-/sys/class/block}/${medium##*/}/loop/backing_file"
+if [[ "${medium_type}" = loop && -r "${backing_file}" ]]; then
+	backing="$(<"${backing_file}")"
+	[[ "${backing}" = /dev/* ]] || backing="$(findmnt -n -o SOURCE -T "${backing}")" ||
+		refuse 2 "cannot find the disk under ${medium}"
+	# A CD drive ends here too: its chain is itself.
+	holder="$(chain "${backing}")" || refuse 2 "cannot read ${backing}, which holds the medium"
+	[[ "${holder##*$'\n'}" != "${disk} "* ]] || refuse 3 "${target} holds the medium"
+fi
 
 # --- the migrated root: one device, a LUKS volume on the target disk
 # Not `btrfs filesystem show`: it opens each btrfs mount and stops at one that

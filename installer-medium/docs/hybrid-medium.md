@@ -59,7 +59,7 @@ Fedora Media Writer or balenaEtcher: the job does not run them.
 
 | Tool | Mode | Check | Result |
 |---|---|---|---|
-| Ventoy | ISO mode | boots live, installer page shows | unproven: the live entry boots, then an emergency shell, run 51750266554 |
+| Ventoy | ISO mode | boots live, installer page shows | unproven: `medium-exfat` (below) has no passing run |
 | Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: `No bootfile found for UEFI!`, run 51750266554 |
 | `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51750266554 |
 | `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51750266554 |
@@ -74,6 +74,11 @@ Run 51750266554 booted the padded medium:
   enters emergency mode. The likely cause, not measured in the guest: Ventoy's
   virtual disc exists in the firmware only, and Linux has no `/dev/sr0` for
   `90medium-sr0` to attach.
+  Since then `medium-exfat.sh` in `90medium-sr0` looks for the ISO while the
+  root is missing. It uses `/dev/mapper/ventoy` if that exists. Otherwise it
+  mounts each exFAT partition read-only and loop-attaches the `*.iso` (up to two
+  folders deep) whose partition holds the root of the kernel command line. No
+  run has booted this.
 - Ventoy, GRUB2 mode: `No bootfile found for UEFI!`. Ventoy 1.1.19 reads
   `grub.cfg` from fixed ISO 9660 paths such as `/boot/grub/grub.cfg` and
   `/EFI/BOOT/grub.cfg`. The medium has `EFI/<vendor>/grub.cfg` only. A file at
@@ -82,9 +87,14 @@ Run 51750266554 booted the padded medium:
 - `bmaptool` and `caligula`: the installer page shows and all three
   `PARTUUID`s resolve.
 
-Both Ventoy failures are known failures in `third_party.py`. The job tolerates
-only that signature on that lane, reports it as `known-failure`, and fails when
-the lane passes or fails in another way.
+The GRUB2 mode failure is a known failure in `third_party.py`. The job
+tolerates only that signature on that lane, reports it as `known-failure`, and
+fails when the lane passes or fails in another way. ISO mode has no tolerated
+failure.
+
+The Ventoy disk that holds the ISO stays mounted read-only in the live session.
+`medium-migrate-finish` refuses it as a target. Whether the installer's disk
+list leaves it out is unproven.
 
 No run has booted the padded medium as a CD-ROM. This job boots USB only; the
 CD-ROM lane is in `image-installer.yml`.

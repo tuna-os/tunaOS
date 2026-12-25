@@ -479,6 +479,9 @@ EOF
 @test "add-live-entry writes the systemd-boot live entry and loader.conf on a real tree" {
   T="$(mktemp -d)"
   mkdir -p "${T}/root/tmp" "${T}/esp/loader/entries" "${T}/cwd"
+  mods="${T}/root/state/deploy/abc/usr/lib/modules/6.1"
+  mkdir -p "${mods}/kernel/fs/exfat"
+  touch "${mods}/kernel/fs/exfat/exfat.ko.zst" "${mods}/modules.dep"
   printf 'timeout 0\n' >"${T}/esp/loader/loader.conf"
   printf 'title OS\noptions root=UUID=x rw\nlinux /EFI/Linux/x/vmlinuz\ninitrd /EFI/Linux/x/initrd\n' \
     >"${T}/esp/loader/entries/os.conf"
@@ -499,10 +502,15 @@ EOF
   # the live initrd carries the loop attach of a CD boot (run 45923277131).
   # Owned by root, as the kernel creates them in the initramfs.
   gzip -dc "${T}/esp/EFI/Linux/medium-live/live.initrd" | cpio -tv --quiet >"${T}/live.list"
-  for f in usr/libexec/medium-sr0.sh usr/lib/systemd/system/medium-sr0@.service usr/lib/udev/rules.d/61-medium-sr0.rules; do
+  for f in usr/libexec/medium-sr0.sh usr/lib/systemd/system/medium-sr0@.service usr/lib/udev/rules.d/61-medium-sr0.rules \
+    usr/libexec/medium-exfat.sh usr/lib/systemd/system/medium-exfat@.service; do
     grep -Eq " root +root .* ${f}\$" "${T}/live.list"
   done
   grep -Eq '^-rwxr-xr-x .* usr/libexec/medium-sr0.sh$' "${T}/live.list"
+  grep -Eq '^-rwxr-xr-x .* usr/libexec/medium-exfat.sh$' "${T}/live.list"
+  # The image's initrd can lack exfat: its module and the module index go in.
+  grep -q ' usr/lib/modules/6.1/kernel/fs/exfat/exfat.ko.zst$' "${T}/live.list"
+  grep -q ' usr/lib/modules/6.1/modules.dep$' "${T}/live.list"
   # The live initrd is a path on the ESP and comes after the image's own.
   [ "$(grep '^initrd ' "${T}/esp/loader/entries/medium-live.conf" | tail -1)" = "initrd /EFI/Linux/medium-live/live.initrd" ]
   ! grep -q "${T}" "${T}/esp/loader/entries/medium-live.conf"

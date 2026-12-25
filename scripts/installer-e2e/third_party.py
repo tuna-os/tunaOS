@@ -66,11 +66,6 @@ PAGE_TEXT = ("earch languages", "welcome")
 # the signature: the picture of the stopped boot, or the serial log. All of
 # `text` must be there; white space is ignored, because tesseract splits words.
 KNOWN_FAILURES = {
-    "ventoy-iso": {
-        "where": "screen",
-        "text": ("/dev/disk/by-uuid/", "does not exist", "entering emergency mode"),
-        "reason": "the live entry boots, then the initramfs never finds the root file system",
-    },
     "ventoy-grub2": {
         "where": "serial",
         "text": ("No bootfile found for UEFI!",),
