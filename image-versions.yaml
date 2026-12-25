@@ -241,7 +241,17 @@ downloads:
   # No tunaOS recipe here selects the paths of #580 (DDI), #587 (delta) or
   # #589 (composefs VFS store), and #577 changes the pure and browser builders
   # only.
-  tacklebox: "d5324fb8908b28a51788c0c8043a835f10ef0e45"
+  #
+  # 2f57899 is tacklebox main after #628. At d5324fb the offline payload check
+  # copied to a Docker-format destination, which refuses zstd layers, so the
+  # yellowfin:kde arm64 ISO failed (run 51783878595, tunaOS#6175):
+  # - tacklebox#625: the check copies to a `dir:` destination, which keeps the
+  #   OCI manifest. It now writes a scratch copy of each payload to disk.
+  # - tacklebox#628: a build without --verbose logs the squash script's SELinux
+  #   labelling lines, which tunaOS#6107 needs. Labelling itself is unchanged.
+  # The other code changes in between are in the Go OCI unpacker
+  # (#616, #621, #622) and `tacklebox remove` (#623).
+  tacklebox: "2f57899d6fd5923c494fe7597fcd8dae53b32f57"
   # 4b307e7 is the merge of tacklebox PR #428: tacklebox reads each
   # environment image's /usr/lib/bootc/kargs.d itself (bootc v1.17.1 rules),
   # puts the recipe's `kargs` after them, and copies
