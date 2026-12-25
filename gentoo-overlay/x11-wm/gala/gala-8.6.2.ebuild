@@ -24,7 +24,7 @@ DEPEND="
 	<dev-libs/granite-7:0
 	dev-db/sqlite:3
 	app-accessibility/at-spi2-core:2
-	app-i18n/ibus
+	app-i18n/ibus[vala]
 	gnome-base/gnome-desktop:4
 	>=x11-wm/mutter-46:=
 	gui-libs/gtk:4[introspection]

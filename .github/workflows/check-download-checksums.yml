@@ -25,7 +25,9 @@ on:
     paths:
       - 'image-versions.yaml'
       - 'build_scripts/install-remora.sh'
+      - 'build_scripts/install-rpak.sh'
       - 'build_scripts/install-uupd.sh'
+      - 'build_scripts/desktop/tuna-omp.sh'
       - 'toolchain/Containerfile.debian'
       - 'icefish/pkgs/remora.nix'
       - 'icefish/pkgs/uupd.nix'

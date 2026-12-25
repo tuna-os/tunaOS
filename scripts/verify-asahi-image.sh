@@ -9,10 +9,10 @@
 #
 # Usage: verify-asahi-image.sh <image-ref> [--no-pull] [--profile asahi|aurora]
 #
-# The aurora profile is for the ADR 0020 trial image. Its names come from the
+# The aurora profile is for the Aurora Silicon images (ADR 0020). Its names come from the
 # package metadata of Aurora's release testing-f45-20261224.2. A pass proves the
 # packaging, not a boot on a Mac.
-# Works rootless; only needs podman. Exit 0 = all required checks pass.
+# Works rootless or as root; only needs podman. Exit 0 = all required checks pass.
 
 set -u
 
@@ -51,11 +51,12 @@ fi
 CTR=$(podman create --platform linux/arm64 "$IMAGE" true) || exit 2
 trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 
-# Rootful podman (a `sudo just build` result) mounts without a user namespace,
+# Rootless podman can mount only inside its user namespace. Root needs none,
 # and `podman unshare` refuses to run as root.
-in_userns=(podman unshare)
-[[ "$(id -u)" != 0 ]] || in_userns=()
-"${in_userns[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
+UNSHARE=(podman unshare)
+[[ "$(id -u)" != 0 ]] || UNSHARE=()
+
+"${UNSHARE[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
 CTR="$1"
 # Also the name that the kernel version and the initramfs must carry.
 profile="$2"
@@ -166,6 +167,13 @@ check_file /usr/lib/aurora-boot/u-boot-nodtb.bin
 # update-aura obsoletes and provides update-m1n1, and ships this hook.
 check_file /usr/bin/update-aura
 check_file /usr/lib/kernel/install.d/15-update-aura.install
+# Without these, update-aura refuses every run on ostree (ADR 0020).
+check_file /usr/libexec/tunaos/aurora-bootbin/aurora_bootbin.py
+check_file /usr/libexec/tunaos/aurora-bootbin/refresh
+check_file /usr/lib/systemd/system/aurora-stage2-commit.service.d/50-tunaos-bootbin.conf
+if grep -qs aurora-bootbin "$mnt/etc/sysconfig/update-aura" "$mnt/etc/default/update-aura"; then
+    ok "update-aura reads ostree deployments"
+else bad "update-aura is not pointed at /usr/libexec/tunaos/aurora-bootbin"; fi
 
 echo "== boot.bin owner =="
 owner=aurora-stage2-commit.service
