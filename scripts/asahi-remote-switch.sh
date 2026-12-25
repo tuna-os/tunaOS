@@ -39,7 +39,8 @@
 # correct behaviour on a machine someone can walk over to, actively
 # dangerous on one nobody can. So, before ever touching bootc:
 #
-#   1. asahi-bootbin-sync.service is masked, unconditionally, every run.
+#   1. asahi-bootbin-sync.service, and aurora-stage2-commit.service, which
+#      writes boot.bin on Aurora images, are masked, unconditionally, every run.
 #      Masking a unit that does not exist yet (a fresh Fedora Asahi Remix
 #      install, before its first TunaOS `bootc switch`) is a harmless no-op —
 #      systemd creates the mask symlink regardless, so there is nothing to
@@ -143,7 +144,7 @@ SSH_OPTS=(
 # boot partition directly, bypassing all of the above." See the module-level
 # comment for why this class of command is unrecoverable on either hardware
 # tier.
-DANGEROUS_PATTERNS='update-m1n1|asahi-fwupdate|m1n1-installer|/boot/efi'
+DANGEROUS_PATTERNS='update-aura|update-m1n1|asahi-fwupdate|m1n1-installer|/boot/efi'
 
 assert_safe_command() {
 	local cmd="$1"
@@ -165,12 +166,6 @@ run() {
 	ssh "${SSH_OPTS[@]}" "${USER_NAME}@${HOST}" -- "$cmd"
 }
 
-# Same as run(), but never fails the script — for steps that are fine to no-op
-# (masking a unit that may not exist yet on a fresh, pre-first-switch host).
-run_best_effort() {
-	run "$1" || true
-}
-
 ssh_reachable() {
 	ssh "${SSH_OPTS[@]}" -o ConnectTimeout=5 "${USER_NAME}@${HOST}" -- true 2>/dev/null
 }
@@ -182,8 +177,9 @@ if ! ssh_reachable; then
 	exit 5
 fi
 
-echo "==> Masking asahi-bootbin-sync.service (idempotent — safe if the unit does not exist yet)"
-run_best_effort "systemctl mask asahi-bootbin-sync.service"
+echo "==> Masking asahi-bootbin-sync.service and aurora-stage2-commit.service (idempotent; a mask that fails stops the script)"
+run "systemctl mask asahi-bootbin-sync.service"
+run "systemctl mask aurora-stage2-commit.service"
 
 echo "==> Recording the currently-booted deployment"
 PRE_STATUS="$(run "bootc status" 2>/dev/null || true)"
@@ -228,7 +224,8 @@ echo "==> Host is back. Confirming what actually booted."
 # Re-mask on every run, not just before the switch: if the reboot landed on
 # a TunaOS image for the first time, THIS is the first boot where the unit
 # exists at all, and it runs before this script gets another chance to.
-run_best_effort "systemctl mask asahi-bootbin-sync.service"
+run "systemctl mask asahi-bootbin-sync.service"
+run "systemctl mask aurora-stage2-commit.service"
 
 POST_STATUS="$(run "bootc status" 2>/dev/null || true)"
 echo "$POST_STATUS" | sed 's/^/    /'
