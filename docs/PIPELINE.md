@@ -335,25 +335,65 @@ The gate does not show that the board works. Hardware results go in [X13S-SUPPOR
 
 #### arm64 boot probe
 
-`arm64-boot-probe.yml` installs and boots the published `linux/arm64` marlin images. It runs by hand only (`workflow_dispatch`). The `flavor` input selects one flavor, and the default is `all`. The flavor list comes from `tunaos.toml`. The `ring` input selects the tag: `testing` (the default) reads `marlin:<flavor>-testing`, and `stable` reads `marlin:<flavor>`. The default is `testing` because Promote writes new images to that ring first, and the bare tag moves only after the stable soak. Until then, the bare tag of a new arm64 cell can have no `linux/arm64` image. Each job reads the tag once and tests the `linux/arm64` digest that the tag names. `scripts/arm64-boot-probe.sh` runs `bootc install to-disk` and boots the disk on the QEMU `virt` machine. The job uploads `install.log`, `serial.log` and `verdict.json`.
+`arm64-boot-probe.yml` installs and boots the published `linux/arm64` marlin images. It runs every week (`schedule`), by hand (`workflow_dispatch`), and on a pull request that changes the workflow or the probe script (`pull_request`). A pull request run tests the published images, not the diff. A run without inputs uses the flavor `all` and the ring `testing`. The `flavor` input selects one flavor, and the default is `all`. The flavor list comes from `tunaos.toml`. The `ring` input selects the tag: `testing` (the default) reads `marlin:<flavor>-testing`, and `stable` reads `marlin:<flavor>`. The default is `testing` because Promote writes new images to that ring first, and the bare tag moves only after the stable soak. Until then, the bare tag of a new arm64 cell can have no `linux/arm64` image. Each job reads the tag once and tests the `linux/arm64` digest that the tag names. `scripts/arm64-boot-probe.sh` runs `bootc install to-disk` and boots the disk on the QEMU `virt` machine. The job uploads `install.log`, `serial.log` and `verdict.json`.
 
 This is a probe, not a gate. It publishes nothing, and Promote does not wait for it.
 
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
 - **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
 
-Status: the boot of marlin on arm64 is **unproven**. It stays unproven until this page names a run id that passed. Run 51493718372 failed for all six flavors (gnome, kde, cosmic, niri, xfce, tuna). The logs of xfce and cosmic were read, and both have the same cause. The installer put the image on ext4 with fs-verity, and the Arch Linux ARM kernel has no fs-verity support. The initramfs could not open the composefs image (`Operation not supported (os error 95)`), and the boot stopped in emergency mode. The arm64 image now selects xfs, where bootc does not require fs-verity. The images must be rebuilt before the next probe run. See row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md). The installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The cosmic digest is the same in both runs.
+
+| Flavor | Boot to login prompt | `contract_marker` | Image digest |
+|---|---|---|---|
+| gnome | proven | `ok` | `sha256:143e40bd29df154ecd183147c749206e3b639a357e18e62815d880c75e460f6f` |
+| kde | proven | `ok` | `sha256:c429e3a6ee17c7f578ce78eef66cd3466bd1e4229393d123aaa6ffa234368958` |
+| niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
+| xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
+| tuna | proven | `absent` | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
+| cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
+
+The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: the installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+
+The earlier run 51493718372 failed for all six flavors, because the root filesystem used fs-verity and the Arch Linux ARM kernel does not support it. The arm64 image now selects xfs (row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md)).
 
 #### Aurora trial
 
-`aurora-trial.yml` builds nothing that it publishes. Its `trial` job builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora` ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). Then `scripts/verify-asahi-image.sh --profile aurora` checks the image. The job summary gives the package versions and the `RESULT` line. It runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+`aurora-trial.yml` builds the Aurora Silicon stack on Fedora 45 ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). It has three jobs.
 
-Its `recipe` job builds the real `bonito:<desktop>-asahi` images with `just build`, one leg each for `gnome`, `cosmic`, `kde`, `niri` and `xfce`: the desktop on Fedora 45, then the overlay. Each leg runs the same verifier and that desktop's contract on the result.
+The `trial` job checks the overlay alone. It builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora`. Then `scripts/verify-asahi-image.sh --profile aurora` checks the image.
 
-The images that the weekly build publishes as `bonito:<desktop>-asahi` use the same recipe. `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
+The `recipe` job builds the real `bonito:<desktop>-asahi` images with `just build`, one leg each for `gnome`, `cosmic`, `kde`, `niri` and `xfce`: the desktop on Fedora 45, then the overlay. Each leg runs the same verifier and that desktop's contract on the result. The images that the weekly build publishes use the same recipe, and `scripts/asahi-profile.sh` picks the verifier profile for a published ref from `tunaos.toml`.
 
-- **A pass proves:** the packages install together, and the image has the files that the profile lists.
+Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+
+A third job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/aurora_updater/bootbin.py` with them on a scratch root and ESP (ADR 0020, "boot.bin on bootc").
+
+
+- **A pass proves:** the packages install together, the image has the files that the profile lists, and the updater writes or keeps `boot.bin` as the tests state.
 - **A pass does not prove:** a boot on a Mac, a desktop session or GPU acceleration. All three are **unproven**.
+
+##### Tests taken from Aurora
+
+Before the build, the trial job runs two steps with scripts in `scripts/aurora/`. They are adapted from [aurora-silicon/fedora-aurora](https://github.com/aurora-silicon/fedora-aurora) at `e4a5f7c62e55b8cc1438f5468ab955b28c880d9f`, MIT licence (`scripts/aurora/LICENSE.fedora-aurora`).
+
+- `test-repository-closure.sh` uses probe packages. It shows that the check refuses a kernel whose `Requires` cannot be met, also when the allowlist leaves the dependency out.
+- `check-pinned-release.sh` reads the release, its sha256 and the allowlist from `build_scripts/asahi/install-aurora-stack.sh`. It then runs `dnf5 repoclosure` for aarch64 on that allowlist and the Fedora 45 repositories. It covers all allowlisted packages, also those that the trial image does not install. Run it after you change a pin.
+
+The closure check reads package metadata only. It does not prove that the packages install, start or boot.
+
+The other jobs of Aurora's `checks.yml` test things that the image does not have: Aurora's package recipes and publish steps, the `aurora-repos` package and its key, FEX, and graphics upgrades between Aurora releases. `images/check-basics.py`, which checks Aurora's finished desktop images, is not adopted.
+
+##### Aurora's installer conformance test: not run
+
+[aurora-silicon/aurora-installer](https://github.com/aurora-silicon/aurora-installer) has a conformance test (`macOS/test/conformance`, read at `d1dae1113a1cff0e50b8d2045fec1dd5d1f21e3c`). tunaOS does **not** run it, and has no result from it. It cannot apply to our images yet:
+
+- It replays recorded Macs through the inspection and planning code of Aurora's own macOS installer (`InstallerDryRun`, built with Swift on a macOS runner).
+- Each result needs a signed installer catalog and a payload for one distribution and desktop, with the Aurora boot chain on its ESP. tunaOS publishes no such catalog or payload.
+- Its list of distributions does not include tunaOS. Its catalog simulator starts from Aurora's live catalogs, so it cannot stand in for a payload of ours.
+- Our installer, [bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi), still installs Asahi on its `main` branch (`506c8e1`, read on 2026-12-24).
+
+Revisit it when tunaOS builds an installer payload that Aurora's installer can read.
 
 #### Aurora on grouper
 
@@ -373,11 +413,31 @@ The `-asahi` images of `grouper` and `stingray` take their Apple Silicon stack f
 - The installer, ISO-transport, qualification, fork-simulation and Gentoo overlay probe scripts that the selector lists.
 - The local actions and `.github/scripts` files that the build path does not call.
 
-Shared inputs select all admitted Tuna cells except guppy. Guppy runs on changes to `Containerfile.gentoo`, `gentoo-overlay/`, `build_scripts/desktop/gentoo-*`, its own overrides or variant configuration, and the selector itself. An unreadable configuration also selects it. Shared changes are not tested on guppy before merge; the scheduled main-branch Guppy build carries that coverage. Job 159512727890 spent 5,139 seconds building guppy even with the registry layer cache.
+Shared inputs select all admitted Tuna cells except guppy (fewer on a later push, see below). Guppy runs on changes to `Containerfile.gentoo`, `gentoo-overlay/`, `build_scripts/desktop/gentoo-*`, its own overrides or variant configuration, and the selector itself. An unreadable configuration also selects it. Shared changes are not tested on guppy before merge; the scheduled main-branch Guppy build carries that coverage. Job 159512727890 spent 5,139 seconds building guppy even with the registry layer cache.
 
 Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` still selects the shared matrix. `tests/test_pr_canary_cells.py` fails when a build entry point names a listed script. The detector jobs of `test.yml`, `lint.yml` and `tuna-pr-images.yml` run on `ubuntu-slim`. The `generate_matrix` job of `build-variant.yml` also runs there. These jobs do not wait in the standard runner queue.
 
 `just test-canary-cells` runs the same contract on the published images after a merge.
+
+#### Cell tiers on a later push (#5857)
+
+On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: yellowfin (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). The reduced set also keeps each variant that the pull request selects in one of these ways:
+
+- A variant-local path.
+- Its own table or `tuna_rollout` record in `tunaos.toml`, also when the edit changes the table structure or comes with a shared edit.
+- A background, fastfetch file, lettermark or logo named for it under `system_files/`. A suffix such as `-dark` or `-kde` still names the variant. This does not add `guppy`, which the full selection also leaves out for these files.
+
+Selections from only variant-local paths do not change. If the selector cannot read the base commit or the config, it does not reduce. The canary cells and the boot set do not change.
+
+Opening, reopening and marking a pull request ready build the full selection. To get it again later, use one of these:
+
+- Add the `full-matrix` label. It applies from the next push; adding it starts no run.
+- Convert the pull request to draft and mark it ready again.
+- Close and reopen the pull request.
+
+A later push does not build the other cells, and it cancels a full run that is still in progress. The nightly builds cover those cells. This includes a shared-file edit that only one of them reads, such as a `[desktops.*.packages.<target>]` section for `eln` or `rawhide`. Add the `full-matrix` label to such a pull request.
+
+The saving is not yet measured. After at least 7 full days, dispatch `measure-ci-cadence.yml` with `workflows=tuna-pr-images.yml`, `event=pull_request`, and before and after windows of 7 or more days on either side of the merge date. Other selector changes made from 2026-12-22 to 2026-12-24 affect the baseline.
 
 ### Self-hosted runner experiment
 

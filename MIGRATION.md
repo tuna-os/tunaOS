@@ -236,8 +236,8 @@ After `bootc upgrade`:
   with the `m1n1`, U-Boot and device trees that the Mac already has. Whether it
   boots that way is unproven.
 - `asahi-fwupdate` and `asahi-diagnose` are no longer in the image.
-- `asahi-bootbin-sync.service` is no longer in the image. Nothing else writes
-  `boot.bin` after an upgrade or a rollback.
+- `asahi-bootbin-sync.service` is no longer in the image. See the next section
+  for what writes `boot.bin` now.
 - If the Mac does not boot, pick the previous entry in the boot menu, then run
   `sudo bootc rollback`.
 
@@ -245,6 +245,25 @@ If you depend on this Mac, do not upgrade it. To stay on the Asahi image, stop
 automatic updates before the change reaches you, or switch to a digest of the
 current image with `sudo bootc switch ghcr.io/tuna-os/bonito@sha256:<digest>`.
 `sudo bootc status` shows the digest that you run.
+
+### Aurora Silicon images write `boot.bin` at boot (Apple Silicon)
+
+This applies to every `-asahi` image of `bonito`, `grouper` and `stingray`.
+
+**Do not move an installed Asahi system to an Aurora image.** The updater
+leaves an Asahi `boot.bin` as it is, so an Aurora kernel would start with the
+Asahi boot chain. Nothing shows that this works. If you did it, run
+`sudo bootc rollback`.
+
+On a Mac that the Aurora installer prepared, after `bootc upgrade`:
+
+- The first boot runs the new kernel with the old device trees. The boot then
+  writes the new `boot.bin`, and the next reboot uses it. The previous file is
+  `m1n1/boot.bin.old` or `boot.bin.prev` on the EFI partition.
+- If the update raises the device tree generation, `boot.bin` stays. The journal
+  of `aurora-stage2-commit.service` says so. Remove the old deployment with
+  `sudo ostree admin undeploy 1`, then reboot.
+- `bootc rollback` keeps a newer aura and U-Boot.
 
 ### GNOME images no longer bundle shell extensions (all GNOME variants)
 

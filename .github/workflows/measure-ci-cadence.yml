@@ -1,8 +1,8 @@
 ---
 name: Measure CI cadence
 
-# Before/after comparison of scheduled runs for #5856. Read-only and manual:
-# dispatch it when the after window is over. scripts/measure-ci-cadence.py
+# Before/after comparison of scheduled runs (#5856) or pull request runs
+# (#5857). Read-only and manual: dispatch it when the after window is over. scripts/measure-ci-cadence.py
 # refuses an earlier dispatch and any reading that is not complete.
 
 "on":
@@ -28,6 +28,14 @@ name: Measure CI cadence
         description: 'Workflow file names, comma-separated'
         required: false
         default: 'build-sailfin.yml,build-yellowfin.yml,build-skipjack.yml,desktop-contract-sweep.yml,daily-verify.yml'
+      event:
+        description: 'Count only runs of this event'
+        required: false
+        type: choice
+        options:
+          - schedule
+          - pull_request
+        default: 'schedule'
 
 permissions:
   contents: read
@@ -49,12 +57,13 @@ jobs:
           AFTER_START: ${{ inputs.after_start }}
           AFTER_END: ${{ inputs.after_end }}
           WORKFLOWS: ${{ inputs.workflows }}
+          EVENT: ${{ inputs.event }}
         run: |
           set -euo pipefail
           python3 scripts/measure-ci-cadence.py \
             --before-start "$BEFORE_START" --before-end "$BEFORE_END" \
             --after-start "$AFTER_START" --after-end "$AFTER_END" \
-            --workflows "$WORKFLOWS" --output ci-cadence.json
+            --workflows "$WORKFLOWS" --event "$EVENT" --output ci-cadence.json
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: ci-cadence-${{ github.run_id }}

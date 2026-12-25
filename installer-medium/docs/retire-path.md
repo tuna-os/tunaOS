@@ -107,10 +107,9 @@ Secure Boot on (`secure_boot` input,
 refuses a `tunaos-key` cell, because CI does not sign the medium for that mode
 yet. So a run today proves this cell with Secure Boot off only. Each
 `tunaos-key` cell, so each sibling, is unproven with Secure Boot on. Of the
-`distro-chain` cells, `flounder:kde` is proven with Secure Boot on (run
-51487071813, 2026-12-24). `albacore:gnome` is unproven: all stages of run
-51318804315 (2026-12-23) pass, but its USB picture after the rollback shows
-only the boot splash.
+`distro-chain` cells, `flounder:kde` (run 51487071813) and `albacore:gnome`
+(run 51590463938) are proven with Secure Boot on, both on 2026-12-24. An agent
+opened the pictures, 46 and 56 of them. Real hardware: not run.
 
 ### Onboarding checklist
 

@@ -52,11 +52,12 @@ fi
 CTR=$(podman create --platform linux/arm64 "$IMAGE" true) || exit 2
 trap 'podman rm -f "$CTR" >/dev/null 2>&1' EXIT
 
-# Rootful podman (a `sudo just build` result) mounts without a user namespace,
+# Rootless podman can mount only inside its user namespace. Root needs none,
 # and `podman unshare` refuses to run as root.
-in_userns=(podman unshare)
-[[ "$(id -u)" != 0 ]] || in_userns=()
-"${in_userns[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
+UNSHARE=(podman unshare)
+[[ "$(id -u)" != 0 ]] || UNSHARE=()
+
+"${UNSHARE[@]}" bash -s "$CTR" "$PROFILE" <<'INNER'
 CTR="$1"
 # Also the name that the kernel version and the initramfs must carry.
 profile="$2"
@@ -172,6 +173,13 @@ check_file /usr/lib/aurora-boot/u-boot-nodtb.bin
 check_file /usr/bin/update-aura
 if [[ "$apt_family" == true ]]; then check_file /etc/kernel/postinst.d/zz-aurora-update-aura
 else check_file /usr/lib/kernel/install.d/15-update-aura.install; fi
+# Without these, update-aura refuses every run on ostree (ADR 0020).
+check_file /usr/libexec/tunaos/aurora-bootbin/aurora_bootbin.py
+check_file /usr/libexec/tunaos/aurora-bootbin/refresh
+check_file /usr/lib/systemd/system/aurora-stage2-commit.service.d/50-tunaos-bootbin.conf
+if grep -qs aurora-bootbin "$mnt/etc/sysconfig/update-aura" "$mnt/etc/default/update-aura"; then
+    ok "update-aura reads ostree deployments"
+else bad "update-aura is not pointed at /usr/libexec/tunaos/aurora-bootbin"; fi
 
 echo "== boot.bin owner =="
 owner=aurora-stage2-commit.service
@@ -205,7 +213,7 @@ sources=("$mnt/etc/yum.repos.d")
 if [[ "$apt_family" == true ]]; then
     sources=("$mnt/etc/apt/sources.list" "$mnt/etc/apt/sources.list.d" "$mnt/etc/apt/preferences.d")
 fi
-if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial|Aurora Silicon|aurora-snapshot' "${sources[@]}"; then bad "an Aurora repository is left in the image"
+if grep -rqsE 'aurorasilicon|aurora-silicon|aurora-trial|Aurora Silicon|aurora-snapshot|[[:space:]]aurora main' "${sources[@]}"; then bad "an Aurora repository is left in the image"
 else ok "no Aurora repository left in the image"; fi
 
 echo "== firmware handling =="

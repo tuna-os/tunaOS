@@ -47,6 +47,7 @@ on:
   pull_request:
     paths:
       - 'scripts/iso-e2e.sh'
+      - 'scripts/check-offline-store-verify.sh'
       - 'live-iso/common/src/tunaos-live-ready.service'
       - '.github/workflows/iso-e2e.yml'
   # Weekly catch-all: ensures the harness keeps working even when no PR has
@@ -260,12 +261,17 @@ jobs:
           # tacklebox will look for it.
           sudo just build "$VARIANT" "$FLAVOR" linux/amd64 1 "$FLAVOR"
           . scripts/lib/sudo-env.sh
-          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR"
+          # The ISO build log is evidence: the gate below reads it (tunaOS#6107),
+          # and it is staged and uploaded with the serial log.
+          mkdir -p iso-e2e-out
+          sudo "$(tunaos_sudo_preserve_env)" env "PATH=$PATH" just iso "$VARIANT" "$FLAVOR" local "$FLAVOR" 2>&1 |
+            tee iso-e2e-out/iso-build.log
           ISO="$(find . -maxdepth 3 -name '*.iso' -newermt '-2 hours' -print -quit)"
           if [[ -z "$ISO" ]]; then
             echo "::error::build produced no ISO for ${VARIANT}:${FLAVOR}"
             exit 1
           fi
+          ./scripts/check-offline-store-verify.sh "$ISO" iso-e2e-out/iso-build.log
           {
             echo "ISO_PATH=$(realpath "$ISO")"
             echo "VARIANT=${VARIANT}"
@@ -355,6 +361,36 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The lines that say how the live root was labelled, on their own, so a
+      # run can be read from its artifact (tunaOS#6166). This follows staging,
+      # which recreates iso-e2e-stage. The named lines are listed first, so
+      # that other SELinux output cannot push them past the bound.
+      - name: Keep the SELinux build lines
+        if: always()
+        continue-on-error: true
+        run: |
+          log=iso-e2e-out/iso-build.log
+          mkdir -p iso-e2e-stage
+          out=iso-e2e-stage/iso-build-selinux.log
+          named=(-e '[offline-store] verifying layers of' -e 'squashfs carries SELinux labels'
+            -e 'selinux-pseudo failed' -e 'mksquashfs -pf rejected')
+          {
+            if [[ -f "$log" ]]; then
+              echo "## labelling and offline-store lines (first 100)"
+              grep -aF "${named[@]}" "$log" | head -n 100 | cut -c1-500 | grep -a . || echo "no match"
+              echo "## other SELinux and enforcing=0 lines (first 100)"
+              grep -aF -e 'SELinux' -e 'enforcing=0' "$log" | grep -avF "${named[@]}" |
+                head -n 100 | cut -c1-500 | grep -a . || echo "no match"
+            else
+              echo "build log not found: ${log}"
+            fi
+          } >"$out"
+          {
+            echo "### SELinux build lines"
+            echo ""
+            sed 's/^/    /' "$out"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -366,6 +402,8 @@ jobs:
           # as PNG). Same evidence, a fraction of the bytes.
           path: |
             iso-e2e-stage/serial.log
+            iso-e2e-stage/iso-build.log
+            iso-e2e-stage/iso-build-selinux.log
             iso-e2e-stage/staging-manifest.txt
             iso-e2e-stage/*.png
             evidence/${{ matrix.variant }}/${{ matrix.flavor }}/amd64/

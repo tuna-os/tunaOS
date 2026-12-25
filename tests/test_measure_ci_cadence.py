@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "measure-ci-cadence.py"
@@ -59,6 +60,7 @@ class Api:
         self.jobs = jobs or {}
         self.missing = {}  # path fragment -> items GitHub counts but does not return
         self.fail = None  # path fragment whose request fails
+        self.event = "schedule"  # the event every run listing must ask for
         self.paths = []
 
     def __call__(self, argv, **_kwargs):
@@ -71,7 +73,7 @@ class Api:
         query = {key: value[0] for key, value in parse_qs(url.query).items()}
         parts = url.path.split("/")
         if parts[4] == "workflows":
-            assert query["event"] == "schedule"
+            assert query["event"] == self.event
             first, last = query["created"].split("..")
             key = "workflow_runs"
             items = [r for r in self.runs.get(parts[5], []) if first <= r["created_at"] <= last]
@@ -209,3 +211,35 @@ def test_the_after_window_must_have_ended(cli):
     assert code and api.paths == []
     result, _ = cli(api, now=datetime(2026, 12, 31, tzinfo=UTC))
     assert result["windows"]["after"] == {"start": "2026-12-24", "end": "2026-12-30", "days": 7}
+
+
+def test_the_event_option_selects_and_names_the_runs(cli):
+    api = Api({"a.yml": [run(10, event="pull_request"), run(11)]})
+    api.event = "pull_request"
+    result, table = cli(api, "--event", "pull_request")
+    assert result["event"] == "pull_request"
+    assert result["workflows"]["a.yml"]["before"]["runs"] == 1
+    assert table.startswith("## CI cadence of `pull_request` runs, before and after")
+    assert "Only runs with the event `pull_request`" in table
+
+
+def test_the_default_event_is_schedule(cli):
+    result, table = cli(Api({"a.yml": [run(10)]}))
+    assert result["event"] == "schedule"
+    assert "Only runs with the event `schedule`" in table
+
+
+def test_an_unknown_event_is_refused_before_any_request(cli):
+    api = Api()
+    code, _ = cli(api, "--event", "push")
+    assert code and api.paths == []
+
+
+def test_the_dispatch_input_reaches_the_script():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/measure-ci-cadence.yml").read_text())
+    event = workflow["on"]["workflow_dispatch"]["inputs"]["event"]
+    assert event["default"] == "schedule" and event["options"] == ["schedule", "pull_request"]
+    step = next(s for s in workflow["jobs"]["measure"]["steps"] if s.get("name") == "Measure both windows")
+    assert step["env"]["EVENT"] == "${{ inputs.event }}"
+    assert '--event "$EVENT"' in step["run"]
+    assert workflow["permissions"] == {"contents": "read", "actions": "read"}

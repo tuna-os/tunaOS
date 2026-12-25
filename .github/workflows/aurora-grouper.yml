@@ -13,6 +13,10 @@ on:
     paths:
       - .github/workflows/aurora-grouper.yml
       - build_scripts/asahi/aurora-apt-archive.asc
+      - build_scripts/asahi/aurora-bootbin/aurora_bootbin.py
+      - build_scripts/asahi/aurora-bootbin/python3
+      - build_scripts/asahi/aurora-bootbin/refresh
+      - build_scripts/asahi/install-aurora-bootbin.sh
       - build_scripts/asahi/install-aurora-apt.sh
       - build_scripts/ubuntu-kernel.sh
       - scripts/resolve-flavor.sh

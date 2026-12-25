@@ -48,8 +48,11 @@ test image** can trigger an automatic `boot.bin` rewrite. Iteration on such
 test images is the entire point of this tier. That rewrite turns a bad OS
 image into a bricked machine, with no path back.
 
-So: on both tiers, someone must mask `asahi-bootbin-sync.service` before any
-iteration begins, and it stays masked. `scripts/asahi-remote-switch.sh` does
+Aurora images write the same file from `aurora-stage2-commit.service`, which
+runs `update-aura` at each boot (ADR 0020, "boot.bin on bootc").
+
+So: on both tiers, someone must mask both units before any iteration begins,
+and they stay masked. `scripts/asahi-remote-switch.sh` does
 this itself on every run (idempotent, safe to repeat), instead of a one-time
 setup step that nobody re-checks. The script also hard-refuses to run any
 command that matches `update-m1n1`, `asahi-fwupdate`, `m1n1-installer`, or a
