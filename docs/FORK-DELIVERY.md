@@ -59,10 +59,14 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
      install. Validator: `scripts/install-checkpoints.py`. Tests:
      `tests/test_install_checkpoints_corpus.py` and
      `tests/test_install_checkpoints_regions.py`.
+   - `tests/fixtures/publish-destination-v1/`: image publish destinations.
+     Validator: `scripts/lib/tunaos_config.py`; resolver:
+     `scripts/lib/publish-destination.sh`. Test:
+     `tests/test_publish_destination_conformance.py`.
 
    A change of meaning needs a new schema version and a new corpus directory.
    A frontend links the fixture version that it tests. A pass on these fixtures
-   is not install evidence.
+   is not build, boot or install evidence.
 
    Each installer frontend declares its shared contract version and its backend
    operations in tuna-os/installer. See

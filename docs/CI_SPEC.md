@@ -63,6 +63,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | merge queue, caller cadence | — |
 | `graduation-check.yml` | post-merge + scheduled | Graduation Check | `0 7 * * 1`, manual | — |
 | `guppy-pantheon-overlay-probe.yml` | post-merge | Guppy Pantheon overlay probe | manual | — |
+| `hybrid-third-party.yml` | PR-deterministic + post-merge + scheduled | Hybrid medium third-party tools | each PR, `23 11 * * *`, manual | — |
 | `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * *`, manual, caller cadence | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
 | `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `0 5 * * 1`, manual | — |
