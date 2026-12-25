@@ -21,7 +21,7 @@ spec.loader.exec_module(checker)
 config = importlib.util.module_from_spec(importlib.util.spec_from_file_location('tunaos_config', ROOT / 'scripts/lib/tunaos_config.py'))
 config.__spec__.loader.exec_module(config)
 
-APPS = ['org.tunaos.letters', 'org.tunaos.tables', 'org.tunaos.decks', 'org.tunaos.compass']
+APPS = ['org.tunaos.letters', 'org.tunaos.tables', 'org.tunaos.decks', 'org.tunaos.compass', 'org.tunaos.Agents']
 
 
 def summary(refs):
