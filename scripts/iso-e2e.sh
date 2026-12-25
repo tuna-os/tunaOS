@@ -251,6 +251,10 @@ SSH_PORT="${TBOX_E2E_SSH_PORT:-2222}"
 # no separators: it has to be a valid user name on every base in the fleet.
 E2E_INSTALL_USER="${TUNAOS_E2E_INSTALL_USER:-tunaose2e}"
 E2E_INSTALL_PASSWORD="${TUNAOS_E2E_INSTALL_PASSWORD:-tunaose2e}"
+E2E_LUKS_PASS="tunaos-e2e-luks"
+# install-checkpoints.py redacts these two from the text it writes.
+export TUNAOS_E2E_INSTALL_PASSWORD="$E2E_INSTALL_PASSWORD"
+export TUNAOS_E2E_LUKS_PASS="$E2E_LUKS_PASS"
 NO_KVM=0
 KEEP_VM=0
 LUKS=0
@@ -2908,7 +2912,6 @@ run_install() {
   },"
 	fi
 	local encryption_json='{"type": "none"}'
-	local E2E_LUKS_PASS="tunaos-e2e-luks"
 	[[ "$LUKS" -eq 1 ]] && encryption_json="{\"type\": \"tpm2-luks-passphrase\", \"passphrase\": \"${E2E_LUKS_PASS}\"}"
 
 	# (The FISHERMAN_OVERRIDE install used to be here. It now runs before the
