@@ -580,4 +580,3 @@ def test_the_recipe_job_builds_bonito_gnome_asahi_on_the_pinned_fedora_45_base()
     assert 'verify-asahi-image.sh localhost/bonito:gnome-asahi --no-pull --profile "$STACK"' in commands
     paths = set(doc.get("on", doc.get(True))["pull_request"]["paths"])
     assert {"Containerfile.el10", "Containerfile.overlay", "scripts/build-image-inner.sh"} <= paths
-
