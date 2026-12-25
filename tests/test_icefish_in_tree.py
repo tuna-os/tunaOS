@@ -347,3 +347,40 @@ def test_the_workflow_runs_on_every_input_the_flake_reads():
     for event in ("push", "pull_request"):
         missing = [p for p in inputs if not filter_covers(p, on[event]["paths"])]
         assert not missing, f"{event} paths miss flake inputs: {missing}"
+
+
+# ── the FlatPark remote and its apps (#5243) ───────────────────────────────
+
+
+def test_the_default_apps_follow_the_remotes_tunaos_toml_declares():
+    flake = FLAKE.read_text()
+    remotes = flake[flake.index("flatparkOf ="):flake.index("# The installer pins are")]
+    assert "config.flatpak_remotes.flatpark" in remotes
+    assert "config.flatpak_preinstall" in remotes
+    assert "policy.common" in remotes and "policy.desktop_additions" in remotes
+    # FlatPark apps are kept when the flavor registers FlatPark.
+    assert 'optional (flatparkOf flavor != null) "flatpark"' in remotes
+    assert 'app.remote or "flathub" == "flathub"' not in remotes
+    # No app list is copied into Nix.
+    for name in ("flake.nix", "icefish/modules/icefish-base.nix"):
+        assert "org.tunaos." not in (ROOT / name).read_text(), name
+    for target in ("icefish.flatparkRemote = flatparkOf flavor;",
+                   "flatparkRemote = flatparkOf name;", 'flatparkRemote = flatparkOf "niri";'):
+        assert target in flake, target
+
+
+def test_the_flatpark_remote_is_registered_with_its_pinned_key():
+    module = (ROOT / "icefish/modules/icefish-base.nix").read_text()
+    assert '"flatpak/remotes.d/flatpark.flatpakrepo"' in module
+    assert "cfg.flatparkRemote.url" in module
+    assert "cfg.flatparkRemote.gpg_fingerprint" in module
+    # The check is the one the other bases run, not a second copy of it.
+    assert "cfg.flatpakrepoPin" in module
+    assert "./build_scripts/lib/flatpakrepo-pin.sh" in FLAKE.read_text()
+    pinned = config.load()["flatpak_remotes"]["flatpark"]["gpg_fingerprint"]
+    assert pinned not in module + FLAKE.read_text()
+
+
+def test_the_vm_test_checks_the_flatpark_remote():
+    text = (ROOT / "icefish/tests/install-boot.nix").read_text()
+    assert "grep -qx flatpark" in text

@@ -24,8 +24,8 @@ on `tuna-os` needs a `remote_url` that is not empty.
 TunaOS uses no `tuna-os` remote. FlatPark publishes its own apps. On installed
 systems, interactive `flatpak install` and `update` run through `rpak`;
 `flatpak-preinstall.service`, GUI stores and offline medium builds call
-`/usr/bin/flatpak` directly. Icefish (NixOS) has no `rpak` and no `flatpark`
-remote.
+`/usr/bin/flatpak` directly. Icefish (NixOS) has no `rpak`; its desktop flavors
+register Flathub and FlatPark and declare the same apps (`flake.nix`).
 
 Unknown fields and duplicate IDs are invalid. Each desktop must exist in the primary configuration. An empty policy
 stays empty. There is no stock fallback.
@@ -48,8 +48,9 @@ branch `stable`, from FlatPark). Compass runs only in a Wayland session, so XFCE
 which start X11 sessions, do not get it. Tuna Desktop also gets Agents
 (`org.tunaos.Agents`, branch `stable`, from FlatPark). Agents runs Oh My Pi (`omp`) on
 the host, and only the Tuna images ship it (`build_scripts/desktop/tuna-omp.sh`,
-329 MB installed). Neither does anything until the person picks an agent. Icefish
-registers Flathub only, so its Tuna flavor gets neither. Lifafa, the mail client of the suite,
+329 MB installed). Neither does anything until the person picks an agent. The
+Icefish Tuna flavor declares both but ships no `omp`, so Agents has nothing to run
+there. Lifafa, the mail client of the suite,
 joins the list when FlatPark publishes it. The KCM script does not write a
 duplicate Bazaar declaration.
 
