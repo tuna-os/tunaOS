@@ -166,3 +166,9 @@ iio-niri
 maple-mono-nf-fonts
 satty
 valent
+
+# ── [desktops.niri] optional — kmscon's Pango font renderer. Rawhide has kmscon,
+#    kmscon-freetype and kmscon-gl but no kmscon-pango (2026-12-25), and the
+#    miss stopped bonito-rawhide:niri before Promote. kmscon draws its text with
+#    the FreeType renderer without it ──
+kmscon-pango
