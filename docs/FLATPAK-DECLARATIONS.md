@@ -112,6 +112,18 @@ image facts. Package intent alone is not proof of a usable terminal. Explicit
 live/target customization belongs to the consumer for runtime intent. This
 source change neither applies those requests nor removes installed apps.
 
+## Runtime smoke test
+
+`scripts/rpak-smoke.sh` runs real `rpak` and `flatpak` transactions in a
+disposable privileged container of a desktop image. It reports each step as
+`pass`, `fail`, `not run` or, for the `--no-pull` redeploy, `observed`. A step
+that did not run is not a pass. Dispatch `rpak-smoke.yml` to run it. The image
+must come from a commit that contains `8dcb27067`; an older image has no `rpak`
+and fails.
+
+Runtime transaction evidence is unproven until a run exists. Live and offline
+ISO evidence is also unproven, and this test does not cover it.
+
 ## Generated files and checks
 
 `check-flatpak-policy` compares the bytes in the adapter and refuses symlinks. The normal

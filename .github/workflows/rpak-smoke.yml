@@ -1,0 +1,58 @@
+# Real rpak and flatpak transactions in a published desktop image (tunaOS#4115).
+# scripts/rpak-smoke.sh runs in a disposable privileged container of the image
+# and reports each step as pass, fail, not run or observed. It publishes
+# nothing. The image must come from a commit that contains 8dcb27067 (rpak).
+name: rpak smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Desktop image to test (empty: the published yellowfin:gnome-testing)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Run the smoke test in the image
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          set -o pipefail
+          if [[ -z "$IMAGE" ]]; then
+            IMAGE="$(scripts/published-image-ref.sh yellowfin gnome-testing)"
+          fi
+          sudo podman pull -q -- "$IMAGE"
+          digest="$(sudo podman image inspect --format '{{.Digest}}' -- "$IMAGE")"
+          # A volume keeps the system Flatpak installation off the overlay.
+          sudo podman run --rm --privileged \
+            --volume /var/lib/flatpak \
+            --volume "$PWD:/src:ro" \
+            --env IMAGE_REF="$IMAGE" \
+            --env IMAGE_DIGEST="$digest" \
+            --entrypoint /usr/bin/bash \
+            "$IMAGE" /src/scripts/rpak-smoke.sh 2>&1 | tee rpak-smoke.log
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: rpak-smoke-log
+          path: rpak-smoke.log
+          if-no-files-found: warn

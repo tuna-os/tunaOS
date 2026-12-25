@@ -59,37 +59,43 @@ Fedora Media Writer or balenaEtcher: the job does not run them.
 
 | Tool | Mode | Check | Result |
 |---|---|---|---|
-| Ventoy | ISO mode | boots live, installer page shows | unproven: `medium-exfat` (below) has no passing run |
-| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: `No bootfile found for UEFI!`, run 51750266554 |
-| `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51750266554 |
-| `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51750266554 |
+| Ventoy | ISO mode | boots live, installer page shows | proven, run 51830299946 |
+| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: `No bootfile found for UEFI!`, run 51830299946 |
+| `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51830299946 |
+| `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51830299946 |
 | Fedora Media Writer, balenaEtcher | raw write | `sfdisk --json /dev/sdX` still lists a GPT | not run |
 
-Run 51750266554 booted the padded medium:
+[Run 51830299946](https://github.com/tuna-os/tunaOS/actions/runs/51830299946)
+ran on `yellowfin:gnome` (GRUB), with each disk as a USB disk under QEMU:
 
-- Ventoy, both modes: the message "The size of the iso file ... is invalid" of
-  run 51691625326 is gone. `repart/pad-sector.sh` pads the medium.
-- Ventoy, ISO mode: GRUB starts the live entry and the kernel runs. The
-  initramfs then reports that `/dev/disk/by-uuid/<root>` does not exist and
-  enters emergency mode. The likely cause, not measured in the guest: Ventoy's
-  virtual disc exists in the firmware only, and Linux has no `/dev/sr0` for
-  `90medium-sr0` to attach.
-  Since then `medium-exfat.sh` in `90medium-sr0` looks for the ISO while the
-  root is missing. It uses `/dev/mapper/ventoy` if that exists. Otherwise it
-  mounts each exFAT partition read-only and loop-attaches the `*.iso` (up to two
-  folders deep) whose partition holds the root of the kernel command line. A
-  lock lets one search run at a time, so the medium is attached once. No run
-  has booted this.
-  Icefish has no Ventoy ISO mode support: its initrd does not have
-  `medium-exfat`. Neither has a UKI cell with no dracut, which has no live
-  initrd to carry it.
-- Ventoy, GRUB2 mode: `No bootfile found for UEFI!`. Ventoy 1.1.19 reads
-  `grub.cfg` from fixed ISO 9660 paths such as `/boot/grub/grub.cfg` and
-  `/EFI/BOOT/grub.cfg`. The medium has `EFI/<vendor>/grub.cfg` only. A file at
-  one of those paths alone would not make the lane pass, because Linux still
-  has to find the partitions inside the ISO.
+- Ventoy, ISO mode: the installer page shows and all three `PARTUUID`s
+  resolve.
+- Ventoy, GRUB2 mode: `known-failure`, `No bootfile found for UEFI!`. Ventoy
+  1.1.19 reads `grub.cfg` from fixed ISO 9660 paths such as
+  `/boot/grub/grub.cfg` and `/EFI/BOOT/grub.cfg`. The medium has
+  `EFI/<vendor>/grub.cfg` only. A file at one of those paths alone would not
+  make the lane pass, because Linux still has to find the partitions inside
+  the ISO.
 - `bmaptool` and `caligula`: the installer page shows and all three
   `PARTUUID`s resolve.
+
+In ISO mode, `medium-exfat.sh` in `90medium-sr0` looks for the ISO while the
+root is missing. It uses `/dev/mapper/ventoy` if that exists. Otherwise it
+mounts each exFAT partition read-only and loop-attaches the `*.iso` (up to two
+folders deep) whose partition holds the root of the kernel command line. A
+lock lets one search run at a time, so the medium is attached once. Which of
+the two ways found the root in run 51830299946 was not measured: the logs do
+not show it.
+
+Before this module, run 51750266554 reached an emergency shell in ISO mode:
+`/dev/disk/by-uuid/<root>` did not exist. The likely cause, not measured in the
+guest: Ventoy's virtual disc exists in the firmware only, and Linux has no
+`/dev/sr0` for `90medium-sr0` to attach.
+
+Icefish has no Ventoy ISO mode support: its initrd does not have
+`medium-exfat`. Neither has a UKI cell with no dracut, which has no live initrd
+to carry it. The systemd-boot path, where `live.initrd` carries `medium-exfat`
+and takes the exFAT module with `podman image mount`, is unproven.
 
 The GRUB2 mode failure is a known failure in `third_party.py`. The job
 tolerates only that signature on that lane, reports it as `known-failure`, and
@@ -100,5 +106,5 @@ The Ventoy disk that holds the ISO stays mounted read-only in the live session.
 `medium-migrate-btrfs` and `medium-migrate-finish` refuse it as a target.
 Whether the installer's disk list leaves it out is unproven.
 
-No run has booted the padded medium as a CD-ROM. This job boots USB only; the
-CD-ROM lane is in `image-installer.yml`.
+A CD-ROM boot of the padded medium is unproven: no run has shown it. This job
+boots USB only; the CD-ROM lane is in `image-installer.yml`.
