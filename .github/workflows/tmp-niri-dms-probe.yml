@@ -1,4 +1,4 @@
-name: tmp ghostty names
+name: tmp ghostty arm names
 on:
   push:
     branches: [tmp/niri-dms-names]
@@ -6,17 +6,15 @@ permissions:
   contents: read
 jobs:
   names:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
     steps:
-      - name: Ask each distribution
+      - name: Ask the ARM repositories
         run: |
-          q(){ n=$((n+1)); ( docker run --rm "$1" sh -c "$2" 2>&1 | tail -n "${3:-14}" > "out$n"; { echo "=== $1"; cat "out$n"; } > "res$n" ) & }; n=0
-          q registry.fedoraproject.org/fedora:44 "dnf -q repoquery --available 'ghostty*' 'libghostty*' zig 'gtk4-layer-shell*' --qf '%{name} %{version} %{repoid}\n' | sort -u"
-          q registry.fedoraproject.org/fedora:rawhide "dnf -q repoquery --available 'ghostty*' zig --qf '%{name} %{version} %{repoid}\n' | sort -u"
-          q quay.io/centos/centos:stream10 "dnf -qy install epel-release dnf-plugins-core >/dev/null 2>&1; crb enable >/dev/null 2>&1; dnf -q repoquery --available 'ghostty*' zig 'gtk4-layer-shell*' blueprint-compiler gtk4 libadwaita --qf '%{name} %{version} %{repoid}\n' | sort -u"
-          q quay.io/almalinuxorg/almalinux:10-kitten "dnf -qy install epel-release >/dev/null 2>&1; dnf -q repoquery --available 'ghostty*' zig --qf '%{name} %{version} %{repoid}\n' | sort -u"
-          q registry.opensuse.org/opensuse/tumbleweed:latest "zypper -q ref >/dev/null 2>&1; zypper -n se -s 'ghostty' zig 'nautilus-extension-ghostty'; zypper -n info ghostty" 40
-          q docker.io/library/archlinux:latest "pacman -Sy >/dev/null 2>&1; pacman -Ss ghostty; pacman -Si ghostty; pacman -Fy >/dev/null 2>&1; pacman -Fl ghostty | grep -E 'desktop|systemd|dbus'" 50
-          q cgr.dev/chainguard/wolfi-base:latest "apk update -q; apk search ghostty; apk search -x zig; apk search -x foot" 12
+          q(){ n=$((n+1)); ( docker run --rm "$1" sh -c "$2" 2>/dev/null | tail -n 14 > "out$n"; { echo "=== $1"; cat "out$n"; } > "res$n" ) & }; n=0
+          q ghcr.io/tuna-os/archlinuxarm:latest "pacman -Sy >/dev/null 2>&1; pacman -Ss '^(ghostty|satty|foot|niri)'; pacman -Si ghostty | head -4"
+          q registry.opensuse.org/opensuse/tumbleweed:latest "zypper -q ref >/dev/null 2>&1; zypper -n info ghostty | grep -E 'Version|Arch|not found'"
+          q registry.fedoraproject.org/fedora:44 "dnf -q repoquery --available foot zig --qf '%{name} %{version} %{repoid}\n' | sort -u"
           wait; cat res*
+      - name: Flathub
+        run: curl -sS https://flathub.org/api/v2/appstream/com.mitchellh.ghostty | head -c 600 || true
