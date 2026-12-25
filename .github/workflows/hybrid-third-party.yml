@@ -18,6 +18,7 @@ on:
       - scripts/installer-e2e/third_party.py
       - installer-medium/repart/build-hybrid.sh
       - installer-medium/repart/pad-sector.sh
+      - installer-medium/repart/verify-hybrid.sh
 
 permissions: {}
 

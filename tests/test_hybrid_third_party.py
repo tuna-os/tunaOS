@@ -3,7 +3,8 @@
 Falsification: accept a written disk with no GPT or no ESP, name the Ventoy
 image so that both lanes boot the same mode, pass a boot where a PARTUUID of
 the medium is missing, or let one failed lane hide the others, and this module
-fails.
+fails. It also fails when a lane stops calling the check: the GPT check after a
+write, the Ventoy files on the disk, the USB boot, or the OCR verdict.
 """
 
 import importlib.util
@@ -123,6 +124,8 @@ def test_one_failed_lane_does_not_hide_the_others(tmp_path, monkeypatch):
     ran = []
 
     def lane(opts, name, uuids):
+        # Each lane gets the PARTUUIDs of the medium, not of its own disk.
+        assert uuids == third_party.partuuids(table())
         ran.append(name)
         if name == "ventoy-grub2":
             raise third_party.DriverError("guest sshd never answered")
@@ -190,6 +193,120 @@ def test_the_installer_page_is_read_off_the_screen(monkeypatch, text, shown):
     assert third_party.installer_page("shot.png") is shown
 
 
+class Host:
+    """Stands in for sudo: records each command and what it was fed."""
+
+    def __init__(self, table=""):
+        self.table, self.calls = table, []
+
+    def __call__(self, *command, **kwargs):
+        import subprocess
+
+        words = [str(word) for word in command]
+        self.calls.append((words, kwargs.get("input")))
+        return subprocess.CompletedProcess(words, 0, stdout=self.table if words[0] == "sfdisk" else "")
+
+
+def options(tmp_path):
+    import argparse
+
+    (tmp_path / "id.pub").write_text("ssh-ed25519 AAAA test\n")
+    (tmp_path / "medium.iso").write_bytes(b"\0" * 4096)
+    return argparse.Namespace(
+        medium=str(tmp_path / "medium.iso"), work=str(tmp_path), ssh_port=2222,
+        ssh_key=str(tmp_path / "id"), kvm=False, stamp_timeout=0,
+    )
+
+
+@pytest.mark.parametrize(("lane", "pin"), [("bmaptool", None), ("caligula", "CALIGULA")])
+@pytest.mark.parametrize(("label", "accepted"), [("gpt", True), ("dos", False)])
+def test_a_writer_lane_writes_then_checks_the_disk(tmp_path, monkeypatch, lane, pin, label, accepted):
+    host = Host(table(label=label))
+    fetched = []
+
+    def fetch(url, sha256, dest):
+        fetched.append((url, sha256))
+        dest.touch()
+        return dest
+
+    monkeypatch.setattr(third_party, "sudo", host)
+    monkeypatch.setattr(third_party, "fetch", fetch)
+    monkeypatch.setattr(third_party.subprocess, "run", lambda *a, **k: None)
+    if accepted:
+        third_party.make_written_disk(options(tmp_path), lane, "/dev/loop7")
+    else:
+        with pytest.raises(third_party.DriverError, match="after the write"):
+            third_party.make_written_disk(options(tmp_path), lane, "/dev/loop7")
+    commands = [words for words, _ in host.calls]
+    written = next(i for i, words in enumerate(commands) if "/dev/loop7" in words and lane in words[0])
+    assert commands.index(["sfdisk", "--json", "/dev/loop7"]) > written
+    expected = [(third_party.CALIGULA_URL, third_party.CALIGULA_SHA256)] if pin else []
+    assert fetched == expected
+
+
+@pytest.mark.parametrize("lane", ["ventoy-iso", "ventoy-grub2"])
+def test_a_ventoy_lane_puts_the_iso_and_its_config_on_the_disk(tmp_path, monkeypatch, lane):
+    host = Host()
+    (tmp_path / f"ventoy-{third_party.VENTOY_VERSION}").mkdir()
+    monkeypatch.setattr(third_party, "sudo", host)
+    opts = options(tmp_path)
+    third_party.make_ventoy_disk(opts, lane, "/dev/loop7")
+    image = third_party.ventoy_image_name(lane)
+    commands = [words for words, _ in host.calls]
+    assert commands[0] == ["sh", "Ventoy2Disk.sh", "-i", "/dev/loop7"]
+    assert ["cp", opts.medium, str(tmp_path / "ventoy-mnt" / image)] in commands
+    config = next(fed for words, fed in host.calls if words[0] == "tee")
+    assert json.loads(config) == third_party.ventoy_config(image)
+    assert commands[-1][0] == "umount"
+
+
+@pytest.mark.parametrize("lane", third_party.LANES)
+def test_each_lane_makes_its_disk_then_boots_it(tmp_path, monkeypatch, lane):
+    import contextlib
+
+    done = []
+    monkeypatch.setattr(third_party, "loop_device", lambda disk: contextlib.nullcontext("/dev/loop7"))
+    monkeypatch.setattr(third_party, "make_ventoy_disk", lambda o, name, dev: done.append(("ventoy", name)))
+    monkeypatch.setattr(third_party, "make_written_disk", lambda o, name, dev: done.append(("write", name)))
+
+    def boot(opts, name, disk, uuids):
+        done.append(("boot", name, uuids, disk.stat().st_size))
+        return {"status": "pass"}
+
+    monkeypatch.setattr(third_party, "boot_disk", boot)
+    third_party.run_lane(options(tmp_path), lane, ["dead-beef"])
+    how = "ventoy" if lane.startswith("ventoy-") else "write"
+    assert done == [(how, lane), ("boot", lane, ["dead-beef"], 4096 + third_party.DISK_SPARE)]
+    assert not (tmp_path / f"disk-{lane}.raw").exists()
+
+
+def test_the_boot_is_usb_and_judged_by_the_installer_page(tmp_path, monkeypatch):
+    seen = {}
+
+    def qemu(disk, target, work, port, boot, code, **kwargs):
+        seen["boot"] = boot
+        return ["qemu"]
+
+    def check(ssh_run, port, key, uuids, shot, blank, page, stamp_timeout):
+        seen.update(uuids=uuids, blank=blank, page=page)
+        return {"status": "pass"}
+
+    variables = tmp_path / "vars.fd"
+    variables.touch()
+    monkeypatch.setattr(third_party.run_e2e, "OVMF_FILES", {False: ("code.fd", str(variables))})
+    monkeypatch.setattr(third_party.run_e2e, "build_qemu_cmd", qemu)
+    monkeypatch.setattr(third_party.run_e2e, "wait_ssh", lambda *a, **k: None)
+    monkeypatch.setattr(third_party.run_e2e, "stop", lambda vm: None)
+    monkeypatch.setattr(third_party.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(third_party.subprocess, "Popen", lambda command: object())
+    monkeypatch.setattr(third_party, "check_guest", check)
+    third_party.boot_disk(options(tmp_path), "bmaptool", tmp_path / "disk.raw", ["dead-beef"])
+    assert seen == {
+        "boot": "usb", "uuids": ["dead-beef"],
+        "blank": third_party.run_e2e.blank, "page": third_party.installer_page,
+    }
+
+
 def test_dry_run_touches_nothing(tmp_path, capsys):
     assert third_party.main([*args(tmp_path), "--dry-run"]) == 0
     out = capsys.readouterr().out
@@ -214,3 +331,4 @@ def test_the_nightly_job_builds_the_medium_and_runs_the_lanes():
     paths = doc[True]["pull_request"]["paths"]
     assert "installer-medium/repart/build-hybrid.sh" in paths
     assert "installer-medium/repart/pad-sector.sh" in paths
+    assert "installer-medium/repart/verify-hybrid.sh" in paths

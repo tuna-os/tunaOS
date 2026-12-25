@@ -2,7 +2,8 @@
 
 `repart/build-hybrid.sh` writes one file that boots as a CD and as a `dd`'d USB
 disk (tunaOS#4913). `repart/verify-hybrid.sh` runs after the write and fails the
-build unless the file has a GPT with an ESP and a UEFI El Torito boot image.
+build unless the file has a GPT with an ESP and a UEFI El Torito boot image, and
+its size is a multiple of 2048 bytes (`repart/pad-sector.sh` pads it first).
 
 ## How each lane boots
 
