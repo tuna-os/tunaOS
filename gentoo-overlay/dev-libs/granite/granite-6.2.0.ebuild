@@ -25,6 +25,8 @@ DEPEND="
 RDEPEND="${DEPEND}"
 BDEPEND="
 	$(vala_depend)
+	dev-libs/gobject-introspection
+	sys-devel/gettext
 	virtual/pkgconfig
 "
 

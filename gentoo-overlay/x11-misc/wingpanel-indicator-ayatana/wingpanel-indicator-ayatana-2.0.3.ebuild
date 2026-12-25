@@ -2,6 +2,9 @@
 # Distributed under the terms of the GNU General Public License v2
 
 # Pantheon Ayatana compatibility indicator for guppy:pantheon (tuna-os/tunaos#5436).
+# Known not to build (not fixed here): release 2.0.3 is written for the
+# Wingpanel 2.0 API (wingpanel-2.0.pc) and Canonical's libindicator, which
+# ::gentoo lacks. Upstream archived the project, so this needs a port.
 EAPI=8
 inherit cmake vala
 
