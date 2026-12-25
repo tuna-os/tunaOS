@@ -5171,8 +5171,10 @@ packages = [
   "dgop",
 ]
 
-# Zirconium's tools that Fedora lacks, built by Tideforge (tunaos-packages
-# #1567). Only these packages come from the index, and the repo does not ship.
+# Zirconium's tools that Fedora lacks, and Ghostty, the default terminal
+# (niri-system-config.sh), built by Tideforge (tunaos-packages #1567, #1569).
+# foot stays, because Ghostty needs OpenGL 4.3. Only these packages come from
+# the index, and the repo does not ship.
 # Fedora 44 has an index for x86_64 only.
 [[desktops.niri.packages.fedora.repos]]
 name = "tunaos-niri-tools"
@@ -5181,6 +5183,7 @@ release = "44"
 arch = "x86_64"
 packages = [
   "cardwire",
+  "ghostty",
   "iio-niri",
   "maple-mono-nf-fonts",
   "satty",
@@ -5193,6 +5196,7 @@ baseurl = "https://repo.tunaos.org/rpm/rawhide/$basearch/"
 release = "rawhide"
 packages = [
   "cardwire",
+  "ghostty",
   "iio-niri",
   "maple-mono-nf-fonts",
   "satty",

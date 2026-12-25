@@ -153,6 +153,9 @@ def test_ghostty_is_the_default_terminal_where_the_base_has_a_current_one():
     desktops = tomllib.loads((ROOT / "tunaos.toml").read_text())["desktops"]
     for name, family in (("niri-arch", "pacman"), ("niri", "zypper")):
         assert {"ghostty", "foot", "xdg-terminal-exec"} <= set(desktops[name]["packages"][family]["required"])
+    fedora = desktops["niri"]["packages"]["fedora"]
+    assert {"foot", "xdg-terminal-exec"} <= set(fedora["required"])
+    assert all("ghostty" in repo["packages"] for repo in fedora["repos"])
     icefish = (ROOT / "icefish/modules/desktops/niri.nix").read_text()
     assert re.search(r'settings\.default = \[\s+"com\.mitchellh\.ghostty\.desktop"\s+"foot\.desktop"\s+\];', icefish)
     assert re.search(r"^    ghostty$", icefish, re.M)

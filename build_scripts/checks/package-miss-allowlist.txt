@@ -159,8 +159,9 @@ cosmic-wallpapers
 
 # ── [desktops.niri] companion repos (tunaos.toml) — Zirconium's add-on tools,
 #    built by Tideforge. A rolling base can be ahead of their index for a day.
-#    The image keeps its shell, terminal and keys without them ──
+#    The image keeps its shell, a terminal (foot) and its keys without them ──
 cardwire
+ghostty
 iio-niri
 maple-mono-nf-fonts
 satty
