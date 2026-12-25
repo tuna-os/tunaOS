@@ -2,7 +2,8 @@
 
 `repart/build-hybrid.sh` writes one file that boots as a CD and as a `dd`'d USB
 disk (tunaOS#4913). `repart/verify-hybrid.sh` runs after the write and fails the
-build unless the file has a GPT with an ESP and a UEFI El Torito boot image.
+build unless the file has a GPT with an ESP and a UEFI El Torito boot image, and
+its size is a multiple of 2048 bytes (`repart/pad-sector.sh` pads it first).
 
 ## How each lane boots
 
@@ -35,13 +36,55 @@ A green job means both lanes and all seven stages. `run_cell` in
 returns 0 only when both lanes return 0. `finish()` sets exit code 3 when any
 stage is not `pass`.
 
-## Third-party tools: not yet verified
+## Third-party tools
 
-This page has no result for these, and makes no claim about them. Run each
-with the published medium of a promoted cell and write the outcome here.
+The workflow `hybrid-third-party.yml` tests them each night on `yellowfin:gnome`.
+It builds the medium, makes a virtual disk for each lane, and boots that disk in
+QEMU as a USB disk with Secure Boot off
+(`scripts/installer-e2e/third_party.py`). A lane passes when OCR reads the
+installer page off the screen and each `PARTUUID` of the medium resolves in the
+live session. OCR looks for the `Search languages` box of the first page,
+because the "Welcome" title above it changes language every 8 seconds.
+
+| Lane | Disk |
+|---|---|
+| `ventoy-iso` | Ventoy 1.1.19 with the ISO on it, ISO mode |
+| `ventoy-grub2` | the same, GRUB2 mode (the file name ends in `_vtgrub2`) |
+| `bmaptool` | written by `bmaptool copy` |
+| `caligula` | written by `caligula burn` 0.5.0 |
+
+The writer lanes also require a GPT with an ESP in `sfdisk --json` after the
+write. Change a result below only with the run id of that run. No lane proves
+Fedora Media Writer or balenaEtcher: the job does not run them.
 
 | Tool | Mode | Check | Result |
 |---|---|---|---|
-| Ventoy | ISO mode | boots live, installer page shows | not run |
-| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | not run |
+| Ventoy | ISO mode | boots live, installer page shows | unproven: the live entry boots, then an emergency shell, run 51750266554 |
+| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: `No bootfile found for UEFI!`, run 51750266554 |
+| `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51750266554 |
+| `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51750266554 |
 | Fedora Media Writer, balenaEtcher | raw write | `sfdisk --json /dev/sdX` still lists a GPT | not run |
+
+Run 51750266554 booted the padded medium:
+
+- Ventoy, both modes: the message "The size of the iso file ... is invalid" of
+  run 51691625326 is gone. `repart/pad-sector.sh` pads the medium.
+- Ventoy, ISO mode: GRUB starts the live entry and the kernel runs. The
+  initramfs then reports that `/dev/disk/by-uuid/<root>` does not exist and
+  enters emergency mode. The likely cause, not measured in the guest: Ventoy's
+  virtual disc exists in the firmware only, and Linux has no `/dev/sr0` for
+  `90medium-sr0` to attach.
+- Ventoy, GRUB2 mode: `No bootfile found for UEFI!`. Ventoy 1.1.19 reads
+  `grub.cfg` from fixed ISO 9660 paths such as `/boot/grub/grub.cfg` and
+  `/EFI/BOOT/grub.cfg`. The medium has `EFI/<vendor>/grub.cfg` only. A file at
+  one of those paths alone would not make the lane pass, because Linux still
+  has to find the partitions inside the ISO.
+- `bmaptool` and `caligula`: the installer page shows and all three
+  `PARTUUID`s resolve.
+
+Both Ventoy failures are known failures in `third_party.py`. The job tolerates
+only that signature on that lane, reports it as `known-failure`, and fails when
+the lane passes or fails in another way.
+
+No run has booted the padded medium as a CD-ROM. This job boots USB only; the
+CD-ROM lane is in `image-installer.yml`.

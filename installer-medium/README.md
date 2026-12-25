@@ -154,7 +154,8 @@ Steps in order:
    deployment, not `var` of the mounted root (`medium-paths.sh`).
 5. `repart/build-hybrid.sh`: `systemd-repart --el-torito=yes` copies each
    partition with `CopyBlocks=` into the hybrid file. One file boots as CD
-   and as dd-written USB.
+   and as dd-written USB. `repart/pad-sector.sh` then pads the file to a
+   multiple of 2048 bytes (Ventoy refuses other sizes).
 6. `flatpak/bake-flatpaks.sh`: installs and deploys the fixed set from
    `[flatpak_preinstall]` into `/var/lib/flatpak`, then
    `scripts/check-flatpak-medium.py --store` reads the deployed store
