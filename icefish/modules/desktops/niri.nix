@@ -54,6 +54,11 @@ in
     };
   };
 
+  # NixOS links share/backgrounds into the system profile only when a module
+  # asks for it, and the niri module does not: `wallpaper` above did not exist
+  # and the unit below left the desktop without one (PR 6217, job 159930758774).
+  environment.pathsToLink = [ "/share/backgrounds" ];
+
   # The brand's wallpaper at a user's first login, through DMS: the unit and the
   # script of the other niri images (system_files, tunaos-dms-wallpaper.service).
   systemd.user.services.tunaos-dms-wallpaper = {
