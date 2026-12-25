@@ -45,7 +45,11 @@ GNOME also gets Extension Manager.
 
 GNOME, KDE, COSMIC, niri and Tuna Desktop get Compass (`org.tunaos.compass`,
 branch `stable`, from FlatPark). Compass runs only in a Wayland session, so XFCE and Pantheon,
-which start X11 sessions, do not get it. Lifafa, the mail client of the suite,
+which start X11 sessions, do not get it. Tuna Desktop also gets Agents
+(`org.tunaos.Agents`, branch `stable`, from FlatPark). Agents runs Oh My Pi (`omp`) on
+the host, and only the Tuna images ship it (`build_scripts/desktop/tuna-omp.sh`,
+329 MB installed). Neither does anything until the person picks an agent. Icefish
+registers Flathub only, so its Tuna flavor gets neither. Lifafa, the mail client of the suite,
 joins the list when FlatPark publishes it. The KCM script does not write a
 duplicate Bazaar declaration.
 
@@ -80,7 +84,7 @@ the `flatpark` declarations. It reads FlatPark's live `summary` and lists each
 declared ref that is missing for x86_64 or aarch64 (`--remote tuna-os` reads the
 OCI index of a fork's own remote).
 
-FlatPark publishes the Office Suite and Compass for x86_64 only. Thus aarch64
+FlatPark publishes the Office Suite, Compass and Agents for x86_64 only. Thus aarch64
 images do not get these apps. The check names the missing refs. The builder's
 default list
 (`default_flatpaks`) holds Flathub apps only, because the builder installs from
