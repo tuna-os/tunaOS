@@ -29,9 +29,10 @@ def load(name):
     return module
 
 
-for _name in ("atspi_match", "qmp_input", "tree_dump", "stages", "proposed_hostname", "qemu_cmd", "shell_picture"):
+for _name in ("atspi_match", "qmp_input", "tree_dump", "stages", "proposed_hostname", "qemu_cmd"):
     load(_name)
 ocr_fallback = load("ocr_fallback")
+load("shell_picture")
 evidence_checks = load("evidence_checks")
 DriverError = load("driver").DriverError
 run_e2e = load("run_e2e")
