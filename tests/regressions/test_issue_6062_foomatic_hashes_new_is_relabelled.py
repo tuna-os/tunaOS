@@ -101,3 +101,30 @@ def test_scriptlets_are_collected_from_installed_foomatic_packages(tmp_path):
     assert any("foomatic-hash-update" in ln for ln in scriptlets)
     assert not any("is not installed" in ln for ln in scriptlets)
     assert not any("unrelated" in ln for ln in scriptlets)
+
+
+DROPIN = (
+    ROOT
+    / "system_files/usr/lib/systemd/system/foomaticrip-upgrade.service.d/10-tunaos-relabel.conf"
+)
+
+
+def test_the_unit_that_writes_hashes_new_relabels_it_after_writing():
+    """Measured in run 52016986216 (albacore:gnome): `foomaticrip-upgrade.service`
+    (cups-filters-2.0.0-11.el10) started at 14.246 s, after the first
+    systemd-tmpfiles pass, and left hashes.new as etc_runtime_t although the
+    tmpfiles `z` line was in the image. The relabel has to run in the unit,
+    after ExecStart, and must not fail the unit."""
+    import configparser
+
+    cp = configparser.ConfigParser(strict=False, interpolation=None)
+    cp.optionxform = str
+    cp.read_string(DROPIN.read_text())
+    post = cp["Service"]["ExecStartPost"]
+    assert post.startswith("-"), "a relabel failure must not fail the unit"
+    assert post[1:].split() == [
+        "/usr/bin/systemd-tmpfiles",
+        "--create",
+        "/usr/lib/tmpfiles.d/tunaos-foomatic-hashes.conf",
+    ]
+    assert (ROOT / "system_files/usr/lib/tmpfiles.d/tunaos-foomatic-hashes.conf").is_file()
