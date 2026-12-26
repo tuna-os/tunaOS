@@ -113,7 +113,7 @@ def test_supported_verifier_is_explicit():
     assert r.resolve(live(),'gnome',manager='apt',os_id='debian')['verification_supported']
     assert not r.resolve(live(),'gnome',manager='dnf',os_id='fedora',fedora=True)['verification_supported']
     with pytest.raises(r.PolicyError,match='unsupported'):
-        r.resolve(live(),'pantheon',manager='emerge',os_id='gentoo')
+        r.resolve(live(),'niri',manager='emerge',os_id='gentoo')
 
 def test_fixture_htop_intent_is_idempotent_and_measured():
     evidence={'debian':{'htop':['htop']},'gentoo':{'htop':['sys-process/htop']}}

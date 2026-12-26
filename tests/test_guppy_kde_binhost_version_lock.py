@@ -84,12 +84,12 @@ def test_lock_script_embeds_syntactically_valid_python():
 
 
 def test_install_desktop_calls_the_lock_script_before_the_real_emerge():
-    """The mechanism has to run before `emerge --verbose "${_TD_EMERGE_PKGS[@]}"`,
+    """The mechanism has to run before the desktop emerge,
     with its own package.mask, or the version lock it writes is a no-op."""
     body = INSTALL_DESKTOP.read_text()
     emerge_branch = body[body.index('"${_TD_OS}" == "emerge"') :]
     lock_call = emerge_branch.index("gentoo-binhost-version-lock.sh")
-    real_emerge = emerge_branch.index('emerge --verbose "${_TD_EMERGE_PKGS[@]}"')
+    real_emerge = emerge_branch.index('emerge --verbose "${_TD_EMERGE_OPTS[@]}" "${_TD_EMERGE_PKGS[@]}"')
     assert lock_call < real_emerge, (
         "gentoo-binhost-version-lock.sh must run before the real emerge, "
         "not after"
