@@ -695,6 +695,13 @@ elif [[ "$QEMU_MACHINE" == "pc" ]]; then
 	# XSAVE, and AVX, causing #UD crashes when loading EFI bootloaders
 	# from newer distros (e.g. AlmaLinux Kitten 10 / yellowfin).
 	CPU_ARG="qemu64,+sse4.1,+sse4.2,+aes,+xsave,+xsaveopt,+xsavec,+xsaves,+popcnt,+avx,+avx2"
+elif [[ "$QEMU_MACHINE" == "virt" ]]; then
+	# Never `max` for arm64 under TCG. It offers the guest FEAT_MOPS, and QEMU
+	# before 9.1.2 (Ubuntu 24.04 ships 8.2.2) emulates SETM with an underflow:
+	# a kernel memset can run on past its end and zero megabytes of guest RAM.
+	# The guest then panics somewhere unrelated (#2989, failure catalog row
+	# 287). neoverse-n1 has no MOPS.
+	CPU_ARG="neoverse-n1"
 fi
 
 # Fail early and legibly if the forward port is taken. QEMU's own error —
@@ -1466,7 +1473,7 @@ wait_for_ready() {
 	done
 	echo "ERROR: readiness marker not seen within ${TIMEOUT}s" >&2
 	echo "--- last 50 lines of serial log ---" >&2
-	tail -50 "$SERIAL_LOG" 2>/dev/null >&2 || true
+	tail -50 "$SERIAL_LOG" >&2 2>/dev/null || true
 	# Last-resort diagnostic: try SSH to see if guest is alive but marker-less.
 	if command -v sshpass &>/dev/null; then
 		echo "--- SSH diagnostic (last resort) ---" >&2
@@ -2390,7 +2397,7 @@ run_install_generic() {
 	done
 	echo "ERROR: installed system did not reach a login prompt within ${TIMEOUT}s" >&2
 	echo "--- last 50 lines of installed-boot serial ---" >&2
-	tail -50 "$SERIAL_LOG" 2>/dev/null >&2 || true
+	tail -50 "$SERIAL_LOG" >&2 2>/dev/null || true
 	screenshot "installed-desktop-failed" || true
 	return 4
 }
