@@ -117,6 +117,7 @@ jobs:
           STALE_ARGS=()
           [[ "$ONLY_STALE" != "true" ]] || STALE_ARGS=(--stale "${PUBLISH_DEST:?}")
           MATRIX="$(bash scripts/live-overlay-matrix.sh "$WANT_VARIANT" "$WANT_FLAVOR" |
+            python3 scripts/live_overlay_platform_filter.py "${PUBLISH_DEST:?}" |
             python3 scripts/live_overlay_installer_pin.py "${STALE_ARGS[@]}")"
           COUNT=$(echo "$MATRIX" | jq '.include | length')
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
@@ -298,18 +299,40 @@ jobs:
           mkdir -p "$CUSTOMIZE_DIR"
           cp -a "$PWD/live-iso/common/src/." "$CUSTOMIZE_DIR/"
           cp "$PWD/image-versions.yaml" "$CUSTOMIZE_DIR/"
+          cp "$PWD/build_scripts/lib/tunaos-repo.sh" "$CUSTOMIZE_DIR/"
           CUSTOMIZE_SCRIPT="$CUSTOMIZE_DIR/.customize-live-${SAFEPLATFORM}.sh"
           PROVENANCE_CTR=""
           PROVENANCE_FILE=""
+          SHIM_PID=""
           cleanup() {
             rm -rf "$CUSTOMIZE_DIR"
+            [[ -z "$SHIM_PID" ]] || kill "$SHIM_PID" 2>/dev/null || true
             [[ -z "$PROVENANCE_FILE" ]] || sudo rm -f "$PROVENANCE_FILE"
             [[ -z "$PROVENANCE_CTR" ]] || sudo podman rm -f "$PROVENANCE_CTR" >/dev/null
           }
           trap cleanup EXIT
+          # repo.tunaos.org is gone; the image's repo files still name it.
+          # Serve its paths from GHCR on the runner (as build-image-inner.sh
+          # does for builds) and give the container the runner's address.
+          SHIM_PORT=8735
+          SHIM_ADDR="$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')"
+          : "${SHIM_ADDR:?no address for the GHCR package shim}"
+          python3 scripts/ghcr-repo-shim.py --bind 0.0.0.0 --port "$SHIM_PORT" \
+            --pin-key experiences/tuna/tideforge-public.gpg >"$RUNNER_TEMP/ghcr-repo-shim-${SAFEPLATFORM}.log" 2>&1 &
+          SHIM_PID=$!
+          for _ in $(seq 1 20); do
+            curl -fsS --max-time 2 "http://127.0.0.1:${SHIM_PORT}/healthz" >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+          curl -fsS --max-time 2 "http://127.0.0.1:${SHIM_PORT}/healthz" >/dev/null || {
+            cat "$RUNNER_TEMP/ghcr-repo-shim-${SAFEPLATFORM}.log" >&2
+            echo "::error::the GHCR package shim did not start"
+            exit 1
+          }
           {
             echo '#!/usr/bin/env bash'
             echo 'export TUNA_SESSION_ROOT=/'
+            printf 'export TUNA_REPO_SHIM_ADDR=%q\n' "$SHIM_ADDR"
             printf 'export TUNA_INSTALLER_ARCH=%q\n' "$INSTALLER_ARCH"
             printf 'export TUNA_INSTALLER_APP=%q\n' "$INSTALLER_APP"
             printf 'export TUNA_LIVE_BASE_IMAGE=%q\n' "$IMG"
