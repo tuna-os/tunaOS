@@ -59,6 +59,15 @@ def test_only_the_desktop_picture_of_a_passed_lane_is_read():
     assert ds.desktop_files(_artifact("unverified")) == {}
 
 
+def test_the_picture_without_first_run_windows_is_preferred():
+    out = io.BytesIO(_artifact(usb="fail").getvalue())
+    with zipfile.ZipFile(out, "a") as bundle:
+        for lane in ds.results.LANES:
+            bundle.writestr(f"e2e/screenshots/{lane}-6-desktop.png", f"closed {lane}")
+    # The failed lane gives no picture, whichever file it has.
+    assert {lane: png for lane, (_, png) in ds.desktop_files(out).items()} == {"cdrom": b"closed cdrom"}
+
+
 def test_a_good_desktop_is_taken():
     got = _judge()
     assert (got["lane"], got["first_run_window"], got["png"]) == ("cdrom", False, DESKTOP)
