@@ -24,6 +24,7 @@ btrfs_cells = [
   "bonito:gnome", # LUKS E2E run 51847582671
   "bonito:kde", # LUKS E2E run 51873508697
   "bonito:cosmic", # LUKS E2E run 51904829051
+  "bonito:xfce", # LUKS E2E run 51929141194
 ]
 
 [iso_delivery]

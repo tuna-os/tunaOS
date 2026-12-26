@@ -131,6 +131,7 @@ def harness_opt_in(iso, env):
         ("bonito", "gnome", "1", "1"),
         ("bonito", "kde", "", "1"),
         ("bonito", "cosmic", "", "1"),
+        ("bonito", "xfce", "", "1"),
         ("bonito", "niri", "", "0"),
         ("bonito", "gnome-hwe", "", "0"),
         ("bonito-rawhide", "gnome", "", "0"),
