@@ -168,7 +168,7 @@ def test_the_vm_tests_keep_their_disks_on_runner_temp():
 
 def test_only_main_pushes_and_signs():
     for step in workflow()["jobs"]["build"]["steps"]:
-        if step.get("name") in ("Push", "Sign") or "cosign-installer" in str(step.get("uses", "")):
+        if step.get("name") in ("Publish",) or "cosign-installer" in str(step.get("uses", "")):
             condition = step["if"]
             assert "github.ref == 'refs/heads/main'" in condition
             assert "github.event_name != 'pull_request'" in condition
@@ -182,18 +182,23 @@ SIGN_KEY = ROOT / "icefish/ci/sign-key.sh"
 REF = "ghcr.io/example/icefish@sha256:" + "0" * 64
 
 
-def sign_key(tmp_path, key, status=0, as_function=False):
+def owner() -> str:
+    """The owner of the published image, which names its key file."""
+    return record()["image"].split("/")[1]
+
+
+def sign_key(tmp_path, key, status=0, as_function=False, ref=REF):
     """Run sign-key.sh with a stub cosign; return the process and its arguments."""
     log = tmp_path / "cosign.args"
     stub = f'printf "%s\\n" "$@" >"{log}"; exit {status}'
     env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "COSIGN_PASSWORD": "pass-word-value"}
     if key is not None:
         env["COSIGN_PRIVATE_KEY"] = key
-    command = ["bash", str(SIGN_KEY), REF]
+    command = ["bash", str(SIGN_KEY), ref]
     if as_function:
         # niri-gpu.sh has no cosign binary, only a shell function around nix run.
         command = ["bash", "-c", f'cosign() (\n{stub}\n); export -f cosign; bash "$0" "$1"',
-                   str(SIGN_KEY), REF]
+                   str(SIGN_KEY), ref]
     else:
         (tmp_path / "cosign").write_text(f"#!/bin/sh\n{stub}\n")
         (tmp_path / "cosign").chmod(0o755)
@@ -225,15 +230,63 @@ def test_a_failed_key_signature_fails_the_job(tmp_path):
     assert proc.returncode != 0
 
 
+# Machines require the signature once the owner's public key is committed, so
+# a publish that cannot make a matching one must not pass.
+
+
+def own_ref() -> str:
+    return record()["image"] + "@sha256:" + "0" * 64
+
+
+def test_the_owner_of_the_image_has_a_committed_public_key():
+    pub = (ROOT / f"icefish/keys/{owner()}.pub").read_text().split()
+    assert pub[:3] == ["-----BEGIN", "PUBLIC", "KEY-----"]
+    assert "PRIVATE" not in pub
+
+
+@pytest.mark.parametrize("key", [None, ""])
+def test_without_a_key_an_image_that_machines_check_fails(tmp_path, key):
+    proc, args = sign_key(tmp_path, key, ref=own_ref())
+    assert proc.returncode != 0
+    assert "::error::" in proc.stdout
+    assert args is None
+
+
+def test_the_signature_is_checked_against_the_committed_public_key(tmp_path):
+    log = tmp_path / "cosign.calls"
+    (tmp_path / "cosign").write_text(f'#!/bin/sh\necho "$*" >>"{log}"\n[ "$1" != verify ]\n')
+    (tmp_path / "cosign").chmod(0o755)
+    proc = subprocess.run(
+        ["bash", str(SIGN_KEY), own_ref()],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "COSIGN_PRIVATE_KEY": "another-key"},
+        capture_output=True, text=True, check=False)
+    sign, verify = log.read_text().splitlines()
+    assert sign.startswith("sign ")
+    assert verify == (f"verify --key {SIGN_KEY.parent}/../keys/{owner()}.pub"
+                      f" --new-bundle-format=false {own_ref()}")
+    # A private key that does not match the public one fails the publish.
+    assert proc.returncode != 0
+
+
+def test_the_image_root_carries_what_its_policy_names():
+    """`podman run IMAGE bootc install` reads policy.json from the image root."""
+    patch = (ROOT / "icefish/patches/nixos-bootc-image-policy.patch").read_text()
+    added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
+    for prefix in ("pki/containers/", "containers/registries.d/"):
+        assert prefix in added
+
+
 def test_the_hosted_publish_path_adds_the_key_signature():
     steps = workflow()["jobs"]["build"]["steps"]
-    sign = next(s for s in steps if s.get("name") == "Sign")
-    run = sign["run"]
-    assert run.index('cosign sign --yes "${IMAGE}@${DIGEST}"') < run.index(
-        'icefish/ci/sign-key.sh "${IMAGE}@${DIGEST}"')
+    publish = next(s for s in steps if s.get("name") == "Publish")
+    assert 'bash icefish/ci/publish.sh "${IMAGE}" "${FLAVOR}"' in publish["run"]
+    # publish.sh needs both logins, and cosign installed before it.
+    assert "skopeo login" in publish["run"] and "cosign login" in publish["run"]
+    installer = next(i for i, s in enumerate(steps) if "cosign-installer" in str(s.get("uses", "")))
+    assert installer < steps.index(publish)
     for name in ("COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD"):
-        assert sign["env"][name] == "${{ secrets.%s }}" % name
-        assert [s.get("name") for s in steps if name in (s.get("env") or {})] == ["Sign"]
+        assert publish["env"][name] == "${{ secrets.%s }}" % name
+        assert [s.get("name") for s in steps if name in (s.get("env") or {})] == ["Publish"]
 
 
 def test_the_gpu_publish_path_adds_the_key_signature():
@@ -244,8 +297,143 @@ def test_the_gpu_publish_path_adds_the_key_signature():
         # By name only: a value on the command line shows in the process list.
         assert re.search(rf"-e {name}(?![=\w])", step["run"])
     script = (ROOT / "icefish/ci/niri-gpu.sh").read_text()
-    assert script.index("export -f cosign") < script.index("icefish/ci/sign-key.sh")
-    assert script.index('cosign sign --yes "${IMAGE}@') < script.index("icefish/ci/sign-key.sh")
+    assert script.index("export -f skopeo cosign") < script.index('icefish/ci/publish.sh "${IMAGE}" niri')
+
+
+def test_the_publish_paths_push_and_sign_only_through_publish_sh():
+    """A push or a signature outside publish.sh can move a tag before it is signed."""
+    for text in (steps_text("build"), steps_text("niri-gpu"),
+                 (ROOT / "icefish/ci/niri-gpu.sh").read_text()):
+        assert not re.search(r"skopeo copy|cosign (sign|verify)\b", text)
+
+
+def test_every_cosign_call_of_the_publish_scripts_is_retried():
+    for name in ("publish.sh", "sign-key.sh"):
+        lines = (ROOT / "icefish/ci" / name).read_text().splitlines()
+        calls = [line for line in lines
+                 if re.search(r"cosign (sign|verify)\b", line) and not line.lstrip().startswith("#")]
+        assert calls
+        for line in calls:
+            assert "cosign_retry cosign " in line, line
+
+
+# ── publish order: the flavor tag moves only to a signed digest ────────────
+
+
+PUBLISH = ROOT / "icefish/ci/publish.sh"
+DIGEST = "sha256:" + "a" * 64
+OUTAGE = "Post https://rekor.sigstore.dev/api/v1/log/entries: status 502 Bad Gateway"
+
+SKOPEO_STUB = r"""
+echo "skopeo $*" >>"$CALLS"
+[ -z "${SKOPEO_ERROR:-}" ] || { echo "$SKOPEO_ERROR" >&2; exit 1; }
+digest="$DIGEST"
+case "$*" in *"docker://$IMAGE@"*) digest="${PROMOTED:-$DIGEST}" ;; esac
+while [ $# -gt 0 ]; do
+    [ "$1" != --digestfile ] || printf '%s' "$digest" >"$2"
+    shift
+done
+"""
+
+# FAIL_ON names a call (keyless-sign, key-sign, verify); it fails FAIL_TIMES
+# times with FAIL_TEXT and then succeeds.
+COSIGN_STUB = r"""
+echo "cosign $*" >>"$CALLS"
+case "$1 $*" in
+    verify\ *) call=verify ;;
+    sign\ *--key*) call=key-sign ;;
+    *) call=keyless-sign ;;
+esac
+[ "$call" = "${FAIL_ON:-}" ] || exit 0
+n=$(cat "$CALLS.failed" 2>/dev/null || echo 0)
+[ "$n" -lt "${FAIL_TIMES:-99}" ] || exit 0
+echo $((n + 1)) >"$CALLS.failed"
+echo "$FAIL_TEXT" >&2
+exit 10
+"""
+
+
+def publish(tmp_path, as_function=False, **env):
+    """Run publish.sh with stub skopeo and cosign; return the process and the calls."""
+    calls = tmp_path / "calls"
+    image = record()["image"]
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "CALLS": str(calls), "DIGEST": DIGEST,
+           "IMAGE": image, "COSIGN_PRIVATE_KEY": "private-key-value",
+           "SIGN_VERIFY_LAG_SECONDS": "0", **env}
+    (tmp_path / "sleep").write_text("#!/bin/sh\n")
+    (tmp_path / "sleep").chmod(0o755)
+    command = ["bash", str(PUBLISH), image, "gnome"]
+    if as_function:
+        # niri-gpu.sh has no binaries, only shell functions around nix run.
+        command = ["bash", "-c",
+                   f"skopeo() (\n{SKOPEO_STUB}\n); cosign() (\n{COSIGN_STUB}\n)\n"
+                   'export -f skopeo cosign; bash "$0" "$@"', *command[1:]]
+    else:
+        for name, stub in (("skopeo", SKOPEO_STUB), ("cosign", COSIGN_STUB)):
+            (tmp_path / name).write_text(f"#!/bin/bash\n{stub}\n")
+            (tmp_path / name).chmod(0o755)
+    proc = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+    return proc, calls.read_text().splitlines() if calls.exists() else []
+
+
+def moved_flavor_tag(calls) -> bool:
+    return any(c.startswith("skopeo ") and c.endswith(f"docker://{record()['image']}:gnome")
+               for c in calls)
+
+
+@pytest.mark.parametrize("as_function", [False, True])
+def test_the_flavor_tag_moves_to_the_digest_after_it_is_signed(tmp_path, as_function):
+    proc, calls = publish(tmp_path, as_function=as_function)
+    assert proc.returncode == 0, proc.stderr
+    image = record()["image"]
+    push, keyless, keyed, verify, promote = calls
+    assert re.search(rf"oci:image:latest docker://{image}:gnome-\d{{8}}$", push)
+    assert keyless == f"cosign sign --yes {image}@{DIGEST}"
+    assert keyed.startswith("cosign sign --yes --key ") and keyed.endswith(f"{image}@{DIGEST}")
+    assert verify.startswith("cosign verify --key ")
+    assert "--preserve-digests" in promote
+    assert promote.endswith(f"docker://{image}@{DIGEST} docker://{image}:gnome")
+
+
+@pytest.mark.parametrize("env", [
+    {"COSIGN_PRIVATE_KEY": ""},
+    {"FAIL_ON": "keyless-sign", "FAIL_TEXT": "denied"},
+    {"FAIL_ON": "key-sign", "FAIL_TEXT": "decryption failed"},
+    {"FAIL_ON": "verify", "FAIL_TEXT": "Error: no matching signatures"},
+], ids=["no-key", "keyless-sign", "key-sign", "wrong-key"])
+def test_a_failed_signature_leaves_the_flavor_tag_alone(tmp_path, env):
+    proc, calls = publish(tmp_path, **env)
+    assert proc.returncode != 0
+    assert calls and not moved_flavor_tag(calls)
+
+
+@pytest.mark.parametrize("as_function", [False, True])
+@pytest.mark.parametrize("call,text", [
+    ("keyless-sign", OUTAGE),
+    ("key-sign", OUTAGE),
+    ("verify", OUTAGE),
+    # ghcr.io can serve the read before the pushed signature is visible (#5811).
+    ("verify", "Error: no signatures found"),
+])
+def test_a_passing_sigstore_or_registry_error_is_retried(tmp_path, call, text, as_function):
+    proc, calls = publish(tmp_path, as_function=as_function, FAIL_ON=call, FAIL_TEXT=text,
+                          FAIL_TIMES="1", SIGN_VERIFY_LAG_SECONDS="300")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert len(calls) == 6
+    assert moved_flavor_tag(calls)
+
+
+def test_a_promotion_that_changes_the_digest_fails(tmp_path):
+    proc, _ = publish(tmp_path, PROMOTED="sha256:" + "b" * 64)
+    assert proc.returncode != 0
+    assert "::error::" in proc.stdout
+
+
+def test_a_package_that_refuses_the_push_says_how_to_grant_access(tmp_path):
+    proc, calls = publish(tmp_path, SKOPEO_ERROR="denied: permission_denied: write_package")
+    assert proc.returncode != 0
+    assert "Manage Actions access" in proc.stdout
+    assert len(calls) == 1
 
 
 def test_the_gpu_job_never_runs_pull_request_code_and_survives_other_flavors():

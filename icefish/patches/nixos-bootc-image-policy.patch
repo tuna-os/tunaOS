@@ -1,6 +1,6 @@
 --- a/nixos/modules/bootc.nix	2026-12-02 12:42:48.811152514 +0000
 +++ b/nixos/modules/bootc.nix	2026-12-02 12:42:48.843152386 +0000
-@@ -80,6 +80,11 @@
+@@ -80,6 +80,18 @@
        cp ${config.environment.etc."os-release".source} usr/lib/os-release
        cp ${setupRootConf} usr/lib/composefs/setup-root-conf.toml
        cp ${installConf} usr/lib/bootc/install/00-nixos.toml
@@ -9,6 +9,13 @@
 +      # own /etc over this directory.
 +      mkdir -p etc/containers
 +      cp ${config.environment.etc."containers/policy.json".source} etc/containers/policy.json
++      # And the public key and registries.d entry that a signature rule in
++      # it needs.
++      ${lib.concatStrings (lib.mapAttrsToList (name: entry: ''
++        install -Dm0644 ${entry.source} "etc/${name}"
++      '') (lib.filterAttrs (name: _:
++        lib.hasPrefix "pki/containers/" name || lib.hasPrefix "containers/registries.d/" name
++      ) config.environment.etc))}
      ''
      # bootctl install --root prefers systemd-boot*.efi.signed if placed next to the
      # unsigned binary.
