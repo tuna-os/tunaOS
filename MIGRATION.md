@@ -15,6 +15,16 @@ sudo touch /etc/tunaos/countme/disabled
 
 After the update, `sudo tunaos-countme disable` also masks the timer and service. Use `sudo tunaos-countme status` to check the choice. Image updates and switches preserve the file, masks and weekly state. These controls affect reports from TunaOS. Metrics for upstream distributions have separate controls.
 
+## Apple Silicon: `grouper:gnome-asahi` moves to Aurora Silicon
+
+An update from an Asahi image of `grouper:gnome-asahi` to an Aurora one replaces the kernel, Mesa, the audio stack and the boot chain ([ADR 0020](docs/adr/0020-apple-silicon-kernel-and-mesa-stack.md)).
+
+- No Mac has booted this image. The update is **unproven**.
+- The update does not write a new `boot.bin`. The Mac keeps the Asahi one, with its old device trees. Whether the Aurora kernel boots with it is **unproven**.
+- Flatpak apps bring their own Mesa, and the image does not add Aurora's Mesa to them. GPU acceleration in Flatpak apps is **unproven**.
+
+Do not update a Mac that you depend on. If an updated Mac still starts, `sudo bootc rollback` and a restart return to the previous image.
+
 ## Overview
 
 tunaOS is a collection of bootc-based Atomic desktop operating system images. It uses `bootc` for image-based updates and `rpm-ostree` for package layering (Yellowfin/Albacore variants) or native bootc tooling (Bonito/Skipjack).

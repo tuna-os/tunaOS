@@ -387,8 +387,8 @@ RUN printf '#!/bin/sh\nexit 0\n' | tee \
     chmod +x /etc/kernel/postinst.d/kdump-tools
 
 # Install the kernel + firmware and stage vmlinuz where bootc expects it.
-# ENABLE_ASAHI=1 (arm64 only) swaps in the UbuntuAsahi PPA 16K-page Apple
-# Silicon kernel + platform userspace instead of linux-generic — see
+# ENABLE_ASAHI=1 (arm64 only) swaps in the Aurora Silicon 16K-page Apple
+# Silicon kernel, Mesa and boot chain instead of linux-generic (ADR 0020) — see
 # build_scripts/ubuntu-kernel.sh.
 #
 # The generic path is not "install linux-generic": these images are

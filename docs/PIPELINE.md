@@ -397,6 +397,13 @@ The other jobs of Aurora's `checks.yml` test things that the image does not have
 
 Revisit it when tunaOS builds an installer payload that Aurora's installer can read.
 
+#### Aurora on grouper
+
+`grouper:gnome-asahi` takes its Apple Silicon stack from Aurora Silicon: `build_scripts/asahi/install-aurora-apt.sh` installs from one pinned, signed release of [ubuntu-aurora](https://github.com/aurora-silicon/ubuntu-aurora). `aurora-grouper.yml` builds the arm64 image and runs `scripts/verify-asahi-image.sh --profile aurora` on it. It runs by hand, and on a pull request that changes a file of this path. It publishes nothing.
+
+- **A pass proves:** the image builds, and it has the files that the profile lists.
+- **A pass does not prove:** a boot on a Mac, a GNOME session, GPU acceleration or a new `boot.bin` after an upgrade. All four are **unproven**.
+
 ### PR canary cells (TUNA-2)
 
 `tuna-pr-images.yml` builds five canary cells from the checkout: albacore:gnome, bonito:kde, marlin:cosmic, flounder:xfce and hummingbird:cosmic, one per package family. The cells build only when a pull request changes a top-level `Containerfile*`, a file under `build_scripts/`, or `tunaos.toml` (`.github/scripts/canary-cell-inputs.sh`). Each cell builds for amd64, does not publish, and runs `verify-desktop-experience.sh` on the built image (`Desktop contract (PR gate)`). Then the PR gate step boots the image, except for the cosmic cells. The check is not required.

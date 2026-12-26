@@ -1,0 +1,102 @@
+name: Aurora grouper
+
+# ADR 0020: builds grouper:gnome-asahi, which takes Aurora Silicon on Ubuntu
+# 26.04, and runs the aurora profile of the packaging verifier on it.
+#
+# It publishes nothing: no login, no push, a read-only token. A pass proves the
+# packaging, not a boot on a Mac: docs/PIPELINE.md, "Aurora on grouper".
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/aurora-grouper.yml
+      - build_scripts/asahi/aurora-apt-archive.asc
+      - build_scripts/asahi/aurora-bootbin/aurora_bootbin.py
+      - build_scripts/asahi/aurora-bootbin/python3
+      - build_scripts/asahi/aurora-bootbin/refresh
+      - build_scripts/asahi/install-aurora-bootbin.sh
+      - build_scripts/asahi/install-aurora-apt.sh
+      - build_scripts/ubuntu-kernel.sh
+      - scripts/verify-asahi-image.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: "grouper:gnome-asahi (arm64)"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      IMAGE: localhost/grouper:gnome-asahi
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Prepare build configuration
+        uses: $/.github/actions/prepare-config
+
+      - name: Upgrade runner podman stack
+        run: sudo python3 scripts/setup-runner-podman.py
+
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Install just
+        uses: $/.github/actions/setup-just
+
+      # dracut-core has lsinitrd. Without it, the verifier only warns about the
+      # content of the initramfs.
+      - name: Install lsinitrd
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends dracut-core
+
+      - name: Build the local image
+        env:
+          SKIP_RECHUNK: "1"
+          SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -o pipefail
+          sudo --preserve-env=SKIP_RECHUNK,SOURCE_REVISION \
+            "$(which just)" build grouper gnome-asahi linux/arm64 1 2>&1 |
+            tee "${RUNNER_TEMP}/build.log"
+
+      - name: Verify the image with the aurora profile
+        run: |
+          set -o pipefail
+          sudo ./scripts/verify-asahi-image.sh "$IMAGE" --no-pull --profile aurora 2>&1 |
+            tee "${RUNNER_TEMP}/verify.log"
+
+      # Also after a failure: a red run must say how far it came.
+      - name: Write the summary
+        if: always()
+        run: |
+          result="$(grep -oE 'RESULT: .*' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true)"
+          versions="$(sudo podman run --rm "$IMAGE" dpkg-query -W 2>/dev/null |
+            grep -E '^(linux-image|mesa-libgallium|aura|uboot|update-aura|pipewire)[^[:space:]]*[[:space:]]' || true)"
+          {
+            echo "### Aurora on grouper:gnome-asahi"
+            echo
+            echo "**${result:-no result: the build or the verifier stopped first}**"
+            echo
+            echo '```'
+            echo "${versions:-no image to read the versions from}"
+            grep -E '^  (FAIL|warn)' "${RUNNER_TEMP}/verify.log" 2>/dev/null || true
+            echo '```'
+            if [[ -z "$result" ]]; then
+              echo '```'
+              tail -n 40 "${RUNNER_TEMP}/build.log" 2>/dev/null || true
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
