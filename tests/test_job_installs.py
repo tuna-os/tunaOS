@@ -53,3 +53,9 @@ def test_unprivileged_exact_versions_and_pinned_files_pass(tmp_path):
 def test_sites_named_in_5909_are_clean():
     for name in ("reusable-build-artifacts.yml", "matrix-status.yml"):
         assert checker.check_workflow(ROOT / ".github/workflows" / name, ROOT) == []
+
+
+def test_every_workflow_follows_the_rule():
+    workflows = sorted((ROOT / ".github/workflows").glob("*.y*ml"))
+    assert workflows
+    assert [f for path in workflows for f in checker.check_workflow(path, ROOT)] == []

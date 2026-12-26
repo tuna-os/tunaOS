@@ -1,4 +1,4 @@
-# YAML parser for matrix-status.yml, installed with --require-hashes (#5909).
+# YAML parser for CI workflows, installed with --require-hashes (#5909).
 pyyaml==6.0.5 \
     --hash=sha256:00c1e74dbc5ce2b78be70ec547d311b31b7598f8eb5b0375a5925431f7e6e71b \
     --hash=sha256:01bc28a0460b74fb5125d953cb8fcbccb5ecf56e8d8774d9f0f9e9e366181fb5 \

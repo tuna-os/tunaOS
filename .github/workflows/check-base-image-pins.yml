@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Install PyYAML
-        run: pip install pyyaml
+        run: pip install --require-hashes -r requirements-yaml.txt
 
       - name: Verify every package-repo pin still resolves
         run: python3 scripts/check-package-repo-pins.py
