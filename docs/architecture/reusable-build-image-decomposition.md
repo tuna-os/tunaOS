@@ -104,3 +104,11 @@ asserts that the step calls it.
   `scripts/promote-tags.sh`, tested by `tests/bats/test_promote_tags.bats`.
   Step name and id (`tag`) stay: `.github/green-criteria.yml` cites the name
   and later steps read `steps.tag.outputs.*`.
+- The `manifest` job's `Check Platform Completeness` and `Populate Manifest`
+  call `scripts/check-platform-completeness.sh` and
+  `scripts/populate-manifest.sh`, tested by
+  `tests/bats/test_manifest_scripts.bats`. Step names and the
+  `check_platforms` id stay. `Install dependencies` stays inline before
+  `Checkout`: wolfi-base has no `libstdc++.so.6` (needed by the node24
+  runtime of `actions/checkout`, which failed in run 51980326761) and no
+  `git` until that step has run.
