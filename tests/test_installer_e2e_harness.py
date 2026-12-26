@@ -4569,6 +4569,39 @@ def test_stage_7_failure_survives_an_unreachable_guest(monkeypatch, tmp_path, fa
     assert "blank-diagnosis" not in record
 
 
+FAULTS = [subprocess.TimeoutExpired("ssh", 1), subprocess.SubprocessError("x"), OSError("no ssh")]
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_guest_diagnostic_helpers_report_no_answer_instead_of_raising(monkeypatch, fault):
+    def ssh_run(*_args, **_kwargs):
+        raise fault
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    args = types.SimpleNamespace(ssh_port=1, ssh_key="k")
+    assert run_e2e.desktop_diagnosis(args) == "no answer"
+    assert run_e2e.login_diagnostics(args).startswith("no answer")
+    assert run_e2e.login_summary(args, {}).startswith("no answer")
+    assert run_e2e.account_state(args).endswith("could not be checked")
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_stage_7_failure_survives_diagnostics_that_fail_after_ssh_answers(monkeypatch, tmp_path, fault):
+    inner = SwitchGuest.ssh_run
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        if command in (run_e2e.DESKTOP_DIAG, run_e2e.LOGIN_DIAGNOSTICS, run_e2e.SWITCH_GUEST_DIAGNOSTICS):
+            raise fault
+        return inner(self, port, key, command, user, timeout)
+
+    monkeypatch.setattr(SwitchGuest, "ssh_run", ssh_run)
+    _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: "")
+    assert code == 1 and record["status"] == "fail"
+    assert record["blank-diagnosis"] == "no answer"
+    assert record["login-diagnostics"].startswith("no answer")
+    assert record["guest"].startswith("no answer")
+
+
 def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_path):
     _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.IMAGE_USER)
     assert code == 0 and record["status"] == "pass"

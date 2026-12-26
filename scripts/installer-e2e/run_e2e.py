@@ -2297,7 +2297,7 @@ def login_summary(args, pictures):
         _, out = ssh_run(
             args.ssh_port, args.ssh_key, LOGIN_SUMMARY, user="root", timeout=20 * LOGIN_SUMMARY.count("timeout 20 ") + 30
         )
-    except (subprocess.TimeoutExpired, OSError) as exc:
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
         out = f"no answer: {type(exc).__name__}"
     read = []
     if ocr_fallback.ocr_available():
@@ -2310,7 +2310,7 @@ def account_state(args):
     """Whether the installed system finds the test account, as words; never raises."""
     try:
         rc, _ = ssh_run(args.ssh_port, args.ssh_key, ACCOUNT_PROBE, user="root", timeout=30)
-    except (subprocess.TimeoutExpired, OSError):
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError):
         rc = None
     verdict = {0: "exists", 2: "does not exist"}.get(rc, "could not be checked")
     return f"the account {E2E_USER} {verdict}"
