@@ -162,6 +162,11 @@ on:
         required: false
         default: false
         type: boolean
+      arm64:
+        description: "Also build the marlin:gnome medium on an arm64 runner (build only, never published, no e2e stage; #6221)"
+        required: false
+        default: false
+        type: boolean
   # A branch run needs no merge: label the PR `run-installer-e2e`. workflow_dispatch
   # only lists a workflow once its file is on the default branch. Never
   # publishes; the label gate and the paths keep it off unrelated PRs.
@@ -260,6 +265,63 @@ jobs:
           fi
           echo "$matrix" | jq .
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  # First slice of the arm64 lane (#6221): build the marlin:gnome medium on a
+  # native arm64 runner. No e2e stage runs, because scripts/installer-e2e boots
+  # x86_64 QEMU only, and nothing is published: all seven stages are "not run"
+  # on arm64 (docs/PIPELINE.md, arm64 boot probe).
+  arm64-medium:
+    name: arm64 medium (marlin:gnome)
+    if: github.event_name == 'workflow_dispatch' && inputs.arm64
+    runs-on: ubuntu-24.04-arm
+    # The sum of the step budgets below (10 + 5 + 25 + 60 + 5).
+    timeout-minutes: 105
+    permissions:
+      contents: read
+    env:
+      CELL: marlin:gnome
+      WORK: /mnt/image-installer-arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Resolve the arm64 cell
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 scripts/installer-e2e/matrix.py --arch arm64 --cell "$CELL" | jq .
+
+      - name: Prepare host
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y podman skopeo zstd xorriso btrfs-progs flatpak
+          sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
+          sudo mount --bind /mnt/containers /var/lib/containers
+          sudo chown "$USER" "$WORK"
+          uname -m
+          df -h / /mnt
+
+      - name: Build the medium
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          sudo installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
+          ls -l "$WORK/medium.iso"
+
+      - name: Record the result
+        if: always()
+        timeout-minutes: 5
+        run: |
+          {
+            echo "### arm64 medium: $CELL"
+            echo "Build: job status \`${{ job.status }}\`. Seven e2e stages: not run (no arm64 e2e lane yet). Nothing is published."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
     name: e2e (${{ matrix.cell }})

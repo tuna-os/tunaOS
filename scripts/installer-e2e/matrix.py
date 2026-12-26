@@ -7,7 +7,9 @@ Reads the resolved cells of scripts/lib/installer_medium.py. With no option
 the rows are the promoted cells, which is the nightly. `--cell` takes any
 supported cell, promoted or not, and fails with the resolver's reason for an
 unverified or headless one, and with a plain reason for a cell that builds
-for arm64 only: the workflow has no arm64 lane. `--supported` lists every
+for arm64 only: the e2e lane boots x86_64 QEMU. `--arch arm64 --cell ...` is the
+arm64 medium lane (#6221): it takes a cell whose tunaos.toml flavor builds
+linux/arm64, measured or not, and rows carry "arch": "arm64". `--supported` lists every
 supported cell. `--grid` lists the cells of the tunaos.org compatibility
 grid: every supported amd64 cell whose flavor is a plain desktop, without
 a hardware suffix (-nvidia, -hwe, -asahi and so on), which a VM cannot
@@ -141,6 +143,20 @@ def rows(cells, variants=None, el10=frozenset()):
     return out
 
 
+def declared_arches(primary, cell):
+    """Architectures tunaos.toml builds for a variant cell, whatever the probe measured."""
+    variant_name, _, flavor_id = cell.partition(":")
+    variant = primary.get("variants", {}).get(variant_name, {})
+    for flavor in variant.get("flavors", []):
+        if flavor["id"] == flavor_id:
+            return policy_platforms(primary, variant, flavor)
+    return []
+
+
+def policy_platforms(primary, variant, flavor):
+    return load_policy()._platforms(primary, variant, flavor)
+
+
 def is_grid_cell(cell):
     """True for a plain-desktop cell that boots on the amd64 runner."""
     flavor = cell["cell"].partition(":")[2]
@@ -153,18 +169,24 @@ def main(argv=None):
     group.add_argument("--cell", default="", help="one supported cell, promoted or not")
     group.add_argument("--supported", action="store_true", help="every supported cell")
     group.add_argument("--grid", action="store_true", help="the plain-desktop amd64 cells of the website grid")
+    parser.add_argument("--arch", choices=("amd64", "arm64"), default="amd64", help="arm64 needs --cell")
     args = parser.parse_args(argv)
+    if args.arch == "arm64" and not args.cell:
+        parser.error("--arch arm64 needs --cell")
     policy = load_policy()
     with open(ROOT / "tunaos.toml", "rb") as handle:
         primary = tomllib.load(handle)
     try:
         if args.cell:
             selected = [policy.cell(primary, args.cell)]
-            if "amd64" not in selected[0]["architectures"]:
+            if args.arch == "arm64":
+                if "arm64" not in declared_arches(primary, args.cell):
+                    raise policy.MediumError(f"cell {args.cell} does not build for arm64 in tunaos.toml")
+            elif "amd64" not in selected[0]["architectures"]:
                 # The workflow boots the medium under x86_64 QEMU on an amd64 runner.
                 raise policy.MediumError(
                     f"cell {args.cell} builds for {selected[0]['architectures']} only; "
-                    "image-installer.yml has no arm64 lane"
+                    "the e2e lane boots x86_64 QEMU; use --arch arm64 for the medium lane"
                 )
         else:
             selected = policy.cells(primary, promoted_only=not (args.supported or args.grid))
@@ -173,7 +195,11 @@ def main(argv=None):
     except policy.MediumError as error:
         print(f"matrix: {error}", file=sys.stderr)
         return 1
-    print(json.dumps({"include": rows(selected, set(primary.get("variants", {})), el10_variants(primary))}))
+    out = rows(selected, set(primary.get("variants", {})), el10_variants(primary))
+    if args.arch == "arm64":
+        for row in out:
+            row["arch"] = "arm64"
+    print(json.dumps({"include": out}))
     return 0
 
 

@@ -357,7 +357,7 @@ Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): o
 | tuna | proven | `absent` ([row 280](ci-troubleshooting/failure-catalog.md)) | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
 | cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
 
-The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: the installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: `scripts/installer-e2e` boots x86_64 QEMU only. `image-installer.yml` has a dispatch-only `arm64` input (#6221) that builds the `marlin:gnome` medium on `ubuntu-24.04-arm` through `matrix.py --arch arm64 --cell marlin:gnome`. It publishes nothing and runs no stage. The arm64 medium build is **unproven** until a run id exists, and all seven stages are **not run**. The other five marlin desktops are **not run**; the blocker is the missing arm64 e2e harness.
 
 The earlier run 51493718372 failed for all six flavors, because the root filesystem used fs-verity and the Arch Linux ARM kernel does not support it. The arm64 image now selects xfs (row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md)).
 
