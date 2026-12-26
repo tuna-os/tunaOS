@@ -29,7 +29,7 @@ def load(name):
     return module
 
 
-for _name in ("atspi_match", "qmp_input", "tree_dump", "stages", "proposed_hostname"):
+for _name in ("atspi_match", "qmp_input", "tree_dump", "stages", "proposed_hostname", "qemu_cmd"):
     load(_name)
 ocr_fallback = load("ocr_fallback")
 evidence_checks = load("evidence_checks")
