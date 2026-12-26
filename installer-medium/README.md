@@ -258,8 +258,8 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
   On `bonito:gnome` without Secure Boot, the restart from that disk with a TPM
-  unlock and `bootc switch` with rollback are proven (run 51607852357).
-  `bootc upgrade` is unproven and Secure Boot is not run
+  unlock and `bootc switch` with rollback are proven (run 51607852357), and so
+  are `bootc upgrade` and rollback (run 51994636608). Secure Boot is not run
   (`installer-medium/docs/btrfs-seed-migrate-hook.md`).
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
