@@ -46,6 +46,8 @@ fi
 . "$(dirname "${BASH_SOURCE[0]}")/lib/platform-digest.sh"
 # shellcheck source=lib/hardware-live.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/hardware-live.sh"
+# shellcheck source=lib/repo-shim.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/repo-shim.sh"
 
 # Source registry resolution for TUNA_REGISTRY mirror overrides.
 # Falls back to hardcoded ref if _registry.sh is unavailable.
@@ -216,6 +218,10 @@ rm -rf "$CUSTOMIZE_DIR"
 mkdir -p "$CUSTOMIZE_DIR"
 cp -a "${REPO_ROOT}/live-iso/common/src/." "$CUSTOMIZE_DIR/"
 cp "${REPO_ROOT}/image-versions.yaml" "$CUSTOMIZE_DIR/"
+cp "${REPO_ROOT}/build_scripts/lib/tunaos-repo.sh" "$CUSTOMIZE_DIR/"
+# The image's repo files still name repo.tunaos.org; customize-live.sh reaches
+# GHCR through the shim at this address (run 52018171740).
+tunaos_start_repo_shim "$REPO_ROOT"
 mv "${CUSTOMIZE_DIR}/customize-live.sh" "${CUSTOMIZE_DIR}/customize-live-real.sh"
 chmod 0755 "${CUSTOMIZE_DIR}/customize-live-real.sh"
 # An explicit 1 or 0 wins; unset or empty takes this cell's default (#4906).
@@ -223,6 +229,9 @@ TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${REPO_ROOT}/scripts/lib/btrfs_default.
 {
 	echo '#!/usr/bin/env bash'
 	echo 'export TUNA_SESSION_ROOT=/'
+	if [[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]]; then
+		printf 'export TUNA_REPO_SHIM_ADDR=%q\n' "$TUNA_REPO_SHIM_ADDR"
+	fi
 	printf 'export TUNA_LIVE_BASE_IMAGE=%q\n' "$IMAGE_REF"
 	printf 'export TUNA_LIVE_BASE_DIGEST=%q\n' "$BASE_DIGEST"
 	printf 'export TUNA_LIVE_PLATFORM=%q\n' "$SOURCE_PLATFORM"
