@@ -5606,6 +5606,7 @@ packages = [
 [desktops.pantheon]
 display_manager = "lightdm"
 after_install = [
+  "pantheon-session-setup",
   "tuna-flatpak-remote",
   "flatpak-preinstall",
 ]

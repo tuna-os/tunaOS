@@ -7,6 +7,7 @@ the Switchboard plugs.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -115,3 +116,120 @@ def test_flags_that_never_take_effect_fail_the_build(tmp_path):
     result, _ = run_emerge_branch(tmp_path, satisfied_after=9)
     assert result.returncode != 0
     assert "x11-misc/lightdm[non-root,vala]" in result.stderr
+
+
+# ── Session setup on the emerge path ──────────────────────────────────────
+
+CHECK = ROOT / "build_scripts/checks/verify-desktop-experience.sh"
+DESKTOP = ROOT / "build_scripts/desktop"
+SESSION_UNITS = ("io.elementary.desktop.agent-polkit.service", "io.elementary.bluetooth.service")
+ESD_UNIT = "io.elementary.settings-daemon.service"
+
+# Upstream gnome-settings-daemon has no media-keys `terminal` key.
+GSD_UPSTREAM = """<schemalist>
+<schema id="org.gnome.settings-daemon.plugins.media-keys" path="/org/gnome/settings-daemon/plugins/media-keys/">
+<key name="custom-keybindings" type="as"><default>[]</default></key>
+</schema></schemalist>"""
+ESD_SCHEMA = """<schemalist>
+<schema path="/io/elementary/settings-daemon/applications/" id="io.elementary.settings-daemon.applications">
+<key type="a(isa{sv}as)" name="application-shortcuts"><default>[]</default></key>
+</schema></schemalist>"""
+
+FAKE_SYSTEMCTL = """#!/usr/bin/env bash
+root="${FAKE_SYSTEMD_ROOT:?}"
+mkdir -p "$root/state"
+case " $* " in
+  *" --global enable "*)
+    for arg in "$@"; do
+      case "$arg" in --global | enable | --root=*) ;; *) touch "$root/state/$arg" ;; esac
+    done ;;
+  *" --global is-enabled "*)
+    [[ -f "$root/state/${@: -1}" ]] && echo enabled || { echo disabled; exit 1; } ;;
+esac
+"""
+
+
+def gentoo_tree(tmp_path):
+    root = tmp_path / "root"
+    schemas = root / "usr/share/glib-2.0/schemas"
+    units = root / "usr/lib/systemd/user"
+    for d in (schemas, units, root / "usr/bin"):
+        d.mkdir(parents=True)
+    (schemas / "org.gnome.settings-daemon.plugins.media-keys.gschema.xml").write_text(GSD_UPSTREAM)
+    (schemas / "io.elementary.settings-daemon.gschema.xml").write_text(ESD_SCHEMA)
+    for unit in (*SESSION_UNITS, ESD_UNIT):
+        (units / unit).write_text("[Install]\nWantedBy=gnome-session-initialized.target\n")
+    setup = root / "usr/bin/io.elementary.initial-setup"
+    setup.write_text("#!/bin/sh\nexit 0\n")
+    setup.chmod(0o755)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "systemctl").write_text(FAKE_SYSTEMCTL)
+    (bindir / "systemctl").chmod(0o755)
+    return root, bindir
+
+
+def run_helpers(root, bindir):
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "FAKE_SYSTEMD_ROOT": str(root),
+        "TUNAOS_DM_ROOT": str(root),
+    }
+    for helper in (
+        "pantheon-greeter-refresh.sh",
+        "pantheon-session-user-units.sh",
+        "pantheon-set-branding.sh",
+        "pantheon-terminal-shortcut.sh",
+    ):
+        # greeter-refresh takes its root from the environment, the others from $1.
+        args = [] if helper == "pantheon-greeter-refresh.sh" else [str(root)]
+        result = subprocess.run(["bash", str(DESKTOP / helper), *args], env=env, capture_output=True, text=True, check=False)
+        assert result.returncode == 0, f"{helper}: {result.stderr}"
+    return env
+
+
+def run_contract(root, env):
+    source = CHECK.read_text()
+    functions = [
+        re.search(rf"^{name}\(\) \{{.*?^\}}", source, re.M | re.S).group(0)
+        for name in ("pantheon_terminal_shortcut_contract", "require_pantheon_session_user_units")
+    ]
+    script = "set -euo pipefail\n" + "\n".join(functions) + f'\npantheon_terminal_shortcut_contract\nrequire_pantheon_session_user_units "{root}"\n'
+    env = {
+        **env,
+        "GSETTINGS_SCHEMA_DIR": str(root / "usr/share/glib-2.0/schemas"),
+        "XDG_DATA_DIRS": str(root / "nonexistent"),
+        "TUNAOS_CONTRACT_ROOT": str(root),
+    }
+    return subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=False)
+
+
+def test_the_emerge_profile_runs_the_session_setup_before_flatpak():
+    steps = PANTHEON["after_install"]
+    assert steps.index("pantheon-session-setup") < steps.index("tuna-flatpak-remote")
+    assert steps == CONFIG["desktops"]["pantheon-arch"]["after_install"]
+
+
+def test_gentoo_has_a_pantheon_target():
+    assert re.search(r"^FROM desktop AS pantheon$", (ROOT / "Containerfile.gentoo").read_text(), re.M)
+
+
+def test_install_desktop_checks_the_pantheon_wallpaper():
+    text = (DESKTOP / "install-desktop.sh").read_text()
+    branch = re.search(r"^\tcosmic \| xfce \| pantheon\)\n(.*?)^\t\t;;", text, re.M | re.S)
+    assert branch, "pantheon is not in the branding branch"
+    assert 'verify-desktop-wallpaper.sh" "${_TD_DESKTOP}"' in branch.group(1)
+
+
+@pytest.mark.skipif(not shutil.which("glib-compile-schemas") or not shutil.which("gsettings"), reason="GLib tools")
+def test_a_gentoo_shaped_tree_passes_the_session_contract(tmp_path):
+    root, bindir = gentoo_tree(tmp_path)
+    env = run_helpers(root, bindir)
+    result = run_contract(root, env)
+    assert result.returncode == 0, result.stderr
+    # A second run changes nothing and still passes.
+    env = run_helpers(root, bindir)
+    assert run_contract(root, env).returncode == 0
+    assert "tunaos-initial-setup-wrapper" in (root / "usr/bin/io.elementary.initial-setup").read_text()
+    assert (root / "usr/libexec/tunaos/io.elementary.initial-setup").read_text() == "#!/bin/sh\nexit 0\n"

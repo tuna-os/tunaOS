@@ -236,13 +236,14 @@ The plan:
 
 - **The image build passes.** The `emerge` section has not been built in an
   image.
-- **Session setup for Gentoo.** On the emerge path, the profile enables LightDM
-  (`display_manager`) and runs the two Flatpak steps (`after_install`). It does
-  not run `pantheon-session-setup` (greeter refresh, user units, wallpaper,
-  Super+T). That script is written and measured for Arch, and nobody has checked
-  it on Gentoo. The desktop contract (`verify-desktop-experience.sh pantheon`)
-  asks for the Super+T binding and the enabled user units, so expect the image
-  build to stop there until this is done.
+- **Session setup for Gentoo: wired, not yet built.** The `pantheon` profile
+  runs `pantheon-session-setup` (greeter refresh, user units, wallpaper,
+  Super+T) from `after_install`, `install-desktop.sh` runs the branding script
+  and `verify-desktop-wallpaper.sh pantheon` for it, and `Containerfile.gentoo`
+  has a `pantheon` target. `tests/test_guppy_pantheon_emerge_profile.py` runs
+  the helpers on a Gentoo-shaped tree (upstream `gnome-settings-daemon`, no
+  `terminal` key) and passes the Super+T and user-unit contract checks. No
+  image has been built, so the same checks on real ebuild output are unproven.
 - **Greeter.** Which greeter LightDM starts on Gentoo is not verified.
 - **Live ISO.** The live session on guppy is not run.
 - **Proof.** The GPU-runner strict test, the signed publish and the installer
