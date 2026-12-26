@@ -1,0 +1,114 @@
+{
+  "schema_version": 2,
+  "coverage": "configured-target",
+  "variant": "flounder",
+  "family": "apt",
+  "os_id": "debian",
+  "release": "trixie",
+  "platforms": [
+    "linux/amd64"
+  ],
+  "flavors": [
+    "base",
+    "kde",
+    "xfce"
+  ],
+  "observed_base_image": "docker.io/library/debian:trixie@sha256:62ef9165e44f05bcfde559bc10a6e7464aa1485c29401f28d453fd838929d897",
+  "source_observation": "observation.json",
+  "source_observation_sha256": "4a8387644d8388a02334f71777cfae02ad60190f6667e28ca362f5c3a01deaca",
+  "target_observation": "target.json",
+  "target_observation_sha256": "34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c",
+  "sources": [
+    {
+      "id": "trixie",
+      "role": "base",
+      "uri": "https://deb.debian.org/debian/",
+      "suite": "trixie",
+      "components": [
+        "main"
+      ],
+      "keyring": "debian.pgp",
+      "keyring_sha256": "1f9fe87319bada3ace1356406d6dcbe65ea93ed1f528a8974c246e496e4ccd8f",
+      "freshness": {
+        "mode": "pinned-release",
+        "inrelease_sha256": "3a711f1b474e60839ee44955acde1bb27f0d38f4b6f610bb6592de2fd8539f8b"
+      },
+      "origin": "Debian",
+      "label": "Debian",
+      "codename": "trixie",
+      "primary_fingerprints": [
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "clock_skew_seconds": 10
+    },
+    {
+      "id": "trixie-updates",
+      "role": "base",
+      "uri": "https://deb.debian.org/debian/",
+      "suite": "trixie-updates",
+      "components": [
+        "main"
+      ],
+      "keyring": "debian.pgp",
+      "keyring_sha256": "1f9fe87319bada3ace1356406d6dcbe65ea93ed1f528a8974c246e496e4ccd8f",
+      "origin": "Debian",
+      "label": "Debian",
+      "codename": "trixie-updates",
+      "primary_fingerprints": [
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "clock_skew_seconds": 10,
+      "freshness": {
+        "mode": "signed-valid-until",
+        "max_age_seconds": 604800
+      }
+    },
+    {
+      "id": "trixie-security",
+      "role": "base",
+      "uri": "https://deb.debian.org/debian-security/",
+      "suite": "trixie-security",
+      "components": [
+        "main"
+      ],
+      "keyring": "debian.pgp",
+      "keyring_sha256": "1f9fe87319bada3ace1356406d6dcbe65ea93ed1f528a8974c246e496e4ccd8f",
+      "origin": "Debian",
+      "label": "Debian-Security",
+      "codename": "trixie-security",
+      "primary_fingerprints": [
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "clock_skew_seconds": 10,
+      "freshness": {
+        "mode": "signed-valid-until",
+        "max_age_seconds": 604800
+      }
+    },
+    {
+      "id": "tailscale",
+      "role": "build",
+      "uri": "https://pkgs.tailscale.com/stable/debian/",
+      "suite": "trixie",
+      "origin": "Tailscale",
+      "label": "Tailscale",
+      "codename": "trixie",
+      "components": [
+        "main"
+      ],
+      "keyring": "tailscale.pgp",
+      "keyring_sha256": "8aa6591d5d9c0a1428a394fcd0991d7d3c2a0955c6f7823d71a7ca4db806cc76",
+      "primary_fingerprints": [
+        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+      ],
+      "clock_skew_seconds": 10,
+      "freshness": {
+        "mode": "signed-date",
+        "max_age_seconds": 604800
+      },
+      "declaration_url": "https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list",
+      "declaration_sha256": "abcd0ee1fc2cdf511d8a85bd020c5f2f18468d6c442f5506fec7d859b8fea335",
+      "keyring_url": "https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg"
+    }
+  ]
+}

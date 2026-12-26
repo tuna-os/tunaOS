@@ -39,11 +39,19 @@ Known gaps in the validator, so no case here covers these:
   The specific text, `duplicate observation JSON key`, never reaches the caller,
   because the JSON reader catches it as a `ValueError`.
 - A missing observation or keyring file raises `FileNotFoundError`, not a
-  `CatalogError`.
+  `CatalogError`. A keyring path that names a directory raises
+  `IsADirectoryError`.
+- A lone surrogate in `source_text` raises `UnicodeEncodeError`.
+- A catalog with no source with the id `trixie` raises `StopIteration`.
 - The values of `observed_at` and `upstream_artifact_commit` are not checked.
 - A file size can be a float, such as `27.0`.
 
-An input larger than 1 MiB is rejected, but the corpus has no case for it,
-because the file is too large to keep in the tree.
+These rejections work, but the corpus has no case for them:
+
+- A symlink in an observation or keyring path. A case needs a symlink in the
+  tree.
+- An observation or keyring path that is not a regular file. A case needs a
+  FIFO or a device, which git cannot store.
+- An input larger than 1 MiB. The file is too large to keep in the tree.
 
 A pass on these fixtures is not build, boot or install evidence.
