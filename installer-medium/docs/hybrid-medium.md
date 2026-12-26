@@ -60,7 +60,7 @@ Fedora Media Writer or balenaEtcher: the job does not run them.
 | Tool | Mode | Check | Result |
 |---|---|---|---|
 | Ventoy | ISO mode | boots live, installer page shows | proven, run 51861539515 |
-| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: `No bootfile found for UEFI!`, run 51861539515 (before the boot path below) |
+| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | proven, run 51895347639 |
 | `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51861539515 |
 | `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51861539515 |
 | Fedora Media Writer, balenaEtcher | raw write | `sfdisk --json /dev/sdX` still lists a GPT | not run |
@@ -76,14 +76,20 @@ each disk as a USB disk under QEMU:
 - `bmaptool` and `caligula`: the installer page shows and all three
   `PARTUUID`s resolve.
 
-GRUB2 mode has a new boot path on GRUB cells. It is unproven: no run has shown
-it pass. Ventoy 1.1.19 uses its own GRUB and reads `grub.cfg` from fixed ISO
-9660 paths such as `/EFI/BOOT/grub.cfg`. `repart/iso-grub-stub.py` now writes
-that file too. It loads `EFI/tunaos-live/ventoy.cfg` from the ESP, which
+[Run 51895347639](https://github.com/tuna-os/tunaOS/actions/runs/51895347639)
+proves GRUB2 mode on `yellowfin:gnome` (GRUB). It ran on the head `119735e77` of
+[PR #6290](https://github.com/tuna-os/tunaos/pull/6290), not on `main`. Ventoy's
+GRUB 2.04 showed a menu with the live entry only, the installer page showed and
+all three `PARTUUID`s resolved.
+
+That boot path is for GRUB cells. Ventoy 1.1.19 uses its own GRUB and reads
+`grub.cfg` from fixed ISO 9660 paths such as `/EFI/BOOT/grub.cfg`.
+`repart/iso-grub-stub.py` now writes that file too. It loads `EFI/tunaos-live/ventoy.cfg` from the ESP, which
 `add-live-entry.sh` writes: one entry with plain `linux` and `initrd` commands,
 the kernel and initrd copies on the ESP, and the options of the live entry.
-The expectation, not yet measured, is that `medium-exfat.sh` then finds the ISO
-by the `root=` of those options. Systemd-boot cells have no GRUB2 mode path.
+The serial log of run 51895347639 does not show how the root was found, so it
+is not measured that `medium-exfat.sh` found it. Systemd-boot cells have no
+GRUB2 mode path.
 
 In ISO mode, `medium-exfat.sh` in `90medium-sr0` looks for the ISO while the
 root is missing. It uses `/dev/mapper/ventoy` if that exists. Otherwise it
