@@ -1608,30 +1608,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
 
-      # Do NOT apt-install podman on a runner that already has one. Newer
-      # ubuntu-latest images ship podman under /usr/local (its units land in
-      # /usr/local/lib/systemd/system), which dpkg knows nothing about, so
-      # `apt-get install podman` happily adds Ubuntu's podman 4.9.3 on top of
-      # it. sudo's secure_path then prefers /usr/local/bin/podman while the
-      # apt-installed conmon/OCI-runtime bits win elsewhere, and the mixed
-      # stack cannot start a container at all:
-      #
-      #   Error: OCI runtime error: crun: unknown version specified
-      #
-      # That killed sailfin niri's Gate in run 30594521039 while kde/xfce/gnome
-      # passed in the same run, purely because their runners already had podman
-      # apt-installed, making the install a no-op. It looks like a flake and is
-      # not: it fires whenever a job lands on the newer image.
+      # podman probe rationale (run 30594521039) lives in the script.
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          pkgs=(just jq qemu-system-x86 qemu-utils ovmf socat imagemagick ffmpeg)
-          if sudo sh -c 'command -v podman' >/dev/null 2>&1; then
-            echo "podman already present: $(sudo sh -c 'command -v podman') ($(sudo podman --version))"
-          else
-            pkgs+=(podman)
-          fi
-          sudo apt-get install -y "${pkgs[@]}"
+        run: scripts/install-boot-gate-deps.sh
 
       # This runs before the candidate image is touched. A missing render node,
       # KVM, or QEMU GL backend is runner infrastructure, not a desktop boot
@@ -1789,20 +1768,7 @@ jobs:
         id: branding
         if: ${{ !cancelled() && (steps.boot.outcome == 'success' || steps.boot.outcome == 'failure' || steps.boot_virgl.outcome == 'success' || steps.boot_virgl.outcome == 'failure') }}
         shell: bash
-        run: |
-          verdict="$(head -n1 verify-out/branding-verdict.txt 2>/dev/null || true)"
-          if [[ ! "$verdict" =~ ^status=(ok|fail|absent)\ failed=[A-Za-z0-9.,_-]+$ ]]; then
-            verdict="status=absent failed=-"
-          fi
-          echo "verdict=${verdict}" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Runtime branding — ${verdict}"
-            if [[ -f verify-out/branding-report.json ]]; then
-              echo '```json'
-              cat verify-out/branding-report.json
-              echo '```'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: scripts/read-branding-verdict.sh
 
       - name: "branding: ${{ steps.branding.outputs.verdict }}"
         if: ${{ !cancelled() && steps.branding.outputs.verdict != '' }}
@@ -1817,16 +1783,7 @@ jobs:
         env:
           IMAGE_VARIANT: ${{ inputs.image-variant }}
           FLAVOR: ${{ inputs.flavor }}
-        run: |
-          # Flavor -> desktop from [flavor_metadata], shared with scripts/boot-gate.sh.
-          source scripts/lib/flavor-desktop.sh
-          DESKTOP="$(tunaos_desktop_flavor "$FLAVOR")"
-          echo "### 🧪 Tier-1 Functional Checks (advisory) — ${IMAGE_VARIANT}:${FLAVOR} (${DESKTOP})" >> "$GITHUB_STEP_SUMMARY"
-          if grep -q "TUNAOS_DESKTOP_CONTRACT_OK" verify-out/serial.log 2>/dev/null; then
-            echo "Desktop experience contract: PASS" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Desktop experience contract: UNVERIFIED / FAIL" >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: scripts/verify-boot-tier1-checks.sh
 
       - name: Collect evidence
         if: always()

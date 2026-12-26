@@ -117,6 +117,18 @@ asserts that the step calls it.
   `tests/bats/test_verify_desktop_contract.bats`. The IS_ELN comment (run
   34609709028) moved into the script.
 
+- The `verify_boot` job's `Install dependencies`, `Read branding verdict`
+  (id `branding`) and `Run tier-1 functional checks (advisory)` steps call
+  `scripts/install-boot-gate-deps.sh`, `scripts/read-branding-verdict.sh` and
+  `scripts/verify-boot-tier1-checks.sh`, tested by
+  `tests/bats/test_verify_boot_scripts.bats`. The podman comment (run
+  30594521039) moved into the install script. `Normalize verify-out
+  ownership` (id `evidence`) and `Collect evidence` stay inline:
+  `tests/test_boot_gate_ownership.py` and `tests/test_evidence_bundle.py` pin
+  their bodies.
+
 Status: plan items 1-3 and the promote-tags half of item 2 are done; item 4
-is partly done (`verify_desktop` body extracted, `verify_boot` remains). Item 5
-(splitting jobs into separate reusable workflows) remains.
+is done for the non-pinned `verify_boot` and `verify_desktop` bodies. Still
+inline: `verify_desktop` wishlist/parity steps, and blocks in `build_push`,
+`manifest`, `sign` and `tag-image`. Item 5 (splitting jobs into separate
+reusable workflows) remains.
