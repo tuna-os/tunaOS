@@ -8,8 +8,9 @@ docs/HUMMINGBIRD-OCI-QUALIFICATION.md. Nothing here publishes anything.
   fetch      download the checksum-pinned transport tool, ORAS and Cosign
   pull       verify and extract the repository; any failure exits non-zero
   isolation  prove from the shim logs that a build read only the override
-  status     record the outcome of one arm's steps
-  compare    diff the two arms' package sets and name the kind of failure
+  status     record the outcome of one arm's steps, the boot among them
+  compare    diff the two arms' package sets, name the kind of failure and
+             report the boot outcomes beside it
 """
 from __future__ import annotations
 
@@ -36,6 +37,8 @@ KEY = ROOT / "experiences/tuna/tideforge-public.gpg"
 MIRROR = "tunaos-repo/hummingbird-20251124-x86_64"
 OVERRIDE_HIT = re.compile(r"local override hummingbird/20251124-x86_64/: \S+ -> 200")
 FLAVORS = ("cosmic", "gnome", "tuna")
+# cosmic needs a DRM render node, which hosted runners lack, so it is not booted.
+BOOTED_FLAVORS = ("gnome", "tuna")
 # Not the pin in scripts/diagnostics/rpm_rehearsal.json: that revision (8f57b637)
 # accepts one layer only. This tag has had a repodata layer plus the tree since
 # tunaos-packages#1124, so it needs a revision that reads both.
@@ -137,7 +140,31 @@ def _arm(directory: Path) -> tuple[str, set[str]]:
     return ("built", packages) if status["build"] == "success" and packages else ("broken", set())
 
 
-def compare(control: Path, candidate: Path) -> dict:
+def boot_result(flavor: str, outcome: str) -> str:
+    """'passed', 'failed' or 'not-run', from a step outcome or a recorded result."""
+    if flavor not in BOOTED_FLAVORS:
+        return "not-run"
+    return {"success": "passed", "passed": "passed",
+            "failure": "failed", "failed": "failed"}.get(outcome, "not-run")
+
+
+def _boot(directory: Path, flavor: str) -> str:
+    try:
+        return boot_result(flavor, json.loads((directory / "status.json").read_text())["boot"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return "not-run"
+
+
+def overall(flavor: str, verdict: str, candidate_boot: str) -> str:
+    """'pass', 'fail', or 'boot-not-run' for an equal set on a flavor that is not booted."""
+    if verdict != "same-package-set":
+        return "fail"
+    if flavor not in BOOTED_FLAVORS:
+        return "boot-not-run"
+    return "pass" if candidate_boot == "passed" else "fail"
+
+
+def compare(control: Path, candidate: Path, flavor: str) -> dict:
     (control_state, before), (candidate_state, after) = _arm(control), _arm(candidate)
     result = {"control": control_state, "candidate": candidate_state,
               "control_only": [], "candidate_only": []}
@@ -153,7 +180,9 @@ def compare(control: Path, candidate: Path) -> dict:
         result["control_only"] = sorted(before - after)
         result["candidate_only"] = sorted(after - before)
         verdict = "package-set-differs" if before != after else "same-package-set"
-    return {"verdict": verdict, **result}
+    boot = {"control": _boot(control, flavor), "candidate": _boot(candidate, flavor)}
+    return {"verdict": verdict, "overall": overall(flavor, verdict, boot["candidate"]),
+            "boot": boot, **result}
 
 
 def main() -> int:
@@ -174,7 +203,10 @@ def main() -> int:
     status.add_argument("evidence", type=Path)
     for name in ("prepare", "build", "isolation"):
         status.add_argument(f"--{name}", required=True)
+    status.add_argument("--flavor", required=True, choices=FLAVORS)
+    status.add_argument("--boot", required=True)
     comparer = commands.add_parser("compare")
+    comparer.add_argument("--flavor", required=True, choices=FLAVORS)
     comparer.add_argument("control", type=Path)
     comparer.add_argument("candidate", type=Path)
     args = parser.parse_args()
@@ -191,12 +223,13 @@ def main() -> int:
             check_isolation(args.logs, built=args.build == "success")
         elif args.command == "status":
             args.evidence.mkdir(parents=True, exist_ok=True)
-            (args.evidence / "status.json").write_text(json.dumps(
-                {k: getattr(args, k) for k in ("prepare", "build", "isolation")}) + "\n")
+            record = {k: getattr(args, k) for k in ("prepare", "build", "isolation")}
+            record["boot"] = boot_result(args.flavor, args.boot)
+            (args.evidence / "status.json").write_text(json.dumps(record) + "\n")
         else:
-            result = compare(args.control, args.candidate)
+            result = compare(args.control, args.candidate, args.flavor)
             print(json.dumps(result, indent=2))
-            return 0 if result["verdict"] == "same-package-set" else 1
+            return 1 if result["overall"] == "fail" else 0
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         print(f"qualify-hummingbird-oci: {error}", file=sys.stderr)
         return 1
