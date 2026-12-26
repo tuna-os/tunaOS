@@ -125,6 +125,11 @@
     "arch": "x86_64"
   },
   {
+    "variant": "athens",
+    "flavor": "pantheon",
+    "arch": "x86_64"
+  },
+  {
     "variant": "bonito",
     "flavor": "base",
     "arch": "aarch64"
@@ -367,6 +372,11 @@
   {
     "variant": "bonito-rawhide",
     "flavor": "xfce-nvidia",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "brussels",
+    "flavor": "xfce",
     "arch": "x86_64"
   },
   {
@@ -680,6 +690,11 @@
     "arch": "x86_64"
   },
   {
+    "variant": "ohio",
+    "flavor": "tuna",
+    "arch": "x86_64"
+  },
+  {
     "variant": "sailfin",
     "flavor": "base",
     "arch": "aarch64"
@@ -907,6 +922,11 @@
   {
     "variant": "stingray",
     "flavor": "xfce",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "tromso",
+    "flavor": "kde",
     "arch": "x86_64"
   },
   {
