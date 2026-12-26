@@ -33,6 +33,20 @@ tunaos_run_tacklebox() {
 		return 2
 	}
 
+	# Without --verbose tacklebox's runner.DefaultRun discards the squash
+	# script's stdout, so `selinux-pseudo failed`, `mksquashfs -pf rejected`
+	# and `selinux pseudo file:` never reach the log and the reason a live root
+	# is unlabelled cannot be read (failure-catalog row 277, run 51741469765).
+	# `tacklebox build --verbose` exists at the pins d5324fb and 2f57899. On by
+	# default in GitHub Actions, off elsewhere; 0 or 1 only.
+	local verbose_default=0
+	[[ "${GITHUB_ACTIONS:-}" == "true" ]] && verbose_default=1
+	local tacklebox_verbose="${TUNAOS_TACKLEBOX_VERBOSE:-$verbose_default}"
+	[[ "$tacklebox_verbose" =~ ^[01]$ ]] || {
+		echo "ERROR: TUNAOS_TACKLEBOX_VERBOSE must be 0 or 1 (got '${tacklebox_verbose}')" >&2
+		return 2
+	}
+
 	local tacklebox_image="${TACKLEBOX_IMAGE:-ghcr.io/tuna-os/tacklebox:latest}"
 	local from_source="${TACKLEBOX_FROM_SOURCE:-0}"
 
@@ -172,7 +186,9 @@ tunaos_run_tacklebox() {
 	local -a build_cmd=("${tb[@]}" build "$(realpath "$recipe_file")"
 	--iso "$(realpath "$iso_out")"
 	--output-base "$(realpath "$out_dir")"
-	--yes "$@")
+	--yes)
+	[[ "$tacklebox_verbose" == "1" ]] && build_cmd+=(--verbose)
+	build_cmd+=("$@")
 
 	echo "==> Running tacklebox with a ${timeout_seconds}s deadline" >&2
 	if timeout --foreground --kill-after=120 "$timeout_seconds" "${build_cmd[@]}"; then

@@ -585,6 +585,40 @@ FAKE
 	grep -q -- '--env TBOX_CUSTOMIZE_COMMIT_TIMEOUT=2400 ' "$PODMAN_LOG"
 }
 
+@test "tacklebox verbose: --verbose is passed when the knob is 1, before caller args" {
+	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
+	_run_container_adapter "$SCRIPT_PATH" 'export TUNAOS_TACKLEBOX_VERBOSE=1; unset GITHUB_ACTIONS'
+	[ "$status" -eq 0 ]
+	grep -q -- ' build .* --yes --verbose$' "$PODMAN_LOG"
+}
+
+@test "tacklebox verbose: absent when the knob is 0, even under GITHUB_ACTIONS" {
+	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
+	_run_container_adapter "$SCRIPT_PATH" 'export TUNAOS_TACKLEBOX_VERBOSE=0 GITHUB_ACTIONS=true'
+	[ "$status" -eq 0 ]
+	! grep -q -- '--verbose' "$PODMAN_LOG"
+}
+
+@test "tacklebox verbose: unset defaults to on in GitHub Actions and off elsewhere" {
+	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
+	_run_container_adapter "$SCRIPT_PATH" 'unset TUNAOS_TACKLEBOX_VERBOSE; export GITHUB_ACTIONS=true'
+	[ "$status" -eq 0 ]
+	grep -q -- '--verbose' "$PODMAN_LOG"
+	_run_container_adapter "$SCRIPT_PATH" 'unset TUNAOS_TACKLEBOX_VERBOSE GITHUB_ACTIONS'
+	[ "$status" -eq 0 ]
+	! grep -q -- '--verbose' "$PODMAN_LOG"
+}
+
+@test "tacklebox verbose: a value other than 0 or 1 is rejected" {
+	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
+	local value
+	for value in true 2 yes; do
+		_run_container_adapter "$SCRIPT_PATH" "export TUNAOS_TACKLEBOX_VERBOSE='${value}'"
+		[ "$status" -ne 0 ]
+		[[ "$output" == *"TUNAOS_TACKLEBOX_VERBOSE must be 0 or 1"* ]]
+	done
+}
+
 @test "tacklebox library is side-effect-free when sourced directly" {
 	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
 	run bash -c '
