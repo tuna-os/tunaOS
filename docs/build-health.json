@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "kind": "build-health",
- "generatedAt": "2026-12-26T10:48:36Z",
- "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+ "generatedAt": "2026-12-26T13:41:46Z",
+ "sourceRevision": "323c3ea66688362e1cc6ccfa6eca3cb84e7ef801",
  "coverageDigest": "sha256:57e32ab025ae01116a3efcbd1ae0ef62c61a81de415605f14b92e9c60bb88e44",
  "collection": {
   "status": "degraded",
@@ -46,17 +46,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -71,7 +71,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -87,17 +87,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -112,7 +112,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -128,17 +128,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -153,7 +153,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -337,17 +337,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -362,7 +362,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -558,17 +558,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -583,7 +583,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -599,17 +599,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -624,7 +624,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -814,17 +814,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -839,7 +839,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -855,17 +855,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -880,7 +880,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -896,17 +896,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -921,7 +921,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -1105,17 +1105,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -1130,7 +1130,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -1146,17 +1146,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -1171,7 +1171,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -1187,17 +1187,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -1212,7 +1212,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -1396,17 +1396,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -1421,7 +1421,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -1485,17 +1485,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -1510,7 +1510,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -1526,17 +1526,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-albacore.yml",
-     "runId": 51761030888,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:12:49Z"
+     "runId": 51923979229,
+     "runAttempt": 2,
+     "sourceRevision": "9518bbab03d89ae1cca8da57ffd29a541480c36f",
+     "startedAt": "2026-12-26T10:05:41Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:18:04Z",
+    "measuredAt": "2026-12-26T10:40:19Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51761030888"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51923979229"
      }
     ]
    },
@@ -1551,7 +1551,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:12:49Z"
+   "measuredAt": "2026-12-26T08:48:33Z"
   },
   {
    "target": {
@@ -2727,17 +2727,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -2752,7 +2752,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -2768,17 +2768,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -2793,7 +2793,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -2935,17 +2935,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -2960,7 +2960,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -2976,17 +2976,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3001,7 +3001,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3041,17 +3041,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3066,7 +3066,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3082,17 +3082,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3107,7 +3107,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3291,17 +3291,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51590408546,
+     "runId": 51945433908,
      "runAttempt": 1,
-     "sourceRevision": "67ecf576707b564c43fd86386d66592c6fd7a488",
-     "startedAt": "2026-12-24T13:01:38Z"
+     "sourceRevision": "6c9e4a3eae6ad6de76c5eb375804a0244ce4ca16",
+     "startedAt": "2026-12-26T12:07:43Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-24T13:40:27Z",
+    "measuredAt": "2026-12-26T12:42:54Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51590408546"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51945433908"
      }
     ]
    },
@@ -3316,7 +3316,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-24T13:01:38Z"
+   "measuredAt": "2026-12-26T12:07:43Z"
   },
   {
    "target": {
@@ -3332,17 +3332,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51590404564,
+     "runId": 51945431062,
      "runAttempt": 1,
-     "sourceRevision": "67ecf576707b564c43fd86386d66592c6fd7a488",
-     "startedAt": "2026-12-24T13:01:37Z"
+     "sourceRevision": "9a7925bd70cf73ed7560e8701f03341dcbef375a",
+     "startedAt": "2026-12-26T12:07:42Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-24T13:38:15Z",
+    "measuredAt": "2026-12-26T12:36:29Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51590404564"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51945431062"
      }
     ]
    },
@@ -3357,7 +3357,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-24T13:01:37Z"
+   "measuredAt": "2026-12-26T12:07:42Z"
   },
   {
    "target": {
@@ -3373,17 +3373,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3398,7 +3398,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3414,17 +3414,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3439,7 +3439,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3497,17 +3497,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3522,7 +3522,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3538,17 +3538,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3563,7 +3563,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3621,17 +3621,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3646,7 +3646,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3686,17 +3686,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3711,7 +3711,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -3727,17 +3727,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-bonito.yml",
-     "runId": 51771839961,
-     "runAttempt": 2,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T13:13:37Z"
+     "runId": 51932224644,
+     "runAttempt": 1,
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:05:29Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T13:34:55Z",
+    "measuredAt": "2026-12-26T11:16:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51771839961"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51932224644"
      }
     ]
    },
@@ -3752,7 +3752,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T10:38:52Z"
+   "measuredAt": "2026-12-26T10:05:29Z"
   },
   {
    "target": {
@@ -4266,17 +4266,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-flounder.yml",
-     "runId": 51775319984,
+     "runId": 51935765741,
      "runAttempt": 1,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T11:07:30Z"
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:37:57Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T11:59:41Z",
+    "measuredAt": "2026-12-26T12:24:12Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51775319984"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51935765741"
      }
     ]
    },
@@ -4291,7 +4291,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T11:07:30Z"
+   "measuredAt": "2026-12-26T10:37:57Z"
   },
   {
    "target": {
@@ -4307,17 +4307,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-flounder.yml",
-     "runId": 51775319984,
+     "runId": 51935765741,
      "runAttempt": 1,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T11:07:30Z"
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:37:57Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T11:59:41Z",
+    "measuredAt": "2026-12-26T12:24:12Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51775319984"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51935765741"
      }
     ]
    },
@@ -4332,7 +4332,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T11:07:30Z"
+   "measuredAt": "2026-12-26T10:37:57Z"
   },
   {
    "target": {
@@ -4348,17 +4348,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-flounder.yml",
-     "runId": 51775319984,
+     "runId": 51935765741,
      "runAttempt": 1,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T11:07:30Z"
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:37:57Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T11:59:41Z",
+    "measuredAt": "2026-12-26T12:24:12Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51775319984"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51935765741"
      }
     ]
    },
@@ -4373,7 +4373,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T11:07:30Z"
+   "measuredAt": "2026-12-26T10:37:57Z"
   },
   {
    "target": {
@@ -4413,17 +4413,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-flounder.yml",
-     "runId": 50471830353,
+     "runId": 51935765741,
      "runAttempt": 1,
-     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
-     "startedAt": "2026-12-19T09:39:17Z"
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:37:57Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-19T22:10:31Z",
+    "measuredAt": "2026-12-26T12:24:12Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50471830353"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51935765741"
      }
     ]
    },
@@ -4439,7 +4439,7 @@
     "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-19T09:39:17Z"
+   "measuredAt": "2026-12-26T10:37:57Z"
   },
   {
    "target": {
@@ -4455,17 +4455,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-flounder.yml",
-     "runId": 51775319984,
+     "runId": 51935765741,
      "runAttempt": 1,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T11:07:30Z"
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:37:57Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T11:59:41Z",
+    "measuredAt": "2026-12-26T12:24:12Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51775319984"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51935765741"
      }
     ]
    },
@@ -4480,7 +4480,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T11:07:30Z"
+   "measuredAt": "2026-12-26T10:37:57Z"
   },
   {
    "target": {
@@ -4520,17 +4520,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-flounder.yml",
-     "runId": 51775319984,
+     "runId": 51935765741,
      "runAttempt": 1,
-     "sourceRevision": "56afba9642d06094c55856be3515e228d6f128d0",
-     "startedAt": "2026-12-25T11:07:30Z"
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:37:57Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T11:59:41Z",
+    "measuredAt": "2026-12-26T12:24:12Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51775319984"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51935765741"
      }
     ]
    },
@@ -4545,7 +4545,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T11:07:30Z"
+   "measuredAt": "2026-12-26T10:37:57Z"
   },
   {
    "target": {
@@ -4585,17 +4585,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-flounder.yml",
-     "runId": 50471830353,
+     "runId": 51935765741,
      "runAttempt": 1,
-     "sourceRevision": "d12a9bc6b393793ade6caffdf4616086c916cf78",
-     "startedAt": "2026-12-19T09:39:17Z"
+     "sourceRevision": "56a4489c25eed571bf8890483986505484760ddc",
+     "startedAt": "2026-12-26T10:37:57Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-19T22:10:31Z",
+    "measuredAt": "2026-12-26T12:24:12Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/50471830353"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51935765741"
      }
     ]
    },
@@ -4611,7 +4611,7 @@
     "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-19T09:39:17Z"
+   "measuredAt": "2026-12-26T10:37:57Z"
   },
   {
    "target": {
@@ -5804,13 +5804,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -5845,13 +5845,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -5886,13 +5886,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -5927,13 +5927,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6076,13 +6076,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6117,13 +6117,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6266,13 +6266,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6307,13 +6307,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6455,17 +6455,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
-     "runId": 51763722859,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:33:37Z"
+     "runId": 51926033187,
+     "runAttempt": 2,
+     "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:49:59Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51763722859"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
      }
     ]
    },
@@ -6480,7 +6480,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:33:37Z"
+   "measuredAt": "2026-12-26T09:07:54Z"
   },
   {
    "target": {
@@ -6496,17 +6496,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
-     "runId": 51763722859,
-     "runAttempt": 1,
-     "sourceRevision": "7caa31eb2cf58a4229d79359d946f1ea6bf166fc",
-     "startedAt": "2026-12-25T09:33:37Z"
+     "runId": 51926033187,
+     "runAttempt": 2,
+     "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-25T10:49:59Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51763722859"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
      }
     ]
    },
@@ -6521,7 +6521,7 @@
    "reasons": [
     "The image was promoted; no package receipt confirms its supply"
    ],
-   "measuredAt": "2026-12-25T09:33:37Z"
+   "measuredAt": "2026-12-26T09:07:54Z"
   },
   {
    "target": {
@@ -6646,13 +6646,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6711,13 +6711,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6752,13 +6752,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6793,13 +6793,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -6834,13 +6834,13 @@
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-marlin.yml",
      "runId": 51926033187,
-     "runAttempt": 1,
+     "runAttempt": 2,
      "sourceRevision": "29b59cad9ff99e3b7833098ded876545b4c58959",
-     "startedAt": "2026-12-26T09:07:54Z"
+     "startedAt": "2026-12-26T11:06:18Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-26T10:20:31Z",
+    "measuredAt": "2026-12-26T11:34:20Z",
     "evidence": [
      {
       "url": "https://github.com/tuna-os/tunaOS/actions/runs/51926033187"
@@ -8668,17 +8668,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-stingray.yml",
-     "runId": 49125257369,
+     "runId": 51943554792,
      "runAttempt": 1,
-     "sourceRevision": "93db7bf41bec50e9874116087db239109cd16643",
-     "startedAt": "2026-12-13T15:03:31Z"
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-13T16:06:40Z",
+    "measuredAt": "2026-12-26T12:56:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/49125257369"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
      }
     ]
    },
@@ -8689,12 +8689,12 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
-    "The last build result is from 2026-12-13",
+    "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-13T15:03:31Z"
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -8710,17 +8710,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-stingray.yml",
-     "runId": 49125257369,
+     "runId": 51943554792,
      "runAttempt": 1,
-     "sourceRevision": "93db7bf41bec50e9874116087db239109cd16643",
-     "startedAt": "2026-12-13T15:03:31Z"
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-13T16:06:40Z",
+    "measuredAt": "2026-12-26T12:56:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/49125257369"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
      }
     ]
    },
@@ -8731,12 +8731,12 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
-    "The last build result is from 2026-12-13",
+    "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-13T15:03:31Z"
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -8748,19 +8748,37 @@
    },
    "required": true,
    "scheduled": true,
-   "latestAttempt": null,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-stingray.yml",
+     "runId": 51943554792,
+     "runAttempt": 1,
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-26T12:56:30Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
+     }
+    ]
+   },
    "lastVerifiedPublication": null,
    "packageReadiness": {
     "status": "unknown",
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "unknown",
-   "status": "missing",
+   "contractStatus": "pass",
+   "status": "unknown",
    "reasons": [
-    "No recent run built this image"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": null
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -8800,17 +8818,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-stingray.yml",
-     "runId": 49891924381,
+     "runId": 51943554792,
      "runAttempt": 1,
-     "sourceRevision": "4a73205acb3e683b3609f18e873ea770108fef6f",
-     "startedAt": "2026-12-16T20:02:44Z"
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-17T00:47:18Z",
+    "measuredAt": "2026-12-26T12:56:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/49891924381"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
      }
     ]
    },
@@ -8820,14 +8838,13 @@
     "measuredAt": null,
     "evidence": []
    },
-   "contractStatus": "fail",
-   "status": "failed",
+   "contractStatus": "pass",
+   "status": "unknown",
    "reasons": [
-    "The desktop contract failed",
-    "The last build result is from 2026-12-16",
+    "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-16T20:02:44Z"
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -8843,17 +8860,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-stingray.yml",
-     "runId": 49891924381,
+     "runId": 51943554792,
      "runAttempt": 1,
-     "sourceRevision": "4a73205acb3e683b3609f18e873ea770108fef6f",
-     "startedAt": "2026-12-16T20:02:44Z"
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-17T00:47:18Z",
+    "measuredAt": "2026-12-26T12:56:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/49891924381"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
      }
     ]
    },
@@ -8864,12 +8881,12 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
-    "The last build result is from 2026-12-16",
+    "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-16T20:02:44Z"
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -8885,17 +8902,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-stingray.yml",
-     "runId": 49891929173,
+     "runId": 51943554792,
      "runAttempt": 1,
-     "sourceRevision": "4a73205acb3e683b3609f18e873ea770108fef6f",
-     "startedAt": "2026-12-16T20:02:46Z"
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-17T00:33:39Z",
+    "measuredAt": "2026-12-26T12:56:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/49891929173"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
      }
     ]
    },
@@ -8906,12 +8923,12 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
-    "The last build result is from 2026-12-16",
+    "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-16T20:02:46Z"
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -8927,17 +8944,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-stingray.yml",
-     "runId": 49891929173,
+     "runId": 51943554792,
      "runAttempt": 1,
-     "sourceRevision": "4a73205acb3e683b3609f18e873ea770108fef6f",
-     "startedAt": "2026-12-16T20:02:46Z"
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-17T00:33:39Z",
+    "measuredAt": "2026-12-26T12:56:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/49891929173"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
      }
     ]
    },
@@ -8948,12 +8965,12 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
-    "The last build result is from 2026-12-16",
+    "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-16T20:02:46Z"
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -8965,7 +8982,24 @@
    },
    "required": true,
    "scheduled": true,
-   "latestAttempt": null,
+   "latestAttempt": {
+    "identity": {
+     "repository": "tuna-os/tunaOS",
+     "workflow": ".github/workflows/build-stingray.yml",
+     "runId": 51943554792,
+     "runAttempt": 1,
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
+    },
+    "status": "success",
+    "imageDigest": null,
+    "measuredAt": "2026-12-26T12:56:30Z",
+    "evidence": [
+     {
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
+     }
+    ]
+   },
    "lastVerifiedPublication": null,
    "packageReadiness": {
     "status": "unknown",
@@ -8973,12 +9007,12 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "failed",
+   "status": "unknown",
    "reasons": [
-    "The boot test failed",
-    "No recent run built this image"
+    "The image was promoted; no package receipt confirms its supply",
+    "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": null
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -9018,17 +9052,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-stingray.yml",
-     "runId": 49891933414,
+     "runId": 51943554792,
      "runAttempt": 1,
-     "sourceRevision": "4a73205acb3e683b3609f18e873ea770108fef6f",
-     "startedAt": "2026-12-16T20:02:48Z"
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-17T00:34:06Z",
+    "measuredAt": "2026-12-26T12:56:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/49891933414"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
      }
     ]
    },
@@ -9039,12 +9073,12 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
-    "The last build result is from 2026-12-16",
+    "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-16T20:02:48Z"
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
@@ -9060,17 +9094,17 @@
     "identity": {
      "repository": "tuna-os/tunaOS",
      "workflow": ".github/workflows/build-stingray.yml",
-     "runId": 49891933414,
+     "runId": 51943554792,
      "runAttempt": 1,
-     "sourceRevision": "4a73205acb3e683b3609f18e873ea770108fef6f",
-     "startedAt": "2026-12-16T20:02:48Z"
+     "sourceRevision": "23306e223565289763ce2496e973255e1a1a8098",
+     "startedAt": "2026-12-26T11:50:23Z"
     },
     "status": "success",
     "imageDigest": null,
-    "measuredAt": "2026-12-17T00:34:06Z",
+    "measuredAt": "2026-12-26T12:56:30Z",
     "evidence": [
      {
-      "url": "https://github.com/tuna-os/tunaOS/actions/runs/49891933414"
+      "url": "https://github.com/tuna-os/tunaOS/actions/runs/51943554792"
      }
     ]
    },
@@ -9081,12 +9115,12 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "stale",
+   "status": "unknown",
    "reasons": [
-    "The last build result is from 2026-12-16",
+    "The image was promoted; no package receipt confirms its supply",
     "This image is built once a week; its result is current for 8 days"
    ],
-   "measuredAt": "2026-12-16T20:02:48Z"
+   "measuredAt": "2026-12-26T11:50:23Z"
   },
   {
    "target": {
