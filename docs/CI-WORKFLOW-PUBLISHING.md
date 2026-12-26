@@ -150,4 +150,6 @@ Keep #2916 open until the cross-repository fixes and checks have landed.
 A job that holds a secret other than `GITHUB_TOKEN`, or any write permission,
 installs only from a file with hashes (`pip --require-hashes -r`, `npm ci`).
 Every other job pins an exact version. `scripts/check-job-installs.py` lists the
-jobs that break this rule. The `Lint` workflow runs it as a report only (#5909).
+jobs that break this rule. The `Lint` workflow runs it with `--strict`, so a
+finding fails the check (#5909). Exact pins live in the `requirements-*.txt`
+files, where Renovate bumps them.

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Report workflow jobs that break the install rule of tunaos-packages#1037 (#5909).
+"""List workflow jobs that break the install rule of tunaos-packages#1037 (#5909).
 
 A job with a secret other than GITHUB_TOKEN, or any write permission, installs
 only from a file with hashes (pip --require-hashes -r, npm ci). Every other job
 pins an exact version. It reads pip and npm commands in `run:` blocks; installs
 inside scripts that a job calls are not seen.
 
-Report-only: the exit status is 0 unless --strict is given.
+The exit status is 0 unless --strict is given; the Lint workflow gives it.
 """
 
 import argparse

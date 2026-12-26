@@ -1,0 +1,7 @@
+# The test suites of test.yml and randomized-tests.yml (#5909). PyYAML comes
+# from requirements-yaml.txt, which has hashes.
+-r requirements-pytest.txt
+pillow==13.0.0
+pytest-cov==7.1.0
+pytest-xdist==3.9.0
+requests==2.34.2
