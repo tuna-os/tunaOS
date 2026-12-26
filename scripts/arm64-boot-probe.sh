@@ -122,10 +122,12 @@ fi
 # ── boot ─────────────────────────────────────────────────────────────────────
 stage=boot
 cp "$vars" "$work/vars.fd"
-accel=tcg
-[[ -w /dev/kvm ]] && accel=kvm
+# Not `max` under TCG: QEMU 8.2.2 corrupts guest RAM through FEAT_MOPS
+# (#2989, failure catalog row 287).
+accel=tcg cpu=neoverse-n1
+[[ -w /dev/kvm ]] && accel=kvm cpu=max
 : >"$serial"
-qemu-system-aarch64 -machine virt -cpu max -accel "$accel" -smp 4 -m 4096 \
+qemu-system-aarch64 -machine virt -cpu "$cpu" -accel "$accel" -smp 4 -m 4096 \
 	-drive if=pflash,format=raw,readonly=on,file="$code" \
 	-drive if=pflash,format=raw,file="$work/vars.fd" \
 	-drive if=virtio,format=raw,file="$disk" \
