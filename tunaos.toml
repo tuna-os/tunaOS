@@ -23,6 +23,7 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 btrfs_cells = [
   "bonito:gnome", # LUKS E2E run 51847582671
   "bonito:kde", # LUKS E2E run 51873508697
+  "bonito:cosmic", # LUKS E2E run 51904829051
 ]
 
 [iso_delivery]
