@@ -788,8 +788,19 @@ jobs:
           EVIDENCE_ARCH: amd64
           EVIDENCE_STATUS: ${{ job.status }}
           BUNDLE_CELL: ${{ matrix.variant }}:${{ matrix.flavor }}
+          # The test-only values iso-e2e.sh types by default, not secrets. Its
+          # exports end with its step, and the redaction below needs them.
+          TUNAOS_E2E_INSTALL_PASSWORD: tunaose2e
+          TUNAOS_E2E_LUKS_PASS: tunaos-e2e-luks
         run: |
           sudo chown -R "$USER:$(id -gn)" luks-out 2>/dev/null || true
+          # Before the bundle, so that it copies the redacted text. A log that
+          # cannot be redacted is removed rather than uploaded.
+          python3 scripts/install-checkpoints.py luks-out --redact-logs || {
+            echo "::warning::log redaction failed; removing the text logs"
+            sudo rm -f luks-out/{serial,live-serial,installed-serial,luks-evidence}.log \
+              luks-out/visual-journey.*/*.log
+          }
           for ppm in "${E2E_OUTPUT:-luks-out}"/*.ppm; do
             [[ -f "$ppm" ]] || continue
             convert "$ppm" "${ppm%.ppm}.png" || true

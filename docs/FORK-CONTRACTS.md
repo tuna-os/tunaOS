@@ -24,45 +24,52 @@ Fixture paths are below `tests/fixtures/`.
 ## Screen checkpoint gaps
 
 The [checkpoint page](INSTALL-PIPELINE-CHECKPOINTS.md) describes the contract.
-These limits are open:
+These limits apply:
 
-- Only the visual journey writes a full receipt. A normal checkpoint run binds
-  no ISO, boot or session identity.
-- `evidence_class` and `image_digest` are what the caller declares. Nothing
-  authenticates them. `scripts/iso-e2e.sh` passes no `--image-digest`, so it
-  cannot declare `published-image` or `installed-media`.
-- The fixtures use synthetic transcripts and composed frames. No published
-  image is qualified by them.
-- Real region and OCR calibration is owned by
-  [#4102](https://github.com/tuna-os/tunaOS/issues/4102). About, greeter,
-  splash and first-session wallpaper are
-  [#4103](https://github.com/tuna-os/tunaOS/issues/4103). Rawhide Plymouth is
-  [#4104](https://github.com/tuna-os/tunaOS/issues/4104). Branding wiring is
-  [#4105](https://github.com/tuna-os/tunaOS/issues/4105). The encrypted
-  pre-secret prompt is [#4090](https://github.com/tuna-os/tunaOS/issues/4090).
-  Reporting is [#3381](https://github.com/tuna-os/tunaOS/issues/3381).
+- Only the visual journey writes a qualifying receipt. A normal checkpoint run
+  records a [`binding`](INSTALL-PIPELINE-CHECKPOINTS.md#receipt-binding) of what
+  it can know, marks boot, session and cleanup `not-run`, and never qualifies a
+  published image.
+- `evidence_class`, `image_digest` and the digests in `binding` are what the
+  caller declares or the harness computes. Nothing authenticates them.
+  `scripts/iso-e2e.sh` passes no `--image-digest`, so it cannot declare
+  `published-image` or `installed-media`.
+- The fixtures use synthetic transcripts and composed frames. A fixture pass is
+  not build, boot or install evidence, and no published image is qualified by
+  one.
 
-## Open acceptance items
+## Accepted limits and owners
 
-[#3475](https://github.com/tuna-os/tunaOS/issues/3475) stays open for these:
+These are decided limits of [#3475](https://github.com/tuna-os/tunaOS/issues/3475):
 
-- **Receipt binding.** The issue asks a receipt to bind target, source, config,
-  assets, ISO and media identity, harness, run and attempt, boot and session,
-  and cleanup. Only the visual journey writes such a receipt. A normal
-  checkpoint run adds a declared class, a declared digest and retry history.
-- **Adapters.** Only `InstalledJourney` implements the interface below.
-- **Artifact allowlist and redaction.** Partly covered. The `luks-e2e.yml`
-  upload paths have an allowlist, and the checkpoint script redacts the harness
-  passwords and private key blocks from the text it writes
+- **Pixels are not redacted.** Screenshots, kept copies, crops, contact sheets
+  and timelapses rely on the secret-entry capture guard of the visual journey,
+  masked password fields and test-only credentials.
+- **Text redaction is by known value.** The harness passwords and private key
+  blocks are removed from the checkpoint output and the uploaded text logs
   ([details](INSTALL-PIPELINE-CHECKPOINTS.md#redaction-and-the-upload-allowlist)).
-  Not covered: pixels (screenshots, kept copies, crops, contact sheets,
-  timelapses), serial and harness logs, OCR misreadings of a secret, files
-  written by other scripts, and the uploads of other workflows.
+  Not covered: a misread or differently spaced secret, other files written by
+  other scripts, and the uploads of other workflows.
+- **One adapter.** Only `InstalledJourney` implements the interface below. A
+  second adapter is needed only before a shared library is extracted, and none
+  is being extracted.
 - **Frontends.** Each installer frontend declares its shared contract version
   and backend operations in tuna-os/installer
   ([tuna-os/installer#684](https://github.com/tuna-os/installer/issues/684)).
   [Fork delivery](FORK-DELIVERY.md), step 4, records what those declarations
   cover.
+
+Other issues own the published-image and runtime acceptance:
+
+- region and OCR calibration:
+  [#4102](https://github.com/tuna-os/tunaOS/issues/4102)
+- About, greeter, splash and first-session wallpaper:
+  [#4103](https://github.com/tuna-os/tunaOS/issues/4103)
+- Rawhide Plymouth: [#4104](https://github.com/tuna-os/tunaOS/issues/4104)
+- branding wiring: [#4105](https://github.com/tuna-os/tunaOS/issues/4105)
+- encrypted pre-secret prompt:
+  [#4090](https://github.com/tuna-os/tunaOS/issues/4090)
+- reporting: [#3381](https://github.com/tuna-os/tunaOS/issues/3381)
 
 ## Checkpoint adapter interface
 
