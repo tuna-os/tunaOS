@@ -2,7 +2,7 @@
 # Distributed under the terms of the GNU General Public License v2
 
 # Desktop, dock and appearance settings plug of Switchboard for guppy:pantheon (tuna-os/tunaos#5436).
-# Release 9.0.0 needs GTK 4.22 and is not used.
+# Held on the 8 series with gala 8.6.2 and switchboard 8.0.3; 9.0.0 is not used yet.
 
 EAPI=8
 inherit meson vala
@@ -30,6 +30,7 @@ RDEPEND="
 	gnome-base/gsettings-desktop-schemas
 	pantheon-base/settings-daemon
 	pantheon-base/dock
+	x11-misc/wingpanel
 	x11-wm/gala
 "
 BDEPEND="

@@ -131,14 +131,16 @@ because no other ebuild depends on them. It must name the
 
 ### Switchboard plugs
 
-The plugs follow the Arch profile `[desktops.pantheon-arch]`. Each one builds
-the newest release that fits this overlay, against `switchboard` 8.0.3. All of
-them are unproven until a probe run builds them.
+The plugs follow the Arch profile `[desktops.pantheon-arch]` and build against
+`switchboard` 8.0.3. All of them are unproven until a probe run builds them.
 
 - **About is not carried.** `elementary/settings-system` 8.2.3 needs
   `packagekit-glib2`, and `::gentoo` does not have PackageKit.
-- `datetime`, `desktop` and `mouse-touchpad` stay on release 8. Release 9.0.0
-  asks for GTK 4.20 or 4.22.
+- The plugs stay on the 8 series, with the `gala` 8.6.2 shell and `switchboard`
+  8.0.3. Seven of them have a newer release that is not used and was not built
+  (2026-12-26): `datetime`, `desktop`, `display`, `mouse-touchpad`, `power` and
+  `user-accounts` 9.0.0, and `keyboard` 9.1.0. Upstream also has `gala` and
+  `settings` 9.0.0. Moving the overlay to that series is separate work.
 - `network` needs `net-misc/networkmanager[vala]` for `libnm.vapi`.
 - `locale` installs languages with Ubuntu tools. That part cannot work on
   Gentoo.

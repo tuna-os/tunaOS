@@ -28,7 +28,10 @@ DEPEND="
 	sys-auth/polkit
 	x11-misc/switchboard
 "
-RDEPEND="${DEPEND}"
+RDEPEND="
+	${DEPEND}
+	gnome-base/gsettings-desktop-schemas
+"
 BDEPEND="
 	$(vala_depend)
 	sys-devel/gettext

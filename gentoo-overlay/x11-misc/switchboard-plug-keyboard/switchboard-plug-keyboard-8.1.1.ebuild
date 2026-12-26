@@ -2,6 +2,7 @@
 # Distributed under the terms of the GNU General Public License v2
 
 # Keyboard, layout and shortcut settings plug of Switchboard for guppy:pantheon (tuna-os/tunaos#5436).
+# Held on the 8 series with gala 8.6.2 and switchboard 8.0.3; 9.1.0 is not used yet.
 
 EAPI=8
 inherit gnome2-utils meson vala
