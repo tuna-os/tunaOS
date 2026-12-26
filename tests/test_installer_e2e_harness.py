@@ -3997,6 +3997,7 @@ def test_the_migrate_plan_lists_the_probe_and_no_later_stage(capsys):
     plan = capsys.readouterr().out
     assert "probe seed-sprout" in plan and "probe seed-migrate" in plan
     assert "probe seed-reboot" in plan and "probe seed-switch-rollback" in plan
+    assert "probe seed-upgrade-rollback" in plan
     assert re.findall(r"^  stage (\S+):", plan, re.MULTILINE) == ["live-boot"]
     run_e2e.main(["--dry-run", "--btrfs-seed", "--boot", "usb"])
     plan = capsys.readouterr().out

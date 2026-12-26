@@ -101,14 +101,16 @@ btrfs, and a run with this input never publishes. The sprout is proven on
 
 The `btrfs_migrate` input (default off) builds the same seed medium and calls
 `io.tunaos.Install.Migrate` in the VM. The lane then has only the records
-`live-boot`, `seed-sprout`, `seed-migrate`, `seed-reboot` and
-`seed-switch-rollback`: stages 2 to 7 do not run. It checks that a live file
+`live-boot`, `seed-sprout`, `seed-migrate`, `seed-reboot`,
+`seed-switch-rollback` and `seed-upgrade-rollback`: stages 2 to 7 do not run. It checks that a live file
 survives the move to an encrypted disk without a restart. Then it takes the
 medium out, starts that disk and checks the file again. On a TPM lane the probe
 enrols the disk in the TPM, and a passphrase prompt at any restart is a failure.
-The last record runs `bootc switch` to the candidate and `bootc rollback`, and
-checks the digest and the file after each restart. It does not test `bootc
-upgrade`. The lane needs a GRUB btrfs cell. It never publishes:
+The `seed-switch-rollback` record runs `bootc switch` to the candidate and
+`bootc rollback`, and checks the digest and the file after each restart. The
+`seed-upgrade-rollback` record runs after it passes. It follows a reference local
+to the VM, changes that reference to the candidate, runs `bootc upgrade` and
+`bootc rollback`, and checks the same things after each restart. The lane needs a GRUB btrfs cell. It never publishes:
 
 ```bash
 gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
@@ -120,7 +122,8 @@ On `bonito:gnome` from USB, without Secure Boot, these are `proven` (run
 restart from the migrated disk with a TPM unlock and no prompt, `bootc switch`
 and rollback, and the live file with the same sha256 after each restart. Run
 51563357760 proved the restart with a typed passphrase. `bootc upgrade` is
-`unproven`: the lane has the `seed-upgrade-rollback` check, and no dispatch has run it. Secure Boot is `not run`; add `-f secure_boot=true` to the command
+`unproven`: the lane has the `seed-upgrade-rollback` record, and no dispatch has
+passed it. Secure Boot is `not run`; add `-f secure_boot=true` to the command
 above to run it. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 

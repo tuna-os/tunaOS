@@ -37,10 +37,12 @@ gh workflow run image-installer.yml --ref main -f cell=bonito:gnome \
 ```
 
 `run_e2e.py` gets `--btrfs-migrate`. The lane ends after `live-boot`,
-`seed-sprout`, `seed-migrate`, `seed-reboot` and `seed-switch-rollback`: no
+`seed-sprout`, `seed-migrate`, `seed-reboot`, `seed-switch-rollback` and
+`seed-upgrade-rollback`: no
 installer page and no later stage runs. If `seed-sprout` fails, `seed-migrate`
 fails too and no disk is touched. If `seed-migrate` fails, there is no restart.
-If `seed-reboot` fails, there is no switch.
+If `seed-reboot` fails, there is no switch. If `seed-switch-rollback` fails,
+`seed-upgrade-rollback` does not run.
 
 `scripts/installer-e2e/migrate_probe.sh` runs as root in the live session. It
 takes only the disk with the QEMU serial `TARGET`, and only when that disk is
@@ -116,8 +118,8 @@ image `seed-switch-rollback` already pulled), runs `bootc upgrade`, restarts,
 runs `bootc rollback` and restarts. It passes only when the three restarts boot
 the baseline, the candidate and the baseline again, the file written live keeps
 its sha256 after each, and a TPM lane shows no passphrase prompt. It also fails
-when the two layout digests are the same. The record keeps the full output of
-each step. Without `--candidate` it is `todo`. Run 51989397516 failed at the
+when the two layout digests are the same. The record keeps the last 3000
+characters of the output of each step (the last 1000 for the `podman rmi`). Without `--candidate` it is `todo`. Run 51989397516 failed at the
 first fill, when it pulled the baseline from GHCR (failure-catalog row 303).
 `bootc upgrade` is still `unproven` and Secure Boot is `not run`: no dispatch
 has passed this record. CI must confirm that the guest image has `skopeo` and

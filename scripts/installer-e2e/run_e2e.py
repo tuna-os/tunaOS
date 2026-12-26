@@ -1036,6 +1036,7 @@ def run_cell(args):
                     print("  probe seed-migrate: io.tunaos.Install.Migrate moves the live root to the target disk")
                     print("  probe seed-reboot: the target disk starts without the medium and keeps the live file")
                     print("  probe seed-switch-rollback: bootc switch and bootc rollback keep the live file")
+                    print("  probe seed-upgrade-rollback: bootc upgrade and bootc rollback keep the live file")
             print(f"  screenshots: {shots}/{boot}-*.png")
             if args.record_fps:
                 print(
@@ -5363,7 +5364,7 @@ def main(argv=None):
         help="boot OVMF with the Microsoft keys enrolled, and fail unless the guest reads SecureBoot=1",
     )
     parser.add_argument("--target-size", default="64G", help="size of the install target disk")
-    parser.add_argument("--candidate", default="", help="digest for the bootc switch stage")
+    parser.add_argument("--candidate", default="", help="digest for the bootc switch stage and the seed-upgrade-rollback record")
     parser.add_argument("--baseline", default="", help="expected booted digest before the switch")
     parser.add_argument("--tpm", dest="tpm", action="store_true", default=True)
     parser.add_argument("--no-tpm", dest="tpm", action="store_false")
@@ -5395,7 +5396,7 @@ def main(argv=None):
         action="store_true",
         default=False,
         help="after the live boot, move the live system to the target disk with "
-        "io.tunaos.Install.Migrate, start that disk without the medium, switch to --candidate, roll back and stop there: "
+        "io.tunaos.Install.Migrate, start that disk without the medium, switch to --candidate, roll back, upgrade to --candidate, roll back and stop there: "
         "no installer stage runs (GRUB cells only, implies --btrfs-seed)",
     )
     parser.add_argument("--virgl", dest="virgl", action="store_true", default=False)
