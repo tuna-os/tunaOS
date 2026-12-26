@@ -1,0 +1,3 @@
+{
+  "rejected": "<receipt>: expected index receipt fields ['architecture', 'family', 'format', 'path', 'release', 'repository', 'retrieved_at', 'schema_version', 'sha256']"
+}

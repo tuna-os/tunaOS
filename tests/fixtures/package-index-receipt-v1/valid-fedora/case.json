@@ -1,0 +1,5 @@
+{
+  "description": "A plain XML RPM primary index. The aarch64 record is left out on x86_64.",
+  "family": "fedora",
+  "now": "2026-01-10T00:00:00+00:00"
+}

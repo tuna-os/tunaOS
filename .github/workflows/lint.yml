@@ -137,6 +137,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -m pip install pyyaml --break-system-packages
 
+      # Report only until every site is fixed (#5909); then add --strict.
+      - name: Job install rule
+        if: ${{ !cancelled() && steps.pyyaml.outcome == 'success' }}
+        run: python3 scripts/check-job-installs.py
+
       - name: Package source policy
         if: ${{ !cancelled() && steps.pyyaml.outcome == 'success' }}
         env:

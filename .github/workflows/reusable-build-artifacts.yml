@@ -261,7 +261,7 @@ jobs:
             sudo apt-get install -y qemu-system-x86 ovmf
           fi
           sudo apt-get install -y socat imagemagick qemu-utils sshpass python3-pip
-          pip3 install --break-system-packages Pillow requests 2>/dev/null || pip3 install Pillow requests --user
+          pip3 install --break-system-packages --require-hashes -r requirements-iso.txt 2>/dev/null || pip3 install --require-hashes -r requirements-iso.txt --user
 
       - name: "Boot gate: verify ISO readiness"
         id: e2e
