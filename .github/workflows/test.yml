@@ -142,19 +142,26 @@ jobs:
   # BATS and pytest side by side, each on its own runner. In one job they ran
   # one after the other: over 60 merge-queue runs (2026-12-20..22) BATS took a
   # median of 447 s, pytest 403 s and everything else 93 s, and the queue
-  # waited for the sum (#5969). Both suites get the same setup, because a test
-  # may skip when a tool is missing.
+  # waited for the sum (#5969). pytest was then the longer of the two, so it is
+  # split by test file into two shards (scripts/pytest_shard.py); the steps
+  # that are not pytest itself run on shard 1 only. Every job gets the same
+  # setup, because a test may skip when a tool is missing.
   test-suites:
-    name: Test suite (${{ matrix.suite }})
+    name: Test suite (${{ matrix.suite }}${{ matrix.shard && format(' {0}/2', matrix.shard) || '' }})
     if: ${{ !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') }} # zizmor: ignore[bot-conditions] skip-only check on pushes to main, a spoofed actor can only skip this job
     runs-on: ubuntu-latest
     # Without a limit a hung job holds a runner for the 6 h default.
     timeout-minutes: 60
     strategy:
-      # A red run reports the failures of both suites.
+      # A red run reports the failures of every suite and shard.
       fail-fast: false
       matrix:
-        suite: [bats, pytest]
+        include:
+          - suite: bats
+          - suite: pytest
+            shard: 1
+          - suite: pytest
+            shard: 2
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -228,7 +235,7 @@ jobs:
       # Marks, lettermarks and fastfetch letters follow each variant's emoji,
       # name and accent in tunaos.toml; a fork's edits must regenerate them.
       - name: Check generated artwork
-        if: matrix.suite == 'pytest'
+        if: matrix.shard == 1
         run: python3 scripts/branding/check-artwork.py
 
       - name: Prepare test diagnostics
@@ -332,6 +339,7 @@ jobs:
         if: always() && matrix.suite == 'pytest'
         env:
           COVERAGE_CORE: sysmon
+          PYTEST_SHARD: ${{ matrix.shard }}
           TEST_REPORT_ROOT: ${{ steps.test_diagnostics.outputs.report_root }}
         run: |
           echo "=== pytest Tests ==="
@@ -339,7 +347,11 @@ jobs:
           if [[ -n "$TEST_REPORT_ROOT" && -d "$TEST_REPORT_ROOT" && ! -L "$TEST_REPORT_ROOT" ]]; then
             report_args=(-p scripts.compact_pytest_report --compact-test-report="$TEST_REPORT_ROOT/pytest-static.json")
           fi
-          if python3 -m pytest "${report_args[@]}" tests/ -n auto -v --tb=short --cov=. --cov-report=term --cov-report=xml:coverage-python.xml; then
+          shard_args=()
+          if [[ -n "${PYTEST_SHARD:-}" ]]; then
+            shard_args=(-p scripts.pytest_shard --shard="$PYTEST_SHARD/2")
+          fi
+          if python3 -m pytest "${report_args[@]}" "${shard_args[@]}" tests/ -n auto -v --tb=short --cov=. --cov-report=term --cov-report="xml:coverage-python-${PYTEST_SHARD:-all}.xml"; then
             status=0
           else
             status=$?
@@ -362,7 +374,7 @@ jobs:
         if: failure() && steps.test_failure_summary.outcome == 'success'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: test-failures-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: test-failures-${{ matrix.suite }}${{ matrix.shard && format('-{0}', matrix.shard) || '' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.test_diagnostics.outputs.report_root }}/failures.json
           retention-days: 7
           if-no-files-found: warn
@@ -384,7 +396,7 @@ jobs:
       # npm 10 `npm ci` rejects the npm 11 lockfile with "Missing: ws@8.21.0".
       # Use the same npm major that writes the lockfile.
       - name: Setup Node.js for countme
-        if: matrix.suite == 'pytest'
+        if: matrix.shard == 1
         uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
@@ -397,7 +409,7 @@ jobs:
       # everywhere; save only on main, which every other ref can restore
       # from.
       - name: Restore countme npm cache
-        if: matrix.suite == 'pytest'
+        if: matrix.shard == 1
         id: countme_npm_cache
         uses: actions/cache/restore@v6.1.0
         with:
@@ -407,7 +419,7 @@ jobs:
             node-cache-npm-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Test countme collector with D1
-        if: matrix.suite == 'pytest'
+        if: matrix.shard == 1
         run: |
           python3 scripts/generate-countme-allowlist.py --check
           npm ci --ignore-scripts --prefix services/countme
@@ -415,7 +427,7 @@ jobs:
           npm run build --prefix services/countme
 
       - name: Save countme npm cache (main only)
-        if: matrix.suite == 'pytest' && github.ref == 'refs/heads/main' && steps.countme_npm_cache.outputs.cache-hit != 'true'
+        if: matrix.shard == 1 && github.ref == 'refs/heads/main' && steps.countme_npm_cache.outputs.cache-hit != 'true'
         # Parallel main runs can race for the same key; one save wins (a lost
         # race only warns, so the step needs no continue-on-error).
         uses: actions/cache/save@v6.1.0
@@ -424,7 +436,7 @@ jobs:
           key: ${{ steps.countme_npm_cache.outputs.cache-primary-key }}
 
       - name: Test summary
-        if: always() && matrix.suite == 'pytest'
+        if: always() && matrix.shard == 1
         run: |
           BATS_COUNT=$(find tests/bats -name "*.bats" -type f | wc -l)
           PY_COUNT=$(find tests/pytest -name "*.py" -type f 2>/dev/null | wc -l)
@@ -441,8 +453,8 @@ jobs:
         if: always() && matrix.suite == 'pytest'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: coverage-python
-          path: coverage-python.xml
+          name: coverage-python-${{ matrix.shard }}
+          path: coverage-python-${{ matrix.shard }}.xml
           retention-days: 30
           if-no-files-found: ignore
 
