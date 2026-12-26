@@ -73,6 +73,10 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
      `scripts/lib/package_catalogs.py`. Test:
      `tests/test_package_catalog_conformance.py`. It does not cover signed
      metadata, observation binding or freshness against the clock.
+   - `tests/fixtures/package-index-receipt-v1/`: package index receipts.
+     Validator: `scripts/lib/package_authoring.py` (`load_index`). Test:
+     `tests/test_package_index_receipt_conformance.py`. It covers the receipt
+     binding only, not repository signatures or an install transaction.
 
    A change of meaning needs a new schema version and a new corpus directory.
    A frontend links the fixture version that it tests. A pass on these fixtures

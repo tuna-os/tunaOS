@@ -1,0 +1,5 @@
+{
+  "description": "A fedora receipt is used for an el10 target. The two families share a format.",
+  "family": "el10",
+  "now": "2026-01-10T00:00:00+00:00"
+}
