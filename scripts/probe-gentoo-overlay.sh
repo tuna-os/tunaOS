@@ -27,7 +27,7 @@ LOGDIR="${PROBE_LOGDIR:-/var/log/portage-probe}"
 DEFAULT_EXCLUDE="gnome-extra/gnome-initial-setup"
 
 # Keywords and USE flags that the Pantheon ebuilds need from ::gentoo packages.
-# The `emerge` section of the pantheon profile will need the same list.
+# [desktops.pantheon] emerge_package_use in tunaos.toml holds the same USE list.
 # Measured 2026-12-23 with `emerge --pretend` on the pinned stage3: without any
 # one of the USE lines the set does not resolve, and no ::gentoo package needs
 # a ~amd64 keyword.
