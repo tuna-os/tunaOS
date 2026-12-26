@@ -46,6 +46,7 @@ ocr_fallback = load("ocr_fallback")
 proposed_hostname = load("proposed_hostname")
 evidence_checks = load("evidence_checks")
 driver_mod = load("driver")
+qemu_cmd = load("qemu_cmd")
 run_e2e = load("run_e2e")
 Page = atspi_match.Page
 Driver = driver_mod.Driver
