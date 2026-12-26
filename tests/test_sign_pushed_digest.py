@@ -97,7 +97,10 @@ def test_push_manifest_reads_the_served_digest_back(manifest_job):
 
 
 def test_manifest_job_installs_skopeo(manifest_job):
-    body = _step(manifest_job, "Install dependencies")["run"]
+    assert _step(manifest_job, "Install dependencies")["run"].strip() == (
+        "sh scripts/manifest-install-deps.sh"
+    )
+    body = (Path(__file__).resolve().parents[1] / "scripts/manifest-install-deps.sh").read_text()
     install_line = next(
         line for line in body.splitlines() if line.strip().startswith("apk_install ")
     )
