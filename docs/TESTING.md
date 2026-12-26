@@ -16,6 +16,13 @@ setup steps. `just setup` installs check and test dependencies through
 Homebrew and pip. Setup can download dependencies. Some tests also need
 network access or containers; inspect the selected tests before you run them.
 
+Run `python3 tests/test_doc_references.py --base origin/main` to check Markdown
+references in your branch and links to pages under `docs/`. Each tracked page
+needs a relative link from another tracked Markdown file to the page or its
+parent directory. Links in test fixtures do not count. For a page that must stay
+unlinked, add its path, the reference `unlinked`, and a reason to the
+[allowlist](../tests/doc_references_allowlist.txt).
+
 For a focused check, the `test-bats` recipe runs each Bats file with
 `--formatter tap`. Run only the functional dispatcher's unit tests with:
 
