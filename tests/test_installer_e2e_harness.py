@@ -3783,14 +3783,31 @@ class UpgradeGuest(MigratedGuest):
 
     REF_OLD, REF_NEW = "sha256:" + "c" * 64, "sha256:" + "d" * 64
 
-    def __init__(self, *, same=False, upgrade_rc=0, **kw):
+    def __init__(self, *, same=False, upgrade_rc=0, copy_rc=0, **kw):
         super().__init__(**kw)
-        self.ref, self.same, self.upgrade_rc = None, same, upgrade_rc
+        self.ref, self.same, self.upgrade_rc, self.copy_rc = None, same, upgrade_rc, copy_rc
+        self.stored = False
 
     def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        # The baseline is the booted deployment, exported to local storage and
+        # copied to the layout. GHCR does not hold it.
+        self.sent.append(command)
+        if command.startswith("rm -rf " + run_e2e.UPGRADE_REF_DIR + " && bootc image copy-to-storage"):
+            assert command.endswith("--target " + run_e2e.UPGRADE_BASELINE_IMAGE + " 2>&1"), command
+            if self.copy_rc:
+                return self.copy_rc, "error: Copying to containers-storage: no space left"
+            self.stored = True
+            return 0, "Copying local image to containers-storage done"
+        if command.startswith("skopeo copy containers-storage:" + run_e2e.UPGRADE_BASELINE_IMAGE):
+            assert self.stored and command.split(" ")[3] == "oci:" + run_e2e.UPGRADE_REF, command
+            self.ref = self.REF_OLD
+            return 0, self.ref + "\n"
+        if command.startswith("podman rmi " + run_e2e.UPGRADE_BASELINE_IMAGE):
+            self.stored = False
+            return 0, "Untagged: " + run_e2e.UPGRADE_BASELINE_IMAGE
         if command.startswith("rm -rf " + run_e2e.UPGRADE_REF_DIR):
-            filled = "docker://ghcr.io/tuna-os/bonito@" + NEW_DIGEST in command
-            self.ref = self.REF_OLD if (not filled or self.same) else self.REF_NEW
+            assert "docker://ghcr.io/tuna-os/bonito@" + NEW_DIGEST in command, command
+            self.ref = self.REF_OLD if self.same else self.REF_NEW
             return 0, self.ref + "\n"
         if command.startswith("bootc rollback"):
             self.next = self.REF_OLD
@@ -3827,6 +3844,9 @@ def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatc
     assert record["status"] == "pass", record
     assert [b["digest"] for b in record["booted"]] == [guest.REF_OLD, guest.REF_NEW, guest.REF_OLD]
     assert record["marker-shas"] == [MIGRATED["sha-before"]] * 3 and len(shots) == 3
+    assert "containers-storage done" in record["baseline-export-output"] and record["reference-baseline"] == guest.REF_OLD
+    assert not any("docker://" in c and OLD_DIGEST in c for c in guest.sent), guest.sent
+    assert not guest.stored and any(c.startswith("podman rmi") for c in guest.sent)
     assert record.get("tpm-unlock") == ("pass" if tpm else None)
 
 
@@ -3835,6 +3855,8 @@ def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatc
     [
         ({"same": True}, "same image"),
         ({"upgrade_rc": 1}, "bootc upgrade failed: no space left"),
+        # The baseline comes from the booted deployment; its export can fail.
+        ({"copy_rc": 1}, "copy-to-storage failed: error: Copying to containers-storage: no space left"),
         ({"markers": [MIGRATED["sha-before"], "bb22"]}, "sha256"),
     ],
 )

@@ -105,14 +105,23 @@ Without `--candidate` the record is `todo`, and the lane exits 3, as in stage 7.
 The record is about `bootc switch`. It does not prove `bootc upgrade`.
 
 After a passed `seed-switch-rollback`, the `seed-upgrade-rollback` record checks
-`bootc upgrade`. Nothing is published or retagged on GHCR: the guest copies the
-baseline image with `skopeo` into an OCI layout under `/var/tmp`, runs `bootc
-switch --transport oci` to it and restarts. It then fills the same layout with
-the `--candidate` image, runs `bootc upgrade`, restarts, runs `bootc rollback`
-and restarts. It passes only when the three restarts boot the baseline, the
-candidate and the baseline again, the file written live keeps its sha256 after
-each, and a TPM lane shows no passphrase prompt. Without `--candidate` it is
-`todo`. CI must confirm that the guest image has `skopeo`.
+`bootc upgrade`. Nothing is published or retagged on GHCR. The baseline comes
+from the booted deployment, not from GHCR: the migrated system boots the
+medium's own unpublished build, which the registry does not hold. The guest
+runs `bootc image copy-to-storage --target localhost/e2e-upgrade-baseline`,
+copies that image with `skopeo` into an OCI layout under `/var/tmp`, removes the
+storage image, runs `bootc switch --transport oci` to the layout and restarts.
+It then fills the same layout with the `--candidate` image from GHCR (the
+image `seed-switch-rollback` already pulled), runs `bootc upgrade`, restarts,
+runs `bootc rollback` and restarts. It passes only when the three restarts boot
+the baseline, the candidate and the baseline again, the file written live keeps
+its sha256 after each, and a TPM lane shows no passphrase prompt. It also fails
+when the two layout digests are the same. The record keeps the full output of
+each step. Without `--candidate` it is `todo`. Run 51989397516 failed at the
+first fill, when it pulled the baseline from GHCR (failure-catalog row 303).
+`bootc upgrade` is still `unproven` and Secure Boot is `not run`: no dispatch
+has passed this record. CI must confirm that the guest image has `skopeo` and
+`podman`.
 
 Run [51343050057](https://github.com/tuna-os/tunaOS/actions/runs/51343050057)
 on `bonito:gnome` was a green job of the lane before it had the finish step and

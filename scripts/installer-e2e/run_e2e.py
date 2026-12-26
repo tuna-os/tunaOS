@@ -2303,18 +2303,23 @@ def seed_switch_rollback_record(args, migrated, shot, unlock):
 
 # The reference of the upgrade check lives in the guest, so nothing is
 # published or retagged on GHCR: an OCI layout the check fills with the
-# baseline first and with the candidate later.
+# baseline first and with the candidate later. The baseline is the booted
+# deployment, the medium's own unpublished build (image-installer.yml), so it
+# comes from the guest's storage and never from GHCR (failure-catalog row 303).
 UPGRADE_REF_DIR = "/var/tmp/e2e-upgrade-ref"
 UPGRADE_REF = f"{UPGRADE_REF_DIR}:ref"
+UPGRADE_BASELINE_IMAGE = "localhost/e2e-upgrade-baseline"
 
 
 def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, after_boot):
     """`bootc upgrade` after the reference changed, restart, `bootc rollback`, restart (seed-upgrade-rollback).
 
     The system first follows a local OCI reference that holds the baseline
-    image. The reference then gets the candidate image, so `bootc upgrade`
-    (not `bootc switch`) has new content to pull. The arguments are those of
-    switch_and_roll_back. Any failure raises."""
+    image, exported from the booted deployment with `bootc image copy-to-storage`
+    (BASELINE is its digest; GHCR does not hold that build). The reference then
+    gets the candidate image, so `bootc upgrade` (not `bootc switch`) has new
+    content to pull. The arguments are those of switch_and_roll_back. Any
+    failure raises."""
     image = json.loads(status_json)["spec"]["image"]["image"]
     repo = image.split("@")[0]
     if ":" in repo.rsplit("/", 1)[-1]:
@@ -2323,20 +2328,48 @@ def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, aft
         raise DriverError(f"not an image reference: {repo!r} {args.candidate!r}")
     record["candidate"] = f"{repo}@{args.candidate}"
 
-    def fill_reference(name, digest):
+    def layout_digest(name, output):
+        got = output.strip().splitlines()[-1] if output.strip() else ""
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", got):
+            raise DriverError(f"the layout holds no digest after the {name} fill: {output[-1500:]}")
+        record[f"reference-{name}"] = got
+        return got
+
+    def fill_baseline():
+        # UPGRADE_REF_DIR is a constant, so the rm -rf has no variable part.
+        rc, out = root(
+            f"rm -rf {UPGRADE_REF_DIR} && bootc image copy-to-storage --target {UPGRADE_BASELINE_IMAGE} 2>&1",
+            timeout=1800,
+        )
+        record["baseline-export-output"] = out[-3000:]
+        if rc != 0:
+            raise DriverError(f"bootc image copy-to-storage failed: {out[-1500:]}")
+        rc, out = root(
+            f"skopeo copy containers-storage:{UPGRADE_BASELINE_IMAGE} oci:{UPGRADE_REF} 2>&1 "
+            f"&& skopeo inspect --format '{{{{.Digest}}}}' oci:{UPGRADE_REF}",
+            timeout=1800,
+        )
+        record["baseline-copy-output"] = out[-3000:]
+        # The storage copy is a second full image on the disk: drop it, pass or fail.
+        _, gone = root(f"podman rmi {UPGRADE_BASELINE_IMAGE} 2>&1", timeout=300)
+        record["baseline-remove-output"] = gone[-1000:]
+        if rc != 0:
+            raise DriverError(f"skopeo copy of the baseline to the local reference failed: {out[-1500:]}")
+        return layout_digest("baseline", out)
+
+    def fill_candidate(digest):
         rc, out = root(
             f"rm -rf {UPGRADE_REF_DIR} && skopeo copy docker://{repo}@{digest} oci:{UPGRADE_REF} 2>&1 "
             f"&& skopeo inspect --format '{{{{.Digest}}}}' oci:{UPGRADE_REF}",
             timeout=1800,
         )
-        got = out.strip().splitlines()[-1] if out.strip() else ""
-        if rc != 0 or not re.fullmatch(r"sha256:[0-9a-f]{64}", got):
-            raise DriverError(f"the local reference could not be filled with the {name}: {out[-1500:]}")
-        record[f"reference-{name}"] = got
-        return got
+        record["candidate-copy-output"] = out[-3000:]
+        if rc != 0:
+            raise DriverError(f"the local reference could not be filled with the candidate: {out[-1500:]}")
+        return layout_digest("candidate", out)
 
     # bootc reports the digest of the manifest it pulled from the layout.
-    before = fill_reference("baseline", baseline)
+    before = fill_baseline()
     switch = watched_bootc_switch(root, UPGRADE_REF, transport="oci")
     record["switch-output"] = switch["output"][-3000:]
     if switch["rc"] is None:
@@ -2345,7 +2378,7 @@ def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, aft
         raise DriverError(f"bootc switch to the local reference failed: {switch['output'][-1500:]}")
     reboot_to(root, unlock, record, before)
     after_boot("upgrade-follow", "local reference")
-    after = fill_reference("candidate", args.candidate)
+    after = fill_candidate(args.candidate)
     if after == before:
         raise DriverError(f"the candidate and the baseline are the same image: {after}")
     rc, log = root("bootc upgrade 2>&1", timeout=SWITCH_BUDGET)
