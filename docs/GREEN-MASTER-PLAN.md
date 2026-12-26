@@ -434,6 +434,7 @@ No known variant-specific blocker.
 ### wolffish (Wolfi, `wolfi-base`, experimental) — nightly (01:35 UTC)
 | area | state | action |
 |---|---|---|
+| firmware (#5349) | `linux-firmware*` comes from Chainguard `extras` for now; unproven on physical hardware | own recipe (tunaos-packages#1588) |
 | base | `wolfi-packages` is published and pinned in `image-versions.yaml`; `build-wolffish.yml` built and promoted base on main (run 47457578021); that run skipped the Gate job, which is expected: `base` has no boot gate by design (`excludes_flavors` in `.github/green-criteria.yml`), and the desktop Gates prove it boots. The cell needs only build evidence in the build window | the nightly renews its build evidence |
 | gnome (#5350), tuna (#5351) | built, Gate passed and promoted on main (runs 47542034118, 47542036804, 2026-12-05) | nightly; no ISO, qcow2 or LUKS cell |
 | cosmic (#5354) | built, Desktop contract passed and promoted on main (run 47866566543, 2026-12-07); that run skipped the Gate job | nightly; no ISO, qcow2 or LUKS cell |
