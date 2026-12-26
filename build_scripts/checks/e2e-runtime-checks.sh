@@ -410,7 +410,7 @@ foomatic_hashes_new_checks() {
 	if command -v rpm >/dev/null 2>&1; then
 		emit "# foomatic hashes.new owner: $(rpm -qf "$f" 2>&1 | head -n 1 | cut -c1-200)"
 		while IFS= read -r line; do emit "#   scriptlet: ${line:0:200}"; done \
-			< <(rpm -q --scripts '*foomatic*' 2>/dev/null | grep -Ei 'foomatic|hashes' | head -n 20)
+			< <(rpm -qa --scripts '*foomatic*' 2>/dev/null | grep -Ei 'foomatic|hashes' | head -n 20)
 	elif command -v dpkg >/dev/null 2>&1; then
 		emit "# foomatic hashes.new owner: $(dpkg -S "$f" 2>&1 | head -n 1 | cut -c1-200)"
 	fi

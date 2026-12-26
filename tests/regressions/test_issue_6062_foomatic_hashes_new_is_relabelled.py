@@ -24,7 +24,9 @@ def test_hashes_new_is_relabelled_from_the_policy():
 SCRIPT = ROOT / "build_scripts/checks/e2e-runtime-checks.sh"
 
 
-def _run_checks(tmp_path: Path, restorecon_body: str | None, create: bool):
+def _run_checks(
+    tmp_path: Path, restorecon_body: str | None, create: bool, rpm_body: str | None = None
+):
     import re
     import subprocess
 
@@ -42,6 +44,10 @@ def _run_checks(tmp_path: Path, restorecon_body: str | None, create: bool):
         rc = bindir / "restorecon"
         rc.write_text(f"#!/bin/bash\n{restorecon_body}\n")
         rc.chmod(0o755)
+    if rpm_body is not None:
+        rpm = bindir / "rpm"
+        rpm.write_text(f"#!/bin/bash\n{rpm_body}\n")
+        rpm.chmod(0o755)
     prog = (
         "PASS=0; FAIL=0\nemit() { echo \"$1\"; }\n" + funcs
         + f'foomatic_hashes_new_checks "{target}"\necho "fail=$FAIL"\n'
@@ -71,3 +77,27 @@ def test_restorecon_diff_fails_and_is_printed(tmp_path):
     assert any(ln.startswith("not ok - ") and "matches SELinux policy" in ln for ln in lines)
     assert any("etc_runtime_t" in ln and ln.startswith("#") for ln in lines)
     assert lines[-1] == "fail=1"
+
+
+# A stand-in rpm that behaves like the real one: a glob is expanded only with
+# -a, and without it rpm prints "package <glob> is not installed" on stdout.
+RPM_STUB = r"""
+case "$*" in
+  "-qf "*) echo "cups-filters-1.0-1.fc43.x86_64"; exit 0 ;;
+  "-qa --scripts *foomatic*")
+    echo "postinstall scriptlet (using /bin/sh):"
+    echo "/usr/bin/foomatic-hash-update /etc/foomatic/hashes.d/hashes.new"
+    echo "unrelated line"
+    exit 0 ;;
+  "-q --scripts "*) echo "package $3 is not installed"; exit 1 ;;
+esac
+exit 2
+"""
+
+
+def test_scriptlets_are_collected_from_installed_foomatic_packages(tmp_path):
+    lines = _run_checks(tmp_path, "exit 0", create=True, rpm_body=RPM_STUB)
+    scriptlets = [ln for ln in lines if ln.startswith("#   scriptlet: ")]
+    assert any("foomatic-hash-update" in ln for ln in scriptlets)
+    assert not any("is not installed" in ln for ln in scriptlets)
+    assert not any("unrelated" in ln for ln in scriptlets)
