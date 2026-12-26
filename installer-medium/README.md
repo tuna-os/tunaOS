@@ -226,7 +226,11 @@ Linux does not scan `sr` devices for partitions. The `90medium-sr0` dracut
 module starts a service for each drive. The service attaches a disc that has
 a GPT as a read-only loop device. PARTUUID paths then resolve on both boots.
 A GRUB cell also needs `repart/iso-grub-stub.py`: the signed GRUB looks for
-its configuration in the ISO 9660 file system of the disc.
+its configuration in the ISO 9660 file system of the disc. The same script
+writes `EFI/BOOT/GRUB.CFG` for Ventoy's GRUB2 mode, which loads
+`EFI/tunaos-live/ventoy.cfg` from the ESP (`add-live-entry.sh` writes it). Run
+51895347639 proves that Ventoy path on `yellowfin:gnome`, on the head
+`119735e77` of PR #6290.
 
 An image with no dracut keeps its own initramfs, so the module is not in it.
 A Type #1 live entry of such a cell (Brussels, Tromsø) carries the same
