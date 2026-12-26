@@ -2137,7 +2137,7 @@ def build_pair(inputs: dict | None = None) -> tuple[str, dict]:
         f"({tested} tested, {total - tested} never tested).",
         "",
         (
-            "The sweep pulls the **published** image and runs the contract "
+            "The sweep pulls the **published** `:testing` image and runs the contract "
             "script against it directly (`podman run`, with no boot). It uses "
             "the desktop-only `build_image` denominator. This catches a "
             "desktop whose packages never landed, and it does not depend on "

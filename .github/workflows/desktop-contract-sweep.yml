@@ -1,7 +1,10 @@
 # Desktop contract sweep — establish and maintain the per-cell baseline.
 #
 # Runs build_scripts/checks/verify-desktop-experience.sh against every
-# PUBLISHED variant x desktop image and records one result per cell. The
+# PUBLISHED variant x desktop image on the :testing ring and records one result
+# per cell. :testing supplies the :stable candidates (RFC 018), and
+# scripts/promote-stable.py holds them on this result, so reading the bare
+# (:stable) tag let a failing stable image block its own fix (#5858). The
 # contract gate runs at build time, but it only ever ran on the artifact being
 # built — never against what is actually published, which is how sailfin:gnome
 # (no file manager), sailfin:xfce (no display manager enabled) and
@@ -162,7 +165,10 @@ jobs:
           # been about a two-month-old image that the factory stopped
           # publishing. Not stale evidence in the usual sense — evidence about
           # a different artifact entirely.
-          REF="$(bash ./scripts/published-image-ref.sh "$VARIANT" "$DESKTOP" ghcr)"
+          #
+          # The -testing suffix selects the ring (#5858, see the header). The
+          # resolver puts a variant suffix before it: flounder:gnome-sid-testing.
+          REF="$(bash ./scripts/published-image-ref.sh "$VARIANT" "${DESKTOP}-testing" ghcr)"
           echo "==> ${CELL} resolves to ${REF}"
 
           status=missing; exitcode=""; reason="no published image"
