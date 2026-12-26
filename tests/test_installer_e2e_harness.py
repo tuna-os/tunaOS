@@ -3375,11 +3375,14 @@ def test_a_migrate_lane_runs_no_installer_page(monkeypatch, tmp_path, works):
     monkeypatch.setattr(
         run_e2e, "seed_switch_rollback_record", lambda *_a: {"id": "seed-switch-rollback", "status": "pass"}
     )
+    monkeypatch.setattr(
+        run_e2e, "seed_upgrade_rollback_record", lambda *_a: {"id": "seed-upgrade-rollback", "status": "pass"}
+    )
     code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
     assert order == ["probe"] and (code == 0) is works
     records = {"live-boot": "pass", "seed-sprout": "pass", "seed-migrate": verdict["status"]}
     # A migration that failed leaves nothing to start.
-    assert seen == ({**records, "seed-reboot": "pass", "seed-switch-rollback": "pass"} if works else records)
+    assert seen == ({**records, "seed-reboot": "pass", "seed-switch-rollback": "pass", "seed-upgrade-rollback": "pass"} if works else records)
 
 
 def test_a_failed_reboot_fails_the_migrate_lane(monkeypatch, tmp_path):
@@ -3392,7 +3395,9 @@ def test_a_failed_reboot_fails_the_migrate_lane(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("status", ["pass", "fail", "todo"])
 def test_the_switch_record_decides_the_migrate_lane(monkeypatch, tmp_path, status):
-    for name, verdict in (("migrate", "pass"), ("reboot", "pass"), ("switch_rollback", status)):
+    for name, verdict in (
+        ("migrate", "pass"), ("reboot", "pass"), ("switch_rollback", status), ("upgrade_rollback", "pass"),
+    ):
         record = {"id": f"seed-{name.replace('_', '-')}", "status": verdict}
         monkeypatch.setattr(run_e2e, f"seed_{name}_record", lambda *_a, r=record: dict(r))
     code, _, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
@@ -3718,7 +3723,7 @@ class MigratedGuest:
         booted = {"image": {"image": {"image": "ghcr.io/x"}, "imageDigest": self.digest}}
         return 0, json.dumps({"spec": spec, "status": {"booted": booted}})
 
-    def switch(self, _root, target):
+    def switch(self, _root, target, transport=""):
         assert target == f"ghcr.io/tuna-os/bonito@{NEW_DIGEST}"
         self.next = NEW_DIGEST
         return {"rc": self.switch_rc, "output": "no space left" if self.switch_rc else "", "samples": ["t=60s rc=0"]}
@@ -3771,6 +3776,76 @@ def test_the_migrated_disk_switches_and_rolls_back(monkeypatch, tmp_path, tpm):
 def test_a_failed_switch_or_rollback_is_named(monkeypatch, tmp_path, guest, message):
     record, _, _ = _switch(monkeypatch, tmp_path, MigratedGuest(**guest))
     assert record["status"] == "fail" and message in record["error"], record
+
+
+class UpgradeGuest(MigratedGuest):
+    """The migrated system with a local OCI reference: `bootc upgrade` pulls whatever it holds."""
+
+    REF_OLD, REF_NEW = "sha256:" + "c" * 64, "sha256:" + "d" * 64
+
+    def __init__(self, *, same=False, upgrade_rc=0, **kw):
+        super().__init__(**kw)
+        self.ref, self.same, self.upgrade_rc = None, same, upgrade_rc
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        if command.startswith("rm -rf " + run_e2e.UPGRADE_REF_DIR):
+            filled = "docker://ghcr.io/tuna-os/bonito@" + NEW_DIGEST in command
+            self.ref = self.REF_OLD if (not filled or self.same) else self.REF_NEW
+            return 0, self.ref + "\n"
+        if command.startswith("bootc rollback"):
+            self.next = self.REF_OLD
+            return 0, ""
+        if command.startswith("bootc upgrade"):
+            self.next = self.ref
+            return (self.upgrade_rc, "no space left" if self.upgrade_rc else "")
+        return super().ssh_run(port, key, command, user, timeout)
+
+    def switch(self, _root, target, transport=""):
+        assert (target, transport) == (run_e2e.UPGRADE_REF, "oci")
+        self.next = self.ref
+        return {"rc": 0, "output": "", "samples": []}
+
+
+def _upgrade(monkeypatch, tmp_path, guest, *, asked=(), tpm=True, candidate=NEW_DIGEST):
+    monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
+    monkeypatch.setattr(run_e2e, "watched_bootc_switch", guest.switch)
+    monkeypatch.setattr(run_e2e, "read_reboot_facts", guest.probe)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    unlock, shots = Unlock(*asked, tpm=tpm), []
+    record = run_e2e.seed_upgrade_rollback_record(
+        _seed_args(work=str(tmp_path), candidate=candidate), {"id": "seed-migrate", **MIGRATED}, shots.append, unlock,
+    )
+    assert record["id"] == "seed-upgrade-rollback"
+    return record, shots
+
+
+@pytest.mark.parametrize("tpm", [True, False])
+def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatch, tmp_path, tpm):
+    guest = UpgradeGuest()
+    guest.digest = guest.REF_OLD  # The baseline is booted from the reference after `bootc switch`.
+    record, shots = _upgrade(monkeypatch, tmp_path, guest, tpm=tpm)
+    assert record["status"] == "pass", record
+    assert [b["digest"] for b in record["booted"]] == [guest.REF_OLD, guest.REF_NEW, guest.REF_OLD]
+    assert record["marker-shas"] == [MIGRATED["sha-before"]] * 3 and len(shots) == 3
+    assert record.get("tpm-unlock") == ("pass" if tpm else None)
+
+
+@pytest.mark.parametrize(
+    "guest, message",
+    [
+        ({"same": True}, "same image"),
+        ({"upgrade_rc": 1}, "bootc upgrade failed: no space left"),
+        ({"markers": [MIGRATED["sha-before"], "bb22"]}, "sha256"),
+    ],
+)
+def test_a_failed_upgrade_is_named(monkeypatch, tmp_path, guest, message):
+    record, _ = _upgrade(monkeypatch, tmp_path, UpgradeGuest(**guest))
+    assert record["status"] == "fail" and message in record["error"], record
+
+
+def test_an_upgrade_without_a_candidate_is_todo(monkeypatch, tmp_path):
+    record, _ = _upgrade(monkeypatch, tmp_path, UpgradeGuest(), candidate="")
+    assert record["status"] == "todo"
 
 
 @pytest.mark.parametrize("asked, boots", [((True,), 1), ((False, True), 2)])

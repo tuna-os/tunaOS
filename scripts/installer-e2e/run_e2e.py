@@ -858,8 +858,10 @@ SWITCH_DIAGNOSTICS = (
 )
 
 
-def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, clock=time.monotonic, sleep=time.sleep):
-    """Run `bootc switch TARGET` in the guest as a unit and follow it.
+def watched_bootc_switch(
+    root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, clock=time.monotonic, sleep=time.sleep, transport="",
+):
+    """Run `bootc switch [--transport TRANSPORT] TARGET` in the guest as a unit and follow it.
 
     root(command, timeout) runs a command as root over SSH and returns (rc,
     output); it returns (1, "no answer") when SSH times out. Returns a dict:
@@ -871,6 +873,9 @@ def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, c
     # The reference goes inside a quoted shell word: allow no quote in it.
     if not re.fullmatch(r"[\w./:@+-]+", target):
         raise DriverError(f"not an image reference: {target!r}")
+    if transport and not re.fullmatch(r"[\w-]+", transport):
+        raise DriverError(f"not a transport: {transport!r}")
+    switch_args = f"--transport {transport} {target}" if transport else target
     start = (
         f"rm -f {SWITCH_RC} {SWITCH_LOG}; ({SERIAL_JOURNAL}) 2>&1; "
         f"systemd-run --unit={SWITCH_UNIT} --quiet --setenv=RUST_LOG=info --setenv=NO_COLOR=1 "
@@ -880,7 +885,7 @@ def watched_bootc_switch(root, target, budget=SWITCH_BUDGET, poll=SWITCH_POLL, c
         # the stdout of bootc ("Queued for next boot: ..."), so the file
         # never read as a bare number and the harness waited the whole
         # budget after a switch that had succeeded (tunaOS#5406).
-        f"/bin/sh -c 'if bootc switch {target}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
+        f"/bin/sh -c 'if bootc switch {switch_args}; then echo 0 > {SWITCH_RC}; else echo 1 > {SWITCH_RC}; fi'"
         " 2>&1"
     )
     result = {"rc": None, "output": "", "samples": []}
@@ -919,6 +924,31 @@ def root_shell(args):
     return root
 
 
+def reboot_to(root, unlock, record, want):
+    """Restart the guest, wait for the new boot and check that it started WANT; raises DriverError."""
+    _, before = root("cat /proc/sys/kernel/random/boot_id")
+    root("systemctl reboot", timeout=30)
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        time.sleep(10)
+        unlock()
+        code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
+        if code == 0 and now.strip() and now != before:
+            break
+    else:
+        raise DriverError("the VM did not come back after the reboot")
+    now_status = root("bootc status --format=json")[1]
+    got = bootc_digest(now_status)
+    # The candidate is the digest of an image index; imageDigest is
+    # the manifest of this architecture. The booted reference names
+    # the index (run 45669552583).
+    booted = (json.loads(now_status).get("status") or {}).get("booted") or {}
+    ref = ((booted.get("image") or {}).get("image") or {}).get("image", "")
+    record.setdefault("booted", []).append({"digest": got, "image": ref})
+    if got != want and not ref.endswith("@" + want):
+        raise DriverError(f"booted {got} ({ref}), expected {want}")
+
+
 def switch_and_roll_back(args, root, status_json, baseline, record, unlock, after_boot):
     """`bootc switch` to args.candidate, restart, `bootc rollback`, restart (stage 7, seed-switch-rollback).
 
@@ -933,29 +963,6 @@ def switch_and_roll_back(args, root, status_json, baseline, record, unlock, afte
     target = f"{repo}@{args.candidate}"
     record["candidate"] = target
 
-    def reboot_to(want):
-        _, before = root("cat /proc/sys/kernel/random/boot_id")
-        root("systemctl reboot", timeout=30)
-        deadline = time.monotonic() + 600
-        while time.monotonic() < deadline:
-            time.sleep(10)
-            unlock()
-            code, now = root("cat /proc/sys/kernel/random/boot_id", timeout=30)
-            if code == 0 and now.strip() and now != before:
-                break
-        else:
-            raise DriverError("the VM did not come back after the reboot")
-        now_status = root("bootc status --format=json")[1]
-        got = bootc_digest(now_status)
-        # The candidate is the digest of an image index; imageDigest is
-        # the manifest of this architecture. The booted reference names
-        # the index (run 45669552583).
-        booted = (json.loads(now_status).get("status") or {}).get("booted") or {}
-        ref = ((booted.get("image") or {}).get("image") or {}).get("image", "")
-        record.setdefault("booted", []).append({"digest": got, "image": ref})
-        if got != want and not ref.endswith("@" + want):
-            raise DriverError(f"booted {got} ({ref}), expected {want}")
-
     switch = watched_bootc_switch(root, target)
     record["switch-samples"] = switch["samples"]
     record["switch-output"] = switch["output"][-3000:]
@@ -967,12 +974,12 @@ def switch_and_roll_back(args, root, status_json, baseline, record, unlock, afte
         raise DriverError(f"bootc switch did not end in {SWITCH_BUDGET} s; last sample: {switch['samples'][-1:] or 'none'}")
     if switch["rc"] != 0:
         raise DriverError(f"bootc switch failed: {switch['output'][-1500:]}")
-    reboot_to(args.candidate)
+    reboot_to(root, unlock, record, args.candidate)
     after_boot("switch", "candidate")
     rc, log = root("bootc rollback 2>&1", timeout=300)
     if rc != 0:
         raise DriverError(f"bootc rollback failed: {log[-1500:]}")
-    reboot_to(baseline)
+    reboot_to(root, unlock, record, baseline)
     after_boot("switch-rollback", "baseline")
 
 
@@ -1446,6 +1453,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             if record["status"] == "pass":
                 record = seed_switch_rollback_record(args, migrated, shot, disk_unlock)
                 stage_results.append(record)
+                if record["status"] == "pass":
+                    record = seed_upgrade_rollback_record(args, migrated, shot, disk_unlock)
+                    stage_results.append(record)
         # finish() makes a `todo` record a code of its own, as in stage 7.
         return finish(evidence, boot, stage_results, a11y=a11y, code=1 if record["status"] == "fail" else 0)
     # Stages 2-4: installer pages, install, unlock. AT-SPI matchers by
@@ -2187,23 +2197,17 @@ def seed_reboot_record(args, boot, migrated, qmp, shot, restart_from_disk, unloc
     return record
 
 
-def seed_switch_rollback_record(args, migrated, shot, unlock):
-    """The `seed-switch-rollback` record: `bootc switch` and `bootc rollback` on the migrated disk.
+def migrated_boot_check(args, migrated, shot, unlock, record, asked):
+    """after_boot(name, system) for the records on the migrated disk.
 
-    It runs after a passed seed-reboot. Each restart must start the right
-    digest, keep the file that was written live and, on a TPM lane, show no
-    passphrase prompt. A failure is a failed record, never an exception. It
-    proves `bootc switch`, not `bootc upgrade`."""
-    record = {"id": "seed-switch-rollback", "status": "fail"}
-    if not getattr(args, "candidate", None):
-        return {**record, "status": "todo", "note": "no --candidate digest given"}
-    start, asked, root = time.monotonic(), False, root_shell(args)
+    A restart must show no passphrase prompt on a TPM lane and keep the sha256
+    of the file written live. ASKED is a one-item list that holds whether a
+    prompt was seen. The check raises DriverError."""
 
     def after_boot(name, system):
-        nonlocal asked
         shot(f"seed-{name}")
-        asked = unlock.boot_asked()
-        if asked:
+        asked[0] = unlock.boot_asked()
+        if asked[0]:
             raise DriverError(f"{system}: {TPM_ASKED}")
         facts, probe = read_reboot_facts(args, migrated.get("marker", ""))
         if not probe["complete"]:
@@ -2219,26 +2223,132 @@ def seed_switch_rollback_record(args, migrated, shot, unlock):
                 f"{short_hash(sha)} now; {facts.get('marker-error') or 'no message'}"
             )
 
+    return after_boot
+
+
+def run_migrated_record(args, record, shot, unlock, asked, failed_shot, steps, boots=2):
+    """Run STEPS(root, status_json, baseline) and finish RECORD as pass or fail; never raises.
+
+    BOOTS is the number of restarts that a pass shows."""
+    start, root = time.monotonic(), root_shell(args)
     try:
         rc, status = root("bootc status --format=json")
         if rc != 0:
             raise DriverError(f"bootc status failed: {status[-500:]}")
         record["baseline"] = bootc_digest(status)
-        switch_and_roll_back(args, root, status, record["baseline"], record, unlock, after_boot)
+        steps(root, status, record["baseline"])
         record["status"] = "pass"
     # LookupError, TypeError and AttributeError: a `bootc status` of another shape.
     except (
         DriverError, LookupError, TypeError, AttributeError, ValueError, subprocess.SubprocessError, OSError,
     ) as exc:
         record["error"] = str(exc)
-        if not asked and unlock.boot_asked():
-            asked = True
+        if not asked[0] and unlock.boot_asked():
+            asked[0] = True
             record["error"] += f"; {TPM_ASKED}"
-        shot("seed-switch-failed")
+        shot(failed_shot)
     if unlock.tpm:
-        record.update(tpm_facts(args, asked, len(record.get("booted", [])) == 2))
+        record.update(tpm_facts(args, asked[0], len(record.get("booted", [])) == boots))
     record["elapsed-seconds"] = round(time.monotonic() - start, 1)
     return record
+
+
+def seed_switch_rollback_record(args, migrated, shot, unlock):
+    """The `seed-switch-rollback` record: `bootc switch` and `bootc rollback` on the migrated disk.
+
+    It runs after a passed seed-reboot. Each restart must start the right
+    digest, keep the file that was written live and, on a TPM lane, show no
+    passphrase prompt. A failure is a failed record, never an exception. It
+    proves `bootc switch`, not `bootc upgrade` (see seed_upgrade_rollback_record)."""
+    record = {"id": "seed-switch-rollback", "status": "fail"}
+    if not getattr(args, "candidate", None):
+        return {**record, "status": "todo", "note": "no --candidate digest given"}
+    asked = [False]
+    after_boot = migrated_boot_check(args, migrated, shot, unlock, record, asked)
+
+    def steps(root, status, baseline):
+        switch_and_roll_back(args, root, status, baseline, record, unlock, after_boot)
+
+    return run_migrated_record(args, record, shot, unlock, asked, "seed-switch-failed", steps)
+
+
+# The reference of the upgrade check lives in the guest, so nothing is
+# published or retagged on GHCR: an OCI layout the check fills with the
+# baseline first and with the candidate later.
+UPGRADE_REF_DIR = "/var/tmp/e2e-upgrade-ref"
+UPGRADE_REF = f"{UPGRADE_REF_DIR}:ref"
+
+
+def upgrade_and_roll_back(args, root, status_json, baseline, record, unlock, after_boot):
+    """`bootc upgrade` after the reference changed, restart, `bootc rollback`, restart (seed-upgrade-rollback).
+
+    The system first follows a local OCI reference that holds the baseline
+    image. The reference then gets the candidate image, so `bootc upgrade`
+    (not `bootc switch`) has new content to pull. The arguments are those of
+    switch_and_roll_back. Any failure raises."""
+    image = json.loads(status_json)["spec"]["image"]["image"]
+    repo = image.split("@")[0]
+    if ":" in repo.rsplit("/", 1)[-1]:
+        repo = repo.rsplit(":", 1)[0]
+    if not re.fullmatch(r"[\w./:-]+", repo) or not re.fullmatch(r"sha256:[0-9a-f]{64}", args.candidate):
+        raise DriverError(f"not an image reference: {repo!r} {args.candidate!r}")
+    record["candidate"] = f"{repo}@{args.candidate}"
+
+    def fill_reference(name, digest):
+        rc, out = root(
+            f"rm -rf {UPGRADE_REF_DIR} && skopeo copy docker://{repo}@{digest} oci:{UPGRADE_REF} 2>&1 "
+            f"&& skopeo inspect --format '{{{{.Digest}}}}' oci:{UPGRADE_REF}",
+            timeout=1800,
+        )
+        got = out.strip().splitlines()[-1] if out.strip() else ""
+        if rc != 0 or not re.fullmatch(r"sha256:[0-9a-f]{64}", got):
+            raise DriverError(f"the local reference could not be filled with the {name}: {out[-1500:]}")
+        record[f"reference-{name}"] = got
+        return got
+
+    # bootc reports the digest of the manifest it pulled from the layout.
+    before = fill_reference("baseline", baseline)
+    switch = watched_bootc_switch(root, UPGRADE_REF, transport="oci")
+    record["switch-output"] = switch["output"][-3000:]
+    if switch["rc"] is None:
+        raise DriverError(f"bootc switch to the local reference did not end in {SWITCH_BUDGET} s")
+    if switch["rc"] != 0:
+        raise DriverError(f"bootc switch to the local reference failed: {switch['output'][-1500:]}")
+    reboot_to(root, unlock, record, before)
+    after_boot("upgrade-follow", "local reference")
+    after = fill_reference("candidate", args.candidate)
+    if after == before:
+        raise DriverError(f"the candidate and the baseline are the same image: {after}")
+    rc, log = root("bootc upgrade 2>&1", timeout=SWITCH_BUDGET)
+    record["upgrade-output"] = log[-3000:]
+    if rc != 0:
+        raise DriverError(f"bootc upgrade failed: {log[-1500:]}")
+    reboot_to(root, unlock, record, after)
+    after_boot("upgrade", "upgraded")
+    rc, log = root("bootc rollback 2>&1", timeout=300)
+    if rc != 0:
+        raise DriverError(f"bootc rollback failed: {log[-1500:]}")
+    reboot_to(root, unlock, record, before)
+    after_boot("upgrade-rollback", "rolled back")
+
+
+def seed_upgrade_rollback_record(args, migrated, shot, unlock):
+    """The `seed-upgrade-rollback` record: `bootc upgrade` and `bootc rollback` on the migrated disk.
+
+    It runs after a passed seed-switch-rollback. The checks of each restart are
+    those of that record: the right digest, the live file with its sha256 and,
+    on a TPM lane, no passphrase prompt. A failure is a failed record, never an
+    exception."""
+    record = {"id": "seed-upgrade-rollback", "status": "fail"}
+    if not getattr(args, "candidate", None):
+        return {**record, "status": "todo", "note": "no --candidate digest given"}
+    asked = [False]
+    after_boot = migrated_boot_check(args, migrated, shot, unlock, record, asked)
+
+    def steps(root, status, baseline):
+        upgrade_and_roll_back(args, root, status, baseline, record, unlock, after_boot)
+
+    return run_migrated_record(args, record, shot, unlock, asked, "seed-upgrade-failed", steps, boots=3)
 
 
 def login_diagnostics(args):

@@ -104,6 +104,16 @@ true:
 Without `--candidate` the record is `todo`, and the lane exits 3, as in stage 7.
 The record is about `bootc switch`. It does not prove `bootc upgrade`.
 
+After a passed `seed-switch-rollback`, the `seed-upgrade-rollback` record checks
+`bootc upgrade`. Nothing is published or retagged on GHCR: the guest copies the
+baseline image with `skopeo` into an OCI layout under `/var/tmp`, runs `bootc
+switch --transport oci` to it and restarts. It then fills the same layout with
+the `--candidate` image, runs `bootc upgrade`, restarts, runs `bootc rollback`
+and restarts. It passes only when the three restarts boot the baseline, the
+candidate and the baseline again, the file written live keeps its sha256 after
+each, and a TPM lane shows no passphrase prompt. Without `--candidate` it is
+`todo`. CI must confirm that the guest image has `skopeo`.
+
 Run [51343050057](https://github.com/tuna-os/tunaOS/actions/runs/51343050057)
 on `bonito:gnome` was a green job of the lane before it had the finish step and
 the restart. Nobody has opened and reviewed its artifact,
@@ -207,7 +217,8 @@ Status, for `bonito:gnome` from USB:
   51607852357).
 - `bootc switch` and rollback on the migrated disk, without Secure Boot:
   `proven` (run 51607852357).
-- `bootc upgrade` on the migrated disk: `unproven`. The lane has no check for it.
+- `bootc upgrade` on the migrated disk: `unproven`. The lane has the check
+  (`seed-upgrade-rollback`) but no dispatch has run it yet.
 - All of these with Secure Boot on: `not run`.
 
 ## Boot files on the target
@@ -334,7 +345,7 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- A check of `bootc upgrade`. No dispatch can prove it until the lane has one.
+- A dispatch that runs the `seed-upgrade-rollback` check, and one with Secure Boot on.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
   sets the flag, so `Check` reports `supported: false` on every other medium.
 - A caller. `fishermand` and the frontends do not call `Run` or
