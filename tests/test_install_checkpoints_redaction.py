@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -168,14 +169,72 @@ def test_redacting_logs_skips_absent_files_and_symlinks(tmp_path):
     assert (outside / "x.log").read_text() == SECRET
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can write a read-only file")
-def test_a_log_that_cannot_be_rewritten_is_removed(tmp_path):
+def load_module():
+    spec = importlib.util.spec_from_file_location("install_checkpoints_redaction", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def refuse(*args, **kwargs):
+    raise OSError("refused")
+
+
+def unwritable(monkeypatch, module):
+    """Every open for writing in `module` fails, also when run as root."""
+    def guarded(path, mode="r", *args, **kwargs):
+        if "w" in mode:
+            refuse()
+        return open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(module, "open", guarded, raising=False)
+    monkeypatch.setenv("TUNAOS_E2E_LUKS_PASS", SECRET)
+
+
+def test_a_log_that_cannot_be_rewritten_is_removed(tmp_path, monkeypatch):
+    module = load_module()
+    unwritable(monkeypatch, module)
     log = tmp_path / "serial.log"
     log.write_text(SECRET)
-    log.chmod(0o400)
-    result = redact_logs(tmp_path, {"TUNAOS_E2E_LUKS_PASS": SECRET})
-    assert result.returncode == 0, result.stderr
+    assert module.redact_logs(str(tmp_path)) == 0
     assert not log.exists()
+
+
+def test_a_log_that_can_be_neither_rewritten_nor_removed_fails(tmp_path, monkeypatch):
+    module = load_module()
+    unwritable(monkeypatch, module)
+    monkeypatch.setattr(module.os, "remove", refuse)
+    (tmp_path / "serial.log").write_text(SECRET)
+    assert module.redact_logs(str(tmp_path)) == 1
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), str(tmp_path), "--redact-logs"])
+    assert module.main() == 1
+
+
+def test_a_log_without_a_secret_is_not_rewritten(tmp_path, monkeypatch):
+    module = load_module()
+    unwritable(monkeypatch, module)
+    log = tmp_path / "serial.log"
+    log.write_text("nothing to hide")
+    assert module.redact_logs(str(tmp_path)) == 0
+    assert log.read_text() == "nothing to hide"
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_the_workflow_removes_the_logs_only_when_redaction_fails(tmp_path, status):
+    text = (ROOT / ".github/workflows/luks-e2e.yml").read_text()
+    start = text.index("python3 scripts/install-checkpoints.py luks-out --redact-logs")
+    block = text[start:text.index('for ppm in "${E2E_OUTPUT', start)]
+    journey = tmp_path / "luks-out" / "visual-journey.abc"
+    journey.mkdir(parents=True)
+    logs = [tmp_path / "luks-out" / name for name in
+            ("serial.log", "live-serial.log", "installed-serial.log",
+             "luks-evidence.log")] + [journey / "tpm.log"]
+    for path in logs:
+        path.write_text("log")
+    stubs = f'python3() {{ return {status}; }}\nsudo() {{ "$@"; }}\n'
+    subprocess.run(["bash", "-eo", "pipefail", "-c", stubs + block],
+                   cwd=tmp_path, check=True, capture_output=True)
+    assert [path.exists() for path in logs] == [status == 0] * len(logs)
 
 
 def test_the_workflow_redacts_before_it_bundles_and_uploads():
@@ -193,14 +252,22 @@ def test_the_workflow_redacts_before_it_bundles_and_uploads():
     assert f"TUNAOS_E2E_LUKS_PASS: {luks}\n" in step
 
 
-def test_the_harness_hashes_the_iso_it_boots(tmp_path):
+def harness_media_digest(iso):
     harness = (ROOT / "scripts/iso-e2e.sh").read_text()
     start = harness.index('TUNAOS_E2E_MEDIA_SHA256="')
     block = harness[start:harness.index("export TUNAOS_E2E_MEDIA_SHA256\n", start)]
-    iso = tmp_path / "a b.iso"
-    iso.write_bytes(b"media")
     result = subprocess.run(
         ["bash", "-euo", "pipefail", "-c",
          block + 'printf %s "$TUNAOS_E2E_MEDIA_SHA256"'],
         capture_output=True, text=True, check=True, env={**os.environ, "ISO_PATH": str(iso)})
-    assert result.stdout == hashlib.sha256(b"media").hexdigest()
+    return result.stdout
+
+
+def test_the_harness_hashes_the_iso_it_boots(tmp_path):
+    iso = tmp_path / "a b.iso"
+    iso.write_bytes(b"media")
+    assert harness_media_digest(iso) == hashlib.sha256(b"media").hexdigest()
+
+
+def test_the_harness_leaves_the_digest_empty_for_an_unreadable_iso(tmp_path):
+    assert harness_media_digest(tmp_path / "absent.iso") == ""

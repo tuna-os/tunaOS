@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -220,6 +221,90 @@ def test_binding_hashes_the_harness_and_each_judged_frame(tmp_path):
     module = _load_module()
     assert module.run_binding(str(setup["spec"]), None)["source"] == (
         head.stdout.strip() or None)
+
+
+BOOTED_RECEIPT = {
+    "boot_id": "boot-1",
+    "iso_sha256": "c" * 64,
+    "first_failure": None,
+    "assertions": [
+        {"id": "authenticated-gnome-session", "outcome": "passed"},
+        {"id": "owned-process-cleanup", "outcome": "failed"},
+    ],
+}
+BOOTED_STATE = {"boot": "boot-1", "session": "passed", "cleanup": "failed"}
+
+
+@pytest.mark.parametrize("supplied, expected", [(None, "c" * 64), ("d" * 64, "d" * 64)])
+def test_binding_takes_boot_and_media_from_a_journey_receipt(
+        tmp_path, monkeypatch, supplied, expected):
+    module = _load_module()
+    monkeypatch.delenv("TUNAOS_E2E_MEDIA_SHA256", raising=False)
+    if supplied:
+        monkeypatch.setenv("TUNAOS_E2E_MEDIA_SHA256", supplied)
+    binding = module.run_binding(str(tmp_path / "absent.yaml"), BOOTED_RECEIPT)
+    assert {k: binding[k] for k in BOOTED_STATE} == BOOTED_STATE
+    assert binding["media_sha256"] == expected
+    assert binding["contract_sha256"] is None
+
+
+def test_collected_evidence_updates_the_journey_fields_of_the_binding(tmp_path):
+    module = _load_module()
+    kept = {"media_sha256": "e" * 64, "frame_sha256": {"10-ready.png": "f" * 64}}
+    summary_path = tmp_path / "install-checkpoints-gnome.json"
+    summary_path.write_text(json.dumps({
+        "binding": {**kept, "boot": "not-run", "session": "not-run",
+                    "cleanup": "not-run"},
+        "assertions": [], "failures": 0, "checkpoints": []}))
+    journey = object.__new__(module.InstalledJourney)  # no VM to observe
+    journey.args = SimpleNamespace(flavor="gnome")
+    journey.root = str(tmp_path)
+    journey.path = str(tmp_path / "visual-journey.json")
+    journey.receipt = BOOTED_RECEIPT
+    journey.collect_evidence()
+    assert json.loads(summary_path.read_text())["binding"] == {**kept, **BOOTED_STATE}
+
+
+@pytest.mark.parametrize("supplied", ["d" * 64, ""])
+def test_the_journey_receipt_records_the_harness_media_digest(
+        tmp_path, monkeypatch, supplied):
+    """Runs the identity assertion of pre_auth() against a made-up guest."""
+    module = _load_module()
+    platform, index_bytes = "sha256:" + "a" * 64, json.dumps({"manifests": [{
+        "digest": "sha256:" + "a" * 64,
+        "platform": {"os": "linux", "architecture": "amd64"}}]}).encode()
+    index = "sha256:" + hashlib.sha256(index_bytes).hexdigest()
+    iso = tmp_path / "x.iso"
+    iso.write_bytes(b"media")
+    for name, value in (("TUNAOS_E2E_MEDIA_SHA256", supplied),
+                        ("TUNAOS_VISUAL_ISO", str(iso)),
+                        ("TUNAOS_VISUAL_PLATFORM_DIGEST", platform),
+                        ("TUNAOS_VISUAL_INDEX_DIGEST", index),
+                        ("TUNAOS_VISUAL_IMAGE_REPOSITORY", "example.invalid/x")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(module.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        stdout=index_bytes))
+    guest = {
+        "cat /etc/os-release": 'VARIANT_ID=yellowfin\nNAME="Yellowfin"',
+        "cat /usr/share/tunaos/identity.env": "TUNAOS_VARIANT=yellowfin",
+        "cat /proc/sys/kernel/random/boot_id": "boot-1",
+        "bootc status --json": json.dumps(
+            {"status": {"booted": {"image": {"imageDigest": platform}}}}),
+    }
+    journey = object.__new__(module.InstalledJourney)  # no VM to observe
+    journey.args = SimpleNamespace(variant="yellowfin")
+    journey.assets = {"os_variant": "yellowfin", "display_name": "Yellowfin"}
+    journey.receipt = {}
+    journey.observe_state = guest.__getitem__
+
+    def only_identity(name, operation):
+        if name == "exact-installed-identity":
+            operation()
+
+    journey.assertion = only_identity
+    journey.pre_auth()
+    assert journey.receipt["iso_sha256"] == (
+        supplied or hashlib.sha256(b"media").hexdigest())
 
 
 def test_the_failing_frame_survives_the_recapture(tmp_path):
