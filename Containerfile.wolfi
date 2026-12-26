@@ -72,7 +72,7 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
     test -n "$(find /usr/lib/firmware -type f -name '*.zst' | head -n 1)"; \
     test -d /usr/lib/firmware/amd-ucode; \
     test -n "$(find /usr/lib/firmware/amd-ucode -type f ! -name '*.zst' | head -n 1)"; \
-    test -z "$(find /usr/lib/firmware/amd-ucode -name '*.zst' | head -n 1)"
+    test -z "$(find /usr/lib/firmware/amd-ucode -name '*.bin.zst' | head -n 1)"
 
 # Wolfi's nsswitch.conf reads only /etc/passwd ("compat"). systemd's dynamic
 # users (DynamicUser= services, and GDM 51's gdm-greeter-N greeter accounts)

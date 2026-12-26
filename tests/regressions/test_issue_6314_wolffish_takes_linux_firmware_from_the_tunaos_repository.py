@@ -43,6 +43,15 @@ def test_base_stage_asserts_firmware_layout_at_build_time():
         "find /usr/lib/firmware -type f -name '*.zst'",
         "test -d /usr/lib/firmware/amd-ucode;",
         "find /usr/lib/firmware/amd-ucode -type f ! -name '*.zst'",
-        "find /usr/lib/firmware/amd-ucode -name '*.zst'",
+        "find /usr/lib/firmware/amd-ucode -name '*.bin.zst'",
     ):
         assert check in stage, check
+
+
+def test_amd_ucode_check_allows_the_compressed_readme():
+    # `make install-zst` compresses amd-ucode/README too, so the published
+    # package ships amd-ucode/README.zst next to the uncompressed microcode
+    # (wolffish:tuna build, run 15:14 UTC 2026-12-26: `test -z .../README.zst`
+    # failed the base stage). Only the microcode (*.bin) must stay uncompressed.
+    stage = _base_stage()
+    assert "find /usr/lib/firmware/amd-ucode -name '*.zst'" not in stage
