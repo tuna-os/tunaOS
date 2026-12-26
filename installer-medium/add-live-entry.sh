@@ -70,6 +70,7 @@ if [[ "${BOOTLOADER}" = "grub" ]]; then
 	if [[ "${DRY_RUN}" = "--dry-run" ]]; then
 		say "grub: live-entry ${entries[0]:-<entry>} ${MNT}/boot/loader/entries/${LIVE_ID}.conf"
 		say "grub: copy <kernel>+<initrd> to ${ESP}/EFI/tunaos-live/"
+		say "grub: ventoy-config ${ESP}/EFI/tunaos-live/ventoy.cfg"
 		say "grub: grubenv ${MNT}/boot/grub2/grubenv saved_entry=${LIVE_ID}"
 		exit 0
 	fi
@@ -100,6 +101,10 @@ PY
 	for initrd in "${initrds[@]}"; do
 		cat "${MNT}/boot/${initrd#/boot/}" >>"${ESP}/EFI/tunaos-live/initramfs.img"
 	done
+	# Ventoy's GRUB2 mode runs its own GRUB, which reads this through
+	# repart/iso-grub-stub.py and starts the two copies above (tunaOS#5908).
+	python3 "${ENTRY_TOOL}" ventoy-config "${MNT}/boot/loader/entries/${LIVE_ID}.conf" \
+		"${ESP}/EFI/tunaos-live/ventoy.cfg" "${MNT}/boot/grub2/grubenv"
 	# A CD boot reads this payload off the ESP: fail now if it does not fit,
 	# instead of shipping a medium that boots from USB only.
 	avail="$(df --output=avail -B1 "${ESP}" | tail -n +2 | tr -d ' ')"

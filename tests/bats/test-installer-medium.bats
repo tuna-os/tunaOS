@@ -471,6 +471,9 @@ EOF
   [ "$(grep -c '^set default="medium-live"$' "${T}/root/boot/grub2/custom.cfg")" -eq 1 ]
   [ "$(cat "${T}/esp/EFI/tunaos-live/vmlinuz")" = kernel ]
   [ "$(cat "${T}/esp/EFI/tunaos-live/initramfs.img")" = initrd ]
+  # The config that Ventoy's GRUB2 mode loads (tunaOS#5908).
+  grep -q 'linux /EFI/tunaos-live/vmlinuz root=UUID=x quiet ro tunaos.live console=ttyS0,115200 loglevel=6$' \
+    "${T}/esp/EFI/tunaos-live/ventoy.cfg"
   # Nothing lands in the working directory.
   [ -z "$(find "${T}/cwd" -mindepth 1)" ]
   rm -rf "${T}"

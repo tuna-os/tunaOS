@@ -41,6 +41,7 @@ on:
       - "scripts/image_installer_results.py"
       - "tunaos.toml"
       - "scripts/config.py"
+      - "requirements-yaml.txt"
       - "scripts/lib/tunaos_config.py"
       - "docs/MATRIX-STATUS.md"
       - "ROADMAP.md"
@@ -84,7 +85,7 @@ jobs:
           python-version: "3.15"
 
       - name: Install deps
-        run: pip install --quiet pyyaml
+        run: pip install --quiet --require-hashes -r requirements-yaml.txt
 
       - name: Prepare build configuration
         uses: $/.github/actions/prepare-config
@@ -138,7 +139,7 @@ jobs:
           persist-credentials: false
 
       - name: Install deps
-        run: python3 -m pip install --quiet pyyaml --break-system-packages
+        run: python3 -m pip install --quiet --require-hashes -r requirements-yaml.txt --break-system-packages
 
       - name: Check that every gate and scheduled workflow runs
         env:
@@ -278,7 +279,7 @@ jobs:
           python-version: "3.15"
 
       - name: Install deps
-        run: pip install --quiet pyyaml
+        run: pip install --quiet --require-hashes -r requirements-yaml.txt
 
       - name: Prepare build configuration
         uses: $/.github/actions/prepare-config

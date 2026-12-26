@@ -51,6 +51,8 @@ PANTHEON_GENTOO_USE=(
 	"dev-libs/libical vala"
 	# quick settings: sys-apps/accountsservice[vala]
 	"sys-apps/accountsservice vala"
+	# network plug: libnm.vapi (added after that measurement, unproven)
+	"net-misc/networkmanager vala"
 )
 
 die() {

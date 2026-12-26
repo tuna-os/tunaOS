@@ -21,6 +21,8 @@ on:
       - installer-medium/repart/verify-hybrid.sh
       - installer-medium/live/usr/lib/dracut/modules.d/90medium-sr0/**
       - installer-medium/add-live-entry.sh
+      - installer-medium/repart/iso-grub-stub.py
+      - installer-medium/live-entry.py
       - installer-medium/Containerfile.live
 
 permissions: {}
