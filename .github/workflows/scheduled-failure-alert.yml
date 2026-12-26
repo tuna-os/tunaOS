@@ -60,6 +60,7 @@ on:
       - "Live Overlay Artifacts"
       - "LUKS E2E"
       - "Matrix Status"
+      - "negativo17 outage proof"
       - "Package Parity"
       - "Post-Build LUKS E2E"
       - "Promote Stable"
