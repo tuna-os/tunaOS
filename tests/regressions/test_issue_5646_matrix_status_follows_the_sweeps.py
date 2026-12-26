@@ -64,4 +64,4 @@ def test_the_workflow_run_event_reaches_the_publish_job_only_from_this_repo():
 
 def test_the_cron_backstop_stays():
     crons = [e["cron"] for e in _load("matrix-status.yml")["on"]["schedule"]]
-    assert crons, "the 06:00 backstop refreshes the board on a day no sweep finishes"
+    assert crons, "the daily cron backstop refreshes the board on a day no sweep finishes"

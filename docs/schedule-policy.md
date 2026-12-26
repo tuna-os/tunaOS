@@ -59,9 +59,11 @@ Seven days before and after the change (#5882). Nothing is measured yet.
 | wall critical path | not run | not run |
 | failure rate | not run | not run |
 
-The first three come from `scripts/slot-budget.py` in
-[tuna-os/ci](https://github.com/tuna-os/ci). It reads the last `--days` days, so
-run it just before the merge and again seven days after. Its peak is for the
+The first three come from
+[`slot-budget.py`](https://github.com/tuna-os/ci/blob/main/scripts/slot-budget.py)
+in tuna-os/ci. It reads the last `--days` days, so
+run it just before the merge and again seven days after, from a checkout of
+tuna-os/ci. Its peak is for the
 repositories named in `--repos`, on hosted runners only.
 
 ```bash

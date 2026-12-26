@@ -22,8 +22,7 @@ name: Asahi hardware smoke (Tier 2 rental)
 
 on:
   schedule:
-    # Same slot as verify-asahi.yml's sweep (05:40 UTC) plus a 20-minute
-    # offset, so a fresh promoted tag from the nightly builds and a fresh
+    # 36 minutes after verify-asahi.yml's sweep (05:40 UTC), so a fresh promoted tag from the nightly builds and a fresh
     # image-level sweep both land before this tries to boot one of them.
     - cron: "16 6 * * *"
   workflow_dispatch:

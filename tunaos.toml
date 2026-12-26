@@ -2257,7 +2257,7 @@ description = "Based on Fedora Rawhide (rolling)"
 #
 # That makes repinning a fix with a one-hour half-life, and the repo's own
 # safety net cannot close the gap either: check-base-image-pins.yml runs at
-# 22:20 and the variant builds at 01:00, so the digest it verified is
+# 22:10 and the variant builds hours later, so the digest it verified is
 # already gone by the time anything builds. scripts/check-base-image-pins.sh
 # names this exact variant in its own history (#1788, 2026-08-16), because
 # it keeps happening here and nowhere else for the same reason.

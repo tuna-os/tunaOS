@@ -19,10 +19,15 @@ WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
 RUN_ID = "424242"
 
 # Workflows whose newer scheduled run may cancel the older one, with the reason.
-# build-<variant>.yml: a newer nightly replaces the images of the older one.
+# Variant builds are listed by name, so a new cancelling workflow fails.
+VARIANT_BUILDS = (
+    "albacore", "bonito", "bonito-rawhide", "flounder", "flounder-sid",
+    "grouper", "guppy", "hummingbird", "marlin", "sailfin", "skipjack",
+    "stingray", "wahoo", "wolffish", "yellowfin",
+)
 CANCEL_EXCEPTIONS = {
-    p.name: "a newer nightly build supersedes the older one"
-    for p in WORKFLOWS.glob("build-*.yml")
+    f"build-{variant}.yml": "a newer nightly build supersedes the older one"
+    for variant in VARIANT_BUILDS
 } | {
     "iso-e2e.yml": "only the newest commit's verdict matters for a full ISO build",
 }
@@ -45,9 +50,12 @@ SCHEDULED = {
 
 
 def _concurrency(doc: dict) -> list[dict]:
+    """The blocks that limit a whole run: the workflow's, or else one per job.
+    Empty when any job is left unlimited."""
     if "concurrency" in doc:
         return [doc["concurrency"]]
-    return [j["concurrency"] for j in doc["jobs"].values() if "concurrency" in j]
+    blocks = [j.get("concurrency") for j in doc["jobs"].values()]
+    return blocks if all(blocks) else []
 
 
 def _evaluate(value, context: dict) -> str:
@@ -105,6 +113,14 @@ def test_a_scheduled_run_never_cancels_one_in_progress(name: str) -> None:
     for block in _concurrency(SCHEDULED[name]):
         cancel = _evaluate(block.get("cancel-in-progress", False), _context(name, "schedule"))
         assert cancel == "false", name
+
+
+@pytest.mark.parametrize("name", CANCEL_EXCEPTIONS)
+def test_every_cancel_exception_is_needed(name: str) -> None:
+    assert any(
+        _evaluate(b.get("cancel-in-progress", False), _context(name, "schedule")) == "true"
+        for b in _concurrency(SCHEDULED[name])
+    ), f"{name} does not cancel on schedule; drop the exception"
 
 
 # Groups this policy added or rewrote: a push, PR or dispatch run stays unique,

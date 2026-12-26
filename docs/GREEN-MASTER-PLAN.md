@@ -51,7 +51,7 @@ true number; do not soften it.
 
 ### W2. Bootc Lifecycle online *(criterion 6 — largest information gain)*
 
-The workflow exists, is on a weekly cron (Thu 05:00Z), and has run **once**.
+The workflow exists, is on a weekly cron (Thu 05:10Z), and has run **once**.
 That run failed in 9 seconds: `generate-matrix` succeeded (the jq emits 156
 cells against today's config) yet no downstream job materialised.
 Verification run `31999953433` dispatched 08-17 06:01Z.

@@ -35,7 +35,8 @@ on:
 
 concurrency:
   group: build-archlinuxarm-base-${{ github.ref }}
-  cancel-in-progress: true
+  # A scheduled run waits; it does not cancel a push or dispatch build.
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
