@@ -94,3 +94,22 @@ selstore_package_dump() {
 		awk -v p="/var/lib/selinux/$(_selstore_type)/active/modules/100/" \
 			'index($1, p) == 1 { print }'
 }
+
+# Delete the files below $1 that the package does not list, then the
+# directories that are left empty. $1 is modules/100 of the store in use.
+selstore_prune_surplus() {
+	local dir=$1 prefix rel f
+	prefix="/var/lib/selinux/$(_selstore_type)/active/modules/100/"
+	[[ -d "$dir" && "$dir" != / ]] || return 0
+	local -A keep=()
+	while read -r path _ _ _ mode _; do
+		if (((8#${mode} & 8#170000) == 8#100000)); then
+			keep["${path#"$prefix"}"]=1
+		fi
+	done < <(selstore_package_dump)
+	while IFS= read -r -d '' f; do
+		rel="${f#"${dir}"/}"
+		[[ -n "${keep[$rel]:-}" ]] || rm -f -- "$f"
+	done < <(find "$dir" -type f -print0)
+	find "$dir" -mindepth 1 -type d -empty -delete
+}

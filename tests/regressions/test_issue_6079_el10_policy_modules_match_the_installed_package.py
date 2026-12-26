@@ -256,15 +256,27 @@ def test_a_relative_root_is_refused(tmp_path: Path) -> None:
         assert "must be absolute" in r.stderr
 
 
-def test_a_var_lib_selinux_symlink_keeps_the_store_in_use(tmp_path: Path) -> None:
-    # rpm-ostree links /var/lib/selinux to /etc/selinux: both paths are one directory.
-    root, env = _tree(tmp_path, in_use=PKG_MODULES, package_files=False)
+def test_a_var_lib_selinux_symlink_prunes_base_only_modules(tmp_path: Path) -> None:
+    # rpm-ostree links /var/lib/selinux to /etc/selinux: the package extracted its
+    # modules on top of the base-only ones (mysql), so the fix must prune them,
+    # keep the package's modules, and still recompile.
+    root, env = _tree(
+        tmp_path,
+        in_use=dict(PKG_MODULES, **{"mysql/cil": b"(type mysqld_t)\n"}),
+        package_files=False,
+    )
+    base = root / "etc/selinux/targeted/active/modules/100"
+    (base / "mysql/extra").mkdir()
     (root / "var/lib").mkdir(parents=True)
     (root / "var/lib/selinux").symlink_to("../../etc/selinux")
+    assert _run(GATE, env).returncode != 0
     r = _run(FIX, env)
     assert r.returncode == 0, r.stderr
     assert _in_use(root) == PKG_MODULES
-    assert _semodule_calls(env) == []
+    assert not (base / "mysql").exists()
+    assert _semodule_calls(env) == ["-n -B"]
+    gate = _run(GATE, env)
+    assert gate.returncode == 0, gate.stdout + gate.stderr
 
 
 def test_the_fix_leaves_a_copied_up_store(tmp_path: Path) -> None:

@@ -26,23 +26,26 @@ fi
 
 # rpm-ostree links /var/lib/selinux to /etc/selinux (failure-catalog row 246).
 # Both paths are then one directory: the package already wrote into the store in
-# use, and deleting the "package copy" would delete the active modules. Leftover
-# base-only modules are left for the gate to report.
+# use, and deleting the "package copy" would delete the active modules. What the
+# base image composed and the package does not own (e.g. mysql) is still there,
+# so prune it, and still copy up and recompile below.
 if [[ -L "$(_selstore_root)/var/lib/selinux" || "$src" -ef "$dst" ]]; then
-	echo "selinux-policy-store: ${src} is the store in use; nothing to replace" >&2
-	exit 0
+	echo "selinux-policy-store: ${src} is the store in use; pruning what the package does not own" >&2
+	if selstore_package_installed && [[ -n "$(selstore_package_dump)" ]]; then
+		selstore_prune_surplus "$dst"
+	fi
+else
+	# Copy beside the target and swap, so a failed copy leaves the old modules and
+	# the package copy in place.
+	new="${dst}.new"
+	mkdir -p "$(dirname "$dst")"
+	rm -rf "$new"
+	cp -a "$src" "$new"
+	rm -rf "$dst"
+	mv "$new" "$dst"
+	rm -rf "$src"
+	echo "selinux-policy-store: replaced ${dst} with the package modules from ${src}" >&2
 fi
-
-# Copy beside the target and swap, so a failed copy leaves the old modules and
-# the package copy in place.
-new="${dst}.new"
-mkdir -p "$(dirname "$dst")"
-rm -rf "$new"
-cp -a "$src" "$new"
-rm -rf "$dst"
-mv "$new" "$dst"
-rm -rf "$src"
-echo "selinux-policy-store: replaced ${dst} with the package modules from ${src}" >&2
 
 # Force copy-up of the store into the top layer: libsemanage commits with
 # renames (tmp -> active) that fail with EXDEV/ENOTEMPTY on a lower overlayfs
