@@ -27,6 +27,8 @@
 #   CHUNKAH_BUILD_FROM_SOURCE — 1 to build chunkah from upstream source when the
 #                        pinned image cannot be pulled (local builds only)
 #   BUILDAH_CACHE_FLAGS — extra flags for buildah layer cache
+#   SIMULATE_NEGATIVO17_OUTAGE — 1 to make negativo17.org refuse connections in
+#                        the build (tunaOS#6060 proof); default 0
 #   TUNAOS_REPO_SHIM_LOCAL — PREFIX=DIR local override for the package shim
 
 set -euxo pipefail
@@ -275,6 +277,14 @@ if [[ -z "${TUNAOS_REPO_SHIM_HOST:-}" ]]; then
 	fi
 fi
 BUILD_ARGS+=("--add-host" "tunaos-repo.internal:${TUNAOS_REPO_SHIM_HOST:?no address for the GHCR package shim}")
+
+# Opt-in proof of tunaOS#6060: negativo17.org resolves to the container's own
+# loopback, so curl gets "connection refused" in every RUN step, the way it did
+# during the outage. --no-cache keeps a cached layer from skipping those steps.
+# Off by default; unset leaves the build command unchanged.
+if [[ "${SIMULATE_NEGATIVO17_OUTAGE:-0}" == "1" ]]; then
+	BUILD_ARGS+=("--add-host" "negativo17.org:127.0.0.1" "--no-cache")
+fi
 
 # Local cache mounts
 if [[ "${USE_CACHE}" == "1" ]]; then
