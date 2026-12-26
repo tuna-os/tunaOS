@@ -59,32 +59,38 @@ Fedora Media Writer or balenaEtcher: the job does not run them.
 
 | Tool | Mode | Check | Result |
 |---|---|---|---|
-| Ventoy | ISO mode | boots live, installer page shows | proven, run 51830299946 |
-| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: `No bootfile found for UEFI!`, run 51830299946 |
-| `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51830299946 |
-| `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51830299946 |
+| Ventoy | ISO mode | boots live, installer page shows | proven, run 51861539515 |
+| Ventoy | `dm` (grub2) mapping | `PARTUUID` still resolves | unproven: `No bootfile found for UEFI!`, run 51861539515 (before the boot path below) |
+| `bmaptool` | raw write | GPT and ESP listed, the disk boots | proven, run 51861539515 |
+| `caligula` | raw write | GPT and ESP listed, the disk boots | proven, run 51861539515 |
 | Fedora Media Writer, balenaEtcher | raw write | `sfdisk --json /dev/sdX` still lists a GPT | not run |
 
-[Run 51830299946](https://github.com/tuna-os/tunaOS/actions/runs/51830299946)
-ran on `yellowfin:gnome` (GRUB), with each disk as a USB disk under QEMU:
+[Run 51861539515](https://github.com/tuna-os/tunaOS/actions/runs/51861539515)
+is a dispatched run on `main` from 2026-12-25, on `yellowfin:gnome` (GRUB), with
+each disk as a USB disk under QEMU:
 
 - Ventoy, ISO mode: the installer page shows and all three `PARTUUID`s
   resolve.
-- Ventoy, GRUB2 mode: `known-failure`, `No bootfile found for UEFI!`. Ventoy
-  1.1.19 reads `grub.cfg` from fixed ISO 9660 paths such as
-  `/boot/grub/grub.cfg` and `/EFI/BOOT/grub.cfg`. The medium has
-  `EFI/<vendor>/grub.cfg` only. A file at one of those paths alone would not
-  make the lane pass, because Linux still has to find the partitions inside
-  the ISO.
+- Ventoy, GRUB2 mode: `known-failure`, `No bootfile found for UEFI!`. The
+  medium had `EFI/<vendor>/grub.cfg` only.
 - `bmaptool` and `caligula`: the installer page shows and all three
   `PARTUUID`s resolve.
+
+GRUB2 mode has a new boot path on GRUB cells. It is unproven: no run has shown
+it pass. Ventoy 1.1.19 uses its own GRUB and reads `grub.cfg` from fixed ISO
+9660 paths such as `/EFI/BOOT/grub.cfg`. `repart/iso-grub-stub.py` now writes
+that file too. It loads `EFI/tunaos-live/ventoy.cfg` from the ESP, which
+`add-live-entry.sh` writes: one entry with plain `linux` and `initrd` commands,
+the kernel and initrd copies on the ESP, and the options of the live entry.
+The expectation, not yet measured, is that `medium-exfat.sh` then finds the ISO
+by the `root=` of those options. Systemd-boot cells have no GRUB2 mode path.
 
 In ISO mode, `medium-exfat.sh` in `90medium-sr0` looks for the ISO while the
 root is missing. It uses `/dev/mapper/ventoy` if that exists. Otherwise it
 mounts each exFAT partition read-only and loop-attaches the `*.iso` (up to two
 folders deep) whose partition holds the root of the kernel command line. A
 lock lets one search run at a time, so the medium is attached once. Which of
-the two ways found the root in run 51830299946 was not measured: the logs do
+the two ways found the root in run 51861539515 was not measured: the logs do
 not show it.
 
 Before this module, run 51750266554 reached an emergency shell in ISO mode:
@@ -97,10 +103,8 @@ Icefish has no Ventoy ISO mode support: its initrd does not have
 to carry it. The systemd-boot path, where `live.initrd` carries `medium-exfat`
 and takes the exFAT module with `podman image mount`, is unproven.
 
-The GRUB2 mode failure is a known failure in `third_party.py`. The job
-tolerates only that signature on that lane, reports it as `known-failure`, and
-fails when the lane passes or fails in another way. ISO mode has no tolerated
-failure.
+No lane has a known failure in `third_party.py`: the job fails when any lane
+fails.
 
 The Ventoy disk that holds the ISO stays mounted read-only in the live session.
 `medium-migrate-btrfs` and `medium-migrate-finish` refuse it as a target.

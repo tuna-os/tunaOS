@@ -62,16 +62,12 @@ DISK_SPARE = 1 << 30
 # cursor as "fearch".
 PAGE_TEXT = ("earch languages", "welcome")
 
-# Booted and failed, with no small fix (run 51750266554). `where` is what holds
-# the signature: the picture of the stopped boot, or the serial log. All of
-# `text` must be there; white space is ignored, because tesseract splits words.
-KNOWN_FAILURES = {
-    "ventoy-grub2": {
-        "where": "serial",
-        "text": ("No bootfile found for UEFI!",),
-        "reason": "Ventoy finds no grub.cfg at the ISO 9660 paths that its GRUB2 mode reads",
-    },
-}
+# A lane that boots and fails for a recorded reason, with no small fix. Empty
+# now. An entry is lane: {"where", "text", "reason"}: `where` is what holds the
+# signature ("screen", the picture of the stopped boot, or "serial", the serial
+# log). All of `text` must be there; white space is ignored, because tesseract
+# splits words.
+KNOWN_FAILURES: dict = {}
 
 
 def table_problem(sfdisk_json):
