@@ -42,6 +42,7 @@ def _run(tmp_path, annotated):
         sed -n '/^fetch() {{/,/^}}/p' {ROOT}/scripts/package-parity.sh > {tmp_path}/fetch.sh
         die() {{ echo "$*" >&2; exit 1; }}
         REGISTRY=ghcr.io/x CACHE={cache}
+        published_name() {{ echo "$1:$2"; }}
         source {tmp_path}/fetch.sh
         fetch wolffish:kde >/dev/null
         cat {cache}/wolffish_kde.digest

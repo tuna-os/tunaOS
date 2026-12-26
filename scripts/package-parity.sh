@@ -61,6 +61,14 @@ query_image() {
 			fi' 2>/dev/null | LC_ALL=C sort -u
 }
 
+# <name>:<tag> that <variant> <flavor> publishes under, by the rule every
+# other consumer uses (scripts/published-image-ref.sh).
+published_name() {
+	local full
+	full=$("${SCRIPT_DIR}/published-image-ref.sh" "$1" "$2") || return 1
+	printf '%s\n' "${full##*/}"
+}
+
 # NAME<TAB>VERSION, sorted. Artifact first; image query only if we must.
 # Beside the list, <list>.digest records "amd64=sha256:..." of the image the
 # list describes, when that is known: the package artifact's
@@ -87,7 +95,12 @@ fetch() {
 		# try — query the image itself.
 		img="$ref"
 	else
-		local repo="${ref%%:*}" tag="${ref##*:}"
+		# A variant id is not always its published name: flounder-sid ships as
+		# flounder:<flavor>-sid. Reading flounder-sid:<flavor> measured a
+		# repository last pushed 2026-07-13, with no artifact (tunaOS#5840).
+		local published
+		published=$(published_name "${ref%%:*}" "${ref##*:}") || die "cannot resolve the published name of $ref"
+		local repo="${published%%:*}" tag="${published##*:}"
 		local artifact="${REGISTRY}/${repo}:${tag}-linux-amd64.packages"
 		local pinned="$artifact" artifact_digest image_digest
 		img="${REGISTRY}/${repo}:${tag}"
