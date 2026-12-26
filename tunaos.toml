@@ -27,6 +27,8 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 #   flounder-sid  7.3.5+deb14-amd64; 7.2.15+deb14-amd64 for the -nvidia flavors (2026-11-25)
 #   guppy         6.18.64-p1-gentoo-dist-bin (2026-11-25; guppy:tuna image unpublished)
 #   wolffish      7.3.7 (2026-12-14 and 2026-12-16)
+#   marlin        7.3.11-arch1-2 (luks-e2e.yml run 51977090826, marlin:kde, 2026-12-26;
+#                 the probe chose ext4 although allow_btrfs=true)
 # None has reached 7.4-rc2, so no cell of these bases is listed below. Run
 # luks-e2e.yml with allow_btrfs=true on one cell at a time once a base ships a
 # fixed kernel, and add the cell only after the run is green.
