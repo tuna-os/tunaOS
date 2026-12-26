@@ -32,12 +32,14 @@ ROLES = {
     "BREW_IMAGE_REF": "brew",
     "UTAH_PACKAGES_IMAGE_REF": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE_REF": "gnome50-el10-packages",
+    "NVIDIA_DRIVER_SELINUX_IMAGE_REF": "nvidia-driver-selinux-el10",
 }
 OVERRIDES = {
     "COMMON_IMAGE": "common",
     "BREW_IMAGE": "brew",
     "UTAH_PACKAGES_IMAGE": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE": "gnome50-el10-packages",
+    "NVIDIA_DRIVER_SELINUX_IMAGE": "nvidia-driver-selinux-el10",
 }
 
 
