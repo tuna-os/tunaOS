@@ -4529,6 +4529,98 @@ def test_stage_7_fails_without_a_login_greeter(monkeypatch, tmp_path, bad_boot, 
         assert fact in record["error"]
 
 
+def test_stage_7_failure_keeps_the_switched_boot_diagnostics(monkeypatch, tmp_path):
+    seen = []
+    inner = SwitchGuest.ssh_run
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        seen.append(command)
+        if command == run_e2e.SWITCH_GUEST_DIAGNOSTICS:
+            return 0, "failed-unit.service"
+        if command == run_e2e.DESKTOP_DIAG:
+            return 0, "desktop-facts"
+        if command == run_e2e.LOGIN_DIAGNOSTICS:
+            return 0, "login-facts"
+        return inner(self, port, key, command, user, timeout)
+
+    monkeypatch.setattr(SwitchGuest, "ssh_run", ssh_run)
+    _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: "")
+    assert code == 1 and record["status"] == "fail"
+    assert record["blank-diagnosis"] == "desktop-facts"
+    assert record["login-diagnostics"] == "login-facts"
+    assert record["guest"] == "failed-unit.service"
+    for fact in ("bootc status --format=json", "systemctl --failed --no-legend", "journalctl -b"):
+        assert fact in run_e2e.SWITCH_GUEST_DIAGNOSTICS
+
+
+def test_switch_guest_diagnostics_keep_every_section_when_journals_are_large(tmp_path):
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "bootc").write_text('#!/bin/sh\necho \'{"status": "deployed"}\'\n')
+    (stubs / "systemctl").write_text("#!/bin/sh\necho broken.service\n")
+    (stubs / "journalctl").write_text("#!/bin/sh\nyes 'journal line of no interest' | head -n 5000\n")
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    out = subprocess.run(
+        ["sh", "-c", run_e2e.SWITCH_GUEST_DIAGNOSTICS], text=True, capture_output=True,
+        env={"PATH": f"{stubs}:/usr/bin:/bin"}, check=True).stdout
+    for fact in ("--- bootc status", '"status": "deployed"', "--- failed units",
+                 "broken.service", "--- boot journal", "--- display manager journal"):
+        assert fact in out
+    assert out.count("journal line of no interest") > 100 and len(out) < 14000
+
+
+@pytest.mark.parametrize("fault", [
+    subprocess.TimeoutExpired("ssh", 1), subprocess.SubprocessError("x"), OSError("no ssh")])
+def test_stage_7_failure_survives_an_unreachable_guest(monkeypatch, tmp_path, fault):
+    inner = SwitchGuest.ssh_run
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        if self.boot >= 1 and user == "root" and command != "systemctl reboot" and "loginctl" not in command \
+                and not command.startswith(("cat /proc", "bootc status")):
+            raise fault
+        return inner(self, port, key, command, user, timeout)
+
+    monkeypatch.setattr(SwitchGuest, "ssh_run", ssh_run)
+    _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: "")
+    assert code == 1 and record["status"] == "fail"
+    assert record["guest"].startswith("no answer")
+    assert "blank-diagnosis" not in record
+
+
+FAULTS = [subprocess.TimeoutExpired("ssh", 1), subprocess.SubprocessError("x"), OSError("no ssh")]
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_guest_diagnostic_helpers_report_no_answer_instead_of_raising(monkeypatch, fault):
+    def ssh_run(*_args, **_kwargs):
+        raise fault
+
+    monkeypatch.setattr(run_e2e, "ssh_run", ssh_run)
+    args = types.SimpleNamespace(ssh_port=1, ssh_key="k")
+    assert run_e2e.desktop_diagnosis(args) == "no answer"
+    assert run_e2e.login_diagnostics(args).startswith("no answer")
+    assert run_e2e.login_summary(args, {}).startswith("no answer")
+    assert run_e2e.account_state(args).endswith("could not be checked")
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_stage_7_failure_survives_diagnostics_that_fail_after_ssh_answers(monkeypatch, tmp_path, fault):
+    inner = SwitchGuest.ssh_run
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        if command in (run_e2e.DESKTOP_DIAG, run_e2e.LOGIN_DIAGNOSTICS, run_e2e.SWITCH_GUEST_DIAGNOSTICS):
+            raise fault
+        return inner(self, port, key, command, user, timeout)
+
+    monkeypatch.setattr(SwitchGuest, "ssh_run", ssh_run)
+    _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: "")
+    assert code == 1 and record["status"] == "fail"
+    assert record["blank-diagnosis"] == "no answer"
+    assert record["login-diagnostics"].startswith("no answer")
+    assert record["guest"].startswith("no answer")
+
+
 def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_path):
     _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.IMAGE_USER)
     assert code == 0 and record["status"] == "pass"
