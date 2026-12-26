@@ -68,7 +68,10 @@ session and on the greeter. COSMIC and Pantheon compile their greeter's
 background into the program, so the image builds those two greeters again. XFCE
 compiles its default desktop background into xfdesktop, so the image builds
 xfdesktop again. The GDM login screen (GNOME, Tuna) shows the TunaOS logo. The
-XFCE change and the GDM logo are unproven until a Build Icefish run shows them.
+XFCE wallpaper and the GDM logo are proven by Build Icefish run 51851236960:
+`xfce-session.png` shows the brand wallpaper, `published-xfce.png` shows it
+behind LightDM, and `published-gnome.png` and `published-tuna.png` show the
+TunaOS logo on GDM, with no NixOS logo in any of them.
 The KDE, COSMIC and XFCE screenshots below are from before these changes.
 
 | GNOME | KDE Plasma |
