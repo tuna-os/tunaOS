@@ -113,6 +113,26 @@ touch "${TUNA_SESSION_ROOT:-}/etc/bootc-installer/live-iso-mode"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# repo.tunaos.org is gone (docs/adr/0019-packages-from-ghcr.md); published
+# images still name it in their repo files. When the caller runs the GHCR
+# package shim and gives its address, resolve the build-time shim name to it
+# (the container's /etc/hosts is not part of the image) and point the repo
+# files at the shim so dnf works. The EXIT hook writes the canonical URLs
+# back, so every exit path (detect-only, failure, success) ships them.
+# TUNA_REPO_HOSTS_FILE is a test hook; the container's own file is /etc/hosts.
+_repo_shim_restore() {
+	[[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]] || return 0
+	tunaos_repo_restore "${TUNA_SESSION_ROOT}"
+}
+if [[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]]; then
+	# shellcheck source=/dev/null
+	source "${SCRIPT_DIR}/tunaos-repo.sh"
+	echo "${TUNA_REPO_SHIM_ADDR} ${TUNAOS_REPO_BUILD_HOST}" >>"${TUNA_REPO_HOSTS_FILE:-/etc/hosts}"
+	export TUNAOS_REPO_SHIM_PRESENT=1
+	trap _repo_shim_restore EXIT
+	tunaos_repo_activate "${TUNA_SESSION_ROOT}"
+fi
+
 # ── 1. Desktop detection ──────────────────────────────────────────────────────
 # TUNA_SESSION_ROOT lets the bats tests point detection at a fake root.
 _SR="${TUNA_SESSION_ROOT:-}"
@@ -746,6 +766,8 @@ if [[ -n "${INSTALLER_APP}" ]]; then
 			[[ -n "${_pid//[!0-9]/}" ]] || continue
 			kill "$_pid" 2>/dev/null || true
 		done
+		# This EXIT trap replaces the shim one set at the top of the script.
+		_repo_shim_restore
 	}
 	trap _reap_live_buses EXIT
 
