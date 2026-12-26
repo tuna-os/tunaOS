@@ -1646,7 +1646,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -1672,7 +1672,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -1698,7 +1698,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -2675,7 +2675,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -2701,7 +2701,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -2727,7 +2727,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
@@ -2753,7 +2753,7 @@
    "probe": {
     "bootloader": "grub2",
     "composeFsBackend": "false",
-    "filesystem": "xfs"
+    "filesystem": "btrfs"
    }
   },
   {
