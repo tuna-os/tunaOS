@@ -53,6 +53,8 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 | `reusable-build-artifacts.yml` | ISO/QCOW2 generation |
 | `promote-stable.yml` | RFC 018 `:testing` → `:stable` promotion. Daily at 06:00 UTC, it moves the bare tags of each cell to a soaked `:testing` image (see [Stable promotion](#stable-promotion)) |
 
+`negativo17-outage-proof.yml` (dispatch and weekly, read-only, pushes nothing) builds `yellowfin:base` and then `yellowfin:base-nvidia` on that local base with `SIMULATE_NEGATIVO17_OUTAGE=1`. The switch makes `scripts/build-image-inner.sh` pass `--add-host negativo17.org:127.0.0.1 --no-cache`, so curl is refused in every RUN step (tunaOS#6060). The run fails unless the logs show the RPM Fusion codec warning and the tunaOS-copy `nvidia-driver-selinux` warning, `ffmpeg -decoders` lists `h264` and `hevc`, and `rpm -q nvidia-driver-selinux` succeeds. **Not yet run:** dispatch it after merge. Bonito NVIDIA is not covered. The switch is off by default and leaves the build command unchanged.
+
 ---
 
 ## How a Build Works
