@@ -38,10 +38,11 @@ tunaos_run_tacklebox() {
 	# and `selinux pseudo file:` never reach the log and the reason a live root
 	# is unlabelled cannot be read (failure-catalog row 277, run 51741469765).
 	# `tacklebox build --verbose` exists at the pins d5324fb and 2f57899. On by
-	# default in GitHub Actions, off elsewhere; 0 or 1 only.
+	# default in GitHub Actions, off elsewhere; 0 or 1 only. Only an unset
+	# knob takes the default; an empty value is rejected.
 	local verbose_default=0
 	[[ "${GITHUB_ACTIONS:-}" == "true" ]] && verbose_default=1
-	local tacklebox_verbose="${TUNAOS_TACKLEBOX_VERBOSE:-$verbose_default}"
+	local tacklebox_verbose="${TUNAOS_TACKLEBOX_VERBOSE-$verbose_default}"
 	[[ "$tacklebox_verbose" =~ ^[01]$ ]] || {
 		echo "ERROR: TUNAOS_TACKLEBOX_VERBOSE must be 0 or 1 (got '${tacklebox_verbose}')" >&2
 		return 2

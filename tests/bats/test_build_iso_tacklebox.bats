@@ -612,7 +612,7 @@ FAKE
 @test "tacklebox verbose: a value other than 0 or 1 is rejected" {
 	SCRIPT_PATH="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}/scripts/lib/tacklebox.sh"
 	local value
-	for value in true 2 yes; do
+	for value in true 2 yes ''; do
 		_run_container_adapter "$SCRIPT_PATH" "export TUNAOS_TACKLEBOX_VERBOSE='${value}'"
 		[ "$status" -ne 0 ]
 		[[ "$output" == *"TUNAOS_TACKLEBOX_VERBOSE must be 0 or 1"* ]]
