@@ -79,6 +79,12 @@ Sailfin (openSUSE Tumbleweed, composefs) is not in `btrfs_cells`. A cell enters 
 | `sailfin:cosmic` (amd64) | Stays on ext4. The scan of 2026-11-25 saw a composefs image with kernel `7.3.5-1-default`, older than 7.4-rc2, so it lacks fs-verity fix `254e15591ee4`. The installer probe (`live-iso/common/src/installer-recipe-backend.sh`) gave ext4 for it (`probe.filesystem` is `ext4`). | None. No `luks-e2e.yml` run. | `ghcr.io/tuna-os/sailfin:cosmic` at digest `sha256:d3ee0e94a622`, read on 2026-11-25. | The kernel of the current image: not measured since 2026-11-25. `btrfs-progs` in the image. The initrd mounting btrfs. A `luks-e2e.yml` run with `allow_btrfs=true`: not run. arm64. |
 | `sailfin:tuna` (amd64) | Stays on ext4. The scan of 2026-11-25 saw a composefs image with kernel `7.3.5-1-default`, older than 7.4-rc2, so it lacks fs-verity fix `254e15591ee4`. The installer probe (`live-iso/common/src/installer-recipe-backend.sh`) gave ext4 for it (`probe.filesystem` is `ext4`). | None. `luks-e2e.yml` cannot run this cell: `luks_e2e = false` in `tunaos.toml`. | `ghcr.io/tuna-os/sailfin:tuna` at digest `sha256:6594a962e182`, read on 2026-11-25. | The kernel of the current image: not measured since 2026-11-25. `btrfs-progs` in the image. The initrd mounting btrfs. A LUKS E2E run: not possible while `luks_e2e = false`. |
 
+Marlin (Arch, composefs) stays on ext4. `luks-e2e.yml` run 51977090826 passed with `allow_btrfs=true`, but the probe chose ext4: `luks-evidence.log` has `TUNAOS_LUKS_E2E_ROOT_FILESYSTEM ext4`, and the boot logs show kernel `7.3.11-arch1-2`, older than 7.4-rc2, so it lacks fs-verity fix `254e15591ee4`. A green run alone does not prove btrfs: the workflow asserts encryption, passphrase unlock and boot, not the filesystem.
+
+| Cell | Result | Run ids | What it was read from | Not proven |
+|---|---|---|---|---|
+| `marlin:kde` (amd64) | Stays on ext4. The probe (`live-iso/common/src/installer-recipe-backend.sh`) chose ext4 because the kernel `7.3.11-arch1-2` is older than 7.4-rc2. The ext4 root on an encrypted disk was not proven by this run as a btrfs result. | 51977090826 (2026-12-26) | A `luks-e2e.yml` dispatch on `main` with `allow_btrfs=true`; artifact `luks-e2e-marlin-kde`. A dev ISO built in the run, not a promoted image. | btrfs on marlin. The other marlin cells (`gnome`, `xfce`, `pantheon`): not run. A promoted image. TPM unlock. arm64. |
+
 All other cells are unproven for btrfs.
 
 ## The Tuna flavor on each variant
