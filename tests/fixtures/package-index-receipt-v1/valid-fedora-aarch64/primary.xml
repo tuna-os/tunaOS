@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata xmlns="http://linux.duke.edu/metadata/common" packages="3">
+  <package type="rpm"><name>tailscale</name><arch>x86_64</arch></package>
+  <package type="rpm"><name>fonts-example</name><arch>noarch</arch></package>
+  <package type="rpm"><name>arm-only</name><arch>aarch64</arch></package>
+</metadata>
