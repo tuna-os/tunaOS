@@ -1,0 +1,13 @@
+{
+  "desktops": {
+    "kde": {
+      "packages": {
+        "apt": {
+          "before_install": [
+            "synthetic-command"
+          ]
+        }
+      }
+    }
+  }
+}

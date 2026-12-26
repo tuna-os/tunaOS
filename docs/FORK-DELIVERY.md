@@ -82,6 +82,12 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
      `tests/test_package_base_observation_conformance.py`. It checks reviewed
      pins only. It does not pull an image, authenticate the observation or check
      repository signatures. A pass is not build, boot or install evidence.
+   - `tests/fixtures/package-target-observation-v2/`: package target
+     observations. Validator: `scripts/lib/package_catalogs.py`
+     (`bind_target_configuration`). Test:
+     `tests/test_package_target_observation_conformance.py`. It checks reviewed
+     pins against a synthetic checkout only. A pass is not build, boot or
+     install evidence.
 
    A change of meaning needs a new schema version and a new corpus directory.
    A frontend links the fixture version that it tests. A pass on these fixtures
