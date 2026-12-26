@@ -3,6 +3,8 @@
 
 # Desktop, dock and appearance settings plug of Switchboard for guppy:pantheon (tuna-os/tunaos#5436).
 # Held on the 8 series with gala 8.6.2 and switchboard 8.0.3; 9.0.0 is not used yet.
+# The wallpaper view shows only thumbnails, which tumbler makes over D-Bus. Its
+# gdk-pixbuf plugin covers JPEG with the desktop profile's USE=jpeg.
 
 EAPI=8
 inherit meson vala
@@ -32,6 +34,7 @@ RDEPEND="
 	pantheon-base/dock
 	x11-misc/wingpanel
 	x11-wm/gala
+	xfce-base/tumbler
 "
 BDEPEND="
 	$(vala_depend)

@@ -582,6 +582,9 @@ def test_plug_pulls_in_the_schemas_it_reads(name: str, atom: str) -> None:
         ("switchboard-plug-keyboard", "gnome-base/libgnomekbd"),
         # net.hadess.PowerProfiles: the Power Mode choices
         ("switchboard-plug-power", "sys-power/power-profiles-daemon"),
+        # org.freedesktop.thumbnails.Thumbnailer1: without it a wallpaper with
+        # no cached thumbnail shows as a blank card
+        ("switchboard-plug-desktop", "xfce-base/tumbler"),
     ],
 )
 def test_plug_pulls_in_the_programs_it_uses(name: str, atom: str) -> None:

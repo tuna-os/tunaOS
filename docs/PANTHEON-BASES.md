@@ -147,6 +147,9 @@ The plugs follow the Arch profile `[desktops.pantheon-arch]` and build against
 - The on-screen keyboard settings button of `keyboard` starts
   `onboard-settings`. `::gentoo` has no `onboard` package (2026-12-26), so the
   button only logs an error.
+- The Rotation Lock control of `display` needs the `iio-sensor-proxy` service.
+  No such package was found in `::gentoo` (2026-12-26), so the control stays
+  hidden.
 
 ## Recommendation
 
