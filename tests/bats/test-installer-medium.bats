@@ -280,8 +280,9 @@ check_medium_cells() {
 	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell marlin:gnome
 	[ "$status" -eq 0 ]
 	[ "$(jq -r '.include[0] | has("arch")' <<<"${output}")" = false ]
-	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell bonito:base --arch arm64
+	run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell yellowfin:tuna --arch arm64
 	[ "$status" -ne 0 ]
+	[[ "${output}" == *"does not build for arm64"* ]]
 	# An arm64-only cell is supported for a build, but the workflow has no arm64 lane.
 	if medium_cells | grep -q '^bonito:gnome-x13s '; then
 		run python3 "${REPO_ROOT}/scripts/installer-e2e/matrix.py" --cell bonito:gnome-x13s
