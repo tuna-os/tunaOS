@@ -1,8 +1,8 @@
 """tunaOS#5349: wolffish images install linux-firmware from Chainguard extras.
 
 The kernel recipe shipped without firmware, so a wolffish image had drivers for
-Wi-Fi, GPU and network devices and no files for them to load. Until tunaOS has
-its own recipe (tunaos-packages#1588), the packages come from Chainguard's
+Wi-Fi, GPU and network devices and no files for them to load. Until wolffish
+uses tunaOS's own recipe (tunaos-packages#1588), the packages come from Chainguard's
 public `extras` repository, for that one install only.
 
 Falsification: drop the install, the checksum check or the key removal from
@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REPO = "https://packages.cgr.dev/extras"
 KEY_SHA = "b4880c0478da88ba3fafc9dafe61145bd6c06353bfe9eff93047dcb8dec64132"
 KEY_PATH = "/etc/apk/keys/chainguard-extras.rsa.pub"
+KEY_URL = f"{REPO}/chainguard-extras.rsa.pub"
 PACKAGES = (
     "linux-firmware",
     "linux-firmware-amd-ucode",
@@ -72,3 +73,14 @@ def test_the_build_checks_that_the_firmware_arrived():
     after = run[run.index("apk add") :]
     assert "/usr/lib/firmware/amdgpu" in after
     assert "iwlwifi-*" in after
+
+
+def test_the_key_download_tool_is_installed_earlier_in_the_base_stage():
+    # wolfi-base has no wget, not even as a busybox applet: the RUN stopped
+    # there and no wolffish flavor built (PR #6321 review).
+    base = _code().split("AS base\n", 1)[1].split("\nFROM ", 1)[0]
+    earlier = base[: base.index(_firmware_run())]
+    fetch = re.search(rf"(?:^|;)[ \t\\\n]*(\S+) [^;]*{re.escape(KEY_URL)}", _firmware_run())
+    assert fetch, _firmware_run()
+    installed = {w for args in re.findall(r"apk add ([^;]*)", earlier) for w in args.split()}
+    assert fetch.group(1) in installed, f"{fetch.group(1)} is not named in an earlier apk add"

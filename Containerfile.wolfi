@@ -57,7 +57,7 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
     apk add --no-cache --repository /run/wolfi-packages \
       bash bash-binsh coreutils findutils grep sed gawk diffutils gnutar \
       procps iproute2 less shadow sudo python-3 jq \
-      ca-certificates-bundle \
+      ca-certificates-bundle curl \
       systemd systemd-init systemd-boot systemd-logind-service systemd-firstboot udev dbus kmod \
       util-linux util-linux-misc util-linux-login agetty \
       mount umount losetup blkid findmnt lsblk sfdisk wipefs setpriv flock blockdev parted \
@@ -70,12 +70,12 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
     test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"
 
 # Device firmware (tunaOS#5349), from Chainguard's public `extras` repository
-# until tunaOS has its own recipe (tunaos-packages#1588). The repository is
-# passed to this one install and the key is removed after it: neither stays in
-# the image. The key is trusted by its checksum. It is here, before the
-# `system` stage, so dracut can put the GPU firmware in the initramfs.
+# until wolffish switches to tunaOS's own recipe (tunaos-packages#1588). The
+# repository is passed to this one install and the key is removed after it:
+# neither stays in the image. The key is trusted by its checksum. It is here,
+# before the `system` stage, so dracut can put the GPU firmware in the initramfs.
 RUN set -eux; \
-    wget -qO /tmp/chainguard-extras.rsa.pub https://packages.cgr.dev/extras/chainguard-extras.rsa.pub; \
+    curl -fsSL --retry 3 -o /tmp/chainguard-extras.rsa.pub https://packages.cgr.dev/extras/chainguard-extras.rsa.pub; \
     echo "b4880c0478da88ba3fafc9dafe61145bd6c06353bfe9eff93047dcb8dec64132  /tmp/chainguard-extras.rsa.pub" | sha256sum -c -; \
     mv /tmp/chainguard-extras.rsa.pub /etc/apk/keys/chainguard-extras.rsa.pub; \
     apk add --no-cache --repository https://packages.cgr.dev/extras \

@@ -2648,8 +2648,9 @@ build_image = true
 # tuna-os/tunaos-packages wolfi/ (#5346) as a digest-pinned apk repository
 # image. Composefs backend with systemd-boot, as guppy: Wolfi has no GRUB or
 # bootupd. Device firmware comes from Chainguard's public `extras` repository
-# for now (#5349); an own recipe is a follow-up (tunaos-packages#1588). It is
-# unproven on physical hardware. Experimental, with a nightly build of every flavor since 2026-12-23
+# for now (#5349); switching to an own recipe (tunaos-packages#1588) is a
+# follow-up. It is unproven on physical hardware. Experimental, with a nightly
+# build of every flavor since 2026-12-23
 # (owner decision; capacity note in VARIANT-LIFECYCLE.md). gnome (#5350), tuna (#5351),
 # cosmic (#5354), xfce (#5352), niri (#5353) and kde (#5355) declare their
 # apk lists and flavors; each builds from the published stacks. wolffish:tuna builds and boots in CI (Build Wolffish run
