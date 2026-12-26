@@ -87,7 +87,8 @@ STABLE=(
   [ "$(copied)" = "$(expected "${TESTING[@]}")" ]
   grep -qx 'testing_promoted=true' "$GITHUB_OUTPUT"
   grep -qx "testing_index_digest=${INDEX}" "$GITHUB_OUTPUT"
-  ! grep -q '^promoted=' "$GITHUB_OUTPUT"
+  run grep -q '^promoted=' "$GITHUB_OUTPUT"
+  [ "$status" -ne 0 ]
 }
 
 @test "a new cell also bootstraps every bare tag and reports the index" {
@@ -110,7 +111,8 @@ STABLE=(
   ALL_PLATFORMS_BUILT=false BARE_TAG=missing run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -s "$COPY_LOG" ]
-  ! grep -q 'testing_promoted' "$GITHUB_OUTPUT"
+  run grep -q 'testing_promoted' "$GITHUB_OUTPUT"
+  [ "$status" -ne 0 ]
   grep -qx "tag=${REG}/albacore:gnome" "$GITHUB_OUTPUT"
 }
 
