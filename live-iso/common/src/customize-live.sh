@@ -113,6 +113,18 @@ touch "${TUNA_SESSION_ROOT:-}/etc/bootc-installer/live-iso-mode"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# repo.tunaos.org is gone (docs/adr/0019-packages-from-ghcr.md); published
+# images still name it in their repo files. When the caller runs the GHCR
+# package shim and gives its address, resolve the build-time shim name to it
+# (the container's /etc/hosts is not part of the image) and point the repo
+# files at the shim so dnf works. They are written back before the end.
+if [[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]]; then
+	# shellcheck source=/dev/null
+	source "${SCRIPT_DIR}/tunaos-repo.sh"
+	echo "${TUNA_REPO_SHIM_ADDR} ${TUNAOS_REPO_BUILD_HOST}" >>/etc/hosts
+	tunaos_repo_activate /
+fi
+
 # ── 1. Desktop detection ──────────────────────────────────────────────────────
 # TUNA_SESSION_ROOT lets the bats tests point detection at a fake root.
 _SR="${TUNA_SESSION_ROOT:-}"
@@ -1265,5 +1277,9 @@ Options=size=8G,nr_inodes=1m
 WantedBy=local-fs.target
 UNITEOF
 systemctl enable var-tmp.mount
+
+if [[ -n "${TUNA_REPO_SHIM_ADDR:-}" ]]; then
+	tunaos_repo_restore /
+fi
 
 echo "customize-live: done (desktop=${DESKTOP}, installer=${INSTALLER_APP:-upstream})"
