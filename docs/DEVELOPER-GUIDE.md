@@ -200,15 +200,21 @@ Its `sleep` returns at once and records the duration. Its `date +%s` moves
 forward by the same duration. Thus the test checks backoff, deadlines and
 the last try without a real wait.
 
-The required `Unit Tests` check covers two jobs of `test.yml` that run side by
-side: `Test suite (bats)` and `Test suite (pytest)`. It fails when one of them
-fails, is cancelled or is skipped. The BATS job runs four **files** at a time.
+The required `Unit Tests` check covers three jobs of `test.yml` that run side by
+side: `Test suite (bats)`, `Test suite (pytest 1/2)` and
+`Test suite (pytest 2/2)`. It fails when one of them fails, is cancelled or is
+skipped. `scripts/pytest_shard.py` splits pytest by file, and balances the
+shards with `tests/pytest-shard-durations.json`. A new file is assigned
+automatically. To run one shard locally, use
+`python3 -m pytest -p scripts.pytest_shard --shard=1/2 tests/`. The artwork
+check, the countme tests and the file counts run on shard 1. The BATS job runs four **files** at a time.
 Cases within each file stay serial. Each file has its own `TMPDIR`, TAP
 report, exit record and log.
 If the check cannot create private scratch space, it runs the files serially.
 
-A failed file does not stop the remaining files or pytest. Each suite uploads
-its own `test-failures-<suite>-*` artifact, which has no results for the other.
+A failed file does not stop the remaining files or pytest. Each job uploads
+its own failure artifact (`test-failures-bats-*`, `test-failures-pytest-1-*`,
+`test-failures-pytest-2-*`), which has no results for the others.
 Use `BATS_TEST_TMPDIR` for fixtures and copied scripts'
 caches. `test_lib.bats` must not change the real library's
 `/tmp/tunaos-build-env` while the KDE tests source it. Compact failure

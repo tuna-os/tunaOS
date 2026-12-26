@@ -1,10 +1,10 @@
 name: Coverage upload
-# Uploads the coverage-python artifact of the calling run to Codecov.
+# Uploads the coverage-python-* artifacts of the calling run to Codecov.
 #
 # Codecov authenticates uploads with GitHub OIDC. This job is the only one of
 # the test path that holds id-token: write, and it runs no repository code: it
-# checks out data, downloads the report that test.yml's pytest suite produced,
-# and hands it to the pinned upload action.
+# checks out data, downloads the reports that test.yml's pytest shards produced,
+# and hands them to the pinned upload action.
 #
 # test.yml calls it for the merge queue, main and manual runs, pr.yml for pull
 # requests. Nothing may wait for it: coverage is not a gate.
@@ -31,14 +31,15 @@ jobs:
       - name: Download Python coverage
         uses: actions/download-artifact@v8.0.2
         with:
-          name: coverage-python
+          pattern: coverage-python-*
+          merge-multiple: true
         continue-on-error: true
 
       - name: Upload Python coverage to Codecov
-        if: hashFiles('coverage-python.xml') != ''
+        if: hashFiles('coverage-python-*.xml') != ''
         uses: codecov/codecov-action@v7.1.1
         with:
           use_oidc: true
-          files: coverage-python.xml
+          files: coverage-python-1.xml,coverage-python-2.xml
           flags: python
           fail_ci_if_error: false
