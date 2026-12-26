@@ -145,10 +145,25 @@ session=()
 if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dbus-run-session >/dev/null; then
 	session=(dbus-run-session --)
 fi
+# FlatPark publishes some apps for x86_64 only (org.tunaos.letters has no
+# aarch64 build: image-installer run 51992376727 stopped at "Nothing matches
+# org.tunaos.letters in remote flatpark"). The image's own `flatpak preinstall`
+# skips a ref that no remote carries, so on a non-x86_64 build the medium does
+# the same and names each skipped app to the check below. On x86_64 every
+# declared ref stays mandatory: a missing one fails the bake.
+arch="$(flatpak --default-arch)"
+skipped=()
 while read -r id branch remote; do
 	[[ -n "${id}" ]] || continue
 	# flathub is MEDIUM_FLATPAK_REMOTE (a test medium may name its own).
 	[[ "${remote}" == flathub ]] && remote="${REMOTE}"
+	if [[ "${arch}" != x86_64 ]] &&
+		! "${session[@]}" flatpak remote-info --system "${remote}" "${id}"//"${branch}" \
+			</dev/null >/dev/null 2>&1; then
+		echo "::warning::flatpak: ${id}//${branch} is not published on ${remote} for ${arch}; left out of this medium"
+		skipped+=("${id}")
+		continue
+	fi
 	"${session[@]}" flatpak install --system --noninteractive --no-related \
 		"${remote}" "${id}"//"${branch}" </dev/null
 done < <(apps)
@@ -172,5 +187,9 @@ else
 fi
 # The native frontend's Flatpak is in the same store (install-frontend.sh,
 # pinned by its pin.env): not part of the [flatpak_preinstall] set.
-python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --installer "${INSTALLER}" --store "${var_lib}"
+absent=()
+for id in "${skipped[@]}"; do
+	absent+=(--absent "${id}")
+done
+python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --installer "${INSTALLER}" --store "${var_lib}" "${absent[@]}"
 echo "flatpak: baked"
