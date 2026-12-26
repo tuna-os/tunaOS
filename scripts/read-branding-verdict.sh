@@ -5,14 +5,14 @@ set -euo pipefail
 
 verdict="$(head -n1 verify-out/branding-verdict.txt 2>/dev/null || true)"
 if [[ ! "$verdict" =~ ^status=(ok|fail|absent)\ failed=[A-Za-z0-9.,_-]+$ ]]; then
-  verdict="status=absent failed=-"
+	verdict="status=absent failed=-"
 fi
 echo "verdict=${verdict}" >>"$GITHUB_OUTPUT"
 {
-  echo "### Runtime branding — ${verdict}"
-  if [[ -f verify-out/branding-report.json ]]; then
-    echo '```json'
-    cat verify-out/branding-report.json
-    echo '```'
-  fi
+	echo "### Runtime branding — ${verdict}"
+	if [[ -f verify-out/branding-report.json ]]; then
+		echo '```json'
+		cat verify-out/branding-report.json
+		echo '```'
+	fi
 } >>"$GITHUB_STEP_SUMMARY"

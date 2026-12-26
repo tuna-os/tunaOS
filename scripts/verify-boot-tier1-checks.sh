@@ -12,7 +12,7 @@ source "${root}/scripts/lib/flavor-desktop.sh"
 DESKTOP="$(tunaos_desktop_flavor "$FLAVOR")"
 echo "### 🧪 Tier-1 Functional Checks (advisory) — ${IMAGE_VARIANT}:${FLAVOR} (${DESKTOP})" >>"$GITHUB_STEP_SUMMARY"
 if grep -q "TUNAOS_DESKTOP_CONTRACT_OK" verify-out/serial.log 2>/dev/null; then
-  echo "Desktop experience contract: PASS" >>"$GITHUB_STEP_SUMMARY"
+	echo "Desktop experience contract: PASS" >>"$GITHUB_STEP_SUMMARY"
 else
-  echo "Desktop experience contract: UNVERIFIED / FAIL" >>"$GITHUB_STEP_SUMMARY"
+	echo "Desktop experience contract: UNVERIFIED / FAIL" >>"$GITHUB_STEP_SUMMARY"
 fi

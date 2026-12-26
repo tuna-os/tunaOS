@@ -49,7 +49,8 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"podman already present: /usr/local/bin/podman"* ]]
   grep -q "apt-get install -y just jq" "$LOG"
-  ! grep -qw podman <(grep "apt-get install" "$LOG")
+  run grep -qw podman <(grep "apt-get install" "$LOG")
+  [ "$status" -ne 0 ]
 }
 
 @test "read-branding-verdict passes a valid verdict and embeds the report" {
@@ -65,7 +66,8 @@ EOF
   run bash "${REPO_ROOT}/scripts/read-branding-verdict.sh"
   [ "$status" -eq 0 ]
   grep -qx "verdict=status=absent failed=-" "$GITHUB_OUTPUT"
-  ! grep -q '```json' "$GITHUB_STEP_SUMMARY"
+  run grep -q '```json' "$GITHUB_STEP_SUMMARY"
+  [ "$status" -ne 0 ]
   : >"$GITHUB_OUTPUT"
   echo "status=bogus failed=x" >verify-out/branding-verdict.txt
   run bash "${REPO_ROOT}/scripts/read-branding-verdict.sh"

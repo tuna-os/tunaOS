@@ -20,8 +20,8 @@ set -euo pipefail
 sudo apt-get update
 pkgs=(just jq qemu-system-x86 qemu-utils ovmf socat imagemagick ffmpeg)
 if sudo sh -c 'command -v podman' >/dev/null 2>&1; then
-  echo "podman already present: $(sudo sh -c 'command -v podman') ($(sudo podman --version))"
+	echo "podman already present: $(sudo sh -c 'command -v podman') ($(sudo podman --version))"
 else
-  pkgs+=(podman)
+	pkgs+=(podman)
 fi
 sudo apt-get install -y "${pkgs[@]}"
