@@ -66,6 +66,11 @@ on:
         required: false
         default: false
         type: boolean
+      arm64:
+        description: "Also build the marlin:gnome medium on an arm64 runner (build only, never published; workflow_dispatch runs only)"
+        required: false
+        default: false
+        type: boolean
       btrfs_seed:
         description: "Mark the btrfs root of the medium as a seed and probe the live sprout (tunaOS#4908; btrfs cells only, never published)"
         required: false
@@ -294,7 +299,7 @@ jobs:
           set -euo pipefail
           python3 scripts/installer-e2e/matrix.py --arch arm64 --cell "$CELL" | jq .
 
-      - name: Prepare host
+      - name: Prepare arm64 host
         timeout-minutes: 25
         run: |
           set -euo pipefail
