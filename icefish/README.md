@@ -204,6 +204,29 @@ cosign verify ghcr.io/tuna-os/icefish:gnome \
 Images signed before the move have the identity
 `https://github.com/tuna-os/icefish/.github/workflows/build.yml@refs/heads/main`.
 
+## Update size
+
+What an installed system downloads to update, measured on 2026-12-26 from the
+published images (#5241):
+
+| Update | Image | Layered (published) | One layer per store path (model) |
+|---|---|---|---|
+| base 20261225 to 20261226 | 2010 MB | 286 MB | 92 MB |
+| base 20261219 to 20261226 | 2010 MB | 286 MB | 92 MB |
+| base 20261201 to 20261226 | 2010 MB | 286 MB | 97 MB |
+| gnome 20261225 to 20261226 | 3696 MB | 734 MB | 106 MB |
+| gnome 20261219 to 20261226 | 3696 MB | 695 MB | 106 MB |
+
+Measure two tags again with
+`python3 icefish/ci/update_delta.py <old-tag> <new-tag>`.
+
+- The last column is not a nix2container build. It gzips each new store path
+  alone and adds the files outside the store (UKI, root files).
+- It is a best case. An image has more than a thousand store paths, which is
+  more layers than container tools accept, so a real build must group some.
+- `flake.lock` has not changed since 2026-12-02. These figures do not show the
+  cost of a nixpkgs bump.
+
 ## Layout
 
 | Path | Contents |
