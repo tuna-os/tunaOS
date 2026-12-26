@@ -190,7 +190,8 @@ def _run_promote(tmp_path: Path, bare_exists: bool = False) -> dict[str, str]:
         "INPUT_PLATFORMS": "linux/amd64", "MAX_RETRIES": "1",
         "CANDIDATE_DIGEST": "sha256:" + "9" * 64,
     }
-    proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env,
+    assert step["run"].strip() == "scripts/promote-tags.sh"
+    proc = subprocess.run(["bash", "-e", str(ROOT / step["run"].strip())], env=env,
                           capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
     return _outputs(output.read_text())
@@ -289,7 +290,8 @@ def test_promote_fails_when_promotion_recorded_nothing(tmp_path):
 
 def test_promote_signs_after_its_last_copy():
     steps = _workflow()["jobs"]["tag-image"]["steps"]
-    copies = [i for i, s in enumerate(steps) if "skopeo copy" in s.get("run", "")]
+    # The copies are written by scripts/promote-tags.sh (tunaOS#3061).
+    copies = [i for i, s in enumerate(steps) if s.get("run", "").strip() == "scripts/promote-tags.sh"]
     signs = [i for i, s in enumerate(steps) if COSIGN_UPLOAD.search(s.get("run", ""))]
     assert copies and signs and max(copies) < min(signs), (
         "Promote writes a tag after its signing step, so that tag's index is unsigned"

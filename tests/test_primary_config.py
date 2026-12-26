@@ -482,7 +482,7 @@ def test_renovate_only_pin_update_keeps_live_suite_green(tmp_path):
                  "scripts/lib/tunaos_packages.py", "scripts/lib/package_catalogs.py", "scripts/lib/desktop_operations.json",
                  "scripts/lib/iso_builder_config.py", "scripts/lib/flatpak_preinstall.py",
                  "scripts/lib/installer_medium.py", "scripts/lib/build-config.sh",
-                 "scripts/iso-e2e.sh", "scripts/resolve-flavor.sh",
+                 "scripts/iso-e2e.sh", "scripts/resolve-flavor.sh", "scripts/promote-tags.sh",
                  "just/utilities.just", ".github/workflows/reusable-build-image.yml",
                  "tests/test_primary_config.py"):
         target = checkout / name
@@ -554,15 +554,17 @@ def test_publication_validator_tracks_workflow_tag_producers():
     import re
     workflow = (ROOT / ".github/workflows/reusable-build-image.yml").read_text()
     # A producer change must update the namespace model and collision fixtures.
-    copies = set(re.findall(r'^\s+copy_retry "([^"\n]+)"', workflow, re.MULTILINE))
+    # Promote's tag writers live in scripts/promote-tags.sh (tunaOS#3061).
+    promote = (ROOT / "scripts/promote-tags.sh").read_text()
+    copies = set(re.findall(r'^\s+copy_retry "([^"\n]+)"', promote, re.MULTILINE))
     canonical = "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}"
     alias = "${IMAGE_REGISTRY}/${alias_name}:${DEFAULT_TAG}"
     assert copies == {canonical, canonical + "-${DATE_TAG}", canonical + "-${arch}",
                       canonical + "-testing",
                       canonical + "-${arch}-${DATE_TAG}", alias, alias + "-${DATE_TAG}"}
-    assert 'DATE_TAG="$(date +%Y%m%d)"' in workflow
-    assert 'arch="${platform#linux/}"' in workflow
-    assert 'arch="${arch//\\//-}"' in workflow
+    assert 'DATE_TAG="$(date +%Y%m%d)"' in promote
+    assert 'arch="${platform#linux/}"' in promote
+    assert 'arch="${arch//\\//-}"' in promote
     assert 'type=raw,value=${{ env.DEFAULT_TAG}}' in workflow
     assert '$IMAGE_REGISTRY/$IMAGE_NAME:${tag}-candidate' in workflow
     assert canonical + '-${SAFE_PLATFORM}"' in workflow
