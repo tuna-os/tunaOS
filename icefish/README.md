@@ -214,14 +214,18 @@ published images (#5241):
 | base 20261225 to 20261226 | 2010 MB | 286 MB | 92 MB |
 | base 20261219 to 20261226 | 2010 MB | 286 MB | 92 MB |
 | base 20261201 to 20261226 | 2010 MB | 286 MB | 97 MB |
-| gnome 20261225 to 20261226 | 3696 MB | 734 MB | 106 MB |
+| gnome 20261225 to 20261226 | 3696 MB | 734 MB | 120 MB |
 | gnome 20261219 to 20261226 | 3696 MB | 695 MB | 106 MB |
 
 Measure two tags again with
 `python3 icefish/ci/update_delta.py <old-tag> <new-tag>`.
 
-- The last column is not a nix2container build. It gzips each new store path
-  alone and adds the files outside the store (UKI, root files).
+- The last column is not a nix2container build. It gzips each new or changed
+  store path alone and adds the files outside the store (UKI, root files).
+- A rebuild can change the bytes of a path and keep its name. That path is then
+  downloaded again. From gnome 20261225 to 20261226, `bootc-1.17.5` and
+  `X11-fonts` did this, about 13 MB of the 120 MB. A binary cache that hands a
+  build the earlier output avoids it (#5241).
 - It is a best case. An image has more than a thousand store paths, which is
   more layers than container tools accept, so a real build must group some.
 - `flake.lock` has not changed since 2026-12-02. These figures do not show the

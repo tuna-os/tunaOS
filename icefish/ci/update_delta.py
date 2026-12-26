@@ -5,13 +5,17 @@ Usage: update_delta.py OLD_TAG NEW_TAG [--image tuna-os/icefish]
 
 "layered" is the published images: the layers of NEW_TAG that OLD_TAG lacks.
 "per store path" models nix2container with one layer per store path, from the
-same two images: the store paths that only NEW_TAG has, each gzipped alone,
-plus the files outside /nix/store (UKI, root files). It is a model, not a
+same two images: the store paths of NEW_TAG that are new or have changed
+content, each gzipped alone, plus the files outside /nix/store (UKI, root
+files). A rebuild can change the bytes of a path and keep its name, so content
+is compared: names, modes, types, link targets and file bytes. Owners and times
+are not, because nix2container normalizes them. It is a model, not a
 nix2container build. It reads public images from ghcr.io without a login and
 downloads only the layers that differ.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import tarfile
@@ -40,12 +44,31 @@ def changed_layers(old, new):
     )
 
 
-def store_paths(layers):
-    paths = set()
+def store_digests(layers):
+    """{store path: digest of its content} for the paths in the layer files."""
+    paths = {}  # store path -> {member name: what a layer would hold}
     for layer in layers:
         with tarfile.open(layer, "r|*") as tar:
-            paths.update(filter(None, (store_path(m.name) for m in tar)))
-    return paths
+            for member in tar:
+                path = store_path(member.name)
+                if path is None:
+                    continue
+                content = hashlib.sha256()
+                if member.isreg():
+                    data = tar.extractfile(member)
+                    while chunk := data.read(1 << 20):
+                        content.update(chunk)
+                name = member.name.removeprefix(".").lstrip("/")
+                paths.setdefault(path, {})[name] = (
+                    member.mode,
+                    member.type,
+                    member.linkname,
+                    content.hexdigest(),
+                )
+    return {
+        path: hashlib.sha256(repr(sorted(members.items())).encode()).hexdigest()
+        for path, members in paths.items()
+    }
 
 
 def per_path_bytes(old_layers, new_layers):
@@ -54,14 +77,14 @@ def per_path_bytes(old_layers, new_layers):
     Both arguments are the layer files that differ: a path in a shared layer
     is in neither, and is not downloaded again.
     """
-    have = store_paths(old_layers)
-    total = 0
+    have = store_digests(old_layers)
+    same = {p for p, digest in store_digests(new_layers).items() if have.get(p) == digest}
+    streams = {}  # store path (None: outside the store) -> [size, gzip]
     for layer in new_layers:
-        streams = {}  # store path (None: outside the store) -> [size, gzip]
         with tarfile.open(layer, "r|*") as tar:
             for member in tar:
                 path = store_path(member.name)
-                if path in have:
+                if path in same:
                     continue
                 stream = streams.setdefault(path, [0, zlib.compressobj(6, wbits=31)])
                 header = member.tobuf(tarfile.PAX_FORMAT)
@@ -72,8 +95,7 @@ def per_path_bytes(old_layers, new_layers):
                         stream[0] += len(stream[1].compress(chunk))
                     padding = -member.size % tarfile.BLOCKSIZE
                     stream[0] += len(stream[1].compress(bytes(padding)))
-        total += sum(size + len(gz.flush()) for size, gz in streams.values())
-    return total
+    return sum(size + len(gz.flush()) for size, gz in streams.values())
 
 
 def fetch(url, headers):
