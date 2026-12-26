@@ -74,4 +74,5 @@ The current build scripts (`gnome.sh`, `kde.sh`, `cosmic.sh`, etc.) are stepping
 - [Universal Blue](https://universal-blue.org/) — proved bootc-based desktop images work at scale
 - [Project Bluefin](https://projectbluefin.io) — showed that "opinionated defaults + bootc" is a valid product
 - [NixOS](https://nixos.org/) — declarative system configuration (we want the DX without the Nix complexity)
+  - Icefish, the NixOS-based image, is a sealed appliance image, not a Nix-user distribution: `nixos-rebuild` and the Nix daemon are off, and updates come only from `bootc upgrade`. It is an experiment (#5239), published to GHCR only, not a stable channel until composefs rollback (#5245) is settled.
 - [Talos Linux](https://www.talos.dev/) — a "Linux distribution" that's just a manifest + an image factory
