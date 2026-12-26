@@ -4,6 +4,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -159,15 +160,22 @@ def test_yaml_and_json_gates_batch_files_and_tolerate_empty_input(
     assert [call for call in calls if call.startswith("jq")] == ["jq 4"]
 
 
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "portable-add-plan-v1/not-json/plan.json",
+        "package-base-observation-v1/bad-json/observation.json",
+    ],
+)
 def test_json_gate_skips_and_asserts_deliberately_invalid_fixtures(
-    tmp_path: Path,
+    tmp_path: Path, relative: str
 ) -> None:
     root = tmp_path / "repo"
     scripts = root / "scripts"
     scripts.mkdir(parents=True)
     runner = scripts / "lint-runner"
     shutil.copy2(ROOT / "scripts" / "run-config-lint.sh", runner)
-    fixture = root / "tests/fixtures/portable-add-plan-v1/not-json/plan.json"
+    fixture = root / "tests/fixtures" / relative
     fixture.parent.mkdir(parents=True)
     sibling = fixture.parent / "case.json"
     sibling.write_text("{}\n", encoding="utf-8")
