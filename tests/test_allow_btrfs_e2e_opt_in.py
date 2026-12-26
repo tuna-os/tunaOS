@@ -8,6 +8,7 @@ the E2E step installs xfs and reports a green "btrfs" cell.
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 VAR = "TUNAOS_INSTALLER_ALLOW_BTRFS"
-EXPR = "${{ inputs.allow_btrfs && '1' || '0' }}"
+EXPR = "${{ inputs.allow_btrfs && '1' || '' }}"
 
 
 def workflow(name):
@@ -56,12 +57,19 @@ def test_opt_in_survives_sudo():
     assert f'{VAR}="${VAR}"' in install
 
 
-@pytest.mark.parametrize("value,exported", [("1", "1"), ("0", "unset")])
+@pytest.mark.parametrize("value,exported", [("1", "1"), ("0", "unset"), ("", "unset")])
 def test_iso_build_hands_the_opt_in_to_the_live_customize(tmp_path, value, exported):
     """Run the wrapper generator of build-iso-tacklebox.sh, then the wrapper."""
+    assert iso_build_export(tmp_path, "bonito", "kde", value) == exported
+
+
+def iso_build_export(tmp_path, variant, flavor, value):
+    """What the live customize sees when build-iso-tacklebox.sh builds a cell."""
     script = (ROOT / "scripts/build-iso-tacklebox.sh").read_text()
     block = re.search(
-        r"^\{\n\techo '#!/usr/bin/env bash'\n.*?^\} >[^\n]*$", script, re.M | re.S
+        r"^(?:TUNAOS_INSTALLER_ALLOW_BTRFS=[^\n]*\n)?\{\n\techo '#!/usr/bin/env bash'\n.*?^\} >[^\n]*$",
+        script,
+        re.M | re.S,
     ).group(0)
     (tmp_path / "customize-live-real.sh").write_text(f'echo "${{{VAR}:-unset}}"\n')
     subprocess.run(
@@ -70,6 +78,9 @@ def test_iso_build_hands_the_opt_in_to_the_live_customize(tmp_path, value, expor
         env={
             "PATH": "/usr/bin:/bin",
             VAR: value,
+            "REPO_ROOT": str(ROOT),
+            "VARIANT": variant,
+            "FLAVOR": flavor,
             "CUSTOMIZE_DIR": str(tmp_path),
             "IMAGE_REF": "i",
             "BASE_DIGEST": "d",
@@ -85,7 +96,72 @@ def test_iso_build_hands_the_opt_in_to_the_live_customize(tmp_path, value, expor
         text=True,
         env={"PATH": "/usr/bin:/bin"},
     )
-    assert out.stdout.strip() == exported
+    return out.stdout.strip()
+
+
+def harness_opt_in(iso, env):
+    """Run the resolution lines of iso-e2e.sh, as a run on this ISO would."""
+    script = (ROOT / "scripts/iso-e2e.sh").read_text()
+    block = re.search(
+        r"^# The btrfs default per cell.*?^export TUNAOS_INSTALLER_ALLOW_BTRFS$",
+        script,
+        re.M | re.S,
+    )
+    assert block, "iso-e2e.sh does not resolve the per-cell btrfs default"
+    out = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", block.group(0) + f'\necho "${VAR}"'],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "SCRIPT_DIR": str(ROOT / "scripts"),
+            "ISO_PATH": iso,
+            **env,
+        },
+    )
+    return out.stdout.strip()
+
+
+@pytest.mark.parametrize(
+    "variant,flavor,value,expected",
+    [
+        ("bonito", "gnome", "", "1"),
+        ("bonito", "gnome", "0", "0"),
+        ("bonito", "gnome", "1", "1"),
+        ("bonito", "kde", "", "0"),
+        ("bonito", "gnome-hwe", "", "0"),
+        ("bonito-rawhide", "gnome", "", "0"),
+        ("albacore", "gnome", "", "0"),
+    ],
+)
+def test_iso_build_and_harness_agree_on_the_cell_default(
+    tmp_path, variant, flavor, value, expected
+):
+    built = iso_build_export(tmp_path, variant, flavor, value)
+    assert built == ("1" if expected == "1" else "unset")
+    # luks-e2e.yml names the cell; a run by hand has only the ISO file name.
+    named = {"VARIANT": variant, "FLAVOR": flavor, VAR: value}
+    assert harness_opt_in("/x/any.iso", named) == expected
+    for iso in (
+        f"/x/tunaos-{variant}-{flavor}.iso",
+        f"/x/{variant}-{flavor}-44-x86_64.iso",
+    ):
+        assert harness_opt_in(iso, {VAR: value}) == expected, iso
+
+
+def test_listed_cells_exist_in_the_matrix():
+    """The validator checks shape only, so a typo in the shipped list shows here."""
+    sys.path.insert(0, str(ROOT / "scripts/lib"))
+    import tunaos_config
+
+    data = tunaos_config.load()
+    cells = {
+        f"{name}:{flavor['id']}"
+        for name, variant in data["variants"].items()
+        for flavor in variant["flavors"]
+    }
+    assert set(data["installer"]["btrfs_cells"]) <= cells
 
 
 def live_recipe_filesystem(recipe_fs, probed_fs):

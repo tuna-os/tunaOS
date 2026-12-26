@@ -56,6 +56,17 @@ Each row is one cell. `USB` and `CD` are the two boot lanes.
 
 Cells that this table does not name have no complete run that we can cite.
 
+## btrfs root
+
+A btrfs root is the default only for the cells in `tunaos.toml` `[installer] btrfs_cells` (tunaOS#4906).
+This is a LUKS end-to-end test, not the seven-stage installer test.
+
+| Cell | Result | Run ids | What it ran on | Not proven |
+|---|---|---|---|---|
+| `bonito:gnome` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. | 51847582671 (2026-12-25) | `main` at `0a4a69e85`, with the btrfs opt-in set. A dev ISO built in the run (modified-canary evidence), not a promoted image. | A promoted image. TPM unlock. arm64. |
+
+All other cells are unproven for btrfs.
+
 ## The Tuna flavor on each variant
 
 Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-11-28 and 2026-11-29:
