@@ -5,6 +5,8 @@ name: Guppy Pantheon overlay probe
 # that guppy builds from, resolves each ebuild alone and then the whole set, and
 # builds what resolved. The table lands in the job summary and in the job log.
 # Red means that a package did not resolve, did not build or was not run.
+# It runs by hand, and on pull requests that change the overlay or the probe, so
+# that a fix is measured before it merges.
 #
 # `contents: read` only: no registry login, push or secret.
 on:
@@ -15,6 +17,16 @@ on:
         type: string
         required: false
         default: ""
+  # No inputs here, so PROBE_PACKAGES is empty and every ebuild is probed.
+  pull_request:
+    paths:
+      - "gentoo-overlay/**"
+      - "scripts/probe-gentoo-overlay.sh"
+      - ".github/workflows/guppy-pantheon-overlay-probe.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
