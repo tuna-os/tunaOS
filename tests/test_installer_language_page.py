@@ -249,7 +249,7 @@ def test_the_probe_reads_the_guest(monkeypatch, tmp_path):
     assert record["journal"] == "cosmic-initial-setup[7]: hello"
 
 
-def run_lane(monkeypatch, tmp_path, flavor, status, processes="cosmic-panel", candidate=None):
+def run_lane(monkeypatch, tmp_path, flavor, status, processes="cosmic-panel", candidate=None, verdict=(True, {})):
     """The real _run_stages with stage 6 of a FLAVOR session; its calls and its record."""
     calls = []
     session = " 8 1000 tester seat0 2141 user tty2 no -\n"
@@ -285,7 +285,7 @@ def run_lane(monkeypatch, tmp_path, flavor, status, processes="cosmic-panel", ca
         "installer_account_login": lambda *_a: dict(ok),
         "bootc_digest": lambda _t: "sha256:1",
         "recovery_key_opens_the_disk": lambda _a: True,
-        "picture_verdict": lambda *_a: (True, {}),
+        "picture_verdict": lambda *_a: verdict,
         "watched_bootc_switch": switch,
         "cosmic_language_page": language,
     }.items():
@@ -353,3 +353,19 @@ def test_the_verdict_block_names_the_language_page_of_each_lane(tmp_path):
     ).stdout.splitlines()
     found = [text for text in out if "language-page" in text]
     assert len(found) == 1 and found[0].startswith("usb-stages") and "unverified" in found[0]
+
+
+def test_the_desktop_picture_follows_the_language_walk_and_changes_no_status(monkeypatch, tmp_path):
+    taken = []
+    monkeypatch.setattr(run_e2e, "first_run_picture", lambda *_a: taken.append("desktop") or {"note": "x"})
+    calls, stage, _, _ = run_lane(monkeypatch, tmp_path, "cosmic", "pass", candidate="sha256:2")
+    assert (stage["status"], stage["first-run-windows"]) == ("pass", {"note": "x"})
+    assert taken == ["desktop"] and calls == ["language", "switch"]
+
+
+def test_a_missing_cosmic_panel_fails_stage_6_by_name(monkeypatch, tmp_path):
+    verdict = (False, {"cosmic-panel-on-screen": False})
+    calls, stage, _, _ = run_lane(monkeypatch, tmp_path, "cosmic", "pass", verdict=verdict)
+    assert stage["status"] == "fail" and calls == []
+    assert stage["error"] == "the picture is no desktop: the COSMIC panel is not on the screen"
+    assert "shell-diagnostics" in stage

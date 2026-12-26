@@ -1744,9 +1744,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     elif picture_evidence:
         result.update(picture_evidence)
         if not picture_ok:
-            result["error"] = "the picture is no desktop: " + (
-                "no clock in the top bar" if picture_evidence.get("top-bar-clock") is False else "the dock shows no launchers"
-            )
+            if picture_evidence.get("cosmic-panel-on-screen") is False:
+                why = "the COSMIC panel is not on the screen"
+            elif picture_evidence.get("top-bar-clock") is False:
+                why = "no clock in the top bar"
+            else:
+                why = "the dock shows no launchers"
+            result["error"] = f"the picture is no desktop: {why}"
             result["shell-diagnostics"] = root(SHELL_DIAGNOSTICS, timeout=90)[1]
     stage_results.append(result)
     # Stage 7 passes only on a real desktop of stage 6.
@@ -1758,6 +1762,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         settled_shot(shot, "6-screen-reader")
     if desktop and flavor in COSMIC_FLAVORS:
         add_language_page(result, cosmic_language_page(shot, qmp, root))
+    # Last: the language walk needs cosmic-initial-setup still running.
+    if desktop:
+        result["first-run-windows"] = first_run_picture(flavor, shot, qmp, root)
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -2605,8 +2612,37 @@ def top_bar_clock(png):
     return False
 
 
+# Rows inside cosmic-panel's bar, above and below its text. In run 50838111534
+# at least 98% of each was the bar's colour on yellowfin:cosmic, and at most 5%
+# of each was one colour on sailfin:cosmic, which showed only its wallpaper.
+PANEL_ROWS = (1, 3, 5, 29)
+PANEL_SHARE = 0.75
+
+
+def cosmic_panel(png):
+    """True when a bar of one colour spans the top of the screenshot, False when
+    it does not, None when the picture cannot be read."""
+    try:
+        raw = ocr_fallback.raw_rgb(png) if png else b""
+    except (subprocess.SubprocessError, OSError):
+        return None
+    if len(raw) != SCREEN_W * SCREEN_H * 3:
+        return None
+    rows = [raw[y * SCREEN_W * 3:(y + 1) * SCREEN_W * 3] for y in PANEL_ROWS]
+    # The median of the first row: the bar's colour, whatever the theme.
+    bar = [sorted(rows[0][channel::3])[SCREEN_W // 2] for channel in range(3)]
+    return all(
+        sum(all(abs(row[i + c] - bar[c]) <= 6 for c in range(3)) for i in range(0, len(row), 3))
+        >= SCREEN_W * PANEL_SHARE
+        for row in rows
+    )
+
+
 def picture_verdict(flavor, png):
     """(ok, evidence) for the desktop shell of the flavor as the picture shows it."""
+    if flavor in COSMIC_FLAVORS:
+        panel = cosmic_panel(png)
+        return panel is not False, {"cosmic-panel-on-screen": panel}
     if flavor != "pantheon":
         return True, {}
     clock = top_bar_clock(png) if png else None
@@ -2781,6 +2817,31 @@ def add_language_page(result, language):
         result["status"] = "fail"
         error = f"the COSMIC language page: {language['reason']}"
         result["error"] = f"{result['error']}; {error}" if result.get("error") else error
+
+
+# The first-run programs that covered 18 desktops of run 50838111534 (#6047).
+# Matched against full command lines: pkill's process name stops at 15 letters.
+FIRST_RUN_PROCESSES = r"(^|/)(gnome-tour|gnome-initial-setup|plasma-welcome|cosmic-initial-setup)( |$)"
+# GNOME Shell's welcome dialog and DankMaterialShell's "What's new" are windows
+# of the shell itself; Escape dismisses both.
+ESCAPE_DESKTOPS = ("gnome", "tuna", "niri")
+
+
+def first_run_picture(flavor, shot, qmp, root):
+    """Close the first-run windows and take `6-desktop`; never raises.
+
+    The picture is for people (scripts/desktop_screenshots.py): the record
+    this returns is a note and changes no stage status."""
+    try:
+        _, out = root(f"pkill -e -u {E2E_USER} -f '{FIRST_RUN_PROCESSES}' 2>&1", timeout=60)
+        if flavor.split("-")[0] in ESCAPE_DESKTOPS:
+            qmp.send_keys("esc")
+        time.sleep(5)
+        _, dark = settled_shot(shot, "6-desktop")
+        note = out.strip() or "no first-run process"
+        return {"note": f"{note}; 6-desktop is blank" if dark else note}
+    except Exception as exc:  # noqa: BLE001 - nothing here may touch the verdict
+        return {"note": f"{type(exc).__name__}: {exc}"[:300]}
 
 
 MAC_PROBE = (
