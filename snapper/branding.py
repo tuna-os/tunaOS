@@ -58,7 +58,11 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
     shutil.copyfile(assets["wallpaper"], out / f"wallpaper{assets['wallpaper'].suffix}")
     shutil.copyfile(assets["logo"], out / f"logo{assets['logo'].suffix}")
     wallpaper_uri = gvariant_string(f"file:///usr/share/backgrounds/{wallpaper_name}")
-    logo_path = gvariant_string(f"/usr/share/pixmaps/{logo_name}")
+    # Under backgrounds, not pixmaps: the greeter runs in the session snap,
+    # whose layout binds /usr/share/backgrounds from the runtime snap. It could
+    # not open a logo in pixmaps, and Ubuntu's gnome-shell then built no login
+    # dialog at all (run 51796566060: "Argument child may not be null").
+    logo_path = gvariant_string(f"/usr/share/backgrounds/{logo_name}")
     accent = gvariant_string(branding["gnome_accent"])
 
     # The session runs with XDG_CURRENT_DESKTOP=ubuntu:GNOME and the greeter
@@ -96,7 +100,7 @@ def generate(root: Path, config_path: Path, image_id: str, out: Path) -> dict:
     rows = [
         ("gnome-desktop-runtime", f"usr/share/backgrounds/{wallpaper_name}", f"wallpaper{assets['wallpaper'].suffix}"),
         ("ubuntu-desktop-session", f"usr/share/backgrounds/{wallpaper_name}", f"wallpaper{assets['wallpaper'].suffix}"),
-        ("gnome-desktop-runtime", f"usr/share/pixmaps/{logo_name}", f"logo{assets['logo'].suffix}"),
+        ("gnome-desktop-runtime", f"usr/share/backgrounds/{logo_name}", f"logo{assets['logo'].suffix}"),
         ("gnome-desktop-runtime", "usr/share/icons/Yaru/scalable/actions/view-app-grid-ubuntu-symbolic.svg", f"logo{assets['logo'].suffix}"),
         ("gnome-desktop-runtime", "usr/share/glib-2.0/schemas/95_branding.gschema.override", "95_branding.gschema.override"),
     ]
