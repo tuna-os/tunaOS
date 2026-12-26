@@ -41,7 +41,7 @@ the SHA stays the same.
 | `build-<variant>.yml`, `build-archlinuxarm-base.yml`, `build-icefish.yml`, `live-overlay.yml` | upstream base images and package repositories |
 | `arm64-boot-probe.yml`, `asahi-hw-nightly.yml`, `bootc-lifecycle.yml`, `desktop-contract-sweep.yml`, `verify-asahi.yml`, `verify-sibling-signatures.yml`, `ghcr-partial-pull-check.yml` | images in registries |
 | `image-installer.yml`, `installer-screenshots.yml`, `installer-fisherman-pins.yml`, `iso-e2e.yml`, `luks-e2e.yml`, `post-build-luks-e2e.yml`, `hybrid-third-party.yml`, `weekly-desktop-screenshots.yml`, `weekly-qcow2-screenshots.yml` | published images and other repositories; some dispatch inputs also narrow what a run covers |
-| `check-base-image-pins.yml`, `check-download-checksums.yml`, `catalog-facts.yml`, `package-parity.yml`, `frontend-parity.yml`, `r2-dependency-report.yml`, `snapshot-upstreams.yml` | upstream registries, downloads and package indexes |
+| `negativo17-outage-proof.yml`, `check-base-image-pins.yml`, `check-download-checksums.yml`, `catalog-facts.yml`, `package-parity.yml`, `frontend-parity.yml`, `r2-dependency-report.yml`, `snapshot-upstreams.yml` | upstream registries, downloads and package indexes (the proof also needs the RPM Fusion and EPEL repositories) |
 | `ci-reaper.yml`, `dead-gate-report.yml`, `graduation-check.yml`, `matrix-status.yml`, `rerun-startup-failures.yml`, `renovate-pr-age.yml`, `update-build-status.yml`, `weekly-boot-report.yml` | run history, issues, pull requests or the current date |
 | `adoption-metrics.yml`, `generate-changelog-release.yml`, `promote-stable.yml`, `scorecard.yml` | the current date, releases, registries or repository settings |
 | `fork-simulation.yml` | GitHub state read with the run's token |

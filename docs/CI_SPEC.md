@@ -79,7 +79,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `5 6 * * *`, workflow completion, manual | — |
 | `measure-ci-cadence.yml` | post-merge | Measure CI cadence | manual | — |
 | `mesa-3969-compare.yml` | post-merge | Mesa 3969 signed build and controlled comparison | manual | — |
-| `negativo17-outage-proof.yml` | post-merge + scheduled | negativo17 outage proof | `23 5 * * 1`, manual | — |
+| `negativo17-outage-proof.yml` | post-merge + scheduled | negativo17 outage proof | `47 12 * * 0`, manual | — |
 | `nvidia-sync.yml` | PR-deterministic + post-merge | NVIDIA Inheritance Sync | each PR, push, manual | — |
 | `package-parity.yml` | post-merge + scheduled | `parity` | `40 8 * * *`, manual | `parity`: 2d |
 | `pages.yml` | post-merge | GitHub Pages | push, repository dispatch, manual | — |
