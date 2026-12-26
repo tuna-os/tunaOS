@@ -4527,6 +4527,48 @@ def test_stage_7_fails_without_a_login_greeter(monkeypatch, tmp_path, bad_boot, 
         assert fact in record["error"]
 
 
+def test_stage_7_failure_keeps_the_switched_boot_diagnostics(monkeypatch, tmp_path):
+    seen = []
+    inner = SwitchGuest.ssh_run
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        seen.append(command)
+        if command == run_e2e.SWITCH_GUEST_DIAGNOSTICS:
+            return 0, "failed-unit.service"
+        if command == run_e2e.DESKTOP_DIAG:
+            return 0, "desktop-facts"
+        if command == run_e2e.LOGIN_DIAGNOSTICS:
+            return 0, "login-facts"
+        return inner(self, port, key, command, user, timeout)
+
+    monkeypatch.setattr(SwitchGuest, "ssh_run", ssh_run)
+    _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: "")
+    assert code == 1 and record["status"] == "fail"
+    assert record["blank-diagnosis"] == "desktop-facts"
+    assert record["login-diagnostics"] == "login-facts"
+    assert record["guest"] == "failed-unit.service"
+    for fact in ("bootc status --format=json", "systemctl --failed --no-legend", "journalctl -b"):
+        assert fact in run_e2e.SWITCH_GUEST_DIAGNOSTICS
+
+
+@pytest.mark.parametrize("fault", [
+    subprocess.TimeoutExpired("ssh", 1), subprocess.SubprocessError("x"), OSError("no ssh")])
+def test_stage_7_failure_survives_an_unreachable_guest(monkeypatch, tmp_path, fault):
+    inner = SwitchGuest.ssh_run
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        if self.boot >= 1 and user == "root" and command != "systemctl reboot" and "loginctl" not in command \
+                and not command.startswith(("cat /proc", "bootc status")):
+            raise fault
+        return inner(self, port, key, command, user, timeout)
+
+    monkeypatch.setattr(SwitchGuest, "ssh_run", ssh_run)
+    _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: "")
+    assert code == 1 and record["status"] == "fail"
+    assert record["guest"].startswith("no answer")
+    assert "blank-diagnosis" not in record
+
+
 def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_path):
     _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.IMAGE_USER)
     assert code == 0 and record["status"] == "pass"

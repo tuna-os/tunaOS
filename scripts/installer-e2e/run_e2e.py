@@ -1643,8 +1643,35 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     except (DriverError, KeyError, ValueError) as exc:
         record["error"] = str(exc)
         shot("7-failed")
+        switched_boot_diagnostics(args, root, record)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     return finish(evidence, boot, stage_results, a11y=a11y, code=0)
+
+
+# What stage 7 reads from the switched or rolled-back boot when it fails: the
+# deployment, the failed units and the boot and display-manager journal. Run
+# 51796566060 (yellowfin:gnome) failed "no greeter appeared after 307 s" with
+# nothing but the error text to say why.
+SWITCH_GUEST_DIAGNOSTICS = (
+    "echo '--- bootc status'; bootc status --format=json 2>&1 | head -c 4000; "
+    "echo; echo '--- failed units'; systemctl --failed --no-legend 2>&1; "
+    "echo '--- boot journal'; journalctl -b --no-pager -p warning -n 60 2>&1; "
+    "echo '--- display manager journal'; "
+    "journalctl -b --no-pager -n 60 -u gdm -u sddm -u lightdm -u greetd -u cosmic-greeter 2>&1"
+)
+
+
+def switched_boot_diagnostics(args, root, record):
+    """Attach the state of a failed stage 7 boot to RECORD when SSH answers; never raises."""
+    try:
+        if root("true", timeout=30)[0] != 0:
+            record["guest"] = "no answer: ssh does not answer on the switched boot"
+            return
+        record["blank-diagnosis"] = desktop_diagnosis(args)
+        record["login-diagnostics"] = login_diagnostics(args)
+        record["guest"] = root(SWITCH_GUEST_DIAGNOSTICS, timeout=90)[1][-9000:]
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
+        record.setdefault("guest", f"no answer: {exc}")
 
 
 # The account the first-boot setup makes (and the login the harness drives).
@@ -2245,7 +2272,7 @@ def login_diagnostics(args):
     """The installed system's login state as text; never raises."""
     try:
         _, out = ssh_run(args.ssh_port, args.ssh_key, LOGIN_DIAGNOSTICS, user="root", timeout=90)
-    except (subprocess.TimeoutExpired, OSError) as exc:
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
         return f"no answer: {exc}"
     return out
 
@@ -3270,7 +3297,7 @@ DESKTOP_DIAG = (
 def desktop_diagnosis(args):
     try:
         _, out = ssh_run(args.ssh_port, args.ssh_key, DESKTOP_DIAG, user="root", timeout=DESKTOP_DIAG_TIMEOUT)
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError):
         return "no answer"
     return out[:20000]
 
