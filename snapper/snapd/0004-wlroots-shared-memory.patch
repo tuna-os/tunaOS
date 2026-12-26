@@ -1,0 +1,48 @@
+Snapper: let a store app read the shared memory of a wlroots compositor.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0003.
+
+labwc (Xfce) is built on wlroots, which sends the keymap and the dmabuf format
+table to each client as a read-only descriptor of /dev/shm/wlroots-XXXXXX.
+AppArmor checks a descriptor when the app receives it. No rule covers this
+file, so the kernel drops the descriptor and the Wayland connection breaks
+(run 51158370060: operation="file_receive" name="/dev/shm/wlroots-cjAAhc"
+requested_mask="r", then "Failed to open display"). Mutter and Gala send a
+memfd, which needs no such rule.
+
+The rule is read-only, for files of the same user and for this name only. An
+app gets it only when its wayland plug is connected to the slot of a snap.
+
+Downstream for now: upstream snapd has the same gap for a wlroots compositor
+in a snap.
+
+diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
+index 9c49745..9982fb3 100644
+--- a/interfaces/builtin/wayland.go
++++ b/interfaces/builtin/wayland.go
+@@ -126,6 +126,11 @@ unix (send, receive) type=stream peer=(label=###SLOT_SECURITY_TAGS###),
+ const waylandConnectedPlugAppArmorCore = `
+ # Allow access to the Wayland compositor server socket of the slot snap
+ owner /run/user/[0-9]*/###SLOT_SECURITY_TAGS###/wayland-[0-9]* rw,
++
++# A compositor built on wlroots sends the keymap and the dmabuf format table as
++# read-only descriptors of /dev/shm/wlroots-XXXXXX. It unlinks the file first,
++# so the app can only read a descriptor that it was given.
++owner /dev/shm/wlroots-?????? r,
+ `
+ 
+ type waylandInterface struct{}
+diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
+index cb0079d..1d19de0 100644
+--- a/interfaces/builtin/wayland_test.go
++++ b/interfaces/builtin/wayland_test.go
+@@ -107,6 +107,7 @@ func (s *WaylandInterfaceSuite) TestAppArmorSpec(c *C) {
+ 	c.Assert(spec.SnippetForTag("snap.consumer.app"), testutil.Contains, "owner /run/user/[0-9]*/wayland-[0-9]* rw,")
+ 	c.Assert(spec.SnippetForTag("snap.consumer.app"), testutil.Contains, "unix (send, receive) type=stream peer=(label=\"snap.wayland.app1\"),")
+ 	c.Assert(spec.SnippetForTag("snap.consumer.app"), testutil.Contains, "owner /run/user/[0-9]*/snap.wayland/wayland-[0-9]* rw,")
++	c.Assert(spec.SnippetForTag("snap.consumer.app"), testutil.Contains, "\nowner /dev/shm/wlroots-?????? r,\n")
+ 
+ 	// connected core slot to plug
+ 	appSet, err = interfaces.NewSnapAppSet(s.coreSlot.Snap(), nil)
