@@ -46,6 +46,7 @@ ocr_fallback = load("ocr_fallback")
 proposed_hostname = load("proposed_hostname")
 evidence_checks = load("evidence_checks")
 driver_mod = load("driver")
+qmp_client = load("qmp_client")
 qemu_cmd = load("qemu_cmd")
 guest_checks = load("guest_checks")
 stage_walkers = load("stage_walkers")
@@ -419,7 +420,7 @@ def test_a_gl_scanout_screenshot_comes_from_the_vnc_socket(tmp_path, monkeypatch
 
     monkeypatch.setattr(qmp, "run", no_surface)
     grabbed = []
-    monkeypatch.setattr(run_e2e, "vnc_screendump", lambda sock, ppm: grabbed.append((sock, ppm)))
+    monkeypatch.setattr(qmp_client, "vnc_screendump", lambda sock, ppm: grabbed.append((sock, ppm)))
     with pytest.raises(run_e2e.DriverError):
         qmp.screendump(tmp_path / "a.ppm")  # no VNC socket: the QMP error stands
     (tmp_path / "vnc.sock").touch()

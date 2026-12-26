@@ -36,6 +36,7 @@ load("guest_checks")
 load("stage_walkers")
 evidence_checks = load("evidence_checks")
 DriverError = load("driver").DriverError
+load("qmp_client")
 run_e2e = load("run_e2e")
 
 NEXT = (900, 650)

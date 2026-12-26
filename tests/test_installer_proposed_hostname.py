@@ -95,7 +95,7 @@ def _load_run_e2e():
 
     sys.path.insert(0, str(E2E))
     try:
-        for name in ("atspi_match", "proposed_hostname", "ocr_fallback", "qmp_input", "driver", "stages", "tree_dump"):
+        for name in ("atspi_match", "proposed_hostname", "ocr_fallback", "qmp_input", "driver", "qmp_client", "stages", "tree_dump"):
             if name not in sys.modules:
                 s_ = importlib.util.spec_from_file_location(name, E2E / f"{name}.py")
                 m_ = importlib.util.module_from_spec(s_)
