@@ -121,9 +121,11 @@ On `bonito:gnome` from USB, without Secure Boot, these are `proven` (run
 51607852357, all five records passed, artifact opened): the migration, the
 restart from the migrated disk with a TPM unlock and no prompt, `bootc switch`
 and rollback, and the live file with the same sha256 after each restart. Run
-51563357760 proved the restart with a typed passphrase. `bootc upgrade` is
-`unproven`: the lane has the `seed-upgrade-rollback` record, and no dispatch has
-passed it. Secure Boot is `not run`; add `-f secure_boot=true` to the command
+51563357760 proved the restart with a typed passphrase. `bootc upgrade` and
+rollback on the migrated disk are `proven` for the same cell, from USB, without
+Secure Boot (run 51994636608, artifact `image-installer-bonito-gnome` opened:
+`seed-upgrade-rollback` passed with the digests baseline, candidate, baseline,
+the same live-file sha256 after each restart, and a TPM unlock). Secure Boot is `not run`; add `-f secure_boot=true` to the command
 above to run it. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 

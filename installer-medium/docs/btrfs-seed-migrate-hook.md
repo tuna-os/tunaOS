@@ -104,7 +104,7 @@ true:
 - On a TPM lane, neither restart shows a passphrase prompt.
 
 Without `--candidate` the record is `todo`, and the lane exits 3, as in stage 7.
-The record is about `bootc switch`. It does not prove `bootc upgrade`.
+The record is about `bootc switch`. `seed-upgrade-rollback` covers `bootc upgrade`.
 
 After a passed `seed-switch-rollback`, the `seed-upgrade-rollback` record checks
 `bootc upgrade`. Nothing is published or retagged on GHCR. The baseline comes
@@ -121,9 +121,24 @@ its sha256 after each, and a TPM lane shows no passphrase prompt. It also fails
 when the two layout digests are the same. The record keeps the last 3000
 characters of the output of each step (the last 1000 for the `podman rmi`). Without `--candidate` it is `todo`. Run 51989397516 failed at the
 first fill, when it pulled the baseline from GHCR (failure-catalog row 303).
-`bootc upgrade` is still `unproven` and Secure Boot is `not run`: no dispatch
-has passed this record. CI must confirm that the guest image has `skopeo` and
-`podman`.
+
+Run [51994636608](https://github.com/tuna-os/tunaOS/actions/runs/51994636608)
+(`bonito:gnome`, USB, `btrfs_migrate=true`, no Secure Boot; `results.json` has
+`"secure_boot": false`) passed the record. Artifact `image-installer-bonito-gnome`
+opened; `usb-stages.json` has `live-boot`, `seed-sprout`, `seed-migrate`,
+`seed-reboot`, `seed-switch-rollback` and `seed-upgrade-rollback`, all `pass`:
+
+- `reference-baseline` was `sha256:ea70bc25c799...` (the exported booted
+  deployment) and `reference-candidate` was `sha256:9f4abebc9d83...`.
+- `booted` lists `ea70bc25c799...`, then `9f4abebc9d83...`, then `ea70bc25c799...`
+  again: baseline, candidate after `bootc upgrade`, baseline after `bootc rollback`.
+- `marker-shas` is `460d92342497...` three times, and `tpm-unlock` is `pass`.
+  `e2e.log` has no passphrase prompt.
+- The guest's `bootc image copy-to-storage` and `skopeo copy` output is kept in
+  `baseline-export-output` and `baseline-copy-output` (`Copying blob sha256:...`
+  lines), and `podman rmi` printed `Untagged: localhost/e2e-upgrade-baseline:latest`.
+  `bootc upgrade` printed `Queued for next boot: ostree-unverified-image:oci:/var/tmp/e2e-upgrade-ref:ref`,
+  `Digest: sha256:9f4abebc9d8353fc4875ae26744c730f5c7cb94ec0159328a6ede24c0ca1db09`.
 
 Run [51343050057](https://github.com/tuna-os/tunaOS/actions/runs/51343050057)
 on `bonito:gnome` was a green job of the lane before it had the finish step and
@@ -228,8 +243,8 @@ Status, for `bonito:gnome` from USB:
   51607852357).
 - `bootc switch` and rollback on the migrated disk, without Secure Boot:
   `proven` (run 51607852357).
-- `bootc upgrade` on the migrated disk: `unproven`. The lane has the check
-  (`seed-upgrade-rollback`) but no dispatch has run it yet.
+- `bootc upgrade` and rollback on the migrated disk, without Secure Boot:
+  `proven` (run 51994636608).
 - All of these with Secure Boot on: `not run`.
 
 ## Boot files on the target
@@ -356,7 +371,7 @@ The socket is `/run/tunaos/io.tunaos.Install.Migrate`. A link to it is in
 
 These items remain:
 
-- A dispatch that runs the `seed-upgrade-rollback` check, and one with Secure Boot on.
+- A dispatch with Secure Boot on (`secure_boot=true`): `not run`.
 - A seed in the default medium. Only a `btrfs_seed` or `btrfs_migrate` dispatch
   sets the flag, so `Check` reports `supported: false` on every other medium.
 - A caller. `fishermand` and the frontends do not call `Run` or
