@@ -100,9 +100,12 @@ beta.3, and the `tuna` profile in `tunaos.toml` requires beta.3.
 
 ### cosmic and gnome
 
-No package from an upstream repository changed version between the two arms, so
-**no difference is upstream drift**. Every difference involves the mirror or the
-OCI repository. Source repositories come from the dnf tables in `build.log`.
+No package installed in both arms from an upstream repository (`utah-packages` or
+the public Hummingbird repository) changed version. Upstream drift is not shown
+for any row. It is not ruled out for class H or for the three `utah-packages` rows
+in class G (`double-conversion`, `glx-utils`, `tslib`): those 16 packages are in
+the control from an upstream repository and absent from the candidate, and why is
+**undetermined**. Source repositories come from the dnf tables in `build.log`.
 "In the mirror" and "in the OCI repo" come from the two indexes above.
 
 | Class | What it is | cosmic | gnome |
@@ -404,7 +407,13 @@ H  qt6-qttranslations                    0:6.12.0-1.hum1.bfin (U)               
 - Fix the package repository in tuna-os/tunaos-packages: publish
   `tuna-desktop-1.0.0~beta.3-1.bfin1` (or move the pin in a separate change), and
   settle classes A, D, E and G.
-- Then a **new run**, recorded here, with `same-package-set` or an explained
-  difference.
+- Explain class F (34 packages) and class H (13 packages), both `cosmic` only and
+  **undetermined**. They may follow from the class G gaps. If a new run still
+  shows them, their dependency chains need an investigation in this repository.
+- Decide class B (the OCI repo has newer TunaOS builds): align the OCI repo to
+  the mirror, or accept the newer builds. **Not decided.**
+- Then a **new run**, recorded here. Only `same-package-set` passes the harness.
+  A run that keeps the class B builds reports `package-set-differs`, and a
+  maintainer has to accept that explained difference.
 - Boot evidence: **not run**. It needs the existing boot gate on the candidate
   images (a later slice).
