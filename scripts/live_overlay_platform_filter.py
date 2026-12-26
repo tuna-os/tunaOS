@@ -32,7 +32,15 @@ def published_architectures(ref: str) -> set[str] | None:
         return None
     if not manifests:
         return None
-    return {m["platform"]["architecture"].split("/")[0] for m in manifests if m.get("platform")}
+    # Attestation manifests carry os/architecture "unknown"; only linux counts.
+    arches = {
+        arch.split("/")[0]
+        for m in manifests
+        if isinstance(m, dict) and isinstance(m.get("platform"), dict)
+        and m["platform"].get("os") == "linux"
+        and isinstance(arch := m["platform"].get("architecture"), str) and arch
+    }
+    return arches or None
 
 
 def main() -> int:
