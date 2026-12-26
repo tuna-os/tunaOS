@@ -142,8 +142,11 @@ The plugs follow the Arch profile `[desktops.pantheon-arch]` and build against
   `user-accounts` 9.0.0, and `keyboard` 9.1.0. Upstream also has `gala` and
   `settings` 9.0.0. Moving the overlay to that series is separate work.
 - `network` needs `net-misc/networkmanager[vala]` for `libnm.vapi`.
-- `locale` installs languages with Ubuntu tools. That part cannot work on
-  Gentoo.
+- `locale` installs languages, and `keyboard` installs input method engines,
+  with Ubuntu tools. Those parts cannot work on Gentoo.
+- The on-screen keyboard settings button of `keyboard` starts
+  `onboard-settings`. `::gentoo` has no `onboard` package (2026-12-26), so the
+  button only logs an error.
 
 ## Recommendation
 

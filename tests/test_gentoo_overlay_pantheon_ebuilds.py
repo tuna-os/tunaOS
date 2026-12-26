@@ -571,6 +571,23 @@ def test_plug_pulls_in_the_schemas_it_reads(name: str, atom: str) -> None:
     assert atom in _depend(f"x11-misc/{name}", name, "RDEPEND").split()
 
 
+@pytest.mark.parametrize(
+    ("name", "atom"),
+    [
+        # A build does not notice a missing program or D-Bus service: the
+        # button that needs it fails, or the section stays empty.
+        # nm-connection-editor: VPN and advanced connection settings
+        ("switchboard-plug-network", "gnome-extra/nm-applet"),
+        # gkbd-keyboard-display: the keyboard map button
+        ("switchboard-plug-keyboard", "gnome-base/libgnomekbd"),
+        # net.hadess.PowerProfiles: the Power Mode choices
+        ("switchboard-plug-power", "sys-power/power-profiles-daemon"),
+    ],
+)
+def test_plug_pulls_in_the_programs_it_uses(name: str, atom: str) -> None:
+    assert atom in _depend(f"x11-misc/{name}", name, "RDEPEND").split()
+
+
 @pytest.mark.parametrize("name", ["keyboard", "locale", "sound"])
 def test_plug_with_a_gschema_compiles_it(name: str) -> None:
     pkg = f"switchboard-plug-{name}"

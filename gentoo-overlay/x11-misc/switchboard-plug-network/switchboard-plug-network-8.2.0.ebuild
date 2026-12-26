@@ -29,6 +29,7 @@ DEPEND="
 RDEPEND="
 	${DEPEND}
 	gnome-base/gsettings-desktop-schemas
+	gnome-extra/nm-applet
 "
 BDEPEND="
 	dev-libs/gobject-introspection

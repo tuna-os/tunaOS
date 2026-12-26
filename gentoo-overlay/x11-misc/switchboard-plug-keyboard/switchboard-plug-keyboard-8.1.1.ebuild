@@ -3,6 +3,8 @@
 
 # Keyboard, layout and shortcut settings plug of Switchboard for guppy:pantheon (tuna-os/tunaos#5436).
 # Held on the 8 series with gala 8.6.2 and switchboard 8.0.3; 9.1.0 is not used yet.
+# The release installs input method engines with Ubuntu tools (aptdaemon), and
+# its on-screen keyboard settings button needs onboard; neither can work here.
 
 EAPI=8
 inherit gnome2-utils meson vala
@@ -30,6 +32,7 @@ DEPEND="
 RDEPEND="
 	${DEPEND}
 	gnome-base/gnome-settings-daemon
+	gnome-base/libgnomekbd
 	gnome-base/gsettings-desktop-schemas
 	pantheon-base/settings-daemon
 	x11-wm/gala

@@ -31,6 +31,7 @@ RDEPEND="
 	gnome-base/gnome-settings-daemon
 	gnome-base/gsettings-desktop-schemas
 	pantheon-base/settings-daemon
+	sys-power/power-profiles-daemon
 	sys-power/upower
 	x11-misc/wingpanel-indicator-power
 "
