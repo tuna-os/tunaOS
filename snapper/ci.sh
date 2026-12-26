@@ -305,7 +305,18 @@ build_upstream() {
 	git init -q "$src"
 	git -C "$src" fetch -q --depth 1 "$REPO" "$COMMIT"
 	git -C "$src" checkout -q FETCH_HEAD
-	if ! (cd "$src" && sudo -u "$USER" sh -c "$BUILD") 2>&1 | tee "$EV/snapcraft-${name}.log"; then
+	# Three tries: a recipe's apt source can time out for a while (run
+	# 51872247692: "failed to run apt update"; origin.archive.neon.kde.org).
+	local try ok=""
+	for try in 1 2 3; do
+		if (cd "$src" && sudo -u "$USER" sh -c "$BUILD") 2>&1 | tee -a "$EV/snapcraft-${name}.log"; then
+			ok=1
+			break
+		fi
+		echo "upstream snap ${name}: try ${try} failed" | tee -a "$EV/facts.txt"
+		sleep 60
+	done
+	if [ -z "$ok" ]; then
 		echo "::error::upstream snap ${name} failed to build" >&2
 		exit 1
 	fi
