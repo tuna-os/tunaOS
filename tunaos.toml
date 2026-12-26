@@ -19,6 +19,17 @@ global_platforms = ["linux/amd64", "linux/arm64"]
 # Cells whose ISO installs a btrfs root by default (tunaOS#4906). Add a cell only
 # after its LUKS E2E passed on btrfs. TUNAOS_INSTALLER_ALLOW_BTRFS=1 or 0 wins.
 # scripts/lib/btrfs_default.py reads this list.
+#
+# Composefs bases stay on ext4 until their kernel has btrfs fs-verity fix
+# 254e15591ee4 (first in v7.4-rc2). Kernels read from
+# installer-medium/evidence/images.json (tunaOS#6330):
+#   flounder      6.12.117+deb13-amd64 (read 2026-11-25)
+#   flounder-sid  7.3.5+deb14-amd64; 7.2.15+deb14-amd64 for the -nvidia flavors (2026-11-25)
+#   guppy         6.18.64-p1-gentoo-dist-bin (2026-11-25; guppy:tuna image unpublished)
+#   wolffish      7.3.7 (2026-12-14 and 2026-12-16)
+# None has reached 7.4-rc2, so no cell of these bases is listed below. Run
+# luks-e2e.yml with allow_btrfs=true on one cell at a time once a base ships a
+# fixed kernel, and add the cell only after the run is green.
 [installer]
 btrfs_cells = [
   "bonito:gnome", # LUKS E2E run 51847582671
