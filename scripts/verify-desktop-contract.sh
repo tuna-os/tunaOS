@@ -45,8 +45,8 @@ is_ubuntu=false
 [[ "${IMAGE_VARIANT}" == grouper* || "${IMAGE_VARIANT}" == stingray* || "${IMAGE_VARIANT}" == gurnard* ]] && is_ubuntu=true
 
 sudo podman run --rm \
-  -v "${ROOT}/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
-  -e IS_HUMMINGBIRD="$is_hb" \
-  -e IS_ELN="$is_eln" \
-  -e IS_UBUNTU="$is_ubuntu" \
-  --entrypoint /bin/bash "${TEST_IMAGE}" /vde.sh "${DESKTOP}"
+	-v "${ROOT}/build_scripts/checks/verify-desktop-experience.sh:/vde.sh:z" \
+	-e IS_HUMMINGBIRD="$is_hb" \
+	-e IS_ELN="$is_eln" \
+	-e IS_UBUNTU="$is_ubuntu" \
+	--entrypoint /bin/bash "${TEST_IMAGE}" /vde.sh "${DESKTOP}"
