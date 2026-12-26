@@ -39,7 +39,7 @@ The `gnome` job of [Build Icefish run 51032076295](https://github.com/tuna-os/tu
 Two items are not run: a full install through the frontend under the profiles,
 and the `mac` field of a stage 6 `image-installer.yml` run.
 
-Images are x86_64 only. Before CI pushes and signs a tag, it installs that
+Images are x86_64 only. Before CI publishes a tag, it installs that
 exact image on a blank disk in a VM and boots it. Then it gets to the desktop
 session and boots the disk again from cold. `/home`, `/etc`, the users and
 the machine ID must persist.
@@ -173,9 +173,11 @@ without it. Other images and registries are accepted as before
 - The `podman pull` and `bootc install` of a first install do not check the
   signature. Check it yourself with the command below.
 
-CI adds the key signature next to the keyless one
-([`ci/sign-key.sh`](ci/sign-key.sh)) and verifies it against the public key.
-Without a matching private key the publish fails.
+CI first pushes the dated tag `:<flavor>-<date>`. It adds the keyless
+signature and the key signature to that digest, and verifies the key signature
+against the public key. Only then does it move `:<flavor>` to the digest
+([`ci/publish.sh`](ci/publish.sh)). If a signature fails, `:<flavor>` stays on
+the previous image. The dated tag of that run can be unsigned.
 
 A fork gets no signature rule until it adds `keys/<image owner>.pub` and the
 `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets. Publish signed images

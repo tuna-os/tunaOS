@@ -15,8 +15,9 @@ name: Build Icefish
 #   3. <flavor>-install-boot: installs a test build of the same flavor plus
 #      the NixOS test instrumentation, and checks the session, persistence
 #      across a cold boot, and the TunaOS contract over the test backdoor,
-#   4. on main only, and only if both pass, pushes <IMAGE>:<flavor> and
-#      <IMAGE>:<flavor>-<date>, and signs the digest with keyless cosign.
+#   4. on main only, and only if both pass, pushes <IMAGE>:<flavor>-<date>,
+#      signs the digest (keyless cosign and the release key), and then moves
+#      <IMAGE>:<flavor> to it (ci/publish.sh).
 # Step 3 alone is not enough: its image is not the pushed image, and the
 # instrumentation (qemu-vm.nix) adds virtio drivers the pushed image lacked.
 # niri is pushed by the niri-gpu job, after its session draws on a real GPU.
@@ -343,49 +344,24 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Push
+      - uses: sigstore/cosign-installer@v4.1.4
+        # niri is pushed by niri-gpu, after its session draws on a real GPU.
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
+
+      - name: Publish
         # niri is pushed by niri-gpu, after its session draws on a real GPU.
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
           FLAVOR: ${{ matrix.flavor }}
-        run: |
-          echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$REGISTRY_USER" --password-stdin
-          STAMP="$(date -u +%Y%m%d)"
-          # A package that another repository created (ghcr.io/<owner>/icefish
-          # came from tuna-os/icefish) refuses this repository's token until its
-          # settings grant this repository write access: "denied:
-          # permission_denied: write_package" (run 47042401351). Say so.
-          if ! skopeo copy --digestfile digest oci:image:latest "docker://${IMAGE}:${FLAVOR}" 2>push.err; then
-            cat push.err >&2
-            if grep -q write_package push.err; then
-              echo "::error::${IMAGE} does not let ${GITHUB_REPOSITORY} write." \
-                "In the package settings, Manage Actions access: add ${GITHUB_REPOSITORY} with the Write role."
-            fi
-            exit 1
-          fi
-          skopeo copy oci:image:latest "docker://${IMAGE}:${FLAVOR}-${STAMP}"
-          echo "DIGEST=$(cat digest)" >> "$GITHUB_ENV"
-          echo "${IMAGE}:${FLAVOR} ${STAMP} $(cat digest)" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: sigstore/cosign-installer@v4.1.4
-        # niri is pushed by niri-gpu, after its session draws on a real GPU.
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
-
-      - name: Sign
-        # niri is pushed by niri-gpu, after its session draws on a real GPU.
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && matrix.flavor != 'niri'
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REGISTRY_USER: ${{ github.actor }}
-          # The release key (#5491); sign-key.sh fails without it.
+          # The release key (#5491); publish.sh leaves the flavor tag without it.
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
+          echo "$REGISTRY_TOKEN" | skopeo login ghcr.io -u "$REGISTRY_USER" --password-stdin
           echo "$REGISTRY_TOKEN" | cosign login ghcr.io -u "$REGISTRY_USER" --password-stdin
-          cosign sign --yes "${IMAGE}@${DIGEST}"
-          bash icefish/ci/sign-key.sh "${IMAGE}@${DIGEST}"
+          bash icefish/ci/publish.sh "${IMAGE}" "${FLAVOR}"
 
   # An installed machine under the signature policy takes a signed update and
   # refuses an unsigned one (#5491, tests/update-signature.nix), with a key

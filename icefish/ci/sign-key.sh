@@ -3,7 +3,7 @@
 # keyless one. An installed machine checks it from policy.json; see
 # icefish.updatePolicy.publicKeyFile. Where keys/<image owner>.pub exists,
 # machines require that signature, so a missing or non-matching private key
-# fails the publish.
+# fails the publish; publish.sh then leaves the flavor tag where it was.
 #
 # Usage: sign-key.sh IMAGE@DIGEST
 # Env: COSIGN_PRIVATE_KEY and COSIGN_PASSWORD. Without the key and without a
@@ -15,6 +15,8 @@ set -euo pipefail
 ref=${1:?usage: sign-key.sh IMAGE@DIGEST}
 owner=$(cut -d/ -f2 <<<"$ref")
 pub="$(dirname "$0")/../keys/${owner}.pub"
+# shellcheck source=.github/scripts/cosign-retry.sh
+source "$(dirname "$0")/../../.github/scripts/cosign-retry.sh"
 
 if [ -z "${COSIGN_PRIVATE_KEY:-}" ]; then
 	if [ -f "$pub" ]; then
@@ -27,9 +29,9 @@ fi
 
 # The attached .sig form: containers/image reads it, not the sigstore bundle
 # (flake.nix check update-signature-policy).
-cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
+cosign_retry cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
 	--new-bundle-format=false --use-signing-config=false "$ref"
 
 if [ -f "$pub" ]; then
-	cosign verify --key "$pub" --new-bundle-format=false "$ref" >/dev/null
+	cosign_retry cosign verify --key "$pub" --new-bundle-format=false "$ref" >/dev/null
 fi
