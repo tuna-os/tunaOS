@@ -42,7 +42,7 @@ exit 1
            "TUNA_REGISTRY": "registry.invalid/x"}
     return subprocess.run(
         ["bash", "-c", f'source <(sed -n "/^fetch()/,/^}}/p;/^CACHE=/p;/^REGISTRY=/p;/^die()/,/^}}/p;/^query_image()/,/^}}/p" {SCRIPT}); '
-         'platform_manifest_digest() { return 1; }; mkdir -p "$CACHE"; f=$(fetch flounder-sid:gnome); cat "$f"'],
+         'published_name() { echo "$1:$2"; }; platform_manifest_digest() { return 1; }; mkdir -p "$CACHE"; f=$(fetch flounder-sid:gnome); cat "$f"'],
         env=env, capture_output=True, text=True,
     )
 
