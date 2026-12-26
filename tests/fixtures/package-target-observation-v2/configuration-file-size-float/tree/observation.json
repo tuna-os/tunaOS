@@ -1,0 +1,83 @@
+{
+  "schema_version": 2,
+  "variant": "synthetic",
+  "flavors": [
+    "base",
+    "kde",
+    "xfce"
+  ],
+  "platform": "linux/amd64",
+  "base_image": "docker.io/library/debian:trixie@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "observed_at": "2026-01-01T00:00:00Z",
+  "configuration_files": {
+    "Containerfile.debian": {
+      "sha256": "10e761044619908449e0cba43f1e9e1b6c44fa691a595c371321449dce2f6332",
+      "size": 17.0
+    },
+    "scripts/resolve-image.sh": {
+      "sha256": "502900de110e88a33e4f88a90f299b0da36e896ff2e173ed7af308b93d80724e",
+      "size": 24
+    },
+    "build_scripts/10-base-packages.sh": {
+      "sha256": "502900de110e88a33e4f88a90f299b0da36e896ff2e173ed7af308b93d80724e",
+      "size": 24
+    },
+    "build_scripts/lib.sh": {
+      "sha256": "502900de110e88a33e4f88a90f299b0da36e896ff2e173ed7af308b93d80724e",
+      "size": 24
+    },
+    "build_scripts/lib/packages.sh": {
+      "sha256": "502900de110e88a33e4f88a90f299b0da36e896ff2e173ed7af308b93d80724e",
+      "size": 24
+    },
+    "build_scripts/20-packages.sh": {
+      "sha256": "502900de110e88a33e4f88a90f299b0da36e896ff2e173ed7af308b93d80724e",
+      "size": 24
+    },
+    "build_scripts/30-image-packages.sh": {
+      "sha256": "502900de110e88a33e4f88a90f299b0da36e896ff2e173ed7af308b93d80724e",
+      "size": 24
+    },
+    "build_scripts/lib/image-packages.sh": {
+      "sha256": "502900de110e88a33e4f88a90f299b0da36e896ff2e173ed7af308b93d80724e",
+      "size": 24
+    },
+    "build_scripts/desktop/install-desktop.sh": {
+      "sha256": "502900de110e88a33e4f88a90f299b0da36e896ff2e173ed7af308b93d80724e",
+      "size": 24
+    }
+  },
+  "configuration_extracts": {
+    "scripts/build-image-inner.sh": {
+      "extract": "primary-build-section",
+      "sha256": "b4d6dd5aa45a7c4057954e71660c9de5cec596cf887792aa77c27cf2e78824df",
+      "size": 53
+    },
+    "image-versions.yaml": {
+      "extract": "common-image-pin",
+      "sha256": "cbf198262c4d2231fb7f624a6c8da04a512bc049632dae903245d82f467f5199",
+      "size": 161
+    }
+  },
+  "copied_package_source_files": {
+    "system_files/etc/apt/preferences.d/synthetic": {
+      "sha256": "12fd2d1ef3e4e660078692f6a40b754be631f21cc6156cd831d182a85dd96d7f",
+      "size": 51
+    }
+  },
+  "common_image": "registry.invalid/synthetic/common@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "build_sources": [
+    {
+      "id": "synthetic-build",
+      "uri": "https://packages.invalid/debian/",
+      "suite": "trixie",
+      "components": [
+        "main"
+      ],
+      "declaration_url": "https://packages.invalid/debian/synthetic.list",
+      "keyring_url": "https://packages.invalid/debian/synthetic.gpg",
+      "declaration_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "keyring_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+  ]
+}

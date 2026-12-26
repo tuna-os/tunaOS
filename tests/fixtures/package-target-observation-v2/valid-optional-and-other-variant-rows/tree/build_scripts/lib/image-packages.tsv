@@ -1,0 +1,3 @@
+# variant	flavor	action	name
+synthetic	*	optional	curl
+other	*	repository	other-repo
