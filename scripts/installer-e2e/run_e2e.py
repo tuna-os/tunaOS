@@ -36,7 +36,7 @@ from pathlib import Path
 import evidence_checks
 import ocr_fallback
 import proposed_hostname
-from atspi_match import RECOVERY_KEY_RE
+from atspi_match import PRESS_ROLES, RECOVERY_KEY_RE, qualify  # noqa: F401  (PRESS_ROLES, qualify: kept for callers)
 from driver import Driver, DriverError
 from guest_checks import (  # noqa: F401  (names re-exported for callers and tests)
     ACCOUNT_PROBE,
@@ -160,7 +160,7 @@ from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
     kvm_args,
 )
 from qmp_client import QCODES, Qmp, _recv_exact, vnc_screendump  # noqa: F401  (names re-exported for callers and tests)
-from qmp_input import click_at
+from qmp_input import abs_move, click_at  # noqa: F401  (abs_move: kept for callers)
 from stage_walkers import (  # noqa: F401  (names re-exported for callers and tests)
     A11Y_READ,
     ACCENT_BUTTON_WAIT,
@@ -221,6 +221,7 @@ from stage_walkers import (  # noqa: F401  (names re-exported for callers and te
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
 from tree_dump import (
     GUEST_DUMP_SOURCE,
+    GUEST_PYTHON_ENV,  # noqa: F401  (kept for callers)
     parse_tree,
     ssh_dump_command,
     ssh_node_command,

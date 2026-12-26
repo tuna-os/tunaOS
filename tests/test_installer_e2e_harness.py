@@ -4637,3 +4637,16 @@ def test_a_failed_close_is_a_note_and_nothing_more(monkeypatch):
 
     note, _ = _first_run(monkeypatch, "kde", broken)
     assert "ssh is gone" in note["note"]
+
+
+def test_the_old_shell_picture_import_path_still_resolves():
+    # shell_picture.py moved into guest_checks.py (tunaOS#5052); `import shell_picture`
+    # keeps working and hands out the very same objects.
+    shell_picture = load("shell_picture")
+    old = [
+        "SCREEN_W", "MIN_DOCK_LAUNCHERS", "DOCK_BAND_TOP", "PANEL_ROWS", "PANEL_SHARE",
+        "_panel", "_icon", "_runs", "dock_icon_count", "top_bar_clock", "cosmic_panel",
+    ]
+    for name in old:
+        assert getattr(shell_picture, name) == getattr(guest_checks, name), name
+    assert run_e2e.cosmic_panel is shell_picture.cosmic_panel
