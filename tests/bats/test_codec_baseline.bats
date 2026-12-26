@@ -12,12 +12,21 @@ REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 BASE_PKGS="${REPO_ROOT}/build_scripts/10-base-packages.sh"
 CONTRACT="${REPO_ROOT}/build_scripts/checks/verify-desktop-experience.sh"
 
-@test "EL10 leg installs the gstreamer decode pair from epel-multimedia" {
-  # Extract the dnf transaction that carries the epel-multimedia enablerepo
-  # and check the two decode-critical names ride in it.
-  run awk '/--enablerepo=epel-multimedia/,/^$/' "$BASE_PKGS"
+@test "EL10 leg installs the gstreamer decode pair with the full codec set" {
+  # Extract the dnf transaction that enables the multimedia repo and check
+  # the two decode-critical names ride in it. The repo is negativo17's, or
+  # RPM Fusion's while negativo17.org is down (tunaOS#6060).
+  run awk '/--enablerepo="\$multimedia_repo"/,/^$/' "$BASE_PKGS"
   [[ "$output" == *"gstreamer1-plugin-libav"* ]]
   [[ "$output" == *"gstreamer1-plugins-ugly"* ]]
+  [[ "$output" == *'"${multimedia_packages[@]}"'* ]]
+  # Only these two repos, and an unencumbered-codec package from neither.
+  run bash -c "awk '/^else\$/,0' '$BASE_PKGS' | sed -nE 's/^[[:space:]]*multimedia_repo=//p' | sort"
+  [ "$output" = $'epel-multimedia\nrpmfusion-free-updates' ]
+  run bash -c "awk '/^else\$/,0' '$BASE_PKGS' | grep -E '^[[:space:]]*multimedia_packages='"
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "${lines[0]}" == *"(ffmpeg libavcodec)"* ]]
+  [[ "${lines[1]}" == *"(ffmpeg ffmpeg-libs "* ]]
 }
 
 @test "EL10 x86_64_v2 no longer falls back to ffmpeg-free" {
@@ -39,11 +48,13 @@ CONTRACT="${REPO_ROOT}/build_scripts/checks/verify-desktop-experience.sh"
   # the v2 history in detail and name ffmpeg-free four times.
   run bash -c "awk '/^else\$/,0' '$BASE_PKGS' | grep -E '^[^#]*ffmpeg-free'"
   [ "$status" -ne 0 ]
-  run grep -F 's|/\$basearch/|/x86_64/|' "$BASE_PKGS"
-  [ "$status" -eq 0 ]
+  # Both repo files pin it: negativo17 in the path, RPM Fusion in the query.
   # ...and that pin is applied under the v2 detector, not unconditionally.
-  run grep -B2 -F 's|/\$basearch/|/x86_64/|' "$BASE_PKGS"
-  [[ "$output" == *"is_x86_64_v2"* ]]
+  run awk '/^else$/ { el = 1 } el && /^\tif is_x86_64_v2; then$/, /^\tfi$/' "$BASE_PKGS"
+  [[ "$output" == *'s|/\$basearch/|/x86_64/|'* ]]
+  [[ "$output" == *'s|arch=\$basearch|arch=x86_64|'* ]]
+  run grep -cF '$basearch/|/x86_64/|' "$BASE_PKGS"
+  [ "$output" -eq 1 ]
 }
 
 @test "ELN leg installs the free codec set, and only the free one" {
