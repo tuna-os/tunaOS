@@ -570,11 +570,13 @@ unbranded.
   `*-5-greeter.png` frames of `wolffish:cosmic`, `grouper:cosmic`,
   `marlin:cosmic` (run 51796566060), `albacore:cosmic` (run 51954301733) and
   `bonito:cosmic` (run 52013534369) were opened: wolffish is grey, the others
-  show COSMIC's upstream artwork. Stage 5 boots the published `:cosmic`
-  baseline of the ISO, which was built before #6037 (wolffish 2026-12-15,
-  albacore 2026-12-22T10:45Z), so the frames show the old image. The wolffish
-  candidate does ship the seed script and unit drop-in. A first-greeter frame
-  of an image built after #6037 is still needed (failure-catalog row 305).
+  show COSMIC's upstream artwork. Stage 5 boots the published `:cosmic` image
+  that the ISO embeds (`installer-medium/resolve-cell-image.sh <cell>`, not
+  `:cosmic-testing` or `comparison.json`'s `baseline`), which was built before
+  #6037 (wolffish 2026-12-15, albacore 2026-12-22T10:45Z), so the frames show
+  the old image. The wolffish candidate does ship the seed script and unit
+  drop-in. A first-greeter frame of an image built after #6037 is still needed
+  (failure-catalog row 305).
 - Initial Setup's language page shows a logo picked by the os-release `ID`.
   Fedora bases show the Fedora logo, Debian bases the Debian swirl, and Ubuntu
   bases the Ubuntu logo. Nothing replaces it yet.
