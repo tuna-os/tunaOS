@@ -1,0 +1,55 @@
+name: Tmp arm64 ISO boots
+# Scratch branch only, never merge. Boots last night's rawhide arm64 ISOs with the fixed CPU model. Publishes nothing.
+on:
+  push:
+    branches: [tmp/arm64-tcg-cpu-boots]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  boot:
+    name: ${{ matrix.f }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+        f: [niri, kde, cosmic, gnome, xfce]
+        include:
+          - {f: niri, id: "17873456844"}
+          - {f: kde, id: "17872829075"}
+          - {f: cosmic, id: "17873791257"}
+          - {f: gnome, id: "17873782763"}
+          - {f: xfce, id: "17874020417"}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: {persist-credentials: false}
+      - name: Free disk
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache || true; df -h .
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ matrix.id }}
+          run-id: 51821471137
+          github-token: ${{ github.token }}
+          merge-multiple: true
+      - name: Install QEMU
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-arm qemu-efi-aarch64 socat imagemagick qemu-utils sshpass python3-pip
+          pip3 install --break-system-packages Pillow requests
+      - name: Boot gate, then 6 more minutes
+        env: {VARIANT: bonito-rawhide, FLAVOR: "${{ matrix.f }}", PLATFORM: linux/arm64}
+        run: |
+          ISO=$(find . -maxdepth 1 -name '*.iso' | head -1); ls -la "$ISO"
+          . scripts/lib/hardware-live.sh
+          LIVE_MARKER="$(tunaos_live_iso_boot_marker "$(tunaos_live_iso_route "" linux/arm64)")"; export LIVE_MARKER
+          mkdir -p iso-e2e-out; rc=0
+          sudo --preserve-env=LIVE_MARKER,VARIANT,FLAVOR,PLATFORM ./scripts/iso-e2e.sh "$ISO" --output iso-e2e-out --timeout 900 || rc=$?
+          echo "RESULT gate rc=$rc"; exit $rc
+      - name: Serial verdict
+        if: always()
+        run: |
+          f=iso-e2e-out/serial.log
+          sudo grep -aE 'READY|panic|Unable to handle|Oops|WARNING: |CONTRACT|CPU features.*Memory' "$f" | cut -c1-200 | head -40
+          echo "RESULT panics=$(sudo grep -acE 'Kernel panic|Unable to handle' "$f") last=$(sudo grep -aoE '^\[ *[0-9]+\.[0-9]+\]' "$f" | tail -1)"
