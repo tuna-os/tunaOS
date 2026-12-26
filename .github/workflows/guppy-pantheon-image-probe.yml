@@ -1,0 +1,108 @@
+name: Guppy Pantheon image probe
+
+# How long does an uncached `guppy:pantheon` image build take, and does it pass
+# the desktop contract with LightDM's greeter configured (#5436)?
+# docs/PANTHEON-BASES.md asks for both before `pantheon` is declared in
+# [[variants.guppy.flavors]]. build-guppy.yml builds only declared flavors, and
+# guppy-pantheon-overlay-probe.yml runs only in the stage3, so neither answers.
+#
+# By hand only. The build runs without a layer cache (no --cache-from or
+# --cache-to), so the desktop emerge layer is measured. No image leaves the
+# runner: no registry login, push, copy or secret, and `contents: read` only.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Build guppy:pantheon and verify the desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup runner
+        uses: projectbluefin/actions/bootc-build/setup-runner@v1
+        with:
+          storage-backend: btrfs
+          update-podman: "false"
+          install-tools: '[]'
+
+      - name: Upgrade runner podman stack
+        run: sudo python3 scripts/setup-runner-podman.py
+
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Install just
+        uses: $/.github/actions/setup-just
+
+      - name: Build guppy:pantheon
+        env:
+          BUILD_LOG: ${{ runner.temp }}/guppy-pantheon-build.log
+        run: |
+          set -euo pipefail
+          just=$(which just)
+          # quay's CDN drops blobs mid-transfer; the build then finds the base
+          # in local storage (same pre-pull as reusable-build-image.yml).
+          BASE="$(./scripts/get-base-image.sh guppy linux/amd64)"
+          for i in 1 2 3 4; do
+            sudo podman pull --platform linux/amd64 "$BASE" && break
+            echo "base pull attempt $i failed; retrying..."
+            sleep $((i * 15))
+          done
+          build_start=$(date +%s)
+          rc=0
+          # `timeout` under sudo so a root buildah dies with just; 315m leaves
+          # the verification and the log upload inside the 360m job limit.
+          SKIP_RECHUNK=1 BUILDAH_CACHE_FLAGS=--layers \
+            sudo --preserve-env=BUILDAH_CACHE_FLAGS,SKIP_RECHUNK \
+            timeout --kill-after=60s 315m \
+            "$just" build guppy pantheon linux/amd64 1 pantheon 2>&1 | tee "$BUILD_LOG" || rc=${PIPESTATUS[0]}
+          seconds=$(( $(date +%s) - build_start ))
+          {
+            echo "### guppy:pantheon uncached build"
+            echo ""
+            echo "| build seconds | exit code |"
+            echo "|---|---|"
+            echo "| ${seconds} | ${rc} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      - name: Verify the desktop and the LightDM greeter
+        run: |
+          set -euo pipefail
+          image=localhost/guppy:pantheon
+          for check in verify-desktop-experience.sh verify-desktop-wallpaper.sh; do
+            sudo podman run --rm \
+              -v "$PWD/build_scripts/checks/${check}:/check.sh:z" \
+              --entrypoint /bin/bash "$image" /check.sh pantheon
+          done
+          {
+            echo "### LightDM greeter configuration"
+            echo ""
+            echo '```'
+            sudo podman run --rm --entrypoint /bin/bash "$image" -c '
+              ls -la /usr/share/xgreeters/ /usr/share/lightdm/lightdm.conf.d/ /etc/lightdm/lightdm.conf.d/ || true
+              for f in /usr/share/lightdm/lightdm.conf.d/* /etc/lightdm/lightdm.conf.d/* /etc/lightdm/lightdm.conf; do
+                [ -f "$f" ] && { echo "--- $f"; cat "$f"; }
+              done
+              true'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: guppy-pantheon-build-log
+          path: ${{ runner.temp }}/guppy-pantheon-build.log
+          retention-days: 7
+          if-no-files-found: warn
