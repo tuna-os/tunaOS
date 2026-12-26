@@ -10,12 +10,12 @@ name: Matrix Status
 
 on:
   schedule:
-    # 06:00 UTC: a backstop, so the board refreshes even on a day the sweeps
+    # 06:05 UTC: a backstop, so the board refreshes even on a day the sweeps
     # do not finish. The workflow_run trigger below is what keeps it current.
-    - cron: "0 6 * * *"
+    - cron: "5 6 * * *"
   # Regenerate when the day's desktop and parity sweeps finish (tunaOS#5646).
   # GitHub starts all three schedules hours late but in cron order, so the
-  # 06:00 run always came before the 08:00 sweep and the 08:40 parity run.
+  # 06:05 run always came before the 08:00 sweep and the 08:40 parity run.
   # Each board then read the previous day's sweeps, and every cell that a
   # nightly promoted in between was digest-mismatch (2026-12-08: matrix-status
   # 48119462994 created 17:32, sweep 48148030355 created 19:56).

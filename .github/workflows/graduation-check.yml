@@ -12,13 +12,19 @@ name: Graduation Check
 
 on:
   schedule:
-    - cron: "0 7 * * 1"
+    - cron: "25 7 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
   issues: write
   actions: read
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   check:

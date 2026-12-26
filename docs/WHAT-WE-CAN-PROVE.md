@@ -65,6 +65,7 @@ This is a LUKS end-to-end test, not the seven-stage installer test.
 |---|---|---|---|---|
 | `bonito:gnome` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. | 51847582671 (2026-12-25) | `main` at `0a4a69e85`, with the btrfs opt-in set. A dev ISO built in the run (modified-canary evidence), not a promoted image. | A promoted image. TPM unlock. arm64. |
 | `bonito:kde` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. The desktop contract and pixel gate passed. | 51873508697 (2026-12-26) | `main` at `d987152ff`, with the btrfs opt-in set. A dev ISO built in the run (modified-canary evidence), not a promoted image. | A promoted image. TPM unlock. arm64. The installer window and a logged-in desktop on screen: the two required screen checkpoints failed (the live picture shows only the wallpaper, the installed one the clock screen). |
+| `bonito:cosmic` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. | 51904829051 (2026-12-26) | A `luks-e2e.yml` dispatch on `main` with `allow_btrfs=true`. A dev ISO built in the run, not a promoted image. The run warned of 2 live-image smoke check failures. | A promoted image. TPM unlock. arm64. What is on screen: the pictures were not reviewed. |
 
 All other cells are unproven for btrfs.
 

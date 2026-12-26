@@ -58,7 +58,7 @@ on:
   # Weekly catch-all: ensures the harness keeps working even when no PR has
   # touched ISO-affecting files for a while.
   schedule:
-    - cron: '0 6 * * 1'   # Monday 06:00 UTC
+    - cron: '26 6 * * 1'   # Monday 06:26 UTC
 
 permissions:
   contents: read

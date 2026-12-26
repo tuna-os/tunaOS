@@ -67,7 +67,7 @@ on:
 # waiting run compares again when it starts, so it builds what is still stale.
 concurrency:
   group: live-overlay-${{ (github.event_name == 'push' || inputs.only_stale) && 'stale' || format('{0}-{1}', inputs.variant || 'all', inputs.flavors || 'all') }}
-  cancel-in-progress: ${{ !(github.event_name == 'push' || inputs.only_stale) }}
+  cancel-in-progress: ${{ !(github.event_name == 'push' || inputs.only_stale) && github.event_name != 'schedule' }}
 
 permissions:
   contents: read

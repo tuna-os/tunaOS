@@ -143,7 +143,7 @@ on:
     # string that fired) is how the generate-matrix step tells the two
     # schedules apart — workflow_dispatch inputs don't apply to `schedule`
     # events, so there is no `inputs.tpm_autounlock` to read here.
-    - cron: "0 7 1 */3 *"
+    - cron: "5 7 1 */3 *"
 
 # Least privilege (tunaOS#3413): the matrix cells run a root build of a
 # separately-hosted repository and only read. contents: write and actions: read
@@ -153,6 +153,14 @@ on:
 permissions:
   contents: read
   packages: read
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+# A literal prefix, because github.workflow is the caller's name under
+# workflow_call. The inputs keep a caller's matrix legs apart.
+concurrency:
+  group: luks-e2e-${{ github.ref }}-${{ inputs.variant }}-${{ inputs.flavor }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   # Build the {variant, flavor} matrix from build-config.yml (every variant x
@@ -186,7 +194,7 @@ jobs:
           # as a string, not booleans, because event.schedule IS the literal
           # cron expression from the `on.schedule` list.
           TPM_DISPATCH: ${{ inputs.tpm_autounlock || false }}
-          TPM_SCHEDULE: ${{ github.event.schedule == '0 7 1 */3 *' }}
+          TPM_SCHEDULE: ${{ github.event.schedule == '5 7 1 */3 *' }}
           VISUAL_JOURNEY: ${{ inputs.visual_journey || false }}
           ALLOW_BTRFS: ${{ inputs.allow_btrfs || false }}
           VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}

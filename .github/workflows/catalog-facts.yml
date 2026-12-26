@@ -22,11 +22,17 @@ on:
         type: string
   schedule:
     # Daily, after the nightly image builds.
-    - cron: "0 6 * * *"
+    - cron: "12 6 * * *"
 
 permissions:
   contents: read
   packages: read
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   # One job per VARIANT so the ~50 image probes run concurrently rather than
