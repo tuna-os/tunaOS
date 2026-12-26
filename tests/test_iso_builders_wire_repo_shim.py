@@ -49,3 +49,17 @@ def test_group_wrapper_exports_the_address_only_when_set(tmp_path):
     assert _wrapper(tmp_path, "10.1.2.3") == "10.1.2.3"
     (tmp_path / "x").mkdir()
     assert _wrapper(tmp_path / "x", "") == "unset"
+
+
+def test_group_builder_skips_the_shim_in_inert_test_mode():
+    text = (ROOT / "scripts/build-iso-group.sh").read_text()
+    guard = text.index('if [[ "${TUNAOS_ALLOW_UNPRIVILEGED:-0}" != "1" ]]; then\n\ttunaos_start_repo_shim')
+    assert guard < text.index('tunaos_start_repo_shim "$REPO_ROOT"')
+
+
+def test_shim_users_dir_is_the_same_host_wide_path_for_every_caller():
+    # Callers share port 8735, so a TMPDIR-relative dir would hide their PID.
+    for path in ("scripts/lib/repo-shim.sh", "scripts/build-image-inner.sh"):
+        text = (ROOT / path).read_text()
+        assert '"/tmp/ghcr-repo-shim.users"' in text, path
+        assert "TMPDIR:-/tmp}/ghcr-repo-shim.users" not in text, path

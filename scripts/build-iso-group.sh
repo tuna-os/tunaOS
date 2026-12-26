@@ -165,7 +165,10 @@ ENVS_JSON="[]"
 FIRST_REF=""
 # The image's repo files still name repo.tunaos.org; customize-live.sh reaches
 # GHCR through the shim at this address (run 52018171740).
-tunaos_start_repo_shim "$REPO_ROOT"
+# The inert unit-test mode builds nothing, so it starts no daemon.
+if [[ "${TUNAOS_ALLOW_UNPRIVILEGED:-0}" != "1" ]]; then
+	tunaos_start_repo_shim "$REPO_ROOT"
+fi
 for flavor in "${SELECTED[@]}"; do
 	ref="$(tunaos_image_ref "$VARIANT" "$flavor" "$REPO" "$flavor")"
 	[[ -z "$FIRST_REF" ]] && FIRST_REF="$ref"

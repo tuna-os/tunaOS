@@ -237,7 +237,7 @@ fi
 # can share it without losing it when the first build ends.
 TUNAOS_REPO_SHIM_PORT=8735
 TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
-TUNAOS_REPO_SHIM_USERS="${TMPDIR:-/tmp}/ghcr-repo-shim.users"
+TUNAOS_REPO_SHIM_USERS="/tmp/ghcr-repo-shim.users"
 mkdir -p "${TUNAOS_REPO_SHIM_USERS}"
 : >"${TUNAOS_REPO_SHIM_USERS}/$$"
 # TUNAOS_REPO_SHIM_LOCAL=PREFIX=DIR serves one route prefix from a directory
