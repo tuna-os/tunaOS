@@ -1,0 +1,66 @@
+name: negativo17 outage proof
+permissions:
+  contents: read
+# Proves tunaOS#6060 with real builds: negativo17.org is made to refuse
+# connections inside the build (SIMULATE_NEGATIVO17_OUTAGE=1), so EL10 must take
+# its second sources. Nothing is pushed or uploaded; the images stay on the runner.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+jobs:
+  proof:
+    name: yellowfin base and base-nvidia without negativo17.org
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h /
+
+      - name: Upgrade runner podman stack
+        run: sudo python3 scripts/setup-runner-podman.py
+
+      - name: Install yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Install just
+        uses: $/.github/actions/setup-just
+
+      # Rootful, as every CI image build is. sudo drops the environment, so the
+      # switch is set on the sudo command line. The build is --no-cache with the
+      # switch on, so no cached layer can skip the curl steps.
+      - name: Build yellowfin:base with negativo17.org unreachable
+        run: |
+          set -o pipefail
+          sudo env "PATH=${PATH}" SIMULATE_NEGATIVO17_OUTAGE=1 SKIP_RECHUNK=1 \
+            just build yellowfin base linux/amd64 1 base 2>&1 | tee "${RUNNER_TEMP}/base.log"
+
+      - name: Check the codecs came from RPM Fusion
+        run: |
+          set -o pipefail
+          grep -F 'EL10 codecs from RPM Fusion' "${RUNNER_TEMP}/base.log"
+          decoders="$(sudo podman run --rm localhost/yellowfin:base ffmpeg -hide_banner -decoders)"
+          grep -E '^ V[^ ]* +h264 ' <<<"${decoders}"
+          grep -E '^ V[^ ]* +hevc ' <<<"${decoders}"
+
+      # The parent is the local base above, not a published one.
+      - name: Build yellowfin:base-nvidia with negativo17.org unreachable
+        run: |
+          set -o pipefail
+          sudo env "PATH=${PATH}" SIMULATE_NEGATIVO17_OUTAGE=1 SKIP_RECHUNK=1 \
+            just build yellowfin base-nvidia linux/amd64 1 base-nvidia localhost/yellowfin:base 2>&1 |
+            tee "${RUNNER_TEMP}/nvidia.log"
+
+      - name: Check the SELinux policy came from the tunaOS copy
+        run: |
+          grep -F 'NVIDIA SELinux policy from the tunaOS copy' "${RUNNER_TEMP}/nvidia.log"
+          sudo podman run --rm localhost/yellowfin:base-nvidia rpm -q nvidia-driver-selinux
