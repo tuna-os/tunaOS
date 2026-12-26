@@ -251,7 +251,30 @@ def test_a_relative_root_is_refused(tmp_path: Path) -> None:
     _, env = _tree(tmp_path, in_use=STALE_MODULES)
     env["TUNAOS_SELINUX_ROOT"] = "relative/root"
     for script in (FIX, GATE):
-        assert _run(script, env).returncode != 0
+        r = _run(script, env)
+        assert r.returncode != 0
+        assert "must be absolute" in r.stderr
+
+
+def test_a_var_lib_selinux_symlink_keeps_the_store_in_use(tmp_path: Path) -> None:
+    # rpm-ostree links /var/lib/selinux to /etc/selinux: both paths are one directory.
+    root, env = _tree(tmp_path, in_use=PKG_MODULES, package_files=False)
+    (root / "var/lib").mkdir(parents=True)
+    (root / "var/lib/selinux").symlink_to("../../etc/selinux")
+    r = _run(FIX, env)
+    assert r.returncode == 0, r.stderr
+    assert _in_use(root) == PKG_MODULES
+    assert _semodule_calls(env) == []
+
+
+def test_the_fix_leaves_a_copied_up_store(tmp_path: Path) -> None:
+    root, env = _tree(tmp_path, in_use=STALE_MODULES)
+    stale = root / "etc/selinux/targeted/tmp"
+    stale.mkdir()
+    assert _run(FIX, env).returncode == 0
+    assert not stale.exists()
+    assert not (root / "etc/selinux/targeted.copyup").exists()
+    assert _in_use(root) == PKG_MODULES
 
 
 # ── Wiring ──────────────────────────────────────────────────────────────────
