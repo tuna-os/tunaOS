@@ -31,7 +31,11 @@ PODMAN="${PODMAN:-podman}"
 BOOT_TIMEOUT="${BOOT_TIMEOUT:-2400}"
 case "$(uname -m)" in
 aarch64)
-	qemu=(qemu-system-aarch64 -machine virt -cpu max)
+	# Not `max` under TCG: QEMU 8.2.2 corrupts guest RAM through FEAT_MOPS
+	# (#2989, failure catalog row 287).
+	cpu=neoverse-n1
+	[[ -w /dev/kvm ]] && cpu=max
+	qemu=(qemu-system-aarch64 -machine virt -cpu "$cpu")
 	console=ttyAMA0
 	code="${FIRMWARE_CODE:-/usr/share/AAVMF/AAVMF_CODE.fd}"
 	vars="${FIRMWARE_VARS:-/usr/share/AAVMF/AAVMF_VARS.fd}"

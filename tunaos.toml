@@ -16,6 +16,14 @@ schema_version = 1
 # Supported: linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/arm64.
 # scripts/gen-platform-coverage.py reads this from the primary matrix projection.
 global_platforms = ["linux/amd64", "linux/arm64"]
+# Cells whose ISO installs a btrfs root by default (tunaOS#4906). Add a cell only
+# after its LUKS E2E passed on btrfs. TUNAOS_INSTALLER_ALLOW_BTRFS=1 or 0 wins.
+# scripts/lib/btrfs_default.py reads this list.
+[installer]
+btrfs_cells = [
+  "bonito:gnome", # LUKS E2E run 51847582671
+]
+
 [iso_delivery]
 # Each cutover target names, by `evidence = "sha256:<hex>"`, a browser ISO
 # qualification receipt committed as iso-qualification/receipts/<hex>.json.
