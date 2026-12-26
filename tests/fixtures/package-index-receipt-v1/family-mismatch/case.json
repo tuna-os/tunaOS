@@ -1,0 +1,5 @@
+{
+  "description": "A fedora receipt is used for an apt target.",
+  "family": "apt",
+  "now": "2026-01-10T00:00:00+00:00"
+}

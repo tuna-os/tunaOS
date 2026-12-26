@@ -1,0 +1,11 @@
+Package: tailscale
+Version: 1.0.0
+Architecture: amd64
+
+Package: fonts-example
+Version: 2.0
+Architecture: all
+
+Package: arm-only
+Version: 1.0
+Architecture: arm64
