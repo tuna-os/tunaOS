@@ -305,6 +305,10 @@ build_upstream() {
 	git init -q "$src"
 	git -C "$src" fetch -q --depth 1 "$REPO" "$COMMIT"
 	git -C "$src" checkout -q FETCH_HEAD
+	# Neon's CDN in place of its origin server, which timed out in all three
+	# tries (run 51915668646). Same repository: identical InRelease bytes.
+	[ ! -f "$src/snap/snapcraft.yaml" ] ||
+		sed -i 's|//origin\.archive\.neon\.kde\.org/|//archive.neon.kde.org/|g' "$src/snap/snapcraft.yaml"
 	# Three tries: a recipe's apt source can time out for a while (run
 	# 51872247692: "failed to run apt update"; origin.archive.neon.kde.org).
 	local try ok=""
