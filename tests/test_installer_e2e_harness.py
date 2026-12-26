@@ -4552,3 +4552,84 @@ def test_stage_6_fails_when_a_greeter_started_after_the_user_session(monkeypatch
     assert desktop["status"] == ("pass" if passes else "fail")
     assert switch["status"] == ("pass" if passes else "fail")
     assert ("login screen is on the display" in desktop.get("error", "")) is not passes
+
+
+def _panel_screen(top_row):
+    """A screenshot: 32 rows made by `top_row`, a busy wallpaper below."""
+    w, h = run_e2e.SCREEN_W, run_e2e.SCREEN_H
+    wallpaper = bytes(c for x in range(w) for c in (x % 251, (x * 7) % 241, 90))
+    return top_row(wallpaper) * 32 + wallpaper * (h - 32)
+
+
+@pytest.mark.parametrize("pixels,want", [
+    # yellowfin:cosmic of run 50838111534: a solid bar with a clock on it.
+    (_panel_screen(lambda _w: b"\x1b" * (run_e2e.SCREEN_W - 100) * 3 + b"\xff" * 300), True),
+    # sailfin:cosmic of the same run: the wallpaper reaches the top edge.
+    (_panel_screen(lambda wallpaper: wallpaper), False),
+    (b"short", None),
+])
+def test_a_cosmic_picture_needs_its_panel(monkeypatch, pixels, want):
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: pixels)
+    assert run_e2e.cosmic_panel("x.png") is want
+    for flavor in run_e2e.COSMIC_FLAVORS:
+        ok, evidence = run_e2e.picture_verdict(flavor, "x.png")
+        # A check that cannot run never fails the cell.
+        assert (ok, evidence["cosmic-panel-on-screen"]) == (want is not False, want)
+
+
+def test_a_cosmic_picture_that_cannot_be_decoded_is_not_judged(monkeypatch):
+    def missing(_png):
+        raise FileNotFoundError("ffmpeg")
+
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", missing)
+    assert run_e2e.cosmic_panel("x.png") is None
+
+
+def _first_run(monkeypatch, flavor, root=None):
+    calls = []
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_e2e, "blank", lambda _p: False)
+
+    def guest(command, timeout=120):
+        calls.append(("guest", command))
+        return 0, "plasma-welcome killed (pid 7)\n"
+
+    def shot(name):
+        calls.append(("shot", name))
+        return "x.png"
+
+    qmp = types.SimpleNamespace(send_keys=lambda *keys: calls.append(("keys", keys)))
+    return run_e2e.first_run_picture(flavor, shot, qmp, root or guest), calls
+
+
+@pytest.mark.parametrize("flavor,escape", [
+    ("gnome", True), ("tuna", True), ("niri", True), ("kde", False), ("cosmic", False), ("xfce", False),
+])
+def test_first_run_windows_are_closed_before_the_desktop_picture(monkeypatch, flavor, escape):
+    note, calls = _first_run(monkeypatch, flavor)
+    assert [kind for kind, _ in calls] == ["guest", *(["keys"] if escape else []), "shot"]
+    assert calls[-1] == ("shot", "6-desktop")
+    assert "killed" in note["note"]
+    assert f"pkill -e -u {run_e2e.E2E_USER} -f " in calls[0][1]
+
+
+@pytest.mark.parametrize("process,closed", [
+    ("/usr/bin/gnome-tour", True),
+    ("/usr/libexec/gnome-initial-setup --existing-user", True),
+    ("plasma-welcome", True),
+    ("/usr/bin/cosmic-initial-setup", True),
+    ("/usr/libexec/gnome-initial-setup-copy-worker", False),
+    ("cosmic-panel", False),
+    # The shell that runs the pkill holds the pattern itself.
+    (f"bash -c pkill -f '{run_e2e.FIRST_RUN_PROCESSES}'", False),
+])
+def test_only_first_run_processes_are_closed(process, closed):
+    assert bool(re.search(run_e2e.FIRST_RUN_PROCESSES, process)) is closed
+
+
+def test_a_failed_close_is_a_note_and_nothing_more(monkeypatch):
+    def broken(_command, timeout=120):
+        raise OSError("ssh is gone")
+
+    note, _ = _first_run(monkeypatch, "kde", broken)
+    assert "ssh is gone" in note["note"]

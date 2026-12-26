@@ -11,9 +11,10 @@ writes DIR/<variant>-<flavor>.png for each cell with a picture to publish, and
 DIR/desktops.json, the record of every published picture.
 scripts/screenshot-release.py publishes both.
 
-Only `<lane>-6-desktop-status.png` is ever read from an artifact. The other
-pictures show installer pages, and one of them shows a disk recovery key. A
-picture is refused when:
+Only `<lane>-6-desktop.png`, taken after the first-run windows were closed, or
+else `<lane>-6-desktop-status.png` is read from an artifact. The other pictures
+show installer pages, and one of them shows a disk recovery key. A picture is
+refused when:
 
   * the desktop stage of its lane did not pass;
   * it is not a full screen, or it is blank by the harness's own rule;
@@ -52,7 +53,8 @@ import run_e2e
 release = importlib.import_module("screenshot-release")
 RECORD = release.RECORD
 STAGE = "desktop-status"
-PICTURE = "{lane}-6-desktop-status.png"
+# Best first: an older artifact has only the second.
+PICTURES = ("{lane}-6-desktop.png", "{lane}-6-desktop-status.png")
 # A night can fail a cell or be cancelled. Three nights that have artifacts
 # give a cell three chances and cost about 130 API calls.
 NIGHTS = 3
@@ -94,7 +96,9 @@ def desktop_files(archive) -> dict[str, tuple[dict, bytes]]:
     with zipfile.ZipFile(archive) as bundle:
         members = {i.filename.rsplit("/", 1)[-1]: i for i in bundle.infolist()}
         for lane in results.LANES:
-            report, picture = members.get(f"{lane}-stages.json"), members.get(PICTURE.format(lane=lane))
+            report = members.get(f"{lane}-stages.json")
+            picture = next((members[name.format(lane=lane)] for name in PICTURES
+                            if name.format(lane=lane) in members), None)
             if not report or not picture or picture.file_size > MAX_BYTES:
                 continue
             stages = json.loads(bundle.read(report))

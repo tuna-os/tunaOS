@@ -138,11 +138,43 @@ observed this step and did not judge it. The cached installer of the extra-data
 ref was gone, `flatpak install --reinstall --no-pull` exited 1, and the ref was
 left not installed.
 
-The evidence covers that one image and architecture only. Live ISO, offline ISO
-install, GUI stores and automatic updates are unproven. arm64 is not run. This
-test does not cover them. The installer e2e run records the live session's
-`rpak` and Flatpak facts in its `live-boot` record. That record is report-only,
-and no run with it is cited here yet.
+The smoke evidence covers that one image and architecture only. GUI stores and
+automatic updates call `/usr/bin/flatpak` directly. `rpak` does not change them,
+and they are unproven. arm64 is not run.
+
+### Live media and offline install
+
+The installer e2e run records the live session's `rpak` and Flatpak facts in its
+`live-boot` record. That record is report-only: the stage can pass without `rpak`.
+
+`image-installer.yml` run 51865366275 built a `yellowfin:gnome` medium and booted
+it on amd64 as a CD-ROM and as a USB disk, with the offline flag set. **The run
+FAILED at stage 7 `switch-rollback` on both** (no greeter after the switch). It is
+not a green cell, and it is no evidence for promotion.
+
+| On the live session | CD-ROM | USB |
+|---|---|---|
+| `rpak` command | not found | not found |
+| `rpak` contract file | not present | not present |
+| Flatpak engine | 1.18.4 | 1.18.4 |
+| `flathub` system remote (`https://dl.flathub.org/repo/`) | present | present |
+| `flatpark` system remote (`https://dl.flatpark.org/`) | present | present |
+| Stages 1 to 6, including `install` | pass | pass |
+| Stage 7 `switch-rollback` | fail | fail |
+
+- **Live ISO contents: unproven.** Neither medium has `rpak`.
+- **Offline install: proven for this cell.** The `install` stage passed on both.
+  This covers installation of a medium that has no `rpak`. It does not cover a
+  `--no-pull` redeploy of an app after cleanup.
+
+The medium is built from the `yellowfin:gnome` ref. The evidence does not record
+the digest of that image, so it does not show why `rpak` is absent. To prove the
+live ISO contents, a run must show `rpak` on both media.
+
+The pictures `1-live-boot`, `4-done`, `6-desktop-status` and `7-failed` of both
+media were opened. They show the installer, "Installation Complete", the
+installed desktop, and then no greeter. They are in the run's artifact
+`image-installer-yellowfin-gnome`, which GitHub keeps for 7 days.
 
 ## Generated files and checks
 
