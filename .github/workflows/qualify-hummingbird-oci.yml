@@ -1,0 +1,231 @@
+name: Qualify Hummingbird OCI packages
+
+# Slice 1 of the fresh-consumer qualification of the signed OCI package repo
+# ghcr.io/tuna-os/tunaos-packages:hummingbird-x86_64 (#5926). Each flavor is
+# built twice from one commit, each build on its own runner with no layer cache:
+# control reads today's GHCR shim path, candidate reads the verified OCI repo.
+# The R2 bucket no longer exists (ADR 0019), so the control build stands in for
+# the "R2-backed build". No image is booted here.
+#
+# Manual only. Nothing is pushed, signed or published, no secret is referenced,
+# and no production consumer changes. docs/HUMMINGBIRD-OCI-QUALIFICATION.md.
+#
+# Run: gh workflow run qualify-hummingbird-oci.yml --ref <branch>
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "sha256:<digest> of the package repo; empty resolves the live tag once"
+        type: string
+        default: ""
+      flavors:
+        description: JSON list of flavors to qualify (cosmic, gnome, tuna)
+        type: string
+        default: '["cosmic","gnome","tuna"]'
+
+permissions:
+  contents: read
+
+env:
+  # The upstream repository under test, not where this fork publishes.
+  PACKAGES_REPO: ghcr.io/tuna-os/tunaos-packages
+
+jobs:
+  resolve:
+    name: Resolve the package repo digest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.resolve.outputs.digest }}
+      flavors: ${{ steps.plan.outputs.flavors }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the inputs
+        id: plan
+        env:
+          DIGEST: ${{ inputs.digest }}
+          FLAVORS: ${{ inputs.flavors }}
+        run: python3 scripts/qualify-hummingbird-oci.py plan --flavors "$FLAVORS" --digest "$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve the digest once
+        id: resolve
+        env:
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DIGEST" ]; then
+            python3 scripts/qualify-hummingbird-oci.py fetch "$RUNNER_TEMP/tools"
+            DIGEST="$("$RUNNER_TEMP/tools/oras" resolve "$PACKAGES_REPO:hummingbird-x86_64")"
+          fi
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Package repo: \`$PACKAGES_REPO@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: ${{ matrix.flavor }} (${{ matrix.arm }})
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: ${{ fromJson(needs.resolve.outputs.flavors) }}
+        arm: [control, candidate]
+    env:
+      FLAVOR: ${{ matrix.flavor }}
+      ARM: ${{ matrix.arm }}
+      DIGEST: ${{ needs.resolve.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup runner
+        uses: projectbluefin/actions/bootc-build/setup-runner@v1
+        with:
+          storage-backend: btrfs
+          update-podman: "true"
+          install-tools: '[]'
+
+      - name: Setup Homebrew
+        uses: Homebrew/actions/setup-homebrew@f830e99d47c69efee99f1ddbf18a8e3144d1b93e
+
+      - name: Install just
+        run: brew install just
+
+      - name: Setup yq
+        uses: $/.github/actions/setup-yq
+
+      - name: Name the evidence directory
+        run: |
+          set -euo pipefail
+          # Outside the checkout: a dirty tree changes the image labels.
+          mkdir -p "$RUNNER_TEMP/evidence"
+          echo "EVIDENCE=$RUNNER_TEMP/evidence" >> "$GITHUB_ENV"
+          echo "$PACKAGES_REPO@$DIGEST" > "$RUNNER_TEMP/evidence/digest.txt"
+
+      - name: Pull and verify the OCI package repo
+        id: prepare
+        if: matrix.arm == 'candidate'
+        run: |
+          set -euo pipefail
+          # The repository is about 7 GB, held twice while it is extracted.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          command -v rpm > /dev/null || { sudo apt-get update; sudo apt-get install -y rpm; }
+          df -h "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/scratch"
+          export TMPDIR="$RUNNER_TEMP/scratch"
+          python3 scripts/qualify-hummingbird-oci.py fetch "$RUNNER_TEMP/tools"
+          python3 scripts/qualify-hummingbird-oci.py pull --digest "$DIGEST" --tools "$RUNNER_TEMP/tools" \
+            --destination "$RUNNER_TEMP/oci-repo" --evidence "$EVIDENCE" 2>&1 | tee "$EVIDENCE/verify.log"
+          echo "TUNAOS_REPO_SHIM_LOCAL=hummingbird/20251124-x86_64/=$RUNNER_TEMP/oci-repo" >> "$GITHUB_ENV"
+
+      - name: Build the image
+        id: build
+        run: |
+          set -euo pipefail
+          just="$(command -v just)"
+          rc=0
+          # is_ci=1 is the CI build path. A desktop flavor builds its own base
+          # stages from the upstream base, so they read the same repo as the
+          # desktop stage. `timeout` runs under sudo so that it can stop buildah.
+          sudo --preserve-env=TUNAOS_REPO_SHIM_LOCAL env SKIP_RECHUNK=1 SKIP_SUBMODULES=1 \
+            timeout --kill-after=60s 270m \
+            "$just" build hummingbird "$FLAVOR" linux/amd64 1 qualify \
+            < /dev/null 2>&1 | tee "$EVIDENCE/build.log" || rc=$?
+          exit "$rc"
+
+      - name: Record the installed packages
+        id: inventory
+        run: |
+          set -euo pipefail
+          sudo podman run --rm --network=none --entrypoint="" localhost/hummingbird:qualify \
+            rpm -qa --qf '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\n' \
+            | LC_ALL=C sort > "$EVIDENCE/rpm-qa.tsv"
+
+      - name: Keep the shim logs and check isolation
+        id: isolation
+        if: always() && steps.build.outcome != 'skipped'
+        env:
+          BUILD: ${{ steps.build.outcome }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for log in /tmp/ghcr-repo-shim.*.log; do sudo cat "$log" | tee "$EVIDENCE/$(basename "$log")" > /dev/null; done
+          if [ "$ARM" = candidate ]; then
+            python3 scripts/qualify-hummingbird-oci.py isolation --build "$BUILD" "$EVIDENCE"/ghcr-repo-shim.*.log
+          fi
+
+      - name: Record the outcome of this arm
+        if: always()
+        env:
+          # The control arm has nothing to prepare.
+          PREPARE: ${{ matrix.arm == 'control' && 'success' || steps.prepare.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          ISOLATION: ${{ steps.isolation.outcome }}
+        run: |
+          python3 scripts/qualify-hummingbird-oci.py status "$RUNNER_TEMP/evidence" \
+            --prepare "$PREPARE" --build "$BUILD" --isolation "$ISOLATION"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hummingbird-oci-${{ matrix.flavor }}-${{ matrix.arm }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
+  compare:
+    name: ${{ matrix.flavor }} (package sets)
+    needs: [resolve, build]
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: ${{ fromJson(needs.resolve.outputs.flavors) }}
+    env:
+      FLAVOR: ${{ matrix.flavor }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch both arms
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: hummingbird-oci-${{ matrix.flavor }}-*
+          path: ${{ runner.temp }}/arms
+
+      - name: Compare the package sets
+        run: |
+          set -euo pipefail
+          arms="$RUNNER_TEMP/arms/hummingbird-oci-$FLAVOR"
+          rc=0
+          python3 scripts/qualify-hummingbird-oci.py compare "$arms-control" "$arms-candidate" \
+            > "$RUNNER_TEMP/comparison.json" || rc=$?
+          {
+            echo "### hummingbird:$FLAVOR"
+            echo '```json'
+            cat "$RUNNER_TEMP/comparison.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      - name: Upload the comparison
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hummingbird-oci-comparison-${{ matrix.flavor }}
+          path: ${{ runner.temp }}/comparison.json
+          if-no-files-found: warn
+          retention-days: 30

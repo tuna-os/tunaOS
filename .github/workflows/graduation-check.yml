@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
 
       - name: Install PyYAML
-        run: pip3 install pyyaml --break-system-packages 2>/dev/null || pip3 install pyyaml --user
+        run: pip3 install --break-system-packages --require-hashes -r requirements-yaml.txt 2>/dev/null || pip3 install --require-hashes -r requirements-yaml.txt --user
 
       - name: Measure every advisory criterion against its bar
         id: measure

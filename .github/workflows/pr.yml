@@ -71,7 +71,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          python3 -m pip install -q pyyaml 2>/dev/null || true
+          python3 -m pip install -q --require-hashes -r requirements-yaml.txt 2>/dev/null || true
           for check in lint test gnome-setup; do
             echo "${check}=$(python3 scripts/ci-pr-changes.py "${check}" --base "${BASE}")" >>"${GITHUB_OUTPUT}"
           done
@@ -147,7 +147,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv "${RUNNER_TEMP}/venv"
-          "${RUNNER_TEMP}/venv/bin/pip" install -q pytest
+          "${RUNNER_TEMP}/venv/bin/pip" install -q -r requirements-pytest.txt
           "${RUNNER_TEMP}/venv/bin/python" tests/test_doc_references.py --base "${BASE}"
 
   # The required contexts. Skipped (passes) unless the gated job failed or

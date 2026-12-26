@@ -135,12 +135,11 @@ jobs:
       - name: Install YAML parser
         id: pyyaml
         if: ${{ !cancelled() }}
-        run: python3 -m pip install pyyaml --break-system-packages
+        run: python3 -m pip install --break-system-packages --require-hashes -r requirements-yaml.txt
 
-      # Report only until every site is fixed (#5909); then add --strict.
       - name: Job install rule
         if: ${{ !cancelled() && steps.pyyaml.outcome == 'success' }}
-        run: python3 scripts/check-job-installs.py
+        run: python3 scripts/check-job-installs.py --strict
 
       - name: Package source policy
         if: ${{ !cancelled() && steps.pyyaml.outcome == 'success' }}

@@ -37,7 +37,7 @@ jobs:
       - name: Install simulation tools
         run: |
           set -euo pipefail
-          pip3 install --quiet pyyaml --break-system-packages
+          pip3 install --quiet --break-system-packages --require-hashes -r requirements-yaml.txt
           archive="$RUNNER_TEMP/act.tar.gz"
           curl --fail --location --silent --show-error \
             "https://github.com/nektos/act/releases/download/${ACT_VERSION}/act_Linux_x86_64.tar.gz" \
@@ -78,7 +78,7 @@ jobs:
       - name: Install simulation tools
         run: |
           set -euo pipefail
-          pip3 install --quiet pyyaml --break-system-packages
+          pip3 install --quiet --break-system-packages --require-hashes -r requirements-yaml.txt
           archive="$RUNNER_TEMP/act.tar.gz"
           curl --fail --location --silent --show-error \
             "https://github.com/nektos/act/releases/download/${ACT_VERSION}/act_Linux_x86_64.tar.gz" \
@@ -121,7 +121,7 @@ jobs:
           persist-credentials: false
 
       - name: Install PyYAML
-        run: pip3 install --quiet pyyaml --break-system-packages
+        run: pip3 install --quiet --break-system-packages --require-hashes -r requirements-yaml.txt
 
       - name: Download results
         continue-on-error: true

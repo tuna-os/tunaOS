@@ -354,15 +354,29 @@ def boot_that_fails(tmp_path, monkeypatch, lane, screen="", serial="", exited=No
     return third_party.boot_disk(options(tmp_path), lane, tmp_path / "disk.raw", ["dead-beef"])
 
 
+def known(monkeypatch, where="serial", text="No bootfile found for UEFI!"):
+    """The mechanism with an entry of its own; the module has none."""
+    entry = {"where": where, "text": (text,), "reason": "a recorded reason"}
+    monkeypatch.setitem(third_party.KNOWN_FAILURES, "ventoy-grub2", entry)
+
+
+def test_no_lane_has_a_known_failure():
+    assert third_party.KNOWN_FAILURES == {}
+
+
+def test_no_bootfile_in_grub2_mode_is_a_plain_failure(tmp_path, monkeypatch):
+    with pytest.raises(third_party.DriverError):
+        boot_that_fails(tmp_path, monkeypatch, "ventoy-grub2", serial=NO_BOOTFILE)
+
+
 @pytest.mark.parametrize(
-    ("lane", "seen"),
-    [("ventoy-grub2", {"serial": NO_BOOTFILE})],
+    ("where", "seen"),
+    [("serial", {"serial": NO_BOOTFILE}), ("screen", {"screen": NO_BOOTFILE})],
 )
-def test_the_observed_failure_of_a_ventoy_lane_is_a_known_failure(tmp_path, monkeypatch, lane, seen):
-    record = boot_that_fails(tmp_path, monkeypatch, lane, **seen)
-    assert record["status"] == "known-failure"
-    assert record["error"] == TIMEOUT
-    assert record["reason"]
+def test_the_signature_of_a_known_failure_is_reported_as_one(tmp_path, monkeypatch, where, seen):
+    known(monkeypatch, where=where)
+    record = boot_that_fails(tmp_path, monkeypatch, "ventoy-grub2", **seen)
+    assert record == {"status": "known-failure", "reason": "a recorded reason", "error": TIMEOUT}
 
 
 @pytest.mark.parametrize(
@@ -386,6 +400,7 @@ def test_the_observed_failure_of_a_ventoy_lane_is_a_known_failure(tmp_path, monk
     ],
 )
 def test_any_other_boot_failure_still_fails(tmp_path, monkeypatch, lane, seen):
+    known(monkeypatch)
     with pytest.raises(third_party.DriverError):
         boot_that_fails(tmp_path, monkeypatch, lane, **seen)
 
@@ -401,6 +416,7 @@ def test_any_other_boot_failure_still_fails(tmp_path, monkeypatch, lane, seen):
     ],
 )
 def test_only_the_known_failures_leave_the_job_green(tmp_path, monkeypatch, capsys, statuses, code, iso):
+    known(monkeypatch)
     monkeypatch.setattr(third_party, "run_lane", lambda o, name, u: {"status": statuses.get(name, "pass")})
     monkeypatch.setattr(third_party, "medium_table", lambda medium: table())
     assert third_party.main(args(tmp_path)) == code
@@ -443,3 +459,5 @@ def test_a_change_to_the_live_initrd_runs_the_lanes_before_the_merge():
     assert "installer-medium/live/usr/lib/dracut/modules.d/90medium-sr0/**" in paths
     assert "installer-medium/add-live-entry.sh" in paths
     assert "installer-medium/Containerfile.live" in paths
+    assert "installer-medium/repart/iso-grub-stub.py" in paths
+    assert "installer-medium/live-entry.py" in paths
