@@ -156,6 +156,12 @@ all_kernels_have_verity_fix() {
 
 if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
 	_words="$(os_family_words)"
+	_id="${_words%% *}"
+	# hummingbird (Rawhide fork) and eln (wahoo) carry rhel in ID_LIKE but ship
+	# a btrfs-capable kernel and btrfs-progs (tunaOS#6331); they follow Fedora.
+	if [[ "$_id" == "hummingbird" || "$_id" == "eln" ]]; then
+		_words="fedora"
+	fi
 	if has_word "$_words" rhel centos almalinux rocky ol; then
 		: # EL family: no btrfs.
 	elif has_word "$_words" fedora arch opensuse opensuse-tumbleweed opensuse-leap suse ubuntu debian gentoo; then
