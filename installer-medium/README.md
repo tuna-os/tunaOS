@@ -314,7 +314,7 @@ The build log (`iso-build.log`) has one of the four lines:
 ```
 
 The other three did **not** appear. Only one of those absences is evidence.
-tunaOS runs `tacklebox build` without `--verbose`, and at this pin tacklebox
+Run 51741469765 was built without `--verbose`, and at that pin tacklebox
 then discards the stdout of the squash script
 ([`runner.DefaultRun`](https://github.com/tuna-os/tacklebox/blob/d5324fb8908b28a51788c0c8043a835f10ef0e45/internal/runner/runner.go)):
 
@@ -323,6 +323,12 @@ then discards the stdout of the squash script
 | `squashfs carries SELinux labels` | the tacklebox process | the live root was **not** labelled |
 | `selinux-pseudo failed` | the squash script | nothing: the line cannot reach the log |
 | `mksquashfs -pf rejected` | the squash script | nothing: the line cannot reach the log |
+
+CI builds now pass `--verbose` (`TUNAOS_TACKLEBOX_VERBOSE`, default 1 under
+`GITHUB_ACTIONS=true`), so for a build made after that change the absence of
+the two warning lines is evidence. The cause is still unmeasured until an
+`iso-e2e.yml` run on main records them. The table above describes the run
+without `--verbose`.
 
 The script's `selinux pseudo file: N lines` and `SELinux labels embedded` lines
 are discarded too. So the `no match` in `iso-build-selinux.log` for other
@@ -348,9 +354,9 @@ directory. The other paths of the live root were not probed.
 **Why the root was not labelled is unproven.** At this pin the builder's
 `mksquashfs` can be older than 4.6, the labelling walk can fail, it can write an
 empty pseudo file (no policy found), or `mksquashfs -pf` can reject the file.
-The log does not tell these apart. To find out, run the build with
-`tacklebox build --verbose`, or change tacklebox to stream the squash script's
-output. A rerun without one of these gives the same silent log.
+The log does not tell these apart. To find out, read the `--verbose`
+log of an `iso-e2e.yml` run on main. A build without `--verbose` gives the same
+silent log.
 
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
