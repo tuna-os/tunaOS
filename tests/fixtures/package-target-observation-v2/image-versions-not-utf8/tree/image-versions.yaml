@@ -1,0 +1,6 @@
+images:
+  - name: common
+    image: registry.invalid/synthetic/common
+    tag: latest
+    digest: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+# ÿ

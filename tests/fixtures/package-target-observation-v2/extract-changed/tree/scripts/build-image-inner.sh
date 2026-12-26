@@ -1,4 +1,4 @@
 # shellcheck shell=bash
-echo changed-build
+echo synthetic-primarx-build
 # ── Skip rechunk for PR builds
 echo synthetic-rechunk

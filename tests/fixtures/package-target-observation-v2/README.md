@@ -45,15 +45,21 @@ Known gaps in the validator, so no case here covers these:
   `KeyError`.
 - A duplicate JSON key is rejected, but the reason is
   `invalid observation JSON`, not `duplicate observation JSON key`.
+  `duplicate-json-key` expects the present reason.
+- A directory in place of an observation or configuration file raises
+  `IsADirectoryError`, not a `CatalogError`.
+- A `desktops` value or a profile that is not a table, or a repository that is
+  not a table, raises `AttributeError`.
 - The age of `observed_at` is not checked.
 
 These rejections work, but the corpus has no case for them:
 
 - A symlink in an observation, configuration or copied source path. A case
-  needs a symlink in the tree.
-- An input that is not a regular file. A case needs a FIFO or a device, which
-  git cannot store.
-- An input that is larger than the size limit. The file is too large to keep in
-  the tree.
+  needs a symlink in the tree, and the test copies files, not links.
+- A `scripts/build-image-inner.sh` that is not UTF-8. The `shfmt` lint gate
+  reads every `*.sh` file and cannot parse one.
+- A FIFO or a device as an input. Git cannot store them.
+- An input that is larger than the size limit (1 MiB or 8 MiB). The file is too
+  large to keep in the tree.
 
 A pass on these fixtures is not build, boot or install evidence.

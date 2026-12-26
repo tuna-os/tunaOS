@@ -1,0 +1,4 @@
+{
+  "description": "build_scripts/lib/variant-aliases.tsv has a byte that is not UTF-8.",
+  "flavor": "base"
+}
