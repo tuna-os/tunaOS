@@ -211,7 +211,10 @@ def test_promote_copies_the_digest_the_gates_tested():
         name for name, value in env.items() if "needs.manifest.outputs.digest" in str(value)
     ]
     assert digest_vars, "Promote does not read the Manifest job's index digest"
-    source = re.search(r'^\s*SOURCE_IMAGE="([^"]*)"', step["run"], re.MULTILINE)
+    # The step body lives in scripts/promote-tags.sh (tunaOS#3061).
+    assert step["run"].strip() == "scripts/promote-tags.sh"
+    script = (ROOT / "scripts/promote-tags.sh").read_text(encoding="utf-8")
+    source = re.search(r'^\s*SOURCE_IMAGE="([^"]*)"', script, re.MULTILINE)
     assert source, "Promote no longer sets SOURCE_IMAGE; update this test with the new name"
     assert any(f"@${{{name}}}" in source.group(1) for name in digest_vars), (
         f"Promote copies {source.group(1)}: a tag, which names whatever was pushed last. "

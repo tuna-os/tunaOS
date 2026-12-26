@@ -4,8 +4,8 @@ RFC 018 phase 3 moved the stable ring (the bare :<flavor>, :<flavor>-<arch>
 and <alias>:<flavor> tags) to promote-stable.yml. Promote in
 reusable-build-image.yml still writes them once, when the bare tag does not
 exist yet, so a brand-new cell can be installed before its first soak ends.
-These tests run the real "Pull Image and Apply Tags" step against a fake
-skopeo and record which tags it writes.
+These tests run the real "Pull Image and Apply Tags" step (scripts/promote-tags.sh,
+tunaOS#3061) against a fake skopeo and record which tags it writes.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ yaml = pytest.importorskip("yaml")
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/reusable-build-image.yml"
+SCRIPT = ROOT / "scripts/promote-tags.sh"
 REG = "ghcr.io/tuna-os"
 
 
@@ -26,7 +27,9 @@ REG = "ghcr.io/tuna-os"
 def promote_step():
     workflow = yaml.safe_load(WORKFLOW.read_text())
     steps = workflow["jobs"]["tag-image"]["steps"]
-    return next(s for s in steps if s.get("name") == "Pull Image and Apply Tags")
+    step = next(s for s in steps if s.get("name") == "Pull Image and Apply Tags")
+    assert step["run"].strip() == "scripts/promote-tags.sh"
+    return step
 
 
 def promote(promote_step, tmp_path: Path, inspect: str, built: str = "true"):
@@ -69,7 +72,7 @@ esac
         "CANDIDATE_DIGEST": digest,
         "GITHUB_OUTPUT": str(output),
     }
-    proc = subprocess.run(["bash", "-e", "-c", promote_step["run"]], check=False,
+    proc = subprocess.run(["bash", "-e", str(ROOT / promote_step["run"].strip())], check=False,
                           capture_output=True, text=True, env=env, timeout=120)
     copies = log.read_text().split() if log.exists() else []
     return proc, [c.removeprefix("docker://") for c in copies]

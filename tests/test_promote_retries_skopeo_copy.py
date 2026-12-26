@@ -35,13 +35,18 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/reusable-build-image.yml"
 
 STEP = "Pull Image and Apply Tags"
+SCRIPT = ROOT / "scripts/promote-tags.sh"
 
 
 @pytest.fixture(scope="module")
 def promote_step():
     workflow = yaml.safe_load(WORKFLOW.read_text())
     steps = workflow["jobs"]["tag-image"]["steps"]
-    return next(s for s in steps if s.get("name") == STEP)
+    step = next(s for s in steps if s.get("name") == STEP)
+    # The step body lives in scripts/promote-tags.sh (tunaOS#3061); the step
+    # must call it so these checks read the code CI runs.
+    assert step["run"].strip() == "scripts/promote-tags.sh"
+    return {**step, "run": SCRIPT.read_text()}
 
 
 def test_no_promotion_copy_is_unguarded(promote_step):
