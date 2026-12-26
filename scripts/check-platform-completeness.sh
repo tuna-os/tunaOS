@@ -20,12 +20,12 @@ set -e
 # somehow empty. PR builds force amd64 here but never promote.
 DEFAULT_PLATFORMS="${PLATFORMS}"
 if [ -z "$DEFAULT_PLATFORMS" ]; then
-  # Use strenv() for robust environment variable access in yq
-  DEFAULT_PLATFORMS=$(yq -r '.variants[] | select(.id == strenv(IMAGE_VARIANT)) | .platforms | join(",")' .github/build-config.yml)
+	# Use strenv() for robust environment variable access in yq
+	DEFAULT_PLATFORMS=$(yq -r '.variants[] | select(.id == strenv(IMAGE_VARIANT)) | .platforms | join(",")' .github/build-config.yml)
 fi
 if [ -z "$DEFAULT_PLATFORMS" ]; then
-  echo "Unknown variant: ${IMAGE_VARIANT}"
-  DEFAULT_PLATFORMS="linux/arm64,linux/amd64"
+	echo "Unknown variant: ${IMAGE_VARIANT}"
+	DEFAULT_PLATFORMS="linux/arm64,linux/amd64"
 fi
 
 echo "Variant: ${IMAGE_VARIANT}"
@@ -33,21 +33,21 @@ echo "Default platforms for this variant: ${DEFAULT_PLATFORMS}"
 
 # Parse expected platforms (use default platforms, not input platforms)
 expected_platforms=()
-IFS=',' read -r -a expected_platforms <<< "${DEFAULT_PLATFORMS}"
+IFS=',' read -r -a expected_platforms <<<"${DEFAULT_PLATFORMS}"
 
 # Check if all expected platforms have digests
 all_platforms_built="true"
 for platform_original in "${expected_platforms[@]}"; do
-  platform_key="${platform_original//\//-}"
-  digest="$(echo "${DIGESTS_JSON}" | jq -r --arg key "${platform_key}" '.[$key]')"
+	platform_key="${platform_original//\//-}"
+	digest="$(echo "${DIGESTS_JSON}" | jq -r --arg key "${platform_key}" '.[$key]')"
 
-  if [ "$digest" == "null" ] || [ -z "$digest" ]; then
-    echo "Missing platform: ${platform_original} (key: ${platform_key})"
-    all_platforms_built="false"
-  else
-    echo "Found platform: ${platform_original} (key: ${platform_key})"
-  fi
+	if [ "$digest" == "null" ] || [ -z "$digest" ]; then
+		echo "Missing platform: ${platform_original} (key: ${platform_key})"
+		all_platforms_built="false"
+	else
+		echo "Found platform: ${platform_original} (key: ${platform_key})"
+	fi
 done
 
 echo "All default platforms built: ${all_platforms_built}"
-echo "all_platforms_built=${all_platforms_built}" >> "${GITHUB_OUTPUT}"
+echo "all_platforms_built=${all_platforms_built}" >>"${GITHUB_OUTPUT}"

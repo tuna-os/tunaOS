@@ -33,16 +33,16 @@ set -e
 # tests/regressions/test_issue_2693_manifest_apk_install_retries_a_refused_download.py
 # runs this script against a stub apk.
 apk_install() {
-  attempt=1
-  until apk update && apk add "$@"; do
-    if [ "$attempt" -ge 4 ]; then
-      echo "::error::apk add failed $attempt times; giving up."
-      return 1
-    fi
-    echo "::warning::apk add failed (attempt $attempt of 4); retrying in $((attempt * 5))s."
-    sleep $((attempt * 5))
-    attempt=$((attempt + 1))
-  done
+	attempt=1
+	until apk update && apk add "$@"; do
+		if [ "$attempt" -ge 4 ]; then
+			echo "::error::apk add failed $attempt times; giving up."
+			return 1
+		fi
+		echo "::warning::apk add failed (attempt $attempt of 4); retrying in $((attempt * 5))s."
+		sleep $((attempt * 5))
+		attempt=$((attempt + 1))
+	done
 }
 # Install necessary packages for building and pushing the image
 apk_install jq git podman uutils bash conmon crun netavark fuse-overlayfs libstdc++ yq python3 skopeo
@@ -69,4 +69,4 @@ apk_install jq git podman uutils bash conmon crun netavark fuse-overlayfs libstd
 rm -f "${SH_LINK:-/bin/sh}"
 ln -s "${BASH_BIN:-/bin/bash}" "${SH_LINK:-/bin/sh}"
 mkdir -p "${CONTAINERS_DIR:-/etc/containers}"
-echo '{"default":[{"type":"insecureAcceptAnything"}]}' | jq . > "${CONTAINERS_DIR:-/etc/containers}/policy.json"
+echo '{"default":[{"type":"insecureAcceptAnything"}]}' | jq . >"${CONTAINERS_DIR:-/etc/containers}/policy.json"
