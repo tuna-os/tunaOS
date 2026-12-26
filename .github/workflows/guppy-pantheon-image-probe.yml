@@ -46,6 +46,7 @@ jobs:
         uses: $/.github/actions/setup-just
 
       - name: Build guppy:pantheon
+        id: build
         env:
           BUILD_LOG: ${{ runner.temp }}/guppy-pantheon-build.log
         run: |
@@ -77,25 +78,44 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
-      - name: Verify the desktop and the LightDM greeter
+      - name: Verify desktop experience
         run: |
           set -euo pipefail
-          image=localhost/guppy:pantheon
-          for check in verify-desktop-experience.sh verify-desktop-wallpaper.sh; do
-            sudo podman run --rm \
-              -v "$PWD/build_scripts/checks/${check}:/check.sh:z" \
-              --entrypoint /bin/bash "$image" /check.sh pantheon
-          done
+          sudo podman run --rm \
+            -v "$PWD/build_scripts/checks/verify-desktop-experience.sh:/check.sh:z" \
+            --entrypoint /bin/bash localhost/guppy:pantheon /check.sh pantheon
+
+      - name: Verify desktop wallpaper
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          sudo podman run --rm \
+            -v "$PWD/build_scripts/checks/verify-desktop-wallpaper.sh:/check.sh:z" \
+            --entrypoint /bin/bash localhost/guppy:pantheon /check.sh pantheon
+
+      - name: Record LightDM greeter configuration
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -euo pipefail
           {
             echo "### LightDM greeter configuration"
             echo ""
             echo '```'
-            sudo podman run --rm --entrypoint /bin/bash "$image" -c '
-              ls -la /usr/share/xgreeters/ /usr/share/lightdm/lightdm.conf.d/ /etc/lightdm/lightdm.conf.d/ || true
-              for f in /usr/share/lightdm/lightdm.conf.d/* /etc/lightdm/lightdm.conf.d/* /etc/lightdm/lightdm.conf; do
-                [ -f "$f" ] && { echo "--- $f"; cat "$f"; }
+            sudo podman run --rm --entrypoint /bin/bash localhost/guppy:pantheon -c '
+              for dir in /usr/share/xgreeters /usr/share/lightdm/lightdm.conf.d /etc/lightdm/lightdm.conf.d; do
+                echo "--- $dir"
+                if [ -d "$dir" ]; then
+                  ls -la "$dir"
+                else
+                  echo "(absent)"
+                fi
               done
-              true'
+              for f in /usr/share/lightdm/lightdm.conf.d/* /etc/lightdm/lightdm.conf.d/* /etc/lightdm/lightdm.conf; do
+                if [ -f "$f" ]; then
+                  echo "--- $f"
+                  cat "$f"
+                fi
+              done'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
