@@ -3,6 +3,9 @@
 
 Usage: update_delta.py OLD_TAG NEW_TAG [--image tuna-os/icefish]
 
+To get figures that can be measured again, use dated tags of UTC days that are
+over. ci/publish.sh moves <flavor>-<date> on each publish of that day.
+
 "layered" is the published images: the layers of NEW_TAG that OLD_TAG lacks.
 "per store path" models nix2container with one layer per store path, from the
 same two images: the store paths of NEW_TAG that are new or have changed
