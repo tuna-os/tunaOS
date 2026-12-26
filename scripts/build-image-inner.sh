@@ -65,6 +65,7 @@ common_image_ref="$(resolve_image_ref common)"
 brew_image_ref="$(resolve_image_ref brew)"
 utah_packages_ref="$(resolve_image_ref utah-packages)"
 gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
+nvidia_driver_selinux_ref="$(resolve_image_ref nvidia-driver-selinux-el10)"
 # Wolfi's boot stack (linux, bootc, ostree, dracut) and later its desktops come
 # from tuna-os/tunaos-packages wolfi/ (tunaOS#5346), an apk repository shipped
 # as an OCI image. Only Containerfile.wolfi reads it, so it is resolved only for
@@ -112,6 +113,7 @@ BUILD_ARGS+=("--build-arg" "COMMON_IMAGE_REF=${common_image_ref}")
 BUILD_ARGS+=("--build-arg" "BREW_IMAGE_REF=${brew_image_ref}")
 BUILD_ARGS+=("--build-arg" "UTAH_PACKAGES_IMAGE_REF=${utah_packages_ref}")
 BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_IMAGE_REF=${gnome50_el10_packages_ref}")
+BUILD_ARGS+=("--build-arg" "NVIDIA_DRIVER_SELINUX_IMAGE_REF=${nvidia_driver_selinux_ref}")
 BUILD_ARGS+=("${wolfi_packages_args[@]}")
 BUILD_ARGS+=("--build-arg" "ENABLE_HWE=${ENABLE_HWE}")
 BUILD_ARGS+=("--build-arg" "ENABLE_ASAHI=${ENABLE_ASAHI:-0}")
