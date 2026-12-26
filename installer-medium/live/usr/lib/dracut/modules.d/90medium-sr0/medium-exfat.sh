@@ -66,14 +66,14 @@ $key=$id
 
 # udev starts an instance for each exFAT partition and for the mapped device.
 # One searches at a time, and none after the root appeared: a medium that is
-# attached twice has every UUID twice. mkdir is the lock; not every initrd has
-# flock.
+# attached twice has every UUID twice. A noclobber redirection is the lock: not
+# every initrd has flock, and uutils mkdir lets two processes make one directory.
 mkdir -p "$run" || exit 1
-until mkdir "$run/lock" 2>/dev/null; do
+until (set -C && : >"$run/lock") 2>/dev/null; do
 	[ ! -e "$root" ] || exit 0
 	sleep 1
 done
-trap 'rmdir "$run/lock"' EXIT
+trap 'rm -f "$run/lock"' EXIT
 trap 'exit 1' HUP INT TERM
 [ ! -e "$root" ] || exit 0
 
