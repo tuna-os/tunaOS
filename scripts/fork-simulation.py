@@ -41,6 +41,7 @@ EXCLUDED = {
     "check-download-checksums.yml": "read-only download verification; no secret or write path",
     "coverage-upload.yml": "uploads one coverage report to Codecov and runs no repository code; a fork gets no OIDC token, and the static fork-safety test covers that",
     "corral-boot-gate.yml": "boots two multi-gigabyte published images under KVM",
+    "guppy-pantheon-overlay-probe.yml": "multi-hour Portage build in the Gentoo stage3; read-only token, no secret, never publishes",
     "hybrid-third-party.yml": "multi-hour medium build and QEMU boots; same-repository head only, read-only token, never publishes",
     "image-installer.yml": "label-gated multi-hour QEMU run under KVM; same-repository head only, never publishes",
     "installer-fisherman-pins.yml": "read-only cross-repository check; no secret or write path",

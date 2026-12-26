@@ -2,11 +2,12 @@
 # Distributed under the terms of the GNU General Public License v2
 
 # Pantheon Ayatana compatibility indicator for guppy:pantheon (tuna-os/tunaos#5436).
-# Known not to build (not fixed here): release 2.0.3 is written for the
-# Wingpanel 2.0 API (wingpanel-2.0.pc) and Canonical's libindicator, which
-# ::gentoo lacks. Upstream archived the project, so this needs a port.
+# Upstream archived the project, so files/wingpanel-8.patch ports release 2.0.3
+# to Wingpanel 8 and libayatana-indicator. At run time it only shows indicators
+# when ayatana-indicator-application's libapplication.so is installed, and
+# ::gentoo does not have that package.
 EAPI=8
-inherit cmake vala
+inherit meson vala
 
 DESCRIPTION="Ayatana compatibility indicator for Wingpanel"
 HOMEPAGE="https://github.com/elementary/wingpanel-indicator-ayatana"
@@ -18,8 +19,9 @@ SLOT="0"
 KEYWORDS="~amd64"
 
 DEPEND="
-	<dev-libs/granite-7:0
+	dev-libs/glib:2
 	dev-libs/libayatana-indicator:3
+	dev-libs/libgee:0.8[introspection]
 	x11-libs/gtk+:3
 	x11-misc/wingpanel
 "
@@ -28,6 +30,10 @@ BDEPEND="
 	$(vala_depend)
 	virtual/pkgconfig
 "
+
+PATCHES=(
+	"${FILESDIR}/wingpanel-8.patch"
+)
 
 src_prepare() {
 	default
