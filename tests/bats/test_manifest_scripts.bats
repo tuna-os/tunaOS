@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# scripts/manifest-install-deps.sh, check-platform-completeness.sh and
-# populate-manifest.sh — tunaOS#3061 (plan item 3).
+# scripts/check-platform-completeness.sh and populate-manifest.sh —
+# tunaOS#3061 (plan item 3).
 #
 # The logic used to live inline in the `manifest` job of
 # reusable-build-image.yml. These tests run the REAL scripts against mocked
-# apk/podman/yq/jq and assert the workflow steps call them.
+# podman/yq/jq and assert the workflow steps call them.
 
 REPO_ROOT="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}"
 WORKFLOW="${REPO_ROOT}/.github/workflows/reusable-build-image.yml"
@@ -29,27 +29,8 @@ stub() { # name body
 }
 
 @test "workflow steps call the extracted scripts" {
-  run grep -c -E '^        run: (sh )?scripts/(manifest-install-deps|check-platform-completeness|populate-manifest)\.sh$' "$WORKFLOW"
-  [ "$output" -eq 3 ]
-}
-
-@test "install-deps installs the toolchain and points sh at bash" {
-  stub apk 'echo "$*" >>"$LOG"'
-  export SH_LINK="${BATS_TEST_TMPDIR}/sh" CONTAINERS_DIR="${BATS_TEST_TMPDIR}/containers"
-  run sh "${REPO_ROOT}/scripts/manifest-install-deps.sh"
-  [ "$status" -eq 0 ]
-  grep -q '^add jq git podman uutils bash .* skopeo$' "$LOG"
-  [ "$(readlink "$SH_LINK")" = /bin/bash ]
-  [ "$(jq -r '.default[0].type' "$CONTAINERS_DIR/policy.json")" = insecureAcceptAnything ]
-}
-
-@test "install-deps gives up after four failed attempts" {
-  stub apk '[ "$1" = update ] && exit 0; echo add >>"$LOG"; exit 2'
-  export SH_LINK="${BATS_TEST_TMPDIR}/sh" CONTAINERS_DIR="${BATS_TEST_TMPDIR}/containers"
-  run sh "${REPO_ROOT}/scripts/manifest-install-deps.sh"
-  [ "$status" -ne 0 ]
-  [ "$(grep -c add "$LOG")" -eq 4 ]
-  [ ! -e "$SH_LINK" ]
+  run grep -c -E '^        run: scripts/(check-platform-completeness|populate-manifest)\.sh$' "$WORKFLOW"
+  [ "$output" -eq 2 ]
 }
 
 run_completeness() {

@@ -14,8 +14,8 @@ stage-2 ISOs stopped at the provenance gate), flounder-sid kde (run
 A second `apk add` installs only the packages that the first one did not
 install and exits 0 (reproduced against the pinned wolfi-base digest).
 
-Falsification: behavioural. The test runs scripts/manifest-install-deps.sh
-(the step's body) under `sh` with a stub apk that refuses the first `add`.
+Falsification: behavioural. The test runs the step's own shell, up to the
+install call, under `sh -e` with a stub apk that refuses the first `add`.
 On the unfixed step (`apk update` then one bare `apk add`) the shell exits
 2 at the first refusal, and the first test fails.
 """
@@ -55,18 +55,18 @@ exit 99
 """
 
 
-SCRIPT = ROOT / "scripts/manifest-install-deps.sh"
+def _install_prefix() -> str:
+    """The step's shell up to (not including) the /bin/sh relink.
 
-
-def _install_script() -> Path:
-    """scripts/manifest-install-deps.sh, after checking the step still calls it."""
+    Everything after that point rewrites /bin/sh and /etc/containers, which
+    must not run on the test host.
+    """
     manifest = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["manifest"]
     run = next(s for s in manifest["steps"] if s.get("name") == "Install dependencies")["run"]
-    assert run.strip() == "sh scripts/manifest-install-deps.sh"
-    assert PACKAGES in SCRIPT.read_text(encoding="utf-8"), (
-        "the script no longer installs the package list this test expects"
-    )
-    return SCRIPT
+    cut = run.index("# Point /bin/sh at bash")
+    prefix = run[:cut]
+    assert PACKAGES in prefix, "the step no longer installs the package list this test expects"
+    return prefix
 
 
 def _run(tmp_path: Path, refusals: int) -> tuple[subprocess.CompletedProcess, int, list[str]]:
@@ -81,13 +81,10 @@ def _run(tmp_path: Path, refusals: int) -> tuple[subprocess.CompletedProcess, in
         PATH=f"{bindir}:{env['PATH']}",
         STUB_DIR=str(tmp_path),
         REFUSALS=str(refusals),
-        # keep the /bin/sh relink and /etc/containers write off the test host
-        SH_LINK=str(tmp_path / "sh"),
-        CONTAINERS_DIR=str(tmp_path / "containers"),
     )
     # `shell: sh -e {0}` is what the job runs under before bash exists.
     proc = subprocess.run(
-        ["sh", str(_install_script())],
+        ["sh", "-e", "-c", _install_prefix()],
         capture_output=True,
         text=True,
         env=env,
