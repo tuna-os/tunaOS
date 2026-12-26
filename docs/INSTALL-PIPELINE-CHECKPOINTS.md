@@ -178,6 +178,23 @@ include it. The positive and negative corpus is
 `tests/fixtures/install-checkpoints-v1/`.
 `tests/test_install_checkpoints_corpus.py` runs it.
 
+## Receipt binding
+
+Each run adds a `binding` object to the JSON summary:
+
+| Field | Value |
+|---|---|
+| `source` | commit of the checkout |
+| `harness_sha256`, `contract_sha256`, `iso_e2e_sha256`, `config_sha256` | sha256 of the checkpoint script, the contract, `scripts/iso-e2e.sh` and `tunaos.toml` |
+| `run_id`, `attempt` | `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` |
+| `media_sha256` | `TUNAOS_E2E_MEDIA_SHA256`, which `iso-e2e.sh` computes once from the ISO it boots. The visual journey receipt records the same digest |
+| `frame_sha256` | sha256 of each judged frame, by file name |
+| `boot`, `session`, `cleanup` | `not-run`, unless the visual journey supplies the boot ID and the two outcomes |
+
+A value that is not known is `null`. No value changes an outcome. A media digest
+that is not 64 lowercase hex digits is refused with exit 78. Nothing
+authenticates these digests, and a normal run never qualifies a published image.
+
 ## Redaction and the upload allowlist
 
 `install-checkpoints.py` writes `[redacted]` in place of:
@@ -193,9 +210,16 @@ unredacted text. A redacted transcript is not reused as a cache: a retry reads
 the frame again. The default test password is also the default test user name,
 so that name shows as `[redacted]`.
 
-It does not change screenshots, crops, contact sheets or timelapses. It does not
-touch serial logs or other harness logs. A secret that OCR reads wrongly, or
-with other spacing, stays in the text.
+`install-checkpoints.py <dir> --redact-logs` rewrites `serial.log`,
+`live-serial.log`, `installed-serial.log`, `luks-evidence.log` and the
+`visual-journey.*/*.log` files in the same way. All other bytes stay. It skips
+absent files and symlinks, and removes a file that it cannot rewrite.
+`luks-e2e.yml` runs it before the evidence bundle and the upload.
+
+Pixels are not redacted: this is an accepted limit. Screenshots, crops, contact
+sheets and timelapses rely on the secret-entry capture guard of the visual
+journey, masked password fields and test-only credentials. A secret that OCR
+reads wrongly, or with other spacing, stays in the text.
 
 `tests/luks-evidence-upload-allowlist.yaml` lists the paths that the `Upload
 LUKS evidence` step of `luks-e2e.yml` can upload.
