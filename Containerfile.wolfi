@@ -65,7 +65,7 @@ RUN --mount=type=bind,from=wolfi-packages,source=/repository,target=/run/wolfi-p
       cryptsetup device-mapper tpm2-tss posix-libc-utils gzip cpio xz zstd \
       skopeo podman openssh-server \
       plymouth networkmanager \
-      linux bootc ostree dracut; \
+      linux linux-firmware bootc ostree dracut; \
     rm -f /etc/apk/keys/tunaos-wolfi.rsa.pub; \
     test -s "$(ls -d /usr/lib/modules/*/ | head -1)vmlinuz"
 
