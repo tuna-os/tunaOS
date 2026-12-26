@@ -62,6 +62,15 @@ images:
     tag: gnome50-el10-x86_64
     digest: sha256:b279ab7c95e48fdc14ad083169fd79cd87b04a5d2aba90d3a8ba1580f7de944d
 
+  # An unmodified, signed copy of negativo17's nvidia-driver-selinux for EL10
+  # (`/repository`, one noarch RPM and its source), from tunaos-packages
+  # copy-nvidia-driver-selinux.yml. The EL10 nvidia overlay reads it only when
+  # negativo17.org does not answer (tunaOS#6060).
+  - name: nvidia-driver-selinux-el10
+    image: ghcr.io/tuna-os/tunaos-packages
+    tag: nvidia-driver-selinux-el10
+    digest: sha256:43741bc0dc1dc610d0370310b827f13f9195e82ad6f25c084218c4dc34b7e860
+
   # wolffish's boot stack and desktop packages (Wolfi apk repository) from
   # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
   # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by

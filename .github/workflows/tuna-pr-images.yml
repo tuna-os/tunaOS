@@ -87,7 +87,7 @@ on:
       # The image-installer e2e harness runs against a built medium, never in an image build.
       - '!scripts/installer-e2e/**'
       # The matrix board, promotion, gate reports, catalog, workflow generators,
-      # CI checks, the arm64 boot probe, the live-media preflight and the manual
+      # CI checks, the arm64 boot probe, the live-media preflight and the
       # Gentoo overlay probe. tests/test_tuna_pr_inert_scripts.py shows that no
       # image build reads them. A script that is not listed starts the builds.
       - '!scripts/adoption-snapshot.py'

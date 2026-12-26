@@ -27,7 +27,12 @@ Each artifact's tag is resolved to a digest on first use and held for the
 life of the process, so one build reads one consistent snapshot of a
 repository even if a publisher moves ``:current`` meanwhile.
 
-Usage: ghcr-repo-shim.py [--bind ADDR] [--port N] [--routes FILE]
+``--local PREFIX=DIR`` (opt-in, off by default) serves every path under PREFIX
+from DIR instead of GHCR, with no fallback. It exists to qualify a candidate
+repository before anything consumes it (docs/HUMMINGBIRD-OCI-QUALIFICATION.md).
+Nothing here verifies DIR; the caller does that before it starts the shim.
+
+Usage: ghcr-repo-shim.py [--bind ADDR] [--port N] [--routes FILE] [--local PREFIX=DIR]
 """
 from __future__ import annotations
 
@@ -86,6 +91,16 @@ def load_routes(path: Path) -> dict[str, str]:
         if not ARTIFACT_RE.match(artifact):
             raise ValueError(f"{path}: bad artifact {artifact!r} for {prefix!r}")
     return routes
+
+
+def parse_local(spec: str) -> tuple[str, Path]:
+    """PREFIX=DIR -> (route prefix, resolved directory)."""
+    prefix, _, directory = spec.partition("=")
+    if not prefix.endswith("/") or prefix.startswith("/") or not directory:
+        raise ValueError(f"bad local override {spec!r}: expected PREFIX/=DIR")
+    if not Path(directory).is_dir():
+        raise ValueError(f"local override {spec!r}: {directory} is not a directory")
+    return prefix, Path(directory).resolve()
 
 
 def transform_path(path: str) -> str:
@@ -191,6 +206,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     routes: dict[str, str] = {}
     pinned_key: bytes | None = None
+    local: dict[str, Path] = {}
     artifacts: dict[str, Artifact] = {}
     artifacts_lock = threading.Lock()
 
@@ -222,6 +238,10 @@ class Handler(BaseHTTPRequestHandler):
         # apt asks a flat repository for `<uri>/./InRelease`. A WHATWG URL
         # parser (the old Worker) drops `.` segments; do the same.
         path = "/".join(seg for seg in path.split("/") if seg != ".")
+        key = transform_path(path).lstrip("/")
+        for prefix in sorted(self.local, key=len, reverse=True):
+            if key.startswith(prefix):
+                return self._serve_local(prefix, key[len(prefix):], path)
         hit = route(self.routes, path)
         if hit is None:
             return self._status(404, "no route")
@@ -261,6 +281,26 @@ class Handler(BaseHTTPRequestHandler):
             while chunk := upstream.read(CHUNK):
                 self.wfile.write(chunk)
 
+
+    def _serve_local(self, prefix: str, name: str, path: str) -> None:
+        """Serve DIR/name. A miss is a 404: never fall back to the registry."""
+        directory = self.local[prefix]
+        try:
+            # resolve() follows symlinks, so a link that leaves DIR is refused too.
+            file = (directory / name).resolve(strict=True)
+            found = file.is_relative_to(directory) and file.is_file()
+        except (OSError, ValueError):
+            found = False
+        log(f"local override {prefix}: {path} -> {200 if found else 404}")
+        if not found:
+            return self._status(404, "not in local override")
+        with file.open("rb") as source:
+            self.send_response(200)
+            self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+            self.end_headers()
+            if self.command != "HEAD":
+                while chunk := source.read(CHUNK):
+                    self.wfile.write(chunk)
 
     def _serve_pinned_key(self, art: Artifact, digest: str) -> None:
         try:
@@ -317,7 +357,12 @@ def main() -> int:
     ap.add_argument("--users-dir", type=Path, metavar="DIR",
                     help="stop when no PID named by a file in DIR is running")
     ap.add_argument("--pin-key", type=Path, help="serve /public.gpg only if it equals this file")
+    ap.add_argument("--local", action="append", default=[], metavar="PREFIX=DIR",
+                    help="serve paths under PREFIX from DIR, with no registry fallback")
     args = ap.parse_args()
+    Handler.local = dict(parse_local(spec) for spec in args.local)
+    for prefix, directory in Handler.local.items():
+        log(f"local override {prefix} -> {directory}")
     Handler.routes = load_routes(args.routes)
     if args.pin_key:
         Handler.pinned_key = args.pin_key.read_bytes()

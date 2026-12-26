@@ -498,6 +498,8 @@ NON_IMAGE_VERSIONS = IMAGE_VERSIONS.replace(
     "packages:\n",
     "  - name: fisherman-golang\n    image: docker.io/library/golang\n    tag: 1.27\n"
     f"    digest: {_digest('1')}\n"
+    "  - name: nvidia-driver-selinux-el10\n    image: ghcr.io/tuna-os/tunaos-packages\n"
+    f"    tag: nvidia-driver-selinux-el10\n    digest: {_digest('f')}\n"
     "packages:\n",
 ) + (
     "downloads:\n"
@@ -525,6 +527,7 @@ def non_image_versions_selector(image_versions_selector):
 
 @pytest.mark.parametrize("change", [
     lambda s: s.replace(_digest("1"), _digest("6")),
+    lambda s: s.replace(_digest("f"), _digest("6")),
     lambda s: s.replace("2" * 40, "7" * 40),
     lambda s: s.replace('bootc_installer: "v1"', 'bootc_installer: "v2"').replace("3" * 64, "8" * 64),
     lambda s: s.replace(_digest("1"), _digest("6")).replace("4" * 64, "9" * 64),

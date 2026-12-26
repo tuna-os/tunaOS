@@ -27,6 +27,7 @@
 #   CHUNKAH_BUILD_FROM_SOURCE — 1 to build chunkah from upstream source when the
 #                        pinned image cannot be pulled (local builds only)
 #   BUILDAH_CACHE_FLAGS — extra flags for buildah layer cache
+#   TUNAOS_REPO_SHIM_LOCAL — PREFIX=DIR local override for the package shim
 
 set -euxo pipefail
 
@@ -65,6 +66,7 @@ common_image_ref="$(resolve_image_ref common)"
 brew_image_ref="$(resolve_image_ref brew)"
 utah_packages_ref="$(resolve_image_ref utah-packages)"
 gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
+nvidia_driver_selinux_ref="$(resolve_image_ref nvidia-driver-selinux-el10)"
 # Wolfi's boot stack (linux, bootc, ostree, dracut) and later its desktops come
 # from tuna-os/tunaos-packages wolfi/ (tunaOS#5346), an apk repository shipped
 # as an OCI image. Only Containerfile.wolfi reads it, so it is resolved only for
@@ -112,6 +114,7 @@ BUILD_ARGS+=("--build-arg" "COMMON_IMAGE_REF=${common_image_ref}")
 BUILD_ARGS+=("--build-arg" "BREW_IMAGE_REF=${brew_image_ref}")
 BUILD_ARGS+=("--build-arg" "UTAH_PACKAGES_IMAGE_REF=${utah_packages_ref}")
 BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_IMAGE_REF=${gnome50_el10_packages_ref}")
+BUILD_ARGS+=("--build-arg" "NVIDIA_DRIVER_SELINUX_IMAGE_REF=${nvidia_driver_selinux_ref}")
 BUILD_ARGS+=("${wolfi_packages_args[@]}")
 BUILD_ARGS+=("--build-arg" "ENABLE_HWE=${ENABLE_HWE}")
 BUILD_ARGS+=("--build-arg" "ENABLE_ASAHI=${ENABLE_ASAHI:-0}")
@@ -235,9 +238,21 @@ TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
 TUNAOS_REPO_SHIM_USERS="${TMPDIR:-/tmp}/ghcr-repo-shim.users"
 mkdir -p "${TUNAOS_REPO_SHIM_USERS}"
 : >"${TUNAOS_REPO_SHIM_USERS}/$$"
+# TUNAOS_REPO_SHIM_LOCAL=PREFIX=DIR serves one route prefix from a directory
+# (ghcr-repo-shim.py --local), to qualify a candidate repository. A shim that
+# already runs does not have the override, so it is never reused then.
+TUNAOS_REPO_SHIM_ARGS=()
+if [[ -n "${TUNAOS_REPO_SHIM_LOCAL:-}" ]]; then
+	if curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1; then
+		echo "ERROR: a package shim already runs; TUNAOS_REPO_SHIM_LOCAL needs its own" >&2
+		exit 1
+	fi
+	TUNAOS_REPO_SHIM_ARGS=(--local "${TUNAOS_REPO_SHIM_LOCAL}")
+fi
 if ! curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1; then
 	python3 scripts/ghcr-repo-shim.py --bind 0.0.0.0 --port "${TUNAOS_REPO_SHIM_PORT}" \
 		--pin-key experiences/tuna/tideforge-public.gpg --users-dir "${TUNAOS_REPO_SHIM_USERS}" \
+		"${TUNAOS_REPO_SHIM_ARGS[@]}" \
 		>"${TUNAOS_REPO_SHIM_LOG}" 2>&1 &
 	for _ in $(seq 1 20); do
 		curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1 && break

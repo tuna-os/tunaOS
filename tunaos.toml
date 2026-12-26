@@ -16,6 +16,17 @@ schema_version = 1
 # Supported: linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/arm64.
 # scripts/gen-platform-coverage.py reads this from the primary matrix projection.
 global_platforms = ["linux/amd64", "linux/arm64"]
+# Cells whose ISO installs a btrfs root by default (tunaOS#4906). Add a cell only
+# after its LUKS E2E passed on btrfs. TUNAOS_INSTALLER_ALLOW_BTRFS=1 or 0 wins.
+# scripts/lib/btrfs_default.py reads this list.
+[installer]
+btrfs_cells = [
+  "bonito:gnome", # LUKS E2E run 51847582671
+  "bonito:kde", # LUKS E2E run 51873508697
+  "bonito:cosmic", # LUKS E2E run 51904829051
+  "bonito:xfce", # LUKS E2E run 51929141194
+]
+
 [iso_delivery]
 # Each cutover target names, by `evidence = "sha256:<hex>"`, a browser ISO
 # qualification receipt committed as iso-qualification/receipts/<hex>.json.
@@ -2249,7 +2260,7 @@ description = "Based on Fedora Rawhide (rolling)"
 #
 # That makes repinning a fix with a one-hour half-life, and the repo's own
 # safety net cannot close the gap either: check-base-image-pins.yml runs at
-# 22:20 and the variant builds at 01:00, so the digest it verified is
+# 22:10 and the variant builds hours later, so the digest it verified is
 # already gone by the time anything builds. scripts/check-base-image-pins.sh
 # names this exact variant in its own history (#1788, 2026-08-16), because
 # it keeps happening here and nowhere else for the same reason.
@@ -4883,10 +4894,12 @@ required = [
 #
 # The tools below the shell follow Zirconium's package list
 # (_upstream-snapshots/zirconium, mkosi.conf.d/fedora) under their Arch names.
+# cardwire, iio-niri, maple-mono-nf-fonts and valent are not in core/extra: they
+# are Tideforge packages, from the signed [tunaos] repository that the niri stage
+# of Containerfile.arch adds for this transaction.
 # Not in core/extra on 2026-12-25, for x86_64 or aarch64: dux-greeter (AUR only),
-# dux-search, input-remapper, valent, iio-niri, cardwire, maple fonts,
-# python-nautilus, steam-devices, librime-lua and xdg-native-messaging-proxy.
-# openrgb has no package with only the udev rules.
+# dux-search, input-remapper, python-nautilus, steam-devices, librime-lua and
+# xdg-native-messaging-proxy. openrgb has no package with only the udev rules.
 
 # GREETER: Arch has no dux-greeter, but there IS an official graphical one.
 #
@@ -4961,14 +4974,18 @@ required = [
   "bolt",
   "breeze",
   "btop",
+  "cardwire",
   "chezmoi",
   "ddcutil",
   "distrobox",
   "fastfetch",
+  # Ghostty is the default terminal (niri-system-config.sh). It needs OpenGL 4.3,
+  # so foot stays for older graphics chips.
   "foot",
   "fprintd",
   "fzf",
   "gcr",
+  "ghostty",
   "git",
   "glycin",
   "gnome-disk-utility",
@@ -4976,6 +4993,7 @@ required = [
   "gum",
   "hyfetch",
   "i2c-tools",
+  "iio-niri",
   "just",
   "kanshi",
   "khal",
@@ -4983,6 +5001,7 @@ required = [
   "kirigami",
   "kmscon",
   "lshw",
+  "maple-mono-nf-fonts",
   "nano",
   "nm-connection-editor",
   "noto-fonts",
@@ -4995,6 +5014,7 @@ required = [
   "tesseract",
   "tesseract-data-eng",
   "udiskie",
+  "valent",
   "webp-pixbuf-loader",
   "wev",
   "wl-mirror",
@@ -5070,8 +5090,9 @@ optional = [
   "polkit-gnome",
   # Zirconium's package list (_upstream-snapshots/zirconium), where Fedora has
   # it. Optional: Rawhide lacks some on some days (kmscon-pango on 2026-12-25).
-  # Not in Fedora: cardwire, iio-niri, maple-fonts, satty, valent and
-  # xdg-terminal-exec-nautilus, which Zirconium takes from Terra.
+  # Zirconium takes cardwire, iio-niri, maple-fonts, satty, valent and
+  # xdg-terminal-exec-nautilus from Terra. The first five are Tideforge packages
+  # here: see the repos at the end of this section.
   "bolt",
   "btop",
   "cava",
@@ -5161,6 +5182,38 @@ packages = [
   "dgop",
 ]
 
+# Zirconium's tools that Fedora lacks, and Ghostty, the default terminal
+# (niri-system-config.sh), built by Tideforge (tunaos-packages #1567, #1569).
+# foot stays, because Ghostty needs OpenGL 4.3. Only these packages come from
+# the index, and the repo does not ship.
+# Fedora 44 has an index for x86_64 only.
+[[desktops.niri.packages.fedora.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/xfce/44-x86_64/"
+release = "44"
+arch = "x86_64"
+packages = [
+  "cardwire",
+  "ghostty",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
+[[desktops.niri.packages.fedora.repos]]
+name = "tunaos-niri-tools-rawhide"
+baseurl = "https://repo.tunaos.org/rpm/rawhide/$basearch/"
+release = "rawhide"
+packages = [
+  "cardwire",
+  "ghostty",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 [desktops.niri.packages.el10]
 optional = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
@@ -5168,8 +5221,9 @@ optional = [
   # Zirconium's package list (_upstream-snapshots/zirconium), where EL10 and EPEL
   # have it. Not there: glycin-thumbnailer, gnupg2-scdaemon, gst-thumbnailers,
   # hyfetch, input-remapper, khal, kmscon, nano-default-editor,
-  # openrgb-udev-rules, udiskie, xdg-native-messaging-proxy and what Fedora lacks
-  # too. The KF6 packages are in EPEL and are left out: see the next comment.
+  # openrgb-udev-rules, udiskie and xdg-native-messaging-proxy. What Fedora lacks
+  # too comes from Tideforge, but for cardwire, which needs Rust 1.95 (EL10 has
+  # 1.92). The KF6 packages are in EPEL and are left out: see the next comment.
   "bolt",
   "btop",
   "chezmoi",
@@ -5277,6 +5331,30 @@ packages = [
   "xwayland-satellite",
 ]
 
+# Zirconium's tools that EL10 lacks, built by Tideforge (tunaos-packages #1567).
+# Only these packages come from the index, and the repo does not ship.
+[[desktops.niri.packages.el10.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/repo/10/x86_64/"
+arch = "x86_64"
+packages = [
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
+[[desktops.niri.packages.el10.repos]]
+name = "tunaos-niri-tools-aarch64"
+baseurl = "https://repo.tunaos.org/rpm/el10/aarch64/"
+arch = "aarch64"
+packages = [
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 [desktops.niri.packages.apk]
 # wolffish (Wolfi, tunaOS#5345, #5353). Wolfi's own index plus the niri recipes
 # in tuna-os/tunaos-packages wolfi/recipes. DankMaterialShell (dms on
@@ -5379,8 +5457,9 @@ required = [
 # (build_scripts/opensuse/build-dms.sh), and DMS_LIBS are what they need at run
 # time. The tools at the end follow Zirconium's package list under their openSUSE
 # names. Not in Tumbleweed on 2026-12-25: dux-greeter, dux-search, khal,
-# input-remapper, satty, valent, iio-niri, cardwire, maple fonts,
-# webp-pixbuf-loader, glycin-thumbnailer and xdg-native-messaging-proxy.
+# input-remapper, webp-pixbuf-loader, glycin-thumbnailer and
+# xdg-native-messaging-proxy. cardwire, iio-niri, the Maple fonts, satty and
+# valent are not there either: Tideforge builds them, see the repos at the end.
 required = [
   # A screen reader (orca). Every desktop image has one: tests/test_every_desktop_ships_a_screen_reader.py
   "orca",
@@ -5448,9 +5527,12 @@ required = [
   "ddcutil",
   "distrobox",
   "fastfetch",
+  # Ghostty is the default terminal (niri-system-config.sh). It needs OpenGL 4.3,
+  # so foot stays for older graphics chips.
   "foot",
   "fprintd",
   "fzf",
+  "ghostty",
   "git-core",
   "gnome-disk-utility",
   "google-noto-coloremoji-fonts",
@@ -5485,6 +5567,18 @@ required = [
   "yubikey-manager",
 ]
 
+# Only these packages come from the index, and the repo does not ship.
+[[desktops.niri.packages.zypper.repos]]
+name = "tunaos-niri-tools"
+baseurl = "https://repo.tunaos.org/rpm/opensuse-tumbleweed/$basearch/"
+packages = [
+  "cardwire",
+  "iio-niri",
+  "maple-mono-nf-fonts",
+  "satty",
+  "valent",
+]
+
 # Pantheon Desktop Manifest (elementary OS)
 #
 # Pantheon is NOT in the Ubuntu archive. Verified against ubuntu:resolute with
@@ -5515,8 +5609,73 @@ after_install = [
   "tuna-flatpak-remote",
   "flatpak-preinstall",
 ]
+# Every ebuild of the in-repo overlay is ~amd64. Only the emerge path reads
+# these two keys. The USE list is PANTHEON_GENTOO_USE in
+# scripts/probe-gentoo-overlay.sh, where each line has its reason.
+emerge_accept_keywords = ["*/*::tunaos"]
+emerge_package_use = [
+  "x11-misc/lightdm non-root vala",
+  "app-misc/geoclue vala",
+  "sys-apps/fwupd introspection",
+  "dev-libs/libxmlb introspection",
+  "net-libs/libcloudproviders vala",
+  "app-i18n/ibus vala",
+  "gnome-extra/evolution-data-server vala",
+  "dev-libs/libical vala",
+  "sys-apps/accountsservice vala",
+  "net-misc/networkmanager vala",
+]
 
 [desktops.pantheon.packages]
+
+# guppy (Gentoo), from the in-repo gentoo-overlay/ (tunaOS#5436). No guppy
+# flavor declares it yet: docs/PANTHEON-BASES.md lists what must come first.
+[desktops.pantheon.packages.emerge]
+required = [
+  "pantheon-base/session-settings",
+  "pantheon-base/pantheon-wayland",
+  "pantheon-base/default-settings",
+  "pantheon-base/settings-daemon",
+  "pantheon-base/bluetooth-daemon",
+  "pantheon-base/greeter",
+  "pantheon-base/initial-setup",
+  "pantheon-base/dock",
+  "pantheon-base/notifications",
+  "pantheon-base/applications-menu",
+  "pantheon-base/terminal",
+  "pantheon-base/files",
+  "pantheon-base/icons",
+  "pantheon-base/stylesheet",
+  "pantheon-base/wallpapers",
+  "pantheon-extra/pantheon-agent-polkit",
+  "x11-wm/gala",
+  "x11-misc/wingpanel",
+  "x11-misc/wingpanel-indicator-bluetooth",
+  "x11-misc/wingpanel-indicator-datetime",
+  "x11-misc/wingpanel-indicator-network",
+  "x11-misc/wingpanel-indicator-notifications",
+  "x11-misc/wingpanel-indicator-power",
+  "x11-misc/wingpanel-indicator-session",
+  "x11-misc/wingpanel-indicator-sound",
+  "x11-misc/wingpanel-quick-settings",
+  "x11-misc/switchboard",
+  "x11-misc/switchboard-plug-bluetooth",
+  "x11-misc/switchboard-plug-datetime",
+  "x11-misc/switchboard-plug-desktop",
+  "x11-misc/switchboard-plug-display",
+  "x11-misc/switchboard-plug-keyboard",
+  "x11-misc/switchboard-plug-locale",
+  "x11-misc/switchboard-plug-mouse-touchpad",
+  "x11-misc/switchboard-plug-network",
+  "x11-misc/switchboard-plug-power",
+  "x11-misc/switchboard-plug-sound",
+  "x11-misc/switchboard-plug-user-accounts",
+  "x11-misc/lightdm",
+  # A screen reader (orca), as on every desktop image.
+  "app-accessibility/orca",
+  # The boot splash and the branded LUKS prompt, as on the other guppy lists.
+  "sys-boot/plymouth",
+]
 
 [desktops.pantheon.packages.apt]
 required = [
@@ -7662,7 +7821,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "216e51d0b5d59907461d4fc7bd543ca49593c30a879c4179dcb464e3586f2e03"
+target_observation_sha256 = "e195c18e83c40c74d94715af12d1782667803c7e8f89dab88683ce142fe92a80"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

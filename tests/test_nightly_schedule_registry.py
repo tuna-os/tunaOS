@@ -36,7 +36,7 @@ VARIANT_WORKFLOW = WORKFLOWS / "build-variant.yml"
 BUILD_CONFIG = ROOT / ".github/build-config.yml"
 
 # The proving workflows this window is reserved for: verify-asahi 05:40,
-# matrix-status & catalog-facts 06:00, desktop-contract-sweep 08:00.
+# matrix-status 06:05, catalog-facts 06:12, desktop-contract-sweep 08:00.
 PROVING_WINDOW = (4, 9)
 MAX_IN_PROVING_WINDOW = 2
 # A variant may sit inside the window only if it is SMALL. Today guppy has

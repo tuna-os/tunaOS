@@ -33,7 +33,7 @@ def load(name):
 
 
 # run_e2e imports its sibling modules by name.
-for _name in ("atspi_match", "qmp_input", "tree_dump", "stages", "ocr_fallback", "driver", "proposed_hostname", "evidence_checks"):
+for _name in ("atspi_match", "qmp_input", "tree_dump", "stages", "ocr_fallback", "driver", "proposed_hostname", "evidence_checks", "qemu_cmd"):
     load(_name)
 run_e2e = load("run_e2e")
 

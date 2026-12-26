@@ -112,6 +112,70 @@ image facts. Package intent alone is not proof of a usable terminal. Explicit
 live/target customization belongs to the consumer for runtime intent. This
 source change neither applies those requests nor removes installed apps.
 
+## Runtime smoke test
+
+`scripts/rpak-smoke.sh` runs real `rpak` and `flatpak` transactions in a
+disposable privileged container of a desktop image. It reports each step as
+`pass`, `fail`, `not run` or, for the `--no-pull` redeploy, `observed`. A step
+that did not run is not a pass. Dispatch `rpak-smoke.yml` to run it. The image
+must come from a commit that contains `8dcb27067`; an older image has no `rpak`
+and fails.
+
+`rpak-smoke.yml` run 51834603973 on `main` succeeded. Every judged step passed.
+It used rpak v0.5.2 and Flatpak 1.18.6 on
+`ghcr.io/tuna-os/yellowfin:gnome-testing`, digest
+`sha256:c17e7b6500c1edd479ffb8ef54171bfa7de586a22679d46429cda7738b0415ed`.
+These are proven on that image:
+
+- The `flathub` and `flatpark` system remotes are present.
+- Re-registration keeps a user's changes to a remote.
+- Install, update, list and uninstall work in system and user scope.
+- App data stays after uninstall.
+- A missing ref and a blocked extra-data fetch each fail with a non-zero exit.
+
+**Limitation:** do not rely on a `--no-pull` redeploy after cleanup. The run
+observed this step and did not judge it. The cached installer of the extra-data
+ref was gone, `flatpak install --reinstall --no-pull` exited 1, and the ref was
+left not installed.
+
+The smoke evidence covers that one image and architecture only. GUI stores and
+automatic updates call `/usr/bin/flatpak` directly. `rpak` does not change them,
+and they are unproven. arm64 is not run.
+
+### Live media and offline install
+
+The installer e2e run records the live session's `rpak` and Flatpak facts in its
+`live-boot` record. That record is report-only: the stage can pass without `rpak`.
+
+`image-installer.yml` run 51865366275 built a `yellowfin:gnome` medium and booted
+it on amd64 as a CD-ROM and as a USB disk, with the offline flag set. **The run
+FAILED at stage 7 `switch-rollback` on both** (no greeter after the switch). It is
+not a green cell, and it is no evidence for promotion.
+
+| On the live session | CD-ROM | USB |
+|---|---|---|
+| `rpak` command | not found | not found |
+| `rpak` contract file | not present | not present |
+| Flatpak engine | 1.18.4 | 1.18.4 |
+| `flathub` system remote (`https://dl.flathub.org/repo/`) | present | present |
+| `flatpark` system remote (`https://dl.flatpark.org/`) | present | present |
+| Stages 1 to 6, including `install` | pass | pass |
+| Stage 7 `switch-rollback` | fail | fail |
+
+- **Live ISO contents: unproven.** Neither medium has `rpak`.
+- **Offline install: proven for this cell.** The `install` stage passed on both.
+  This covers installation of a medium that has no `rpak`. It does not cover a
+  `--no-pull` redeploy of an app after cleanup.
+
+The medium is built from the `yellowfin:gnome` ref. The evidence does not record
+the digest of that image, so it does not show why `rpak` is absent. To prove the
+live ISO contents, a run must show `rpak` on both media.
+
+The pictures `1-live-boot`, `4-done`, `6-desktop-status` and `7-failed` of both
+media were opened. They show the installer, "Installation Complete", the
+installed desktop, and then no greeter. They are in the run's artifact
+`image-installer-yellowfin-gnome`, which GitHub keeps for 7 days.
+
 ## Generated files and checks
 
 `check-flatpak-policy` compares the bytes in the adapter and refuses symlinks. The normal

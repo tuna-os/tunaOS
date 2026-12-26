@@ -715,7 +715,8 @@ STUB
   run awk '/AKMODS_FEDORA_VERSION.\}. \]\]/{print NR; exit}' "$INSTALL_SH"
   [ -n "$el_line" ] && [ -n "$output" ] && [ "$el_line" -lt "$output" ]
   # Both driver transactions must enable the derived repo, not a hardcoded one.
-  run grep -c -- '--enablerepo="${NVIDIA_REPO_ID}"' "$INSTALL_SH"
+  grep -qF 'NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")' "$INSTALL_SH"
+  run grep -c 'dnf -y install "${NVIDIA_REPO_ARGS\[@\]}"' "$INSTALL_SH"
   [ "$output" -eq 2 ]
 }
 
@@ -976,6 +977,7 @@ _bundle_transaction() {
       case "$*" in *NAME*) printf %s "${f%-*}" ;; *) printf %s "${f##*-}" ;; esac; }
     uname() { echo x86_64; }
     KERNEL_VRA=6.12.0-273.el10.x86_64 NVIDIA_REPO_ID=epel-nvidia
+    NVIDIA_REPO_ARGS=(--enablerepo=epel-nvidia) NVIDIA_SELINUX_RPMS=()
     dnf() { printf "%s\n" "$@" | sed "s#.*/##" >"$DNF_LOG"; }
     source "$1"
   ' _ "$BATS_TEST_TMPDIR/block.sh"

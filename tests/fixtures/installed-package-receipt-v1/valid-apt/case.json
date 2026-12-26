@@ -1,0 +1,6 @@
+{
+  "description": "One required package on grouper (apt).",
+  "variant": "grouper",
+  "manager": "apt",
+  "package": "jq"
+}

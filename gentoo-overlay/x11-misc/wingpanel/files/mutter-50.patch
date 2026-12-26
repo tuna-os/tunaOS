@@ -1,0 +1,59 @@
+Support mutter 49 and 50 in wingpanel-interface.
+
+Release 8.0.4 stops at libmutter-16 (mutter 48). This is the
+wingpanel-interface part of upstream commits cd4852e3 (mutter 49) and
+8bc5eeb8 (mutter 50). Their vapi files come from the 8bc5eeb8 snapshot that
+the ebuild fetches.
+
+diff -ru a/wingpanel-interface/FocusManager.vala b/wingpanel-interface/FocusManager.vala
+--- a/wingpanel-interface/FocusManager.vala
++++ b/wingpanel-interface/FocusManager.vala
+@@ -133,8 +133,14 @@
+                     if (dx * dx + dy * dy < drag_threshold * drag_threshold) {
+                         return Clutter.EVENT_PROPAGATE;
+                     }
+-
+-#if HAS_MUTTER46
++#if HAS_MUTTER49
++                    window.begin_grab_op (
++                        Meta.GrabOp.MOVING,
++                        Clutter.get_default_backend ().get_sprite (Main.wm.stage, event),
++                        event.get_time (),
++                        { x, y }
++                    );
++#elif HAS_MUTTER46
+                     window.begin_grab_op (
+                         Meta.GrabOp.MOVING,
+                         event.get_device (),
+diff -ru a/wingpanel-interface/meson.build b/wingpanel-interface/meson.build
+--- a/wingpanel-interface/meson.build
++++ b/wingpanel-interface/meson.build
+@@ -49,6 +49,28 @@
+ 	vala_flags = ['--define', 'HAS_MUTTER46', '--define', 'HAS_MUTTER47', '--define', 'HAS_MUTTER48']
+ endif
+ 
++mutter49_dep = dependency('libmutter-17', version: ['>= 49', '< 50'], required: false)
++if mutter49_dep.found()
++	libmutter_dep = dependency('libmutter-17', version: '>= 49')
++	mutter_dep = [
++		libmutter_dep,
++		dependency('mutter-mtk-17'), dependency('mutter-cogl-17'),
++		dependency('mutter-clutter-17')
++	]
++	vala_flags = ['--define', 'HAS_MUTTER46', '--define', 'HAS_MUTTER47', '--define', 'HAS_MUTTER48', '--define', 'HAS_MUTTER49']
++endif
++
++mutter50_dep = dependency('libmutter-18', version: ['>= 50', '< 51'], required: false)
++if mutter50_dep.found()
++	libmutter_dep = dependency('libmutter-18', version: '>= 50')
++	mutter_dep = [
++		libmutter_dep,
++		dependency('mutter-mtk-18'), dependency('mutter-cogl-18'),
++		dependency('mutter-clutter-18')
++	]
++	vala_flags = ['--define', 'HAS_MUTTER46', '--define', 'HAS_MUTTER47', '--define', 'HAS_MUTTER48', '--define', 'HAS_MUTTER49', '--define', 'HAS_MUTTER50']
++endif
++
+ if mutter_dep.length() == 0
+ 	error ('No supported mutter library found!')
+ endif

@@ -54,6 +54,7 @@ def run_generator(tmp_path: Path, variant: str = "all", flavor: str = "all",
             TPM_DISPATCH="false",
             TPM_SCHEDULE="false",
             VISUAL_JOURNEY="false",
+            ALLOW_BTRFS="false",
             VISUAL_INDEX_DIGEST="",
             VISUAL_PLATFORM_DIGEST="",
             GITHUB_OUTPUT=str(output),
@@ -135,6 +136,13 @@ def test_timelapse_publication_is_only_enabled_for_the_full_matrix(tmp_path):
     filtered = tmp_path / "filtered"
     filtered.mkdir()
     proc, output = run_generator(filtered, variant="yellowfin")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert output_values(output)["publish_latest"] == "false"
+
+    # A btrfs opt-in sweep (#4906) is not the shipped filesystem.
+    opted_in = tmp_path / "opted-in"
+    opted_in.mkdir()
+    proc, output = run_generator(opted_in, ALLOW_BTRFS="true")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert output_values(output)["publish_latest"] == "false"
 

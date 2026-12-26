@@ -126,7 +126,7 @@ The soak starts at the end of the dated day. Thus a digest dated D with a 3-day 
 | Gate | Holds the cell when |
 |---|---|
 | release-blocker | An open issue with the `release-blocker` label names the cell in its title (`albacore:gnome` or `bonito:kde-rawhide`), or has the label `variant/<variant>`. |
-| desktop contract | The newest default-branch `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`) is not `pass`, is missing, or did not run after the candidate's dated entry into testing. Same-day results do not prove ordering. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
+| desktop contract | The newest default-branch `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`; the sweep reads the `:testing` ring) is not `pass`, is missing, or did not run after the candidate's dated entry into testing. Same-day results do not prove ordering. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
 | Soak-After | A commit between a known stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. Promotion also holds when no stable revision can define that range. |
 
 The revision is `org.opencontainers.image.revision`. If that label is missing, the script uses `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The workflow reads the commit range from a full-history checkout. A cell is held if the script cannot read a fact. The run stays green when it holds cells. The workflow resolves the registry and namespace through `scripts/publish-destination.sh`, including `[build.publish]` settings.
@@ -175,7 +175,7 @@ The soak starts at the end of the dated day. Thus a digest dated D with a 3-day 
 | Gate | Holds the cell when |
 |---|---|
 | release-blocker | An open issue with the `release-blocker` label names the cell in its title (`albacore:gnome` or `bonito:kde-rawhide`), or has the label `variant/<variant>`. |
-| desktop contract | The newest `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`) is not `pass`, is missing, or is older than the candidate. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
+| desktop contract | The newest `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`; the sweep reads the `:testing` ring) is not `pass`, is missing, or is older than the candidate. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
 | lifecycle | A job for the cell (`variant:flavor (arch)`) failed or timed out in the newest completed scheduled `bootc-lifecycle.yml` run. That workflow checks the published bare tag, which is the current `:stable` image, not the candidate. A cell that the run did not check (the beta lane) is `n/a`. |
 | Soak-After | A commit between the stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. |
 
@@ -222,6 +222,8 @@ Add `Soak-After: 7d` when a change can break a boot or an update:
 | `build-sailfin.yml`, `build-yellowfin.yml`, `build-skipjack.yml` | Stay daily | The issue asked for fewer runs only until these variants are green. When the decision was made, [MATRIX-STATUS.md](MATRIX-STATUS.md) showed nearly all of their desktop cells green. One failed flavor makes a run red while the other flavors still publish. |
 | `desktop-contract-sweep.yml` | Stays daily | Its criteria have `freshness_sla_days: 2` in `.github/green-criteria.yml`. Stable promotion also needs a sweep result from after the candidate entered `:testing`. |
 | `daily-verify.yml` | Manual only | It pulled three images each day that the sweep also covers. The sweep now runs the same checks on each image that it pulls. |
+
+The sweep reads the `:<flavor>-testing` tag of each cell (`flounder:gnome-sid-testing` for a suffixed variant), not the bare `:stable` tag. That ring supplies the promotion candidates, so a broken `:stable` image cannot hold its own fix ([#5858](https://github.com/tuna-os/tunaOS/issues/5858)). The result describes the newest `:testing` image, which can be newer than the soaked candidate.
 
 The sweep records these checks in `bootc_status` and `bootc_reason` in `result.json` and `all.json`:
 
@@ -340,7 +342,7 @@ The gate does not show that the board works. Hardware results go in [X13S-SUPPOR
 This is a probe, not a gate. It publishes nothing, and Promote does not wait for it.
 
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
-- **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`), for information only. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a limit of 90 seconds, and emulation can be slower.
+- **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`). The script judges it only with `REQUIRE_CONTRACT=1`. Scheduled and manual runs set it: `fail` or `absent` then fails the job with `stage` `contract`, and `ok` or `waived` passes. A pull request run reports the marker only, because it reads published images and not the diff. The script waits 420 seconds for the marker after the login prompt. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a start limit, and emulation can be slower. The limit was 90 seconds in the images of run 51691671265 and is 300 seconds in images that `install-desktop.sh` builds now.
 
 Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The cosmic digest is the same in both runs.
 
@@ -350,7 +352,7 @@ Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): o
 | kde | proven | `ok` | `sha256:c429e3a6ee17c7f578ce78eef66cd3466bd1e4229393d123aaa6ffa234368958` |
 | niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
 | xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
-| tuna | proven | `absent` | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
+| tuna | proven | `absent` ([row 280](ci-troubleshooting/failure-catalog.md)) | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
 | cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
 
 The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: the installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.

@@ -40,6 +40,16 @@ import ocr_fallback
 import proposed_hostname
 from atspi_match import PRESS_ROLES, RECOVERY_KEY_RE, qualify
 from driver import Driver, DriverError
+from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
+    OVMF_FILES,
+    OVMF_RAM_VARS,
+    RECORD_QMP,
+    SECURE_BOOT_NEEDS_NO_VIRGL,
+    build_netdev,
+    build_qemu_cmd,
+    firmware_args,
+    kvm_args,
+)
 from qmp_input import abs_move, click_at
 from stages import EL10_REBOOT_TODO, plan_for_cell, stage_ids
 from tree_dump import (
@@ -56,171 +66,6 @@ SCREEN_W, SCREEN_H = 1280, 800
 SSH_TIMEOUT = 600
 STAMP_TIMEOUT = 300
 PAGE_TIMEOUT = 600
-
-
-def build_netdev(ssh_port, offline=True):
-    """SLIRP netdev value; restrict=on keeps the SSH forward, drops egress."""
-    restrict = ",restrict=on" if offline else ""
-    return f"user,id=net0{restrict},hostfwd=tcp:127.0.0.1:{ssh_port}-:22"
-
-
-def kvm_args(kvm=True):
-    """Hardware accel when /dev/kvm allows it, TCG fallback otherwise.
-
-    kvm=False (--no-kvm) forces TCG even where /dev/kvm exists."""
-    node = Path("/dev/kvm")
-    # The CPU model matters: EL10 userspace needs x86-64-v3, and QEMU's
-    # default model (qemu64) is x86-64-v1, so an EL10 cell cannot start init
-    # on it. `host` passes the runner's CPU through; `max` is the TCG
-    # equivalent.
-    if kvm and node.exists() and os.access(node, os.R_OK | os.W_OK):
-        return ["-accel", "kvm", "-cpu", "host"]
-    return ["-accel", "tcg", "-cpu", "max"]
-
-
-# The whole OVMF build (code and variables in one image) for GPU cells: under
-# `-bios` its variables live in RAM, so an EFI variable write is no block
-# write. With a pflash variable store, the install's bootloader step (EFI boot
-# entries) is a synchronous block write in a vCPU thread, whose wait runs
-# QEMU's main-loop work there too, virtio-gpu's virgl GL among it: QEMU then
-# logs "eglMakeCurrent failed: EGL_BAD_ACCESS" and the guest's GL output
-# stops (bonito:niri hosted runs 46172959439 and 46158455238: the first fault
-# in the bootloader step, both lanes). Run 46180862395 with this image: no
-# fault in either lane. The cost: the boot entry does not outlive the
-# restart into the installed system, which boots by the removable path.
-OVMF_RAM_VARS = "/usr/share/ovmf/OVMF.fd"
-
-# The two halves of Ubuntu's ovmf package, by --secure-boot. `ms` is the
-# variable store with the Microsoft keys enrolled and Secure Boot active;
-# `secboot` is the build that stops when QEMU has no SMM (README.Debian of
-# ovmf 2024.02-2ubuntu0.10, tunaOS#4955).
-OVMF_FILES = {
-    False: ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
-    True: ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"),
-}
-
-SECURE_BOOT_NEEDS_NO_VIRGL = (
-    "--secure-boot does not work with --virgl: a virgl lane boots "
-    f"-bios {OVMF_RAM_VARS}, which has no Secure Boot variable store"
-)
-
-
-def firmware_args(ovmf_code, ovmf_vars=None, virgl=False):
-    """OVMF as two pflash drives: the code read-only, the variables writable.
-
-    `-bios OVMF_CODE_4M.fd` does not start: the file is the code half of a
-    split build ("qemu: could not load PC BIOS", run 45557106112). The
-    variable store is a per-lane copy, so the boot entry that the install
-    writes is still there after the reboot into the installed system.
-    GPU cells (virgl) boot OVMF_RAM_VARS instead.
-    """
-    if virgl:
-        return ["-bios", OVMF_RAM_VARS]
-    out = ["-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf_code}"]
-    if ovmf_vars:
-        out += ["-drive", f"if=pflash,format=raw,unit=1,file={ovmf_vars}"]
-    return out
-
-
-def build_qemu_cmd(
-    medium,
-    target_disk,
-    work,
-    ssh_port,
-    boot,
-    ovmf_code,
-    offline=True,
-    tpm_sock=None,
-    virgl=False,
-    kvm=True,
-    extra=(),
-    ovmf_vars=None,
-    serial=None,
-    record=False,
-    disk_cache=None,
-    secure_boot=False,
-):
-    """QEMU command booting the medium bytes as CD-ROM or as a USB disk."""
-    if secure_boot and virgl:
-        raise ValueError(SECURE_BOOT_NEEDS_NO_VIRGL)
-    work = Path(work)
-    target_device = "virtio-blk-pci,drive=target,serial=TARGET"
-    if boot == "disk":
-        # Stage 7 reboots this disk-only VM in place. The USB lane failed at
-        # that reboot while CD-ROM passed with identical digests (run
-        # 49576158474); make the installed disk first in QEMU's boot order
-        # instead of relying on the lane-specific OVMF BootOrder.
-        target_device += ",bootindex=0"
-    cmd = [
-        "qemu-system-x86_64",
-        "-machine",
-        # Only SMM may write the variable store, so the guest cannot turn
-        # Secure Boot off behind the firmware's back.
-        *(["q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"] if secure_boot else ["q35"]),
-        # cosmic-comp is killed for memory in 4 GiB (installer-smoke.yml, run
-        # 31216208138); the live root is a tmpfs overlay on top of that.
-        "-m",
-        "8192",
-        "-smp",
-        "4",
-        *kvm_args(kvm),
-        *firmware_args(ovmf_code, ovmf_vars, virgl=virgl),
-        # q35 has no USB controller of its own: without one QEMU stops with
-        # "No 'usb-bus' bus found for device 'usb-tablet'".
-        "-device",
-        "qemu-xhci,id=xhci",
-        "-device",
-        "usb-tablet",
-        "-netdev",
-        build_netdev(ssh_port, offline),
-        "-device",
-        "virtio-net-pci,netdev=net0",
-        "-drive",
-        # --disk-cache=unsafe skips flushes: the disk is disposable.
-        f"file={target_disk},format=qcow2,if=none,id=target" + (f",cache={disk_cache}" if disk_cache else ""),
-        "-device",
-        target_device,
-        "-serial",
-        f"file:{work}/{serial or f'serial-{boot}.log'}",
-        "-qmp",
-        f"unix:{work}/qmp.sock,server=on,wait=off",
-    ]
-    if record:
-        # The recorder has a monitor of its own: QEMU serves one client per
-        # QMP socket, and ten screendumps a second on the stage socket would
-        # queue the stages' own commands behind them.
-        cmd += ["-qmp", f"unix:{work}/{RECORD_QMP},server=on,wait=off"]
-    if boot == "cdrom":
-        cmd += ["-cdrom", str(medium)]
-    elif boot == "usb":
-        cmd += [
-            "-drive",
-            f"file={medium},format=raw,if=none,id=usb,readonly=on",
-            "-device",
-            "usb-storage,drive=usb,serial=MEDIUM",
-        ]
-    elif boot != "disk":
-        raise ValueError(f"boot must be cdrom, usb or disk, got {boot!r}")
-    if tpm_sock:
-        cmd += [
-            "-chardev",
-            f"socket,id=chrtpm,path={tpm_sock}",
-            "-tpmdev",
-            "emulator,id=tpm0,chardev=chrtpm",
-            "-device",
-            "tpm-crb,tpmdev=tpm0",
-        ]
-    if virgl:
-        # QEMU 8.2 screendump has no console surface for a GL scanout ("no
-        # surface", karnataka pod, medium run 45822993049). egl-headless still
-        # copies each frame into that surface for the VNC server, so the
-        # screenshots come from a VNC socket (Qmp.screendump).
-        cmd += ["-display", "egl-headless,gl=on", "-device", "virtio-vga-gl"]
-        cmd += ["-vnc", f"unix:{work}/vnc.sock"]
-    else:
-        cmd += ["-display", "none", "-vga", "virtio"]
-    cmd.extend(extra)
-    return cmd
 
 
 class Qmp:
@@ -532,7 +377,6 @@ def vnc_screendump(sock_path, ppm_path, timeout=30):
     Path(ppm_path).write_bytes(b"P6\n%d %d\n255\n" % (width, height) + bytes(rgb))
 
 
-RECORD_QMP = "qmp-record.sock"
 # The video size: the live sessions run at 1280x800, the firmware and the
 # kernel console at less; smaller frames are scaled up and padded.
 RECORD_SIZE = (1280, 800)
@@ -1563,6 +1407,7 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     # What the live session knows about language and keyboard (tunaOS#5064):
     # recorded before and after the pages, never a verdict.
     live_record["locale-at-start"] = locale_state(args, "liveuser")
+    live_record["flatpak"] = flatpak_state(args)
     if RUN_META["cell"].endswith(":niri"):
         live_record["windows"] = niri_windows(args)
     stage_results.append(live_record)
@@ -1701,7 +1546,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     unlock_verdict(stage_results, key_opens, getattr(args, "recovery_key_source", None))
     # The desktop of a user is up when a session of class `user` is on a seat.
     # A greeter alone is the first-boot setup or a login that nobody drove.
-    desktop = user_session(system)
+    # The user's session stays listed when a greeter takes the display (#6047).
+    covered = login_screen(system)
+    desktop = user_session(system) and not covered
     flavor = args.cell.split(":")[-1]
     shell_missing = []
     if desktop and flavor in SHELL_PROCESSES:
@@ -1730,6 +1577,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     if dark:
         result["error"] = "6-desktop-status: the screen is blank"
         result["blank-diagnosis"] = desktop_diagnosis(args)
+    elif covered:
+        result["error"] = "the login screen is on the display: a greeter session started after the session of the user"
+        result["login-diagnostics"] = login_diagnostics(args)
     elif not desktop:
         result["error"] = "no session of the user on a seat: the screen is a greeter or the login failed"
     elif shell_missing:
@@ -1738,9 +1588,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     elif picture_evidence:
         result.update(picture_evidence)
         if not picture_ok:
-            result["error"] = "the picture is no desktop: " + (
-                "no clock in the top bar" if picture_evidence.get("top-bar-clock") is False else "the dock shows no launchers"
-            )
+            if picture_evidence.get("cosmic-panel-on-screen") is False:
+                why = "the COSMIC panel is not on the screen"
+            elif picture_evidence.get("top-bar-clock") is False:
+                why = "no clock in the top bar"
+            else:
+                why = "the dock shows no launchers"
+            result["error"] = f"the picture is no desktop: {why}"
             result["shell-diagnostics"] = root(SHELL_DIAGNOSTICS, timeout=90)[1]
     stage_results.append(result)
     # Stage 7 passes only on a real desktop of stage 6.
@@ -1752,6 +1606,9 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         settled_shot(shot, "6-screen-reader")
     if desktop and flavor in COSMIC_FLAVORS:
         add_language_page(result, cosmic_language_page(shot, qmp, root))
+    # Last: the language walk needs cosmic-initial-setup still running.
+    if desktop:
+        result["first-run-windows"] = first_run_picture(flavor, shot, qmp, root)
     # Stage 7: bootc switch plus rollback (Utah phase rules).
     if not args.candidate:
         stage_results.append(
@@ -2599,8 +2456,37 @@ def top_bar_clock(png):
     return False
 
 
+# Rows inside cosmic-panel's bar, above and below its text. In run 50838111534
+# at least 98% of each was the bar's colour on yellowfin:cosmic, and at most 5%
+# of each was one colour on sailfin:cosmic, which showed only its wallpaper.
+PANEL_ROWS = (1, 3, 5, 29)
+PANEL_SHARE = 0.75
+
+
+def cosmic_panel(png):
+    """True when a bar of one colour spans the top of the screenshot, False when
+    it does not, None when the picture cannot be read."""
+    try:
+        raw = ocr_fallback.raw_rgb(png) if png else b""
+    except (subprocess.SubprocessError, OSError):
+        return None
+    if len(raw) != SCREEN_W * SCREEN_H * 3:
+        return None
+    rows = [raw[y * SCREEN_W * 3:(y + 1) * SCREEN_W * 3] for y in PANEL_ROWS]
+    # The median of the first row: the bar's colour, whatever the theme.
+    bar = [sorted(rows[0][channel::3])[SCREEN_W // 2] for channel in range(3)]
+    return all(
+        sum(all(abs(row[i + c] - bar[c]) <= 6 for c in range(3)) for i in range(0, len(row), 3))
+        >= SCREEN_W * PANEL_SHARE
+        for row in rows
+    )
+
+
 def picture_verdict(flavor, png):
     """(ok, evidence) for the desktop shell of the flavor as the picture shows it."""
+    if flavor in COSMIC_FLAVORS:
+        panel = cosmic_panel(png)
+        return panel is not False, {"cosmic-panel-on-screen": panel}
     if flavor != "pantheon":
         return True, {}
     clock = top_bar_clock(png) if png else None
@@ -2777,6 +2663,31 @@ def add_language_page(result, language):
         result["error"] = f"{result['error']}; {error}" if result.get("error") else error
 
 
+# The first-run programs that covered 18 desktops of run 50838111534 (#6047).
+# Matched against full command lines: pkill's process name stops at 15 letters.
+FIRST_RUN_PROCESSES = r"(^|/)(gnome-tour|gnome-initial-setup|plasma-welcome|cosmic-initial-setup)( |$)"
+# GNOME Shell's welcome dialog and DankMaterialShell's "What's new" are windows
+# of the shell itself; Escape dismisses both.
+ESCAPE_DESKTOPS = ("gnome", "tuna", "niri")
+
+
+def first_run_picture(flavor, shot, qmp, root):
+    """Close the first-run windows and take `6-desktop`; never raises.
+
+    The picture is for people (scripts/desktop_screenshots.py): the record
+    this returns is a note and changes no stage status."""
+    try:
+        _, out = root(f"pkill -e -u {E2E_USER} -f '{FIRST_RUN_PROCESSES}' 2>&1", timeout=60)
+        if flavor.split("-")[0] in ESCAPE_DESKTOPS:
+            qmp.send_keys("esc")
+        time.sleep(5)
+        _, dark = settled_shot(shot, "6-desktop")
+        note = out.strip() or "no first-run process"
+        return {"note": f"{note}; 6-desktop is blank" if dark else note}
+    except Exception as exc:  # noqa: BLE001 - nothing here may touch the verdict
+        return {"note": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 MAC_PROBE = (
     "echo SELINUX=$(getenforce 2>/dev/null || echo absent); "
     "echo APPARMOR=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo absent); "
@@ -2828,6 +2739,25 @@ def user_session(sessions):
     return False
 
 
+def login_screen(sessions):
+    """True when a greeter took the seat after the user's session started.
+
+    Reads `loginctl list-sessions` rows: SESSION UID USER SEAT LEADER CLASS ...
+    The first-boot setup is a greeter-class session as well. It starts before
+    the user logs in and can stay listed behind the desktop (albacore:tuna,
+    run 50838111534), so the order of the leader PIDs decides (#6047)."""
+    user, greeter = 0, 0
+    for line in sessions.splitlines():
+        fields = line.split()
+        if len(fields) < 6 or not fields[3].startswith("seat") or not fields[4].isdigit():
+            continue
+        if fields[2] == E2E_USER:
+            user = max(user, int(fields[4]))
+        elif fields[5].startswith("greeter"):
+            greeter = max(greeter, int(fields[4]))
+    return user > 0 and greeter > user
+
+
 # Language and keyboard as the guest holds them: the files the install copies
 # (systemd-firstboot --copy-locale/--copy-keymap), what localed reports, and the
 # environment of the app that shows the pages (gnome-setup on the live medium,
@@ -2857,6 +2787,27 @@ def locale_state(args, user):
     except (subprocess.TimeoutExpired, OSError) as exc:
         return f"no answer: {exc}"
     return out
+
+
+# What the live medium ships for Flatpak (tunaOS#4115). Read-only commands:
+# the record is evidence, never a verdict.
+FLATPAK_STATE = (
+    "echo '--- command -v rpak'; command -v rpak 2>&1 || echo 'rpak: not found'; "
+    "echo '--- rpak contract'; cat /usr/share/tunaos/experience-contracts/rpak 2>&1; "
+    "echo '--- flatpak version'; /usr/bin/flatpak --version 2>&1; "
+    "echo '--- system remotes'; "
+    "/usr/bin/flatpak remotes --system --columns=name,url,priority,options 2>&1; true"
+)
+
+
+def flatpak_state(args):
+    """The live session's rpak and Flatpak facts as text; never raises."""
+    try:
+        rc, out = ssh_run(args.ssh_port, args.ssh_key, FLATPAK_STATE, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return f"no answer: {exc}"
+    # The script ends with `true`: another status is from ssh itself.
+    return out if rc == 0 else f"no answer: ssh exit {rc}\n{out}"
 
 
 # The stamp of a sandboxed frontend is not in $XDG_RUNTIME_DIR of the host:

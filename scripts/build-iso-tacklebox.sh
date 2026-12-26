@@ -218,6 +218,8 @@ cp -a "${REPO_ROOT}/live-iso/common/src/." "$CUSTOMIZE_DIR/"
 cp "${REPO_ROOT}/image-versions.yaml" "$CUSTOMIZE_DIR/"
 mv "${CUSTOMIZE_DIR}/customize-live.sh" "${CUSTOMIZE_DIR}/customize-live-real.sh"
 chmod 0755 "${CUSTOMIZE_DIR}/customize-live-real.sh"
+# An explicit 1 or 0 wins; unset or empty takes this cell's default (#4906).
+TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${REPO_ROOT}/scripts/lib/btrfs_default.py" "$VARIANT" "$FLAVOR")"
 {
 	echo '#!/usr/bin/env bash'
 	echo 'export TUNA_SESSION_ROOT=/'
@@ -230,6 +232,10 @@ chmod 0755 "${CUSTOMIZE_DIR}/customize-live-real.sh"
 		echo 'export TUNA_LIVE_DEFER_LOCAL_IMGREF=1'
 	else
 		printf 'export TUNA_LIVE_PAYLOAD_REF=%q\n' "$PAYLOAD_REF"
+	fi
+	# The installer recipe is probed inside this container (#4906).
+	if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
+		echo 'export TUNAOS_INSTALLER_ALLOW_BTRFS=1'
 	fi
 	echo 'exec bash "$(dirname "${BASH_SOURCE[0]}")/customize-live-real.sh" "$@"'
 } >"${CUSTOMIZE_DIR}/customize-live.sh"

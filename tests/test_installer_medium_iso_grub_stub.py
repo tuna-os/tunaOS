@@ -70,6 +70,49 @@ def test_grub_finds_its_configuration_on_the_disc():
     assert after[1 << 20 :] == before[1 << 20 :]
 
 
+def disc_files(image):
+    """{path: content} of the files that the stub writer put under EFI."""
+    image.seek(stub.PVD * SECTOR + 156)
+    record = image.read(34)
+    root = listing(image, struct.unpack_from("<I", record, 2)[0], struct.unpack_from("<I", record, 10)[0])
+    files = {}
+    for name, where in listing(image, *root[b"EFI"]).items():
+        if name in (b"\0", b"\1"):
+            continue
+        extent, size = listing(image, *where)[b"GRUB.CFG;1"]
+        image.seek(extent * SECTOR)
+        files[name.decode()] = image.read(size).decode()
+    return files
+
+
+def test_ventoy_finds_a_configuration_and_the_vendor_stub_is_unchanged():
+    """Ventoy's GRUB2 mode reads /EFI/BOOT/grub.cfg (tunaOS#5908)."""
+    image = hybrid()
+    stub.add_stub(image, "almalinux", stub.first_partition(image))
+    files = disc_files(image)
+    assert list(files) == ["ALMALINUX", "BOOT"]
+    # Byte for byte: the CD-ROM boot depends on it.
+    assert files["ALMALINUX"] == (
+        "# tunaOS installer medium, CD boot: go on with the GRUB configuration of the ESP.\n"
+        "set config=($root,gpt1)/EFI/almalinux\n"
+        "set prefix=$config\n"
+        "configfile $config/grub.cfg\n"
+    )
+    boot = files["BOOT"]
+    assert "($root,gpt1)/EFI/tunaos-live/ventoy.cfg" in boot
+    assert "search --file --set=root /EFI/tunaos-live/ventoy.cfg\n" in boot
+    assert boot.endswith("configfile /EFI/tunaos-live/ventoy.cfg\n")
+
+
+@pytest.mark.parametrize("vendor", ["BOOT", "boot"])
+def test_a_vendor_called_boot_is_refused(vendor):
+    image = hybrid()
+    before = image.getvalue()
+    with pytest.raises(ValueError, match="BOOT"):
+        stub.add_stub(image, vendor, stub.first_partition(image))
+    assert image.getvalue() == before
+
+
 def test_an_image_with_an_efi_directory_or_no_room_is_refused():
     with pytest.raises(ValueError, match="EFI directory"):
         image = hybrid(stub.record(b"EFI", 30, SECTOR, True))

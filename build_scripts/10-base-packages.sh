@@ -637,15 +637,41 @@ else
 	# syntax split to carry.
 	# --retry alone skips connection failures (curl exit 7), which is what an
 	# outage at negativo17.org looks like; --retry-all-errors covers them.
-	curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL https://negativo17.org/repos/epel-multimedia.repo \
-		-o /etc/yum.repos.d/epel-multimedia.repo
+	#
+	# When the site stays down, RPM Fusion supplies the codecs (tunaOS#6060:
+	# negativo17.org refused every connection and no EL10 image could build).
+	# Its repository has mirrors. The key is committed, so the packages stay
+	# verified without a key download. Only the source changes: the install
+	# below is strict and the decoder check after it covers both sources.
+	multimedia_repo=epel-multimedia
+	if curl --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 60 -fsSL https://negativo17.org/repos/epel-multimedia.repo \
+		-o /etc/yum.repos.d/epel-multimedia.repo; then
+		multimedia_packages=(ffmpeg libavcodec)
+	else
+		echo "::warning title=EL10 codecs from RPM Fusion::negativo17.org does not answer; ffmpeg comes from RPM Fusion for this build (tunaOS#6060)"
+		rm -f /etc/yum.repos.d/epel-multimedia.repo
+		multimedia_repo=rpmfusion-free-updates
+		multimedia_packages=(ffmpeg ffmpeg-libs gstreamer1-plugins-bad-freeworld)
+		install -Dm0644 /run/context/build_scripts/keys/RPM-GPG-KEY-rpmfusion-free-el-10 \
+			/etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-free-el-10
+		cat >/etc/yum.repos.d/rpmfusion-free-updates.repo <<'EOF'
+[rpmfusion-free-updates]
+name=RPM Fusion for EL 10 - Free - Updates
+metalink=https://mirrors.rpmfusion.org/metalink?repo=free-el-updates-released-10&arch=$basearch
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-free-el-10
+EOF
+	fi
+	multimedia_repo_file="/etc/yum.repos.d/${multimedia_repo}.repo"
 	# Disabled at rest; enabled per-transaction below (previous behavior).
-	sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/epel-multimedia.repo
+	sed -i 's/^enabled=1/enabled=0/' "$multimedia_repo_file"
 	# Disable fastestmirror for this repo to avoid corrupted mirrors
-	sed -i '/^\[epel-multimedia\]$/a fastestmirror=0' /etc/yum.repos.d/epel-multimedia.repo
+	sed -i "/^\[${multimedia_repo}\]\$/a fastestmirror=0" "$multimedia_repo_file"
 	if is_x86_64_v2; then
-		# shellcheck disable=SC2016  # $basearch is a dnf repo variable, not a shell one
-		sed -i 's|/\$basearch/|/x86_64/|' /etc/yum.repos.d/epel-multimedia.repo
+		# $basearch is a dnf repo variable, not a shell one
+		# shellcheck disable=SC2016
+		sed -i -e 's|/\$basearch/|/x86_64/|' -e 's|arch=\$basearch|arch=x86_64|' "$multimedia_repo_file"
 	fi
 
 	# gstreamer1-plugins-ugly and gstreamer1-plugin-libav are the two that
@@ -654,9 +680,8 @@ else
 	# negativo17 libavcodec installed here. Both names measured present in
 	# the epel-10 repodata. The build contract asserts the result
 	# (verify-desktop-experience.sh codec baseline).
-	dnf_retry -y install --enablerepo=epel-multimedia \
-		ffmpeg \
-		libavcodec \
+	dnf_retry -y install --enablerepo="$multimedia_repo" \
+		"${multimedia_packages[@]}" \
 		@multimedia \
 		gstreamer1-plugins-bad-free \
 		gstreamer1-plugins-bad-free-libs \
@@ -668,6 +693,17 @@ else
 		lame-libs \
 		libjxl \
 		ffmpegthumbnailer
+
+	# EPEL's ffmpeg-free is a free build without these two decoders. Stop
+	# here, not in the desktop stage. No pipe into `grep -q`: it closes early
+	# and pipefail reports a failure.
+	decoders="$(ffmpeg -hide_banner -decoders)"
+	for codec in h264 hevc; do
+		if ! grep -q " ${codec} " <<<"$decoders"; then
+			echo "ERROR: ffmpeg from ${multimedia_repo} cannot decode ${codec}" >&2
+			exit 1
+		fi
+	done
 
 	if [[ $IS_ALMALINUX == true ]] && [ "$MAJOR_VERSION_NUMBER" -ge 9 ]; then
 		dnf swap -y coreutils-single coreutils

@@ -9,8 +9,9 @@ image with `bootc install to-disk` and boots the disk on QEMU's `virt` machine.
 Falsification: change the triggers, add a write permission to the workflow,
 drop an input default, hand-write its flavor list, accept an unknown flavor or ring, read the stable ring by
 default, or make the script accept an
-unknown backend or a QEMU that exits without a login prompt, and a test below
-fails.
+unknown backend or a QEMU that exits without a login prompt, let a required
+desktop contract pass as `fail` or `absent`, or require it on a pull request,
+and a test below fails.
 """
 
 from __future__ import annotations
@@ -233,6 +234,34 @@ def test_the_summary_names_the_resolved_tag(tmp_path, tag, expected):
     assert expected in summary.read_text().splitlines()[0]
 
 
+@pytest.mark.parametrize("event,required", [
+    ("schedule", "1"), ("workflow_dispatch", "1"), ("pull_request", "0")])
+def test_the_event_decides_whether_the_contract_is_required(tmp_path, event, required):
+    """A pull request run reads published images, not the diff, so it only reports."""
+    step = next(s for s in _workflow()["jobs"]["probe"]["steps"]
+                if "arm64-boot-probe.sh" in s.get("run", ""))
+    match = re.fullmatch(
+        r"\$\{\{ github\.event_name == '(\w+)' && '(\d)' \|\| '(\d)' \}\}",
+        step["env"]["REQUIRE_CONTRACT"])
+    assert match
+    name, then, otherwise = match.groups()
+    value = then if event == name else otherwise
+    assert value == required
+    # sudo drops the environment, so run the step with a sudo that does too.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _stub(bin_dir / "sudo", 'exec env -i PATH="$PATH" "$@"\n')
+    # Not _stub: its `env bash` line would find this stub again.
+    (bin_dir / "bash").write_text('#!/bin/sh\nprintf "%s" "${REQUIRE_CONTRACT-unset}"\n')
+    (bin_dir / "bash").chmod(0o755)
+    proc = subprocess.run(
+        ["/bin/bash", "-c", step["run"]], text=True, capture_output=True, check=False,
+        env=os.environ | {"PATH": f"{bin_dir}:{os.environ['PATH']}", "IMAGE": "example",
+                          "RUNNER_TEMP": str(tmp_path), "REQUIRE_CONTRACT": value})
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == required
+
+
 def test_the_evidence_is_uploaded_on_failure_without_the_disk():
     job = _workflow()["jobs"]["probe"]
     assert job["runs-on"] == "ubuntu-24.04-arm"
@@ -347,6 +376,32 @@ def test_a_login_prompt_passes_whatever_the_contract_says(tmp_path, console, mar
     assert verdict == {"image": "example/marlin:kde", "stage": "boot", "backend": "ostree", "sealed": False,
                        "accel": verdict["accel"], "login": True, "contract_marker": marker, "result": "pass"}
     assert verdict["accel"] in {"kvm", "tcg"}
+
+
+@pytest.mark.parametrize("console,marker,passes", [
+    ("", "absent", False),
+    ("TUNAOS_DESKTOP_CONTRACT_OK desktop=kde", "ok", True),
+    ("TUNAOS_DESKTOP_CONTRACT_WAIVED desktop=kde missing=1", "waived", True),
+    ("TUNAOS_DESKTOP_CONTRACT_FAIL desktop=kde", "fail", False),
+])
+def test_a_required_contract_is_judged(tmp_path, console, marker, passes):
+    proc, verdict, _ = _run_probe(
+        tmp_path, qemu=f"""{LOGIN} echo '{console}' >>"$serial"; exec sleep 60""",
+        REQUIRE_CONTRACT="1")
+    assert proc.returncode == (0 if passes else 1), proc.stdout + proc.stderr
+    assert (verdict["stage"], verdict["login"], verdict["contract_marker"], verdict["result"]) == (
+        "boot" if passes else "contract", True, marker, "pass" if passes else "fail")
+    assert ("FAIL contract:" in proc.stderr) is not passes
+    assert "marlin login:" in (tmp_path / "work/serial.log").read_text()
+    assert (tmp_path / "work/install.log").exists()
+
+
+def test_the_marker_wait_outlasts_the_contract_unit():
+    """A shorter wait reads a slow unit as absent."""
+    wait = int(re.search(r"MARKER_TIMEOUT:-(\d+)", SCRIPT.read_text()).group(1))
+    unit = (ROOT / "build_scripts/desktop/install-desktop.sh").read_text()
+    limits = [int(v) for v in re.findall(r"^TimeoutStartSec=(\d+)$", unit, re.MULTILINE)]
+    assert limits and wait > max(limits)
 
 
 @pytest.mark.parametrize("backend,sealed,present,absent", [

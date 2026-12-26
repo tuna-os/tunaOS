@@ -21,7 +21,7 @@ UPLOAD="${REPO_ROOT}/.github/workflows/coverage-upload.yml"
   # A full SHA, or a version tag locked in actions.lock (check-action-pins.py).
   [[ "$block" =~ codecov/codecov-action@([0-9a-f]{40}|v[0-9]+(\.[0-9]+)*) ]]
   [[ "$block" == *"use_oidc: true"* ]]
-  [[ "$block" == *"files: coverage-python.xml"* ]]
+  [[ "$block" == *"files: coverage-python-1.xml,coverage-python-2.xml"* ]]
   [[ "$block" == *"flags: python"* ]]
   [[ "$block" == *"fail_ci_if_error: false"* ]]
 }

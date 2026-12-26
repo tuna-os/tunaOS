@@ -23,7 +23,7 @@ name: Re-run startup failures
 # sweep would leave a late-slot failure sitting for most of a day.
 on:
   schedule:
-    - cron: "0 */3 * * *"
+    - cron: "13 */3 * * *"
   workflow_dispatch:
     inputs:
       dry-run:

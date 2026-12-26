@@ -5,7 +5,7 @@ pinned Gentoo stage3. These tests cover the parts that need no Gentoo host: the
 shape of the workflow, the package list, and the verdict. A stub `emerge` on
 PATH stands in for Portage.
 
-Falsification: add a trigger, a secret or a push to the workflow, hand-write the
+Falsification: add another trigger, a secret or a push to the workflow, hand-write the
 package list, or let a failed or not-run package end green, and a test fails.
 """
 
@@ -46,9 +46,22 @@ def _code(path: Path) -> str:
 # ── Workflow ─────────────────────────────────────────────────────────────────
 
 
-def test_dispatch_is_the_only_trigger(doc):
+def test_triggers_are_dispatch_and_overlay_pull_requests(doc):
     # PyYAML resolves the bare key `on:` to the boolean True.
-    assert set(doc.get("on", doc.get(True))) == {"workflow_dispatch"}
+    triggers = doc.get("on", doc.get(True))
+    assert set(triggers) == {"workflow_dispatch", "pull_request"}
+    assert triggers["pull_request"] == {
+        "paths": [
+            "gentoo-overlay/**",
+            "scripts/probe-gentoo-overlay.sh",
+            ".github/workflows/guppy-pantheon-overlay-probe.yml",
+        ]
+    }
+
+
+def test_a_newer_run_of_the_same_ref_cancels_the_older_one(doc):
+    assert "github.ref" in doc["concurrency"]["group"]
+    assert doc["concurrency"]["cancel-in-progress"] is True
 
 
 def test_token_is_read_only(doc):

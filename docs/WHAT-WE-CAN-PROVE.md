@@ -56,6 +56,20 @@ Each row is one cell. `USB` and `CD` are the two boot lanes.
 
 Cells that this table does not name have no complete run that we can cite.
 
+## btrfs root
+
+A btrfs root is the default only for the cells in `tunaos.toml` `[installer] btrfs_cells` (tunaOS#4906).
+This is a LUKS end-to-end test, not the seven-stage installer test.
+
+| Cell | Result | Run ids | What it ran on | Not proven |
+|---|---|---|---|---|
+| `bonito:gnome` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. | 51847582671 (2026-12-25) | `main` at `0a4a69e85`, with the btrfs opt-in set. A dev ISO built in the run (modified-canary evidence), not a promoted image. | A promoted image. TPM unlock. arm64. |
+| `bonito:kde` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. The desktop contract and pixel gate passed. | 51873508697 (2026-12-26) | `main` at `d987152ff`, with the btrfs opt-in set. A dev ISO built in the run (modified-canary evidence), not a promoted image. | A promoted image. TPM unlock. arm64. The installer window and a logged-in desktop on screen: the two required screen checkpoints failed (the live picture shows only the wallpaper, the installed one the clock screen). |
+| `bonito:cosmic` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. | 51904829051 (2026-12-26) | A `luks-e2e.yml` dispatch on `main` with `allow_btrfs=true`. A dev ISO built in the run, not a promoted image. The run warned of 2 live-image smoke check failures. | A promoted image. TPM unlock. arm64. What is on screen: the pictures were not reviewed. |
+| `bonito:xfce` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. | 51929141194 (2026-12-26) | A `luks-e2e.yml` dispatch on `main` with `allow_btrfs=true`. A dev ISO built in the run, not a promoted image. The run warned of 2 live-image smoke check failures, and of `mksquashfs` rejecting the SELinux pseudo file (it aborted with `malloc(): corrupted top size`). | A promoted image. TPM unlock. arm64. What is on screen: the pictures were not reviewed. |
+
+All other cells are unproven for btrfs.
+
 ## The Tuna flavor on each variant
 
 Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-11-28 and 2026-11-29:
@@ -66,20 +80,21 @@ Tuna is the TunaOS-branded GNOME. The status per variant, from the runs of 2026-
 | `albacore:tuna` | 7/7 on USB and CD | 46202635042 | The language page showed boxes for Chinese and Japanese text. The CJK font fix (#5171) needs a rebuilt image. |
 | `skipjack:tuna` | 7/7 on USB and CD | 46213691137 | Same CJK note. |
 | `grouper:tuna` | 7/7 on USB and CD | 46233709017 | The run used a fix branch. The live-locale fix (#5185) is on `main`. |
-| `marlin:tuna` | Stages 1 to 3 pass. Stage 5 fails on both lanes. | 46211392105 | The installed initramfs had no TPM2 token plugin, so it asked for the passphrase (#5175). The fix (#5180) is on `main`, and run 51732845083 built and promoted a `marlin:tuna` image with it (see the boot gate note below). No seven-stage run on that image is recorded here, so stage 5 is unproven for it. |
+| `marlin:tuna` | Stages 1 to 3 pass. Stage 5 fails on both lanes. | 46211392105 | The installed initramfs had no TPM2 token plugin, so it asked for the passphrase (#5175). The fix (#5180) is on `main`, and run 51732845083 built and promoted a `marlin:tuna` image with it. The later run 51820131911 proves the Tuna greeter under GDM on amd64 (see the boot gate note below). No seven-stage run on that image is recorded here, so stage 5 is unproven for it. |
 | `sailfin:tuna` | Stage 1 fails on both lanes | 46237406530 | The live session does not start the installer. Two fixes landed on `main` (#5181, #5184). The live session still shows no installer, and that cause is open (#5178). |
 | `hummingbird:tuna` | Stages 1 to 3 pass. Stage 5 fails. | 46235546660 | The installed initramfs had no TPM2 token plugin. The fix (#5187) is merged. Stages 4 and 5 are unproven until a rebuilt image is tested. Stage 4 did not read the recovery key on this cell (`recovery-key-source` null, cause not found). |
 | `yellowfin:tuna`, `flounder:tuna` | No run | None | None measured. |
 | `gurnard:tuna`, `stingray:tuna`, `wahoo:tuna`, `flounder:tuna-sid`, `bonito:tuna-rawhide` | No run | None | The published images are older than the fixes. `wahoo` builds are enabled again since 2026-12-24 (#6064), but `wahoo:tuna` stays unproven: no image build after the hold is recorded here. |
 | `guppy:tuna` | No image | None | The `:tuna` tag does not exist. |
 
-`marlin:tuna` boot gate, run 51732845083 (2026-12-25, Build Marlin on `main`). This is not the seven-stage test, and it does not replace the row above.
+`marlin:tuna` boot gate, run 51820131911 (2026-12-25, Build Marlin on `main`, commit `4aa4f2b5a`). This is not the seven-stage test, and it does not replace the row above.
 
-- **Proven:** the image was built for amd64 and arm64 and promoted. The boot and GDM login gate passed on amd64.
-- **Not run:** that gate on arm64, so the arm64 login screen was not seen.
-- **Unproven:** that GDM draws the Tuna greeter. `gdm-greeter.png` shows a dark login screen with the clock `Fri 06:24`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Marlin logo and an accessibility button. The Tuna greeter is built to look like GNOME Shell's, and no log line in the artifact names the greeter process. One sign points to the Tuna greeter: the screen has no volume icon, but the logged-in session in `gdm-logged-in.png` has one. The [greeter design of beta.4](https://github.com/tuna-os/tuna-desktop/blob/v1.0.0-beta.4/docs/greeter.md) lists a volume indicator for GNOME's login screen and none for Tuna's. That is an inference, not an observation of the process.
+- **Proven:** the Gate and Promote jobs passed for the amd64 image. The gate booted `ghcr.io/tuna-os/marlin@sha256:e6547100553f0b3e5dfca05b630baafbca4c49dccd6b7684a5f2befe750d386b` with a CI test layer on top.
+- **Proven:** GDM draws the Tuna greeter on that amd64 image. `gdm-greeter-processes.txt` says `TUNAOS_GDM_GREETER=tuna`. It lists session 25 (`Class=greeter User=gdm-greeter State=active`, `gnome-session --session gnome-login`) and two processes of that user: `/usr/bin/tuna-compositor --greeter` and `/usr/bin/tuna-greeter`.
+- **Proven:** login, lock and unlock passed. The artifact has `gdm-logged-in.png` and `gdm-unlocked.png`, and `scripts/gdm-login-gate.sh` takes the second only after the session reports it is unlocked. It has no login, lock or unlock failure picture. `gdm-locked.png` shows only "Display output is not active.", so it is not evidence of the lock by itself.
+- **Not run:** this gate on arm64.
 
-An agent opened the pictures. No person has. They are in the run artifact `boot-gate-marlin-tuna`, which GitHub keeps for 7 days.
+`gdm-greeter.png` shows the clock `Fri 17:48`, network and power icons, the user `tuna-ci-login`, "Not listed?", the Marlin logo and an accessibility button. `gdm-attempt-1.png` shows the password field for that user. `gdm-logged-in.png` and `gdm-unlocked.png` show the desktop with the Marlin wallpaper. An agent opened these pictures. No person has. They are in the run artifact `boot-gate-marlin-tuna`, which GitHub keeps for 7 days.
 
 A rebuild publishes an image, so the owner approves it.
 
@@ -104,7 +119,7 @@ The standard for Brussels, Tromsø, Athens, Icefish and Snapper is in [`installe
 | Athens (`athens:pantheon`, Pantheon on GNOME OS) | The BuildStream graph checks. | None | An image. Athens is local-only. |
 | Icefish (`icefish:<desktop>`, NixOS as a Nix-built bootc image) | Hosted CI, all six flavors: the published image installs with `bootc install --composefs-backend`, boots in plain QEMU, asks for the first account and shows its greeter. A test build keeps `/home`, `/etc`, users and the machine ID over a cold boot. The `gnome` job of Build Icefish run 51032076295 (`main`, 2026-12-22) passed the AppArmor enforce-mode gate. AppArmor is enabled with profiles loaded, `fishermand` and `gnome-setup` run in enforce mode, disk operations on a loop disk work under the `fishermand` profile, and neither profile has a `DENIED` event. | 46836375423 (tuna-os/icefish#2), tunaOS run 51032076295 (AppArmor gate) | A full install through the frontend under the AppArmor profiles: not run. The `mac` field of a stage 6 `image-installer.yml` run: not run. The niri display: niri does not draw on a virtual GPU without 3D. An installer medium (#5244). Automatic rollback: the composefs backend has none (#5245). |
 | Snapper (`snapper:<desktop>`, Ubuntu Core Desktop snaps as a bootc image) | The spike image installs with `bootc install --composefs-backend` and boots. snapd seeds the snaps, and the GNOME and KDE sessions start, with AppArmor in enforce mode. | 46966325294 (spike, PR #5336) | The published image and its signature. The first-boot wizard of the release image. `bootc upgrade` and rollback. An installer medium. |
-| Hybrid installer medium (`yellowfin:gnome`, `albacore:gnome`, `marlin:gnome`, `brussels:xfce`) | The CD-ROM and USB lanes pass all seven stages, for two GRUB cells and two systemd-boot cells. The scheduled `image-installer.yml` run on `main` at `d12a9bc6b393` used `BOOT=both`. | 50487720334 | Ventoy (ISO mode and `dm` mapping): not run. Raw ISO writers (Fedora Media Writer, balenaEtcher): not run. |
+| Hybrid installer medium (`yellowfin:gnome`, `albacore:gnome`, `marlin:gnome`, `brussels:xfce`) | The CD-ROM and USB lanes pass all seven stages, for two GRUB cells and two systemd-boot cells. The scheduled `image-installer.yml` run on `main` at `d12a9bc6b393` used `BOOT=both`. On `yellowfin:gnome`, booted as a USB disk under QEMU, Ventoy ISO mode reaches the installer page and the `PARTUUID`s resolve. Media written with `bmaptool` and `caligula` do the same. That is a dispatched run on `main` from 2026-12-25. Ventoy GRUB2 mode on `yellowfin:gnome` also reaches the installer page and the `PARTUUID`s resolve. That run was on the head `119735e77` of PR #6290, not on `main`. | 50487720334, 51861539515 (Ventoy ISO mode, `bmaptool`, `caligula`), 51895347639 (Ventoy GRUB2 mode, PR head) | Systemd-boot cells have no Ventoy GRUB2 mode path. Ventoy ISO mode on the systemd-boot cells: unproven. A CD-ROM boot of the medium padded to 2048 bytes: unproven. That the installer's disk list leaves out the Ventoy disk: unproven. Fedora Media Writer and balenaEtcher: not run. |
 
 ## Everything else that is open
 
@@ -112,6 +127,7 @@ The standard for Brussels, Tromsø, Athens, Icefish and Snapper is in [`installe
 - COSMIC, niri and Brussels need a render node. The runs above used the hosted GPU path. [IMAGE-INSTALLER.md](IMAGE-INSTALLER.md) describes it.
 - The test of the screen reader passed only on COSMIC (run 46200071843) and, in an older run, on XFCE (45826184478). GNOME passes in part. KDE has no record. For niri, the cause sits upstream.
 - Images that were built before a fix stay broken until the next build. The EL10 KDE cells and the stale Tuna images are the known cases.
+- `rpak` and FlatPark: the `rpak` runtime part is proven on one image only (#4115). `rpak-smoke.yml` run 51834603973 on `main` passed on `ghcr.io/tuna-os/yellowfin:gnome-testing`; [FLATPAK-DECLARATIONS.md](FLATPAK-DECLARATIONS.md#runtime-smoke-test) lists what it tested. Limitation: after cleanup, a `--no-pull` redeploy of an extra-data ref failed and left the ref not installed. `image-installer.yml` run 51865366275 (`yellowfin:gnome`, amd64, CD-ROM and USB, offline) FAILED at stage 7 `switch-rollback` on both media (no greeter after the switch), so it is no evidence for promotion. Its live sessions had Flatpak 1.18.4 and the `flathub` and `flatpark` system remotes, but no `rpak`: live ISO contents are unproven. Its `install` stage passed on both, so offline install is proven for that cell, on a medium without `rpak`; a `--no-pull` app redeploy is not covered. GUI stores and automatic updates are unchanged and unproven. arm64 is not run.
 - The release step of the standard has no evidence yet. It needs a signed installer image from `main`, a verified signature and a nightly run for each cell.
 
 ## Check it yourself

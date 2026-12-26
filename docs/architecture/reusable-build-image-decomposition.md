@@ -89,3 +89,18 @@ During refactoring:
 1. **Input / Output Contract Integrity**: All 14 input parameters and job outputs (`digest`, `image`, `all_platforms_built`) of `reusable-build-image.yml` must remain unchanged.
 2. **Caller Compatibility**: All 59 calling workflow files must continue operating without signature changes.
 3. **YAML Schema Validation**: Every extracted composite action and orchestrator file must pass `yaml.safe_load` and `actionlint`.
+
+---
+
+## Extraction in scripts (tunaOS#3061)
+
+The tracker on #3061 supersedes the action list above: steps move into
+`scripts/` first, each with a bats test, and the workflow step only calls the
+script. A test that read the inline `run:` text now reads the script and
+asserts that the step calls it.
+
+- `Generate SBOM` calls `scripts/generate-sbom.sh`.
+- `Pull Image and Apply Tags` (Promote, job `tag-image`) calls
+  `scripts/promote-tags.sh`, tested by `tests/bats/test_promote_tags.bats`.
+  Step name and id (`tag`) stay: `.github/green-criteria.yml` cites the name
+  and later steps read `steps.tag.outputs.*`.

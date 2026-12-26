@@ -46,6 +46,7 @@ ocr_fallback = load("ocr_fallback")
 proposed_hostname = load("proposed_hostname")
 evidence_checks = load("evidence_checks")
 driver_mod = load("driver")
+qemu_cmd = load("qemu_cmd")
 run_e2e = load("run_e2e")
 Page = atspi_match.Page
 Driver = driver_mod.Driver
@@ -3128,7 +3129,8 @@ def test_the_seed_probe_script_reads_a_guest(tmp_path):
     assert ".Run" not in run_e2e.SEED_PROBE
 
 
-def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, migrate=False, tpm=True):
+def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, migrate=False, tpm=True,
+                     flatpak=lambda: (0, "")):
     """_run_stages up to the installer pages, which are a stub that fails."""
     order = []
 
@@ -3143,6 +3145,8 @@ def _run_live_stages(monkeypatch, tmp_path, *, seed, stamp_rc=0, probe=None, mig
         if command == run_e2e.SEED_PROBE:
             order.append("probe")
             return 0, probe or _probe_output()
+        if command == run_e2e.FLATPAK_STATE:
+            return flatpak()
         return (stamp_rc, "app_id=org.gnome.Setup\n") if command == run_e2e.STAMP_LOOKUP else (0, "")
 
     def pages(_args, _shot, _qmp, stage_results, *_a):
@@ -3182,6 +3186,30 @@ def test_a_failed_live_boot_still_gets_the_seed_facts(monkeypatch, tmp_path):
     code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, stamp_rc=1)
     assert code == 1 and order == ["probe"]
     assert seen == {"live-boot": "fail", "seed-sprout": "pass"}
+
+
+def _live_boot_record(tmp_path):
+    return json.loads((tmp_path / "usb-stages.json").read_text())["stages"][0]
+
+
+def test_the_live_boot_record_carries_the_flatpak_probe(monkeypatch, tmp_path):
+    _run_live_stages(monkeypatch, tmp_path, seed=False, flatpak=lambda: (0, "/usr/bin/rpak\n"))
+    record = _live_boot_record(tmp_path)
+    assert (record["id"], record["status"], record["flatpak"]) == ("live-boot", "pass", "/usr/bin/rpak\n")
+
+
+@pytest.mark.parametrize("failure", [
+    subprocess.TimeoutExpired("ssh", 60), OSError("no ssh"), (255, ""),
+])
+def test_a_failed_flatpak_probe_leaves_the_stage_passing(monkeypatch, tmp_path, failure):
+    def flatpak():
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    _, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=False, flatpak=flatpak)
+    assert order == ["pages"] and seen["live-boot"] == "pass"
+    assert _live_boot_record(tmp_path)["flatpak"].startswith("no answer")
 
 
 def test_a_failed_seed_record_fails_a_lane_whose_stages_pass(tmp_path):
@@ -4502,3 +4530,107 @@ def test_stage_7_accepts_a_session_that_the_image_logged_in(monkeypatch, tmp_pat
     _, code, record = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.IMAGE_USER)
     assert code == 0 and record["status"] == "pass"
     assert [(w["ready"], w["greeter"]) for w in record["greeter-wait"]] == [(True, False)] * 2
+
+
+# ohio:tuna, run 50838111534: GDM took the seat after the login (#6047).
+GREETER_OVER_DESKTOP = (
+    " 45  1000 tester      seat0 3496 user          tty2 no -\n"
+    "c44 60579 gdm-greeter seat0 4964 greeter       tty1 no -\n"
+)
+# albacore:tuna: the first-boot setup's greeter session stays listed behind the desktop.
+DESKTOP_OVER_GREETER = (
+    "c1 979 gnome-initial-setup seat0 1200 greeter tty1 no -\n"
+    "4 1000 tester seat0 2000 user tty2 no -\n"
+)
+
+
+@pytest.mark.parametrize("listing,passes", [(GREETER_OVER_DESKTOP, False), (DESKTOP_OVER_GREETER, True)])
+def test_stage_6_fails_when_a_greeter_started_after_the_user_session(monkeypatch, tmp_path, listing, passes):
+    monkeypatch.setattr(SwitchGuest, "TESTER", listing)
+    _, _, switch = run_stage_7(monkeypatch, tmp_path, lambda _boot, _up: SwitchGuest.GREETER)
+    stages = json.loads((tmp_path / "usb-stages.json").read_text())["stages"]
+    desktop = next(s for s in stages if s["id"] == "desktop-status")
+    assert desktop["status"] == ("pass" if passes else "fail")
+    assert switch["status"] == ("pass" if passes else "fail")
+    assert ("login screen is on the display" in desktop.get("error", "")) is not passes
+
+
+def _panel_screen(top_row):
+    """A screenshot: 32 rows made by `top_row`, a busy wallpaper below."""
+    w, h = run_e2e.SCREEN_W, run_e2e.SCREEN_H
+    wallpaper = bytes(c for x in range(w) for c in (x % 251, (x * 7) % 241, 90))
+    return top_row(wallpaper) * 32 + wallpaper * (h - 32)
+
+
+@pytest.mark.parametrize("pixels,want", [
+    # yellowfin:cosmic of run 50838111534: a solid bar with a clock on it.
+    (_panel_screen(lambda _w: b"\x1b" * (run_e2e.SCREEN_W - 100) * 3 + b"\xff" * 300), True),
+    # sailfin:cosmic of the same run: the wallpaper reaches the top edge.
+    (_panel_screen(lambda wallpaper: wallpaper), False),
+    (b"short", None),
+])
+def test_a_cosmic_picture_needs_its_panel(monkeypatch, pixels, want):
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: pixels)
+    assert run_e2e.cosmic_panel("x.png") is want
+    for flavor in run_e2e.COSMIC_FLAVORS:
+        ok, evidence = run_e2e.picture_verdict(flavor, "x.png")
+        # A check that cannot run never fails the cell.
+        assert (ok, evidence["cosmic-panel-on-screen"]) == (want is not False, want)
+
+
+def test_a_cosmic_picture_that_cannot_be_decoded_is_not_judged(monkeypatch):
+    def missing(_png):
+        raise FileNotFoundError("ffmpeg")
+
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", missing)
+    assert run_e2e.cosmic_panel("x.png") is None
+
+
+def _first_run(monkeypatch, flavor, root=None):
+    calls = []
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(run_e2e, "blank", lambda _p: False)
+
+    def guest(command, timeout=120):
+        calls.append(("guest", command))
+        return 0, "plasma-welcome killed (pid 7)\n"
+
+    def shot(name):
+        calls.append(("shot", name))
+        return "x.png"
+
+    qmp = types.SimpleNamespace(send_keys=lambda *keys: calls.append(("keys", keys)))
+    return run_e2e.first_run_picture(flavor, shot, qmp, root or guest), calls
+
+
+@pytest.mark.parametrize("flavor,escape", [
+    ("gnome", True), ("tuna", True), ("niri", True), ("kde", False), ("cosmic", False), ("xfce", False),
+])
+def test_first_run_windows_are_closed_before_the_desktop_picture(monkeypatch, flavor, escape):
+    note, calls = _first_run(monkeypatch, flavor)
+    assert [kind for kind, _ in calls] == ["guest", *(["keys"] if escape else []), "shot"]
+    assert calls[-1] == ("shot", "6-desktop")
+    assert "killed" in note["note"]
+    assert f"pkill -e -u {run_e2e.E2E_USER} -f " in calls[0][1]
+
+
+@pytest.mark.parametrize("process,closed", [
+    ("/usr/bin/gnome-tour", True),
+    ("/usr/libexec/gnome-initial-setup --existing-user", True),
+    ("plasma-welcome", True),
+    ("/usr/bin/cosmic-initial-setup", True),
+    ("/usr/libexec/gnome-initial-setup-copy-worker", False),
+    ("cosmic-panel", False),
+    # The shell that runs the pkill holds the pattern itself.
+    (f"bash -c pkill -f '{run_e2e.FIRST_RUN_PROCESSES}'", False),
+])
+def test_only_first_run_processes_are_closed(process, closed):
+    assert bool(re.search(run_e2e.FIRST_RUN_PROCESSES, process)) is closed
+
+
+def test_a_failed_close_is_a_note_and_nothing_more(monkeypatch):
+    def broken(_command, timeout=120):
+        raise OSError("ssh is gone")
+
+    note, _ = _first_run(monkeypatch, "kde", broken)
+    assert "ssh is gone" in note["note"]

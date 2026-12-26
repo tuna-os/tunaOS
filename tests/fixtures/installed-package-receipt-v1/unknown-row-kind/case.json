@@ -1,0 +1,6 @@
+{
+  "description": "The row kind is one that the producer does not write.",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}
