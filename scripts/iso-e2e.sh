@@ -367,6 +367,10 @@ if [[ ! -f "$ISO_PATH" ]]; then
 	exit 1
 fi
 ISO_PATH="$(realpath "$ISO_PATH")"
+# Computed once, for install-checkpoints.py's receipts. Empty (unknown) if the
+# ISO cannot be hashed.
+TUNAOS_E2E_MEDIA_SHA256="$(sha256sum <"$ISO_PATH" | cut -d' ' -f1)" || TUNAOS_E2E_MEDIA_SHA256=""
+export TUNAOS_E2E_MEDIA_SHA256
 
 if [[ "$MODE" == "kickstart" ]] && [[ ! -f "$KICKSTART" ]]; then
 	echo "Kickstart file not found: $KICKSTART" >&2
