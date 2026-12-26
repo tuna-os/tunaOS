@@ -119,7 +119,8 @@ in
     description = ''
       Public cosign key that the brand's image must be signed with: policy.json
       then refuses an update, or a pull, of that image without such a
-      signature. Do not set it before the published images carry a matching
+      signature. flake.nix sets it from icefish/keys/<owner of the image>.pub.
+      Do not add or change a key before the published images carry a matching
       key-based signature (a keyless one does not count): that stops updates on
       every machine. Null leaves policy.json as NixOS ships it, which asks for
       no signature.
