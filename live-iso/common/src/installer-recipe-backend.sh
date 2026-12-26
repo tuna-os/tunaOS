@@ -21,8 +21,9 @@
 # btrfs. An explicit 1 or 0 wins (scripts/lib/btrfs_default.py). Unset here,
 # the output is xfs/ext4. With the variable set, the rules are:
 #   1. EL family (ID or ID_LIKE has rhel, centos, almalinux, rocky or ol) keeps
-#      its xfs/ext4 result. EL10 has no btrfs. hummingbird has ID_LIKE
-#      "fedora rhel", so it stays here until its own check (#4906).
+#      its xfs/ext4 result. EL10 has no btrfs. hummingbird (ID=hummingbird)
+#      and wahoo (ID=eln) carry rhel in ID_LIKE but are treated as Fedora
+#      (btrfs-capable kernel and btrfs-progs, #6331), so rule 2 applies.
 #   2. Only a positively known non-EL family gets btrfs: ID or ID_LIKE has
 #      fedora, arch, opensuse/suse, ubuntu, debian or gentoo. No os-release,
 #      or an unknown family, keeps the old result. Never guessed.
