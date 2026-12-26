@@ -70,6 +70,11 @@ ALLOWED = {
     ("scripts/diagnostics/rpm_rehearsal.json", "ghcr.io/tuna-os/tunaos-packages@sha256"):
         "digest-pinned TunaOS package repository that the signed-OCI consumer diagnostic "
         "rehearses against; an immutable upstream input, not the fork's destination",
+    (".github/workflows/qualify-hummingbird-oci.yml", "PACKAGES_REPO: ghcr.io/tuna-os/tunaos-packages"):
+        "the signed TunaOS package repository under qualification (#5926); an upstream input "
+        "that the job only pulls",
+    ("scripts/qualify-hummingbird-oci.py", 'REPOSITORY = "ghcr.io/tuna-os/tunaos-packages"'):
+        "the same upstream package repository; its signer identity is TunaOS's, so a fork cannot substitute it",
 }
 LITERAL = re.compile(r"ghcr\.io/tuna-os\b")
 

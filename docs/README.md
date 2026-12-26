@@ -59,6 +59,7 @@ user-facing site:
 | [VENDORED-PARSER.md](VENDORED-PARSER.md) | Reviewed pure-Python Tomli vendor import, version pinning, and provenance check |
 | [OCI-RPM-CONSUMER.md](OCI-RPM-CONSUMER.md) | Opt-in build-only OCI RPM consumer, signature checks, and native dependency resolution |
 | [OCI-RPM-DIAGNOSTIC.md](OCI-RPM-DIAGNOSTIC.md) | One-cell DNF4 diagnostic with pinned inputs; not production qualification |
+| [HUMMINGBIRD-OCI-QUALIFICATION.md](HUMMINGBIRD-OCI-QUALIFICATION.md) | Manual control/candidate builds of Hummingbird against the signed OCI package repo; not run (#5926) |
 | [BOOTC-CANDIDATE.md](BOOTC-CANDIDATE.md) | Opt-in native-backend bootc candidate bootstrap and qualification boundaries |
 | [CONTENT-CLAIM-CHECKLIST.md](CONTENT-CLAIM-CHECKLIST.md) | What a guide or campaign post must verify before it claims it — image refs, shipped tooling, hardware, readiness (#2289) |
 | [BRANCH-PROTECTION.md](BRANCH-PROTECTION.md) | Current-state audit + proposal for main-branch protection & required CI (#1167) |
