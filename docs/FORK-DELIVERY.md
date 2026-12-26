@@ -77,6 +77,11 @@ before the first R2 call (`tests/test_r2_optional_for_forks.py`).
      Validator: `scripts/lib/package_authoring.py` (`load_index`). Test:
      `tests/test_package_index_receipt_conformance.py`. It covers the receipt
      binding only, not repository signatures or an install transaction.
+   - `tests/fixtures/package-base-observation-v1/`: package base observations.
+     Validator: `scripts/lib/package_catalogs.py` (`bind_observation`). Test:
+     `tests/test_package_base_observation_conformance.py`. It checks reviewed
+     pins only. It does not pull an image, authenticate the observation or check
+     repository signatures. A pass is not build, boot or install evidence.
 
    A change of meaning needs a new schema version and a new corpus directory.
    A frontend links the fixture version that it tests. A pass on these fixtures
