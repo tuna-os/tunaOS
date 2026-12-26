@@ -1,6 +1,6 @@
 # Matrix status — what is actually verified
 
-**Regenerated daily at 06:00 UTC** by `scripts/gen-matrix-status.py` (workflow:
+**Regenerated daily at 06:05 UTC** by `scripts/gen-matrix-status.py` (workflow:
 `.github/workflows/matrix-status.yml`). This page changes only when a cell moves. Every
 cell traces to the run that proved it.
 This page infers nothing. A combination that no run has tested reads as
@@ -888,7 +888,7 @@ scripts/gen-matrix-status.py           # rewrite the block in place
 scripts/gen-matrix-status.py --check   # exit 1 if it would change
 ```
 
-It runs daily at 06:00 UTC and pushes only when something changed, so
+It runs daily at 06:05 UTC and pushes only when something changed, so
 the file's git history doubles as a record of when each cell flipped.
 
 The underlying queries, if you want to check a cell by hand:

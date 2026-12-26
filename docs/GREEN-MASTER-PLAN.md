@@ -180,7 +180,7 @@ Every image already writes `/usr/share/tunaos/missing-on-*.txt`.
 
 ### W7. Rebuildability beyond base pins *(criterion 9)*
 
-`check-base-image-pins.sh` covers the 13 base-image digests (nightly 22:20Z,
+`check-base-image-pins.sh` covers the 13 base-image digests (nightly 22:10Z,
 #1806/#1809). Not yet covered: COPR repos (#391 single point of failure),
 repo.tunaos.org snapshots (hummingbird's 9-month-old datestamp pin), toolchain
 payloads, action pins.
@@ -214,7 +214,7 @@ payloads, action pins.
 
 - [x] Config-time validation, first cadence: every declared platform must
       exist in the variant's base-image manifest list, checked nightly at
-      22:20 UTC by `check-base-image-pins.sh` before the builds — an
+      22:10 UTC by `check-base-image-pins.sh` before the builds — an
       unsatisfiable declaration is now a loud config error, not a mystery
       red cell. Package-repo arch coverage (the hummingbird case proper) is
       the remaining half, shared with W7's repo-pin extension.

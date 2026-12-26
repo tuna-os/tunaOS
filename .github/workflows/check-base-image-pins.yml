@@ -10,17 +10,23 @@ name: Check base image pins
 #
 # The variant builds are `cron: "0 1 * * *"`. This first shipped at 03:00,
 # which is two hours AFTER them -- the check would have run on the wreckage it
-# was meant to prevent. 22:20 leaves ~2h40m of margin, and GitHub's scheduler
+# was meant to prevent. 22:10 leaves ~2h40m of margin, and GitHub's scheduler
 # needs it: on 2026-08-17 the 01:00 nightlies did not actually start until
 # 02:17, a 77-minute delay. Off the hour on purpose, since :00 is the most
 # contended minute and attracts the longest queueing.
 on:
   workflow_dispatch:
   schedule:
-    - cron: '20 22 * * *'
+    - cron: '10 22 * * *'
 
 permissions:
   contents: read
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   check:

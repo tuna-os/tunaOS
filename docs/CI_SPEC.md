@@ -16,11 +16,11 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `adoption-metrics.yml` | post-merge + scheduled | Adoption metrics snapshot | `0 9 1 * *`, manual | — |
 | `arm64-boot-probe.yml` | PR-deterministic + post-merge + scheduled | arm64 boot probe | each PR, `23 4 * * 3`, manual | — |
 | `asahi-hw-nightly-one.yml` | post-merge + scheduled | Asahi hardware smoke (one) | caller cadence | — |
-| `asahi-hw-nightly.yml` | post-merge + scheduled | Asahi hardware smoke (Tier 2 rental) | `0 6 * * *`, manual | — |
+| `asahi-hw-nightly.yml` | post-merge + scheduled | Asahi hardware smoke (Tier 2 rental) | `16 6 * * *`, manual | — |
 | `attest-sbom.yml` | post-merge | Attest SBOMs | workflow completion, manual | — |
 | `aurora-trial-families.yml` | PR-deterministic + post-merge | Aurora trial (families) | each PR, manual | — |
 | `aurora-trial.yml` | PR-deterministic + post-merge | Aurora trial | each PR, manual | — |
-| `bootc-lifecycle.yml` | post-merge + scheduled | `lifecycle` | `0 5 * * 4`, manual | `lifecycle`: 8d |
+| `bootc-lifecycle.yml` | post-merge + scheduled | `lifecycle` | `10 5 * * 4`, manual | `lifecycle`: 8d |
 | `build-albacore.yml` | post-merge + scheduled | Build Albacore | `20 2 * * *`, manual | — |
 | `build-archlinuxarm-base.yml` | post-merge + scheduled | Build Arch Linux ARM base | push, `40 2 * * 1`, manual | — |
 | `build-bonito-rawhide.yml` | post-merge + scheduled | Build Bonito-rawhide | `50 10 * * *`, manual | — |
@@ -42,8 +42,8 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `build-wahoo.yml` | post-merge + scheduled | Build Wahoo [experimental] | `20 1 * * 6`, manual | — |
 | `build-wolffish.yml` | post-merge + scheduled | Build Wolffish [experimental] | `35 1 * * *`, manual | — |
 | `build-yellowfin.yml` | post-merge + scheduled | Build Yellowfin | `20 9 * * *`, manual | — |
-| `catalog-facts.yml` | post-merge + scheduled | Catalog Facts | `0 6 * * *`, manual | — |
-| `check-base-image-pins.yml` | post-merge + scheduled | `rebuildable`, `arch_honesty` | `20 22 * * *`, manual | `rebuildable`: 2d, `arch_honesty`: 2d |
+| `catalog-facts.yml` | post-merge + scheduled | Catalog Facts | `12 6 * * *`, manual | — |
+| `check-base-image-pins.yml` | post-merge + scheduled | `rebuildable`, `arch_honesty` | `10 22 * * *`, manual | `rebuildable`: 2d, `arch_honesty`: 2d |
 | `check-download-checksums.yml` | PR-deterministic + post-merge + scheduled | Check download checksums | each PR, `35 22 * * *`, manual | — |
 | `ci-reaper.yml` | post-merge + scheduled | CI reaper | `47 4 * * *`, manual | — |
 | `config-reference-materialization.yml` | post-merge | Materialize customized reference | manual | — |
@@ -61,28 +61,28 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `generate-changelog-release.yml` | post-merge + scheduled | Generate Release | `05 11 * * *`, manual | — |
 | `ghcr-partial-pull-check.yml` | post-merge + scheduled | GHCR Partial-Pull Compatibility Canary | `30 8 * * 1`, manual | — |
 | `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | merge queue, caller cadence | — |
-| `graduation-check.yml` | post-merge + scheduled | Graduation Check | `0 7 * * 1`, manual | — |
+| `graduation-check.yml` | post-merge + scheduled | Graduation Check | `25 7 * * 1`, manual | — |
 | `guppy-pantheon-overlay-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon overlay probe | each PR, manual | — |
 | `hybrid-third-party.yml` | PR-deterministic + post-merge + scheduled | Hybrid medium third-party tools | each PR, `23 11 * * *`, manual | — |
 | `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * *`, manual, caller cadence | — |
 | `installer-fisherman-pins.yml` | PR-deterministic + post-merge + scheduled | Installer fisherman pins | each PR, `0 5 * * *`, manual | — |
-| `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `0 5 * * 1`, manual | — |
+| `installer-screenshots.yml` | post-merge + scheduled | Installer Walkthrough Screenshots | `20 5 * * 1`, manual | — |
 | `installer-smoke.yml` | post-merge | Installer Smoke | manual | — |
-| `iso-e2e.yml` | PR-deterministic + post-merge + scheduled | `iso` | each PR, `0 6 * * 1`, manual | `iso`: 8d |
+| `iso-e2e.yml` | PR-deterministic + post-merge + scheduled | `iso` | each PR, `26 6 * * 1`, manual | `iso`: 8d |
 | `issue-intake-check.yml` | post-merge | Issue intake check | issues | — |
 | `just-fix.yml` | PR-deterministic + post-merge | Just Fix | each PR, push | — |
 | `lint.yml` | PR-deterministic | Lint and Check | merge queue, caller cadence | — |
 | `live-initramfs.yml` | post-merge | Live Initramfs Artifacts | manual | — |
 | `live-iso-bootc.yml` | PR-deterministic + post-merge | Live ISOs (Tacklebox) | each PR, manual | — |
 | `live-overlay.yml` | post-merge + scheduled | Live Overlay Artifacts | push, `30 9 * * 3`, manual | — |
-| `luks-e2e.yml` | post-merge + scheduled | `install` | `0 7 1 * *`, `0 7 1 */3 *`, manual, caller cadence | `install`: 35d |
-| `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `0 6 * * *`, workflow completion, manual | — |
+| `luks-e2e.yml` | post-merge + scheduled | `install` | `0 7 1 * *`, `5 7 1 */3 *`, manual, caller cadence | `install`: 35d |
+| `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `5 6 * * *`, workflow completion, manual | — |
 | `measure-ci-cadence.yml` | post-merge | Measure CI cadence | manual | — |
 | `mesa-3969-compare.yml` | post-merge | Mesa 3969 signed build and controlled comparison | manual | — |
 | `nvidia-sync.yml` | PR-deterministic + post-merge | NVIDIA Inheritance Sync | each PR, push, manual | — |
 | `package-parity.yml` | post-merge + scheduled | `parity` | `40 8 * * *`, manual | `parity`: 2d |
 | `pages.yml` | post-merge | GitHub Pages | push, repository dispatch, manual | — |
-| `post-build-luks-e2e.yml` | post-merge + scheduled | Post-Build LUKS E2E | `0 6 * * 4`, workflow completion, manual | — |
+| `post-build-luks-e2e.yml` | post-merge + scheduled | Post-Build LUKS E2E | `36 6 * * 4`, workflow completion, manual | — |
 | `pr-nudges.yml` | PR-deterministic | PR Reminders | each PR | — |
 | `pr.yml` | PR-deterministic | PR | each PR | — |
 | `promote-stable.yml` | post-merge + scheduled | Promote Stable | `0 6 * * *`, manual | — |
@@ -96,13 +96,13 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `renovate-gated-automerge.yml` | post-merge | Renovate gated automerge | push, workflow completion | — |
 | `renovate-pr-age.yml` | post-merge + scheduled | Renovate PR age | `10 7 * * *`, manual | — |
 | `rerun-infra-failures.yml` | post-merge | Re-run infra failures | workflow completion, manual | — |
-| `rerun-startup-failures.yml` | post-merge + scheduled | Re-run startup failures | `0 */3 * * *`, manual | — |
+| `rerun-startup-failures.yml` | post-merge + scheduled | Re-run startup failures | `13 */3 * * *`, manual | — |
 | `reusable-build-artifacts.yml` | PR-deterministic + post-merge + scheduled | Artifacts | caller cadence | — |
 | `reusable-build-image.yml` | PR-deterministic + post-merge + scheduled | `builds`, `desktop`, `boots`, `no_silent_omissions` | caller cadence | `builds`: 2d, `desktop`: 2d, `boots`: 2d, `no_silent_omissions`: 2d |
 | `rpak-smoke.yml` | post-merge | rpak smoke | manual | — |
 | `scheduled-failure-alert.yml` | post-merge | Scheduled failure alert | workflow completion | — |
 | `scorecard.yml` | post-merge + scheduled | Scorecard supply-chain security | `38 0 * * 4`, branch_protection_rule | — |
-| `snapshot-upstreams.yml` | post-merge + scheduled | Snapshot upstreams | `0 9 * * 1`, manual | — |
+| `snapshot-upstreams.yml` | post-merge + scheduled | Snapshot upstreams | `10 9 * * 1`, manual | — |
 | `test.yml` | PR-deterministic + post-merge | `builds` | merge queue, push, manual, caller cadence | `builds`: 2d |
 | `tuna-pr-images.yml` | PR-deterministic | Tuna PR images | each PR | — |
 | `ucd-pantheon-probe.yml` | post-merge | UCD Pantheon probe | manual | — |

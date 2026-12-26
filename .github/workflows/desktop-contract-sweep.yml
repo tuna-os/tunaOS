@@ -36,7 +36,7 @@ on:
 
 concurrency:
   group: desktop-contract-sweep-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read

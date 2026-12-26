@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.run_id }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 jobs:

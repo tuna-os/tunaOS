@@ -50,6 +50,7 @@ user-facing site:
 | [DEPENDENCY-FRESHNESS.md](DEPENDENCY-FRESHNESS.md) | Org-wide Renovate policy, Dependabot coordination, pinning, and health checks (#2833) |
 | [../runbooks/rollback-a-bad-image-promotion.md](../runbooks/rollback-a-bad-image-promotion.md) | Containing a bad container image promotion: repointing the bare tag to a last-known-good dated tag |
 | [mkosi-investigation.md](mkosi-investigation.md) | Notes from the mkosi-based image build investigation |
+| [schedule-policy.md](schedule-policy.md) | Concurrency, stagger and gate rules for scheduled workflows (#5882) |
 | [PIPELINE.md](PIPELINE.md) | Build pipeline reference: stages, workflows, artifact flow |
 | [PRIMARY-CONFIG-MIGRATION.md](PRIMARY-CONFIG-MIGRATION.md) | Migration plan for unified tunaos.toml primary configuration (#3433, #3474) |
 | [PACKAGE-AUTHORING.md](PACKAGE-AUTHORING.md) | Offline, index-backed package policy authoring tool for tunaos.toml |

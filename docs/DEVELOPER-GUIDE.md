@@ -233,7 +233,7 @@ These samples do not measure aggregate savings or post-change times.
 
 | UTC | What |
 | --- | --- |
-| 22:20 | `check-base-image-pins` — every pinned base digest must still resolve (#1788: upstream GC'd three at once). Its `age` job keeps one issue with the variants whose base image is older than 14 days (#6068). Grouper and Stingray count only while their tag has a newer image, because their builds update the packages (#6085) |
+| 22:10 | `check-base-image-pins` — every pinned base digest must still resolve (#1788: upstream GC'd three at once). Its `age` job keeps one issue with the variants whose base image is older than 14 days (#6068). Grouper and Stingray count only while their tag has a newer image, because their builds update the packages (#6085) |
 | staggered, 00:00-23:00 | All 14 `build-<variant>.yml` nightlies, each pinned to its own cron hour to spread runner load |
 | 08:00 | Desktop contract sweep — pulls every **published** desktop image; §6 |
 | 13:30 | README build-status refresh → automation PR |
@@ -308,7 +308,7 @@ flowchart LR
         LUKS["LUKS E2E<br/>(install axis)"]
         ISO["installer smoke<br/>(ISO axis)"]
         LC["bootc-lifecycle<br/>(upgrade/rollback axis)"]
-        PIN["pin check 22:20<br/>(rebuildable axis)"]
+        PIN["pin check 22:10<br/>(rebuildable axis)"]
     end
     CRIT[".github/green-criteria.yml<br/>enforcement per criterion"]
     GEN["scripts/gen-matrix-status.py<br/>composite scorer"]

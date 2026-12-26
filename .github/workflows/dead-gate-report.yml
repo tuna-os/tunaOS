@@ -31,6 +31,12 @@ permissions:
   contents: read
   actions: read
 
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
 jobs:
   report:
     runs-on: ubuntu-latest
