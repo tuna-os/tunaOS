@@ -23,12 +23,12 @@ permissions:
 # 3. SPREAD THE WEEKLY DAYS. Weekly days are balanced by measured weekly job
 #    minutes (bonito 7.2k, albacore 7.4k, yellowfin 6.2k, bonito-rawhide 4.8k,
 #    skipjack 4.8k, marlin 3.6k) and Monday stays clear for the weekly boot
-#    report (iso-e2e 06:00, report 10:00).
+#    report (iso-e2e 06:26, report 10:00).
 #
 # Within that, at most two variants, of at most 4 flavors each, sit inside the
 # 04:00-09:00 proving window (verify-asahi 05:40,
-# matrix-status & catalog-facts 06:00, desktop-contract-sweep 08:00), and every
-# build starts at least 2h after check-base-image-pins (22:20).
+# matrix-status 06:05, catalog-facts 06:12, desktop-contract-sweep 08:00), and every
+# build starts at least 2h after check-base-image-pins (22:10).
 # Nightly (every day):
 #   01:35 wolffish(7)       (amd64 only, about 3 job-hours a night, no ISO)
 #   02:20 albacore(21fl)    02:50 marlin(19)       03:20 bonito(18)

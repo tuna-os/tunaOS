@@ -20,11 +20,11 @@ on:
         type: string
   schedule:
     # Scheduled weekly sweep
-    - cron: "0 5 * * 4"
+    - cron: "10 5 * * 4"
 
 concurrency:
   group: bootc-lifecycle-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read

@@ -22,10 +22,9 @@ name: Asahi hardware smoke (Tier 2 rental)
 
 on:
   schedule:
-    # Same slot as verify-asahi.yml's sweep (05:40 UTC) plus a 20-minute
-    # offset, so a fresh promoted tag from the nightly builds and a fresh
+    # 36 minutes after verify-asahi.yml's sweep (05:40 UTC), so a fresh promoted tag from the nightly builds and a fresh
     # image-level sweep both land before this tries to boot one of them.
-    - cron: "0 6 * * *"
+    - cron: "16 6 * * *"
   workflow_dispatch:
     inputs:
       image:
@@ -35,6 +34,12 @@ on:
 
 permissions:
   contents: read
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   configured:

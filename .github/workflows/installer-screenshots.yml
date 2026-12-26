@@ -14,9 +14,9 @@ name: Installer Walkthrough Screenshots
 
 on:
   schedule:
-    # Mondays 05:00 UTC — after weekend image publishes and the 02:00 desktop
-    # screenshot run, before the 06:00 iso-e2e smoke.
-    - cron: "0 5 * * 1"
+    # Mondays 05:20 UTC — after weekend image publishes and the 02:00 desktop
+    # screenshot run, before the 06:26 iso-e2e smoke.
+    - cron: "20 5 * * 1"
   workflow_dispatch:
     inputs:
       variant:

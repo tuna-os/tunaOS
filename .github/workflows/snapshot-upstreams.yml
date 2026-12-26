@@ -17,10 +17,10 @@ name: Snapshot upstreams
 
 "on":
   schedule:
-    # Mondays 09:00 UTC — picks up a full work-week of upstream churn
+    # Mondays 09:10 UTC — picks up a full work-week of upstream churn
     # at once. The expensive bit is the rsync, not the clone, and
     # the upstreams aren't getting more active than that.
-    - cron: '0 9 * * 1'
+    - cron: '10 9 * * 1'
   workflow_dispatch:
     inputs:
       upstream:
@@ -37,6 +37,12 @@ name: Snapshot upstreams
 permissions:
   contents: write
   pull-requests: write
+
+# One scheduled run at a time; other runs get their own group and are never
+# replaced while pending (docs/schedule-policy.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'schedule' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 jobs:
   sync:
