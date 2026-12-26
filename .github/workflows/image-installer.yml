@@ -292,8 +292,11 @@ jobs:
       # Enterprise on 2026-12-17, which raised the hosted concurrency
       # limit from 60 to 180 jobs, so 25 in parallel still leaves most
       # hosted runners for the rest of the organisation.
-      # On AWS, 8 cells of 8 vCPUs use half of the account's 128 spot vCPUs.
-      max-parallel: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && 8 || 25 }}
+      # On AWS, 24 cells of 8 vCPUs use 192 of the account's 512 spot vCPUs
+      # (2026-12-25 grant), leaving 320 for the other pools; kvm-amd64 is
+      # spot-only (tuna-os/ci#163) so it gets the reserved share and
+      # fallback pools absorb peaks. See tuna-os/ci#173.
+      max-parallel: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && 24 || 25 }}
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     env:
       CELL: ${{ matrix.cell }}

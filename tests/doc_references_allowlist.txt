@@ -43,3 +43,10 @@ docs/CONTRIBUTOR-FIRST-PR.md :: docs/local-test-guide :: a suggested branch name
 docs/CONTRIBUTOR-FIRST-PR.md :: docs/review-walkthrough :: a suggested branch name, not a path
 docs/ci-troubleshooting/confirmed-gate-failures.md :: .github/workflows/publish-tideforge-debs.yml :: lives in tuna-os/tunaos-packages, which the entry names
 docs/ci-troubleshooting/workflow-and-fork-failures.md :: tests/test_fork_branding.py :: a file on the conflicting branches this past incident records
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/setup-build-tools :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/build-image-step :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/verify-boot-pr :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/publish-package-manifest :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/generate-sbom-spdx :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/annotate-oci-metadata :: a planned action; the tracker on #3061 moved these steps into scripts/ instead
+docs/architecture/reusable-build-image-decomposition.md :: .github/actions/post-pr-diff :: a planned action; the tracker on #3061 moved these steps into scripts/ instead

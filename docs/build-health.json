@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "kind": "build-health",
- "generatedAt": "2026-12-26T13:41:46Z",
- "sourceRevision": "323c3ea66688362e1cc6ccfa6eca3cb84e7ef801",
+ "generatedAt": "2026-12-26T15:17:01Z",
+ "sourceRevision": "f2eea2080f977f672ce6afe8fc99093cf9a40d1a",
  "coverageDigest": "sha256:57e32ab025ae01116a3efcbd1ae0ef62c61a81de415605f14b92e9c60bb88e44",
  "collection": {
   "status": "degraded",
