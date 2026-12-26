@@ -175,9 +175,11 @@ The soak starts at the end of the dated day. Thus a digest dated D with a 3-day 
 | Gate | Holds the cell when |
 |---|---|
 | release-blocker | An open issue with the `release-blocker` label names the cell in its title (`albacore:gnome` or `bonito:kde-rawhide`), or has the label `variant/<variant>`. |
-| desktop contract | The newest `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`) is not `pass`, is missing, or is older than the candidate. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
-| lifecycle | A job for the cell (`variant:flavor (arch)`) failed or timed out in the newest completed scheduled `bootc-lifecycle.yml` run. That workflow checks the published bare tag, which is the current `:stable` image, not the candidate. A cell that the run did not check (the beta lane) is `n/a`. |
+| desktop contract | The newest `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`) is not `pass`, is missing, is older than the candidate, or is older than `freshness_sla_days` of the `desktop` criterion. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
+| lifecycle | A job for the cell (`variant:flavor (arch)`) failed or timed out in the newest completed scheduled `bootc-lifecycle.yml` run, or that run is older than `freshness_sla_days` of the `lifecycle` criterion (`stale`). That workflow checks the published bare tag, which is the current `:stable` image, not the candidate. A cell that the run did not check (the beta lane) is `n/a`. |
 | Soak-After | A commit between the stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. |
+
+The two age limits come from [`.github/green-criteria.yml`](../.github/green-criteria.yml).
 
 The revision is `org.opencontainers.image.revision`. `scripts/build-image-inner.sh` sets it to the full build commit on the primary build and on the `Containerfile.final` build. CI sets it to the PR head commit on a pull request, and to `github.sha` for other events. An image from before this label has only `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The script uses that label if the revision is missing.
 

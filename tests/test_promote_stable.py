@@ -8,7 +8,7 @@ the compare-and-set skip and the digest check are pinned without network.
 """
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 import importlib.util
 import json
 import json
@@ -37,6 +37,11 @@ tunaos_config = _load("promote_stable_config", ROOT / "scripts/lib/tunaos_config
 
 WORKFLOW = ROOT / ".github/workflows/promote-stable.yml"
 SWEEP_WORKFLOW = ROOT / ".github/workflows/desktop-contract-sweep.yml"
+
+
+LIMITS = {"desktop": 2, "lifecycle": 8}
+# The day after the newest evidence in SWEEP and LIFECYCLE_JOBS' run.
+NOW = datetime(2026, 10, 31, 6, tzinfo=UTC)
 
 
 def cell(variant="albacore", flavor="gnome", soak=3, image=None, tag=None):
@@ -219,7 +224,7 @@ def test_candidate_without_a_stable_baseline_holds_soak_after(monkeypatch):
     monkeypatch.setattr(ps, "probe", lambda _cell, _now: ([CANDIDATE], {CANDIDATE.digest: {}}))
     monkeypatch.setattr(ps, "sweep_gate", lambda *_args: (True, "desktop contract pass"))
     monkeypatch.setattr(ps, "lifecycle_gate", lambda *_args: (True, "lifecycle pass"))
-    facts = ps.Facts([], SWEEP, "", None, "")
+    facts = ps.Facts([], SWEEP, "", None, "", LIMITS)
     verdict = ps.evaluate(cell(), at("2026-10-30T06:00"), facts)
     assert verdict.decision == "HOLD"
     assert "no stable baseline revision" in verdict.reason
@@ -272,23 +277,31 @@ SWEEP = ps.Sweep({
 
 
 def test_missing_sweep_result_holds():
-    ok, why = ps.sweep_gate(cell("albacore", "niri"), SWEEP, CANDIDATE)
+    ok, why = ps.sweep_gate(cell("albacore", "niri"), SWEEP, CANDIDATE, NOW, 2)
     assert not ok and "no sweep result for albacore:niri" in why
-    ok, why = ps.sweep_gate(cell("albacore", "gnome"), None, CANDIDATE)
+    ok, why = ps.sweep_gate(cell("albacore", "gnome"), None, CANDIDATE, NOW, 2)
     assert not ok and "no desktop-contract-baseline artifact" in why
 
 
 def test_failing_or_stale_sweep_result_holds():
-    ok, why = ps.sweep_gate(cell("albacore", "kde"), SWEEP, CANDIDATE)
+    ok, why = ps.sweep_gate(cell("albacore", "kde"), SWEEP, CANDIDATE, NOW, 2)
     assert not ok and "fail (missing required: dolphin" in why
-    ok, why = ps.sweep_gate(cell("yellowfin", "gnome"), SWEEP, CANDIDATE)
+    ok, why = ps.sweep_gate(cell("yellowfin", "gnome"), SWEEP, CANDIDATE, NOW, 2)
     assert not ok and "does not postdate" in why
+
+
+def test_an_old_sweep_pass_is_stale():
+    at_limit = datetime(2026, 11, 1, 6, tzinfo=UTC)
+    assert ps.sweep_gate(cell(), SWEEP, CANDIDATE, at_limit, 2)[0]
+    ok, why = ps.sweep_gate(cell(), SWEEP, CANDIDATE, at_limit + timedelta(days=1), 2)
+    assert not ok
+    assert why == "desktop contract: stale (run 41, 2026-10-30, 3d old, limit 2d)"
 
 
 def test_same_day_sweep_cannot_validate_a_candidate():
     same_day = ps.Sweep({"albacore:gnome": ("pass", "contract satisfied", "42",
                                             date(2026, 10, 26))})
-    ok, why = ps.sweep_gate(cell(), same_day, CANDIDATE)
+    ok, why = ps.sweep_gate(cell(), same_day, CANDIDATE, NOW, 2)
     assert not ok and "does not postdate" in why
 
 
@@ -325,10 +338,10 @@ def test_latest_sweep_ignores_a_newer_feature_branch_result(monkeypatch):
 
 
 def test_passing_sweep_and_derived_or_desktopless_flavors():
-    assert ps.sweep_gate(cell("albacore", "gnome"), SWEEP, CANDIDATE)[0]
-    ok, why = ps.sweep_gate(cell("albacore", "gnome-nvidia"), SWEEP, CANDIDATE)
+    assert ps.sweep_gate(cell("albacore", "gnome"), SWEEP, CANDIDATE, NOW, 2)[0]
+    ok, why = ps.sweep_gate(cell("albacore", "gnome-nvidia"), SWEEP, CANDIDATE, NOW, 2)
     assert ok and "via albacore:gnome" in why
-    ok, why = ps.sweep_gate(cell("albacore", "base-hwe"), SWEEP, CANDIDATE)
+    ok, why = ps.sweep_gate(cell("albacore", "base-hwe"), SWEEP, CANDIDATE, NOW, 2)
     assert ok and "n/a" in why
 
 
@@ -423,15 +436,53 @@ def test_lifecycle_jobs_are_grouped_by_cell_and_beta_jobs_are_ignored():
 
 def test_lifecycle_failure_holds_and_an_unchecked_cell_is_na():
     lifecycle = ps.lifecycle_from_jobs("77", date(2026, 10, 29), LIFECYCLE_JOBS)
-    assert ps.lifecycle_gate(cell("albacore", "gnome"), lifecycle) == (
+    assert ps.lifecycle_gate(cell("albacore", "gnome"), lifecycle, NOW, 8) == (
         True, "lifecycle pass (run 77, 2026-10-29)")
-    assert ps.lifecycle_gate(cell("albacore", "kde"), lifecycle) == (
+    assert ps.lifecycle_gate(cell("albacore", "kde"), lifecycle, NOW, 8) == (
         False, "lifecycle: arm64 failed (run 77, 2026-10-29)")
-    assert not ps.lifecycle_gate(cell("yellowfin", "niri"), lifecycle)[0]
-    ok, why = ps.lifecycle_gate(cell("bonito-rawhide", "kde"), lifecycle)
+    assert not ps.lifecycle_gate(cell("yellowfin", "niri"), lifecycle, NOW, 8)[0]
+    ok, why = ps.lifecycle_gate(cell("bonito-rawhide", "kde"), lifecycle, NOW, 8)
     assert ok and why == "lifecycle: n/a (cell not in run 77)"
-    ok, why = ps.lifecycle_gate(cell(), None)
+    ok, why = ps.lifecycle_gate(cell(), None, NOW, 8)
     assert ok and why.startswith("lifecycle: n/a (no completed scheduled bootc-lifecycle.yml run")
+
+
+def test_a_67_day_old_lifecycle_pass_holds():
+    """#5963: run 38713238238 passed 50 cells for more than two months."""
+    lifecycle = ps.lifecycle_from_jobs("38713238238", date(2026, 10, 15), LIFECYCLE_JOBS)
+    now = datetime(2026, 12, 21, 13, 36, tzinfo=UTC)
+    assert ps.lifecycle_gate(cell("albacore", "gnome"), lifecycle, now, 8) == (
+        False, "lifecycle: stale (run 38713238238, 2026-10-15, 67d old, limit 8d)")
+    # The beta lane was never checked by that run, so it stays n/a.
+    assert ps.lifecycle_gate(cell("bonito-rawhide", "kde"), lifecycle, now, 8)[0]
+    # A weekly run stays valid until the next one is a day late.
+    for day, ok in ((date(2026, 12, 13), True), (date(2026, 12, 12), False)):
+        weekly = ps.lifecycle_from_jobs("9", day, LIFECYCLE_JOBS)
+        assert ps.lifecycle_gate(cell("albacore", "gnome"), weekly, now, 8)[0] is ok
+
+
+def test_stale_lifecycle_evidence_holds_through_evaluate(monkeypatch):
+    """The gate gets the run's clock and the declared limit, not a default."""
+    monkeypatch.setattr(ps, "manifest", lambda _ref: ("sha256:0", {}))
+    monkeypatch.setattr(ps, "probe", lambda _cell, _now: ([CANDIDATE], {CANDIDATE.digest: {}}))
+    lifecycle = ps.lifecycle_from_jobs("77", date(2026, 10, 29), LIFECYCLE_JOBS)
+    facts = ps.Facts([], SWEEP, "", lifecycle, "", LIMITS)
+    assert "lifecycle pass (run 77" not in ps.evaluate(cell(), at("2026-12-21T06:00"), facts).reason
+    assert "lifecycle: stale (run 77, 2026-10-29, 53d old, limit 8d)" in \
+        ps.evaluate(cell(), at("2026-12-21T06:00"), facts).reason
+    assert "stale" not in ps.evaluate(cell(), NOW, facts).reason
+
+
+def test_limits_come_from_the_green_criteria(tmp_path):
+    yaml = pytest.importorskip("yaml")
+    declared = {c["id"]: c for c in yaml.safe_load(
+        (ROOT / ".github/green-criteria.yml").read_text())["criteria"]}
+    assert ps.freshness_limits() == {
+        name: declared[name]["freshness_sla_days"] for name in ("desktop", "lifecycle")}
+    missing = tmp_path / "criteria.yml"
+    missing.write_text("criteria:\n  - id: desktop\n    freshness_sla_days: 2\n  - id: lifecycle\n")
+    with pytest.raises(KeyError):
+        ps.freshness_limits(missing)
 
 
 def test_lifecycle_job_names_match_the_workflow():
@@ -626,7 +677,7 @@ def test_evaluate_in_promote_mode_plans_only_promote_cells(tmp_path, monkeypatch
     config.write_text(json.dumps({"variants": [{
         "id": "albacore", "platforms": ["linux/amd64", "linux/arm64"], "aliases": ["almalinux"],
         "flavors": [{"id": "gnome", "build_image": True}, {"id": "kde", "build_image": True}]}]}))
-    facts = ps.Facts([], ps.Sweep({}), "", None, "")
+    facts = ps.Facts([], ps.Sweep({}), "", None, "", LIMITS)
     monkeypatch.setattr(ps, "gather_facts", lambda repo, cells: (facts, {"x": "y"}))
     source = ps.Generation(DATED, date(2026, 10, 26), date(2026, 10, 26), "gnome-20261026")
 
