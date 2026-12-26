@@ -62,11 +62,14 @@ for the RPM, DEB and Gentoo bases (Arch has beta.4). No distribution packages it
 its source (the tunaos-packages recipe and its commit) and what it changes
 for NixOS. Tuna is the only session that GDM offers.
 
-**Wallpaper.** KDE, COSMIC, niri and Pantheon show the wallpaper of tunaOS's
-[`system_files`](../system_files/usr/share/backgrounds/tunaos) in the session
-and on the greeter. COSMIC and Pantheon compile their greeter's background into
-the program, so the image builds those two greeters again. The KDE and COSMIC
-screenshots below are from before that change.
+**Wallpaper.** KDE, COSMIC, niri, XFCE and Pantheon show the wallpaper of
+tunaOS's [`system_files`](../system_files/usr/share/backgrounds/tunaos) in the
+session and on the greeter. COSMIC and Pantheon compile their greeter's
+background into the program, so the image builds those two greeters again. XFCE
+compiles its default desktop background into xfdesktop, so the image builds
+xfdesktop again. The GDM login screen (GNOME, Tuna) shows the TunaOS logo. The
+XFCE change and the GDM logo are unproven until a Build Icefish run shows them.
+The KDE, COSMIC and XFCE screenshots below are from before these changes.
 
 | GNOME | KDE Plasma |
 |---|---|
