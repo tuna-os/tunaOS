@@ -46,7 +46,7 @@ The generic installer `build_scripts/desktop/install-desktop.sh` reads the gener
 | `Containerfile.debian` | Debian bootcification (flounder, flounder-sid) |
 | `Containerfile.arch` | Arch Linux bootcification (marlin) |
 | `Containerfile.gentoo` | Gentoo (source-based) bootcification (guppy) |
-| `Containerfile.wolfi` | Wolfi bootcification (wolffish); boot stack from tunaos-packages `wolfi/` |
+| `Containerfile.wolfi` | Wolfi bootcification (wolffish); boot stack from tunaos-packages `wolfi/`, linux-firmware from Chainguard `extras` |
 | `Containerfile.opensuse` | openSUSE bootcification (sailfin) |
 | `Containerfile.overlay` | HWE/nvidia/cachyos layer (parameterized by `OVERLAY_TYPE`) |
 | `Containerfile.custom` | User overlay build workflow (RFC #646) |
@@ -92,7 +92,7 @@ Defined in `tunaos.toml`. The workflow is `build-variant.yml` → `reusable-buil
 | `hummingbird` | 🐦 | Fedora Hummingbird (hardened rolling Rawhide) | dnf | Experimental |
 | `sailfin` | ⛵ | openSUSE Tumbleweed (rolling) | zypper | Beta |
 | `guppy` | 🌈 | Gentoo Linux (source-based) | portage | Beta |
-| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, built every night; base, gnome, cosmic, tuna, xfce and kde (#5345); kde builds and boots in CI (run 49211835474) and passes the desktop contract (run 50494747404), and a person has not yet reviewed its session screenshot; niri builds in CI (run 49616777518) and passes the desktop contract (run 50080025114); its installer e2e passes in CI (run 50590588339), and a person read the session screenshots of that run (#5353). `tuna` builds and boots in CI; image only |
+| `wolffish` | 🐺 | Wolfi (Chainguard, rolling, glibc) | apk | Experimental, built every night; base, gnome, cosmic, tuna, xfce and kde (#5345); kde builds and boots in CI (run 49211835474) and passes the desktop contract (run 50494747404), and a person has not yet reviewed its session screenshot; niri builds in CI (run 49616777518) and passes the desktop contract (run 50080025114); its installer e2e passes in CI (run 50590588339), and a person read the session screenshots of that run (#5353). `tuna` builds and boots in CI; image only. Device firmware comes from Chainguard's `extras` repository for now; an own recipe is a follow-up (tunaos-packages#1588). Unproven on physical hardware |
 | `gurnard` | 🤖 | Ubuntu 24.04 Noble | apt | Experimental |
 | `grouper` | 🪸 | Ubuntu 26.04 | apt | Beta |
 | `stingray` | 🐟 | Ubuntu interim (non-LTS, `ubuntu:rolling`) | apt | Experimental, dispatch-only |
