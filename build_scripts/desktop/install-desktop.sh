@@ -1554,7 +1554,7 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 		"${_TD_CTX}/build_scripts/desktop/kde-set-look-and-feel.sh"
 		"${_TD_CTX}/build_scripts/checks/verify-branding-kde.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
 		;;
-	cosmic | xfce)
+	cosmic | xfce | pantheon)
 		# cosmic-bg's package ships its default background config, and
 		# xfdesktop a compiled default backdrop, both naming stock art, so
 		# this has to run after the install. The check stops the build when

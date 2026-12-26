@@ -3377,11 +3377,14 @@ def test_a_migrate_lane_runs_no_installer_page(monkeypatch, tmp_path, works):
     monkeypatch.setattr(
         run_e2e, "seed_switch_rollback_record", lambda *_a: {"id": "seed-switch-rollback", "status": "pass"}
     )
+    monkeypatch.setattr(
+        run_e2e, "seed_upgrade_rollback_record", lambda *_a: {"id": "seed-upgrade-rollback", "status": "pass"}
+    )
     code, order, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
     assert order == ["probe"] and (code == 0) is works
     records = {"live-boot": "pass", "seed-sprout": "pass", "seed-migrate": verdict["status"]}
     # A migration that failed leaves nothing to start.
-    assert seen == ({**records, "seed-reboot": "pass", "seed-switch-rollback": "pass"} if works else records)
+    assert seen == ({**records, "seed-reboot": "pass", "seed-switch-rollback": "pass", "seed-upgrade-rollback": "pass"} if works else records)
 
 
 def test_a_failed_reboot_fails_the_migrate_lane(monkeypatch, tmp_path):
@@ -3394,7 +3397,9 @@ def test_a_failed_reboot_fails_the_migrate_lane(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("status", ["pass", "fail", "todo"])
 def test_the_switch_record_decides_the_migrate_lane(monkeypatch, tmp_path, status):
-    for name, verdict in (("migrate", "pass"), ("reboot", "pass"), ("switch_rollback", status)):
+    for name, verdict in (
+        ("migrate", "pass"), ("reboot", "pass"), ("switch_rollback", status), ("upgrade_rollback", "pass"),
+    ):
         record = {"id": f"seed-{name.replace('_', '-')}", "status": verdict}
         monkeypatch.setattr(run_e2e, f"seed_{name}_record", lambda *_a, r=record: dict(r))
     code, _, seen = _run_live_stages(monkeypatch, tmp_path, seed=True, migrate=True)
@@ -3720,7 +3725,7 @@ class MigratedGuest:
         booted = {"image": {"image": {"image": "ghcr.io/x"}, "imageDigest": self.digest}}
         return 0, json.dumps({"spec": spec, "status": {"booted": booted}})
 
-    def switch(self, _root, target):
+    def switch(self, _root, target, transport=""):
         assert target == f"ghcr.io/tuna-os/bonito@{NEW_DIGEST}"
         self.next = NEW_DIGEST
         return {"rc": self.switch_rc, "output": "no space left" if self.switch_rc else "", "samples": ["t=60s rc=0"]}
@@ -3773,6 +3778,190 @@ def test_the_migrated_disk_switches_and_rolls_back(monkeypatch, tmp_path, tpm):
 def test_a_failed_switch_or_rollback_is_named(monkeypatch, tmp_path, guest, message):
     record, _, _ = _switch(monkeypatch, tmp_path, MigratedGuest(**guest))
     assert record["status"] == "fail" and message in record["error"], record
+
+
+class UpgradeGuest(MigratedGuest):
+    """The migrated system with a local OCI reference: `bootc upgrade` pulls whatever it holds."""
+
+    REF_OLD, REF_NEW = "sha256:" + "c" * 64, "sha256:" + "d" * 64
+
+    def __init__(
+        self, *, same=False, upgrade_rc=0, copy_rc=0, skopeo_rc=0, fill_rc=0, rollback_rc=0, local_switch_rc=0, bare=False,
+        **kw,
+    ):
+        super().__init__(**kw)
+        self.ref, self.same, self.upgrade_rc, self.copy_rc = None, same, upgrade_rc, copy_rc
+        self.skopeo_rc, self.fill_rc, self.rollback_rc, self.local_switch_rc = skopeo_rc, fill_rc, rollback_rc, local_switch_rc
+        self.bare = bare  # skopeo prints no digest
+        self.stored = False
+
+    def ssh_run(self, port, key, command, user="liveuser", timeout=120):
+        # The baseline is the booted deployment, exported to local storage and
+        # copied to the layout. GHCR does not hold it.
+        self.sent.append(command)
+        if command.startswith("rm -rf " + run_e2e.UPGRADE_REF_DIR + " && bootc image copy-to-storage"):
+            assert command.endswith("--target " + run_e2e.UPGRADE_BASELINE_IMAGE + " 2>&1"), command
+            if self.copy_rc:
+                return self.copy_rc, "error: Copying to containers-storage: no space left"
+            self.stored = True
+            return 0, "Copying local image to containers-storage done"
+        if command.startswith("skopeo copy containers-storage:" + run_e2e.UPGRADE_BASELINE_IMAGE):
+            assert self.stored and command.split(" ")[3] == "oci:" + run_e2e.UPGRADE_REF, command
+            if self.skopeo_rc:
+                return self.skopeo_rc, "FATA[0001] writing blob: no space left on device"
+            self.ref = self.REF_OLD
+            return 0, ("Writing manifest to image destination\n" if self.bare else self.ref + "\n")
+        if command.startswith("podman rmi " + run_e2e.UPGRADE_BASELINE_IMAGE):
+            self.stored = False
+            return 0, "Untagged: " + run_e2e.UPGRADE_BASELINE_IMAGE
+        if command.startswith("rm -rf " + run_e2e.UPGRADE_REF_DIR):
+            assert "docker://ghcr.io/tuna-os/bonito@" + NEW_DIGEST in command, command
+            if self.fill_rc:
+                return self.fill_rc, "FATA[0002] manifest unknown"
+            self.ref = self.REF_OLD if self.same else self.REF_NEW
+            return 0, self.ref + "\n"
+        if command.startswith("bootc rollback"):
+            self.next = self.REF_OLD
+            return (self.rollback_rc, "error: no rollback deployment" if self.rollback_rc else "")
+        if command.startswith("bootc upgrade"):
+            self.next = self.ref
+            return (self.upgrade_rc, "no space left" if self.upgrade_rc else "")
+        return super().ssh_run(port, key, command, user, timeout)
+
+    def switch(self, _root, target, transport=""):
+        assert (target, transport) == (run_e2e.UPGRADE_REF, "oci")
+        self.next = self.ref
+        rc = self.local_switch_rc
+        return {"rc": rc, "output": "no such layout" if rc else "", "samples": []}
+
+
+def _upgrade(monkeypatch, tmp_path, guest, *, asked=(), tpm=True, candidate=NEW_DIGEST):
+    monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
+    monkeypatch.setattr(run_e2e, "watched_bootc_switch", guest.switch)
+    monkeypatch.setattr(run_e2e, "read_reboot_facts", guest.probe)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    unlock, shots = Unlock(*asked, tpm=tpm), []
+    record = run_e2e.seed_upgrade_rollback_record(
+        _seed_args(work=str(tmp_path), candidate=candidate), {"id": "seed-migrate", **MIGRATED}, shots.append, unlock,
+    )
+    assert record["id"] == "seed-upgrade-rollback"
+    return record, shots
+
+
+@pytest.mark.parametrize("tpm", [True, False])
+def test_the_migrated_disk_follows_a_changed_reference_and_rolls_back(monkeypatch, tmp_path, tpm):
+    guest = UpgradeGuest()
+    guest.digest = guest.REF_OLD  # The baseline is booted from the reference after `bootc switch`.
+    record, shots = _upgrade(monkeypatch, tmp_path, guest, tpm=tpm)
+    assert record["status"] == "pass", record
+    assert [b["digest"] for b in record["booted"]] == [guest.REF_OLD, guest.REF_NEW, guest.REF_OLD]
+    assert record["marker-shas"] == [MIGRATED["sha-before"]] * 3 and len(shots) == 3
+    assert "containers-storage done" in record["baseline-export-output"] and record["reference-baseline"] == guest.REF_OLD
+    assert not any("docker://" in c and OLD_DIGEST in c for c in guest.sent), guest.sent
+    assert not guest.stored and any(c.startswith("podman rmi") for c in guest.sent)
+    assert record.get("tpm-unlock") == ("pass" if tpm else None)
+
+
+@pytest.mark.parametrize(
+    "guest, message",
+    [
+        ({"same": True}, "same image"),
+        ({"upgrade_rc": 1}, "bootc upgrade failed: no space left"),
+        # The baseline comes from the booted deployment; its export can fail.
+        ({"copy_rc": 1}, "copy-to-storage failed: error: Copying to containers-storage: no space left"),
+        ({"markers": [MIGRATED["sha-before"], "bb22"]}, "sha256"),
+        ({"markers": [MIGRATED["sha-before"], MIGRATED["sha-before"], "bb22"]}, "sha256"),
+        ({"skopeo_rc": 1}, "skopeo copy of the baseline to the local reference failed: FATA[0001] writing blob"),
+        ({"bare": True}, "the layout holds no digest after the baseline fill"),
+        ({"fill_rc": 1}, "could not be filled with the candidate: FATA[0002] manifest unknown"),
+        ({"local_switch_rc": 1}, "bootc switch to the local reference failed: no such layout"),
+        ({"rollback_rc": 1}, "bootc rollback failed: error: no rollback deployment"),
+        ({"boots_into": OLD_DIGEST}, "expected"),
+    ],
+)
+def test_a_failed_upgrade_is_named(monkeypatch, tmp_path, guest, message):
+    record, _ = _upgrade(monkeypatch, tmp_path, UpgradeGuest(**guest))
+    assert record["status"] == "fail" and message in record["error"], record
+
+
+def test_a_failed_baseline_copy_still_removes_the_storage_image(monkeypatch, tmp_path):
+    guest = UpgradeGuest(skopeo_rc=1)
+    record, _ = _upgrade(monkeypatch, tmp_path, guest)
+    assert record["status"] == "fail" and not guest.stored
+    assert "Untagged" in record["baseline-remove-output"]
+
+
+@pytest.mark.parametrize("candidate", ["latest", "sha256:abc", "sha256:" + "d" * 64 + "'; rm -rf /; '"])
+def test_an_upgrade_candidate_that_is_no_digest_is_refused(monkeypatch, tmp_path, candidate):
+    guest = UpgradeGuest()
+    record, _ = _upgrade(monkeypatch, tmp_path, guest, candidate=candidate)
+    assert record["status"] == "fail" and "not an image reference" in record["error"]
+    assert not any(c.startswith("rm -rf") for c in guest.sent), guest.sent
+
+
+def test_an_upgrade_without_a_candidate_is_todo(monkeypatch, tmp_path):
+    record, _ = _upgrade(monkeypatch, tmp_path, UpgradeGuest(), candidate="")
+    assert record["status"] == "todo"
+
+
+@pytest.mark.parametrize("asked, boots", [((True,), 1), ((False, True), 2), ((False, False, True), 3)])
+def test_a_prompt_on_any_restart_fails_the_upgrade_record(monkeypatch, tmp_path, asked, boots):
+    guest = UpgradeGuest()
+    guest.digest = guest.REF_OLD
+    record, _ = _upgrade(monkeypatch, tmp_path, guest, asked=asked)
+    assert (record["status"], record["tpm-unlock"]) == ("fail", "fail")
+    assert run_e2e.TPM_ASKED in record["error"] and len(record["booted"]) == boots
+    assert "no TPM2 device" in record["tpm-diagnostics"]
+
+
+def test_the_upgrade_record_shows_a_tpm_unlock_only_after_three_restarts(monkeypatch, tmp_path):
+    # A failure after the first restart, with no prompt: the unlock was not seen three times.
+    record, _ = _upgrade(monkeypatch, tmp_path, UpgradeGuest(upgrade_rc=1))
+    assert record["status"] == "fail" and len(record["booted"]) == 1
+    assert record["tpm-unlock"] == "not seen"
+    guest = UpgradeGuest()
+    guest.digest = guest.REF_OLD
+    record, _ = _upgrade(monkeypatch, tmp_path, guest)
+    assert (record["status"], len(record["booted"]), record["tpm-unlock"]) == ("pass", 3, "pass")
+
+
+class SwitchRoot:
+    """`root` for watched_bootc_switch: keeps the commands and answers the poll with a finished switch."""
+
+    def __init__(self):
+        self.sent = []
+
+    def __call__(self, command, timeout=120):
+        self.sent.append(command)
+        if command == run_e2e.SWITCH_SAMPLE:
+            return 0, "rc=0 boot=b1 last=Queued for next boot"
+        return 0, ""
+
+
+def _real_switch(**kw):
+    guest, clock = SwitchRoot(), iter(range(0, 10_000, 5))
+    result = run_e2e.watched_bootc_switch(guest, clock=lambda: next(clock), sleep=lambda _s: None, **kw)
+    return guest, result
+
+
+def test_the_switch_command_names_the_transport_before_the_reference():
+    guest, result = _real_switch(target="/var/tmp/e2e-upgrade-ref:ref", transport="oci")
+    assert result["rc"] == 0
+    assert "bootc switch --transport oci /var/tmp/e2e-upgrade-ref:ref;" in guest.sent[0], guest.sent[0]
+
+
+def test_the_switch_command_has_no_transport_by_default():
+    guest, _ = _real_switch(target="ghcr.io/tuna-os/bonito@" + NEW_DIGEST)
+    assert "bootc switch ghcr.io/tuna-os/bonito@" + NEW_DIGEST + ";" in guest.sent[0]
+    assert "--transport" not in guest.sent[0]
+
+
+@pytest.mark.parametrize("transport", ["oci; rm", "oci'", "oci registry", "$(id)"])
+def test_a_transport_with_shell_syntax_is_refused(transport):
+    guest = SwitchRoot()
+    with pytest.raises(run_e2e.DriverError, match="not a transport"):
+        run_e2e.watched_bootc_switch(guest, "/var/tmp/e2e-upgrade-ref:ref", transport=transport)
+    assert guest.sent == []
 
 
 @pytest.mark.parametrize("asked, boots", [((True,), 1), ((False, True), 2)])
@@ -3902,6 +4091,7 @@ def test_the_migrate_plan_lists_the_probe_and_no_later_stage(capsys):
     plan = capsys.readouterr().out
     assert "probe seed-sprout" in plan and "probe seed-migrate" in plan
     assert "probe seed-reboot" in plan and "probe seed-switch-rollback" in plan
+    assert "probe seed-upgrade-rollback" in plan
     assert re.findall(r"^  stage (\S+):", plan, re.MULTILINE) == ["live-boot"]
     run_e2e.main(["--dry-run", "--btrfs-seed", "--boot", "usb"])
     plan = capsys.readouterr().out

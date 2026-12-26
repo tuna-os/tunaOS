@@ -258,8 +258,8 @@ Ventoy ISO mode support: its initrd does not have `medium-exfat`.
 - `hooks/medium-migrate-finish`: puts the boot files on the disk that the live
   system moved to. GRUB cells only, and only the `btrfs_migrate` probe calls it.
   On `bonito:gnome` without Secure Boot, the restart from that disk with a TPM
-  unlock and `bootc switch` with rollback are proven (run 51607852357).
-  `bootc upgrade` is unproven and Secure Boot is not run
+  unlock and `bootc switch` with rollback are proven (run 51607852357), and so
+  are `bootc upgrade` and rollback (run 51994636608). Secure Boot is not run
   (`installer-medium/docs/btrfs-seed-migrate-hook.md`).
 - `hooks/medium-install-post`, `medium-install-post@.service`: target-disk
   finish step that gnome-setup starts.
@@ -326,9 +326,8 @@ then discards the stdout of the squash script
 
 CI builds now pass `--verbose` (`TUNAOS_TACKLEBOX_VERBOSE`, default 1 under
 `GITHUB_ACTIONS=true`), so for a build made after that change the absence of
-the two warning lines is evidence. The cause is still unmeasured until an
-`iso-e2e.yml` run on main records them. The table above describes the run
-without `--verbose`.
+the two warning lines is evidence. The table above describes the run
+without `--verbose`; run 52000369419 (below) is the one with it.
 
 The script's `selinux pseudo file: N lines` and `SELinux labels embedded` lines
 are discarded too. So the `no match` in `iso-build-selinux.log` for other
@@ -351,12 +350,19 @@ TUNAOS_SELINUX_PROBE expected=system_u:object_r:default_context_t:s0
 The probed paths are `/etc/selinux/targeted/contexts/dbus_contexts` and its
 directory. The other paths of the live root were not probed.
 
-**Why the root was not labelled is unproven.** At this pin the builder's
-`mksquashfs` can be older than 4.6, the labelling walk can fail, it can write an
-empty pseudo file (no policy found), or `mksquashfs -pf` can reject the file.
-The log does not tell these apart. To find out, read the `--verbose`
-log of an `iso-e2e.yml` run on main. A build without `--verbose` gives the same
-silent log.
+**Why the root was not labelled (measured, run 52000369419).** In `iso-e2e.yml`
+run [52000369419](https://github.com/tuna-os/tunaos/actions/runs/52000369419)
+(main, `--verbose`, `albacore` gnome, kde, cosmic, niri, xfce) `selinux-pseudo`
+wrote a full pseudo file (`>>> [live] selinux pseudo file: N lines`, 164958 to
+368453 lines), and then the runner's `mksquashfs version 4.6.1 (2023/03/25)`
+aborted on it with `malloc(): corrupted top size Aborted (core dumped)`. All five
+flavors logged `mksquashfs -pf rejected the SELinux pseudo file`, so the entry
+kept `enforcing=0` and every live session probed
+`TUNAOS_SELINUX_PROBE enforce=Permissive` with an `unlabeled_t` root. The serial
+log does not carry the live kernel command line, and no step logs the image's
+`/etc/selinux/config` mode. The remaining fix is in tuna-os/tacklebox (pseudo
+file generation, or a fallback when `mksquashfs -pf` aborts) or in a newer
+`squashfs-tools` on the runner; it is not yet decided which.
 
 The browser and Media Writer engine (tacklebox `cmd/purebuild`) does write a
 receipt. It names an OCI layout at `/run/initramfs/live/OCI`, which is `/OCI` on
