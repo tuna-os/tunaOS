@@ -13,6 +13,7 @@ host.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -106,7 +107,8 @@ def run_script(tmp_path: Path, spec: Path, args: list[str], tools: list[str],
         stub(bindir, "tesseract", STUB_TESSERACT.format(stub=str(ocr_stub)))
     env = {k: v for k, v in os.environ.items()
            if k not in ("FLAVOR", "VARIANT", "TUNAOS_CHECKPOINT_NO_GPU",
-                        "TUNAOS_EVIDENCE_CLASS")}
+                        "TUNAOS_EVIDENCE_CLASS", "TUNAOS_E2E_MEDIA_SHA256",
+                        "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")}
     env["PATH"] = str(bindir)  # only the stubs: a host tesseract must not leak in
     env.update(env_extra or {})
     summary = tmp_path / "summary.json"
@@ -175,6 +177,10 @@ def test_run_case(tmp_path, case):
         want = expect["first_failure"]
         assert {k: summary["first_failure"].get(k) for k in want} == want, log
 
+    if "binding" in expect:
+        want = expect["binding"]
+        assert {k: summary["binding"][k] for k in want} == want, log
+
     lines = log.splitlines()
     for line in expect.get("tap", []):
         assert line in lines, log
@@ -189,6 +195,31 @@ def test_run_case(tmp_path, case):
             assert rc != 0, log
     # TAP plan still closes the stream.
     assert f"1..{len(summary['assertions'])}" in lines
+
+
+def test_binding_hashes_the_harness_and_each_judged_frame(tmp_path):
+    case = next(c for c in CASES["runs"] if c["name"] == "media-digest-absent")
+    setup = _run_case(case)
+    _, log, summary_path, evidence = run_script(
+        tmp_path, setup["spec"], setup["args"], setup["tools"], setup["frames"])
+    binding = json.loads(summary_path.read_text())["binding"]
+
+    def sha(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    assert binding["frame_sha256"] == {
+        f"{name}.png": sha(evidence / f"{name}.png") for name in setup["frames"]}, log
+    for field, path in (("harness_sha256", SCRIPT), ("contract_sha256", setup["spec"]),
+                        ("iso_e2e_sha256", ROOT / "scripts" / "iso-e2e.sh"),
+                        ("config_sha256", ROOT / "tunaos.toml")):
+        assert binding[field] == sha(path), field
+    # The stub PATH holds no git: an unknown value is null, not invented.
+    assert binding["source"] is None
+    head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=False)
+    module = _load_module()
+    assert module.run_binding(str(setup["spec"]), None)["source"] == (
+        head.stdout.strip() or None)
 
 
 def test_the_failing_frame_survives_the_recapture(tmp_path):
