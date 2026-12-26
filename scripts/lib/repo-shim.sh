@@ -3,16 +3,46 @@
 # repo.tunaos.org is gone, so customize-live.sh installs packages through the
 # shim on this host (docs/adr/0019-packages-from-ghcr.md). The shim stops once
 # no PID registered in its users dir is alive, so builds share one. The users
-# dir is fixed at /tmp, not under TMPDIR: callers with another TMPDIR reuse the
+# dir defaults to /tmp, not under TMPDIR: callers with another TMPDIR reuse the
 # running shim on port 8735 and must register in the dir it polls.
+# TUNAOS_REPO_SHIM_USERS overrides the dir (tests, isolated hosts).
 # Sets TUNA_REPO_SHIM_ADDR; callers export it into the customize wrapper.
 
+# Root ISO builds and unprivileged `just build` share one users dir, so it is
+# created world-writable with the sticky bit, like /tmp. Refuse a symlink or a
+# dir owned by a third user, and create the PID file with noclobber (O_EXCL),
+# which never follows a link planted at that name.
+tunaos_register_repo_shim_user() {
+	local users="$1" owner
+	if [[ "$users" != /* || -L "$users" ]]; then
+		echo "ERROR: the shim users dir must be an absolute path and not a symlink: ${users}" >&2
+		return 1
+	fi
+	[[ -d "$users" ]] || mkdir -m 1777 "$users" 2>/dev/null || true
+	owner="$(stat -c %u "$users" 2>/dev/null || true)"
+	if [[ ! -d "$users" || ( "$owner" != 0 && "$owner" != "$(id -u)" ) ]]; then
+		echo "ERROR: ${users} is not a directory owned by root or by this user" >&2
+		return 1
+	fi
+	# A dir an older build made with mode 0755 must admit the other user too.
+	if [[ "$owner" == "$(id -u)" ]]; then
+		chmod 1777 "$users"
+	fi
+	rm -f -- "${users}/$$" 2>/dev/null || true
+	(
+		set -o noclobber
+		: >"${users}/$$"
+	) 2>/dev/null || {
+		echo "ERROR: cannot register PID $$ in ${users}" >&2
+		return 1
+	}
+}
+
 tunaos_start_repo_shim() {
-	local root="$1" port=8735 users="/tmp/ghcr-repo-shim.users"
+	local root="$1" port=8735 users="${TUNAOS_REPO_SHIM_USERS:-/tmp/ghcr-repo-shim.users}"
 	local log="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log" health
 	health="http://127.0.0.1:${port}/healthz"
-	mkdir -p "$users"
-	: >"${users}/$$"
+	tunaos_register_repo_shim_user "$users" || return 1
 	if ! curl -fsS --max-time 2 "$health" >/dev/null 2>&1; then
 		python3 "${root}/scripts/ghcr-repo-shim.py" --bind 0.0.0.0 --port "$port" \
 			--pin-key "${root}/experiences/tuna/tideforge-public.gpg" --users-dir "$users" \
