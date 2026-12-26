@@ -2,8 +2,9 @@
 
 **Status: did NOT pass.** [Run 51924833259](https://github.com/tuna-os/tunaos/actions/runs/51924833259):
 `tuna` failed to build from the OCI repository, and `cosmic` and `gnome` built
-with a different package set. Boot evidence is **not run**, and the harness does
-not collect it yet. See [Result](#result-run-51924833259).
+with a different package set. Boot evidence is **not run** for that run. The
+harness now collects it for `gnome` and `tuna`; no run has used that yet. See
+[Result](#result-run-51924833259).
 
 [#5926](https://github.com/tuna-os/tunaos/issues/5926) asks whether a fresh
 consumer can build the Hummingbird x86_64 desktops from the signed repository
@@ -51,6 +52,17 @@ built without one file served from the override.
 The transport pin is newer than the one in `rpm_rehearsal.json`. The live tag
 has two layers (repodata, then the whole tree), and the older tool accepts one.
 
+## Boot evidence
+
+After a good build and package inventory, the `gnome` and `tuna` candidate
+images are booted on the same runner with `scripts/corral-boot-gate.sh` (ext4;
+`tuna` also gets the GDM login check). The candidate artifact holds `boot/`:
+`serial.log`, screenshots, `timelapse.webm`, `corral/result.json` and
+`corral/diagnostics/`, also when the boot fails. Control images are not booted.
+
+`cosmic` is **not booted**, because hosted runners have no DRM render node. Its
+boot result is `not-run`, never a pass.
+
 ## Read the result
 
 | Verdict | Meaning |
@@ -62,11 +74,21 @@ has two layers (repodata, then the whole tree), and the older tool accepts one.
 | `both-arms-failed` | Neither built, so the candidate repository is not isolated as the cause |
 | `harness-error` | Verification, isolation or evidence collection failed |
 
-Only `same-package-set` passes. Both arms also read live upstream repositories,
+`comparison.json` also has `boot` (`passed`, `failed` or `not-run` per arm) and
+`overall`:
+
+| `overall` | Meaning |
+|---|---|
+| `pass` | `same-package-set`, and the `gnome` or `tuna` candidate booted |
+| `boot-not-run` | `same-package-set` on `cosmic`; the job is green, but boot is unproven |
+| `fail` | Any other verdict, or a failed or missing `gnome` or `tuna` candidate boot |
+
+Of the verdicts, only `same-package-set` can pass. Both arms also read live upstream repositories,
 so a difference in a package that TunaOS does not build can be upstream drift.
 
 Artifacts (30 days): the digest, Cosign output, shim logs, build log,
-`rpm-qa.tsv` and `status.json` of each arm, and `comparison.json` per flavor.
+`rpm-qa.tsv` and `status.json` of each arm, `boot/` of the booted candidates,
+and `comparison.json` per flavor.
 
 ## Result: run 51924833259
 
@@ -415,5 +437,5 @@ H  qt6-qttranslations                    0:6.12.0-1.hum1.bfin (U)               
 - Then a **new run**, recorded here. Only `same-package-set` passes the harness.
   A run that keeps the class B builds reports `package-set-differs`, and a
   maintainer has to accept that explained difference.
-- Boot evidence: **not run**. It needs the existing boot gate on the candidate
-  images (a later slice).
+- Boot evidence: **not run**. The next run collects it for `gnome` and `tuna`.
+  `cosmic` boot evidence still needs a runner with a DRM render node.
