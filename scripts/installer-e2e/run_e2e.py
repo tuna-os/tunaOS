@@ -1651,13 +1651,15 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
 # What stage 7 reads from the switched or rolled-back boot when it fails: the
 # deployment, the failed units and the boot and display-manager journal. Run
 # 51796566060 (yellowfin:gnome) failed "no greeter appeared after 307 s" with
-# nothing but the error text to say why.
+# nothing but the error text to say why. Each section is bounded on its own, so
+# a long journal cannot push the deployment and failed units out of the record.
 SWITCH_GUEST_DIAGNOSTICS = (
     "echo '--- bootc status'; bootc status --format=json 2>&1 | head -c 4000; "
-    "echo; echo '--- failed units'; systemctl --failed --no-legend 2>&1; "
-    "echo '--- boot journal'; journalctl -b --no-pager -p warning -n 60 2>&1; "
+    "echo; echo '--- failed units'; systemctl --failed --no-legend 2>&1 | head -c 2000; "
+    "echo '--- boot journal'; journalctl -b --no-pager -p warning -n 60 2>&1 | tail -c 3000; "
     "echo '--- display manager journal'; "
-    "journalctl -b --no-pager -n 60 -u gdm -u sddm -u lightdm -u greetd -u cosmic-greeter 2>&1"
+    "journalctl -b --no-pager -n 60 -u gdm -u sddm -u lightdm -u greetd -u cosmic-greeter 2>&1 "
+    "| tail -c 3000"
 )
 
 
@@ -1669,7 +1671,7 @@ def switched_boot_diagnostics(args, root, record):
             return
         record["blank-diagnosis"] = desktop_diagnosis(args)
         record["login-diagnostics"] = login_diagnostics(args)
-        record["guest"] = root(SWITCH_GUEST_DIAGNOSTICS, timeout=90)[1][-9000:]
+        record["guest"] = root(SWITCH_GUEST_DIAGNOSTICS, timeout=90)[1]
     except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
         record.setdefault("guest", f"no answer: {exc}")
 

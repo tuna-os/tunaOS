@@ -4551,6 +4551,23 @@ def test_stage_7_failure_keeps_the_switched_boot_diagnostics(monkeypatch, tmp_pa
         assert fact in run_e2e.SWITCH_GUEST_DIAGNOSTICS
 
 
+def test_switch_guest_diagnostics_keep_every_section_when_journals_are_large(tmp_path):
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "bootc").write_text('#!/bin/sh\necho \'{"status": "deployed"}\'\n')
+    (stubs / "systemctl").write_text("#!/bin/sh\necho broken.service\n")
+    (stubs / "journalctl").write_text("#!/bin/sh\nyes 'journal line of no interest' | head -n 5000\n")
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    out = subprocess.run(
+        ["sh", "-c", run_e2e.SWITCH_GUEST_DIAGNOSTICS], text=True, capture_output=True,
+        env={"PATH": f"{stubs}:/usr/bin:/bin"}, check=True).stdout
+    for fact in ("--- bootc status", '"status": "deployed"', "--- failed units",
+                 "broken.service", "--- boot journal", "--- display manager journal"):
+        assert fact in out
+    assert out.count("journal line of no interest") > 100 and len(out) < 14000
+
+
 @pytest.mark.parametrize("fault", [
     subprocess.TimeoutExpired("ssh", 1), subprocess.SubprocessError("x"), OSError("no ssh")])
 def test_stage_7_failure_survives_an_unreachable_guest(monkeypatch, tmp_path, fault):
