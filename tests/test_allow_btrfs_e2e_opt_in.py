@@ -60,7 +60,7 @@ def test_opt_in_survives_sudo():
 @pytest.mark.parametrize("value,exported", [("1", "1"), ("0", "unset"), ("", "unset")])
 def test_iso_build_hands_the_opt_in_to_the_live_customize(tmp_path, value, exported):
     """Run the wrapper generator of build-iso-tacklebox.sh, then the wrapper."""
-    assert iso_build_export(tmp_path, "bonito", "cosmic", value) == exported
+    assert iso_build_export(tmp_path, "bonito", "niri", value) == exported
 
 
 def iso_build_export(tmp_path, variant, flavor, value):
@@ -130,7 +130,8 @@ def harness_opt_in(iso, env):
         ("bonito", "gnome", "0", "0"),
         ("bonito", "gnome", "1", "1"),
         ("bonito", "kde", "", "1"),
-        ("bonito", "cosmic", "", "0"),
+        ("bonito", "cosmic", "", "1"),
+        ("bonito", "niri", "", "0"),
         ("bonito", "gnome-hwe", "", "0"),
         ("bonito-rawhide", "gnome", "", "0"),
         ("albacore", "gnome", "", "0"),
