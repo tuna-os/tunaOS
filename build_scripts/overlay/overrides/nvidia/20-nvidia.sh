@@ -107,7 +107,7 @@ echo "==> NVIDIA userspace repo: ${NVIDIA_REPO_ID} releasever=${NVIDIA_RELEASEVE
 NVIDIA_REPO_FILE="/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
 NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")
 NVIDIA_SELINUX_RPMS=()
-if curl --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 -fsSL \
+if curl --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 60 -fsSL \
 	"https://negativo17.org/repos/${NVIDIA_REPO_ID}.repo" -o "$NVIDIA_REPO_FILE"; then
 	# Disabled at rest; enabled per-transaction below (see header for why this
 	# is not `dnf config-manager`).

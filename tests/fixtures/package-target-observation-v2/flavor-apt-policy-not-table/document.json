@@ -1,0 +1,11 @@
+{
+  "desktops": {
+    "kde": {
+      "packages": {
+        "apt": [
+          "x"
+        ]
+      }
+    }
+  }
+}

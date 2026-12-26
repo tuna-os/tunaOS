@@ -42,6 +42,13 @@ Usage:
                          [--json FILE] [--sheet FILE] [--strict]
                          [--evidence-class CLASS] [--image-digest DIGEST]
                          [--retry]
+  install-checkpoints.py <evidence-dir> --redact-logs
+
+The second form only rewrites the harness's text logs without their secrets,
+before they are uploaded (redact_logs()).
+
+The media digest in the summary's `binding` is TUNAOS_E2E_MEDIA_SHA256, which
+scripts/iso-e2e.sh sets from the ISO it boots.
 
 Exit: number of enforced failures (0 = the pipeline looked right on screen).
       77 if OCR is unavailable and --strict was given, or if there was no
@@ -49,7 +56,7 @@ Exit: number of enforced failures (0 = the pipeline looked right on screen).
          (outcome "not-run": tesseract or ImageMagick missing) — a missing
          dependency is never reported as a pass.
       78 if the contract is not a valid schema_version 1 document, or the
-         declared evidence class or image digest is refused.
+         declared evidence class, image digest or media digest is refused.
 
 Every checkpoint in the JSON summary carries an `outcome` (passed, failed,
 blocked, not-run, unsupported or flaky — see classify() and conclude())
@@ -109,6 +116,12 @@ EVIDENCE_CLASSES = ("unclassified", "fixture", "modified-canary",
 SHIPPED_CLASSES = ("published-image", "installed-media")
 EVIDENCE_CLASS_ENV = "TUNAOS_EVIDENCE_CLASS"
 IMAGE_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# The ISO the run booted, as sha256sum prints it.
+MEDIA_DIGEST_ENV = "TUNAOS_E2E_MEDIA_SHA256"
+MEDIA_DIGEST = re.compile(r"[0-9a-f]{64}")
+# The text files luks-e2e.yml uploads, beside its visual-journey.*/*.log.
+UPLOADED_LOGS = ("serial.log", "live-serial.log", "installed-serial.log",
+                 "luks-evidence.log")
 
 # Per-checkpoint outcomes in the JSON summary, as classify() returns them:
 #   passed       every assertion that applies ran and held
@@ -351,6 +364,40 @@ def redact(value):
             value = re.sub(re.escape(secret), REDACTED, value,
                            flags=re.IGNORECASE)
     return value
+
+
+def redact_logs(outdir):
+    """Rewrite the uploaded text logs under `outdir` through redact(), keeping
+    every other byte. A log that cannot be rewritten is removed, so that it is
+    not uploaded. Symlinks are not followed. Returns how many logs could be
+    neither rewritten nor removed."""
+    base = glob.escape(outdir)
+    journeys = [d for d in glob.glob(os.path.join(base, "visual-journey.*"))
+                if os.path.isdir(d) and not os.path.islink(d)]
+    paths = set()
+    for directory in [outdir, *journeys]:
+        paths.update(os.path.join(directory, name) for name in UPLOADED_LOGS)
+    for directory in journeys:
+        paths.update(glob.glob(os.path.join(glob.escape(directory), "*.log")))
+    left = 0
+    for path in sorted(paths):
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as stream:
+                text = stream.read().decode("utf-8", "surrogateescape")
+            clean = redact(text)
+            if clean != text:
+                with open(path, "wb") as stream:
+                    stream.write(clean.encode("utf-8", "surrogateescape"))
+        except (OSError, MemoryError) as exc:
+            print(f"cannot redact {path}, removing it: {type(exc).__name__}",
+                  file=sys.stderr)
+            try:
+                os.remove(path)
+            except OSError:
+                left += 1
+    return left
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1143,6 +1190,48 @@ def journey_geometry(cp, assets, frames):
             visible_w / aw, 0.92 * visible_h / ah]
 
 
+def file_digest(path):
+    """The sha256 of a file, or None where it cannot be read."""
+    try:
+        return InstalledJourney.digest(path)
+    except OSError:
+        return None
+
+
+def journey_state(receipt):
+    """Boot, session and cleanup of a run. Only the visual journey observes
+    them; without its receipt they are not-run."""
+    outcomes = {row.get("id"): row.get("outcome")
+                for row in (receipt or {}).get("assertions", [])}
+    return {"boot": (receipt or {}).get("boot_id") or "not-run",
+            "session": outcomes.get("authenticated-gnome-session") or "not-run",
+            "cleanup": outcomes.get("owned-process-cleanup") or "not-run"}
+
+
+def run_binding(spec_path, receipt):
+    """What this run can know about its inputs. A value that is not known is
+    None; nothing here authenticates one or changes an outcome."""
+    try:
+        source = subprocess.run(
+            ["git", "-C", REPO_ROOT, "rev-parse", "HEAD"], check=True,
+            capture_output=True, text=True, timeout=5).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        source = None
+    return {
+        "source": source,
+        "harness_sha256": file_digest(__file__),
+        "contract_sha256": file_digest(spec_path),
+        "iso_e2e_sha256": file_digest(os.path.join(REPO_ROOT, "scripts", "iso-e2e.sh")),
+        "config_sha256": file_digest(os.path.join(REPO_ROOT, "tunaos.toml")),
+        "run_id": os.environ.get("GITHUB_RUN_ID") or None,
+        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT") or None,
+        "media_sha256": (os.environ.get(MEDIA_DIGEST_ENV)
+                         or (receipt or {}).get("iso_sha256") or None),
+        "frame_sha256": {},
+        **journey_state(receipt),
+    }
+
+
 class InstalledJourney:
     """Observe the existing owned VM; never create or inject a desktop session."""
 
@@ -1222,6 +1311,7 @@ class InstalledJourney:
             with open(summary_path) as stream:
                 summary = json.load(stream)
             summary["visual_journey"] = self.receipt
+            summary.setdefault("binding", {}).update(journey_state(self.receipt))
             for assertion in self.receipt["assertions"]:
                 desc = f"visual journey {assertion['id']}"
                 if any(row["desc"] == desc for row in summary["assertions"]):
@@ -1474,7 +1564,8 @@ class InstalledJourney:
             self.receipt["image_repository"] = repository
             self.receipt["platform"] = selected[0]["platform"]
             self.receipt.update(platform_digest=actual, index_digest=index,
-                                iso_sha256=self.digest(os.environ["TUNAOS_VISUAL_ISO"]))
+                                iso_sha256=(os.environ.get(MEDIA_DIGEST_ENV) or
+                                            self.digest(os.environ["TUNAOS_VISUAL_ISO"])))
             return fields
 
         def greeter():
@@ -1752,6 +1843,8 @@ def main():
     ap.add_argument("--image-digest", metavar="sha256:HEX",
                     help="image under test; required by "
                          f"{' and '.join(SHIPPED_CLASSES)}")
+    ap.add_argument("--redact-logs", action="store_true",
+                    help="only remove harness secrets from the uploaded text logs")
     ap.add_argument("--retry", action="store_true",
                     help="this run repeats the previous one: carry what did "
                          "not pass there, from the summary at the --json path")
@@ -1766,6 +1859,15 @@ def main():
     args = ap.parse_args()
     if "visual" in args.phase and not args.visual_journey:
         ap.error("--phase visual requires --visual-journey")
+
+    if args.redact_logs:
+        return 1 if redact_logs(args.outdir) else 0
+
+    media = os.environ.get(MEDIA_DIGEST_ENV)
+    if media and not MEDIA_DIGEST.fullmatch(media):
+        print(f"Bail out! {MEDIA_DIGEST_ENV}: must be 64 hex, got {redact(media)!r}",
+              flush=True)
+        return EXIT_BAD_CONTRACT
 
     family = desktop_family(args.flavor)
     if args.journey_stage:
@@ -1938,6 +2040,7 @@ def main():
         note(f"could not remove the old {json_path}: {e}")
 
     results = []
+    binding = run_binding(args.spec, journey_receipt)
     sheet_frames, sheet_labels = [], []
     digests = {}  # checkpoint id -> {frame path: pixel digest}, for distinct_from
     by_id = {c["id"]: c for c in spec["checkpoints"]}
@@ -2093,6 +2196,9 @@ def main():
         for r in record.get("regions", []):
             note(f"[{cid}] region {r['id']}: {r['outcome']} ({r['reason']})")
 
+        for p in frames:
+            binding["frame_sha256"][os.path.basename(p)] = file_digest(p)
+
         verdict = classify(best_dev, pixels_blind, texts, keywords, forbid,
                            says_ok, bad)
         conclude(record, with_regions(verdict, record.get("regions", []),
@@ -2133,6 +2239,7 @@ def main():
         "desktop": family,
         "evidence_class": evidence_class,
         "image_digest": args.image_digest,
+        "binding": binding,
         "ocr": HAVE_OCR,
         "pixels_enforced": not pixels_blind,
         "checkpoints": results,
