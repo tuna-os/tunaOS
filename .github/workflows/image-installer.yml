@@ -346,7 +346,10 @@ jobs:
         timeout-minutes: 60
         run: |
           set -euo pipefail
-          sudo installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
+          # The raw disk image is large; MEDIUM_WORK keeps it on the /mnt work
+          # volume, not the runner's root filesystem. sudo resets the
+          # environment, so pass it on the sudo line.
+          sudo env MEDIUM_WORK="$WORK" installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
           ls -l "$WORK/medium.iso"
 
       - name: Record the result
