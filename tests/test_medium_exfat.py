@@ -187,6 +187,22 @@ def test_two_instances_attach_the_medium_once(disk, how):
     assert not (tmp / "run/lock").exists()
 
 
+def test_the_lock_holds_where_mkdir_accepts_an_existing_directory(disk):
+    """uutils mkdir without -p can report success for a directory another process just made."""
+    tmp, run = disk
+    mkdir = tmp / "bin/mkdir"
+    mkdir.write_text('#!/bin/sh\nfor last; do :; done\n/bin/mkdir "$@" 2>/dev/null || [ -d "$last" ]\n')
+    mkdir.chmod(0o755)
+    # A slow attach, so that the second instance arrives while the first one searches.
+    losetup = tmp / "bin/losetup"
+    losetup.write_text(losetup.read_text().replace('cp "$src"', '/bin/sleep 0.5\ncp "$src"'))
+    (tmp / "host/tunaos.iso").write_text(ROOT_UUID)
+    done, calls = run(also=["sdb1"])
+    assert done.returncode == 0, done.stderr
+    assert len(attached(calls)) == 1, calls
+    assert not (tmp / "run/lock").exists()
+
+
 def test_the_command_line_is_written_once_for_all_instances(disk, monkeypatch):
     """A rewrite beside a running instance lets it read half of the line."""
     tmp, run = disk
@@ -216,5 +232,5 @@ def test_the_initrd_starts_the_search_for_exfat_and_ventoy_devices():
     setup = (MODULE / "module-setup.sh").read_text()
     assert 'inst_rules "$moddir/61-medium-exfat.rules"' in setup
     assert "exfat" in setup.split("installkernel()", 1)[1]
-    for tool in ("mount", "umount", "mkdir", "rmdir", "sleep"):
+    for tool in ("mount", "umount", "mkdir", "rm", "sleep"):
         assert tool in setup.split("inst_multiple", 1)[1].split("\n", 1)[0].split(), tool

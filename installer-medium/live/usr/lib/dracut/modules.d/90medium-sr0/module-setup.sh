@@ -24,7 +24,7 @@ install() {
 	inst_simple "$moddir/medium-exfat@.service" /usr/lib/systemd/system/medium-exfat@.service
 	inst_rules "$moddir/61-medium-sr0.rules"
 	inst_rules "$moddir/61-medium-exfat.rules"
-	inst_multiple losetup udevadm blkid dd grep mount umount mkdir rmdir sleep
+	inst_multiple losetup udevadm blkid dd grep mount umount mkdir rm sleep
 	# The immutable flag of the deployment (medium-live-root.service).
 	inst_multiple -o chattr
 }
