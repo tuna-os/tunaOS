@@ -49,8 +49,7 @@ def disk(tmp_path):
     (tmp_path / "dev/disk/by-uuid").mkdir(parents=True)
     (tmp_path / "host").mkdir()
 
-    def start(cmdline, arg):
-        (tmp_path / "cmdline").write_text(cmdline + "\n")
+    def start(arg):
         return subprocess.Popen(
             ["sh", str(MODULE / "medium-exfat.sh"), arg], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env={
@@ -60,7 +59,10 @@ def disk(tmp_path):
         )
 
     def run(cmdline=f"ro tunaos.live root=UUID={ROOT_UUID}", arg="sda1", also=()):
-        procs = [start(cmdline, name) for name in (arg, *also)]
+        # One write, before any instance: a rewrite for each instance let a running
+        # one read half of the line.
+        (tmp_path / "cmdline").write_text(cmdline + "\n")
+        procs = [start(name) for name in (arg, *also)]
         results = []
         for proc in procs:
             out, err = proc.communicate(timeout=60)
@@ -183,6 +185,17 @@ def test_two_instances_attach_the_medium_once(disk, how):
     assert done.returncode == 0, done.stderr
     assert len(attached(calls)) == 1, calls
     assert not (tmp / "run/lock").exists()
+
+
+def test_the_command_line_is_written_once_for_all_instances(disk, monkeypatch):
+    """A rewrite beside a running instance lets it read half of the line."""
+    tmp, run = disk
+    (tmp / "host/tunaos.iso").write_text(ROOT_UUID)
+    written = []
+    write_text = Path.write_text
+    monkeypatch.setattr(Path, "write_text", lambda path, text: written.append(path.name) or write_text(path, text))
+    run(also=["sdb1"])
+    assert written.count("cmdline") == 1
 
 
 def test_the_lock_is_released_when_no_medium_is_found(disk):
