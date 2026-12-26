@@ -1271,6 +1271,13 @@ if [[ -n "${_TD_DM}" && "${_TD_DM}" != "null" ]]; then
 		echo "       Refusing to link ${_TD_DM}.service into graphical.target.wants: two display managers would start on VT 1 (tunaOS#5257)." >&2
 		exit 1
 	fi
+	# wolffish greetd preset (tunaOS#5479): the shared wolffish preset disables
+	# greetd.service for COSMIC, whose greeter runs greetd itself. xfce and niri
+	# run greetd directly, so name it in a file that sorts first.
+	if [[ "${_TD_OS}" == apk && "${_TD_DM}" == greetd ]]; then
+		_TD_PRESET_DIR="${TUNAOS_SYSTEMD_PRESET_DIR:-/usr/lib/systemd/system-preset}"
+		printf 'enable greetd.service\n' >"${_TD_PRESET_DIR}/40-tunaos-greetd.preset"
+	fi
 	safe_enable "${_TD_DM}.service"
 	# openSUSE's gdm.service ships only `[Install] Alias=display-manager.service`
 	# with no `WantedBy=graphical.target` (it relies on a distro preset +

@@ -1,0 +1,3 @@
+# Everything no earlier preset names stays off, as with Fedora's and Arch's
+# 99-default presets. Wolfi ships none (tunaOS#5479).
+disable *

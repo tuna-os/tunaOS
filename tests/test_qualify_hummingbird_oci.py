@@ -155,11 +155,13 @@ def harness():
 
 
 def arm(root: Path, name: str, build: str, rpms: str | None, prepare: str = "success",
-        isolation: str = "success") -> Path:
+        isolation: str = "success", boot: str | None = None) -> Path:
     directory = root / name
     directory.mkdir()
-    (directory / "status.json").write_text(json.dumps(
-        {"prepare": prepare, "build": build, "isolation": isolation}))
+    status = {"prepare": prepare, "build": build, "isolation": isolation}
+    if boot is not None:
+        status["boot"] = boot
+    (directory / "status.json").write_text(json.dumps(status))
     if rpms is not None:
         (directory / "rpm-qa.tsv").write_text(rpms)
     return directory
@@ -179,12 +181,12 @@ B = "bash\t0:5.3-2\tx86_64\nzlib\t0:1.3-1\tx86_64\n"
     (("success", ""), ("success", ""), "harness-error"),
 ])
 def test_compare_tells_the_failures_apart(tmp_path, control, candidate, verdict):
-    result = harness().compare(arm(tmp_path, "control", *control), arm(tmp_path, "candidate", *candidate))
+    result = harness().compare(arm(tmp_path, "control", *control), arm(tmp_path, "candidate", *candidate), "gnome")
     assert result["verdict"] == verdict
 
 
 def test_compare_reports_the_difference(tmp_path):
-    result = harness().compare(arm(tmp_path, "control", "success", A), arm(tmp_path, "candidate", "success", B))
+    result = harness().compare(arm(tmp_path, "control", "success", A), arm(tmp_path, "candidate", "success", B), "gnome")
     assert result["control_only"] == ["bash\t0:5.3-1\tx86_64"]
     assert result["candidate_only"] == ["bash\t0:5.3-2\tx86_64"]
 
@@ -192,12 +194,12 @@ def test_compare_reports_the_difference(tmp_path):
 @pytest.mark.parametrize("kwargs", [{"prepare": "failure"}, {"isolation": "failure"}])
 def test_an_unverified_or_leaking_candidate_never_passes(tmp_path, kwargs):
     result = harness().compare(arm(tmp_path, "control", "success", A),
-                               arm(tmp_path, "candidate", "success", A, **kwargs))
+                               arm(tmp_path, "candidate", "success", A, **kwargs), "gnome")
     assert result["verdict"] == "harness-error"
 
 
 def test_a_missing_arm_is_a_harness_error(tmp_path):
-    result = harness().compare(arm(tmp_path, "control", "success", A), tmp_path / "candidate")
+    result = harness().compare(arm(tmp_path, "control", "success", A), tmp_path / "candidate", "gnome")
     assert result["verdict"] == "harness-error"
 
 
@@ -247,6 +249,80 @@ def test_flavors_are_an_allowlist():
     for bad in ('[]', '["kde"]', '"gnome"', '["gnome; true"]', 'x'):
         with pytest.raises(ValueError):
             module.flavors(bad)
+
+
+# ── Boot evidence ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("flavor,outcome,recorded", [
+    ("gnome", "success", "passed"),
+    ("tuna", "failure", "failed"),
+    ("gnome", "skipped", "not-run"),
+    ("gnome", "cancelled", "not-run"),
+    ("gnome", "", "not-run"),
+    ("cosmic", "skipped", "not-run"),
+    ("cosmic", "success", "not-run"),
+])
+def test_status_records_the_boot_outcome(tmp_path, flavor, outcome, recorded):
+    subprocess.run([sys.executable, str(ROOT / "scripts/qualify-hummingbird-oci.py"), "status", str(tmp_path),
+                    "--flavor", flavor, "--prepare", "success", "--build", "success",
+                    "--isolation", "success", "--boot", outcome], check=True)
+    assert json.loads((tmp_path / "status.json").read_text())["boot"] == recorded
+
+
+def compare_cli(tmp_path, flavor, boot, rpms=A):
+    control = arm(tmp_path, "control", "success", A, boot="not-run")
+    candidate = arm(tmp_path, "candidate", "success", rpms, boot=boot)
+    run = subprocess.run([sys.executable, str(ROOT / "scripts/qualify-hummingbird-oci.py"), "compare",
+                          "--flavor", flavor, str(control), str(candidate)],
+                         capture_output=True, text=True, check=False)
+    return run.returncode, json.loads(run.stdout)
+
+
+@pytest.mark.parametrize("flavor", ["gnome", "tuna"])
+def test_a_booted_candidate_with_the_same_packages_passes(tmp_path, flavor):
+    code, result = compare_cli(tmp_path, flavor, "passed")
+    assert (code, result["verdict"], result["overall"]) == (0, "same-package-set", "pass")
+    assert result["boot"] == {"control": "not-run", "candidate": "passed"}
+
+
+@pytest.mark.parametrize("flavor", ["gnome", "tuna"])
+@pytest.mark.parametrize("boot", ["failed", "not-run", "skipped", None])
+def test_a_failed_or_missing_boot_never_passes(tmp_path, flavor, boot):
+    code, result = compare_cli(tmp_path, flavor, boot)
+    assert (code, result["verdict"], result["overall"]) == (1, "same-package-set", "fail")
+    assert result["boot"]["candidate"] == ("failed" if boot == "failed" else "not-run")
+
+
+@pytest.mark.parametrize("boot", ["not-run", "passed", None])
+def test_cosmic_boot_is_not_run_and_never_a_pass(tmp_path, boot):
+    code, result = compare_cli(tmp_path, "cosmic", boot)
+    assert result["boot"]["candidate"] == "not-run"
+    assert (code, result["overall"]) == (0, "boot-not-run")
+
+
+@pytest.mark.parametrize("flavor", ["cosmic", "gnome"])
+def test_a_boot_cannot_rescue_a_package_difference(tmp_path, flavor):
+    code, result = compare_cli(tmp_path, flavor, "passed", rpms=B)
+    assert (code, result["verdict"], result["overall"]) == (1, "package-set-differs", "fail")
+
+
+def test_the_workflow_boots_the_candidate_and_keeps_the_evidence():
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["build"]["steps"]
+    by_id = {s["id"]: (i, s) for i, s in enumerate(steps) if "id" in s}
+    index, boot = by_id["boot"]
+    assert index > by_id["inventory"][0]
+    assert "matrix.arm == 'candidate'" in boot["if"] and "matrix.flavor != 'cosmic'" in boot["if"]
+    assert "always()" not in boot["if"]
+    assert 'scripts/corral-boot-gate.sh localhost/hummingbird:qualify' in boot["run"]
+    assert boot["env"]["TUNAOS_QCOW2_FILESYSTEM"] == "ext4"
+    assert "matrix.flavor == 'tuna'" in boot["env"]["TUNAOS_GDM_LOGIN_CHECK"]
+    keep = next(s for s in steps if "chown" in s.get("run", ""))
+    assert "always()" in keep["if"] and "steps.boot.outcome" in keep["if"]
+    for name in ("serial.log", "png", "timelapse.webm", "corral/result.json", "corral/diagnostics"):
+        assert name in keep["run"]
+    record = next(s for s in steps if " status " in s.get("run", ""))
+    assert record["env"]["BOOT"] == "${{ steps.boot.outcome }}"
 
 
 # ── Workflow ─────────────────────────────────────────────────────────────────
