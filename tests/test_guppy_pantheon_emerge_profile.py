@@ -222,8 +222,10 @@ def test_install_desktop_checks_the_pantheon_wallpaper():
     assert 'verify-desktop-wallpaper.sh" "${_TD_DESKTOP}"' in branch.group(1)
 
 
-@pytest.mark.skipif(not shutil.which("glib-compile-schemas") or not shutil.which("gsettings"), reason="GLib tools")
 def test_a_gentoo_shaped_tree_passes_the_session_contract(tmp_path):
+    # A skip here would hide the only behavioural check, so missing tools fail.
+    missing = [t for t in ("glib-compile-schemas", "gsettings") if not shutil.which(t)]
+    assert not missing, f"GLib tools missing: {missing}"
     root, bindir = gentoo_tree(tmp_path)
     env = run_helpers(root, bindir)
     result = run_contract(root, env)
