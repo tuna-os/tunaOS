@@ -34,3 +34,15 @@ def test_wolfi_repository_pin_is_the_run_that_published_linux_firmware():
     text = (ROOT / "image-versions.yaml").read_text(encoding="utf-8")
     block = text[text.index("name: wolfi-packages") :].split("\n\n")[0]
     assert PUBLISHED_DIGEST in block
+
+
+def test_base_stage_asserts_firmware_layout_at_build_time():
+    stage = _base_stage()
+    for check in (
+        "test -d /usr/lib/firmware;",
+        "find /usr/lib/firmware -type f -name '*.zst'",
+        "test -d /usr/lib/firmware/amd-ucode;",
+        "find /usr/lib/firmware/amd-ucode -type f ! -name '*.zst'",
+        "find /usr/lib/firmware/amd-ucode -name '*.zst'",
+    ):
+        assert check in stage, check
