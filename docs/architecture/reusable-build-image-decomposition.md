@@ -112,3 +112,11 @@ asserts that the step calls it.
   `Checkout`: wolfi-base has no `libstdc++.so.6` (needed by the node24
   runtime of `actions/checkout`, which failed in run 51980326761) and no
   `git` until that step has run.
+- The `verify_desktop` job's `Verify desktop experience` step (id `desktop`)
+  calls `scripts/verify-desktop-contract.sh`, tested by
+  `tests/bats/test_verify_desktop_contract.bats`. The IS_ELN comment (run
+  34609709028) moved into the script.
+
+Status: plan items 1-3 and the promote-tags half of item 2 are done; item 4
+is partly done (`verify_desktop` body extracted, `verify_boot` remains). Item 5
+(splitting jobs into separate reusable workflows) remains.
