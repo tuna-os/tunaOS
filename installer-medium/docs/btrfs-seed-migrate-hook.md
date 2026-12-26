@@ -139,6 +139,18 @@ opened; `usb-stages.json` has `live-boot`, `seed-sprout`, `seed-migrate`,
   lines), and `podman rmi` printed `Untagged: localhost/e2e-upgrade-baseline:latest`.
   `bootc upgrade` printed `Queued for next boot: ostree-unverified-image:oci:/var/tmp/e2e-upgrade-ref:ref`,
   `Digest: sha256:9f4abebc9d8353fc4875ae26744c730f5c7cb94ec0159328a6ede24c0ca1db09`.
+- All nine PNG files of the artifact (`e2e/screenshots`) were opened. They show
+  what the logs say and no more: the medium's GRUB menu (`usb-0-boot-01`, no
+  sign of Secure Boot either way), the Welcome page of the live session
+  (`usb-1-live-boot`, `usb-seed-migrate`), and the GNOME desktop at the
+  restarts of the earlier records (`usb-seed-reboot`, `usb-seed-switch`,
+  `usb-seed-switch-rollback`). For the upgrade record they show the desktop
+  after the follow restart (`usb-seed-upgrade-follow`) and after the rollback
+  restart (`usb-seed-upgrade-rollback`), with no passphrase prompt. The
+  picture after the upgrade restart (`usb-seed-upgrade`) is the boot splash on
+  a black screen: the guest was still starting, so it shows no prompt, and it
+  shows no digest. The digests, the sha256 values and the TPM unlock of that
+  restart come from `usb-stages.json`, not from a picture.
 
 Run [51343050057](https://github.com/tuna-os/tunaOS/actions/runs/51343050057)
 on `bonito:gnome` was a green job of the lane before it had the finish step and

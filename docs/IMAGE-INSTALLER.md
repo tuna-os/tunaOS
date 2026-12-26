@@ -125,7 +125,10 @@ and rollback, and the live file with the same sha256 after each restart. Run
 rollback on the migrated disk are `proven` for the same cell, from USB, without
 Secure Boot (run 51994636608, artifact `image-installer-bonito-gnome` opened:
 `seed-upgrade-rollback` passed with the digests baseline, candidate, baseline,
-the same live-file sha256 after each restart, and a TPM unlock). Secure Boot is `not run`; add `-f secure_boot=true` to the command
+the same live-file sha256 after each restart, and a TPM unlock; all nine pictures
+were opened: the desktop after the follow and rollback restarts, no prompt, and
+a boot splash after the upgrade restart, whose digest and sha256 come from the
+stage record). Secure Boot is `not run`; add `-f secure_boot=true` to the command
 above to run it. See
 [btrfs-seed-migrate-hook.md](../installer-medium/docs/btrfs-seed-migrate-hook.md).
 
