@@ -165,6 +165,7 @@ def test_yaml_and_json_gates_batch_files_and_tolerate_empty_input(
     [
         "portable-add-plan-v1/not-json/plan.json",
         "package-base-observation-v1/bad-json/observation.json",
+        "package-target-observation-v2/bad-json/tree/observation.json",
     ],
 )
 def test_json_gate_skips_and_asserts_deliberately_invalid_fixtures(

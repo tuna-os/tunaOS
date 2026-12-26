@@ -1,0 +1,24 @@
+{
+  "desktops": {
+    "kde": {
+      "packages": {
+        "apt": {
+          "before_install": [
+            "synthetic-command"
+          ]
+        }
+      }
+    },
+    "kde-debian": {
+      "packages": {
+        "apt": {
+          "repos": [
+            {
+              "condition": "ubuntu"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

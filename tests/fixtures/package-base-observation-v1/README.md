@@ -31,7 +31,7 @@ case changes, make a new corpus directory.
 
 The corpus checks reviewed pins only. It does not pull an image, authenticate
 the observation or check repository signatures. Target observations
-(`bind_target_configuration`) are not covered.
+(`bind_target_configuration`) are in `package-target-observation-v2/`.
 
 Known gaps in the validator, so no case here covers these:
 

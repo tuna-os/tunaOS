@@ -24,6 +24,7 @@ btrfs_cells = [
   "bonito:gnome", # LUKS E2E run 51847582671
   "bonito:kde", # LUKS E2E run 51873508697
   "bonito:cosmic", # LUKS E2E run 51904829051
+  "bonito:xfce", # LUKS E2E run 51929141194
 ]
 
 [iso_delivery]
@@ -7755,7 +7756,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "ead0ea5d6f1d6a1c65ecb2b9cec891118b655256ef01951377632bae5a186b0c"
+target_observation_sha256 = "0206b7729a852b2c4d8a1765eecd9220092214342ba7fb159844ac8d788d2b4c"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

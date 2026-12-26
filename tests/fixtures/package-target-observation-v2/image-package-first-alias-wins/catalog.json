@@ -1,0 +1,29 @@
+{
+  "variant": "synthetic-alias",
+  "flavors": [
+    "base",
+    "kde",
+    "xfce"
+  ],
+  "observed_base_image": "docker.io/library/debian:trixie@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "target_observation": "observation.json",
+  "target_observation_sha256": "cccd3a8e4d2898d379872cafa3be84b17e1730d4cf3709c2db26e8bd190bfb70",
+  "sources": [
+    {
+      "role": "base"
+    },
+    {
+      "role": "build",
+      "id": "synthetic-build",
+      "uri": "https://packages.invalid/debian/",
+      "suite": "trixie",
+      "components": [
+        "main"
+      ],
+      "declaration_url": "https://packages.invalid/debian/synthetic.list",
+      "keyring_url": "https://packages.invalid/debian/synthetic.gpg",
+      "declaration_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "keyring_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+  ]
+}

@@ -351,12 +351,21 @@ def test_the_unit_tests_job_covers_both_suites():
     assert gate["steps"][-1]["run"].rstrip().endswith("exit 1")
     assert not gate.get("continue-on-error") and not suites.get("continue-on-error")
     assert suites["strategy"]["fail-fast"] is False
-    assert suites["strategy"]["matrix"] == {"suite": ["bats", "pytest"]}
+    assert suites["strategy"]["matrix"] == {"include": [
+        {"suite": "bats"}, {"suite": "pytest", "shard": 1}, {"suite": "pytest", "shard": 2}]}
     runs = {step.get("name"): step for step in suites["steps"]}
-    for name, suite in (("Run BATS tests", "bats"), ("Run pytest tests", "pytest"),
-                        ("Test countme collector with D1", "pytest"),
-                        ("Check generated artwork", "pytest")):
+    for name, suite in (("Run BATS tests", "bats"), ("Run pytest tests", "pytest")):
         assert runs[name]["if"].endswith(f"matrix.suite == '{suite}'"), name
+    # Both shards run pytest; what is not pytest runs once.
+    for name in ("Check generated artwork", "Setup Node.js for countme",
+                 "Restore countme npm cache", "Test countme collector with D1",
+                 "Save countme npm cache (main only)", "Test summary"):
+        assert "matrix.shard == 1" in runs[name]["if"], name
+    assert runs["Run pytest tests"]["env"]["PYTEST_SHARD"] == "${{ matrix.shard }}"
+    assert '--shard="$PYTEST_SHARD/2"' in runs["Run pytest tests"]["run"]
+    # One artifact per shard, or the second upload fails on the name.
+    for name in ("Archive Python coverage", "Archive test failure summary"):
+        assert "matrix.shard" in runs[name]["with"]["name"], name
     # Tests can skip when a tool is missing, so both suites get every tool.
     assert "if" not in runs["Install test dependencies"]
 

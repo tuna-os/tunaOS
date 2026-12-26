@@ -1,0 +1,4 @@
+{
+  "description": "A recorded file hash is not a SHA-256.",
+  "flavor": "base"
+}
