@@ -18,7 +18,8 @@
       "uri": "https://packages.invalid/debian/",
       "suite": "trixie",
       "components": [
-        "main"
+        "main",
+        "contrib"
       ],
       "declaration_url": "https://packages.invalid/debian/synthetic.list",
       "keyring_url": "https://packages.invalid/debian/synthetic.gpg",

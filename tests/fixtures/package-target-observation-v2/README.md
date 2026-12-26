@@ -58,6 +58,9 @@ These rejections work, but the corpus has no case for them:
   needs a symlink in the tree, and the test copies files, not links.
 - A `scripts/build-image-inner.sh` that is not UTF-8. The `shfmt` lint gate
   reads every `*.sh` file and cannot parse one.
+- An `image-versions.yaml` that is not UTF-8
+  (`image version input is not UTF-8`). The `yamllint` gate reads every
+  `*.yaml` file and stops on one.
 - A FIFO or a device as an input. Git cannot store them.
 - An input that is larger than the size limit (1 MiB or 8 MiB). The file is too
   large to keep in the tree.
