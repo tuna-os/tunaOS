@@ -1,0 +1,5 @@
+{
+  "description": "An arm64 apt receipt. The amd64 record is left out.",
+  "family": "apt",
+  "now": "2026-01-10T00:00:00+00:00"
+}
