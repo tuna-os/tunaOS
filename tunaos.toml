@@ -26,6 +26,16 @@ btrfs_cells = [
   "bonito:cosmic", # LUKS E2E run 51904829051
   "bonito:xfce", # LUKS E2E run 51929141194
 ]
+# Static check of hummingbird and wahoo (tunaOS#6331, 2026-12-26). Neither is
+# blocked from btrfs, so neither has a reason recorded here; each joins the list
+# only after its own `luks-e2e.yml allow_btrfs=true` run is green.
+#   hummingbird  kernel 7.3.10-200.fc44 (pinned bootc-os): CONFIG_BTRFS_FS=y, so
+#                the initrd mounts it with no module; btrfs-progs 7.3-1.hum1 is in
+#                public-hummingbird and 10-base-packages.sh installs it (the base
+#                image itself ships no mkfs.btrfs).
+#   wahoo        kernel 7.5.0-0.rc0...eln161 (pinned eln-bootc): CONFIG_BTRFS_FS=m
+#                and the module is in the image, so dracut-config.sh adds it to
+#                the initrd; btrfs-progs 7.3-1.eln160 is in eln Extras.
 
 [iso_delivery]
 # Each cutover target names, by `evidence = "sha256:<hex>"`, a browser ISO

@@ -68,6 +68,15 @@ This is a LUKS end-to-end test, not the seven-stage installer test.
 | `bonito:cosmic` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. | 51904829051 (2026-12-26) | A `luks-e2e.yml` dispatch on `main` with `allow_btrfs=true`. A dev ISO built in the run, not a promoted image. The run warned of 2 live-image smoke check failures. | A promoted image. TPM unlock. arm64. What is on screen: the pictures were not reviewed. |
 | `bonito:xfce` (amd64) | Proven: btrfs root on an encrypted disk, passphrase unlock and boot of the installed system. | 51929141194 (2026-12-26) | A `luks-e2e.yml` dispatch on `main` with `allow_btrfs=true`. A dev ISO built in the run, not a promoted image. The run warned of 2 live-image smoke check failures, and of `mksquashfs` rejecting the SELinux pseudo file (it aborted with `malloc(): corrupted top size`). | A promoted image. TPM unlock. arm64. What is on screen: the pictures were not reviewed. |
 
+Hummingbird and Wahoo were checked statically (tunaOS#6331, 2026-12-26), neither is blocked, and neither has a `luks-e2e.yml` run with `allow_btrfs=true` yet, so every `hummingbird:*` and `wahoo:*` cell stays unproven:
+
+| Base | Kernel in the pinned base image | btrfs in the kernel | btrfs-progs | Initrd |
+|---|---|---|---|---|
+| `hummingbird` | `7.3.10-200.fc44` (ARK) | `CONFIG_BTRFS_FS=y` (built in; in `modules.builtin`) | `7.3-1.hum1` in `public-hummingbird`; the base image ships no `mkfs.btrfs`, `10-base-packages.sh` installs it | Needs no module |
+| `wahoo` | `7.5.0-0.rc0.261221g64d0b2eb8742.60.eln161` | `CONFIG_BTRFS_FS=m`, module in the image | `7.3-1.eln160` in ELN Extras | `dracut-config.sh` adds `btrfs` when `modinfo` finds it |
+
+Not measured: the installed `btrfs-progs` in a built image, and an initrd mount. Run `gh workflow run luks-e2e.yml --ref main -f variant=<variant> -f flavor=<flavor> -f allow_btrfs=true` one cell at a time, add a row above for each green run, then add the cell to `btrfs_cells`. `installer-medium/docs/cells.md` keeps saying xfs for these cells until then.
+
 All other cells are unproven for btrfs.
 
 ## The Tuna flavor on each variant
