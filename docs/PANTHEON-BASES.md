@@ -30,7 +30,7 @@ session settings, default settings, icon theme, terminal and settings daemon.
 | grouper | Ubuntu 26.04 resolute | Archive: `plank`, icon theme only. PPA publishes `gala` for resolute but not wingpanel, greeter, initial-setup, polkit agent, settings-daemon | **Unsupported** (already recorded in `tunaos.toml`). Revisit when the PPA publishes the rest for 26.04 |
 | stingray | Ubuntu rolling (26.10 stonking) | Archive: `plank`, icon theme only. PPA publishes nothing for stonking | **Unsupported** |
 | sailfin | openSUSE Tumbleweed | Partial: `pantheon-*` apps, `switchboard` 8.0.3, `pantheon-agent-polkit`, `pantheon-settings-daemon`, `pantheon-dock`, lightdm. No `gala`, `wingpanel`, greeter, initial-setup. `X11:Pantheon` OBS repo returns 404 | **Unsupported** without in-house `gala`/`wingpanel`/greeter packages |
-| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress, unproven.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). `guppy:pantheon` is not declared yet, and a Portage build of the whole set is unproven (run 51834605161, see below) |
+| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). `guppy:pantheon` is not declared yet. The Switchboard plugs and running the desktop are unproven (see below) |
 | wahoo | Fedora ELN (tracks Rawhide) | Not measured directly; ELN follows Rawhide, where `gala`/`wingpanel` are retired | **Unsupported** (inference from Rawhide) |
 | hummingbird | Rawhide fork | Ships no desktop by design (`docs/HUMMINGBIRD.md`) and Rawhide has no gala | **Unsupported** |
 
@@ -107,7 +107,7 @@ session (`installer-medium/live-pantheon-session.sh`).
 - `wingpanel-indicator-ayatana` 2.0.3 is written for the Wingpanel 2.0 API and
   Canonical's `libindicator`, which `::gentoo` lacks, and upstream archived the
   project. `files/wingpanel-8.patch` ports it to Wingpanel 8 and
-  `libayatana-indicator`. The port is unproven in Portage. The plugin shows
+  `libayatana-indicator`. The port builds in Portage (run 51871970108). The plugin shows
   nothing unless `ayatana-indicator-application` supplies `libapplication.so`,
   and `::gentoo` does not have that package. No other ebuild depends on it.
 - `greeter` 8.1.2 supports mutter 45 to 49, but `::gentoo` has 48.8 and 50
@@ -126,7 +126,22 @@ Atoms to use in an ebuild of this overlay:
 The `emerge` section must set `USE=non-root` for `x11-misc/lightdm`. Without it,
 `::gentoo` runs the greeter as root, and the polkit rule of Initial Setup names
 the `lightdm` user. It must also name `icons`, `stylesheet` and `wallpapers`,
-because no other ebuild depends on them.
+because no other ebuild depends on them. It must name the
+`switchboard-plug-*` packages for the same reason.
+
+### Switchboard plugs
+
+The plugs follow the Arch profile `[desktops.pantheon-arch]`. Each one builds
+the newest release that fits this overlay, against `switchboard` 8.0.3. All of
+them are unproven until a probe run builds them.
+
+- **About is not carried.** `elementary/settings-system` 8.2.3 needs
+  `packagekit-glib2`, and `::gentoo` does not have PackageKit.
+- `datetime`, `desktop` and `mouse-touchpad` stay on release 8. Release 9.0.0
+  asks for GTK 4.20 or 4.22.
+- `network` needs `net-misc/networkmanager[vala]` for `libnm.vapi`.
+- `locale` installs languages with Ubuntu tools. That part cannot work on
+  Gentoo.
 
 ## Recommendation
 
@@ -150,9 +165,9 @@ because no other ebuild depends on them.
    package route changes. For example, the PPA publishes for 26.04, Fedora
    adopts gala again, or a maintainer approves in-house builds.
 4. **guppy** takes the stack from the in-repo `gentoo-overlay/` (#5436). The
-   switchboard plugs, the `emerge` section of the pantheon profile and the
-   `guppy:pantheon` flavor are not there yet. A Portage build of the whole set is
-   unproven.
+   `emerge` section of the pantheon profile and the `guppy:pantheon` flavor are
+   not there yet, and the About plug is left out (see above). Running the
+   desktop is unproven.
 
    The workflow `.github/workflows/guppy-pantheon-overlay-probe.yml` measures
    the overlay build. It runs on pull requests that change the overlay or the
@@ -160,17 +175,11 @@ because no other ebuild depends on them.
    resolves each ebuild alone and then the whole set, and it builds what
    resolved. It publishes nothing.
 
-   Latest recorded result, run
-   [51834605161](https://github.com/tuna-os/tunaOS/actions/runs/51834605161)
-   on `main`, which did not pass:
-
-   | Result | Packages |
-   |---|---|
-   | proven (built), 29 of 30 | every Pantheon ebuild except the one below, `x11-wm/gala` and `x11-misc/wingpanel` among them |
-   | failed, 1 | `x11-misc/wingpanel-indicator-ayatana`: `FATAL: cmake_src_prepare (or cmake_prepare) has not been run` |
-   | failed | the whole set, because of that package |
-
-   The port made from that run is unproven until a new probe run.
+   Run
+   [51871970108](https://github.com/tuna-os/tunaOS/actions/runs/51871970108)
+   (pull request #6279, head `f8a81b783`) succeeded. It is proven that every
+   Pantheon ebuild then in the overlay resolves and builds, and so does the
+   whole set. The Switchboard plugs came after that run and are unproven.
 
    The list of USE flags that
    the ebuilds need from `::gentoo` is in `scripts/probe-gentoo-overlay.sh`

@@ -5,7 +5,7 @@ switchboard, eight panel indicators, quick settings, the polkit agent, the
 session layer (settings-daemon, session-settings, default-settings,
 notifications, dock, applications-menu), and the login, theme and basic-app
 layer (greeter, initial-setup, bluetooth-daemon, icons, stylesheet,
-wallpapers, terminal, files). Each ebuild compiles the upstream
+wallpapers, terminal, files), and the Switchboard settings plugs. Each ebuild compiles the upstream
 elementary release tarball, and its Manifest pins BLAKE2B, SHA256 and SHA512.
 """
 
@@ -51,6 +51,17 @@ EBUILDS = {
     "pantheon-base/wallpapers": [("wallpapers", "8.0.0")],
     "pantheon-base/terminal": [("terminal", "8.1.0")],
     "pantheon-base/files": [("files", "7.3.3")],
+    "x11-misc/switchboard-plug-bluetooth": [("switchboard-plug-bluetooth", "8.0.2")],
+    "x11-misc/switchboard-plug-datetime": [("switchboard-plug-datetime", "8.1.0")],
+    "x11-misc/switchboard-plug-desktop": [("switchboard-plug-desktop", "8.3.0")],
+    "x11-misc/switchboard-plug-display": [("switchboard-plug-display", "8.0.3")],
+    "x11-misc/switchboard-plug-keyboard": [("switchboard-plug-keyboard", "8.1.1")],
+    "x11-misc/switchboard-plug-locale": [("switchboard-plug-locale", "8.0.4")],
+    "x11-misc/switchboard-plug-mouse-touchpad": [("switchboard-plug-mouse-touchpad", "8.1.0")],
+    "x11-misc/switchboard-plug-network": [("switchboard-plug-network", "8.2.0")],
+    "x11-misc/switchboard-plug-power": [("switchboard-plug-power", "8.1.0")],
+    "x11-misc/switchboard-plug-sound": [("switchboard-plug-sound", "8.0.3")],
+    "x11-misc/switchboard-plug-user-accounts": [("switchboard-plug-user-accounts", "8.0.1")],
 }
 CASES = [(d, n, v) for d, vs in sorted(EBUILDS.items()) for n, v in vs]
 SOURCE_REPO = {
@@ -83,6 +94,17 @@ SOURCE_REPO = {
     "wallpapers": "wallpapers",
     "terminal": "terminal",
     "files": "files",
+    "switchboard-plug-bluetooth": "settings-bluetooth",
+    "switchboard-plug-datetime": "settings-datetime",
+    "switchboard-plug-desktop": "settings-desktop",
+    "switchboard-plug-display": "settings-display",
+    "switchboard-plug-keyboard": "settings-keyboard",
+    "switchboard-plug-locale": "settings-locale",
+    "switchboard-plug-mouse-touchpad": "settings-mouse-touchpad",
+    "switchboard-plug-network": "settings-network",
+    "switchboard-plug-power": "settings-power",
+    "switchboard-plug-sound": "settings-sound",
+    "switchboard-plug-user-accounts": "settings-useraccounts",
 }
 # Extra distfiles beside the release tarball, by package.
 EXTRA_DISTFILES = {"x11-misc/wingpanel": ["wingpanel-vapi-8bc5eeb8.tar.gz"]}
@@ -168,6 +190,17 @@ ARCHIVE_TOP_DIR = {
     "wallpapers-8.0.0": "${P}",
     "terminal-8.1.0": "${P}",
     "files-7.3.3": "${P}",
+    "switchboard-plug-bluetooth-8.0.2": "settings-bluetooth-8.0.2",
+    "switchboard-plug-datetime-8.1.0": "settings-datetime-8.1.0",
+    "switchboard-plug-desktop-8.3.0": "settings-desktop-8.3.0",
+    "switchboard-plug-display-8.0.3": "settings-display-8.0.3",
+    "switchboard-plug-keyboard-8.1.1": "settings-keyboard-8.1.1",
+    "switchboard-plug-locale-8.0.4": "settings-locale-8.0.4",
+    "switchboard-plug-mouse-touchpad-8.1.0": "settings-mouse-touchpad-8.1.0",
+    "switchboard-plug-network-8.2.0": "settings-network-8.2.0",
+    "switchboard-plug-power-8.1.0": "settings-power-8.1.0",
+    "switchboard-plug-sound-8.0.3": "settings-sound-8.0.3",
+    "switchboard-plug-user-accounts-8.0.1": "settings-useraccounts-8.0.1",
 }
 
 
@@ -364,6 +397,8 @@ def test_wingpanel_builds_against_the_mutter_that_gentoo_ships() -> None:
         ("pantheon-agent-polkit", "gui-libs/libadwaita:1[vala]"),
         ("pantheon-agent-polkit", "app-crypt/gcr:4[vala]"),
         ("gala", "gui-libs/libhandy:1[vala]"),
+        ("switchboard-plug-desktop", "media-libs/gexiv2:0[vala]"),
+        ("switchboard-plug-desktop", "gui-libs/libadwaita:1[vala]"),
     ],
 )
 def test_vapi_from_a_default_on_use_flag_is_required(name: str, atom: str) -> None:
@@ -469,6 +504,10 @@ VALA_USE_DEPENDENCIES = [
     ("x11-misc/wingpanel-indicator-datetime", "dev-libs/libical"),
     ("x11-misc/wingpanel-indicator-datetime", "gnome-extra/evolution-data-server"),
     ("x11-misc/wingpanel-quick-settings", "sys-apps/accountsservice"),
+    ("x11-misc/switchboard-plug-datetime", "dev-libs/libical"),
+    ("x11-misc/switchboard-plug-keyboard", "app-i18n/ibus"),
+    ("x11-misc/switchboard-plug-locale", "app-i18n/ibus"),
+    ("x11-misc/switchboard-plug-network", "net-misc/networkmanager"),
 ]
 
 
@@ -489,3 +528,42 @@ def test_vala_bindings_are_required_and_the_probe_enables_them(
         )
     }
     assert "vala" in flags.get(dependency, [])
+
+
+PLUGS = sorted(n for _, n, _ in CASES if n.startswith("switchboard-plug-"))
+
+
+@pytest.mark.parametrize("name", PLUGS)
+def test_plug_builds_against_the_overlay_settings_host(name: str) -> None:
+    # Every plug's meson.build asks for dependency('switchboard-3').
+    assert "x11-misc/switchboard" in _depend(f"x11-misc/{name}", name, "DEPEND").split()
+
+
+@pytest.mark.parametrize(
+    ("name", "atom"),
+    [
+        # A plug aborts Switchboard when it reads a GSettings schema that is
+        # not installed, so the package that ships the schema is a dependency.
+        ("switchboard-plug-bluetooth", "x11-misc/wingpanel-indicator-bluetooth"),
+        ("switchboard-plug-datetime", "x11-misc/wingpanel-indicator-datetime"),
+        ("switchboard-plug-desktop", "x11-wm/gala"),
+        ("switchboard-plug-desktop", "pantheon-base/dock"),
+        ("switchboard-plug-desktop", "pantheon-base/settings-daemon"),
+        ("switchboard-plug-display", "x11-wm/gala"),
+        ("switchboard-plug-display", "gnome-base/gnome-settings-daemon"),
+        ("switchboard-plug-keyboard", "pantheon-base/settings-daemon"),
+        ("switchboard-plug-mouse-touchpad", "x11-wm/gala"),
+        ("switchboard-plug-power", "x11-misc/wingpanel-indicator-power"),
+        ("switchboard-plug-power", "pantheon-base/settings-daemon"),
+        ("switchboard-plug-sound", "gnome-base/gnome-settings-daemon"),
+    ],
+)
+def test_plug_pulls_in_the_schemas_it_reads(name: str, atom: str) -> None:
+    assert atom in _depend(f"x11-misc/{name}", name, "RDEPEND").split()
+
+
+@pytest.mark.parametrize("name", ["keyboard", "locale", "sound"])
+def test_plug_with_a_gschema_compiles_it(name: str) -> None:
+    pkg = f"switchboard-plug-{name}"
+    text = next((OVERLAY / "x11-misc" / pkg).glob("*.ebuild")).read_text()
+    assert "pkg_postinst" in text and "gnome2_schemas_update" in text
