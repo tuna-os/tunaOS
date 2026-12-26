@@ -5607,8 +5607,73 @@ after_install = [
   "tuna-flatpak-remote",
   "flatpak-preinstall",
 ]
+# Every ebuild of the in-repo overlay is ~amd64. Only the emerge path reads
+# these two keys. The USE list is PANTHEON_GENTOO_USE in
+# scripts/probe-gentoo-overlay.sh, where each line has its reason.
+emerge_accept_keywords = ["*/*::tunaos"]
+emerge_package_use = [
+  "x11-misc/lightdm non-root vala",
+  "app-misc/geoclue vala",
+  "sys-apps/fwupd introspection",
+  "dev-libs/libxmlb introspection",
+  "net-libs/libcloudproviders vala",
+  "app-i18n/ibus vala",
+  "gnome-extra/evolution-data-server vala",
+  "dev-libs/libical vala",
+  "sys-apps/accountsservice vala",
+  "net-misc/networkmanager vala",
+]
 
 [desktops.pantheon.packages]
+
+# guppy (Gentoo), from the in-repo gentoo-overlay/ (tunaOS#5436). No guppy
+# flavor declares it yet: docs/PANTHEON-BASES.md lists what must come first.
+[desktops.pantheon.packages.emerge]
+required = [
+  "pantheon-base/session-settings",
+  "pantheon-base/pantheon-wayland",
+  "pantheon-base/default-settings",
+  "pantheon-base/settings-daemon",
+  "pantheon-base/bluetooth-daemon",
+  "pantheon-base/greeter",
+  "pantheon-base/initial-setup",
+  "pantheon-base/dock",
+  "pantheon-base/notifications",
+  "pantheon-base/applications-menu",
+  "pantheon-base/terminal",
+  "pantheon-base/files",
+  "pantheon-base/icons",
+  "pantheon-base/stylesheet",
+  "pantheon-base/wallpapers",
+  "pantheon-extra/pantheon-agent-polkit",
+  "x11-wm/gala",
+  "x11-misc/wingpanel",
+  "x11-misc/wingpanel-indicator-bluetooth",
+  "x11-misc/wingpanel-indicator-datetime",
+  "x11-misc/wingpanel-indicator-network",
+  "x11-misc/wingpanel-indicator-notifications",
+  "x11-misc/wingpanel-indicator-power",
+  "x11-misc/wingpanel-indicator-session",
+  "x11-misc/wingpanel-indicator-sound",
+  "x11-misc/wingpanel-quick-settings",
+  "x11-misc/switchboard",
+  "x11-misc/switchboard-plug-bluetooth",
+  "x11-misc/switchboard-plug-datetime",
+  "x11-misc/switchboard-plug-desktop",
+  "x11-misc/switchboard-plug-display",
+  "x11-misc/switchboard-plug-keyboard",
+  "x11-misc/switchboard-plug-locale",
+  "x11-misc/switchboard-plug-mouse-touchpad",
+  "x11-misc/switchboard-plug-network",
+  "x11-misc/switchboard-plug-power",
+  "x11-misc/switchboard-plug-sound",
+  "x11-misc/switchboard-plug-user-accounts",
+  "x11-misc/lightdm",
+  # A screen reader (orca), as on every desktop image.
+  "app-accessibility/orca",
+  # The boot splash and the branded LUKS prompt, as on the other guppy lists.
+  "sys-boot/plymouth",
+]
 
 [desktops.pantheon.packages.apt]
 required = [
@@ -7754,7 +7819,7 @@ observed_base_image = "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a
 source_observation = "config/package-observations/flounder-amd64.json"
 source_observation_sha256 = "12541009366566a51e389514ffc8fc955a68bd1e8562c046ae321ad37edbc375"
 target_observation = "config/package-observations/flounder-target-amd64.json"
-target_observation_sha256 = "7f283786d5b3f504e4459226ba902aee983d40ea15fbd69ac6040c9489c7c973"
+target_observation_sha256 = "71a5b55709eba8d4f5df15932cf6ade1f68a74a3b3750b498039fad747c1dd4d"
 
 [[package_catalogs.debian-trixie.sources]]
 id = "trixie"

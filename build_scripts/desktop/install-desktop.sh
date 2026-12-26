@@ -564,6 +564,19 @@ EOF
 			>"/etc/portage/package.accept_keywords/tunaos-${_TD_DESKTOP}"
 	fi
 
+	# Per-desktop USE flags (emerge_package_use in the manifest, one
+	# "category/name flag..." entry each). respect-use=y on the command line,
+	# whatever make.conf says: a binhost build without a flag must not satisfy
+	# the atom (tunaOS#5436).
+	readarray -t _TD_EMERGE_USE < <($YQ -r '.emerge_package_use // [] | .[]' "${_TD_MANIFEST}" 2>/dev/null || true)
+	_TD_EMERGE_OPTS=()
+	if ((${#_TD_EMERGE_USE[@]} > 0)); then
+		mkdir -p /etc/portage/package.use
+		printf '%s\n' "${_TD_EMERGE_USE[@]}" \
+			>"/etc/portage/package.use/tunaos-${_TD_DESKTOP}"
+		_TD_EMERGE_OPTS=(--binpkg-respect-use=y)
+	fi
+
 	# Binhost version lock — tuna-os/tunaOS#1802. getbinpkg is configured
 	# (Containerfile.gentoo, base stage) but only substitutes a binary on an
 	# exact CPV match; a bare `emerge --sync` races ahead of the binhost's own
@@ -581,7 +594,21 @@ EOF
 	"${_TD_CTX}/build_scripts/desktop/gentoo-binhost-version-lock.sh" \
 		"${_TD_EMERGE_ANCHOR%%/*}" "${_TD_EMERGE_PKGS[@]}" || true
 
-	emerge --verbose "${_TD_EMERGE_PKGS[@]}"
+	emerge --verbose "${_TD_EMERGE_OPTS[@]}" "${_TD_EMERGE_PKGS[@]}"
+
+	# A package that an earlier stage installed from the binhost can lack a
+	# flag and stay as it is. Rebuild it from source, as Containerfile.gentoo
+	# does for systemd, and fail the build if the flags still did not take.
+	for _td_use in "${_TD_EMERGE_USE[@]}"; do
+		read -r _td_atom _td_flags <<<"${_td_use}"
+		_td_want="${_td_atom}[${_td_flags// /,}]"
+		portageq has_version / "${_td_want}" && continue
+		emerge --oneshot --verbose --usepkg=n --getbinpkg=n "${_td_atom}"
+		portageq has_version / "${_td_want}" || {
+			echo "ERROR: ${_td_want} is not installed after a source build" >&2
+			exit 1
+		}
+	done
 fi
 
 # Add a Launchpad PPA as a deb822 source, WITHOUT add-apt-repository.
