@@ -202,7 +202,13 @@ RUN if command -v glib-compile-schemas >/dev/null 2>&1; then glib-compile-schema
 # file_contexts.subs_dist. Runs after every package transaction and file copy
 # in this build, for every OVERLAY_TYPE (-hwe, -nvidia, -gdx); both scripts
 # no-op on an image without an SELinux policy.
+# The policy-store pair runs first (tunaOS#6079): on a base whose store-root is
+# /etc/selinux, a policy package from this build leaves its modules in
+# /var/lib/selinux and `semodule -B` keeps compiling the old ones; it also
+# regenerates the home rules the next step aligns.
 RUN --mount=type=bind,from=context,source=/,target=/run/context \
+    /run/context/build_scripts/selinux-policy-store.sh && \
+    /run/context/build_scripts/checks/verify-selinux-policy-store.sh && \
     /run/context/build_scripts/selinux-home-labels.sh && \
     /run/context/build_scripts/checks/verify-selinux-home-labels.sh
 
