@@ -61,7 +61,7 @@ facts can help Snapper, because it uses the same snaps:
 
 - The snaps are the moving `desktop-26-latest` release assets. With an old commit
   of `canonical/ubuntu-core-desktop`, the seed of these snaps can stop (row 130 of
-  the [failure catalog](ci-troubleshooting/failure-catalog.md)).
+  the [failure catalog](ci-troubleshooting/failures/row-130-ubuntu-core-desktop-image-yml-with-desktop-gnome-stops.md)).
 - The seed failed in 2 of 3 runs while the gate opened and closed the only login
   session every 10 seconds. With one SSH session held open, both desktops passed
   (runs 45935173447 and 45935184347). This is a correlation, not a proof.
