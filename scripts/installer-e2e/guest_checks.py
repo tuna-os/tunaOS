@@ -1364,10 +1364,14 @@ def pantheon_greeter_card_count(png, accounts=None):
     )
     if best == 0 and region is not None:
         try:
-            full = [w for w in ocr_fallback.words(png) if w[2] >= 40]
+            full_plain = [w for w in ocr_fallback.words(png) if w[2] >= 40]
+            full_contrasted = [w for w in ocr_fallback.words(png, contrast=True) if w[2] >= 40]
         except (subprocess.SubprocessError, OSError):
             return None
-        best = count_greeter_cards_in_words(full, accounts)
+        best = max(
+            count_greeter_cards_in_words(full_plain, accounts),
+            count_greeter_cards_in_words(full_contrasted, accounts),
+        )
     return best
 
 

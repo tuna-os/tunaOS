@@ -105,6 +105,10 @@ TWO_CARD_WORDS = [
     ("Tester", 790, 420, 50, 16),
 ]
 
+ZERO_CARD_WORDS = [
+    ("e2e-host", 10, 8, 60, 12),
+]
+
 
 def _minimal_png(path: Path, width: int, height: int) -> Path:
     def chunk(tag: bytes, data: bytes) -> bytes:
@@ -150,6 +154,15 @@ def test_card_counter_reads_one_card_and_two_card_fixtures(monkeypatch, tmp_path
     assert run_e2e.pantheon_greeter_card_count(small_png, accounts) == 1
     assert ("one.png", False, run_e2e.PANTHEON_GREETER_REGION) in seen_regions
     assert ("small.png", False, None) in seen_regions
+
+    monkeypatch.setattr(ocr, "words", lambda *_a, **_k: ZERO_CARD_WORDS)
+    assert run_e2e.pantheon_greeter_card_count(one_png, accounts) == 0
+
+    def failing_words(*_a, **_k):
+        raise OSError("tesseract missing")
+
+    monkeypatch.setattr(ocr, "words", failing_words)
+    assert run_e2e.pantheon_greeter_card_count(one_png, accounts) is None
 
 
 def test_multiword_display_name_is_counted_once_per_card():
@@ -205,13 +218,17 @@ class PantheonGuest:
         _minimal_png(Path(ppm).with_suffix(".png"), 1280, 800)
 
 
-def _run_pantheon(monkeypatch, tmp_path, card_words_by_shot, candidate=""):
+def _run_pantheon(monkeypatch, tmp_path, card_words_by_shot, candidate="", ocr_available=True, blank_shots=()):
     guest = PantheonGuest(card_words_by_shot)
     monkeypatch.setattr(run_e2e, "time", types.SimpleNamespace(**{**vars(time), "sleep": lambda _s: None}))
     monkeypatch.setattr(run_e2e, "Qmp", lambda _sock: guest)
     monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
     monkeypatch.setattr(run_e2e, "to_png", lambda _ppm, png: png)
-    monkeypatch.setattr(run_e2e, "blank", lambda _png: False)
+    monkeypatch.setattr(
+        run_e2e,
+        "blank",
+        lambda png: Path(png).stem.removeprefix("usb-") in blank_shots,
+    )
     monkeypatch.setattr(run_e2e, "DISPLAY_RECORDS", {})
     monkeypatch.setattr(run_e2e, "type_disk_passphrase", lambda *_a: False)
     monkeypatch.setattr(run_e2e, "middle_stages_atspi", lambda *_a: 0)
@@ -222,7 +239,7 @@ def _run_pantheon(monkeypatch, tmp_path, card_words_by_shot, candidate=""):
     monkeypatch.setattr(run_e2e, "first_run_picture", lambda *_a: {"note": "ok"})
     monkeypatch.setattr(run_e2e, "apply_el10_cmdline_check", lambda _args, result: result)
     monkeypatch.setattr(run_e2e, "watched_bootc_switch", lambda *_a: {"rc": 0, "samples": [], "output": ""})
-    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: ocr_available)
     monkeypatch.setattr(
         ocr,
         "words",
@@ -246,16 +263,24 @@ def _run_pantheon(monkeypatch, tmp_path, card_words_by_shot, candidate=""):
 
 
 @pytest.mark.parametrize(
-    ("cards", "want_status"),
-    [(ONE_CARD_WORDS, "pass"), (TWO_CARD_WORDS, "fail")],
+    ("cards", "ocr_ok", "want_status", "want_cards", "want_code"),
+    [
+        (ONE_CARD_WORDS, True, "pass", 1, 3),  # stage 7 is "todo" (no candidate) -> code 3
+        (TWO_CARD_WORDS, True, "fail", 2, 3),
+        (ZERO_CARD_WORDS, True, "fail", 0, 3),
+        (ONE_CARD_WORDS, False, "unverified", None, 3),
+    ],
 )
-def test_stage_5_pantheon_checks_greeter_cards_and_evidence(monkeypatch, tmp_path, cards, want_status):
-    guest, _, stages = _run_pantheon(monkeypatch, tmp_path, {"5-greeter": cards})
+def test_stage_5_pantheon_checks_greeter_cards_and_evidence(
+    monkeypatch, tmp_path, cards, ocr_ok, want_status, want_cards, want_code
+):
+    guest, code, stages = _run_pantheon(monkeypatch, tmp_path, {"5-greeter": cards}, ocr_available=ocr_ok)
+    assert code == want_code
     stage5 = stages["first-boot-setup"]
     assert stage5["status"] == want_status
     gc = stage5["greeter-cards"]
     assert gc["picture"] == "5-greeter"
-    assert gc["cards"] == (1 if cards is ONE_CARD_WORDS else 2)
+    assert gc["cards"] == want_cards
     assert gc["human-accounts"] == 1
     assert gc["accounts"] == ["tester"]
     assert gc["ok"] is (want_status == "pass")
@@ -270,27 +295,44 @@ def test_stage_5_pantheon_checks_greeter_cards_and_evidence(monkeypatch, tmp_pat
     ):
         assert gc["evidence"][section]
     assert guest.probes == ["root"]
-    if want_status == "fail":
-        assert "5-greeter" in stage5["error"] and "2" in stage5["error"]
+    if want_status != "pass":
+        assert "5-greeter" in stage5["error"]
+        assert gc["error"] in stage5["error"]
+    if want_cards == 2:
+        assert "2" in stage5["error"]
+    elif want_cards == 0:
+        assert "0" in stage5["error"]
+    elif want_cards is None:
+        assert "not read" in stage5["error"]
 
 
 @pytest.mark.parametrize(
-    ("cards", "want_status"),
-    [(ONE_CARD_WORDS, "pass"), (TWO_CARD_WORDS, "fail")],
+    ("cards", "ocr_ok", "want_status", "want_cards"),
+    [
+        (ONE_CARD_WORDS, True, "pass", 1),
+        (TWO_CARD_WORDS, True, "fail", 2),
+        (ZERO_CARD_WORDS, True, "fail", 0),
+        (ONE_CARD_WORDS, False, "unverified", None),
+    ],
 )
-def test_stage_5_installer_account_login_checks_pantheon_greeter_cards(monkeypatch, tmp_path, cards, want_status):
+def test_stage_5_installer_account_login_checks_pantheon_greeter_cards(
+    monkeypatch, tmp_path, cards, ocr_ok, want_status, want_cards
+):
     guest = PantheonGuest({"5-greeter": cards})
     monkeypatch.setattr(run_e2e, "time", types.SimpleNamespace(**{**vars(time), "sleep": lambda _s: None}))
     monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
     monkeypatch.setattr(run_e2e, "log_in_at_greeter", lambda *_a: None)
-    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: ocr_ok)
     monkeypatch.setattr(ocr, "words", lambda *_a, **_k: cards)
     png = _minimal_png(tmp_path / "usb-5-greeter.png", 1280, 800)
     args = types.SimpleNamespace(ssh_port=2222, ssh_key="id", cell="marlin:pantheon")
     result = run_e2e.installer_account_login(args, lambda _n: png, None, "proof")
     assert result["status"] == want_status
-    assert result["greeter-cards"]["cards"] == (1 if cards is ONE_CARD_WORDS else 2)
+    assert result["greeter-cards"]["cards"] == want_cards
     assert result["greeter-cards"]["ok"] is (want_status == "pass")
+    if want_status != "pass":
+        assert "5-greeter" in result["error"]
+        assert result["greeter-cards"]["error"] in result["error"]
 
 
 def test_non_pantheon_cell_skips_greeter_card_check(monkeypatch, tmp_path):
@@ -329,17 +371,82 @@ def test_probe_timeout_records_error_without_crashing(monkeypatch, tmp_path):
     assert record["human-accounts"] is None
     assert "TimeoutExpired" in record["probe-error"]
 
+    monkeypatch.setattr(ocr, "words", lambda *_a, **_k: TWO_CARD_WORDS)
+    excess = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
+    assert excess["ok"] is False
+    assert excess["status"] == "fail"
+    assert excess["cards"] == 2
+    assert "2" in excess["error"]
+
+    monkeypatch.setattr(ocr, "words", lambda *_a, **_k: ZERO_CARD_WORDS)
+    zero = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
+    assert zero["ok"] is False
+    assert zero["status"] == "unverified"
+    assert zero["cards"] == 0
+    assert "not read" in zero["error"]
+
+    monkeypatch.setattr(ocr, "ocr_available", lambda: False)
+    no_ocr = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
+    assert no_ocr["ok"] is False
+    assert no_ocr["status"] == "unverified"
+    assert no_ocr["cards"] is None
+    assert "not read" in no_ocr["error"]
+
+
+def test_check_pantheon_greeter_ocr_exception_is_unverified(monkeypatch, tmp_path):
+    import subprocess
+
+    guest = PantheonGuest({})
+    monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
+
+    def broken_ocr(*_a, **_k):
+        raise subprocess.CalledProcessError(1, "tesseract")
+
+    monkeypatch.setattr(ocr, "words", broken_ocr)
+    png = _minimal_png(tmp_path / "5-greeter.png", 1280, 800)
+    args = types.SimpleNamespace(ssh_port=2222, ssh_key="id", cell="marlin:pantheon")
+    record = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
+    assert record["ok"] is False
+    assert record["status"] == "unverified"
+    assert record["cards"] is None
+    assert "not read" in record["error"]
+
+
+def test_check_pantheon_greeter_no_human_accounts_in_passwd(monkeypatch, tmp_path):
+    no_humans_probe = "@@ passwd\nroot:x:0:0:root:/root:/bin/bash\n"
+    monkeypatch.setattr(run_e2e, "ssh_run", lambda *_a, **_k: (0, no_humans_probe))
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
+    png = _minimal_png(tmp_path / "5-greeter.png", 1280, 800)
+    args = types.SimpleNamespace(ssh_port=2222, ssh_key="id", cell="marlin:pantheon")
+
+    monkeypatch.setattr(ocr, "words", lambda *_a, **_k: ZERO_CARD_WORDS)
+    zero = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
+    assert zero["ok"] is False
+    assert zero["status"] == "unverified"
+    assert zero["cards"] == 0
+    assert zero["human-accounts"] == 0
+
+    monkeypatch.setattr(ocr, "words", lambda *_a, **_k: ONE_CARD_WORDS)
+    one = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
+    assert one["ok"] is False
+    assert one["status"] == "fail"
+    assert one["cards"] == 1
+    assert one["human-accounts"] == 0
+
 
 @pytest.mark.parametrize(
-    ("switch_cards", "rollback_cards", "want_code", "bad_picture"),
+    ("switch_cards", "rollback_cards", "want_code", "bad_pictures"),
     [
-        (ONE_CARD_WORDS, ONE_CARD_WORDS, 0, None),
-        (TWO_CARD_WORDS, ONE_CARD_WORDS, 1, "7-switch"),
-        (ONE_CARD_WORDS, TWO_CARD_WORDS, 1, "7-switch-rollback"),
+        (ONE_CARD_WORDS, ONE_CARD_WORDS, 0, ()),
+        (TWO_CARD_WORDS, ONE_CARD_WORDS, 1, ("7-switch",)),
+        (ONE_CARD_WORDS, TWO_CARD_WORDS, 1, ("7-switch-rollback",)),
+        (TWO_CARD_WORDS, TWO_CARD_WORDS, 1, ("7-switch", "7-switch-rollback")),
+        (ZERO_CARD_WORDS, ONE_CARD_WORDS, 1, ("7-switch",)),
     ],
 )
 def test_stage_7_pantheon_checks_greeter_cards_and_evidence(
-    monkeypatch, tmp_path, switch_cards, rollback_cards, want_code, bad_picture
+    monkeypatch, tmp_path, switch_cards, rollback_cards, want_code, bad_pictures
 ):
     guest, code, stages = _run_pantheon(
         monkeypatch,
@@ -351,20 +458,55 @@ def test_stage_7_pantheon_checks_greeter_cards_and_evidence(
     assert code == want_code
     assert stage7["status"] == ("pass" if want_code == 0 else "fail")
     entries = stage7["greeter-cards"]
-    if bad_picture == "7-switch":
-        assert [e["picture"] for e in entries] == ["7-switch"]
-        assert entries[0]["cards"] == 2 and entries[0]["ok"] is False
-        assert "7-switch" in stage7["error"] and "2" in stage7["error"]
-    elif bad_picture == "7-switch-rollback":
-        assert [e["picture"] for e in entries] == ["7-switch", "7-switch-rollback"]
-        assert entries[0]["cards"] == 1 and entries[0]["ok"] is True
-        assert entries[1]["cards"] == 2 and entries[1]["ok"] is False
-        assert "7-switch-rollback" in stage7["error"] and "2" in stage7["error"]
-    else:
-        assert [e["picture"] for e in entries] == ["7-switch", "7-switch-rollback"]
-        assert all(e["cards"] == 1 and e["human-accounts"] == 1 and e["ok"] is True for e in entries)
+    assert [e["picture"] for e in entries] == ["7-switch", "7-switch-rollback"]
+    assert guest.boot == 2
+    assert len(guest.probes) == 3
+    for entry, words in zip(entries, (switch_cards, rollback_cards)):
+        want_count = 2 if words is TWO_CARD_WORDS else (0 if words is ZERO_CARD_WORDS else 1)
+        assert entry["cards"] == want_count
+        assert entry["human-accounts"] == 1
+        assert entry["ok"] is (entry["picture"] not in bad_pictures)
+    for bad in bad_pictures:
+        assert bad in stage7["error"]
     assert all(
         e["evidence"]["passwd"] and e["evidence"]["accounts-service-users"] and e["evidence"]["lightdm-show-config"]
         for e in entries
     )
-    assert len(guest.probes) == (2 if bad_picture == "7-switch" else 3)
+
+
+def test_stage_7_ocr_unavailable_is_unverified_and_runs_rollback(monkeypatch, tmp_path):
+    guest, code, stages = _run_pantheon(
+        monkeypatch,
+        tmp_path,
+        {"5-greeter": ONE_CARD_WORDS, "7-switch": ONE_CARD_WORDS, "7-switch-rollback": ONE_CARD_WORDS},
+        candidate=PantheonGuest.CANDIDATE,
+        ocr_available=False,
+    )
+    assert code == 3
+    assert guest.boot == 2
+    assert len(guest.probes) == 3
+    assert stages["first-boot-setup"]["status"] == "unverified"
+    stage7 = stages["switch-rollback"]
+    assert stage7["status"] == "unverified"
+    entries = stage7["greeter-cards"]
+    assert [e["picture"] for e in entries] == ["7-switch", "7-switch-rollback"]
+    assert all(e["cards"] is None and e["ok"] is False and e["status"] == "unverified" for e in entries)
+    assert "7-switch" in stage7["error"] and "7-switch-rollback" in stage7["error"]
+
+
+def test_stage_7_preserves_switch_card_error_when_rollback_screen_is_blank(monkeypatch, tmp_path):
+    guest, code, stages = _run_pantheon(
+        monkeypatch,
+        tmp_path,
+        {"5-greeter": ONE_CARD_WORDS, "7-switch": TWO_CARD_WORDS, "7-switch-rollback": ONE_CARD_WORDS},
+        candidate=PantheonGuest.CANDIDATE,
+        blank_shots={"7-switch-rollback"},
+    )
+    assert code == 1
+    assert guest.boot == 2
+    stage7 = stages["switch-rollback"]
+    assert stage7["status"] == "fail"
+    assert [e["picture"] for e in stage7["greeter-cards"]] == ["7-switch"]
+    assert "7-switch" in stage7["error"]
+    assert "7-switch-rollback" in stage7["error"]
+    assert "blank" in stage7["error"]
