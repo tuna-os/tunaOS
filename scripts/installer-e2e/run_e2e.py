@@ -82,6 +82,8 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     PAGE_TIMEOUT,
     PANEL_ROWS,
     PANEL_SHARE,
+    PANTHEON_GREETER_PROBE,
+    PANTHEON_GREETER_REGION,
     QT_ATSPI_NOISE,
     REBOOT_PROBE_ATTEMPT_LIMIT,
     REBOOT_PROBE_ATTEMPTS,
@@ -113,6 +115,7 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     blank,
     cap_sections,
     cosmic_panel,
+    count_greeter_cards_in_words,
     daemon_state_command,
     dock_icon_count,
     gdm_user_rank,
@@ -120,7 +123,9 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     greeter_lists_users,
     greeter_on_seat,
     greeter_word,
+    human_accounts,
     is_installed_system,
+    is_pantheon_cell,
     last_section,
     lightdm_hides_users,
     live_kernel_args,
@@ -131,6 +136,7 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     missing_shell,
     ocr_install_ended,
     other_seat_sessions,
+    pantheon_greeter_card_count,
     picture_words,
     process_names,
     reboot_probe,
@@ -1452,10 +1458,17 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         stage_results.append(result)
     else:
         done, log, login = drive_initial_setup(args, shot, lambda *k: qmp.send_keys(*k))
+        greeter_cards = None
         if done and login:
             # elementary: the greeter shows the new account after "Finish Setup".
             time.sleep(20)
-            shot("5-greeter")
+            if is_pantheon_cell(args.cell):
+                # A greeter that still paints reads 0 cards: take the picture
+                # again until it settles, and do not judge one that stays blank.
+                png, unpainted = settled_shot(shot, "5-greeter")
+                greeter_cards = [check_pantheon_greeter(args, png, "5-greeter", blank=unpainted)]
+            else:
+                png = shot("5-greeter")
             try:
                 qmp.send_keys(*E2E_PASSWORD, "ret")
             except DriverError as exc:
@@ -1469,16 +1482,15 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         seated = user_session(sessions)
         result = {
             "id": "first-boot-setup",
-            "status": "fail" if dark else ("pass" if done and seated else "unverified"),
             "steps": log,
             "note": EL10_REBOOT_TODO if args.filesystem == "xfs" else "",
             "guest": f"{proof}\n{sessions}",
         }
+        _apply_stage5_outcome(result, done and seated, dark, "5-session: the screen is blank", greeter_cards)
         result = apply_el10_cmdline_check(args, result)
         if first_boot:
             result["first-boot-diagnostics"] = first_boot
         if dark:
-            result["error"] = "5-session: the screen is blank"
             result["blank-diagnosis"] = desktop_diagnosis(args)
         if not seated:
             result["login-diagnostics"] = login_diagnostics(args)
@@ -1581,8 +1593,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
     stage_results.append(record)
 
     def picture(name, system):
-        if greeter_shot(args, shot, f"7-{name}", record)[1]:
+        png, dark = greeter_shot(args, shot, f"7-{name}", record)
+        if dark:
             raise DriverError(f"7-{name}: the screen of the {system} is blank")
+        if is_pantheon_cell(args.cell):
+            record.setdefault("greeter-cards", []).append(
+                check_pantheon_greeter(args, png, f"7-{name}")
+            )
 
     try:
         switch_and_roll_back(args, root, out, digest, record, unlock, picture)
@@ -1592,8 +1609,12 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
             # The switch and the rollback booted, but stage 6 saw no desktop:
             # a picture of a greeter proves no desktop (like a black screen).
             record["error"] = "stage 6 found no user session; the picture is a login screen"
+        _apply_stage7_card_checks(record, desktop)
+        if record["status"] == "fail" and any(not c["ok"] for c in record.get("greeter-cards", [])):
+            return finish(evidence, boot, stage_results, a11y=a11y, code=1)
     except (DriverError, KeyError, ValueError) as exc:
-        record["error"] = str(exc)
+        card_errors = [c["error"] for c in record.get("greeter-cards", []) if not c["ok"]]
+        record["error"] = "; ".join([*card_errors, str(exc)])
         shot("7-failed")
         switched_boot_diagnostics(args, root, record)
         return finish(evidence, boot, stage_results, a11y=a11y, code=1)
@@ -3016,6 +3037,97 @@ def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
         time.sleep(GREETER_POLL)
 
 
+def check_pantheon_greeter(args, png, name, blank=False):
+    """Count Pantheon greeter user cards in PNG and capture guest user-list evidence.
+
+    Runs at stage 5 and stage 7 on pantheon cells (tunaOS#5977). Never raises;
+    sets ok=False with status='unverified' when cards cannot be read, or when
+    BLANK says the picture never settled, and status='fail' when 0 cards show
+    for human accounts or cards exceed accounts.
+    """
+    evidence, probe_error = {}, None
+    try:
+        _, out = ssh_run(args.ssh_port, args.ssh_key, PANTHEON_GREETER_PROBE, user="root", timeout=90)
+        evidence = seed_facts(out)
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError, OSError) as exc:
+        probe_error = f"{type(exc).__name__}: {exc}"
+    have_passwd = bool(evidence.get("passwd", "").strip())
+    accounts = human_accounts(evidence.get("passwd", ""))
+    cards = None if blank else pantheon_greeter_card_count(png, accounts or None)
+    limit = len(accounts) if have_passwd else 1
+    status, error = "pass", ""
+    if blank:
+        status = "unverified"
+        error = f"{name}: greeter user card not read (the picture stayed blank)"
+    elif cards is None:
+        status = "unverified"
+        error = f"{name}: greeter user card not read (OCR unavailable or failed)"
+    elif cards == 0:
+        if have_passwd and accounts:
+            status = "fail"
+            error = f"{name}: greeter shows 0 user cards for {len(accounts)} human account(s)"
+        elif have_passwd:
+            status = "unverified"
+            error = f"{name}: greeter user card not read (0 cards; no human accounts in passwd)"
+        else:
+            status = "unverified"
+            error = f"{name}: greeter user card not read (0 cards; passwd unavailable)"
+    elif cards > limit:
+        status = "fail"
+        if have_passwd:
+            error = f"{name}: greeter shows {cards} user cards for {len(accounts)} human account(s)"
+        else:
+            error = f"{name}: greeter shows {cards} user cards for {E2E_USER} (passwd unavailable)"
+    record = {
+        "picture": name,
+        "cards": cards,
+        "human-accounts": len(accounts) if have_passwd else None,
+        "accounts": [user for user, _ in accounts],
+        "ok": status == "pass",
+        "status": status,
+        "evidence": evidence,
+    }
+    if probe_error:
+        record["probe-error"] = probe_error
+    if error:
+        record["error"] = error
+    return record
+
+
+def _apply_stage5_outcome(result, base_pass, dark, blank_error, greeter_cards):
+    """Set stage 5 status, error and greeter-cards from blank and card checks.
+
+    GREETER_CARDS is a list of check_pantheon_greeter records (as at stage 7)
+    or None on a cell that has no card check."""
+    checks = greeter_cards or []
+    if greeter_cards is not None:
+        result["greeter-cards"] = checks
+    card_errors = [c["error"] for c in checks if not c["ok"]]
+    if dark or any(c["status"] == "fail" for c in checks):
+        result["status"] = "fail"
+    elif any(c["status"] == "unverified" for c in checks) or not base_pass:
+        result["status"] = "unverified"
+    else:
+        result["status"] = "pass"
+    if dark or card_errors:
+        result["error"] = "; ".join([*([blank_error] if dark else []), *card_errors])
+
+
+def _apply_stage7_card_checks(record, desktop):
+    """Apply Pantheon greeter card results to stage 7 RECORD after switch_and_roll_back."""
+    card_checks = record.get("greeter-cards", [])
+    card_errors = [c["error"] for c in card_checks if not c["ok"]]
+    if not card_errors:
+        return
+    if any(c.get("status") == "fail" for c in card_checks):
+        record["status"] = "fail"
+    elif desktop:
+        record["status"] = "unverified"
+    record["error"] = "; ".join(
+        [*([record["error"]] if not desktop and record.get("error") else []), *card_errors]
+    )
+
+
 def greeter_shot(args, shot, name, record):
     """The settled_shot of a login screen after a reboot of stage 7: (png, blank).
 
@@ -3078,8 +3190,15 @@ def installer_account_login(args, shot, qmp, proof):
     if stale:
         ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
         time.sleep(20)
-    png = settled_shot(shot, "5-greeter")[0] if slow_first_boot else shot("5-greeter")
+    pantheon = is_pantheon_cell(args.cell)
+    if slow_first_boot or pantheon:
+        png, unpainted = settled_shot(shot, "5-greeter")
+    else:
+        png, unpainted = shot("5-greeter"), False
     pictures = {"5-greeter": png}
+    greeter_cards = [check_pantheon_greeter(args, png, "5-greeter", blank=unpainted)] if pantheon else None
+    if greeter_cards is not None:
+        result["greeter-cards"] = greeter_cards
     log_in_at_greeter(args, shot, qmp, png, stale)
     time.sleep(60)
     png, dark = settled_shot(shot, "5-login")
@@ -3087,16 +3206,21 @@ def installer_account_login(args, shot, qmp, proof):
         args.ssh_port, args.ssh_key, "loginctl list-sessions --no-legend; id tester", user="root"
     )
     seated = user_session(sessions)
-    result["status"] = "pass" if seated and not dark else ("fail" if dark else "unverified")
+    _apply_stage5_outcome(
+        result,
+        seated,
+        dark,
+        f"{Path(png).name if png else '5-login'}: the screen is blank after the login",
+        greeter_cards,
+    )
     result["guest"] = f"{proof}\n{sessions}"
     if dark:
-        result["error"] = f"{Path(png).name if png else '5-login'}: the screen is blank after the login"
         result["blank-diagnosis"] = desktop_diagnosis(args)
     if not seated:
         if slow_first_boot:
             holder = ", ".join(seat0_users(sessions)) or "nobody"
             unseated = f"no session of {E2E_USER} after the login: seat0 has {holder}; {account_state(args)}"
-            result["error"] = f"{result['error']}; {unseated}" if dark else unseated
+            result["error"] = f"{result['error']}; {unseated}" if result.get("error") else unseated
             result["login-summary"] = login_summary(args, {**pictures, "5-login": png})
         result["login-diagnostics"] = login_diagnostics(args)
     return result
