@@ -1,7 +1,8 @@
-"""tunaOS#6060: no EL10 NVIDIA image could build while negativo17.org was down.
+"""tunaOS#6060: no NVIDIA image could build while negativo17.org was down.
 
 Only nvidia-driver-selinux has no other source. tunaOS' signed copy now
-supplies it when the site does not answer.
+supplies it when the site does not answer: the el10 copy for the EL10 images,
+the fc44 copy for Bonito and the HWE overlays.
 
 Falsification: behavioural. The tests run the install part of 20-nvidia.sh with
 fake `curl`, `dnf`, `rpm`, `rpmkeys` and `semodule` commands. Remove the
@@ -23,6 +24,7 @@ DRIVER = (
     "nvidia-driver-cuda nvidia-driver-cuda-libs libnvidia-fbc nvidia-settings nvidia-persistenced"
 ).split()
 POLICY = "nvidia-driver-selinux-0.1-3.el10.noarch.rpm"
+POLICY_FC44 = POLICY.replace("el10", "fc44")
 SIGNED = "digests signatures OK"
 
 
@@ -32,9 +34,11 @@ def between(start: str, end: str) -> str:
     return text[first:text.index(end, first)]
 
 
-def build(tmp_path: Path, *, up: bool, dist: str = "el10", driver: str = "615.1", copies=(POLICY,),
+def build(tmp_path: Path, *, up: bool, dist: str = "el10", driver: str = "615.1", copies=None,
           signature: str = SIGNED, modules: str = "nvidia-driver", semodule_rc: int = 0):
     """Run the install and the module check; return the process, repo files and calls."""
+    if copies is None:
+        copies = (POLICY.replace("el10", dist),)
     akmods, copy, repos = (tmp_path / d for d in ("akmods", "copy", "etc/yum.repos.d"))
     for folder in (akmods / "kmods", akmods / "ublue-os", akmods / "nvidia", copy, repos):
         folder.mkdir(parents=True)
@@ -121,7 +125,55 @@ def test_a_policy_that_does_not_load_stops_the_build(tmp_path):
     assert result.returncode != 0
 
 
-def test_fedora_bundles_have_no_second_source(tmp_path):
-    result, _, calls = build(tmp_path, up=False, dist="fc44")
+def test_the_fc44_copy_supplies_the_policy_for_fedora_bundles(tmp_path):
+    result, files, calls = build(tmp_path, up=False, dist="fc44")
+    assert result.returncode == 0, result.stderr
+    assert files == {}
+    arguments = calls["dnf"].splitlines()
+    # Fedora has no `epel` repo, and fedora-nvidia is the site that is down.
+    assert not any(a.startswith(("--enablerepo=epel", "--enablerepo=fedora-nvidia")) for a in arguments)
+    assert not any(a.startswith(("--skip", "--nobest", "--no-best", "--nogpg")) for a in arguments)
+    assert arguments.count("install") == 1
+    installed = {Path(a).name for a in arguments if a.endswith(".rpm")}
+    assert POLICY_FC44 in installed
+    assert {f"{name}-615.1-1.fc44.noarch.rpm" for name in DRIVER} <= installed
+    assert "RPM-GPG-KEY-negativo17" in calls["rpmkeys"]
+    assert "NVIDIA SELinux policy from the tunaOS copy" in result.stdout
+
+
+@pytest.mark.parametrize("signature", ["digests OK", "DIGESTS SIGNATURES NOT OK", ""])
+def test_an_unsigned_fc44_copy_stops_the_build(tmp_path, signature):
+    result, _, calls = build(tmp_path, up=False, dist="fc44", signature=signature)
     assert result.returncode != 0
     assert not calls["dnf"]
+
+
+@pytest.mark.parametrize(
+    "copies", [(), (POLICY,), (POLICY_FC44, POLICY_FC44.replace("-3", "-4"))]
+)
+def test_the_fc44_copy_must_hold_one_policy_for_this_release(tmp_path, copies):
+    result, _, calls = build(tmp_path, up=False, dist="fc44", copies=copies)
+    assert result.returncode != 0
+    assert not calls["dnf"]
+
+
+def test_a_fedora_bundle_without_the_matching_driver_stops_the_build(tmp_path):
+    result, _, calls = build(tmp_path, up=False, dist="fc44", driver="620.2")
+    assert result.returncode != 0
+    assert not calls["dnf"]
+
+
+def test_the_toolkit_transaction_keeps_its_own_repo_when_no_driver_repo_is_enabled(tmp_path):
+    """With NVIDIA_REPO_ARGS=() (fc44 copy) dnf must still get the toolkit repo."""
+    body = between("# The nvidia-container-toolkit repo file ships", "# Leave the toolkit repo disabled")
+    prelude = f"""
+set -euo pipefail
+NVIDIA_REPO_ARGS=()
+NVIDIA_REPO_USERSPACE=()
+dnf() {{ printf '%s\\n' "$@" >{tmp_path}/dnf; }}
+"""
+    result = subprocess.run(["bash", "-c", prelude + body], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    arguments = (tmp_path / "dnf").read_text().splitlines()
+    assert "--enablerepo=nvidia-container-toolkit" in arguments
+    assert "nvidia-container-toolkit" in arguments

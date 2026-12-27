@@ -104,11 +104,12 @@ echo "==> NVIDIA userspace repo: ${NVIDIA_REPO_ID} releasever=${NVIDIA_RELEASEVE
 # the driver and EPEL has the EGL libraries (tunaOS#6060). When the site stays
 # down, that one package comes from tunaOS' signed copy, pinned by digest and
 # mounted by Containerfile.overlay.
-# The Fedora path (bonito) needs the same single package from fedora-nvidia:
-# the coreos-stable bundle has the driver and Fedora has egl-gbm, egl-wayland2,
-# egl-x11 and libglvnd-egl (measured for Fedora 44, x86_64 and aarch64; table in
-# docs/ci-troubleshooting/failures/section-11-*.md). nvidia-driver-selinux is in no
-# other repo and has no signed copy for Fedora, so the build stops below.
+# The Fedora path (bonito, HWE) needs the same single package from
+# fedora-nvidia: the coreos-stable bundle has the driver and Fedora has egl-gbm,
+# egl-wayland2, egl-x11 and libglvnd-egl (measured for Fedora 44, x86_64 and
+# aarch64; table in docs/ci-troubleshooting/failures/row-304-*.md).
+# nvidia-driver-selinux is in no other repo, so it comes from the signed Fedora
+# copy (nvidia-driver-selinux-fc44), with the same checks as the EL10 one.
 NVIDIA_REPO_FILE="/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
 NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")
 NVIDIA_SELINUX_RPMS=()
@@ -118,13 +119,21 @@ if curl --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-
 	# is not `dnf config-manager`).
 	sed -i -e "s/\$releasever/${NVIDIA_RELEASEVER}/g" -e 's/^enabled=1/enabled=0/' "$NVIDIA_REPO_FILE"
 	cat "$NVIDIA_REPO_FILE"
-elif [[ "$NVIDIA_REPO_ID" == epel-nvidia ]]; then
+elif [[ "$NVIDIA_REPO_ID" == epel-nvidia || "$NVIDIA_REPO_ID" == fedora-nvidia ]]; then
 	echo "::warning title=NVIDIA SELinux policy from the tunaOS copy::negativo17.org does not answer; nvidia-driver-selinux comes from the signed copy for this build (tunaOS#6060)"
 	rm -f "$NVIDIA_REPO_FILE"
-	NVIDIA_REPO_ARGS=(--enablerepo=epel)
-	mapfile -t NVIDIA_SELINUX_RPMS < <(compgen -G "/run/nvidia-driver-selinux/nvidia-driver-selinux-[0-9]*.el${NVIDIA_RELEASEVER}.noarch.rpm" || true)
+	if [[ "$NVIDIA_REPO_ID" == epel-nvidia ]]; then
+		# EPEL carries the EGL libraries the driver needs.
+		NVIDIA_REPO_ARGS=(--enablerepo=epel)
+		NVIDIA_SELINUX_DIST="el${NVIDIA_RELEASEVER}"
+	else
+		# Fedora has no `epel` repo; its own repos carry the EGL libraries.
+		NVIDIA_REPO_ARGS=()
+		NVIDIA_SELINUX_DIST="fc${NVIDIA_RELEASEVER}"
+	fi
+	mapfile -t NVIDIA_SELINUX_RPMS < <(compgen -G "/run/nvidia-driver-selinux/nvidia-driver-selinux-[0-9]*.${NVIDIA_SELINUX_DIST}.noarch.rpm" || true)
 	if [[ "${#NVIDIA_SELINUX_RPMS[@]}" -ne 1 ]]; then
-		echo "ERROR: the copy has ${#NVIDIA_SELINUX_RPMS[@]} nvidia-driver-selinux RPMs for el${NVIDIA_RELEASEVER}, expected 1" >&2
+		echo "ERROR: the copy has ${#NVIDIA_SELINUX_RPMS[@]} nvidia-driver-selinux RPMs for ${NVIDIA_SELINUX_DIST}, expected 1" >&2
 		exit 1
 	fi
 	# dnf does not check the signature of a local file by default. Check it

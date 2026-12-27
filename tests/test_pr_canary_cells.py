@@ -500,6 +500,8 @@ NON_IMAGE_VERSIONS = IMAGE_VERSIONS.replace(
     f"    digest: {_digest('1')}\n"
     "  - name: nvidia-driver-selinux-el10\n    image: ghcr.io/tuna-os/tunaos-packages\n"
     f"    tag: nvidia-driver-selinux-el10\n    digest: {_digest('f')}\n"
+    "  - name: nvidia-driver-selinux-fc44\n    image: ghcr.io/tuna-os/tunaos-packages\n"
+    f"    tag: nvidia-driver-selinux-fc44\n    digest: {_digest('e')}\n"
     "packages:\n",
 ) + (
     "downloads:\n"

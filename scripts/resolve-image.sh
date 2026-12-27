@@ -16,7 +16,8 @@
 #   zirconium  — zirconium-dev/zirconium with pinned digest
 #   utah-packages — projectbluefin/utah-packages (Hummingbird GNOME repo) with pinned digest
 #   gnome50-el10-packages — tuna-os/tunaos-packages (EL10 GNOME 50 repo) with pinned digest
-#   nvidia-driver-selinux-el10 — tuna-os/tunaos-packages (one negativo17 RPM) with pinned digest
+#   nvidia-driver-selinux-el10 — tuna-os/tunaos-packages (one negativo17 RPM, EL10) with pinned digest
+#   nvidia-driver-selinux-fc44 — the same RPM for Fedora 44 (bonito, HWE) with pinned digest
 #   wolfi-packages — tuna-os/tunaos-packages wolfi/ (wolffish apk repo) with pinned digest
 #   akmods     — ublue-os akmods registry base (with mirror support)
 #   akmods-nvidia-open-<stream> — kernel and NVIDIA modules with pinned digest
@@ -76,9 +77,14 @@ gnome50-el10-packages)
 	DIGEST=$($YQ -r '.images[] | select(.name == "gnome50-el10-packages") | .digest' image-versions.yaml)
 	echo "$(strip_tag "${IMAGE}")@${DIGEST}"
 	;;
-nvidia-driver-selinux-el10)
+nvidia-driver-selinux-el10 | nvidia-driver-selinux-fc44)
 	IMAGE="${NVIDIA_DRIVER_SELINUX_IMAGE:-ghcr.io/tuna-os/tunaos-packages}"
-	DIGEST=$($YQ -r '.images[] | select(.name == "nvidia-driver-selinux-el10") | .digest' image-versions.yaml)
+	# ROLE is one of the two literals matched above, so it is safe to expand here.
+	DIGEST=$($YQ -r ".images[] | select(.name == \"${ROLE}\") | .digest // \"\"" image-versions.yaml)
+	[[ "$DIGEST" == sha256:* ]] || {
+		echo "ERROR: ${ROLE} is not pinned in image-versions.yaml" >&2
+		exit 1
+	}
 	echo "$(strip_tag "${IMAGE}")@${DIGEST}"
 	;;
 wolfi-packages)
@@ -106,7 +112,7 @@ akmods-nvidia-open-*)
 	echo "${REF}"
 	;;
 *)
-	echo "ERROR: unknown role '${ROLE}'. Valid: base, common, brew, zirconium, utah-packages, gnome50-el10-packages, nvidia-driver-selinux-el10, wolfi-packages, akmods, akmods-nvidia-open-<stream>" >&2
+	echo "ERROR: unknown role '${ROLE}'. Valid: base, common, brew, zirconium, utah-packages, gnome50-el10-packages, nvidia-driver-selinux-el10, nvidia-driver-selinux-fc44, wolfi-packages, akmods, akmods-nvidia-open-<stream>" >&2
 	exit 1
 	;;
 esac

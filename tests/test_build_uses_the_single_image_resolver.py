@@ -32,7 +32,13 @@ ROLES = {
     "BREW_IMAGE_REF": "brew",
     "UTAH_PACKAGES_IMAGE_REF": "utah-packages",
     "GNOME50_EL10_PACKAGES_IMAGE_REF": "gnome50-el10-packages",
-    "NVIDIA_DRIVER_SELINUX_IMAGE_REF": "nvidia-driver-selinux-el10",
+}
+# Build argument -> resolver role, where the variant or ENABLE_HWE picks the
+# role: bonito and the HWE overlays use the Fedora 44 copy, EL10 the el10 one
+# (the same choice as AKMODS_NVIDIA_IMAGE_REF).
+NVIDIA_DRIVER_SELINUX_ROLES = {
+    "el10": "nvidia-driver-selinux-el10",
+    "fc44": "nvidia-driver-selinux-fc44",
 }
 OVERRIDES = {
     "COMMON_IMAGE": "common",
@@ -60,20 +66,28 @@ def test_the_build_engine_keeps_no_copy_of_the_resolver():
     text = INNER.read_text(encoding="utf-8")
     for role in ROLES.values():
         assert f"resolve_image_ref {role})" in text, role
+    for role in NVIDIA_DRIVER_SELINUX_ROLES.values():
+        assert f"resolve_image_ref {role})" in text, role
     for variable in OVERRIDES:
         assert f"${{{variable}:-" not in text, f"{variable} default belongs in resolve-image.sh"
     assert ".digest' image-versions.yaml" not in text
     assert "AKMODS_ORG" not in text
 
 
-@pytest.mark.parametrize("variable,role", sorted(OVERRIDES.items()))
+# Both nvidia-driver-selinux roles read NVIDIA_DRIVER_SELINUX_IMAGE.
+OVERRIDE_CASES = sorted(OVERRIDES.items()) + [
+    ("NVIDIA_DRIVER_SELINUX_IMAGE", "nvidia-driver-selinux-fc44")
+]
+
+
+@pytest.mark.parametrize("variable,role", OVERRIDE_CASES)
 def test_a_registry_port_survives_tag_stripping(variable, role):
     for image in ("localhost:5000/mirror/x", "localhost:5000/mirror/x:latest"):
         ref = resolve(role, **{variable: image})
         assert ref.startswith("localhost:5000/mirror/x@sha256:"), ref
 
 
-@pytest.mark.parametrize("variable,role", sorted(OVERRIDES.items()))
+@pytest.mark.parametrize("variable,role", OVERRIDE_CASES)
 def test_a_tag_on_the_override_gives_way_to_the_pin(variable, role):
     ref = resolve(role, **{variable: "mirror.example/x:latest"})
     assert ref.startswith("mirror.example/x@sha256:"), ref
@@ -83,15 +97,16 @@ def test_a_tag_on_the_override_gives_way_to_the_pin(variable, role):
 # Containerfile.overlay reads the akmods image; the variant picks the stream
 # (tunaOS#4697).
 @pytest.mark.parametrize(
-    "variant,containerfile,akmods_role",
+    "variant,containerfile,enable_hwe,akmods_role,selinux_role",
     [
-        ("yellowfin", "Containerfile.el10", None),
-        ("yellowfin", "Containerfile.overlay", "akmods-nvidia-open-centos-10"),
-        ("bonito", "Containerfile.overlay", "akmods-nvidia-open-coreos-stable-44"),
+        ("yellowfin", "Containerfile.el10", "0", None, "nvidia-driver-selinux-el10"),
+        ("yellowfin", "Containerfile.overlay", "0", "akmods-nvidia-open-centos-10", "nvidia-driver-selinux-el10"),
+        ("yellowfin", "Containerfile.overlay", "1", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
+        ("bonito", "Containerfile.overlay", "0", "akmods-nvidia-open-coreos-stable-44", "nvidia-driver-selinux-fc44"),
     ],
 )
 def test_every_pinned_build_argument_is_the_resolvers_output(
-    tmp_path, variant, containerfile, akmods_role
+    tmp_path, variant, containerfile, enable_hwe, akmods_role, selinux_role
 ):
     """Run the real engine against a copy of the tracked sources, with a stub
     podman that records its arguments, and compare the build arguments."""
@@ -143,7 +158,7 @@ esac
         "PLATFORM": "linux/amd64",
         "DESKTOP_FLAVOR": "gnome",
         "TUNAOS_IMAGE_FLAVOR": "gnome",
-        "ENABLE_HWE": "0",
+        "ENABLE_HWE": enable_hwe,
         "ENABLE_NVIDIA": "0",
         "ENABLE_ASAHI": "0",
         "ENABLE_SSHD": "0",
@@ -170,6 +185,7 @@ esac
     resolver_env = {"COMMON_IMAGE": env["COMMON_IMAGE"]}
     for build_arg, role in ROLES.items():
         assert args[build_arg] == resolve(role, cwd=context, **resolver_env), build_arg
+    assert args["NVIDIA_DRIVER_SELINUX_IMAGE_REF"] == resolve(selinux_role, cwd=context)
     assert args["COMMON_IMAGE_REF"].startswith("localhost:5000/mirror/common@sha256:")
     if akmods_role is None:
         assert "AKMODS_NVIDIA_IMAGE_REF" not in args

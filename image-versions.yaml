@@ -71,6 +71,14 @@ images:
     tag: nvidia-driver-selinux-el10
     digest: sha256:43741bc0dc1dc610d0370310b827f13f9195e82ad6f25c084218c4dc34b7e860
 
+  # The same for Fedora 44 (`nvidia-driver-selinux-*.fc44.noarch.rpm`), read by
+  # the Bonito and HWE nvidia overlays (tunaos-packages#1593, PR #1594). Same
+  # condition: only when negativo17.org does not answer (tunaOS#6060).
+  - name: nvidia-driver-selinux-fc44
+    image: ghcr.io/tuna-os/tunaos-packages
+    tag: nvidia-driver-selinux-fc44
+    digest: sha256:db0c89b14be95cc4cfa9b9b84abd762e2c39aed5f7b209860249012230fed769
+
   # wolffish's boot stack and desktop packages (Wolfi apk repository) from
   # tuna-os/tunaos-packages wolfi/: melange-built in GitHub Actions, pushed as an
   # OCI image (`/repository`, with its public key tunaos-wolfi.rsa.pub) by

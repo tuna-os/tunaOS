@@ -70,7 +70,14 @@ common_image_ref="$(resolve_image_ref common)"
 brew_image_ref="$(resolve_image_ref brew)"
 utah_packages_ref="$(resolve_image_ref utah-packages)"
 gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
-nvidia_driver_selinux_ref="$(resolve_image_ref nvidia-driver-selinux-el10)"
+# One signed nvidia-driver-selinux copy, read only by the nvidia overlay when
+# negativo17.org does not answer (tunaOS#6060). It follows the akmods stream
+# chosen further down: Fedora 44 for HWE and bonito, EL10 otherwise.
+if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
+	nvidia_driver_selinux_ref="$(resolve_image_ref nvidia-driver-selinux-fc44)"
+else
+	nvidia_driver_selinux_ref="$(resolve_image_ref nvidia-driver-selinux-el10)"
+fi
 # Wolfi's boot stack (linux, bootc, ostree, dracut) and later its desktops come
 # from tuna-os/tunaos-packages wolfi/ (tunaOS#5346), an apk repository shipped
 # as an OCI image. Only Containerfile.wolfi reads it, so it is resolved only for
