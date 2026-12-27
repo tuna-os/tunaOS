@@ -74,8 +74,10 @@ def fixture(tmp_path, catalog, imgref="ghcr.io/tuna-os/bonito:niri"):
 def test_bonito_niri_build_ships_a_catalog_of_bonito_only(tmp_path):
     image = built_image(tmp_path, "bonito", "niri")
     image.info()
-    assert catalog_of(image) == {"images": [{"name": "Bonito", "imgref": "ghcr.io/tuna-os/bonito:niri"}],
-                                 "fallback_flatpaks": []}
+    assert catalog_of(image) == {
+        "images": [{"name": "Bonito", "imgref": "ghcr.io/tuna-os/bonito:niri", "filesystem": "btrfs"}],
+        "fallback_flatpaks": [],
+    }
     result = check(image.root / "etc/bootc-installer")
     assert result.returncode == 0, result.stderr
     assert "TUNAOS_INSTALLER_CATALOG_OK leaves=1 prefix=ghcr.io/tuna-os/ ghcr.io/tuna-os/bonito:niri" in result.stdout
@@ -86,7 +88,9 @@ def test_a_forks_catalog_follows_its_publish_destination(tmp_path):
     image = built_image(tmp_path, "bonito", "kde",
                         IMAGE_REGISTRY="registry.example:5000", IMAGE_VENDOR="acme/team")
     image.info()
-    assert catalog_of(image)["images"] == [{"name": "Bonito", "imgref": "registry.example:5000/acme/team/bonito:kde"}]
+    assert catalog_of(image)["images"] == [
+        {"name": "Bonito", "imgref": "registry.example:5000/acme/team/bonito:kde", "filesystem": "btrfs"}
+    ]
     assert check(image.root / "etc/bootc-installer").returncode == 0
 
 

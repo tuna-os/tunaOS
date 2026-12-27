@@ -343,7 +343,12 @@ def _exit_with_users(users: Path) -> None:
             if entry.name.isdigit() and _alive(int(entry.name)):
                 live = True
             else:
-                entry.unlink(missing_ok=True)
+                # The users dir is sticky and shared: an unprivileged shim
+                # cannot remove a PID file a root build left behind.
+                try:
+                    entry.unlink(missing_ok=True)
+                except OSError:
+                    pass
         if not live:
             log(f"no build registered in {users} is running; stopping")
             os._exit(0)
