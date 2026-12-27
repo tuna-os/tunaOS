@@ -146,6 +146,12 @@
    }
   },
   {
+   "cell": "albacore:gnome-nvidia-hwe",
+   "image": "ghcr.io/tuna-os/albacore:gnome-nvidia-hwe",
+   "read": "2026-12-27",
+   "unverified": "trial cell of tunaOS#2518: no Gate boot has passed sysroot.mount; scan after the first rebuild"
+  },
+  {
    "cell": "albacore:kde",
    "image": "ghcr.io/tuna-os/albacore:kde",
    "read": "2026-11-25",

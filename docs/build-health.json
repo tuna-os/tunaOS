@@ -3,7 +3,7 @@
  "kind": "build-health",
  "generatedAt": "2026-12-26T15:17:01Z",
  "sourceRevision": "f2eea2080f977f672ce6afe8fc99093cf9a40d1a",
- "coverageDigest": "sha256:57e32ab025ae01116a3efcbd1ae0ef62c61a81de415605f14b92e9c60bb88e44",
+ "coverageDigest": "sha256:533788b2a45f50b7e2335c679762a11070b8e99f9579fc0ba4137dda0105cf86",
  "collection": {
   "status": "degraded",
   "sources": [
@@ -799,6 +799,30 @@
     "This image is built once a week; its result is current for 8 days"
    ],
    "measuredAt": "2026-12-23T08:54:28Z"
+  },
+  {
+   "target": {
+    "cpuBaseline": "x86-64-v3",
+    "flavor": "gnome-nvidia-hwe",
+    "hardwareScope": "generic",
+    "platform": "linux/amd64",
+    "variant": "albacore"
+   },
+   "required": true,
+   "scheduled": true,
+   "latestAttempt": null,
+   "lastVerifiedPublication": null,
+   "packageReadiness": {
+    "status": "unknown",
+    "measuredAt": null,
+    "evidence": []
+   },
+   "contractStatus": "unknown",
+   "status": "missing",
+   "reasons": [
+    "No recent run built this image"
+   ],
+   "measuredAt": null
   },
   {
    "target": {
