@@ -1233,6 +1233,31 @@ def other_seat_sessions(listing):
     return out
 
 
+def is_pantheon_cell(cell):
+    """True when CELL selects a Pantheon desktop (flavor is pantheon or pantheon-*)."""
+    flavor = (cell or "").split(":")[-1]
+    return flavor.split("-")[0] == "pantheon"
+
+
+def human_accounts(passwd):
+    """[(username, display_name)] of human accounts in /etc/passwd (uid 1000..59999 with a login shell)."""
+    people = []
+    for line in (passwd or "").splitlines():
+        fields = line.split(":")
+        if len(fields) < 7 or not fields[2].isdigit():
+            continue
+        uid = int(fields[2])
+        if 1000 <= uid < 60000 and not fields[6].strip().endswith(("nologin", "false")):
+            gecos = fields[4].split(",", 1)[0].strip()
+            people.append((uid, fields[0], gecos or fields[0]))
+    seen, out = set(), []
+    for _, user, display in sorted(people):
+        if user not in seen:
+            seen.add(user)
+            out.append((user, display))
+    return out
+
+
 def gdm_user_rank(passwd):
     """Position of the test user among the accounts GDM lists, by uid.
 
@@ -1240,16 +1265,122 @@ def gdm_user_rank(passwd):
     people (uid 1000 and up, with a login shell) and puts the one that logged
     in last first, which on a first boot is nobody: the order is the uid's.
     """
-    people = []
-    for line in passwd.splitlines():
-        fields = line.split(":")
-        if len(fields) < 7 or not fields[2].isdigit():
-            continue
-        uid = int(fields[2])
-        if 1000 <= uid < 60000 and not fields[6].endswith(("nologin", "false")):
-            people.append((uid, fields[0]))
-    names = [name for _, name in sorted(people)]
+    names = [user for user, _ in human_accounts(passwd)]
     return names.index(E2E_USER) if E2E_USER in names else 0
+
+
+# Center band of io.elementary.greeter where user cards sit side by side on
+# 1280x800 (excludes the top panel and bottom margin while spanning multiple
+# horizontal cards, tunaOS#5977).
+PANTHEON_GREETER_REGION = (SCREEN_W // 8, SCREEN_H // 4, SCREEN_W * 3 // 4, SCREEN_H * 5 // 8)
+
+
+# Guest evidence captured at stage 5 and stage 7 on pantheon cells (tunaOS#5977)
+# to compare human accounts against AccountsService and LightDM state when
+# io.elementary.greeter draws user cards. The greeter reads its list from
+# AccountsService, so accounts-service-cached-users prints the name and uid of
+# each object ListCachedUsers returns: two objects for one account show there.
+PANTHEON_GREETER_PROBE = (
+    "echo '@@ passwd'; cat /etc/passwd 2>&1; "
+    "if [ -e /var/lib/extrausers/passwd ]; then echo '--- extrausers'; cat /var/lib/extrausers/passwd 2>&1; fi; "
+    "echo '@@ accounts-service-users'; ls -la /var/lib/AccountsService/users 2>&1; "
+    "for f in /var/lib/AccountsService/users/*; do [ -f \"$f\" ] && echo \"--- $f\" && cat \"$f\" 2>&1; done; "
+    "echo '@@ accounts-service-list'; "
+    "timeout 20 busctl call org.freedesktop.Accounts /org/freedesktop/Accounts "
+    "org.freedesktop.Accounts ListCachedUsers 2>&1; "
+    "echo '@@ lightdm-show-config'; timeout 20 lightdm --show-config 2>&1; "
+    "echo '--- lightdm-data'; ls -la /var/lib/lightdm-data 2>&1; "
+    "echo '@@ accounts-service-cached-users'; n=0; "
+    "for p in $(timeout 20 busctl call org.freedesktop.Accounts /org/freedesktop/Accounts "
+    "org.freedesktop.Accounts ListCachedUsers 2>/dev/null | grep -o '/org/freedesktop/Accounts/User[0-9]*'); do "
+    "n=$((n+1)); echo \"$p $(timeout 20 busctl get-property org.freedesktop.Accounts \"$p\" "
+    "org.freedesktop.Accounts.User UserName 2>&1) $(timeout 20 busctl get-property org.freedesktop.Accounts \"$p\" "
+    "org.freedesktop.Accounts.User Uid 2>&1)\"; done; "
+    "[ \"$n\" -gt 0 ] || echo '(no cached user objects)'; "
+    "echo '@@ journal-accounts-lightdm'; "
+    "timeout 20 journalctl -b --no-pager -o short-monotonic -u accounts-daemon -u lightdm 2>&1 | tail -n 120; "
+    "echo '@@ lightdm-logs'; ls -la /var/log/lightdm 2>&1; "
+    "for f in /var/log/lightdm/lightdm.log /var/log/lightdm/seat0-greeter.log "
+    "/var/log/lightdm/x-0-greeter.log /var/log/lightdm/seat0-greeter-session.log; do "
+    "[ -f \"$f\" ] && echo \"--- $f\" && tail -n 80 \"$f\" 2>&1; done; true"
+)
+
+
+def _png_size(png):
+    try:
+        header = Path(png).read_bytes()[:24]
+    except OSError:
+        return None
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+def _greeter_label_tokens(accounts):
+    """Deduplicated lowercase token lists for user cards, display names before usernames."""
+    targets = accounts or [(E2E_USER, E2E_USER)]
+    labels, seen = [], set()
+    for user, display in targets:
+        for raw in (display, user):
+            tokens = tuple(re.sub(r"^[^\w]+|[^\w]+$", "", t).lower() for t in (raw or "").split())
+            tokens = tuple(t for t in tokens if t)
+            if tokens and tokens not in seen:
+                seen.add(tokens)
+                labels.append(list(tokens))
+    return labels
+
+
+def count_greeter_cards_in_words(found, accounts=None):
+    """Count distinct user-card label matches in OCR word boxes [(text, x, y, w, h)]."""
+    if not found:
+        return 0
+    tokens = [re.sub(r"^[^\w]+|[^\w]+$", "", w[0]).lower() for w in found]
+    used, hits = set(), []
+    for want in _greeter_label_tokens(accounts):
+        span = len(want)
+        for i in range(len(found) - span + 1):
+            if any(j in used for j in range(i, i + span)) or tokens[i : i + span] != want:
+                continue
+            run = found[i : i + span]
+            if max(r[2] for r in run) - min(r[2] for r in run) > 8:
+                continue
+            if any(not (0 <= run[k + 1][1] - (run[k][1] + run[k][3]) <= 40) for k in range(span - 1)):
+                continue
+            x, y = run[0][1], run[0][2]
+            if any(abs(x - hx) < 40 and abs(y - hy) < 20 for hx, hy in hits):
+                continue
+            used.update(range(i, i + span))
+            hits.append((x, y))
+    return len(hits)
+
+
+def pantheon_greeter_card_count(png, accounts=None):
+    """Count user cards shown on a Pantheon greeter screenshot; None when OCR cannot run."""
+    if png is None or not ocr_fallback.ocr_available():
+        return None
+    size = _png_size(png)
+    rx, ry, rw, rh = PANTHEON_GREETER_REGION
+    region = None if size is not None and (size[0] < rx + rw or size[1] < ry + rh) else PANTHEON_GREETER_REGION
+    try:
+        plain = ocr_fallback.words(png, region=region)
+        contrasted = ocr_fallback.words(png, contrast=True, region=region)
+    except (subprocess.SubprocessError, OSError):
+        return None
+    best = max(
+        count_greeter_cards_in_words(plain, accounts),
+        count_greeter_cards_in_words(contrasted, accounts),
+    )
+    if best == 0 and region is not None:
+        try:
+            full_plain = [w for w in ocr_fallback.words(png) if w[2] >= 40]
+            full_contrasted = [w for w in ocr_fallback.words(png, contrast=True) if w[2] >= 40]
+        except (subprocess.SubprocessError, OSError):
+            return None
+        best = max(
+            count_greeter_cards_in_words(full_plain, accounts),
+            count_greeter_cards_in_words(full_contrasted, accounts),
+        )
+    return best
 
 
 def greeter_lists_users(png):
