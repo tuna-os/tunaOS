@@ -1,0 +1,438 @@
+"""Tests for the yellowfin bihar per-slot DNF package cache wiring (#5878).
+
+Covers both paths required by #5878:
+- When CI_DNF_CACHEDIR is unset (hosted builds), the build command, chunkah
+  arguments, and dnf invocation path are unchanged.
+- When CI_DNF_CACHEDIR is set for yellowfin, scripts/build-image-inner.sh
+  bind-mounts it outside /var at /run/ci-dnf-cache for the primary build,
+  prunes that mountpoint in chunkah, does not pass the mount to
+  Containerfile.final, and build_scripts/lib.sh + build_scripts/ci-dnf-bin/dnf
+  configure dnf with --setopt=cachedir=... and --setopt=keepcache=1 (except on
+  `dnf clean all` and metadata/version queries).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+INNER = ROOT / "scripts" / "build-image-inner.sh"
+REUSABLE_WORKFLOW = ROOT / ".github" / "workflows" / "reusable-build-image.yml"
+LIB_SH = ROOT / "build_scripts" / "lib.sh"
+DNF_WRAPPER = ROOT / "build_scripts" / "ci-dnf-bin" / "dnf"
+
+
+def _copy_build_context(tmp_path: Path) -> Path:
+    context = tmp_path / "context"
+    tracked = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"], text=True).split("\0")
+    for relative in filter(None, tracked):
+        if relative.split("/", 1)[0] in {
+            "docs",
+            "tests",
+            "_upstream-snapshots",
+            "system_files",
+            "live-iso",
+            ".spektacular",
+        }:
+            continue
+        source = ROOT / relative
+        if source.is_dir():
+            continue
+        (context / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, context / relative, follow_symlinks=False)
+    subprocess.run(["git", "init", "-q", str(context)], check=True)
+    subprocess.run(["git", "-C", str(context), "add", "--all"], check=True)
+    return context
+
+
+def _install_tool_stubs(binaries: Path, log: Path) -> None:
+    builder_stub = r"""#!/bin/bash
+printf "CALL %s" "$(basename "$0")" >>"$BUILDER_LOG"
+for arg in "$@"; do
+  printf "\t%s" "$arg" >>"$BUILDER_LOG"
+done
+printf "\n" >>"$BUILDER_LOG"
+case "$1" in
+create) echo stub-container ;;
+cp) echo 'Error: "/etc/hostname" could not be found on container: no such file or directory' >&2; exit 1 ;;
+load) echo "Loaded image: sha256:deadbeef" ;;
+run)
+  # chunkah_attempt passes a shell script after sh -c; record the rendered
+  # script body too so tests can verify --prune arguments.
+  for arg in "$@"; do
+    if [[ "$arg" == *"chunkah build"* ]]; then
+      printf "CHUNKAH_SCRIPT\t%s\n" "$arg" >>"$BUILDER_LOG"
+    fi
+  done
+  # Simulate chunkah writing out.ociarchive as a valid tar with oci-layout.
+  out_dir=""
+  for arg in "$@"; do
+    case "$arg" in
+    *:/run/out:Z) out_dir="${arg%%:/run/out:Z}" ;;
+    esac
+  done
+  if [[ -n "$out_dir" ]]; then
+    mkdir -p "$out_dir/oci_tmp"
+    printf '{"imageLayoutVersion":"1.0.0"}\n' >"$out_dir/oci_tmp/oci-layout"
+    tar -cf "$out_dir/out.ociarchive" -C "$out_dir/oci_tmp" oci-layout
+    rm -rf "$out_dir/oci_tmp"
+  fi
+  ;;
+esac
+"""
+    for name in ("podman", "buildah"):
+        tool = binaries / name
+        tool.write_text(builder_stub, encoding="utf-8")
+        tool.chmod(0o755)
+
+    # Stub curl for the ghcr-repo-shim /healthz check so the test doesn't
+    # spawn a background HTTP listener.
+    curl_stub = binaries / "curl"
+    curl_stub.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+    curl_stub.chmod(0o755)
+
+    # If yq is absent in a minimal test environment, provide a deterministic
+    # stub for the metadata lookups build-image-inner.sh performs.
+    if shutil.which("yq") is None:
+        yq_stub = binaries / "yq"
+        yq_stub.write_text(
+            """#!/usr/bin/env python3
+import sys
+
+expr = sys.argv[-2] if len(sys.argv) >= 3 else ""
+if "publish.registry" in expr or "publish.namespace" in expr:
+    print("")
+elif ".registries." in expr:
+    print("ghcr.io")
+elif ".registry" in expr:
+    print("ghcr")
+elif ".path" in expr:
+    print("example/stub")
+elif ".tag" in expr:
+    print("latest")
+elif ".digest" in expr:
+    print("sha256:" + "0" * 64)
+elif ".image" in expr:
+    print("ghcr.io/example/stub")
+elif ".downloads." in expr:
+    print("1.0.0")
+elif ".akmods" in expr:
+    print("ublue-os")
+elif ".publish_name" in expr or ".id" in expr:
+    print("yellowfin")
+else:
+    print("")
+""",
+            encoding="utf-8",
+        )
+        yq_stub.chmod(0o755)
+
+
+def _run_inner(
+    context: Path,
+    binaries: Path,
+    log: Path,
+    *,
+    variant: str = "yellowfin",
+    containerfile: str = "Containerfile.el10",
+    is_ci: str = "1",
+    skip_rechunk: str = "1",
+    ci_dnf_cachedir: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    log.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "BUILDER_LOG": str(log),
+        "PATH": f"{binaries}{os.pathsep}{os.environ['PATH']}",
+        "IMAGE_TAG": f"localhost/acme/{variant}:gnome",
+        "VARIANT": variant,
+        "PUBLIC_IMAGE_NAME": variant,
+        "CONTAINERFILE": containerfile,
+        "BASE_IMAGE": "localhost/base:1",
+        "PLATFORM": "linux/amd64",
+        "DESKTOP_FLAVOR": "gnome",
+        "TUNAOS_IMAGE_FLAVOR": "gnome",
+        "ENABLE_HWE": "0",
+        "ENABLE_NVIDIA": "0",
+        "ENABLE_ASAHI": "0",
+        "ENABLE_SSHD": "0",
+        "IMAGE_REGISTRY": "localhost",
+        "REPO_ORGANIZATION": "acme",
+        "USE_CACHE": "0",
+        "IS_CI": is_ci,
+        "SKIP_RECHUNK": skip_rechunk,
+        "SKIP_SUBMODULES": "1",
+        "TUNAOS_REPO_SHIM_HOST": "127.0.0.1",
+        "CHUNKAH_IMAGE": "localhost/chunkah:test",
+    }
+    env.pop("TUNAOS_BUILD_CONFIG", None)
+    env.pop("COREOS_STABLE_VERSION", None)
+    if ci_dnf_cachedir is None:
+        env.pop("CI_DNF_CACHEDIR", None)
+    else:
+        env["CI_DNF_CACHEDIR"] = ci_dnf_cachedir
+
+    return subprocess.run(
+        ["bash", "scripts/build-image-inner.sh"],
+        cwd=context,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+def _recorded_calls(log: Path) -> list[list[str]]:
+    calls = []
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if line.startswith("CALL "):
+            parts = line.split("\t")
+            tool = parts[0].removeprefix("CALL ")
+            calls.append([tool, *parts[1:]])
+    return calls
+
+
+def test_unset_ci_dnf_cachedir_leaves_build_command_unchanged(tmp_path):
+    context = _copy_build_context(tmp_path)
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "builder.log"
+    _install_tool_stubs(binaries, log)
+
+    result = _run_inner(context, binaries, log, variant="yellowfin", is_ci="1", skip_rechunk="0")
+    assert result.returncode == 0, result.stderr
+
+    calls = _recorded_calls(log)
+    build_calls = [c for c in calls if c[0] == "buildah" and c[1] == "build"]
+    assert len(build_calls) == 2
+    for build in build_calls:
+        assert "--volume" not in build
+        assert not any("ci-dnf-cache" in arg for arg in build)
+    chunkah_runs = [c for c in calls if c[0] == "podman" and c[1] == "run"]
+    assert len(chunkah_runs) == 1
+    assert not any("CHUNKAH_EXTRA_PRUNE" in arg or "ci-dnf-cache" in arg for arg in chunkah_runs[0])
+
+
+def test_set_ci_dnf_cachedir_mounts_cache_outside_var_for_yellowfin(tmp_path):
+    context = _copy_build_context(tmp_path)
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "builder.log"
+    _install_tool_stubs(binaries, log)
+    cache_dir = tmp_path / "cache" / "slot-0" / "dnf"
+    cache_dir.mkdir(parents=True)
+
+    result = _run_inner(
+        context,
+        binaries,
+        log,
+        variant="yellowfin",
+        is_ci="1",
+        skip_rechunk="0",
+        ci_dnf_cachedir=str(cache_dir),
+    )
+    assert result.returncode == 0, result.stderr
+
+    calls = _recorded_calls(log)
+    build_calls = [c for c in calls if c[0] == "buildah" and c[1] == "build"]
+    assert len(build_calls) == 2
+    primary_build, final_build = build_calls
+
+    assert "--volume" in primary_build
+    vol_idx = primary_build.index("--volume")
+    mount_spec = primary_build[vol_idx + 1]
+    assert mount_spec == f"{cache_dir}:/run/ci-dnf-cache"
+    target = mount_spec.split(":", 1)[1]
+    assert not target.startswith("/var")
+
+    # Containerfile.final must not receive the build-time dnf cache mount.
+    assert "--volume" not in final_build
+
+    # chunkah must prune the ephemeral mountpoint so the final image does not carry it.
+    chunkah_runs = [c for c in calls if c[0] == "podman" and c[1] == "run"]
+    assert len(chunkah_runs) == 1
+    assert "CHUNKAH_EXTRA_PRUNE=--prune /run/ci-dnf-cache" in chunkah_runs[0]
+
+
+def test_non_yellowfin_variant_ignores_ci_dnf_cachedir(tmp_path):
+    context = _copy_build_context(tmp_path)
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "builder.log"
+    _install_tool_stubs(binaries, log)
+    cache_dir = tmp_path / "cache" / "slot-0" / "dnf"
+    cache_dir.mkdir(parents=True)
+
+    result = _run_inner(
+        context,
+        binaries,
+        log,
+        variant="albacore",
+        is_ci="1",
+        skip_rechunk="1",
+        ci_dnf_cachedir=str(cache_dir),
+    )
+    assert result.returncode == 0, result.stderr
+
+    calls = _recorded_calls(log)
+    build_calls = [c for c in calls if c[0] == "buildah" and c[1] == "build"]
+    assert len(build_calls) == 1
+    assert "--volume" not in build_calls[0]
+
+
+@pytest.mark.parametrize("bad_path", ["/var", "/var/cache/dnf", "relative/cache/dnf", "/"])
+def test_invalid_ci_dnf_cachedir_is_rejected(tmp_path, bad_path):
+    context = _copy_build_context(tmp_path)
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "builder.log"
+    _install_tool_stubs(binaries, log)
+
+    result = _run_inner(
+        context,
+        binaries,
+        log,
+        variant="yellowfin",
+        is_ci="1",
+        skip_rechunk="1",
+        ci_dnf_cachedir=bad_path,
+    )
+    assert result.returncode != 0
+    assert _recorded_calls(log) == []
+
+
+def test_dnf_wrapper_applies_cachedir_and_keepcache_when_mounted(tmp_path):
+    assert DNF_WRAPPER.is_file(), f"missing {DNF_WRAPPER}"
+    assert os.access(DNF_WRAPPER, os.X_OK), f"{DNF_WRAPPER} must be executable"
+
+    real_bin = tmp_path / "real-bin"
+    real_bin.mkdir()
+    dnf_log = tmp_path / "dnf.log"
+    real_dnf = real_bin / "dnf"
+    real_dnf.write_text(
+        """#!/usr/bin/env bash
+printf '%s\\n' "$*" >>"$REAL_DNF_LOG"
+""",
+        encoding="utf-8",
+    )
+    real_dnf.chmod(0o755)
+
+    # Set up isolated lib.sh + lib/ fixture so tunaos_detect_platform never reads host /etc.
+    build_scripts = tmp_path / "build_scripts"
+    shutil.copytree(ROOT / "build_scripts" / "lib", build_scripts / "lib")
+    shutil.copytree(ROOT / "build_scripts" / "ci-dnf-bin", build_scripts / "ci-dnf-bin")
+    (build_scripts / "lib.sh").write_text(LIB_SH.read_text(encoding="utf-8"), encoding="utf-8")
+
+    os_release = tmp_path / "os-release"
+    os_release.write_text("ID=almalinux\nVERSION_ID=10.0\n", encoding="utf-8")
+    image_info = tmp_path / "image-info.json"
+    image_info.write_text('{"base-image":"quay.io/almalinuxorg/almalinux-bootc:10-kitten"}\n', encoding="utf-8")
+    platform_text = (build_scripts / "lib" / "platform.sh").read_text(encoding="utf-8")
+    platform_text = platform_text.replace("/tmp/tunaos-build-env", str(tmp_path / "env-cache"))
+    for p in ("/etc/os-release", "/usr/lib/os-release"):
+        platform_text = platform_text.replace(p, str(os_release))
+    platform_text = platform_text.replace("/usr/share/ublue-os/image-info.json", str(image_info))
+    (build_scripts / "lib" / "platform.sh").write_text(platform_text, encoding="utf-8")
+
+    mounted_cache = tmp_path / "mounted-cache"
+    mounted_cache.mkdir()
+
+    def run_with_lib(cache_path: Path, commands: str) -> list[str]:
+        dnf_log.write_text("", encoding="utf-8")
+        env = {
+            "PATH": f"{real_bin}:/usr/bin:/bin",
+            "REAL_DNF_LOG": str(dnf_log),
+            "TUNAOS_CI_DNF_CACHEDIR": str(cache_path),
+            "BASE_IMAGE": "quay.io/almalinuxorg/almalinux-bootc:10-kitten",
+        }
+        proc = subprocess.run(
+            ["bash", "-c", f"set -euo pipefail\nsource '{build_scripts}/lib.sh'\n{commands}"],
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        return dnf_log.read_text(encoding="utf-8").splitlines()
+
+    # Mounted cache present: install, dnf_retry, clean metadata get cachedir + keepcache;
+    # clean all and --version do NOT touch the mounted cache.
+    lines_cached = run_with_lib(
+        mounted_cache,
+        "\n".join(
+            [
+                "dnf -y install foo",
+                "dnf_retry -y install bar",
+                "dnf clean metadata",
+                "pkg_clean",
+                "dnf --version",
+            ]
+        ),
+    )
+    assert lines_cached == [
+        f"--setopt=cachedir={mounted_cache} --setopt=keepcache=1 -y install foo",
+        f"--setopt=cachedir={mounted_cache} --setopt=keepcache=1 -y install bar",
+        f"--setopt=cachedir={mounted_cache} --setopt=keepcache=1 clean metadata",
+        "clean all",
+        "--version",
+    ]
+
+    # Mounted cache absent (hosted build): PATH and dnf args are unchanged.
+    absent_cache = tmp_path / "no-such-cache"
+    lines_uncached = run_with_lib(
+        absent_cache,
+        "\n".join(
+            [
+                "dnf -y install foo",
+                "dnf_retry -y install bar",
+                "pkg_clean",
+            ]
+        ),
+    )
+    assert lines_uncached == [
+        "-y install foo",
+        "-y install bar",
+        "clean all",
+    ]
+
+    # Subdirectory scripts (e.g. build_scripts/desktop/install-desktop.sh) must
+    # still resolve ci-dnf-bin relative to lib.sh, not $0.
+    desktop_dir = build_scripts / "desktop"
+    desktop_dir.mkdir()
+    sub_script = desktop_dir / "install-desktop.sh"
+    sub_script.write_text(
+        f"#!/usr/bin/env bash\nset -euo pipefail\nsource '{build_scripts}/lib.sh'\ndnf -y install gnome-shell\n",
+        encoding="utf-8",
+    )
+    sub_script.chmod(0o755)
+    dnf_log.write_text("", encoding="utf-8")
+    proc = subprocess.run(
+        ["bash", str(sub_script)],
+        env={
+            "PATH": f"{real_bin}:/usr/bin:/bin",
+            "REAL_DNF_LOG": str(dnf_log),
+            "TUNAOS_CI_DNF_CACHEDIR": str(mounted_cache),
+            "BASE_IMAGE": "quay.io/almalinuxorg/almalinux-bootc:10-kitten",
+        },
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert dnf_log.read_text(encoding="utf-8").splitlines() == [
+        f"--setopt=cachedir={mounted_cache} --setopt=keepcache=1 -y install gnome-shell"
+    ]
+
+
+def test_reusable_build_image_preserves_ci_dnf_cachedir_across_sudo():
+    text = REUSABLE_WORKFLOW.read_text(encoding="utf-8")
+    match = re.search(r"sudo\s+--preserve-env=([^\s\\]+).*?\n.*?\n.*?\"\$just\" build", text)
+    assert match, "expected sudo --preserve-env=... just build invocation in reusable-build-image.yml"
+    preserved = match.group(1).split(",")
+    assert "CI_DNF_CACHEDIR" in preserved

@@ -22,6 +22,14 @@ source "$(realpath "$(dirname "${BASH_SOURCE[0]}")")/lib/tunaos-repo.sh"
 if [[ -d /run/context && "$(id -u)" == 0 ]]; then
 	tunaos_repo_activate / >&2
 fi
+_ci_dnf_bin="$(realpath "$(dirname "${BASH_SOURCE[0]}")")/ci-dnf-bin"
+if [[ -d "${TUNAOS_CI_DNF_CACHEDIR:-/run/ci-dnf-cache}" && -x "${_ci_dnf_bin}/dnf" ]]; then
+	case ":${PATH}:" in
+	*":${_ci_dnf_bin}:"*) ;;
+	*) export PATH="${_ci_dnf_bin}:${PATH}" ;;
+	esac
+fi
+unset _ci_dnf_bin
 
 detected_os() {
 	echo "Detected OS:"

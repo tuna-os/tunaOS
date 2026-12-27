@@ -30,6 +30,7 @@
 #   SIMULATE_NEGATIVO17_OUTAGE — 1 to make negativo17.org refuse connections in
 #                        the build (tunaOS#6060 proof); default 0
 #   TUNAOS_REPO_SHIM_LOCAL — PREFIX=DIR local override for the package shim
+#   CI_DNF_CACHEDIR    — bihar per-slot DNF package cache dir (yellowfin pilot)
 
 set -euxo pipefail
 
@@ -201,7 +202,7 @@ fi
 # Build scripts hash for cache invalidation. Include generated adapters too:
 # Regenerating an adapter changes no *.sh file; without its bytes a cached
 # layer could retain the previous identity or skip new image-wide packages.
-build_scripts_hash=$(cd "${BUILD_CONTEXT}" && find build_scripts -type f \( -name '*.sh' -o -path build_scripts/lib/identity.env -o -path build_scripts/lib/image-packages.tsv \) -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+build_scripts_hash=$(cd "${BUILD_CONTEXT}" && find build_scripts -type f \( -name '*.sh' -o -path build_scripts/lib/identity.env -o -path build_scripts/lib/image-packages.tsv -o -path build_scripts/ci-dnf-bin/dnf \) -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
 if [[ -f "${BUILD_CONTEXT}/desktop-context-receipt.json" ]]; then
 	build_scripts_hash="${build_scripts_hash}-$($YQ -r '.sha256' "${BUILD_CONTEXT}/desktop-context-receipt.json")"
 fi
@@ -292,6 +293,28 @@ if [[ "${USE_CACHE}" == "1" ]]; then
 	BUILD_ARGS+=("${CACHE_MOUNTS[@]}")
 fi
 
+# Self-hosted bihar per-slot DNF package cache (pilot on yellowfin, #5878).
+# Mounted outside /var (which bootc/99-cleanup.sh wipes) at a fixed container
+# path so every runner slot shares Containerfile layer keys while keeping its
+# own host cache directory. Unset leaves hosted builds byte-for-byte unchanged.
+CI_DNF_CACHE_MOUNT_TARGET="/run/ci-dnf-cache"
+CI_DNF_CACHE_ARGS=()
+if [[ "${VARIANT}" == "yellowfin" && -n "${CI_DNF_CACHEDIR:-}" ]]; then
+	if [[ "${CI_DNF_CACHEDIR}" != /* ]]; then
+		echo "ERROR: CI_DNF_CACHEDIR must be an absolute path (got '${CI_DNF_CACHEDIR}')" >&2
+		exit 1
+	fi
+	resolved_ci_dnf_cachedir="$(readlink -m -- "${CI_DNF_CACHEDIR}")"
+	if [[ "${resolved_ci_dnf_cachedir}" == "/" || "${resolved_ci_dnf_cachedir}" == "/var" || "${resolved_ci_dnf_cachedir}" == /var/* ]]; then
+		echo "ERROR: CI_DNF_CACHEDIR must not point to / or /var (got '${CI_DNF_CACHEDIR}')" >&2
+		exit 1
+	fi
+	if [[ ! -d "${CI_DNF_CACHEDIR}" ]]; then
+		mkdir -p "${CI_DNF_CACHEDIR}"
+	fi
+	CI_DNF_CACHE_ARGS=("--volume" "${CI_DNF_CACHEDIR}:${CI_DNF_CACHE_MOUNT_TARGET}")
+fi
+
 # ── Pass 1: Build image ──────────────────────────────────────────────────────
 PRE_CHUNK_TAG="${IMAGE_TAG}-pre-chunk"
 
@@ -333,6 +356,7 @@ build_primary_image() {
 		--platform "${PLATFORM}" \
 		--target="${BUILD_TARGET}" \
 		"${BUILD_ARGS[@]}" \
+		"${CI_DNF_CACHE_ARGS[@]}" \
 		--tag "${PRE_CHUNK_TAG}" \
 		${PULL_FLAG} \
 		--file "${BUILD_CONTAINERFILE}" \
@@ -468,11 +492,16 @@ chunkah_attempt() {
 	# 32389521239 hit it here: both chunkah attempts died in conmon before
 	# chunkah ever ran, and the retry loop read that as an unreadable
 	# oci-archive.
+	local -a chunkah_env=()
+	if ((${#CI_DNF_CACHE_ARGS[@]} > 0)); then
+		chunkah_env=(-e "CHUNKAH_EXTRA_PRUNE=--prune ${CI_DNF_CACHE_MOUNT_TARGET}")
+	fi
 	podman run --rm \
 		--log-driver=k8s-file \
 		--security-opt label=disable \
 		--network host \
 		--entrypoint="" \
+		"${chunkah_env[@]}" \
 		-v "${out_dir}:/run/out:Z" \
 		--mount "type=image,source=${PRE_CHUNK_TAG},target=/chunkah" \
 		-v "${CHUNK_EMPTY_DEV}:/chunkah/dev:Z" \
@@ -483,13 +512,13 @@ chunkah_attempt() {
 				HAS_RPMDB=1
 			fi
 			if [ "$HAS_RPMDB" = "1" ]; then
-				chunkah build --rootfs /chunkah --prune /sysroot/ --skip-special-files -o /run/out/out.ociarchive
+				chunkah build --rootfs /chunkah --prune /sysroot/ ${CHUNKAH_EXTRA_PRUNE:-} --skip-special-files -o /run/out/out.ociarchive
 			else
 				echo "==> Image has no rpmdb — preparing rootfs copy with dummy rpmdb & pruning it in chunkah build..."
 				mkdir -p /tmp/rootfs
 				cp -a /chunkah/. /tmp/rootfs/
 				mkdir -p /tmp/rootfs/var/lib/rpm
-				chunkah build --rootfs /tmp/rootfs --prune /var/lib/rpm --prune /sysroot/ --skip-special-files -o /run/out/out.ociarchive
+				chunkah build --rootfs /tmp/rootfs --prune /var/lib/rpm --prune /sysroot/ ${CHUNKAH_EXTRA_PRUNE:-} --skip-special-files -o /run/out/out.ociarchive
 				rm -rf /tmp/rootfs
 			fi
 		'
