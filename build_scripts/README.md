@@ -18,6 +18,10 @@ build_scripts/
 │   ├── reporting.sh           # CI warnings, bootc lint, package manifest
 │   ├── custom_packages.py     # parse and validate custom/packages.yaml
 │   └── service-policy.sh      # unit, display-manager, and login policy
+├── ci-dnf-bin/                # PATH-shadowing wrapper for bihar dnf cache
+│   └── dnf                    #   when /run/ci-dnf-cache exists, injects
+│                              #   --setopt=cachedir and keepcache=1 (skips
+│                              #   `clean all`, --version, -h, --help)
 │
 │   # ── base-image phases (run in numeric order) ─────────────────────
 ├── 00-copy-files.sh           # overlay system_files into the image
@@ -110,3 +114,10 @@ source-time initialization.
 
 `lib.sh` is a facade. Put a new function in a `lib/` module and source it from
 `lib.sh`. The same test file fails when `lib.sh` gains a function.
+
+When `/run/ci-dnf-cache` (or `TUNAOS_CI_DNF_CACHEDIR`) exists as a directory,
+`lib.sh` prepends `build_scripts/ci-dnf-bin` to `PATH` so `dnf` calls (including
+`dnf_retry`) pass `--setopt=cachedir=... --setopt=keepcache=1` to the real `dnf`
+without editing `/etc/dnf/dnf.conf` in the image, while `dnf clean all` (used by
+`build_scripts/99-cleanup.sh`) and `--version`/`-h`/`--help` pass through
+unchanged.

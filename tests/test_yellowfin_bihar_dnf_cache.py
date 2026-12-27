@@ -13,6 +13,8 @@ Covers both paths required by #5878:
 
 from __future__ import annotations
 
+import base64
+import json
 import os
 import re
 import shutil
@@ -67,7 +69,7 @@ run)
   # script body too so tests can verify --prune arguments.
   for arg in "$@"; do
     if [[ "$arg" == *"chunkah build"* ]]; then
-      printf "CHUNKAH_SCRIPT\t%s\n" "$arg" >>"$BUILDER_LOG"
+      printf "CHUNKAH_SCRIPT\t%s\n" "$(printf '%s' "$arg" | base64 | tr -d '\n')" >>"$BUILDER_LOG"
     fi
   done
   # Simulate chunkah writing out.ociarchive as a valid tar with oci-layout.
@@ -198,6 +200,100 @@ def _recorded_calls(log: Path) -> list[list[str]]:
     return calls
 
 
+def _recorded_chunkah_scripts(log: Path) -> list[str]:
+    scripts = []
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if line.startswith("CHUNKAH_SCRIPT\t"):
+            encoded = line.removeprefix("CHUNKAH_SCRIPT\t")
+            scripts.append(base64.b64decode(encoded).decode("utf-8"))
+    return scripts
+
+
+def _extract_podman_env(podman_run_args: list[str]) -> dict[str, str]:
+    extracted: dict[str, str] = {}
+    i = 0
+    while i < len(podman_run_args):
+        arg = podman_run_args[i]
+        if arg == "-e" and i + 1 < len(podman_run_args):
+            spec = podman_run_args[i + 1]
+            key, _, val = spec.partition("=")
+            if _:
+                extracted[key] = val
+            i += 2
+            continue
+        if arg.startswith("-e") and "=" in arg[2:]:
+            key, _, val = arg[2:].partition("=")
+            extracted[key] = val
+        i += 1
+    return extracted
+
+
+def _run_chunkah_script(
+    tmp_path: Path,
+    script: str,
+    podman_run_args: list[str],
+    *,
+    has_rpmdb: bool,
+) -> list[list[str]]:
+    """Execute the recorded `sh -c` chunkah script against a stub `chunkah` binary."""
+    label = "rpmdb" if has_rpmdb else "norpmdb"
+    scratch = tmp_path / f"chunkah-exec-{label}"
+    if scratch.exists():
+        shutil.rmtree(scratch)
+    chunkah_dir = scratch / "chunkah"
+    tmp_rootfs = scratch / "tmp-rootfs"
+    run_out = scratch / "run-out"
+    stub_bin = scratch / "bin"
+    chunkah_dir.mkdir(parents=True)
+    run_out.mkdir(parents=True)
+    stub_bin.mkdir(parents=True)
+    if has_rpmdb:
+        rpmdb = chunkah_dir / "usr" / "lib" / "sysimage" / "rpm"
+        rpmdb.mkdir(parents=True)
+        (rpmdb / "rpmdb.sqlite").write_text("rpmdb\n", encoding="utf-8")
+
+    argv_log = scratch / "chunkah-argv.jsonl"
+    stub_chunkah = stub_bin / "chunkah"
+    stub_chunkah.write_text(
+        """#!/usr/bin/env python3
+import json
+import os
+import sys
+
+with open(os.environ["CHUNKAH_ARGV_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(sys.argv[1:]) + "\\n")
+""",
+        encoding="utf-8",
+    )
+    stub_chunkah.chmod(0o755)
+
+    # Rewrite only the container mount paths so /var/lib/rpm, /sysroot/, and
+    # /run/ci-dnf-cache remain exact in chunkah's argv.
+    rewritten = (
+        script.replace("/chunkah", str(chunkah_dir))
+        .replace("/tmp/rootfs", str(tmp_rootfs))
+        .replace("/run/out", str(run_out))
+    )
+    env = {
+        "PATH": f"{stub_bin}{os.pathsep}{os.environ['PATH']}",
+        "CHUNKAH_ARGV_LOG": str(argv_log),
+        **_extract_podman_env(podman_run_args),
+    }
+    proc = subprocess.run(
+        ["sh", "-c", rewritten],
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return [json.loads(line) for line in argv_log.read_text(encoding="utf-8").splitlines()]
+
+
+def _has_arg_pair(argv: list[str], flag: str, value: str) -> bool:
+    return any(argv[i] == flag and argv[i + 1] == value for i in range(len(argv) - 1))
+
+
 def test_unset_ci_dnf_cachedir_leaves_build_command_unchanged(tmp_path):
     context = _copy_build_context(tmp_path)
     binaries = tmp_path / "bin"
@@ -217,6 +313,14 @@ def test_unset_ci_dnf_cachedir_leaves_build_command_unchanged(tmp_path):
     chunkah_runs = [c for c in calls if c[0] == "podman" and c[1] == "run"]
     assert len(chunkah_runs) == 1
     assert not any("CHUNKAH_EXTRA_PRUNE" in arg or "ci-dnf-cache" in arg for arg in chunkah_runs[0])
+
+    scripts = _recorded_chunkah_scripts(log)
+    assert len(scripts) == 1
+    for has_rpmdb in (True, False):
+        chunkah_calls = _run_chunkah_script(tmp_path, scripts[0], chunkah_runs[0], has_rpmdb=has_rpmdb)
+        assert len(chunkah_calls) == 1
+        assert _has_arg_pair(chunkah_calls[0], "--prune", "/sysroot/")
+        assert not any("ci-dnf-cache" in arg for arg in chunkah_calls[0])
 
 
 def test_set_ci_dnf_cachedir_mounts_cache_outside_var_for_yellowfin(tmp_path):
@@ -254,10 +358,23 @@ def test_set_ci_dnf_cachedir_mounts_cache_outside_var_for_yellowfin(tmp_path):
     # Containerfile.final must not receive the build-time dnf cache mount.
     assert "--volume" not in final_build
 
-    # chunkah must prune the ephemeral mountpoint so the final image does not carry it.
+    # chunkah must prune the ephemeral mountpoint so the final image does not carry it,
+    # on both the rpmdb and non-rpmdb branches of the recorded sh -c script.
     chunkah_runs = [c for c in calls if c[0] == "podman" and c[1] == "run"]
     assert len(chunkah_runs) == 1
     assert "CHUNKAH_EXTRA_PRUNE=--prune /run/ci-dnf-cache" in chunkah_runs[0]
+
+    scripts = _recorded_chunkah_scripts(log)
+    assert len(scripts) == 1
+    for has_rpmdb in (True, False):
+        chunkah_calls = _run_chunkah_script(tmp_path, scripts[0], chunkah_runs[0], has_rpmdb=has_rpmdb)
+        assert len(chunkah_calls) == 1
+        argv = chunkah_calls[0]
+        assert argv[:2] == ["build", "--rootfs"]
+        assert _has_arg_pair(argv, "--prune", "/sysroot/")
+        assert _has_arg_pair(argv, "--prune", "/run/ci-dnf-cache")
+        if not has_rpmdb:
+            assert _has_arg_pair(argv, "--prune", "/var/lib/rpm")
 
 
 def test_non_yellowfin_variant_ignores_ci_dnf_cachedir(tmp_path):
