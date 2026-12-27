@@ -47,6 +47,8 @@ source scripts/lib/build-config.sh
 BUILD_CONFIG="$(tunaos_build_config)"
 # shellcheck source=lib/publish-destination.sh
 source scripts/lib/publish-destination.sh
+# shellcheck source=lib/repo-shim.sh
+source scripts/lib/repo-shim.sh
 read -r IMAGE_REGISTRY REPO_ORGANIZATION < <(tunaos_publish_destination "$BUILD_CONFIG")
 # The project name for the final image's title label (tunaos.toml [project] name).
 # shellcheck source=../build_scripts/lib/identity.env
@@ -237,9 +239,11 @@ fi
 # can share it without losing it when the first build ends.
 TUNAOS_REPO_SHIM_PORT=8735
 TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
-TUNAOS_REPO_SHIM_USERS="${TMPDIR:-/tmp}/ghcr-repo-shim.users"
-mkdir -p "${TUNAOS_REPO_SHIM_USERS}"
-: >"${TUNAOS_REPO_SHIM_USERS}/$$"
+# One users dir per host, shared with the ISO builders (scripts/lib/repo-shim.sh).
+TUNAOS_REPO_SHIM_USERS="${TUNAOS_REPO_SHIM_USERS:-/tmp/ghcr-repo-shim.users}"
+# Keep the earlier RHSM secret and desktop context cleanups: this trap replaces them.
+trap 'tunaos_unregister_repo_shim_user; if [[ -n "${DESKTOP_CONTEXT_TMP:-}" ]]; then rm -rf "${DESKTOP_CONTEXT_TMP}"; fi; if [[ -n "${RHSM_SECRET_FILE:-}" ]]; then rm -f "$RHSM_SECRET_FILE"; fi' EXIT
+tunaos_register_repo_shim_user "${TUNAOS_REPO_SHIM_USERS}" || exit 1
 # TUNAOS_REPO_SHIM_LOCAL=PREFIX=DIR serves one route prefix from a directory
 # (ghcr-repo-shim.py --local), to qualify a candidate repository. A shim that
 # already runs does not have the override, so it is never reused then.
@@ -322,8 +326,9 @@ echo "==> Building ${BUILD_TARGET} stage..."
 # (best-effort, see there) from a real build failure. pipefail is set, so
 # the pipeline still returns the builder's exit code.
 # No EXIT trap for cleanup: earlier conditional traps (RHSM secret, desktop
-# context) own it, and a second trap would silently replace theirs. The log
-# is removed after the retry loop; a killed build leaves one temp file.
+# context, repo shim PID) own it, and a second trap would silently replace
+# theirs. The log is removed after the retry loop; a killed build leaves one
+# temp file.
 BUILD_LOG="$(mktemp)"
 build_primary_image() {
 	${BUILDER} build \
