@@ -83,7 +83,7 @@ project, so a fork edits `tunaos.toml` and nothing else:
 | where | value | from |
 |---|---|---|
 | installer `recipe.json` `imgref`, `local_imgref` | `<registry>/<namespace>/<project id>:latest` | `[build.publish]` or the repository owner, `[project] id` |
-| installer `images.json` (the image list) | one leaf: the variant name and the `recipe.json` `imgref` | the same ref; `checks/verify-installer-catalog.sh` rejects another registry or namespace |
+| installer `images.json` (the image list) | one leaf: the variant name, the `recipe.json` `imgref`, and `filesystem` (`xfs` on EL10, `btrfs` or declared/measured `ext4` elsewhere) | the same ref and filesystem rule (`installer_medium.py` / `evidence/images.json`); `checks/verify-installer-catalog.sh` rejects another registry/namespace, a missing or invalid `filesystem`, a non-`xfs` EL10 leaf, or an `xfs` non-EL leaf |
 | OCI labels `url`, `documentation`, artifacthub keyword; final-image `title` | `website`, `<docs_url>/intro`, project id; `<name> <image> (<flavor>)` | `[project]` |
 | SBOM `Organization` and namespace | `name`, `<website>/spdxdocs` | `[project]` |
 | release notes title, project name, docs URL, signing identity | `name`, `docs_url`, the repository | `[project]`, `github.repository` |

@@ -16,7 +16,7 @@ value is a JSON string):
     symptom     what someone would search for; must appear in the file
     area        one word: build, boot, installer, desktop, nvidia, ...
     fix_commit  optional: the commit that fixed it
-    legacy_row  optional: the row number in the pre-split table (1-307)
+    legacy_row  optional: the row number in the pre-split table (1-308)
 
 To search the text: ``grep -rn "<symptom>" docs/ci-troubleshooting/``.
 """

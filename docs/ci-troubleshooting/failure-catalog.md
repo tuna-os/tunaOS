@@ -32,7 +32,7 @@ python3 scripts/failure-catalog.py row 246
 ls docs/ci-troubleshooting/failures/row-246-*
 ```
 
-Rows 1 to 307 are frozen. A new failure takes no number.
+Rows 1 to 308 are frozen. A new failure takes no number.
 
 ## Add a failure
 

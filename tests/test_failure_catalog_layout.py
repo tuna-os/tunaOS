@@ -39,10 +39,10 @@ POINTER = DOCS / "failure-catalog.md"
 SCRIPT = ROOT / "scripts" / "failure-catalog.py"
 
 # The row numbers of the table that failure-catalog.md held before it was split
-# (80d5a6bc's successor, 68371807d). Rows 108, 110, 111, 113, 140, 141, 156,
+# (80d5a6bc's successor, 02d7f11d1). Rows 108, 110, 111, 113, 140, 141, 156,
 # 158, 159 and 202-240 were removed from the table before the split.
 _PRE_MIGRATION_ROWS = (
-    "1-107,109,112,114-139,142-155,157,160-163,172-201,241-307"
+    "1-107,109,112,114-139,142-155,157,160-163,172-201,241-308"
 )
 
 
