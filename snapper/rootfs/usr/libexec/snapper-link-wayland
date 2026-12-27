@@ -1,0 +1,42 @@
+#!/bin/bash
+# snapper-link-wayland <runtime dir> <session snap> <pid of the session> <marker>
+#
+# A store app looks for the Wayland socket at /run/user/<uid>/<WAYLAND_DISPLAY>.
+# The compositor runs in the session snap and makes its socket in the private
+# directory /run/user/<uid>/snap.<name>/. The wrapper of the base links
+# wayland-0 to a socket of the same name there, but only Mutter, Gala and
+# labwc use that name. KWin, cosmic-comp and Niri make wayland-1, so the link
+# led nowhere and no store app opened (#6005, run 51158370060).
+#
+# This waits for the socket that this session makes, and links wayland-0 (the
+# name in the activation environment) and the name of the socket itself (the
+# one that the programs of the session have) to it. It ends with the session.
+# A socket that is older than the marker is left over from an earlier session.
+runtime=$1
+snap=$2
+session=$3
+marker=$4
+
+link() {
+	# Never replace a real socket: it belongs to some other display server.
+	if [ -e "$runtime/$1" ] && [ ! -L "$runtime/$1" ]; then
+		return
+	fi
+	ln -sfn "snap.$snap/$2" "$runtime/$1"
+}
+
+while kill -0 "$session" 2>/dev/null; do
+	for socket in "$runtime/snap.$snap"/wayland-*; do
+		[ -S "$socket" ] && [ "$socket" -nt "$marker" ] || continue
+		name=${socket##*/}
+		# Only wayland-<number>: snapd lets an app reach no other name.
+		case "${name#wayland-}" in '' | *[!0-9]*) continue ;; esac
+		link wayland-0 "$name"
+		link "$name" "$name"
+		echo "snapper-link-wayland: the display is $socket"
+		rm -f "$marker"
+		exit 0
+	done
+	sleep 1
+done
+rm -f "$marker"
