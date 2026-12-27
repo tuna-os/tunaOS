@@ -72,8 +72,9 @@ images:
     digest: sha256:43741bc0dc1dc610d0370310b827f13f9195e82ad6f25c084218c4dc34b7e860
 
   # The same for Fedora 44 (`nvidia-driver-selinux-*.fc44.noarch.rpm`), read by
-  # the Bonito and HWE nvidia overlays (tunaos-packages#1593, PR #1594). Same
-  # condition: only when negativo17.org does not answer (tunaOS#6060).
+  # the Bonito nvidia overlay (tunaos-packages#1593, PR #1594). Same condition:
+  # only when negativo17.org does not answer (tunaOS#6060). An EL10 HWE overlay
+  # is handed it too but does not use it (see 20-nvidia.sh).
   - name: nvidia-driver-selinux-fc44
     image: ghcr.io/tuna-os/tunaos-packages
     tag: nvidia-driver-selinux-fc44

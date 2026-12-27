@@ -2,7 +2,9 @@
 
 Only nvidia-driver-selinux has no other source. tunaOS' signed copy now
 supplies it when the site does not answer: the el10 copy for the EL10 images,
-the fc44 copy for Bonito and the HWE overlays.
+the fc44 copy for a Fedora base (Bonito). An EL10 HWE image takes the Fedora
+akmods bundle but has no Fedora repos; nothing measures that the fc44 policy
+installs there, so it still stops.
 
 Falsification: behavioural. The tests run the install part of 20-nvidia.sh with
 fake `curl`, `dnf`, `rpm`, `rpmkeys` and `semodule` commands. Remove the
@@ -35,13 +37,16 @@ def between(start: str, end: str) -> str:
 
 
 def build(tmp_path: Path, *, up: bool, dist: str = "el10", driver: str = "615.1", copies=None,
-          signature: str = SIGNED, modules: str = "nvidia-driver", semodule_rc: int = 0):
+          signature: str = SIGNED, modules: str = "nvidia-driver", semodule_rc: int = 0,
+          os_id: str | None = None):
     """Run the install and the module check; return the process, repo files and calls."""
     if copies is None:
         copies = (POLICY.replace("el10", dist),)
     akmods, copy, repos = (tmp_path / d for d in ("akmods", "copy", "etc/yum.repos.d"))
     for folder in (akmods / "kmods", akmods / "ublue-os", akmods / "nvidia", copy, repos):
         folder.mkdir(parents=True)
+    os_release = tmp_path / "os-release"
+    os_release.write_text(f"ID={os_id or ('fedora' if dist.startswith('fc') else 'centos')}\n")
     (akmods / f"kmods/kmod-nvidia-6.12-615.1-1.{dist}.x86_64.rpm").touch()
     (akmods / f"ublue-os/ublue-os-nvidia-addons-1.{dist}.noarch.rpm").touch()
     for name in DRIVER:
@@ -53,7 +58,7 @@ def build(tmp_path: Path, *, up: bool, dist: str = "el10", driver: str = "615.1"
     )
     for old, new in {
         "/tmp/akmods-nvidia-open-rpms": akmods, "/run/nvidia-driver-selinux": copy,
-        "/etc/yum.repos.d": repos, "/run/context": ROOT,
+        "/etc/yum.repos.d": repos, "/etc/os-release": os_release, "/run/context": ROOT,
     }.items():
         body = body.replace(old, str(new))
     fetched = "printf 'baseurl=https://negativo17.org/$releasever/\\nenabled=1\\ngpgcheck=1\\n' >\"${@: -1}\""
@@ -139,6 +144,18 @@ def test_the_fc44_copy_supplies_the_policy_for_fedora_bundles(tmp_path):
     assert {f"{name}-615.1-1.fc44.noarch.rpm" for name in DRIVER} <= installed
     assert "RPM-GPG-KEY-negativo17" in calls["rpmkeys"]
     assert "NVIDIA SELinux policy from the tunaOS copy" in result.stdout
+
+
+@pytest.mark.parametrize("os_id", ["centos", "rhel", "almalinux"])
+def test_an_el10_base_with_the_fedora_bundle_still_stops(tmp_path, os_id):
+    """EL10 HWE: fc44 bundle, no Fedora repos. The fc44 policy is not measured
+    there, so the build stops instead of installing it without the EGL repo."""
+    result, files, calls = build(tmp_path, up=False, dist="fc44", os_id=os_id)
+    assert result.returncode != 0
+    assert files == {}
+    assert not calls["dnf"]
+    assert "NVIDIA SELinux policy from the tunaOS copy" not in result.stdout
+    assert "no second source" in result.stderr
 
 
 @pytest.mark.parametrize("signature", ["digests OK", "DIGESTS SIGNATURES NOT OK", ""])

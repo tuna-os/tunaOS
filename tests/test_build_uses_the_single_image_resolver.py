@@ -34,8 +34,9 @@ ROLES = {
     "GNOME50_EL10_PACKAGES_IMAGE_REF": "gnome50-el10-packages",
 }
 # Build argument -> resolver role, where the variant or ENABLE_HWE picks the
-# role: bonito and the HWE overlays use the Fedora 44 copy, EL10 the el10 one
-# (the same choice as AKMODS_NVIDIA_IMAGE_REF).
+# role: bonito and the HWE overlays are handed the Fedora 44 copy, EL10 the el10
+# one (the same choice as AKMODS_NVIDIA_IMAGE_REF). 20-nvidia.sh uses the fc44
+# copy on a Fedora base only.
 NVIDIA_DRIVER_SELINUX_ROLES = {
     "el10": "nvidia-driver-selinux-el10",
     "fc44": "nvidia-driver-selinux-fc44",
@@ -91,6 +92,43 @@ def test_a_registry_port_survives_tag_stripping(variable, role):
 def test_a_tag_on_the_override_gives_way_to_the_pin(variable, role):
     ref = resolve(role, **{variable: "mirror.example/x:latest"})
     assert ref.startswith("mirror.example/x@sha256:"), ref
+
+
+@pytest.mark.parametrize("role", sorted(NVIDIA_DRIVER_SELINUX_ROLES.values()))
+@pytest.mark.parametrize("mutation", ["no-digest", "empty-digest", "tag-as-digest", "no-entry"])
+def test_an_unpinned_nvidia_driver_selinux_copy_stops_the_resolver(tmp_path, role, mutation):
+    """The copy is mounted into a build that trusts only its digest: a pin with
+    no sha256 digest must stop the resolver, not print `image@`."""
+    context = tmp_path / "context"
+    shutil.copytree(ROOT / "scripts", context / "scripts", symlinks=True)
+    text = (ROOT / "image-versions.yaml").read_text(encoding="utf-8")
+    # The entry is the `- name: <role>` block, up to the next blank line.
+    start = text.index(f"  - name: {role}\n")
+    end = text.index("\n\n", start)
+    entry = text[start:end]
+    digest_line = next(line for line in entry.splitlines() if line.strip().startswith("digest:"))
+    changed = {
+        "no-digest": entry.replace(digest_line + "\n", "").replace(digest_line, ""),
+        "empty-digest": entry.replace(digest_line, "    digest: ''"),
+        "tag-as-digest": entry.replace(digest_line, f"    digest: {role}"),
+        "no-entry": "",
+    }[mutation]
+    assert mutation == "no-entry" or changed != entry
+    (context / "image-versions.yaml").write_text(
+        text[:start] + changed + text[end:], encoding="utf-8"
+    )
+    for name in ("registry-map.yaml", "tunaos.toml"):
+        shutil.copy2(ROOT / name, context / name)
+    out = subprocess.run(
+        ["bash", "scripts/resolve-image.sh", "yellowfin", role],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=context,
+    )
+    assert out.returncode != 0
+    assert out.stdout.strip() == ""
+    assert role in out.stderr
 
 
 # (variant, Containerfile, resolver role for AKMODS_NVIDIA_IMAGE_REF). Only

@@ -17,7 +17,7 @@
 #   utah-packages — projectbluefin/utah-packages (Hummingbird GNOME repo) with pinned digest
 #   gnome50-el10-packages — tuna-os/tunaos-packages (EL10 GNOME 50 repo) with pinned digest
 #   nvidia-driver-selinux-el10 — tuna-os/tunaos-packages (one negativo17 RPM, EL10) with pinned digest
-#   nvidia-driver-selinux-fc44 — the same RPM for Fedora 44 (bonito, HWE) with pinned digest
+#   nvidia-driver-selinux-fc44 — the same RPM for Fedora 44 (bonito) with pinned digest
 #   wolfi-packages — tuna-os/tunaos-packages wolfi/ (wolffish apk repo) with pinned digest
 #   akmods     — ublue-os akmods registry base (with mirror support)
 #   akmods-nvidia-open-<stream> — kernel and NVIDIA modules with pinned digest

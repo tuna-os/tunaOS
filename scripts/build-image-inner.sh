@@ -72,7 +72,9 @@ utah_packages_ref="$(resolve_image_ref utah-packages)"
 gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
 # One signed nvidia-driver-selinux copy, read only by the nvidia overlay when
 # negativo17.org does not answer (tunaOS#6060). It follows the akmods stream
-# chosen further down: Fedora 44 for HWE and bonito, EL10 otherwise.
+# chosen further down: Fedora 44 for HWE and bonito, EL10 otherwise. The fc44
+# copy is used on a Fedora base only (bonito); an EL10 HWE overlay is handed it
+# and 20-nvidia.sh stops there, as it did before the copy existed.
 if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
 	nvidia_driver_selinux_ref="$(resolve_image_ref nvidia-driver-selinux-fc44)"
 else

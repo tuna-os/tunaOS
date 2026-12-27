@@ -104,12 +104,16 @@ echo "==> NVIDIA userspace repo: ${NVIDIA_REPO_ID} releasever=${NVIDIA_RELEASEVE
 # the driver and EPEL has the EGL libraries (tunaOS#6060). When the site stays
 # down, that one package comes from tunaOS' signed copy, pinned by digest and
 # mounted by Containerfile.overlay.
-# The Fedora path (bonito, HWE) needs the same single package from
-# fedora-nvidia: the coreos-stable bundle has the driver and Fedora has egl-gbm,
-# egl-wayland2, egl-x11 and libglvnd-egl (measured for Fedora 44, x86_64 and
-# aarch64; table in docs/ci-troubleshooting/failures/row-304-*.md).
+# The Fedora path (bonito) needs the same single package from fedora-nvidia:
+# the coreos-stable bundle has the driver and Fedora has egl-gbm, egl-wayland2,
+# egl-x11 and libglvnd-egl (measured for Fedora 44, x86_64 and aarch64; table in
+# docs/ci-troubleshooting/failures/row-304-*.md).
 # nvidia-driver-selinux is in no other repo, so it comes from the signed Fedora
 # copy (nvidia-driver-selinux-fc44), with the same checks as the EL10 one.
+# That holds on a Fedora base only. An EL10 HWE image also gets the coreos-stable
+# (fc44) bundle and so the fedora-nvidia repo id, but it has no Fedora repos, and
+# nothing measures that the EGL libraries or the fc44 policy's dependencies
+# resolve on EL10. It still stops, as it did before the copy existed.
 NVIDIA_REPO_FILE="/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
 NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")
 NVIDIA_SELINUX_RPMS=()
@@ -119,7 +123,9 @@ if curl --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-
 	# is not `dnf config-manager`).
 	sed -i -e "s/\$releasever/${NVIDIA_RELEASEVER}/g" -e 's/^enabled=1/enabled=0/' "$NVIDIA_REPO_FILE"
 	cat "$NVIDIA_REPO_FILE"
-elif [[ "$NVIDIA_REPO_ID" == epel-nvidia || "$NVIDIA_REPO_ID" == fedora-nvidia ]]; then
+elif [[ "$NVIDIA_REPO_ID" == epel-nvidia ]] || {
+	[[ "$NVIDIA_REPO_ID" == fedora-nvidia ]] && grep -qx 'ID=fedora' /etc/os-release
+}; then
 	echo "::warning title=NVIDIA SELinux policy from the tunaOS copy::negativo17.org does not answer; nvidia-driver-selinux comes from the signed copy for this build (tunaOS#6060)"
 	rm -f "$NVIDIA_REPO_FILE"
 	if [[ "$NVIDIA_REPO_ID" == epel-nvidia ]]; then
@@ -148,7 +154,7 @@ elif [[ "$NVIDIA_REPO_ID" == epel-nvidia || "$NVIDIA_REPO_ID" == fedora-nvidia ]
 		exit 1
 	fi
 else
-	echo "ERROR: negativo17.org does not answer and ${NVIDIA_REPO_ID} has no second source" >&2
+	echo "ERROR: negativo17.org does not answer and ${NVIDIA_REPO_ID} has no second source on this base (the signed copy is measured for EL10 with epel-nvidia and for a Fedora base)" >&2
 	exit 1
 fi
 

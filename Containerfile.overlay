@@ -26,7 +26,7 @@ ARG COMMON_IMAGE_REF
 ARG BREW_IMAGE_REF
 # One noarch RPM, read only by the nvidia overlay when negativo17.org is down
 # (tunaOS#6060): the el10 copy for EL10 variants, the fc44 copy for bonito and
-# ENABLE_HWE=1. scripts/build-image-inner.sh passes the pinned digest.
+# ENABLE_HWE=1 (an EL10 HWE overlay does not use it; 20-nvidia.sh stops there). scripts/build-image-inner.sh passes the pinned digest.
 ARG NVIDIA_DRIVER_SELINUX_IMAGE_REF
 # Pinned by digest in registry-map.yaml; scripts/build-image-inner.sh passes it.
 ARG AKMODS_NVIDIA_IMAGE_REF
