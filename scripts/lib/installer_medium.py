@@ -101,6 +101,63 @@ def is_el10(base_image):
     return bool(EL10_BASE.search(base_image or ""))
 
 
+def known_image_names(primary):
+    """Published image names declared in tunaos.toml [variants.*]."""
+    names = set()
+    for variant_name, variant in (primary or {}).get("variants", {}).items():
+        names.add(variant_name)
+        if variant.get("publish_name"):
+            names.add(variant["publish_name"])
+    return names
+
+
+def el10_image_names(primary):
+    """Published image names whose variant base_image is an EL10 bootc base."""
+    names = set()
+    for variant_name, variant in (primary or {}).get("variants", {}).items():
+        if is_el10(variant.get("base_image", "")):
+            names.add(variant_name)
+            if variant.get("publish_name"):
+                names.add(variant["publish_name"])
+    return names
+
+
+def cell_filesystem(primary, cell, evidence=None):
+    """Root filesystem for one catalog leaf: xfs on EL10, else the cell's rule.
+
+    Follows the same rule as resolve(): an explicit [[installer_medium.cells]]
+    filesystem (such as ext4 for composefs cells) or a measured probe result in
+    installer-medium/evidence/images.json wins when valid, while EL10 bases stay
+    on xfs and every other base falls back to btrfs.
+    """
+    name = canonical(cell)
+    variant_name = name.partition(":")[0]
+    variants = (primary or {}).get("variants", {})
+    variant = variants.get(variant_name)
+    el = is_el10(variant.get("base_image", "")) if variant else False
+
+    if evidence is None:
+        evidence = load_evidence()
+    record = evidence.get(name) or evidence.get(cell)
+    layout, _ = _measured(record)
+    if not variant and layout is not None and layout["filesystem"] == "xfs" and (_os_words(record) & EL_WORDS):
+        el = True
+
+    explicit_fs = None
+    for entry in (primary or {}).get("installer_medium", {}).get("cells", []):
+        if canonical(entry.get("cell", "")) == name and "filesystem" in entry:
+            explicit_fs = entry["filesystem"]
+            break
+
+    if el:
+        return "xfs"
+    if explicit_fs in FILESYSTEMS and explicit_fs != "xfs":
+        return explicit_fs
+    if layout is not None and layout["filesystem"] in FILESYSTEMS and layout["filesystem"] != "xfs":
+        return layout["filesystem"]
+    return "btrfs"
+
+
 def load_evidence(path=None):
     """Evidence records by cell name. A missing file means nothing is verified."""
     path = Path(path or EVIDENCE)
