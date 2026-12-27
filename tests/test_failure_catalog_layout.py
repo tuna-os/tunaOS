@@ -26,6 +26,7 @@ Structural for the row range: delete a row file and
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -132,6 +133,19 @@ def test_every_entry_passes_the_checker() -> None:
     entries = tool.load_entries(FAILURES)
     assert len(entries) > 300
     assert tool.problems(entries) == []
+
+
+def test_no_entry_keeps_the_tables_escaped_pipe() -> None:
+    # In the old table "\\|" meant a literal "|". Outside a table it renders and
+    # greps as backslash plus pipe, so a copied command breaks and
+    # grep -rn "|| true" misses the entry.
+    escaped = [p.name for p in sorted(FAILURES.glob("*.md")) if "\\|" in p.read_text()]
+    assert escaped == []
+
+
+def test_the_checker_script_is_executable() -> None:
+    # Its shebang and docstring tell people to run scripts/failure-catalog.py.
+    assert os.access(SCRIPT, os.X_OK)
 
 
 def test_every_pre_migration_row_number_has_one_file() -> None:
