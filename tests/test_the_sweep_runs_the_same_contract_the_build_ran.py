@@ -29,6 +29,7 @@ SWEEP = ROOT / ".github" / "workflows" / "desktop-contract-sweep.yml"
 BUILD = ROOT / ".github" / "workflows" / "reusable-build-image.yml"
 SCRIPT = ROOT / "build_scripts" / "checks" / "verify-desktop-experience.sh"
 
+BUILD_SCRIPT = ROOT / "scripts" / "verify-desktop-contract.sh"
 FLAGS = ("IS_ELN", "IS_HUMMINGBIRD")
 
 
@@ -47,11 +48,18 @@ class TheFlagsAreWorthPassing(unittest.TestCase):
             with self.subTest(flag=flag):
                 self.assertIn(f"${{{flag}:-false}}", body)
 
-    def test_both_workflows_run_the_contract_script(self):
-        for wf in (SWEEP, BUILD):
-            with self.subTest(workflow=wf.name):
-                self.assertIn("verify-desktop-experience.sh:/vde.sh",
-                              wf.read_text())
+    def test_both_call_sites_run_the_contract_script(self):
+        # The build calls scripts/verify-desktop-contract.sh (tunaOS#3061).
+        for name, text in (("sweep", SWEEP.read_text()),
+                           ("build script", BUILD_SCRIPT.read_text())):
+            with self.subTest(call_site=name):
+                self.assertIn("verify-desktop-experience.sh:/vde.sh", text)
+
+    def test_the_build_step_calls_the_script(self):
+        self.assertRegex(
+            BUILD.read_text(),
+            r"id: desktop\n(?:        [^\n]*\n)*?        run: scripts/verify-desktop-contract\.sh\n",
+        )
 
 
 class TheSweepPassesWhatTheBuildPasses(unittest.TestCase):
@@ -69,7 +77,7 @@ class TheSweepPassesWhatTheBuildPasses(unittest.TestCase):
 
     def test_the_build_still_sets_both_flags(self):
         """If the build ever stops, these two have drifted apart again."""
-        call = _contract_invocation(BUILD.read_text())
+        call = _contract_invocation(BUILD_SCRIPT.read_text())
         for flag in FLAGS:
             with self.subTest(flag=flag):
                 self.assertRegex(call, rf'-e {flag}="\$\w+"')
@@ -81,19 +89,21 @@ class TheSweepPassesWhatTheBuildPasses(unittest.TestCase):
         entry, the build job an env var — so match either form rather than
         forcing one workflow to adopt the other's idiom.
         """
-        for wf in (SWEEP, BUILD):
-            with self.subTest(workflow=wf.name):
+        for name, text in (("sweep", SWEEP.read_text()),
+                           ("build script", BUILD_SCRIPT.read_text())):
+            with self.subTest(call_site=name):
                 self.assertRegex(
-                    wf.read_text(),
+                    text,
                     r'is_eln=false\s*\n\s*\[\[ "\$\{?\{?[^"]+\}?\}?" == wahoo\* \]\]'
                     r' && is_eln=true',
                 )
 
     def test_both_derive_hummingbird_from_the_variant_id(self):
-        for wf in (SWEEP, BUILD):
-            with self.subTest(workflow=wf.name):
+        for name, text in (("sweep", SWEEP.read_text()),
+                           ("build script", BUILD_SCRIPT.read_text())):
+            with self.subTest(call_site=name):
                 self.assertRegex(
-                    wf.read_text(),
+                    text,
                     r'is_hb=false\s*\n\s*\[\[ "\$\{?\{?[^"]+\}?\}?" == hummingbird\* \]\]'
                     r' && is_hb=true',
                 )

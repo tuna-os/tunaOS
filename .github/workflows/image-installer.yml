@@ -66,6 +66,11 @@ on:
         required: false
         default: false
         type: boolean
+      arm64:
+        description: "Also build the marlin:gnome medium on an arm64 runner (build only, never published; workflow_dispatch runs only)"
+        required: false
+        default: false
+        type: boolean
       btrfs_seed:
         description: "Mark the btrfs root of the medium as a seed and probe the live sprout (tunaOS#4908; btrfs cells only, never published)"
         required: false
@@ -159,6 +164,11 @@ on:
         options: [hosted, runs-on]
       secure_boot:
         description: "Boot the VMs with Secure Boot on (distro-chain cells only; such a run is never published)"
+        required: false
+        default: false
+        type: boolean
+      arm64:
+        description: "Also build the marlin:gnome medium on an arm64 runner (build only, never published, no e2e stage; #6221)"
         required: false
         default: false
         type: boolean
@@ -260,6 +270,98 @@ jobs:
           fi
           echo "$matrix" | jq .
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  # First slice of the arm64 lane (#6221): build the marlin:gnome medium on a
+  # native arm64 runner. No e2e stage runs, because scripts/installer-e2e boots
+  # x86_64 QEMU only, and nothing is published: all seven stages are "not run"
+  # on arm64 (docs/PIPELINE.md, arm64 boot probe).
+  arm64-medium:
+    name: arm64 medium (marlin:gnome)
+    if: github.event_name == 'workflow_dispatch' && inputs.arm64
+    runs-on: ubuntu-24.04-arm
+    # The sum of the step budgets below (10 + 5 + 25 + 60 + 5).
+    timeout-minutes: 105
+    permissions:
+      contents: read
+    env:
+      CELL: marlin:gnome
+      WORK: /mnt/image-installer-arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      - name: Resolve the arm64 cell
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 scripts/installer-e2e/matrix.py --arch arm64 --cell "$CELL" | jq .
+
+      - name: Prepare arm64 host
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y podman skopeo zstd xorriso btrfs-progs flatpak
+          sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
+          sudo mount --bind /mnt/containers /var/lib/containers
+          sudo chown "$USER" "$WORK"
+          uname -m
+          df -h / /mnt
+
+      - name: Allow unprivileged user namespaces (flatpak bwrap)
+        # The medium build bakes Flatpaks with `flatpak install`, which runs
+        # bwrap and needs an unprivileged user namespace. Some runner hosts
+        # ship kernel.apparmor_restrict_unprivileged_userns=1 and the install
+        # dies with "bwrap: Creating new namespace failed: Operation not
+        # permitted" (tunaOS#5210). Relax the gate, then PROVE bwrap works so
+        # a host that still refuses fails here, naming the cause, not 40
+        # minutes into the build.
+        run: |
+          set -euo pipefail
+          for k in kernel.apparmor_restrict_unprivileged_userns \
+                   kernel.unprivileged_userns_clone \
+                   user.max_user_namespaces; do
+            printf '%s = %s\n' "$k" "$(sysctl -n "$k" 2>/dev/null || echo '(absent)')"
+          done
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1
+          fi
+          if command -v bwrap >/dev/null 2>&1; then
+            bwrap --unshare-user --dev-bind / / true \
+              || { echo "::error::bwrap cannot create a user namespace on this runner; flatpak install will fail"; exit 1; }
+          else
+            unshare --user --map-root-user true \
+              || { echo "::error::unprivileged user namespaces are refused on this runner"; exit 1; }
+          fi
+          echo "==> unprivileged user namespaces work"
+
+      - name: Build the medium
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          # The raw disk image is large; MEDIUM_WORK keeps it on the /mnt work
+          # volume, not the runner's root filesystem. sudo resets the
+          # environment, so pass it on the sudo line.
+          sudo env MEDIUM_WORK="$WORK" installer-medium/build-medium.sh "$CELL" "$WORK/medium.iso"
+          ls -l "$WORK/medium.iso"
+
+      - name: Record the result
+        if: always()
+        timeout-minutes: 5
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "### arm64 medium: $CELL"
+            echo "Build: job status \`${JOB_STATUS}\`. Seven e2e stages: not run (no arm64 e2e lane yet). Nothing is published."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
     name: e2e (${{ matrix.cell }})
