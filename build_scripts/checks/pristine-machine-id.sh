@@ -16,7 +16,7 @@
 #     id and applies the full preset policy (the apt, pacman and zypper images).
 #   - An empty file is not a first boot (machine-id(5)). The dnf bootc bases
 #     ship it, and a first-boot preset pass there removes enablements made in
-#     /etc (failure-catalog section 10).
+#     /etc (docs/ci-troubleshooting/failures/section-10-*.md).
 # A file that already holds `uninitialized` is kept. An empty file is kept
 # unless the target is `uninitialized`.
 #

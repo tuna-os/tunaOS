@@ -107,7 +107,7 @@ echo "==> NVIDIA userspace repo: ${NVIDIA_REPO_ID} releasever=${NVIDIA_RELEASEVE
 # The Fedora path (bonito) needs the same single package from fedora-nvidia:
 # the coreos-stable bundle has the driver and Fedora has egl-gbm, egl-wayland2,
 # egl-x11 and libglvnd-egl (measured for Fedora 44, x86_64 and aarch64; table in
-# docs/ci-troubleshooting/failure-catalog.md). nvidia-driver-selinux is in no
+# docs/ci-troubleshooting/failures/section-11-*.md). nvidia-driver-selinux is in no
 # other repo and has no signed copy for Fedora, so the build stops below.
 NVIDIA_REPO_FILE="/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
 NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")
