@@ -458,10 +458,8 @@ def test_invalid_ci_dnf_cachedir_is_rejected(tmp_path, bad_path):
     assert _recorded_calls(log) == []
 
 
-def test_dnf_wrapper_applies_cachedir_and_keepcache_when_mounted(tmp_path):
-    assert DNF_WRAPPER.is_file(), f"missing {DNF_WRAPPER}"
-    assert os.access(DNF_WRAPPER, os.X_OK), f"{DNF_WRAPPER} must be executable"
-
+def _lib_fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
+    """Return (build_scripts, real_bin, dnf_log, real_dnf) for an isolated lib.sh."""
     real_bin = tmp_path / "real-bin"
     real_bin.mkdir()
     dnf_log = tmp_path / "dnf.log"
@@ -490,6 +488,86 @@ printf '%s\\n' "$*" >>"$REAL_DNF_LOG"
         platform_text = platform_text.replace(p, str(os_release))
     platform_text = platform_text.replace("/usr/share/ublue-os/image-info.json", str(image_info))
     (build_scripts / "lib" / "platform.sh").write_text(platform_text, encoding="utf-8")
+    return build_scripts, real_bin, dnf_log, real_dnf
+
+
+def test_empty_ci_dnf_cachedir_leaves_build_command_unchanged(tmp_path):
+    """A runner that exports CI_DNF_CACHEDIR= (empty) is a hosted build, not an error."""
+    context = _copy_build_context(tmp_path)
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "builder.log"
+    _install_tool_stubs(binaries, log)
+
+    result = _run_inner(context, binaries, log, variant="yellowfin", is_ci="1", skip_rechunk="1", ci_dnf_cachedir="")
+    assert result.returncode == 0, result.stderr
+
+    build_calls = [c for c in _recorded_calls(log) if c[0] == "buildah" and c[1] == "build"]
+    assert len(build_calls) == 1
+    assert "--volume" not in build_calls[0]
+    assert not any("ci-dnf-cache" in arg for arg in build_calls[0])
+
+
+def test_missing_ci_dnf_cachedir_is_created_and_mounted(tmp_path):
+    context = _copy_build_context(tmp_path)
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "builder.log"
+    _install_tool_stubs(binaries, log)
+    cache_dir = tmp_path / "not-yet" / "slot-3" / "dnf"
+    assert not cache_dir.exists()
+
+    result = _run_inner(
+        context, binaries, log, variant="yellowfin", is_ci="1", skip_rechunk="1", ci_dnf_cachedir=str(cache_dir)
+    )
+    assert result.returncode == 0, result.stderr
+    assert cache_dir.is_dir()
+
+    build_calls = [c for c in _recorded_calls(log) if c[0] == "buildah" and c[1] == "build"]
+    assert len(build_calls) == 1
+    vol_idx = build_calls[0].index("--volume")
+    assert build_calls[0][vol_idx + 1] == f"{cache_dir}:/run/ci-dnf-cache"
+
+
+def _resolving_bad_paths(tmp_path: Path) -> dict[str, str]:
+    """Absolute paths that look harmless as a string but resolve to /var or /."""
+    var_link = tmp_path / "var-link"
+    var_link.symlink_to("/var")
+    root_link = tmp_path / "root-link"
+    root_link.symlink_to("/")
+    up = "../" * (len(tmp_path.parts) + 2)
+    return {
+        "symlink-to-var": f"{var_link}/cache/dnf",
+        "symlink-to-root": f"{root_link}",
+        "dotdot-into-var": f"{tmp_path}/{up}var/cache/dnf",
+        "dotdot-to-root": f"{tmp_path}/{up}",
+    }
+
+
+@pytest.mark.parametrize("kind", ["symlink-to-var", "symlink-to-root", "dotdot-into-var", "dotdot-to-root"])
+def test_ci_dnf_cachedir_that_resolves_into_var_or_root_is_rejected(tmp_path, kind):
+    context = _copy_build_context(tmp_path)
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "builder.log"
+    _install_tool_stubs(binaries, log)
+    bad_path = _resolving_bad_paths(tmp_path)[kind]
+    assert bad_path.startswith("/")
+    assert not bad_path.startswith("/var")
+
+    result = _run_inner(
+        context, binaries, log, variant="yellowfin", is_ci="1", skip_rechunk="1", ci_dnf_cachedir=bad_path
+    )
+    assert result.returncode != 0
+    assert "CI_DNF_CACHEDIR must not point to / or /var" in result.stderr
+    assert _recorded_calls(log) == []
+
+
+def test_dnf_wrapper_applies_cachedir_and_keepcache_when_mounted(tmp_path):
+    assert DNF_WRAPPER.is_file(), f"missing {DNF_WRAPPER}"
+    assert os.access(DNF_WRAPPER, os.X_OK), f"{DNF_WRAPPER} must be executable"
+
+    build_scripts, real_bin, dnf_log, _ = _lib_fixture(tmp_path)
 
     mounted_cache = tmp_path / "mounted-cache"
     mounted_cache.mkdir()
@@ -523,6 +601,9 @@ printf '%s\\n' "$*" >>"$REAL_DNF_LOG"
                 "dnf clean metadata",
                 "pkg_clean",
                 "dnf --version",
+                "dnf -h",
+                "dnf --help",
+                "dnf install --help",
             ]
         ),
     )
@@ -532,6 +613,9 @@ printf '%s\\n' "$*" >>"$REAL_DNF_LOG"
         f"--setopt=cachedir={mounted_cache} --setopt=keepcache=1 clean metadata",
         "clean all",
         "--version",
+        "-h",
+        "--help",
+        "install --help",
     ]
 
     # `clean` with an option that takes a separate value before the subcommand
@@ -612,3 +696,66 @@ def test_reusable_build_image_preserves_ci_dnf_cachedir_across_sudo():
     assert match, "expected sudo --preserve-env=... just build invocation in reusable-build-image.yml"
     preserved = match.group(1).split(",")
     assert "CI_DNF_CACHEDIR" in preserved
+
+
+def _lib_path_after(build_scripts: Path, env_extra: dict[str, str], commands: str) -> list[str]:
+    proc = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\nsource '{build_scripts}/lib.sh'\n{commands}\nprintf '\\nPATH_IS=%s\\n' \"$PATH\""],
+        env={"PATH": "/usr/bin:/bin", "BASE_IMAGE": "quay.io/almalinuxorg/almalinux-bootc:10-kitten", **env_extra},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    line = next(ln for ln in reversed(proc.stdout.splitlines()) if ln.startswith("PATH_IS="))
+    return line.removeprefix("PATH_IS=").split(":")
+
+
+def test_lib_sh_adds_the_wrapper_dir_to_path_once_and_only_when_usable(tmp_path):
+    build_scripts, _, _, _ = _lib_fixture(tmp_path)
+    wrapper_dir = str((build_scripts / "ci-dnf-bin").resolve())
+    cache = tmp_path / "mounted-cache"
+    cache.mkdir()
+
+    # Cache mounted: the wrapper dir comes first, and sourcing lib.sh again
+    # (every build script sources it) does not stack a second entry.
+    path = _lib_path_after(build_scripts, {"TUNAOS_CI_DNF_CACHEDIR": str(cache)}, f"source '{build_scripts}/lib.sh'")
+    assert path[0] == wrapper_dir
+    assert path.count(wrapper_dir) == 1
+
+    # Cache absent (hosted build): PATH is untouched.
+    path = _lib_path_after(build_scripts, {"TUNAOS_CI_DNF_CACHEDIR": str(tmp_path / "absent")}, "true")
+    assert wrapper_dir not in path
+
+    # Cache mounted but the wrapper is not executable: no PATH entry that would
+    # make every `dnf` call fail with "Permission denied".
+    (build_scripts / "ci-dnf-bin" / "dnf").chmod(0o644)
+    path = _lib_path_after(build_scripts, {"TUNAOS_CI_DNF_CACHEDIR": str(cache)}, "true")
+    assert wrapper_dir not in path
+
+
+def _run_wrapper_without_dnf_on_path(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "dirname").symlink_to(shutil.which("dirname"))
+    return subprocess.run(
+        [shutil.which("bash"), str(DNF_WRAPPER), "--version"],
+        env={"PATH": str(tools), "TUNAOS_CI_DNF_CACHEDIR": str(tmp_path / "absent")},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+@pytest.mark.skipif(not os.access("/usr/bin/dnf", os.X_OK), reason="needs /usr/bin/dnf")
+def test_dnf_wrapper_falls_back_to_usr_bin_dnf(tmp_path):
+    result = _run_wrapper_without_dnf_on_path(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip()
+
+
+@pytest.mark.skipif(os.access("/usr/bin/dnf", os.X_OK), reason="needs a host without /usr/bin/dnf")
+def test_dnf_wrapper_exits_127_when_no_real_dnf_exists(tmp_path):
+    result = _run_wrapper_without_dnf_on_path(tmp_path)
+    assert result.returncode == 127
+    assert "could not locate the real dnf" in result.stderr
