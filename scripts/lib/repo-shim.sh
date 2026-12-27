@@ -13,29 +13,55 @@
 # dir owned by a third user, and create the PID file with noclobber (O_EXCL),
 # which never follows a link planted at that name.
 tunaos_register_repo_shim_user() {
-	local users="$1" owner
-	if [[ "$users" != /* || -L "$users" ]]; then
+	local users="$1" owner uid mode allowed=0 pid_file pid_owner
+	while [[ "$users" == */ && "$users" != / ]]; do
+		users="${users%/}"
+	done
+	if [[ "$users" != /* || "$users" == / || -L "$users" ]]; then
 		echo "ERROR: the shim users dir must be an absolute path and not a symlink: ${users}" >&2
 		return 1
 	fi
 	[[ -d "$users" ]] || mkdir -m 1777 "$users" 2>/dev/null || true
+	if [[ ! -d "$users" || -L "$users" ]]; then
+		echo "ERROR: ${users} is not a directory owned by root or by this user" >&2
+		return 1
+	fi
+	uid="$(id -u)"
 	owner="$(stat -c %u "$users" 2>/dev/null || true)"
-	if [[ ! -d "$users" || ("$owner" != 0 && "$owner" != "$(id -u)") ]]; then
+	mode="$(stat -c %a "$users" 2>/dev/null || true)"
+	if [[ "$owner" == 0 || "$owner" == "$uid" ]]; then
+		allowed=1
+	elif [[ "$uid" == 0 ]]; then
+		if [[ -n "${SUDO_UID:-}" && "$owner" == "$SUDO_UID" ]] || [[ "$mode" == 1777 ]]; then
+			allowed=1
+		fi
+	fi
+	if [[ "$allowed" != 1 ]]; then
 		echo "ERROR: ${users} is not a directory owned by root or by this user" >&2
 		return 1
 	fi
 	# A dir an older build made with mode 0755 must admit the other user too.
-	if [[ "$owner" == "$(id -u)" ]]; then
+	if [[ "$mode" != 1777 && ("$owner" == "$uid" || "$uid" == 0) ]]; then
 		chmod 1777 "$users"
 	fi
-	rm -f -- "${users}/$$" 2>/dev/null || true
-	(
+	pid_file="${users}/$$"
+	rm -f -- "$pid_file" 2>/dev/null || true
+	if ! (
 		set -o noclobber
-		: >"${users}/$$"
-	) 2>/dev/null || {
-		echo "ERROR: cannot register PID $$ in ${users}" >&2
-		return 1
-	}
+		: >"$pid_file"
+	) 2>/dev/null; then
+		pid_owner="$(stat -c %u "$pid_file" 2>/dev/null || true)"
+		if [[ -L "$pid_file" || ! -f "$pid_file" || ("$pid_owner" != 0 && "$pid_owner" != "$uid") ]]; then
+			echo "ERROR: cannot register PID $$ in ${users}" >&2
+			return 1
+		fi
+	fi
+	_TUNAOS_REPO_SHIM_PID_FILE="$pid_file"
+}
+
+tunaos_unregister_repo_shim_user() {
+	[[ -n "${_TUNAOS_REPO_SHIM_PID_FILE:-}" ]] || return 0
+	rm -f -- "$_TUNAOS_REPO_SHIM_PID_FILE" 2>/dev/null || true
 }
 
 tunaos_start_repo_shim() {

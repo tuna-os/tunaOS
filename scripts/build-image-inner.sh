@@ -241,6 +241,8 @@ TUNAOS_REPO_SHIM_PORT=8735
 TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
 # One users dir per host, shared with the ISO builders (scripts/lib/repo-shim.sh).
 TUNAOS_REPO_SHIM_USERS="${TUNAOS_REPO_SHIM_USERS:-/tmp/ghcr-repo-shim.users}"
+# Keep the earlier RHSM secret and desktop context cleanups: this trap replaces them.
+trap 'tunaos_unregister_repo_shim_user; if [[ -n "${DESKTOP_CONTEXT_TMP:-}" ]]; then rm -rf "${DESKTOP_CONTEXT_TMP}"; fi; if [[ -n "${RHSM_SECRET_FILE:-}" ]]; then rm -f "$RHSM_SECRET_FILE"; fi' EXIT
 tunaos_register_repo_shim_user "${TUNAOS_REPO_SHIM_USERS}" || exit 1
 # TUNAOS_REPO_SHIM_LOCAL=PREFIX=DIR serves one route prefix from a directory
 # (ghcr-repo-shim.py --local), to qualify a candidate repository. A shim that
@@ -324,8 +326,9 @@ echo "==> Building ${BUILD_TARGET} stage..."
 # (best-effort, see there) from a real build failure. pipefail is set, so
 # the pipeline still returns the builder's exit code.
 # No EXIT trap for cleanup: earlier conditional traps (RHSM secret, desktop
-# context) own it, and a second trap would silently replace theirs. The log
-# is removed after the retry loop; a killed build leaves one temp file.
+# context, repo shim PID) own it, and a second trap would silently replace
+# theirs. The log is removed after the retry loop; a killed build leaves one
+# temp file.
 BUILD_LOG="$(mktemp)"
 build_primary_image() {
 	${BUILDER} build \

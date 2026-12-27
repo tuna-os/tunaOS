@@ -166,6 +166,7 @@ FIRST_REF=""
 # The image's repo files still name repo.tunaos.org; customize-live.sh reaches
 # GHCR through the shim at this address (run 52018171740).
 # The inert unit-test mode builds nothing, so it starts no daemon.
+trap 'tunaos_unregister_repo_shim_user' EXIT
 if [[ "${TUNAOS_ALLOW_UNPRIVILEGED:-0}" != "1" ]]; then
 	tunaos_start_repo_shim "$REPO_ROOT"
 fi

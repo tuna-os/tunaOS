@@ -221,6 +221,8 @@ cp "${REPO_ROOT}/image-versions.yaml" "$CUSTOMIZE_DIR/"
 cp "${REPO_ROOT}/build_scripts/lib/tunaos-repo.sh" "$CUSTOMIZE_DIR/"
 # The image's repo files still name repo.tunaos.org; customize-live.sh reaches
 # GHCR through the shim at this address (run 52018171740).
+# Keep the XDG cleanup above: this trap replaces it.
+trap 'tunaos_unregister_repo_shim_user; [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root && -n "${XDG_RUNTIME_DIR:-}" ]] && rm -rf "$XDG_RUNTIME_DIR"' EXIT
 tunaos_start_repo_shim "$REPO_ROOT"
 mv "${CUSTOMIZE_DIR}/customize-live.sh" "${CUSTOMIZE_DIR}/customize-live-real.sh"
 chmod 0755 "${CUSTOMIZE_DIR}/customize-live-real.sh"
@@ -328,8 +330,8 @@ SQUASHFS_XZ=0
 if tunaos_pkgbase_lacks_squashfs_zstd "$(tunaos_image_kernel_pkgbases "$IMAGE_REF")"; then
 	SQUASHFS_XZ=1
 	echo "==> ${IMAGE_REF}: kernel cannot mount zstd squashfs; building the live images with xz"
-	# Keep the XDG cleanup above: this trap replaces it.
-	trap 'tunaos_remove_mksquashfs_xz_shim; [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root && -n "${XDG_RUNTIME_DIR:-}" ]] && rm -rf "$XDG_RUNTIME_DIR"' EXIT
+	# Keep the XDG and repo-shim cleanups above: this trap replaces them.
+	trap 'tunaos_remove_mksquashfs_xz_shim; tunaos_unregister_repo_shim_user; [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root && -n "${XDG_RUNTIME_DIR:-}" ]] && rm -rf "$XDG_RUNTIME_DIR"' EXIT
 	tunaos_install_mksquashfs_xz_shim
 fi
 echo "==> Building ISO with tacklebox..."

@@ -70,10 +70,39 @@ def test_group_builder_skips_the_shim_in_inert_test_mode():
     assert guard < text.index('tunaos_start_repo_shim "$REPO_ROOT"')
 
 
-def _register(users: Path, pre: str = "") -> subprocess.CompletedProcess:
+def _register(users: Path | str, pre: str = "", extra_env: dict[str, str] | None = None,
+              path_prefix: str = "") -> subprocess.CompletedProcess:
+    path = f"{path_prefix}:/usr/bin:/bin" if path_prefix else "/usr/bin:/bin"
+    env = {"PATH": path}
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run(
         ["bash", "-c", f'. {HELPER}\n{pre}\ntunaos_register_repo_shim_user "{users}"; rc=$?; echo $$; exit $rc'],
-        env={"PATH": "/usr/bin:/bin"}, text=True, capture_output=True)
+        env=env, text=True, capture_output=True)
+
+
+def _make_cross_user_stubs(tmp_path: Path, users: Path, stub_uid: str, dir_owner: str,
+                           pid_owner: str = "", block_rm: bool = False) -> tuple[str, dict[str, str]]:
+    bin_dir = tmp_path / "stub-bin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "id").write_text("#!/bin/sh\nif [ \"$1\" = \"-u\" ]; then echo \"${STUB_UID}\"; exit 0; fi\nexec /usr/bin/id \"$@\"\n")
+    (bin_dir / "id").chmod(0o755)
+    (bin_dir / "stat").write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = \"-c\" ] && [ \"$2\" = \"%u\" ]; then\n"
+        "  if [ \"$3\" = \"${STUB_USERS_DIR}\" ]; then echo \"${STUB_DIR_OWNER}\"; exit 0; fi\n"
+        "  if [ -n \"${STUB_PID_OWNER:-}\" ]; then echo \"${STUB_PID_OWNER}\"; exit 0; fi\n"
+        "fi\n"
+        "exec /usr/bin/stat \"$@\"\n"
+    )
+    (bin_dir / "stat").chmod(0o755)
+    if block_rm:
+        (bin_dir / "rm").write_text("#!/bin/sh\nexit 1\n")
+        (bin_dir / "rm").chmod(0o755)
+    env = {"STUB_UID": stub_uid, "STUB_USERS_DIR": str(users), "STUB_DIR_OWNER": dir_owner}
+    if pid_owner:
+        env["STUB_PID_OWNER"] = pid_owner
+    return str(bin_dir), env
 
 
 def test_registration_creates_a_dir_that_root_and_users_can_share(tmp_path):
@@ -93,12 +122,85 @@ def test_registration_opens_a_dir_an_older_build_made_private(tmp_path):
     assert stat.S_IMODE(users.stat().st_mode) == 0o1777
 
 
+def test_registration_allows_root_to_share_or_adopt_unprivileged_dir(tmp_path):
+    # (a1) unprivileged-owned 1777 dir succeeds for uid 0 without SUDO_UID
+    sticky = tmp_path / "sticky"
+    sticky.mkdir(mode=0o1777)
+    sticky.chmod(0o1777)
+    bin_dir, env = _make_cross_user_stubs(tmp_path, sticky, stub_uid="0", dir_owner="1000")
+    run = _register(sticky, extra_env=env, path_prefix=bin_dir)
+    assert run.returncode == 0, run.stderr
+    assert (sticky / run.stdout.strip()).is_file()
+
+    # (a2) SUDO_UID-owned 0755 dir succeeds for uid 0 and gets chmod 1777
+    sudo_dir = tmp_path / "sudo-owned"
+    sudo_dir.mkdir(mode=0o755)
+    sudo_dir.chmod(0o755)
+    bin_dir, env = _make_cross_user_stubs(tmp_path, sudo_dir, stub_uid="0", dir_owner="1000")
+    run = _register(sudo_dir, extra_env=env | {"SUDO_UID": "1000"}, path_prefix=bin_dir)
+    assert run.returncode == 0, run.stderr
+    assert stat.S_IMODE(sudo_dir.stat().st_mode) == 0o1777
+    assert (sudo_dir / run.stdout.strip()).is_file()
+
+    # (a3) third user's 0755 dir fails for uid 0
+    third_dir = tmp_path / "third-owned"
+    third_dir.mkdir(mode=0o755)
+    third_dir.chmod(0o755)
+    bin_dir, env = _make_cross_user_stubs(tmp_path, third_dir, stub_uid="0", dir_owner="2000")
+    run = _register(third_dir, extra_env=env | {"SUDO_UID": "1000"}, path_prefix=bin_dir)
+    assert run.returncode != 0
+    assert "ERROR:" in run.stderr
+    assert stat.S_IMODE(third_dir.stat().st_mode) == 0o755
+
+
+def test_registration_handles_pid_reuse_over_unremovable_file(tmp_path):
+    # (b1) unremovable regular file owned by uid 0 succeeds for unprivileged user
+    users_ok = tmp_path / "users-ok"
+    users_ok.mkdir(mode=0o1777)
+    users_ok.chmod(0o1777)
+    bin_dir, env = _make_cross_user_stubs(tmp_path, users_ok, stub_uid="1000", dir_owner="0", pid_owner="0", block_rm=True)
+    run = _register(users_ok, pre=f': > "{users_ok}/$$"', extra_env=env, path_prefix=bin_dir)
+    assert run.returncode == 0, run.stderr
+
+    # (b2) unremovable symlink at PID name fails without touching victim
+    users_link = tmp_path / "users-link"
+    users_link.mkdir(mode=0o1777)
+    users_link.chmod(0o1777)
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    bin_dir, env = _make_cross_user_stubs(tmp_path, users_link, stub_uid="1000", dir_owner="0", pid_owner="0", block_rm=True)
+    run = _register(users_link, pre=f'ln -s "{victim}" "{users_link}/$$"', extra_env=env, path_prefix=bin_dir)
+    assert run.returncode != 0
+    assert "ERROR: cannot register PID" in run.stderr
+    assert victim.read_text() == "keep"
+
+    # (b3) unremovable regular file owned by third user fails
+    users_third = tmp_path / "users-third"
+    users_third.mkdir(mode=0o1777)
+    users_third.chmod(0o1777)
+    bin_dir, env = _make_cross_user_stubs(tmp_path, users_third, stub_uid="1000", dir_owner="0", pid_owner="2000", block_rm=True)
+    run = _register(users_third, pre=f': > "{users_third}/$$"', extra_env=env, path_prefix=bin_dir)
+    assert run.returncode != 0
+    assert "ERROR: cannot register PID" in run.stderr
+
+
 def test_registration_refuses_a_symlinked_users_dir(tmp_path):
     (tmp_path / "real").mkdir()
     (tmp_path / "users").symlink_to(tmp_path / "real")
     run = _register(tmp_path / "users")
     assert run.returncode != 0
+    assert "ERROR:" in run.stderr
     assert list((tmp_path / "real").iterdir()) == []
+
+
+def test_registration_refuses_a_symlinked_users_dir_with_trailing_slash(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "users").symlink_to(tmp_path / "real")
+    for suffix in ("/", "//"):
+        run = _register(f"{tmp_path / 'users'}{suffix}")
+        assert run.returncode != 0
+        assert "ERROR:" in run.stderr
+        assert list((tmp_path / "real").iterdir()) == []
 
 
 def test_registration_never_writes_through_a_link_planted_at_the_pid_name(tmp_path):
@@ -111,7 +213,36 @@ def test_registration_never_writes_through_a_link_planted_at_the_pid_name(tmp_pa
 
 
 def test_registration_requires_an_absolute_path():
-    assert _register(Path("relative/users")).returncode != 0
+    for bad in ("relative/users", "/", "///"):
+        run = _register(bad)
+        assert run.returncode != 0
+        assert "ERROR:" in run.stderr
+
+
+def test_registration_cleans_up_pid_file_on_exit(tmp_path):
+    users = tmp_path / "users"
+    run = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c",
+         f'. {HELPER}\ntrap tunaos_unregister_repo_shim_user EXIT\ntunaos_register_repo_shim_user "{users}"\ntest -f "{users}/$$"\n'],
+        env={"PATH": "/usr/bin:/bin"}, text=True, capture_output=True)
+    assert run.returncode == 0, run.stderr
+    assert list(users.iterdir()) == []
+
+
+def test_builders_clean_up_registered_pid_on_exit_preserving_existing_traps():
+    group = (ROOT / GROUP).read_text()
+    assert "tunaos_unregister_repo_shim_user" in group
+    assert "trap " in group
+
+    tacklebox = (ROOT / TACKLEBOX).read_text()
+    assert tacklebox.count("tunaos_unregister_repo_shim_user") >= 2
+    assert 'trap \'rm -rf "$XDG_RUNTIME_DIR"\' EXIT' in tacklebox
+    assert "tunaos_remove_mksquashfs_xz_shim" in tacklebox[tacklebox.rindex("trap "):]
+
+    inner = (ROOT / "scripts/build-image-inner.sh").read_text()
+    assert "tunaos_unregister_repo_shim_user" in inner
+    assert "RHSM_SECRET_FILE" in inner[inner.index("tunaos_unregister_repo_shim_user"):]
+    assert "DESKTOP_CONTEXT_TMP" in inner[inner.index("tunaos_unregister_repo_shim_user"):]
 
 
 def test_the_build_engine_shares_the_helper_and_the_users_dir():
