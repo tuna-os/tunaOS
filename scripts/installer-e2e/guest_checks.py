@@ -1277,7 +1277,9 @@ PANTHEON_GREETER_REGION = (SCREEN_W // 8, SCREEN_H // 4, SCREEN_W * 3 // 4, SCRE
 
 # Guest evidence captured at stage 5 and stage 7 on pantheon cells (tunaOS#5977)
 # to compare human accounts against AccountsService and LightDM state when
-# io.elementary.greeter draws user cards.
+# io.elementary.greeter draws user cards. The greeter reads its list from
+# AccountsService, so accounts-service-cached-users prints the name and uid of
+# each object ListCachedUsers returns: two objects for one account show there.
 PANTHEON_GREETER_PROBE = (
     "echo '@@ passwd'; cat /etc/passwd 2>&1; "
     "if [ -e /var/lib/extrausers/passwd ]; then echo '--- extrausers'; cat /var/lib/extrausers/passwd 2>&1; fi; "
@@ -1287,8 +1289,14 @@ PANTHEON_GREETER_PROBE = (
     "timeout 20 busctl call org.freedesktop.Accounts /org/freedesktop/Accounts "
     "org.freedesktop.Accounts ListCachedUsers 2>&1; "
     "echo '@@ lightdm-show-config'; timeout 20 lightdm --show-config 2>&1; "
-    "echo '@@ lightdm-users'; timeout 20 loginctl list-users --no-legend 2>&1; "
     "echo '--- lightdm-data'; ls -la /var/lib/lightdm-data 2>&1; "
+    "echo '@@ accounts-service-cached-users'; n=0; "
+    "for p in $(timeout 20 busctl call org.freedesktop.Accounts /org/freedesktop/Accounts "
+    "org.freedesktop.Accounts ListCachedUsers 2>/dev/null | grep -o '/org/freedesktop/Accounts/User[0-9]*'); do "
+    "n=$((n+1)); echo \"$p $(timeout 20 busctl get-property org.freedesktop.Accounts \"$p\" "
+    "org.freedesktop.Accounts.User UserName 2>&1) $(timeout 20 busctl get-property org.freedesktop.Accounts \"$p\" "
+    "org.freedesktop.Accounts.User Uid 2>&1)\"; done; "
+    "[ \"$n\" -gt 0 ] || echo '(no cached user objects)'; "
     "echo '@@ journal-accounts-lightdm'; "
     "timeout 20 journalctl -b --no-pager -o short-monotonic -u accounts-daemon -u lightdm 2>&1 | tail -n 120; "
     "echo '@@ lightdm-logs'; ls -la /var/log/lightdm 2>&1; "

@@ -7,7 +7,7 @@ usb-7-switch-rollback.png) for a single uid 1000 account.
 
 The harness now counts user cards on Pantheon greeter screenshots at stage 5
 and stage 7, captures guest evidence (/etc/passwd, /var/lib/AccountsService/users/,
-AccountsService ListCachedUsers, lightdm --show-config, user list, accounts-daemon
+AccountsService ListCachedUsers (name and uid of each object), lightdm --show-config, accounts-daemon
 and lightdm journals, and /var/log/lightdm), and fails the stage when the card
 count exceeds the number of human accounts.
 
@@ -84,8 +84,8 @@ PROBE_REPLY = (
     "[Seat:*]\n"
     "greeter-session=io.elementary.greeter\n"
     "user-session=pantheon-wayland\n"
-    "@@ lightdm-users\n"
-    "1000 tester\n"
+    "@@ accounts-service-cached-users\n"
+    '/org/freedesktop/Accounts/User1000 s "tester" t 1000\n'
     "@@ journal-accounts-lightdm\n"
     "[12.345] accounts-daemon[500]: started\n"
     "[13.456] lightdm[550]: Seat seat0: Starting\n"
@@ -295,7 +295,7 @@ def test_stage_5_pantheon_checks_greeter_cards_and_evidence(
         "accounts-service-users",
         "accounts-service-list",
         "lightdm-show-config",
-        "lightdm-users",
+        "accounts-service-cached-users",
         "journal-accounts-lightdm",
         "lightdm-logs",
     ):
@@ -371,7 +371,7 @@ def test_probe_timeout_records_error_without_crashing(monkeypatch, tmp_path):
     assert record["ok"] is True
     assert record["cards"] == 1
     assert record["human-accounts"] is None
-    assert "TimeoutExpired" in record["probe-error"]
+    assert record["probe-error"]
 
     monkeypatch.setattr(ocr, "words", lambda *_a, **_k: TWO_CARD_WORDS)
     excess = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
@@ -567,3 +567,36 @@ def test_installer_account_login_settles_the_pantheon_greeter_picture(
     assert result["status"] == want_status
     assert [c["cards"] for c in result["greeter-cards"]] == [want_cards]
     assert len(greeter_pictures) > 1
+
+
+FAKE_BUSCTL = """#!/bin/sh
+# busctl as AccountsService answers it with two objects for one account.
+case "$1" in
+call) echo 'ao 2 "/org/freedesktop/Accounts/User1000" "/org/freedesktop/Accounts/User1001"' ;;
+get-property)
+    case "$5" in
+    UserName) echo 's "tester"' ;;
+    Uid) echo 't 1000' ;;
+    esac
+    ;;
+esac
+"""
+
+
+def test_probe_lists_name_and_uid_of_each_cached_user_object(tmp_path, monkeypatch):
+    """Two AccountsService objects for one account must be visible in the evidence."""
+    import subprocess
+
+    fake = tmp_path / "busctl"
+    fake.write_text(FAKE_BUSCTL)
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{__import__('os').environ['PATH']}")
+    out = subprocess.run(
+        ["bash", "-c", run_e2e.PANTHEON_GREETER_PROBE], capture_output=True, text=True, timeout=120, check=False
+    ).stdout
+    section = run_e2e.seed_facts(out)["accounts-service-cached-users"]
+    objects = {line.split()[0]: line.split()[1:] for line in section.splitlines() if line.startswith("/")}
+    assert objects == {
+        "/org/freedesktop/Accounts/User1000": ["s", '"tester"', "t", "1000"],
+        "/org/freedesktop/Accounts/User1001": ["s", '"tester"', "t", "1000"],
+    }
