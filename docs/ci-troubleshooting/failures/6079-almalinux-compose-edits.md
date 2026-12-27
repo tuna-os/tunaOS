@@ -1,3 +1,8 @@
+---
+symptom: "yellowfin:gnome has the compose edits of its base undone"
+area: "build"
+---
+
 # #6079: yellowfin:gnome has the compose edits of its base undone
 
 ## Symptom
