@@ -20,7 +20,7 @@ tunaos_register_repo_shim_user() {
 	fi
 	[[ -d "$users" ]] || mkdir -m 1777 "$users" 2>/dev/null || true
 	owner="$(stat -c %u "$users" 2>/dev/null || true)"
-	if [[ ! -d "$users" || ( "$owner" != 0 && "$owner" != "$(id -u)" ) ]]; then
+	if [[ ! -d "$users" || ("$owner" != 0 && "$owner" != "$(id -u)") ]]; then
 		echo "ERROR: ${users} is not a directory owned by root or by this user" >&2
 		return 1
 	fi
