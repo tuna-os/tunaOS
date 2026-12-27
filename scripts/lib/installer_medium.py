@@ -108,6 +108,7 @@ def known_image_names(primary):
         names.add(variant_name)
         if variant.get("publish_name"):
             names.add(variant["publish_name"])
+        names.update(variant.get("aliases") or ())
     return names
 
 
@@ -119,42 +120,86 @@ def el10_image_names(primary):
             names.add(variant_name)
             if variant.get("publish_name"):
                 names.add(variant["publish_name"])
+            names.update(variant.get("aliases") or ())
     return names
 
 
 def cell_filesystem(primary, cell, evidence=None):
     """Root filesystem for one catalog leaf: xfs on EL10, else the cell's rule.
 
-    Follows the same rule as resolve(): an explicit [[installer_medium.cells]]
-    filesystem (such as ext4 for composefs cells) or a measured probe result in
-    installer-medium/evidence/images.json wins when valid, while EL10 bases stay
-    on xfs and every other base falls back to btrfs.
+    Matches resolve(): measured probe evidence in
+    installer-medium/evidence/images.json is authoritative, allowing only a
+    declared ext4 step on a measured btrfs cell (or a sibling's declared
+    layout), raising MediumError on contradicting declarations, and returning
+    the base fallback (xfs on EL10, btrfs otherwise) when build_image is
+    false or no evidence/declaration exists.
     """
     name = canonical(cell)
-    variant_name = name.partition(":")[0]
+    variant_name, _, flavor_id = name.partition(":")
     variants = (primary or {}).get("variants", {})
     variant = variants.get(variant_name)
-    el = is_el10(variant.get("base_image", "")) if variant else False
+    el_base = is_el10(variant.get("base_image", "")) if variant else False
+
+    built = True
+    if variant is not None:
+        for flavor in variant.get("flavors", []):
+            if flavor.get("id") == flavor_id:
+                built = flavor.get("build_image", True) is not False
+                break
+    is_sibling = variant is None and _sibling(primary, name) is not None
+
+    explicit_fs = None
+    explicit_where = None
+    for i, entry in enumerate((primary or {}).get("installer_medium", {}).get("cells", [])):
+        if canonical(entry.get("cell", "")) == name and "filesystem" in entry:
+            explicit_fs = entry["filesystem"]
+            explicit_where = f"installer_medium.cells[{i}]"
+            break
+
+    if explicit_fs is not None and explicit_fs not in FILESYSTEMS:
+        raise MediumError(f"{explicit_where}.filesystem: expected one of {list(FILESYSTEMS)}")
+
+    if not built:
+        if explicit_fs is not None:
+            raise MediumError(f"{explicit_where}.cell: {name} is not built")
+        return "xfs" if el_base else "btrfs"
 
     if evidence is None:
         evidence = load_evidence()
     record = evidence.get(name) or evidence.get(cell)
     layout, _ = _measured(record)
-    if not variant and layout is not None and layout["filesystem"] == "xfs" and (_os_words(record) & EL_WORDS):
-        el = True
-
-    explicit_fs = None
-    for entry in (primary or {}).get("installer_medium", {}).get("cells", []):
-        if canonical(entry.get("cell", "")) == name and "filesystem" in entry:
-            explicit_fs = entry["filesystem"]
-            break
+    el_record = layout is not None and layout["filesystem"] == "xfs" and bool(_os_words(record) & EL_WORDS)
+    el = el_base or el_record
+    if layout is not None:
+        if layout["filesystem"] == "xfs" and not el:
+            layout = None
+        elif el_base and layout["filesystem"] != "xfs":
+            layout = None
 
     if el:
+        if explicit_fs is not None and explicit_fs != "xfs":
+            raise MediumError(f"{explicit_where}.filesystem: EL10 base {variant_name!r} stays on xfs (tunaOS#4908)")
         return "xfs"
-    if explicit_fs in FILESYSTEMS and explicit_fs != "xfs":
+
+    if explicit_fs == "xfs":
+        raise MediumError(
+            f"{explicit_where}.filesystem: non-EL base {variant_name!r} uses btrfs, "
+            "or ext4 without the btrfs fs-verity fix"
+        )
+
+    if layout is not None:
+        measured_fs = layout["filesystem"]
+        if explicit_fs is not None and explicit_fs != measured_fs:
+            if not is_sibling and (measured_fs, explicit_fs) != ("btrfs", "ext4"):
+                raise MediumError(
+                    f"{explicit_where}.filesystem: {explicit_fs!r} contradicts the image evidence "
+                    f"({measured_fs!r})"
+                )
+            return explicit_fs
+        return measured_fs
+
+    if explicit_fs is not None:
         return explicit_fs
-    if layout is not None and layout["filesystem"] in FILESYSTEMS and layout["filesystem"] != "xfs":
-        return layout["filesystem"]
     return "btrfs"
 
 

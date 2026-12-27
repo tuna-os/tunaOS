@@ -421,7 +421,7 @@ with open(path, "w") as f:
     json.dump({"images": [{"name": name, "imgref": imgref, "filesystem": filesystem}], "fallback_flatpaks": []}, f, indent=2)
     f.write("\n")
 PYEOF
-	/run/context/build_scripts/checks/verify-installer-catalog.sh
+	IS_ELN="${IS_ELN:-false}" /run/context/build_scripts/checks/verify-installer-catalog.sh
 fi
 
 osr_set DOCUMENTATION_URL "${DOCUMENTATION_URL}"

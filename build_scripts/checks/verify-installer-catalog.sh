@@ -15,7 +15,8 @@
 #     recipe's imgref. That ref is the configured publish destination
 #     (scripts/published-image-ref.sh: [build.publish] in tunaos.toml);
 #   - no leaf names the recipe's imgref, the image this installer installs;
-#   - a leaf has no `filesystem` key, or an EL10 leaf does not set it to `xfs`
+#   - a leaf has no `filesystem` key, an invalid `filesystem`, an EL10 leaf
+#     does not set it to `xfs`, or a non-EL leaf sets it to `xfs`
 #     (tunaOS#5887; the installer defaults omitted filesystems to btrfs).
 #
 # A leaf's references are `imgref`, `registry` + `tag` (the registry comes
@@ -32,14 +33,20 @@ env_is_el10=false
 if [[ "${IS_ALMALINUX:-false}" == true || "${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true || "${IS_RHEL:-false}" == true ]] && [[ "${IS_HUMMINGBIRD:-false}" != true && "${IS_ELN:-false}" != true ]]; then
 	env_is_el10=true
 fi
+env_is_non_el=false
+if [[ "${env_is_el10}" != true ]]; then
+	if [[ "${IS_FEDORA:-false}" == true || "${IS_HUMMINGBIRD:-false}" == true || "${IS_ELN:-false}" == true || "${IS_UBUNTU:-false}" == true || "${IS_DEBIAN:-false}" == true || "${IS_ARCH:-false}" == true || "${IS_OPENSUSE:-false}" == true || "${IS_GENTOO:-false}" == true || "${IS_WOLFI:-false}" == true ]]; then
+		env_is_non_el=true
+	fi
+fi
 
-python3 - "${etc_dir}/recipe.json" "${etc_dir}/images.json" "${context_root}" "${env_is_el10}" "${BASE_IMAGE:-}" <<'PYEOF'
+python3 - "${etc_dir}/recipe.json" "${etc_dir}/images.json" "${context_root}" "${env_is_el10}" "${env_is_non_el}" "${BASE_IMAGE:-}" <<'PYEOF'
 import importlib.util
 import json
 from pathlib import Path
 import sys
 
-recipe_path, catalog_path, context_root, env_is_el10, base_image = sys.argv[1:6]
+recipe_path, catalog_path, context_root, env_is_el10, env_is_non_el, base_image = sys.argv[1:7]
 ALLOWED_FILESYSTEMS = ("xfs", "btrfs", "ext4")
 
 
@@ -68,6 +75,12 @@ def load_el10_policy():
 
 
 known_variants, el10_variants, el10_base_fn = load_el10_policy()
+
+
+def is_el10_base(base):
+    if el10_base_fn is not None:
+        return el10_base_fn(base)
+    return any(tok in (base or "").lower() for tok in ("almalinux", "centos-bootc"))
 
 
 try:
@@ -134,11 +147,19 @@ for name, leaf_refs, fs in leaves:
         fail(f"{catalog_path}: {name} has invalid `filesystem` {fs!r}; expected one of {list(ALLOWED_FILESYSTEMS)}")
     image_names = [ref_image_name(ref) for ref in leaf_refs]
     is_el10_leaf = any(image_name in el10_variants for image_name in image_names)
-    if not is_el10_leaf and not any(image_name in known_variants for image_name in image_names):
-        if imgref in leaf_refs and (env_is_el10 == "true" or (el10_base_fn is not None and el10_base_fn(base_image))):
+    is_non_el_leaf = any(
+        image_name in known_variants and image_name not in el10_variants
+        for image_name in image_names
+    )
+    if not is_el10_leaf and not is_non_el_leaf and imgref in leaf_refs:
+        if env_is_el10 == "true" or is_el10_base(base_image):
             is_el10_leaf = True
+        elif env_is_non_el == "true" or bool(base_image.strip()):
+            is_non_el_leaf = True
     if is_el10_leaf and fs != "xfs":
         fail(f"{catalog_path}: EL10 leaf {name} must set `filesystem` to 'xfs' (got {fs!r})")
+    if is_non_el_leaf and fs == "xfs":
+        fail(f"{catalog_path}: non-EL leaf {name} must not set `filesystem` to 'xfs' (expected 'btrfs' or 'ext4')")
 print(f"TUNAOS_INSTALLER_CATALOG_OK leaves={len(refs)} prefix={prefix} "
       + " ".join(ref for _, ref in refs))
 PYEOF
