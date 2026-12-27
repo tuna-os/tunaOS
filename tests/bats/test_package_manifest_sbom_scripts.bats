@@ -4,6 +4,8 @@
 # against stubbed sudo/podman/oras (and python3 for the invalid-SPDX check)
 # and assert the workflow steps call them.
 
+bats_require_minimum_version 1.5.0
+
 REPO_ROOT="${REPO_ROOT:-$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)}"
 WORKFLOW="${REPO_ROOT}/.github/workflows/reusable-build-image.yml"
 PUBLISH_SCRIPT="${REPO_ROOT}/scripts/publish-package-manifest.sh"
@@ -76,7 +78,7 @@ EOF
   out="packages-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.txt"
   [ -s "$out" ]
   [ "$(wc -l <"$out")" -eq 25 ]
-  ! grep -q '^# NO PACKAGE DATABASE IN IMAGE$' "$out"
+  run ! grep -q '^# NO PACKAGE DATABASE IN IMAGE$' "$out"
 
   grep -qx "ghcr.io/tuna-os/yellowfin:latest-linux-amd64.packages" "$ORAS_ARGV_LOG"
   grep -qx -- "--artifact-type" "$ORAS_ARGV_LOG"
@@ -90,14 +92,14 @@ EOF
   export IMAGE_DIGEST=""
   run "$PUBLISH_SCRIPT"
   [ "$status" -eq 0 ]
-  ! grep -q -- "--annotation" "$ORAS_ARGV_LOG"
-  ! grep -q -- "io.tunaos.image.digest" "$ORAS_ARGV_LOG"
+  run ! grep -q -- "--annotation" "$ORAS_ARGV_LOG"
+  run ! grep -q -- "io.tunaos.image.digest" "$ORAS_ARGV_LOG"
 
   export IMAGE_DIGEST="sha256:not-a-valid-digest"
   run "$PUBLISH_SCRIPT"
   [ "$status" -eq 0 ]
-  ! grep -q -- "--annotation" "$ORAS_ARGV_LOG"
-  ! grep -q -- "io.tunaos.image.digest" "$ORAS_ARGV_LOG"
+  run ! grep -q -- "--annotation" "$ORAS_ARGV_LOG"
+  run ! grep -q -- "io.tunaos.image.digest" "$ORAS_ARGV_LOG"
 }
 
 @test "publish-package-manifest writes marker when fewer than 20 packages are reported" {
