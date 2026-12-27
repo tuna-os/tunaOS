@@ -110,10 +110,14 @@ echo "==> NVIDIA userspace repo: ${NVIDIA_REPO_ID} releasever=${NVIDIA_RELEASEVE
 # docs/ci-troubleshooting/failures/row-304-*.md).
 # nvidia-driver-selinux is in no other repo, so it comes from the signed Fedora
 # copy (nvidia-driver-selinux-fc44), with the same checks as the EL10 one.
-# That holds on a Fedora base only. An EL10 HWE image also gets the coreos-stable
-# (fc44) bundle and so the fedora-nvidia repo id, but it has no Fedora repos, and
-# nothing measures that the EGL libraries or the fc44 policy's dependencies
-# resolve on EL10. It still stops, as it did before the copy existed.
+# That holds on the measured release only: a Fedora base whose VERSION_ID equals
+# the bundle's release (44). Two other bases also get the coreos-stable (fc44)
+# bundle and so the fedora-nvidia repo id, and nothing measures that the EGL
+# libraries or the fc44 policy's dependencies resolve on them:
+#   - an EL10 HWE image has no Fedora repos;
+#   - bonito-rawhide (fedora-bootc:rawhide, VERSION_ID above 44) is not built by
+#     the proof job.
+# Both still stop, as they did before the copy existed.
 NVIDIA_REPO_FILE="/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
 NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")
 NVIDIA_SELINUX_RPMS=()
@@ -124,7 +128,8 @@ if curl --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-
 	sed -i -e "s/\$releasever/${NVIDIA_RELEASEVER}/g" -e 's/^enabled=1/enabled=0/' "$NVIDIA_REPO_FILE"
 	cat "$NVIDIA_REPO_FILE"
 elif [[ "$NVIDIA_REPO_ID" == epel-nvidia ]] || {
-	[[ "$NVIDIA_REPO_ID" == fedora-nvidia ]] && grep -qx 'ID=fedora' /etc/os-release
+	[[ "$NVIDIA_REPO_ID" == fedora-nvidia ]] && grep -qx 'ID=fedora' /etc/os-release &&
+		grep -Eqx "VERSION_ID=\"?${NVIDIA_RELEASEVER}\"?" /etc/os-release
 }; then
 	echo "::warning title=NVIDIA SELinux policy from the tunaOS copy::negativo17.org does not answer; nvidia-driver-selinux comes from the signed copy for this build (tunaOS#6060)"
 	rm -f "$NVIDIA_REPO_FILE"
@@ -154,7 +159,7 @@ elif [[ "$NVIDIA_REPO_ID" == epel-nvidia ]] || {
 		exit 1
 	fi
 else
-	echo "ERROR: negativo17.org does not answer and ${NVIDIA_REPO_ID} has no second source on this base (the signed copy is measured for EL10 with epel-nvidia and for a Fedora base)" >&2
+	echo "ERROR: negativo17.org does not answer and ${NVIDIA_REPO_ID} has no second source on this base (the signed copy is measured for EL10 with epel-nvidia and for Fedora ${NVIDIA_RELEASEVER} on a Fedora ${NVIDIA_RELEASEVER} base; see /etc/os-release)" >&2
 	exit 1
 fi
 

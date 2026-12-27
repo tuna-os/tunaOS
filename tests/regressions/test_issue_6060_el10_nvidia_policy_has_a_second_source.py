@@ -38,7 +38,7 @@ def between(start: str, end: str) -> str:
 
 def build(tmp_path: Path, *, up: bool, dist: str = "el10", driver: str = "615.1", copies=None,
           signature: str = SIGNED, modules: str = "nvidia-driver", semodule_rc: int = 0,
-          os_id: str | None = None):
+          os_id: str | None = None, version_id: str | None = None):
     """Run the install and the module check; return the process, repo files and calls."""
     if copies is None:
         copies = (POLICY.replace("el10", dist),)
@@ -46,7 +46,10 @@ def build(tmp_path: Path, *, up: bool, dist: str = "el10", driver: str = "615.1"
     for folder in (akmods / "kmods", akmods / "ublue-os", akmods / "nvidia", copy, repos):
         folder.mkdir(parents=True)
     os_release = tmp_path / "os-release"
-    os_release.write_text(f"ID={os_id or ('fedora' if dist.startswith('fc') else 'centos')}\n")
+    os_release.write_text(
+        f"ID={os_id or ('fedora' if dist.startswith('fc') else 'centos')}\n"
+        f"VERSION_ID={version_id or dist.lstrip('elfc')}\n"
+    )
     (akmods / f"kmods/kmod-nvidia-6.12-615.1-1.{dist}.x86_64.rpm").touch()
     (akmods / f"ublue-os/ublue-os-nvidia-addons-1.{dist}.noarch.rpm").touch()
     for name in DRIVER:
@@ -156,6 +159,23 @@ def test_an_el10_base_with_the_fedora_bundle_still_stops(tmp_path, os_id):
     assert not calls["dnf"]
     assert "NVIDIA SELinux policy from the tunaOS copy" not in result.stdout
     assert "no second source" in result.stderr
+
+
+@pytest.mark.parametrize("version_id", ["45", "46", "43", "rawhide", "440"])
+def test_a_fedora_base_of_another_release_still_stops(tmp_path, version_id):
+    """bonito-rawhide gets the fc44 bundle on ID=fedora, VERSION_ID above 44. The
+    fc44 policy and the EGL libraries are measured for Fedora 44 only."""
+    result, files, calls = build(tmp_path, up=False, dist="fc44", version_id=version_id)
+    assert result.returncode != 0
+    assert files == {}
+    assert not calls["dnf"]
+    assert "NVIDIA SELinux policy from the tunaOS copy" not in result.stdout
+    assert "no second source" in result.stderr
+
+
+def test_a_quoted_version_id_is_the_same_release(tmp_path):
+    result, _, _ = build(tmp_path, up=False, dist="fc44", version_id='"44"')
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize("signature", ["digests OK", "DIGESTS SIGNATURES NOT OK", ""])
