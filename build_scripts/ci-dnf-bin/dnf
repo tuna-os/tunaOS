@@ -31,28 +31,29 @@ if [[ ! -d "${CACHE_DIR}" ]]; then
 fi
 
 # Never redirect version/help queries or `dnf clean all` (used by 99-cleanup.sh
-# to clean the image's /var/cache/dnf) to the persistent runner cache.
-subcmd=""
-subarg=""
+# to clean the image's /var/cache/dnf) to the persistent runner cache. `clean
+# packages` deletes the same cached RPMs, so it gets the same treatment. An
+# option may take a separate value (`dnf -y --enablerepo foo clean all`, as in
+# lib/packages.sh), so the subcommand is not always the first positional:
+# look for `clean` directly followed by `all` or `packages` among the
+# positionals instead.
+positionals=()
 for _arg in "$@"; do
 	case "${_arg}" in
 	--version | -h | --help)
 		exec "${REAL_DNF}" "$@"
 		;;
 	-*) ;;
-	*)
-		if [[ -z "${subcmd}" ]]; then
-			subcmd="${_arg}"
-		elif [[ -z "${subarg}" ]]; then
-			subarg="${_arg}"
-			break
-		fi
-		;;
+	*) positionals+=("${_arg}") ;;
 	esac
 done
 
-if [[ "${subcmd}" == "clean" && "${subarg}" == "all" ]]; then
-	exec "${REAL_DNF}" "$@"
-fi
+for ((_i = 0; _i + 1 < ${#positionals[@]}; _i++)); do
+	if [[ "${positionals[_i]}" == "clean" ]]; then
+		case "${positionals[_i + 1]}" in
+		all | packages) exec "${REAL_DNF}" "$@" ;;
+		esac
+	fi
+done
 
 exec "${REAL_DNF}" --setopt="cachedir=${CACHE_DIR}" --setopt=keepcache=1 "$@"

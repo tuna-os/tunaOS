@@ -377,6 +377,40 @@ def test_set_ci_dnf_cachedir_mounts_cache_outside_var_for_yellowfin(tmp_path):
             assert _has_arg_pair(argv, "--prune", "/var/lib/rpm")
 
 
+def _build_scripts_hash(calls: list[list[str]]) -> str:
+    primary_build = next(c for c in calls if c[0] == "buildah" and c[1] == "build")
+    values = [
+        arg.split("=", 1)[1]
+        for arg in primary_build
+        if arg.startswith("BUILD_SCRIPTS_HASH=")
+    ]
+    assert len(values) == 1, primary_build
+    return values[0]
+
+
+def test_build_scripts_hash_covers_the_dnf_wrapper(tmp_path):
+    """The wrapper has no .sh suffix; an edit to it must still change the layer-cache key."""
+    hashes = []
+    for name, extra in (("before", None), ("same", None), ("after", "\n# changed wrapper behaviour\n")):
+        root = tmp_path / name
+        root.mkdir()
+        context = _copy_build_context(root)
+        if extra is not None:
+            wrapper = context / "build_scripts" / "ci-dnf-bin" / "dnf"
+            wrapper.write_text(wrapper.read_text(encoding="utf-8") + extra, encoding="utf-8")
+        binaries = root / "bin"
+        binaries.mkdir()
+        log = root / "builder.log"
+        _install_tool_stubs(binaries, log)
+        result = _run_inner(context, binaries, log, variant="yellowfin", is_ci="1", skip_rechunk="1")
+        assert result.returncode == 0, result.stderr
+        hashes.append(_build_scripts_hash(_recorded_calls(log)))
+
+    before, same, after = hashes
+    assert before == same, "BUILD_SCRIPTS_HASH must be deterministic for identical build_scripts"
+    assert after != before, "editing build_scripts/ci-dnf-bin/dnf must change BUILD_SCRIPTS_HASH"
+
+
 def test_non_yellowfin_variant_ignores_ci_dnf_cachedir(tmp_path):
     context = _copy_build_context(tmp_path)
     binaries = tmp_path / "bin"
@@ -498,6 +532,31 @@ printf '%s\\n' "$*" >>"$REAL_DNF_LOG"
         f"--setopt=cachedir={mounted_cache} --setopt=keepcache=1 clean metadata",
         "clean all",
         "--version",
+    ]
+
+    # `clean` with an option that takes a separate value before the subcommand
+    # (`-y --enablerepo foo clean all`, the form lib/packages.sh uses) is still
+    # `clean all` and must never reach the shared per-slot cache. Neither must
+    # `clean packages`, which deletes the same cached RPMs. Other clean targets
+    # and non-clean commands that merely mention `all` keep the cache.
+    lines_clean = run_with_lib(
+        mounted_cache,
+        "\n".join(
+            [
+                "dnf -y --enablerepo foo clean all",
+                "dnf --enablerepo foo -y clean packages",
+                "dnf clean packages",
+                "dnf -y --enablerepo foo clean metadata",
+                "dnf -y --enablerepo foo install all",
+            ]
+        ),
+    )
+    assert lines_clean == [
+        "-y --enablerepo foo clean all",
+        "--enablerepo foo -y clean packages",
+        "clean packages",
+        f"--setopt=cachedir={mounted_cache} --setopt=keepcache=1 -y --enablerepo foo clean metadata",
+        f"--setopt=cachedir={mounted_cache} --setopt=keepcache=1 -y --enablerepo foo install all",
     ]
 
     # Mounted cache absent (hosted build): PATH and dnf args are unchanged.
