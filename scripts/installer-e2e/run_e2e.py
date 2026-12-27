@@ -1462,9 +1462,13 @@ def _run_stages(args, boot, shots, evidence, restart_from_disk, stage_results, a
         if done and login:
             # elementary: the greeter shows the new account after "Finish Setup".
             time.sleep(20)
-            png = shot("5-greeter")
             if is_pantheon_cell(args.cell):
-                greeter_cards = check_pantheon_greeter(args, png, "5-greeter")
+                # A greeter that still paints reads 0 cards: take the picture
+                # again until it settles, and do not judge one that stays blank.
+                png, unpainted = settled_shot(shot, "5-greeter")
+                greeter_cards = [check_pantheon_greeter(args, png, "5-greeter", blank=unpainted)]
+            else:
+                png = shot("5-greeter")
             try:
                 qmp.send_keys(*E2E_PASSWORD, "ret")
             except DriverError as exc:
@@ -3033,12 +3037,13 @@ def wait_for_greeter(args, timeout=GREETER_TIMEOUT):
         time.sleep(GREETER_POLL)
 
 
-def check_pantheon_greeter(args, png, name):
+def check_pantheon_greeter(args, png, name, blank=False):
     """Count Pantheon greeter user cards in PNG and capture guest user-list evidence.
 
     Runs at stage 5 and stage 7 on pantheon cells (tunaOS#5977). Never raises;
-    sets ok=False with status='unverified' when cards cannot be read and
-    status='fail' when 0 cards show for human accounts or cards exceed accounts.
+    sets ok=False with status='unverified' when cards cannot be read, or when
+    BLANK says the picture never settled, and status='fail' when 0 cards show
+    for human accounts or cards exceed accounts.
     """
     evidence, probe_error = {}, None
     try:
@@ -3048,10 +3053,13 @@ def check_pantheon_greeter(args, png, name):
         probe_error = f"{type(exc).__name__}: {exc}"
     have_passwd = bool(evidence.get("passwd", "").strip())
     accounts = human_accounts(evidence.get("passwd", ""))
-    cards = pantheon_greeter_card_count(png, accounts or None)
+    cards = None if blank else pantheon_greeter_card_count(png, accounts or None)
     limit = len(accounts) if have_passwd else 1
     status, error = "pass", ""
-    if cards is None:
+    if blank:
+        status = "unverified"
+        error = f"{name}: greeter user card not read (the picture stayed blank)"
+    elif cards is None:
         status = "unverified"
         error = f"{name}: greeter user card not read (OCR unavailable or failed)"
     elif cards == 0:
@@ -3087,23 +3095,22 @@ def check_pantheon_greeter(args, png, name):
 
 
 def _apply_stage5_outcome(result, base_pass, dark, blank_error, greeter_cards):
-    """Set stage 5 status, error and greeter-cards from blank and card checks."""
+    """Set stage 5 status, error and greeter-cards from blank and card checks.
+
+    GREETER_CARDS is a list of check_pantheon_greeter records (as at stage 7)
+    or None on a cell that has no card check."""
+    checks = greeter_cards or []
     if greeter_cards is not None:
-        result["greeter-cards"] = greeter_cards
-    card_status = greeter_cards["status"] if greeter_cards is not None else "pass"
-    card_error = greeter_cards.get("error", "") if greeter_cards and not greeter_cards["ok"] else ""
-    if dark or card_status == "fail":
+        result["greeter-cards"] = checks
+    card_errors = [c["error"] for c in checks if not c["ok"]]
+    if dark or any(c["status"] == "fail" for c in checks):
         result["status"] = "fail"
-    elif card_status == "unverified" or not base_pass:
+    elif any(c["status"] == "unverified" for c in checks) or not base_pass:
         result["status"] = "unverified"
     else:
         result["status"] = "pass"
-    if dark or card_error:
-        errors = [
-            *([blank_error] if dark else []),
-            *([card_error] if card_error else []),
-        ]
-        result["error"] = "; ".join(errors)
+    if dark or card_errors:
+        result["error"] = "; ".join([*([blank_error] if dark else []), *card_errors])
 
 
 def _apply_stage7_card_checks(record, desktop):
@@ -3183,9 +3190,13 @@ def installer_account_login(args, shot, qmp, proof):
     if stale:
         ssh_run(args.ssh_port, args.ssh_key, "loginctl terminate-session " + " ".join(stale), user="root")
         time.sleep(20)
-    png = settled_shot(shot, "5-greeter")[0] if slow_first_boot else shot("5-greeter")
+    pantheon = is_pantheon_cell(args.cell)
+    if slow_first_boot or pantheon:
+        png, unpainted = settled_shot(shot, "5-greeter")
+    else:
+        png, unpainted = shot("5-greeter"), False
     pictures = {"5-greeter": png}
-    greeter_cards = check_pantheon_greeter(args, png, "5-greeter") if is_pantheon_cell(args.cell) else None
+    greeter_cards = [check_pantheon_greeter(args, png, "5-greeter", blank=unpainted)] if pantheon else None
     if greeter_cards is not None:
         result["greeter-cards"] = greeter_cards
     log_in_at_greeter(args, shot, qmp, png, stale)

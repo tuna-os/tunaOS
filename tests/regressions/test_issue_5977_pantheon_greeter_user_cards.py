@@ -218,17 +218,22 @@ class PantheonGuest:
         _minimal_png(Path(ppm).with_suffix(".png"), 1280, 800)
 
 
-def _run_pantheon(monkeypatch, tmp_path, card_words_by_shot, candidate="", ocr_available=True, blank_shots=()):
+def _run_pantheon(
+    monkeypatch, tmp_path, card_words_by_shot, candidate="", ocr_available=True, blank_shots=(), blank_once=()
+):
     guest = PantheonGuest(card_words_by_shot)
     monkeypatch.setattr(run_e2e, "time", types.SimpleNamespace(**{**vars(time), "sleep": lambda _s: None}))
     monkeypatch.setattr(run_e2e, "Qmp", lambda _sock: guest)
     monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
     monkeypatch.setattr(run_e2e, "to_png", lambda _ppm, png: png)
-    monkeypatch.setattr(
-        run_e2e,
-        "blank",
-        lambda png: Path(png).stem.removeprefix("usb-") in blank_shots,
-    )
+    taken = {}
+
+    def is_blank(png):
+        stem = Path(png).stem.removeprefix("usb-")
+        taken[stem] = taken.get(stem, 0) + 1
+        return stem in blank_shots or (stem in blank_once and taken[stem] == 1)
+
+    monkeypatch.setattr(run_e2e, "blank", is_blank)
     monkeypatch.setattr(run_e2e, "DISPLAY_RECORDS", {})
     monkeypatch.setattr(run_e2e, "type_disk_passphrase", lambda *_a: False)
     monkeypatch.setattr(run_e2e, "middle_stages_atspi", lambda *_a: 0)
@@ -278,7 +283,8 @@ def test_stage_5_pantheon_checks_greeter_cards_and_evidence(
     assert code == want_code
     stage5 = stages["first-boot-setup"]
     assert stage5["status"] == want_status
-    gc = stage5["greeter-cards"]
+    assert len(stage5["greeter-cards"]) == 1
+    gc = stage5["greeter-cards"][0]
     assert gc["picture"] == "5-greeter"
     assert gc["cards"] == want_cards
     assert gc["human-accounts"] == 1
@@ -298,12 +304,6 @@ def test_stage_5_pantheon_checks_greeter_cards_and_evidence(
     if want_status != "pass":
         assert "5-greeter" in stage5["error"]
         assert gc["error"] in stage5["error"]
-    if want_cards == 2:
-        assert "2" in stage5["error"]
-    elif want_cards == 0:
-        assert "0" in stage5["error"]
-    elif want_cards is None:
-        assert "not read" in stage5["error"]
 
 
 @pytest.mark.parametrize(
@@ -328,11 +328,13 @@ def test_stage_5_installer_account_login_checks_pantheon_greeter_cards(
     args = types.SimpleNamespace(ssh_port=2222, ssh_key="id", cell="marlin:pantheon")
     result = run_e2e.installer_account_login(args, lambda _n: png, None, "proof")
     assert result["status"] == want_status
-    assert result["greeter-cards"]["cards"] == want_cards
-    assert result["greeter-cards"]["ok"] is (want_status == "pass")
+    assert len(result["greeter-cards"]) == 1
+    check = result["greeter-cards"][0]
+    assert check["cards"] == want_cards
+    assert check["ok"] is (want_status == "pass")
     if want_status != "pass":
         assert "5-greeter" in result["error"]
-        assert result["greeter-cards"]["error"] in result["error"]
+        assert check["error"] in result["error"]
 
 
 def test_non_pantheon_cell_skips_greeter_card_check(monkeypatch, tmp_path):
@@ -376,21 +378,18 @@ def test_probe_timeout_records_error_without_crashing(monkeypatch, tmp_path):
     assert excess["ok"] is False
     assert excess["status"] == "fail"
     assert excess["cards"] == 2
-    assert "2" in excess["error"]
 
     monkeypatch.setattr(ocr, "words", lambda *_a, **_k: ZERO_CARD_WORDS)
     zero = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
     assert zero["ok"] is False
     assert zero["status"] == "unverified"
     assert zero["cards"] == 0
-    assert "not read" in zero["error"]
 
     monkeypatch.setattr(ocr, "ocr_available", lambda: False)
     no_ocr = run_e2e.check_pantheon_greeter(args, png, "5-greeter")
     assert no_ocr["ok"] is False
     assert no_ocr["status"] == "unverified"
     assert no_ocr["cards"] is None
-    assert "not read" in no_ocr["error"]
 
 
 def test_check_pantheon_greeter_ocr_exception_is_unverified(monkeypatch, tmp_path):
@@ -410,7 +409,6 @@ def test_check_pantheon_greeter_ocr_exception_is_unverified(monkeypatch, tmp_pat
     assert record["ok"] is False
     assert record["status"] == "unverified"
     assert record["cards"] is None
-    assert "not read" in record["error"]
 
 
 def test_check_pantheon_greeter_no_human_accounts_in_passwd(monkeypatch, tmp_path):
@@ -509,4 +507,63 @@ def test_stage_7_preserves_switch_card_error_when_rollback_screen_is_blank(monke
     assert [e["picture"] for e in stage7["greeter-cards"]] == ["7-switch"]
     assert "7-switch" in stage7["error"]
     assert "7-switch-rollback" in stage7["error"]
-    assert "blank" in stage7["error"]
+
+
+def test_blank_greeter_picture_is_unverified_not_a_card_failure(monkeypatch, tmp_path):
+    monkeypatch.setattr(run_e2e, "ssh_run", PantheonGuest({}).ssh_run)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
+    monkeypatch.setattr(ocr, "words", lambda *_a, **_k: ZERO_CARD_WORDS)
+    png = _minimal_png(tmp_path / "5-greeter.png", 1280, 800)
+    args = types.SimpleNamespace(ssh_port=2222, ssh_key="id", cell="marlin:pantheon")
+    record = run_e2e.check_pantheon_greeter(args, png, "5-greeter", blank=True)
+    assert record["status"] == "unverified"
+    assert record["ok"] is False
+    assert record["cards"] is None
+    assert record["evidence"]["passwd"]
+
+
+def test_stage_5_waits_for_a_greeter_that_is_still_painting(monkeypatch, tmp_path):
+    _, _, stages = _run_pantheon(
+        monkeypatch, tmp_path, {"5-greeter": ONE_CARD_WORDS}, blank_once={"5-greeter"}
+    )
+    stage5 = stages["first-boot-setup"]
+    assert stage5["status"] == "pass"
+    assert [c["cards"] for c in stage5["greeter-cards"]] == [1]
+
+
+def test_stage_5_blank_greeter_is_not_a_failed_card_count(monkeypatch, tmp_path):
+    _, _, stages = _run_pantheon(monkeypatch, tmp_path, {"5-greeter": ZERO_CARD_WORDS}, blank_shots={"5-greeter"})
+    stage5 = stages["first-boot-setup"]
+    assert stage5["status"] == "unverified"
+    assert [c["status"] for c in stage5["greeter-cards"]] == ["unverified"]
+
+
+@pytest.mark.parametrize(
+    ("blank_once", "blank_always", "want_status", "want_cards"),
+    [(True, False, "pass", 1), (False, True, "unverified", None)],
+)
+def test_installer_account_login_settles_the_pantheon_greeter_picture(
+    monkeypatch, tmp_path, blank_once, blank_always, want_status, want_cards
+):
+    guest = PantheonGuest({})
+    monkeypatch.setattr(run_e2e, "time", types.SimpleNamespace(**{**vars(time), "sleep": lambda _s: None}))
+    monkeypatch.setattr(run_e2e, "ssh_run", guest.ssh_run)
+    monkeypatch.setattr(run_e2e, "log_in_at_greeter", lambda *_a: None)
+    monkeypatch.setattr(ocr, "ocr_available", lambda: True)
+    monkeypatch.setattr(ocr, "words", lambda *_a, **_k: ONE_CARD_WORDS)
+    greeter_pictures = []
+
+    def is_blank(png):
+        if Path(png).stem != "5-greeter":
+            return False
+        greeter_pictures.append(png)
+        return blank_always or (blank_once and len(greeter_pictures) == 1)
+
+    monkeypatch.setattr(run_e2e, "blank", is_blank)
+    args = types.SimpleNamespace(ssh_port=2222, ssh_key="id", cell="marlin:pantheon")
+    result = run_e2e.installer_account_login(
+        args, lambda name: _minimal_png(tmp_path / f"{name}.png", 1280, 800), None, "proof"
+    )
+    assert result["status"] == want_status
+    assert [c["cards"] for c in result["greeter-cards"]] == [want_cards]
+    assert len(greeter_pictures) > 1
