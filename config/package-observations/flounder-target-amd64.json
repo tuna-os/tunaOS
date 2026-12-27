@@ -8,7 +8,7 @@
   ],
   "platform": "linux/amd64",
   "base_image": "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
-  "observed_at": "2026-12-26T16:51:42Z",
+  "observed_at": "2026-12-27T02:12:02Z",
   "configuration_files": {
     "Containerfile.debian": {
       "sha256": "a12a96b07a5f91fa82a3447ad60d06fc6fa7d844b1038e2aca7afc873df5f1d4",
@@ -43,15 +43,15 @@
       "size": 6270
     },
     "build_scripts/desktop/install-desktop.sh": {
-      "sha256": "1fe9fa52e66d5d305984a9e428f94819287fa0faf498d46c2545ed534703f990",
-      "size": 85151
+      "sha256": "4bd682c431074115e21a6b8b89345bc5a2cd7c9f3547dfb08ce28abe05db01f9",
+      "size": 85567
     }
   },
   "configuration_extracts": {
     "scripts/build-image-inner.sh": {
       "extract": "primary-build-section",
-      "sha256": "0b311e2e707520b4e098279636312cb8480291354c4663e97c70b39ec4296f40",
-      "size": 20128
+      "sha256": "f39fc95377bb56a9f0469061f469201e94e755ee7b8d8ccde37815bf2cdb8f6a",
+      "size": 20597
     },
     "image-versions.yaml": {
       "extract": "common-image-pin",

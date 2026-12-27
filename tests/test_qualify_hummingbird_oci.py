@@ -122,10 +122,10 @@ def test_the_build_engine_passes_the_override_and_never_reuses_a_shim():
             f"curl() {{ {'return 0' if healthy else '[[ -f $TMPDIR/started ]]'}; }}\n"
             'python3() { echo "$@" >"$TMPDIR/args"; : >"$TMPDIR/started"; }\n'
         )
-        env = {"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp)}
+        env = {"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp), "TUNAOS_REPO_SHIM_USERS": str(tmp / "users")}
         if local:
             env["TUNAOS_REPO_SHIM_LOCAL"] = local
-        result = subprocess.run(["bash", "-c", f"set -euo pipefail\n{stubs}{block}\nwait"],
+        result = subprocess.run(["bash", "-c", f"set -euo pipefail\n. {ROOT}/scripts/lib/repo-shim.sh\n{stubs}{block}\nwait"],
                                 env=env, capture_output=True, text=True, timeout=30)
         args = (tmp / "args").read_text() if (tmp / "args").exists() else ""
         return result, args
