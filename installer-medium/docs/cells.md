@@ -41,7 +41,7 @@ each row. The digest is the image the probe inputs came from
 | `albacore:gnome-hwe` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `e1cd1b73ce07` read 2026-11-25 |
 | `albacore:gnome-asahi` | gnome | gnome-setup | xfs | - | - | - | arm64 | unverified | not built: build_image is false in tunaos.toml |
 | `albacore:gnome-nvidia` | gnome | gnome-setup | xfs | grub | ostree | distro-chain | amd64 | supported | `913e015edc7c` read 2026-11-25 |
-| `albacore:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | not built: build_image is false in tunaos.toml |
+| `albacore:gnome-nvidia-hwe` | gnome | gnome-setup | xfs | - | - | - | amd64 | unverified | no evidence record: run installer-medium/evidence/scan-images.py |
 | `albacore:cosmic-hwe` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `531d6ca1f0e5` read 2026-11-25 |
 | `albacore:cosmic-nvidia` | cosmic | org.tunaos.InstallerCosmic | xfs | grub | ostree | distro-chain | amd64 | supported | `5595d170c46f` read 2026-11-25 |
 | `albacore:kde-hwe` | kde | org.tunaos.InstallerKde | xfs | grub | ostree | distro-chain | amd64 | supported | `dc0038c52fe0` read 2026-11-25 |
