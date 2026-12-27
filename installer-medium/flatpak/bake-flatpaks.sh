@@ -143,15 +143,17 @@ fi
 # $DISPLAY" (albacore:gnome run 46686724738). The installs get a bus of their own.
 session=()
 if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dbus-run-session >/dev/null; then
+	# shellcheck disable=SC2034 # read by bake_install_apps
 	session=(dbus-run-session --)
 fi
-while read -r id branch remote; do
-	[[ -n "${id}" ]] || continue
-	# flathub is MEDIUM_FLATPAK_REMOTE (a test medium may name its own).
-	[[ "${remote}" == flathub ]] && remote="${REMOTE}"
-	"${session[@]}" flatpak install --system --noninteractive --no-related \
-		"${remote}" "${id}"//"${branch}" </dev/null
-done < <(apps)
+# FlatPark publishes some apps for x86_64 only (org.tunaos.letters has no
+# aarch64 build: image-installer run 51992376727 stopped at "Nothing matches
+# org.tunaos.letters in remote flatpark"). See install-apps.sh for the skip.
+# shellcheck disable=SC1091
+source "${HERE}/install-apps.sh"
+absent=()
+arch="$(flatpak --default-arch)"
+bake_install_apps "${arch}" < <(apps)
 # The image's own remotes.d. The flatpak of the build host added the remotes
 # above and marked none of the image's /usr/share/flatpak/remotes.d or
 # /etc/flatpak/remotes.d files applied, so the image's flatpak adds them at its
@@ -172,5 +174,6 @@ else
 fi
 # The native frontend's Flatpak is in the same store (install-frontend.sh,
 # pinned by its pin.env): not part of the [flatpak_preinstall] set.
-python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --installer "${INSTALLER}" --store "${var_lib}"
+bake_absent_args
+python3 "${ROOT}/scripts/check-flatpak-medium.py" --desktop "${DESKTOP}" --installer "${INSTALLER}" --store "${var_lib}" "${absent[@]}"
 echo "flatpak: baked"
