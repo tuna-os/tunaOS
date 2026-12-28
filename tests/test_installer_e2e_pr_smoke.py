@@ -110,6 +110,7 @@ def test_pull_request_cancels_superseded_runs_but_main_does_not():
     assert _eval(cip, "push") is False
     assert _eval(cip, "schedule") is False
     assert _eval(cip, "workflow_dispatch") is False
+    assert _eval(cip, "workflow_dispatch", publish=True) is False
 
 
 def test_push_never_publishes():
@@ -144,3 +145,15 @@ def test_push_has_its_own_concurrency_group():
     assert _group("pull_request", action="labeled", label="run-installer-e2e", run_id=1) == _group("pull_request", run_id=2)
     assert _group("pull_request", action="labeled", label="other", run_id=1) != _group("pull_request", run_id=1)
     assert _group("pull_request", action="labeled", label="other", run_id=1) != _group("pull_request", action="labeled", label="other", run_id=2)
+
+
+def test_publishing_dispatch_shares_concurrency_group_with_schedule():
+    schedule = _group("schedule")
+    publish_1 = _group("workflow_dispatch", publish=True, run_id=1)
+    publish_2 = _group("workflow_dispatch", publish=True, run_id=2)
+    non_publish = _group("workflow_dispatch", publish=False, run_id=1)
+    assert publish_1 == schedule
+    assert publish_1 == publish_2
+    assert publish_1 != _group("push")
+    assert publish_1 != non_publish
+    assert _group("workflow_dispatch", publish=True, branch="trial", run_id=1) != publish_1
