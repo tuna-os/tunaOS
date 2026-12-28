@@ -67,7 +67,7 @@ on:
         default: false
         type: boolean
       arm64:
-        description: "Also build the marlin:gnome medium on an arm64 runner (build only, never published; workflow_dispatch runs only)"
+        description: "Build only the marlin:gnome medium on an arm64 runner (build only, never published; workflow_dispatch runs only)"
         required: false
         default: false
         type: boolean
@@ -168,7 +168,7 @@ on:
         default: false
         type: boolean
       arm64:
-        description: "Also build the marlin:gnome medium on an arm64 runner (build only, never published, no e2e stage; #6221)"
+        description: "Build only the marlin:gnome medium on an arm64 runner (build only, never published, no e2e stage; #6221)"
         required: false
         default: false
         type: boolean
@@ -209,8 +209,10 @@ permissions: {}
 # publish run, and non-publishing workflow_dispatch runs (publish: false) each
 # get a per-run group so test dispatches run concurrently without queueing or
 # replacing a queued run.
+# An arm64=true dispatch runs only arm64-medium; it also gets a per-run group
+# even with publish: true, so it cannot be evicted while pending (#6221).
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && !inputs.publish && format('-dispatch-{0}', github.run_id) || '' }}
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && (!inputs.publish || inputs.arm64) && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -219,11 +221,13 @@ jobs:
     # A pull request runs only when it carries the label and comes from this
     # repository (a fork gets no write token and must not drive the runner).
     # Adding some other label to a labelled PR does not start a second run.
+    # An arm64=true workflow_dispatch runs only arm64-medium and skips amd64.
     if: >-
+      !(github.event_name == 'workflow_dispatch' && inputs.arm64) && (
       github.event_name != 'pull_request' || (
       github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'run-installer-e2e')
-      && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e'))
+      && (github.event.action != 'labeled' || github.event.label.name == 'run-installer-e2e')))
     # When the cells run on AWS this must too: this 10-second job waited 16
     # minutes in GitHub's queue and held the AWS job behind it (run 51037835036).
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' || contains(fromJSON('["push","schedule"]'), github.event_name) && github.ref == 'refs/heads/main' && vars.VM_TEST_RUNNER == 'runs-on') && format('runs-on={0}/runner=small-amd64', github.run_id) || 'ubuntu-latest' }}

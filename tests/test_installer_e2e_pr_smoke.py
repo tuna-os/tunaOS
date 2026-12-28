@@ -29,6 +29,7 @@ def _eval(
     run_id=1,
     action="synchronize",
     label="",
+    arm64=False,
 ):
     """Evaluate the GitHub expression subset the workflow uses."""
     expr = expr.strip()
@@ -56,6 +57,7 @@ def _eval(
         "github_event_repository_default_branch": "main",
         "inputs_cell": cell,
         "inputs_publish": publish,
+        "inputs_arm64": arm64,
         "inputs_tunaos_ref": "",
         "inputs_live_kargs": "",
     }
@@ -157,3 +159,18 @@ def test_publishing_dispatch_shares_concurrency_group_with_schedule():
     assert publish_1 != _group("push")
     assert publish_1 != non_publish
     assert _group("workflow_dispatch", publish=True, branch="trial", run_id=1) != publish_1
+
+
+def test_arm64_dispatch_has_its_own_concurrency_group():
+    arm64_1 = _group("workflow_dispatch", publish=True, arm64=True, run_id=1)
+    arm64_2 = _group("workflow_dispatch", publish=True, arm64=True, run_id=2)
+    assert arm64_1 != _group("schedule")
+    assert arm64_1 != arm64_2
+
+
+def test_arm64_dispatch_skips_resolve_job():
+    cond = _doc()["jobs"]["resolve"]["if"]
+    assert _eval(cond, "workflow_dispatch", arm64=True) is False
+    assert _eval(cond, "workflow_dispatch", arm64=False) is True
+    assert _eval(cond, "push") is True
+    assert _eval(cond, "schedule") is True
