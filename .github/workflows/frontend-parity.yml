@@ -11,7 +11,7 @@ name: frontend parity
 
 on:
   schedule:
-    - cron: "30 6 * * *"   # after matrix-status at 06:00
+    - cron: "30 6 * * *"   # after matrix-status at 06:05
   workflow_dispatch:
 
 permissions:

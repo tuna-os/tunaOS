@@ -1,0 +1,85 @@
+name: Renovate checksum pins
+
+# Renovate bumps the version of a pinned download and cannot bump the sha256
+# next to it, so its own commit fails every image build. renovate.json gives
+# each such download its own branch, renovate/checksum-pin-*. This workflow adds
+# the checksums of the new release to that branch as a second commit.
+#
+# The checksum comes from the upstream's checksum file or signed commit, never
+# from hashing a download and trusting it. Where the upstream signs its release,
+# --origin verifies that too. The commit message says which proof each checksum
+# has. The workflow refuses a new checksum for a version that main already pins:
+# that is a re-published release, and a person must check it.
+#
+# It never merges. renovate.json sets `automerge: false` for these downloads.
+#
+# The commit is pushed with BST_BOT_TOKEN, the organization's bot token that
+# nvidia-sync.yml and matrix-status.yml also use. A push with the built-in token
+# starts no checks. Renovate still updates the branch afterwards, because
+# `gitIgnoredAuthors` in renovate.json names this commit's author.
+
+on:
+  push:
+    branches:
+      - 'renovate/checksum-pin-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate-checksum-pins-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checksums:
+    name: Add the checksums of the new release
+    if: github.repository == 'tuna-os/tunaOS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the published checksums
+        id: fix
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 origin main
+          python3 scripts/check-download-checksums.py --fix --origin --bumped-since FETCH_HEAD \
+            | tee "$RUNNER_TEMP/checksums.txt"
+          { echo '```'; cat "$RUNNER_TEMP/checksums.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if git diff --quiet; then
+            echo "The checksums already match."
+            exit 0
+          fi
+          # Every changed line must differ in a sha256 and in nothing else.
+          strip() { git diff --unified=0 | grep "^$1" | grep -v "^$1$1$1 " | cut -c2- | sed -E 's/\b[0-9a-f]{64}\b/SHA256/g'; }
+          if [[ "$(strip -)" != "$(strip +)" ]]; then
+            echo "::error::the update changes more than checksums"
+            git diff
+            exit 1
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Push them to Renovate's branch
+        if: steps.fix.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.BST_BOT_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::BST_BOT_TOKEN is not readable here. Run scripts/check-download-checksums.py --fix on the branch by hand."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet --all --message "chore(deps): add the checksums of the new release" \
+            --message "$(grep '^fix ' "$RUNNER_TEMP/checksums.txt")"
+          gh auth setup-git
+          # No force: when Renovate moved the branch, its push starts a new run.
+          git push origin "HEAD:refs/heads/${BRANCH}"

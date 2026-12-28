@@ -290,6 +290,7 @@ gnome | kde | niri | cosmic | xfce | pantheon)
 		# The second path for the DMS greeter wallpaper and mark (see
 		# install-desktop.sh). No-op where greetd does not run dms-greeter.
 		/run/context/build_scripts/desktop/dms-greeter-set-branding.sh
+		/run/context/build_scripts/checks/verify-dms-first-login.sh
 		/run/context/build_scripts/checks/verify-dms-greeter.sh "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-$desktop}}"
 		install -Dm0755 /run/context/build_scripts/checks/verify-dms-greeter.sh \
 			/usr/libexec/tunaos/verify-dms-greeter

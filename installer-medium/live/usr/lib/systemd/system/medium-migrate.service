@@ -1,0 +1,15 @@
+# One process for all connections: a migration outlives the frontend that
+# started it, and a second Run must find it (tunaOS#4908).
+[Unit]
+Description=Live medium: move the live system to the target disk
+ConditionKernelCommandLine=tunaos.live
+ConditionPathExists=/usr/libexec/medium-migrate-btrfs
+DefaultDependencies=no
+Requires=medium-migrate.socket
+After=medium-migrate.socket
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/medium-migrate-varlink

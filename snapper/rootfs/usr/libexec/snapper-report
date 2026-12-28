@@ -17,6 +17,13 @@ echo "--- failed"
 systemctl --failed --no-pager --no-legend
 echo "--- jobs"
 systemctl list-jobs --no-pager --no-legend | head -15
+echo "--- network"
+ip -br address 2>&1
+ip route 2>&1
+networkctl --no-pager list 2>&1 | head -12
+resolvectl --no-pager dns 2>&1 | head -6
+ls -l /etc/netplan /run/systemd/network /run/NetworkManager/system-connections 2>&1
+grep -H '' /etc/netplan/*.yaml 2>&1 | grep -v -i -E 'password|psk|secret'
 echo "--- units"
 for u in snapd.socket snapd.service snapd.seeded.service snapd.apparmor.service snapper-defaults.service snapper-connect.service gdm.service sddm.service display-manager.service; do printf '%s=%s ' "$u" "$(systemctl is-active "$u" 2>/dev/null)"; done
 echo
@@ -51,6 +58,8 @@ proc="$(cat /usr/share/snapper/session-process 2>/dev/null || true)"
 if [ -n "$proc" ] && ps -eo user,args | grep -E "^gate .*${proc}" | grep -qv grep; then
 	echo "SNAPPER-SESSION-UP gate"
 fi
+echo "--- network-manager"
+snap run network-manager.nmcli device status 2>&1 | head -8
 echo "--- snap service errors"
 journalctl -b -u "snap.*" --no-pager -o cat 2>&1 | grep -i -E "cannot|error|denied|failed" | sort | uniq -c | sort -rn | head -15
 echo "--- gate user journal"

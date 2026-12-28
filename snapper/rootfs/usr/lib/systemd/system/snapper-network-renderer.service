@@ -1,0 +1,21 @@
+[Unit]
+Description=Leave the network to networkd on a system without NetworkManager
+# The image's seed has the network-manager snap, but snapd seeds a system only
+# once: one installed from an older image and then updated has no such snap,
+# and nothing would configure its interfaces.
+DefaultDependencies=no
+RequiresMountsFor=/etc /var/lib/snapd
+After=local-fs.target
+Before=netplan-configure.service network-pre.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/etc/netplan/00-default-nm-renderer.yaml
+ConditionPathExistsGlob=!/var/lib/snapd/snaps/network-manager_*.snap
+ConditionPathExistsGlob=!/var/lib/snapd/seed/snaps/network-manager_*.snap
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/rm -f /etc/netplan/00-default-nm-renderer.yaml
+
+[Install]
+WantedBy=sysinit.target

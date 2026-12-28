@@ -20,6 +20,28 @@ let
   remora = pkgs.callPackage ../pkgs/remora.nix { };
   uupd = pkgs.callPackage ../pkgs/uupd.nix { };
 
+  # The .flatpakrepo files of the remotes the image registers.
+  flathubRepo = pkgs.fetchurl {
+    url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+    sha256 = "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a";
+  };
+  # The build fails unless the FlatPark descriptor embeds the pinned key, and
+  # drops any other key from it, as on the other bases. Read it only when
+  # cfg.flatparkRemote is set.
+  flatparkRepo =
+    let
+      descriptor = pkgs.fetchurl {
+        url = cfg.flatparkRemote.url;
+        sha256 = "dd4120b471e1cb8d6136fa9ce6134b9fed64c02c2276400489afe832e22b24ba";
+      };
+    in
+    pkgs.runCommand "flatpark.flatpakrepo" { nativeBuildInputs = [ pkgs.gnupg ]; } ''
+      cp ${descriptor} repo
+      chmod u+w repo
+      bash ${cfg.flatpakrepoPin} repo ${cfg.flatparkRemote.gpg_fingerprint}
+      cp repo $out
+    '';
+
   imageInfo = builtins.toJSON {
     image-name = brand.id;
     image-flavor = cfg.flavor;
@@ -48,6 +70,12 @@ let
     install -Dm0644 ${brand.assets.logo} $out/share/icons/hicolor/scalable/apps/${brand.projectId}.svg
   '';
   wallpaperUri = "file://${cfg.wallpaper}";
+
+  # The update signature policy (#5491), when a public key is set. The scope is
+  # the brand's own image, not its whole namespace: other images there have
+  # only keyless signatures, and podman would refuse them.
+  updateKey = cfg.updatePolicy.publicKeyFile;
+  updateKeyPath = "pki/containers/${brand.id}.pub";
 in
 {
   options.icefish.flavor = lib.mkOption {
@@ -56,9 +84,18 @@ in
     description = "Flavor this system is built as (base, gnome, kde, ...).";
   };
 
+  options.icefish.version = lib.mkOption {
+    type = lib.types.strMatching "[a-z0-9._-]+";
+    description = ''
+      Version of this build: IMAGE_VERSION in os-release and the version that
+      `bootc status` shows. flake.nix sets it from the commit's date and hash.
+      No default, so that a build without one fails instead of shipping a
+      version that never changes (#5981).
+    '';
+  };
+
   # The installed wallpaper, for the desktop modules that set it themselves
-  # (GNOME takes it from the overrides below; Pantheon from
-  # desktops/pantheon.nix).
+  # (GNOME takes it from the overrides below).
   options.icefish.wallpaper = lib.mkOption {
     type = lib.types.str;
     readOnly = true;
@@ -72,7 +109,21 @@ in
       The brand, from tunaos.toml (flake.nix `brandOf`): name and id of the
       image, project name, id, URLs and usage-report endpoint, the image
       reference, accent colours, the plymouth theme, and the asset paths
-      (plymouthTheme, wallpaper, logo, identityEnv).
+      (plymouthTheme, wallpaper, logo, plasma, niri, identityEnv).
+    '';
+  };
+
+  options.icefish.updatePolicy.publicKeyFile = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = ''
+      Public cosign key that the brand's image must be signed with: policy.json
+      then refuses an update, or a pull, of that image without such a
+      signature. flake.nix sets it from icefish/keys/<owner of the image>.pub.
+      Do not add or change a key before the published images carry a matching
+      key-based signature (a keyless one does not count): that stops updates on
+      every machine. Null leaves policy.json as NixOS ships it, which asks for
+      no signature.
     '';
   };
 
@@ -108,11 +159,53 @@ in
     '';
   };
 
+  options.icefish.flatpaks = lib.mkOption {
+    type = lib.types.listOf (
+      lib.types.submodule {
+        options = {
+          id = lib.mkOption { type = lib.types.str; };
+          branch = lib.mkOption { type = lib.types.str; };
+        };
+      }
+    );
+    default = [ ];
+    description = ''
+      Flatpak apps that the first boot with a network installs.
+      flake.nix sets them from tunaos.toml [flatpak_preinstall].
+    '';
+  };
+
+  options.icefish.flatparkRemote = lib.mkOption {
+    type = lib.types.nullOr (
+      lib.types.submodule {
+        options = {
+          url = lib.mkOption { type = lib.types.str; };
+          gpg_fingerprint = lib.mkOption { type = lib.types.str; };
+        };
+      }
+    );
+    default = null;
+    description = ''
+      The FlatPark remote: its .flatpakrepo URL and the fingerprint of the one
+      key to trust. flake.nix sets it from tunaos.toml
+      [flatpak_remotes.flatpark]. Null registers none.
+    '';
+  };
+
+  options.icefish.flatpakrepoPin = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = ''
+      The shared key pin (build_scripts/lib/flatpakrepo-pin.sh), needed with
+      flatparkRemote.
+    '';
+  };
+
   config = {
     # ── bootc: sealed composefs image, updated only by bootc/uupd ────────────
     boot.bootc.enable = true;
     system.image.id = brand.id;
-    system.image.version = "0.1.0";
+    system.image.version = cfg.version;
     nix.enable = false;
     system.switch.enable = false;
 
@@ -361,12 +454,104 @@ in
     };
     # Flathub as a static remote, the way tunaOS ships its own remote
     # (/etc/flatpak/remotes.d). No first-boot download, so it works offline.
-    environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source = pkgs.fetchurl {
-      url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
-      sha256 = "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a";
+    environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source = flathubRepo;
+
+    # FlatPark, where the project's own apps are (tunaOS#4115).
+    environment.etc."flatpak/remotes.d/flatpark.flatpakrepo" = lib.mkIf (cfg.flatparkRemote != null) {
+      source = flatparkRepo;
+    };
+
+    # The remotes above, for the shared branding check (flatpak.remotes), at
+    # the path the other bases use: /usr/share/<projectId> links here.
+    environment.etc."${brand.projectId}/flatpak-remotes.expected".source =
+      pkgs.runCommand "flatpak-remotes.expected" { }
+        ''
+          bash ${./flatpak-remotes-expected.sh} flathub=${flathubRepo} \
+            ${lib.optionalString (cfg.flatparkRemote != null) "flatpark=${flatparkRepo}"} >$out
+        '';
+
+    # The default apps, a browser and an app store among them (#5980). The
+    # declarations have the form that build_scripts/desktop/flatpak-preinstall.sh
+    # writes. An app that the user removes is not installed again.
+    environment.etc."flatpak/preinstall.d/${brand.projectId}-${cfg.flavor}.preinstall" =
+      lib.mkIf (cfg.flatpaks != [ ])
+        {
+          text = lib.concatMapStringsSep "\n" (app: ''
+            [Flatpak Preinstall ${app.id}]
+            Branch=${app.branch}
+            IsRuntime=false
+          '') cfg.flatpaks;
+        };
+    # nixpkgs' flatpak has the command and no unit that runs it. This is the
+    # unit that the other bases take from projectbluefin/common, except for the
+    # retry. Without a connection `flatpak preinstall` prints "Nothing to do."
+    # and exits 0 (measured with 1.18.4), so that unit's Restart=on-failure
+    # does not start it again. Here an unreachable Flathub is a failure, and
+    # the unit tries until there is a connection: often the user joins a Wi-Fi
+    # network only after the first login.
+    systemd.services.flatpak-preinstall = lib.mkIf (cfg.flatpaks != [ ]) {
+      description = "Preinstall Flatpaks";
+      documentation = [ "man:flatpak-preinstall(1)" ];
+      wantedBy = [ "multi-user.target" ];
+      # Without default dependencies the target does not wait for the download.
+      unitConfig = {
+        DefaultDependencies = false;
+        StartLimitIntervalSec = 0;
+      };
+      requires = [ "sysinit.target" ];
+      wants = [ "network-online.target" ];
+      after = [
+        "sysinit.target"
+        "basic.target"
+        "network-online.target"
+      ];
+      conflicts = [ "shutdown.target" ];
+      before = [ "shutdown.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStartPre =
+          map
+            (
+              url:
+              "${pkgs.curl}/bin/curl --fail --silent --show-error --location --max-time 20 --output /dev/null ${url}"
+            )
+            (
+              [ "https://dl.flathub.org/repo/flathub.flatpakrepo" ]
+              ++ lib.optional (cfg.flatparkRemote != null) cfg.flatparkRemote.url
+            );
+        ExecStart = "${config.services.flatpak.package}/bin/flatpak preinstall -y";
+        RemainAfterExit = true;
+        Restart = "on-failure";
+        # 30 s at first, then longer, up to 5 minutes.
+        RestartSec = 30;
+        RestartSteps = 5;
+        RestartMaxDelaySec = 300;
+        Nice = 10;
+        IOSchedulingClass = "idle";
+      };
     };
 
     virtualisation.podman.enable = true;
+
+    # ── Update signatures (off unless a key is set) ──────────────────────────
+    virtualisation.containers.policy = lib.mkIf (updateKey != null) {
+      default = [ { type = "insecureAcceptAnything"; } ];
+      transports = {
+        docker.${brand.image} = [
+          {
+            type = "sigstoreSigned";
+            keyPath = "/etc/${updateKeyPath}";
+            signedIdentity.type = "matchRepository";
+          }
+        ];
+        docker-daemon."" = [ { type = "insecureAcceptAnything"; } ];
+      };
+    };
+    environment.etc.${updateKeyPath} = lib.mkIf (updateKey != null) { source = updateKey; };
+    # Without this the container stack does not look for the signature.
+    environment.etc."containers/registries.d/${brand.id}.yaml" = lib.mkIf (updateKey != null) {
+      text = builtins.toJSON { docker.${brand.image}.use-sigstore-attachments = true; };
+    };
     # Homebrew's bottles expect an FHS dynamic loader.
     programs.nix-ld.enable = true;
 

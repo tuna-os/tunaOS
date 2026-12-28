@@ -61,7 +61,7 @@ different name.
 - Pros:
   - Every existing install, every doc and every ISO lands on `:stable` with
     no user action. New installs default to the soaked ring.
-  - It matches what the docs already say: they describe `gnome` as "(stable)".
+  - It matches what the docs already say: the docs call `gnome` "(stable)".
 - Cons:
   - It renames the candidate: 16 lines in `reusable-build-image.yml` and one
     each in `build-variant.yml` and `asahi-hw-nightly.yml` (comments
@@ -96,11 +96,11 @@ these:
 2. **No newer regression.** No open issue labelled `release-blocker` names the
    cell (by `variant:flavor` in the title or by a `variant/<v>` label).
 3. **Post-publish checks green.** The latest `desktop-contract-sweep` result
-   for the cell is `pass`, and the cell's `bootc-lifecycle` sweep does not
-   fail.
-4. **Soak-After honoured.** Every commit between the current `:stable`
-   revision and the candidate's `org.opencontainers.image.revision` label is
-   checked for a `Soak-After: <N>d` trailer. The candidate waits for the
+   for the cell is `pass`, and the cell's `bootc-lifecycle` sweep is not
+   failing.
+4. **Soak-After met.** The script scans every commit between the current
+   `:stable` revision and the candidate's `org.opencontainers.image.revision`
+   label for a `Soak-After: <N>d` trailer. The candidate waits for the
    longest one. A PR that changes boot, LUKS or the update path can ask for a
    longer soak this way.
 
@@ -145,7 +145,7 @@ locally with `bootc rollback`".
 **Measures** (reported on #4072):
 
 - regressions caught on `:testing` before they reached `:stable`: issues
-  filed against a digest that never got promoted;
+  filed against a digest that the pipeline never promoted;
 - median days from `:testing` to `:stable` per cell;
 - cells held, and by which rule.
 

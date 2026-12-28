@@ -1,6 +1,7 @@
 # Marlin ships systemd-boot and a composefs-sealed root. The shared XFS
 # default cannot provide fs-verity. Keep user installs aligned with the
-# ext4 filesystem already used by the Marlin VM gate.
+# ext4 filesystem already used by the Marlin VM gate. Containerfile.arch
+# changes the type to xfs on aarch64, whose kernel has no fs-verity (#5425).
 [install]
 bootloader = "systemd"
 

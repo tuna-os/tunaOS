@@ -103,9 +103,9 @@ def test_the_live_flavor_is_the_nvidia_one():
 def test_no_group_names_a_flavor_no_variant_has():
     """A typo here is a silently missing ISO, not an error.
 
-    Both the matrix generator and build-iso-group.sh intersect group flavors
-    against each variant's real ones, so a flavor that no variant defines is
-    dropped everywhere and the group quietly shrinks or vanishes.
+    build-iso-group.sh intersects group flavors against each variant's real
+    ones, so a flavor that no variant defines is dropped everywhere and the
+    group quietly shrinks or vanishes.
     """
     cfg = config()
     defined = {f["id"] for v in cfg["variants"] for f in v.get("flavors", [])}
@@ -117,18 +117,14 @@ def test_no_group_names_a_flavor_no_variant_has():
 def test_the_intersection_that_makes_partial_variants_safe_still_exists():
     """skipjack has no xfce-nvidia; bonito has no kde-hwe.
 
-    Those groups must shrink or be skipped rather than fail the build. Both
-    halves of that are asserted here because a group referencing a flavor a
-    variant lacks is now the normal case, not an edge one.
+    Those groups must shrink or be skipped rather than fail the build. That
+    is asserted here because a group referencing a flavor a variant lacks is
+    now the normal case, not an edge one.
     """
     builder = (ROOT / "scripts" / "build-iso-group.sh").read_text(encoding="utf-8")
     assert "Intersect, preserving group/offline order." in builder
     assert "SELECTED_OFFLINE=()" in builder
 
-    wf = (ROOT / ".github" / "workflows" / "publish-iso-groups.yml").read_text(
-        encoding="utf-8")
-    assert "iso_groups ∩ variant flavors" in wf
-    assert "select(($sel | length) > 0)" in wf
 
 
 def _qualification(flavor: str) -> dict:

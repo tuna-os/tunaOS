@@ -51,7 +51,9 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 | `build-variant.yml` | Unified orchestrator — generates matrix, runs 4-stage DAG |
 | `reusable-build-image.yml` | Per-platform build + push + sign + boot-gate (Decomposition Plan: [docs/architecture/reusable-build-image-decomposition.md](architecture/reusable-build-image-decomposition.md)) |
 | `reusable-build-artifacts.yml` | ISO/QCOW2 generation |
-| `promote-stable.yml` | RFC 018 `:testing` → `:stable` promotion. Phase 2: a daily dry run that only reports (see [Stable promotion dry run](#stable-promotion-dry-run)) |
+| `promote-stable.yml` | RFC 018 `:testing` → `:stable` promotion. Daily at 06:00 UTC, it moves the bare tags of each cell to a soaked `:testing` image (see [Stable promotion](#stable-promotion)) |
+
+`negativo17-outage-proof.yml` (dispatch and weekly, read-only, pushes nothing) builds `yellowfin:base` and then `yellowfin:base-nvidia` on that local base with `SIMULATE_NEGATIVO17_OUTAGE=1`. The switch makes `scripts/build-image-inner.sh` pass `--add-host negativo17.org:127.0.0.1 --no-cache`, so curl is refused in every RUN step (tunaOS#6060). The run fails unless the logs show the RPM Fusion codec warning and the tunaOS-copy `nvidia-driver-selinux` warning, `ffmpeg -decoders` lists `h264` and `hevc`, and `rpm -q nvidia-driver-selinux` succeeds. **Not yet run:** dispatch it after merge. Bonito NVIDIA is not covered. The switch is off by default and leaves the build command unchanged.
 
 ---
 
@@ -62,16 +64,18 @@ Stage 4:  gnome-nvidia-hwe                              (layer on gnome-hwe)
 3. **Stage 2** — builds DE images via `install-desktop.sh <de>` (reads YAML manifests)
 4. **Stage 3-4** — layers HWE/nvidia via `Containerfile.overlay`
 5. **Rechunk** — chunkah makes ostree-optimized layers for delta updates
-6. **Boot gate** — Corral boots the `-candidate` image under QEMU, and Promote waits for the result (see [Boot gates](#boot-gates))
+6. **Boot gate** — Corral boots the image under QEMU, and Promote waits for the result (see [Boot gates](#boot-gates)). The gates pull the index digest that the Manifest job pushed, and Promote copies the same digest. Another run can move the `-candidate` tag, so they do not use it. Only a run on the default branch promotes. A manual run on another branch pushes `-candidate` and runs the gates, then stops. Promote writes `:<flavor>-testing` and the dated tags. The bare `:<flavor>` tags move later, in `promote-stable.yml`.
 7. **Publish** — multi-arch manifest pushed to the resolved registry, signed with cosign.
    - `ghcr.io/<owner>` uses `GITHUB_TOKEN`.
    - Any other destination needs the `TUNAOS_PUBLISH_*` credential. [RFC 016](rfc/rfc016-publish-credentials.md) lists the jobs that choose and use it.
+   - Stable promotion, live overlays, live initramfs artifacts, the bootc toolchain and the Arch Linux ARM base are also written only from the default branch.
 8. **Live overlay** — Promote writes the bare tag of a desktop cell on `main`. Then the `Live and hardware overlays` job starts `live-overlay.yml` for that cell. It passes the digest of the index that Promote wrote.
    - `scripts/dispatch-live-overlay.sh` sends the dispatch. `scripts/live-overlay-matrix.sh` selects the cells.
    - The overlay's base is the tag the cell publishes as, not `<variant>:<flavor>`: `flounder-sid` gnome builds from `flounder:gnome-sid` (`publish_name` + `tag_suffix`, the `scripts/published-image-ref.sh` rule). The workflow publishes the overlay as `live-overlay:<name>-<tag>` of that image (`live-overlay:flounder-gnome-sid`). Tacklebox looks up that tag for the image the browser builds (#4497).
    - When the tag has moved past that index, the overlay run writes a notice and builds from the current base. It binds only a base that the tag still names.
    - Thus the `org.tunaos.live-overlay.base-digest` annotation follows the image that tacklebox selects.
    - GitHub workflow state controls activation. There is no YAML enable switch. If `live-overlay.yml` is disabled, the dispatch step fails and prints `gh workflow enable live-overlay.yml`. The step continues on error, so the variant run stays green. Keep the workflow disabled until strict frontend proof is reviewed. Activation enables the weekly schedule and future eligible after-Promote dispatches; it does not qualify an image.
+   - A push to `main` that changes `image-versions.yaml` rebuilds the overlays whose installer is not the one pinned there. `scripts/live_overlay_installer_pin.py` compares the label `org.tunaos.live-overlay.installer-pin` of each published overlay with the pin. An overlay without the label counts as old. At most 8 overlay jobs run at a time. `gh workflow run live-overlay.yml -f only_stale=true` starts the same comparison by hand.
 9. **Hardware overlays** — the same job rebuilds every enabled hardware-profile flavor (`hardware = "<id>"`, for example `bonito:gnome-x13s`) whose `parent` is the promoted cell.
    - `scripts/dispatch-hardware-overlays.sh` sends one `build-<variant>.yml` dispatch with `flavor=<id>` for each such flavor.
    - `build-variant.yml` builds a hardware flavor only when a dispatch names it. Schedules and `flavor=all` leave it out, so it never chains on an unpromoted `-candidate` parent.
@@ -102,7 +106,7 @@ For release `v2026.10.31-23e47c51`, the measured legacy bundle deployment is
 `1d6a03929950bd8b51fea16f8fccd247b8ead6ae515768003882f69e06df7168`.
 The GNOME OCI export has a different commit, beginning `5c285`; do not use it
 as the expected legacy deployment. See the
-[identity checks](ci-troubleshooting/failure-catalog.md#gnome-bundle-revision-differs-from-the-oci-catalog).
+[identity checks](ci-troubleshooting/failures/legacy-gnome-bundle-revision-differs-from-the-oci-catalog.md).
 
 A successful dispatch or base-binding check does not prove frontend adoption.
 A native window render and a remote Flatpak install without launch do not
@@ -124,7 +128,7 @@ The soak starts at the end of the dated day. Thus a digest dated D with a 3-day 
 | Gate | Holds the cell when |
 |---|---|
 | release-blocker | An open issue with the `release-blocker` label names the cell in its title (`albacore:gnome` or `bonito:kde-rawhide`), or has the label `variant/<variant>`. |
-| desktop contract | The newest default-branch `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`) is not `pass`, is missing, or did not run after the candidate's dated entry into testing. Same-day results do not prove ordering. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
+| desktop contract | The newest default-branch `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`; the sweep reads the `:testing` ring) is not `pass`, is missing, or did not run after the candidate's dated entry into testing. Same-day results do not prove ordering. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
 | Soak-After | A commit between a known stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. Promotion also holds when no stable revision can define that range. |
 
 The revision is `org.opencontainers.image.revision`. If that label is missing, the script uses `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The workflow reads the commit range from a full-history checkout. A cell is held if the script cannot read a fact. The run stays green when it holds cells. The workflow resolves the registry and namespace through `scripts/publish-destination.sh`, including `[build.publish]` settings.
@@ -141,6 +145,97 @@ Run it locally (read-only; needs `skopeo`, `gh` and a full-history clone):
 python3 scripts/config.py generate
 python3 scripts/promote-stable.py evaluate --cell 'albacore:gnome,yellowfin:gnome' --summary ''
 ```
+
+---
+
+## Stable promotion
+
+[RFC 018](rfc/rfc018-testing-stable-rings.md) splits each cell into two rings. The `:<flavor>-testing` ring gets every image that passes CI. The bare `:<flavor>` tag is the `:stable` ring, and it gets a `:testing` image only after a soak. `promote-stable.yml` runs `scripts/promote-stable.py` daily at 06:00 UTC. It can also run manually for one or more cells (`cell` input, for example `albacore:gnome,yellowfin:*`).
+
+**Modes.** A scheduled run uses `promote`. A manual run uses the `mode` input, `dry-run` by default:
+
+- `dry-run` writes only the log and the summary.
+- `promote` moves the stable tags of each `PROMOTE` cell.
+- `rollback` repoints the stable tags of one `cell` to the dated tag `rollback_to`. It needs a non-empty `reason`. A `dry-run` with `rollback_to` shows the tags that the rollback writes. See [the rollback runbook](../runbooks/rollback-a-bad-image-promotion.md).
+
+**Jobs.** The `Evaluate` job is read-only. In `promote` and `rollback` mode, it writes a plan (artifact `promote-stable-plan`) with the tags to write, each source digest, and the stable digest that it evaluated. The `Write stable tags` job is the only job with `packages: write`. For each cell in the plan it:
+
+1. Reads the bare tag and each source again. If one of them moved after the evaluation, it skips the cell (`SKIPPED`) and writes nothing.
+2. Copies by digest (`skopeo copy --all --preserve-digests`), with retries: `<tag>-YYYYMMDD` to `<tag>`, `<tag>-<arch>-YYYYMMDD` to `<tag>-<arch>` for each platform, and `<tag>-YYYYMMDD` to `<alias>:<tag>` for each `aliases:` entry in `build-config.yml`. It writes the bare tag last, so a failed copy leaves `:stable` where it was.
+3. Reads each written tag. A digest that is not the source digest, or a failed copy, fails the run (`FAILED`).
+
+The job summary has one row for each cell with the result and the tags written. The workflow runs one at a time and never cancels a run in progress.
+
+The `Rebind overlays` job runs after `Write stable tags` and rebinds the live and hardware overlays of each cell that apply wrote (`PROMOTED` or `ROLLED BACK`; never `SKIPPED`, `FAILED` or a dry run). It reads the apply results file and calls `scripts/dispatch-live-overlay.sh` and `scripts/dispatch-hardware-overlays.sh` with the bare-tag index digest that apply verified. It is the only job with `actions: write`. A dispatch failure leaves an `::error::` annotation and does not fail the promotion.
+
+**Bootstrap.** A new cell has no bare tag. Promote in `reusable-build-image.yml` writes the bare, arch and alias tags of a cell only when the bare `:<tag>` does not exist yet. Thus users can install a new cell before its first soak. If Promote cannot read the bare tag, it does not write it. An alias added to a cell that has a bare tag gets `<alias>:<tag>` at the next promotion of the cell.
+
+For each cell, the script reads the dated tags `<tag>-YYYYMMDD` for the last 30 days, newest first. A dated tag records the day that its digest became the cell's `:testing` image. The script selects the newest digest that has soaked for `soak_days`. The default is 3 days in `[defaults]` of `tunaos.toml`, and a variant can set its own value (yellowfin: 5).
+
+The soak starts at the end of the dated day. Thus a digest dated D with a 3-day soak is eligible from D+4 at 00:00 UTC. Then the script checks these gates:
+
+| Gate | Holds the cell when |
+|---|---|
+| release-blocker | An open issue with the `release-blocker` label names the cell in its title (`albacore:gnome` or `bonito:kde-rawhide`), or has the label `variant/<variant>`. |
+| desktop contract | The newest `desktop-contract-sweep.yml` result for the cell (artifact `desktop-contract-baseline`, `all.json`; the sweep reads the `:testing` ring) is not `pass`, is missing, or is older than the candidate. A `-hwe`, `-nvidia` or other derived flavor uses its desktop's result. A flavor without a swept desktop (`base`, `tuna`) is `n/a`. |
+| lifecycle | A job for the cell (`variant:flavor (arch)`) failed or timed out in the newest completed scheduled `bootc-lifecycle.yml` run. That workflow checks the published bare tag, which is the current `:stable` image, not the candidate. A cell that the run did not check (the beta lane) is `n/a`. |
+| Soak-After | A commit between the stable revision and the candidate revision has a `Soak-After: <N>d` trailer, and the candidate is younger than the largest N. |
+
+The revision is `org.opencontainers.image.revision`. `scripts/build-image-inner.sh` sets it to the full build commit on the primary build and on the `Containerfile.final` build. CI sets it to the PR head commit on a pull request, and to `github.sha` for other events. An image from before this label has only `org.opencontainers.image.version`, which `Containerfile.final` sets to the short build commit. The script uses that label if the revision is missing.
+
+The workflow reads the commit range from a full-history checkout. A cell is held if the script cannot read a fact. The run stays green when it holds cells.
+
+**How to read the output.** The log and the job summary have one row for each cell:
+
+- `PROMOTE` — all gates passed. In `promote` mode, the `Write stable tags` job moves the stable tags of the cell to the candidate digest.
+- `HOLD` — the reason names each gate that held the cell, for example `soak: ... eligible 2026-11-02T00:00Z` or `release-blocker: #1234 (title)`.
+- `NOOP` — the stable tag points at the selected digest, or at a newer digest (`stable is ahead`). Stable is ahead after a manual repoint or a bootstrap. It is also ahead in the first days of RFC 018 phase 3. Until then, Promote wrote the bare tags. Stable does not move back. The **Gate verdict** column shows the decision of the gates for the soaked digest.
+
+Run it locally (read-only; needs `skopeo`, `gh` and a full-history clone):
+
+```bash
+python3 scripts/config.py generate
+python3 scripts/promote-stable.py evaluate --cell 'albacore:gnome,yellowfin:gnome' --summary ''
+```
+
+`--mode promote --plan plan.json` also writes the plan. `apply --plan plan.json` writes the tags; it needs a registry login that can write packages.
+
+### Soak-After trailer
+
+A commit can ask for a longer soak with the trailer `Soak-After: <N>d`, where N is 1 to 30. Each image that contains the commit stays on `:testing` for N days before it can go to `:stable`. The gate uses the largest N in the range, and the longer of N and `soak_days` applies.
+
+Add `Soak-After: 7d` when a change can break a boot or an update:
+
+- `build_scripts/desktop/**`
+- `files/usr/bin/tunaos-luks-*` and `files/usr/share/ublue-os/just/60-tunaos-luks.just`
+- bootloader or initramfs configuration
+- `system_files/**` paths for `bootc`, `rpm-ostree` or `systemd` update units
+
+[AGENTS.md](../AGENTS.md#soak-after-trailer) gives the same rule to agents.
+
+---
+
+## Scheduled verification cadence
+
+[#5856](https://github.com/tuna-os/tunaOS/issues/5856) asked for fewer scheduled job-minutes. Three decisions came from it:
+
+| Workflow | Decision | Reason |
+|---|---|---|
+| `build-sailfin.yml`, `build-yellowfin.yml`, `build-skipjack.yml` | Stay daily | The issue asked for fewer runs only until these variants are green. When the decision was made, [MATRIX-STATUS.md](MATRIX-STATUS.md) showed nearly all of their desktop cells green. One failed flavor makes a run red while the other flavors still publish. |
+| `desktop-contract-sweep.yml` | Stays daily | Its criteria have `freshness_sla_days: 2` in `.github/green-criteria.yml`. Stable promotion also needs a sweep result from after the candidate entered `:testing`. |
+| `daily-verify.yml` | Manual only | It pulled three images each day that the sweep also covers. The sweep now runs the same checks on each image that it pulls. |
+
+The sweep reads the `:<flavor>-testing` tag of each cell (`flounder:gnome-sid-testing` for a suffixed variant), not the bare `:stable` tag. That ring supplies the promotion candidates, so a broken `:stable` image cannot hold its own fix ([#5858](https://github.com/tuna-os/tunaOS/issues/5858)). The result describes the newest `:testing` image, which can be newer than the soaked candidate.
+
+The sweep records these checks in `bootc_status` and `bootc_reason` in `result.json` and `all.json`:
+
+- The label `containers.bootc` is `1`.
+- The label `ostree.bootable` is `1`.
+- `bootc install print-configuration` exits 0.
+
+`bootc_status` is `pass`, `fail` or `untested`. A `fail` makes the sweep run red, and `scheduled-failure-alert.yml` then opens an issue. It does not change `status` or `omissions_status`, so it does not hold a stable promotion. `guppy` is always `untested` ([#657](https://github.com/tuna-os/tunaOS/issues/657), [#658](https://github.com/tuna-os/tunaOS/issues/658)).
+
+**Not yet measured.** The issue asks for a before/after comparison over at least 7 days: job-minutes per day, jobs per run, peak concurrent slots, wall critical path and failure rate. Nobody has done it yet, so this page claims no saving. Expect far less than the 500-1,150 job-minutes per day in the issue, because the three builds and the sweep stay daily. To measure it, dispatch `measure-ci-cadence.yml` after 2026-12-30. By default it compares 2026-12-16 to 2026-12-22 with 2026-12-24 to 2026-12-30 and leaves out 2026-12-23, the day the change merged.
 
 ---
 
@@ -235,12 +330,76 @@ For a KubeVirt cluster, `scripts/boot-gate.sh` checks for `--karg` support in bo
 
 A hardware-profile flavor (for example `bonito:gnome-x13s`) targets a board that CI does not have. Most of these flavors build only for arm64. The Gate and the check of the desktop contract run only on x86, so they never see these images. Promote accepts a skipped gate, so before this gate only Sign came before Promote.
 
-The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `hardware-profile` input is not empty. `build-variant.yml` passes the flavor's `hardware` value in that input. The job uses a runner of the image's architecture and checks the `-candidate` image:
+The `Hardware overlay gate` job in `reusable-build-image.yml` runs when the `hardware-profile` input is not empty. `build-variant.yml` passes the flavor's `hardware` value in that input. The job uses a runner of the image's architecture and checks the index digest that the Manifest job pushed:
 
 - `scripts/verify-hardware-overlay.sh` checks the labels and the parent that they name. It reads the inventory that the build wrote and fails on a `MISSING` line. It compares the `kargs.d` file with the profile. It checks that the `devicetree` file is the profile DTB and that the kernel-install hook is present. It checks that the initramfs has the profile drivers and dracut modules and does not have the omitted drivers. It checks that the profile packages are installed. Each package that the image adds to the parent is a profile package, or a profile package needs it. A chain of added packages can link the two. A weak dependency (Recommends) counts as a need. No package of the parent can be missing.
 - `scripts/hardware-overlay-install-smoke.sh` runs `bootc install to-disk` to a loop device. The BLS entry must have each profile karg and a `devicetree` line whose file is the profile DTB. Then the script removes the `devicetree` line and boots the disk on a generic QEMU machine (`virt` on aarch64). It waits for a login prompt on the serial console. The board DTB does not describe that machine. This boot checks GRUB, the kernel, the initramfs, ostree and the kargs, not the board.
 
 The gate does not show that the board works. Hardware results go in [X13S-SUPPORT.md](X13S-SUPPORT.md).
+
+#### arm64 boot probe
+
+`arm64-boot-probe.yml` installs and boots the published `linux/arm64` marlin images. It runs every week (`schedule`), by hand (`workflow_dispatch`), and on a pull request that changes the workflow or the probe script (`pull_request`). A pull request run tests the published images, not the diff. A run without inputs uses the flavor `all` and the ring `testing`. The `flavor` input selects one flavor, and the default is `all`. The flavor list comes from `tunaos.toml`. The `ring` input selects the tag: `testing` (the default) reads `marlin:<flavor>-testing`, and `stable` reads `marlin:<flavor>`. The default is `testing` because Promote writes new images to that ring first, and the bare tag moves only after the stable soak. Until then, the bare tag of a new arm64 cell can have no `linux/arm64` image. Each job reads the tag once and tests the `linux/arm64` digest that the tag names. `scripts/arm64-boot-probe.sh` runs `bootc install to-disk` and boots the disk on the QEMU `virt` machine. The job uploads `install.log`, `serial.log` and `verdict.json`.
+
+This is a probe, not a gate. It publishes nothing, and Promote does not wait for it.
+
+- **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
+- **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`). The script judges it only with `REQUIRE_CONTRACT=1`. Scheduled and manual runs set it: `fail` or `absent` then fails the job with `stage` `contract`, and `ok` or `waived` passes. A pull request run reports the marker only, because it reads published images and not the diff. The script waits 420 seconds for the marker after the login prompt. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a start limit, and emulation can be slower. The limit was 90 seconds in the images of run 51691671265 and is 300 seconds in images that `install-desktop.sh` builds now.
+
+Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failures/row-263-the-arm64-boot-probe-reports-stage-boot-login-false.md)). The cosmic digest is the same in both runs.
+
+| Flavor | Boot to login prompt | `contract_marker` | Image digest |
+|---|---|---|---|
+| gnome | proven | `ok` | `sha256:143e40bd29df154ecd183147c749206e3b639a357e18e62815d880c75e460f6f` |
+| kde | proven | `ok` | `sha256:c429e3a6ee17c7f578ce78eef66cd3466bd1e4229393d123aaa6ffa234368958` |
+| niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
+| xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
+| tuna | proven | `absent` ([row 280](ci-troubleshooting/failures/row-280-the-arm64-boot-probe-reports-contract-marker-absent.md)) | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
+| cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
+
+The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: `scripts/installer-e2e` boots x86_64 QEMU only. `image-installer.yml` has a dispatch-only `arm64` input (#6221) that builds the `marlin:gnome` medium on `ubuntu-24.04-arm` through `matrix.py --arch arm64 --cell marlin:gnome`. It publishes nothing and runs no stage. Its first run, 51992376727, stopped at the Flatpak bake with `error: Nothing matches org.tunaos.letters in remote flatpark`, because FlatPark publishes no aarch64 build of `org.tunaos.letters`. When the build arch is not x86_64, `installer-medium/flatpak/bake-flatpaks.sh` now checks each ref with `flatpak remote-info` first. It leaves out an app that its remote does not publish for that arch, prints a `::warning::` line and passes the app to `scripts/check-flatpak-medium.py --absent`, so the check still fails on any other missing or extra app. This matches `flatpak preinstall` in the image, which skips a ref that no remote carries. On x86_64 every declared ref stays mandatory. The arm64 medium build is **unproven**, because no run has passed since that failure, and all seven stages are **not run**. The other five marlin desktops are **not run**; the blocker is the missing arm64 e2e harness.
+
+The earlier run 51493718372 failed for all six flavors, because the root filesystem used fs-verity and the Arch Linux ARM kernel does not support it. The arm64 image now selects xfs (row 249 of the [failure catalog](ci-troubleshooting/failures/row-249-an-installed-marlin-arm64-image-stops-in-the-initramfs.md)).
+
+#### Aurora trial
+
+`aurora-trial.yml` builds the Aurora Silicon stack on Fedora 45 ([ADR 0020](adr/0020-apple-silicon-kernel-and-mesa-stack.md)). It has three jobs.
+
+The `trial` job checks the overlay alone. It builds a local arm64 image from `quay.io/fedora/fedora-bootc:45`, without a desktop, and runs `build_scripts/overlay/asahi.sh` with `ASAHI_STACK=aurora`. Then `scripts/verify-asahi-image.sh --profile aurora` checks the image.
+
+The `recipe` job builds `bonito:gnome` with `just build` on the same digest of `fedora-bootc:45`, rootful and without rechunk. Then `just build` adds the `gnome-asahi` overlay through `Containerfile.overlay`, which takes `ASAHI_STACK` (default `asahi`). The job checks that `gnome-shell`, `mutter` and `gdm` are still installed, then runs the verifier. The base change is in this job only: `bonito` stays on Fedora 44.
+
+Each job summary gives the package versions and the `RESULT` line. The workflow runs by hand, and on a pull request that changes a file of the trial. It publishes nothing, and no job waits for it.
+
+A third job, `updater`, unpacks Aurora's `update-aura` packages and runs `tests/aurora_updater/bootbin.py` with them on a scratch root and ESP (ADR 0020, "boot.bin on bootc").
+
+
+- **A pass proves:** the packages install together, the image has the files that the profile lists, and the updater writes or keeps `boot.bin` as the tests state.
+- **A pass does not prove:** a boot on a Mac, a GNOME session or GPU acceleration. All three are **unproven**.
+
+`aurora-trial-families.yml` does the same for the other bases that Aurora's packages install on: `marlin`, `bonito-rawhide` and `wahoo`, each on its own base image from `tunaos.toml`. For each one it builds `gnome`, adds `gnome-asahi` with `ASAHI_STACK=aurora`, checks GNOME and runs the verifier. `flounder-sid` declares no arm64 image, so its job runs the overlay on the bare sid base, without a desktop, and runs the verifier. It publishes nothing. [ADR 0020, Other bases](adr/0020-apple-silicon-kernel-and-mesa-stack.md#other-bases) records the state of each variant.
+
+##### Tests taken from Aurora
+
+Before the build, the trial job runs two steps with scripts in `scripts/aurora/`. They are adapted from [aurora-silicon/fedora-aurora](https://github.com/aurora-silicon/fedora-aurora) at `e4a5f7c62e55b8cc1438f5468ab955b28c880d9f`, MIT licence (`scripts/aurora/LICENSE.fedora-aurora`).
+
+- `test-repository-closure.sh` uses probe packages. It shows that the check refuses a kernel whose `Requires` cannot be met, also when the allowlist leaves the dependency out.
+- `check-pinned-release.sh` reads the release, its sha256 and the allowlist from `build_scripts/asahi/install-aurora-stack.sh`. It then runs `dnf5 repoclosure` for aarch64 on that allowlist and the Fedora 45 repositories. It covers all allowlisted packages, also those that the trial image does not install. Run it after you change a pin.
+
+The closure check reads package metadata only. It does not prove that the packages install, start or boot.
+
+The other jobs of Aurora's `checks.yml` test things that the image does not have: Aurora's package recipes and publish steps, the `aurora-repos` package and its key, FEX, and graphics upgrades between Aurora releases. `images/check-basics.py`, which checks Aurora's finished desktop images, is not adopted.
+
+##### Aurora's installer conformance test: not run
+
+[aurora-silicon/aurora-installer](https://github.com/aurora-silicon/aurora-installer) has a conformance test (`macOS/test/conformance`, read at `d1dae1113a1cff0e50b8d2045fec1dd5d1f21e3c`). tunaOS does **not** run it, and has no result from it. It cannot apply to our images yet:
+
+- It replays recorded Macs through the inspection and planning code of Aurora's own macOS installer (`InstallerDryRun`, built with Swift on a macOS runner).
+- Each result needs a signed installer catalog and a payload for one distribution and desktop, with the Aurora boot chain on its ESP. tunaOS publishes no such catalog or payload.
+- Its list of distributions does not include tunaOS. Its catalog simulator starts from Aurora's live catalogs, so it cannot stand in for a payload of ours.
+- Our installer, [bootc-installer-asahi](https://github.com/tuna-os/bootc-installer-asahi), still installs Asahi on its `main` branch (`506c8e1`, read on 2026-12-24).
+
+Revisit it when tunaOS builds an installer payload that Aurora's installer can read.
 
 ### PR canary cells (TUNA-2)
 
@@ -250,12 +409,34 @@ The gate does not show that the board works. Hardware results go in [X13S-SUPPOR
 
 - A `tunaos.toml` change that touches only `[iso_delivery]`. This also selects no canary cell (`.github/scripts/tunaos-config-scope.py`).
 - An `image-versions.yaml` change that touches only `fisherman-golang`, `downloads.fisherman` or `downloads.bootc_installer*`. Only `luks-e2e.yml` and the live ISO fetch read these.
-- The installer, ISO-transport, qualification and fork-simulation scripts that the selector lists.
+- The installer, ISO-transport, qualification, fork-simulation and Gentoo overlay probe scripts that the selector lists.
 - The local actions and `.github/scripts` files that the build path does not call.
 
-Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` still selects the full matrix. `tests/test_pr_canary_cells.py` fails when a build entry point names a listed script. The detector jobs of `test.yml`, `lint.yml` and `tuna-pr-images.yml` run on `ubuntu-slim`. The `generate_matrix` job of `build-variant.yml` also runs there. These jobs do not wait in the standard runner queue.
+Shared inputs select all admitted Tuna cells except guppy (fewer on a later push, see below). Guppy runs on changes to `Containerfile.gentoo`, `gentoo-overlay/`, `build_scripts/desktop/gentoo-*`, its own overrides or variant configuration, and the selector itself. An unreadable configuration also selects it. Shared changes are not tested on guppy before merge; the scheduled main-branch Guppy build carries that coverage. Job 159512727890 spent 5,139 seconds building guppy even with the registry layer cache.
+
+Every other path under `scripts/`, `.github/actions/` and `.github/scripts/` still selects the shared matrix. `tests/test_pr_canary_cells.py` fails when a build entry point names a listed script. The detector jobs of `test.yml`, `lint.yml` and `tuna-pr-images.yml` run on `ubuntu-slim`. The `generate_matrix` job of `build-variant.yml` also runs there. These jobs do not wait in the standard runner queue.
 
 `just test-canary-cells` runs the same contract on the published images after a merge.
+
+#### Cell tiers on a later push (#5857)
+
+On a later push to a ready pull request (`synchronize`), a shared input selects one Tuna cell per recipe family: yellowfin (EL10), marlin (Arch), flounder (Debian), grouper (Ubuntu), sailfin (openSUSE) and wolffish (Wolfi). The reduced set also keeps each variant that the pull request selects in one of these ways:
+
+- A variant-local path.
+- Its own table or `tuna_rollout` record in `tunaos.toml`, also when the edit changes the table structure or comes with a shared edit.
+- A background, fastfetch file, lettermark or logo named for it under `system_files/`. A suffix such as `-dark` or `-kde` still names the variant. This does not add `guppy`, which the full selection also leaves out for these files.
+
+Selections from only variant-local paths do not change. If the selector cannot read the base commit or the config, it does not reduce. The canary cells and the boot set do not change.
+
+Opening, reopening and marking a pull request ready build the full selection. To get it again later, use one of these:
+
+- Add the `full-matrix` label. It applies from the next push; adding it starts no run.
+- Convert the pull request to draft and mark it ready again.
+- Close and reopen the pull request.
+
+A later push does not build the other cells, and it cancels a full run that is still in progress. The nightly builds cover those cells. This includes a shared-file edit that only one of them reads, such as a `[desktops.*.packages.<target>]` section for `eln` or `rawhide`. Add the `full-matrix` label to such a pull request.
+
+The saving is not yet measured. After at least 7 full days, dispatch `measure-ci-cadence.yml` with `workflows=tuna-pr-images.yml`, `event=pull_request`, and before and after windows of 7 or more days on either side of the merge date. Other selector changes made from 2026-12-22 to 2026-12-24 affect the baseline.
 
 ### Self-hosted runner experiment
 

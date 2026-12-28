@@ -1,0 +1,19 @@
+{
+  "description": "Base target; the published base image carries DESKTOP_FLAVOR base-no-de in its title.",
+  "command": "verify-transaction",
+  "package": "htop",
+  "image_target": "flounder:base:linux/amd64",
+  "image": "ghcr.io/tuna-os/flounder@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "simulation": {
+    "returncode": 0,
+    "stdout": "Inst libhwloc15 (2.12 Debian:13/stable [amd64])\nInst htop (3.4.1-5 Debian:13/stable [amd64])\n",
+    "stderr": ""
+  },
+  "inspect": {
+    "Os": "linux",
+    "Architecture": "amd64",
+    "Labels": {
+      "org.opencontainers.image.title": "TunaOS flounder (base-no-de)"
+    }
+  }
+}

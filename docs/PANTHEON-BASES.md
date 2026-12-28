@@ -30,7 +30,7 @@ session settings, default settings, icon theme, terminal and settings daemon.
 | grouper | Ubuntu 26.04 resolute | Archive: `plank`, icon theme only. PPA publishes `gala` for resolute but not wingpanel, greeter, initial-setup, polkit agent, settings-daemon | **Unsupported** (already recorded in `tunaos.toml`). Revisit when the PPA publishes the rest for 26.04 |
 | stingray | Ubuntu rolling (26.10 stonking) | Archive: `plank`, icon theme only. PPA publishes nothing for stonking | **Unsupported** |
 | sailfin | openSUSE Tumbleweed | Partial: `pantheon-*` apps, `switchboard` 8.0.3, `pantheon-agent-polkit`, `pantheon-settings-daemon`, `pantheon-dock`, lightdm. No `gala`, `wingpanel`, greeter, initial-setup. `X11:Pantheon` OBS repo returns 404 | **Unsupported** without in-house `gala`/`wingpanel`/greeter packages |
-| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **Deferred.** An overlay is outside the sourcing policy without an allowlist entry, and a source build of the stack is slow |
+| guppy | Gentoo | Not in `::gentoo`. Third-party overlay `pimvullers/elementary` (listed in the Gentoo overlay index, last push 2026-11-24) has gala 8.6.2, wingpanel, pantheon-greeter 8.1.2, pantheon-meta | **In progress.** The ebuilds live in the in-repo `gentoo-overlay/` (owner decision 2026-12-04, #5436). The pantheon profile has an `emerge` section (unproven in an image build). `guppy:pantheon` is not declared yet. The overlay set, plugs included, resolves and builds (proven). Running the desktop is unproven (see below) |
 | wahoo | Fedora ELN (tracks Rawhide) | Not measured directly; ELN follows Rawhide, where `gala`/`wingpanel` are retired | **Unsupported** (inference from Rawhide) |
 | hummingbird | Rawhide fork | Ships no desktop by design (`docs/HUMMINGBIRD.md`) and Rawhide has no gala | **Unsupported** |
 
@@ -55,6 +55,20 @@ package contents, not the harness. Check each one for every family:
   (plus `gnome-session-wayland-session`) carry them in one package. Verify in
   the built image, not the manifest.
 - The `gnome-settings-daemon` and `at-spi2-core` components must be present.
+- The session needs its own user units enabled for every account. Arch's
+  `pantheon-polkit-agent` and `pantheon-bluetooth-daemon` ship
+  `io.elementary.desktop.agent-polkit.service` and
+  `io.elementary.bluetooth.service` with
+  `WantedBy=gnome-session-initialized.target`. But the packages do not
+  enable them, and they ship no `/etc/xdg/autostart` entry. On the published
+  marlin:pantheon (sha256:5f45098a3b8d6d2e455bd2d146ae77c5e76ed06c0c273410bac6eba55b5ecfa0)
+  `systemctl --global is-enabled` reported `disabled` for both. The session
+  had no polkit agent and no bluetooth daemon (#5650).
+  `pantheon-session-user-units.sh` enables each unit the image ships. It
+  fails when a unit stays disabled. `verify-desktop-experience.sh`
+  (pantheon) also fails a unit that ships without enablement. Debian is the
+  reference: the polkit deb's postinst enables its unit, and Ubuntu starts
+  bluetooth from `/etc/xdg/autostart/io.elementary.bluetooth.desktop`.
 - `tmp.mount` (#4715) is a Debian-family root-filesystem issue; check it per base.
 - Super+T opens the terminal on elementary OS through the media-keys
   `terminal` key, which only Ubuntu's `gnome-settings-daemon` has (#5649).
@@ -65,11 +79,80 @@ package contents, not the harness. Check each one for every family:
 
 On marlin, `[desktops.pantheon-arch]` in `tunaos.toml` names `gnome-session`,
 `gnome-settings-daemon` and `at-spi2-core`. The `pantheon-session-setup`
-operation restarts the greeter after setup, sets the wallpaper and binds
-Super+T, because only
+operation restarts the greeter after setup, sets the wallpaper, binds
+Super+T and enables the session user units, because only
 `Containerfile.ubuntu` runs `configure-desktop-runtime.sh`. The installer
 medium sets the X11 login default only when the image has an X11 Pantheon
 session (`installer-medium/live-pantheon-session.sh`).
+
+## Version limits for the guppy overlay
+
+`gentoo-overlay/` follows the elementary OS 8 releases, because it has gala
+8.6.2. Do not update one of these packages alone:
+
+- `session-settings` must be 9.0.0. Release 8.1.0 reads autostart files that
+  `gnome-settings-daemon` 49 removed, so its build fails. Release 9.1.0 needs
+  `io.elementary.gala.service`, but gala 8.6.2 installs
+  `io.elementary.gala.target`.
+- `settings-daemon` 8.5.0 builds without PackageKit, because `::gentoo` does not
+  have it. The patch removes the `SystemUpdate` D-Bus object and its timer.
+- `wingpanel` 8.0.4 supports mutter 45 to 48. The ebuild adds 49 and 50 with
+  the `wingpanel-interface` part of upstream commits `cd4852e3` and `8bc5eeb8`,
+  and takes `vapi/` from a snapshot of `8bc5eeb8`. A newer release tarball is
+  not used: the GTK 4 port came before that commit, and the indicators here are
+  GTK 3. It does not build with mutter 51.
+- `wingpanel-quick-settings` 1.4.0 builds without PackageKit, for the same
+  reason. The patch removes the "Install pending system updates" check box from
+  the shutdown dialog.
+- `wingpanel-indicator-ayatana` 2.0.3 is written for the Wingpanel 2.0 API and
+  Canonical's `libindicator`, which `::gentoo` lacks, and upstream archived the
+  project. `files/wingpanel-8.patch` ports it to Wingpanel 8 and
+  `libayatana-indicator`. The port builds in Portage (run 51871970108). The plugin shows
+  nothing unless `ayatana-indicator-application` supplies `libapplication.so`,
+  and `::gentoo` does not have that package. No other ebuild depends on it.
+- `greeter` 8.1.2 supports mutter 45 to 49, but `::gentoo` has 48.8 and 50
+  (2026-12-22). The ebuild applies three upstream commits made after 8.1.2:
+  libmutter-18 support, a Wayland session type for LightDM, and a fix for a
+  crash at start with mutter 47 and later. It does not build with mutter 51.
+- `bluetooth-daemon` must be 8.0.0. Release 1.1.0 has no systemd user unit, so
+  `pantheon-session-user-units.sh` has nothing to enable.
+
+Atoms to use in an ebuild of this overlay:
+
+- Granite 6 (GTK 3) is `<dev-libs/granite-7:0`. `::gentoo` has granite 7 in
+  `SLOT=0`, so `dev-libs/granite:0` selects a library without `granite.pc`.
+- Mutter is `x11-wm/mutter`, not `gnome-base/mutter`.
+
+The `emerge` section sets `USE=non-root` for `x11-misc/lightdm`. Without it,
+`::gentoo` runs the greeter as root, and the polkit rule of Initial Setup names
+the `lightdm` user. It also names `icons`, `stylesheet`, `wallpapers` and the
+`switchboard-plug-*` packages, because no other ebuild depends on them. It
+leaves out `wingpanel-indicator-ayatana`, which shows nothing on Gentoo.
+
+### Switchboard plugs
+
+The plugs follow the Arch profile `[desktops.pantheon-arch]` and build against
+`switchboard` 8.0.3. They resolve and build (proven): run
+[51903548195](https://github.com/tuna-os/tunaOS/actions/runs/51903548195)
+(pull request #6292, head `5c45f9f5b`) succeeded. Using them in a running
+desktop is unproven.
+
+- **About is not carried.** `elementary/settings-system` 8.2.3 needs
+  `packagekit-glib2`, and `::gentoo` does not have PackageKit.
+- The plugs stay on the 8 series, with the `gala` 8.6.2 shell and `switchboard`
+  8.0.3. Seven of them have a newer release that is not used and was not built
+  (2026-12-26): `datetime`, `desktop`, `display`, `mouse-touchpad`, `power` and
+  `user-accounts` 9.0.0, and `keyboard` 9.1.0. Upstream also has `gala` and
+  `settings` 9.0.0. Moving the overlay to that series is separate work.
+- `network` needs `net-misc/networkmanager[vala]` for `libnm.vapi`.
+- `locale` installs languages, and `keyboard` installs input method engines,
+  with Ubuntu tools. Those parts cannot work on Gentoo.
+- The on-screen keyboard settings button of `keyboard` starts
+  `onboard-settings`. `::gentoo` has no `onboard` package (2026-12-26), so the
+  button only logs an error.
+- The Rotation Lock control of `display` needs the `iio-sensor-proxy` service.
+  No such package was found in `::gentoo` (2026-12-26), so the control stays
+  hidden.
 
 ## Recommendation
 
@@ -92,7 +175,97 @@ session (`installer-medium/live-pantheon-session.sh`).
    them in the coverage page that #4730 tracks. Revisit a base when its
    package route changes. For example, the PPA publishes for 26.04, Fedora
    adopts gala again, or a maintainer approves in-house builds.
-4. **guppy** waits for a decision about Gentoo overlays.
+4. **guppy** takes the stack from the in-repo `gentoo-overlay/` (#5436). The
+   pantheon profile has an `emerge` section, which is unproven in an image
+   build. The `guppy:pantheon` flavor is not there yet, and the About plug is
+   left out (see above). Running the desktop is unproven.
+
+   The workflow `.github/workflows/guppy-pantheon-overlay-probe.yml` measures
+   the overlay build. It runs on pull requests that change the overlay or the
+   probe, and you can start it by hand. In the Gentoo stage3 that guppy uses, it
+   resolves each ebuild alone and then the whole set, and it builds what
+   resolved. It publishes nothing.
+
+   Run
+   [51871970108](https://github.com/tuna-os/tunaOS/actions/runs/51871970108)
+   (pull request #6279, head `f8a81b783`) succeeded. It is proven that every
+   Pantheon ebuild then in the overlay resolves and builds, and so does the
+   whole set. The Switchboard plugs came after that run. Run
+   [51903548195](https://github.com/tuna-os/tunaOS/actions/runs/51903548195)
+   (pull request #6292, head `5c45f9f5b`) succeeded with them.
+
+   The USE flags that the ebuilds need from `::gentoo` are in
+   `scripts/probe-gentoo-overlay.sh` (`PANTHEON_GENTOO_USE`) and in
+   `emerge_package_use` of the pantheon profile. A test keeps the two equal.
+
+   The workflow `.github/workflows/guppy-pantheon-image-probe.yml` measures the
+   image build before `guppy:pantheon` is declared. It is dispatch-only
+   (`workflow_dispatch`), builds `guppy:pantheon` with no layer cache
+   (`SKIP_RECHUNK=1`, `--layers`, no `--cache-from` or `--cache-to`), runs
+   `verify-desktop-experience.sh pantheon` and `verify-desktop-wallpaper.sh
+   pantheon`, records the LightDM greeter configuration, and publishes nothing.
+   Its build time and verify result are **not run** (unproven).
+
+## guppy: work before the flavor
+
+### Build cache plan
+
+How a guppy build caches today:
+
+- **Registry layer cache.** `reusable-build-image.yml` gives buildah
+  `--layers --cache-from <registry>/<project>-buildcache`. It adds `--cache-to`
+  only on a run that is not a pull request and does not publish with a
+  non-owner registry secret.
+- **The desktop is one layer.** One `RUN` of `Containerfile.gentoo` does the
+  whole desktop emerge. A build that stops inside it caches none of it. A change
+  to any `build_scripts/**/*.sh` changes `BUILD_SCRIPTS_HASH`, and the layer is
+  built again.
+- **Binhost.** `::gentoo` dependencies can come from the Gentoo binhost, when a
+  binary there matches the version and USE flags. The overlay packages are never
+  there, so each build of the layer compiles all of them.
+- **Time limit.** A guppy build stops after 330 minutes, and its job after 360.
+
+Probe run 51903548195 resolved and built the overlay set on a hosted runner. The
+whole workflow run took about 47 minutes. The probe is not the image build: it
+installs less, and it does not use the layer cache.
+
+The plan:
+
+1. Add no new cache for the first build. The measured time leaves room under
+   the 330-minute limit, and the registry layer cache already covers a rebuild
+   with no changes.
+2. Measure one `guppy:pantheon` image build on a hosted runner, with no cached
+   desktop layer. `.github/workflows/guppy-pantheon-image-probe.yml` runs this
+   measurement: it is dispatch-only (start it from Actions or with
+   `gh workflow run guppy-pantheon-image-probe.yml`), builds with no layer
+   cache (`SKIP_RECHUNK=1`, `--layers`, no `--cache-from` or `--cache-to`), runs
+   both desktop verification scripts, and dumps the LightDM greeter config.
+   Build time and verify result: **not run** (unproven). Record the run id and
+   the measured time here once dispatched.
+3. If that time is too close to the limit, publish signed binary packages of the
+   overlay set to a TunaOS binhost, and name it in `binrepos` of the `emerge`
+   section, as the `tuna` profile does. A publish needs the owner's OK.
+
+### Before `guppy:pantheon` is declared
+
+- **The image build passes.** The `emerge` section has not been built in an
+  image (**not run**; `.github/workflows/guppy-pantheon-image-probe.yml` runs
+  this build on dispatch).
+- **Session setup for Gentoo: wired, not yet built.** The `pantheon` profile
+  runs `pantheon-session-setup` (greeter refresh, user units, wallpaper,
+  Super+T) from `after_install`, `install-desktop.sh` runs the branding script
+  and `verify-desktop-wallpaper.sh pantheon` for it, and `Containerfile.gentoo`
+  has a `pantheon` target. `tests/test_guppy_pantheon_emerge_profile.py` runs
+  the helpers on a Gentoo-shaped tree (upstream `gnome-settings-daemon`, no
+  `terminal` key) and passes the Super+T and user-unit contract checks. No
+  image has been built, so the same checks on real ebuild output are unproven
+  (**not run**).
+- **Greeter.** Which greeter LightDM starts on Gentoo is unproven (**not run**;
+  `guppy-pantheon-image-probe.yml` writes `/usr/share/xgreeters/` and the
+  LightDM configuration to its step summary).
+- **Live ISO.** The live session on guppy is not run.
+- **Proof.** The GPU-runner strict test, the signed publish and the installer
+  cell.
 
 ## Reproduce
 

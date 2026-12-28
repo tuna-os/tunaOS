@@ -1,0 +1,8 @@
+#!/bin/sh
+# /etc/sysconfig/update-aura puts this directory first in update-aura's PATH.
+# update-aura runs bootchain.py by name; give it the ostree-aware front instead.
+if [ "$1" = /usr/libexec/aurora/bootchain.py ]; then
+	shift
+	exec /usr/bin/python3 /usr/libexec/tunaos/aurora-bootbin/aurora_bootbin.py "$@"
+fi
+exec /usr/bin/python3 "$@"

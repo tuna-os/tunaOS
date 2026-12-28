@@ -5,9 +5,7 @@ Do NOT post from an agent account; a human submits this file's content.
 
 ## Title
 
-<!-- ste-disable: upstream commit subject, must match the patch -->
 installer: Say what failed in one sentence and offer Try again
-<!-- ste-enable -->
 
 ## Description
 

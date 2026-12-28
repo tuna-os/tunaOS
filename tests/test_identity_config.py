@@ -708,6 +708,24 @@ def flatpark_identity(fingerprint, url="https://dl.flatpark.org/flatpark.flatpak
     return fork
 
 
+def test_flatpark_pin_works_without_gpg_agent(tmp_path):
+    """Debian Sid installs gpg without gpg-agent, which gpg only recommends."""
+    descriptor, (pinned, _other) = flatpark_descriptor(tmp_path / "key")
+    target = tmp_path / "flatpark.flatpakrepo"
+    shutil.copy2(descriptor, target)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gpg = bin_dir / "gpg"
+    # The real gpg, told that the agent program does not exist.
+    gpg.write_text(f'#!/bin/sh\nexec {shutil.which("gpg")} --agent-program /nonexistent/gpg-agent "$@"\n')
+    gpg.chmod(0o755)
+    result = subprocess.run(["bash", str(ROOT / "build_scripts/lib/flatpakrepo-pin.sh"), str(target), pinned],
+                            text=True, capture_output=True,
+                            env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+    assert result.returncode == 0, result.stderr
+    assert target.read_text() != descriptor.read_text()
+
+
 def test_tuna_flatpak_remote_follows_the_configured_url(tmp_path):
     descriptor, (pinned, _other) = flatpark_descriptor(tmp_path / "key")
     stock = (ROOT / "build_scripts/lib/identity.env").read_text(encoding="utf-8")

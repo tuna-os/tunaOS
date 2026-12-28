@@ -1,0 +1,19 @@
+# U+1F916, after Noto Emoji (Apache License 2.0). First drawn by draw-ascii-art.py; edit freely.
+# colours: #d52d2d #fefefe #909a9f #d2d7da #b4787e #78858c #9db1bb
+              $7_poop_
+              $7do$1-=$7oP
+               $7*oo*
+                $7oo
+    $7____________oo____________
+   $7oooooooooooooooooooooooooooq
+   $7oooooooooooooooooooooooooooo
+$1p--$7ooooo$3*$7%$4##$7o$3*$7oooooo$3*$7%$4##$7%$3*$7ooooo$1--q
+$1---$7oooo$6=$2&@@@@$4#$6+$7oooo$6=$2&@@@@$48$6+$7oooo$1---
+$1---$7oooo$6+$4#$2@@@@$7%$3*$7oooo$6+$4#$2@@@@$7%$3*$7oooo$1---
+$1---$7ooooo$3*o$7%%$3*$7*oo$1-=$7oo$3**$7%%$3*$7*ooooo$1---
+$1---$7oooooooooooo$5*++*$7oooooooooooo$1---
+$1---$7ooooooooo%%o%oo%o%%ooooooooo$1---
+$1---$7oooooo$4#$2@$3*$2@@$3*$2@$4##$2@$3*$2@@$3*$2@$4%$7oooooo$1---
+$1^PP$7ooooooo$4#$3*$488$3*$48$7%%$48$3*$488$3*$4#$7ooooooo$1PP`
+   $7oooooooooooooooooooooooooooo
+   $7*oooooooooooooooooooooooooo*

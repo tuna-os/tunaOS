@@ -83,7 +83,7 @@ project, so a fork edits `tunaos.toml` and nothing else:
 | where | value | from |
 |---|---|---|
 | installer `recipe.json` `imgref`, `local_imgref` | `<registry>/<namespace>/<project id>:latest` | `[build.publish]` or the repository owner, `[project] id` |
-| installer `images.json` (the image list) | one leaf: the variant name and the `recipe.json` `imgref` | the same ref; `checks/verify-installer-catalog.sh` rejects another registry or namespace |
+| installer `images.json` (the image list) | one leaf: the variant name, the `recipe.json` `imgref`, and `filesystem` (`xfs` on EL10, `btrfs` or declared/measured `ext4` elsewhere) | the same ref and filesystem rule (`installer_medium.py` / `evidence/images.json`); `checks/verify-installer-catalog.sh` rejects another registry/namespace, a missing or invalid `filesystem`, a non-`xfs` EL10 leaf, or an `xfs` non-EL leaf |
 | OCI labels `url`, `documentation`, artifacthub keyword; final-image `title` | `website`, `<docs_url>/intro`, project id; `<name> <image> (<flavor>)` | `[project]` |
 | SBOM `Organization` and namespace | `name`, `<website>/spdxdocs` | `[project]` |
 | release notes title, project name, docs URL, signing identity | `name`, `docs_url`, the repository | `[project]`, `github.repository` |
@@ -91,7 +91,7 @@ project, so a fork edits `tunaos.toml` and nothing else:
 | live-ISO launchers, polkit action text, ISO media names | `Install <name>`, `<name> <Variant>`, `<id>-<variant>-<flavor>` | `[project]` |
 | installer credits and the help slide, boot splash names | `@TUNAOS_PROJECT_NAME@`, `@TUNAOS_HOME_URL@` tokens in `system_files` | `[project]`, `[defaults.branding]` |
 | usage-report endpoint and page; Flatpak remote | `countme_endpoint`, `countme_metrics_url`; `[flatpak_preinstall] remote_url` | `tunaos.toml` |
-| Flatpak remotes on the image | `flathub`, `flatpark`, and `tuna-os` only when `remote_url` is set (TunaOS sets none); `flatpak-add-fedora-repos.service` is masked | `[flatpak_preinstall] remote_url`; `checks/verify-flatpak-remotes.sh` writes `/usr/share/tunaos/flatpak-remotes.expected` |
+| Flatpak remotes on the image | `flathub`, `flatpark`, and `tuna-os` only when `remote_url` is set (TunaOS sets none); `flatpak-add-fedora-repos.service` is masked | `[flatpak_preinstall] remote_url`; `checks/verify-flatpak-remotes.sh` writes `/usr/share/tunaos/flatpak-remotes.expected` (Icefish: `icefish/modules/flatpak-remotes-expected.sh`, with no `tuna-os` and no FlatPark on `base`) |
 | terminal login banner (ublue umotd / uwelcome) links and commands | `BUG_REPORT_URL`, `DOCUMENTATION_URL`; no Bluefin recipe, no upstream tips (`tunaos-login-banner.sh`) | `[defaults.branding]` |
 
 One variant's identity must never name another project. Until 2026-09-17 every
@@ -118,7 +118,7 @@ the session to use it, and that something differs per desktop.
 | desktop | mechanism | state |
 |---|---|---|
 | GNOME | dconf profiles and compiled `local`/`gdm` databases; canonical wordmark and wallpaper byte checks | configuration contract; rendered qualification separate |
-| Tuna | the same GDM wordmark setter; packaged GNOME Shell CSS plus a variant-accent resource overlay scoped to `org.gnome.Shell@gdm.service` | configuration contract; rendered qualification separate |
+| Tuna | the same GDM wordmark setter; packaged GNOME Shell CSS plus a variant-accent resource overlay scoped to `org.gnome.Shell@gdm.service`. `marlin:tuna` shows the Tuna login screen instead, without that overlay (tunaOS#6176) | configuration contract; rendered qualification separate |
 | KDE | `LookAndFeelPackage=org.tunaos.desktop` in `kdeglobals` | done |
 | niri | the DMS shell sets the wallpaper at the first login | done |
 | DMS greeter | `dms-greeter-set-branding.sh` gives the greeter cache a `session.json` that names the wallpaper; the fallback mark is the variant logo | configuration contract (`verify-dms-greeter.sh`) |
@@ -130,7 +130,7 @@ the session to use it, and that something differs per desktop.
 | gtkgreet | `greetd-gtkgreet.sh` writes a stylesheet with the wallpaper | configuration contract (`verify-desktop-wallpaper.sh`) |
 | io.elementary.greeter | `pantheon-set-branding.sh` links `/usr/share/backgrounds/elementaryos-default`, its fixed fallback, to the wallpaper | configuration contract (`verify-desktop-wallpaper.sh`) |
 | GDM on XFCE | `xfce-set-branding.sh` runs the GDM-only lettermark setter that Tuna uses | configuration contract (`verify-desktop-wallpaper.sh`) |
-| cosmic-greeter | none; before the first login it draws an image compiled into the binary | open |
+| cosmic-greeter | `cosmic-greeter-wallpaper.sh` runs before the greeter and writes the cosmic-bg state of each user who has none; the greeter reads only that state | configuration contract (`verify-desktop-wallpaper.sh`) |
 
 ### COSMIC, XFCE and Pantheon
 
@@ -162,7 +162,7 @@ We measured these defects in built images before the fix:
 The output of the check is one of these lines:
 
 ```text
-TUNAOS_DESKTOP_WALLPAPER_OK desktop=<desktop> wallpaper=/usr/share/backgrounds/tunaos/tunaos-default.jpg greeter=<greeter> greeter_status=<checked|open> mode=build
+TUNAOS_DESKTOP_WALLPAPER_OK desktop=<desktop> wallpaper=/usr/share/backgrounds/tunaos/tunaos-default.jpg greeter=<greeter> greeter_status=<checked|none> mode=build
 TUNAOS_DESKTOP_WALLPAPER_FAIL desktop=<desktop> greeter=<greeter> failures=<n> mode=build
 ```
 
@@ -218,6 +218,17 @@ The desktop scripts read that file.
 
 ### fastfetch
 
+Each image shows its emoji as coloured ASCII art, with its name on the waves
+below and the system beside it. The art has only printable ASCII characters,
+so the Linux console and every font can show it. It is at most 35 columns wide
+and 20 lines high. Thus all of the output shows in an 80x24 terminal.
+
+The art of an emoji is in `scripts/branding/ascii/<codepoints>.txt`. To draw
+the art of a new emoji, add its SVG to `scripts/branding/emoji/` and run
+`scripts/branding/draw-ascii-art.py <emoji>`. Then look at the result, and edit
+the file if necessary. If an emoji has no art, the image shows its name in
+block letters above the text.
+
 `90-image-info.sh` writes `/etc/xdg/fastfetch/config.jsonc`. Plain `fastfetch`
 finds it by itself, after `~/.config/fastfetch`. So a user's config wins.
 
@@ -270,7 +281,7 @@ output does not match it; `--write` regenerates them. They need the pinned
 |---|---|---|
 | `scripts/branding/make-logos.py` | `/usr/share/tunaos/logos/` | each variant's `emoji` |
 | `scripts/branding/make-lettermarks.py` | `/usr/share/tunaos/lettermarks/` | mark, name, `branding.accent` |
-| `scripts/branding/make-fastfetch-logos.py` | `/usr/share/tunaos/fastfetch/` | name |
+| `scripts/branding/make-fastfetch-logos.py` | `/usr/share/tunaos/fastfetch/` | the emoji's ASCII art, name, `branding.accent` |
 | `scripts/branding/make-plymouth-theme.py` | `/usr/share/plymouth/themes/<theme>/` | drawn; `branding.plymouth` picks it |
 
 The same lettermark script also writes the project wordmark,
@@ -544,16 +555,28 @@ unbranded.
 - The UEFI entry name changes only on a new install. bootupd writes the
   firmware entry in `bootupctl backend install`, not on update. An existing
   install keeps "AlmaLinux Kitten" or "Fedora". Reinstall, or rename the entry
-  with `efibootmgr`.
+  with `efibootmgr`. On a system installed from an older image, `boot.efi`
+  reports the old name and does not judge it. `/sysroot/.bootc-aleph.json`
+  records the installed image. After a migration, the old system's entry is
+  exempt while `bootc-migrate-rollback.conf` exists.
 - GDM keeps the styles from its package. Tuna adds an accent for its variant.
   These checks do not prove what the greeter draws.
-- cosmic-greeter draws a background compiled into its binary
-  (`src/common.rs` `fallback_background`) until the user's first login. No
-  config reaches it. After that login it shows the user's cosmic-bg wallpaper.
-  The check reports `greeter_status=open`. A fix needs cosmic-greeter to fall
-  back to the system cosmic-bg config.
+- cosmic-greeter shows its compiled-in image on an output that was not there
+  when the greeter started, such as a dock connected later, and for a user of
+  systemd-homed.
 - `verify-desktop-wallpaper.sh` asserts configuration. No gate renders the
   COSMIC, XFCE or Pantheon desktop or greeter.
+- cosmic-greeter before the first login (tunaOS#5978) is **unproven**. The
+  `*-5-greeter.png` frames of `wolffish:cosmic`, `grouper:cosmic`,
+  `marlin:cosmic` (run 51796566060), `albacore:cosmic` (run 51954301733) and
+  `bonito:cosmic` (run 52013534369) were opened: wolffish is grey, the others
+  show COSMIC's upstream artwork. Stage 5 boots the published `:cosmic` image
+  that the ISO embeds (`installer-medium/resolve-cell-image.sh <cell>`, not
+  `:cosmic-testing` or `comparison.json`'s `baseline`), which was built before
+  #6037 (wolffish 2026-12-15, albacore 2026-12-22T10:45Z), so the frames show
+  the old image. The wolffish candidate does ship the seed script and unit
+  drop-in. A first-greeter frame of an image built after #6037 is still needed
+  (failure-catalog row 305).
 - Initial Setup's language page shows a logo picked by the os-release `ID`.
   Fedora bases show the Fedora logo, Debian bases the Debian swirl, and Ubuntu
   bases the Ubuntu logo. Nothing replaces it yet.

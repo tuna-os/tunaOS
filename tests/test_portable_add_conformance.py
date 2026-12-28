@@ -24,6 +24,8 @@ SPEC = importlib.util.spec_from_file_location('config_packages_conformance', ROO
 cli = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(cli)
 
+INSPECT = ['podman', 'image', 'inspect']
+MISMATCH = 'image does not match target'
 CASES = sorted(path.name for path in CORPUS.iterdir() if path.is_dir())
 
 
@@ -34,9 +36,23 @@ def load(name):
     return directory, case, expected
 
 
-def simulated(simulation, commands):
+def matching_metadata(target):
+    """Podman metadata of the image that Containerfile.final builds for a target."""
+    variant, flavor, platform = target.split(':')
+    system, architecture = platform.split('/')[:2]
+    desktop = {'base': 'base-no-de'}.get(flavor, flavor)
+    return {'Os': system, 'Architecture': architecture,
+            'Labels': {'org.opencontainers.image.title': f'TunaOS {variant} ({desktop})'}}
+
+
+def simulated(case, commands):
+    simulation = case['simulation']
+
     def run(command, **kwargs):
         commands.append(command)
+        if command[:3] == INSPECT:
+            metadata = case['inspect'] if 'inspect' in case else matching_metadata(case['image_target'])
+            return subprocess.CompletedProcess(command, 0, json.dumps([metadata]), '')
         return subprocess.CompletedProcess(command, simulation['returncode'],
                                            simulation['stdout'], simulation['stderr'])
     return run
@@ -52,7 +68,7 @@ def invoke(directory, case, monkeypatch):
     """Run one case through the CLI; return (exit code, simulated container commands)."""
     commands = []
     if case['command'] == 'verify-transaction':
-        monkeypatch.setattr(cli.subprocess, 'run', simulated(case['simulation'], commands))
+        monkeypatch.setattr(cli.subprocess, 'run', simulated(case, commands))
         argv = ['verify-transaction', case['package'], '--plan', str(directory / 'plan.json'),
                 '--image-target', case['image_target'], '--image', case['image']]
     else:
@@ -71,13 +87,17 @@ def test_case(name, monkeypatch, capsys):
     try:
         code, commands = invoke(directory, case, monkeypatch)
         captured = capsys.readouterr()
+        runs = [command for command in commands if command[:2] == ['podman', 'run']]
+        assert all('--pull=never' in command for command in runs)
         if 'rejected' in expected:
             assert code == 1, f'accepted: {captured.out}'
             assert captured.err.startswith('ERROR: ') and expected['rejected'] in captured.err
+            if expected['rejected'] == MISMATCH:
+                assert commands == [[*INSPECT, case['image']]]
         else:
             assert code == 0, captured.err
             assert json.loads(captured.out) == expected
-            assert all('--pull=never' in command for command in commands)
+            assert commands == [[*INSPECT, case['image']], *runs] and len(runs) == 1
     except Exception:
         if 'xfail' in case:
             pytest.xfail(case['xfail'])

@@ -1,0 +1,5 @@
+{
+  "description": "The digest has the correct length but is not hexadecimal.",
+  "family": "apt",
+  "now": "2026-01-10T00:00:00+00:00"
+}

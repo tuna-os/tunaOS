@@ -69,46 +69,11 @@ The accepted identity is intentionally narrow:
 A signature from a fork, pull-request ref, another repository, another
 workflow, or another identity provider does not satisfy this policy.
 
-## Verify an ISO
+## ISO files
 
-Every published ISO has two adjacent files:
-
-- `<name>.iso.sha256` — the SHA-256 checksum manifest, and the signed payload;
-- `<name>.iso.sigstore.json` — the keyless bundle from Cosign v3, **over that
-  checksum file**, not over the ISO.
-
-Download all three files into the same directory, then run:
-
-```bash
-cosign verify-blob tunaos-example.iso.sha256 \
-  --bundle tunaos-example.iso.sigstore.json \
-  --certificate-identity \
-    "https://github.com/tuna-os/tunaOS/.github/workflows/reusable-build-artifacts.yml@refs/heads/main" \
-  --certificate-oidc-issuer \
-    "https://token.actions.githubusercontent.com"
-
-expected="$(awk 'NR == 1 {print $1}' tunaos-example.iso.sha256)"
-printf '%s  %s\n' "$expected" tunaos-example.iso | sha256sum --check --strict -
-```
-
-The order matters. The bundle signs the **checksum file**, not the ISO.
-The first command proves the checksum came from our pipeline. The second checks
-the downloaded ISO against the digest in that file. It does not use the ISO
-filename. Rollback snapshots keep signed checksum bytes and use checksum-based
-ISO names.
-
-The payload is the checksum because `cosign sign-blob` reads what it signs into
-memory, and an ISO above roughly 7 GiB exhausts the runner. Fedora, Debian and
-Arch publish signatures over checksums for the same reason.
-
-`publish-iso-groups.yml` produces scheduled combined/deduplicated media
-directly. For those ISOs, use this exact identity instead:
-
-```text
-https://github.com/tuna-os/tunaOS/.github/workflows/publish-iso-groups.yml@refs/heads/main
-```
-
-The workflow for reusable artifacts signs only after the ISO passes its QEMU
-boot gate; the grouped workflow uses the same order. The workflow then uploads
-the verified ISO, checksum, and bundle together. A failure of the signature
-step or of local verification prevents publication.
+TunaOS publishes no ISO, so there is no ISO checksum or signature to verify.
+You make the installer yourself, with
+[Escape Hatch](https://github.com/tuna-os/escape-hatch#download) or
+[in your browser](https://iso.tunaos.org). Both start from signed images on
+GHCR. To check the source of an ISO that you built, verify the image that you
+chose, as shown above.

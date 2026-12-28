@@ -7,24 +7,28 @@
     "xfce"
   ],
   "platform": "linux/amd64",
-  "base_image": "docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6",
-  "observed_at": "2026-12-19T06:23:25Z",
+  "base_image": "docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
+  "observed_at": "2026-12-27T14:33:58Z",
   "configuration_files": {
     "Containerfile.debian": {
-      "sha256": "0dab5a9d91a8ce0edb04c42fce23adb168ea7bf067abc2868659fa945757872d",
-      "size": 20290
+      "sha256": "a12a96b07a5f91fa82a3447ad60d06fc6fa7d844b1038e2aca7afc873df5f1d4",
+      "size": 20342
     },
     "scripts/resolve-image.sh": {
-      "sha256": "df71a3aa740a3cd78140394360558501540b486efb21baa6f56b53d438e58586",
-      "size": 3782
+      "sha256": "478e3c31d308f3ff19360a173cc04ed9528d7ccd8c26f696c77366eb40ceb4a1",
+      "size": 4583
     },
     "build_scripts/10-base-packages.sh": {
-      "sha256": "9d3699ccbfa242c93f35c5c4f7895722b271567d7689406effa49ca57e996efc",
-      "size": 30077
+      "sha256": "ea733784f3b03800a0157efc26b30ad6eb19ef135b3593f9e0b363117b02c447",
+      "size": 35366
     },
     "build_scripts/lib.sh": {
-      "sha256": "b266f2f2a80bebdbce13f2ab66667b1c1535ed9a11884038c873497e3c9e5dec",
-      "size": 38382
+      "sha256": "d68d230f769e6b2204a9be4635adb109ca9a62e72a1b63015e58a948e8b2284d",
+      "size": 3802
+    },
+    "build_scripts/lib/packages.sh": {
+      "sha256": "efcf6a6e6e0a3de452c20e3a9f73281fdea5b3fa89655a61e3c91d400cd3bbba",
+      "size": 36024
     },
     "build_scripts/20-packages.sh": {
       "sha256": "76dfeec44ef4d8b489e511af3cbadd6535578213086e828074317a5b84d3a149",
@@ -39,15 +43,15 @@
       "size": 6270
     },
     "build_scripts/desktop/install-desktop.sh": {
-      "sha256": "66c9d5537b827eb5119e2bf863be1d7e7499093827ce3022d041ebe1f5ba91cd",
-      "size": 78068
+      "sha256": "4bd682c431074115e21a6b8b89345bc5a2cd7c9f3547dfb08ce28abe05db01f9",
+      "size": 85567
     }
   },
   "configuration_extracts": {
     "scripts/build-image-inner.sh": {
       "extract": "primary-build-section",
-      "sha256": "169b4d59c91400d0f37da447ed70941eaa18258ac87cf2e642334b185cdc63db",
-      "size": 14270
+      "sha256": "f39fc95377bb56a9f0469061f469201e94e755ee7b8d8ccde37815bf2cdb8f6a",
+      "size": 20597
     },
     "image-versions.yaml": {
       "extract": "common-image-pin",

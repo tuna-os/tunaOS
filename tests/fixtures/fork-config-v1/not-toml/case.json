@@ -1,0 +1,4 @@
+{
+  "description": "An unterminated string is not TOML 1.0.",
+  "command": "validate"
+}

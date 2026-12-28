@@ -27,6 +27,9 @@
 #   CHUNKAH_BUILD_FROM_SOURCE — 1 to build chunkah from upstream source when the
 #                        pinned image cannot be pulled (local builds only)
 #   BUILDAH_CACHE_FLAGS — extra flags for buildah layer cache
+#   SIMULATE_NEGATIVO17_OUTAGE — 1 to make negativo17.org refuse connections in
+#                        the build (tunaOS#6060 proof); default 0
+#   TUNAOS_REPO_SHIM_LOCAL — PREFIX=DIR local override for the package shim
 
 set -euxo pipefail
 
@@ -44,6 +47,8 @@ source scripts/lib/build-config.sh
 BUILD_CONFIG="$(tunaos_build_config)"
 # shellcheck source=lib/publish-destination.sh
 source scripts/lib/publish-destination.sh
+# shellcheck source=lib/repo-shim.sh
+source scripts/lib/repo-shim.sh
 read -r IMAGE_REGISTRY REPO_ORGANIZATION < <(tunaos_publish_destination "$BUILD_CONFIG")
 # The project name for the final image's title label (tunaos.toml [project] name).
 # shellcheck source=../build_scripts/lib/identity.env
@@ -65,6 +70,7 @@ common_image_ref="$(resolve_image_ref common)"
 brew_image_ref="$(resolve_image_ref brew)"
 utah_packages_ref="$(resolve_image_ref utah-packages)"
 gnome50_el10_packages_ref="$(resolve_image_ref gnome50-el10-packages)"
+nvidia_driver_selinux_ref="$(resolve_image_ref nvidia-driver-selinux-el10)"
 # Wolfi's boot stack (linux, bootc, ostree, dracut) and later its desktops come
 # from tuna-os/tunaos-packages wolfi/ (tunaOS#5346), an apk repository shipped
 # as an OCI image. Only Containerfile.wolfi reads it, so it is resolved only for
@@ -112,6 +118,7 @@ BUILD_ARGS+=("--build-arg" "COMMON_IMAGE_REF=${common_image_ref}")
 BUILD_ARGS+=("--build-arg" "BREW_IMAGE_REF=${brew_image_ref}")
 BUILD_ARGS+=("--build-arg" "UTAH_PACKAGES_IMAGE_REF=${utah_packages_ref}")
 BUILD_ARGS+=("--build-arg" "GNOME50_EL10_PACKAGES_IMAGE_REF=${gnome50_el10_packages_ref}")
+BUILD_ARGS+=("--build-arg" "NVIDIA_DRIVER_SELINUX_IMAGE_REF=${nvidia_driver_selinux_ref}")
 BUILD_ARGS+=("${wolfi_packages_args[@]}")
 BUILD_ARGS+=("--build-arg" "ENABLE_HWE=${ENABLE_HWE}")
 BUILD_ARGS+=("--build-arg" "ENABLE_ASAHI=${ENABLE_ASAHI:-0}")
@@ -135,27 +142,31 @@ BUILD_ARGS+=("--build-arg" "BOOTUPD_VERSION=${BOOTUPD_VERSION}")
 if [[ -n "${OVERLAY_TYPE:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "OVERLAY_TYPE=${OVERLAY_TYPE}")
 fi
+# ADR 0020 trial switch. No published build sets it, so Containerfile.overlay
+# keeps its asahi default.
+if [[ "${OVERLAY_TYPE:-}" == "asahi" && -n "${ASAHI_STACK:-}" ]]; then
+	BUILD_ARGS+=("--build-arg" "ASAHI_STACK=${ASAHI_STACK}")
+fi
 if [[ -n "${HARDWARE_PROFILE:-}" ]]; then
 	BUILD_ARGS+=("--build-arg" "HARDWARE_PROFILE=${HARDWARE_PROFILE}")
 fi
 
-# Akmods version selection
-AKMODS_REGISTRY_BASE="$(resolve_image_ref akmods)"
-BUILD_ARGS+=("--build-arg" "AKMODS_BASE=${AKMODS_REGISTRY_BASE}")
-
-if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
-	# Keep this default equal to the Justfile's (Justfile:4). Nothing in
-	# .github/workflows sets COREOS_STABLE_VERSION, and every real build goes
-	# through `just`, which exports it — so this fallback only fires when the
-	# script is invoked directly, which is exactly why it sat two Fedora
-	# releases behind (41) without anyone noticing. tests/bats/
-	# test_fedora_base_currency.bats now compares the two (tunaOS#1171).
-	COREOS_STABLE="${COREOS_STABLE_VERSION:-44}"
-	BUILD_ARGS+=("--build-arg" "AKMODS_VERSION=coreos-stable-${COREOS_STABLE}")
-	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=coreos-stable-${COREOS_STABLE}")
-else
-	BUILD_ARGS+=("--build-arg" "AKMODS_VERSION=centos-10")
-	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_VERSION=centos-10")
+# The akmods image (kernel and NVIDIA modules), by the digest in
+# registry-map.yaml. Only Containerfile.overlay reads it.
+if [[ "${CONTAINERFILE}" == "Containerfile.overlay" ]]; then
+	if [[ "${ENABLE_HWE}" == "1" ]] || [[ "${VARIANT}" == bonito* ]]; then
+		# Keep this default equal to the Justfile's (Justfile:4). Nothing in
+		# .github/workflows sets COREOS_STABLE_VERSION, and every real build goes
+		# through `just`, which exports it — so this fallback only fires when the
+		# script is invoked directly, which is exactly why it sat two Fedora
+		# releases behind (41) without anyone noticing. tests/bats/
+		# test_fedora_base_currency.bats now compares the two (tunaOS#1171).
+		COREOS_STABLE="${COREOS_STABLE_VERSION:-44}"
+		akmods_nvidia_ref="$(resolve_image_ref "akmods-nvidia-open-coreos-stable-${COREOS_STABLE}")"
+	else
+		akmods_nvidia_ref="$(resolve_image_ref akmods-nvidia-open-centos-10)"
+	fi
+	BUILD_ARGS+=("--build-arg" "AKMODS_NVIDIA_IMAGE_REF=${akmods_nvidia_ref}")
 fi
 
 # RHSM secret (RHEL only). The block expands the credentials, so xtrace stays
@@ -197,12 +208,86 @@ if [[ -f "${BUILD_CONTEXT}/desktop-context-receipt.json" ]]; then
 	build_scripts_hash="${build_scripts_hash}-$($YQ -r '.sha256' "${BUILD_CONTEXT}/desktop-context-receipt.json")"
 fi
 BUILD_ARGS+=("--build-arg" "BUILD_SCRIPTS_HASH=${build_scripts_hash}")
+# The layers that upgrade the base's packages expire each ISO week (#6085).
+BUILD_ARGS+=("--build-arg" "PACKAGE_REFRESH_WEEK=$(date -u +%G-%V)")
 
 # Git SHA
 if [[ -z "$(git status -s)" ]]; then
 	BUILD_ARGS+=("--build-arg" "SHA_HEAD_SHORT=$(git rev-parse --short HEAD)")
 else
 	BUILD_ARGS+=("--build-arg" "SHA_HEAD_SHORT=dirty")
+fi
+
+# org.opencontainers.image.revision is the full commit the image was built
+# from. scripts/promote-stable.py reads it to find the commits an image
+# contains and their Soak-After trailers (RFC 018). CI passes SOURCE_REVISION
+# (the PR head on pull requests, where HEAD is a merge commit); a local build
+# uses HEAD. A dirty tree is not that commit, so it gets no label.
+SOURCE_REVISION="${SOURCE_REVISION:-}"
+if [[ -z "${SOURCE_REVISION}" ]] && [[ -z "$(git status -s)" ]]; then
+	SOURCE_REVISION="$(git rev-parse HEAD)"
+fi
+if [[ -n "${SOURCE_REVISION}" ]]; then
+	BUILD_ARGS+=("--label" "org.opencontainers.image.revision=${SOURCE_REVISION}")
+fi
+
+# The tunaOS package repositories (repo.tunaos.org paths) come from GHCR through
+# a shim on this host, at the fixed name build_scripts/lib/tunaos-repo.sh
+# writes into repo files (docs/adr/0019-packages-from-ghcr.md).
+# Each build registers its PID before it looks for a running shim. The shim
+# stops once no registered build is alive, so a second build on the same host
+# can share it without losing it when the first build ends.
+TUNAOS_REPO_SHIM_PORT=8735
+TUNAOS_REPO_SHIM_LOG="${TMPDIR:-/tmp}/ghcr-repo-shim.$$.log"
+# One users dir per host, shared with the ISO builders (scripts/lib/repo-shim.sh).
+TUNAOS_REPO_SHIM_USERS="${TUNAOS_REPO_SHIM_USERS:-/tmp/ghcr-repo-shim.users}"
+# Keep the earlier RHSM secret and desktop context cleanups: this trap replaces them.
+trap 'tunaos_unregister_repo_shim_user; if [[ -n "${DESKTOP_CONTEXT_TMP:-}" ]]; then rm -rf "${DESKTOP_CONTEXT_TMP}"; fi; if [[ -n "${RHSM_SECRET_FILE:-}" ]]; then rm -f "$RHSM_SECRET_FILE"; fi' EXIT
+tunaos_register_repo_shim_user "${TUNAOS_REPO_SHIM_USERS}" || exit 1
+# TUNAOS_REPO_SHIM_LOCAL=PREFIX=DIR serves one route prefix from a directory
+# (ghcr-repo-shim.py --local), to qualify a candidate repository. A shim that
+# already runs does not have the override, so it is never reused then.
+TUNAOS_REPO_SHIM_ARGS=()
+if [[ -n "${TUNAOS_REPO_SHIM_LOCAL:-}" ]]; then
+	if curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1; then
+		echo "ERROR: a package shim already runs; TUNAOS_REPO_SHIM_LOCAL needs its own" >&2
+		exit 1
+	fi
+	TUNAOS_REPO_SHIM_ARGS=(--local "${TUNAOS_REPO_SHIM_LOCAL}")
+fi
+if ! curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1; then
+	python3 scripts/ghcr-repo-shim.py --bind 0.0.0.0 --port "${TUNAOS_REPO_SHIM_PORT}" \
+		--pin-key experiences/tuna/tideforge-public.gpg --users-dir "${TUNAOS_REPO_SHIM_USERS}" \
+		"${TUNAOS_REPO_SHIM_ARGS[@]}" \
+		>"${TUNAOS_REPO_SHIM_LOG}" 2>&1 &
+	for _ in $(seq 1 20); do
+		curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null 2>&1 && break
+		sleep 0.5
+	done
+	curl -fsS --max-time 2 "http://127.0.0.1:${TUNAOS_REPO_SHIM_PORT}/healthz" >/dev/null || {
+		cat "${TUNAOS_REPO_SHIM_LOG}" >&2
+		echo "ERROR: the GHCR package shim did not start" >&2
+		exit 1
+	}
+fi
+# Rootful builders (CI runs under sudo) reach the host on its own address;
+# rootless podman reaches it through host-gateway. TUNAOS_REPO_SHIM_HOST
+# overrides both.
+if [[ -z "${TUNAOS_REPO_SHIM_HOST:-}" ]]; then
+	if [[ "$(id -u)" == 0 ]]; then
+		TUNAOS_REPO_SHIM_HOST=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')
+	else
+		TUNAOS_REPO_SHIM_HOST=host-gateway
+	fi
+fi
+BUILD_ARGS+=("--add-host" "tunaos-repo.internal:${TUNAOS_REPO_SHIM_HOST:?no address for the GHCR package shim}")
+
+# Opt-in proof of tunaOS#6060: negativo17.org resolves to the container's own
+# loopback, so curl gets "connection refused" in every RUN step, the way it did
+# during the outage. --no-cache keeps a cached layer from skipping those steps.
+# Off by default; unset leaves the build command unchanged.
+if [[ "${SIMULATE_NEGATIVO17_OUTAGE:-0}" == "1" ]]; then
+	BUILD_ARGS+=("--add-host" "negativo17.org:127.0.0.1" "--no-cache")
 fi
 
 # Local cache mounts
@@ -219,6 +304,8 @@ PULL_FLAG="--pull=newer"
 if [[ "${IS_CI}" == "1" ]] && command -v buildah &>/dev/null; then
 	BUILDER="buildah"
 	PULL_FLAG="--pull-always"
+	# A local parent has no registry: --pull-always would ask "localhost" for it.
+	if [[ "${BASE_IMAGE}" == localhost/* ]]; then PULL_FLAG="--pull=missing"; fi
 fi
 
 # Hummingbird's COSMIC and Tuna stages also mount utah-packages; the other
@@ -235,6 +322,14 @@ echo "==> Building ${BUILD_TARGET} stage..."
 # the image's in every RUN step, so 90-image-info.sh could neither see nor
 # remove the base's copy (ubuntu:resolute ships "localhost.localdomain"), and
 # grouper booted with that name. verify-image-hostname.sh checks the result.
+# Tee the build log so the retry loop below can tell a cache-push failure
+# (best-effort, see there) from a real build failure. pipefail is set, so
+# the pipeline still returns the builder's exit code.
+# No EXIT trap for cleanup: earlier conditional traps (RHSM secret, desktop
+# context, repo shim PID) own it, and a second trap would silently replace
+# theirs. The log is removed after the retry loop; a killed build leaves one
+# temp file.
+BUILD_LOG="$(mktemp)"
 build_primary_image() {
 	${BUILDER} build \
 		--security-opt label=disable \
@@ -247,7 +342,7 @@ build_primary_image() {
 		${PULL_FLAG} \
 		--file "${BUILD_CONTAINERFILE}" \
 		${BUILDAH_CACHE_FLAGS:-} \
-		"${BUILD_CONTEXT}"
+		"${BUILD_CONTEXT}" 2>&1 | tee "${BUILD_LOG}"
 }
 
 # Retry the whole build on failure. Two distinct transients, both of which
@@ -271,6 +366,20 @@ build_primary_image() {
 # specific to a builder, so the gate is gone; the loop is the same otherwise.
 build_attempt=1
 until build_primary_image; do
+	# The layer cache is an optimization, never a gate: a failed --cache-to
+	# push must not fail a build whose layers built fine. First bihar
+	# self-hosted dispatch (run 50360650503, yellowfin kde) died exactly
+	# here -- `failed pushing cache to ghcr.io/tuna-os/tunaos-buildcache:
+	# ... invalid status code from registry 403` on all 3 attempts.
+	# Drop --cache-to (keep --cache-from: reads are public) and retry at
+	# once, without consuming a transient-retry attempt. Stripping the flag
+	# makes this fire at most once.
+	if [[ "${BUILDAH_CACHE_FLAGS:-}" == *"--cache-to"* ]] &&
+		grep -q 'failed pushing cache' "${BUILD_LOG:-/dev/null}" 2>/dev/null; then
+		BUILDAH_CACHE_FLAGS="$(sed -E 's/--cache-to[= ][^ ]+//g' <<<"${BUILDAH_CACHE_FLAGS}")"
+		echo "::warning::layer-cache push failed; retrying without --cache-to (cache is best-effort). Flags now: ${BUILDAH_CACHE_FLAGS}" >&2
+		continue
+	fi
 	if [[ "${build_attempt}" -ge 3 ]]; then
 		echo "ERROR: image build failed after ${build_attempt} attempt(s)" >&2
 		exit 1
@@ -286,6 +395,7 @@ until build_primary_image; do
 	sleep "$((build_attempt * 10))"
 	build_attempt=$((build_attempt + 1))
 done
+rm -f "${BUILD_LOG}"
 
 # ── Skip rechunk for PR builds ───────────────────────────────────────────────
 # The image must not name a host; see verify-image-hostname.sh.

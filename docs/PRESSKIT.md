@@ -57,10 +57,9 @@ manifest-driven, multi-distro build pipeline.
 ## Variant matrix (canonical, as of 2026-08-14)
 
 Status terms follow [VARIANT-LIFECYCLE.md](../VARIANT-LIFECYCLE.md). **Mature**
-means GA, and **Beta** means tunaos.org/download publishes the variant for
-tests. **Experimental** means the variant builds, but is before the
-admission gate. This table tracks
-the canonical table in [ROADMAP.md](../ROADMAP.md).
+means GA, and **Beta** means the variant is published for tests.
+**Experimental** means the variant builds, but is before the admission gate.
+This table tracks the canonical table in [ROADMAP.md](../ROADMAP.md).
 
 | Variant | Base | Status |
 |---|---|---|
@@ -81,10 +80,10 @@ KDE Plasma, and COSMIC (Rust, from System76, built via Tideforge). The list
 also has Niri (scrollable tiling), XFCE (Wayland via xfwl4), and Pantheon
 (on Marlin).
 
-**Architecture**: container images are multi-arch (amd64 + arm64). **ISOs
-are amd64-only today** — [#1592](https://github.com/tuna-os/tunaos/issues/1592)
-tracks the publication of aarch64 ISOs, which have not shipped yet, so press
-copy must not promise aarch64 ISOs.
+**Architecture**: container images are multi-arch (amd64 + arm64). **TunaOS
+publishes no ISO files**: users make an installer with the Escape Hatch app or
+in the browser at [iso.tunaos.org](https://iso.tunaos.org), so press copy must
+not promise an ISO download.
 
 **Related projects** (separate repos in the tuna-os org, not TunaOS
 variants): [Tromsø](https://github.com/tuna-os/tromso) (KDE) and
@@ -156,5 +155,4 @@ image, BuildStream-built).
 ---
 *Prepared by the outreach agent (ACMM L6 — full mode) for tuna-os/tunaOS.
 Fact-checked against ROADMAP.md canonical variant table on 2026-08-14 —
-variant names/statuses and the amd64-only-ISO constraint match the
-maintainer's press-claim guard.*
+variant names/statuses match the maintainer's press-claim guard.*

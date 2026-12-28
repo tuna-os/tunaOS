@@ -43,6 +43,22 @@ trap emit_fail_on_early_exit EXIT
 source /run/context/build_scripts/lib.sh 2>/dev/null || true
 detected_os 2>/dev/null || true
 
+# A desktop with no compiled locales shows an empty language page (tunaOS#4517).
+# Build only: the script is not in the image. Hummingbird and Gentoo install no
+# locale set. Bases whose locale count no build log has measured only warn.
+if [[ "$mode" == build && -x /run/context/build_scripts/checks/verify-locales.sh ]]; then
+	if [[ "${IS_HUMMINGBIRD:-false}" == true || "${IS_GENTOO:-false}" == true ]]; then
+		echo "locales: not checked, this base installs no locale set"
+	elif [[ "${IS_FEDORA:-false}" == true || "${IS_ELN:-false}" == true ||
+		"${IS_RHEL:-false}" == true || "${IS_ALMALINUX:-false}" == true ||
+		"${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true ||
+		"${IS_WOLFI:-false}" == true ]]; then
+		/run/context/build_scripts/checks/verify-locales.sh fail
+	else
+		/run/context/build_scripts/checks/verify-locales.sh warn
+	fi
+fi
+
 # Tuna Desktop ships on Arch (pacman), the RPM bases, the apt bases, Gentoo
 # (Portage) and Wolfi (apk). Query the native database for installed names and file owners,
 # never virtual provides or a repository's availability (adapted from
@@ -101,6 +117,58 @@ tuna_installed_package_names() {
 		;;
 	*) return 1 ;;
 	esac
+}
+
+# tuna_greeter_contract BACKEND [ROOT]: GDM is the only login path of Tuna.
+#
+# Two programs had the name tuna-greeter. The greetd greeter left the package
+# in 1.0.0-beta.2 release 2 (tuna-os/tunaos-packages#950) and must not return.
+# Since beta.4 the name is GDM's own login screen (tuna-os/tuna-desktop#1164),
+# which the package installs inactive (tuna-os/tunaos-packages#1187). Its user
+# unit tells them apart. marlin (pacman) starts it through the tuna-greeter hook
+# on GDM 49 or newer (tunaOS#6176). On every other base, and on GDM 48 or older,
+# an image that starts it is an error.
+tuna_greeter_contract() {
+	local backend="$1" root="${2:-}" binary active
+	local unit="$root/usr/lib/systemd/user/tuna-greeter.service"
+	local drop_in="gnome-session@gnome-login.target.d/gnome-login.session.conf"
+	local override="" expected="$root/etc/systemd/user/$drop_in"
+	if [[ "$backend" == pacman ]] && grep -qsx 'Requires=org.gnome.Shell@gdm.service' "$root/usr/lib/systemd/user/$drop_in"; then
+		override="$expected"
+		cmp -s "$root/usr/share/tuna-desktop/greeter/gnome-login.session.conf" "$override" && [[ -e "$unit" ]] || {
+			echo "GDM does not start the Tuna login screen: $override" >&2
+			return 1
+		}
+	fi
+	if [[ ! -e "$unit" ]]; then
+		if [[ -e "$root/usr/bin/tuna-greeter" || -L "$root/usr/bin/tuna-greeter" ]]; then
+			echo "/usr/bin/tuna-greeter is still installed" >&2
+			return 1
+		fi
+		return 0
+	fi
+	grep -qx 'ExecStart=/usr/bin/tuna-compositor --greeter' "$unit" || {
+		echo "tuna-greeter.service does not start the GDM login screen of tuna-compositor" >&2
+		return 1
+	}
+	for binary in tuna-greeter tuna-x11-frames; do
+		"$root/usr/bin/$binary" --version || {
+			echo "/usr/bin/$binary is missing or does not run" >&2
+			return 1
+		}
+		[[ "$(tuna_installed_file_owner "$backend" "/usr/bin/$binary")" == tuna-desktop ]] || {
+			echo "/usr/bin/$binary is not owned by the installed tuna-desktop package" >&2
+			return 1
+		}
+	done
+	# Any other unit or drop-in that names it, and any enablement link.
+	active="$(find "$root/etc/systemd/user" "$root/usr/lib/systemd/user" "$root/usr/local/lib/systemd/user" \
+		! -path "$unit" ! -path "$override" \( -name tuna-greeter.service -o ! -type d -exec grep -q '^[^#;]*tuna-greeter\.service' {} \; \) \
+		-print 2>/dev/null || true)"
+	if [[ -n "$active" ]]; then
+		echo "the tuna-greeter login screen is active, but GDM must use its own: ${active//$'\n'/ }" >&2
+		return 1
+	fi
 }
 
 tuna_installed_file_owner() {
@@ -250,6 +318,32 @@ require_glob() { tunaos_glob_exists "$1" || {
 	fi
 	exit 1
 }; }
+# The shell snippets are owed only by an image that carries rpak (tunaOS#4115).
+# desktop-contract-sweep.yml, bootc-lifecycle.yml and `just` mount this script
+# into images published before rpak, which have neither. Gentoo installs rpak
+# after its in-build pass; the run on the finished image covers it.
+# TUNAOS_RPAK_ROOT points the regression test at a fake image root.
+require_rpak_integration() {
+	local root="${TUNAOS_RPAK_ROOT:-}"
+	[[ -e "$root/usr/bin/rpak" || -e "$root/usr/share/tunaos/experience-contracts/rpak" ]] || return 0
+	require_glob "$root/etc/profile.d/tunaos-rpak.sh"
+	require_glob "$root/usr/share/fish/vendor_conf.d/tunaos-rpak.fish"
+}
+# The --runtime half. Icefish (NixOS) runs this script too and does not
+# package rpak, so it is reported as unsupported there instead of failed.
+check_rpak_runtime() {
+	local root="${TUNAOS_RPAK_ROOT:-}"
+	if grep -qE '^ID="?nixos"?$' "$root/etc/os-release" 2>/dev/null; then
+		echo "rpak unsupported on this base (NixOS): not checked"
+		return 0
+	fi
+	if ! command -v rpak >/dev/null 2>&1; then
+		report_fail rpak_not_found
+	fi
+	if ! compgen -G "$root/usr/share/tunaos/experience-contracts/rpak" >/dev/null 2>&1; then
+		report_fail rpak_contract_missing
+	fi
+}
 # Every desktop image ships a screen reader (tunaOS#5015). The desktop's own
 # shortcut and the installer's first page turn on the at-spi status, and the
 # session starts orca; with no orca that switch starts nothing. Gentoo's lists
@@ -391,6 +485,52 @@ require_any_user_unit() {
 	exit 1
 }
 
+# The Pantheon session user units Arch's packages install but do not enable
+# (tunaOS#5650). Both are WantedBy=gnome-session-initialized.target; Arch's
+# PKGBUILDs only run the upstream meson install, so on marlin:pantheon the published
+# image reported `systemctl --global is-enabled` = disabled for
+# io.elementary.desktop.agent-polkit.service and io.elementary.bluetooth.service
+# (sha256:5f45098a3b8d6d2e455bd2d146ae77c5e76ed06c0c273410bac6eba55b5ecfa0).
+# No polkit agent raises the authentication dialogs, and no bluetooth daemon
+# serves the wingpanel indicator and Settings.
+#
+# elementary OS enables them (the polkit agent's deb postinst runs
+# `deb-systemd-helper --user enable`; Ubuntu's bluetooth daemon starts from
+# /etc/xdg/autostart). So a unit that is not installed here is not judged:
+# gurnard has no io.elementary.bluetooth.service at all and starts the daemon
+# through autostart. Only a shipped unit must be enabled for every user.
+#
+# $1 is a filesystem root for the regression test; empty in the image.
+# PATH may point at a stub systemctl first (tests); systemd is not running
+# in a build container, and `is-enabled` only reads the unit files.
+require_pantheon_session_user_units() {
+	local root="${1:-}" unit link missing=0
+	for unit in io.elementary.desktop.agent-polkit.service io.elementary.bluetooth.service; do
+		[[ -f "${root}/usr/lib/systemd/user/${unit}" ]] || continue
+		if command -v systemctl >/dev/null 2>&1; then
+			# `is-enabled` also reports a masked unit, whose .wants link stays.
+			if [[ "$(systemctl ${root:+--root="$root"} --global is-enabled "$unit" 2>/dev/null)" == enabled ]]; then
+				continue
+			fi
+		else
+			# No systemctl on PATH: read the link `systemctl --global enable`
+			# writes. It must name the unit, not /dev/null.
+			for link in "${root}"/{etc,usr/lib}/systemd/user/gnome-session-initialized.target.wants/"${unit}"; do
+				[[ -L "$link" && "$(readlink "$link")" == */"${unit}" ]] && continue 2
+			done
+		fi
+		# Keep the failure legible for a base where the preset is the
+		# mechanism: say which unit and how it is enabled.
+		echo "missing enabled Pantheon session user unit: ${unit}" >&2
+		echo "   (systemctl --global enable ${unit}, WantedBy=gnome-session-initialized.target)" >&2
+		missing=1
+	done
+	if ((missing)); then
+		exit 1
+	fi
+	return 0
+}
+
 # The Secret Service (org.freedesktop.secrets) provider the GNOME-family
 # sessions keep credentials in. It is /usr/bin/gnome-keyring-daemon on every
 # base except Fedora ELN, which dropped gnome-keyring for oo7 (tunaOS#3810;
@@ -469,6 +609,57 @@ pantheon_terminal_shortcut_contract() {
 	echo "org.gnome.settings-daemon.plugins.media-keys terminal nor" >&2
 	echo "io.elementary.settings-daemon.applications application-shortcuts binds <Super>t" >&2
 	echo "(run build_scripts/desktop/pantheon-terminal-shortcut.sh)" >&2
+	exit 1
+}
+# The configured terminal font must resolve to a monospaced font. yellowfin:gnome
+# and albacore:gnome set "Adwaita Mono 11" and did not ship it: fontconfig
+# answered with Noto Sans and the terminal had wide gaps between the letters
+# (tunaOS#5970). A missing font is not an error to fontconfig, so ask what the
+# name resolves to: spacing 100 is FC_MONO, and a proportional font has none.
+#
+# A schema override can hold one value per session ([...interface:ubuntu]), so
+# read the key once for each XDG_CURRENT_DESKTOP the image's sessions set. The
+# memory backend reads the compiled schema default, not a user's dconf.
+# A non-FHS base reports and does not fail: no such image was measured.
+# $1 is a filesystem root for the regression test; empty in the image.
+require_monospace_terminal_font() {
+	local root="${1:-}" session names value family match failed=0
+	local -A seen=()
+	require_command gsettings
+	require_command fc-match
+	while IFS= read -r session; do
+		names="$(sed -n 's/^DesktopNames=//p' "$session" | head -n 1)"
+		names="${names%;}"
+		names="${names//;/:}"
+		[[ -n "$names" ]] && seen["$names"]=1
+	done < <(tunaos_glob_matches "${root}/usr/share/wayland-sessions/*.desktop")
+	((${#seen[@]} > 0)) || seen[GNOME]=1
+	for names in "${!seen[@]}"; do
+		value="$(XDG_CURRENT_DESKTOP="$names" GSETTINGS_BACKEND=memory \
+			gsettings get org.gnome.desktop.interface monospace-font-name 2>/dev/null || true)"
+		# 'Adwaita Mono 11' -> Adwaita Mono
+		family="$(sed -E "s/^'(.*)'\$/\1/; s/ [0-9.]+\$//" <<<"$value")"
+		# Pango reads style words at the end as a style: on EL10, 'Red Hat Mono
+		# Regular 10' is the family Red Hat Mono. fc-match takes them as a part
+		# of the family name and answers with another font.
+		while [[ "$family" =~ ^(.+)\ (Regular|Normal|Roman|Book|Thin|Light|Medium|Bold|Heavy|Black|Italic|Oblique|(Extra|Ultra|Semi|Demi)-?(Light|Bold))$ ]]; do
+			family="${BASH_REMATCH[1]}"
+		done
+		match=""
+		[[ -z "$family" ]] || match="$(fc-match -f '%{family}|%{spacing}' "$family" 2>/dev/null || true)"
+		if [[ "${match##*|}" == 100 ]]; then
+			echo "terminal font (${names}): ${family} -> ${match%|*}"
+			continue
+		fi
+		echo "terminal font is not monospaced: session ${names} sets monospace-font-name=${value:-<unreadable>}, which resolves to '${match%|*}' (spacing '${match##*|}', want 100)" >&2
+		failed=1
+	done
+	((failed)) || return 0
+	if [[ "${IS_HUMMINGBIRD:-false}" == "true" ]]; then
+		waive
+		return 0
+	fi
+	[[ -z "$(tunaos_nonfhs_sw)" ]] || return 0
 	exit 1
 }
 # contract-helpers: end
@@ -873,12 +1064,7 @@ tuna)
 		echo "the old roost package is installed beside tuna-desktop" >&2
 		exit 1
 	fi
-	# tuna-desktop is GDM-only: since tuna-os/tunaos-packages#950 the package
-	# no longer ships a greeter, so tuna-greeter must be absent.
-	if [[ -e /usr/bin/tuna-greeter || -L /usr/bin/tuna-greeter ]]; then
-		echo "/usr/bin/tuna-greeter is still installed" >&2
-		exit 1
-	fi
+	tuna_greeter_contract "$tuna_backend" || exit 1
 	for binary in tuna-compositor tuna-session tuna-shell-host tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg; do
 		require_command "$binary"
 		"$binary" --version
@@ -1036,28 +1222,32 @@ tuna)
 		fi
 	done
 
-	# Preserve each Tuna variant's distro-derived accent without replacing the
-	# GNOME Shell resource shipped by its package.
-	require_glob /usr/share/tunaos/identity.env
-	tuna_gdm_accent="$(awk -F"'" '$1 == "TUNAOS_ACCENT=" { print $2; exit }' /usr/share/tunaos/identity.env)"
-	[[ "$tuna_gdm_accent" =~ ^#[[:xdigit:]]{6}$ ]] || {
-		echo "Tuna variant accent is invalid in /usr/share/tunaos/identity.env" >&2
-		exit 1
-	}
-	for tuna_gdm_stylesheet in gnome-shell-dark.css gnome-shell-light.css gnome-shell-high-contrast.css; do
-		tuna_gdm_theme_file="/usr/share/tunaos/gdm-theme/$tuna_gdm_stylesheet"
-		require_glob "$tuna_gdm_theme_file"
-		grep -Fqx "  background-color: ${tuna_gdm_accent};" "$tuna_gdm_theme_file" || {
-			echo "Tuna GDM theme overlay lacks the variant accent: $tuna_gdm_theme_file" >&2
+	# GNOME Shell's greeter carries the variant accent. The Tuna login screen
+	# (tuna_greeter_contract above) does not load GNOME Shell's stylesheets.
+	if [[ ! -e /etc/systemd/user/gnome-session@gnome-login.target.d/gnome-login.session.conf ]]; then
+		# Preserve each Tuna variant's distro-derived accent without replacing the
+		# GNOME Shell resource shipped by its package.
+		require_glob /usr/share/tunaos/identity.env
+		tuna_gdm_accent="$(awk -F"'" '$1 == "TUNAOS_ACCENT=" { print $2; exit }' /usr/share/tunaos/identity.env)"
+		[[ "$tuna_gdm_accent" =~ ^#[[:xdigit:]]{6}$ ]] || {
+			echo "Tuna variant accent is invalid in /usr/share/tunaos/identity.env" >&2
 			exit 1
 		}
-	done
-	tuna_gdm_theme_drop_in=/etc/systemd/user/org.gnome.Shell@gdm.service.d/tunaos-gdm-theme.conf
-	require_glob "$tuna_gdm_theme_drop_in"
-	grep -Fqx 'Environment=G_RESOURCE_OVERLAYS=/org/gnome/shell/theme=/usr/share/tunaos/gdm-theme' "$tuna_gdm_theme_drop_in" || {
-		echo "the GDM greeter is not configured to load the Tuna theme overlay" >&2
-		exit 1
-	}
+		for tuna_gdm_stylesheet in gnome-shell-dark.css gnome-shell-light.css gnome-shell-high-contrast.css; do
+			tuna_gdm_theme_file="/usr/share/tunaos/gdm-theme/$tuna_gdm_stylesheet"
+			require_glob "$tuna_gdm_theme_file"
+			grep -Fqx "  background-color: ${tuna_gdm_accent};" "$tuna_gdm_theme_file" || {
+				echo "Tuna GDM theme overlay lacks the variant accent: $tuna_gdm_theme_file" >&2
+				exit 1
+			}
+		done
+		tuna_gdm_theme_drop_in=/etc/systemd/user/org.gnome.Shell@gdm.service.d/tunaos-gdm-theme.conf
+		require_glob "$tuna_gdm_theme_drop_in"
+		grep -Fqx 'Environment=G_RESOURCE_OVERLAYS=/org/gnome/shell/theme=/usr/share/tunaos/gdm-theme' "$tuna_gdm_theme_drop_in" || {
+			echo "the GDM greeter is not configured to load the Tuna theme overlay" >&2
+			exit 1
+		}
+	fi
 	dm_pattern="^${tuna_gdm_unit}\\.service$"
 	;;
 niri)
@@ -1067,12 +1257,8 @@ niri)
 	require_unit greetd
 	# niri is only a compositor: it has no portal, no secret store and no
 	# shell of its own. sailfin:niri shipped `niri` and `greetd` and nothing
-	# else. The shell itself cannot be asserted — Fedora and EL10 use DMS
-	# (quickshell) while openSUSE uses the wlroots stack (waybar/fuzzel),
-	# because quickshell and dms are not built for the opensuse-tumbleweed
-	# target yet: it IS declared in manifests/package-factory.yaml, but has no
-	# cells in the package build gate (tunaos-packages#139). Revisit when it
-	# does. The portal and the keyring ARE common:
+	# else. The shell is DMS on every base: its package, or on openSUSE the
+	# build in Containerfile.opensuse. The portal and the keyring:
 	# both are explicit in every niri section that builds (fedora, el10,
 	# zypper, pacman). Accept the gtk backend alongside gnome — a variant may
 	# reasonably ship only the former.
@@ -1080,6 +1266,7 @@ niri)
 		'/usr/libexec/xdg-desktop-portal-gnome' '/usr/lib/xdg-desktop-portal-gnome' \
 		'/usr/libexec/xdg-desktop-portal-gtk' '/usr/lib/xdg-desktop-portal-gtk'
 	require_any_glob '/usr/bin/gnome-keyring-daemon'
+	require_command dms
 	dm_pattern='^greetd\.service$'
 	;;
 cosmic)
@@ -1200,6 +1387,7 @@ pantheon)
 		'/usr/share/wayland-sessions/pantheon*.desktop'
 	require_any_unit lightdm
 	pantheon_terminal_shortcut_contract
+	require_pantheon_session_user_units
 	dm_pattern='^lightdm\.service$'
 	;;
 *) exit 0 ;;
@@ -1213,6 +1401,10 @@ x11_display_manager_has_a_server
 
 # Outside the case on purpose: every desktop needs a screen reader.
 require_screen_reader
+# Only the GNOME-shell sessions read this key for their terminal.
+if [[ "$desktop" == gnome || "$desktop" == tuna ]]; then
+	require_monospace_terminal_font
+fi
 
 # A graphical login is not operable without the system message bus. Some
 # display managers (SDDM and greetd) remain active when dbus-broker has failed,
@@ -1248,6 +1440,10 @@ if [[ "$mode" == --runtime ]]; then
 	fi
 	if ! compgen -G '/usr/share/tunaos/experience-contracts/remora' >/dev/null 2>&1; then
 		report_fail remora_contract_missing
+	fi
+	check_rpak_runtime
+	if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
+		report_fail flatpak_replaced_by_rpak
 	fi
 	# NB: never check `is-active graphical.target` here. This service is
 	# WantedBy=graphical.target, and targets gain implicit After= on their
@@ -1303,10 +1499,37 @@ else
 	# executables and broken dependency graphs before the image ships.
 	# Warn-only by default (upstream units carry pre-existing noise on some
 	# variants); SYSTEMD_VERIFY_FATAL=1 enforces, mirroring BOOTC_LINT_FATAL.
+	#
+	# --man=no matches e2e-runtime-checks.sh (bootc images strip man pages,
+	# which fails systemd-analyze's man-existence check). --recursive-errors=no
+	# verifies the target itself without warning on upstream units we do not
+	# ship; the transitive sweep stays informational below. --user needs
+	# XDG_RUNTIME_DIR in container builds (without a logind session it exits 1
+	# with "Failed to lookup RuntimeDirectory path: No such device or address").
 	if command -v systemd-analyze >/dev/null 2>&1; then
 		verify_rc=0
-		systemd-analyze verify --recursive-errors=yes graphical.target || verify_rc=$?
-		systemd-analyze verify --user --recursive-errors=yes default.target || verify_rc=$?
+		systemd-analyze verify --man=no --recursive-errors=no graphical.target || verify_rc=$?
+		_xdg_runtime_tmp=""
+		_xdg_runtime_dir="${XDG_RUNTIME_DIR:-}"
+		if [[ -z "$_xdg_runtime_dir" ]]; then
+			_xdg_runtime_tmp="$(mktemp -d)"
+			chmod 700 "$_xdg_runtime_tmp"
+			_xdg_runtime_dir="$_xdg_runtime_tmp"
+		fi
+		XDG_RUNTIME_DIR="$_xdg_runtime_dir" \
+			systemd-analyze verify --user --man=no --recursive-errors=no default.target || verify_rc=$?
+		_sys_warnings="$(systemd-analyze verify --man=no --recursive-errors=yes graphical.target 2>&1 || true)"
+		if [[ -n "$_sys_warnings" ]]; then
+			echo "# systemd-analyze warnings across graphical.target (informational):"
+			sed 's/^/#   /' <<<"$_sys_warnings"
+		fi
+		_user_warnings="$(XDG_RUNTIME_DIR="$_xdg_runtime_dir" \
+			systemd-analyze verify --user --man=no --recursive-errors=yes default.target 2>&1 || true)"
+		if [[ -n "$_user_warnings" ]]; then
+			echo "# systemd-analyze warnings across user default.target (informational):"
+			sed 's/^/#   /' <<<"$_user_warnings"
+		fi
+		[[ -n "$_xdg_runtime_tmp" ]] && rm -rf "$_xdg_runtime_tmp"
 		if [[ "$verify_rc" -ne 0 ]]; then
 			echo "::warning::systemd-analyze verify reported unit problems (desktop=${desktop})"
 			if [[ "${SYSTEMD_VERIFY_FATAL:-0}" -eq 1 ]]; then
@@ -1483,6 +1706,13 @@ else
 	# adapter is installed by the recipe and checked against a frozen fixture.
 	if command -v flatpak >/dev/null 2>&1; then
 		require_glob '/etc/flatpak/remotes.d/flathub.flatpakrepo'
+		require_rpak_integration
+		if [[ -e /usr/bin/flatpak && -e /usr/bin/rpak && /usr/bin/flatpak -ef /usr/bin/rpak ]]; then
+			echo "/usr/bin/flatpak must remain the real Flatpak engine, not rpak" >&2
+			if [[ "${IS_HUMMINGBIRD:-false}" != "true" ]]; then
+				exit 1
+			fi
+		fi
 		_fp_policy=/usr/share/flatpak/tunaos-preinstall-policy.tsv
 		require_glob "$_fp_policy"
 		_fp_apps=()

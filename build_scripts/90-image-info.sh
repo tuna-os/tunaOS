@@ -361,23 +361,67 @@ PYEOF
 		exit 1
 	fi
 
-	# The installer's image list (tunaOS#4858). Every frontend reads
+	# The installer's image list (tunaOS#4858, #5887). Every frontend reads
 	# /etc/bootc-installer/images.json first. Without it, they fall back to the
 	# catalog bundled from fisherman, which lists other projects' images: the
 	# Bonito Installer offered "Aurora > Aurora DX > Fedora 43". This catalog
 	# lists this image only. A custom image reference still reaches any other.
 	# fallback_flatpaks is required: bootc-installer v2026.10.31-23e47c51 (the
 	# image-versions.yaml pin) indexes it at import and exits with KeyError.
-	python3 - "${RECIPE_FILE%/*}/images.json" "${IMAGE_PRETTY_NAME}" "${RECIPE_IMGREF}" <<'PYEOF'
+	# The installer now defaults omitted filesystems to btrfs, so every leaf
+	# names its root filesystem explicitly using the same rule as
+	# scripts/lib/installer_medium.py and installer-medium/evidence/images.json:
+	# xfs on EL10 bases, ext4 when declared/measured on a composefs cell, and
+	# btrfs on every other base.
+	CATALOG_IS_EL10=false
+	if [[ "${IS_ALMALINUX:-false}" == true || "${IS_ALMALINUXKITTEN:-false}" == true || "${IS_CENTOS:-false}" == true || "${IS_RHEL:-false}" == true ]] && [[ "${IS_HUMMINGBIRD:-false}" != true && "${IS_ELN:-false}" != true ]]; then
+		CATALOG_IS_EL10=true
+	fi
+	python3 - "${RECIPE_FILE%/*}/images.json" "${IMAGE_PRETTY_NAME}" "${RECIPE_IMGREF}" "/run/context" "${VARIANT_KEY}:${TUNAOS_IMAGE_FLAVOR:-${IMAGE_FLAVOR}}" "${CATALOG_IS_EL10}" "${BASE_IMAGE}" <<'PYEOF'
+import importlib.util
 import json
+from pathlib import Path
 import sys
 
-path, name, imgref = sys.argv[1:4]
+path, name, imgref, context_dir, cell, env_is_el10, base_image = sys.argv[1:8]
+
+
+def resolve_filesystem():
+    root = Path(context_dir)
+    config_path = root / "tunaos.toml"
+    lib_dir = root / "scripts/lib"
+    medium_path = lib_dir / "installer_medium.py"
+    cfg_mod_path = lib_dir / "tunaos_config.py"
+    if config_path.is_file() and medium_path.is_file() and cfg_mod_path.is_file():
+        cfg_spec = importlib.util.spec_from_file_location("_tunaos_config", cfg_mod_path)
+        cfg_mod = importlib.util.module_from_spec(cfg_spec)
+        cfg_spec.loader.exec_module(cfg_mod)
+        med_spec = importlib.util.spec_from_file_location("_installer_medium", medium_path)
+        med_mod = importlib.util.module_from_spec(med_spec)
+        med_spec.loader.exec_module(med_mod)
+        primary = cfg_mod.parse(config_path.read_bytes(), str(config_path))
+        evidence_path = root / "installer-medium/evidence/images.json"
+        evidence = med_mod.load_evidence(evidence_path) if evidence_path.is_file() else {}
+        variant_name = med_mod.canonical(cell).partition(":")[0]
+        if variant_name in primary.get("variants", {}) or any(
+            med_mod.canonical(e.get("cell", "")) == med_mod.canonical(cell)
+            for e in primary.get("installer_medium", {}).get("cells", [])
+        ):
+            return med_mod.cell_filesystem(primary, cell, evidence=evidence)
+        if env_is_el10 == "true" or med_mod.is_el10(base_image):
+            return "xfs"
+        return "btrfs"
+    if env_is_el10 == "true" or any(tok in base_image.lower() for tok in ("almalinux", "centos-bootc")):
+        return "xfs"
+    return "btrfs"
+
+
+filesystem = resolve_filesystem()
 with open(path, "w") as f:
-    json.dump({"images": [{"name": name, "imgref": imgref}], "fallback_flatpaks": []}, f, indent=2)
+    json.dump({"images": [{"name": name, "imgref": imgref, "filesystem": filesystem}], "fallback_flatpaks": []}, f, indent=2)
     f.write("\n")
 PYEOF
-	/run/context/build_scripts/checks/verify-installer-catalog.sh
+	IS_ELN="${IS_ELN:-false}" /run/context/build_scripts/checks/verify-installer-catalog.sh
 fi
 
 osr_set DOCUMENTATION_URL "${DOCUMENTATION_URL}"
@@ -606,37 +650,35 @@ METADATA
 		"\\r (\\l)" \
 		"" >/etc/issue
 
-	# fastfetch, in the spirit of Bluefin's and Bazzite's: the variant's name
-	# as a big two-tone lettermark (scripts/branding/make-fastfetch-logos.py)
-	# in its accent, then the system grouped underneath. This is one of the two
-	# places TunaOS is named at all (the other is the About page); everywhere
-	# else the variant is the brand. Only keys Bluefin's own config uses, so
-	# an older fastfetch on a stable base does not reject it. No alias points
-	# here: fastfetch finds /etc/xdg itself, after the user's own config.
+	# fastfetch, in the spirit of Bluefin's and Bazzite's: the variant's emoji
+	# as ASCII art over its name (scripts/branding/make-fastfetch-logos.py),
+	# with the system grouped beside it. The art is at most 35 columns and the
+	# text about 22 lines, so all of it shows in an 80x24 terminal. A longer
+	# line is cut (disableLinewrap): fastfetch wraps by default since 2.65, and a
+	# wrapped line runs through the art. This is one of the two places TunaOS
+	# is named at all (the other is the About page); everywhere else the
+	# variant is the brand. No alias points here: fastfetch finds /etc/xdg
+	# itself, after the user's own config.
 	BUILD_DATE="$(date -u '+%b %d %Y')"
 	FF_ACCENT="38;2;${ACCENT_R};${ACCENT_G};${ACCENT_B}"
-	FF_LOGO="/usr/share/tunaos/fastfetch/${VARIANT_KEY}.txt"
-	[[ -f "${FF_LOGO}" ]] || FF_LOGO="/usr/share/tunaos/fastfetch/albacore.txt"
+	FF_LOGO="/usr/share/tunaos/fastfetch/${VARIANT_KEY}.logo.json"
+	[[ -f "${FF_LOGO}" ]] || FF_LOGO="/usr/share/tunaos/fastfetch/albacore.logo.json"
+	FF_LOGO_CONFIG="$(cat "${FF_LOGO}")"
 	install -d /etc/xdg/fastfetch
 	cat >/etc/xdg/fastfetch/config.jsonc <<EOF
 // Written by build_scripts/90-image-info.sh for ${VARIANT_KEY} (${HOMAGE}).
 {
   "\$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-  "logo": {
-    "type": "file",
-    "source": "${FF_LOGO}",
-    "position": "top",
-    "color": { "1": "${FF_ACCENT}", "2": "90" },
-    "padding": { "top": 1, "left": 2 }
-  },
+  "logo": ${FF_LOGO_CONFIG},
   "display": {
     "separator": "  ",
+    "disableLinewrap": true,
     "color": { "keys": "${FF_ACCENT}", "title": "${FF_ACCENT}" }
   },
   "modules": [
     "title",
-    "separator",
-    { "type": "os", "key": "system  ", "format": "{pretty-name}  ·  part of ${TUNAOS_PROJECT_NAME}, built on ${BASE_LABEL}" },
+    { "type": "os", "key": "system  ", "format": "{pretty-name}  ·  part of ${TUNAOS_PROJECT_NAME}" },
+    { "type": "custom", "key": "built on", "format": "${BASE_LABEL}" },
     { "type": "command", "key": "image   ", "text": "/usr/libexec/tunaos/fetch-image", "shell": "/bin/sh" },
     { "type": "custom", "key": "forged  ", "format": "${BUILD_DATE}" },
     { "type": "kernel", "key": "kernel  ", "format": "{release}" },
@@ -655,7 +697,7 @@ METADATA
     { "type": "disk", "key": "disk    ", "hideFS": "overlay" },
     { "type": "battery", "key": "battery " },
     "break",
-    { "type": "colors", "paddingLeft": 2 }
+    { "type": "colors", "symbol": "circle" }
   ]
 }
 EOF

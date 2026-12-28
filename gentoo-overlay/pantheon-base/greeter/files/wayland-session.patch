@@ -1,0 +1,15 @@
+Upstream commit b7d4eab66ac60e9b44a5ec3f483e9a1a0313fb1f
+Use a wayland session to start the greeter (#752)
+Backport to greeter 8.1.2 for tuna-os/tunaos#5436.
+
+
+diff --git a/data/io.elementary.greeter.desktop.in b/data/io.elementary.greeter.desktop.in
+index 9e399146..4809815c 100644
+--- a/data/io.elementary.greeter.desktop.in
++++ b/data/io.elementary.greeter.desktop.in
+@@ -4,4 +4,5 @@ Comment=Pantheon Greeter
+ Icon=io.elementary.greeter.settings
+ Exec=@PROJECT_NAME@-compositor
+ Type=Application
++X-LightDM-Session-Type=wayland
+ NoDisplay=true

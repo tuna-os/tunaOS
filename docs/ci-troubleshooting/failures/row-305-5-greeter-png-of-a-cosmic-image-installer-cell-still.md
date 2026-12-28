@@ -1,0 +1,13 @@
+---
+symptom: "`*-5-greeter.png` of a COSMIC `Image installer` cell still shows a grey background (`wolffish:cosmic`) or COSMIC's upstream artwork (`grouper:cosmic`, `marlin:cosmic`, `bonito:cosmic` space art; `albacore:cosmic` nebula) after #6037 merged ([#5978](https://github.com/tuna-os/tunaOS/issues/5978); runs 51796566060, 51954301733, 52013534369; screenshots opened)"
+area: "installer"
+legacy_row: 305
+---
+
+# `*-5-greeter.png` of a COSMIC `Image installer` cell still shows a grey background …
+
+**Symptom:** `*-5-greeter.png` of a COSMIC `Image installer` cell still shows a grey background (`wolffish:cosmic`) or COSMIC's upstream artwork (`grouper:cosmic`, `marlin:cosmic`, `bonito:cosmic` space art; `albacore:cosmic` nebula) after #6037 merged ([#5978](https://github.com/tuna-os/tunaOS/issues/5978); runs 51796566060, 51954301733, 52013534369; screenshots opened)
+
+**Measured cause:** Stage 5 boots the system that the installer put on the disk: the published image returned by `installer-medium/resolve-cell-image.sh <cell>` (`ghcr.io/tuna-os/<variant>:cosmic`, embedded by `installer-medium/build-live-image.sh` and `installer-medium/build-to-disk.sh`), not `:cosmic-testing`, `comparison.json`'s `baseline`, or the image under test. The image under test is the `candidate` that stage 7 `bootc switch`es to. Measured on the registry: `wolffish:cosmic` is `org.opencontainers.image.created=2026-12-15T18:55:19Z` and `albacore:cosmic` is `2026-12-22T10:45:54Z`, both before #6037 (e938c6bc8, 2026-12-22T16:23Z); the wolffish candidate of run 51796566060 (`wolffish@sha256:f112d8b0...`, created 2026-12-25) does ship `/usr/libexec/tunaos/cosmic-greeter-wallpaper` and `cosmic-greeter.service.d/50-tunaos-wallpaper.conf` (layer listing, same script bytes as `build_scripts/desktop/cosmic-greeter-wallpaper.sh`). So the stage 5 frames show the pre-fix `:cosmic` image; they neither prove nor disprove the fix. By stage 7 the user has logged in, so cosmic-bg has written the state and that frame cannot prove it either.
+
+**Fix:** No code change. The fix is proven only by a frame of a first greeter of a post-#6037 image: a cell whose embedded image (`installer-medium/resolve-cell-image.sh <cell>`, `ghcr.io/tuna-os/<variant>:cosmic`) was published after 2026-12-22T16:23Z, or a run that installs the candidate. Inspect `org.opencontainers.image.created` of the image returned by `installer-medium/resolve-cell-image.sh <cell>` (`ghcr.io/tuna-os/<variant>:cosmic`), not `:cosmic-testing` or `comparison.json`'s `baseline`, before reading a `5-greeter` frame as a verdict on a change in the candidate.

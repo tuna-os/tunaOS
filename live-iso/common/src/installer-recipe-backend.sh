@@ -4,7 +4,7 @@
 #
 #   bootloader        grub2 | systemd
 #   composeFsBackend  false | true
-#   filesystem        xfs   | ext4   (| btrfs, opt-in only, see below)
+#   filesystem        xfs   | ext4   (| btrfs, see below)
 #
 # Echoes three `KEY=value` lines and exits non-zero if the image cannot be
 # classified. Extracted from customize-live.sh so the decision is unit-testable
@@ -14,15 +14,16 @@
 #
 # Usage: installer-recipe-backend.sh [sysroot]   (default "", i.e. the live root)
 #
-# btrfs (tuna-os/tunaOS#4906, epic #4905) is OFF by default. Set
-# TUNAOS_INSTALLER_ALLOW_BTRFS=1 to let the probe emit it. The pinned fisherman
-# accepts `filesystem: btrfs` (recipe.Filesystems, FormatRoot), but the ISO +
-# fisherman LUKS end-to-end test has not passed on btrfs for any cell yet, and
-# #4906 makes that the precondition for changing the default. Unset, the output
-# is byte-identical to before. With the variable set, the rules are:
+# btrfs (tuna-os/tunaOS#4906, epic #4905): this probe emits it only with
+# TUNAOS_INSTALLER_ALLOW_BTRFS=1. build-iso-tacklebox.sh and iso-e2e.sh set
+# that by default for the cells in tunaos.toml [installer] btrfs_cells, which
+# lists a cell only after its ISO + fisherman LUKS end-to-end test passed on
+# btrfs. An explicit 1 or 0 wins (scripts/lib/btrfs_default.py). Unset here,
+# the output is xfs/ext4. With the variable set, the rules are:
 #   1. EL family (ID or ID_LIKE has rhel, centos, almalinux, rocky or ol) keeps
-#      its xfs/ext4 result. EL10 has no btrfs. hummingbird has ID_LIKE
-#      "fedora rhel", so it stays here until its own check (#4906).
+#      its xfs/ext4 result. EL10 has no btrfs. hummingbird (ID=hummingbird)
+#      and wahoo (ID=eln) carry rhel in ID_LIKE but are treated as Fedora
+#      (btrfs-capable kernel and btrfs-progs, #6331), so rule 2 applies.
 #   2. Only a positively known non-EL family gets btrfs: ID or ID_LIKE has
 #      fedora, arch, opensuse/suse, ubuntu, debian or gentoo. No os-release,
 #      or an unknown family, keeps the old result. Never guessed.
@@ -156,6 +157,12 @@ all_kernels_have_verity_fix() {
 
 if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
 	_words="$(os_family_words)"
+	_id="${_words%% *}"
+	# hummingbird (Rawhide fork) and eln (wahoo) carry rhel in ID_LIKE but ship
+	# a btrfs-capable kernel and btrfs-progs (tunaOS#6331); they follow Fedora.
+	if [[ "$_id" == "hummingbird" || "$_id" == "eln" ]]; then
+		_words="fedora"
+	fi
 	if has_word "$_words" rhel centos almalinux rocky ol; then
 		: # EL family: no btrfs.
 	elif has_word "$_words" fedora arch opensuse opensuse-tumbleweed opensuse-leap suse ubuntu debian gentoo; then

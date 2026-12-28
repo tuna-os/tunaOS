@@ -251,6 +251,10 @@ SSH_PORT="${TBOX_E2E_SSH_PORT:-2222}"
 # no separators: it has to be a valid user name on every base in the fleet.
 E2E_INSTALL_USER="${TUNAOS_E2E_INSTALL_USER:-tunaose2e}"
 E2E_INSTALL_PASSWORD="${TUNAOS_E2E_INSTALL_PASSWORD:-tunaose2e}"
+E2E_LUKS_PASS="tunaos-e2e-luks"
+# install-checkpoints.py redacts these two from the text it writes.
+export TUNAOS_E2E_INSTALL_PASSWORD="$E2E_INSTALL_PASSWORD"
+export TUNAOS_E2E_LUKS_PASS="$E2E_LUKS_PASS"
 NO_KVM=0
 KEEP_VM=0
 LUKS=0
@@ -363,6 +367,10 @@ if [[ ! -f "$ISO_PATH" ]]; then
 	exit 1
 fi
 ISO_PATH="$(realpath "$ISO_PATH")"
+# Computed once, for install-checkpoints.py's receipts. Empty (unknown) if the
+# ISO cannot be hashed.
+TUNAOS_E2E_MEDIA_SHA256="$(sha256sum <"$ISO_PATH" | cut -d' ' -f1)" || TUNAOS_E2E_MEDIA_SHA256=""
+export TUNAOS_E2E_MEDIA_SHA256
 
 if [[ "$MODE" == "kickstart" ]] && [[ ! -f "$KICKSTART" ]]; then
 	echo "Kickstart file not found: $KICKSTART" >&2
@@ -442,6 +450,16 @@ screenshot() {
 	fi
 	_raw_screenshot "$@"
 }
+# The btrfs default per cell (#4906), resolved as build-iso-tacklebox.sh does.
+# A caller that names the cell is believed; else the whole ISO name is matched,
+# because the short parse below reads a gnome-hwe ISO as gnome.
+if [[ -n "${VARIANT:-}" && -n "${FLAVOR:-}" ]]; then
+	TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${SCRIPT_DIR}/lib/btrfs_default.py" "$VARIANT" "$FLAVOR")"
+else
+	TUNAOS_INSTALLER_ALLOW_BTRFS="$(python3 "${SCRIPT_DIR}/lib/btrfs_default.py" --iso "$ISO_PATH")"
+fi
+export TUNAOS_INSTALLER_ALLOW_BTRFS
+
 # Extract VARIANT and FLAVOR from ISO filename for screenshot comparison and
 # for the fisherman recipe's image ref (used only as a fallback — callers
 # should set VARIANT/FLAVOR explicitly, e.g. luks-e2e.yml's env: block).
@@ -691,6 +709,13 @@ elif [[ "$QEMU_MACHINE" == "pc" ]]; then
 	# XSAVE, and AVX, causing #UD crashes when loading EFI bootloaders
 	# from newer distros (e.g. AlmaLinux Kitten 10 / yellowfin).
 	CPU_ARG="qemu64,+sse4.1,+sse4.2,+aes,+xsave,+xsaveopt,+xsavec,+xsaves,+popcnt,+avx,+avx2"
+elif [[ "$QEMU_MACHINE" == "virt" ]]; then
+	# Never `max` for arm64 under TCG. It offers the guest FEAT_MOPS, and QEMU
+	# before 9.1.2 (Ubuntu 24.04 ships 8.2.2) emulates SETM with an underflow:
+	# a kernel memset can run on past its end and zero megabytes of guest RAM.
+	# The guest then panics somewhere unrelated (#2989, failure catalog row
+	# 287). neoverse-n1 has no MOPS.
+	CPU_ARG="neoverse-n1"
 fi
 
 # Fail early and legibly if the forward port is taken. QEMU's own error —
@@ -1462,7 +1487,7 @@ wait_for_ready() {
 	done
 	echo "ERROR: readiness marker not seen within ${TIMEOUT}s" >&2
 	echo "--- last 50 lines of serial log ---" >&2
-	tail -50 "$SERIAL_LOG" 2>/dev/null >&2 || true
+	tail -50 "$SERIAL_LOG" >&2 2>/dev/null || true
 	# Last-resort diagnostic: try SSH to see if guest is alive but marker-less.
 	if command -v sshpass &>/dev/null; then
 		echo "--- SSH diagnostic (last resort) ---" >&2
@@ -1891,11 +1916,15 @@ run_checkpoint_asserts() {
 		local waited=0 label="10-ready"
 		[[ "$MODE" == "ssh" ]] && label="20-ssh"
 		while [[ "$rc" -ne 0 && "$waited" -lt "$settle" ]]; do
+			# The next run replaces this verdict; log it first.
+			echo "$out" | tee -a "${SERIAL_LOG}"
 			sleep 15
 			waited=$((waited + 15))
 			screenshot "$label" || true
 			rc=0
-			out=$(python3 "$py" "$OUTPUT_DIR" "${args[@]}" 2>&1) || rc=$?
+			# --retry keeps what the earlier attempts saw, so a screen that
+			# showed failure text and then passed stays "flaky".
+			out=$(python3 "$py" "$OUTPUT_DIR" "${args[@]}" --retry 2>&1) || rc=$?
 		done
 		[[ "$waited" -gt 0 ]] &&
 			echo "==> screen checkpoints settled after ${waited}s"
@@ -2382,9 +2411,30 @@ run_install_generic() {
 	done
 	echo "ERROR: installed system did not reach a login prompt within ${TIMEOUT}s" >&2
 	echo "--- last 50 lines of installed-boot serial ---" >&2
-	tail -50 "$SERIAL_LOG" 2>/dev/null >&2 || true
+	tail -50 "$SERIAL_LOG" >&2 2>/dev/null || true
 	screenshot "installed-desktop-failed" || true
 	return 4
+}
+
+# The btrfs opt-in (tunaOS#4906). The probe runs at ISO build time, so install
+# the filesystem the live ISO's own recipe carries, not this harness's guess.
+# The probe runs again on the guest: a different answer means the opt-in never
+# reached the ISO build, and the run would not test btrfs.
+live_recipe_filesystem() {
+	local probe="${SCRIPT_DIR}/../live-iso/common/src/installer-recipe-backend.sh"
+	local carried probed
+	carried="$("${ssh_cmd[@]}" "sudo cat /etc/bootc-installer/recipe.json" | jq -er .filesystem)" || {
+		echo "ERROR: the live ISO's recipe.json names no filesystem" >&2
+		return 1
+	}
+	"${scp_cmd[@]}" "$probe" "${GUEST_SCP_DEST}:${GUEST_HOME}/installer-recipe-backend.sh" >&2 || return 1
+	probed="$("${ssh_cmd[@]}" "sudo env TUNAOS_INSTALLER_ALLOW_BTRFS=1 bash ${GUEST_HOME}/installer-recipe-backend.sh" | sed -n 's/^filesystem=//p')" || return 1
+	if [[ "$carried" != "$probed" ]]; then
+		echo "ERROR: the live ISO's recipe says ${carried}, the btrfs opt-in probe says ${probed:-nothing}." >&2
+		echo "       Build the ISO with TUNAOS_INSTALLER_ALLOW_BTRFS=1." >&2
+		return 1
+	fi
+	echo "$carried"
 }
 
 # Run bootc install-to-disk via SSH, then reboot and verify the installed system.
@@ -2904,7 +2954,6 @@ run_install() {
   },"
 	fi
 	local encryption_json='{"type": "none"}'
-	local E2E_LUKS_PASS="tunaos-e2e-luks"
 	[[ "$LUKS" -eq 1 ]] && encryption_json="{\"type\": \"tpm2-luks-passphrase\", \"passphrase\": \"${E2E_LUKS_PASS}\"}"
 
 	# (The FISHERMAN_OVERRIDE install used to be here. It now runs before the
@@ -2919,6 +2968,11 @@ run_install() {
 		VISUAL_SECRET_RECIPE="$(mktemp "${TMPDIR:-/tmp}/tunaos-visual-recipe.XXXXXX")"
 		RECIPE_LOCAL="$VISUAL_SECRET_RECIPE"
 	fi
+	if [[ "${TUNAOS_INSTALLER_ALLOW_BTRFS:-0}" == "1" ]]; then
+		root_filesystem="$(live_recipe_filesystem)" || return 3
+		record_luks_evidence "TUNAOS_LUKS_E2E_ROOT_FILESYSTEM ${root_filesystem}"
+	fi
+
 	cat >"$RECIPE_LOCAL" <<EOF
 {
   "disk": "/dev/vda",

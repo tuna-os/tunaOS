@@ -1,0 +1,6 @@
+{
+  "description": "The header names another producer.",
+  "variant": "yellowfin",
+  "manager": "dnf",
+  "package": "tree"
+}

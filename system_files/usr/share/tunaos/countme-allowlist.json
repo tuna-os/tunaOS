@@ -56,6 +56,11 @@
   },
   {
     "variant": "albacore",
+    "flavor": "gnome-nvidia-hwe",
+    "arch": "x86_64"
+  },
+  {
+    "variant": "albacore",
     "flavor": "kde",
     "arch": "aarch64"
   },
@@ -567,6 +572,11 @@
   {
     "variant": "marlin",
     "flavor": "cosmic",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "marlin",
+    "flavor": "cosmic",
     "arch": "x86_64"
   },
   {
@@ -602,6 +612,11 @@
   {
     "variant": "marlin",
     "flavor": "kde",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "marlin",
+    "flavor": "kde",
     "arch": "x86_64"
   },
   {
@@ -613,6 +628,11 @@
     "variant": "marlin",
     "flavor": "kde-nvidia",
     "arch": "x86_64"
+  },
+  {
+    "variant": "marlin",
+    "flavor": "niri",
+    "arch": "aarch64"
   },
   {
     "variant": "marlin",
@@ -637,7 +657,17 @@
   {
     "variant": "marlin",
     "flavor": "tuna",
+    "arch": "aarch64"
+  },
+  {
+    "variant": "marlin",
+    "flavor": "tuna",
     "arch": "x86_64"
+  },
+  {
+    "variant": "marlin",
+    "flavor": "xfce",
+    "arch": "aarch64"
   },
   {
     "variant": "marlin",

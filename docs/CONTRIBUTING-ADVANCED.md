@@ -142,11 +142,11 @@ This fictional exchange continues a documentation PR on your fork's
 `docs/my-first-change` branch. The reviewer has asked for a clearer link in
 `docs/CONTRIBUTOR-FIRST-PR.md`:
 
-> **Reviewer:** Please link the local-check step to the prose-check instructions.
+> **Reviewer:** Please link the local-check step to the pre-commit check instructions.
 >
 > **Contributor:** Should I add only that link and keep the current check commands?
 >
-> **Reviewer:** Yes. Add the prose-check link; keep the commands as they are.
+> **Reviewer:** Yes. Add the pre-commit check link; keep the commands as they are.
 
 Return to the PR branch before you edit:
 
@@ -155,15 +155,15 @@ git switch docs/my-first-change
 git status
 ```
 
-Add a link to [the prose checks](../CONTRIBUTING.md#prose-checks-ste) in that
-step. The correction gives readers a place to find the STE rules without
+Add a link to [the pre-commit checks](../CONTRIBUTING.md#pre-commit-mandatory) in that
+step. The correction gives readers a place to find the check rules without
 changing which checks they run. If a request is unclear, agree on the scope
 in the review thread before you edit.
 
 After the edit, rerun the checks and inspect the diff:
 
 ```bash
-just fix && just check && just ste && git diff --check
+just fix && just check && git diff --check
 git diff
 ```
 
@@ -176,7 +176,7 @@ branch on your fork:
 ```bash
 git var GIT_AUTHOR_IDENT
 git add docs/CONTRIBUTOR-FIRST-PR.md
-git commit -m "docs: link prose checks from the first PR guide"
+git commit -m "docs: link pre-commit checks from the first PR guide"
 git log -1 --format=full
 git push origin docs/my-first-change
 ```
@@ -191,9 +191,9 @@ Replace `COMMIT_URL` and `CHECK_OUTPUT_COMMENT_URL` in this fictional reply
 with those links, then respond in the original review thread:
 
 ```markdown
-Added the prose-check link in [the follow-up commit](COMMIT_URL).
+Added the pre-commit check link in [the follow-up commit](COMMIT_URL).
 The check commands are unchanged. I reran `just fix`, `just check`,
-`just ste`, and `git diff --check`; all passed.
+and `git diff --check`; all passed.
 See the [commands and check output](CHECK_OUTPUT_COMMENT_URL).
 This is ready for another review.
 ```

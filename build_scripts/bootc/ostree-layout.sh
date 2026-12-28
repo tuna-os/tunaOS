@@ -215,6 +215,11 @@ mkdir -p "${R}/var/tmp" "${R}/var/roothome" "${R}/var/home" \
 	"${R}/var/opt" "${R}/var/srv" "${R}/var/mnt" "${R}/var/usrlocal"
 chmod 1777 "${R}/var/tmp"
 chmod 0700 "${R}/var/roothome"
+# fishermand writes `C /home/<user> 0700 <user> <user> - /etc/skel` tmpfiles
+# entries for first-boot home creation. Minimal bases (Wolfi) omit /etc/skel,
+# which makes systemd-tmpfiles ignore `C` with ENOENT and breaks login
+# (wolffish:kde in run 48900317732: sddm-helper exited with 3).
+mkdir -p "${R}/etc/skel"
 
 # ── 5. the aliases ───────────────────────────────────────────────────────────
 ln -sfnT sysroot/ostree "${R}/ostree"

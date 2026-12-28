@@ -181,8 +181,7 @@ def build(repos: list[dict], today: str | None = None) -> str:
         + "Archived repos are out",
         "  of scope because nobody can add a plan to a read-only repo.",
     ]
-    # Repo names are identifiers, so they render as code: the prose linter
-    # then reads a roster as one short label, not as a 40-word sentence.
+    # Repo names are identifiers, so they render as code.
     out += [
         "",
         f"  **Planned ({len(planned)})**: " + _roster(planned) + ".",

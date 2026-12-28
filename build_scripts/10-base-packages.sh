@@ -119,8 +119,8 @@ fi
 # retries lets librepo re-dial before dnf_retry has to re-run the whole
 # transaction.
 #
-# These are deliberately generous — repo.tunaos.org is a single small host,
-# not a CDN, and the point is to catch a WEDGE, not to fail a slow mirror.
+# These are deliberately generous — the tunaOS repositories come through one
+# shim on the build host (lib/tunaos-repo.sh), not a CDN, and the point is to catch a WEDGE, not to fail a slow mirror.
 if [[ -f /etc/dnf/dnf.conf ]] && ! grep -q '^minrate' /etc/dnf/dnf.conf; then
 	{
 		echo 'minrate=10240'
@@ -200,6 +200,50 @@ if [[ "$IMAGE_NAME" == "yellowfin" || "$IMAGE_NAME" == "skipjack" ]]; then
 	done
 fi
 
+# tunaOS#6085: centos-bootc:stream10 had no new image for 40 days, and Skipjack
+# shipped its packages. Update them here. The libselinux ceiling must hold, and
+# so must the packages below. The compose made parts of the image from them, and
+# nothing here makes those again, so a newer version would only change the rpm
+# database (PR #6155):
+#   - kernel*: the versionlock above can fail without an error.
+#   - grub2*, shim*: installs and bootupd use the payload in
+#     /usr/lib/bootupd/updates, and the new files in /boot/efi do not stay.
+#   - selinux-policy*: the policy store is /etc/selinux, and the new modules go
+#     to /var/lib/selinux, which the base does not use.
+#
+# --nobest: newer libsemanage and policycoreutils need libselinux 3.11, which the
+# ceiling above blocks, and best=True in the base's dnf.conf made that fail the
+# build (PR #6155). Measured on the pinned base on 2026-12-24: dnf then skips
+# those packages and their Python bindings, five in all, and upgrades 113.
+#
+# The base is composed by rpm-ostree, and the upgrade writes the packaged copy
+# over its edits of package files. lib/base-edits.sh puts them back. The home
+# label check runs here too: the base flavor has no later one.
+if [[ "$IMAGE_NAME" == "skipjack" ]]; then
+	held=('kernel*' 'grub2*' 'shim*' 'selinux-policy*')
+	held_before="$(rpm -qa "${held[@]}" | sort)"
+	# shellcheck source=build_scripts/lib/base-edits.sh
+	source /run/context/build_scripts/lib/base-edits.sh
+	base_edits="$(mktemp -d)"
+	base_edits_save "$base_edits"
+	dnf_retry -y upgrade --nobest "${held[@]/#/--exclude=}"
+	base_edits_restore "$base_edits"
+	rm -rf "$base_edits"
+	/run/context/build_scripts/selinux-home-labels.sh
+	/run/context/build_scripts/checks/verify-selinux-home-labels.sh
+	held_after="$(rpm -qa "${held[@]}" | sort)"
+	if [[ "$held_after" != "$held_before" ]]; then
+		printf 'ERROR: the upgrade changed a held package\nbefore:\n%s\nafter:\n%s\n' \
+			"$held_before" "$held_after" >&2
+		exit 1
+	fi
+	installed="$(rpm -q --queryformat '%{VERSION}-%{RELEASE}' libselinux)"
+	if [[ "$installed" != "$LIBSELINUX_PIN" ]]; then
+		echo "ERROR: the upgrade changed libselinux to $installed, expected $LIBSELINUX_PIN" >&2
+		exit 1
+	fi
+fi
+
 if [[ $IS_HUMMINGBIRD == true ]]; then
 	echo "Hummingbird base detected; using --skip-unavailable for base packages..."
 	# xfsprogs: `bootc install` execs mkfs.xfs from INSIDE the image being
@@ -221,7 +265,10 @@ if [[ $IS_HUMMINGBIRD == true ]]; then
 	# the same repo the desktop manifests already enable at stage 2 —
 	# so enable it for the base stage too. Left in the image: installed
 	# systems want the tunaOS repo for updates anyway.
-	cat >/etc/yum.repos.d/tunaos-hummingbird.repo <<'REPO'
+	# tunaos_repo_filter (lib/tunaos-repo.sh): the build reads this repository
+	# from GHCR through the build host's shim; Containerfile.final writes the
+	# canonical URLs back.
+	tunaos_repo_filter >/etc/yum.repos.d/tunaos-hummingbird.repo <<'REPO'
 [tunaos-hummingbird]
 name=TunaOS Hummingbird published packages
 baseurl=https://repo.tunaos.org/hummingbird/20251124-$basearch/
@@ -555,6 +602,20 @@ elif [[ $IS_FEDORA == true ]]; then
 		systemd-oomd-defaults \
 		unzip
 else
+	# tunaOS#6079: the AlmaLinux bases (albacore, and yellowfin on Kitten) are
+	# composed by rpm-ostree like the CentOS one, and the transactions below can
+	# upgrade systemd: systemd-resolved, systemd-container and systemd-oomd need
+	# the version of systemd that the repository has now. On yellowfin:gnome the
+	# package then wrote its own install.conf (no layout=ostree), its tmpfiles
+	# rule for /root, and enabled systemd-firstboot.service again. lib/base-edits.sh
+	# notes those edits here and makes them again after the last transaction.
+	if [[ $IS_ALMALINUX == true || ${IS_ALMALINUXKITTEN:-false} == true ]]; then
+		# shellcheck source=build_scripts/lib/base-edits.sh
+		source /run/context/build_scripts/lib/base-edits.sh
+		alma_edits="$(mktemp -d)"
+		base_edits_save "$alma_edits" systemd-firstboot.service
+	fi
+
 	# Enable the EPEL repos for RHEL and AlmaLinux
 	# RHEL requires URL-based EPEL install since epel-release is not in default repos
 	if [[ $IS_RHEL == true ]]; then
@@ -590,15 +651,41 @@ else
 	# syntax split to carry.
 	# --retry alone skips connection failures (curl exit 7), which is what an
 	# outage at negativo17.org looks like; --retry-all-errors covers them.
-	curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL https://negativo17.org/repos/epel-multimedia.repo \
-		-o /etc/yum.repos.d/epel-multimedia.repo
+	#
+	# When the site stays down, RPM Fusion supplies the codecs (tunaOS#6060:
+	# negativo17.org refused every connection and no EL10 image could build).
+	# Its repository has mirrors. The key is committed, so the packages stay
+	# verified without a key download. Only the source changes: the install
+	# below is strict and the decoder check after it covers both sources.
+	multimedia_repo=epel-multimedia
+	if curl --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 60 -fsSL https://negativo17.org/repos/epel-multimedia.repo \
+		-o /etc/yum.repos.d/epel-multimedia.repo; then
+		multimedia_packages=(ffmpeg libavcodec)
+	else
+		echo "::warning title=EL10 codecs from RPM Fusion::negativo17.org does not answer; ffmpeg comes from RPM Fusion for this build (tunaOS#6060)"
+		rm -f /etc/yum.repos.d/epel-multimedia.repo
+		multimedia_repo=rpmfusion-free-updates
+		multimedia_packages=(ffmpeg ffmpeg-libs gstreamer1-plugins-bad-freeworld)
+		install -Dm0644 /run/context/build_scripts/keys/RPM-GPG-KEY-rpmfusion-free-el-10 \
+			/etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-free-el-10
+		cat >/etc/yum.repos.d/rpmfusion-free-updates.repo <<'EOF'
+[rpmfusion-free-updates]
+name=RPM Fusion for EL 10 - Free - Updates
+metalink=https://mirrors.rpmfusion.org/metalink?repo=free-el-updates-released-10&arch=$basearch
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-free-el-10
+EOF
+	fi
+	multimedia_repo_file="/etc/yum.repos.d/${multimedia_repo}.repo"
 	# Disabled at rest; enabled per-transaction below (previous behavior).
-	sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/epel-multimedia.repo
+	sed -i 's/^enabled=1/enabled=0/' "$multimedia_repo_file"
 	# Disable fastestmirror for this repo to avoid corrupted mirrors
-	sed -i '/^\[epel-multimedia\]$/a fastestmirror=0' /etc/yum.repos.d/epel-multimedia.repo
+	sed -i "/^\[${multimedia_repo}\]\$/a fastestmirror=0" "$multimedia_repo_file"
 	if is_x86_64_v2; then
-		# shellcheck disable=SC2016  # $basearch is a dnf repo variable, not a shell one
-		sed -i 's|/\$basearch/|/x86_64/|' /etc/yum.repos.d/epel-multimedia.repo
+		# $basearch is a dnf repo variable, not a shell one
+		# shellcheck disable=SC2016
+		sed -i -e 's|/\$basearch/|/x86_64/|' -e 's|arch=\$basearch|arch=x86_64|' "$multimedia_repo_file"
 	fi
 
 	# gstreamer1-plugins-ugly and gstreamer1-plugin-libav are the two that
@@ -607,9 +694,8 @@ else
 	# negativo17 libavcodec installed here. Both names measured present in
 	# the epel-10 repodata. The build contract asserts the result
 	# (verify-desktop-experience.sh codec baseline).
-	dnf_retry -y install --enablerepo=epel-multimedia \
-		ffmpeg \
-		libavcodec \
+	dnf_retry -y install --enablerepo="$multimedia_repo" \
+		"${multimedia_packages[@]}" \
 		@multimedia \
 		gstreamer1-plugins-bad-free \
 		gstreamer1-plugins-bad-free-libs \
@@ -621,6 +707,17 @@ else
 		lame-libs \
 		libjxl \
 		ffmpegthumbnailer
+
+	# EPEL's ffmpeg-free is a free build without these two decoders. Stop
+	# here, not in the desktop stage. No pipe into `grep -q`: it closes early
+	# and pipefail reports a failure.
+	decoders="$(ffmpeg -hide_banner -decoders)"
+	for codec in h264 hevc; do
+		if ! grep -q " ${codec} " <<<"$decoders"; then
+			echo "ERROR: ffmpeg from ${multimedia_repo} cannot decode ${codec}" >&2
+			exit 1
+		fi
+	done
 
 	if [[ $IS_ALMALINUX == true ]] && [ "$MAJOR_VERSION_NUMBER" -ge 9 ]; then
 		dnf swap -y coreutils-single coreutils
@@ -660,6 +757,14 @@ else
 		gum \
 		xhost \
 		unzip
+
+	if [[ -n "${alma_edits:-}" ]]; then
+		base_edits_restore "$alma_edits"
+		rm -rf "$alma_edits"
+		# The home label check runs here too: the base flavor has no later one.
+		/run/context/build_scripts/selinux-home-labels.sh
+		/run/context/build_scripts/checks/verify-selinux-home-labels.sh
+	fi
 fi
 
 dnf -y remove console-login-helper-messages setroubleshoot || true

@@ -73,3 +73,21 @@ index_lists_platform_digest() {
 	fi
 	return "$status"
 }
+
+# Print the raw manifest that REF names, and wait for it when needed. GHCR can
+# answer "manifest unknown" for some seconds after it has accepted a manifest,
+# and an overwritten tag can still name the old one. To read back what was just
+# written, pass REF by digest: then an old manifest is never accepted.
+# PLATFORM_DIGEST_RETRY_WAITS lists the seconds between the attempts.
+read_pushed_manifest() {
+	local ref="$1" wait raw
+	for wait in ${PLATFORM_DIGEST_RETRY_WAITS:-5 10 20 40} last; do
+		if raw="$(skopeo inspect --raw "docker://${ref}")"; then
+			printf '%s' "$raw"
+			return 0
+		fi
+		[[ "$wait" == last ]] || sleep "$wait"
+	done
+	echo "platform digest: ${ref} is still not readable after the push" >&2
+	return 1
+}

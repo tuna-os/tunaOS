@@ -40,16 +40,26 @@ Usage:
   install-checkpoints.py <evidence-dir> [--flavor kde] [--variant marlin]
                          [--spec FILE] [--phase live|installed]
                          [--json FILE] [--sheet FILE] [--strict]
+                         [--evidence-class CLASS] [--image-digest DIGEST]
+                         [--retry]
+  install-checkpoints.py <evidence-dir> --redact-logs
+
+The second form only rewrites the harness's text logs without their secrets,
+before they are uploaded (redact_logs()).
+
+The media digest in the summary's `binding` is TUNAOS_E2E_MEDIA_SHA256, which
+scripts/iso-e2e.sh sets from the ISO it boots.
 
 Exit: number of enforced failures (0 = the pipeline looked right on screen).
       77 if OCR is unavailable and --strict was given, or if there was no
          enforced failure but a required checkpoint could not be judged
          (outcome "not-run": tesseract or ImageMagick missing) — a missing
          dependency is never reported as a pass.
-      78 if the contract is not a valid schema_version 1 document.
+      78 if the contract is not a valid schema_version 1 document, or the
+         declared evidence class, image digest or media digest is refused.
 
 Every checkpoint in the JSON summary carries an `outcome` (passed, failed,
-blocked, not-run or unsupported — see classify())
+blocked, not-run, unsupported or flaky — see classify() and conclude())
 and a stable `reason` token, so a consumer reads the verdict per checkpoint
 instead of inferring it from which TAP lines happened to be printed.
 """
@@ -98,6 +108,21 @@ HASH_BITS = 64
 EXIT_MISSING_DEPENDENCY = 77
 EXIT_BAD_CONTRACT = 78
 
+# What a run's frames were taken from. Declared by the caller and copied into
+# the summary; nothing here authenticates it. The first three are never proof
+# of a shipped system.
+EVIDENCE_CLASSES = ("unclassified", "fixture", "modified-canary",
+                    "published-image", "installed-media")
+SHIPPED_CLASSES = ("published-image", "installed-media")
+EVIDENCE_CLASS_ENV = "TUNAOS_EVIDENCE_CLASS"
+IMAGE_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# The ISO the run booted, as sha256sum prints it.
+MEDIA_DIGEST_ENV = "TUNAOS_E2E_MEDIA_SHA256"
+MEDIA_DIGEST = re.compile(r"[0-9a-f]{64}")
+# The text files luks-e2e.yml uploads, beside its visual-journey.*/*.log.
+UPLOADED_LOGS = ("serial.log", "live-serial.log", "installed-serial.log",
+                 "luks-evidence.log")
+
 # Per-checkpoint outcomes in the JSON summary, as classify() returns them:
 #   passed       every assertion that applies ran and held
 #   failed       an assertion ran and did not hold
@@ -105,6 +130,9 @@ EXIT_BAD_CONTRACT = 78
 #   not-run      an assertion was skipped because a tool is missing on the host
 #   unsupported  the host cannot render this desktop (no virgl, see
 #                needs_virgl), so a blank or unreadable frame is not a verdict
+#   flaky        passed, unsupported or not-run on a --retry after an earlier
+#                attempt showed forbidden text (conclude()), so the first
+#                failure is not erased
 
 
 class SpecError(ValueError):
@@ -304,6 +332,74 @@ def validate_spec(doc):
     return doc
 
 
+# ── Redaction of the text this script writes ─────────────────────────────────
+# Transcripts, their kept copies, the summaries and the TAP output are uploaded
+# by CI. The harness hands over the secrets it types in these variables, never
+# as arguments. Assertions read the unredacted text; only what is written or
+# printed goes through redact(). Pixels are not touched.
+SECRET_ENV = ("TUNAOS_E2E_INSTALL_PASSWORD", "TUNAOS_E2E_LUKS_PASS")
+# A shorter value would blank ordinary screen text.
+MIN_SECRET_LENGTH = 6
+REDACTED = "[redacted]"
+# Without an END line (a cut-off screen or message), redact to the end.
+PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?"
+    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.IGNORECASE | re.DOTALL)
+
+
+def redact(value):
+    """`value` without harness secrets and private key blocks. Takes a string,
+    or a list or dict whose string values are redacted in a copy. Case is
+    ignored because the matched OCR text is lowercased."""
+    if isinstance(value, dict):
+        return {key: redact(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    value = PRIVATE_KEY.sub(REDACTED, value)
+    secrets = [os.environ.get(name, "") for name in SECRET_ENV]
+    for secret in sorted(secrets, key=len, reverse=True):
+        if len(secret) >= MIN_SECRET_LENGTH:
+            value = re.sub(re.escape(secret), REDACTED, value,
+                           flags=re.IGNORECASE)
+    return value
+
+
+def redact_logs(outdir):
+    """Rewrite the uploaded text logs under `outdir` through redact(), keeping
+    every other byte. A log that cannot be rewritten is removed, so that it is
+    not uploaded. Symlinks are not followed. Returns how many logs could be
+    neither rewritten nor removed."""
+    base = glob.escape(outdir)
+    journeys = [d for d in glob.glob(os.path.join(base, "visual-journey.*"))
+                if os.path.isdir(d) and not os.path.islink(d)]
+    paths = set()
+    for directory in [outdir, *journeys]:
+        paths.update(os.path.join(directory, name) for name in UPLOADED_LOGS)
+    for directory in journeys:
+        paths.update(glob.glob(os.path.join(glob.escape(directory), "*.log")))
+    left = 0
+    for path in sorted(paths):
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as stream:
+                text = stream.read().decode("utf-8", "surrogateescape")
+            clean = redact(text)
+            if clean != text:
+                with open(path, "wb") as stream:
+                    stream.write(clean.encode("utf-8", "surrogateescape"))
+        except (OSError, MemoryError) as exc:
+            print(f"cannot redact {path}, removing it: {type(exc).__name__}",
+                  file=sys.stderr)
+            try:
+                os.remove(path)
+            except OSError:
+                left += 1
+    return left
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SPEC = os.path.join(HERE, "..", "tests", "install-pipeline-screens.yaml")
 
@@ -314,12 +410,13 @@ _fails = 0
 def tap(ok, desc, diagnostic="", enforced=True):
     """Record a TAP assertion. Non-enforced ones report but never fail."""
     global _fails
+    desc, diagnostic = redact(desc), redact(str(diagnostic))
     print(f"{'ok' if ok else 'not ok'} - {desc}", flush=True)
     # Only explain failures: printing the diagnostic unconditionally produces
     # self-contradicting output ("ok - ..." followed by "# not found"), the
     # same trap installer-walkthrough.py documents.
     if diagnostic and not ok:
-        for line in str(diagnostic).splitlines():
+        for line in diagnostic.splitlines():
             print(f"  # {line}", flush=True)
     _tap.append({"ok": bool(ok), "desc": desc, "enforced": bool(enforced)})
     if not ok and enforced:
@@ -327,7 +424,7 @@ def tap(ok, desc, diagnostic="", enforced=True):
 
 
 def note(msg):
-    print(f"  # {msg}", flush=True)
+    print(f"  # {redact(msg)}", flush=True)
 
 
 # ── ImageMagick / tesseract resolution ───────────────────────────────────────
@@ -412,7 +509,11 @@ def ocr(path):
     cache = os.path.splitext(path)[0] + ".ocr.txt"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(path):
         with open(cache, errors="replace") as f:
-            return f.read()
+            cached = f.read()
+        # A redacted transcript is not what was on screen: read the frame
+        # again, so a retry gives the same verdict as the first attempt.
+        if REDACTED not in cached:
+            return cached
     text = []
     for psm in ("6", "11"):
         r = subprocess.run(["tesseract", path, "stdout", "--psm", psm],
@@ -437,7 +538,7 @@ def ocr(path):
     joined = "\n".join(text)
     try:
         with open(cache, "w") as f:
-            f.write(joined)
+            f.write(redact(joined))
     except OSError as exc:
         # The cache is an optimisation and an evidence artifact, not a result.
         # `joined` is returned either way, so a failure here must not turn a
@@ -585,18 +686,170 @@ def classify(best_dev, pixels_blind, texts, keywords, forbid, says_ok, forbidden
     return "passed", "checks-held", ""
 
 
-def conclude(record, verdict, fails_before):
+def declared_class(flag, environ, visual_journey, image_digest):
+    """The evidence class of this run, or ValueError.
+
+    An unknown value is refused wherever it came from, never replaced with the
+    default.
+    """
+    from_env = environ.get(EVIDENCE_CLASS_ENV)
+    for where, value in (("--evidence-class", flag), (EVIDENCE_CLASS_ENV, from_env)):
+        if value is not None and value not in EVIDENCE_CLASSES:
+            raise ValueError(f"{where}: unknown evidence class {value!r} "
+                             f"(allowed: {', '.join(EVIDENCE_CLASSES)})")
+    declared = flag if flag is not None else from_env
+    if visual_journey:
+        if declared not in (None, "modified-canary"):
+            raise ValueError("--visual-journey evidence is modified-canary, "
+                             f"not {declared}")
+        declared = "modified-canary"
+    declared = declared or "unclassified"
+    if image_digest is not None and not IMAGE_DIGEST.fullmatch(image_digest):
+        raise ValueError("--image-digest: must be sha256:<64 hex>, "
+                         f"got {image_digest!r}")
+    if declared in SHIPPED_CLASSES and image_digest is None:
+        raise ValueError(f"evidence class {declared} needs --image-digest")
+    return declared
+
+
+def earlier_attempts(path):
+    """What did not pass in the runs before this --retry, from the summary the
+    previous one left at `path`. An unusable summary is recorded, not raised:
+    the retry still has a screen to judge. That entry has a "reason" and stays
+    in the history of every later retry (history_lost())."""
+    fields = ("id", "outcome", "reason")
+    lists = ("forbidden", "matched", "frames", "kept_frames")
+
+    def rows(checkpoints, only_unpassed=False):
+        if not isinstance(checkpoints, list) or not all(
+                isinstance(row, dict)
+                and all(isinstance(row.get(k), str) for k in fields)
+                and isinstance(row.get("detail", ""), str)
+                and all(isinstance(row.get(k, []), list)
+                        and all(isinstance(v, str) for v in row.get(k, []))
+                        for k in lists)
+                for row in checkpoints):
+            raise ValueError("malformed checkpoint list")
+        return [{**{k: row[k] for k in fields}, "detail": row.get("detail", ""),
+                 **{k: row.get(k, []) for k in lists}}
+                for row in checkpoints
+                if not only_unpassed or row["outcome"] != "passed"]
+
+    try:
+        with open(path) as f:
+            previous = json.load(f)
+        if not isinstance(previous, dict):
+            raise ValueError("summary must be a mapping")
+        history = previous.get("attempts", [])
+        if not isinstance(history, list) or not all(
+                isinstance(entry, dict) for entry in history):
+            raise ValueError("malformed attempts list")
+        for entry in history:
+            rows(entry.get("checkpoints"))
+        return history + [{"checkpoints": rows(previous.get("checkpoints"),
+                                               only_unpassed=True)}]
+    except FileNotFoundError:
+        return [{"reason": "previous-summary-missing", "checkpoints": []}]
+    except (OSError, ValueError):
+        return [{"reason": "previous-summary-invalid", "checkpoints": []}]
+
+
+def history_lost(attempts):
+    """Whether an earlier attempt left nothing to read, so forbidden text it
+    may have shown is unknown."""
+    return any("reason" in entry for entry in attempts)
+
+
+def keep_failing_frames(outdir, results, attempts):
+    """Copy the frames (and OCR text) of what failed to attempt-<N>-<name>.
+
+    The next capture reuses the label and overwrites them. One copy per
+    distinct failure: a screen that settles for minutes is not kept each time.
+    """
+    def failure(row):
+        # The earlier summary's text is redacted, so compare like with like.
+        return row["id"], row["reason"], tuple(redact(row.get("forbidden", [])))
+
+    seen = {failure(row) for entry in attempts for row in entry["checkpoints"]
+            if row.get("kept_frames")}
+    for record in results:
+        if record["outcome"] not in ("failed", "blocked"):
+            continue
+        record["kept_frames"] = []
+        if failure(record) in seen:
+            continue
+        for name in record["frames"]:
+            kept = f"attempt-{len(attempts) + 1}-{name}"
+            stem = os.path.splitext(name)[0]
+            try:
+                shutil.copyfile(os.path.join(outdir, name),
+                                os.path.join(outdir, kept))
+                record["kept_frames"].append(kept)
+                text = os.path.join(outdir, stem + ".ocr.txt")
+                if os.path.exists(text):
+                    copy = os.path.join(
+                        outdir, os.path.splitext(kept)[0] + ".ocr.txt")
+                    with open(text, errors="replace") as source, \
+                            open(copy, "w") as target:
+                        target.write(redact(source.read()))
+            except OSError as e:
+                note(f"could not keep {name}: {e}")
+
+
+def first_failure(results, attempts):
+    """The first failure of the required checkpoints that did not pass, or None.
+
+    Forbidden text shown by any attempt comes first, so a later, milder reason
+    does not replace it; then the earliest attempt; then this run.
+    """
+    unproven = [row for row in results
+                if row["required"] and row["outcome"] != "passed"]
+    ids = {row["id"] for row in unproven}
+    earlier = [{"attempt": number, **row}
+               for number, entry in enumerate(attempts, 1)
+               for row in entry["checkpoints"] if row["id"] in ids]
+    current = [{"attempt": len(attempts) + 1, **row} for row in unproven]
+    rows = earlier + current
+    return next((row for row in rows if row.get("forbidden")),
+                next(iter(rows), None))
+
+
+def conclude(record, verdict, fails_before, attempts=()):
     """Stamp a checkpoint's outcome on its record and hold the invariant that
-    a required checkpoint that failed or was blocked is an enforced failure.
+    a required checkpoint that failed, was blocked or is flaky is an enforced
+    failure.
+
+    A verdict that would not itself fail the run (passed, unsupported,
+    not-run) does not erase what `attempts` holds: after an earlier attempt
+    read failure text on this checkpoint it is "flaky", and on a required
+    checkpoint after a lost attempt it is "blocked", since what that attempt
+    showed is unknown. Other earlier failures are a screen still settling.
 
     Every "failed" path already produced one through its own assertion; the
     one that does not is a blocked forbid-only checkpoint, whose CLEAN
     assertion holds vacuously on an empty transcript.
     """
     outcome, reason, detail = verdict
+    if outcome in ("passed", "unsupported", "not-run"):
+        shown = [(number, row["forbidden"])
+                 for number, entry in enumerate(attempts, 1)
+                 for row in entry["checkpoints"]
+                 if row["id"] == record["id"] and
+                 (row["reason"] == "forbidden-text" or row.get("forbidden"))]
+        if shown:
+            number, text = shown[0]
+            outcome, reason, detail = (
+                "flaky",
+                "passed-after-forbidden-text" if outcome == "passed"
+                else "forbidden-text-in-earlier-attempt",
+                f"{outcome} now, but attempt {number} showed forbidden text {text}")
+        elif record["required"] and history_lost(attempts):
+            outcome, reason, detail = (
+                "blocked", "earlier-attempts-unknown",
+                "an earlier attempt left no usable summary")
     record.update(outcome=outcome, reason=reason, detail=detail)
     note(f"[{record['id']}] outcome: {outcome} ({reason})")
-    if (record["required"] and outcome in ("failed", "blocked")
+    if (record["required"] and outcome in ("failed", "blocked", "flaky")
             and _fails == fails_before):
         tap(False, f"[{record['id']}] required checkpoint judged",
             f"{outcome}: {reason} — {detail}", enforced=True)
@@ -781,7 +1034,7 @@ def _judge_region_text(cid, region, crops, result, enforced):
     mode = region.get("match", "any")
     ok = len(hits) == len(keywords) if mode == "all" else bool(hits)
     quoted = ", ".join(f'"{k}"' for k in keywords)
-    seen = "; ".join(f"{os.path.basename(p)}: {t[:160]}" for p, t in texts.items())
+    seen = "; ".join(f"{os.path.basename(p)}: {redact(t)[:160]}" for p, t in texts.items())
     tap(ok, f"[{cid}] region {rid} says {'one' if mode == 'any' else 'all'} "
             f"of: {quoted}",
         f"matched {hits or 'nothing'} — OCR read: {seen}", enforced=enforced)
@@ -937,6 +1190,48 @@ def journey_geometry(cp, assets, frames):
             visible_w / aw, 0.92 * visible_h / ah]
 
 
+def file_digest(path):
+    """The sha256 of a file, or None where it cannot be read."""
+    try:
+        return InstalledJourney.digest(path)
+    except OSError:
+        return None
+
+
+def journey_state(receipt):
+    """Boot, session and cleanup of a run. Only the visual journey observes
+    them; without its receipt they are not-run."""
+    outcomes = {row.get("id"): row.get("outcome")
+                for row in (receipt or {}).get("assertions", [])}
+    return {"boot": (receipt or {}).get("boot_id") or "not-run",
+            "session": outcomes.get("authenticated-gnome-session") or "not-run",
+            "cleanup": outcomes.get("owned-process-cleanup") or "not-run"}
+
+
+def run_binding(spec_path, receipt):
+    """What this run can know about its inputs. A value that is not known is
+    None; nothing here authenticates one or changes an outcome."""
+    try:
+        source = subprocess.run(
+            ["git", "-C", REPO_ROOT, "rev-parse", "HEAD"], check=True,
+            capture_output=True, text=True, timeout=5).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        source = None
+    return {
+        "source": source,
+        "harness_sha256": file_digest(__file__),
+        "contract_sha256": file_digest(spec_path),
+        "iso_e2e_sha256": file_digest(os.path.join(REPO_ROOT, "scripts", "iso-e2e.sh")),
+        "config_sha256": file_digest(os.path.join(REPO_ROOT, "tunaos.toml")),
+        "run_id": os.environ.get("GITHUB_RUN_ID") or None,
+        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT") or None,
+        "media_sha256": (os.environ.get(MEDIA_DIGEST_ENV)
+                         or (receipt or {}).get("iso_sha256") or None),
+        "frame_sha256": {},
+        **journey_state(receipt),
+    }
+
+
 class InstalledJourney:
     """Observe the existing owned VM; never create or inject a desktop session."""
 
@@ -1009,13 +1304,14 @@ class InstalledJourney:
 
     def collect_evidence(self):
         with open(self.path, "w") as stream:
-            json.dump(self.receipt, stream, indent=2)
+            json.dump(redact(self.receipt), stream, indent=2)
             stream.write("\n")
         summary_path = os.path.join(self.root, f"install-checkpoints-{desktop_family(self.args.flavor)}.json")
         if os.path.isfile(summary_path):
             with open(summary_path) as stream:
                 summary = json.load(stream)
             summary["visual_journey"] = self.receipt
+            summary.setdefault("binding", {}).update(journey_state(self.receipt))
             for assertion in self.receipt["assertions"]:
                 desc = f"visual journey {assertion['id']}"
                 if any(row["desc"] == desc for row in summary["assertions"]):
@@ -1031,7 +1327,7 @@ class InstalledJourney:
                                   "not-run" if unproven or not cleaned else "passed")
             summary["first_failure"] = summary.get("first_failure") or self.receipt["first_failure"]
             with open(summary_path, "w") as stream:
-                json.dump(summary, stream, indent=2)
+                json.dump(redact(summary), stream, indent=2)
                 stream.write("\n")
 
     def alive(self):
@@ -1054,7 +1350,7 @@ class InstalledJourney:
         if result.returncode:
             raise RuntimeError(
                 f"guest observation/action unavailable (exit {result.returncode}): "
-                f"{result.stderr.strip()[:240]}")
+                f"{redact(result.stderr.strip())[:240]}")
         return result.stdout.strip()
 
     def await_predicate(self, predicate):
@@ -1268,7 +1564,8 @@ class InstalledJourney:
             self.receipt["image_repository"] = repository
             self.receipt["platform"] = selected[0]["platform"]
             self.receipt.update(platform_digest=actual, index_digest=index,
-                                iso_sha256=self.digest(os.environ["TUNAOS_VISUAL_ISO"]))
+                                iso_sha256=(os.environ.get(MEDIA_DIGEST_ENV) or
+                                            self.digest(os.environ["TUNAOS_VISUAL_ISO"])))
             return fields
 
         def greeter():
@@ -1539,6 +1836,18 @@ def main():
                          "pages are a third phase, asserted by "
                          "installer-walkthrough.py rather than by this script.")
     ap.add_argument("--json", dest="json_path", default=None)
+    ap.add_argument("--evidence-class", metavar="CLASS",
+                    help="what the frames were taken from: "
+                         f"{', '.join(EVIDENCE_CLASSES)} (default: "
+                         f"${EVIDENCE_CLASS_ENV}, else unclassified)")
+    ap.add_argument("--image-digest", metavar="sha256:HEX",
+                    help="image under test; required by "
+                         f"{' and '.join(SHIPPED_CLASSES)}")
+    ap.add_argument("--redact-logs", action="store_true",
+                    help="only remove harness secrets from the uploaded text logs")
+    ap.add_argument("--retry", action="store_true",
+                    help="this run repeats the previous one: carry what did "
+                         "not pass there, from the summary at the --json path")
     ap.add_argument("--sheet", dest="sheet_path", default=None)
     ap.add_argument("--no-gpu", action="store_true",
                     help="the run had no virgl; do not enforce pixel "
@@ -1550,6 +1859,15 @@ def main():
     args = ap.parse_args()
     if "visual" in args.phase and not args.visual_journey:
         ap.error("--phase visual requires --visual-journey")
+
+    if args.redact_logs:
+        return 1 if redact_logs(args.outdir) else 0
+
+    media = os.environ.get(MEDIA_DIGEST_ENV)
+    if media and not MEDIA_DIGEST.fullmatch(media):
+        print(f"Bail out! {MEDIA_DIGEST_ENV}: must be 64 hex, got {redact(media)!r}",
+              flush=True)
+        return EXIT_BAD_CONTRACT
 
     family = desktop_family(args.flavor)
     if args.journey_stage:
@@ -1564,8 +1882,14 @@ def main():
             ok = operation()
             return 0 if ok else 9
         except (OSError, ValueError, KeyError, RuntimeError) as exc:
-            print(f"visual journey blocked: {exc}", file=sys.stderr)
+            print(f"visual journey blocked: {redact(str(exc))}", file=sys.stderr)
             return 9
+    try:
+        evidence_class = declared_class(args.evidence_class, os.environ,
+                                        args.visual_journey, args.image_digest)
+    except ValueError as e:
+        print(f"Bail out! {e}", flush=True)
+        return EXIT_BAD_CONTRACT
     try:
         spec = load_spec(args.spec)
     except ImportError:
@@ -1703,7 +2027,20 @@ def main():
         note("tesseract not installed — keyword and forbidden-text assertions "
              "are SKIPPED; only presence and render checks ran")
 
+    json_path = args.json_path or os.path.join(
+        args.outdir, f"install-checkpoints-{family}.json")
+    attempts = earlier_attempts(json_path) if args.retry else []
+    # From here the old summary misses this run. Left in place by a crash or a
+    # failed write, the next --retry would take it for the whole history.
+    try:
+        os.remove(json_path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        note(f"could not remove the old {json_path}: {e}")
+
     results = []
+    binding = run_binding(args.spec, journey_receipt)
     sheet_frames, sheet_labels = [], []
     digests = {}  # checkpoint id -> {frame path: pixel digest}, for distinct_from
     by_id = {c["id"]: c for c in spec["checkpoints"]}
@@ -1826,7 +2163,7 @@ def main():
                 says_ok = (len(hits) == len(keywords) if mode == "all"
                            else bool(hits))
                 seen = "; ".join(
-                    f"{os.path.basename(p)}: {t[:160] or '<no text>'}"
+                    f"{os.path.basename(p)}: {redact(t)[:160] or '<no text>'}"
                     for p, t in texts.items())
                 quoted = ", ".join(f'"{k}"' for k in keywords)
                 desc = (f"[{cid}] screen says one of: {quoted}" if mode == "any"
@@ -1859,13 +2196,18 @@ def main():
         for r in record.get("regions", []):
             note(f"[{cid}] region {r['id']}: {r['outcome']} ({r['reason']})")
 
+        for p in frames:
+            binding["frame_sha256"][os.path.basename(p)] = file_digest(p)
+
         verdict = classify(best_dev, pixels_blind, texts, keywords, forbid,
                            says_ok, bad)
         conclude(record, with_regions(verdict, record.get("regions", []),
-                                      pixels_blind), fails_before)
+                                      pixels_blind), fails_before, attempts)
         results.append(record)
         sheet_frames.append(frames[0])
         sheet_labels.append(cid)
+
+    keep_failing_frames(args.outdir, results, attempts)
 
     # ── The installer's own pages ────────────────────────────────────────────
     # This script deliberately asserts nothing about them: they are
@@ -1895,6 +2237,9 @@ def main():
         "variant": args.variant,
         "flavor": args.flavor,
         "desktop": family,
+        "evidence_class": evidence_class,
+        "image_digest": args.image_digest,
+        "binding": binding,
         "ocr": HAVE_OCR,
         "pixels_enforced": not pixels_blind,
         "checkpoints": results,
@@ -1902,19 +2247,18 @@ def main():
         "installer_walkthrough": walkthrough,
         "assertions": _tap,
         "failures": _fails,
+        "attempts": attempts,
     }
     unproven = any(row["required"] and row["outcome"] != "passed" for row in results)
     summary["outcome"] = ("failed" if _fails else
                           "not-run" if unproven or args.visual_journey else "passed")
     summary["first_failure"] = (
         (journey_receipt or {}).get("first_failure") or
-        next((row for row in results if row["required"] and row["outcome"] != "passed"), None) or
+        first_failure(results, attempts) or
         next((row for row in _tap if not row["ok"] and row["enforced"]), None))
-    json_path = args.json_path or os.path.join(
-        args.outdir, f"install-checkpoints-{family}.json")
     try:
         with open(json_path, "w") as f:
-            json.dump(summary, f, indent=2)
+            json.dump(redact(summary), f, indent=2)
             f.write("\n")
         note(f"summary: {json_path}")
     except OSError as e:

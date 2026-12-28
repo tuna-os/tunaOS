@@ -95,27 +95,46 @@ def test_status_emoji_unknown_and_missing():
     assert status_emoji("in_progress") == "❓"
 
 
+def _isolate_e2e(monkeypatch, run):
+    """Keep these pure tests off the build-run and cache paths.
+
+    The production lookup now consults the variant's build jobs first; these
+    cases only exercise the iso-e2e fallback contract.
+    """
+    monkeypatch.setattr(_rep, "latest_workflow_run", lambda _workflow: run)
+    monkeypatch.setattr(_rep, "build_status_for", lambda _variant: None)
+    monkeypatch.setattr(_rep, "_candidate_build_runs", lambda _variant, _run: [])
+    monkeypatch.setattr(_rep, "_BUILD_RUNS_CACHE", {})
+    _rep._E2E_JOBS_CACHE = {123: [
+        {"name": "E2E yellowfin:gnome", "conclusion": "failure",
+         "html_url": "https://github.com/job/456"},
+        {"name": "E2E yellowfin:kde", "conclusion": "success"},
+    ]}
+
+
 def test_e2e_status_does_not_claim_unrun_matrix_cells(monkeypatch):
     run = {"id": 123, "conclusion": "success", "html_url": "https://github.com/run/123"}
-    monkeypatch.setattr(_rep, "latest_workflow_run", lambda _workflow: run)
-    _rep._E2E_JOBS_CACHE = {123: [{"name": "E2E yellowfin:gnome", "conclusion": "success"}]}
+    _isolate_e2e(monkeypatch, run)
 
-    assert e2e_status_for("yellowfin", "kde") is None
+    assert e2e_status_for("yellowfin", "xfce") is None
 
 
 def test_e2e_status_uses_matching_matrix_cell(monkeypatch):
     run = {"id": 123, "conclusion": "success", "html_url": "https://github.com/run/123"}
-    monkeypatch.setattr(_rep, "latest_workflow_run", lambda _workflow: run)
-    _rep._E2E_JOBS_CACHE = {123: [{
-        "name": "E2E yellowfin:gnome",
-        "conclusion": "failure",
-        "html_url": "https://github.com/job/456",
-    }]}
+    _isolate_e2e(monkeypatch, run)
 
     assert e2e_status_for("yellowfin", "gnome") == {
         "conclusion": "failure",
         "html_url": "https://github.com/job/456",
     }
+
+
+def test_e2e_status_does_not_borrow_a_sibling_cell(monkeypatch):
+    run = {"id": 123, "conclusion": "success", "html_url": "https://github.com/run/123"}
+    _isolate_e2e(monkeypatch, run)
+
+    # E2E yellowfin:kde exists, but it must not answer for yellowfin:kde-nvidia.
+    assert e2e_status_for("yellowfin", "kde-nvidia") is None
 
 
 # ── Combo ───────────────────────────────────────────────────────────────

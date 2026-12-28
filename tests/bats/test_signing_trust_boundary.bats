@@ -16,15 +16,11 @@ REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   grep -A5 '^  sign:' "$workflow" | grep -q "github.event_name != 'pull_request'"
 }
 
-@test "reusable-build-artifacts.yml and publish-iso-groups.yml are not pull_request-triggered" {
-  # Both are workflow_call / workflow_dispatch only — a fork's pull_request
-  # event cannot invoke either directly. (reusable-build-artifacts.yml is
-  # only ever called from build-variant.yml, itself schedule/workflow_dispatch
-  # only — see tunaos#1178.)
+@test "reusable-build-artifacts.yml is not pull_request-triggered" {
+  # It is workflow_call only — a fork's pull_request event cannot invoke it
+  # directly. (It is only ever called from build-variant.yml, itself
+  # schedule/workflow_dispatch only — see tunaos#1178.)
   run grep -A3 '^on:' "${REPO_ROOT}/.github/workflows/reusable-build-artifacts.yml"
-  [[ "$output" != *"pull_request"* ]]
-
-  run grep -A3 '^on:' "${REPO_ROOT}/.github/workflows/publish-iso-groups.yml"
   [[ "$output" != *"pull_request"* ]]
 }
 
@@ -36,7 +32,6 @@ REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   declare -A expect=(
     ["reusable-build-image.yml"]="reusable-build-image.yml"
     ["reusable-build-artifacts.yml"]="reusable-build-artifacts.yml"
-    ["publish-iso-groups.yml"]="publish-iso-groups.yml"
   )
   for file in "${!expect[@]}"; do
     workflow="${REPO_ROOT}/.github/workflows/${file}"
@@ -47,7 +42,7 @@ REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 }
 
 @test "verify calls use the fixed GitHub Actions OIDC issuer, not a wildcard" {
-  for file in reusable-build-image.yml reusable-build-artifacts.yml publish-iso-groups.yml; do
+  for file in reusable-build-image.yml reusable-build-artifacts.yml; do
     workflow="${REPO_ROOT}/.github/workflows/${file}"
     grep -q 'issuer="https://token.actions.githubusercontent.com"' "$workflow"
     grep -q -- '--certificate-oidc-issuer "\$issuer"' "$workflow"

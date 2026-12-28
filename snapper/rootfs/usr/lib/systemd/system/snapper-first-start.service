@@ -1,0 +1,14 @@
+[Unit]
+Description=Show the progress of the first start on the screen
+After=snapd.socket
+ConditionPathExists=/dev/tty1
+
+[Service]
+ExecStart=/usr/libexec/snapper-first-start
+StandardInput=null
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+
+[Install]
+WantedBy=multi-user.target

@@ -16,6 +16,7 @@
 #   initramfs  the kernel snap's modules + a dracut initramfs with the bootc
 #              module, for that kernel version.
 #   payload    bootc and the shared libraries the core26-desktop base lacks.
+#   shadow     useradd and its family, patched to follow the base's subid links.
 #   snapper    the image.
 
 ARG RESOLUTE=docker.io/library/ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
@@ -73,6 +74,12 @@ COPY snapper/payload.sh /usr/local/bin/payload.sh
 RUN --mount=type=bind,from=localhost/snapper-base:build,source=/,target=/target \
     /usr/local/bin/payload.sh /target /payload
 
+# The stock useradd cannot open the base's /etc/subuid (#6008).
+FROM ${RESOLUTE} AS shadow
+COPY snapper/shadow/ /src/shadow/
+COPY snapper/build-shadow.sh /usr/local/bin/build-shadow.sh
+RUN /usr/local/bin/build-shadow.sh /out
+
 # The installer medium's live payload (fishermand, the frontend and the
 # libraries the base lacks), built on Ubuntu 26.04 like the base itself.
 FROM ${RESOLUTE} AS medium-payload
@@ -95,6 +102,7 @@ COPY --from=initramfs /out/usr/lib/modules/ /usr/lib/modules/
 COPY --from=initramfs /out/usr/lib/firmware/ /usr/lib/firmware/
 COPY --from=payload /payload/ /
 COPY --from=medium-payload /stage/ /
+COPY --from=shadow /out/ /
 COPY --from=seed / /
 COPY snapper/rootfs/ /
 # The installer medium's live units (all ConditionKernelCommandLine=tunaos.live)

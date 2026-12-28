@@ -7,7 +7,7 @@ reported a queued rollback that was not queued; 1.16.11 fixes it but is held
 for Arch only.
 
 Falsification: source-pattern -- reverting any edit turns it red: dropping
-`bootc_apt` (or setting it below v1.16.10), removing `matchCurrentVersion` from
+`bootc_apt` (or setting it below v1.16.11), removing `matchCurrentVersion` from
 the renovate ceiling, pointing build-image-inner.sh or build-toolchain.yml back
 at `bootc`, or deleting the VERSION_ID stamp from 90-image-info.sh.
 """
@@ -32,9 +32,7 @@ def _ver(v: str) -> tuple[int, ...]:
 
 def test_apt_pin_is_separate_and_arch_ceiling_stays() -> None:
     d = yaml.safe_load((ROOT / "image-versions.yaml").read_text())["downloads"]
-    # Held at 1.16.10 until bootc-toolchain-{trixie,sid}:v1.16.11-<arch> are
-    # published (sid returned 404); raise it only after those tags return 200.
-    assert _ver(d["bootc_apt"]) >= (1, 16, 10)
+    assert _ver(d["bootc_apt"]) >= (1, 16, 11)
     assert d["bootc"] == "v1.16.10"  # Arch has no libselinux
 
 
@@ -61,8 +59,8 @@ def test_image_info_stamps_version_id_only_when_missing() -> None:
 
 def test_production_toolchain_builder_has_libclang() -> None:
     cf = (ROOT / "toolchain/Containerfile.debian").read_text()
-    prod = cf.split('"${TUNAOS_BOOTC_CANDIDATE}" = "0"')[1].split("make bin")[0]
-    assert "libclang-dev" in prod  # selinux-sys bindgen, bootc v1.16.11
+    deps = cf.split("build-essential")[1].split("&& rm -rf")[0]
+    assert "libclang-dev" in deps  # selinux-sys bindgen, bootc v1.16.11
 
 
 def test_stamp_block_runs_against_os_release_fixtures(tmp_path: Path) -> None:

@@ -287,13 +287,17 @@ mkosi \
 Boot the DDI in QEMU:
 
 ```bash
-# Direct kernel boot from the UKI (simplest path)
+# The firmware needs its own writable copy of the variable store
+cp /usr/share/edk2/ovmf/OVMF_VARS.fd ./OVMF_VARS.fd
+
+# UEFI boot of the UKI in the disk image (simplest path)
 qemu-system-x86_64 \
     -machine q35,accel=kvm \
     -cpu host \
     -smp 4 \
     -m 4096 \
-    -bios /usr/share/edk2/ovmf/OVMF_CODE.fd \
+    -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/ovmf/OVMF_CODE.fd \
+    -drive if=pflash,format=raw,file=./OVMF_VARS.fd \
     -drive file=mkosi/mkosi.output/TunaOS_*.raw,format=raw,if=virtio \
     -display gtk \
     -serial stdio

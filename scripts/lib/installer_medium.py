@@ -101,6 +101,108 @@ def is_el10(base_image):
     return bool(EL10_BASE.search(base_image or ""))
 
 
+def known_image_names(primary):
+    """Published image names declared in tunaos.toml [variants.*]."""
+    names = set()
+    for variant_name, variant in (primary or {}).get("variants", {}).items():
+        names.add(variant_name)
+        if variant.get("publish_name"):
+            names.add(variant["publish_name"])
+        names.update(variant.get("aliases") or ())
+    return names
+
+
+def el10_image_names(primary):
+    """Published image names whose variant base_image is an EL10 bootc base."""
+    names = set()
+    for variant_name, variant in (primary or {}).get("variants", {}).items():
+        if is_el10(variant.get("base_image", "")):
+            names.add(variant_name)
+            if variant.get("publish_name"):
+                names.add(variant["publish_name"])
+            names.update(variant.get("aliases") or ())
+    return names
+
+
+def cell_filesystem(primary, cell, evidence=None):
+    """Root filesystem for one catalog leaf: xfs on EL10, else the cell's rule.
+
+    Matches resolve(): measured probe evidence in
+    installer-medium/evidence/images.json is authoritative, allowing only a
+    declared ext4 step on a measured btrfs cell (or a sibling's declared
+    layout), raising MediumError on contradicting declarations, and returning
+    the base fallback (xfs on EL10, btrfs otherwise) when build_image is
+    false or no evidence/declaration exists.
+    """
+    name = canonical(cell)
+    variant_name, _, flavor_id = name.partition(":")
+    variants = (primary or {}).get("variants", {})
+    variant = variants.get(variant_name)
+    el_base = is_el10(variant.get("base_image", "")) if variant else False
+
+    built = True
+    if variant is not None:
+        for flavor in variant.get("flavors", []):
+            if flavor.get("id") == flavor_id:
+                built = flavor.get("build_image", True) is not False
+                break
+    is_sibling = variant is None and _sibling(primary, name) is not None
+
+    explicit_fs = None
+    explicit_where = None
+    for i, entry in enumerate((primary or {}).get("installer_medium", {}).get("cells", [])):
+        if canonical(entry.get("cell", "")) == name and "filesystem" in entry:
+            explicit_fs = entry["filesystem"]
+            explicit_where = f"installer_medium.cells[{i}]"
+            break
+
+    if explicit_fs is not None and explicit_fs not in FILESYSTEMS:
+        raise MediumError(f"{explicit_where}.filesystem: expected one of {list(FILESYSTEMS)}")
+
+    if not built:
+        if explicit_fs is not None:
+            raise MediumError(f"{explicit_where}.cell: {name} is not built")
+        return "xfs" if el_base else "btrfs"
+
+    if evidence is None:
+        evidence = load_evidence()
+    record = evidence.get(name) or evidence.get(cell)
+    layout, _ = _measured(record)
+    el_record = layout is not None and layout["filesystem"] == "xfs" and bool(_os_words(record) & EL_WORDS)
+    el = el_base or el_record
+    if layout is not None:
+        if layout["filesystem"] == "xfs" and not el:
+            layout = None
+        elif el_base and layout["filesystem"] != "xfs":
+            layout = None
+
+    if el:
+        if explicit_fs is not None and explicit_fs != "xfs":
+            raise MediumError(f"{explicit_where}.filesystem: EL10 base {variant_name!r} stays on xfs (tunaOS#4908)")
+        return "xfs"
+
+    if explicit_fs == "xfs":
+        raise MediumError(
+            f"{explicit_where}.filesystem: non-EL base {variant_name!r} uses btrfs, "
+            "or ext4 without the btrfs fs-verity fix"
+        )
+
+    if layout is not None:
+        measured_fs = layout["filesystem"]
+        if explicit_fs is not None and explicit_fs != measured_fs:
+            if not is_sibling and (measured_fs, explicit_fs) != ("btrfs", "ext4"):
+                raise MediumError(
+                    f"{explicit_where}.filesystem: {explicit_fs!r} contradicts the image evidence "
+                    f"({measured_fs!r})"
+                )
+            return explicit_fs
+        return measured_fs
+
+    if explicit_fs is not None:
+        return explicit_fs
+    return "btrfs"
+
+
 def load_evidence(path=None):
     """Evidence records by cell name. A missing file means nothing is verified."""
     path = Path(path or EVIDENCE)
@@ -554,7 +656,16 @@ def resolve(primary, evidence=None, strict=True):
                         "or ext4 without the btrfs fs-verity fix"
                     )
                 layout["filesystem"] = explicit["filesystem"]
-            row.update(layout, source="probe", digest=record.get("digest"), read=record.get("read"))
+            # A cell claims only the platforms its probe measured (tunaOS#5425):
+            # tunaos.toml may build more, but the evidence decides what is supported.
+            measured = [p.split("/")[1] for p in [record.get("platform")] if p and "/" in p]
+            row.update(
+                layout,
+                source="probe",
+                digest=record.get("digest"),
+                read=record.get("read"),
+                architectures=measured or row["architectures"],
+            )
         elif explicit:
             if len(explicit) != 3:
                 raise MediumError(
@@ -661,6 +772,16 @@ def load_signed_boot(path=None):
     for variant, name in variants.items():
         if name not in bases:
             raise MediumError(f"{path.name}: variants.{variant} names unknown base {name!r}")
+    for variant, decision in document.get("decisions", {}).items():
+        where = f"{path.name}: decisions.{variant}"
+        if variant not in variants:
+            raise MediumError(f"{where}: unknown variant")
+        if decision.get("target") not in BOOTLOADERS or decision.get("secure_boot") not in SECURE_BOOT:
+            raise MediumError(f"{where}: needs a target and a secure_boot mode")
+        if decision["secure_boot"] == "tunaos-key" and decision["target"] != "systemd-boot":
+            raise MediumError(f"{where}: tunaos-key needs systemd-boot")
+        if not (decision.get("reason") and decision.get("reference")):
+            raise MediumError(f"{where}: needs a reason and a reference")
     return document
 
 
@@ -671,7 +792,8 @@ def bootloader_targets(primary, evidence=None, signed=None):
     systemd-boot that its shim accepts; shim and GRUB only where Secure Boot
     needs them. `today` is the measured bootloader/backend of the variant's
     images. `target` is `systemd-boot`, `grub` or `unknown`, with the reason;
-    nothing here changes a cell.
+    nothing here changes a cell. A maintainer decision in the `decisions` table
+    replaces the derived target, never the measured facts next to it.
     """
     evidence = load_evidence() if evidence is None else evidence
     signed = load_signed_boot() if signed is None else signed
@@ -736,4 +858,10 @@ def bootloader_targets(primary, evidence=None, signed=None):
             entry["reason"] = notes or "not established"
         if notes and base["signed"] != "unknown":
             entry["reason"] += f" ({notes})"
+        decision = signed.get("decisions", {}).get(variant)
+        if decision:
+            entry.update(target=decision["target"], secure_boot=decision["secure_boot"])
+            entry["reason"] = f"maintainer decision, {decision['reference']}: {decision['reason']}"
+            if notes:
+                entry["reason"] += f" ({notes})"
     return out

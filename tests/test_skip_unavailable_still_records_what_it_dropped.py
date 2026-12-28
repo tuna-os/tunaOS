@@ -34,7 +34,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIB = ROOT / "build_scripts" / "lib.sh"
+LIB = ROOT / "build_scripts" / "lib" / "packages.sh"
 INSTALL_DESKTOP = ROOT / "build_scripts" / "desktop" / "install-desktop.sh"
 
 
@@ -166,7 +166,9 @@ class RecordsWhatSkipUnavailableDropped(unittest.TestCase):
         """Guard the guard: an uncalled helper passes every test above."""
         body = INSTALL_DESKTOP.read_text(encoding="utf-8")
         self.assertIn('record_unsatisfied_requests "install-desktop.sh:', body)
-        call = body.index("record_unsatisfied_requests")
+        # The desktop's own call. _td_install_companions, defined further up, has
+        # one for the packages of its repositories.
+        call = body.index('record_unsatisfied_requests "install-desktop.sh:${_TD_DESKTOP}"')
         install = body.index("dnf_retry -y install --skip-unavailable")
         self.assertLess(
             install,

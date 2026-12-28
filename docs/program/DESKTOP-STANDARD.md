@@ -92,17 +92,14 @@ can end.
 
 ## Siblings (BuildStream and other images that are not bootc)
 
-Brussels, Tromsø and Athens meet the same lines A to D as a matrix desktop. Ubuntu
-Core Desktop is the analogue for a disk image. Icefish (Nix) does not meet them
-yet: it has no installer medium (tunaOS#5246). The sibling text and the status
+Brussels, Tromsø and Athens meet the same lines A to D as a matrix desktop.
+Icefish (Nix) does not meet them yet: it has no installer medium (tunaOS#5246). The sibling text and the status
 table are in
 [`installer-medium/docs/retire-path.md`](../../installer-medium/docs/retire-path.md).
 This page only points there.
 
 - **Stages 1 to 5.** The same stages, from USB and from CD. The cell is
-  `<id>:<desktop>` on `image-installer.yml`. A person reads the pictures. Ubuntu
-  Core Desktop has no installer medium. Its analogue is the first boot of the built
-  image (#5130).
+  `<id>:<desktop>` on `image-installer.yml`. A person reads the pictures.
 - **Stage 6.** `bootc status` for a sibling that uses bootc. For the others, the
   update status of the image (`updatectl` or `snap changes`). Record it.
 - **Stage 7.** Switch to a second digest, then roll back. Or use the real A/B
@@ -113,9 +110,13 @@ This page only points there.
 - **Security module.** Stage 6 records `Enforcing` for the module that the image
   ships: SELinux or AppArmor. `none` also covers AppArmor with loaded
   complain-only profiles, which observe accesses but do not enforce policy.
-  Icefish's installer-medium profiles are observation-only. The `lsm` field
-  records the kernel's LSM list to distinguish AppArmor from its absence.
-  An image with neither module records `none` and says so (#5126).
+  Icefish's GNOME flavor uses AppArmor profiles in enforce mode for fishermand
+  and gnome-setup. The `gnome` job of Build Icefish run 51032076295 (`main`,
+  2026-12-22) passed the AppArmor enforce-mode gate. The stage 6 record and a
+  full install under the profiles are not run. Flavors without
+  the medium payload ship no AppArmor profiles and record `none`. The `lsm` field records the kernel's
+  LSM list to distinguish AppArmor from its absence. An image with neither
+  module records `none` and says so (#5126).
 - **Boot gate.** The sibling CI boots the image before it publishes `latest`
   (#5087, and #5129 for Athens).
 - **Screen reader.** The image ships one, and its setting reaches the installed

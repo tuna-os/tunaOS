@@ -1,7 +1,7 @@
 {
   "upstream": "https://github.com/ublue-os/aurora.git",
   "branch": "main",
-  "sha": "a0e4a456ef24c54e3968e68edc8786a13069a849",
-  "synced_at": "2026-11-09T19:18:03Z",
+  "sha": "16df94dff115a312dbc46c3b46d0c6a4ab7e8f48",
+  "synced_at": "2026-12-21T18:21:10Z",
   "paths": "build_files:system_files:Containerfile.in:Justfile:image-versions.yml"
 }

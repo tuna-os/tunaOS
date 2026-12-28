@@ -8,6 +8,7 @@
 
 REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 WORKFLOW="${REPO_ROOT}/.github/workflows/test.yml"
+UPLOAD="${REPO_ROOT}/.github/workflows/coverage-upload.yml"
 
 @test "test.yml: Run pytest tests step runs even when BATS failed" {
   # Isolate the "Run pytest tests" step block up to the next "- name:".
@@ -15,12 +16,12 @@ WORKFLOW="${REPO_ROOT}/.github/workflows/test.yml"
   [[ "$block" == *"if: always()"* ]]
 }
 
-@test "test.yml: Python coverage is uploaded to Codecov" {
-  block="$(awk '/- name: Upload Python coverage to Codecov/,0' "$WORKFLOW")"
+@test "coverage-upload.yml: Python coverage is uploaded to Codecov" {
+  block="$(awk '/- name: Upload Python coverage to Codecov/,0' "$UPLOAD")"
   # A full SHA, or a version tag locked in actions.lock (check-action-pins.py).
   [[ "$block" =~ codecov/codecov-action@([0-9a-f]{40}|v[0-9]+(\.[0-9]+)*) ]]
   [[ "$block" == *"use_oidc: true"* ]]
-  [[ "$block" == *"files: coverage-python.xml"* ]]
+  [[ "$block" == *"files: coverage-python-1.xml,coverage-python-2.xml"* ]]
   [[ "$block" == *"flags: python"* ]]
   [[ "$block" == *"fail_ci_if_error: false"* ]]
 }
@@ -50,7 +51,10 @@ WORKFLOW="${REPO_ROOT}/.github/workflows/test.yml"
   [ "$(printf '%s\n' "$holders" | sort | tr '\n' ' ')" = "canary_cells tuna_pr_images " ]
   [ "$(yq -r '.jobs.tuna_pr_images | has("steps")' "$tuna")" = false ]
   [ "$(yq -r '.jobs.canary_cells | has("steps")' "$tuna")" = false ]
-  run yq -r '.jobs["coverage-upload"].steps[] | select(has("run")) | .name' "$WORKFLOW"
+  # The upload job itself: actions only, no `run:` step.
+  [ "$(yq -r '.permissions["id-token"] // "none"' "$UPLOAD")" = none ]
+  [ "$(yq -r '.jobs | keys | join(" ")' "$UPLOAD")" = upload ]
+  run yq -r '.jobs.upload.steps[] | select(has("run")) | .name' "$UPLOAD"
   [ -z "$output" ]
 }
 
@@ -63,7 +67,7 @@ WORKFLOW="${REPO_ROOT}/.github/workflows/test.yml"
 prepare_bats_workflow_fixture() {
   FIXTURE="${BATS_TEST_TMPDIR}/parallel-bats"
   mkdir -p "$FIXTURE"/{bin,temp,records,tests/bats,reports}
-  yq -r '.jobs["unit-tests"].steps[] | select(.name == "Run BATS tests") | .run' \
+  yq -r '.jobs["test-suites"].steps[] | select(.name == "Run BATS tests") | .run' \
     "$WORKFLOW" > "$FIXTURE/runner"
   export RUNNER_TEMP="$FIXTURE/temp"
   export BATS_RUNNER_RECORDS="$FIXTURE/records"
