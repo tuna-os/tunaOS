@@ -141,12 +141,14 @@ was measured. A PR that violates one of these gets closed, not reviewed.
    merge result, and "it passed on my old base" is not evidence.
 6. **Leave the docs better than you found them, in the same PR.** Every PR
    that diagnoses something writes what it learned down where the next
-   person will hit it — a row in `docs/ci-troubleshooting/failure-catalog.md` for anything
-   that cost you a debugging cycle, and a line here when the lesson
-   generalises past one bug. The row states the SYMPTOM someone would
-   search for, the measured CAUSE, and the FIX; a row that only says what
+   person will hit it — a file `docs/ci-troubleshooting/failures/<issue-or-date>-<slug>.md`
+   for anything that cost you a debugging cycle, and a line here when the
+   lesson generalises past one bug. Add the file; never edit
+   `failure-catalog.md` or commit an index, or two PRs that each add one
+   conflict (#5968; `failure-catalog.md` says how). The file states the
+   SYMPTOM someone would search for, the measured CAUSE, and the FIX; an entry that only says what
    changed is a changelog entry, not a troubleshooting entry. Doing this
-   later means not doing it: the detail that makes a row useful is the
+   later means not doing it: the detail that makes an entry useful is the
    command output you had in front of you at the time, and it is gone by
    the next session.
 
@@ -169,7 +171,7 @@ Two further conventions, adopted from Hive (#2250):
   locally.
 
 Six more, each measured while fixing the live-ISO and install path
-(rows 33-40 of `docs/ci-troubleshooting/failure-catalog.md` carry the evidence):
+(rows 33-40 of the old catalog, `docs/ci-troubleshooting/failures/row-033-*.md` to `row-040-*.md`, carry the evidence):
 
 - **A permanently-red check is a dead gate, not a known issue.** A check
   that always says the same thing cannot report a regression. Three

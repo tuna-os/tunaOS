@@ -1,5 +1,5 @@
 {
-  "coverageDigest": "sha256:57e32ab025ae01116a3efcbd1ae0ef62c61a81de415605f14b92e9c60bb88e44",
+  "coverageDigest": "sha256:533788b2a45f50b7e2335c679762a11070b8e99f9579fc0ba4137dda0105cf86",
   "kind": "required-targets",
   "schemaVersion": 1,
   "targets": [
@@ -292,6 +292,20 @@
       "target": {
         "cpuBaseline": "x86-64-v3",
         "flavor": "gnome-nvidia",
+        "hardwareScope": "generic",
+        "platform": "linux/amd64",
+        "variant": "albacore"
+      }
+    },
+    {
+      "publication": {
+        "repository": "ghcr.io/tuna-os/albacore",
+        "tag": "gnome-nvidia-hwe"
+      },
+      "required": true,
+      "target": {
+        "cpuBaseline": "x86-64-v3",
+        "flavor": "gnome-nvidia-hwe",
         "hardwareScope": "generic",
         "platform": "linux/amd64",
         "variant": "albacore"

@@ -149,6 +149,7 @@ jobs:
           python3 -m venv "${RUNNER_TEMP}/venv"
           "${RUNNER_TEMP}/venv/bin/pip" install -q -r requirements-pytest.txt
           "${RUNNER_TEMP}/venv/bin/python" tests/test_doc_references.py --base "${BASE}"
+          python3 scripts/failure-catalog.py check
 
   # The required contexts. Skipped (passes) unless the gated job failed or
   # was cancelled; then it runs and fails, naming the job and its result.

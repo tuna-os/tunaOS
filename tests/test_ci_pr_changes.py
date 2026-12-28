@@ -50,6 +50,8 @@ def test_lint_skips_only_prose(paths, expected):
 @pytest.mark.parametrize("paths, expected", [
     (["README.md"], False),
     (["docs/CI_SPEC.md"], True),
+    (["docs/ci-troubleshooting/failure-catalog.md"], True),
+    (["docs/ci-troubleshooting/failures/2026-12-22-example.md"], True),
     (["Containerfile.arch"], True),
     ([".github/workflows/test.yml"], True),
     ([".github/workflows/pr.yml"], True),

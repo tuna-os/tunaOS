@@ -56,6 +56,12 @@ Each row is one cell. `USB` and `CD` are the two boot lanes.
 
 Cells that this table does not name have no complete run that we can cite.
 
+## Cells built to get their first boot
+
+| Cell | Result | Run ids | What it ran on | Not proven |
+|---|---|---|---|---|
+| `albacore:gnome-nvidia-hwe` (EL10, fc44 kernel) | Unproven. The cell builds again (`build_image = true`) as the trial of tunaOS#2518. | None | Not run | The Gate boot past `sysroot.mount`. Until it passes, `yellowfin:gnome-nvidia-hwe` and `skipjack:gnome-nvidia-hwe` stay `build_image: false`. |
+
 ## btrfs root
 
 A btrfs root is the default only for the cells in `tunaos.toml` `[installer] btrfs_cells` (tunaOS#4906).

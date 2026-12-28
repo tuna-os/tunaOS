@@ -747,15 +747,11 @@ def _run_wrapper_without_dnf_on_path(tmp_path: Path) -> subprocess.CompletedProc
     )
 
 
-@pytest.mark.skipif(not os.access("/usr/bin/dnf", os.X_OK), reason="needs /usr/bin/dnf")
-def test_dnf_wrapper_falls_back_to_usr_bin_dnf(tmp_path):
+def test_dnf_wrapper_without_dnf_on_path(tmp_path):
     result = _run_wrapper_without_dnf_on_path(tmp_path)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip()
-
-
-@pytest.mark.skipif(os.access("/usr/bin/dnf", os.X_OK), reason="needs a host without /usr/bin/dnf")
-def test_dnf_wrapper_exits_127_when_no_real_dnf_exists(tmp_path):
-    result = _run_wrapper_without_dnf_on_path(tmp_path)
-    assert result.returncode == 127
-    assert "could not locate the real dnf" in result.stderr
+    if os.access("/usr/bin/dnf", os.X_OK):
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip()
+    else:
+        assert result.returncode == 127
+        assert "could not locate the real dnf" in result.stderr
