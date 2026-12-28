@@ -1,0 +1,44 @@
+Snapper: let a strictly confined wlroots compositor create its shared memory.
+
+Applies to canonical/ubuntu-core-desktop-snapd at
+f28d67970c715f6ff63223011304ceb3d3dc0340 (snapd snap 2.76.3+gf28d679), after
+0004.
+
+0004-wlroots-shared-memory.patch lets client snaps receive read-only
+descriptors of /dev/shm/wlroots-XXXXXX, which wlroots (labwc in
+xfce-desktop-session) creates with shm_open("/wlroots-XXXXXX", ...) in
+util/shm.c before unlinking. Under confinement: strict, the default template
+allows only /{dev,run}/shm/snap.@{SNAP_INSTANCE_NAME}.**, so the compositor's
+wayland permanent slot also needs rw access to owner /dev/shm/wlroots-??????.
+
+Downstream for now: upstream snapd has the same gap for a strictly confined
+wlroots compositor.
+
+diff --git a/interfaces/builtin/wayland.go b/interfaces/builtin/wayland.go
+index 9982fb3..8a421fe 100644
+--- a/interfaces/builtin/wayland.go
++++ b/interfaces/builtin/wayland.go
+@@ -59,6 +59,11 @@ owner /run/user/[0-9]*/wayland-[0-9]* rwk,
+ # to the server. Although they are passed by FD we still need rw access to the file.
+ /run/user/[0-9]*/snap.*/{wayland-cursor,xwayland}-shared-* rw,
+ 
++# A compositor built on wlroots creates /dev/shm/wlroots-XXXXXX for the
++# keymap and dmabuf format table before unlinking it and sending the
++# read-only descriptor to clients.
++owner /dev/shm/wlroots-?????? rw,
++
+ # Allow write access to create /run/user/* to create XDG_RUNTIME_DIR (until
+ # lp:1738197 is fixed). Note this is not needed if creating a session using
+ # logind (as provided by the login-session-control snapd interface).
+diff --git a/interfaces/builtin/wayland_test.go b/interfaces/builtin/wayland_test.go
+index 1d19de0..20383d6 100644
+--- a/interfaces/builtin/wayland_test.go
++++ b/interfaces/builtin/wayland_test.go
+@@ -126,6 +126,7 @@ func (s *WaylandInterfaceSuite) TestAppArmorSpec(c *C) {
+ 	c.Assert(spec.AddPermanentSlot(s.iface, s.coreSlotInfo), IsNil)
+ 	c.Assert(spec.SecurityTags(), DeepEquals, []string{"snap.wayland.app1"})
+ 	c.Assert(spec.SnippetForTag("snap.wayland.app1"), testutil.Contains, "capability sys_tty_config,")
++	c.Assert(spec.SnippetForTag("snap.wayland.app1"), testutil.Contains, "\nowner /dev/shm/wlroots-?????? rw,\n")
+ }
+ 
+ func (s *WaylandInterfaceSuite) TestAppArmorSpecOnClassic(c *C) {

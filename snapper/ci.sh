@@ -576,6 +576,11 @@ seed_overlay() {
 		for plug_name in login-session-control hardware-observe; do
 			echo "${snap_name}:${plug_name} :${plug_name}" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
 		done
+		# Strictly confined sessions read /run/systemd/sessions/* via libseat
+		# (sd_session_is_active); login-session-control covers D-Bus only (#5608).
+		if [ "$snap_name" = "xfce-desktop-session" ]; then
+			echo "${snap_name}:login-session-observe :login-session-observe" | sudo tee -a "$o/usr/share/snapper/connections.txt" >/dev/null
+		fi
 	done
 	echo "connections: $(wc -l <"$o/usr/share/snapper/connections.txt")" | tee -a "$EV/facts.txt"
 	sudo cp "$o/usr/share/snapper/connections.txt" "$EV/connections.txt"

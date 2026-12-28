@@ -3,20 +3,25 @@
 The in-house session snaps shipped with `confinement: devmode` because nobody
 had written the interface set of a strict session. The Xfce session runs as
 one app on a private bus, so one plug set covers every component; snapper/ci.sh
-connects the two plugs snapd does not auto-connect (login-session-control,
-hardware-observe) into the connections list that snapper-connect applies
-before the display manager starts. The other four in-house sessions stay on
-devmode until their gates prove the same set. A new in-house snap lands here
-too: the first test names every snap it knows, so it forces the explicit
-strict-or-devmode choice.
+connects the plugs snapd does not auto-connect (login-session-control,
+login-session-observe, hardware-observe) into the connections list that
+snapper-connect applies before the display manager starts. The private session
+bus disables AppArmor mediation (`<apparmor mode="disabled"/>`) so Xfce
+services can own their bus names inside the snap, and snapd's wayland slot
+allows wlroots' `/dev/shm/wlroots-??????` buffers. The other four in-house
+sessions stay on devmode until their gates prove the same set. A new in-house
+snap lands here too: the first test names every snap it knows, so it forces the
+explicit strict-or-devmode choice.
 
-Falsification: structural. Revert `confinement: strict` in the Xfce recipe,
-or the LOCAL_SNAPS connection loop in seed_overlay(), and the matching test
-goes red.
+Falsification: structural. Revert `confinement: strict` or `login-session-observe`
+in the Xfce recipe, the connection lines in seed_overlay(), `<apparmor
+mode="disabled"/>` in session.conf, or the wlroots compositor shm patch, and
+the matching test goes red.
 """
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -27,16 +32,19 @@ ROOT = Path(__file__).resolve().parents[2]
 SNAPS = ROOT / "snapper" / "snaps"
 CI = ROOT / "snapper" / "ci.sh"
 BOOTCIFY = ROOT / "snapper" / "bootcify.sh"
+SNAPD_PATCHES = ROOT / "snapper" / "snapd"
 
 # The in-house sessions already proven strict. Each following slice of #5608
 # adds its snap here when it flips.
 STRICT = {"xfce-desktop-session"}
 
 # Plugs snapd never auto-connects: the session needs an explicit
-# `snap connect` of each to the system slot. The other plugs the session
-# declares (desktop, desktop-legacy, opengl, network, home, audio-playback)
-# connect automatically at install.
-MANUAL_PLUGS = ("login-session-control", "hardware-observe")
+# `snap connect` of each to the system slot. `login-session-observe` is needed
+# by libseat/libsystemd to read `/run/systemd/sessions/*` (run 52356491836:
+# "Could not check if session was active: Permission denied"). The other plugs
+# the session declares (desktop, desktop-legacy, opengl, network, home,
+# audio-playback) connect automatically at install.
+MANUAL_PLUGS = ("login-session-control", "login-session-observe", "hardware-observe")
 
 
 def recipe(snap: str) -> dict:
@@ -89,3 +97,24 @@ def test_ci_connects_the_manual_plugs_of_each_seeded_session_snap():
 def test_the_display_manager_starts_after_snapper_connect():
     bootcify = BOOTCIFY.read_text(encoding="utf-8")
     assert "After=snapper-connect.service" in bootcify
+
+
+def test_the_private_session_bus_disables_apparmor_mediation():
+    for snap in sorted(STRICT):
+        conf = SNAPS / snap / "scripts" / "session.conf"
+        root = ET.fromstring(conf.read_text(encoding="utf-8"))
+        aa = root.find("apparmor")
+        assert aa is not None and aa.get("mode") == "disabled", snap
+
+
+def test_the_strict_session_keeps_xdg_data_dirs_in_snap():
+    for snap in sorted(STRICT):
+        xdg_data = recipe(snap)["environment"]["XDG_DATA_DIRS"]
+        assert "/usr/share" not in xdg_data.split(":"), (snap, xdg_data)
+
+
+def test_snapd_allows_wlroots_compositor_shared_memory():
+    patch = SNAPD_PATCHES / "0005-wlroots-compositor-shared-memory.patch"
+    assert patch.is_file()
+    text = patch.read_text(encoding="utf-8")
+    assert "+owner /dev/shm/wlroots-?????? rw," in text
