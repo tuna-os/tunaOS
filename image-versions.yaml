@@ -244,7 +244,10 @@ downloads:
   #   `enforcing=0`.
   #   Not seen on tunaOS media yet: iso-e2e.yml run 51577475139 (albacore
   #   gnome, kde, cosmic, niri, xfce; this pin) booted all five live sessions
-  #   Permissive with an unlabeled_t root. Why is unproven (tunaOS#6107).
+  #   Permissive with an unlabeled_t root. Measured cause (run 52000369419,
+  #   same five flavors): the runner's mksquashfs 4.6.1 aborts with `malloc():
+  #   corrupted top size` on the selinux-pseudo file, so no labels are applied
+  #   (tunaOS#6107, #6167).
   # - tacklebox#608: the live generator and live root also work in an initrd
   #   without dracut-lib.sh.
   # No tunaOS recipe here selects the paths of #580 (DDI), #587 (delta) or

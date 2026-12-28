@@ -106,7 +106,7 @@ For release `v2026.10.31-23e47c51`, the measured legacy bundle deployment is
 `1d6a03929950bd8b51fea16f8fccd247b8ead6ae515768003882f69e06df7168`.
 The GNOME OCI export has a different commit, beginning `5c285`; do not use it
 as the expected legacy deployment. See the
-[identity checks](ci-troubleshooting/failure-catalog.md#gnome-bundle-revision-differs-from-the-oci-catalog).
+[identity checks](ci-troubleshooting/failures/legacy-gnome-bundle-revision-differs-from-the-oci-catalog.md).
 
 A successful dispatch or base-binding check does not prove frontend adoption.
 A native window render and a remote Flatpak install without launch do not
@@ -346,7 +346,7 @@ This is a probe, not a gate. It publishes nothing, and Promote does not wait for
 - **A pass proves:** this digest installs to a disk, and the disk boots to a login prompt on the serial console.
 - **A pass does not prove:** a rendered desktop, or any stage of the seven-stage installer test. The verdict also gives the desktop contract marker (`ok`, `fail`, `waived` or `absent`). The script judges it only with `REQUIRE_CONTRACT=1`. Scheduled and manual runs set it: `fail` or `absent` then fails the job with `stage` `contract`, and `ok` or `waived` passes. A pull request run reports the marker only, because it reads published images and not the diff. The script waits 420 seconds for the marker after the login prompt. The machine has no DRM render node, which COSMIC and niri need. The contract unit has a start limit, and emulation can be slower. The limit was 90 seconds in the images of run 51691671265 and is 300 seconds in images that `install-desktop.sh` builds now.
 
-Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failure-catalog.md)). The cosmic digest is the same in both runs.
+Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): on arm64, the boot of marlin to a serial login prompt is **proven** for gnome, kde, cosmic, niri, xfce and tuna. The result holds only for these digests. In the earlier run 51595425357, the kernel stopped with an Oops after switch root for cosmic (row 263 of the [failure catalog](ci-troubleshooting/failures/row-263-the-arm64-boot-probe-reports-stage-boot-login-false.md)). The cosmic digest is the same in both runs.
 
 | Flavor | Boot to login prompt | `contract_marker` | Image digest |
 |---|---|---|---|
@@ -354,12 +354,12 @@ Status, from run 51691671265 (all six flavors, ring `testing`, TCG emulation): o
 | kde | proven | `ok` | `sha256:c429e3a6ee17c7f578ce78eef66cd3466bd1e4229393d123aaa6ffa234368958` |
 | niri | proven | `ok` | `sha256:f7bcf6c4c28605469cf33c9ff9f185c9c8fe519b773a2145f1ba92f1e6e25d0d` |
 | xfce | proven | `ok` | `sha256:7ed2d260f0a2a8452576f8b6e20fc08b088a19d8b6b80e9d0505272d8b0db0ac` |
-| tuna | proven | `absent` ([row 280](ci-troubleshooting/failure-catalog.md)) | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
+| tuna | proven | `absent` ([row 280](ci-troubleshooting/failures/row-280-the-arm64-boot-probe-reports-contract-marker-absent.md)) | `sha256:e76befe46e729a8a3dfa9efc8fce86c9db39e59b4fb2f573cdcb71e7c3a137de` |
 | cosmic | proven | `ok` | `sha256:2ba1e1edf7c2d63663bbdfc79c19c437bf7aadb197e41ed9c44794620c23b600` |
 
-The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: the installer matrix (`scripts/installer-e2e/matrix.py`) has no arm64 lane.
+The rendered desktop is **unproven** for all six flavors. The arm64 installer test is **not run**: `scripts/installer-e2e` boots x86_64 QEMU only. `image-installer.yml` has a dispatch-only `arm64` input (#6221) that builds the `marlin:gnome` medium on `ubuntu-24.04-arm` through `matrix.py --arch arm64 --cell marlin:gnome`. It publishes nothing and runs no stage. Its first run, 51992376727, stopped at the Flatpak bake with `error: Nothing matches org.tunaos.letters in remote flatpark`, because FlatPark publishes no aarch64 build of `org.tunaos.letters`. When the build arch is not x86_64, `installer-medium/flatpak/bake-flatpaks.sh` now checks each ref with `flatpak remote-info` first. It leaves out an app that its remote does not publish for that arch, prints a `::warning::` line and passes the app to `scripts/check-flatpak-medium.py --absent`, so the check still fails on any other missing or extra app. This matches `flatpak preinstall` in the image, which skips a ref that no remote carries. On x86_64 every declared ref stays mandatory. The arm64 medium build is **unproven**, because no run has passed since that failure, and all seven stages are **not run**. The other five marlin desktops are **not run**; the blocker is the missing arm64 e2e harness.
 
-The earlier run 51493718372 failed for all six flavors, because the root filesystem used fs-verity and the Arch Linux ARM kernel does not support it. The arm64 image now selects xfs (row 249 of the [failure catalog](ci-troubleshooting/failure-catalog.md)).
+The earlier run 51493718372 failed for all six flavors, because the root filesystem used fs-verity and the Arch Linux ARM kernel does not support it. The arm64 image now selects xfs (row 249 of the [failure catalog](ci-troubleshooting/failures/row-249-an-installed-marlin-arm64-image-stops-in-the-initramfs.md)).
 
 #### Aurora trial
 

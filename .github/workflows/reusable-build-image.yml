@@ -681,62 +681,7 @@ jobs:
           DEFAULT_TAG: ${{ inputs.default-tag }}
           SAFE_PLATFORM: ${{ matrix.safeplatform }}
           IMAGE_DIGEST: ${{ steps.push.outputs.remote_image_digest }}
-        run: |
-          set -euo pipefail
-          REF="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
-          OUT="packages-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.txt"
-
-          # The image is already in local storage from the push step, so this
-          # runs against local layers rather than pulling anything back.
-          # Every TunaOS base is covered: rpm (yellowfin/bonito/skipjack/
-          # albacore/sailfin), dpkg (flounder/grouper), pacman (marlin),
-          # portage (guppy).
-          #
-          # The dpkg format is `\${Package}`, escaped: the script below runs
-          # under the image's `sh`, which expands `"${Package}"` to empty
-          # inside double quotes. Unescaped, dpkg-query printed one tab per
-          # package, `sort -u` left 1 line, and every apt image published
-          # the marker below although its DB was present (tunaOS#5643).
-          sudo podman run --rm --entrypoint sh "$REF" -c '
-            if   command -v rpm        >/dev/null 2>&1; then rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\n"
-            elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f "\${Package}\t\${Version}\n"
-            elif command -v pacman     >/dev/null 2>&1; then pacman -Q | tr " " "\t"
-            elif command -v qlist      >/dev/null 2>&1; then qlist -ICv
-            else echo "UNKNOWN-PACKAGE-MANAGER" >&2; exit 1
-            fi' | LC_ALL=C sort -u > "$OUT"
-
-          # An empty manifest is worse than none: it reads as "this edition has
-          # no packages" and would make a parity diff show everything missing.
-          #
-          # A bootc /var wipe takes any package DB kept under /var
-          # (tuna-os/tunaos-packages#135). The apt bases relocate theirs to
-          # /usr/lib/sysimage/dpkg (Containerfile.debian, bootc/mount-system.sh)
-          # and link /var/lib/dpkg to it, so a marker from an apt image now
-          # means a broken query, not a missing DB (tunaOS#5643).
-          COUNT=$(wc -l < "$OUT")
-          if [ "$COUNT" -lt 20 ]; then
-            echo "::warning::${REF} reported only ${COUNT} packages — the package database is likely absent (see tunaos-packages#135). Publishing a marker instead of an empty manifest."
-            printf '# NO PACKAGE DATABASE IN IMAGE\n# %s\n# see https://github.com/tuna-os/tunaos-packages/issues/135\n' "$REF" > "$OUT"
-          fi
-
-          echo "${COUNT} packages recorded for ${REF}"
-          head -3 "$OUT"
-
-          # oras is already used elsewhere in this pipeline for toolchain
-          # payloads. The .packages suffix keeps it out of the image tag
-          # namespace while staying trivially discoverable.
-          command -v oras >/dev/null 2>&1 || .github/scripts/install-oras.sh 1.2.0 amd64
-          # io.tunaos.image.digest names the pushed platform image these
-          # packages were read from, so scripts/package-parity.sh can record
-          # which image its verdict describes (tunaOS#3381).
-          annotation=()
-          if [[ "${IMAGE_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            annotation=(--annotation "io.tunaos.image.digest=${IMAGE_DIGEST}")
-          fi
-          oras push "${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}.packages" \
-            --artifact-type application/vnd.tunaos.packages.v1 \
-            "${annotation[@]}" \
-            "${OUT}:text/plain"
+        run: scripts/publish-package-manifest.sh
 
       - name: Upload package manifest
         if: github.event_name != 'pull_request'
@@ -831,36 +776,7 @@ jobs:
           IMAGE_NAME: ${{ env.IMAGE_NAME }}
           DEFAULT_TAG: ${{ inputs.default-tag }}
           SAFE_PLATFORM: ${{ matrix.safeplatform }}
-        run: |
-          set -euo pipefail
-          IMAGE="${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}-${SAFE_PLATFORM}"
-          OUT="sbom-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.spdx.json"
-          MANIFEST="packages-${IMAGE_NAME}-${DEFAULT_TAG}-${SAFE_PLATFORM}.txt"
-
-          # `Publish package manifest` is itself continue-on-error, and an
-          # image with no package database publishes only a marker. Either
-          # way there is nothing to fall back to, and saying so beats
-          # emitting a document that claims the image is empty.
-          if [ ! -s "$MANIFEST" ]; then
-            echo "::warning::no package manifest for ${IMAGE} -- cannot synthesize an SBOM"
-            exit 1
-          fi
-
-          # The document names its organization and namespace from tunaos.toml
-          # [project] (name, website), through the generated identity adapter.
-          # shellcheck source=build_scripts/lib/identity.env
-          source build_scripts/lib/identity.env
-          python3 scripts/packages_to_spdx.py \
-            --manifest "$MANIFEST" --output "$OUT" --image "$IMAGE" \
-            --organization "${TUNAOS_PROJECT_NAME}" \
-            --namespace-base "${TUNAOS_WEBSITE}/spdxdocs"
-
-          # Same two checks the scan path is held to: a consumer cannot tell
-          # which path produced the file, so neither can ship a weaker one.
-          jq -e '.spdxVersion | startswith("SPDX-")' "$OUT" >/dev/null
-          jq -e '(.packages // []) | length > 0' "$OUT" >/dev/null
-
-          echo "::notice::SBOM for ${IMAGE} derived from the package manifest ($(jq '.packages | length' "$OUT") packages); syft did not complete."
+        run: scripts/synthesize-sbom-from-manifest.sh
 
       - name: Upload SBOM
         # Step outcomes, not the job status: both producers are
@@ -1608,30 +1524,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
 
-      # Do NOT apt-install podman on a runner that already has one. Newer
-      # ubuntu-latest images ship podman under /usr/local (its units land in
-      # /usr/local/lib/systemd/system), which dpkg knows nothing about, so
-      # `apt-get install podman` happily adds Ubuntu's podman 4.9.3 on top of
-      # it. sudo's secure_path then prefers /usr/local/bin/podman while the
-      # apt-installed conmon/OCI-runtime bits win elsewhere, and the mixed
-      # stack cannot start a container at all:
-      #
-      #   Error: OCI runtime error: crun: unknown version specified
-      #
-      # That killed sailfin niri's Gate in run 30594521039 while kde/xfce/gnome
-      # passed in the same run, purely because their runners already had podman
-      # apt-installed, making the install a no-op. It looks like a flake and is
-      # not: it fires whenever a job lands on the newer image.
+      # podman probe rationale (run 30594521039) lives in the script.
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          pkgs=(just jq qemu-system-x86 qemu-utils ovmf socat imagemagick ffmpeg)
-          if sudo sh -c 'command -v podman' >/dev/null 2>&1; then
-            echo "podman already present: $(sudo sh -c 'command -v podman') ($(sudo podman --version))"
-          else
-            pkgs+=(podman)
-          fi
-          sudo apt-get install -y "${pkgs[@]}"
+        run: scripts/install-boot-gate-deps.sh
 
       # This runs before the candidate image is touched. A missing render node,
       # KVM, or QEMU GL backend is runner infrastructure, not a desktop boot
@@ -1789,20 +1684,7 @@ jobs:
         id: branding
         if: ${{ !cancelled() && (steps.boot.outcome == 'success' || steps.boot.outcome == 'failure' || steps.boot_virgl.outcome == 'success' || steps.boot_virgl.outcome == 'failure') }}
         shell: bash
-        run: |
-          verdict="$(head -n1 verify-out/branding-verdict.txt 2>/dev/null || true)"
-          if [[ ! "$verdict" =~ ^status=(ok|fail|absent)\ failed=[A-Za-z0-9.,_-]+$ ]]; then
-            verdict="status=absent failed=-"
-          fi
-          echo "verdict=${verdict}" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Runtime branding — ${verdict}"
-            if [[ -f verify-out/branding-report.json ]]; then
-              echo '```json'
-              cat verify-out/branding-report.json
-              echo '```'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: scripts/read-branding-verdict.sh
 
       - name: "branding: ${{ steps.branding.outputs.verdict }}"
         if: ${{ !cancelled() && steps.branding.outputs.verdict != '' }}
@@ -1817,16 +1699,7 @@ jobs:
         env:
           IMAGE_VARIANT: ${{ inputs.image-variant }}
           FLAVOR: ${{ inputs.flavor }}
-        run: |
-          # Flavor -> desktop from [flavor_metadata], shared with scripts/boot-gate.sh.
-          source scripts/lib/flavor-desktop.sh
-          DESKTOP="$(tunaos_desktop_flavor "$FLAVOR")"
-          echo "### 🧪 Tier-1 Functional Checks (advisory) — ${IMAGE_VARIANT}:${FLAVOR} (${DESKTOP})" >> "$GITHUB_STEP_SUMMARY"
-          if grep -q "TUNAOS_DESKTOP_CONTRACT_OK" verify-out/serial.log 2>/dev/null; then
-            echo "Desktop experience contract: PASS" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Desktop experience contract: UNVERIFIED / FAIL" >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: scripts/verify-boot-tier1-checks.sh
 
       - name: Collect evidence
         if: always()

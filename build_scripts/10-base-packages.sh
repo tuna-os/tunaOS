@@ -602,6 +602,20 @@ elif [[ $IS_FEDORA == true ]]; then
 		systemd-oomd-defaults \
 		unzip
 else
+	# tunaOS#6079: the AlmaLinux bases (albacore, and yellowfin on Kitten) are
+	# composed by rpm-ostree like the CentOS one, and the transactions below can
+	# upgrade systemd: systemd-resolved, systemd-container and systemd-oomd need
+	# the version of systemd that the repository has now. On yellowfin:gnome the
+	# package then wrote its own install.conf (no layout=ostree), its tmpfiles
+	# rule for /root, and enabled systemd-firstboot.service again. lib/base-edits.sh
+	# notes those edits here and makes them again after the last transaction.
+	if [[ $IS_ALMALINUX == true || ${IS_ALMALINUXKITTEN:-false} == true ]]; then
+		# shellcheck source=build_scripts/lib/base-edits.sh
+		source /run/context/build_scripts/lib/base-edits.sh
+		alma_edits="$(mktemp -d)"
+		base_edits_save "$alma_edits" systemd-firstboot.service
+	fi
+
 	# Enable the EPEL repos for RHEL and AlmaLinux
 	# RHEL requires URL-based EPEL install since epel-release is not in default repos
 	if [[ $IS_RHEL == true ]]; then
@@ -743,6 +757,14 @@ EOF
 		gum \
 		xhost \
 		unzip
+
+	if [[ -n "${alma_edits:-}" ]]; then
+		base_edits_restore "$alma_edits"
+		rm -rf "$alma_edits"
+		# The home label check runs here too: the base flavor has no later one.
+		/run/context/build_scripts/selinux-home-labels.sh
+		/run/context/build_scripts/checks/verify-selinux-home-labels.sh
+	fi
 fi
 
 dnf -y remove console-login-helper-messages setroubleshoot || true
