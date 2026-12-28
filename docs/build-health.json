@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "kind": "build-health",
- "generatedAt": "2026-12-28T16:19:19Z",
- "sourceRevision": "39bb21ec82db8a67dcf2c20509755f51f332aedb",
+ "generatedAt": "2026-12-28T19:45:17Z",
+ "sourceRevision": "a1cf762e7227f755b702143e0142c5c421015f9c",
  "coverageDigest": "sha256:533788b2a45f50b7e2335c679762a11070b8e99f9579fc0ba4137dda0105cf86",
  "collection": {
   "status": "degraded",
@@ -7738,9 +7738,9 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
@@ -7911,9 +7911,9 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
@@ -7952,9 +7952,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
@@ -8167,9 +8167,9 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
@@ -8208,9 +8208,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
@@ -8375,9 +8375,9 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
@@ -8416,9 +8416,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
@@ -8583,9 +8583,9 @@
     "evidence": []
    },
    "contractStatus": "unknown",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
@@ -8648,9 +8648,9 @@
     "evidence": []
    },
    "contractStatus": "pass",
-   "status": "unknown",
+   "status": "stale",
    "reasons": [
-    "The image was promoted; no package receipt confirms its supply"
+    "The last build result is from 2026-12-26"
    ],
    "measuredAt": "2026-12-26T16:52:54Z"
   },
