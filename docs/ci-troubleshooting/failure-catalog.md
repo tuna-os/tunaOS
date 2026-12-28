@@ -71,4 +71,3 @@ refuses a committed index.
 The numbered sections of the earlier catalogue are `failures/section-<NN>-*.md`.
 Failures with no number, from the top of the old table and the sections before
 number 1, are `failures/legacy-*.md`.
-| 300 | A wolffish system has the drivers for its Wi-Fi or GPU and the device does not work; `/usr/lib/firmware` holds no `amdgpu` or `iwlwifi` files ([#5349](https://github.com/tuna-os/tunaos/issues/5349)) | The kernel recipe (tunaos-packages#1125) ships no firmware, and `Containerfile.wolfi` installed none | Install `linux-firmware*` from Chainguard `extras` in the `base` stage, before dracut, with the key pinned by sha256. A sha256 mismatch there means Chainguard changed the key: verify the new one before you change the pin. `tests/regressions/test_issue_5349_wolffish_ships_linux_firmware.py` |
