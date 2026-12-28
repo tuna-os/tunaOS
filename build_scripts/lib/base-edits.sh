@@ -43,10 +43,25 @@ _base_edits_list() {
 	done <<<"$out"
 }
 
-# base_edits_save DIR: record the edits, with what is needed to make them again.
+# The links that enable a unit: one line each. TUNAOS_UNIT_ROOT is a test root.
+_base_edits_unit_links() {
+	local root="${TUNAOS_UNIT_ROOT:-}" unit_dir
+	for unit_dir in /etc/systemd/system /usr/lib/systemd/system; do
+		[[ -d "$root$unit_dir" ]] || continue
+		find "$root$unit_dir" -type l \( -path "*.wants/$1" -o -path "*.requires/$1" \)
+	done
+}
+
+# base_edits_save DIR [UNIT...]: record the edits, with what is needed to make
+# them again, and which of the units are disabled.
 base_edits_save() {
-	local dir="$1" kind path
+	local dir="$1" kind path unit
+	shift
 	_base_edits_list >"$dir/list"
+	: >"$dir/disabled"
+	for unit in "$@"; do
+		[[ -n "$(_base_edits_unit_links "$unit")" ]] || echo "$unit" >>"$dir/disabled"
+	done
 	while read -r kind path; do
 		if [[ "$kind" == c && (-L "$path" || -f "$path") ]]; then
 			mkdir -p "$dir/files${path%/*}"
@@ -60,7 +75,7 @@ base_edits_save() {
 
 # base_edits_restore DIR: make the edits again that the upgrade undid.
 base_edits_restore() {
-	local dir="$1" kind path now owner mode
+	local dir="$1" kind path now owner mode unit link
 	now="$(_base_edits_list)"
 	# Reverse order: the content of a directory comes before the directory.
 	while read -r kind path; do
@@ -89,4 +104,13 @@ base_edits_restore() {
 		fi
 		echo "base edits: restored: $path"
 	done < <(LC_ALL=C sort -r -k2 "$dir/list")
+	# A unit that was disabled stays disabled, with or without a packaged link.
+	if [[ -f "$dir/disabled" ]]; then
+		while read -r unit; do
+			while read -r link; do
+				rm -f "$link"
+				echo "base edits: disabled again: $unit ($link)"
+			done < <(_base_edits_unit_links "$unit")
+		done <"$dir/disabled"
+	fi
 }

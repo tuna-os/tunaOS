@@ -68,7 +68,10 @@ session and on the greeter. COSMIC and Pantheon compile their greeter's
 background into the program, so the image builds those two greeters again. XFCE
 compiles its default desktop background into xfdesktop, so the image builds
 xfdesktop again. The GDM login screen (GNOME, Tuna) shows the TunaOS logo. The
-XFCE change and the GDM logo are unproven until a Build Icefish run shows them.
+XFCE wallpaper and the GDM logo are proven by Build Icefish run 51851236960:
+`xfce-session.png` shows the brand wallpaper, `published-xfce.png` shows it
+behind LightDM, and `published-gnome.png` and `published-tuna.png` show the
+TunaOS logo on GDM, with no NixOS logo in any of them.
 The KDE, COSMIC and XFCE screenshots below are from before these changes.
 
 | GNOME | KDE Plasma |
@@ -203,6 +206,36 @@ cosign verify ghcr.io/tuna-os/icefish:gnome \
 
 Images signed before the move have the identity
 `https://github.com/tuna-os/icefish/.github/workflows/build.yml@refs/heads/main`.
+
+## Update size
+
+What an installed system downloads to update, measured on 2026-12-26 from the
+published images (#5241):
+
+| Update | Image | Layered (published) | One layer per store path (model) |
+|---|---|---|---|
+| base 20261224 to 20261225 | 2010 MB | 286 MB | 92 MB |
+| base 20261219 to 20261225 | 2010 MB | 286 MB | 92 MB |
+| base 20261201 to 20261225 | 2010 MB | 286 MB | 97 MB |
+| gnome 20261224 to 20261225 | 3696 MB | 734 MB | 120 MB |
+| gnome 20261219 to 20261225 | 3696 MB | 734 MB | 120 MB |
+
+Measure two tags again with
+`python3 icefish/ci/update_delta.py <old-tag> <new-tag>`, for example
+`base-20261224 base-20261225`. Use only dates that are over (UTC). Each publish
+on the same day moves the dated tag to the new image, so figures taken from it
+can change.
+
+- The last column is not a nix2container build. It gzips each new or changed
+  store path alone and adds the files outside the store (UKI, root files).
+- A rebuild can change the bytes of a path and keep its name. That path is then
+  downloaded again. From gnome 20261224 to 20261225, `bootc-1.17.5` and
+  `X11-fonts` did this, about 13 MB of the 120 MB. A binary cache that hands a
+  build the earlier output avoids it (#5241).
+- It is a best case. An image has more than a thousand store paths, which is
+  more layers than container tools accept, so a real build must group some.
+- None of these updates brings a new glibc, so none includes a nixpkgs bump.
+  These figures do not show the cost of one.
 
 ## Layout
 

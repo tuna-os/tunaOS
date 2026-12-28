@@ -198,6 +198,14 @@ desktop is unproven.
    `scripts/probe-gentoo-overlay.sh` (`PANTHEON_GENTOO_USE`) and in
    `emerge_package_use` of the pantheon profile. A test keeps the two equal.
 
+   The workflow `.github/workflows/guppy-pantheon-image-probe.yml` measures the
+   image build before `guppy:pantheon` is declared. It is dispatch-only
+   (`workflow_dispatch`), builds `guppy:pantheon` with no layer cache
+   (`SKIP_RECHUNK=1`, `--layers`, no `--cache-from` or `--cache-to`), runs
+   `verify-desktop-experience.sh pantheon` and `verify-desktop-wallpaper.sh
+   pantheon`, records the LightDM greeter configuration, and publishes nothing.
+   Its build time and verify result are **not run** (unproven).
+
 ## guppy: work before the flavor
 
 ### Build cache plan
@@ -227,7 +235,13 @@ The plan:
    the 330-minute limit, and the registry layer cache already covers a rebuild
    with no changes.
 2. Measure one `guppy:pantheon` image build on a hosted runner, with no cached
-   desktop layer. Record the run id and the time of the desktop layer here.
+   desktop layer. `.github/workflows/guppy-pantheon-image-probe.yml` runs this
+   measurement: it is dispatch-only (start it from Actions or with
+   `gh workflow run guppy-pantheon-image-probe.yml`), builds with no layer
+   cache (`SKIP_RECHUNK=1`, `--layers`, no `--cache-from` or `--cache-to`), runs
+   both desktop verification scripts, and dumps the LightDM greeter config.
+   Build time and verify result: **not run** (unproven). Record the run id and
+   the measured time here once dispatched.
 3. If that time is too close to the limit, publish signed binary packages of the
    overlay set to a TunaOS binhost, and name it in `binrepos` of the `emerge`
    section, as the `tuna` profile does. A publish needs the owner's OK.
@@ -235,15 +249,20 @@ The plan:
 ### Before `guppy:pantheon` is declared
 
 - **The image build passes.** The `emerge` section has not been built in an
-  image.
-- **Session setup for Gentoo.** On the emerge path, the profile enables LightDM
-  (`display_manager`) and runs the two Flatpak steps (`after_install`). It does
-  not run `pantheon-session-setup` (greeter refresh, user units, wallpaper,
-  Super+T). That script is written and measured for Arch, and nobody has checked
-  it on Gentoo. The desktop contract (`verify-desktop-experience.sh pantheon`)
-  asks for the Super+T binding and the enabled user units, so expect the image
-  build to stop there until this is done.
-- **Greeter.** Which greeter LightDM starts on Gentoo is not verified.
+  image (**not run**; `.github/workflows/guppy-pantheon-image-probe.yml` runs
+  this build on dispatch).
+- **Session setup for Gentoo: wired, not yet built.** The `pantheon` profile
+  runs `pantheon-session-setup` (greeter refresh, user units, wallpaper,
+  Super+T) from `after_install`, `install-desktop.sh` runs the branding script
+  and `verify-desktop-wallpaper.sh pantheon` for it, and `Containerfile.gentoo`
+  has a `pantheon` target. `tests/test_guppy_pantheon_emerge_profile.py` runs
+  the helpers on a Gentoo-shaped tree (upstream `gnome-settings-daemon`, no
+  `terminal` key) and passes the Super+T and user-unit contract checks. No
+  image has been built, so the same checks on real ebuild output are unproven
+  (**not run**).
+- **Greeter.** Which greeter LightDM starts on Gentoo is unproven (**not run**;
+  `guppy-pantheon-image-probe.yml` writes `/usr/share/xgreeters/` and the
+  LightDM configuration to its step summary).
 - **Live ISO.** The live session on guppy is not run.
 - **Proof.** The GPU-runner strict test, the signed publish and the installer
   cell.

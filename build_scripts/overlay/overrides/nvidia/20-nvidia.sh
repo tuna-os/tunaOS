@@ -103,7 +103,12 @@ echo "==> NVIDIA userspace repo: ${NVIDIA_REPO_ID} releasever=${NVIDIA_RELEASEVE
 # On EL10 only nvidia-driver-selinux has no other source: the akmods bundle has
 # the driver and EPEL has the EGL libraries (tunaOS#6060). When the site stays
 # down, that one package comes from tunaOS' signed copy, pinned by digest and
-# mounted by Containerfile.overlay. Fedora-tagged bundles have no copy.
+# mounted by Containerfile.overlay.
+# The Fedora path (bonito) needs the same single package from fedora-nvidia:
+# the coreos-stable bundle has the driver and Fedora has egl-gbm, egl-wayland2,
+# egl-x11 and libglvnd-egl (measured for Fedora 44, x86_64 and aarch64; table in
+# docs/ci-troubleshooting/failures/section-11-*.md). nvidia-driver-selinux is in no
+# other repo and has no signed copy for Fedora, so the build stops below.
 NVIDIA_REPO_FILE="/etc/yum.repos.d/${NVIDIA_REPO_ID}.repo"
 NVIDIA_REPO_ARGS=(--enablerepo="${NVIDIA_REPO_ID}")
 NVIDIA_SELINUX_RPMS=()

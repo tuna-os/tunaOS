@@ -62,6 +62,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `ghcr-partial-pull-check.yml` | post-merge + scheduled | GHCR Partial-Pull Compatibility Canary | `30 8 * * 1`, manual | — |
 | `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | merge queue, caller cadence | — |
 | `graduation-check.yml` | post-merge + scheduled | Graduation Check | `25 7 * * 1`, manual | — |
+| `guppy-pantheon-image-probe.yml` | post-merge | Guppy Pantheon image probe | manual | — |
 | `guppy-pantheon-overlay-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon overlay probe | each PR, manual | — |
 | `hybrid-third-party.yml` | PR-deterministic + post-merge + scheduled | Hybrid medium third-party tools | each PR, `23 11 * * *`, manual | — |
 | `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * *`, manual, caller cadence | — |
@@ -79,6 +80,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `matrix-status.yml` | PR-deterministic + post-merge + scheduled | Matrix Status | each PR, `5 6 * * *`, workflow completion, manual | — |
 | `measure-ci-cadence.yml` | post-merge | Measure CI cadence | manual | — |
 | `mesa-3969-compare.yml` | post-merge | Mesa 3969 signed build and controlled comparison | manual | — |
+| `negativo17-outage-proof.yml` | post-merge + scheduled | negativo17 outage proof | `47 12 * * 0`, manual | — |
 | `nvidia-sync.yml` | PR-deterministic + post-merge | NVIDIA Inheritance Sync | each PR, push, manual | — |
 | `package-parity.yml` | post-merge + scheduled | `parity` | `40 8 * * *`, manual | `parity`: 2d |
 | `pages.yml` | post-merge | GitHub Pages | push, repository dispatch, manual | — |

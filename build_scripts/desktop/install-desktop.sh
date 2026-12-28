@@ -1496,6 +1496,13 @@ fi
 # its home rules under HOME=/var/home). Align the aliases, then fail the build
 # if any home path still resolves to default_t (tunaOS#4047). Both no-op where
 # the image carries no SELinux policy.
+#
+# First make SELinux compile that policy from the package's modules: the EL10
+# bases keep theirs in /etc/selinux (store-root), the package writes to
+# /var/lib/selinux, so `semodule -B` kept the old modules (tunaOS#6079). This
+# runs before the home labels because `semodule -B` regenerates them.
+"${_TD_CTX}/build_scripts/selinux-policy-store.sh"
+"${_TD_CTX}/build_scripts/checks/verify-selinux-policy-store.sh"
 "${_TD_CTX}/build_scripts/selinux-home-labels.sh"
 "${_TD_CTX}/build_scripts/checks/verify-selinux-home-labels.sh"
 
@@ -1554,7 +1561,7 @@ if [[ "${_TD_DESKTOP}" == gnome || "${_TD_DESKTOP}" == kde || "${_TD_DESKTOP}" =
 		"${_TD_CTX}/build_scripts/desktop/kde-set-look-and-feel.sh"
 		"${_TD_CTX}/build_scripts/checks/verify-branding-kde.sh" "${IMAGE_NAME_VARIANT:-${IMAGE_NAME:-${_TD_DESKTOP}}}"
 		;;
-	cosmic | xfce)
+	cosmic | xfce | pantheon)
 		# cosmic-bg's package ships its default background config, and
 		# xfdesktop a compiled default backdrop, both naming stock art, so
 		# this has to run after the install. The check stops the build when

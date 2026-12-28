@@ -251,7 +251,7 @@ EOF
 @test "both install call sites brand and check COSMIC, XFCE and Pantheon" {
   local install="${REPO_ROOT}/build_scripts/desktop/install-desktop.sh"
   local runtime="${REPO_ROOT}/build_scripts/desktop/configure-desktop-runtime.sh"
-  grep -qF 'cosmic | xfce)' "$install"
+  grep -qF 'cosmic | xfce | pantheon)' "$install"
   grep -qF '"${_TD_CTX}/build_scripts/desktop/${_TD_DESKTOP}-set-branding.sh"' "$install"
   grep -qF '"${_TD_CTX}/build_scripts/checks/verify-desktop-wallpaper.sh" "${_TD_DESKTOP}"' "$install"
   grep -qF 'cosmic | xfce | pantheon)' "$runtime"

@@ -213,6 +213,10 @@ guidelines, and an architecture overview.
 Related communities: [Universal Blue Discord](https://discord.gg/WEu6BdFEtp) ·
 [AlmaLinux Atomic SIG](https://chat.almalinux.org/almalinux/channels/sigatomic)
 
+## Sponsors
+
+[AWS](https://aws.amazon.com/blogs/opensource/aws-promotional-credits-open-source-projects/) supports TunaOS builds with cloud credits through its Open Source Credits Program.
+
 ## Documentation
 
 Start here:
