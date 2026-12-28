@@ -530,6 +530,7 @@ def non_image_versions_selector(image_versions_selector):
 @pytest.mark.parametrize("change", [
     lambda s: s.replace(_digest("1"), _digest("6")),
     lambda s: s.replace(_digest("f"), _digest("6")),
+    lambda s: s.replace(_digest("e"), _digest("6")),
     lambda s: s.replace("2" * 40, "7" * 40),
     lambda s: s.replace('bootc_installer: "v1"', 'bootc_installer: "v2"').replace("3" * 64, "8" * 64),
     lambda s: s.replace(_digest("1"), _digest("6")).replace("4" * 64, "9" * 64),
