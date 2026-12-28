@@ -203,10 +203,11 @@ permissions: {}
 # queue wait). Schedule and dispatch runs on main still queue, never cancel.
 # A `labeled` event for some other label starts a run whose `resolve` job is
 # skipped; it gets a group of its own so it cannot cancel the real run.
-# A push to main has its own group too: GitHub keeps one pending run per group,
-# so a shared group would let a merge replace a queued nightly or publish run.
+# A push to main has its own group too, and each workflow_dispatch run gets its
+# own per-run group: GitHub keeps one pending run per group, so a shared group
+# would let a merge or another dispatch replace a queued nightly or dispatch run.
 concurrency:
-  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}
+  group: image-installer-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'run-installer-e2e' && format('-other-label-{0}', github.run_id) || '' }}${{ github.event_name == 'push' && '-push' || '' }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

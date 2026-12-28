@@ -18,7 +18,18 @@ def _doc():
     return d
 
 
-def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True, branch="main"):
+def _eval(
+    expr,
+    event,
+    labels=(),
+    cell="",
+    publish=False,
+    same_repo=True,
+    branch="main",
+    run_id=1,
+    action="synchronize",
+    label="",
+):
     """Evaluate the GitHub expression subset the workflow uses."""
     expr = expr.strip()
     m = re.fullmatch(r"\$\{\{(.*)\}\}", expr, re.S)
@@ -26,20 +37,20 @@ def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True, branch
     py = re.sub(r"contains\(([\w.*]+),\s*('[^']*')\)", r"(\2 in \1)", py)
     py = py.replace("||", " or ").replace("&&", " and ").replace("!=", " != ")
     py = re.sub(r"(?<![=!<>])!(?!=)", " not ", py)
-    py = re.sub(r"format\(.*?\)", "'x'", py)
     py = py.replace("labels.*.name", "labels")
     py = re.sub(r"\b(github|inputs)\.", r"\1_", py)
     py = py.replace("event.", "event_").replace("pull_request.", "pr_")
-    py = py.replace("event_repository.", "event_repository_")
+    py = py.replace("event_repository.", "event_repository_").replace("label.", "label_")
     ns = {
+        "format": lambda template, *args: template.format(*args),
         "github_event_name": event,
         "github_repository": "o/r",
         "github_event_pr_head_repo_full_name": "o/r" if same_repo else "x/y",
         "github_event_pull_request_head_repo_full_name": "o/r" if same_repo else "x/y",
         "github_event_pull_request_labels": list(labels),
-        "github_event_action": "synchronize",
-        "github_event_label_name": "",
-        "github_run_id": 1,
+        "github_event_action": action,
+        "github_event_label_name": label,
+        "github_run_id": run_id,
         "github_ref": f"refs/heads/{branch}",
         "github_ref_name": branch,
         "github_event_repository_default_branch": "main",
@@ -98,6 +109,7 @@ def test_pull_request_cancels_superseded_runs_but_main_does_not():
     assert _eval(cip, "pull_request") is True
     assert _eval(cip, "push") is False
     assert _eval(cip, "schedule") is False
+    assert _eval(cip, "workflow_dispatch") is False
 
 
 def test_push_never_publishes():
@@ -112,14 +124,23 @@ def test_a_dispatch_publishes_only_from_the_default_branch():
     assert not _eval(pub, "workflow_dispatch")
 
 
-def _group(event):
+def _group(event, **kw):
     expr = _doc()["concurrency"]["group"]
     parts = re.split(r"(\$\{\{.*?\}\})", expr)
-    return "".join(_eval(p, event) if p.startswith("${{") else p for p in parts)
+    return "".join(_eval(p, event, **kw) if p.startswith("${{") else p for p in parts)
 
 
 def test_push_has_its_own_concurrency_group():
     push = _group("push")
-    assert push != _group("schedule")
-    assert push != _group("workflow_dispatch")
-    assert _group("schedule") == _group("workflow_dispatch")
+    schedule = _group("schedule")
+    dispatch_1 = _group("workflow_dispatch", run_id=1)
+    dispatch_2 = _group("workflow_dispatch", run_id=2)
+    assert push != schedule
+    assert push != dispatch_1
+    assert dispatch_1 != schedule
+    assert dispatch_1 != dispatch_2
+    assert _group("schedule", run_id=1) == _group("schedule", run_id=2)
+    assert _group("pull_request", run_id=1) == _group("pull_request", run_id=2)
+    assert _group("pull_request", action="labeled", label="run-installer-e2e", run_id=1) == _group("pull_request", run_id=2)
+    assert _group("pull_request", action="labeled", label="other", run_id=1) != _group("pull_request", run_id=1)
+    assert _group("pull_request", action="labeled", label="other", run_id=1) != _group("pull_request", action="labeled", label="other", run_id=2)
