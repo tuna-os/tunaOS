@@ -18,7 +18,7 @@ def _doc():
     return d
 
 
-def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True, branch="main"):
+def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True, branch="main", arm64=False):
     """Evaluate the GitHub expression subset the workflow uses."""
     expr = expr.strip()
     m = re.fullmatch(r"\$\{\{(.*)\}\}", expr, re.S)
@@ -45,6 +45,7 @@ def _eval(expr, event, labels=(), cell="", publish=False, same_repo=True, branch
         "github_event_repository_default_branch": "main",
         "inputs_cell": cell,
         "inputs_publish": publish,
+        "inputs_arm64": arm64,
         "inputs_tunaos_ref": "",
         "inputs_live_kargs": "",
     }
@@ -112,10 +113,10 @@ def test_a_dispatch_publishes_only_from_the_default_branch():
     assert not _eval(pub, "workflow_dispatch")
 
 
-def _group(event):
+def _group(event, arm64=False):
     expr = _doc()["concurrency"]["group"]
     parts = re.split(r"(\$\{\{.*?\}\})", expr)
-    return "".join(_eval(p, event) if p.startswith("${{") else p for p in parts)
+    return "".join(_eval(p, event, arm64=arm64) if p.startswith("${{") else p for p in parts)
 
 
 def test_push_has_its_own_concurrency_group():
@@ -123,3 +124,17 @@ def test_push_has_its_own_concurrency_group():
     assert push != _group("schedule")
     assert push != _group("workflow_dispatch")
     assert _group("schedule") == _group("workflow_dispatch")
+
+
+def test_arm64_dispatch_has_its_own_concurrency_group():
+    arm64 = _group("workflow_dispatch", arm64=True)
+    assert arm64 != _group("schedule")
+    assert arm64 != _group("workflow_dispatch", arm64=False)
+
+
+def test_arm64_dispatch_skips_resolve_job():
+    cond = _doc()["jobs"]["resolve"]["if"]
+    assert _eval(cond, "workflow_dispatch", arm64=True) is False
+    assert _eval(cond, "workflow_dispatch", arm64=False) is True
+    assert _eval(cond, "push") is True
+    assert _eval(cond, "schedule") is True
