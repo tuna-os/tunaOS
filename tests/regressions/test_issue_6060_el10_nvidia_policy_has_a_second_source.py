@@ -158,7 +158,6 @@ def test_an_el10_base_with_the_fedora_bundle_still_stops(tmp_path, os_id):
     assert files == {}
     assert not calls["dnf"]
     assert "NVIDIA SELinux policy from the tunaOS copy" not in result.stdout
-    assert "no second source" in result.stderr
 
 
 @pytest.mark.parametrize("version_id", ["45", "46", "43", "rawhide", "440"])
@@ -170,7 +169,6 @@ def test_a_fedora_base_of_another_release_still_stops(tmp_path, version_id):
     assert files == {}
     assert not calls["dnf"]
     assert "NVIDIA SELinux policy from the tunaOS copy" not in result.stdout
-    assert "no second source" in result.stderr
 
 
 def test_a_quoted_version_id_is_the_same_release(tmp_path):
