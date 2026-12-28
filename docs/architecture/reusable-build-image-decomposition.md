@@ -100,6 +100,10 @@ script. A test that read the inline `run:` text now reads the script and
 asserts that the step calls it.
 
 - `Generate SBOM` calls `scripts/generate-sbom.sh`.
+- `Publish package manifest` and `Synthesize SBOM from the package manifest`
+  (`id: sbom_fallback`) in `build_push` call `scripts/publish-package-manifest.sh`
+  and `scripts/synthesize-sbom-from-manifest.sh`, tested by
+  `tests/bats/test_package_manifest_sbom_scripts.bats`.
 - `Pull Image and Apply Tags` (Promote, job `tag-image`) calls
   `scripts/promote-tags.sh`, tested by `tests/bats/test_promote_tags.bats`.
   Step name and id (`tag`) stay: `.github/green-criteria.yml` cites the name
@@ -128,7 +132,9 @@ asserts that the step calls it.
   their bodies.
 
 Status: plan items 1-3 and the promote-tags half of item 2 are done; item 4
-is done for the non-pinned `verify_boot` and `verify_desktop` bodies. Still
-inline: `verify_desktop` wishlist/parity steps, and blocks in `build_push`,
-`manifest`, `sign` and `tag-image`. Item 5 (splitting jobs into separate
-reusable workflows) remains.
+is done for the non-pinned `verify_boot` and `verify_desktop` bodies; in
+`build_push`, `Generate SBOM`, `Publish package manifest`, and `Synthesize SBOM
+from the package manifest` are extracted. Still inline: `build_push`
+build/push/PR steps, `verify_desktop` wishlist/parity/pull steps, `manifest`,
+`sign`, and `tag-image`. Item 5 (splitting jobs into separate reusable
+workflows) remains.
