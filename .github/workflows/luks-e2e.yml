@@ -80,6 +80,11 @@ on:
         required: false
         default: false
         type: boolean
+      virgl:
+        description: "Give the guest virgl over vgem (niri needs it); the pixel gate stays fatal (tunaOS#6326)"
+        required: false
+        default: false
+        type: boolean
   # Callable so a build workflow can gate on one cell of this matrix without
   # duplicating the 300-line job below (post-build-luks-e2e.yml does exactly
   # that for Build Marlin). A reusable call cannot be `continue-on-error`, so
@@ -130,6 +135,11 @@ on:
         type: string
       allow_btrfs:
         description: "Opt in to the btrfs root (see the dispatch input)."
+        required: false
+        default: false
+        type: boolean
+      virgl:
+        description: "Give the guest virgl over vgem (see the dispatch input)."
         required: false
         default: false
         type: boolean
@@ -197,6 +207,7 @@ jobs:
           TPM_SCHEDULE: ${{ github.event.schedule == '5 7 1 */3 *' }}
           VISUAL_JOURNEY: ${{ inputs.visual_journey || false }}
           ALLOW_BTRFS: ${{ inputs.allow_btrfs || false }}
+          VIRGL: ${{ inputs.virgl || false }}
           VISUAL_INDEX_DIGEST: ${{ inputs.visual_index_digest }}
           VISUAL_PLATFORM_DIGEST: ${{ inputs.visual_platform_digest }}
         run: |
@@ -239,8 +250,10 @@ jobs:
           # sweep. A single-cell post-build call or the quarterly TPM sweep
           # has a deliberately partial matrix and must leave that gallery
           # untouched; its per-cell artifact remains available for diagnosis.
+          # A virgl run records no timelapse, so it has nothing to publish.
           if [[ "$FILTER_VARIANT" == "all" && "$FILTER_FLAVOR" == "all" &&
-                "$TPM_AUTOUNLOCK" == "false" && "$ALLOW_BTRFS" != "true" ]]; then
+                "$TPM_AUTOUNLOCK" == "false" && "$ALLOW_BTRFS" != "true" &&
+                "$VIRGL" != "true" ]]; then
             echo "publish_latest=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish_latest=false" >> "$GITHUB_OUTPUT"
@@ -536,6 +549,30 @@ jobs:
 
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The hosted GPU path of image-installer.yml (docs/IMAGE-INSTALLER.md):
+      # vgem gives QEMU a render node and Mesa renders on it in software.
+      # vncdotool captures the screen, which screendump cannot do under GL.
+      - name: Prepare the hosted virgl display
+        if: inputs.virgl
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qemu-system-gui qemu-system-modules-opengl \
+            libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 python3-venv
+          # Root runs this code, so every file is hashed. vncdotool is an sdist:
+          # its build backend comes first, and pip must not fetch another one.
+          sudo python3 -m venv /opt/vncdotool
+          sudo /opt/vncdotool/bin/pip install --require-hashes -r requirements-vncdotool-build.txt
+          sudo /opt/vncdotool/bin/pip install --require-hashes --no-build-isolation -r requirements-vncdotool.txt
+          sudo ln -s /opt/vncdotool/bin/vncdo /usr/local/bin/vncdo
+          if [[ ! -e /dev/dri/renderD128 ]]; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe vgem || true
+          fi
+          test -c /dev/dri/renderD128
+          qemu-system-x86_64 -device help | grep -F virtio-vga-gl
+
       # Build a dev (SSHD-enabled) live ISO for this cell. dev=1 wires the
       # liveuser SSH login that iso-e2e.sh --luks drives the install over.
       #
@@ -681,6 +718,7 @@ jobs:
           # This workflow builds a dev ISO: never proof of a shipped system.
           TUNAOS_EVIDENCE_CLASS: modified-canary
           TUNAOS_INSTALLER_ALLOW_BTRFS: ${{ inputs.allow_btrfs && '1' || '' }}
+          TUNAOS_E2E_VIRGL: ${{ inputs.virgl && '1' || '' }}
         run: |
           if [[ "$TUNAOS_E2E_VISUAL_JOURNEY" == "1" ]]; then
             mkdir -m 700 luks-out
@@ -745,8 +783,15 @@ jobs:
           # reason as the two below it: `sudo -E` is subject to sudoers
           # env_keep/env_reset, and a gate flag that silently fails to arrive
           # turns a gate back into a warning without saying so.
+          gpu=()
+          if [[ "$TUNAOS_E2E_VIRGL" == "1" ]]; then
+            # udev re-creates the node 0660, so widen it right before QEMU.
+            sudo chmod a+rw /dev/dri/renderD128
+            gpu=(TBOX_E2E_GPU=virgl TUNAOS_PIXEL_GATE_VIRGL=require
+              TBOX_E2E_OVMF_RAM=/usr/share/ovmf/OVMF.fd)
+          fi
           . scripts/lib/sudo-env.sh
-          sudo "$(tunaos_sudo_preserve_env)" env FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
+          sudo "$(tunaos_sudo_preserve_env)" env "${gpu[@]}" FISHERMAN_OVERRIDE="$FISHERMAN_OVERRIDE" \
             E2E_WALL_CLOCK_DEADLINE="$E2E_WALL_CLOCK_DEADLINE" \
             TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK="$TUNAOS_E2E_VERIFY_TPM_AUTOUNLOCK" \
             E2E_CHECKPOINT_STRICT="$E2E_CHECKPOINT_STRICT" \
