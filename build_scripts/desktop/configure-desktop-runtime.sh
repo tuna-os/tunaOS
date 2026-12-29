@@ -176,8 +176,10 @@ fi
 # Initial Setup creates; pantheon-greeter-refresh.sh holds the measured reason.
 # pantheon-terminal-shortcut.sh binds Super+T, or confirms that elementary's
 # own override does (it does on Ubuntu's gnome-settings-daemon).
+# pantheon-lightdm-ordering.sh starts LightDM after accounts-daemon (#5977).
 if [[ "$desktop" == pantheon ]]; then
 	/run/context/build_scripts/desktop/pantheon-greeter-refresh.sh
+	/run/context/build_scripts/desktop/pantheon-lightdm-ordering.sh
 	/run/context/build_scripts/desktop/pantheon-terminal-shortcut.sh
 fi
 
