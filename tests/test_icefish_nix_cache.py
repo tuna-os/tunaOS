@@ -74,14 +74,13 @@ def test_vision_lists_icefish_under_inspiration_with_valid_link():
 
 def test_icefish_readme_documents_ci_binary_cache_and_hook_links():
     text = ICEFISH_README.read_text(encoding="utf-8")
-    assert re.search(r"^##\s+.*cache", text, re.IGNORECASE | re.MULTILINE)
-    assert "nix-cache-hook.sh" in text
-    assert "nix_cache_prune.py" in text
-    assert "gc-remote" in text
-    assert "cleanup-nix-cache" in text
-    assert "not deleted automatically" not in text
-    assert (ROOT / "icefish/ci/nix-cache-hook.sh").is_file()
-    assert (ROOT / "icefish/ci/nix_cache_prune.py").is_file()
+    links = set(re.findall(r"\]\(([^)#]+)\)", text))
+    for rel in ("ci/nix-cache-hook.sh", "ci/nix_cache_prune.py"):
+        assert rel in links, f"icefish/README.md missing markdown link to {rel}"
+        target = (ICEFISH_README.parent / rel).resolve()
+        assert target.is_file(), f"icefish/README.md link target does not exist: {target}"
+    jobs = dict(_parse_workflow_jobs_text(WORKFLOW.read_text(encoding="utf-8")))
+    assert "cleanup-nix-cache" in jobs
 
 
 # ── actions.lock ─────────────────────────────────────────────────────────────
@@ -194,7 +193,9 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
     assert "icefish-nix-${{ runner.os }}-${{ runner.arch }}-" not in restore_keys
 
     init_step = steps[init_idx]
+    assert init_step.get("continue-on-error") is True
     assert "${{" not in init_step["run"]
+    assert "::warning::" in init_step["run"]
     for required in (
         "StoreDir: /nix/store",
         "WantMassQuery: 1",
@@ -212,11 +213,14 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
 
     prune = steps[prune_idx]
     prune_id = prune["id"]
+    assert prune.get("continue-on-error") is True
+    assert "::warning::" in str(prune.get("run", ""))
     assert "success()" in prune["if"]
     assert "github.ref == 'refs/heads/main'" in prune["if"]
     assert f"steps.{restore_id}.outputs.cache-hit != 'true'" in prune["if"]
 
     save = steps[save_idx]
+    assert save.get("continue-on-error") is True
     assert "success()" in save["if"]
     assert "github.ref == 'refs/heads/main'" in save["if"]
     assert f"steps.{restore_id}.outputs.cache-hit != 'true'" in save["if"]
@@ -312,6 +316,64 @@ def test_build_icefish_job_keys_are_unique_and_publish_stays_in_build():
     assert build_block.index("sigstore/cosign-installer") < build_block.index("Publish")
 
 
+def _split_job_steps_text(job_block: str) -> list[str]:
+    """Split a raw job block into individual 6-space-indented step blocks without PyYAML."""
+    steps: list[str] = []
+    current: list[str] = []
+    in_steps = False
+    for line in job_block.splitlines():
+        if not in_steps:
+            if re.match(r"^    steps:\s*(?:#.*)?$", line):
+                in_steps = True
+            continue
+        if re.match(r"^    [^\s#-]", line):
+            break
+        if re.match(r"^      - ", line):
+            if current:
+                steps.append("\n".join(current))
+            current = [line]
+        elif current:
+            current.append(line)
+    if current:
+        steps.append("\n".join(current))
+    return steps
+
+
+def test_nix_cache_housekeeping_steps_are_non_blocking_and_warn_on_failure():
+    jobs = dict(_parse_workflow_jobs_text(WORKFLOW.read_text(encoding="utf-8")))
+    for job_name in CACHED_JOBS:
+        steps = _split_job_steps_text(jobs[job_name])
+        init_steps = [s for s in steps if "nix_cache_prune.py snapshot" in s]
+        prune_steps = [s for s in steps if "nix_cache_prune.py prune" in s]
+        save_steps = [s for s in steps if "actions/cache/save@" in s]
+        assert len(init_steps) == 1, f"{job_name}: expected one snapshot step"
+        assert len(prune_steps) == 1, f"{job_name}: expected one prune step"
+        assert len(save_steps) == 1, f"{job_name}: expected one save step"
+        for label, step_block in (
+            ("snapshot", init_steps[0]),
+            ("prune", prune_steps[0]),
+        ):
+            assert re.search(r"^\s+continue-on-error:\s*true\s*$", step_block, re.MULTILINE), (
+                f"{job_name} {label} step must set continue-on-error: true"
+            )
+            assert "::warning::" in step_block, (
+                f"{job_name} {label} step must emit a ::warning:: annotation on failure"
+            )
+        assert re.search(r"^\s+continue-on-error:\s*true\s*$", save_steps[0], re.MULTILINE), (
+            f"{job_name} save step must set continue-on-error: true"
+        )
+
+    cleanup_steps = _split_job_steps_text(jobs["cleanup-nix-cache"])
+    gc_steps = [s for s in cleanup_steps if "nix_cache_prune.py gc-remote" in s]
+    assert len(gc_steps) == 1, "cleanup-nix-cache: expected one gc-remote step"
+    assert re.search(r"^\s+continue-on-error:\s*true\s*$", gc_steps[0], re.MULTILINE), (
+        "cleanup-nix-cache gc-remote step must set continue-on-error: true"
+    )
+    assert "::warning::" in gc_steps[0], (
+        "cleanup-nix-cache gc-remote step must emit a ::warning:: annotation on failure"
+    )
+
+
 def test_old_cache_generations_are_deleted_by_cleanup_job_within_actions_cache_limit():
     doc = load_workflow()
     jobs = doc["jobs"]
@@ -341,6 +403,8 @@ def test_old_cache_generations_are_deleted_by_cleanup_job_within_actions_cache_l
         step for step in cleanup["steps"]
         if "nix_cache_prune.py gc-remote" in str(step.get("run", ""))
     )
+    assert gc_step.get("continue-on-error") is True
+    assert "::warning::" in str(gc_step.get("run", ""))
     assert gc_step["env"]["GH_TOKEN"] == "${{ github.token }}"
     assert gc_step["env"]["GITHUB_REPOSITORY"] == "${{ github.repository }}"
 

@@ -226,6 +226,7 @@ jobs:
           restore-keys: |
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-
       - name: Initialize Nix binary cache
+        continue-on-error: true
         run: |
           cache_dir="${RUNNER_TEMP}/nix-cache"
           mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
@@ -236,7 +237,10 @@ jobs:
               'Priority: 30' \
               >"$cache_dir/nix-cache-info"
           fi
-          python3 icefish/ci/nix_cache_prune.py snapshot
+          if ! python3 icefish/ci/nix_cache_prune.py snapshot; then
+            echo "::warning::Nix binary cache snapshot failed; continuing without baseline."
+            exit 1
+          fi
       - uses: cachix/install-nix-action@v32.1.0
         with:
           extra_nix_config: |
@@ -256,7 +260,12 @@ jobs:
       - name: Prune Nix binary cache
         id: nix_cache_prune
         if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
-        run: python3 icefish/ci/nix_cache_prune.py prune
+        continue-on-error: true
+        run: |
+          if ! python3 icefish/ci/nix_cache_prune.py prune; then
+            echo "::warning::Nix binary cache prune failed; skipping cache save."
+            exit 1
+          fi
       - name: Save Nix binary cache
         if: >-
           success() && github.ref == 'refs/heads/main'
@@ -378,6 +387,7 @@ jobs:
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-
 
       - name: Initialize Nix binary cache
+        continue-on-error: true
         run: |
           cache_dir="${RUNNER_TEMP}/nix-cache"
           mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
@@ -388,7 +398,10 @@ jobs:
               'Priority: 30' \
               >"$cache_dir/nix-cache-info"
           fi
-          python3 icefish/ci/nix_cache_prune.py snapshot
+          if ! python3 icefish/ci/nix_cache_prune.py snapshot; then
+            echo "::warning::Nix binary cache snapshot failed; continuing without baseline."
+            exit 1
+          fi
 
       - uses: cachix/install-nix-action@v32.1.0
         with:
@@ -438,7 +451,12 @@ jobs:
       - name: Prune Nix binary cache
         id: nix_cache_prune
         if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
-        run: python3 icefish/ci/nix_cache_prune.py prune
+        continue-on-error: true
+        run: |
+          if ! python3 icefish/ci/nix_cache_prune.py prune; then
+            echo "::warning::Nix binary cache prune failed; skipping cache save."
+            exit 1
+          fi
 
       - name: Save Nix binary cache
         if: >-
@@ -542,6 +560,7 @@ jobs:
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-
 
       - name: Initialize Nix binary cache
+        continue-on-error: true
         run: |
           cache_dir="${RUNNER_TEMP}/nix-cache"
           mkdir -p "$cache_dir/nar" "$cache_dir/realisations"
@@ -552,7 +571,10 @@ jobs:
               'Priority: 30' \
               >"$cache_dir/nix-cache-info"
           fi
-          python3 icefish/ci/nix_cache_prune.py snapshot
+          if ! python3 icefish/ci/nix_cache_prune.py snapshot; then
+            echo "::warning::Nix binary cache snapshot failed; continuing without baseline."
+            exit 1
+          fi
 
       - uses: cachix/install-nix-action@v32.1.0
         with:
@@ -576,7 +598,12 @@ jobs:
       - name: Prune Nix binary cache
         id: nix_cache_prune
         if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
-        run: python3 icefish/ci/nix_cache_prune.py prune
+        continue-on-error: true
+        run: |
+          if ! python3 icefish/ci/nix_cache_prune.py prune; then
+            echo "::warning::Nix binary cache prune failed; skipping cache save."
+            exit 1
+          fi
 
       - name: Save Nix binary cache
         if: >-
@@ -749,7 +776,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Prune older Icefish Nix cache generations
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: python3 icefish/ci/nix_cache_prune.py gc-remote
+        run: |
+          if ! python3 icefish/ci/nix_cache_prune.py gc-remote; then
+            echo "::warning::Remote Icefish Nix cache GC failed; keeping existing caches."
+            exit 1
+          fi
