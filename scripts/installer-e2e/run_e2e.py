@@ -155,6 +155,8 @@ from guest_checks import (  # noqa: F401  (names re-exported for callers and tes
     wizard_on_seat,
 )
 from qemu_cmd import (  # noqa: F401  (names re-exported for callers and tests)
+    AAVMF_FILES,
+    ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL,
     OVMF_FILES,
     OVMF_RAM_VARS,
     RECORD_QMP,
@@ -580,7 +582,13 @@ def emergency_status(qmp, shots, boot):
     return True
 
 
-def ssh_access_args(public_key):
+# The arm64 lane runs under TCG. arm64-boot-probe.sh allows the same 2400 s
+# for a login prompt there.
+ARM64_SSH_TIMEOUT = 2400
+ARM64_STAMP_TIMEOUT = 1800
+
+
+def ssh_access_args(public_key, arch="amd64"):
     """QEMU arguments that give the harness SSH access, with no change to the medium.
 
     The medium ships no key and its images ship sshd disabled, so the first
@@ -611,6 +619,10 @@ def ssh_access_args(public_key):
         "AuthorizedKeysCommand /usr/bin/cat /etc/ssh/installer-e2e_authorized_keys\n"
         "f+ /etc/ssh/sshd_config.d/03-installer-e2e.conf 0600 root root - AuthorizedKeysCommandUser root\n"
     )
+    if arch == "arm64":
+        # The serial port of `virt` is ttyAMA0; the harness writes the guest
+        # journal to ttyS0.
+        tmpfiles += "L+ /dev/ttyS0 - - - - /dev/ttyAMA0\n"
     # Debian and Ubuntu name the unit ssh.service; a missing unit is no error.
     dropin = "[Unit]\nWants=sshd.service ssh.service\n"
     out = []
@@ -970,8 +982,9 @@ def run_cell(args):
             frontend = "ocr-fallback" if args.no_atspi else "atspi"
             display = "virgl" if args.virgl else "vga"
             secure_boot = "on" if getattr(args, "secure_boot", False) else "off"
+            firmware = "AAVMF" if getattr(args, "arch", "amd64") == "arm64" else "OVMF"
             print(
-                f"boot {boot}: qemu OVMF swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
+                f"boot {boot}: qemu {firmware} swtpm={'on' if args.tpm else 'off'} {net} input={frontend} "
                 f"display={display} secure-boot={secure_boot}"
             )
             migrate = getattr(args, "btrfs_migrate", False)
@@ -1047,6 +1060,7 @@ def run_boot(args, boot, shots, evidence):
     vm = None
     # Opt-in: an args namespace built by hand (the tests) has no such field.
     record_fps = getattr(args, "record_fps", 0)
+    arch = getattr(args, "arch", "amd64")
     seed_records = []
     try:
         if args.tpm:
@@ -1069,7 +1083,8 @@ def run_boot(args, boot, shots, evidence):
                 virgl=args.virgl,
                 disk_cache=getattr(args, "disk_cache", None),
                 kvm=args.kvm,
-                extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text()),
+                extra=ssh_access_args(Path(f"{args.ssh_key}.pub").read_text(), arch),
+                arch=arch,
                 ovmf_vars=vars_copy,
                 serial=log,
                 record=bool(record_fps),
@@ -1124,7 +1139,8 @@ def run_boot(args, boot, shots, evidence):
                 print(f"boot screenshot: {exc}", file=sys.stderr)
 
         try:
-            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress)
+            slow = {"timeout": ARM64_SSH_TIMEOUT} if arch == "arm64" else {}
+            wait_ssh(args.ssh_port, args.ssh_key, vm=vm, progress=boot_progress, **slow)
         except DriverError:
             # Root can answer where the live account does not. No answer at all
             # adds no record: the live-boot failure already says so.
@@ -3631,6 +3647,12 @@ def main(argv=None):
     parser.add_argument("--work", default="e2e-out")
     parser.add_argument("--filesystem", choices=("xfs", "btrfs", "ext4"), default="btrfs")
     parser.add_argument("--boot", choices=("cdrom", "usb", "both"), default="both")
+    parser.add_argument(
+        "--arch",
+        choices=("amd64", "arm64"),
+        default="amd64",
+        help="guest architecture: arm64 boots qemu-system-aarch64 (virt, AAVMF)",
+    )
     parser.add_argument("--ssh-port", type=int, default=2222)
     parser.add_argument("--ssh-key", default="id_ed25519")
     parser.add_argument("--ovmf-code", default=None, help="OVMF code image (default: by --secure-boot)")
@@ -3659,9 +3681,9 @@ def main(argv=None):
     parser.add_argument(
         "--stamp-timeout",
         type=int,
-        default=STAMP_TIMEOUT,
+        default=None,
         help="seconds after SSH answers to wait for the frontend's readiness stamp "
-        "(a cell's installer_medium live_ready_timeout)",
+        f"(a cell's installer_medium live_ready_timeout; default {STAMP_TIMEOUT}, arm64 {ARM64_STAMP_TIMEOUT})",
     )
     parser.add_argument(
         "--btrfs-seed",
@@ -3695,11 +3717,16 @@ def main(argv=None):
         return 0
     if args.secure_boot and args.virgl:
         parser.error(SECURE_BOOT_NEEDS_NO_VIRGL)
+    arm64 = args.arch == "arm64"
+    if arm64 and (args.secure_boot or args.virgl):
+        parser.error(ARM64_HAS_NO_SECURE_BOOT_OR_VIRGL)
+    if args.stamp_timeout is None:
+        args.stamp_timeout = ARM64_STAMP_TIMEOUT if arm64 else STAMP_TIMEOUT
     if args.btrfs_migrate:
         if args.filesystem != "btrfs":
             parser.error(f"--btrfs-migrate needs a btrfs cell, not --filesystem {args.filesystem}")
         args.btrfs_seed = True
-    code, variables = OVMF_FILES[args.secure_boot]
+    code, variables = AAVMF_FILES if arm64 else OVMF_FILES[args.secure_boot]
     args.ovmf_code = args.ovmf_code or code
     args.ovmf_vars = args.ovmf_vars or variables
     if args.dry_run:
