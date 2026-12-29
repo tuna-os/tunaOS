@@ -928,13 +928,18 @@ expect_generation() {
 }
 
 # Install one app from the store and open it in the session of the gate account
-# (#6005). This is a gate: build-snapper.yml run 52037877528 showed the app
-# open for 45 seconds on gnome, kde, xfce, cosmic, niri and pantheon. A dead app
-# stops the VM and fails the build.
+# (#6005). This is a gate for the app, not for the store: build-snapper.yml run
+# 52037877528 showed the app open for 45 seconds on gnome, kde, xfce, cosmic,
+# niri and pantheon. An app that was installed and did not stay open stops the
+# VM and fails the build. An install that fails after three tries (store outage,
+# no network) or a result that never came back over SSH is a warning: the
+# store is not ours, and no app ran, so nothing is known about the session.
 #
 # The app starts after the session has made its socket. On Tuna the app ran
 # at 68 seconds, before the compositor had a socket, and found no display (the
-# same run); the other desktops had one by 37 to 50 seconds.
+# same run); the other desktops had one by 37 to 50 seconds. The log lists the
+# sockets after that wait and says how long it took ("no socket after 120s" when
+# none came), so a dead app can be told from a compositor that made no socket.
 #
 # It records what a dead app needs for a diagnosis: the sockets in the runtime
 # directory and in those of the snaps, the Wayland messages of the app, and
@@ -944,17 +949,26 @@ expect_generation() {
 STORE_APP=gnome-calculator
 store_app_report() {
 	log "lifecycle: open a store app ($STORE_APP)"
-	sshg "sudo timeout 600 snap install $STORE_APP 2>&1 | tail -3; snap connections $STORE_APP
+	sshg "rc=1
+		for try in 1 2 3; do
+			sudo timeout 600 snap install $STORE_APP >/tmp/store-install.out 2>&1; rc=\$?
+			[ \$rc = 0 ] && break
+			echo \"snap install attempt \$try failed with \$rc\"; sleep 15
+		done
+		tail -3 /tmp/store-install.out; echo store-install-exit=\$rc
+		[ \$rc = 0 ] || exit 0
+		snap connections $STORE_APP
 		export XDG_RUNTIME_DIR=/run/user/\$(id -u)
 		export DBUS_SESSION_BUS_ADDRESS=unix:path=\$XDG_RUNTIME_DIR/bus
-		echo '--- sockets'
-		ls -la \$XDG_RUNTIME_DIR | grep -i wayland
-		sudo find \$XDG_RUNTIME_DIR/snap.* -maxdepth 1 -type s -ls
+		waited=0
 		for i in \$(seq 1 60); do
 			for s in \$XDG_RUNTIME_DIR/wayland-[0-9]; do [ -S \$s ] && export WAYLAND_DISPLAY=\${s##*/} && break; done
 			[ -n \"\${WAYLAND_DISPLAY:-}\" ] && break
-			sleep 2
+			sleep 2; waited=\$((waited + 2))
 		done
+		if [ -n \"\${WAYLAND_DISPLAY:-}\" ]; then echo \"--- sockets, \$WAYLAND_DISPLAY after \${waited}s\"; else echo \"--- sockets, no socket after \${waited}s\"; fi
+		ls -la \$XDG_RUNTIME_DIR | grep -i wayland
+		sudo find \$XDG_RUNTIME_DIR/snap.* -maxdepth 1 -type s -ls
 		echo \"--- app, WAYLAND_DISPLAY=\${WAYLAND_DISPLAY:-unset}\"
 		since=\$(date '+%F %T')
 		WAYLAND_DEBUG=1 timeout 45 snap run $STORE_APP >/tmp/store-app.out 2>&1; echo store-app-exit=\$?
@@ -972,11 +986,14 @@ store_app_report() {
 	# timeout stops an app that is still open after 45 seconds with 124.
 	if grep -q '^store-app-exit=124$' "$EV/store-app.log"; then
 		echo "store app: $STORE_APP stayed open for 45 seconds" | tee -a "$EV/facts.txt"
-	else
+	elif grep -q '^store-install-exit=0$' "$EV/store-app.log" && grep -q '^store-app-exit=' "$EV/store-app.log"; then
 		echo "::error::lifecycle: the store app $STORE_APP did not stay open on $DESKTOP (#6005)"
 		echo "store app: $STORE_APP did not stay open" >>"$EV/facts.txt"
 		vm_stop
 		exit 1
+	else
+		echo "::warning::lifecycle: the store app $STORE_APP did not run on $DESKTOP: no install, or no result over SSH (#6005)"
+		echo "store app: $STORE_APP did not run" >>"$EV/facts.txt"
 	fi
 }
 
