@@ -21,6 +21,7 @@ the matching test goes red.
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -90,8 +91,28 @@ def test_ci_connects_the_manual_plugs_of_each_seeded_session_snap():
     seed = seed_overlay_body()
     assert "LOCAL_SNAPS" in seed
     assert "connections.txt" in seed
-    for plug in MANUAL_PLUGS:
-        assert plug in seed, plug
+    # Comments name the plugs too, so check the executable lines only.
+    code = "\n".join(
+        line for line in seed.splitlines() if not line.lstrip().startswith("#")
+    )
+    generic = re.search(r"for plug_name in ([^;\n]+); do", code)
+    assert generic, "no generic plug loop in seed_overlay()"
+    assert generic.group(1).split() == ["login-session-control", "hardware-observe"]
+    assert re.search(
+        r'echo "\$\{snap_name\}:\$\{plug_name\} :\$\{plug_name\}" \| sudo tee -a '
+        r'"\$o/usr/share/snapper/connections\.txt"',
+        code,
+    ), "the generic loop no longer appends the connection line"
+    # login-session-observe is Xfce-only: the other four recipes do not declare it.
+    xfce_only = re.search(
+        r'if \[ "\$snap_name" = "xfce-desktop-session" \]; then\s*\n'
+        r'\s*echo "\$\{snap_name\}:login-session-observe :login-session-observe" '
+        r'\| sudo tee -a "\$o/usr/share/snapper/connections\.txt"[^\n]*\n'
+        r"\s*fi",
+        code,
+    )
+    assert xfce_only, "the Xfce login-session-observe connect line is missing"
+    assert code.count("login-session-observe") == 2  # the echo's plug and slot
 
 
 def test_the_display_manager_starts_after_snapper_connect():
