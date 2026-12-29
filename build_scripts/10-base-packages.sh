@@ -766,6 +766,10 @@ EOF
 	if [[ -n "${alma_edits:-}" ]]; then
 		base_edits_restore "$alma_edits"
 		rm -rf "$alma_edits"
+		# tunaOS#6079: these transactions can replace selinux-policy, and the
+		# base flavor has no later step that moves its modules into the store.
+		/run/context/build_scripts/selinux-policy-store.sh
+		/run/context/build_scripts/checks/verify-selinux-policy-store.sh
 		# The home label check runs here too: the base flavor has no later one.
 		/run/context/build_scripts/selinux-home-labels.sh
 		/run/context/build_scripts/checks/verify-selinux-home-labels.sh
