@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Snapshot and bound the size of the Icefish file:// Nix binary cache in CI.
 
-Used by .github/workflows/build-icefish.yml before actions/cache/save so each
-job only uploads when new derivations were cached and stays within a fixed byte
-budget against the repository's 10 GiB Actions cache limit.
+Used by .github/workflows/build-icefish.yml on refs/heads/main before
+actions/cache/save so each matrix leg only uploads when new derivations were
+cached and stays within a per-entry byte budget (512 MiB per leg; 13 legs
+total across packages, build, and update-signature).
 """
 from __future__ import annotations
 
@@ -68,13 +69,22 @@ def _parse_nar_rel(narinfo_path: Path, cache_root: Path) -> str | None:
 def cmd_snapshot(cache_dir: Path, before_file: Path) -> int:
     names: list[str] = []
     if cache_dir.is_dir():
-        names = sorted(p.name for p in cache_dir.iterdir() if p.is_file() and p.name.endswith(".narinfo"))
+        names = sorted(
+            p.name
+            for p in cache_dir.iterdir()
+            if p.is_file() and p.name.endswith(".narinfo")
+        )
     before_file.parent.mkdir(parents=True, exist_ok=True)
     before_file.write_text("\n".join(names) + ("\n" if names else ""), encoding="utf-8")
     return 0
 
 
-def cmd_prune(cache_dir: Path, before_file: Path | None, github_output: Path | None, max_bytes: int) -> int:
+def cmd_prune(
+    cache_dir: Path,
+    before_file: Path | None,
+    github_output: Path | None,
+    max_bytes: int,
+) -> int:
     if not cache_dir.is_dir():
         _write_output(github_output, False)
         print("nix-cache-prune: cache dir absent; skipping save")
@@ -83,7 +93,11 @@ def cmd_prune(cache_dir: Path, before_file: Path | None, github_output: Path | N
     cache_root = cache_dir.resolve()
     before: set[str] = set()
     if before_file is not None and before_file.is_file():
-        before = {line.strip() for line in before_file.read_text(encoding="utf-8").splitlines() if line.strip()}
+        before = {
+            line.strip()
+            for line in before_file.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        }
 
     entries: list[NarInfoEntry] = []
     for p in cache_dir.iterdir():
@@ -125,7 +139,11 @@ def cmd_prune(cache_dir: Path, before_file: Path | None, github_output: Path | N
         print("nix-cache-prune: no new narinfo entries; skipping save")
         return 0
 
-    total_bytes = sum(p.stat().st_size for p in cache_dir.rglob("*") if not p.is_symlink() and p.is_file())
+    total_bytes = sum(
+        p.stat().st_size
+        for p in cache_dir.rglob("*")
+        if not p.is_symlink() and p.is_file()
+    )
     # Evict pre-existing entries oldest-first before touching newly added ones.
     evict_order = sorted(entries, key=lambda e: (e.name not in before, e.mtime_ns, e.name))
 
@@ -173,10 +191,11 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--cache-dir", type=Path, default=_default_cache_dir())
         p.add_argument("--before", type=Path, default=_default_before_file())
         if name == "prune":
+            github_output_env = os.environ.get("GITHUB_OUTPUT")
             p.add_argument(
                 "--github-output",
                 type=Path,
-                default=Path(os.environ["GITHUB_OUTPUT"]) if os.environ.get("GITHUB_OUTPUT") else None,
+                default=Path(github_output_env) if github_output_env else None,
             )
             p.add_argument(
                 "--max-bytes",

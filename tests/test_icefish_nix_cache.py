@@ -1,7 +1,6 @@
 """Unit tests for the Icefish Nix binary cache hook, prune, workflow config, docs, and VISION."""
 from __future__ import annotations
 
-import importlib.util
 import os
 import re
 import stat
@@ -49,7 +48,9 @@ def test_vision_lists_icefish_under_inspiration_with_valid_link():
     icefish_bullets = [line for line in bullets if "Icefish" in line]
     assert len(icefish_bullets) == 1
     match = re.search(r"\[Icefish\]\(([^)]+)\)", icefish_bullets[0])
-    assert match is not None, f"Icefish Inspiration bullet has no markdown link: {icefish_bullets[0]}"
+    assert match is not None, (
+        f"Icefish Inspiration bullet has no markdown link: {icefish_bullets[0]}"
+    )
     target = (VISION.parent / match.group(1)).resolve()
     assert target.is_file(), f"Icefish Inspiration link target does not exist: {target}"
 
@@ -101,7 +102,9 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
         steps, lambda s: str(s.get("uses", "")).startswith("cachix/install-nix-action@v32.1.0")
     )
     prune_idx = step_index(
-        steps, lambda s: "nix_cache_prune.py" in str(s.get("run", ""))
+        steps,
+        lambda s: s.get("id") == "nix_cache_prune"
+        and "nix_cache_prune.py prune" in str(s.get("run", "")),
     )
     save_idx = step_index(
         steps, lambda s: str(s.get("uses", "")).startswith("actions/cache/save@v6.1.0")
@@ -125,9 +128,10 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
         for line in str(restore["with"]["restore-keys"]).splitlines()
         if line.strip()
     ]
-    assert restore_keys == [f"icefish-nix-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_name}-"] or (
+    prefix = f"icefish-nix-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_name}-"
+    assert restore_keys == [prefix] or (
         len(restore_keys) == 1
-        and restore_keys[0].startswith(f"icefish-nix-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_name}-")
+        and restore_keys[0].startswith(prefix)
         and restore_keys[0].endswith("-")
     )
     # Cross-job fallback lets one job restore another job's cache.
@@ -135,7 +139,12 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
 
     init_step = steps[init_idx]
     assert "${{" not in init_step["run"]
-    for required in ("StoreDir: /nix/store", "WantMassQuery: 1", "Priority: 30", "nix_cache_prune.py snapshot"):
+    for required in (
+        "StoreDir: /nix/store",
+        "WantMassQuery: 1",
+        "Priority: 30",
+        "nix_cache_prune.py snapshot",
+    ):
         assert required in init_step["run"]
 
     nix_cfg = steps[nix_idx]["with"]["extra_nix_config"]
@@ -148,10 +157,12 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
     prune = steps[prune_idx]
     prune_id = prune["id"]
     assert "success()" in prune["if"]
+    assert "github.ref == 'refs/heads/main'" in prune["if"]
     assert f"steps.{restore_id}.outputs.cache-hit != 'true'" in prune["if"]
 
     save = steps[save_idx]
     assert "success()" in save["if"]
+    assert "github.ref == 'refs/heads/main'" in save["if"]
     assert f"steps.{restore_id}.outputs.cache-hit != 'true'" in save["if"]
     assert f"steps.{prune_id}.outputs.save == 'true'" in save["if"]
     assert save["with"]["path"] == "${{ runner.temp }}/nix-cache"
@@ -162,13 +173,17 @@ def test_build_and_update_signature_save_before_upload_and_publish():
     jobs = load_workflow()["jobs"]
     build_steps = jobs["build"]["steps"]
     save_idx = step_index(build_steps, lambda s: "actions/cache/save@" in str(s.get("uses", "")))
-    upload_idx = step_index(build_steps, lambda s: "actions/upload-artifact@" in str(s.get("uses", "")))
+    upload_idx = step_index(
+        build_steps, lambda s: "actions/upload-artifact@" in str(s.get("uses", ""))
+    )
     publish_idx = step_index(build_steps, lambda s: s.get("name") == "Publish")
     assert save_idx < upload_idx < publish_idx
 
     upd_steps = jobs["update-signature"]["steps"]
     upd_save_idx = step_index(upd_steps, lambda s: "actions/cache/save@" in str(s.get("uses", "")))
-    upd_upload_idx = step_index(upd_steps, lambda s: "actions/upload-artifact@" in str(s.get("uses", "")))
+    upd_upload_idx = step_index(
+        upd_steps, lambda s: "actions/upload-artifact@" in str(s.get("uses", ""))
+    )
     assert upd_save_idx < upd_upload_idx
 
 
@@ -177,7 +192,9 @@ def test_no_run_step_in_build_icefish_uses_template_syntax():
     for job_name, job in doc["jobs"].items():
         for step in job.get("steps") or []:
             run = str(step.get("run", ""))
-            assert "${{" not in run, f"{job_name} step {step.get('name')!r} uses template syntax in run:"
+            assert "${{" not in run, (
+                f"{job_name} step {step.get('name')!r} uses template syntax in run:"
+            )
 
 
 # ── icefish/ci/nix-cache-hook.sh ─────────────────────────────────────────────
@@ -232,13 +249,22 @@ def run_hook(
         env["NIX_CONF_FILES"] = " ".join(str(p) for p in nix_conf_files)
 
     proc = subprocess.run([str(HOOK)], env=env, capture_output=True, text=True, check=False)
-    calls = [line.split() for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    calls = (
+        [line.split() for line in log.read_text(encoding="utf-8").splitlines()]
+        if log.exists()
+        else []
+    )
     return proc, calls
 
 
 def test_hook_is_executable():
     assert HOOK.is_file()
     assert os.access(HOOK, os.X_OK)
+
+
+def test_prune_script_is_executable():
+    assert PRUNE_SCRIPT.is_file()
+    assert os.access(PRUNE_SCRIPT, os.X_OK)
 
 
 def test_hook_adds_nix_profile_to_path_and_copies_with_zstd_and_chmod(tmp_path):
@@ -251,7 +277,9 @@ def test_hook_adds_nix_profile_to_path_and_copies_with_zstd_and_chmod(tmp_path):
 
     proc, calls = run_hook(tmp_path, [pkg], cache_dir=cache_dir, nix_in_profile=True)
     assert proc.returncode == 0, proc.stderr
-    assert calls == [["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]]
+    assert calls == [
+        ["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]
+    ]
 
     mode = stat.S_IMODE((cache_dir / "sample.narinfo").stat().st_mode)
     assert mode & stat.S_IROTH, f"expected world-readable narinfo, got {oct(mode)}"
@@ -286,7 +314,9 @@ def test_hook_resolves_cache_dir_from_nix_conf_when_daemon_unsets_runner_temp(tm
 
     proc, calls = run_hook(tmp_path, [pkg], cache_dir=cache_dir, nix_conf_files=[conf])
     assert proc.returncode == 0, proc.stderr
-    assert calls == [["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]]
+    assert calls == [
+        ["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(pkg)]
+    ]
 
 
 @pytest.mark.parametrize("name", [
@@ -312,7 +342,9 @@ def test_hook_skips_image_and_tar_artifacts(tmp_path, name):
 
     proc, calls = run_hook(tmp_path, [skipped, kept], cache_dir=cache_dir)
     assert proc.returncode == 0
-    assert calls == [["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(kept)]]
+    assert calls == [
+        ["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(kept)]
+    ]
 
 
 def test_hook_skips_files_strictly_over_512_mib_only(tmp_path):
@@ -334,7 +366,9 @@ def test_hook_skips_files_strictly_over_512_mib_only(tmp_path):
 
     proc, calls = run_hook(tmp_path, [exact, over_file, over_dir], cache_dir=cache_dir)
     assert proc.returncode == 0
-    assert calls == [["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(exact)]]
+    assert calls == [
+        ["copy", "--no-recursive", "--to", f"file://{cache_dir}?compression=zstd", str(exact)]
+    ]
 
 
 def test_hook_skips_nix_copy_when_nothing_remains(tmp_path):
@@ -369,7 +403,9 @@ def test_hook_exits_0_on_cache_errors(tmp_path, scenario):
 # ── icefish/ci/nix_cache_prune.py ────────────────────────────────────────────
 
 
-def _write_nar_entry(cache_dir: Path, name: str, nar_name: str, payload: bytes, mtime: float) -> tuple[Path, Path]:
+def _write_nar_entry(
+    cache_dir: Path, name: str, nar_name: str, payload: bytes, mtime: float
+) -> tuple[Path, Path]:
     nar_dir = cache_dir / "nar"
     nar_dir.mkdir(parents=True, exist_ok=True)
     nar_path = nar_dir / nar_name
@@ -383,7 +419,13 @@ def _write_nar_entry(cache_dir: Path, name: str, nar_name: str, payload: bytes, 
     return narinfo_path, nar_path
 
 
-def _run_prune_cli(subcmd: str, cache_dir: Path, before_file: Path, output_file: Path, max_bytes: int | None = None):
+def _run_prune_cli(
+    subcmd: str,
+    cache_dir: Path,
+    before_file: Path,
+    output_file: Path,
+    max_bytes: int | None = None,
+):
     cmd = [
         sys.executable,
         str(PRUNE_SCRIPT),

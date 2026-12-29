@@ -235,10 +235,10 @@ jobs:
           ! ldd result/libexec/fishermand
       - name: Prune Nix binary cache
         id: nix_cache_prune
-        if: success() && steps.nix_cache.outputs.cache-hit != 'true'
+        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
         run: python3 icefish/ci/nix_cache_prune.py prune
       - name: Save Nix binary cache
-        if: success() && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
+        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
@@ -394,11 +394,11 @@ jobs:
 
       - name: Prune Nix binary cache
         id: nix_cache_prune
-        if: success() && steps.nix_cache.outputs.cache-hit != 'true'
+        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
         run: python3 icefish/ci/nix_cache_prune.py prune
 
       - name: Save Nix binary cache
-        if: success() && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
+        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
@@ -510,11 +510,11 @@ jobs:
 
       - name: Prune Nix binary cache
         id: nix_cache_prune
-        if: success() && steps.nix_cache.outputs.cache-hit != 'true'
+        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
         run: python3 icefish/ci/nix_cache_prune.py prune
 
       - name: Save Nix binary cache
-        if: success() && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
+        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
