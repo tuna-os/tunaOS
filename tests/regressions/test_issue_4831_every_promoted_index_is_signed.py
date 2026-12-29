@@ -110,6 +110,7 @@ def _outputs(text: str) -> dict[str, str]:
 
 def test_manifest_outputs_the_candidate_it_pushed(tmp_path):
     step = _step(_workflow()["jobs"]["manifest"], "Push Manifest")
+    assert step["run"] == "scripts/push-candidate-manifest.sh"
     bindir = tmp_path / "bin"
     _stub(bindir, "podman", f"""\
         if [[ "$1 $2" == "manifest push" ]]; then
@@ -143,7 +144,7 @@ def test_manifest_outputs_the_candidate_it_pushed(tmp_path):
     digestfile = Path("/tmp/digestfile")
     digestfile.unlink(missing_ok=True)
     try:
-        proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env,
+        proc = subprocess.run([str(ROOT / step["run"])], env=env,
                               capture_output=True, text=True, timeout=60)
     finally:
         digestfile.unlink(missing_ok=True)
