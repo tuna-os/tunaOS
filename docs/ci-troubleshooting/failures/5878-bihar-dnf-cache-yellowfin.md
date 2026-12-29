@@ -7,7 +7,7 @@ area: "build"
 
 **Symptom:** `pytest tests/test_package_catalogs.py` fails 38 tests with `target source observation differs from reviewed pin` after a change to `build_scripts/lib.sh` and `scripts/build-image-inner.sh`. The `Test / Primary config` check is red.
 
-**Measured cause:** `config/package-observations/flounder-target-amd64.json` records the sha256 of `build_scripts/lib.sh` and of the primary-build section of `scripts/build-image-inner.sh`. Editing either file changes the observation, and `tunaos.toml` `[package_catalogs.debian-trixie]` pins the observation's own sha256 (`target_observation_sha256`). The pin was `56844168d62f...` and the file hashed to `a5856edf0176...`.
+**Measured cause:** `config/package-observations/flounder-target-amd64.json` records the sha256 of `build_scripts/lib.sh` and of the primary-build section of `scripts/build-image-inner.sh`. Editing either file changes the observation, and `tunaos.toml` `[package_catalogs.debian-trixie]` pins the observation's own sha256 (`target_observation_sha256`). Refreshing the observation changes its sha256 from `918e01d79592...` (the pin on main) to `86753b5406...`. Until the pin moves to the new value, the file no longer matches it.
 
 **Fix:** Run `python3 scripts/refresh-package-observation.py --catalog debian-trixie --write` and review the diff. Both the observation and the pin move together. `tests/test_package_catalogs.py` covers it.
 
