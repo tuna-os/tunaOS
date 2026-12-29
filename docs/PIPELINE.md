@@ -461,6 +461,18 @@ cache. A local registry cache on bihar is the follow-up. See
 [local-cache-bihar.md](https://github.com/tuna-os/ci/blob/main/docs/local-cache-bihar.md)
 in tuna-os/ci.
 
+#### Per-slot DNF package cache (yellowfin pilot, #5878)
+
+`tuna-ci-bihar` runner pods expose a per-slot host directory in `CI_DNF_CACHEDIR`. `.github/workflows/reusable-build-image.yml` preserves `CI_DNF_CACHEDIR` across `sudo --preserve-env`. When `VARIANT=yellowfin` and `CI_DNF_CACHEDIR` is non-empty, `scripts/build-image-inner.sh`:
+
+1. Rejects relative paths and `/` or `/var` paths (`readlink -m`), creates the host directory if absent, and bind-mounts `${CI_DNF_CACHEDIR}:/run/ci-dnf-cache` on the primary build only (not `Containerfile.final`). Mounting outside `/var` avoids `bootc` and `build_scripts/99-cleanup.sh` wipes, and using a fixed container mount path avoids varying Containerfile layer keys across slots.
+2. In the container, `build_scripts/lib.sh` checks both that `/run/ci-dnf-cache` (or `TUNAOS_CI_DNF_CACHEDIR`, stripping any trailing `/` unless `/`) is a directory and that it appears as an active mountpoint in `/proc/self/mountinfo` (or `TUNAOS_CI_DNF_MOUNTINFO` in tests) before prepending `build_scripts/ci-dnf-bin` to `PATH`. `build_scripts/ci-dnf-bin/dnf` enforces the same `/proc/self/mountinfo` mountpoint check (passing through unchanged if the directory is absent or unmounted, e.g. an empty `/run/ci-dnf-cache` left in a `SKIP_RECHUNK=1` image), and otherwise injects `--setopt=cachedir=/run/ci-dnf-cache --setopt=keepcache=1` when calling the real `dnf`, except for `dnf clean all` and `dnf clean packages` (found among the positionals, so `dnf -y --enablerepo foo clean all` is covered too; `build_scripts/99-cleanup.sh` runs `clean all`) and `--version` / `-h` / `--help`. `build_scripts_hash` includes `build_scripts/ci-dnf-bin/dnf`.
+3. During Pass 2 rechunk, `scripts/build-image-inner.sh` sets `CHUNKAH_EXTRA_PRUNE="--prune /run/ci-dnf-cache"` on `podman run` so `chunkah` excludes the mountpoint on both rpmdb and non-rpmdb branches.
+
+When `CI_DNF_CACHEDIR` is unset (hosted builds) or `VARIANT` is not `yellowfin`, no `--volume`, wrapper flags, or `chunkah` prune flag are added.
+
+**Unproven in CI:** no `yellowfin` build on `tuna-ci-bihar` with `CI_DNF_CACHEDIR` set has run yet, so cache population/reuse and whether `buildah` leaves an empty `/run/ci-dnf-cache` directory on `SKIP_RECHUNK=1` builds remain unproven (`tests/test_yellowfin_bihar_dnf_cache.py` exercises the wiring with tool stubs).
+
 ---
 
 ## Renovate (Automated Updates)
