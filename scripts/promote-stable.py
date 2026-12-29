@@ -95,6 +95,7 @@ SOAK_AFTER = re.compile(r"^Soak-After:[ \t]*([0-9]+)[ \t]*d[ \t]*$", re.I | re.M
 LIFECYCLE_WORKFLOW = "bootc-lifecycle.yml"
 LIFECYCLE_JOB = re.compile(r"(?P<cell>[^\s:]+:[^\s:]+) \((?P<arch>[a-z0-9_-]+)\)\Z")
 LIFECYCLE_FAILED = ("failure", "timed_out")
+GH_ATTEMPTS = 3
 COPY_ATTEMPTS = 4
 # A copy re-uploads every layer that the destination repository lacks. An
 # alias repository can need the whole image, which is several GB.
@@ -307,20 +308,36 @@ def sweep_gate(cell: Cell, sweep: Sweep | None, candidate: Generation) -> tuple[
     return True, f"desktop contract{via} pass (run {run_id}, {day})"
 
 
-def lifecycle_gate(cell: Cell, lifecycle: Lifecycle | None) -> tuple[bool, str]:
+def architectures(raw: dict) -> frozenset[str]:
+    """The architectures an image index lists; empty for a single manifest."""
+    return frozenset((m.get("platform") or {}).get("architecture", "")
+                     for m in raw.get("manifests") or []) - {"", "unknown"}
+
+
+def lifecycle_gate(cell: Cell, lifecycle: Lifecycle | None,
+                   added: frozenset[str] = frozenset()) -> tuple[bool, str]:
     """bootc-lifecycle.yml checks the published bare tag of each non-beta cell,
     one job per arch. A failed job holds the cell; a cell the run did not
-    check (beta lane, no scheduled run yet) is n/a, not a hold."""
+    check (beta lane, no scheduled run yet) is n/a, not a hold.
+
+    ``added`` are the architectures that the candidate has and stable lacks.
+    Their jobs fail because stable has no such image, and only this promotion
+    can add it, so they do not hold the cell."""
     if lifecycle is None:
         return True, f"lifecycle: n/a (no completed scheduled {LIFECYCLE_WORKFLOW} run)"
     arches = lifecycle.arches.get(cell.name)
     if not arches:
         return True, f"lifecycle: n/a (cell not in run {lifecycle.run_id})"
-    failed = sorted(a for a, conclusion in arches.items() if conclusion in LIFECYCLE_FAILED)
+    failed = sorted(a for a, conclusion in arches.items() if conclusion in LIFECYCLE_FAILED
+                    and a not in added)
     if failed:
         return False, (f"lifecycle: {', '.join(failed)} failed (run {lifecycle.run_id}, "
                        f"{lifecycle.day})")
-    return True, f"lifecycle pass (run {lifecycle.run_id}, {lifecycle.day})"
+    new = sorted(added & arches.keys())
+    note = f"; {', '.join(new)} is new to stable" if new else ""
+    if new and not arches.keys() - added:
+        return True, f"lifecycle: n/a (run {lifecycle.run_id}{note})"
+    return True, f"lifecycle pass (run {lifecycle.run_id}, {lifecycle.day}{note})"
 
 
 def soak_after_days(message: str) -> int:
@@ -396,10 +413,15 @@ def revision(image: str, digest: str, raw: dict) -> str:
 
 
 def gh_json(args: list[str]):
-    result = run(["gh", *args])
-    if result.returncode != 0:
-        raise FactError(f"gh {' '.join(args[:2])} failed: {result.stderr.strip()[:200]}")
-    return result.stdout
+    """gh's stdout. One lost lookup holds every cell for a day, so retry it."""
+    for attempt in range(GH_ATTEMPTS):
+        if attempt:
+            time_module.sleep(10 * attempt)
+        result = run(["gh", *args])
+        if result.returncode == 0:
+            return result.stdout
+    raise FactError(f"gh {' '.join(args[:2])} failed {GH_ATTEMPTS} times: "
+                    f"{result.stderr.strip()[:200]}")
 
 
 def blocker_issues(repo: str) -> list[dict]:
@@ -470,8 +492,9 @@ def latest_lifecycle(repo: str) -> Lifecycle | None:
     if not runs:
         return None
     run_id = str(runs[0]["databaseId"])
-    # per_page=100 on a run of ~150 jobs answered HTTP 502 (2026-10-30); 50 works.
-    out = gh_json(["api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=50",
+    # GitHub answers HTTP 502 after about 10 s. On 2026-12-29 a page of 50 jobs
+    # took that long and a page of 30 took 5 s.
+    out = gh_json(["api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=30",
                    "--jq", ".jobs[] | {name, conclusion}"])
     jobs = [json.loads(line) for line in out.splitlines() if line.strip()]
     return lifecycle_from_jobs(run_id, date.fromisoformat(runs[0]["createdAt"][:10]), jobs)
@@ -558,8 +581,11 @@ def evaluate(cell: Cell, now: datetime, facts: Facts) -> Verdict:
             blockers = matching_blockers(cell, facts.issues)
         sweep_result = (False, f"desktop contract: {facts.sweep_error}") if facts.sweep_error \
             else sweep_gate(cell, facts.sweep, candidate)
+        added = frozenset()
+        if stable_got and (old := architectures(stable_got[1])):
+            added = architectures(raws[candidate.digest]) - old
         lifecycle_result = (False, f"lifecycle: {facts.lifecycle_error}") \
-            if facts.lifecycle_error else lifecycle_gate(cell, facts.lifecycle)
+            if facts.lifecycle_error else lifecycle_gate(cell, facts.lifecycle, added)
         try:
             if selection.baseline is None:
                 soak_after = (False, "Soak-After not checked: no stable baseline revision")
@@ -824,6 +850,10 @@ def cmd_evaluate(args) -> int:
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as handle:
             handle.write(summary(verdicts, now, args.mode, notes))
+    if facts.issues is None or facts.lifecycle_error:
+        print("::error::A lookup failed, so no cell could be promoted. "
+              + "; ".join(f"{name}: {note}" for name, note in notes.items()))
+        return 1
     return 0
 
 
