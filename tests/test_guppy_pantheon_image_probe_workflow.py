@@ -1,7 +1,8 @@
 """The guppy Pantheon image probe measures an image build; it never publishes (#5436).
 
-It runs by hand and, by intent, on pull requests that change the overlay or the
-image inputs, so that the measurement runs as PR CI.
+It runs by hand and, by intent, on pull requests that change the overlay,
+Containerfile.gentoo, the Pantheon desktop scripts or the workflow, so that the
+measurement runs as PR CI.
 
 Falsification: add any other trigger or pull_request path, a secret, a registry
 push or a layer cache to the workflow, or couple the LightDM greeter dump to
