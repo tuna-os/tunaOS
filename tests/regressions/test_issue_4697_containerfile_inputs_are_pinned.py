@@ -46,7 +46,7 @@ RESOLVED = {
     "${GNOME50_EL10_PACKAGES_IMAGE_REF}": ["gnome50-el10-packages"],
     "${WOLFI_PACKAGES_IMAGE_REF}": ["wolfi-packages"],
     "${AKMODS_NVIDIA_IMAGE_REF}": AKMODS_ROLES,
-    "${NVIDIA_DRIVER_SELINUX_IMAGE_REF}": ["nvidia-driver-selinux-el10"],
+    "${NVIDIA_DRIVER_SELINUX_IMAGE_REF}": ["nvidia-driver-selinux-el10", "nvidia-driver-selinux-fc44"],
 }
 
 VARIANT_BASE = "tunaos.toml base_image, checked by scripts/check-base-image-pins.sh"

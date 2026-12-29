@@ -41,7 +41,7 @@ config_variants() {
 # downloads.fisherman / bootc_installer pins are read only by luks-e2e.yml and
 # the live ISO fetch (nothing under Containerfile*, build_scripts/ or the build
 # recipe reads them), so a bump of only those selects no cell. The same holds for
-# nvidia-driver-selinux-el10: only Containerfile.overlay reads it, and no
+# nvidia-driver-selinux-el10 and -fc44: only Containerfile.overlay reads it, and no
 # pull-request cell is an nvidia overlay. Anything else in
 # the file, any comment or non-digest edit, or a missing base SHA keeps the full
 # matrix.
@@ -57,9 +57,9 @@ import sys
 EL10_ONLY = {"utah-packages", "brew", "gnome50-el10-packages"}
 # Pins no pull-request image cell reads: luks-e2e.yml (fisherman, its Go builder),
 # live-iso/common/src/fetch-installer-bundle.sh (bootc_installer) and
-# Containerfile.overlay (nvidia-driver-selinux-el10).
-NON_IMAGE = {"fisherman-golang", "nvidia-driver-selinux-el10", "downloads.fisherman",
-             "downloads.bootc_installer", "downloads.bootc_installer_sha256"}
+# Containerfile.overlay (nvidia-driver-selinux-el10, nvidia-driver-selinux-fc44).
+NON_IMAGE = {"fisherman-golang", "nvidia-driver-selinux-el10", "nvidia-driver-selinux-fc44",
+             "downloads.fisherman", "downloads.bootc_installer", "downloads.bootc_installer_sha256"}
 
 def digests(text):
     """Return ({pin name: value}, text with every such value blanked)."""
