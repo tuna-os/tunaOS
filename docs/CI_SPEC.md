@@ -62,7 +62,7 @@ This inventory is generated from workflow triggers and `.github/green-criteria.y
 | `ghcr-partial-pull-check.yml` | post-merge + scheduled | GHCR Partial-Pull Compatibility Canary | `30 8 * * 1`, manual | — |
 | `gnome-setup-series.yml` | PR-deterministic | gnome-setup series | merge queue, caller cadence | — |
 | `graduation-check.yml` | post-merge + scheduled | Graduation Check | `25 7 * * 1`, manual | — |
-| `guppy-pantheon-image-probe.yml` | post-merge | Guppy Pantheon image probe | manual | — |
+| `guppy-pantheon-image-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon image probe | each PR, manual | — |
 | `guppy-pantheon-overlay-probe.yml` | PR-deterministic + post-merge | Guppy Pantheon overlay probe | each PR, manual | — |
 | `hybrid-third-party.yml` | PR-deterministic + post-merge + scheduled | Hybrid medium third-party tools | each PR, `23 11 * * *`, manual | — |
 | `image-installer.yml` | PR-deterministic + post-merge + scheduled | Image installer | each PR, push, `23 6 * * *`, manual, caller cadence | — |
