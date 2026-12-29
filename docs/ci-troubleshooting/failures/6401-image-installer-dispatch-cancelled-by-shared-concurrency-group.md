@@ -5,7 +5,7 @@ area: "workflow"
 
 # #6401: an `image-installer.yml` dispatch is cancelled before any job starts
 
-**Symptom:** `image-installer.yml workflow_dispatch finished cancelled with no job started`. 
+**Symptom:** `image-installer.yml workflow_dispatch finished cancelled with no job started`.
 A manual dispatch on `main` finished with zero jobs (run 52039734684, for #5127). No cell ran,
 so no `6-screen-reader` result or picture exists for `tromso:kde` or
 `brussels:xfce`.
