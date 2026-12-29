@@ -64,7 +64,7 @@ def test_the_repository_selects_the_gated_variants() -> None:
 
 def test_a_stale_pin_is_listed_and_moved_everywhere(tmp_path: Path) -> None:
     root = _repo(tmp_path, extra="docs/note.md")
-    assert bump.stale(root, FakeRegistry()) == ["one"]
+    assert bump.stale(root, FakeRegistry()) == (["one"], [])
     assert bump.update(root, "one", FakeRegistry())
     for name in ("tunaos.toml", "Containerfile.one"):
         assert f"{IMAGE}@{NEW}" in (root / name).read_text()
@@ -73,14 +73,14 @@ def test_a_stale_pin_is_listed_and_moved_everywhere(tmp_path: Path) -> None:
 
 def test_a_current_pin_is_left_alone(tmp_path: Path) -> None:
     root = _repo(tmp_path)
-    assert bump.stale(root, FakeRegistry(digest=OLD)) == []
+    assert bump.stale(root, FakeRegistry(digest=OLD)) == ([], [])
     assert not bump.update(root, "one", FakeRegistry(digest=OLD))
 
 
 @pytest.mark.parametrize("options", [{"built": False}, {"extra": "snapper/Containerfile"}])
 def test_an_unprovable_variant_is_refused(tmp_path: Path, options: dict) -> None:
     root = _repo(tmp_path, **options)
-    assert bump.stale(root, FakeRegistry()) == []
+    assert bump.stale(root, FakeRegistry()) == ([], [])
     with pytest.raises(ValueError, match="not provable"):
         bump.update(root, "one", FakeRegistry())
 
@@ -113,16 +113,21 @@ def test_one_unreadable_image_does_not_hide_the_others(tmp_path: Path) -> None:
     with (root / "tunaos.toml").open("a") as config:
         config.write(f'[variants.two]\nbase_image = "quay.io/o/other:10@{OLD}"\nplatforms = ["linux/amd64"]\n'
                      '[[variants.two.flavors]]\nid = "tuna"\nbuild_image = true\n')
-    assert bump.stale(root, OneDown()) == ["two"]
+    names, errors = bump.stale(root, OneDown())
+    assert names == ["two"]
+    assert [str(e) for e in errors] == ["registry down"]
 
 
-def test_it_fails_when_no_image_can_be_read(tmp_path: Path) -> None:
-    class Down:
-        def get(self, *_):
-            raise OSError("registry down")
-
-    with pytest.raises(OSError):
-        bump.stale(_repo(tmp_path), Down())
+@pytest.mark.parametrize(("registry", "status"), [
+    (FakeRegistry(digest=OLD), 0),
+    (FakeRegistry(architectures=("amd64",)), 1),
+])
+def test_list_exits_nonzero_when_a_tag_cannot_be_checked(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry, status: int) -> None:
+    monkeypatch.setattr(bump, "ROOT", _repo(tmp_path))
+    monkeypatch.setattr(bump.age, "Registry", lambda: registry)
+    monkeypatch.setattr(sys, "argv", ["bump-base-images.py", "--list"])
+    assert bump.main() == status
 
 
 # --- the workflow ---
@@ -156,14 +161,24 @@ def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, text=True, capture_output=True).stdout.strip()
 
 
-def _pr(number: int = 7, head: str = "", fork: bool = False) -> dict:
-    return {"number": number, "headRefOid": head, "isCrossRepository": fork}
+BRANCH = "automation/base-image-one"
+RENOVATE = "renovate/base-image-one"
+BOT = "41898282+github-actions[bot]@users.noreply.github.com"
+
+
+def _pr(number: int = 7, *, branch: str = BRANCH, digest: str = NEW, fork: bool = False,
+        title: str = "chore(deps): update one base image", authors: tuple = (BOT,)) -> dict:
+    return {"number": number, "headRefName": branch, "isCrossRepository": fork, "title": title,
+            "commits": [{"authors": [{"email": email}]} for email in authors],
+            "diff": f'-base_image = "{IMAGE}@{OLD}"\n+base_image = "{IMAGE}@{digest}"\n'}
 
 
 def _publish(tmp_path: Path, root: Path, *, open_prs: tuple = (), closed_prs: tuple = ()) -> str:
     """Run the push step with a stub `gh`; return the gh calls that write.
 
-    The stub applies `--jq` as `gh` does, so the step's own filter is tested.
+    The stub applies `--jq` as `gh` does, so the step's own filters are tested.
+    As for `gh pr list`, the closed state holds the merged PRs too, and a PR
+    keeps its diff after its branch is deleted.
     """
     log = tmp_path / "gh.log"
     log.write_text("")
@@ -171,16 +186,24 @@ def _publish(tmp_path: Path, root: Path, *, open_prs: tuple = (), closed_prs: tu
     stub.mkdir(exist_ok=True)
     (tmp_path / "open.json").write_text(json.dumps(list(open_prs)))
     (tmp_path / "closed.json").write_text(json.dumps(list(closed_prs)))
+    for pr in (*open_prs, *closed_prs):
+        (tmp_path / f"{pr['number']}.diff").write_text(pr["diff"])
+        (tmp_path / f"{pr['number']}.json").write_text(json.dumps(pr))
     (stub / "gh").write_text(
         "#!/usr/bin/env bash\n"
-        "answer() {\n"
-        '  file=$1; shift; filter=.\n'
-        '  while (($#)); do [[ $1 == --jq ]] && filter=$2; shift; done\n'
-        '  jq -r "$filter" "$file"\n'
-        "}\n"
+        "set -eu\n"
+        "filter=. head=\n"
+        "args=(\"$@\")\n"
+        "for ((i = 0; i < $#; i++)); do\n"
+        '  [[ ${args[i]} == --jq ]] && filter=${args[i+1]}\n'
+        '  [[ ${args[i]} == --head ]] && head=${args[i+1]}\n'
+        "done\n"
+        "list() { jq --arg h \"$head\" 'map(select(.headRefName == $h))' \"$1\" | jq -r \"$filter\"; }\n"
         'case "$*" in\n'
-        f'  "pr list"*"--state open"*) answer {tmp_path}/open.json "$@" ;;\n'
-        f'  "pr list"*"--state closed"*) answer {tmp_path}/closed.json "$@" ;;\n'
+        f'  "pr list"*"--state open"*) list {tmp_path}/open.json ;;\n'
+        f'  "pr list"*"--state closed"*) list {tmp_path}/closed.json ;;\n'
+        f'  "pr diff"*) cat {tmp_path}/"$3".diff ;;\n'
+        f'  "pr view"*) jq -r "$filter" {tmp_path}/"$3".json ;;\n'
         f'  "pr create"*) echo "$*" >>{log} ;;\n'
         '  "auth setup-git") ;;\n'
         "  *) exit 9 ;;\n"
@@ -195,7 +218,16 @@ def _publish(tmp_path: Path, root: Path, *, open_prs: tuple = (), closed_prs: tu
     return log.read_text()
 
 
-def test_the_push_step_publishes_once_per_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _patch(tmp_path: Path, root: Path, digest: str = NEW) -> None:
+    assert bump.update(root, "one", FakeRegistry(digest=digest))
+    (tmp_path / "bumps").mkdir(exist_ok=True)
+    (tmp_path / "bumps/one.patch").write_text(_git(root, "diff") + "\n")
+    _git(root, "checkout", "-q", "--", ".")
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository with a patch to publish, and its remote."""
     root = _repo(tmp_path)
     remote = tmp_path / "remote.git"
     _git(tmp_path, "init", "-q", "--bare", str(remote))
@@ -203,25 +235,80 @@ def test_the_push_step_publishes_once_per_digest(tmp_path: Path, monkeypatch: py
                  ("config", "user.email", "t@example.invalid"), ("commit", "-qm", "base"),
                  ("remote", "add", "origin", str(remote))):
         _git(root, *args)
-    (tmp_path / "bumps").mkdir()
-    assert bump.update(root, "one", FakeRegistry())
-    (tmp_path / "bumps/one.patch").write_text(_git(root, "diff") + "\n")
-    _git(root, "checkout", "-q", "--", ".")
-    branch = "automation/base-image-one"
+    _patch(tmp_path, root)
+    return root, remote
 
-    assert f"--head {branch}" in _publish(tmp_path, root)
-    head = _git(remote, "rev-parse", branch)
-    assert NEW in _git(remote, "show", f"{branch}:tunaos.toml")
+
+def _branches(remote: Path) -> str:
+    return _git(remote, "branch", "--list", BRANCH)
+
+
+def test_the_push_step_publishes_once_per_digest(tmp_path: Path, checkout, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, remote = checkout
+    assert f"--head {BRANCH}" in _publish(tmp_path, root)
+    head = _git(remote, "rev-parse", BRANCH)
+    assert NEW in _git(remote, "show", f"{BRANCH}:tunaos.toml")
 
     # The same digest again: no push, and no second PR. The later commit date
     # gives a push away.
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
     assert _publish(tmp_path, root, open_prs=(_pr(),)) == ""
-    assert _publish(tmp_path, root, closed_prs=(_pr(head=head),)) == "", "a person closed it"
     # A fork's branch of the same name is not this repository's PR.
-    fork = _pr(number=9, head=head, fork=True)
+    fork = _pr(number=9, fork=True)
     assert "pr create" in _publish(tmp_path, root, open_prs=(fork,))
     assert "pr create" in _publish(tmp_path, root, closed_prs=(fork,))
     assert _publish(tmp_path, root, open_prs=(fork, _pr())) == ""
     assert "pr create" in _publish(tmp_path, root), "the PR was never opened"
-    assert _git(remote, "rev-parse", branch) == head
+    assert _git(remote, "rev-parse", BRANCH) == head
+
+
+@pytest.mark.parametrize("branch_deleted", [False, True])
+@pytest.mark.parametrize("branch", [BRANCH, RENOVATE])
+def test_a_digest_of_a_closed_or_merged_pr_is_not_proposed_again(
+        tmp_path: Path, checkout, branch: str, branch_deleted: bool) -> None:
+    root, remote = checkout
+    _publish(tmp_path, root)
+    if branch_deleted:
+        _git(remote, "branch", "-q", "-D", BRANCH)
+    before = _branches(remote)
+    assert _publish(tmp_path, root, closed_prs=(_pr(branch=branch),)) == ""
+    assert _branches(remote) == before
+
+
+def test_a_newer_digest_is_proposed_after_a_close(tmp_path: Path, checkout) -> None:
+    root, remote = checkout
+    newer = "sha256:" + "d" * 64
+    _patch(tmp_path, root, newer)
+    closed = (_pr(), _pr(8, branch=RENOVATE))
+    assert "pr create" in _publish(tmp_path, root, closed_prs=closed)
+    assert newer in _git(remote, "show", f"{BRANCH}:tunaos.toml")
+
+
+def test_a_pr_that_renovate_closed_itself_is_no_rejection(tmp_path: Path, checkout) -> None:
+    root, _ = checkout
+    closed = _pr(branch=RENOVATE, title="chore(deps): update base image - autoclosed")
+    assert "pr create" in _publish(tmp_path, root, closed_prs=(closed,))
+
+
+def test_an_open_pr_with_the_commits_of_a_person_is_not_overwritten(tmp_path: Path, checkout) -> None:
+    root, remote = checkout
+    _publish(tmp_path, root)
+    head = _git(remote, "rev-parse", BRANCH)
+    newer = "sha256:" + "d" * 64
+    _patch(tmp_path, root, newer)
+    edited = _pr(authors=(BOT, "person@example.invalid"))
+    assert _publish(tmp_path, root, open_prs=(edited,)) == ""
+    assert _git(remote, "rev-parse", BRANCH) == head
+    assert _publish(tmp_path, root, open_prs=(_pr(),)) == ""
+    assert newer in _git(remote, "show", f"{BRANCH}:tunaos.toml"), "the bot's own PR is updated"
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_a_tag_that_cannot_be_checked_fails_the_run(tmp_path: Path, status: int) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/bump-base-images.py").write_text(f"raise SystemExit({status})\n")
+    (step,) = [s for s in _job()["steps"] if s.get("id") == "patches"]
+    output = tmp_path / "output"
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, env=env, check=True)
+    assert output.read_text() == f"failed={'true' if status else 'false'}\n"

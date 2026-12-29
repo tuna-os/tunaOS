@@ -65,20 +65,17 @@ def current_digest(variant: dict, client) -> str:
     return digest
 
 
-def stale(root: Path, client) -> list[str]:
-    """Provable variants whose tag moved. Raises only if no tag can be read."""
-    variants = provable(root)
+def stale(root: Path, client) -> tuple[list[str], list[Exception]]:
+    """Provable variants whose tag moved, and the errors of the others."""
     names, errors = [], []
-    for name, variant in variants.items():
+    for name, variant in provable(root).items():
         try:
             if current_digest(variant, client) != variant["base_image"].partition("@")[2]:
                 names.append(name)
         except (OSError, ValueError, KeyError) as error:
             errors.append(error)
             print(f"::warning::{name}: {error}", file=sys.stderr)
-    if errors and len(errors) == len(variants):
-        raise errors[0]
-    return names
+    return names, errors
 
 
 def update(root: Path, name: str, client) -> bool:
@@ -105,7 +102,9 @@ def main() -> int:
     args = parser.parse_args()
     client = age.Registry()
     if args.list:
-        print("".join(f"{name}\n" for name in stale(ROOT, client)), end="")
+        names, errors = stale(ROOT, client)
+        print("".join(f"{name}\n" for name in names), end="")
+        return 1 if errors else 0
     else:
         changed = update(ROOT, args.variant, client)
         print(f"{args.variant}: {'updated' if changed else 'already current'}")

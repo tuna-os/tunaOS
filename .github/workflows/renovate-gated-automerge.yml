@@ -152,6 +152,20 @@ jobs:
                 echo "#$pr changes more than image digests; not arming."
                 exit 0
               fi
+              # A closed or reverted PR rejected its digest, also when the
+              # other of Renovate and bump-base-images.yml proposes it again.
+              refs=$(grep '^+' <<<"$changed" | grep -oE '[^"= +]+@sha256:[0-9a-f]{64}')
+              for other in "renovate/base-image-${BRANCH#*/base-image-}" "automation/base-image-${BRANCH#*/base-image-}"; do
+                closed=$(gh pr list --head "$other" --state closed --limit 100 --json number,title,isCrossRepository \
+                  --jq '.[] | select((.isCrossRepository or (.title | endswith(" - autoclosed"))) | not) | .number')
+                for number in $closed; do
+                  diff=$(gh pr diff "$number")
+                  if grep '^+' <<<"$diff" | grep -F -- "$refs" >/dev/null; then
+                    echo "#$number had this digest and is closed; not arming #$pr."
+                    exit 0
+                  fi
+                done
+              done
               ;;
             *)
               echo "::error::unexpected workflow $WORKFLOW"

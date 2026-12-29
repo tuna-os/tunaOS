@@ -35,8 +35,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bumps"
-          python3 scripts/bump-base-images.py --list >"$RUNNER_TEMP/stale"
           failed=false
+          # It exits 1 when a tag cannot be checked, and still lists the others.
+          python3 scripts/bump-base-images.py --list >"$RUNNER_TEMP/stale" || failed=true
           while read -r variant; do
             if python3 scripts/bump-base-images.py --variant "$variant"; then
               git diff >"$RUNNER_TEMP/bumps/$variant.patch"
@@ -59,33 +60,51 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           gh auth setup-git
+          export BOT_EMAIL
+          BOT_EMAIL=$(git config user.email)
           for patch in "$RUNNER_TEMP"/bumps/*.patch; do
             [[ -s "$patch" ]] || continue
             variant=$(basename "$patch" .patch)
             branch="automation/base-image-$variant"
             title="chore(deps): update $variant base image"
+            pin=$(grep -m1 '^+base_image = ' "$patch" | cut -c2-)
+            ref=$(grep -oE '[^"]+@sha256:[0-9a-f]{64}' <<<"$pin")
+            # A person who closed a PR, or reverted a merged one, rejected its
+            # digest, with or without the branch. "closed" includes the merged
+            # PRs. Renovate marks the PRs that it closes itself.
+            rejected=""
+            for head in "$branch" "renovate/base-image-$variant"; do
+              closed=$(gh pr list --head "$head" --state closed --limit 100 --json number,title,isCrossRepository \
+                --jq '.[] | select((.isCrossRepository or (.title | endswith(" - autoclosed"))) | not) | .number')
+              for number in $closed; do
+                diff=$(gh pr diff "$number")
+                if grep '^+' <<<"$diff" | grep -F -- "$ref" >/dev/null; then
+                  rejected=$number
+                fi
+              done
+            done
+            if [[ -n "$rejected" ]]; then
+              echo "#$rejected had this pin of $variant and is closed; not proposing it again."
+              continue
+            fi
             git checkout -q -B "$branch" "$GITHUB_SHA"
             git apply --index "$patch"
             git commit -q -m "$title"
             # --head matches the branch name only; a fork's PR is not ours.
             pr=$(gh pr list --head "$branch" --state open --json number,isCrossRepository \
               --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
-            pin=$(grep -m1 '^+base_image = ' "$patch" | cut -c2-)
             # A push of the same pin would only restart the builds and disarm
             # auto-merge.
-            if git fetch -q origin "$branch" 2>/dev/null &&
-              git show FETCH_HEAD:tunaos.toml | grep -xF -- "$pin" >/dev/null; then
+            if ! git fetch -q origin "$branch" 2>/dev/null ||
+              ! git show FETCH_HEAD:tunaos.toml | grep -xF -- "$pin" >/dev/null; then
               if [[ -n "$pr" ]]; then
-                echo "#$pr already has this pin."
-                continue
+                others=$(gh pr view "$pr" --json commits \
+                  --jq '[.commits[].authors[].email | select(. != env.BOT_EMAIL)] | length')
+                if [[ "$others" != 0 ]]; then
+                  echo "::warning::#$pr has commits of a person; not overwriting it. Merge or close it."
+                  continue
+                fi
               fi
-              closed=$(gh pr list --head "$branch" --state closed --json headRefOid,isCrossRepository \
-                --jq '.[] | select(.isCrossRepository | not) | .headRefOid')
-              if grep -qxF "$(git rev-parse FETCH_HEAD)" <<<"$closed"; then
-                echo "A person closed the PR for this pin of $variant."
-                continue
-              fi
-            else
               git push -q --force origin "$branch"
             fi
             if [[ -z "$pr" ]]; then

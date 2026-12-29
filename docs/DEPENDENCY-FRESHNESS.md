@@ -91,6 +91,7 @@ The workflow does not arm a PR when one of these conditions is true:
 - Renovate did not open it, and its branch is not `automation/base-image-*`.
 - The PR changes a different file.
 - The head of the PR moved after the run.
+- A closed or merged PR of the same variant had the same base image digest.
 
 A new push to the PR disarms auto-merge. The next run that passes arms it again.
 
@@ -131,9 +132,17 @@ not have that limit.
   variant.
 - The workflow opens or updates one PR per variant, on
   `automation/base-image-<variant>`. It does not arm auto-merge; the gate does.
-- It does not push the same digest again, and it does not reopen a PR that a
-  person closed until the tag moves.
-- Renovate can open a PR for the same update. Merge one and close the other.
+- It does not push the same digest again.
+- It does not propose a digest again after a PR with that digest was closed or
+  merged, so a rejected or reverted image does not come back. This covers the
+  `automation/` and `renovate/` PRs of the variant, also when the branch is
+  deleted. PRs that Renovate closed itself (`- autoclosed`) do not count. To
+  take such a digest after all, update the pin or merge a PR by hand.
+- It does not overwrite an open PR that has commits of a person.
+- The run fails when it cannot check the tag of a variant.
+- Renovate can open a PR for the same update. Merge one, then close the other.
+  If you close one first, the gate reads that as a rejection and does not arm
+  the other.
 - Without `BST_BOT_TOKEN` or `BOT_TOKEN`, the checks of its PRs do not start.
 
 ### When upstream publishes no newer image

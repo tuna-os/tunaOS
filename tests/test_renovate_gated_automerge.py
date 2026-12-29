@@ -173,23 +173,30 @@ def test_exactly_the_provable_base_images_are_gated() -> None:
 
 def _arm(tmp_path: Path, files: list[str], diff: str, *, workflow: str = "Tuna PR images",
          branch: str = BASE_PREFIX + "albacore", head: str = HEAD, author: str = "app/renovate",
-         cross: bool = False, fork_first: bool = False) -> bool:
+         cross: bool = False, fork_first: bool = False, closed: tuple = ()) -> bool:
     """Run the arm step with a stub `gh`; return whether it armed the PR."""
     prs = [{"number": 7, "headRefOid": head, "author": {"login": author}, "isCrossRepository": cross}]
     if fork_first:
         prs.insert(0, {"number": 9, "headRefOid": "e" * 40, "author": {"login": "someone"},
                        "isCrossRepository": True})
     (tmp_path / "pr.json").write_text(json.dumps(prs))
+    (tmp_path / "closed.json").write_text(json.dumps([pr for pr, _ in closed]))
+    for pr, closed_diff in closed:
+        (tmp_path / f"{pr['number']}.diff").write_text(closed_diff)
     (tmp_path / "files").write_text("".join(f"{f}\n" for f in files))
     (tmp_path / "diff").write_text(diff)
     log = tmp_path / "merge.log"
     gh = tmp_path / "gh"
     gh.write_text(
         "#!/usr/bin/env bash\n"
-        'case "$1 $2" in\n'
-        f'  "pr list") cat {tmp_path}/pr.json ;;\n'
-        f'  "pr diff") cat {tmp_path}/diff ;;\n'
-        f'  "pr merge") echo "$*" >>{log} ;;\n'
+        'case "$*" in\n'
+        # As `gh`: the closed PRs of that head, through the step's own --jq.
+        f'  "pr list"*"--state closed"*) jq --arg h "$4" \'map(select(.headRefName == $h))\' {tmp_path}/closed.json'
+        ' | jq -r "${@: -1}" ;;\n'
+        f'  "pr list"*) cat {tmp_path}/pr.json ;;\n'
+        f'  "pr diff 7") cat {tmp_path}/diff ;;\n'
+        f'  "pr diff"*) cat {tmp_path}/"$3".diff ;;\n'
+        f'  "pr merge"*) echo "$*" >>{log} ;;\n'
         f'  api\\ *) cat {tmp_path}/files ;;\n'
         "  *) exit 9 ;;\n"
         "esac\n"
@@ -284,3 +291,22 @@ def test_a_fork_pr_of_the_same_branch_name_does_not_block_disarming(tmp_path: Pa
            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")}
     subprocess.run(["bash", "-c", step["run"]], env=env, check=True)
     assert log.read_text() == "pr merge 7 --disable-auto\n"
+
+
+def _closed(branch: str, *, digest: str = NEW, title: str = "chore(deps): update", fork: bool = False) -> tuple:
+    pr = {"number": 8, "headRefName": branch, "title": title, "isCrossRepository": fork}
+    return pr, _diff((PIN.format(OLD), PIN.format(digest)))
+
+
+@pytest.mark.parametrize("closed_prefix", [BASE_PREFIX, AUTOMATION_PREFIX])
+@pytest.mark.parametrize("prefix", [BASE_PREFIX, AUTOMATION_PREFIX])
+def test_a_digest_of_a_closed_or_merged_pr_is_not_armed(tmp_path: Path, prefix: str, closed_prefix: str) -> None:
+    assert not _arm(tmp_path, ["tunaos.toml"], BUMP, branch=prefix + "albacore",
+                    closed=(_closed(closed_prefix + "albacore"),))
+
+
+@pytest.mark.parametrize("change", [
+    {"digest": "d" * 64}, {"fork": True}, {"title": "chore(deps): update - autoclosed"},
+])
+def test_an_unrelated_closed_pr_does_not_block_arming(tmp_path: Path, change: dict) -> None:
+    assert _arm(tmp_path, ["tunaos.toml"], BUMP, closed=(_closed(AUTOMATION_PREFIX + "albacore", **change),))
