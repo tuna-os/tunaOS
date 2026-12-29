@@ -7,6 +7,8 @@ area: "installer"
 
 ## Symptom
 
+marlin:pantheon: the greeter shows the same user twice after an image switch.
+
 `marlin:pantheon`, image-installer run 50838111534 (nightly, 2026-12-21), USB
 and CD lanes:
 
