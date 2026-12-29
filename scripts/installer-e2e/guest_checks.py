@@ -115,25 +115,42 @@ def top_bar_clock(png):
 # of each was one colour on sailfin:cosmic, which showed only its wallpaper.
 PANEL_ROWS = (1, 3, 5, 29)
 PANEL_SHARE = 0.75
+PANEL_HEIGHT = 32
 
 
 def cosmic_panel(png):
-    """True when a bar of one colour spans the top of the screenshot, False when
-    it does not, None when the picture cannot be read."""
+    """True when a bar spans the top of the screenshot, False when it does not,
+    None when the picture cannot be read."""
     try:
         raw = ocr_fallback.raw_rgb(png) if png else b""
     except (subprocess.SubprocessError, OSError):
         return None
     if len(raw) != SCREEN_W * SCREEN_H * 3:
         return None
-    rows = [raw[y * SCREEN_W * 3:(y + 1) * SCREEN_W * 3] for y in PANEL_ROWS]
+
+    def row(y):
+        return raw[y * SCREEN_W * 3:(y + 1) * SCREEN_W * 3]
+
     # The median of the first row: the bar's colour, whatever the theme.
-    bar = [sorted(rows[0][channel::3])[SCREEN_W // 2] for channel in range(3)]
-    return all(
-        sum(all(abs(row[i + c] - bar[c]) <= 6 for c in range(3)) for i in range(0, len(row), 3))
-        >= SCREEN_W * PANEL_SHARE
-        for row in rows
-    )
+    bar = [sorted(row(PANEL_ROWS[0])[channel::3])[SCREEN_W // 2] for channel in range(3)]
+
+    def spans(tolerance):
+        return all(
+            sum(all(abs(r[i + c] - bar[c]) <= tolerance for c in range(3)) for i in range(0, len(r), 3))
+            >= SCREEN_W * PANEL_SHARE
+            for r in map(row, PANEL_ROWS)
+        )
+
+    if spans(6):
+        return True
+    # A translucent bar shows the wallpaper through it (bonito-rawhide:cosmic,
+    # run 51954301733: 57-61% of each row within 6, 99% within 18). A looser
+    # match alone also takes a dark wallpaper (the greeter of that run, 98%),
+    # so the bar must also end in a sharp edge: 100% of the columns there, 2%
+    # on the greeter.
+    last, below = row(PANEL_HEIGHT - 1), row(PANEL_HEIGHT)
+    edge = sum(max(abs(last[i + c] - below[i + c]) for c in range(3)) > 12 for i in range(0, len(last), 3))
+    return edge >= SCREEN_W * PANEL_SHARE and spans(18)
 
 
 SSH_TIMEOUT = 600
