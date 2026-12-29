@@ -3,8 +3,10 @@
 
 Used by .github/workflows/build-icefish.yml on refs/heads/main before
 actions/cache/save so each matrix leg only uploads when new derivations were
-cached and stays within a per-entry byte budget (512 MiB per leg; 13 legs
-total across packages, build, and update-signature).
+cached and stays within a per-entry byte budget (128 MiB per leg; 13 legs
+total across packages, build, and update-signature = ~1.625 GiB per key hash,
+~3.25 GiB across two key generations, well under the 10 GiB Actions cache
+limit).
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_MAX_BYTES = 512 * 1024 * 1024
+DEFAULT_MAX_BYTES = 128 * 1024 * 1024
 
 
 @dataclass(frozen=True)

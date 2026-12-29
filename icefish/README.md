@@ -272,16 +272,16 @@ not deployed yet.
   `*-image*`, `*-bootc-image*`, `*-bootcImage*`, `*-disk-image*`,
   `*-docker-image*`, `*-raw-image*`, `*.tar*`, `*.tgz`, `*.tbz2`, `*.txz`,
   `*.tzst`, `*.iso`, `*.qcow2`, `*.raw`, `*.img`) and any output containing a
-  file over 512 MiB. Only `refs/heads/main` prunes and saves caches (pull
+  file over 128 MiB. Only `refs/heads/main` prunes and saves caches (pull
   requests restore `main`'s entries without uploading PR-scoped caches). Before
   saving on `refs/heads/main` after a cache miss,
   [`ci/nix_cache_prune.py`](ci/nix_cache_prune.py) skips the upload unless new
   `.narinfo` entries were added and evicts oldest pre-existing entries (plus
-  orphan `nar/` files) to cap each matrix-leg cache entry at 512 MiB. Because
-  the three cached jobs save one entry per matrix leg (4 `packages` legs, 8
-  `build` legs, and 1 `update-signature` leg = 13 entries, up to ~6.5 GiB per
-  key hash), the combined total across legs is not bounded against the
-  repository's 10 GiB Actions cache limit.
+  orphan `nar/` files) to cap each matrix-leg cache entry at 128 MiB. Across
+  the 13 cached matrix legs (4 `packages` legs, 8 `build` legs, and 1
+  `update-signature` leg), the aggregate cache stays bounded at ~1.625 GiB per
+  key hash (~3.25 GiB across two key generations), well within the repository's
+  10 GiB Actions cache limit.
 
 ## Layout
 

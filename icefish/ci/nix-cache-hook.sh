@@ -64,7 +64,7 @@ is_skipped_artifact() {
 
 has_oversized_file() {
 	local path="$1"
-	local max_bytes=$((512 * 1024 * 1024))
+	local max_bytes=$((128 * 1024 * 1024))
 	if [[ -f "$path" ]]; then
 		local size
 		size=$(stat -Lc%s "$path" 2>/dev/null || echo 0)

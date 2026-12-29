@@ -1,6 +1,7 @@
 """Unit tests for the Icefish Nix binary cache hook, prune, workflow config, docs, and VISION."""
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import stat
@@ -19,7 +20,7 @@ VISION = ROOT / "docs/VISION.md"
 ICEFISH_README = ROOT / "icefish/README.md"
 
 CACHED_JOBS = ("packages", "build", "update-signature")
-MIB_512 = 512 * 1024 * 1024
+MIB_128 = 128 * 1024 * 1024
 
 
 def load_yaml_module():
@@ -60,6 +61,11 @@ def test_icefish_readme_documents_ci_binary_cache_and_hook_links():
     assert re.search(r"^##\s+.*cache", text, re.IGNORECASE | re.MULTILINE)
     assert "nix-cache-hook.sh" in text
     assert "nix_cache_prune.py" in text
+    assert "128 MiB" in text
+    assert "512 MiB" not in text
+    assert "1.625 GiB" in text
+    assert "3.25 GiB" in text
+    assert "10 GiB" in text
     assert (ROOT / "icefish/ci/nix-cache-hook.sh").is_file()
     assert (ROOT / "icefish/ci/nix_cache_prune.py").is_file()
 
@@ -116,6 +122,10 @@ def test_cached_jobs_restore_init_configure_prune_and_save_nix_cache(job_name):
     restore_id = restore["id"]
     assert restore["with"]["path"] == "${{ runner.temp }}/nix-cache"
     key = restore["with"]["key"]
+    assert "\n" not in key
+    assert not re.search(r"\s", re.sub(r"\$\{\{[^}]+\}\}", "", key)), (
+        f"{job_name}: unexpected whitespace outside expressions in key: {key!r}"
+    )
     assert job_name in key
     for token in ("flake.lock", "icefish/pkgs", "icefish/patches"):
         assert token in key, f"{job_name}: key misses {token}: {key}"
@@ -195,6 +205,15 @@ def test_no_run_step_in_build_icefish_uses_template_syntax():
             assert "${{" not in run, (
                 f"{job_name} step {step.get('name')!r} uses template syntax in run:"
             )
+
+
+def test_build_icefish_lines_respect_150_char_yamllint_limit():
+    long_lines = [
+        (lineno, len(line), line)
+        for lineno, line in enumerate(WORKFLOW.read_text(encoding="utf-8").splitlines(), 1)
+        if len(line) > 150 and "secrets.COSIGN_" not in line
+    ]
+    assert long_lines == [], f"lines exceeding 150 chars: {long_lines}"
 
 
 # ── icefish/ci/nix-cache-hook.sh ─────────────────────────────────────────────
@@ -347,22 +366,22 @@ def test_hook_skips_image_and_tar_artifacts(tmp_path, name):
     ]
 
 
-def test_hook_skips_files_strictly_over_512_mib_only(tmp_path):
+def test_hook_skips_files_strictly_over_128_mib_only(tmp_path):
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
 
-    exact = tmp_path / "exact-512mib"
+    exact = tmp_path / "exact-128mib"
     with exact.open("wb") as f:
-        f.truncate(MIB_512)
+        f.truncate(MIB_128)
 
-    over_file = tmp_path / "over-512mib-file"
+    over_file = tmp_path / "over-128mib-file"
     with over_file.open("wb") as f:
-        f.truncate(MIB_512 + 1)
+        f.truncate(MIB_128 + 1)
 
-    over_dir = tmp_path / "over-512mib-dir"
+    over_dir = tmp_path / "over-128mib-dir"
     over_dir.mkdir()
     with (over_dir / "big.blob").open("wb") as f:
-        f.truncate(MIB_512 + 1)
+        f.truncate(MIB_128 + 1)
 
     proc, calls = run_hook(tmp_path, [exact, over_file, over_dir], cache_dir=cache_dir)
     assert proc.returncode == 0
@@ -440,6 +459,15 @@ def _run_prune_cli(
         if max_bytes is not None:
             cmd.extend(["--max-bytes", str(max_bytes)])
     return subprocess.run(cmd, capture_output=True, text=True, check=True)
+
+
+def test_prune_default_max_bytes_is_128_mib():
+    spec = importlib.util.spec_from_file_location("nix_cache_prune", PRUNE_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["nix_cache_prune"] = mod
+    spec.loader.exec_module(mod)
+    assert mod.DEFAULT_MAX_BYTES == MIB_128
 
 
 def test_prune_skips_save_when_no_new_narinfo_added(tmp_path):

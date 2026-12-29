@@ -202,7 +202,10 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/nix-cache
-          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
+          key: >-
+            icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{
+            matrix.package }}-${{
+            hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
           restore-keys: |
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-packages-${{ matrix.package }}-
       - name: Initialize Nix binary cache
@@ -238,7 +241,10 @@ jobs:
         if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true'
         run: python3 icefish/ci/nix_cache_prune.py prune
       - name: Save Nix binary cache
-        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
+        if: >-
+          success() && github.ref == 'refs/heads/main'
+          && steps.nix_cache.outputs.cache-hit != 'true'
+          && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
@@ -330,7 +336,10 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/nix-cache
-          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
+          key: >-
+            icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{
+            matrix.flavor }}-${{
+            hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
           restore-keys: |
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-build-${{ matrix.flavor }}-
 
@@ -398,7 +407,10 @@ jobs:
         run: python3 icefish/ci/nix_cache_prune.py prune
 
       - name: Save Nix binary cache
-        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
+        if: >-
+          success() && github.ref == 'refs/heads/main'
+          && steps.nix_cache.outputs.cache-hit != 'true'
+          && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
@@ -472,7 +484,9 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/nix-cache
-          key: icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-${{ hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
+          key: >-
+            icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-${{
+            hashFiles('flake.lock','icefish/pkgs/**','icefish/patches/**') }}
           restore-keys: |
             icefish-nix-${{ runner.os }}-${{ runner.arch }}-update-signature-
 
@@ -514,7 +528,10 @@ jobs:
         run: python3 icefish/ci/nix_cache_prune.py prune
 
       - name: Save Nix binary cache
-        if: success() && github.ref == 'refs/heads/main' && steps.nix_cache.outputs.cache-hit != 'true' && steps.nix_cache_prune.outputs.save == 'true'
+        if: >-
+          success() && github.ref == 'refs/heads/main'
+          && steps.nix_cache.outputs.cache-hit != 'true'
+          && steps.nix_cache_prune.outputs.save == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
