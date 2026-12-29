@@ -1,0 +1,52 @@
+---
+symptom: "boot gate: the xfce session did not start in 30 min"
+area: "boot"
+---
+
+# #5608: the strictly confined Xfce session never starts
+
+## Symptom
+
+`gate (xfce)` of `build-snapper.yml` (run 52356491836, artifact
+`snapper-xfce-evidence`) with `confinement: strict` on
+`xfce-desktop-session`:
+
+```
+::error::boot gate: the xfce session did not start in 30 min
+[libseat] [libseat/backend/logind.c:604] Could not check if session was active: Permission denied
+[libseat] [libseat/libseat.c:58] Backend 'logind' failed to open seat: Permission denied
+[backend/backend.c:399] Failed to start a DRM session
+[../src/server.c:467] unable to create backend
+```
+
+The session wrapper had started labwc (`xfce-desktop-session: starting labwc +
+xfce4-session`), so `xfce4-panel`, the process the gate waits for, never ran.
+The other five desktops (devmode) passed the same run.
+
+## Cause
+
+Measured in that artifact: `connections.txt` has `login-session-control` and
+`hardware-observe` for `xfce-desktop-session` and no `login-session-observe`.
+libseat's logind backend calls `sd_session_is_active`, which reads
+`/run/systemd/sessions/<id>`. In snapd, `login-session-observe` grants
+`/run/systemd/sessions/ r` and `login-session-control` does not. The report
+holds no `snap.xfce-desktop-session` line among its six denial lines, so the
+artifact shows the error and the missing connection, not an audit line for it.
+
+Not measured: whether labwc is then denied `/dev/shm/wlroots-XXXXXX` (wlroots
+`util/shm.c`; the strict template allows only `/dev/shm/snap.<name>.**`) or
+anything after it. The session died before reaching that point.
+`0005-wlroots-compositor-shared-memory.patch` covers it from the source, and
+needs `gate (xfce)` to confirm.
+
+The gate also had no check for denials: a green gate proved only that the
+panel ran, and a denial that the session survived went unnoticed.
+
+## Fix
+
+- `login-session-observe` plug on the session app, connected for Xfce by
+  `seed_overlay()` in `snapper/ci.sh` (the other four recipes do not declare it).
+- `snapper-report` prints every `apparmor="DENIED"` line of the session snap's
+  profiles in `--- apparmor session denials`; `boot()` fails on any line, or on a
+  report without the section, and saves the lines as `session-denials.txt`.
+- Tests: `tests/regressions/test_issue_5608_xfce_session_snap_is_strict.py`.

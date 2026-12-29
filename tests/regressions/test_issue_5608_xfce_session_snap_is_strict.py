@@ -8,7 +8,9 @@ login-session-observe, hardware-observe) into the connections list that
 snapper-connect applies before the display manager starts. The private session
 bus disables AppArmor mediation (`<apparmor mode="disabled"/>`) so Xfce
 services can own their bus names inside the snap, and snapd's wayland slot
-allows wlroots' `/dev/shm/wlroots-??????` buffers. The other four in-house
+allows wlroots' `/dev/shm/wlroots-??????` buffers (not yet measured in a run;
+see docs/UBUNTU-CORE-DESKTOP.md). The boot gate fails on any AppArmor denial of
+the session snap's own profiles. The other four in-house
 sessions stay on devmode until their gates prove the same set. A new in-house
 snap lands here too: the first test names every snap it knows, so it forces the
 explicit strict-or-devmode choice.
@@ -33,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SNAPS = ROOT / "snapper" / "snaps"
 CI = ROOT / "snapper" / "ci.sh"
 BOOTCIFY = ROOT / "snapper" / "bootcify.sh"
+REPORT = ROOT / "snapper" / "rootfs" / "usr" / "libexec" / "snapper-report"
 SNAPD_PATCHES = ROOT / "snapper" / "snapd"
 
 # The in-house sessions already proven strict. Each following slice of #5608
@@ -41,8 +44,10 @@ STRICT = {"xfce-desktop-session"}
 
 # Plugs snapd never auto-connects: the session needs an explicit
 # `snap connect` of each to the system slot. `login-session-observe` is needed
-# by libseat/libsystemd to read `/run/systemd/sessions/*` (run 52356491836:
-# "Could not check if session was active: Permission denied"). The other plugs
+# by libseat/libsystemd to read `/run/systemd/sessions/*`. Run 52356491836,
+# before this connection existed, logged in its serial.log:
+# "[libseat] [libseat/backend/logind.c:604] Could not check if session was
+# active: Permission denied", then "Failed to start a DRM session". The other plugs
 # the session declares (desktop, desktop-legacy, opengl, network, home,
 # audio-playback) connect automatically at install.
 MANUAL_PLUGS = ("login-session-control", "login-session-observe", "hardware-observe")
@@ -128,10 +133,51 @@ def test_the_private_session_bus_disables_apparmor_mediation():
         assert aa is not None and aa.get("mode") == "disabled", snap
 
 
-def test_the_strict_session_keeps_xdg_data_dirs_in_snap():
+def test_the_strict_session_keeps_the_base_data_dirs():
+    # No failure was measured that needs the base /usr/share out of the search
+    # path, so the strict recipe keeps the entry it had on devmode.
     for snap in sorted(STRICT):
         xdg_data = recipe(snap)["environment"]["XDG_DATA_DIRS"]
-        assert "/usr/share" not in xdg_data.split(":"), (snap, xdg_data)
+        assert xdg_data.split(":") == ["$SNAP/usr/share", "/usr/share"], (snap, xdg_data)
+
+
+def boot_body() -> str:
+    body = CI.read_text(encoding="utf-8")
+    start = body.index("\nboot() {")
+    end = body.index("\n}\n", start)
+    return body[start:end]
+
+
+def test_snapper_report_lists_the_denials_of_the_session_snap():
+    report = REPORT.read_text(encoding="utf-8")
+    # The section reads the snap name from the session marker, not a fixed name.
+    assert "--- apparmor session denials" in report
+    section = report[report.index("--- apparmor session denials") :]
+    section = section.split("\n--- ", 1)[0] if "\n--- " in section else section
+    assert 'apparmor="DENIED"' in section
+    assert "snap\\.${session_snap}\\." in section
+    # An in-house session writes the marker; the section must sit under it.
+    assert report.index("/usr/share/snapper/session ]") < report.index(
+        "--- apparmor session denials"
+    )
+
+
+def test_boot_gate_fails_on_denials_of_the_session_snap():
+    boot = boot_body()
+    lines = boot.splitlines()
+    check = next(
+        (i for i, l in enumerate(lines) if "apparmor session denials" in l), None
+    )
+    assert check is not None, "boot() does not read the session denials"
+    passed = next(i for i, l in enumerate(lines) if "boot gate passed" in l)
+    assert check < passed, "the denial check runs after the gate has passed"
+    # The first `exit` of boot() is the session-up failure; the denial check
+    # fails the gate with its own exit, and saves the lines as evidence.
+    window = "\n".join(lines[check:passed])
+    assert "exit 1" in window
+    assert "session-denials.txt" in window
+    # A missing section must not pass silently.
+    assert "::error::" in window
 
 
 def test_snapd_allows_wlroots_compositor_shared_memory():

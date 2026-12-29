@@ -392,7 +392,7 @@ artifacts. The image is not a cell of the installer medium.
 | On classic, snapd offers its own slots for `wayland` and `x11`. The session snap offers them too, so a store app has two candidates and snapd connects none (#6005). | `0003-session-snap-display-slots.patch` removes the slots of snapd: no display server runs on the host. It also skips the GNOME session snap on an image with a session of its own, where that snap serves the greeter only. |
 | The base links `/run/user/<uid>/wayland-0` to a socket of that name in the directory of the session snap. KWin, cosmic-comp and Niri make `wayland-1`, and Tuna makes `tuna-nested-<pid>`, so no store app opens (#6005, 51158370060). | `snapper-link-wayland` waits for the socket of the session and links it. The Tuna session starts its compositor with `--socket wayland-0`. |
 | labwc (Xfce) sends its keymap in `/dev/shm/wlroots-*`. AppArmor does not let a store app read it, and the app loses its display (#6005, 51158370060). | `0004-wlroots-shared-memory.patch`: read-only access to these files for an app that is connected to the slot of a session snap. |
-| labwc, the compositor of the strict Xfce session, creates `/dev/shm/wlroots-XXXXXX` itself. The strict template allows only `/dev/shm/snap.<name>.**`, so the compositor was denied (#5608, run 52356491836). | `0005-wlroots-compositor-shared-memory.patch`: the `wayland` permanent slot gets `owner /dev/shm/wlroots-?????? rw`. Unproven until `gate (xfce)` passes with it applied to the pinned snapd. |
+| labwc, the compositor of the strict Xfce session, creates `/dev/shm/wlroots-XXXXXX` itself (wlroots `util/shm.c`). The strict template allows only `/dev/shm/snap.<name>.**` (#5608). No run has shown this denial yet: the Xfce gate of run 52356491836 stopped earlier, at the libseat error below. | `0005-wlroots-compositor-shared-memory.patch`: the `wayland` permanent slot gets `owner /dev/shm/wlroots-?????? rw`. Unmeasured: it is there because of the template and the wlroots source, and `gate (xfce)` must show that it applies to the pinned snapd and that no denial is left. |
 | `payload.sh` brings back a D-Bus policy that the base removed. The keyboard page of the wizard never finishes (#6008). | Remove `org.freedesktop.locale1.read-only.conf`. |
 | Since 2026-12-17 the base links `/etc/subuid` and `/etc/subgid` to `/var/lib/extrausers`. The stock `useradd` does not follow links there, so it makes no account (#6008). | `snapper/build-shadow.sh` builds `useradd`, `usermod`, `userdel` and `newusers` with the patch that the base has for `newuidmap`, and with one that writes next to the link target: `/etc` and `/var` are two mounts on a booted system, and a rename does not cross them (51116713942). The build then makes an account in a throwaway container with the same split. |
 | The first start seeds the snaps for some minutes, and the screen shows nothing (#6008). | `snapper-first-start.service` shows the progress on the screen until the display manager starts. |
@@ -474,17 +474,23 @@ Limits of the first in-house snaps:
 
 - Xfce is `strict`. COSMIC, Niri, Tuna and Pantheon are still `devmode`
   (#5608).
-- The strict Xfce session weakens two things, on purpose (#5608):
-  - Its private session bus sets `<apparmor mode="disabled"/>`. The Xfce
-    services own many bus names, and per-name `dbus` slots were not written
-    for each of them. A clean `snapper-report` therefore shows no denials for
-    bus names on that bus. It still shows denials on the host and system bus.
-  - `XDG_DATA_DIRS` holds only `$SNAP/usr/share`, not the host `/usr/share`.
-    The session does not see host icons, themes or mime data. The gate checks
-    that the panel starts, not that every theme shows.
+- The strict Xfce session weakens one thing, on purpose (#5608): its private
+  session bus sets `<apparmor mode="disabled"/>`. The Xfce services own many
+  bus names, and per-name `dbus` slots were not written for each of them. A
+  clean `snapper-report` therefore shows no denials for bus names on that bus.
+  It still shows denials on the host and system bus.
 - Xfce also gets `login-session-observe` (libseat reads
   `/run/systemd/sessions/*`). The other four sessions do not declare it, so
   `snapper/ci.sh` connects it for Xfce only.
+  Run 52356491836 (`snapper-xfce-evidence`, before the connection existed)
+  logged `Could not check if session was active: Permission denied` from
+  libseat, then `Failed to start a DRM session`, and the gate timed out.
+- The boot gate fails on a strict session's AppArmor denials. `snapper-report`
+  prints every `apparmor="DENIED"` line of the session snap's profiles in
+  `--- apparmor session denials`, and `boot()` in `snapper/ci.sh` fails on any
+  line, or on a report without the section, and saves the lines as
+  `session-denials.txt`. The check covers the session snap only: denials of
+  other snaps (pipewire, GNOME) do not fail it.
 - The login screen is GDM from the GNOME snap set, and the first-boot wizard
   is the GNOME wizard. These images seed the GNOME snaps for them.
 - Each session runs on a private session bus. The user bus of the host does not

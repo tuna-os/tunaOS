@@ -28,8 +28,8 @@
 #   private bus, so one plug set covers every component. snapper/ci.sh
 #   connects the plugs snapd does not auto-connect (login-session-control,
 #   login-session-observe, hardware-observe) before the display manager
-#   starts; the gate's snapper-report evidence shows whether the run stayed
-#   denial-free. A per-component app split, as the GNOME snap has it, is
+#   starts; the boot gate fails on any AppArmor denial of this snap's
+#   profiles (snapper-report, "apparmor session denials"). A per-component app split, as the GNOME snap has it, is
 #   later hardening, not a condition of strict.
 name: xfce-desktop-session
 version: "4.20"
@@ -66,7 +66,7 @@ environment:
   XDG_STATE_HOME: $SNAP_USER_COMMON/.local/state
   PATH: "$SNAP/usr/bin:$SNAP/usr/sbin:$SNAP/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   LD_LIBRARY_PATH: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/xfce4:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pulseaudio:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/lib"
-  XDG_DATA_DIRS: "$SNAP/usr/share"
+  XDG_DATA_DIRS: "$SNAP/usr/share:/usr/share"
   XDG_CONFIG_DIRS: "$SNAP/etc/xdg"
   GSETTINGS_SCHEMA_DIR: "$SNAP/usr/share/glib-2.0/schemas"
   GIO_MODULE_DIR: "$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gio/modules"
