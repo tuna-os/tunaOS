@@ -270,11 +270,12 @@ not deployed yet.
   (so dependencies that reference image outputs do not pull closures into the
   cache), runs `chmod -R a+rX` so the runner user can archive them, and exits `0`
   on cache errors.
-- **Skip and size bounds.** The hook skips OCI/disk/archive outputs (`*-oci*`,
-  `*-image*`, `*-bootcImage*`, `*.tar*`, `*.tgz`, `*.tbz2`, `*.txz`, `*.tzst`,
-  `*.iso`, `*.qcow2`, `*.raw`, `*.img`) and any output containing a file over
-  128 MiB. Only `refs/heads/main` prunes and saves caches (pull requests restore
-  `main`'s entries without uploading PR-scoped caches). Before saving on
+- **Skip and size bounds.** The hook skips image, disk and archive outputs
+  (`*-oci`, `*-nixos-bootc-image-*`, `*.tar`, `*.tar.*`, `*.tarball`, `*.tgz`,
+  `*.tbz2`, `*.txz`, `*.tzst`, `*.iso`, `*.qcow2`, `*.raw`, `*.img`) and any
+  output containing a file over 128 MiB. Only `refs/heads/main` prunes and saves
+  caches (pull requests restore `main`'s entries without uploading PR-scoped
+  caches). Before saving on
   `refs/heads/main` after a cache miss,
   [`ci/nix_cache_prune.py`](ci/nix_cache_prune.py) skips the upload unless new
   `.narinfo` entries were added and evicts oldest pre-existing entries (plus

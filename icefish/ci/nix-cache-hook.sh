@@ -51,11 +51,14 @@ fi
 is_skipped_artifact() {
 	local path="$1"
 	local name="${path##*/}"
+	# Match whole suffixes and known output names, not substrings: imagemagick
+	# and every systemd unit-*.target must stay cacheable.
 	case "$name" in
-	*-oci* | *-image* | *-bootcImage*)
+	# flake.nix imageOf (<brand>-<name>-oci) and nixos-bootc's bootcImage.
+	*-oci | *-nixos-bootc-image-*)
 		return 0
 		;;
-	*.tar* | *.tgz | *.tbz2 | *.txz | *.tzst | *.iso | *.qcow2 | *.raw | *.img)
+	*.tar | *.tar.* | *.tarball | *.tgz | *.tbz2 | *.txz | *.tzst | *.iso | *.qcow2 | *.raw | *.img)
 		return 0
 		;;
 	esac

@@ -545,17 +545,14 @@ def test_hook_resolves_cache_dir_from_nix_conf_when_daemon_unsets_runner_temp(tm
     ]
 
 
+# Image outputs of this flake (`<brand>-<name>-oci`) and of the pinned
+# nixos-bootc module (`nixos-bootc-image-*`, `nixos.tar`), then file suffixes.
 @pytest.mark.parametrize("name", [
     "aaaa-icefish-gnome-oci",
-    "aaaa-icefish-oci-layers",
-    "aaaa-foo-oci-config",
-    "aaaa-bootc-image",
-    "aaaa-bootcImage",
-    "aaaa-icefish-image-layers",
-    "aaaa-foo-image-root",
-    "aaaa-image.raw",
-    "aaaa-nixos-disk-image-x86_64",
-    "aaaa-archive.tar",
+    "aaaa-icefish-base-loop-debug-oci",
+    "aaaa-frostfish-base-oci",
+    "aaaa-nixos-bootc-image-26.05.20261201.abcdef-x86_64-linux",
+    "aaaa-nixos.tar",
     "aaaa-archive.tar.gz",
     "aaaa-archive.tar.zst",
     "aaaa-archive.tarball",
@@ -586,6 +583,18 @@ def test_hook_skips_image_and_tar_artifacts(tmp_path, name):
     "bbbb-gnome-setup-1.0",
     "bbbb-medium-payload-gnome-1.0",
     "bbbb-tuna-desktop-1.0",
+    # Names that merely contain "-image", "-oci", "-bootcImage" or ".tar".
+    "bbbb-imagemagick-7.1",
+    "bbbb-python3.12-imageio-2.37",
+    "bbbb-perl5.40-Image-ExifTool-13.0",
+    "bbbb-container-image-proxy-0.7",
+    "bbbb-ocimarker-1.0",
+    "bbbb-oci-cli-3.0",
+    "bbbb-nixos-bootc-boot",
+    "bbbb-nixos-bootc-digest-26.05-x86_64-linux",
+    "bbbb-unit-multi-user.target",
+    "bbbb-unit-bootc-root-setup.target",
+    "bbbb-foo.tarsum-1.0",
 ])
 def test_hook_does_not_skip_normal_packages(tmp_path, name):
     cache_dir = tmp_path / "cache"
