@@ -129,6 +129,7 @@ def test_the_gate_never_checks_out_code() -> None:
 
 CONFIG = parse((ROOT / "tunaos.toml").read_text(encoding="utf-8"))
 BASE_PREFIX = "renovate/base-image-"
+AUTOMATION_PREFIX = "automation/base-image-"
 OLD, NEW = "a" * 64, "b" * 64
 HEAD = "c" * 40
 PIN = 'base_image = "quay.io/almalinuxorg/almalinux-bootc:10@sha256:{}"'
@@ -165,13 +166,17 @@ def test_exactly_the_provable_base_images_are_gated() -> None:
     gated = {b.removeprefix(BASE_PREFIX) for b in _on(GATE)["push"]["branches"] if b.startswith(BASE_PREFIX)}
     assert gated == _provable_variants()
     assert gated, "no base image is gated"
+    branches = _on(GATE)["push"]["branches"]
+    bumped = {b.removeprefix(AUTOMATION_PREFIX) for b in branches if b.startswith(AUTOMATION_PREFIX)}
+    assert bumped == gated, "bump-base-images.yml opens a branch for each provable variant"
 
 
 def _arm(tmp_path: Path, files: list[str], diff: str, *, workflow: str = "Tuna PR images",
-         branch: str = BASE_PREFIX + "albacore", head: str = HEAD, author: str = "app/renovate") -> bool:
+         branch: str = BASE_PREFIX + "albacore", head: str = HEAD, author: str = "app/renovate",
+         cross: bool = False) -> bool:
     """Run the arm step with a stub `gh`; return whether it armed the PR."""
     (tmp_path / "pr.json").write_text(json.dumps([
-        {"number": 7, "headRefOid": head, "author": {"login": author}, "isCrossRepository": False}]))
+        {"number": 7, "headRefOid": head, "author": {"login": author}, "isCrossRepository": cross}]))
     (tmp_path / "files").write_text("".join(f"{f}\n" for f in files))
     (tmp_path / "diff").write_text(diff)
     log = tmp_path / "merge.log"
@@ -232,3 +237,20 @@ def test_a_change_other_than_the_digest_is_not_armed(tmp_path: Path, diff: str) 
 ])
 def test_a_wrong_head_author_workflow_or_branch_is_not_armed(tmp_path: Path, change: dict[str, str]) -> None:
     assert not _arm(tmp_path, ["tunaos.toml"], BUMP, **change)
+
+
+def test_a_bump_workflow_branch_is_armed_for_any_author_of_this_repository(tmp_path: Path) -> None:
+    assert _arm(tmp_path, ["tunaos.toml"], BUMP, branch=AUTOMATION_PREFIX + "albacore", author="bot")
+
+
+@pytest.mark.parametrize("change", [
+    {"cross": True}, {"head": "d" * 40}, {"workflow": "Build Snapper"}, {"workflow": "Build Icefish"},
+])
+def test_a_wrong_bump_workflow_pr_is_not_armed(tmp_path: Path, change: dict) -> None:
+    files = ["flake.lock"] if change.get("workflow") == "Build Icefish" else ["tunaos.toml"]
+    assert not _arm(tmp_path, files, BUMP, branch=AUTOMATION_PREFIX + "albacore", author="bot", **change)
+
+
+def test_a_bump_workflow_pr_with_other_changes_is_not_armed(tmp_path: Path) -> None:
+    diff = BUMP + '+remove = ["sudo"]\n'
+    assert not _arm(tmp_path, ["tunaos.toml"], diff, branch=AUTOMATION_PREFIX + "albacore", author="bot")

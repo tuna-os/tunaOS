@@ -87,7 +87,8 @@ In tunaOS, these updates have this problem:
 passes on the head of the PR. Then the merge queue runs the required checks.
 The workflow does not arm a PR when one of these conditions is true:
 
-- Renovate did not open the PR in this repository.
+- The PR is not from this repository.
+- Renovate did not open it, and its branch is not `automation/base-image-*`.
 - The PR changes a different file.
 - The head of the PR moved after the run.
 
@@ -111,13 +112,29 @@ A regression test fails if the rule is missing.
   - `grouper`. Its PR also changes `snapper/Containerfile`. Check Build Snapper.
   - `flounder`. Its PR also changes the toolchain, and needs the refresh below.
 - When you hold a variant, end a hold or pin a new variant, update the two branch
-  lists in the workflow. `tests/test_renovate_gated_automerge.py` fails until
-  they are correct.
+  lists in the workflow, for both branch prefixes.
+  `tests/test_renovate_gated_automerge.py` fails until they are correct.
 - The org limit of three open Renovate PRs also applies to these PRs. Merge or
   close them, or they hold back other updates.
 - A `debian:trixie` update fails Unit Tests until you refresh the package
   observation. Use `scripts/observe-package-base.py`, then
   `scripts/refresh-package-observation.py`.
+
+### The daily bump workflow
+
+Renovate's limit of three open PRs and `prPriority: -1` can hold back base image
+PRs for weeks. `bump-base-images.yml` runs every day (and by dispatch) and does
+not have that limit.
+
+- `scripts/bump-base-images.py --list` names the variants that the gate can prove
+  and whose tag has a new digest. The new image must have every platform of the
+  variant.
+- The workflow opens or updates one PR per variant, on
+  `automation/base-image-<variant>`. It does not arm auto-merge; the gate does.
+- It does not push the same digest again, and it does not reopen a PR that a
+  person closed until the tag moves.
+- Renovate can open a PR for the same update. Merge one and close the other.
+- Without `BST_BOT_TOKEN` or `BOT_TOKEN`, the checks of its PRs do not start.
 
 ### When upstream publishes no newer image
 
