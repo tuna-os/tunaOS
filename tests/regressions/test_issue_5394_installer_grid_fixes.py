@@ -26,6 +26,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "scripts" / "installer-e2e") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts" / "installer-e2e"))
@@ -111,3 +113,60 @@ def test_walk_ocr_keeps_already_selected_tpm_on_niri_encryption(monkeypatch):
 
     run_e2e.walk_ocr(lambda _name: "x.png", FakeQmp(), {}, tpm=True)
     assert len(clicks) == 1
+
+
+# Run 51954301733, bonito-rawhide:cosmic. The pixels below are synthetic; the
+# shares they copy were measured on that run's 6-desktop-status pictures.
+def _screen(bar_row, below_row):
+    height = run_e2e.SCREEN_H
+    return bar_row * 32 + below_row * (height - 32)
+
+
+def _row(*colours):
+    return bytes(c for x in range(run_e2e.SCREEN_W) for c in colours[x % len(colours)])
+
+
+TRANSLUCENT_BAR = _row((33, 41, 49), (41, 49, 56), (50, 58, 66))
+BRIGHT_WALLPAPER = _row((120, 160, 190), (200, 210, 220))
+
+
+@pytest.mark.parametrize("pixels,want", [
+    # The translucent bar: the wallpaper shows through, and it ends at row 32.
+    (_screen(TRANSLUCENT_BAR, BRIGHT_WALLPAPER), True),
+    # A dark, even wallpaper with no bar: as uniform, but with no bottom edge.
+    (_screen(TRANSLUCENT_BAR, TRANSLUCENT_BAR), False),
+])
+def test_cosmic_panel_sees_a_translucent_bar(monkeypatch, pixels, want):
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: pixels)
+    assert run_e2e.cosmic_panel("x.png") is want
+
+
+def test_walk_ocr_knows_the_disk_row_when_ocr_loses_the_device_path(monkeypatch):
+    """OCR read `/dev/vda · 64 GiB · VirtIO` as `ae 64 gib virtlo`."""
+    row = "5\t1\t1\t1\t1\t{n}\t{x}\t{y}\t60\t20\t90\t{text}"
+
+    def page(*words):
+        return ocr_fallback.parse_tsv(
+            "header\n" + "\n".join(row.format(n=i, x=x, y=y, text=t) for i, (t, x, y) in enumerate(words))
+        )
+
+    def header(step, *title):
+        return [("Step", 86, 236), (step, 166, 236), ("of", 196, 236), ("11", 236, 236), ("-", 276, 244),
+                *((word, 296 + 70 * i, 236) for i, word in enumerate(title))]
+
+    disk = page(*header("5", "Select", "a", "disk"), ("Virtual", 200, 330), ("disk", 280, 330),
+                ("ae", 200, 350), ("64", 260, 350), ("GiB", 320, 350), ("virtlo", 390, 350))
+    pages = iter([disk, page(*header("8", "Installing"))])
+
+    class FakeQmp:
+        def run(self, *_commands):
+            pass
+
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(ocr_fallback, "words", lambda _png: next(pages))
+    monkeypatch.setattr(ocr_fallback, "raw_rgb", lambda _png: b"")
+    monkeypatch.setattr(ocr_fallback, "accent_button", lambda *_a: (1189, 696))
+
+    disk_page = {}
+    run_e2e.walk_ocr(lambda _name: "x.png", FakeQmp(), disk_page)
+    assert disk_page.get("target") is True
