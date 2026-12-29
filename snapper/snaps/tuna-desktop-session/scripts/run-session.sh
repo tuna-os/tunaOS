@@ -7,7 +7,27 @@
 # private session bus (see session.conf).
 set -eu
 
+# tuna-compositor's startup directory guard (user_upgrade::prepare) rejects
+# existing XDG tuna/tuna-shell directories whose mode has group or other write
+# bits (st_mode & 0o022 != 0). Under Ubuntu's default umask 0002, boot 1
+# creates $XDG_CACHE_HOME/tuna (wallpaper cache) with 0775, so boot 2+ exits
+# before binding any socket (#6005).
+umask 022
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME"
+for dir in \
+	"$XDG_CONFIG_HOME" \
+	"$XDG_CACHE_HOME" \
+	"$XDG_DATA_HOME" \
+	"$XDG_STATE_HOME" \
+	"$XDG_CONFIG_HOME/tuna" \
+	"$XDG_CACHE_HOME/tuna" \
+	"$XDG_DATA_HOME/tuna" \
+	"$XDG_DATA_HOME/tuna-shell" \
+	"$XDG_STATE_HOME/tuna-shell"; do
+	if [ -d "$dir" ] && [ ! -L "$dir" ]; then
+		chmod go-w "$dir" 2>/dev/null || true
+	fi
+done
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ ! -d "$XDG_RUNTIME_DIR" ]; then
 	mkdir -m 0700 "$XDG_RUNTIME_DIR"
 fi

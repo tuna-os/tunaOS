@@ -935,11 +935,13 @@ expect_generation() {
 # no network) or a result that never came back over SSH is a warning: the
 # store is not ours, and no app ran, so nothing is known about the session.
 #
-# The app starts after the session has made its socket. On Tuna the app ran
-# at 68 seconds, before the compositor had a socket, and found no display (the
-# same run); the other desktops had one by 37 to 50 seconds. The log lists the
-# sockets after that wait and says how long it took ("no socket after 120s" when
-# none came), so a dead app can be told from a compositor that made no socket.
+# The app starts after the session has made its socket. On Tuna, run 52037877528
+# (at 68 seconds) and run 52447906977 (after waiting 120 seconds) both found no
+# socket because tuna-compositor exited on boot 2+ when $XDG_CACHE_HOME/tuna
+# created on boot 1 under umask 0002 had group-write bits (fixed in
+# tuna-desktop-session/scripts/run-session.sh). The wait stays so a slow session
+# still settles and the log ("wayland-<n> after <t>s" or "no socket after 120s")
+# distinguishes a dead app from a compositor that made no socket.
 #
 # It records what a dead app needs for a diagnosis: the sockets in the runtime
 # directory and in those of the snaps, the Wayland messages of the app, and
@@ -981,7 +983,11 @@ store_app_report() {
 		sudo journalctl --since \"\$since\" -o cat --no-pager | grep -E 'DENIED|type=1326|SECCOMP' | grep -F snap.$STORE_APP | tail -40
 		echo '--- snapd and session messages'
 		sudo journalctl --since \"\$since\" -o short-monotonic --no-pager | grep -E 'snapd|$STORE_APP|snapper-link-wayland|[Ww]ayland' | grep -vE 'DENIED|type=1326|SECCOMP' | tail -40
-		sudo journalctl -b -o short-monotonic --no-pager | grep -F snapper-link-wayland: | tail -5" \
+		sudo journalctl -b -o short-monotonic --no-pager | grep -F snapper-link-wayland: | tail -5
+		if [ -z \"\${WAYLAND_DISPLAY:-}\" ]; then
+			echo '--- session journal (no socket)'
+			sudo journalctl -b _UID=\$(id -u) -o short-monotonic --no-pager | grep -v -E 'apparmor=\"ALLOWED\"|SYSCALL|RTKit' | tail -25
+		fi" \
 		2>&1 | tee -a "$EV/lifecycle.log" "$EV/store-app.log" || true
 	# timeout stops an app that is still open after 45 seconds with 124.
 	if grep -q '^store-app-exit=124$' "$EV/store-app.log"; then

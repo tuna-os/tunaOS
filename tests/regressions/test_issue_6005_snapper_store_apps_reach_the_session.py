@@ -301,6 +301,61 @@ def test_tuna_names_its_socket_as_snapd_allows():
     assert re.search(r"^\s+tuna-session --socket wayland-\d+$", script, re.MULTILINE)
 
 
+def test_tuna_session_keeps_xdg_directories_private_across_reboots(tmp_path):
+    """Under Ubuntu's default umask 0002, boot 1 created $XDG_CACHE_HOME/tuna
+    with mode 0775, and tuna-compositor's user_upgrade::prepare() rejected any
+    directory with (st_mode & 0o022) != 0 on boot 2+."""
+    import stat
+
+    script = ROOT / "snapper/snaps/tuna-desktop-session/scripts/run-session.sh"
+    snap_dir = tmp_path / "snap"
+    (snap_dir / "usr/share/tuna-desktop-session").mkdir(parents=True)
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    (stubs / "dbus-run-session").write_text(
+        "#!/bin/sh\n"
+        'mkdir -p "$XDG_CACHE_HOME/tuna/wallpaper" "$XDG_CONFIG_HOME/tuna" "$XDG_STATE_HOME/tuna-shell"\n'
+    )
+    (stubs / "dbus-run-session").chmod(0o755)
+    common = tmp_path / "common"
+    stale_cache = common / ".cache/tuna"
+    stale_cache.mkdir(parents=True)
+    stale_cache.chmod(0o775)
+    env = {
+        **os.environ,
+        "PATH": f"{stubs}:{os.environ['PATH']}",
+        "SNAP": str(snap_dir),
+        "SNAP_REVISION": "x1",
+        "XDG_CONFIG_HOME": str(common / ".config"),
+        "XDG_CACHE_HOME": str(common / ".cache"),
+        "XDG_DATA_HOME": str(common / ".local/share"),
+        "XDG_STATE_HOME": str(common / ".local/state"),
+        "XDG_RUNTIME_DIR": str(tmp_path / "runtime"),
+    }
+    run = subprocess.run(
+        ["sh", "-c", f'umask 0002 && exec sh "{script}"'],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert run.returncode == 0, run.stderr
+    for path in (
+        common / ".config",
+        common / ".cache",
+        common / ".local/share",
+        common / ".local/state",
+        common / ".config/tuna",
+        common / ".cache/tuna",
+        common / ".cache/tuna/wallpaper",
+        common / ".local/state/tuna-shell",
+    ):
+        assert path.is_dir(), f"missing {path}"
+        assert (stat.S_IMODE(path.stat().st_mode) & 0o022) == 0, (
+            f"{path} has mode {oct(stat.S_IMODE(path.stat().st_mode))}"
+        )
+
+
 def test_an_app_may_only_read_the_shared_memory_of_wlroots():
     patch = (ROOT / "snapper/snapd/0004-wlroots-shared-memory.patch").read_text()
     rules = re.findall(r"^\+((?:owner )?/.*,)$", patch, re.MULTILINE)

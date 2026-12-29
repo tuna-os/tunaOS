@@ -347,10 +347,17 @@ artifact of `build-snapper.yml` has the result: the `store app:` line in
 
 - Proven, run 52037877528: the app stayed open for 45 seconds (`store-app-exit=124`)
   on GNOME, KDE, Xfce, COSMIC, Niri and Pantheon.
-- Tuna, same run: `store-app-exit=1`, `Failed to open display`,
-  `WAYLAND_DISPLAY=unset`. The app started before the compositor had made its
-  socket (cause and fix: [failure 6005](ci-troubleshooting/failures/6005-snapper-store-app-before-session-socket.md)).
-  The wait added since is unproven: no run has shown Tuna with it.
+- Tuna, run 52037877528 (and run 52447906977 after a 120 s socket wait):
+  `store-app-exit=1`, `Failed to open display`, `WAYLAND_DISPLAY=unset`. On boot
+  1, `tuna-compositor` created `$XDG_CACHE_HOME/tuna` under Ubuntu's default
+  `umask 0002` with mode `0775` (group-writable). On boot 2+ (`boot N` and
+  `rollback`), `tuna-compositor`'s startup directory check
+  (`user_upgrade::prepare`) rejected `0775` (`st_mode & 0o022 != 0`) and exited
+  before binding any socket, so GDM fell back to `gdm-greeter` (cause and fix:
+  [failure 6005](ci-troubleshooting/failures/6005-snapper-tuna-umask-user-upgrade.md)).
+  `snapper/snaps/tuna-desktop-session/scripts/run-session.sh` now sets
+  `umask 022` and strips `go-w` from existing `$XDG_*_HOME` and `tuna` /
+  `tuna-shell` directories; unproven until a CI run tests Tuna with this fix.
 
 The stage is a gate for the app. An app that was installed and did not stay
 open stops the VM and fails the build. A store that cannot install it after
