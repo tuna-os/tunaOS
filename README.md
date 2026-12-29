@@ -106,7 +106,7 @@ On 2026-11-29, these cells had a run with all seven stages on USB and CD: `albac
 What we have not proven:
 
 - Every cell that the list above does not name has no complete run.
-- Brussels reaches stage 6 with a TPM. Stage 7 needs two image digests and has one. Tromsø has no run. Athens has no image.
+- Brussels and Tromsø pass all seven stages with a TPM (runs 50446897017 and 51093343123). Tromsø does not meet the security module gate: stage 6 recorded SELinux `Disabled` in run 52193493155 (#5126). Athens has no image.
 - The Ubuntu Core Desktop disk image is retired since 2026-12-22 and gets no more updates. [Snapper](docs/UBUNTU-CORE-DESKTOP.md) replaces it, as a new installation. The Ubuntu images are Snapper, Grouper (26.04 LTS) and Stingray (the current interim release).
 - The nightly installer run tests every cell of the website grid (`matrix.py --grid`) and never publishes. `main` still builds `fishermand` from the old `tuna-os/fisherman` pin.
 
